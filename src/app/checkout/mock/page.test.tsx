@@ -80,12 +80,12 @@ describe("mock checkout display authority and stored return destinations", () =>
     expect(f.read).not.toHaveBeenCalled();
   });
   it("does not expose a real-provider order through the mock page", async () => {
-    f.provider = "payme";
+    f.provider = "synthetic-hosted";
     await expect(MockCheckoutPage({ searchParams: Promise.resolve({ orderId: "stored-order" }) })).rejects.toThrow("NOT_FOUND");
     expect(f.read).not.toHaveBeenCalled();
   });
   it("refuses a real-provider order even when the configured current provider is mock", async () => {
-    f.read.mockResolvedValue({ id: "stored-order", provider: "payme" });
+    f.read.mockResolvedValue({ id: "stored-order", provider: "synthetic-hosted" });
     await expect(MockCheckoutPage({ searchParams: Promise.resolve({ orderId: "stored-order" }) })).rejects.toThrow("NOT_FOUND");
   });
 });

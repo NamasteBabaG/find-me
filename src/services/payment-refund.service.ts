@@ -57,7 +57,7 @@ export async function runManualRefund(c: Container, orderId: string, actor: Acto
     claim = await c.db.$transaction(async tx => {
       const order = await tx.order.findUnique({ where: { id: orderId } });
       if (!order || order.provider !== c.payment.id || order.paymentStatus !== "PAID" || order.refundedAt
-        || (order.provider === "payme" && !order.providerPaymentId)) return null;
+        || (order.provider !== "mock" && !order.providerPaymentId)) return null;
       const game = await tx.game.findUniqueOrThrow({ where: { id: order.gameId } });
       // Serialize with webhooks; a generation-ceiling refund owns its existing attempt.
       const fenced = await tx.game.updateMany({ where: { id: game.id, updatedAt: game.updatedAt, status: game.status },

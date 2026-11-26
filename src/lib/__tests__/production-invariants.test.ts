@@ -46,7 +46,7 @@ describe("the zero-cost QA wizard", () => {
   });
 
   it.each([
-    { APP_ENV: "production" }, { GENERATION_PROVIDER: "openai" }, { PAYMENT_PROVIDER: "payme" },
+    { APP_ENV: "production" }, { GENERATION_PROVIDER: "openai" },
     { EMAIL_PROVIDER: "resend" }, { STORAGE_PROVIDER: "local" }, { QA_DELIVER_WITH_PROBLEMS: "true" },
     { DATABASE_URL: "postgresql://qa@db.example.invalid/findme?schema=public" },
     { DATABASE_URL: "file:./qa.db" },
@@ -65,16 +65,6 @@ describe("the live shop", () => {
   it("names the way out, so nobody has to guess which variable to set", async () => {
     const read = await envWith({ GENERATION_PROVIDER: "openai", PAYMENT_PROVIDER: "mock", EMAIL_PROVIDER: "resend", RESEND_API_KEY: "x" });
     expect(read).toThrow(/APP_ENV=qa/);
-  });
-
-  it("refuses to boot when a paid-for game could never be delivered", async () => {
-    const read = await envWith({ GENERATION_PROVIDER: "openai", PAYMENT_PROVIDER: "payme", EMAIL_PROVIDER: "console" });
-    expect(read).toThrow(/never delivered/);
-  });
-
-  it("requires actual payment qualification beyond provider-shaped configuration", async () => {
-    const read = await envWith({ GENERATION_PROVIDER: "openai", PAYMENT_PROVIDER: "payme", EMAIL_PROVIDER: "resend", RESEND_API_KEY: "x" });
-    expect(read).toThrow(/not qualified/);
   });
 
   it("allows the honest demo: mock generation, mock payment, no money either way", async () => {
@@ -123,12 +113,7 @@ describe("production prelaunch purchasing", () => {
 
   it("refuses to enable simulated purchases in production", async () => {
     const read = await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock", PURCHASING_ENABLED: "on" });
-    expect(read).toThrow(/PURCHASING_ENABLED=on requires PAYMENT_PROVIDER=payme/);
-  });
-
-  it("requires payment qualification in addition to an explicit launch choice", async () => {
-    const read = await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "payme", PURCHASING_ENABLED: "on" });
-    expect(read).toThrow(/not qualified/);
+    expect(read).toThrow(/PURCHASING_ENABLED=on requires a qualified real payment provider/);
   });
 
   it.each(["qa", "development"])("preserves the %s creation flow with the production gate off", async appEnv => {
@@ -253,7 +238,7 @@ describe("the QA password gate and the application it guards", () => {
   });
 
   it("is still off when APP_ENV is genuinely something else", async () => {
-    const { qaAccessConfig } = await both({ APP_ENV: "production", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "payme" });
+    const { qaAccessConfig } = await both({ APP_ENV: "production", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock" });
     expect(qaAccessConfig().enabled).toBe(false);
   });
 

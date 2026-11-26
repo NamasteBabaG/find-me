@@ -145,7 +145,8 @@ function providerConstructions(file: string, source: string) {
       const imported = ts.isIdentifier(expression) ? imports.get(expression.text)
         : ts.isPropertyAccessExpression(expression) && ts.isIdentifier(expression.expression) ? imports.get(expression.expression.text) : undefined;
       const provider = imported?.provider ?? (ts.isPropertyAccessExpression(expression) ? expression.name.text : undefined);
-      if (imported && provider && /^(?:(?:Budgeted)?OpenAi|BudgetedBoardPoseObserver$|MockPaymentProvider$|PayMeProvider$|ResendEmailProvider$|ConsoleEmailProvider$)/.test(provider))
+      if (imported && provider && (imported.module.startsWith("src/infra/payment/")
+        || /^(?:(?:Budgeted)?OpenAi|BudgetedBoardPoseObserver$|ResendEmailProvider$|ConsoleEmailProvider$)/.test(provider)))
         constructions.push({ module: imported.module, provider });
     }
     ts.forEachChild(node, visit);
@@ -241,7 +242,7 @@ describe("production source boundaries", () => {
       'import { OpenAiAvatarProvider } from "@/infra/generation/openai"; new OpenAiAvatarProvider("synthetic-never-live");',
       'import { OpenAiAvatarProvider as Painter } from "../infra/generation/openai"; new Painter("synthetic-never-live");',
       'import * as adapters from "@/infra/generation/openai"; new adapters.OpenAiAvatarProvider("synthetic-never-live");',
-      'import { PayMeProvider } from "@/infra/payment/payme"; new PayMeProvider("synthetic", "synthetic");',
+      'import { HostedProvider } from "@/infra/payment/hosted"; new HostedProvider("synthetic");',
       'import { ResendEmailProvider } from "@/infra/email/resend"; new ResendEmailProvider("synthetic", "synthetic");',
     ]) {
       expect(providerConstructionViolations(file, source), source).toHaveLength(1);

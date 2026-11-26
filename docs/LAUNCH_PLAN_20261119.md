@@ -18,7 +18,7 @@ The branch is pushed with Guy's OK. CI runs the full gate on the head. Nothing i
 | T1.4 provider waits | Sol 429: done (`a6fa2477`). Images: done for first attempts on any hide, with backoff (`3231a113`). An interrupted **second** attempt still parks for a person. |
 | T1.5 cron | Fair turns, cron fill, progress-based stall alert, ready mail on the next tick, no duplicate after a resend (`a6fa2477`, `3231a113`). No K-errors park yet. |
 | T1.6 self-repair budget, orphan image | Done (`a6fa2477`, `3231a113`) |
-| T2 PayMe | Adapter written from the docs (`a7717b84`, `docs/PAYME_ADAPTER.md`). The checkout admits it under the hosted-page retry contract. Not run against an account. Sandbox run open. The QA gate blocks callbacks; that needs a reviewed exemption. |
+| T2 Payments | Provider selection pending. Production purchasing stays closed until the new integration passes the payment and refund checks below. |
 | T3 production enablement | Mapped, not opened: `docs/PRODUCTION_ENABLEMENT_MAP_20261119.md`. 14 gates on the v6 order path, in order, plus three product questions. |
 | T4 qualification | Not started (needs Guy's spend OK, and the QA cron on) |
 | Site work | The 10 commits from `claude/site-wow-20261116` are on this branch (`b4d4e90b`…`22520a89`, `d8ca91d9`). |
@@ -47,11 +47,11 @@ The branch is pushed with Guy's OK. CI runs the full gate on the head. Nothing i
 
 Every change gets a local failure-injection test, with mock providers at no cost.
 
-## T2 — Payments (PayMe)
+## T2 — Payments
 
-- `src/infra/payment/payme.ts` implements checkout, callback confirmation, refund and refund status against PayMe's documented API (`docs/PAYME_ADAPTER.md`). A seller cannot verify callback signatures, so every callback is confirmed with `get-sales`.
-- **Needs from Guy:** a PayMe merchant account (sandbox first, then live). Guy puts the keys into Vercel himself; Claude never sees them.
-- **Test:** a sandbox payment on QA leads to PAID via the webhook only, and a refund comes back.
+- Connect the selected provider behind the existing payment interface, with server-side verification of the order, amount and currency.
+- Verify one sandbox checkout and refund on isolated QA. The game starts once after the verified webhook, including when the buyer closes the payment page.
+- Verify repeat and late notifications and reconciliation after an uncertain refund response.
 
 ## T3 — Production enablement
 
@@ -78,6 +78,6 @@ Every change gets a local failure-injection test, with mock providers at no cost
 
 ## T5 — Launch
 
-- Deploy production with PayMe live.
+- Deploy production after the selected provider and live configuration have been verified.
 - Watch the first real orders through the alerts.
 - The $5 alert and the $7 refund are the safety net.

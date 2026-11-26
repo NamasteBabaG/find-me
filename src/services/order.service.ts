@@ -137,7 +137,7 @@ export async function startCheckout(c: Container, input: { gameId: string; email
   const pkg = PACKAGES[game.packageTier];
   const currency = input.currency;
   const amount = priceFor(pkg.tier, currency, continuation); // server-verified child's price
-  const product = c.payment.id === "payme" ? pick({ en: "Find Me", he: "איפה אני?" }, locale)
+  const product = c.payment.id !== "mock" ? pick({ en: "Find Me", he: "איפה אני?" }, locale)
     : pick({ en: `Where's ${game.childProfile.displayName}?`, he: `איפה ${game.childProfile.displayName}?` }, locale);
   const description = `${product} — ${pick(pkg.name, locale)}`;
   if (game.familyChildId && await c.db.childWorldPurchase.findUnique({ where: { activeGameId: game.id } })) {
@@ -200,7 +200,7 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
       const current = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
       if (current.provider !== c.payment.id) return { body: "provider mismatch", track: [], rejected: true };
       // Validate immutable money under the same fence as checkout repricing.
-      if ((ev.kind === "PAID" || ev.kind === "REFUNDED" && current.provider === "payme")
+      if ((ev.kind === "PAID" || ev.kind === "REFUNDED" && current.provider !== "mock")
         && (ev.amountAgorot !== current.amountAgorot || (ev.currency !== undefined && ev.currency !== current.currency))) {
         await audit(c, WEBHOOK, "payment:amount-mismatch", "Order", current.id,
           { expected: `${current.amountAgorot} ${current.currency}`, got: `${ev.amountAgorot} ${ev.currency ?? "?"}` }, tx);
@@ -291,7 +291,7 @@ async function applyPaymentEvent(c: Container, tx: Prisma.TransactionClient, ord
       }
     }
     if (order.paymentStatus === "REFUNDED") return { body: "ignored: order already refunded", track: [] };
-    if (order.provider === "payme" && order.paymentStatus === "PAID" && order.providerPaymentId !== ev.providerPaymentId) {
+    if (order.provider !== "mock" && order.paymentStatus === "PAID" && order.providerPaymentId !== ev.providerPaymentId) {
       await audit(c, WEBHOOK, "payment:other-sale-paid", "Order", order.id, { providerEventId: ev.providerEventId }, tx);
       return { body: "payment recorded for another sale", track: [] };
     }
@@ -332,11 +332,11 @@ async function applyPaymentEvent(c: Container, tx: Prisma.TransactionClient, ord
     return { body: "ok", track: [] };
   }
   // REFUNDED
-  if (order.provider === "payme" && order.providerPaymentId !== ev.providerPaymentId) {
+  if (order.provider !== "mock" && order.providerPaymentId !== ev.providerPaymentId) {
     await audit(c, WEBHOOK, "payment:other-sale-refund", "Order", order.id, { providerEventId: ev.providerEventId }, tx);
     return { body: "refund recorded for another sale", track: [] };
   }
-  if (order.provider !== "payme" && order.paymentStatus !== "PAID" && order.paymentStatus !== "REFUNDED")
+  if (order.provider === "mock" && order.paymentStatus !== "PAID" && order.paymentStatus !== "REFUNDED")
     return { body: `ignored: refund of an order that is ${order.paymentStatus}`, track: [] };
   await recordConfirmedOrderRefund(c, tx, order, WEBHOOK);
   return { body: "ok", track: [] };

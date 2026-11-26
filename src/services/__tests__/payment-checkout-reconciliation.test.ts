@@ -5,13 +5,13 @@ import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { applyTestSchema } from "@/lib/test-schema";
 import { MockPaymentProvider } from "@/infra/payment/mock";
-import { PayMeProvider } from "@/infra/payment/payme";
-import type { PaymentEventKind } from "@/infra/payment/types";
+import type { PaymentEventKind, PaymentWebhookEvent } from "@/infra/payment/types";
 import { checkoutCloseReceiptId } from "../checkout-close.service";
 import { handlePaymentWebhook, refundOrder } from "../order.service";
 import type { Container } from "../container";
 
 let db: PrismaClient, scratch: string, sequence = 0;
+const hostedProviderId = "synthetic-hosted";
 beforeAll(async () => {
   scratch = mkdtempSync(path.join(realpathSync(tmpdir()), "findme-payment-close-"));
   db = new PrismaClient({ datasources: { db: { url: `file:${path.join(scratch, "test.db").replace(/\\/g, "/")}` } } });
@@ -44,6 +44,15 @@ async function closedReceipt(orderId: string, metaJson = JSON.stringify({ versio
     entityType: "Order", entityId: orderId, metaJson } });
 }
 
+function verifiedHostedEvent(event: PaymentWebhookEvent): Container["payment"] {
+  return {
+    id: hostedProviderId,
+    createCheckout: vi.fn(async () => { throw new Error("Unexpected checkout in money reconciliation"); }),
+    refund: vi.fn(async () => { throw new Error("Unexpected refund in money reconciliation"); }),
+    parseWebhook: async () => ({ ok: true, event }),
+  };
+}
+
 describe("payment reconciliation uses provider truth and the checkout write fence", () => {
   it("refuses a later mock payment after a durable confirmed close, without recording payment or generating", async () => {
     const f = await fixture("mock", "PACKAGE_SELECTED", "CANCELLED");
@@ -65,12 +74,10 @@ describe("payment reconciliation uses provider truth and the checkout write fenc
   });
 
   it("keeps actual real-provider money on a locally cancelled game even if a close receipt contradicts it", async () => {
-    const f = await fixture("payme", "CANCELLED", "CANCELLED");
+    const f = await fixture(hostedProviderId, "CANCELLED", "CANCELLED");
     await closedReceipt(f.orderId);
-    f.c.payment = { id: "payme", createCheckout: vi.fn(async () => { throw new Error("Unexpected checkout in money reconciliation"); }),
-      refund: vi.fn(async () => { throw new Error("Unexpected refund in money reconciliation"); }),
-      parseWebhook: async () => ({ ok: true, event: { orderId: f.orderId, kind: "PAID",
-      providerEventId: "real-late-paid", amountAgorot: 3900, currency: "ILS", providerPaymentId: "synthetic-real-payment", raw: {} } }) } as Container["payment"];
+    f.c.payment = verifiedHostedEvent({ orderId: f.orderId, kind: "PAID", providerEventId: "real-late-paid",
+      amountAgorot: 3900, currency: "ILS", providerPaymentId: "synthetic-real-payment", raw: {} });
     expect(await handlePaymentWebhook(f.c, "", {})).toEqual({ status: 200, body: "ok" });
     expect((await db.order.findUniqueOrThrow({ where: { id: f.orderId } })).paymentStatus).toBe("PAID");
     expect((await db.game.findUniqueOrThrow({ where: { id: f.gameId } })).status).toBe("CANCELLED");
@@ -128,16 +135,14 @@ describe("payment reconciliation uses provider truth and the checkout write fenc
     expect(await db.game.findUnique({ where: { id: f.gameId } })).toMatchObject({ status: "REFUNDED" });
   });
 
-  it("keeps a late PayMe completion for an already refunded sale from queuing a game", async () => {
-    const f = await fixture("payme");
-    const saleId = "payme-" + f.orderId;
-    f.c.payment = new PayMeProvider({ sellerId: "synthetic-seller", environment: "sandbox",
-      callbackUrl: "https://example.invalid/api/webhooks/payment",
-      fetch: vi.fn(async () => Response.json({ status_code: 0, items: [{ sale_payme_id: saleId, transaction_id: f.orderId,
-        sale_status: "refunded", sale_price: 3900, sale_currency: "ILS" }] })) });
-    const body = new URLSearchParams({ notify_type: "sale-complete", transaction_id: f.orderId, payme_sale_id: saleId,
-      payme_transaction_id: "synthetic-provider-event", price: "3900" }).toString();
-    expect(await handlePaymentWebhook(f.c, body, {})).toEqual({ status: 200, body: "ok" });
+  it("keeps a verified refund received before completion from queuing a game", async () => {
+    const f = await fixture(hostedProviderId);
+    const event = { orderId: f.orderId, providerPaymentId: `${hostedProviderId}-${f.orderId}`,
+      amountAgorot: 3900, currency: "ILS", raw: {} };
+    f.c.payment = verifiedHostedEvent({ ...event, kind: "REFUNDED", providerEventId: "hosted-refund" });
+    expect(await handlePaymentWebhook(f.c, "", {})).toEqual({ status: 200, body: "ok" });
+    f.c.payment = verifiedHostedEvent({ ...event, kind: "PAID", providerEventId: "hosted-late-paid" });
+    expect(await handlePaymentWebhook(f.c, "", {})).toEqual({ status: 200, body: "ignored: order already refunded" });
     expect(await db.order.findUnique({ where: { id: f.orderId } })).toMatchObject({ paymentStatus: "REFUNDED" });
     expect(await db.game.findUnique({ where: { id: f.gameId } })).toMatchObject({ status: "REFUNDED" });
     expect(await db.generationJob.count({ where: { gameId: f.gameId } })).toBe(0);
@@ -192,7 +197,7 @@ describe("payment reconciliation uses provider truth and the checkout write fenc
   });
 
   it("rejects an event parsed by a different provider before changing the order", async () => {
-    const f = await fixture("payme");
+    const f = await fixture(hostedProviderId);
     expect(await f.deliver("PAID", "wrong-provider")).toEqual({ status: 400, body: "provider mismatch" });
     expect((await db.order.findUniqueOrThrow({ where: { id: f.orderId } })).paymentStatus).toBe("PENDING");
   });

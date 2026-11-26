@@ -6,7 +6,7 @@ import type { CheckoutRequest, CheckoutSession, PaymentProvider, WebhookParseRes
  *
  * Flow mirrors a real PSP: the checkout page lives on our own /checkout/mock
  * route; when the tester presses "pay", that page POSTs a signed webhook to
- * /api/webhooks/payment — exactly the path PayMe will use in production.
+ * /api/webhooks/payment, the same receiver used by payment providers.
  */
 export class MockPaymentProvider implements PaymentProvider {
   readonly id = "mock" as const;

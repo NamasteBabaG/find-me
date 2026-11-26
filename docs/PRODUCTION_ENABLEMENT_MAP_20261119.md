@@ -7,7 +7,7 @@ This is a read-only trace of `claude/kingdom-v6-launch-20261119`, done with an a
 Today a real production Kingdom order never reaches the v6 engine:
 
 1. **Startup refuses v6.** `env.ts:203` makes `env()` throw when `KINGDOM_GENERATION_RELEASE` is not v1 outside QA. With the default v1, a world would be pinned to the $4 policy, with no refund outcome.
-2. **Payments refuse to start.** With purchasing on, `env.ts:246` calls `paymentReadiness`, and the remaining `PAYME_QUALIFICATION_GAPS` throw.
+2. **Production purchasing is closed.** The environment rejects production purchasing and billed generation with the simulated provider.
 3. **The root gate is the draft engine.** `create-flow.service.ts:296` gives a non-QA draft no style version, so it is born on the legacy collage engine. No local-patch, Sunburst, lean or Kingdom pin is ever written.
 4. **Each v6 piece is then QA-only on its own:** the pins, the Sunburst painter, the $7 ceiling, the spend permission, the identity stage, the budget chain and the orphan-image closer.
 
@@ -47,10 +47,9 @@ Everything else in the ~160 checks (86 files) is a QA or operator tool and shoul
 ## Non-APP_ENV prerequisites
 
 - **Payments:**
-  - a PayMe sandbox run;
-  - the remaining `PAYME_QUALIFICATION_GAPS`;
-  - `PURCHASING_ENABLED=on`.
-  - The checkout no longer refuses PayMe: it declares `checkoutRetryLeavesUnreachableSale`, the hosted-page retry contract.
+  - a qualified payment provider and a sandbox checkout, verified webhook and refund;
+  - verified checkout and refund behavior under duplicates, stale sessions and ambiguous responses;
+  - `PURCHASING_ENABLED=on` after the production configuration is verified.
 - **Configuration:**
   - `STORAGE_PROVIDER=db`;
   - `GENERATION_PROVIDER=openai`, `GENERATION_MODEL=gpt-image-2`, `GENERATION_QUALITY=medium`;
