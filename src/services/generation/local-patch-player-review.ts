@@ -1,4 +1,5 @@
 import { env } from "../../lib/env";
+import { engineEnvironment } from "../../lib/engine-env";
 
 export const LEGACY_PLAYER_REVIEW_MODE = "player-visible-v2" as const;
 export const LEGACY_PLAYER_REVIEW_VERSION = "local-patch-board-quality/v6-player-visible";
@@ -31,9 +32,9 @@ export const objectJoinInstructions = "OBJECT JOINS (four JOIN_DETAIL images): e
   + "an object repainted, moved, resized or removed wholly on one side of the line passes when it is complete and coherent where it meets the line, "
   + "and natural occlusion by a coherent foreground object passes.";
 
+/** The engine's own calibration (QA, or the launched engine, engine-launch/v1); the deployment's value decides. */
 export function playerReviewEnabled(): boolean {
-  const settings = env();
-  return settings.APP_ENV === "qa" && settings.LOCAL_PATCH_PLAYER_REVIEW === "on";
+  return engineEnvironment() && env().LOCAL_PATCH_PLAYER_REVIEW === "on";
 }
 
 /** One new assessment of retained shipping pixels, never a synthetic pass or

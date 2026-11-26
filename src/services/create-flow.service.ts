@@ -21,6 +21,7 @@ import { activeScenes, sceneBySlug } from "./scene-catalog.service";
 import { boardsOfWorlds, purchasableWorlds } from "./world-catalog.service";
 import { SYSTEM } from "./audit.service";
 import { env } from "@/lib/env";
+import { engineEnvironment } from "@/lib/engine-env";
 import { QA_WIZARD_MOCK_STYLE } from "@/domain/generation/qa-wizard-mock";
 import { DETECTIVES_SCENE_VERSION } from "@/domain/scene/local-patch-versions";
 import { purchasingClosed, purchasingEnabled } from "@/lib/purchasing";
@@ -298,7 +299,8 @@ async function releaseValidatingDraft(c: Container, gameId: string, error: unkno
 /** Offer only complete worlds supported by the draft's pinned rendering engine. */
 export function newDraftStyleVersion() {
   if (env().QA_WIZARD_MOCK === "on") return QA_WIZARD_MOCK_STYLE;
-  return env().APP_ENV === "qa" ? LOCAL_PATCH_STYLE : "";
+  // engine-launch/v1: QA, or a production that launched the engine. Otherwise no engine, and nothing is sold.
+  return engineEnvironment() ? LOCAL_PATCH_STYLE : "";
 }
 
 export function sceneVersionForDraft(styleVersion: string) {
@@ -332,7 +334,7 @@ export async function worldsForDraft(c: Container, styleVersion = newDraftStyleV
     const e = env();
     // A new family is offered only in the same configuration that can seal its
     // mandatory pins. Withdrawing new offers does not change an existing pin.
-    if (e.APP_ENV !== "qa" || e.LOCAL_PATCH_PROMPT_RELEASE !== "v19" || e.LOCAL_PATCH_IDENTITY_SOURCE !== "full-source-v1"
+    if (!engineEnvironment() || e.LOCAL_PATCH_PROMPT_RELEASE !== "v19" || e.LOCAL_PATCH_IDENTITY_SOURCE !== "full-source-v1"
       || c.leanRelease !== LOCAL_PATCH_LEAN_RELEASE || !c.pinDualVisualReview || c.dualVisualReviewRelease !== DUAL_VISUAL_REVIEW_V3 || !c.visualReview) return [];
   }
   return (await purchasableWorlds(c, release.sceneVersion)).filter(world => release.worlds.has(world.slug) && (styleVersion !== LOCAL_PATCH_STYLE || world.slug !== "kingdom" || c.detectivesOperationalRelease === "detectives-operational/v1" && c.storage.id === "db"));

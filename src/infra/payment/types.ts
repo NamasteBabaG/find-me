@@ -1,5 +1,3 @@
-export type PaymentProviderId = "mock" | "payme";
-
 export interface CheckoutRequest {
   orderId: string;
   /** Immutable attempt identity. An adapter advertising support must dedupe it. */
@@ -50,11 +48,11 @@ export type WebhookParseResult = { ok: true; event: PaymentWebhookEvent } | { ok
  * is the only thing that moves an order to PAID.
  */
 export interface PaymentProvider {
-  readonly id: PaymentProviderId;
+  readonly id: string;
   /** Explicit contract needed before retrying an uncertain checkout response. */
   readonly supportsCheckoutIdempotency?: boolean;
   /**
-   * The other contract that admits that retry, for a hosted payment page without idempotency (PayMe): a sale can be
+   * The other contract that admits that retry, for a hosted payment page without idempotency: a sale can be
    * paid only by someone holding its address, and the order stores only the address a create returned. A create
    * retried after an unknown answer can therefore leave at most a sale nobody was given, which cannot be paid. It is
    * NOT idempotency: an adapter that can charge without the buyer (a saved token) must never declare it.
@@ -68,7 +66,7 @@ export interface PaymentProvider {
   refund(providerPaymentId: string, amountAgorot: number): Promise<{ ok: boolean; providerRefundId?: string }>;
   /**
    * Optional: the provider's own statement about refunds of this payment, asked BEFORE any repeated refund after an
-   * uncertain outcome (PayMe has no idempotency key; its transaction_id is not a dedupe key).
+   * uncertain outcome.
    * Only "no-transfer" can authorize another attempt; "in-progress" and "unknown" never do. An adapter without this
    * method leaves every uncertain refund to a person.
    */

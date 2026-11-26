@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { env } from "../../lib/env";
+import { engineEnvironment, engineLaunched } from "../../lib/engine-env";
+import { engineReleaseQualified } from "../../domain/generation/engine-release";
 import { LEAN_BOARD_WIZARD_CAP_MICRO_USD, type BoardWizardBudgetCeiling } from "./board-wizard-budget";
 import { leanReviewPolicy } from "../../domain/generation/visual-review-policy";
 import { SUBJECT_PAINTER_V4, LEAN_WARM_HAT_VERSION } from "../../domain/generation/subject-painter";
@@ -53,8 +55,8 @@ export const leanReleaseReceipt = (gameId: string) => ({ version: LOCAL_PATCH_LE
   worldCapMicroUsd: LEAN_WORLD_CAP_MICRO_USD, automaticBudgetExtension: false });
 
 /** The configuration the lean release is qualified in. Anything else is refused, not downgraded. */
-export function leanReleaseQualified(input: { appEnv: string | undefined; promptRelease: string | undefined; reviewRelease: string | null | undefined }) {
-  return input.appEnv === "qa" && input.promptRelease === QUALIFIED_PROMPT_RELEASE && input.reviewRelease === DUAL_VISUAL_REVIEW_V3;
+export function leanReleaseQualified(input: { appEnv: string | undefined; launch?: boolean; promptRelease: string | undefined; reviewRelease: string | null | undefined }) {
+  return engineReleaseQualified({ appEnv: input.appEnv, launch: input.launch }) && input.promptRelease === QUALIFIED_PROMPT_RELEASE && input.reviewRelease === DUAL_VISUAL_REVIEW_V3;
 }
 
 /**
@@ -65,7 +67,7 @@ export function leanReleaseQualified(input: { appEnv: string | undefined; prompt
 export async function pinLeanRelease(tx: Prisma.TransactionClient, gameId: string, release: LocalPatchLeanRelease | undefined) {
   if (release === undefined) return;
   if (release !== LOCAL_PATCH_LEAN_RELEASE) throw Error("Unsupported lean release");
-  if (!leanReleaseQualified({ appEnv: env().APP_ENV, promptRelease: env().LOCAL_PATCH_PROMPT_RELEASE, reviewRelease: await dualVisualReviewVersion(tx, gameId) }))
+  if (!leanReleaseQualified({ appEnv: env().APP_ENV, launch: engineLaunched(), promptRelease: env().LOCAL_PATCH_PROMPT_RELEASE, reviewRelease: await dualVisualReviewVersion(tx, gameId) }))
     throw Error("The lean release is qualified only on QA with prompt release v19 and dual review v3");
   const game = await tx.game.findUniqueOrThrow({ where: { id: gameId } });
   if (game.status !== "DRAFT" || game.styleVersion !== "local-patch-world-v1" || game.deletedAt || game.readyAt || game.configJson || game.paidAt
@@ -98,7 +100,7 @@ export const isLeanWorld = async (db: Pick<Prisma.TransactionClient, "auditLog">
  * five-dollar automatic extension can apply to a lean world (each also refuses one: local-patch-budget-recovery.ts).
  */
 export async function readLeanWorldBudget(c: { db: Pick<Prisma.TransactionClient, "auditLog"> }, worldId: string): Promise<BoardWizardBudgetCeiling | null> {
-  if (env().APP_ENV !== "qa" || !worldId.endsWith(":board-wizard")) return null;
+  if (!engineEnvironment() || !worldId.endsWith(":board-wizard")) return null;
   const gameId = worldId.slice(0, -":board-wizard".length);
   if (!await isLeanWorld(c.db, gameId)) return null;
   return { worldId, capMicroUsd: LEAN_WORLD_CAP_MICRO_USD, authorizationSha256: createHash("sha256").update(JSON.stringify(leanReleaseReceipt(gameId))).digest("hex") };

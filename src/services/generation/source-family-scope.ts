@@ -9,6 +9,7 @@ import { leanReleaseOf, LOCAL_PATCH_LEAN_RELEASE, leanReleaseAuditId } from './l
 import { dualVisualReviewVersion, DUAL_VISUAL_REVIEW_V3 } from './visual-review-release';
 import { identitySourceReleaseOf, IDENTITY_SOURCE_RELEASE, identitySourceAuditId } from './identity-source-release';
 import { env } from '../../lib/env';
+import { engineEnvironment } from '../../lib/engine-env';
 import { createHash } from 'node:crypto';
 import { pinKingdomGenerationRelease } from './kingdom-generation-release';
 
@@ -48,7 +49,7 @@ export async function detectiveSourceScopeOf(db:Reader,gameId:string){const row=
 /** Immutable choices authorized before the photo; world selection happens later. */
 export async function pinDetectiveSourceScope(tx:Prisma.TransactionClient,gameId:string,release:typeof DETECTIVES_OPERATIONAL_RELEASE|undefined,storageId:string){
   if(release===undefined)return false;const e=env();
-  demand(release===DETECTIVES_OPERATIONAL_RELEASE&&storageId==='db'&&e.APP_ENV==='qa'&&e.LOCAL_PATCH_PROMPT_RELEASE==='v19'&&e.LOCAL_PATCH_IDENTITY_SOURCE==='full-source-v1','qualified new-draft configuration required');
+  demand(release===DETECTIVES_OPERATIONAL_RELEASE&&storageId==='db'&&engineEnvironment()&&e.LOCAL_PATCH_PROMPT_RELEASE==='v19'&&e.LOCAL_PATCH_IDENTITY_SOURCE==='full-source-v1','qualified new-draft configuration required');
   const game=await tx.game.findUniqueOrThrow({where:{id:gameId},include:{childProfile:true}});
   demand(game.status==='DRAFT'&&game.styleVersion==='local-patch-world-v1'&&game.searchLevel==='detectives'&&!game.deletedAt&&!game.paidAt&&!game.readyAt&&!game.configJson&&!game.childProfile?.originalPhotoAssetId&&!game.childProfile?.identityAssetId&&!game.childProfile?.avatarAssetId,'scope is prospective before the photo');
   demand(!await tx.order.findFirst({where:{gameId}})&&!await tx.generationJob.findFirst({where:{gameId}})

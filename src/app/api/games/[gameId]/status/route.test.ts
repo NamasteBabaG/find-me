@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   game: vi.fn(), asset: vi.fn(), job: vi.fn(), user: vi.fn(), denied: vi.fn(), link: vi.fn(), proof: vi.fn(), hash: vi.fn(), wizard: vi.fn(), ledger: vi.fn(),
   revisionPending: vi.fn(), revisionHeld: vi.fn(), approved: vi.fn(), emergencyBudget: vi.fn(), newQaBudget: vi.fn(), leanBudget: vi.fn(), kingdomBudget: vi.fn(), completionBudget: vi.fn(), capacityBudget: vi.fn(), detectivesBudget: vi.fn(), admittedInterruptions: vi.fn(), extraPlan: vi.fn(),
-  token: null as string | null, admin: false,
+  token: null as string | null, admin: false, settings: { APP_ENV: "qa" } as Record<string, string>,
 }));
 vi.mock("@/services/generation/identity-source-revision-state", () => ({ identityRevisionPending: mocks.revisionPending, identityRevisionHeldOf: mocks.revisionHeld }));
 vi.mock("@/services/generation/local-patch-extra-attempt", async importOriginal => ({
@@ -43,7 +43,7 @@ vi.mock("@/services/generation/board-wizard-identity-gate", async importOriginal
   ...(await importOriginal<typeof import("@/services/generation/board-wizard-identity-gate")>()),
   identityApprovedForDisplay: mocks.approved,
 }));
-vi.mock("@/lib/env", () => ({ env: () => ({ APP_ENV: "qa" }) }));
+vi.mock("@/lib/env", () => ({ env: () => mocks.settings }));
 vi.mock("@/services/share-link.service", () => ({ ensurePlayerLink: mocks.link }));
 vi.mock("@/services/asset.service", () => ({ signedAssetUrl: () => "/synthetic-avatar" }));
 vi.mock("@/services/generation/pipeline", () => ({ RESUMABLE_STATUSES: ["PAID", "TARGETS_GENERATING", "QA_PENDING", "GENERATION_FAILED"] }));
@@ -64,7 +64,7 @@ const game = { id: "synthetic", ownerId: "owner", childProfileId: "child", style
   childProfile: { avatarAssetId: "avatar", identityAssetId: "identity", originalPhotoAssetId: "photo", ageYears: 8 } };
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.token = null; mocks.admin = false; mocks.revisionPending.mockResolvedValue(false); mocks.revisionHeld.mockResolvedValue(null);
+  mocks.token = null; mocks.admin = false; mocks.settings = { APP_ENV: "qa" }; mocks.revisionPending.mockResolvedValue(false); mocks.revisionHeld.mockResolvedValue(null);
   mocks.denied.mockResolvedValue(null); mocks.user.mockResolvedValue({ id: "owner", email: "owner@example.invalid" });
   mocks.game.mockResolvedValue({ ...game }); mocks.asset.mockResolvedValue({ status: "READY" });
   mocks.job.mockResolvedValue({ gameId: game.id, status: "DONE", stepsJson: "{}" });
@@ -147,6 +147,22 @@ describe("fixed-world creation status boundary", () => {
       qaCost: { spentCents: 15.08, reservedCents: 40, capCents: 400, held: true } });
     expect(mocks.ledger).toHaveBeenCalledExactlyOnceWith({ where: { worldId: "synthetic:board-wizard" } });
     expect(mocks.link).not.toHaveBeenCalled();
+  });
+  it("holds a launched production world on its ledger without showing the parent its dollars (engine-launch/v1)", async () => {
+    mocks.settings = { APP_ENV: "production", ENGINE_RELEASE: "launch-v1" };
+    mocks.game.mockResolvedValue({ ...game, status: "TARGETS_GENERATING", styleVersion: "local-patch-world-v1" });
+    mocks.job.mockResolvedValue({ gameId: game.id, status: "QUEUED", currentStep: "local-patch", stepsJson: "{}" });
+    mocks.ledger.mockResolvedValue({ snapshotJson: JSON.stringify(localBudget("unknown")) });
+    expect(await (await response()).json()).toMatchObject({ state: "held", pending: false, done: false, playUrl: null,
+      qaCost: null, qaCompletionAuthority: null });
+    expect(mocks.ledger).toHaveBeenCalledExactlyOnceWith({ where: { worldId: "synthetic:board-wizard" } });
+  });
+  it("reads no world ledger in a production that has not launched the engine", async () => {
+    mocks.settings = { APP_ENV: "production", ENGINE_RELEASE: "off" };
+    mocks.game.mockResolvedValue({ ...game, status: "TARGETS_GENERATING", styleVersion: "local-patch-world-v1" });
+    mocks.ledger.mockResolvedValue({ snapshotJson: JSON.stringify(localBudget("unknown")) });
+    expect(await (await response()).json()).toMatchObject({ qaCost: null });
+    expect(mocks.ledger).not.toHaveBeenCalled();
   });
   it.each([undefined, "pending"] as const)("counts all local-patch purchases once without parking an ordinary %s ledger", async pendingState => {
     mocks.game.mockResolvedValue({ ...game, status: "TARGETS_GENERATING", styleVersion: "local-patch-world-v1" });

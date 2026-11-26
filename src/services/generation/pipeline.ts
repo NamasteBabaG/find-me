@@ -3,6 +3,7 @@ import { DETECTIVES_SCENE_VERSION, isRefreshedCollectionVersion } from "../../do
 import { dailyGenerationSpend } from "./daily-generation-spend";
 import { newId } from "@/lib/ids";
 import { env, flag, spendGuard } from "@/lib/env";
+import { engineEnvironment } from "@/lib/engine-env";
 import { QA_WIZARD_MOCK_STYLE } from "@/domain/generation/qa-wizard-mock";
 import { isAgeBodyPromptRelease } from "./local-patch-prompt";
 import { spendAllowedFor, underDailyCeiling } from "@/domain/spend-policy";
@@ -102,7 +103,8 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
   const mockWizard = game.styleVersion === QA_WIZARD_MOCK_STYLE;
   if (mockWizard !== (env().QA_WIZARD_MOCK === "on") || (mockWizard && c.avatars.id !== "mock")) return;
   const localPatch = game.styleVersion === LOCAL_PATCH_STYLE;
-  if (localPatch && env().APP_ENV !== "qa") return;
+  // QA, or a production that launched the engine (engine-launch/v1). Anything else never paints a local-patch world.
+  if (localPatch && !engineEnvironment()) return;
   const localPatchStep = localPatch ? (await c.db.generationJob.findUnique({ where: { id: `job_${gameId}` }, select: { currentStep: true } }))?.currentStep : null;
   // A quality stop, or a v6 world closed at its ceiling, is never re-entered through the identity stage.
   if (localPatchStep === LOCAL_PATCH_QUALITY_FAILED || localPatchStep === LOCAL_PATCH_CEILING_CLOSED) return;

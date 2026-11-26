@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { env } from "../../lib/env";
+import { engineEnvironment } from "../../lib/engine-env";
 import { DETECTIVE_PROP_JOIN as contract } from "../../../content/detectives/prop-joins";
 import { JOURNEY_WINDOW_PROP_JOIN } from '../../../content/detectives/journey-window-release-v1';
 import { journeyWindowReleaseOf } from './journey-window-release';
@@ -32,7 +33,9 @@ const auditId=(gameId:string,attempt:number)=>"aud_prop_"+hash([gameId,contract.
 const wakeId=(gameId:string)=>"aud_prop_wake_"+hash([gameId,contract.hideId]);
 type Reader=Pick<Prisma.TransactionClient,"game"|"auditLog">;
 async function context(db:Reader,gameId:string,liveOnly=true){
- if(env().APP_ENV!=="qa")return null;
+ // The ordinary worker's free correction and its publication check (QA or the launched engine, engine-launch/v1).
+ // The cron's software wake for an old refusal (nextPropJoinRepair) stays QA's.
+ if(!engineEnvironment())return null;
  const authority=await singleLowReviewAuthorization(db,gameId);
  if(authority?.kind!=="from-birth"||authority.sceneVersion!==13)return null;
  const game=await db.game.findUnique({where:{id:gameId},include:{childProfile:true,scenes:true,orders:true}}),child=game?.childProfile;

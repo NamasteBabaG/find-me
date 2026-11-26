@@ -37,7 +37,7 @@ export async function preflightLocalPatchIdentity(c: Container, gameId: string, 
   identityArtCache?: IdentityArtCache, proof?: LocalPatchIdentityPreflightProof): Promise<LocalPatchIdentityPreflightProof> {
   const game = await c.db.game.findUniqueOrThrow({ where: { id: gameId }, include: { scenes: true } });
   demand(game.styleVersion === LOCAL_PATCH_STYLE && game.ownerId && !game.deletedAt, "A live owned local-patch game is required");
-  await assertGenerationSpendAllowed(c, game.ownerId);
+  await assertGenerationSpendAllowed(c, game.ownerId, gameId);
   demand(c.avatars.id === "openai" && c.avatars.createCharacter, "The board-matched character provider is required; no avatar fallback");
   demand(game.packageTier === "ONE_WORLD" && game.scenes.length === WORLD_LOCAL_PATCH_HIDES.length
     && new Set(game.scenes.map(scene => scene.sceneSlug)).size === WORLD_LOCAL_PATCH_HIDES.length, "Exactly the supported nine-board world is required");

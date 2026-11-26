@@ -18,9 +18,9 @@ import { resumeIdentityReasonHold } from "../identity-reason-recovery";
 import { tickGeneration } from "../queue";
 import { runGenerationPipeline } from "../pipeline";
 
-const fake = vi.hoisted(() => ({ appEnv: "qa", enabled: "on", pin: true,
+const fake = vi.hoisted(() => ({ appEnv: "qa", launch: "off", enabled: "on", pin: true,
   beforePin: undefined as undefined | (() => Promise<void>) }));
-vi.mock("../../../lib/env", () => ({ env: () => ({ APP_ENV: fake.appEnv, GENERATION_ENABLED: fake.enabled }) }));
+vi.mock("../../../lib/env", () => ({ env: () => ({ APP_ENV: fake.appEnv, ENGINE_RELEASE: fake.launch, GENERATION_ENABLED: fake.enabled }) }));
 // Existing source-family suites qualify the full immutable pin. These tests
 // isolate the new receipt/transaction boundary, using real SQLite and blobs.
 vi.mock("../source-placement-release", () => ({ sourcePlacementReleaseOf: async () => {
@@ -47,7 +47,7 @@ beforeAll(async () => {
   png = await sharp({ create: { width: 32, height: 32, channels: 4, background: "#587e94" } }).png().toBuffer();
 });
 beforeEach(() => {
-  fake.appEnv = "qa"; fake.enabled = "on"; fake.pin = true; fake.beforePin = undefined;
+  fake.appEnv = "qa"; fake.launch = "off"; fake.enabled = "on"; fake.pin = true; fake.beforePin = undefined;
   vi.stubGlobal("fetch", vi.fn(async () => { throw Error("Unexpected provider HTTP in synthetic regression"); }));
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -231,6 +231,27 @@ describe("identity explanation length and retained-response recovery", () => {
       expect(await resumeIdentityReasonHold(f.c, f.id)).toBeNull();
       expect((await db.game.findUniqueOrThrow({ where: { id: f.id } })).status).toBe("MANUAL_REVIEW");
     }
+  });
+  it("wakes launched production from the same retained receipt only with an owned real payment", async () => {
+    const f = await fixture();
+    const worldId = boardWizardWorldId(f.id);
+    const ledger = await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId } });
+    fake.appEnv = "production";
+    fake.launch = "launch-v1";
+    expect(await resumeIdentityReasonHold(f.c, f.id)).toBeNull();
+    const order = await db.order.create({ data: { id: f.id + "-order", gameId: f.id, userId: f.id + "-owner",
+      provider: "mock", providerPaymentId: "synthetic-sale", packageTier: "ONE_WORLD",
+      amountAgorot: 3900, currency: "ILS", paymentStatus: "PAID", paidAt: new Date() } });
+    expect(await resumeIdentityReasonHold(f.c, f.id)).toBeNull();
+    await db.order.update({ where: { id: order.id }, data: { provider: "synthetic-hosted" } });
+    fake.beforePin = async () => { await db.order.update({ where: { id: order.id }, data: { refundedAt: new Date() } }); };
+    expect(await resumeIdentityReasonHold(f.c, f.id)).toBeNull();
+    await db.order.update({ where: { id: order.id }, data: { refundedAt: null } });
+    expect(await resumeIdentityReasonHold(f.c, f.id)).toBe(f.id);
+    expect(await resumeIdentityReasonHold(f.c, f.id)).toBeNull();
+    expect(await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId } })).toEqual(ledger);
+    expect(f.call).toHaveBeenCalledTimes(1);
+    expect(fetch).not.toHaveBeenCalled();
   });
   it("refuses missing ownership, unpaid games, a stopped generator and production", async () => {
     const unpaid = await fixture();

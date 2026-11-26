@@ -3,6 +3,7 @@ import { isDeepStrictEqual as same } from 'node:util';
 import sharp from 'sharp';
 import type { Container } from '../container';
 import { env } from '../../lib/env';
+import { engineEnvironment } from '../../lib/engine-env';
 import { DbStorage } from '../../infra/storage/db';
 import { PrismaWorldBudgetStore } from '../../infra/db/prisma-world-budget-store';
 import { RETAINED_WINDOW_MANIFEST_SHA256, retainedWindowAuthorityFor, RETAINED_WINDOW_NEIGHBOR_ALTERNATE,
@@ -126,7 +127,9 @@ export async function restoreRetainedWindow(c: Container, gameId: string, hideId
     : kingdomTail ? tailAuditId : neighborAlternate ? alternateAuditId : rowAuditId;
   const manifest = prospective ? prospective.manifestSha256
     : kingdomTail ? RETAINED_KINGDOM_TAIL_MANIFEST_SHA256 : RETAINED_WINDOW_MANIFEST_SHA256;
-  if (env().APP_ENV !== 'qa' || c.storage.id !== 'db' || !freeWindowHide(hideId)) return refuse('qa-scope-or-intrinsic-placement');
+  // A prospective window is the ordinary worker's own free recovery, pinned by the Kingdom release (QA or the
+  // launched engine, engine-launch/v1). Every operator restore (no `prospective`) stays QA's.
+  if ((prospective ? !engineEnvironment() : env().APP_ENV !== 'qa') || c.storage.id !== 'db' || !freeWindowHide(hideId)) return refuse('qa-scope-or-intrinsic-placement');
   return c.db.$transaction(async tx => {
     await fenceLocalPatchImages(tx, gameId);
     await prospective?.fence(tx);

@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { env } from "../../lib/env";
+import { engineEnvironment } from "../../lib/engine-env";
 
 /** Prospective source contract. Never inferred from a flag for an existing paid identity. */
 export const IDENTITY_SOURCE_RELEASE = "full-source-identity/v1" as const;
@@ -13,7 +14,7 @@ export const identitySourceReceipt = (gameId: string) => ({ version: IDENTITY_SO
 /** Called inside fresh-draft creation, never by an identity retry or an operator release. */
 export async function pinIdentitySourceRelease(tx: Prisma.TransactionClient, gameId: string) {
   if (env().LOCAL_PATCH_IDENTITY_SOURCE !== "full-source-v1") return;
-  if (env().APP_ENV !== "qa") throw Error("Full-source identity enrollment is QA only");
+  if (!engineEnvironment()) throw Error("Full-source identity enrollment is QA only (or the launched engine)");
   const game = await tx.game.findUniqueOrThrow({ where: { id: gameId } });
   if (game.status !== "DRAFT" || game.styleVersion !== "local-patch-world-v1" || game.deletedAt || game.readyAt || game.configJson || game.paidAt
     || await tx.order.findFirst({ where: { gameId } }) || await tx.generationJob.findFirst({ where: { gameId } }))

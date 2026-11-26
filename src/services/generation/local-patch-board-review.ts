@@ -449,7 +449,7 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
   if (!options.decideRetained && !options.replayOnly) {
     demand(dual ? c.visualReview : deps.judge || deps.apiKey?.trim(), "Configured visual review providers are required");
     // Unlike a replay, a new dispatch must consult the current kill switch/owner.
-    await assertGenerationSpendAllowed(c, game.ownerId);
+    await assertGenerationSpendAllowed(c, game.ownerId, game.id);
   }
   await c.db.$transaction(async tx => { await fenceLocalPatchImages(tx, game.id); await deps.fence(tx); });
   if (!dual && (recovering || request.reviewScope === "ready-only/v1")) await inventorySelfRepairRequest(c, game.id, requestKey, deps.fence);

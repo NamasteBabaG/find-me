@@ -273,7 +273,7 @@ describe("explicit QA adoption of a paid canonical identity whose photo was priv
     await expect(createCanonicalIdentityReuse({ ...f.c, adminEmails: [] }, f.input, f.actor)).rejects.toThrow("authorized");
     state.appEnv = "production";
     try { await expect(createCanonicalIdentityReuse(f.c, f.input, f.actor)).rejects.toThrow("QA"); } finally { state.appEnv = "qa"; }
-    await expect(createCanonicalIdentityReuse({ ...f.c, payment: { ...f.c.payment, id: "payme", createCheckout: f.payment.createCheckout.bind(f.payment), parseWebhook: f.payment.parseWebhook.bind(f.payment), refund: f.payment.refund.bind(f.payment) } }, f.input, f.actor)).rejects.toThrow("sandbox");
+    await expect(createCanonicalIdentityReuse({ ...f.c, payment: { ...f.c.payment, id: "synthetic-hosted", createCheckout: f.payment.createCheckout.bind(f.payment), parseWebhook: f.payment.parseWebhook.bind(f.payment), refund: f.payment.refund.bind(f.payment) } }, f.input, f.actor)).rejects.toThrow("sandbox");
     expect(await db.game.count()).toBe(count);
   });
 

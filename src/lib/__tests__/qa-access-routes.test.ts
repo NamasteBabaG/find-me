@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQaSession, qaAccessConfig } from "../qa-access";
+import { NextRequest } from "next/server";
+import { middleware } from "@/middleware";
 import { POST as login } from "@/app/qa-access/login/route";
 import { GET as gateStatus } from "@/app/api/qa-access/status/route";
+import { POST as paymentWebhook } from "@/app/api/webhooks/payment/route";
 import { qaAccessDenied, requireQaAccess } from "../server/qa-access";
 
 const mocks = vi.hoisted(() => ({ cookie: undefined as string | undefined, container: vi.fn(() => { throw new Error("A locked request reached the container"); }) }));
@@ -25,6 +28,15 @@ let ip = 0;
 function form(value: string, next = "/create", caller = String(++ip)) {
   return new Request(`${origin}/qa-access/login`, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": caller }, body: new URLSearchParams({ password: value, next }) });
 }
+
+it("requires QA access at both layers for payment notifications", async () => {
+  const notification = new NextRequest(origin + "/api/webhooks/payment", { method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded; charset=utf-8" }, body: "event=synthetic" });
+  expect((await middleware(notification)).status).toBe(401);
+  expect((await paymentWebhook(notification)).status).toBe(401);
+  expect((await middleware(new NextRequest(origin + "/api/webhooks/payment"))).status).toBe(401);
+  expect(mocks.container).not.toHaveBeenCalled();
+});
 
 describe("the QA login route", () => {
   it("reports stale access without redirecting, then recovers through normal login only", async () => {

@@ -46,7 +46,7 @@ describe("the zero-cost QA wizard", () => {
   });
 
   it.each([
-    { APP_ENV: "production" }, { GENERATION_PROVIDER: "openai" }, { PAYMENT_PROVIDER: "payme" },
+    { APP_ENV: "production" }, { GENERATION_PROVIDER: "openai" },
     { EMAIL_PROVIDER: "resend" }, { STORAGE_PROVIDER: "local" }, { QA_DELIVER_WITH_PROBLEMS: "true" },
     { DATABASE_URL: "postgresql://qa@db.example.invalid/findme?schema=public" },
     { DATABASE_URL: "file:./qa.db" },
@@ -65,16 +65,6 @@ describe("the live shop", () => {
   it("names the way out, so nobody has to guess which variable to set", async () => {
     const read = await envWith({ GENERATION_PROVIDER: "openai", PAYMENT_PROVIDER: "mock", EMAIL_PROVIDER: "resend", RESEND_API_KEY: "x" });
     expect(read).toThrow(/APP_ENV=qa/);
-  });
-
-  it("refuses to boot when a paid-for game could never be delivered", async () => {
-    const read = await envWith({ GENERATION_PROVIDER: "openai", PAYMENT_PROVIDER: "payme", EMAIL_PROVIDER: "console" });
-    expect(read).toThrow(/never delivered/);
-  });
-
-  it("requires actual payment qualification beyond provider-shaped configuration", async () => {
-    const read = await envWith({ GENERATION_PROVIDER: "openai", PAYMENT_PROVIDER: "payme", EMAIL_PROVIDER: "resend", RESEND_API_KEY: "x" });
-    expect(read).toThrow(/not qualified/);
   });
 
   it("allows the honest demo: mock generation, mock payment, no money either way", async () => {
@@ -123,12 +113,7 @@ describe("production prelaunch purchasing", () => {
 
   it("refuses to enable simulated purchases in production", async () => {
     const read = await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock", PURCHASING_ENABLED: "on" });
-    expect(read).toThrow(/PURCHASING_ENABLED=on requires PAYMENT_PROVIDER=payme/);
-  });
-
-  it("requires payment qualification in addition to an explicit launch choice", async () => {
-    const read = await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "payme", PURCHASING_ENABLED: "on" });
-    expect(read).toThrow(/not qualified/);
+    expect(read).toThrow(/PURCHASING_ENABLED=on requires a qualified real payment provider/);
   });
 
   it.each(["qa", "development"])("preserves the %s creation flow with the production gate off", async appEnv => {
@@ -136,6 +121,55 @@ describe("production prelaunch purchasing", () => {
     read();
     const { purchasingEnabled } = await import("../purchasing");
     expect(purchasingEnabled()).toBe(true);
+  });
+});
+
+describe("the engine launch (engine-launch/v1)", () => {
+  /** QA's qualified engine on a real shop, with synthetic credentials and a synthetic database. */
+  const launch = {
+    APP_ENV: "production", ENGINE_RELEASE: "launch-v1",
+    LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3",
+    LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_PAINTER: "sunburst-v1", LOCAL_PATCH_QUALITY_CHANNEL: "sync",
+    KINGDOM_GENERATION_RELEASE: "v7", SEARCH_LEVEL_CHOICE: "on",
+    GENERATION_PROVIDER: "openai", GENERATION_MODEL: "gpt-image-2", GENERATION_QUALITY: "medium", GENERATION_ENABLED: "on",
+    OPENAI_API_KEY: "synthetic-not-a-key", ANTHROPIC_API_KEY: "synthetic-not-a-key",
+    PAYMENT_PROVIDER: "mock", EMAIL_PROVIDER: "resend", RESEND_API_KEY: "synthetic-not-a-key",
+    STORAGE_PROVIDER: "db", DATABASE_URL: "postgresql://synthetic@db.example.invalid/findme", CRON_SECRET: "synthetic-cron",
+    GENERATION_DAILY_CENTS: "2000", ADMIN_EMAILS: "ops@example.invalid",
+  };
+
+  it.each(["qa", "development"])("is refused on %s, where it would mean nothing", async appEnv => {
+    const read = await envWith({ APP_ENV: appEnv, GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock", ENGINE_RELEASE: "launch-v1" });
+    expect(read).toThrow(/ENGINE_RELEASE=launch-v1 is for production only/);
+  });
+
+  it("names every gap of a production that is not in QA's configuration, and never a value", async () => {
+    const read = await envWith({ APP_ENV: "production", ENGINE_RELEASE: "launch-v1", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock",
+      DATABASE_URL: "file:./synthetic-secret-path.db" });
+    expect(read).toThrow(/ENGINE_RELEASE=launch-v1 is missing: .*LOCAL_PATCH_PROMPT_RELEASE=v19.*PAYMENT_PROVIDER \(a real provider\).*GENERATION_DAILY_CENTS>0/);
+    expect(read).not.toThrow(/synthetic-secret-path/);
+  });
+
+  it("names a missing cron secret alongside the unavailable payment provider", async () => {
+    const read = await envWith({ ...launch, CRON_SECRET: "" });
+    expect(read).toThrow(/is missing: PAYMENT_PROVIDER \(a real provider\), CRON_SECRET\. /);
+  });
+
+  it("refuses a Kingdom release that is not a $6 stop-and-hold one", async () => {
+    expect(await envWith({ ...launch, KINGDOM_GENERATION_RELEASE: "v6" })).toThrow(/KINGDOM_GENERATION_RELEASE=v7\|v8/);
+  });
+
+  it("still cannot boot until the payment provider itself is qualified", async () => {
+    expect(await envWith(launch)).toThrow(/is missing: PAYMENT_PROVIDER \(a real provider\)\. /);
+  });
+
+  it("keeps a production without the switch exactly as before: Kingdom v7 still needs QA", async () => {
+    const read = await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock", KINGDOM_GENERATION_RELEASE: "v7" });
+    expect(read).toThrow(/requires the regular QA Wizard/);
+  });
+
+  it("is off by default", async () => {
+    expect((await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock" }))().ENGINE_RELEASE).toBe("off");
   });
 });
 
@@ -253,7 +287,7 @@ describe("the QA password gate and the application it guards", () => {
   });
 
   it("is still off when APP_ENV is genuinely something else", async () => {
-    const { qaAccessConfig } = await both({ APP_ENV: "production", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "payme" });
+    const { qaAccessConfig } = await both({ APP_ENV: "production", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock" });
     expect(qaAccessConfig().enabled).toBe(false);
   });
 

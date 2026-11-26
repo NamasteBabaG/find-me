@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { assertPaymentActivationQualified } from "@/domain/payment-readiness";
+import type { SpendGuard } from "@/domain/spend-policy";
 import { envValue, normaliseEnvValue } from "./env-value";
 import { QA_WIZARD_MOCK_SCHEMA } from "@/domain/generation/qa-wizard-mock";
+import { ENGINE_LAUNCH_RELEASE, launchEngineGaps } from "@/domain/generation/engine-release";
 
 /**
  * Server-side environment, validated once. Everything defaults to a mock
@@ -25,9 +27,13 @@ const EnvSchema = z.object({
   APP_URL: z.string().url().prefault("http://localhost:3000"),
   SESSION_SECRET: z.string().min(16).prefault(DEV_SESSION_SECRET),
 
-  PAYMENT_PROVIDER: z.enum(["mock", "payme"]).prefault("mock"),
+  PAYMENT_PROVIDER: z.literal("mock").prefault("mock"),
   /** Production creation and checkout stay closed until explicitly launched. QA/dev retain their existing flow. */
   PURCHASING_ENABLED: z.enum(["on", "off"]).prefault("off"),
+  /** engine-launch/v1: lets a paid PRODUCTION order be painted by the engine QA runs, only in QA's qualified
+   * configuration (src/domain/generation/engine-release.ts). Refused anywhere but production; QA ignores it.
+   * Independent of PURCHASING_ENABLED: closing purchases stops new drafts while paid worlds finish. */
+  ENGINE_RELEASE: z.enum(["off", "launch-v1"]).prefault("off"),
   GENERATION_PROVIDER: z.enum(["mock", "replicate", "openai"]).prefault("mock"),
   QA_WIZARD_MOCK: z.enum(["on", "off"]).prefault("off"),
   /** Blocks new protected work in instances that loaded "off". Does not cancel
@@ -86,12 +92,6 @@ const EnvSchema = z.object({
   FEATURE_BONUS_CHARACTER: z.enum(["true", "false"]).prefault("false"),
   STORAGE_LOCAL_DIR: z.string().prefault("storage"),
 
-  PAYME_SELLER_ID: z.string().optional(),
-  /** PayMe's sandbox and live are separate accounts with separate keys; nothing defaults to live. */
-  PAYME_ENVIRONMENT: z.enum(["sandbox", "live"]).optional(),
-  /** Unused by the seller adapter: a non-partner seller cannot verify callback signatures, so every callback is
-   * confirmed with get-sales instead. Kept so an existing deployment's variable stays valid. */
-  PAYME_WEBHOOK_SECRET: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
@@ -206,7 +206,29 @@ export function env(): Env {
   // cannot tell a staging box from the real thing.
   const appEnv = parsed.data.APP_ENV ?? (parsed.data.NODE_ENV === "production" ? "production" : "development");
   const settings = parsed.data;
-  if (settings.KINGDOM_GENERATION_RELEASE !== "v1" && (appEnv !== "qa" || settings.QA_WIZARD_MOCK === "on")) {
+  // engine-launch/v1. A launch anywhere but production is a mistake, not a no-op; a production launch with any
+  // gap does not boot, and the error names the gaps (never their values).
+  if (settings.ENGINE_RELEASE !== "off" && appEnv !== "production") {
+    throw new Error(`ENGINE_RELEASE=${settings.ENGINE_RELEASE} is for production only; QA runs its engine without it. Unset it here.`);
+  }
+  const launched = appEnv === "production" && settings.ENGINE_RELEASE === ENGINE_LAUNCH_RELEASE;
+  if (launched) {
+    const gaps = launchEngineGaps({ appEnv, engineRelease: settings.ENGINE_RELEASE,
+      promptRelease: settings.LOCAL_PATCH_PROMPT_RELEASE, identitySource: settings.LOCAL_PATCH_IDENTITY_SOURCE,
+      visualReview: settings.LOCAL_PATCH_VISUAL_REVIEW, lean: settings.LOCAL_PATCH_LEAN, painter: settings.LOCAL_PATCH_PAINTER,
+      qualityChannel: settings.LOCAL_PATCH_QUALITY_CHANNEL, kingdomRelease: settings.KINGDOM_GENERATION_RELEASE,
+      kingdomFourDollarGameId: settings.KINGDOM_QA_FOUR_DOLLAR_GAME_ID, searchLevelChoice: settings.SEARCH_LEVEL_CHOICE,
+      generationProvider: settings.GENERATION_PROVIDER, generationModel: settings.GENERATION_MODEL,
+      generationQuality: settings.GENERATION_QUALITY, generationEnabled: settings.GENERATION_ENABLED,
+      openAiKey: !!settings.OPENAI_API_KEY?.trim(), anthropicKey: !!settings.ANTHROPIC_API_KEY?.trim(),
+      paymentProvider: settings.PAYMENT_PROVIDER, emailProvider: settings.EMAIL_PROVIDER, resendKey: !!settings.RESEND_API_KEY?.trim(),
+      storageProvider: settings.STORAGE_PROVIDER, databaseUrl: settings.DATABASE_URL, cronSecret: !!settings.CRON_SECRET?.trim(),
+      dailyCents: settings.GENERATION_DAILY_CENTS, adminEmails: settings.ADMIN_EMAILS, qaWizardMock: settings.QA_WIZARD_MOCK,
+      qaDeliverWithProblems: settings.QA_DELIVER_WITH_PROBLEMS, qaBoardConditionedWizard: process.env.QA_BOARD_CONDITIONED_WIZARD === "true" });
+    if (gaps.length) throw new Error(`ENGINE_RELEASE=${ENGINE_LAUNCH_RELEASE} is missing: ${gaps.join(", ")}. Fix these or set ENGINE_RELEASE=off.`);
+  }
+  // A launched production runs the $6 stop-and-hold Kingdom releases (the gaps above allow v7 or v8 only).
+  if (settings.KINGDOM_GENERATION_RELEASE !== "v1" && !launched && (appEnv !== "qa" || settings.QA_WIZARD_MOCK === "on")) {
     throw new Error("The selected KINGDOM_GENERATION_RELEASE requires the regular QA Wizard.");
   }
   if (settings.KINGDOM_QA_FOUR_DOLLAR_GAME_ID && (appEnv !== "qa" || settings.QA_WIZARD_MOCK === "on"
@@ -232,12 +254,12 @@ export function env(): Env {
       settings.DATABASE_URL = database.toString();
     }
   }
-  if (appEnv === "production" && parsed.data.PURCHASING_ENABLED === "on" && parsed.data.PAYMENT_PROVIDER !== "payme") {
-    throw new Error("PURCHASING_ENABLED=on requires PAYMENT_PROVIDER=payme in production — simulated purchases must remain closed.");
+  if (appEnv === "production" && settings.PURCHASING_ENABLED === "on" && settings.PAYMENT_PROVIDER === "mock") {
+    throw new Error("PURCHASING_ENABLED=on requires a qualified real payment provider in production.");
   }
-  if (appEnv === "production" && parsed.data.GENERATION_PROVIDER !== "mock" && parsed.data.PAYMENT_PROVIDER !== "payme") {
+  if (appEnv === "production" && settings.GENERATION_PROVIDER !== "mock" && settings.PAYMENT_PROVIDER === "mock") {
     throw new Error(
-      `GENERATION_PROVIDER is "${parsed.data.GENERATION_PROVIDER}" while PAYMENT_PROVIDER is "${parsed.data.PAYMENT_PROVIDER}": every game would cost real money and collect none. Set PAYMENT_PROVIDER=payme, or GENERATION_PROVIDER=mock - or, if this deployment is a staging box, set APP_ENV=qa.`,
+      `GENERATION_PROVIDER is "${settings.GENERATION_PROVIDER}" while PAYMENT_PROVIDER is "mock": every game would cost real money and collect none. Set GENERATION_PROVIDER=mock or, for staging, APP_ENV=qa.`,
     );
   }
   // The same problem one step later: the render is paid for, the parent is
@@ -253,8 +275,10 @@ export function env(): Env {
   if (appEnv === "qa" && parsed.data.GENERATION_PROVIDER !== "mock" && !parsed.data.QA_TESTER_EMAILS.trim()) {
     throw new Error("QA_TESTER_EMAILS is empty while GENERATION_PROVIDER is real: anyone with the URL could put renders on the project's account. List the testers, or set GENERATION_PROVIDER=mock.");
   }
-  assertPaymentActivationQualified({ appEnv, provider: parsed.data.PAYMENT_PROVIDER,
-    purchasingEnabled: parsed.data.PURCHASING_ENABLED === "on", realGeneration: parsed.data.GENERATION_PROVIDER !== "mock" });
+  assertPaymentActivationQualified({
+    appEnv, provider: settings.PAYMENT_PROVIDER,
+    purchasingEnabled: settings.PURCHASING_ENABLED === "on", realGeneration: settings.GENERATION_PROVIDER !== "mock",
+  });
   cached = { ...parsed.data, APP_ENV: appEnv };
   return cached;
 }
@@ -269,7 +293,7 @@ export function isLiveShop(): boolean {
 }
 
 /** The spend policy, from the environment. */
-export function spendGuard(): { appEnv: "development" | "qa" | "production"; realGeneration: boolean; testers: string[] } {
+export function spendGuard(): SpendGuard {
   const e = env();
   return {
     // env() always fills APP_ENV in; the schema's optional is for parsing only.

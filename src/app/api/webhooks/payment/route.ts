@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export async function POST(req: Request) {
   const denied = await qaAccessDenied(req);
   if (denied) return denied;
-  // The signature check is the real gate; this just makes a flood cheap to refuse.
+  // The provider verifies payment. Rate limits protect the verification path.
   const limited = rateLimit(callerKey(req, "webhook"), LIMITS.webhook.limit, LIMITS.webhook.windowMs);
   if (!limited.ok) return tooManyRequests(limited);
   const rawBody = await req.text();

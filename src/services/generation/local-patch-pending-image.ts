@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import type { Container } from "../container";
-import { env } from "../../lib/env";
+import { engineEnvironment } from "../../lib/engine-env";
 import { abandonedImageProofSchema, pendingImageObservationSchema, pendingImageLeaseExpired,
   PENDING_IMAGE_LEASE_VERSION } from "../../domain/generation/pending-image-lease";
 import { interruptedLocalPatchImageRequest } from "../../domain/scene/local-patch-image-request";
@@ -52,7 +52,7 @@ export async function abandonedLocalPatchImageProof(c: Pick<Container, "db">, ga
  * then decides its replacement. Older worlds keep exactly the checks below. */
 export async function reconcilePendingLocalPatchImages(c: Container, gameId: string, claim: number,
   fence: (tx: Prisma.TransactionClient) => Promise<void>): Promise<number> {
-  if (env().APP_ENV !== "qa" || c.storage.id !== "db") return 0;
+  if (!engineEnvironment() || c.storage.id !== "db") return 0;
   const authority = await singleLowReviewAuthorization(c.db, gameId);
   if (authority?.kind !== "from-birth") return 0;
   const game = await c.db.game.findUnique({ where: { id: gameId }, include: { scenes: true, orders: true } });

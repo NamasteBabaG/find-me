@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { env } from "../../lib/env";
+import { engineLaunched } from "../../lib/engine-env";
 import { IDENTITY_SOURCE_RELEASE, identitySourceReleaseOf } from "./identity-source-release";
 import { storedSearchLevel } from "../../domain/search-level";
 import { detectivesOperationalQualified } from "../../domain/generation/detectives-operational-policy";
@@ -31,7 +32,7 @@ export async function pinExplorersOperationalPolicy(tx: Prisma.TransactionClient
   if (release === undefined) return;
   demand(release === EXPLORERS_OPERATIONAL_RELEASE && storageId === "db", "Unsupported release or storage");
   const e = env();
-  demand(detectivesOperationalQualified({ appEnv: e.APP_ENV, promptRelease: e.LOCAL_PATCH_PROMPT_RELEASE,
+  demand(detectivesOperationalQualified({ appEnv: e.APP_ENV, launch: engineLaunched(), promptRelease: e.LOCAL_PATCH_PROMPT_RELEASE,
     identitySource: e.LOCAL_PATCH_IDENTITY_SOURCE, reviewRelease: await dualVisualReviewVersion(tx, gameId) ?? undefined,
     leanRelease: await leanReleaseOf(tx, gameId) ?? undefined }), "Only the qualified QA configuration can select this release");
   const game = await tx.game.findUniqueOrThrow({ where: { id: gameId }, include: { childProfile: true } });

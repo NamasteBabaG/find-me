@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { NEW_QA_WORLD_BUDGET_POLICY, NEW_QA_WORLD_CAP_MICRO_USD, newQaWorldBudgetEnabled } from "@/domain/generation/qa-world-budget-policy";
 import { getContainer } from "@/services/container";
 import { env } from "@/lib/env";
+import { engineLaunched } from "@/lib/engine-env";
 import { BOARD_JUDGE_VERSION } from "@/infra/generation/board-verdict";
 import { deliverWithProblemsOf } from "@/services/container";
 import { visualReviewPolicy } from "@/domain/generation/visual-review-policy";
@@ -73,6 +74,9 @@ export async function GET(req: Request) {
     db,
     host: await hostCheck(),
     appEnv: e.APP_ENV,
+    // engine-launch/v1: whether this production paints paid worlds. A launch with any gap does not boot at all
+    // (env.ts), so "launched" here means qualified. The engine's details stay on QA's gated health only.
+    engine: { release: e.ENGINE_RELEASE, launched: engineLaunched() },
     ...(e.QA_WIZARD_MOCK === "on" ? { wizard: { mode: "mock", providerCharges: false } } : {}),
     providers: { storage: e.STORAGE_PROVIDER, generation: e.GENERATION_PROVIDER, payment: e.PAYMENT_PROVIDER, email: e.EMAIL_PROVIDER, generationEnabled: e.GENERATION_ENABLED === "on" },
     patchQuality: e.GENERATION_PATCH_QUALITY ?? e.GENERATION_QUALITY,

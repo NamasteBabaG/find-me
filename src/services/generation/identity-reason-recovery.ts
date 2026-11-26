@@ -4,6 +4,8 @@ import { CasWorldBudgetRepository } from "../../infra/db/world-budget-repository
 import { boardWizardBudget } from "./board-wizard-budget";
 import type { Container } from "../container";
 import { env } from "../../lib/env";
+import { engineEnvironment } from "../../lib/engine-env";
+import { paidOrderPermitsSpend } from "../../domain/spend-policy";
 import { DETECTIVES_SCENE_VERSION } from "../../domain/scene/local-patch-versions";
 import { DETECTIVE_IDENTITY_STYLE_CATALOG_SHA256 } from "../../../content/detectives/identity-style-release";
 import { boardConditioningHash as hash } from "./board-conditioned-source";
@@ -23,7 +25,8 @@ function demand(ok: unknown): asserts ok { if (!ok) throw Error("IDENTITY_REASON
  * All seven original checks, owned pixels, the real bill and the unchanged
  * hold must agree. Historical worlds and every other hold remain untouched. */
 export async function resumeIdentityReasonHold(c: Container, requestedGameId: string | null): Promise<string | null> {
-  if (env().APP_ENV !== "qa" || env().GENERATION_ENABLED === "off" || c.storage?.id !== "db") return null;
+  if (!engineEnvironment() || env().GENERATION_ENABLED === "off" || c.storage?.id !== "db") return null;
+  const production = env().APP_ENV === "production";
   const candidates = await c.db.game.findMany({ where: {
     ...(requestedGameId ? { id: requestedGameId } : {}), status: "MANUAL_REVIEW", lastError: HOLD,
     styleVersion: STYLE, searchLevel: "detectives", deletedAt: null, configJson: null, readyAt: null, paidAt: { not: null },
@@ -57,6 +60,11 @@ export async function resumeIdentityReasonHold(c: Container, requestedGameId: st
       if (audit.capMicroUsd !== (await worldCeilingMicroUsdOf(c.db, game.id) ?? 4_000_000) || audit.held || audit.pendingRequestKeys.length || audit.unknownRequestKeys.length) continue;
       const restored = await c.db.$transaction(async tx => {
         // Game -> Job -> Child, the same order used by deletion and identity claims.
+        if (production) {
+          const orders = await tx.order.findMany({ where: { gameId: game.id },
+            select: { userId: true, provider: true, providerPaymentId: true, paymentStatus: true, paidAt: true, refundedAt: true } });
+          if (!paidOrderPermitsSpend(game.ownerId, orders)) return null;
+        }
         const fencedGame = await tx.game.updateMany({ where: { id: game.id, ownerId: game.ownerId,
           childProfileId: child.id, status: game.status, lastError: HOLD, styleVersion: STYLE,
           updatedAt: game.updatedAt, deletedAt: null, configJson: null, readyAt: null, paidAt: game.paidAt },
@@ -99,7 +107,7 @@ export async function resumeIdentityReasonHold(c: Container, requestedGameId: st
             providerCallsAdded: 0, attemptsReset: false, capMicroUsd: audit.capMicroUsd }) } });
         return game.id;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
-      return restored;
+      if (restored) return restored;
     } catch {
       // A changed/deleted source, bill, hold or concurrent winner stays closed.
       // No exception text or private provider output is logged or retried here.

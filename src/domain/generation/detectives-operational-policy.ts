@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SINGLE_VISUAL_REVIEW_VERSION } from './single-visual-review';
+import { engineReleaseQualified } from './engine-release';
 export const DETECTIVES_OPERATIONAL_RELEASE = 'detectives-operational/v1' as const;
 export const SOURCE_BODY_BIRTH_VERSION = 'source-body-from-birth/v1' as const;
 export type DetectivesOperationalRelease = typeof DETECTIVES_OPERATIONAL_RELEASE;
@@ -17,10 +18,12 @@ export function sourceBodyBirthMarker(row: {
 catch {
     return null;
 } }
+/** `launch`: a production that launched the engine (engine-release.ts). Without it, QA only. */
 export function detectivesOperationalQualified(v: {
     appEnv?: string;
+    launch?: boolean;
     promptRelease?: string;
     identitySource?: string;
     reviewRelease?: string;
     leanRelease?: string;
-}) { return v.appEnv === 'qa' && v.promptRelease === 'v19' && v.identitySource === 'full-source-v1' && v.reviewRelease === 'local-patch-dual-high/v3' && v.leanRelease === 'local-patch-lean/v1'; }
+}) { return engineReleaseQualified({ appEnv: v.appEnv, launch: v.launch }) && v.promptRelease === 'v19' && v.identitySource === 'full-source-v1' && v.reviewRelease === 'local-patch-dual-high/v3' && v.leanRelease === 'local-patch-lean/v1'; }

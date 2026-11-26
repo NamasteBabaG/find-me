@@ -42,8 +42,6 @@ export const normaliseEnvValue = (value: string) => value.replace(/^﻿/, "").tr
 export const OPAQUE_ENV_KEYS: ReadonlySet<string> = new Set([
   "SESSION_SECRET",
   "CRON_SECRET",
-  "PAYME_WEBHOOK_SECRET",
-  "PAYME_SELLER_ID",
   "OPENAI_API_KEY",
   "ANTHROPIC_API_KEY",
   "RESEND_API_KEY",
@@ -52,7 +50,7 @@ export const OPAQUE_ENV_KEYS: ReadonlySet<string> = new Set([
 /** Settings read as they were meant. Everything the schema knows that is not a credential. */
 export const TYPED_ENV_KEYS: readonly string[] = [
   "NODE_ENV", "APP_ENV", "DATABASE_URL", "APP_URL",
-  "PAYMENT_PROVIDER", "PAYME_ENVIRONMENT", "PURCHASING_ENABLED", "GENERATION_PROVIDER", "GENERATION_ENABLED", "QA_WIZARD_MOCK",
+  "PAYMENT_PROVIDER", "PURCHASING_ENABLED", "ENGINE_RELEASE", "GENERATION_PROVIDER", "GENERATION_ENABLED", "QA_WIZARD_MOCK",
   "EMAIL_PROVIDER", "STORAGE_PROVIDER", "ANALYTICS_PROVIDER", "JOBS_MODE",
   "DEFAULT_COUNTRY", "ADMIN_EMAILS", "ALERT_EMAILS", "FINANCE_EMAILS",
   "QA_AUTO_APPROVE", "QA_DELIVER_WITH_PROBLEMS", "FEATURE_GIFT_WRAP", "FEATURE_BONUS_CHARACTER",

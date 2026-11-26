@@ -5,6 +5,7 @@ import { KINGDOM_DETECTIVE_SOURCE_PLACEMENT_RELEASE_SHA256 } from '../../../cont
 import { KINGDOM_FALLBACK_PLACEMENT_SHA256 } from '../../../content/detectives/kingdom/fallback-placement-v1';
 import { sourcePlacementSha256 } from '../../domain/scene/source-placement-release';
 import { env } from '../../lib/env';
+import { engineEnvironment, engineLaunched } from '../../lib/engine-env';
 import { KINGDOM_COMPACT_REVIEW, KINGDOM_FLEX_OVERLOAD_COOLDOWN_MS, KINGDOM_PLAYABILITY_REVIEW, KINGDOM_GAMEPLAY_NEIGHBOR_REVIEW } from '../../domain/generation/kingdom-generation';
 import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease } from './painter-release';
 import type { BoardWizardBudgetCeiling } from './board-wizard-budget';
@@ -131,7 +132,12 @@ export async function kingdomCeilingMicroUsdOf(db: Reader, gameId: string): Prom
 
 /** Checkout calls this only within its new family seal, before the order or any paid work. */
 export async function pinKingdomGenerationRelease(tx: Prisma.TransactionClient, gameId: string) {
-  if (env().APP_ENV !== 'qa' || await localPatchPainterRelease(tx, gameId) !== LOCAL_PATCH_SUNBURST_PAINTER) return;
+  const sunburst = await localPatchPainterRelease(tx, gameId) === LOCAL_PATCH_SUNBURST_PAINTER;
+  // engine-launch/v1: a launched production never sells a Kingdom world without its money rule. QA's historical
+  // silent skip (an older painter keeps the four-dollar park) would leave it on the generic ceiling, so it refuses.
+  if (engineLaunched()) {
+    if (!sunburst) throw Error('KINGDOM_GENERATION: the launched engine seals Kingdom only with its Sunburst painter');
+  } else if (env().APP_ENV !== 'qa' || !sunburst) return;
   const value = await receipt(tx, gameId, newKingdomGenerationPolicy(gameId));
   await tx.auditLog.create({ data: {
     id: id(gameId), actorType: 'SYSTEM', action: 'generation:' + value.version, entityType: 'Game', entityId: gameId, metaJson: JSON.stringify(value),
@@ -150,10 +156,10 @@ export async function kingdomGenerationReleaseOf(db: Reader, gameId: string) {
   return value;
 }
 
-/** The prospective QA receipt is a ceiling; historical completion grants are resolved separately. */
+/** The prospective receipt is a ceiling (QA or the launched engine); historical completion grants are resolved separately. */
 export async function readKingdomGenerationBudget(db: Reader, worldId: string): Promise<BoardWizardBudgetCeiling | null> {
   const suffix = ':board-wizard';
-  if (env().APP_ENV !== 'qa' || !worldId.endsWith(suffix)) return null;
+  if (!engineEnvironment() || !worldId.endsWith(suffix)) return null;
   const pin = await kingdomGenerationReleaseOf(db, worldId.slice(0, -suffix.length));
   return pin ? { worldId, capMicroUsd: pin.worldCapMicroUsd, authorizationSha256: sourcePlacementSha256(pin) } : null;
 }

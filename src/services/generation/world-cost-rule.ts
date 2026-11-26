@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { env } from "../../lib/env";
+import { engineEnvironment } from "../../lib/engine-env";
 import { leanReleaseAuditId, leanReleaseOf } from "./lean-release";
 import type { BoardWizardBudgetCeiling } from "./board-wizard-budget";
 import { kingdomCostPolicyOf } from "./kingdom-generation-release";
@@ -40,7 +40,7 @@ export type WorldCostRuleReceipt = Awaited<ReturnType<typeof expected>>;
 /** Called ONLY in the transaction that creates a fresh operational draft, right after its operational pin. */
 export async function pinWorldCostRule(tx: Prisma.TransactionClient, gameId: string, rule: WorldCostRule | undefined) {
   if (rule === undefined) return;
-  demand(rule === WORLD_COST_RULE && env().APP_ENV === "qa", "Only the QA engine can select this rule");
+  demand(rule === WORLD_COST_RULE && engineEnvironment(), "Only the QA engine or the launched engine can select this rule");
   const game = await tx.game.findUniqueOrThrow({ where: { id: gameId } });
   demand(game.status === "DRAFT" && game.styleVersion === "local-patch-world-v1" && !game.deletedAt && !game.paidAt && !game.readyAt && !game.configJson,
     "Only an unstarted local-patch draft may take the rule");
@@ -78,10 +78,10 @@ export async function worldCeilingMicroUsdOf(db: Reader, gameId: string): Promis
   return (await worldCostPolicyOf(db, gameId))?.ceilingMicroUsd ?? null;
 }
 
-/** The world's ceiling from its own pin: six dollars, never a grant, QA only like the pin itself. */
+/** The world's ceiling from its own pin: six dollars, never a grant, read where the pin can be made (QA or the launched engine). */
 export async function readWorldCostRuleBudget(c: { db: Reader }, worldId: string): Promise<BoardWizardBudgetCeiling | null> {
   const suffix = ":board-wizard";
-  if (env().APP_ENV !== "qa" || !worldId.endsWith(suffix)) return null;
+  if (!engineEnvironment() || !worldId.endsWith(suffix)) return null;
   const gameId = worldId.slice(0, -suffix.length);
   const rule = await worldCostRuleOf(c.db, gameId);
   // A Kingdom pin decides its own world (read before this, in readBoardWizardBudgetAuthority); never both.

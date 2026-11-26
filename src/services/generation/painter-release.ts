@@ -1,5 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { env } from "../../lib/env";
+import { engineLaunched } from "../../lib/engine-env";
+import { engineReleaseQualified } from "../../domain/generation/engine-release";
 import { LOCAL_PATCH_LOW_IMAGE_POLICY, LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256 } from "../../infra/generation/openai-local-patch";
 import type { FixedSourcePolicy } from "../../infra/generation/openai-fixed-source";
 import { INTEGRATED_COLLECTION_VERSION } from "../../domain/scene/local-patch-versions";
@@ -37,12 +39,19 @@ export const sunburstPainterReceipt = (gameId: string) => ({ version: LOCAL_PATC
   renderPolicySha256: localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY),
   requiredLeanRelease: "local-patch-lean/v1", worldCapMicroUsd: 4_000_000, automaticBudgetExtension: false });
 
-export const sunburstPainterConfigured = (input: { appEnv?: string; promptRelease?: string; reviewRelease?: string | null; leanRelease?: string }) =>
-  lowPainterQualified({ appEnv: input.appEnv, promptRelease: input.promptRelease, reviewRelease: input.reviewRelease }) && input.leanRelease === "local-patch-lean/v1";
+export const sunburstPainterConfigured = (input: { appEnv?: string; launch?: boolean; promptRelease?: string; reviewRelease?: string | null; leanRelease?: string }) =>
+  sunburstPainterQualified({ appEnv: input.appEnv, launch: input.launch, promptRelease: input.promptRelease, reviewRelease: input.reviewRelease })
+  && input.leanRelease === "local-patch-lean/v1";
 
-/** The configuration `low-v1` was qualified in. Anything else is refused, not downgraded. */
+/** The configuration `low-v1` was qualified in. Anything else is refused, not downgraded. QA only: never launched. */
 export function lowPainterQualified(input: { appEnv: string | undefined; promptRelease: string | undefined; reviewRelease: string | null | undefined }) {
   return input.appEnv === "qa" && input.promptRelease === QUALIFIED_PROMPT_RELEASE && input.reviewRelease === DUAL_VISUAL_REVIEW_V3;
+}
+
+/** Sunburst's own configuration: the same as LOW's, and also a production that launched the engine (engine-release.ts). */
+export function sunburstPainterQualified(input: { appEnv: string | undefined; launch?: boolean; promptRelease: string | undefined; reviewRelease: string | null | undefined }) {
+  return engineReleaseQualified({ appEnv: input.appEnv, launch: input.launch })
+    && input.promptRelease === QUALIFIED_PROMPT_RELEASE && input.reviewRelease === DUAL_VISUAL_REVIEW_V3;
 }
 
 /**
@@ -55,7 +64,11 @@ export async function pinLocalPatchPainter(tx: Prisma.TransactionClient, gameId:
   if (release === undefined) return;
   if (release !== LOCAL_PATCH_LOW_PAINTER && release !== LOCAL_PATCH_SUNBURST_PAINTER) throw Error("Unsupported painter release");
   const reviewRelease = await dualVisualReviewVersion(tx, gameId);
-  if (!lowPainterQualified({ appEnv: env().APP_ENV, promptRelease: env().LOCAL_PATCH_PROMPT_RELEASE, reviewRelease }))
+  const configuration = { appEnv: env().APP_ENV, promptRelease: env().LOCAL_PATCH_PROMPT_RELEASE, reviewRelease };
+  if (release === LOCAL_PATCH_SUNBURST_PAINTER) {
+    if (!sunburstPainterQualified({ ...configuration, launch: engineLaunched() }))
+      throw Error("The Sunburst painter is qualified only on QA with prompt release v19 and dual review v3, or on the launched engine");
+  } else if (!lowPainterQualified(configuration))
     throw Error("The LOW painter is qualified only on QA with prompt release v19 and dual review v3");
   const game = await tx.game.findUniqueOrThrow({ where: { id: gameId } });
   if (game.status !== "DRAFT" || game.styleVersion !== "local-patch-world-v1" || game.deletedAt || game.readyAt || game.configJson || game.paidAt

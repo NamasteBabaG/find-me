@@ -391,7 +391,7 @@ export async function runLocalPatchSelfRepair(c: Container, input: { gameId: str
       settings, pricing: CURRENT_JUDGE_PRICING_VERSION, labels, images: images.map(sha256Bytes) });
     const requestKey = `self-repair:${hide.id}:diagnosis:${active.cycle}`;
     await inventorySelfRepairRequest(c, gameId, requestKey, fenced);
-    await assertGenerationSpendAllowed(c, game.ownerId);
+    await assertGenerationSpendAllowed(c, game.ownerId, gameId);
     const bought = await purchaseOnce({ ledger: budget, store }, { worldId, requestKey, scope: "judge", operationFingerprint: fingerprint,
       reserveMicroUsd: 250_000, ...(input.deadlineAt ? { dispatchWindow: { deadlineAt: input.deadlineAt, needMs: 90_000, retainMs: 15_000 } } : {}),
       buy: async ({ timeoutMs }) => {
@@ -484,7 +484,7 @@ export async function runLocalPatchSelfRepair(c: Container, input: { gameId: str
           throw new WorldBudgetError("cap_exceeded", "Sunburst repair requires its full image and ordinary assessment capacity");
       }
       await inventorySelfRepairRequest(c, gameId, key, fenced);
-      await assertGenerationSpendAllowed(c, game.ownerId);
+      await assertGenerationSpendAllowed(c, game.ownerId, gameId);
       const references = await prepareLocalPatchIdentityReferences(sheet, scene.sceneVersion);
       // A redraw in an enrolled world carries the appearance's subject plan; a surface-only repair keeps its own pixels.
       const subjectDirection = nativeDetailSubjectDirection(decision.action === "redraw-with-new-placement"

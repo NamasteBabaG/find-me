@@ -19,6 +19,7 @@ import { pick } from "@/i18n";
 import { BOARD_WIZARD_STYLE, readBoardWizard, readBoardWizardBudgetAuthority } from "@/services/generation/board-conditioned-wizard";
 import { characterNeedsApproval, identityApprovedForDisplay } from "@/services/generation/board-wizard-identity-gate";
 import { env } from "@/lib/env";
+import { engineEnvironment } from "@/lib/engine-env";
 import { auditWorldBudget } from "@/services/generation/world-budget";
 import { applyBoardWizardBudgetCap } from "@/services/generation/board-wizard-budget";
 import { identityRevisionPending, identityRevisionHeldOf } from "@/services/generation/identity-source-revision-state";
@@ -108,7 +109,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ gameId: string 
   let qaCost: { spentCents: number; reservedCents: number; capCents: number; held: boolean } | null = null;
   let localPatchBudgetHeld = false;
   let localPatchRecoveryCheckAllowed = false;
-  if (game.styleVersion === LOCAL_PATCH_STYLE && env().APP_ENV === "qa") {
+  // The hold and recovery signals belong to the engine (QA or the launched engine, engine-launch/v1); the cost
+  // panel stays QA's, so a parent in production never sees the world's dollars.
+  if (game.styleVersion === LOCAL_PATCH_STYLE && engineEnvironment()) {
     try {
       const worldId = `${gameId}:board-wizard`;
       const ledger = await c.db.worldBudgetLedger.findUnique({ where: { worldId } });
@@ -121,7 +124,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ gameId: string 
       const extension = await readBoardWizardBudgetAuthority(c, worldId);
       const ledgerCap = extension?.capMicroUsd === 4_000_000 ? undefined : extension?.capMicroUsd;
       const audit = applyBoardWizardBudgetCap(auditWorldBudget(snapshot, ledgerCap), extension?.capMicroUsd);
-      qaCost = { spentCents: audit.settledMicroUsd / 10_000, reservedCents: audit.reservedMicroUsd / 10_000,
+      if (env().APP_ENV === "qa") qaCost = { spentCents: audit.settledMicroUsd / 10_000, reservedCents: audit.reservedMicroUsd / 10_000,
         capCents: audit.capMicroUsd / 10_000, held: audit.held };
       localPatchBudgetHeld = audit.held;
       localPatchRecoveryCheckAllowed = audit.held && audit.overCapMicroUsd === 0
@@ -184,7 +187,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ gameId: string 
   // Identity review can stop BEFORE enrollment changes styleVersion. Only the
   // explicit lifecycle marker reclassifies that legacy-looking manual review;
   // an ordinary legacy MANUAL_REVIEW retains its existing progress semantics.
-  if (!fixed && env().APP_ENV === "qa" && status === "MANUAL_REVIEW") {
+  if (!fixed && (env().APP_ENV === "qa" || game.styleVersion === LOCAL_PATCH_STYLE && engineEnvironment()) && status === "MANUAL_REVIEW") {
     const job = await readStatusJob();
     try {
       const marker = (JSON.parse(job?.stepsJson ?? "{}") as { boardWizardIdentity?: { version?: unknown; state?: unknown; reason?: unknown } } | null)?.boardWizardIdentity;

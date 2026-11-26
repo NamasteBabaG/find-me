@@ -258,7 +258,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
 
   // The kill switch, the QA tester list and the daily ceiling, asked once, in
   // the one place that answers them for this game.
-  await assertGenerationSpendAllowed(c, game.ownerId);
+  await assertGenerationSpendAllowed(c, game.ownerId, game.id);
 
   const scene = game.scenes.find(s => s.sceneSlug === board.board);
   demand(scene, `this game has no ${board.board} board`);

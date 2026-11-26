@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { env } from '../../lib/env';
+import { engineEnvironment } from '../../lib/engine-env';
 import type { Container } from '../container';
 import { SOURCE_CROWN_RETURN_CONTRACTS,sourceCrownContractFor,sourceCrownCorrectionSchema,sourceCrownReturned,SOURCE_CROWN_COMPOSITION_VERSION,SOURCE_CROWN_RETURN_VERSION,type SourceCrownCorrection } from '../../domain/scene/source-crown-return';
 import { boardConditioningHash as hash } from './board-conditioned-source';
@@ -24,7 +24,9 @@ type Deps={readBoardArt?:typeof readShippedBoardArt};
 
 /** Reads and derives bytes only. No authority to buy, approve or change game state. */
 export async function planSourceCrownCandidate(c:Container,gameId:string,hideId:string,deps:Deps={}){
- if(env().APP_ENV!=='qa'||!SOURCE_CROWN_RETURN_CONTRACTS.some(c=>c.hideId===hideId))return null;
+ // The ordinary worker's free crown return (QA or the launched engine, engine-launch/v1). The operator's published
+ // repair (published-crown-repair.ts) demands QA itself before it calls this.
+ if(!engineEnvironment()||!SOURCE_CROWN_RETURN_CONTRACTS.some(c=>c.hideId===hideId))return null;
  const authority=await singleLowReviewAuthorization(c.db,gameId);if(authority?.kind!=='from-birth'||authority.sceneVersion!==13)return null;
  const context=await resolveLocalPatchBoardsForGame(c.db,gameId,13),board=context.boards.find(b=>b.hides.some(h=>h.id===hideId)),hide=board?.hides.find(h=>h.id===hideId);
  if(!board||!hide)return null;const parent=expectedAuthoredLocalPatchReturn(board,hide,13,context),contract=parent&&sourceCrownContractFor(parent);if(!parent||!contract)return null;

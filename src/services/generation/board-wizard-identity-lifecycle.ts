@@ -6,6 +6,7 @@ import { purgeAdminAlertNotifications } from "../admin-alert-deletion";
 import { deleteAdventureAlbum } from "../adventure-album.service";
 import type { CharacterOutput } from "../../infra/generation/types";
 import { env } from "../../lib/env";
+import { engineEnvironment } from "../../lib/engine-env";
 import { newId } from "../../lib/ids";
 import { CasWorldBudgetRepository } from "../../infra/db/world-budget-repository";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
@@ -25,8 +26,9 @@ export interface BoardWizardIdentityClaim {
 const scope = (id: string) => `${id}:board-wizard`;
 function demand(ok: unknown): asserts ok { if (!ok) throw new Error("BOARD_IDENTITY: stale or deleted identity claim"); }
 const budgetFor = (c: Container) => boardWizardBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(c.db)));
-const enabled = (styleVersion?: string) => env().APP_ENV === "qa"
-  && (styleVersion === LOCAL_PATCH_STYLE || process.env.QA_BOARD_CONDITIONED_WIZARD === "true");
+// The local-patch engine's identity stage: QA or the launched engine (engine-launch/v1). The board wizard stays QA's.
+const enabled = (styleVersion?: string) => (styleVersion === LOCAL_PATCH_STYLE && engineEnvironment())
+  || (env().APP_ENV === "qa" && process.env.QA_BOARD_CONDITIONED_WIZARD === "true");
 const usageKeys = new Set(["totalTokens", "inputTokens", "outputTokens", "textInputTokens", "imageInputTokens",
   "total_tokens", "input_tokens", "output_tokens", "text_input_tokens", "image_input_tokens"]);
 

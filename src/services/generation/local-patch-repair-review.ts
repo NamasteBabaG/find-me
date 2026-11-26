@@ -130,7 +130,7 @@ export async function reviewLocalPatchRepair(c: Container, prepared: PreparedLoc
   const budget = boardWizardBudgetOf(c), worldId = boardWizardWorldId(game.id);
   const fenced = () => c.db.$transaction(async tx => { await fenceLocalPatchImages(tx, game.id); await deps.fence(tx); });
   await fenced();
-  await assertGenerationSpendAllowed(c, game.ownerId);
+  await assertGenerationSpendAllowed(c, game.ownerId, game.id);
   const deadlineAt = deps.deadlineAt ?? Date.now() + 270_000;
   const bought = await purchaseOnce({ ledger: budget, store: new LocalPatchRetainedPurchaseStore(c, game.id, budget) }, {
     worldId, requestKey: prepared.requestKey, scope: "judge", operationFingerprint: fingerprint,

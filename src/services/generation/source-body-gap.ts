@@ -18,7 +18,7 @@ import { localPatchPublicationGeometryHash } from './local-patch-publication-pol
 import { readShippedBoardArt, type LocalPatchHideDeps } from './local-patch-hide';
 import { fenceLocalPatchImages } from './local-patch-lifecycle';
 import { sha256Bytes as sha } from './fixed-sprite';
-import { env } from '../../lib/env';
+import { engineEnvironment } from '../../lib/engine-env';
 
 type ReadArt = NonNullable<LocalPatchHideDeps['readBoardArt']>;
 type Receipt = Record<string, any>;
@@ -81,7 +81,8 @@ async function baseline(db: Prisma.TransactionClient, gameId: string, rowId: str
  * painting, attempt, opinion, grant or acceptance. Fresh ordinary MEDIUM owed. */
 export async function correctSourceBodyGap(c: Container, gameId: string, rows: readonly Candidate[], fence: (tx: Prisma.TransactionClient) => Promise<void>,
   readArt: ReadArt = readShippedBoardArt) {
-  if (env().APP_ENV !== 'qa' || c.storage.id !== 'db') return false;
+  // The ordinary worker's free correction (QA or the launched engine, engine-launch/v1).
+  if (!engineEnvironment() || c.storage.id !== 'db') return false;
   for (const candidate of rows.filter(sourceBodyGapCandidate)) {
     const changed = await c.db.$transaction(async tx => {
       await fenceLocalPatchImages(tx, gameId); await fence(tx);

@@ -1,30 +1,21 @@
 /** Source qualification only. Credentials and redirect success are not payment proof. */
 export const PAYMENT_READINESS_VERSION = "payment-source-readiness/v1" as const;
-/** The source adapter (checkout, get-sales-confirmed callbacks, refund, refund status) exists since 2026-11-19; nothing
- * about it is verified against a merchant account, so every remaining gap still blocks real payments. */
-export const PAYME_QUALIFICATION_GAPS = Object.freeze([
-  "provider-idempotency-and-terminal-close-unverified",
-  "duplicate-refund-entitlement-unqualified", "durable-refund-claim-unqualified", "late-paid-reconciliation-unqualified",
-  "historical-checkout-reconciliation-unqualified", "postgres-concurrency-unverified", "merchant-sandbox-unverified",
-] as const);
 export type PaymentReadinessInput = Readonly<{
   appEnv: "development" | "qa" | "production";
-  provider: "mock" | "payme";
+  provider: "mock";
   purchasingEnabled: boolean;
   realGeneration: boolean;
 }>;
 
 export function paymentReadiness(input: PaymentReadinessInput) {
   const active = input.purchasingEnabled || input.realGeneration;
-  const simulated = input.provider === "mock" && input.appEnv !== "production";
-  const mode = !active ? "closed" : simulated ? "simulation" : "blocked";
-  const blockers = mode !== "blocked" ? [] : input.provider === "mock"
-    ? ["mock-payments-in-production"] : [...PAYME_QUALIFICATION_GAPS];
+  const mode = !active ? "closed" : input.appEnv === "production" ? "blocked" : "simulation";
+  const blockers = mode === "blocked" ? ["mock-payments-in-production"] : [];
   return {
     version: PAYMENT_READINESS_VERSION, environment: input.appEnv, provider: input.provider, mode,
     readyForRequestedUse: mode !== "blocked", realPaymentsQualified: false,
     sourceContractOnly: true, merchantOrRuntimeVerified: false, blockers,
-    qualificationGaps: input.provider === "payme" ? [...PAYME_QUALIFICATION_GAPS] : ["real-payment-provider-required"],
+    qualificationGaps: ["real-payment-provider-required"],
   } as const;
 }
 

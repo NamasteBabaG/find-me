@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Prisma } from '@prisma/client';
-import { env } from '../../lib/env';
+import { engineEnvironment } from '../../lib/engine-env';
 import { BOUND_SOURCE_NEIGHBOR_READER, readQuestionBoundSourceNeighborEnvelope } from '../../domain/generation/bound-source-neighbor-envelope';
 import { BOUND_SOURCE_CONTRACT_READER, readQuestionBoundSourceContractEnvelope,
   type BoundSourceNeighborReadingMarker } from '../../domain/generation/bound-source-contract-envelope';
@@ -25,7 +25,8 @@ export async function authenticateBoundSourceNeighborReading(db: Prisma.Transact
 }): Promise<BoundSourceNeighborReadingMarker | null> {
   try {
     const { stage, binding } = input;
-    if (env().APP_ENV !== 'qa' || input.worldId !== input.gameId + ':board-wizard' || !isSingleMediumReviewPolicy(stage.policy)
+    // The engine's own reader of a retained answer, read-only (QA or the launched engine, engine-launch/v1).
+    if (!engineEnvironment() || input.worldId !== input.gameId + ':board-wizard' || !isSingleMediumReviewPolicy(stage.policy)
       || !stage.sourceNeighbors || stage.sourceNeighbors.binding.candidateSha256 !== binding.imageSha256) return null;
     const outer = readSingleVisualReview(stage.raw);
     if (!outer || outer.doubt) return null;

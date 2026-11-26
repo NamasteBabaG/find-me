@@ -1,7 +1,8 @@
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { env, spendGuard } from "../../lib/env";
-import { spendAllowedFor } from "../../domain/spend-policy";
+import { engineLaunched } from "../../lib/engine-env";
+import { paidOrderPermitsSpend, spendAllowedFor } from "../../domain/spend-policy";
 
 /**
  * local-patch-spend-pause/v1 (18 October 2026). A QA deployment that does not permit a world's owner to
@@ -20,11 +21,20 @@ class SpendPauseJobChanged extends Error {}
 const REASON = "Paused: this deployment does not permit the world's owner to spend. Nothing is claimed or bought; "
   + "a deployment that permits the owner resumes the world. No parent action is requested.";
 
-/** Whether this deployment may spend for this owner at all (QA, durable storage, the tester list). Reads only. */
-export async function localPatchOwnerMaySpend(c: Pick<Container, "db" | "storage">, ownerId: string | null): Promise<boolean> {
-  if (!ownerId || env().APP_ENV !== "qa" || c.storage.id !== "db") return false;
-  const owner = await c.db.user.findUnique({ where: { id: ownerId }, select: { email: true } });
-  return !!owner && spendAllowedFor({ ...spendGuard(), realGeneration: true }, owner.email);
+/**
+ * Whether this deployment may spend for this owner's world at all. Reads only.
+ * QA: durable storage and the tester list, as before. A production that launched the engine (engine-launch/v1):
+ * durable storage and a paid, unrefunded order from the owner for THIS world; never a tester list. Anything else: no.
+ */
+export async function localPatchOwnerMaySpend(c: Pick<Container, "db" | "storage">, ownerId: string | null, gameId?: string): Promise<boolean> {
+  if (!ownerId || c.storage.id !== "db") return false;
+  if (env().APP_ENV === "qa") {
+    const owner = await c.db.user.findUnique({ where: { id: ownerId }, select: { email: true } });
+    return !!owner && spendAllowedFor({ ...spendGuard(), realGeneration: true }, owner.email);
+  }
+  if (!engineLaunched() || !gameId) return false;
+  const orders = await c.db.order.findMany({ where: { gameId }, select: { userId: true, provider: true, providerPaymentId: true, paymentStatus: true, paidAt: true, refundedAt: true } });
+  return paidOrderPermitsSpend(ownerId, orders);
 }
 
 /**
@@ -37,13 +47,13 @@ export async function pauseLocalPatchForSpendGuard(c: Pick<Container, "db" | "st
   const select = { ownerId: true, status: true, styleVersion: true, deletedAt: true } as const;
   const game = await c.db.game.findUnique({ where: { id: gameId }, select });
   if (!game || game.styleVersion !== "local-patch-world-v1" || !eligible.some(status => status === game.status)
-    || game.deletedAt || await localPatchOwnerMaySpend(c, game.ownerId)) return null;
+    || game.deletedAt || await localPatchOwnerMaySpend(c, game.ownerId, gameId)) return null;
   try {
     const paused = await c.db.$transaction(async tx => {
       const current = await tx.game.findUnique({ where: { id: gameId }, select });
       if (!current || current.ownerId !== game.ownerId || current.styleVersion !== "local-patch-world-v1"
         || !eligible.some(status => status === current.status) || current.deletedAt
-        || await localPatchOwnerMaySpend({ ...c, db: tx as Container["db"] }, current.ownerId)) return false;
+        || await localPatchOwnerMaySpend({ ...c, db: tx as Container["db"] }, current.ownerId, gameId)) return false;
       const jobId = `job_${gameId}`, leaseBoundary = new Date(Date.now() - leaseMs);
       const job = await tx.generationJob.findUnique({ where: { id: jobId } });
       // A denied owner must not enter the pipeline even when another worker or a

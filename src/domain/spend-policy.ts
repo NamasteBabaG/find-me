@@ -23,6 +23,28 @@ export function spendAllowedFor(guard: SpendGuard, email: string | null | undefi
   return guard.testers.includes(email.trim().toLowerCase());
 }
 
+/** The order facts the launched engine's spend rule reads (engine-launch/v1). */
+export interface SpendOrder {
+  userId: string | null;
+  provider: string;
+  providerPaymentId: string | null;
+  paymentStatus: string;
+  paidAt: Date | null;
+  refundedAt: Date | null;
+}
+
+/**
+ * The real shop's spend rule for a world, once the engine is launched there (engine-launch/v1): the world's owner
+ * paid for it, the payment is confirmed, and nothing on it was refunded. There is no tester list in production; the
+ * order is the permission. Any refund on the world ends it, as everywhere else in the engine.
+ */
+export function paidOrderPermitsSpend(ownerId: string | null | undefined, orders: readonly SpendOrder[]): boolean {
+  if (!ownerId) return false;
+  return orders.some(o => o.userId === ownerId && o.provider && o.provider !== "mock" && o.providerPaymentId
+    && o.paymentStatus === "PAID" && !!o.paidAt && !o.refundedAt)
+    && !orders.some(o => o.paymentStatus === "REFUNDED" || !!o.refundedAt);
+}
+
 /** Zero or unset means no ceiling. */
 export function underDailyCeiling(spentCents: number, ceilingCents: number | null | undefined): boolean {
   if (!ceilingCents || ceilingCents <= 0) return true;

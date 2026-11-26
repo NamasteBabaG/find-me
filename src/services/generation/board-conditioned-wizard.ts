@@ -10,7 +10,8 @@ import { z } from "zod";
 import sharp from "sharp";
 import type { Container } from "../container";
 import { env, spendGuard } from "../../lib/env";
-import { spendAllowedFor, underDailyCeiling } from "../../domain/spend-policy";
+import { paidOrderPermitsSpend, spendAllowedFor, underDailyCeiling } from "../../domain/spend-policy";
+import { engineEnvironment } from "../../lib/engine-env";
 import { composeGame, composeScene, composeWorld } from "../../domain/game/compose";
 import { GameConfigSchema } from "../../domain/game/config";
 import { sceneBySlug } from "../scene-catalog.service";
@@ -128,18 +129,29 @@ export async function readBoardWizardBudgetAuthority(c: Container, worldId: stri
   // world-cost-rule/v1 (a new Explorer or Journey Detective world) replaces the lean world's four dollars with its own six.
   return await readQaFiveCompletionBudget(c, worldId) ?? await readQaCompletionCapacity(c, worldId) ?? await readDetectivesCompletionBudget(c, worldId) ?? await readLeanCapacityRecoveryBudget(c, worldId) ?? await readLeanCompletionBudget(c, worldId)
     ?? await readWorldCostRuleBudget(c, worldId) ?? await readLeanWorldBudget(c, worldId)
-    ?? await readNewQaWorldBudget(c, worldId) ?? await readLocalPatchEmergencyBudget(c, worldId) ?? readBoardWizardBudgetExtension(c, worldId);
+    ?? await readNewQaWorldBudget(c, worldId) ?? await readLocalPatchEmergencyBudget(c, worldId)
+    // The QA-only extension refuses to be read elsewhere; a launched production has none and keeps the default ceiling.
+    ?? (env().APP_ENV === "qa" ? readBoardWizardBudgetExtension(c, worldId) : null);
 }
 function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}) { return boardWizardBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(c.db)), attempt, options,
   worldId => readBoardWizardBudgetAuthority(c, worldId)); }
 
-async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" | "local-patch" = "board-wizard") {
-  demand((engine === "local-patch" ? env().APP_ENV === "qa" : boardWizardEnabled()) && c.storage.id === "db", "QA generation is not explicitly enabled with durable storage");
+async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" | "local-patch" = "board-wizard", gameId?: string) {
+  demand((engine === "local-patch" ? engineEnvironment() : boardWizardEnabled()) && c.storage.id === "db", "QA generation is not explicitly enabled with durable storage");
   // A pause, not a fault: see GenerationPaused.
   if (env().GENERATION_ENABLED !== "on") throw new GenerationPaused("kill-switch");
   demand(env().GENERATION_PROVIDER === "openai" && env().GENERATION_MODEL === "gpt-image-2" && env().GENERATION_QUALITY === "medium", "The QA wizard requires GPT Image 2 MEDIUM, including identity generation");
-  const user = await c.db.user.findUnique({ where: { id: ownerId }, select: { email: true } });
-  demand(user && spendAllowedFor({ ...spendGuard(), realGeneration: true }, user.email), "Owner is not a permitted QA tester");
+  if (engine === "local-patch" && env().APP_ENV !== "qa") {
+    // engine-launch/v1: in production the world's own paid, unrefunded order is the permission, never a tester
+    // list. A caller that cannot name the world (a QA tool) is refused here.
+    const orders = gameId ? await c.db.order.findMany({ where: { gameId }, select: { userId: true, provider: true, providerPaymentId: true, paymentStatus: true, paidAt: true, refundedAt: true } }) : [];
+    const game = gameId ? await c.db.game.findUnique({ where: { id: gameId }, select: { ownerId: true, deletedAt: true } }) : null;
+    demand(gameId && game && !game.deletedAt && game.ownerId === ownerId && paidOrderPermitsSpend(ownerId, orders),
+      "The world's owner has no paid, unrefunded order for it");
+  } else {
+    const user = await c.db.user.findUnique({ where: { id: ownerId }, select: { email: true } });
+    demand(user && spendAllowedFor({ ...spendGuard(), realGeneration: true }, user.email), "Owner is not a permitted QA tester");
+  }
   if (env().GENERATION_DAILY_CENTS > 0) {
     const { totalCents: cents } = await dailyGenerationSpend(c.db);
     if (!underDailyCeiling(cents, env().GENERATION_DAILY_CENTS)) throw new GenerationPaused("daily-ceiling");
@@ -158,7 +170,8 @@ async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" 
  */
 export const boardWizardWorldId = (gameId: string) => scope(gameId);
 export const boardWizardBudgetOf = (c: Container, attempt = 1, options: WorldBudgetOptions = {}) => budgetOf(c, attempt, options);
-export const assertGenerationSpendAllowed = (c: Container, ownerId: string) => spendCheck(c, ownerId, "local-patch");
+/** `gameId` is required in a launched production (its paid order is the permission); QA keeps the tester list. */
+export const assertGenerationSpendAllowed = (c: Container, ownerId: string, gameId?: string) => spendCheck(c, ownerId, "local-patch", gameId);
 
 /** Free route/asset preflight before identity spend. Unsupported worlds never fall through to the old painter. */
 export async function preflightBoardConditionedWizard(c: Container, gameId: string) {

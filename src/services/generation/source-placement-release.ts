@@ -26,6 +26,7 @@ import { LocalPatchBoardSchema, type LocalPatchBoard } from "../../domain/scene/
 import { SOURCE_PLACEMENT_POLICY_ACTION, SOURCE_PLACEMENT_POLICY_VERSION, sourcePlacementCanonical,
   sourcePlacementSha256, validateSourcePlacementRelease, type SourcePlacementHideContract } from "../../domain/scene/source-placement-release";
 import { env } from "../../lib/env";
+import { engineEnvironment } from "../../lib/engine-env";
 import { storedSearchLevel, type SearchLevel } from "../../domain/search-level";
 import { IDENTITY_SOURCE_RELEASE, identitySourceAuditId, identitySourceReleaseOf } from "./identity-source-release";
 import { DETECTIVE_SOURCE_PLACEMENT_RELEASE,
@@ -115,7 +116,7 @@ export async function sourcePlacementReleaseOf(db: Reader, gameId: string): Prom
  * It buys nothing and changes no budget or historical base pin. */
 export async function pinSourcePlacementRelease(tx: Prisma.TransactionClient, gameId: string): Promise<void> {
   demand(!await detectiveSourceScopeOf(tx, gameId), "a Detective scope cannot gain the Explorer companion");
-  demand(env().APP_ENV === "qa" && env().LOCAL_PATCH_PROMPT_RELEASE === "v19", "only the qualified QA configuration may enroll a new draft");
+  demand(engineEnvironment() && env().LOCAL_PATCH_PROMPT_RELEASE === "v19", "only the qualified QA configuration may enroll a new draft");
   const game = await tx.game.findUniqueOrThrow({ where: { id: gameId } });
   demand(game.status === "DRAFT" && game.styleVersion === "local-patch-world-v1" && !game.deletedAt
     && !game.readyAt && !game.configJson && !game.paidAt, "only a new unstarted draft may enroll");

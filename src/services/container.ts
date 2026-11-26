@@ -5,12 +5,12 @@ import { DETECTIVES_OPERATIONAL_RELEASE, detectivesOperationalQualified, type De
 import { WORLD_COST_RULE, type WorldCostRule } from "./generation/world-cost-rule";
 import { adminEmails, env, flag } from "@/lib/env";
 import { businessProfile } from "@/lib/business-profile";
+import { engineEnvironment, engineLaunched } from "@/lib/engine-env";
 import { prisma, type Db } from "@/infra/db/prisma";
 import type { StorageProvider } from "@/infra/storage/types";
 import { LocalDiskStorage } from "@/infra/storage/local";
 import type { PaymentProvider } from "@/infra/payment/types";
 import { MockPaymentProvider } from "@/infra/payment/mock";
-import { PayMeProvider } from "@/infra/payment/payme";
 import type { AvatarProvider, FaceDetector, PatchJudge } from "@/infra/generation/types";
 import { MockAvatarProvider, NoopFaceDetector } from "@/infra/generation/mock";
 import { OpenAiAvatarProvider } from "@/infra/generation/openai";
@@ -114,7 +114,9 @@ const emailList = (value: string | undefined) => (value ?? "").split(",").map(em
 
 function build(): Container {
   const e = env();
-  const qualifiedDetectives=detectivesOperationalQualified({appEnv:e.APP_ENV,promptRelease:e.LOCAL_PATCH_PROMPT_RELEASE,identitySource:e.LOCAL_PATCH_IDENTITY_SOURCE,
+  // engine-launch/v1: the engine's pins answer QA, or a production that launched it (engine-release.ts).
+  const engine = engineEnvironment();
+  const qualifiedDetectives=detectivesOperationalQualified({appEnv:e.APP_ENV,launch:engineLaunched(),promptRelease:e.LOCAL_PATCH_PROMPT_RELEASE,identitySource:e.LOCAL_PATCH_IDENTITY_SOURCE,
     reviewRelease:e.LOCAL_PATCH_VISUAL_REVIEW==='dual-high-v3'?DUAL_VISUAL_REVIEW_V3:undefined,leanRelease:e.LOCAL_PATCH_LEAN==='lean-v1'?LOCAL_PATCH_LEAN_RELEASE:undefined});
   if(e.DETECTIVES_WINDOW_RELEASE==='v1'&&(!qualifiedDetectives||e.STORAGE_PROVIDER!=='db'))throw Error('DETECTIVES_WINDOW_RELEASE requires the qualified QA engine and DB storage');
   const storageRoot = path.resolve(process.cwd(), e.STORAGE_LOCAL_DIR);
@@ -129,11 +131,7 @@ function build(): Container {
   if (e.ANALYTICS_PROVIDER === "posthog") notBuilt("ANALYTICS_PROVIDER", e.ANALYTICS_PROVIDER, '"console" or "none"');
   const storage: StorageProvider = e.STORAGE_PROVIDER === "db" ? new DbStorage(prisma) : new LocalDiskStorage(storageRoot);
 
-  // PayMe callbacks are confirmed by querying the sale (a seller without a partner key cannot check their signature).
-  const payment: PaymentProvider = e.PAYMENT_PROVIDER === "payme"
-    ? new PayMeProvider({ sellerId: e.PAYME_SELLER_ID ?? "", environment: e.PAYME_ENVIRONMENT ?? "sandbox",
-      callbackUrl: new URL("/api/webhooks/payment", e.APP_URL).toString() })
-    : new MockPaymentProvider(e.APP_URL, e.SESSION_SECRET);
+  const payment = new MockPaymentProvider(e.APP_URL, e.SESSION_SECRET);
 
   const email: EmailProvider = e.QA_WIZARD_MOCK === "on"
     ? { id: "console", async send() { return { id: "qa-wizard-mock" }; } }
@@ -168,7 +166,7 @@ function build(): Container {
     adminEmails: adminEmails(),
     alertEmails: emailList(e.ALERT_EMAILS),
     financeEmails: emailList(e.FINANCE_EMAILS),
-    pinDualVisualReview: e.APP_ENV === "qa" && e.LOCAL_PATCH_VISUAL_REVIEW !== "legacy",
+    pinDualVisualReview: engine && e.LOCAL_PATCH_VISUAL_REVIEW !== "legacy",
     // A new question version is chosen by name, never by default: the deployed
     // dual-high-v1 value keeps meaning v1 exactly.
     dualVisualReviewRelease: e.LOCAL_PATCH_VISUAL_REVIEW === "dual-high-v3" ? DUAL_VISUAL_REVIEW_V3
@@ -176,7 +174,7 @@ function build(): Container {
     // Chosen by name like the review: the default keeps every content version's
     // own quality, and only drafts created while low-v1 is set are painted LOW.
     ...(e.LOCAL_PATCH_PAINTER === "low-v1" ? { localPatchPainter: LOCAL_PATCH_LOW_PAINTER } : {}),
-    ...(e.APP_ENV === "qa" && e.LOCAL_PATCH_PAINTER === "sunburst-v1" ? { localPatchPainter: LOCAL_PATCH_SUNBURST_PAINTER } : {}),
+    ...(engine && e.LOCAL_PATCH_PAINTER === "sunburst-v1" ? { localPatchPainter: LOCAL_PATCH_SUNBURST_PAINTER } : {}),
     ...(e.LOCAL_PATCH_QUALITY_CHANNEL === "anthropic-batch-v1" ? { qualityChannel: QUALITY_BATCH_CHANNEL } : {}),
     ...(e.LOCAL_PATCH_LEAN === "lean-v1" ? { leanRelease: LOCAL_PATCH_LEAN_RELEASE } : {}),
     ...(qualifiedDetectives ? {detectivesOperationalRelease:DETECTIVES_OPERATIONAL_RELEASE,explorersOperationalRelease:EXPLORERS_OPERATIONAL_RELEASE,worldCostRule:WORLD_COST_RULE,

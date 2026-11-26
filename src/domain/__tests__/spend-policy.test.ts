@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { spendAllowedFor, underDailyCeiling } from "../spend-policy";
+import { paidOrderPermitsSpend, spendAllowedFor, underDailyCeiling, type SpendOrder } from "../spend-policy";
 
 /**
  * A QA box with a real painter is reachable by anyone with the URL. These pin
@@ -21,6 +21,29 @@ describe("who may spend", () => {
     expect(spendAllowedFor({ ...qa, realGeneration: false }, "anyone@x.com")).toBe(true);
     expect(spendAllowedFor({ ...qa, appEnv: "development" }, "anyone@x.com")).toBe(true);
     expect(spendAllowedFor({ ...qa, appEnv: "production" }, "anyone@x.com")).toBe(true);
+  });
+});
+
+describe("the launched shop's spend rule (engine-launch/v1)", () => {
+  const paid: SpendOrder = { userId: "owner", provider: "synthetic-hosted", providerPaymentId: "sale_synthetic", paymentStatus: "PAID", paidAt: new Date("2026-11-26T10:00:00Z"), refundedAt: null };
+
+  it("lets the owner's confirmed, unrefunded payment for the world spend", () => {
+    expect(paidOrderPermitsSpend("owner", [paid])).toBe(true);
+  });
+
+  it("refuses without an owner, an order, a confirmed payment, or with someone else's", () => {
+    expect(paidOrderPermitsSpend(null, [paid])).toBe(false);
+    expect(paidOrderPermitsSpend("owner", [])).toBe(false);
+    expect(paidOrderPermitsSpend("owner", [{ ...paid, paymentStatus: "PENDING" }])).toBe(false);
+    expect(paidOrderPermitsSpend("owner", [{ ...paid, paidAt: null }])).toBe(false);
+    expect(paidOrderPermitsSpend("owner", [{ ...paid, provider: "mock" }])).toBe(false);
+    expect(paidOrderPermitsSpend("owner", [{ ...paid, providerPaymentId: null }])).toBe(false);
+    expect(paidOrderPermitsSpend("owner", [{ ...paid, userId: "someone-else" }])).toBe(false);
+  });
+
+  it("ends with any refund on the world, even beside another paid order", () => {
+    expect(paidOrderPermitsSpend("owner", [{ ...paid, refundedAt: new Date() }])).toBe(false);
+    expect(paidOrderPermitsSpend("owner", [paid, { ...paid, paymentStatus: "REFUNDED" }])).toBe(false);
   });
 });
 
