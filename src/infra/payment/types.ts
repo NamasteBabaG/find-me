@@ -41,7 +41,12 @@ export interface PaymentWebhookEvent {
   raw: unknown;
 }
 
-export type WebhookParseResult = { ok: true; event: PaymentWebhookEvent } | { ok: false; reason: string };
+/**
+ * `acknowledge`: the provider's own, verified delivery that is simply not an order event (a failed attempt, a refund
+ * made by a person in the provider's dashboard). It is answered 200 so the provider stops resending it; an unverified
+ * or unreadable delivery is rejected (400).
+ */
+export type WebhookParseResult = { ok: true; event: PaymentWebhookEvent } | { ok: false; reason: string; acknowledge?: true };
 
 /**
  * Every payment provider hides behind this. The webhook — not the redirect —

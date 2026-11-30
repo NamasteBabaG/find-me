@@ -49,7 +49,8 @@ describe("per-child continuation pricing", () => {
   it.each(["ONE_WORLD", "TWO_WORLDS", "ALL_WORLDS"] as const)("charges a returning passport for only new worlds: %s, including a year-old purchase", async tier => {
     const child = await passport(), old = await purchase(child.id), draft = await game(child.id, tier), { c, checkout, payment } = context();
     const input = { gameId: draft.id, email: "pricing@example.invalid", currency: "ILS" as const, access: { userId: "parent", draftToken: draft.draftToken } };
-    const amount = boardsFor(tier) / 9 * 3000;
+    // One price for every world since 2026-11-30 (₪39.90): a returning passport pays for its new worlds only.
+    const amount = boardsFor(tier) / 9 * 3990;
     expect(await startCheckout(c, input)).toMatchObject({ ok: true });
     expect(await startCheckout(c, input)).toMatchObject({ ok: true });
     expect(checkout.mock.calls.every(([r]) => r.amountAgorot === amount && r.currency === "ILS")).toBe(true);
@@ -61,13 +62,13 @@ describe("per-child continuation pricing", () => {
     expect((await handlePaymentWebhook(c, paid, { "x-mock-signature": payment.sign(paid) })).status).toBe(200);
     expect((await db.game.findUniqueOrThrow({ where: { id: draft.id } })).status).toBe("PAID");
   });
-  it("a same-name sibling pays 39 and another parent cannot use this child's entitlement", async () => {
+  it("a same-name sibling pays the full price and another parent cannot use this child's entitlement", async () => {
     const a = await passport(), b = await passport(); await purchase(a.id);
     expect(await childHasPaidWorld(db, { ownerId: "parent", familyChildId: b.id })).toBe(false);
     expect(await childHasPaidWorld(db, { ownerId: "other", familyChildId: a.id })).toBe(false);
     const draft = await game(b.id), { c, checkout } = context();
     expect(await startCheckout(c, { gameId: draft.id, email: "pricing@example.invalid", currency: "ILS", access: { userId: "parent", draftToken: draft.draftToken } })).toMatchObject({ ok: true });
-    expect(checkout.mock.calls[0]![0].amountAgorot).toBe(3900);
+    expect(checkout.mock.calls[0]![0].amountAgorot).toBe(3990);
   });
   it.each(["PENDING", "FAILED", "CANCELLED", "REFUNDED"])("%s does not grant the continuation price", async state => {
     const child = await passport(); await purchase(child.id, state);

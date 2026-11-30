@@ -2,6 +2,7 @@ import { newId } from "@/lib/ids";
 import { LEGAL_VERSION } from "@/domain/legal";
 import { Prisma, type Order } from "@prisma/client";
 import { boardsFor, PACKAGES, isPackageTier, isCurrency, priceFor } from "@/domain/package";
+import { currentPrices } from "@/lib/pricing";
 import { type Currency, pick, type Locale } from "@/i18n/config";
 import { flowError, type FlowError } from "@/i18n/errors";
 import type { Container } from "./container";
@@ -136,7 +137,7 @@ export async function startCheckout(c: Container, input: { gameId: string; email
 
   const pkg = PACKAGES[game.packageTier];
   const currency = input.currency;
-  const amount = priceFor(pkg.tier, currency, continuation); // server-verified child's price
+  const amount = priceFor(pkg.tier, currency, continuation, currentPrices().table); // server-verified child's price, at today's prices
   const product = c.payment.id !== "mock" ? pick({ en: "Find Me", he: "איפה אני?" }, locale)
     : pick({ en: `Where's ${game.childProfile.displayName}?`, he: `איפה ${game.childProfile.displayName}?` }, locale);
   const description = `${product} — ${pick(pkg.name, locale)}`;
@@ -156,7 +157,11 @@ export type WebhookOutcome = { status: 200 | 400 | 404; body: string };
 
 export async function handlePaymentWebhook(c: Container, rawBody: string, headers: Record<string, string | undefined>): Promise<WebhookOutcome> {
   const parsed = await c.payment.parseWebhook(rawBody, headers);
-  if (!parsed.ok) return { status: 400, body: `rejected: ${parsed.reason}` };
+  if (!parsed.ok) {
+    if (!parsed.acknowledge) return { status: 400, body: `rejected: ${parsed.reason}` };
+    console.warn("[payment] verified callback that is not an order event", { reason: parsed.reason });
+    return { status: 200, body: `ignored: ${parsed.reason}` };
+  }
   const ev = parsed.event;
 
   const order = await c.db.order.findUnique({ where: { id: ev.orderId } });
@@ -199,6 +204,16 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
       // may have committed while this request was waiting for its turn.
       const current = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
       if (current.provider !== c.payment.id) return { body: "provider mismatch", track: [], rejected: true };
+      // A refund smaller than the order, in its currency, is not the order's refund (a partial refund made in the
+      // provider's own dashboard): it is recorded for a person and changes nothing, rather than closing a world that
+      // was paid. Checked before the amount guard so the provider's delivery is acknowledged, not retried forever.
+      if (ev.kind === "REFUNDED" && current.provider !== "mock" && ev.amountAgorot > 0 && ev.amountAgorot < current.amountAgorot
+        && (ev.currency === undefined || ev.currency === current.currency)) {
+        await audit(c, WEBHOOK, "payment:partial-refund", "Order", current.id,
+          { expected: `${current.amountAgorot} ${current.currency}`, got: `${ev.amountAgorot} ${ev.currency ?? "?"}` }, tx);
+        await tx.paymentEvent.create({ data: { id: newId("pev"), orderId: order.id, provider: c.payment.id, providerEventId: ev.providerEventId, kind: ev.kind, payloadJson: JSON.stringify(ev.raw) } });
+        return { body: "partial refund recorded for a person", track: [], partial: true };
+      }
       // Validate immutable money under the same fence as checkout repricing.
       if ((ev.kind === "PAID" || ev.kind === "REFUNDED" && current.provider !== "mock")
         && (ev.amountAgorot !== current.amountAgorot || (ev.currency !== undefined && ev.currency !== current.currency))) {
@@ -236,7 +251,7 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
   }
   // kingdom-ceiling-refund/v1 (QAV6-03): the provider's committed refund is positive proof that finishes an owed ceiling
   // refund (and sends its parent notice) without another refund. A no-op for every other game; the cron sweep is the backstop.
-  if (ev.kind === "REFUNDED" && !applied.rejected) await wakeCeilingRefund(c, order.gameId);
+  if (ev.kind === "REFUNDED" && !applied.rejected && !applied.partial) await wakeCeilingRefund(c, order.gameId);
   // team-notices/v1: the team hears about every real order, a second payment for the same world, and a provider's refund.
   if (!applied.rejected) {
     const kind = ev.kind === "PAID" ? (applied.body === "ok" ? "order-paid" : applied.body === "duplicate payment recorded" ? "order-duplicate-paid" : null)
@@ -257,7 +272,7 @@ async function notifyTeam(c: Container, gameId: string, kind: "order-paid" | "or
   catch { console.error("[team-notices] order notice deferred", { kind }); }
 }
 
-type Applied = { body: string; track: Array<{ name: "payment_completed"; props: Record<string, string> }>; rejected?: boolean };
+type Applied = { body: string; track: Array<{ name: "payment_completed"; props: Record<string, string> }>; rejected?: boolean; partial?: boolean };
 type OrderRow = Pick<Order, "id" | "gameId" | "paymentStatus" | "packageTier" | "provider" | "providerPaymentId" | "paidAt">;
 
 /**

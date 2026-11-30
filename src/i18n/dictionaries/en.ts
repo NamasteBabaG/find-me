@@ -232,18 +232,19 @@ export const en = {
       title: "How far will your adventure go?",
       lead: "Start with one world and add more whenever you like. Nine places in every world.",
       feats: { boards: "{boards} illustrated places", time: "Play at your own pace", link: "Game link and family area", wrap: "Digital gift wrap" },
-      /** One price story: the first world, then each world added after it. */
-      firstWorld: "The first world",
+      /** One price per world (Guy, 2026-11-26): the first world and every world after it cost the same. */
+      perWorld: "Each world",
       start: "Create the first adventure",
-      eachMore: "Each additional world",
-      eachMoreHow: "Add it from the family area whenever it's time for the next adventure.",
+      sameForMore: "Another world for the same child costs the same, whenever it's time for the next adventure. You add it from the family area.",
+      /** Shown while LAUNCH_PRICE_UNTIL is ahead, beside the struck list price. */
+      launchBadge: "Launch price",
+      launchNote: "Launch price until {date}. Afterwards {price} per world.",
       /** Only when buying several worlds together is allowed; it costs the same as adding them one by one. */
       bundle: "{count} worlds together: {price}",
       note: "One-time payment for the worlds you choose. Billed in ₪ in Israel and in USD elsewhere; VAT included where it applies.",
       passport: "A personal passport is included and fills with discoveries as you play.",
-      continuation: "Start with one world and add more later — each additional world is {price}.",
-      sameChild: "The continuation price belongs to the same child's passport, with no time limit. Existing customers qualify too.",
-      returning: "Continuation price for this passport: {price} per world.",
+      continuation: "Start with one world and add more later, each at {price}.",
+      returning: "Another world for this passport: {price}.",
       additionalTitle: "Another adventure",
       world: "world",
       worlds: "worlds",
@@ -266,7 +267,7 @@ export const en = {
         ["Which devices can we play on?", "Open the game in a browser on a phone, tablet or computer. Drag and zoom the picture. Landscape gives you a wider view, but rotating the screen is optional."],
         ["What if we can't find the character?", "Zoom in, ask for a hint and keep looking. A wrong tap carries no penalty."],
         ["Can I send it as a gift?", "Yes. Use a photo you have permission to upload. After payment, add a sender and greeting in the family area. Share the game link when it's ready; anyone holding it can play. Keep your family area sign-in link to yourself."],
-        ["Can I add worlds later?", "Yes. Open the same child's passport in your family area and start another adventure. Each additional world uses the continuation price, even months later and for existing customers. Choose from the worlds available at that time; a new child starts with their own first adventure."],
+        ["Can I add worlds later?", "Yes. Open the same child's passport in your family area and start another adventure. Each additional world costs the same as the first, even months later. Choose from the worlds available at that time; a new child starts with their own first adventure."],
       ],
     },
     final: {

@@ -201,4 +201,35 @@ describe("payment reconciliation uses provider truth and the checkout write fenc
     expect(await f.deliver("PAID", "wrong-provider")).toEqual({ status: 400, body: "provider mismatch" });
     expect((await db.order.findUniqueOrThrow({ where: { id: f.orderId } })).paymentStatus).toBe("PENDING");
   });
+
+  it("acknowledges a provider's verified non-order delivery without touching anything (PayPlus, 2026-11-30)", async () => {
+    const f = await fixture(hostedProviderId);
+    f.c.payment = { ...verifiedHostedEvent({} as PaymentWebhookEvent), parseWebhook: async () => ({ ok: false, reason: "transaction 003 is not approved", acknowledge: true }) };
+    expect(await handlePaymentWebhook(f.c, "", {})).toEqual({ status: 200, body: "ignored: transaction 003 is not approved" });
+    f.c.payment = { ...verifiedHostedEvent({} as PaymentWebhookEvent), parseWebhook: async () => ({ ok: false, reason: "bad signature" }) };
+    expect(await handlePaymentWebhook(f.c, "", {})).toEqual({ status: 400, body: "rejected: bad signature" });
+    expect(await db.order.findUniqueOrThrow({ where: { id: f.orderId } })).toMatchObject({ paymentStatus: "PENDING" });
+    expect(await db.paymentEvent.count({ where: { orderId: f.orderId } })).toBe(0);
+  });
+
+  it("records a partial refund for a person and keeps the paid world (PayPlus, 2026-11-30)", async () => {
+    const f = await fixture(hostedProviderId, "TARGETS_GENERATING", "PAID");
+    f.c.payment = verifiedHostedEvent({ orderId: f.orderId, kind: "REFUNDED", providerEventId: "hosted-partial-refund",
+      providerPaymentId: `${hostedProviderId}-${f.orderId}`, amountAgorot: 1000, currency: "ILS", raw: {} });
+    expect(await handlePaymentWebhook(f.c, "", {})).toEqual({ status: 200, body: "partial refund recorded for a person" });
+    expect(await handlePaymentWebhook(f.c, "", {})).toEqual({ status: 200, body: "duplicate event ignored" });
+    expect(await db.order.findUniqueOrThrow({ where: { id: f.orderId } })).toMatchObject({ paymentStatus: "PAID", refundedAt: null });
+    expect(await db.game.findUniqueOrThrow({ where: { id: f.gameId } })).toMatchObject({ status: "TARGETS_GENERATING" });
+    expect(await db.auditLog.count({ where: { action: "payment:partial-refund", entityId: f.orderId } })).toBe(1);
+  });
+
+  it("does not close a paid world from a refund callback that names the refund's own transaction (PayPlus, 2026-11-30)", async () => {
+    const f = await fixture(hostedProviderId, "TARGETS_GENERATING", "PAID");
+    f.c.payment = verifiedHostedEvent({ orderId: f.orderId, kind: "REFUNDED", providerEventId: "hosted-own-refund-transaction",
+      providerPaymentId: "refund-transaction-uid", amountAgorot: 3900, currency: "ILS", raw: {} });
+    expect(await handlePaymentWebhook(f.c, "", {})).toEqual({ status: 200, body: "refund recorded for another sale" });
+    expect(await db.order.findUniqueOrThrow({ where: { id: f.orderId } })).toMatchObject({ paymentStatus: "PAID" });
+    expect(await db.game.findUniqueOrThrow({ where: { id: f.gameId } })).toMatchObject({ status: "TARGETS_GENERATING" });
+    expect(await db.auditLog.count({ where: { action: "payment:other-sale-refund", entityId: f.orderId } })).toBe(1);
+  });
 });

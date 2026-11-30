@@ -13,6 +13,7 @@ import type { Container } from "./container";
 import { transitionGame } from "./game-status";
 import type { Currency, Locale } from "@/i18n/config";
 import { boardsFor, isPackageTier, priceFor } from "@/domain/package";
+import { currentPrices } from "@/lib/pricing";
 import { childHasPaidWorld } from "./child-pricing.service";
 import { outstandingCheckout, DraftCheckoutInProgress } from "./draft-checkout-lock";
 import { checkoutCloseReceiptId, closeReceiptState } from "./checkout-close.service";
@@ -94,7 +95,7 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
       if (game.familyChildId && !await claimChildWorldForCheckout(tx, { gameId: game.id, ownerId: input.userId, familyChildId: game.familyChildId, scenes: game.scenes })) return { state: "locked" as const };
       // Re-read the child's paid history under its checkout fence. The page's
       // earlier quote cannot decide money after another world was paid.
-      const amount = priceFor(game.packageTier, input.currency, await childHasPaidWorld(tx, { ownerId: input.userId, familyChildId: game.familyChildId, excludeGameId: game.id }));
+      const amount = priceFor(game.packageTier, input.currency, await childHasPaidWorld(tx, { ownerId: input.userId, familyChildId: game.familyChildId, excludeGameId: game.id }), currentPrices().table);
       let order = await tx.order.findUnique({ where: { checkoutKey: key } });
       // A resume-only request holds no permission of its own: if its exact order closed,
       // changed or was replaced since the caller looked, nothing new is sold under it.

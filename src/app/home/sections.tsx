@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import type { SceneDefinition } from "@/domain/scene/schema";
-import { PACKAGES, PACKAGE_ORDER, WORLD_PRICES, boardsFor, priceFor, type PackageTier } from "@/domain/package";
+import { PACKAGES, PACKAGE_ORDER, WORLD_PRICES, boardsFor, priceFor, type PackageTier, type PriceTable } from "@/domain/package";
 import { formatMoney, pick, tf, type Currency, type Dictionary, type Locale } from "@/i18n";
 import { Reveal } from "./Reveal";
 import { WorldsCarousel, type CarouselWorld } from "./WorldsCarousel";
@@ -173,14 +173,18 @@ export function Worlds({ t, carousel }: { t: Dictionary; carousel: CarouselWorld
 
 /* ─── Pricing ─── */
 /**
- * One price story, not a ladder of package cards (Guy, 2026-10-05): the first world, and each world added after
- * it. Two or three worlds cost exactly that sum, so they appear only as small links, and only when the purchase
- * policy allows buying them together.
+ * One price per world (Guy, 2026-11-26): the first world and every world added later cost the same, so the offer is
+ * one card, not a first-plus-each-additional pair. During the launch month the launch price is shown with the list
+ * price struck beside it (src/lib/pricing.ts). Two or three worlds cost exactly that sum, so they appear only as
+ * small links, and only when the purchase policy allows buying them together.
  */
-export function Pricing({ t, locale, allowedTiers, currency }: SectionProps & { allowedTiers: readonly PackageTier[]; currency: Currency }) {
+export function Pricing({ t, locale, allowedTiers, currency, prices }: SectionProps & { allowedTiers: readonly PackageTier[]; currency: Currency;
+  prices: { table: PriceTable; launch: boolean; launchUntilMs: number | null } }) {
   const p = t.home.pricing;
   const money = (amount: number) => formatMoney(amount, currency, locale);
   const bundles = PACKAGE_ORDER.filter(tier => tier !== "ONE_WORLD" && allowedTiers.includes(tier));
+  // The last day of the launch price, in Israel: an end at midnight belongs to the day before it.
+  const until = prices.launchUntilMs === null ? "" : new Intl.DateTimeFormat(locale === "he" ? "he-IL" : "en-GB", { day: "numeric", month: "long", timeZone: "Asia/Jerusalem" }).format(prices.launchUntilMs - 1);
   return (
     <section id="pricing" className="pricing-sec">
       <div className="fm-container">
@@ -188,9 +192,16 @@ export function Pricing({ t, locale, allowedTiers, currency }: SectionProps & { 
           <h2>{p.title}</h2>
           <p className="fm-lead">{p.lead}</p>
         </Reveal>
-        <Reveal className="offer">
+        <Reveal className="offer offer--single">
           <div className="offer__first">
-            <div className="offer__head"><h3>{p.firstWorld}</h3><span className="offer__price">{money(WORLD_PRICES[currency].first)}</span></div>
+            <div className="offer__head">
+              <h3>{p.perWorld}</h3>
+              <span className="offer__prices">
+                {prices.launch ? <span className="price-launch"><span className="price-launch__badge">{p.launchBadge}</span><s>{money(WORLD_PRICES[currency].first)}</s></span> : null}
+                <span className="offer__price">{money(prices.table[currency].first)}</span>
+              </span>
+            </div>
+            {prices.launch ? <p className="offer__launch">{tf(p.launchNote, { date: until, price: money(WORLD_PRICES[currency].first) })}</p> : null}
             <ul className="offer__feats">
               <li>{tf(p.feats.boards, { boards: boardsFor("ONE_WORLD") })}</li>
               <li>{p.passport}</li>
@@ -198,15 +209,10 @@ export function Pricing({ t, locale, allowedTiers, currency }: SectionProps & { 
               <li>{p.feats.link}</li>
               <li>{p.feats.wrap}</li>
             </ul>
+            <p className="offer__more-line">{p.sameForMore}</p>
             {allowedTiers.includes("ONE_WORLD") ? <Link href="/create" className="fm-btn fm-btn--lg">{p.start}</Link> : null}
-          </div>
-          <span className="offer__plus" aria-hidden="true"><Icon name="plus" strokeWidth={2.6} /></span>
-          <div className="offer__more">
-            <div className="offer__head"><h3>{p.eachMore}</h3><span className="offer__price">{money(WORLD_PRICES[currency].additional)}</span></div>
-            <p>{p.eachMoreHow}</p>
-            <p className="fm-small">{p.sameChild}</p>
             {bundles.length ? <div className="offer__bundles">{bundles.map(tier => <Link key={tier} href="/create" className="fm-btn fm-btn--secondary">
-              {tf(p.bundle, { count: PACKAGES[tier].worldCount, price: money(priceFor(tier, currency)) })}</Link>)}</div> : null}
+              {tf(p.bundle, { count: PACKAGES[tier].worldCount, price: money(priceFor(tier, currency, false, prices.table)) })}</Link>)}</div> : null}
           </div>
         </Reveal>
         <p className="fm-small fm-center" style={{ marginTop: "var(--space-3)" }}>

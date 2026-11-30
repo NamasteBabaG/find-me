@@ -11,6 +11,7 @@ import type { StorageProvider } from "@/infra/storage/types";
 import { LocalDiskStorage } from "@/infra/storage/local";
 import type { PaymentProvider } from "@/infra/payment/types";
 import { MockPaymentProvider } from "@/infra/payment/mock";
+import { PayPlusProvider } from "@/infra/payment/payplus";
 import type { AvatarProvider, FaceDetector, PatchJudge } from "@/infra/generation/types";
 import { MockAvatarProvider, NoopFaceDetector } from "@/infra/generation/mock";
 import { OpenAiAvatarProvider } from "@/infra/generation/openai";
@@ -131,7 +132,11 @@ function build(): Container {
   if (e.ANALYTICS_PROVIDER === "posthog") notBuilt("ANALYTICS_PROVIDER", e.ANALYTICS_PROVIDER, '"console" or "none"');
   const storage: StorageProvider = e.STORAGE_PROVIDER === "db" ? new DbStorage(prisma) : new LocalDiskStorage(storageRoot);
 
-  const payment = new MockPaymentProvider(e.APP_URL, e.SESSION_SECRET);
+  // PayPlus callbacks are signed with the secret key (src/infra/payment/payplus.ts).
+  const payment: PaymentProvider = e.PAYMENT_PROVIDER === "payplus"
+    ? new PayPlusProvider({ apiKey: e.PAYPLUS_API_KEY ?? "", secretKey: e.PAYPLUS_SECRET_KEY ?? "", paymentPageUid: e.PAYPLUS_PAYMENT_PAGE_UID ?? "",
+      environment: e.PAYPLUS_ENVIRONMENT ?? "sandbox", callbackUrl: new URL("/api/webhooks/payment", e.APP_URL).toString() })
+    : new MockPaymentProvider(e.APP_URL, e.SESSION_SECRET);
 
   const email: EmailProvider = e.QA_WIZARD_MOCK === "on"
     ? { id: "console", async send() { return { id: "qa-wizard-mock" }; } }

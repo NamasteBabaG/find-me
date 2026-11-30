@@ -15,14 +15,32 @@ export const TARGETS_PER_SCENE = MISSIONS_PER_BOARD;
 export type PackageTier = "ONE_WORLD" | "TWO_WORLDS" | "ALL_WORLDS";
 export type Currency = "ILS" | "USD";
 
-/** Fixed per-child pricing, independent of purchase date or catalog size. */
-export const WORLD_PRICES: Record<Currency, { first: number; additional: number }> = {
-  ILS: { first: 3900, additional: 3000 },
-  USD: { first: 2200, additional: 1700 },
+export type PriceTable = Record<Currency, { first: number; additional: number }>;
+
+/**
+ * Every world costs the same: the first, and each one added later for the same child (Guy, 2026-11-26: no discount
+ * for another world). The list price is ₪39.90 / $14.90 per world.
+ */
+export const WORLD_PRICES: PriceTable = {
+  ILS: { first: 3990, additional: 3990 },
+  USD: { first: 1490, additional: 1490 },
 };
-export function worldPurchasePrice(worldCount: number, currency: Currency, hasPaidWorld = false): number {
+/** The launch price for the first month of sales (₪29.90 / $9.90 per world), while LAUNCH_PRICE_UNTIL is ahead. */
+export const LAUNCH_WORLD_PRICES: PriceTable = {
+  ILS: { first: 2990, additional: 2990 },
+  USD: { first: 990, additional: 990 },
+};
+
+/** Which prices apply at `nowMs`: the launch prices strictly before `launchUntil` (an ISO time), the list otherwise. */
+export function worldPricesAt(nowMs: number, launchUntil: string | null | undefined): { table: PriceTable; launch: boolean; launchUntilMs: number | null } {
+  const until = launchUntil ? Date.parse(launchUntil) : NaN;
+  const launch = Number.isFinite(until) && nowMs < until;
+  return { table: launch ? LAUNCH_WORLD_PRICES : WORLD_PRICES, launch, launchUntilMs: launch ? until : null };
+}
+
+export function worldPurchasePrice(worldCount: number, currency: Currency, hasPaidWorld = false, table: PriceTable = WORLD_PRICES): number {
   if (!Number.isSafeInteger(worldCount) || worldCount < 1) throw Error("Invalid world count");
-  const rate = WORLD_PRICES[currency];
+  const rate = table[currency];
   const total = (hasPaidWorld ? rate.additional : rate.first) + (worldCount - 1) * rate.additional;
   if (!Number.isSafeInteger(total)) throw Error("Invalid purchase amount");
   return total;
@@ -77,8 +95,9 @@ export function isCurrency(value: unknown): value is Currency {
   return value === "ILS" || value === "USD";
 }
 
-export function priceFor(tier: PackageTier, currency: Currency, hasPaidWorld = false): number {
-  return worldPurchasePrice(PACKAGES[tier].worldCount, currency, hasPaidWorld);
+/** `table`: the prices in force now (src/lib/pricing.ts); the list prices when omitted. */
+export function priceFor(tier: PackageTier, currency: Currency, hasPaidWorld = false, table: PriceTable = WORLD_PRICES): number {
+  return worldPurchasePrice(PACKAGES[tier].worldCount, currency, hasPaidWorld, table);
 }
 
 export function boardsFor(tier: PackageTier): number {

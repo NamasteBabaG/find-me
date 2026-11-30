@@ -397,6 +397,16 @@
 .offer__more p { margin: 0; color: var(--ink-2); }
 .offer__plus { grid-column: 2; align-self: center; justify-self: center; z-index: 1; display: grid; place-items: center; width: var(--space-8); height: var(--space-8); border-radius: 50%; background: var(--sun); color: var(--ink); box-shadow: 0 0 0 var(--space-0-5) var(--white), var(--shadow-2); font-size: var(--fs-400); line-height: 1; }
 .offer__bundles { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+/* One price per world (2026-11-26): a single dark card, a paragraph wide. */
+.offer--single { grid-template-columns: minmax(0, 1fr); max-width: 560px; }
+.offer--single .offer__first .fm-btn { align-self: stretch; justify-content: center; margin-top: var(--space-1); }
+.offer__prices { display: inline-flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; }
+.offer__launch { margin: 0; color: var(--sun); font-weight: 700; }
+.offer__more-line { margin: 0; color: rgba(255, 255, 255, 0.78); font-size: var(--fs-100); line-height: var(--lh-100); }
+/* The launch price: a small sun badge and the list price struck beside it, on the offer and at checkout. */
+.price-launch { display: inline-flex; align-items: center; gap: var(--space-1); font-weight: 700; }
+.price-launch s { opacity: 0.7; font-variant-numeric: tabular-nums; }
+.price-launch__badge { padding: 2px var(--space-1); border-radius: var(--radius-pill); background: var(--sun); color: var(--ink); font-size: var(--fs-50); line-height: var(--lh-50); font-weight: 800; }
 
 /* Trust: four plain facts on the mint band. A white disc holds each icon; the facts are text, not tiles. */
 .trust { display: grid; column-gap: var(--space-5); row-gap: var(--space-4); grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -956,6 +966,7 @@
   .offer__first, .offer__more { padding: var(--space-4) var(--space-3); }
   /* The "+" (64px) sits on the seam: each half leaves room for its half of it, so it never covers the button. */
   .offer__first { padding-bottom: calc(var(--space-4) + var(--space-4)); }
+  .offer--single .offer__first { padding-bottom: var(--space-4); }
   .offer__more { padding-top: calc(var(--space-4) + var(--space-4)); }
   .offer__first .fm-btn { align-self: stretch; white-space: normal; text-align: center; padding: var(--space-1) var(--space-2); font-size: var(--fs-200); }
   .fm-footer { padding-block: var(--space-8) var(--space-4); }

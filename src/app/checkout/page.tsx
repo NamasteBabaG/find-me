@@ -6,7 +6,8 @@ import { detectiveSelectionEligible, draftSummary, searchLevelTerms, worldsForDr
 import { storedSearchLevel } from "@/domain/search-level";
 import { gameShape, worldsOwned } from "@/services/world-catalog.service";
 import { currentUser, isAdminEmail } from "@/lib/server/session";
-import { boardsFor, priceFor, WORLD_PRICES } from "@/domain/package";
+import { boardsFor, priceFor } from "@/domain/package";
+import { currentPrices } from "@/lib/pricing";
 import { childHasPaidWorld } from "@/services/child-pricing.service";
 import { parsePhotoCrop } from "@/domain/photo-frame";
 import { FramedPhoto } from "@/ui/FramedPhoto";
@@ -54,7 +55,10 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   const ck = t.create.checkout;
   const currency = await getCurrency();
   const continuation = !!user && user.id === draft.ownerId && await childHasPaidWorld(c.db, { ownerId: user.id, familyChildId: draft.familyChildId, excludeGameId: draft.id });
-  const price = formatMoney(priceFor(summary.pkg.tier, currency, continuation), currency, locale);
+  // The prices in force now: the same table the order is charged from (order.service.ts).
+  const prices = currentPrices();
+  const price = formatMoney(priceFor(summary.pkg.tier, currency, continuation, prices.table), currency, locale);
+  const listPrice = formatMoney(priceFor(summary.pkg.tier, currency, continuation), currency, locale);
   const name = summary.child?.displayName ?? "";
   const shape = gameShape(summary.game.scenes);
   const worlds = worldsOwned(summary.game.scenes.map(s => s.sceneSlug));
@@ -100,10 +104,12 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
           ))}
           {worlds.length > 1 ? <p className="summary__meta">{tf(ck.summaryLine, { boards: shape.places, spots: shape.spots })}</p> : null}
           <p className="summary__included"><Icon name="check" strokeWidth={3} />{t.home.pricing.passport}</p>
-          {continuation ? <p className="summary__meta">{tf(t.home.pricing.returning, { price: formatMoney(WORLD_PRICES[currency].additional, currency, locale) })}</p> : null}
           <div className="summary__total">
             <span>{ck.total}</span>
-            <span className="summary__price"><strong>{price}</strong><small>{ck.vat}</small></span>
+            <span className="summary__price">
+              {prices.launch ? <span className="price-launch"><span className="price-launch__badge">{t.home.pricing.launchBadge}</span><s>{listPrice}</s></span> : null}
+              <strong>{price}</strong><small>{ck.vat}</small>
+            </span>
           </div>
         </section>
         <div className="summary__side">

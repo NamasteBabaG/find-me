@@ -1,0 +1,173 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import type { CheckoutRequest, CheckoutSession, PaymentProvider, PaymentWebhookEvent, WebhookParseResult } from "./types";
+
+/**
+ * PayPlus adapter (Guy, 2026-11-30: PayPlus as the gateway; the acquirer is a setting of the terminal, not of this
+ * code). Built from PayPlus's documentation
+ * (docs.payplus.co.il, read 2026-11-30) and its official WooCommerce plugin where the docs are silent; sources and open
+ * questions in docs/PAYPLUS_ADAPTER.md. All PayPlus-specific parsing stays here; the rest of the system only ever sees
+ * PaymentWebhookEvent.
+ *
+ * Contract facts this adapter is built on:
+ * - JSON POSTs to https://restapi.payplus.co.il/api/v1.0/ (live) or https://restapidev.payplus.co.il/api/v1.0/
+ *   (sandbox), authenticated by the `api-key` and `secret-key` headers.
+ * - Amounts are decimal major units (shekels, dollars); the app keeps integer minor units and converts at the edge.
+ * - `PaymentPages/generateLink` returns `data.payment_page_link` and `data.page_request_uid`. The link is the only way to
+ *   pay; no saved token is ever charged, so a create retried after a lost answer leaves at most a page nobody was given.
+ * - The callback to `refURL_callback` is signed: the `hash` header is base64(HMAC-SHA256(body, secret key)). The docs
+ *   hash the re-serialised JSON body and the official plugin the raw bytes; both are accepted, compared in constant
+ *   time. A signed callback is PayPlus's own statement: its order reference (`more_info`), amount and currency are used.
+ * - `status_code` "000" is approved. Refund callbacks arrive too and are told apart by `transaction_type`. A verified
+ *   callback that is not an order event is acknowledged (200), so PayPlus does not resend it.
+ * - `Transactions/RefundByTransactionUID` answers inline and has no idempotency key. A transport failure, timeout or
+ *   unreadable answer is an UNKNOWN outcome: the call throws, and nothing sends the refund again automatically.
+ */
+export type PayPlusEnvironment = "sandbox" | "live";
+
+export interface PayPlusOptions {
+  apiKey: string;
+  secretKey: string;
+  /** The hosted payment page of the terminal (PAYPLUS_PAYMENT_PAGE_UID). */
+  paymentPageUid: string;
+  environment: PayPlusEnvironment;
+  /** Where PayPlus posts callbacks: the app's /api/webhooks/payment. Must be a public https URL. */
+  callbackUrl: string;
+  /** Every call is bounded well inside a minute (the ceiling refund's attempt window assumes it). */
+  timeoutMs?: number;
+  fetch?: typeof fetch;
+}
+
+type Answer = { results?: { status?: unknown; code?: unknown; description?: unknown }; data?: Record<string, unknown> } & Record<string, unknown>;
+type CallbackTransaction = { uid?: unknown; payment_request_uid?: unknown; status_code?: unknown; amount?: unknown; currency?: unknown; more_info?: unknown };
+
+/** An answer whose outcome is unknown: PayPlus may or may not have acted. Never a reason to repeat money movement. */
+export class PayPlusUnknownOutcome extends Error {
+  constructor(readonly operation: string, readonly detail: string) { super(`PAYPLUS_UNKNOWN_OUTCOME: ${operation}: ${detail}`); }
+}
+
+const APPROVED = "000";
+/** Integer minor units to the decimal major units PayPlus takes: 2990 -> 29.9. */
+export const toMajor = (minor: number) => Math.round(minor) / 100;
+/** PayPlus's decimal amount to integer minor units, or null when it is not a usable amount. */
+export const toMinor = (major: unknown): number | null => {
+  const value = typeof major === "string" && major.trim() !== "" ? Number(major) : major;
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
+  const minor = Math.round(value * 100);
+  return Number.isSafeInteger(minor) ? minor : null;
+};
+const sameSecret = (expected: string, received: string) => {
+  const a = Buffer.from(expected), b = Buffer.from(received);
+  return a.length === b.length && timingSafeEqual(a, b);
+};
+
+export class PayPlusProvider implements PaymentProvider {
+  readonly id = "payplus" as const;
+  /** Hosted page only: a page is payable only through the link the order stored (see the contract facts above). */
+  readonly checkoutRetryLeavesUnreachableSale = true;
+  private readonly base: string;
+  private readonly timeoutMs: number;
+  private readonly fetcher: typeof fetch;
+
+  constructor(private readonly options: PayPlusOptions) {
+    if (!options.apiKey?.trim() || !options.secretKey?.trim()) throw new Error("PayPlus provider requires PAYPLUS_API_KEY and PAYPLUS_SECRET_KEY");
+    if (!options.paymentPageUid?.trim()) throw new Error("PayPlus provider requires PAYPLUS_PAYMENT_PAGE_UID");
+    if (options.environment !== "sandbox" && options.environment !== "live") throw new Error("PayPlus provider requires PAYPLUS_ENVIRONMENT sandbox or live");
+    let callback: URL;
+    try { callback = new URL(options.callbackUrl); } catch { throw new Error("PayPlus provider requires a public https callback URL"); }
+    if (callback.protocol !== "https:" || !callback.hostname.includes(".")) throw new Error("PayPlus provider requires a public https callback URL");
+    this.base = options.environment === "live" ? "https://restapi.payplus.co.il/api/v1.0" : "https://restapidev.payplus.co.il/api/v1.0";
+    this.timeoutMs = Math.min(options.timeoutMs ?? 20_000, 30_000);
+    this.fetcher = options.fetch ?? fetch;
+  }
+
+  /** POST one documented endpoint. A transport failure, timeout or non-JSON body is an unknown outcome. */
+  private async post(endpoint: "PaymentPages/generateLink" | "Transactions/RefundByTransactionUID", body: Record<string, unknown>): Promise<{ http: number; answer: Answer }> {
+    let response: Response;
+    try {
+      response = await this.fetcher(`${this.base}/${endpoint}`, { method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json", "api-key": this.options.apiKey, "secret-key": this.options.secretKey },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(this.timeoutMs) });
+    } catch (error) {
+      throw new PayPlusUnknownOutcome(endpoint, error instanceof Error && error.name === "TimeoutError" ? "timeout" : "transport");
+    }
+    let answer: unknown;
+    try { answer = await response.json(); } catch { throw new PayPlusUnknownOutcome(endpoint, `non-JSON answer (HTTP ${response.status})`); }
+    if (!answer || typeof answer !== "object" || Array.isArray(answer)) throw new PayPlusUnknownOutcome(endpoint, `unexpected answer (HTTP ${response.status})`);
+    return { http: response.status, answer: answer as Answer };
+  }
+
+  async createCheckout(req: CheckoutRequest): Promise<CheckoutSession> {
+    if (!Number.isSafeInteger(req.amountAgorot) || req.amountAgorot <= 0) throw new Error("PayPlus checkout requires a positive integer minor-unit price");
+    const currency = req.currency.toUpperCase(), amount = toMajor(req.amountAgorot);
+    // A declined card returns to the same checkout page, marked declined rather than cancelled.
+    const failureUrl = req.cancelUrl.replace(/([?&])cancelled=1\b/, (_match, separator: string) => `${separator}declined=1`);
+    const { http, answer } = await this.post("PaymentPages/generateLink", {
+      payment_page_uid: this.options.paymentPageUid, amount, currency_code: currency,
+      // 1 = Charge (J4): an immediate charge, never an approval held for later.
+      charge_method: 1,
+      // The app sends its own mail; PayPlus's receipt email follows the page's own settings.
+      sendEmailApproval: false, sendEmailFailure: false,
+      // Our order id is the reference every callback carries back.
+      more_info: req.orderId,
+      customer: { customer_name: req.customerEmail, email: req.customerEmail },
+      items: [{ name: req.description.slice(0, 200), quantity: 1, price: amount, ...(currency === "ILS" ? { vat_type: 0 } : {}) }],
+      refURL_success: req.successUrl, refURL_failure: failureUrl, refURL_cancel: req.cancelUrl, refURL_callback: this.options.callbackUrl,
+      send_failure_callback: false, language_code: "he",
+    });
+    const data = answer.data ?? {}, link = typeof data.payment_page_link === "string" ? data.payment_page_link : "";
+    const pageRequestUid = typeof data.page_request_uid === "string" ? data.page_request_uid : "";
+    if (http >= 500) throw new PayPlusUnknownOutcome("PaymentPages/generateLink", `HTTP ${http}`);
+    if (answer.results?.status !== "success" || !link.startsWith("https://") || !pageRequestUid)
+      throw new Error(`PAYPLUS_CHECKOUT_REFUSED: ${String(answer.results?.code ?? answer.results?.description ?? `HTTP ${http}`)}`);
+    return { checkoutUrl: link, providerPaymentId: pageRequestUid };
+  }
+
+  /** True when `hash` is PayPlus's signature of this body: over the raw bytes (the plugin) or the re-serialised JSON (the docs). */
+  private signed(rawBody: string, parsed: unknown, hash: string | undefined): boolean {
+    if (!hash) return false;
+    const sign = (text: string) => createHmac("sha256", this.options.secretKey).update(text).digest("base64");
+    return sameSecret(sign(rawBody), hash) || sameSecret(sign(JSON.stringify(parsed)), hash);
+  }
+
+  async parseWebhook(rawBody: string, headers: Record<string, string | undefined>): Promise<WebhookParseResult> {
+    let body: { transaction_type?: unknown; transaction?: CallbackTransaction };
+    try { body = JSON.parse(rawBody); } catch { return { ok: false, reason: "invalid json" }; }
+    if (!body || typeof body !== "object") return { ok: false, reason: "invalid json" };
+    if (!this.signed(rawBody, body, headers["hash"])) return { ok: false, reason: "bad signature" };
+    // From here on the delivery is PayPlus's own: what is not an order event is acknowledged, so it is not resent.
+    const ignore = (reason: string): WebhookParseResult => ({ ok: false, reason, acknowledge: true });
+    const type = typeof body.transaction_type === "string" ? body.transaction_type.toLowerCase() : "";
+    const kind = type === "charge" ? "PAID" : type === "refund" ? "REFUNDED" : null;
+    if (!kind) return ignore(`ignored transaction_type ${type || "(none)"}`);
+    const t = body.transaction ?? {};
+    const uid = typeof t.uid === "string" ? t.uid : "", orderId = typeof t.more_info === "string" ? t.more_info.trim() : "";
+    // A refund made in the PayPlus dashboard may carry no order reference: it is a person's, not an order event.
+    if (!uid || !orderId) return ignore("callback without transaction or order reference");
+    if (t.status_code !== APPROVED) return ignore(`transaction ${String(t.status_code ?? "without status")} is not approved`);
+    const amount = toMinor(t.amount), currency = typeof t.currency === "string" ? t.currency.toUpperCase() : "";
+    if (amount === null || !currency) return ignore("callback without amount or currency");
+    const event: PaymentWebhookEvent = {
+      providerEventId: `payplus:${type}:${uid}`, orderId, kind,
+      // A charge's uid is what a refund is made against; it replaces the page request uid stored at checkout. A refund
+      // callback's uid is the refund's own transaction (no documented field names the original charge), so the order
+      // service records it as a refund of another sale and the order's refund is recorded from the refund answer itself.
+      providerPaymentId: uid, amountAgorot: amount, currency,
+      // No buyer or card details are kept: only the references the event was signed with.
+      raw: { transaction_type: type, uid, payment_request_uid: typeof t.payment_request_uid === "string" ? t.payment_request_uid : null,
+        status_code: t.status_code, more_info: orderId },
+    };
+    return { ok: true, event };
+  }
+
+  async refund(providerPaymentId: string, amountAgorot: number): Promise<{ ok: boolean; providerRefundId?: string }> {
+    if (!providerPaymentId || !Number.isSafeInteger(amountAgorot) || amountAgorot <= 0) return { ok: false };
+    const { http, answer } = await this.post("Transactions/RefundByTransactionUID", { transaction_uid: providerPaymentId, amount: toMajor(amountAgorot) });
+    const transaction = (answer.data?.transaction ?? {}) as { uid?: unknown; status_code?: unknown };
+    if (answer.results?.status === "success" && transaction.status_code === APPROVED)
+      return { ok: true, ...(typeof transaction.uid === "string" ? { providerRefundId: transaction.uid } : {}) };
+    // A definite answer from PayPlus that it did not refund: nothing moved.
+    if (http < 500 && answer.results?.status === "error") return { ok: false };
+    // Anything else (5xx, an unexpected shape, a success without an approved refund): the outcome is unknown.
+    throw new PayPlusUnknownOutcome("Transactions/RefundByTransactionUID", `HTTP ${http} / ${String(answer.results?.status)} / ${String(transaction.status_code)}`);
+  }
+}

@@ -14,6 +14,7 @@ import { FinalCta } from "./home/FinalCta";
 import { Faq, GiftSection, HowItWorks, Inside, Marquee, Pricing, Trust, Worlds } from "./home/sections";
 import { carouselWorlds } from "./home/worlds-data";
 import { qaAccessConfig } from "@/lib/qa-access";
+import { currentPrices } from "@/lib/pricing";
 import { HomeQaRecovery } from "@/ui/qa/HomeQaRecovery";
 
 export default async function HomePage() {
@@ -48,7 +49,7 @@ export default async function HomePage() {
         <Inside t={t} locale={locale} />
         <Worlds t={t} carousel={carouselWorlds(locale, owned, { available: worlds })} />
         <GiftSection t={t} locale={locale} />
-        <Pricing t={t} locale={locale} allowedTiers={packages.map(pkg => pkg.tier)} currency={currency} />
+        <Pricing t={t} locale={locale} allowedTiers={packages.map(pkg => pkg.tier)} currency={currency} prices={currentPrices()} />
         <Trust t={t} locale={locale} />
         <Faq t={t} locale={locale} />
         <FinalCta />

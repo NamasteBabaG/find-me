@@ -171,6 +171,51 @@ describe("the engine launch (engine-launch/v1)", () => {
   it("is off by default", async () => {
     expect((await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock" }))().ENGINE_RELEASE).toBe("off");
   });
+
+  it("does not count a PayPlus sandbox as the real provider a launch needs", async () => {
+    const sandbox = { PAYMENT_PROVIDER: "payplus", PAYPLUS_API_KEY: "synthetic-key", PAYPLUS_SECRET_KEY: "synthetic-secret",
+      PAYPLUS_PAYMENT_PAGE_UID: "synthetic-page", PAYPLUS_ENVIRONMENT: "sandbox" };
+    expect(await envWith({ ...launch, ...sandbox })).toThrow(/is missing: PAYMENT_PROVIDER \(a real provider\)\. /);
+  });
+});
+
+describe("PayPlus (2026-11-30)", () => {
+  /** Synthetic keys: never real ones. */
+  const payplus = { PAYMENT_PROVIDER: "payplus", PAYPLUS_API_KEY: "synthetic-key", PAYPLUS_SECRET_KEY: "synthetic-secret",
+    PAYPLUS_PAYMENT_PAGE_UID: "synthetic-page", PAYPLUS_ENVIRONMENT: "sandbox" };
+
+  it("needs every key, the page and an explicit environment", async () => {
+    expect(await envWith({ APP_ENV: "qa", GENERATION_PROVIDER: "mock", ...payplus, PAYPLUS_SECRET_KEY: "" })).toThrow(/PAYMENT_PROVIDER=payplus requires/);
+    expect(await envWith({ APP_ENV: "qa", GENERATION_PROVIDER: "mock", ...payplus, PAYPLUS_ENVIRONMENT: "" })).toThrow(/PAYPLUS_ENVIRONMENT/);
+  });
+
+  it("runs the sandbox on QA, so the whole purchase can be proven without real money", async () => {
+    const read = await envWith({ APP_ENV: "qa", GENERATION_PROVIDER: "mock", ...payplus, PURCHASING_ENABLED: "on" });
+    expect(read).not.toThrow();
+    expect(read().PAYMENT_PROVIDER).toBe("payplus");
+  });
+
+  it("never opens a production shop on the sandbox", async () => {
+    expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...payplus, PURCHASING_ENABLED: "on" }))
+      .toThrow(/requires a qualified real payment provider/);
+  });
+
+  it("keeps live PayPlus closed for real money until it is qualified", async () => {
+    expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...payplus, PAYPLUS_ENVIRONMENT: "live", PURCHASING_ENABLED: "on" }))
+      .toThrow(/not qualified/);
+  });
+
+  it("boots with live keys while purchases stay closed, so the site can carry them before the launch", async () => {
+    expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...payplus, PAYPLUS_ENVIRONMENT: "live" })).not.toThrow();
+  });
+});
+
+describe("the launch price (2026-11-30)", () => {
+  it("accepts an ISO end time and refuses anything else", async () => {
+    expect((await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock", LAUNCH_PRICE_UNTIL: "2027-01-01T00:00:00+02:00" }))().LAUNCH_PRICE_UNTIL)
+      .toBe("2027-01-01T00:00:00+02:00");
+    expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock", LAUNCH_PRICE_UNTIL: "next month" })).toThrow(/LAUNCH_PRICE_UNTIL/);
+  });
 });
 
 describe("development", () => {

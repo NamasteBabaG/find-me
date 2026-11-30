@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { applyTestSchema } from "@/lib/test-schema";
 import { DbStorage } from "@/infra/storage/db";
 import { MockPaymentProvider } from "@/infra/payment/mock";
@@ -17,7 +17,11 @@ import { chooseDraftChild } from "../family.service";
 import { startWorldPurchaseCheckout } from "../world-purchase-checkout.service";
 import { closeDraftCheckout, checkoutCloseReceiptId, closeReceiptState } from "../checkout-close.service";
 
-vi.mock("@/lib/env", () => ({ env: () => ({ APP_ENV: "qa" }), spendGuard: () => ({ appEnv: "qa", realGeneration: false, testers: [] }) }));
+// Every world has one price since 2026-11-30; a quote changes only when the launch price starts or ends.
+const pricing = vi.hoisted(() => ({ launchUntil: undefined as string | undefined }));
+const startLaunchPrice = () => { pricing.launchUntil = "2099-01-01T00:00:00Z"; };
+vi.mock("@/lib/env", () => ({ env: () => ({ APP_ENV: "qa", LAUNCH_PRICE_UNTIL: pricing.launchUntil }), spendGuard: () => ({ appEnv: "qa", realGeneration: false, testers: [] }) }));
+afterEach(() => { pricing.launchUntil = undefined; });
 vi.mock("@/domain/spend-policy", () => ({ spendAllowedFor: () => true }));
 let db: PrismaClient, scratch: string, photo: Buffer, sequence = 0;
 beforeAll(async () => {
@@ -110,7 +114,8 @@ describe("server-owned same-child world continuation", () => {
     expect((await db.childWorldPurchase.findFirstOrThrow({ where: { familyChildId: fresh.childId } })).returnGameId).toBeNull();
     expect((await worldPurchaseContext(fresh.c, { ...fresh.input, returnGameId: f.sourceId }))?.returnHref).toBe(`/family/${fresh.childId}`);
   });
-  it.each([[true, 3000], [false, 3900]] as const)("charges server-verified price (prior paid=%s) once across parallel checkout and refresh", async (paid, amount) => {
+  // One price for every world since 2026-11-30 (₪39.90 list): a continuation costs the same as a first world.
+  it.each([[true, 3990], [false, 3990]] as const)("charges server-verified price (prior paid=%s) once across parallel checkout and refresh", async (paid, amount) => {
     const f = await fixture(paid), { result, checkoutInput } = await prepared(f);
     const parallel = await Promise.all([startCheckout(f.c, checkoutInput), startCheckout(f.c, checkoutInput)]);
     expect(parallel.some(r => r.ok)).toBe(true); expect(f.checkout).toHaveBeenCalledTimes(1);
@@ -129,7 +134,7 @@ describe("server-owned same-child world continuation", () => {
     expect(await startCheckout(f.c, checkoutInput)).toMatchObject({ ok: true }); expect(f.checkout).toHaveBeenCalledTimes(2);
     const requests = f.checkout.mock.calls.map(([request]) => request); expect(requests[0]).toEqual(requests[1]); expect(requests[0]!.idempotencyKey).toBe(before.id);
     expect(await db.order.count({ where: { gameId: result.gameId } })).toBe(1);
-    const body = JSON.stringify({ eventId: `${before.id}-paid`, orderId: before.id, kind: "PAID", amountAgorot: 3000, currency: "ILS" });
+    const body = JSON.stringify({ eventId: `${before.id}-paid`, orderId: before.id, kind: "PAID", amountAgorot: 3990, currency: "ILS" });
     expect((await handlePaymentWebhook(f.c, body, { "x-mock-signature": f.payment.sign(body) })).status).toBe(200);
     expect((await handlePaymentWebhook(f.c, body, { "x-mock-signature": f.payment.sign(body) })).status).toBe(200);
     expect((await db.game.findUniqueOrThrow({ where: { id: result.gameId } })).status).toBe("PAID"); expect(await db.paymentEvent.count({ where: { orderId: before.id } })).toBe(1);
@@ -229,13 +234,14 @@ describe("server-owned same-child world continuation", () => {
     expect(await attachPhoto(f.c, kingdom.result.gameId, { buffer: photo, mimeType: "image/png", crop: null })).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });
     expect(await startCheckout(f.c, journey.checkoutInput)).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });
     await recordPriorPaidWorld(f);
-    // A changed quote cannot change money/body after an unknown PSP result.
+    startLaunchPrice();
+    // A changed quote (₪29.90 now) cannot change money/body after an unknown PSP result.
     expect(await startCheckout(f.c, kingdom.checkoutInput)).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });
-    expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ amountAgorot: 3900, checkoutKey: `world-checkout:${kingdom.result.gameId}`, checkoutUrl: null, checkoutClaimUntil: new Date(0) });
+    expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ amountAgorot: 3990, checkoutKey: `world-checkout:${kingdom.result.gameId}`, checkoutUrl: null, checkoutClaimUntil: new Date(0) });
     expect(await db.order.count({ where: { gameId: journey.result.gameId } })).toBe(0); expect(f.checkout).toHaveBeenCalledTimes(1);
   });
 
-  it("two worlds for one child serialize payment: the first costs 39 and the next costs 30 after its verified payment", async () => {
+  it("two worlds for one child serialize payment: the next is charged, at the same price, only after the first's verified payment", async () => {
     const f = await fixture(false), kingdom = await prepared(f), journey = await prepared({ ...f, input: { ...f.input, worldSlug: "journey" } });
     const inputs = [kingdom.checkoutInput, journey.checkoutInput];
     const responses = await Promise.all(inputs.map(input => startCheckout(f.c, input)));
@@ -243,10 +249,10 @@ describe("server-owned same-child world continuation", () => {
     expect(responses.find(r => !r.ok)).toMatchObject({ code: "CHECKOUT_IN_PROGRESS" });
     expect(f.checkout).toHaveBeenCalledTimes(1);
     const winner = inputs[responses.findIndex(r => r.ok)]!, loser = inputs[responses.findIndex(r => !r.ok)]!;
-    expect((await payOrder(f, winner.gameId)).amountAgorot).toBe(3900);
+    expect((await payOrder(f, winner.gameId)).amountAgorot).toBe(3990);
     expect(await startCheckout(f.c, loser)).toMatchObject({ ok: true });
-    expect((await db.order.findFirstOrThrow({ where: { gameId: loser.gameId } })).amountAgorot).toBe(3000);
-    expect(f.checkout.mock.calls.map(([request]) => request.amountAgorot)).toEqual([3900, 3000]);
+    expect((await db.order.findFirstOrThrow({ where: { gameId: loser.gameId } })).amountAgorot).toBe(3990);
+    expect(f.checkout.mock.calls.map(([request]) => request.amountAgorot)).toEqual([3990, 3990]);
   });
 
   it("reprices a never-dispatched pending order under the child's final payment claim without replacing its ID", async () => {
@@ -255,9 +261,10 @@ describe("server-owned same-child world continuation", () => {
     await recordPriorPaidWorld(f);
     // Even a stale caller quote is not payment authority.
     expect(await startWorldPurchaseCheckout(f.c, { gameId: result.gameId, userId: f.ownerId, email: f.email, amount: 3900, currency: "ILS", description: "Synthetic world", locale: "he" })).toMatchObject({ ok: true });
-    expect(await db.order.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({ amountAgorot: 3000, checkoutKey: `world-checkout:${result.gameId}`, paymentStatus: "PENDING" });
+    // The stale ₪39 quote is repriced to today's server price.
+    expect(await db.order.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({ amountAgorot: 3990, checkoutKey: `world-checkout:${result.gameId}`, paymentStatus: "PENDING" });
     expect(await db.order.count({ where: { gameId: result.gameId } })).toBe(1);
-    expect(f.checkout).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ orderId, idempotencyKey: orderId, amountAgorot: 3000 }));
+    expect(f.checkout).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ orderId, idempotencyKey: orderId, amountAgorot: 3990 }));
   });
 
   it("a claimed photo edit blocks checkout until storage completes, then payment uses the new approved photo", async () => {
@@ -311,7 +318,7 @@ describe("server-owned same-child world continuation", () => {
     expect((await handlePaymentWebhook(f.c, body, { "x-mock-signature": f.payment.sign(body) })).status).toBe(400);
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).paymentStatus).toBe("CANCELLED");
     expect(await startCheckout(f.c, journey.checkoutInput)).toMatchObject({ ok: true });
-    expect((await db.order.findFirstOrThrow({ where: { gameId: journey.result.gameId } })).amountAgorot).toBe(3900);
+    expect((await db.order.findFirstOrThrow({ where: { gameId: journey.result.gameId } })).amountAgorot).toBe(3990);
   });
 
   it("an unknown closure keeps its original payment and blocks edits/another world until the same close request is confirmed", async () => {
@@ -345,7 +352,7 @@ describe("server-owned same-child world continuation", () => {
     expect(replacement.id).not.toBe(order.id); expect(f.checkout).toHaveBeenCalledTimes(2);
   });
 
-  it("a declined saved session cannot resume at a changed continuation price or mutate its original quote", async () => {
+  it("a declined saved session cannot resume at a changed price or mutate its original quote", async () => {
     const f = await fixture(false), { result, checkoutInput } = await prepared(f);
     expect(await startCheckout(f.c, checkoutInput)).toMatchObject({ ok: true });
     const order = await db.order.findFirstOrThrow({ where: { gameId: result.gameId } });
@@ -353,6 +360,7 @@ describe("server-owned same-child world continuation", () => {
     expect((await handlePaymentWebhook(f.c, declined, { "x-mock-signature": f.payment.sign(declined) })).status).toBe(200);
     const before = await db.order.findUniqueOrThrow({ where: { id: order.id } });
     await recordPriorPaidWorld(f);
+    startLaunchPrice();
     expect(await startCheckout(f.c, checkoutInput)).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });
     expect(f.checkout).toHaveBeenCalledTimes(1); expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toEqual(before);
     expect(await db.order.count({ where: { gameId: result.gameId } })).toBe(1);
@@ -422,7 +430,7 @@ describe("server-owned same-child world continuation", () => {
     expect(results.filter(r => r.ok)).toHaveLength(1); expect(results.find(r => !r.ok)).toMatchObject({ code: "CHECKOUT_IN_PROGRESS" });
     expect(f.checkout).toHaveBeenCalledTimes(1);
     const winner = results.findIndex(r => r.ok), loser = winner === 0 ? 1 : 0;
-    expect((await payOrder(f, inputs[winner]!.gameId)).amountAgorot).toBe(winner === 0 ? 3900 : 6900);
+    expect((await payOrder(f, inputs[winner]!.gameId)).amountAgorot).toBe(winner === 0 ? 3990 : 7980);
     // Whichever product won owns Kingdom. Neither an overlapping package nor
     // a duplicate one-world draft may charge for that owned world again.
     expect(await startCheckout(f.c, inputs[loser]!)).toMatchObject({ ok: false, code: "DRAFT_LOCKED" });
@@ -441,7 +449,7 @@ describe("server-owned same-child world continuation", () => {
     expect(await closeDraftCheckout(f.c, { ownerId: f.ownerId, gameId: one.result.gameId, orderId: order.id })).toEqual({ ok: true });
     expect(await startCheckout(f.c, two)).toMatchObject({ ok: true });
     expect(f.checkout).toHaveBeenCalledTimes(2);
-    expect((await payOrder(f, two.gameId)).amountAgorot).toBe(6900);
+    expect((await payOrder(f, two.gameId)).amountAgorot).toBe(7980);
     expect(await db.childWorldPurchase.count({ where: { activeGameId: two.gameId } })).toBe(0);
   });
 
@@ -456,7 +464,7 @@ describe("server-owned same-child world continuation", () => {
     expect(await db.game.findUniqueOrThrow({ where: { id: f.sourceId }, include: { scenes: true, orders: true } })).toEqual(source);
     const one = await prepared(f);
     expect(await startCheckout(f.c, one.checkoutInput)).toMatchObject({ ok: true });
-    expect((await db.order.findFirstOrThrow({ where: { gameId: one.result.gameId } })).amountAgorot).toBe(3000);
+    expect((await db.order.findFirstOrThrow({ where: { gameId: one.result.gameId } })).amountAgorot).toBe(3990);
   });
 
   it("a pending multi-world draft is never adopted as a single-world intent and remains payable through its original order", async () => {

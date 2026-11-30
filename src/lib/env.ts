@@ -27,9 +27,12 @@ const EnvSchema = z.object({
   APP_URL: z.string().url().prefault("http://localhost:3000"),
   SESSION_SECRET: z.string().min(16).prefault(DEV_SESSION_SECRET),
 
-  PAYMENT_PROVIDER: z.literal("mock").prefault("mock"),
+  PAYMENT_PROVIDER: z.enum(["mock", "payplus"]).prefault("mock"),
   /** Production creation and checkout stay closed until explicitly launched. QA/dev retain their existing flow. */
   PURCHASING_ENABLED: z.enum(["on", "off"]).prefault("off"),
+  /** The launch price (src/domain/package.ts) applies until this ISO time, e.g. 2027-01-01T00:00:00+02:00. Unset or
+   * past: the list price. An order keeps the amount it was created with. */
+  LAUNCH_PRICE_UNTIL: z.string().refine(value => !Number.isNaN(Date.parse(value)), "must be an ISO date and time").optional(),
   /** engine-launch/v1: lets a paid PRODUCTION order be painted by the engine QA runs, only in QA's qualified
    * configuration (src/domain/generation/engine-release.ts). Refused anywhere but production; QA ignores it.
    * Independent of PURCHASING_ENABLED: closing purchases stops new drafts while paid worlds finish. */
@@ -92,6 +95,12 @@ const EnvSchema = z.object({
   FEATURE_BONUS_CHARACTER: z.enum(["true", "false"]).prefault("false"),
   STORAGE_LOCAL_DIR: z.string().prefault("storage"),
 
+  /** PayPlus (src/infra/payment/payplus.ts). The two keys are credentials, entered by the owner in Vercel; the page uid
+   * names the hosted payment page of the terminal. Sandbox and live are separate accounts; nothing defaults to live. */
+  PAYPLUS_API_KEY: z.string().optional(),
+  PAYPLUS_SECRET_KEY: z.string().optional(),
+  PAYPLUS_PAYMENT_PAGE_UID: z.string().optional(),
+  PAYPLUS_ENVIRONMENT: z.enum(["sandbox", "live"]).optional(),
   RESEND_API_KEY: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
@@ -206,6 +215,9 @@ export function env(): Env {
   // cannot tell a staging box from the real thing.
   const appEnv = parsed.data.APP_ENV ?? (parsed.data.NODE_ENV === "production" ? "production" : "development");
   const settings = parsed.data;
+  // A real shop collects with a real provider: never the mock, and never a provider's sandbox.
+  const realProvider = settings.PAYMENT_PROVIDER !== "mock"
+    && !(settings.PAYMENT_PROVIDER === "payplus" && settings.PAYPLUS_ENVIRONMENT !== "live");
   // engine-launch/v1. A launch anywhere but production is a mistake, not a no-op; a production launch with any
   // gap does not boot, and the error names the gaps (never their values).
   if (settings.ENGINE_RELEASE !== "off" && appEnv !== "production") {
@@ -221,7 +233,8 @@ export function env(): Env {
       generationProvider: settings.GENERATION_PROVIDER, generationModel: settings.GENERATION_MODEL,
       generationQuality: settings.GENERATION_QUALITY, generationEnabled: settings.GENERATION_ENABLED,
       openAiKey: !!settings.OPENAI_API_KEY?.trim(), anthropicKey: !!settings.ANTHROPIC_API_KEY?.trim(),
-      paymentProvider: settings.PAYMENT_PROVIDER, emailProvider: settings.EMAIL_PROVIDER, resendKey: !!settings.RESEND_API_KEY?.trim(),
+      // A sandbox moves no money: for the launch it counts as no real provider.
+      paymentProvider: realProvider ? settings.PAYMENT_PROVIDER : "mock", emailProvider: settings.EMAIL_PROVIDER, resendKey: !!settings.RESEND_API_KEY?.trim(),
       storageProvider: settings.STORAGE_PROVIDER, databaseUrl: settings.DATABASE_URL, cronSecret: !!settings.CRON_SECRET?.trim(),
       dailyCents: settings.GENERATION_DAILY_CENTS, adminEmails: settings.ADMIN_EMAILS, qaWizardMock: settings.QA_WIZARD_MOCK,
       qaDeliverWithProblems: settings.QA_DELIVER_WITH_PROBLEMS, qaBoardConditionedWizard: process.env.QA_BOARD_CONDITIONED_WIZARD === "true" });
@@ -254,13 +267,17 @@ export function env(): Env {
       settings.DATABASE_URL = database.toString();
     }
   }
-  if (appEnv === "production" && settings.PURCHASING_ENABLED === "on" && settings.PAYMENT_PROVIDER === "mock") {
-    throw new Error("PURCHASING_ENABLED=on requires a qualified real payment provider in production.");
+  if (appEnv === "production" && settings.PURCHASING_ENABLED === "on" && !realProvider) {
+    throw new Error("PURCHASING_ENABLED=on requires a qualified real payment provider in production (PAYMENT_PROVIDER=payplus with PAYPLUS_ENVIRONMENT=live).");
   }
-  if (appEnv === "production" && settings.GENERATION_PROVIDER !== "mock" && settings.PAYMENT_PROVIDER === "mock") {
+  if (appEnv === "production" && settings.GENERATION_PROVIDER !== "mock" && !realProvider) {
     throw new Error(
-      `GENERATION_PROVIDER is "${settings.GENERATION_PROVIDER}" while PAYMENT_PROVIDER is "mock": every game would cost real money and collect none. Set GENERATION_PROVIDER=mock or, for staging, APP_ENV=qa.`,
+      `GENERATION_PROVIDER is "${settings.GENERATION_PROVIDER}" while PAYMENT_PROVIDER is "${settings.PAYMENT_PROVIDER}" without a live environment: every game would cost real money and collect none. Set GENERATION_PROVIDER=mock or, for staging, APP_ENV=qa.`,
     );
+  }
+  if (parsed.data.PAYMENT_PROVIDER === "payplus" && (!parsed.data.PAYPLUS_API_KEY?.trim() || !parsed.data.PAYPLUS_SECRET_KEY?.trim()
+    || !parsed.data.PAYPLUS_PAYMENT_PAGE_UID?.trim() || !parsed.data.PAYPLUS_ENVIRONMENT)) {
+    throw new Error("PAYMENT_PROVIDER=payplus requires PAYPLUS_API_KEY, PAYPLUS_SECRET_KEY, PAYPLUS_PAYMENT_PAGE_UID and PAYPLUS_ENVIRONMENT (sandbox or live).");
   }
   // The same problem one step later: the render is paid for, the parent is
   // charged, and the link to the thing they bought is written to a file on a
@@ -277,6 +294,7 @@ export function env(): Env {
   }
   assertPaymentActivationQualified({
     appEnv, provider: settings.PAYMENT_PROVIDER,
+    ...(settings.PAYMENT_PROVIDER === "payplus" && settings.PAYPLUS_ENVIRONMENT ? { providerEnvironment: settings.PAYPLUS_ENVIRONMENT } : {}),
     purchasingEnabled: settings.PURCHASING_ENABLED === "on", realGeneration: settings.GENERATION_PROVIDER !== "mock",
   });
   cached = { ...parsed.data, APP_ENV: appEnv };

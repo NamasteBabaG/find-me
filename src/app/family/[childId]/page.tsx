@@ -5,7 +5,7 @@ import { requireQaAccess } from "@/lib/server/qa-access";
 import { familySignInHref } from "@/lib/safe-redirect";
 import { getI18n, getCurrency } from "@/i18n/server";
 import { tf, formatMoney } from "@/i18n";
-import { WORLD_PRICES } from "@/domain/package";
+import { currentPrices } from "@/lib/pricing";
 import { childHasPaidWorld } from "@/services/child-pricing.service";
 import { getContainer } from "@/services/container";
 import { familyAdventures } from "@/services/family-adventures.service";
@@ -49,7 +49,7 @@ export default async function ChildPage({ params, searchParams }: { params: Prom
           {child.adventures.length === 0 ? <p className="fm-lead">{f.noAdventures}</p> : null}
           {child.adventures.map((adventure, i) => <AdventureCard key={adventure.gameId} adventure={adventure} child={child} t={t} eager={i === 0} friendIntent={query.friends === adventure.gameId ? query.world ?? null : null} backgroundWork={backgroundWork} />)}
         </section>
-        <FamilyCompanion child={child} t={t} returningPrice={continuation ? formatMoney(WORLD_PRICES[currency].additional, currency, locale) : null} stamps={stamps} />
+        <FamilyCompanion child={child} t={t} returningPrice={continuation ? formatMoney(currentPrices().table[currency].additional, currency, locale) : null} stamps={stamps} />
       </div>
     </main><SiteFooter /></>;
 }
