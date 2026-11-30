@@ -842,10 +842,12 @@ describe("the payment webhook", () => {
     const c = container(painter(["child"]));
     const { gameId, order, deliver, paid } = await pendingOrder(c);
     const refund = await deliver({ ...paid("evt_refund"), kind: "REFUNDED" });
-    expect(refund.status).toBe(200);
-    expect(refund.body).toMatch(/ignored/);
-    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).paymentStatus).toBe("PENDING");
+    expect(refund).toEqual({ status: 200, body: "refund recorded for another sale" });
+    expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({
+      paymentStatus: "PENDING", paidAt: null, refundedAt: null, providerPaymentId: null,
+    });
     expect((await gameOf(gameId)).status).toBe("CHECKOUT_PENDING");
+    expect(await db.auditLog.count({ where: { entityId: order.id, action: "payment:other-sale-refund" } })).toBe(1);
   });
 });
 
