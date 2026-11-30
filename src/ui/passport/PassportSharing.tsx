@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Icon } from "../Icon";
 import { useI18n } from "@/i18n/client";
 import type { PassportView } from "@/domain/passport/passport";
 import { PassportBook } from "./PassportBook";
@@ -13,9 +14,15 @@ export function PassportSharing({ childId }: { childId: string }) {
   const [active, setActive] = useState(false);
   const [previewToken, setPreviewToken] = useState<string | undefined>();
   const [confirmation, setConfirmation] = useState<"rotate" | "revoke" | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("share") === "1") { setOpen(true); void send("status"); }
   }, []);
+  // Arriving from "Share the passport" in the family area, the panel is what was asked for: bring it into view
+  // instead of leaving it under the fold beneath the book.
+  useEffect(() => {
+    if (open && new URLSearchParams(window.location.search).get("share") === "1") panel.current?.scrollIntoView({ block: "start" });
+  }, [open]);
   async function send(operation: string) {
     setBusy(true); setMessage("");
     try {
@@ -30,8 +37,8 @@ export function PassportSharing({ childId }: { childId: string }) {
     } catch { setMessage(copy.failed); } finally { setBusy(false); setConfirmation(null); }
   }
   return <section className="passport-sharing" aria-label={copy.title}>
-    <button type="button" className="fm-btn fm-btn--secondary" onClick={() => { setOpen(!open); if (!open) void send("status"); }}>{copy.title}</button>
-    {open ? <div className="passport-sharing__panel">
+    <button type="button" className="fm-btn fm-btn--secondary" aria-expanded={open} onClick={() => { setOpen(!open); if (!open) void send("status"); }}><Icon name="link" />{copy.title}</button>
+    {open ? <div ref={panel} className="passport-sharing__panel">
       <h2>{copy.title}</h2><p>{copy.warning}</p><p>{copy.lifetime}</p>
       {adult ? <><p>{copy.adult}</p><button className="fm-btn" disabled={busy} onClick={() => void send("reauth")}>{copy.verify}</button></> : <>
         {!preview ? <button className="fm-btn fm-btn--secondary" disabled={busy} onClick={() => void send("preview")}>{copy.preview}</button> : <>

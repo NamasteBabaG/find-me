@@ -58,11 +58,49 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
 .adventure .adventure__play::after { border-radius: var(--radius-4); }
 .adventure:has(.adventure__play:hover) { box-shadow: var(--shadow-2); }
 .adventure:has(.adventure__play:active, .adventure__play[data-press-feedback="true"]) { filter: brightness(0.97); }
-.adventure__tools { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); margin-block-start: var(--space-1); padding-block-start: var(--space-2); border-block-start: 1px solid var(--line); }
-.adventure__tools > .family-manage { align-self: flex-start; padding-inline: var(--space-1); font-size: var(--fs-100); line-height: var(--lh-100); }
-.adventure__tools .family-friends { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); margin: 0; }
-.adventure__tools .family-friends > .fm-btn { min-height: var(--touch-min); min-width: var(--touch-min); padding: var(--space-1); background: var(--paper); box-shadow: none; font-size: var(--fs-100); line-height: var(--lh-100); white-space: normal; text-align: center; }
-.adventure__tools .family-friends > .fm-btn:hover { background: var(--paper-2); box-shadow: var(--shadow-1); }
+/* ─── The parent's own controls ─────────────────────────────────────────────
+   One ruled list under the play button, one look for every row: the action's icon in a soft round chip, its name,
+   and a chevron that says it goes somewhere. Sharing used to hide behind a small grey "Manage game" link next to two
+   grey pills of a third style (UX audit, 2026-11-30). The rows sit above the card's stretched play link. */
+.parent-tools { position: relative; z-index: 1; display: flex; flex-direction: column; margin: var(--space-1) 0 0; padding: 0; list-style: none; border-block-start: 1px solid var(--line); }
+.parent-tools > li { border-block-end: 1px solid var(--line); }
+.parent-tools > li:last-child { border-block-end: 0; }
+.parent-tools .family-friends { display: flex; flex-direction: column; gap: 0; margin: 0; }
+.parent-tool, .parent-tools .family-friends > .fm-btn {
+  display: flex; align-items: center; justify-content: flex-start; gap: var(--space-2); width: 100%; min-height: var(--control-h);
+  margin: 0; padding: var(--space-1) var(--space-0-5); border: 0; border-radius: var(--radius-2);
+  background: transparent; box-shadow: none; color: var(--ink); font: inherit; font-weight: 700; font-size: var(--fs-200); line-height: var(--lh-200);
+  text-align: start; text-decoration: none; white-space: normal; cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out);
+}
+.parent-tools .family-friends > .fm-btn + .fm-btn { border-block-start: 1px solid var(--line); border-radius: 0; }
+.parent-tool .fm-icon, .parent-tools .family-friends > .fm-btn .fm-icon {
+  flex: none; box-sizing: content-box; width: var(--space-3); height: var(--space-3); padding: var(--space-1);
+  border-radius: var(--radius-pill); background: var(--sea-soft); color: var(--ink);
+}
+.parent-tool__label { flex: 1; min-width: 0; }
+/* The friends rows are <Button>s, whose icon and words sit inside .fm-btn__label: same spacing as the link rows. */
+.parent-tools .family-friends > .fm-btn .fm-btn__label { display: flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; }
+/* The chevron: the product's arrow, mirrored for right-to-left. */
+.parent-tool::after, .parent-tools .family-friends > .fm-btn::after {
+  content: ""; flex: none; width: var(--space-2); height: var(--space-2); margin-inline-start: auto; background: var(--ink-3);
+  -webkit-mask: var(--icon-arrow) center / contain no-repeat; mask: var(--icon-arrow) center / contain no-repeat;
+}
+.parent-tool:dir(rtl)::after, .parent-tools .family-friends > .fm-btn:dir(rtl)::after { transform: scaleX(-1); }
+/* Press answers on every input; hover only where a pointer can hover, so a tapped row does not stay lit. */
+.parent-tool:active, .parent-tools .family-friends > .fm-btn:active { background: var(--paper-2); transform: none; }
+@media (hover: hover) and (pointer: fine) {
+  .parent-tool:hover, .parent-tools .family-friends > .fm-btn:hover { background: var(--paper); transform: none; }
+}
+.parent-tool:focus-visible, .parent-tools .family-friends > .fm-btn:focus-visible { outline: 3px solid var(--focus); outline-offset: calc(var(--space-0-5) * -1); }
+/* A row on its own, under the passport book: the same row, on the page's white. */
+.parent-tool--solo { padding-inline: var(--space-2); background: var(--white); box-shadow: var(--shadow-1); border-radius: var(--radius-3); }
+@media (hover: hover) and (pointer: fine) { .parent-tool--solo:hover { background: var(--white); box-shadow: var(--shadow-2); } }
+.parent-tool--solo:active { background: var(--paper); }
+.parent-tool--solo .fm-icon { background: var(--sun-soft); }
+.family-passport-stack { display: flex; flex-direction: column; gap: var(--space-2); }
+/* After the children, leaving the account is a quiet word, not the second thing on the page. */
+.family-signout { align-self: flex-start; margin-block-start: var(--space-2); }
 .adventure:has(.adventure__play:focus-visible) { outline: 3px solid var(--focus); outline-offset: var(--space-0-5); }
 .adventure__map { display: block; }
 .adventure__body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-4); }
@@ -180,6 +218,7 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
   display: grid; place-items: center; width: var(--space-5); height: var(--space-5); margin-block-end: var(--space-1);
   border: 1px solid color-mix(in srgb, var(--gold-light) 60%, transparent); border-radius: var(--radius-pill); font-size: var(--fs-300);
 }
+.family-passport__crest .fm-icon { width: var(--space-3); height: var(--space-3); }
 .family-passport__title { font-weight: 900; font-size: var(--fs-400); line-height: var(--lh-400); letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .family-passport__count { font-size: var(--fs-100); line-height: var(--lh-100); font-weight: 700; opacity: 0.86; }
 .family-passport__open {
@@ -195,6 +234,21 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
 .family-more p { grid-column: 1 / -1; margin: 0; color: var(--ink-2); font-size: var(--fs-100); line-height: var(--lh-100); }
 .family-more__price { padding: var(--space-2); border-radius: var(--radius-2); background: var(--paper); font-weight: 700; }
 .family-more > .fm-btn { grid-column: 1 / -1; width: 100%; padding-inline: var(--space-2); white-space: normal; text-align: center; }
+/* The worlds this child can add, each one tap from its purchase page: emblem, name, one line, the way forward. */
+.family-more__worlds { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.family-more__world {
+  display: flex; align-items: center; gap: var(--space-2); min-height: var(--space-8); padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-3); background: var(--paper); color: var(--ink); text-decoration: none;
+  transition: background var(--dur-1) var(--ease-out);
+}
+.family-more__world:active { background: var(--paper-3); }
+@media (hover: hover) and (pointer: fine) { .family-more__world:hover { background: var(--paper-2); } }
+.family-more__world:focus-visible { outline: 3px solid var(--focus); outline-offset: var(--space-0-5); }
+.family-more__emblem { flex: none; width: var(--space-6); height: var(--space-6); }
+.family-more__world-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.family-more__world-text strong { font-size: var(--fs-200); line-height: var(--lh-200); }
+.family-more__world-text span { color: var(--ink-2); font-size: var(--fs-100); line-height: var(--lh-100); }
+.family-more__world .fm-btn__arrow { color: var(--ink-3); }
 
 /* ─── The family shelf: one card per child ──────────────────────────────── */
 .family-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--space-20) * 2 + var(--space-4))), 1fr)); gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
@@ -250,8 +304,6 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
 /* ─── Phones ──────────────────────────────────────────────────────────── */
 @media (max-width: 600px) {
   .family { gap: var(--space-3); padding-block: var(--space-4) var(--space-10); }
-  /* Under the title on a phone, sign-out lines up with it instead of floating in its own padding. */
-  .family-head .fm-btn--ghost { padding-inline: 0; }
   .family-hero { gap: var(--space-2); }
   .family-hero__sticker { width: var(--space-8); height: var(--space-8); }
   .family-hero__sticker.family-sticker--initial { font-size: var(--fs-500); }
@@ -271,6 +323,6 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
 
 @media (prefers-reduced-motion: reduce) {
   .glimpse__sticker { animation: none; }
-  .adventure, .kid, .family-passport, .family-back, .family-manage, .family-add, .kid__go { transition: none; }
+  .adventure, .kid, .family-passport, .family-back, .family-manage, .family-add, .kid__go, .parent-tool, .parent-tools .family-friends > .fm-btn, .family-more__world { transition: none; }
   .kid:hover, .family-passport:hover { transform: none; }
 }

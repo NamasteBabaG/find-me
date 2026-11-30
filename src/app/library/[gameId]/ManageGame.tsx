@@ -36,6 +36,10 @@ export function ManageGame({ gameId, playUrl, gift, childName }: Props) {
     }
   };
   const [giftState, giftAction, giftPending] = useActionState<FlowResult | null, FormData>(updateGiftAction, null);
+  // Held in state: React resets an uncontrolled form once its action returns, which put the old greeting back
+  // over a new one the server had refused (UX audit, 2026-11-30).
+  const [fromName, setFromName] = useState(gift.fromName ?? "");
+  const [message, setMessage] = useState(gift.message ?? "");
   // Replacing the link is a server action; the page comes back with the new link as `playUrl`, and the share and
   // copy buttons use that prop, so they always send the current link. With the address no longer on screen, the
   // change is said in words.
@@ -112,7 +116,8 @@ export function ManageGame({ gameId, playUrl, gift, childName }: Props) {
 
   return (
     <div className="fm-stack fm-stack--4">
-      <section className="fm-card fm-card--pad-4 fm-stack fm-stack--2">
+      {/* #share: the family area's "Share the game link" lands here. */}
+      <section id="share" className="fm-card fm-card--pad-4 fm-stack fm-stack--2 manage-section">
         <h2>{l.share.title}</h2>
         <p className="fm-muted">{l.share.lead}</p>
         {playUrl ? (
@@ -130,7 +135,8 @@ export function ManageGame({ gameId, playUrl, gift, childName }: Props) {
               </span>
             </div>
             <div className="share-actions">
-              <Button variant="sea" onClick={share} disabled={rotatePending}>
+              {/* Sun, the product's one colour for the action (sea is interaction state only; DESIGN_SYSTEM colour grammar). */}
+              <Button onClick={share} disabled={rotatePending}>
                 {l.share.send}
               </Button>
               <Button variant="secondary" onClick={copy} disabled={rotatePending}>
@@ -163,14 +169,14 @@ export function ManageGame({ gameId, playUrl, gift, childName }: Props) {
             <label htmlFor="fromName" className="fm-label">
               {l.gift.from}
             </label>
-            <input id="fromName" name="fromName" className="fm-input" defaultValue={gift.fromName ?? ""} maxLength={40} placeholder={l.gift.fromPlaceholder} aria-describedby="gift-from-hint" />
+            <input id="fromName" name="fromName" className="fm-input" value={fromName} onChange={(e) => setFromName(e.target.value)} maxLength={40} placeholder={l.gift.fromPlaceholder} aria-describedby="gift-from-hint" />
             <p id="gift-from-hint" className="fm-small">{l.gift.fromHint}</p>
           </div>
           <div className="fm-field">
             <label htmlFor="message" className="fm-label">
               {l.gift.message}
             </label>
-            <textarea id="message" name="message" className="fm-input fm-textarea" defaultValue={gift.message ?? ""} maxLength={140} placeholder={l.gift.messagePlaceholder} aria-describedby="gift-message-hint" />
+            <textarea id="message" name="message" className="fm-input fm-textarea" value={message} onChange={(e) => setMessage(e.target.value)} maxLength={140} placeholder={l.gift.messagePlaceholder} aria-describedby="gift-message-hint" />
             <p id="gift-message-hint" className="fm-small">{l.gift.messageHint}</p>
           </div>
           {giftState?.ok ? <Notice kind="success">{l.gift.saved}</Notice> : giftState && !giftState.ok ? <p className="fm-error">{errorText(t, giftState)}</p> : null}
@@ -182,13 +188,14 @@ export function ManageGame({ gameId, playUrl, gift, childName }: Props) {
         </form>
       </section>
 
-      <section className="fm-card fm-card--flat fm-card--pad-4 fm-stack fm-stack--2">
+      <section id="delete" className="fm-card fm-card--flat fm-card--pad-4 fm-stack fm-stack--2 manage-section">
         <h2>{l.remove.title}</h2>
         <p className="fm-muted">{l.remove.lead}</p>
         <form ref={deleteForm} action={deleteGameAction} onSubmit={guard("delete")}>
           <input type="hidden" name="gameId" value={gameId} />
+          {/* The page names the step; only the dialog's own button says "Yes" (pilot UX audit, 2026-11-30). */}
           <Button type="submit" variant="danger">
-            {l.remove.button}
+            {l.remove.start}
           </Button>
         </form>
       </section>

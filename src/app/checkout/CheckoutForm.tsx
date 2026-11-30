@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Button } from "@/ui/Button";
 import { Notice } from "@/ui/primitives";
 import { useI18n } from "@/i18n/client";
@@ -19,6 +19,10 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
   const legal = serviceCopy[locale];
   const ck = t.create.checkout;
   const [state, action, pending] = useActionState<ActionResult | null, FormData>(checkoutAction, null);
+  // Held in state: React resets an uncontrolled form after its action returns, so a missing tick used to come
+  // back with the typed address wiped (UX audit, 2026-11-30). The tick is held the same way.
+  const [email, setEmail] = useState(defaultEmail);
+  const [accepted, setAccepted] = useState(false);
   // The browser's own bubbles speak the browser's language (pilot QA: English on a Hebrew page), so the form
   // asks the server, which answers in the page's language, beside the field it is about.
   const failed = state && !state.ok ? state : null;
@@ -33,7 +37,7 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
         <label htmlFor="email" className="fm-label">
           {ck.emailLabel}
         </label>
-        <input id="email" name="email" type="email" className="fm-input" defaultValue={defaultEmail} placeholder="you@example.com" required autoComplete="email" dir="ltr" readOnly={lockedEmail}
+        <input id="email" name="email" type="email" className="fm-input" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" required autoComplete="email" dir="ltr" readOnly={lockedEmail}
           aria-describedby={emailError ? "email-hint email-error" : "email-hint"} aria-invalid={emailError ? true : undefined} />
         <p id="email-hint" className="fm-hint">{ck.emailHint}</p>
         {emailError ? <p id="email-error" className="fm-error" role="alert">{emailError}</p> : null}
@@ -41,7 +45,7 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
       <input type="hidden" name="legalVersion" value={LEGAL_VERSION} />
       {/* The same tick as the photo consent: the product's sun box, not the browser's blue square. */}
       <label className="uploader__consent service-acceptance">
-        <input type="checkbox" name="legalAccepted" value="1" required aria-invalid={termsError ? true : undefined} aria-describedby={termsError ? "terms-error" : undefined} />
+        <input type="checkbox" name="legalAccepted" value="1" required checked={accepted} onChange={(event) => setAccepted(event.target.checked)} aria-invalid={termsError ? true : undefined} aria-describedby={termsError ? "terms-error" : undefined} />
         <span className="uploader__tick" aria-hidden><Icon name="check" strokeWidth={3} /></span>
         <span>{legal.acceptance}</span>
       </label>

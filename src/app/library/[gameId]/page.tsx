@@ -13,7 +13,10 @@ import { LinkButton } from "@/ui/Button";
 import { ManageGame } from "./ManageGame";
 import "../../family/family.css";
 
-export const metadata = { robots: { index: false } };
+export async function generateMetadata() {
+  const { t } = await getI18n();
+  return { title: t.library.manageTitle, robots: { index: false } };
+}
 
 export default async function ManageGamePage({ params }: { params: Promise<{ gameId: string }> }) {
   const [user, { t, locale }] = await Promise.all([currentUser(), getI18n()]);
@@ -47,7 +50,9 @@ export default async function ManageGamePage({ params }: { params: Promise<{ gam
             <img src={signedAssetUrl(getContainer(), game.childProfile.avatarAssetId)} alt="" className="fm-sticker" width={80} height={80} style={{ width: 80, height: 80 }} />
           ) : null}
           <div>
-            <h1>{game.title}</h1>
+            {/* In the page's language: the stored title was written in the language of the purchase, so an English
+                page showed a Hebrew heading. A game without a name keeps its stored title. */}
+            <h1>{name ? tf(l.share.shareTitle, { name }) : game.title || l.manageTitle}</h1>
             <p className="fm-muted">{tf(l.gameMeta, { shape: gameShapeLabel(t, gameShape(game.scenes)), date: formatDate(game.createdAt, locale) })}</p>
           </div>
         </div>

@@ -171,6 +171,12 @@ describe("immutable source family choices", () => {
     const radios = view.getAllByRole("radio") as HTMLInputElement[];
     expect(radios).toHaveLength(1); expect(radios[0]!.value).toBe(level); expect(radios[0]!.checked).toBe(true);
   });
+  it("ticks the only offered path for a new draft, so the parent is never asked to choose between one", () => {
+    const view = render(<I18nProvider locale="en" dict={en}><NameForm initialName="Synthetic" initialAge={8}
+      levelChoice allowedLevels={["explorers"]} /></I18nProvider>);
+    const radios = view.getAllByRole("radio") as HTMLInputElement[];
+    expect(radios).toHaveLength(1); expect(radios[0]!.checked).toBe(true);
+  });
   it("does not submit an incompatible saved choice that is absent from the server's allowed family", () => {
     const view = render(<I18nProvider locale="en" dict={en}><NameForm initialName="Synthetic" initialAge={8}
       levelChoice initialLevel="detectives" allowedLevels={["explorers"]} /></I18nProvider>);

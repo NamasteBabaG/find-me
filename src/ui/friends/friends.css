@@ -71,7 +71,7 @@
 .family-friends__details[open] > summary::after { transform: rotate(45deg); }
 .family-friends__details > .family-friends__note { margin-block: var(--space-1) 0; }
 .family-friends__consent { display: flex; align-items: center; gap: var(--space-2); min-height: var(--touch-min); margin-block: var(--space-3); cursor: pointer; }
-.family-friends__consent input { width: var(--space-3); height: var(--space-3); accent-color: var(--grape); flex-shrink: 0; }
+.family-friends__consent input { width: var(--space-3); height: var(--space-3); accent-color: var(--sun-deep); flex-shrink: 0; }
 .family-friends__actions, .family-friends__link { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .family-friends__actions { align-items: flex-end; }
 .family-friends__link input { min-width: 0; flex: 1 1 60%; border: 0; border-radius: var(--radius-2); min-height: var(--touch-min); padding-inline: var(--space-2); background: var(--white); color: var(--ink); }

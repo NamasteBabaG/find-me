@@ -87,6 +87,7 @@
 /* Two classes on purpose: the shared .bubble rule below sets white-space and the animation shorthand, and this must outrank it. */
 .bubble.gift__hello { left: 50%; top: var(--space-1); white-space: nowrap; animation-delay: var(--dur-3); animation-fill-mode: backwards; }
 .gift__lead { font-size: var(--fs-300); line-height: var(--lh-300); color: var(--ink-2); }
+.gift__made { margin: calc(var(--space-1) * -1) 0 0; color: var(--berry-deep); font-weight: 700; font-size: var(--fs-200); line-height: var(--lh-200); }
 .gift__message { font-family: var(--font-display); font-size: var(--fs-300); line-height: var(--lh-300); color: var(--berry-deep); }
 .gift__btn { margin-top: var(--space-2); }
 .gift__wrap .gift__btn { animation: gift-nudge 4s var(--ease-in-out) 1.5s infinite; }
@@ -592,6 +593,9 @@
 .wmap__teaser { position: absolute; left: 50%; top: calc(100% + var(--space-1)); transform: translateX(-50%); z-index: 4; padding: var(--space-0-5) var(--space-2); border-radius: var(--radius-pill); background: var(--ink); color: var(--white); font-family: var(--font-display); font-weight: 600; font-size: var(--fs-100); line-height: var(--lh-100); white-space: nowrap; box-shadow: var(--shadow-2); animation: fm-pop-in var(--dur-3) var(--ease-pop); pointer-events: none; }
 .wmap__starsbtn { display: inline-flex; align-items: center; justify-content: center; min-width: var(--touch-kid); min-height: var(--touch-kid); padding-inline: var(--space-2); border-radius: var(--radius-pill); background: var(--white); box-shadow: inset 0 0 0 2px var(--gold-light), var(--shadow-1); transition: transform var(--dur-1) var(--ease-out), box-shadow var(--dur-1); }
 .wmap__starsbtn:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 2px var(--gold), var(--shadow-glow-gold), var(--shadow-1); }
+/* The passport's book in the stars pill: the same night as the book's cover, the size of the star beside it. */
+.wmap__starsbtn { gap: var(--space-1); }
+.wmap__starsbook { flex: none; width: var(--space-3); height: var(--space-3); color: var(--night); }
 
 /* The child stands just above the medal of the place they are at. */
 .wmap__marker { position: absolute; transform: translate(-50%, calc(-100% - var(--wmap-stop) / 2 - var(--space-1))); z-index: 5; pointer-events: none; transition: left var(--dur-3) var(--ease-in-out), top var(--dur-3) var(--ease-in-out); }

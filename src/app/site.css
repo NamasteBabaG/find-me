@@ -359,7 +359,7 @@
 .places { display: grid; gap: var(--space-3); grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 880px; margin-inline: auto; width: 100%; }
 .world { position: relative; overflow: hidden; border-radius: var(--radius-4); background: var(--white); box-shadow: var(--hairline), var(--shadow-1); }
 .world__destination { position: relative; display: grid; place-items: center; padding: var(--space-2) var(--space-3) 0; background: linear-gradient(160deg, var(--white), var(--paper)); }
-.world__route { position: absolute; inset-block-start: var(--space-2); inset-inline-start: var(--space-3); font-family: var(--font-display); font-size: var(--fs-100); font-weight: 800; color: var(--ink-2); opacity: .65; letter-spacing: .06em; }
+.world__route { position: absolute; inset-block-start: var(--space-2); inset-inline-start: var(--space-3); font-family: var(--font-display); font-size: var(--fs-100); font-weight: 800; color: var(--ink-3); letter-spacing: .06em; } /* ink-3 solid: .65 of ink-2 measured 3.4:1 at 12-14px (UX audit, 2026-11-30) */
 .place-emblem { display: block; width: min(100%, 188px); height: auto; }
 .world__body { position: relative; margin-inline: var(--space-3); padding: var(--space-2) 0 var(--space-3); display: grid; place-items: center; border-top: 1px dashed var(--line); }
 .world__body::before, .world__body::after { content: ""; position: absolute; top: -7px; width: 14px; height: 14px; background: var(--band, var(--paper)); border-radius: 50%; }

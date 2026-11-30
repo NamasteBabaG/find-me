@@ -15,7 +15,10 @@ import { worldPurchaseHref, worldPurchaseSignInHref } from "@/domain/world-purch
 import { purchasingEnabled } from "@/lib/purchasing";
 import { CreationPrelaunchNotice } from "@/app/create/CreateLayout";
 
-export const metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata() {
+  const { t } = await getI18n();
+  return { title: t.family.newWorld, robots: { index: false, follow: false } };
+}
 
 export default async function WorldPurchasePage({ params, searchParams }: {
   params: Promise<{ childId: string; worldSlug: string }>; searchParams: Promise<{ returnGame?: string; ageYears?: string; searchLevel?: string }>;

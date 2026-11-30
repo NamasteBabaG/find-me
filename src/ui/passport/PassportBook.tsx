@@ -16,6 +16,16 @@ function Picture({ src, label, onFailure, onRecovery }: { src: string; label: st
   const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState(() => passportImageReady(src));
   const { t } = useI18n();
+  const imgRef = useRef<HTMLImageElement>(null);
+  // A server-rendered picture can finish loading before React hydrates and attaches onLoad. Its load event is then
+  // gone, and the picture stayed at opacity 0 behind the shimmer for good (the cover's portrait on the owner's
+  // passport page; Impeccable detector "buried-raster", UX audit 2026-11-30). Read the element's own state once mounted.
+  useEffect(() => {
+    const img = imgRef.current;
+    if (ready || failed || !img || !img.complete || img.naturalWidth === 0) return;
+    onRecovery(); setReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per picture; the callbacks are the reader's own
+  }, [src, attempt]);
   useEffect(() => {
     if (!failed || attempt >= 2) return;
     // Bounded recovery for an image still being prepared, never clear rewards
@@ -26,7 +36,7 @@ function Picture({ src, label, onFailure, onRecovery }: { src: string; label: st
   // Tiles are not live regions: announce recovery once for the whole reader.
   return failed ? <span className="travel-passport__photo-wait">{t.travelPassport.pictureUnavailable}</span> : <span className="travel-passport__picture" data-ready={ready} aria-busy={!ready}>
     {!ready ? <span className="travel-passport__picture-loading" aria-hidden="true" /> : null}
-    <img src={src} alt={label} onError={() => { setReady(false); setFailed(true); onFailure(); }} onLoad={event => {
+    <img ref={imgRef} src={src} alt={label} onError={() => { setReady(false); setFailed(true); onFailure(); }} onLoad={event => {
       const img = event.currentTarget;
       onRecovery();
       if (img.decode) void img.decode().catch(() => {}).then(() => { if (img.isConnected) setReady(true); });

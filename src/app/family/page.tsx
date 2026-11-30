@@ -16,7 +16,11 @@ import { logoutAction } from "../library/actions";
 import { ChildCard } from "./FamilyCards";
 import "./family.css";
 
-export const metadata = { robots: { index: false, follow: false } };
+/** The tab says where the parent is (WCAG 2.4.2): "Sign in" before, "Our adventures" after. */
+export async function generateMetadata() {
+  const [user, { t }] = await Promise.all([currentUser(), getI18n()]);
+  return { title: user ? t.family.title : t.common.signIn, robots: { index: false, follow: false } };
+}
 
 export default async function FamilyPage({ searchParams }: { searchParams: Promise<{ error?: string; deleted?: string; next?: string | string[] }> }) {
   await requireQaAccess();
@@ -34,7 +38,6 @@ export default async function FamilyPage({ searchParams }: { searchParams: Promi
     <main className={`fm-container family${user ? "" : " fm-container--narrow"}`}>
       <header className="family-head">
         <div className="fm-stack fm-stack--1"><h1>{user ? f.title : t.common.signIn}</h1>{user ? <p className="family-head__lead">{f.lead}</p> : <p className="fm-lead">{t.library.loginLead}</p>}</div>
-        {user ? <form action={logoutAction}><button type="submit" className="fm-btn fm-btn--ghost">{t.library.signOut}</button></form> : null}
       </header>
       {params.error === "expired" ? <Notice kind="warn">{t.library.expired}</Notice> : null}
       {params.deleted === "1" ? <Notice kind="success">{t.library.deleted}</Notice> : null}
@@ -47,6 +50,8 @@ export default async function FamilyPage({ searchParams }: { searchParams: Promi
         </ul>}
         {drafts.length > 0 ? <section className="family-drafts" aria-label={f.drafts}><h2>{f.drafts}</h2>{drafts.map(draft => <form action={resumeFamilyDraft} className="family-draft" key={draft.id}><input type="hidden" name="gameId" value={draft.id} /><strong>{draft.title || f.untitledDraft}</strong><button type="submit" className="fm-btn fm-btn--secondary">{f.resumeDraft}</button></form>)}</section> : null}
         {admin && env().APP_ENV === "qa" ? <Link href="/library?tests=1" className="family-manage">{f.tests}</Link> : null}
+        {/* Leaving sits after the children, not as the second thing on the page (UX audit, 2026-11-30). */}
+        <form action={logoutAction} className="family-signout"><button type="submit" className="fm-btn fm-btn--ghost">{t.library.signOut}</button></form>
       </>}
     </main><SiteFooter />
   </>;

@@ -399,7 +399,7 @@ export const en = {
       mailSent: "The email with the game link has been sent.",
       mailNotSent: "The game is ready, but the email has not been sent yet. You can open the game here.",
       resend: "Email me the link",
-      resent: "Sent ✓",
+      resent: "The email with the link is on its way.",
       resendSimulated: "On this environment email is only logged, not delivered.",
       resendWait: "You can request another email in a minute.",
       resendError: "The email was not sent on this attempt. Your game is available here; you can try sending again.",
@@ -426,7 +426,9 @@ export const en = {
     choose: "Who is it for?", newChild: "Another child",
     existingHint: "We’ll use a new photo for this adventure. Earlier adventures stay as they are.",
     open: "Adventures for {name}", add: "Create for another child", more: "Another adventure for {name}",
-    moreLead: "Choose the next adventure and see what’s included.", exploreMore: "Explore adventures",
+    moreLead: "Pick another world and add a recent photo. The passport keeps filling up.", exploreMore: "Explore adventures",
+    /** The parent's own controls under an adventure: one list, one look, each named for what it does. */
+    parentTools: "For parents: {name}’s adventure", sharePassport: "Share the passport", newWorld: "New world",
     passport: "{name}’s passport", back: "Family area", empty: "The first adventure starts here", emptyLead: "Create an adventure for a child. Their place in the family area appears after purchase.",
     tests: "QA: unassigned test adventures", count: "{n} adventures", countOne: "1 adventure", preparing: "This adventure is being prepared", noAdventures: "No adventures here yet.",
     getHelp: "Get help",
@@ -446,6 +448,8 @@ export const en = {
     lifetime: "Links expire after 30 days. Deleting an adventure disables its child's viewing link; a new purchase never reactivates it.",
     title: "Parents: share this passport", warning: "Anyone with the link can see the illustrated pictures, stamps and collected discoveries. This is a live passport: future visits and newly purchased worlds will appear too. It does not share the game, original photo or uncollected items.",
     adult: "First, confirm through the parent's email. A recent sign-in is required to enable sharing.", verify: "Send me a confirmation link", emailSent: "Check your email, sign in and return here. Sharing is still off until you enable it.",
+    /** The name a shared passport shows instead of the child's: never the real name, and never a gendered word in Hebrew. */
+    alias: "Little explorer",
     preview: "Preview what others will see", consent: "I reviewed this passport and understand that future updates will be visible through the same link.", enable: "Enable viewing link", active: "Viewing link is active", copy: "Copy link", link: "Private viewing link", copied: "Link copied", copyFailed: "Select and copy the link below.", revoke: "Disable link", rotate: "Replace link", confirm: "Confirm", cancel: "Cancel", oldLinkStops: "The old link will stop working for new requests. Copies or screenshots already saved by someone else cannot be removed.", revoked: "Link disabled. New access is blocked.", failed: "That did not work yet. Please try again.", readOnly: "An adventure passport — view only", unavailable: "This passport is unavailable. The link may have been replaced or disabled.", loading: "Opening the passport…",
   },
   travelPassport: {
@@ -548,6 +552,8 @@ export const en = {
       title: "Delete",
       lead: "The game will be removed from the family area and its link will stop working. It won't be playable, and this cannot be undone through the site.",
       confirm: "Delete {name}'s game?",
+      /** On the page: the first step. The dialog that follows asks, and only its button says "Yes". */
+      start: "Delete the game",
       button: "Yes, delete the game",
       keep: "Keep the game",
     },
@@ -570,7 +576,7 @@ export const en = {
   game: {
     /** Said once over a board when a phone is held sideways (on its side a phone cuts things off). Tablets hear nothing. */
     turnTip: "Hold the phone upright to see everything",
-    parents: "Parents' area",
+    parents: "Family area",
     gift: {
       eyebrow: "Something small is waiting",
       forName: "for {name}",
@@ -685,7 +691,8 @@ export const en = {
       roundTitle: "New round",
       /** The round strip's one line; it shows only while a round exists. */
       roundStars: "This round: {earned}/{total} ★",
-      startOver: "Play from the beginning",
+      /** A new round over the places already found; the saved progress and the passport stay. It is not a reset. */
+      startOver: "Start a new round",
       resumeRound: "Continue this round",
       savedJourney: "Back to saved progress",
       roundFinished: "Round complete",

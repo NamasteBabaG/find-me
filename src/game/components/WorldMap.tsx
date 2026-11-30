@@ -190,7 +190,10 @@ function WorldMapView({ config, world, progress, onOpen, onPassport, onWorlds, w
             </button>
           ) : null}
           {/* The world's gold stars, always shown, even at zero: it is what there is to collect. Opens the bag. */}
+          {/* The passport's book beside the stars: the pill is the way into the passport, and a parent looking for it
+              on the map had only a star count to go by (UX audit, 2026-11-30). */}
           <button type="button" className="wmap__starsbtn" onClick={onPassport} aria-label={`${tf(g.stars.counter, { earned: stars.found, total: stars.total })} — ${g.map.bag}`}>
+            <Icon name="book" className="fm-icon wmap__starsbook" />
             <StarCounter earned={stars.found} total={stars.total} size="sm" />
           </button>
         </div>

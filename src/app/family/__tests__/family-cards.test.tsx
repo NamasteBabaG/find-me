@@ -47,8 +47,11 @@ describe("family adventure presentation keeps the existing action destinations",
     const play = view.getByRole("link", { name: label ? t.family[label] : t.library.play });
     expect(play.getAttribute("href")).toBe("/family/fam_synthetic/play/game_synthetic");
     expect(view.getByRole("link", { name: t.library.manage }).getAttribute("href")).toBe("/library/game_synthetic");
+    // Sharing the game is its own named row, landing on the manage page's share section (UX audit, 2026-11-30).
+    expect(view.getByRole("link", { name: t.library.share.send }).getAttribute("href")).toBe("/library/game_synthetic#share");
+    expect(view.getByRole("list", { name: tf(t.family.parentTools, { name: "Example child" }) })).toBeTruthy();
     // The painted map is the same destination, with one announced/tabbable play link.
-    expect(view.getAllByRole("link")).toHaveLength(2);
+    expect(view.getAllByRole("link")).toHaveLength(3);
     expect(view.container.querySelector(".adventure__map")?.getAttribute("tabindex")).toBe("-1");
   });
 
@@ -93,6 +96,16 @@ describe.each(["en", "he"] as const)("family companion and counts in %s", locale
     expect(view.getByRole("link", { name: t.family.exploreMore }).getAttribute("href")).toBe("/create?child=fam_synthetic");
     expect(view.getByRole("link", { name: new RegExp(t.family.openPassport) }).getAttribute("href")).toBe("/family/fam_synthetic/passport");
     expect(view.getByRole("region", { name: tf(t.family.more, { name: owner.name }) })).toBeTruthy();
+    // The passport is shared from under its own book, straight into the open sharing panel.
+    expect(view.getByRole("link", { name: t.family.sharePassport }).getAttribute("href")).toBe("/family/fam_synthetic/passport?share=1");
+  });
+
+  it("lists the worlds the child can add as direct ways in, and keeps the explore entry beside them", () => {
+    const t = getDict(locale), owner = child();
+    const newWorlds = [{ slug: "kingdom", name: "Synthetic kingdom", tagline: "Synthetic line", href: "/family/fam_synthetic/worlds/kingdom/purchase?returnGame=game_synthetic" }];
+    const view = render(<FamilyCompanion child={owner} t={t} returningPrice={null} stamps={{ n: 0, total: 0 }} newWorlds={newWorlds} />);
+    expect(view.getByRole("link", { name: /Synthetic kingdom/ }).getAttribute("href")).toBe(newWorlds[0]!.href);
+    expect(view.getByRole("link", { name: t.family.exploreMore }).getAttribute("href")).toBe("/create?child=fam_synthetic");
   });
 
   it("does not invent a continuation price when one was not supplied", () => {

@@ -486,7 +486,9 @@
 .passport-memory { position: relative; overflow: hidden; border-radius: var(--radius-1, 8px); }
 .adventure-passport { padding: var(--space-1) var(--space-3) var(--space-2); height: 100dvh; overflow-y: auto; background: var(--paper); }
 /* The child's way back to the map keeps the 64px floor. */
-.adventure-passport__map { min-height: var(--touch-kid); }
+.adventure-passport__map { min-height: var(--touch-kid); display: inline-flex; align-items: center; gap: var(--space-1); margin-inline-end: var(--space-1); }
+.adventure-passport > .fm-btn { vertical-align: middle; }
+.adventure-passport__map .fm-icon { width: var(--space-3); height: var(--space-3); }
 /* While the book opens, its own space is already there: a waiting page with a dashed seal, the size of a closed passport. */
 .adventure-passport__frame-footer { visibility: hidden; }
 .adventure-passport__frame button { min-height: var(--touch-kid); }
@@ -519,14 +521,19 @@
 .passport-view__nav > span { font-size: var(--fs-50); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
 .passport-view__nav .fm-btn { min-height: var(--touch-kid); }
 .passport-view .passport-sharing { width: min(100%, 900px); margin: 0; text-align: center; }
-.passport-view .passport-sharing > .fm-btn { min-height: var(--touch-kid); background: transparent; box-shadow: none; border: 0; font-size: var(--fs-50); }
-.passport-view .passport-sharing__panel { text-align: start; }
+/* The parent's way to share this book: a real secondary button with the link icon, not a 12px line of text under
+   the fold (UX audit, 2026-11-30). It stays below the book, so the child's screen still leads with the passport. */
+.passport-view .passport-sharing > .fm-btn { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--touch-min); margin-block-start: var(--space-2); font-size: var(--fs-200); }
+.passport-view .passport-sharing > .fm-btn .fm-icon { width: var(--space-3); height: var(--space-3); }
+.passport-view .passport-sharing__panel { text-align: start; scroll-margin-block-start: var(--space-2); }
+/* The preview is a look at the cover others will get, not a second full-size book under the first. */
+.passport-sharing__panel .travel-passport { max-inline-size: calc(var(--space-20) * 2); margin-inline: auto; margin-block: var(--space-2); }
 .travel-passport__avatar { width: 112px; height: 112px; display: grid; place-items: center; overflow: hidden; }
 .travel-passport__avatar img { width: 100%; height: 100%; object-fit: contain; }
 .passport-sharing { margin: var(--space-4) auto; width: min(100%, 1080px); }
 .passport-sharing__panel { padding: var(--space-3); background: var(--paper-2); border-radius: var(--radius-4); margin-top: var(--space-2); line-height: var(--lh-400); }
 .passport-sharing__consent { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-3) 0; }
-.passport-sharing__consent input { width: var(--space-3); height: var(--space-3); flex-shrink: 0; }
+.passport-sharing__consent input { width: var(--space-3); height: var(--space-3); flex-shrink: 0; accent-color: var(--sun-deep); }
 .passport-sharing__links { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; margin-block: var(--space-3); }
 .passport-sharing__links input { width: 100%; min-width: 0; height: var(--touch-min); direction: ltr; padding: var(--space-1); font-size: var(--fs-100); }
 .shared-passport { padding: var(--space-1) var(--space-3); min-height: 100svh; background: var(--paper); }
@@ -675,7 +682,7 @@
 @media (max-width: 760px) {
   .passport-view { padding: var(--space-0-5) var(--space-2); justify-content: flex-start; gap: 0; }
   .passport-view__nav { min-height: var(--touch-kid); }
-  .passport-view__nav .fm-btn { min-height: var(--touch-kid); font-size: var(--fs-50); padding-inline: var(--space-0-5); }
+  .passport-view__nav .fm-btn { min-height: var(--touch-kid); font-size: var(--fs-100); padding-inline: var(--space-0-5); }
   .passport-view__nav > span { font-size: 9px; }
   .travel-passport__item { font-size: var(--fs-50); gap: 3px; }
   .travel-passport__item > .album__crop { width: 58px; }

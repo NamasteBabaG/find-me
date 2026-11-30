@@ -14,6 +14,7 @@ import { AlbumCrop } from "./Album";
 import { FriendDiscoveries } from "@/ui/friends/FriendDiscoveries";
 import { guestWorldEligible } from "@/domain/guest-sharing";
 import { cachedOwnerPassport, prefetchOwnerPassport, type RemoteBook } from "../engine/owner-passport-preload";
+import { Icon } from "@/ui/Icon";
 
 // Preserve the existing caller API; maps use the small engine module directly.
 export { prefetchOwnerPassport } from "../engine/owner-passport-preload";
@@ -42,7 +43,9 @@ export function AdventurePassport({ store }: { store: PlayStore }) {
     store.openScene(board);
     return true;
   };
-  return <I18nProvider locale={store.config.locale} dict={dict}><div className="adventure-passport"><button type="button" className="fm-btn fm-btn--ghost adventure-passport__map" onClick={() => store.goToMap()}>{dict.game.complete.map}</button>
+  return <I18nProvider locale={store.config.locale} dict={dict}><div className="adventure-passport">{/* The child's way back is a real button with the map on it, not a ghost word beside a big
+      "Who found me?" (UX audit, 2026-11-30: on a child's screen the way back must be the clearer control). */}
+    <button type="button" className="fm-btn fm-btn--secondary fm-btn--kid adventure-passport__map" onClick={() => store.goToMap()}><Icon name="map" />{dict.game.complete.map}</button>
     {owner && store.worldSlug && guestWorldEligible(store.config, store.worldSlug) ? <FriendDiscoveries gameId={store.config.gameId} worldSlug={store.worldSlug} /> : null}
     {owner && remote ? <OwnerPassport key={remote.childId} initial={remote.book} childId={remote.childId} onPlayHere={playHere} /> : book ? <PassportBook book={book} cursorKey={preferenceKey} onPlay={id => store.openScene(id)} onPhotoSelect={async (board, id) => {
       if (!store.demo && !keepPassportPreference(preferenceKey, board, { photoTargetId: id })) throw new Error("storage-unavailable");

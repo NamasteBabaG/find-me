@@ -7,6 +7,7 @@ import { FriendDialog } from "./FriendDialog";
 import { FriendDiscoveries } from "./FriendDiscoveries";
 import "./friends.css";
 import { friendRequest } from "./request";
+import { Icon } from "../Icon";
 
 type Share = { id: string; active: boolean; stale: boolean; expiresAt: string; revokedAt: string | null };
 export function FamilyFriendSharing({ gameId, worlds, initialOpen = false, initialWorld }: { gameId: string; worlds: Array<{ slug: string; name: string }>; initialOpen?: boolean; initialWorld?: string }) {
@@ -64,7 +65,7 @@ export function FamilyFriendSharing({ gameId, worlds, initialOpen = false, initi
       : new Date(share.expiresAt).getTime() <= Date.now() ? tf(text.expired, { date: date(share.expiresAt) })
         : share.stale ? text.stale : text.inactive;
   return <div className="family-friends">
-    <Button type="button" variant="secondary" onClick={() => setOpen(true)}>{text.share}</Button>
+    <Button type="button" variant="secondary" onClick={() => setOpen(true)}><Icon name="family" />{text.share}</Button>
     {worldSlug ? <FriendDiscoveries gameId={gameId} worldSlug={worldSlug} management /> : null}
     <FriendDialog open={open} title={text.share} onClose={() => { setOpen(false); setConfirm(null); }}>
       {worlds.length > 1 ? <label className="family-friends__world">{text.selectWorld}<select value={worldSlug} disabled={busy} onChange={event => setWorldSlug(event.target.value)}>{worlds.map(world => <option key={world.slug} value={world.slug}>{world.name}</option>)}</select></label>

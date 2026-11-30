@@ -80,8 +80,10 @@ export function GiftReveal({ config, onOpen }: { config: GameConfig; onOpen: () 
               <img src={config.child.avatarUrl} alt="" className="fm-sticker gift__avatar" width={160} height={160} />
               <span className="bubble gift__hello" aria-hidden>{g.gift.hello}</span>
             </span>
-            <p className="fm-eyebrow">{tf(g.gift.made, { name })}</p>
+            {/* The heading speaks first; "made for {name}" follows it as a plain line, not a small label above it
+                (PRODUCT.md: no eyebrow labels over headings). */}
             <h1 className="gift__title gift__title--big">{tf(g.gift.title, { name })}</h1>
+            <p className="gift__made">{tf(g.gift.made, { name })}</p>
             <p className="gift__lead">{tf(giftLead, { name, count: config.scenes.length, spots: perPlace, required, stars: config.scenes.reduce((sum, scene) => sum + scene.targets.length, 0) })}</p>
             {message ? <p className="gift__message">“{message}”</p> : null}
             <button type="button" className="fm-btn fm-btn--lg gift__btn" onClick={onOpen} autoFocus>

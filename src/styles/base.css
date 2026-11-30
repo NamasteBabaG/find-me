@@ -10,6 +10,14 @@ html {
   text-size-adjust: 100%;
   scroll-behavior: smooth;
   scroll-padding-top: var(--space-12);
+  /* Phones paint a grey flash over every tapped link and card; the product's own :active states answer instead.
+     Buttons already had it (ui.css); links, cards and labels did not (UX audit, 2026-11-30). */
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* A tap is a tap: no wait for a possible double-tap zoom on controls. Page zoom itself stays available. */
+a, button, label, summary, [role="button"] {
+  touch-action: manipulation;
 }
 
 body {

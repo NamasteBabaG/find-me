@@ -23,8 +23,11 @@ export function NameForm({ draftGameId, initialName, initialAge, children = [], 
   const [selectedId, setSelectedId] = useState(initialChildId);
   const [age, setAge] = useState<string>(newChildAgeAllowed(initialAge) ? String(initialAge) : "");
   const [newName, setNewName] = useState(initialChildId ? "" : initialName);
-  // No level is chosen for the parent: the first visit asks for a clear answer.
-  const [level, setLevel] = useState<SearchLevel | null>(initialLevel);
+  // No level is chosen for the parent: the first visit asks for a clear answer. When the server offers exactly one
+  // path there is nothing to choose between, so it is already ticked (a lone unticked card answered "choose
+  // Explorers or Detectives" while only one was on screen; UX audit 2026-11-30). A saved answer is never replaced.
+  const only = (levels: readonly SearchLevel[]) => levels.length === 1 ? levels[0]! : null;
+  const [level, setLevel] = useState<SearchLevel | null>(initialLevel ?? only(allowedLevels));
   const [levelMissing, setLevelMissing] = useState(false);
   const startsFresh = (childId: string) => Boolean(draftChild) && childId !== draftChild!.familyChildId;
   // The cards follow the draft the save will use, so an answer the server needs is never out of reach.
@@ -51,7 +54,7 @@ export function NameForm({ draftGameId, initialName, initialAge, children = [], 
           const next = e.target.value;
           setSelectedId(next); setAge(""); setLevelMissing(false);
           // Another child's adventure never inherits this draft's path; coming back restores it.
-          setLevel(startsFresh(next) ? null : initialLevel);
+          setLevel(startsFresh(next) ? only(freshAllowedLevels) : initialLevel ?? only(allowedLevels));
         }} aria-describedby={selected ? "family-choice-hint" : undefined}>
           <option value="">{t.family.newChild}</option>
           {children.map(child => <option key={child.id} value={child.id}>{child.displayName}</option>)}

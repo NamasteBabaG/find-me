@@ -4,13 +4,15 @@ import type { FamilyAdventure, FamilyChild } from "@/services/family-adventures.
 import { LinkButton } from "@/ui/Button";
 import { FamilyFriendSharing } from "@/ui/friends/FamilyFriendSharing";
 import { ToolIcon } from "@/game/components/ToolIcon";
+import { Icon } from "@/ui/Icon";
+import { WorldEmblem } from "@/ui/WorldEmblem";
 import { currentWorld, MapGlimpse, PlaceRoute, StarTally, Sticker } from "./FamilyParts";
 
 /** `backgroundWork`: the scheduled tick is really running (jobs-heartbeat.service). Without it a world in preparation
  * moves only while its progress page is open, and the card says so instead of promising the server goes on alone. */
 export function AdventureCard({ adventure, child, t, eager, friendIntent, backgroundWork = false }: { adventure: FamilyAdventure; child: FamilyChild; t: Dictionary; eager: boolean; friendIntent?: string | null; backgroundWork?: boolean }) {
   const f = t.family;
-  const manage = <Link href={`/library/${adventure.gameId}`} className="family-manage">{t.library.manage}</Link>;
+  const manage = <li><Link href={`/library/${adventure.gameId}`} className="parent-tool"><Icon name="pencil" /><span className="parent-tool__label">{t.library.manage}</span></Link></li>;
   if (!adventure.ready) {
     const state = adventure.preparation ?? "preparing";
     const copy = f.generationState[state];
@@ -22,7 +24,7 @@ export function AdventureCard({ adventure, child, t, eager, friendIntent, backgr
         <div className="adventure__actions">{state === "attention" || state === "unavailable"
           ? <LinkButton href={`/support?order=${encodeURIComponent(adventure.gameId)}`} variant="secondary">{f.getHelp}</LinkButton>
           : <LinkButton href={`/creating/${adventure.gameId}`} variant="secondary">{t.library.viewProgress}</LinkButton>}</div>
-        <div className="adventure__tools">{manage}</div>
+        <ul className="parent-tools" aria-label={tf(f.parentTools, { name: child.name })}>{manage}</ul>
       </div>
     </article>;
   }
@@ -45,11 +47,15 @@ export function AdventureCard({ adventure, child, t, eager, friendIntent, backgr
       {adventure.worlds.length > 1 ? <ul className="adventure__worlds">{adventure.worlds.map(w => <li key={w.slug} className={w === world ? "is-current" : adventure.tracked && w.stamped === w.places ? "is-done" : undefined}>{w.name}</li>)}</ul> : null}
       {/* The play button's hit area stretches over the whole card (fm-stretch): the card is the way in, and stays one link. */}
       <div className="adventure__actions"><LinkButton href={play} className="adventure__play fm-stretch">{label}</LinkButton></div>
-      <div className="adventure__tools">
+      {/* The parent's controls, in the order a parent reaches for them: send the game to the family, invite
+          friends and see who found the child, then the rest of the game's settings. One list, one look (UX audit,
+          2026-11-30: sharing was behind a small grey "Manage game" link and two grey pills of a third style). */}
+      <ul className="parent-tools" aria-label={tf(f.parentTools, { name: child.name })}>
+        <li><Link href={`/library/${adventure.gameId}#share`} className="parent-tool"><Icon name="link" /><span className="parent-tool__label">{t.library.share.send}</span></Link></li>
+        {friendWorlds.length > 0 ? <li className="parent-tools__friends"><FamilyFriendSharing gameId={adventure.gameId} worlds={friendWorlds.map(world => ({ slug: world.slug, name: world.name }))}
+          initialOpen={Boolean(friendIntent && friendWorlds.some(world => world.slug === friendIntent))} initialWorld={friendIntent ?? undefined} /></li> : null}
         {manage}
-        {friendWorlds.length > 0 ? <FamilyFriendSharing gameId={adventure.gameId} worlds={friendWorlds.map(world => ({ slug: world.slug, name: world.name }))}
-          initialOpen={Boolean(friendIntent && friendWorlds.some(world => world.slug === friendIntent))} initialWorld={friendIntent ?? undefined} /> : null}
-      </div>
+      </ul>
     </div>
   </article>;
 }
@@ -75,22 +81,38 @@ export function ChildCard({ child, t, eager }: { child: FamilyChild; t: Dictiona
   </Link>;
 }
 
-/** The child's passport and the existing entry to another adventure. */
-export function FamilyCompanion({ child, t, returningPrice, stamps }: { child: FamilyChild; t: Dictionary; returningPrice: string | null; stamps: { n: number; total: number } }) {
+/** A world this child does not have yet, as a direct way to buy it (the same purchase page as the game's world selector). */
+export type FamilyNewWorld = { slug: string; name: string; tagline: string; href: string };
+
+/** The child's passport (and sharing it), and the entry to another adventure. */
+export function FamilyCompanion({ child, t, returningPrice, stamps, newWorlds = [] }: { child: FamilyChild; t: Dictionary; returningPrice: string | null; stamps: { n: number; total: number }; newWorlds?: FamilyNewWorld[] }) {
   const f = t.family;
   return <aside className="family-desk__side">
-    <Link href={`/family/${child.id}/passport`} className="family-passport">
-      <span className="family-passport__crest" aria-hidden>✦</span>
-      <span className="family-passport__title">{tf(f.passport, { name: child.name })}</span>
-      {stamps.total > 0 ? <span className="family-passport__count">{tf(f.stamps, stamps)}</span> : null}
-      <span className="family-passport__open">{f.openPassport}</span>
-    </Link>
+    <div className="family-passport-stack">
+      <Link href={`/family/${child.id}/passport`} className="family-passport">
+        <span className="family-passport__crest" aria-hidden><Icon name="sparkle" /></span>
+        <span className="family-passport__title">{tf(f.passport, { name: child.name })}</span>
+        {stamps.total > 0 ? <span className="family-passport__count">{tf(f.stamps, stamps)}</span> : null}
+        <span className="family-passport__open">{f.openPassport}</span>
+      </Link>
+      {/* Sharing the passport was only a small line under the open book; here it sits under the book it shares,
+          and opens the sharing panel straight away (?share=1). */}
+      <Link href={`/family/${child.id}/passport?share=1`} className="parent-tool parent-tool--solo"><Icon name="link" /><span className="parent-tool__label">{f.sharePassport}</span></Link>
+    </div>
     <section className="family-more" aria-labelledby={`family-more-${child.id}`}>
       <span className="family-more__icon"><ToolIcon name="map" /></span>
       <h2 id={`family-more-${child.id}`}>{tf(f.more, { name: child.name })}</h2>
       <p>{f.moreLead}</p>
       {returningPrice !== null ? <p className="family-more__price">{tf(t.home.pricing.returning, { price: returningPrice })}</p> : null}
-      <LinkButton href={`/create?child=${child.id}`} variant="secondary">{f.exploreMore}<span className="fm-btn__arrow" aria-hidden>➜</span></LinkButton>
+      {/* The worlds themselves, one tap from their purchase page, instead of a vague "explore" only. */}
+      {newWorlds.length > 0 ? <ul className="family-more__worlds">{newWorlds.map(world => <li key={world.slug}>
+        <Link href={world.href} className="family-more__world">
+          <WorldEmblem slug={world.slug} className="family-more__emblem" />
+          <span className="family-more__world-text"><strong>{world.name}</strong><span>{world.tagline}</span></span>
+          <span className="fm-btn__arrow" aria-hidden>➜</span>
+        </Link>
+      </li>)}</ul> : null}
+      <LinkButton href={`/create?child=${child.id}`} variant={newWorlds.length > 0 ? "ghost" : "secondary"}>{f.exploreMore}<span className="fm-btn__arrow" aria-hidden>➜</span></LinkButton>
     </section>
   </aside>;
 }

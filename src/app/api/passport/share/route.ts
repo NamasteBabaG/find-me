@@ -9,6 +9,7 @@ import { getContainer } from "@/services/container";
 import { requestMagicLink } from "@/services/auth.service";
 import { managePassportShare, passportSharePreview } from "@/services/passport-share.service";
 import { PassportAccessError } from "@/services/passport.service";
+import { getDict } from "@/i18n";
 
 const Body = z.object({ childId: z.string().regex(/^fam_[a-z0-9]{20}$/), operation: z.enum(["status", "preview", "reauth", "enable", "rotate", "revoke"]), locale: z.enum(["he", "en"]), consent: z.boolean().optional(), previewToken: z.string().max(100).optional() }).strict();
 const headers = { "cache-control": "private, no-store", "referrer-policy": "no-referrer" };
@@ -31,7 +32,8 @@ export async function POST(req: Request) {
       return NextResponse.json(result, { headers });
     }
     if (!fresh && operation !== "revoke") return NextResponse.json({ ok: true, needsAdult: true }, { headers });
-    const alias = locale === "he" ? "ההרפתקן הקטן" : "Little explorer";
+    // Through the dictionary like every customer string: the Hebrew is gender-neutral by spelling (מגלה reads both ways).
+    const alias = getDict(locale).passportSharing.alias;
     const proof = (time: string) => hmacSign(`passport-preview:${user.id}:${session?.id}:${childId}:${locale}:${time}`, c.secret);
     if (operation === "preview") {
       const time = String(Date.now());
