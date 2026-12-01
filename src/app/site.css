@@ -324,123 +324,37 @@
 .tint--aqua { background: var(--aqua-soft); }
 .tint--lavender { background: var(--lavender-soft); }
 .tint--coral { background: var(--coral-soft); }
-/* On a tinted sheet the icons sit in white discs and wear that sheet's deep tone: aqua for the trust facts. */
+/* On a tinted sheet the icons sit in white discs and wear that sheet's deep tone: lavender for the gift
+   occasions, aqua for the trust facts. */
 .trust__icon { color: var(--aqua-deep); }
 @media (max-width: 1023px) { .features { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .features { grid-template-columns: 1fr; row-gap: var(--space-3); } }
 
-/* Gift: a night stage with the game's own gift on it (GiftStage.tsx), openable here, and the occasions hanging
-   beside it as gift tags. The wrap, ribbon and bow are the game's (game.css .gift__*), so what a parent opens on
-   the home page is what the child opens (Guy, 2026-12-01: the section was flat and needed a "wow"). */
-.gift-show { position: relative; isolation: isolate; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--space-8); align-items: center; padding: var(--space-8); border-radius: var(--radius-5); background: var(--grad-night); color: var(--white); box-shadow: var(--shadow-3); }
-.gift-show::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background:
-  radial-gradient(1.6px 1.6px at 8% 14%, rgba(255, 255, 255, 0.85), transparent 70%),
-  radial-gradient(1.2px 1.2px at 22% 78%, rgba(255, 255, 255, 0.6), transparent 70%),
-  radial-gradient(1.6px 1.6px at 38% 8%, rgba(255, 255, 255, 0.75), transparent 70%),
-  radial-gradient(1.2px 1.2px at 51% 92%, rgba(255, 255, 255, 0.5), transparent 70%),
-  radial-gradient(1.6px 1.6px at 66% 12%, rgba(255, 255, 255, 0.7), transparent 70%),
-  radial-gradient(1.2px 1.2px at 88% 30%, rgba(255, 255, 255, 0.6), transparent 70%),
-  radial-gradient(1.6px 1.6px at 95% 84%, rgba(255, 255, 255, 0.7), transparent 70%); }
-
-.gstage { margin: 0; display: grid; justify-items: center; gap: var(--space-3); }
-.gstage__floor { position: relative; display: grid; place-items: center; width: 100%; min-height: 420px; }
-.gstage__glow { position: absolute; inset: 4% 2%; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 197, 61, 0.42), rgba(255, 197, 61, 0.12) 55%, transparent 76%); pointer-events: none; animation: fm-glow 3.2s var(--ease-in-out) infinite; }
-.gstage__gift { position: relative; display: grid; place-items: center; width: min(100%, 400px); aspect-ratio: 5 / 4; animation: fm-float 5s var(--ease-in-out) infinite; }
-.gstage__paper { position: absolute; inset: 0; border-radius: var(--radius-4); background: repeating-linear-gradient(135deg, var(--coral) 0 var(--space-3), var(--sun) var(--space-3) var(--space-6)); box-shadow: 0 28px 48px -16px rgba(0, 0, 0, 0.6); }
-.gstage__paper--a { clip-path: polygon(0 0, 53% 0, 47% 100%, 0 100%); }
-.gstage__paper--b { clip-path: polygon(53% 0, 100% 0, 100% 100%, 47% 100%); }
-.gstage__ribbon { position: absolute; background: linear-gradient(90deg, var(--gold-light), var(--gold) 50%, var(--gold-light)); box-shadow: 0 0 0 2px rgba(23, 22, 43, 0.08); }
-.gstage__ribbon--v { top: 0; bottom: 0; left: 50%; width: var(--space-4); translate: -50% 0; }
-.gstage__ribbon--h { left: 0; right: 0; top: 50%; height: var(--space-4); translate: 0 -50%; background: linear-gradient(180deg, var(--gold-light), var(--gold) 50%, var(--gold-light)); }
-.gstage__bow { position: absolute; left: 50%; top: 0; z-index: 2; width: 96px; translate: -50% -58%; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.35)); }
-.gstage__bow-art { display: block; width: 100%; height: auto; }
-.gstage__bow-loop { fill: var(--gold); stroke: var(--gold-edge); stroke-width: 2; stroke-linejoin: round; }
-.gstage__bow-knot { fill: var(--gold-deep); stroke: var(--gold-edge); stroke-width: 2; }
-.gstage__tag { position: relative; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: var(--space-0-5); padding: var(--space-3) var(--space-4); background: var(--white); color: var(--ink); border-radius: var(--radius-3); box-shadow: var(--shadow-3); rotate: -3deg; text-align: center; }
-.gstage__waiting { color: var(--berry-deep); font-weight: 700; font-size: var(--fs-100); line-height: var(--lh-100); }
-.gstage__name { font-family: var(--font-display); font-weight: 900; font-size: var(--fs-600); line-height: var(--lh-600); letter-spacing: -0.02em; }
-.gstage__from { color: var(--ink-2); font-size: var(--fs-100); line-height: var(--lh-100); margin-block-end: var(--space-1); }
-.gstage__open { animation: gstage-nudge 4s var(--ease-in-out) 1.6s infinite; }
-@keyframes gstage-nudge { 0%, 86%, 100% { rotate: 0deg; } 89% { rotate: -4deg; } 93% { rotate: 4deg; } 96% { rotate: -2deg; } }
-
-/* Opening: the two halves of paper fly apart, the ribbon, bow and tag drop away, then the cover pops in. */
-.gstage[data-phase="tearing"] .gstage__gift { animation: none; }
-.gstage[data-phase="tearing"] .gstage__paper--a { animation: gstage-tear-a 620ms var(--ease-in-out) forwards; }
-.gstage[data-phase="tearing"] .gstage__paper--b { animation: gstage-tear-b 620ms var(--ease-in-out) forwards; }
-.gstage[data-phase="tearing"] :is(.gstage__ribbon, .gstage__bow, .gstage__tag) { animation: gstage-away 360ms var(--ease-out) forwards; }
-@keyframes gstage-tear-a { to { translate: -46% 12%; rotate: -16deg; opacity: 0; } }
-@keyframes gstage-tear-b { to { translate: 46% 12%; rotate: 16deg; opacity: 0; } }
-@keyframes gstage-away { to { scale: 0.85; opacity: 0; } }
-
-.gstage__cover { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: var(--space-2); max-width: 400px; padding: var(--space-3); text-align: center; animation: gstage-pop 520ms var(--ease-pop) both; }
-.gstage__cover:focus { outline: none; }
-.gstage__cover:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; border-radius: var(--radius-3); }
-@keyframes gstage-pop { from { scale: 0.82; opacity: 0; } to { scale: 1; opacity: 1; } }
-.gstage__sticker { position: relative; display: block; }
-.gstage__avatar { display: block; width: 128px; height: 128px; }
-.gstage__hello { position: absolute; inset-inline-start: 84%; top: -8%; white-space: nowrap; background: var(--white); color: var(--ink); font-family: var(--font-kid); font-weight: 600; font-size: var(--fs-200); line-height: var(--lh-200); padding: var(--space-0-5) var(--space-2); border-radius: var(--radius-2); box-shadow: 0 0 0 3px var(--ink), var(--shadow-2); animation: gstage-pop 560ms var(--ease-pop) 240ms both; }
-.gstage__title { font-family: var(--font-display); font-weight: 900; font-size: var(--fs-700); line-height: var(--lh-700); letter-spacing: -0.02em; color: var(--white); }
-.gstage__message { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-3); background: rgba(255, 255, 255, 0.08); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); }
-.gstage__message p { font-family: var(--font-display); font-weight: 700; font-size: var(--fs-300); line-height: var(--lh-300); color: var(--sun-soft); }
-.gstage__message footer { margin-top: var(--space-0-5); color: rgba(255, 255, 255, 0.82); font-size: var(--fs-100); line-height: var(--lh-100); }
-.gstage__again { margin-top: var(--space-1); }
-.gstage__caption { color: rgba(255, 255, 255, 0.8); font-size: var(--fs-100); line-height: var(--lh-100); text-align: center; }
-
-/* Paper that flies out once, from behind the cover. */
-.gstage__confetti { position: absolute; left: 50%; top: 46%; z-index: 1; width: 0; height: 0; pointer-events: none; }
-.gstage__bit { position: absolute; left: -5px; top: -3px; width: 10px; height: 6px; border-radius: 2px; opacity: 0; animation: gstage-bit 1100ms var(--ease-out) var(--d, 0ms) forwards; }
-.gstage__bit--sun { background: var(--sun); }
-.gstage__bit--coral { background: var(--coral); }
-.gstage__bit--aqua { background: var(--aqua); }
-.gstage__bit--lavender { background: var(--lavender); }
-.gstage__bit--berry { background: var(--berry); }
-@keyframes gstage-bit { 0% { opacity: 1; translate: 0 0; rotate: 0deg; } 80% { opacity: 1; } 100% { opacity: 0; translate: var(--x) var(--y); rotate: var(--r); } }
-
-/* The occasions, as gift tags on gold string: the run's four tints, each tied on a little askew. */
-.gift-show__side { display: grid; gap: var(--space-5); }
-.gift-tags { list-style: none; margin: 0; padding: var(--space-2) 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-3); }
-.gift-tag-card { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-1-5, 12px); row-gap: var(--space-0-5); align-content: start; padding: var(--space-2) var(--space-5) var(--space-2) var(--space-2); color: var(--ink); border-radius: var(--radius-3); box-shadow: 0 14px 28px -14px rgba(0, 0, 0, 0.7); rotate: -1.5deg; transition: rotate var(--dur-3) var(--ease-pop); }
-[dir="rtl"] .gift-tag-card { padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5); }
-.gift-tag-card:nth-child(even) { rotate: 1.2deg; }
-/* The punched hole and the string through it. */
-.gift-tag-card::before { content: ""; position: absolute; inset-block-start: var(--space-1-5, 12px); inset-inline-end: var(--space-1-5, 12px); width: 10px; height: 10px; border-radius: var(--radius-pill); background: var(--night-2); box-shadow: inset 0 0 0 2px rgba(23, 22, 43, 0.25); }
-.gift-tag-card::after { content: ""; position: absolute; inset-block-start: calc(var(--space-2) * -1); inset-inline-end: 16px; width: 2px; height: 26px; border-radius: 1px; background: var(--gold); rotate: 24deg; }
-[dir="rtl"] .gift-tag-card::after { rotate: -24deg; }
-@media (hover: hover) and (pointer: fine) { .gift-tag-card:hover { rotate: 0deg; } }
-.gift-tag-card__icon { grid-row: span 2; display: grid; place-items: center; width: var(--space-5); height: var(--space-5); border-radius: var(--radius-pill); background: var(--white); color: var(--ink); box-shadow: 0 1px 2px rgba(23, 22, 43, 0.08); }
-.gift-tag-card h3 { font-size: var(--fs-300); line-height: var(--lh-300); }
-.gift-tag-card p { grid-column: 2; color: var(--ink-2); font-size: var(--fs-100); line-height: var(--lh-100); }
-
+/* Gift */
+.gift-grid { display: grid; gap: var(--space-6); grid-template-columns: minmax(0, 1fr); align-items: center; }
+@media (min-width: 1024px) { .gift-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-8); } }
+/* Occasions are a list on the sheet, not four cards on it: a white disc for the icon, then the words. */
+.occasions { display: grid; column-gap: var(--space-4); row-gap: var(--space-4); grid-template-columns: repeat(2, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0; }
+.occasion { display: grid; grid-template-columns: var(--space-6) minmax(0, 1fr); column-gap: var(--space-2); row-gap: var(--space-0-5); align-content: start; }
+.occasion__icon { grid-row: 1 / span 2; display: grid; place-items: center; width: var(--space-6); height: var(--space-6); border-radius: var(--radius-pill); background: var(--white); box-shadow: 0 1px 2px rgba(23, 22, 43, 0.06); font-size: var(--fs-300); line-height: 1; color: var(--lavender-deep); }
+.occasion h3 { font-size: var(--fs-300); line-height: var(--lh-300); }
+.occasion p { grid-column: 2; color: var(--ink-2); font-size: var(--fs-100); line-height: var(--lh-100); }
+.gift-visual { display: flex; flex-direction: column; align-items: center; gap: var(--space-5); }
+/* The present itself (GiftArt.tsx), in place of the striped card (Guy, 2026-12-01): it floats a little and its
+   sparks twinkle in turn. */
+.gift-art { display: block; width: min(100%, 400px); height: auto; overflow: visible; animation: gift-art-float 5s var(--ease-in-out) infinite; }
+@keyframes gift-art-float { 0%, 100% { transform: translateY(0) rotate(-1deg); } 50% { transform: translateY(calc(var(--space-1) * -1)) rotate(1deg); } }
+.gift-art__name { font-family: var(--font-display); font-weight: 900; fill: var(--ink); }
+.gift-art__spark { animation: fm-glow 2.6s var(--ease-in-out) infinite; }
+.gift-art__spark--late { animation-delay: 0.9s; }
+.gift-art__spark--later { animation-delay: 1.7s; }
 .gift-features { display: flex; flex-direction: column; gap: var(--space-1-5, 12px); list-style: none; margin: 0; padding: 0; width: 100%; max-width: 480px; }
 .gift-features li { display: grid; grid-template-columns: var(--space-3) minmax(0, 1fr); gap: var(--space-1-5, 12px); align-items: start; font-weight: 600; font-size: var(--fs-200); line-height: var(--lh-200); text-align: start; }
 /* "Included" is one mark everywhere: a leaf tick, the same green that means found in the game and done in the
    family area. A disc where the list is a list (gift, photo-to-world), the bare tick in running facts (hero,
    price card). */
 .gift-features li::before { content: ""; width: var(--space-3); height: var(--space-3); margin-top: 0; border-radius: var(--radius-pill); background: var(--leaf) var(--icon-check-on) center / 14px no-repeat; }
-.gift-show .gift-features { max-width: none; padding-top: var(--space-4); border-top: 1px solid rgba(255, 255, 255, 0.14); }
-.gift-show .gift-features li { color: rgba(255, 255, 255, 0.9); font-size: var(--fs-100); line-height: var(--lh-100); }
-
-@media (max-width: 1023px) {
-  .gift-show { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); padding: var(--space-6) var(--space-5); }
-}
-@media (max-width: 600px) {
-  .gift-show { padding: var(--space-5) var(--space-3) var(--space-4); border-radius: var(--radius-4); }
-  .gstage__floor { min-height: 320px; }
-  .gstage__bow { width: 72px; }
-  .gstage__gift { width: min(100%, 320px); }
-  .gstage__tag { padding: var(--space-2) var(--space-3); max-width: 86%; }
-  .gstage__open { min-height: var(--control-h); padding-inline: var(--space-3); font-size: var(--fs-200); }
-  .gstage__name { font-size: var(--fs-500); line-height: var(--lh-500); }
-  .gstage__title { font-size: var(--fs-600); line-height: var(--lh-600); }
-  .gstage__avatar { width: 104px; height: 104px; }
-  .gstage__hello { inset-inline-start: 62%; top: -18%; }
-  .gift-tags { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .gstage__glow, .gstage__gift, .gstage__open, .gstage__cover, .gstage__hello { animation: none; }
-  .gstage__confetti { display: none; }
-  .gift-tag-card { transition: none; }
-}
+@media (prefers-reduced-motion: reduce) { .gift-art, .gift-art__spark { animation: none; } }
 
 /* Worlds: one world's nine places, three by three (a tablet and a phone keep three, then two, columns).
    Their own class: the wizard's world step owns .worlds. */
@@ -1055,6 +969,8 @@
   .hero4__lead { font-size: var(--fs-200); line-height: var(--lh-200); }
   .hero4__cta { gap: var(--space-1); }
   .hero4__cta .fm-btn { min-height: var(--control-h); font-size: var(--fs-200); }
+  /* One column: two narrow cards shredded the copy. */
+  .occasions { grid-template-columns: minmax(0, 1fr); }
   /* The offer stacks: first world, the "+" on the seam (a zero-height middle row), then each additional world. */
   .offer { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 0 auto; }
   .offer__plus { grid-column: 1; grid-row: 2; }
