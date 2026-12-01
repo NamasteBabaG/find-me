@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { carouselWorlds } from "../worlds-data";
-import { hasPlaceEmblem } from "../PlaceEmblem";
+import { hasPlaceScene } from "../PlaceScene";
 import { WorldsCarousel } from "../WorldsCarousel";
 import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -15,7 +15,7 @@ describe("the worlds carousel", () => {
       expect(world.tiles).toHaveLength(9);
       for (const tile of world.tiles) {
         expect(tile.label).toBeTruthy();
-        expect(hasPlaceEmblem(tile.key), `${world.slug}/${tile.key} needs a destination symbol`).toBe(true);
+        expect(hasPlaceScene(tile.key), `${world.slug}/${tile.key} needs its own drawn window`).toBe(true);
         expect(tile).not.toHaveProperty("thumb");
         expect(tile).not.toHaveProperty("spots");
       }
@@ -28,7 +28,7 @@ describe("the worlds carousel", () => {
       for (const world of carouselWorlds(locale)) {
         const html = renderToStaticMarkup(createElement(WorldsCarousel, { worlds: [world], copy: getDict(locale).home.worlds }));
         expect(html).not.toContain("<img");
-        expect(html.match(/class=\"place-emblem\"/g)).toHaveLength(9);
+        expect(html.match(/class="place-scene place-scene--/g)).toHaveLength(9);
       }
     }
   });

@@ -8,7 +8,7 @@
 export type IconName =
   | "camera" | "map" | "gift" | "search" | "bulb" | "heart" | "replay" | "bag" | "family" | "cake" | "plane"
   | "link" | "book" | "lock" | "key" | "pencil" | "sparkle" | "speaker" | "letter" | "globe" | "crown" | "hourglass"
-  | "brush" | "star" | "cloud" | "card" | "home" | "candle" | "chevron" | "check" | "plus" | "arrow";
+  | "brush" | "star" | "cloud" | "card" | "home" | "candle" | "chevron" | "check" | "plus" | "arrow" | "share";
 
 const P: Record<IconName, string[]> = {
   camera: ["M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2.2h5.6L16.3 7h2.2A1.5 1.5 0 0 1 20 8.5v9A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5z", "M12 16.2a3.4 3.4 0 1 0 0-6.8 3.4 3.4 0 0 0 0 6.8z"],
@@ -43,6 +43,8 @@ const P: Record<IconName, string[]> = {
   plus: ["M12 5v14", "M5 12h14"],
   arrow: ["M5 12h14", "m13 6 6 6-6 6"],
   candle: ["M9.5 10.5h5v9.5h-5z", "M12 10.5V8.6", "M12 3.6c1.3 1.4 1.3 2.7 0 3.6-1.3-.9-1.3-2.2 0-3.6z", "M6.5 20.5h11"],
+  /* Send outward: an arrow leaving its tray. */
+  share: ["M12 14.5V3.8", "m8.2 7.4 3.8-3.8 3.8 3.8", "M8.5 10.5H7a1.5 1.5 0 0 0-1.5 1.5v6.5A1.5 1.5 0 0 0 7 20h10a1.5 1.5 0 0 0 1.5-1.5V12a1.5 1.5 0 0 0-1.5-1.5h-1.5"],
 };
 
 /** A world's emblem, by its slug: the world JSON still carries an emoji for older saved games, but it is never drawn. */

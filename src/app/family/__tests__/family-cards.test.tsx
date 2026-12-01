@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import React from "react";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDict, tf } from "@/i18n";
 import type { WorldSummary } from "@/domain/adventure/summary";
 import type { PreparationState } from "@/domain/generation-health";
 import type { FamilyAdventure, FamilyChild } from "@/services/family-adventures.service";
 
-const mocks = vi.hoisted(() => ({ sharing: vi.fn() }));
+const mocks = vi.hoisted(() => ({ sharing: vi.fn(), shareLink: vi.fn() }));
+vi.mock("@/app/library/actions", () => ({ shareLinkAction: mocks.shareLink }));
 vi.mock("@/ui/friends/FamilyFriendSharing", () => ({
   FamilyFriendSharing: (props: { gameId: string; worlds: Array<{ slug: string; name: string }>; initialOpen?: boolean; initialWorld?: string }) => {
     mocks.sharing(props);
@@ -15,6 +16,7 @@ vi.mock("@/ui/friends/FamilyFriendSharing", () => ({
   },
 }));
 import { AdventureCard, ChildCard, FamilyCompanion } from "../FamilyCards";
+import { I18nProvider } from "@/i18n/client";
 
 function world(overrides: Partial<WorldSummary> = {}): WorldSummary {
   return {
@@ -47,11 +49,11 @@ describe("family adventure presentation keeps the existing action destinations",
     const play = view.getByRole("link", { name: label ? t.family[label] : t.library.play });
     expect(play.getAttribute("href")).toBe("/family/fam_synthetic/play/game_synthetic");
     expect(view.getByRole("link", { name: t.library.manage }).getAttribute("href")).toBe("/library/game_synthetic");
-    // Sharing the game is its own named row, landing on the manage page's share section (UX audit, 2026-11-30).
-    expect(view.getByRole("link", { name: t.library.share.send }).getAttribute("href")).toBe("/library/game_synthetic#share");
+    // Sharing is one row that opens the share sheet (Guy, 2026-12-01), not a link of its own.
+    expect(view.getByRole("button", { name: t.library.share.title }).getAttribute("aria-haspopup")).toBe("dialog");
     expect(view.getByRole("list", { name: tf(t.family.parentTools, { name: "Example child" }) })).toBeTruthy();
     // The painted map is the same destination, with one announced/tabbable play link.
-    expect(view.getAllByRole("link")).toHaveLength(3);
+    expect(view.getAllByRole("link")).toHaveLength(2);
     expect(view.container.querySelector(".adventure__map")?.getAttribute("tabindex")).toBe("-1");
   });
 
@@ -71,7 +73,8 @@ describe("family adventure presentation keeps the existing action destinations",
     const eligible = world({ slug: "eligible", name: "Eligible synthetic world" });
     const item = adventure({ worlds: [eligible, world({ slug: "private" })], shareableWorldSlugs: ["eligible", "not-in-this-adventure"] });
     render(<AdventureCard adventure={item} child={child([item])} t={getDict("en")} eager={false} friendIntent="eligible" />);
-    expect(mocks.sharing).toHaveBeenCalledExactlyOnceWith({ gameId: "game_synthetic", worlds: [{ slug: "eligible", name: eligible.name }], initialOpen: true, initialWorld: "eligible" });
+    expect(mocks.sharing).toHaveBeenCalled();
+    expect(mocks.sharing.mock.calls[0]?.[0]).toMatchObject({ gameId: "game_synthetic", worlds: [{ slug: "eligible", name: eligible.name }], initialOpen: true, initialWorld: "eligible", trigger: false, open: true });
   });
 
   it("does not open friend sharing from an ineligible world intent", () => {
@@ -96,8 +99,8 @@ describe.each(["en", "he"] as const)("family companion and counts in %s", locale
     expect(view.getByRole("link", { name: t.family.exploreMore }).getAttribute("href")).toBe("/create?child=fam_synthetic");
     expect(view.getByRole("link", { name: new RegExp(t.family.openPassport) }).getAttribute("href")).toBe("/family/fam_synthetic/passport");
     expect(view.getByRole("region", { name: tf(t.family.more, { name: owner.name }) })).toBeTruthy();
-    // The passport is shared from under its own book, straight into the open sharing panel.
-    expect(view.getByRole("link", { name: t.family.sharePassport }).getAttribute("href")).toBe("/family/fam_synthetic/passport?share=1");
+    // The passport is shared from the adventure's one share sheet now, not from a row of its own here.
+    expect(view.queryByRole("link", { name: t.family.sharePassport })).toBeNull();
   });
 
   it("lists the worlds the child can add as direct ways in, and keeps the explore entry beside them", () => {
@@ -130,5 +133,50 @@ describe.each(["en", "he"] as const)("family companion and counts in %s", locale
     expect(view.getAllByRole("link")).toHaveLength(1);
     expect(view.getByRole("link").getAttribute("href")).toBe("/family/fam_synthetic");
     expect(view.getByText(tf(t.family.open, { name: owner.name }))).toBeTruthy();
+  });
+});
+
+describe.each(["en", "he"] as const)("one share sheet for everything a family sends, in %s", locale => {
+  beforeEach(() => {
+    // jsdom has no top layer: model the native modal the way FriendDialog.test does.
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+    HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+  });
+  const mount = (item: FamilyAdventure) => {
+    const t = getDict(locale);
+    const view = render(<I18nProvider locale={locale} dict={t}><AdventureCard adventure={item} child={child([item])} t={t} eager={false} /></I18nProvider>);
+    fireEvent.click(view.getByRole("button", { name: t.library.share.title }));
+    return { t, view, dialog: view.getByRole("dialog", { name: tf(t.family.share.title, { name: "Example child" }) }) };
+  };
+
+  it("offers the game, the friends invitation and the passport, each where it already lives", async () => {
+    mocks.shareLink.mockResolvedValue({ url: "https://example.test/play/synthetic-token" });
+    const { t, dialog } = mount(adventure({ shareableWorldSlugs: ["synthetic-world"] }));
+    expect(mocks.shareLink).toHaveBeenCalledExactlyOnceWith("game_synthetic");
+    const game = within(dialog).getByRole("button", { name: new RegExp(t.library.share.send) });
+    await waitFor(() => expect(game.hasAttribute("disabled")).toBe(false));
+    expect(within(dialog).getByRole("button", { name: new RegExp(t.friends.owner.share) })).toBeTruthy();
+    expect(within(dialog).getByRole("link", { name: new RegExp(t.family.sharePassport) }).getAttribute("href")).toBe("/family/fam_synthetic/passport?share=1");
+    expect(within(dialog).getByRole("link", { name: new RegExp(t.family.share.settings) }).getAttribute("href")).toBe("/library/game_synthetic#share");
+  });
+
+  it("copies the link where the device has no share sheet, and says so", async () => {
+    mocks.shareLink.mockResolvedValue({ url: "https://example.test/play/synthetic-token" });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, share: undefined, clipboard: { writeText } });
+    const { t, dialog } = mount(adventure());
+    const game = within(dialog).getByRole("button", { name: new RegExp(t.library.share.send) });
+    await waitFor(() => expect(game.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(game);
+    expect(await within(dialog).findByRole("status")).toHaveProperty("textContent", t.library.share.copied);
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("https://example.test/play/synthetic-token");
+  });
+
+  it("falls back to the manage page's share section when the link cannot be read, and leaves out friends without an eligible world", async () => {
+    mocks.shareLink.mockResolvedValue({ url: null });
+    const { t, dialog } = mount(adventure());
+    const fallback = await within(dialog).findByRole("link", { name: new RegExp(t.library.share.send) });
+    expect(fallback.getAttribute("href")).toBe("/library/game_synthetic#share");
+    expect(within(dialog).queryByRole("button", { name: new RegExp(t.friends.owner.share) })).toBeNull();
   });
 });

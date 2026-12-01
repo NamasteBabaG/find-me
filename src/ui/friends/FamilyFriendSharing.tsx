@@ -10,9 +10,13 @@ import { friendRequest } from "./request";
 import { Icon } from "../Icon";
 
 type Share = { id: string; active: boolean; stale: boolean; expiresAt: string; revokedAt: string | null };
-export function FamilyFriendSharing({ gameId, worlds, initialOpen = false, initialWorld }: { gameId: string; worlds: Array<{ slug: string; name: string }>; initialOpen?: boolean; initialWorld?: string }) {
+/** `trigger={false}` with `open`/`onOpenChange`: the family area's share sheet opens the invitation itself, so the
+ * component keeps only its "who found" row and its dialog (Guy, 2026-12-01: one share button for all three). */
+export function FamilyFriendSharing({ gameId, worlds, initialOpen = false, initialWorld, trigger = true, open: openProp, onOpenChange }: { gameId: string; worlds: Array<{ slug: string; name: string }>; initialOpen?: boolean; initialWorld?: string; trigger?: boolean; open?: boolean; onOpenChange?: (open: boolean) => void }) {
   const { t, locale, tf } = useI18n(), text = t.friends.owner;
-  const [open, setOpen] = useState(initialOpen), [worldSlug, setWorldSlug] = useState(worlds.some(world => world.slug === initialWorld) ? initialWorld! : worlds[0]?.slug ?? "");
+  const [openState, setOpenState] = useState(initialOpen), [worldSlug, setWorldSlug] = useState(worlds.some(world => world.slug === initialWorld) ? initialWorld! : worlds[0]?.slug ?? "");
+  const open = openProp ?? openState;
+  const setOpen = (next: boolean) => { if (openProp === undefined) setOpenState(next); onOpenChange?.(next); };
   const [share, setShare] = useState<Share | null>(null), [url, setUrl] = useState<string | null>(null);
   const [consent, setConsent] = useState(false), [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
   const [needsAdult, setNeedsAdult] = useState(false), [emailed, setEmailed] = useState(false), [copied, setCopied] = useState(false);
@@ -65,7 +69,7 @@ export function FamilyFriendSharing({ gameId, worlds, initialOpen = false, initi
       : new Date(share.expiresAt).getTime() <= Date.now() ? tf(text.expired, { date: date(share.expiresAt) })
         : share.stale ? text.stale : text.inactive;
   return <div className="family-friends">
-    <Button type="button" variant="secondary" onClick={() => setOpen(true)}><Icon name="family" />{text.share}</Button>
+    {trigger ? <Button type="button" variant="secondary" onClick={() => setOpen(true)}><Icon name="family" />{text.share}</Button> : null}
     {worldSlug ? <FriendDiscoveries gameId={gameId} worldSlug={worldSlug} management /> : null}
     <FriendDialog open={open} title={text.share} onClose={() => { setOpen(false); setConfirm(null); }}>
       {worlds.length > 1 ? <label className="family-friends__world">{text.selectWorld}<select value={worldSlug} disabled={busy} onChange={event => setWorldSlug(event.target.value)}>{worlds.map(world => <option key={world.slug} value={world.slug}>{world.name}</option>)}</select></label>

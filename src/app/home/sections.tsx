@@ -7,6 +7,7 @@ import { Reveal } from "./Reveal";
 import { WorldsCarousel, type CarouselWorld } from "./WorldsCarousel";
 import { Icon, type IconName } from "@/ui/Icon";
 import { StepArt } from "./StepArt";
+import { GiftStage } from "./GiftStage";
 
 /** The colour grammar's chip run: one fixed order of the four gouache tints, for every row of icon chips on paper. */
 const TINTS = ["sun", "aqua", "lavender", "coral"] as const;
@@ -101,7 +102,11 @@ export function Inside({ t }: SectionProps) {
 }
 
 /* ─── Gift ─── */
-export function GiftSection({ t }: SectionProps) {
+/**
+ * A night stage with the real gift on it, wrapped as the game wraps it and openable right here; the occasions hang
+ * beside it as gift tags. Replaced a still striped box and a column of icon rows (Guy, 2026-12-01: "needs a wow").
+ */
+export function GiftSection({ t, sticker }: SectionProps & { sticker: string }) {
   const g = t.home.gift;
   return (
     <section id="gift" className="gift-sec band band--lilac">
@@ -110,35 +115,30 @@ export function GiftSection({ t }: SectionProps) {
           <h2>{g.title}</h2>
           <p className="fm-lead">{g.lead}</p>
         </Reveal>
-        <div className="gift-grid">
-          <Reveal className="gift-visual" delay={80}>
-            <div className="gift-box" aria-hidden>
-              <span className="gift-box__ribbon" />
-              <span className="gift-box__ribbon gift-box__ribbon--h" />
-              <div className="gift-tag">
-                <span className="fm-eyebrow">{g.tagEyebrow}</span>
-                <strong>{g.tagName}</strong>
-                <span className="fm-small">{g.tagFrom}</span>
-              </div>
-            </div>
+        <Reveal className="gift-show" delay={80}>
+          <GiftStage
+            sticker={sticker}
+            copy={{ tagEyebrow: g.tagEyebrow, tagName: g.tagName, tagFrom: g.tagFrom, open: g.open, hello: g.hello, coverTitle: g.coverTitle, message: g.message, signed: g.signed, again: g.again, tryIt: g.tryIt }}
+          />
+          <div className="gift-show__side">
+            <ul className="gift-tags">
+              {g.occasions.map((o, i) => (
+                <li key={o.title} className={`gift-tag-card ${tint(i)}`} style={{ ["--i" as string]: i } as CSSProperties}>
+                  <span className="gift-tag-card__icon" aria-hidden>
+                    <Icon name={OCCASION_ICONS[i] ?? "gift"} />
+                  </span>
+                  <h3>{o.title}</h3>
+                  <p>{o.text}</p>
+                </li>
+              ))}
+            </ul>
             <ul className="gift-features">
               {g.features.map((f) => (
                 <li key={f}>{f}</li>
               ))}
             </ul>
-          </Reveal>
-          <ul className="occasions">
-            {g.occasions.map((o, i) => (
-              <Reveal as="li" key={o.title} className="occasion" delay={i * 90}>
-                <span className="occasion__icon" aria-hidden>
-                  <Icon name={OCCASION_ICONS[i] ?? "gift"} />
-                </span>
-                <h3>{o.title}</h3>
-                <p>{o.text}</p>
-              </Reveal>
-            ))}
-          </ul>
-        </div>
+          </div>
+        </Reveal>
       </div>
     </section>
   );

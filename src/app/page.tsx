@@ -47,7 +47,7 @@ export default async function HomePage() {
         <HowItWorks t={t} locale={locale} />
         <Inside t={t} locale={locale} />
         <Worlds t={t} carousel={carouselWorlds(locale, owned, { available: worlds })} />
-        <GiftSection t={t} locale={locale} />
+        <GiftSection t={t} locale={locale} sticker={demo.child.avatarUrl} />
         <Pricing t={t} locale={locale} allowedTiers={packages.map(pkg => pkg.tier)} currency={currency} />
         <Trust t={t} locale={locale} />
         <Faq t={t} locale={locale} />

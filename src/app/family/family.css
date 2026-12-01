@@ -93,11 +93,40 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
   .parent-tool:hover, .parent-tools .family-friends > .fm-btn:hover { background: var(--paper); transform: none; }
 }
 .parent-tool:focus-visible, .parent-tools .family-friends > .fm-btn:focus-visible { outline: 3px solid var(--focus); outline-offset: calc(var(--space-0-5) * -1); }
-/* A row on its own, under the passport book: the same row, on the page's white. */
-.parent-tool--solo { padding-inline: var(--space-2); background: var(--white); box-shadow: var(--shadow-1); border-radius: var(--radius-3); }
-@media (hover: hover) and (pointer: fine) { .parent-tool--solo:hover { background: var(--white); box-shadow: var(--shadow-2); } }
-.parent-tool--solo:active { background: var(--paper); }
-.parent-tool--solo .fm-icon { background: var(--sun-soft); }
+/* Sharing leads the list and wears the action's sun (DESIGN_SYSTEM colour grammar: sun is the action). */
+.parent-tool--share .fm-icon { background: var(--sun-soft); }
+/* The share sheet (ParentTools.tsx): the three things a family can send, each a full row with its chip, its name and
+   what the person on the other end gets. One button opens it (Guy, 2026-12-01). */
+.share-sheet { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.friend-dialog:has(.share-sheet) { width: min(calc(100% - var(--space-4)), 600px); }
+.share-option {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--space-8);
+  margin: 0; padding: var(--space-2); border: 0; border-radius: var(--radius-3);
+  background: var(--white); box-shadow: var(--hairline), var(--shadow-1); color: var(--ink);
+  font: inherit; text-align: start; text-decoration: none; cursor: pointer;
+  transition: box-shadow var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out);
+}
+.share-option::after {
+  content: ""; flex: none; width: var(--space-2); height: var(--space-2); background: var(--ink-3);
+  -webkit-mask: var(--icon-arrow) center / contain no-repeat; mask: var(--icon-arrow) center / contain no-repeat;
+}
+.share-option:dir(rtl)::after { transform: scaleX(-1); }
+.share-option:active { background: var(--paper-2); }
+@media (hover: hover) and (pointer: fine) { .share-option:hover { box-shadow: var(--hairline), var(--shadow-2); } }
+.share-option:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.share-option:disabled { cursor: progress; }
+.share-option__icon { flex: none; display: grid; place-items: center; width: var(--space-6); height: var(--space-6); border-radius: var(--radius-pill); color: var(--ink); }
+.share-option__icon .fm-icon { width: var(--space-3); height: var(--space-3); }
+.share-option__icon--sun { background: var(--sun-soft); }
+.share-option__icon--sea { background: var(--sea-soft); }
+.share-option__icon--lavender { background: var(--lavender-soft); }
+.share-option__text { display: grid; gap: var(--space-0-5); flex: 1; min-width: 0; }
+.share-option__text strong { font-family: var(--font-display); font-weight: 800; font-size: var(--fs-300); line-height: var(--lh-300); }
+.share-option__text span { color: var(--ink-2); font-size: var(--fs-100); line-height: var(--lh-100); }
+.share-sheet__note { margin-block-start: var(--space-2); color: var(--leaf-deep); font-weight: 700; }
+.share-sheet__manual { display: grid; gap: var(--space-1); margin-block-start: var(--space-2); }
+.share-sheet__settings { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--touch-min); margin-block-start: var(--space-2); color: var(--ink-2); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .share-option { transition: none; } }
 .family-passport-stack { display: flex; flex-direction: column; gap: var(--space-2); }
 /* After the children, leaving the account is a quiet word, not the second thing on the page. */
 .family-signout { align-self: flex-start; margin-block-start: var(--space-2); }

@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { Reveal } from "./Reveal";
-import { PlaceEmblem } from "./PlaceEmblem";
+import { PlaceScene } from "./PlaceScene";
 import { Icon } from "@/ui/Icon";
 
-/** Independent worlds: destination symbols keep the actual paintings a surprise. */
+/** Independent worlds: each place is a small drawn window with someone hiding in it, never its painting (the
+ * paintings stay a surprise). */
 
 export interface CarouselTile {
   key: string;
@@ -73,7 +74,7 @@ export function WorldsCarousel({ worlds, copy }: { worlds: CarouselWorld[]; copy
           <Reveal as="article" key={tile.key} className="world" delay={(i % 3) * 60}>
             <div className="world__destination">
               <span className="world__route" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
-              <PlaceEmblem place={tile.key} />
+              <PlaceScene place={tile.key} />
             </div>
             <div className="world__body">
               <span className="world__name">{tile.label}</span>

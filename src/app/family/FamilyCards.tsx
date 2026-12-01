@@ -2,11 +2,26 @@ import Link from "next/link";
 import { tf, type Dictionary } from "@/i18n";
 import type { FamilyAdventure, FamilyChild } from "@/services/family-adventures.service";
 import { LinkButton } from "@/ui/Button";
-import { FamilyFriendSharing } from "@/ui/friends/FamilyFriendSharing";
+import { ParentTools, type ParentToolsCopy } from "./ParentTools";
 import { ToolIcon } from "@/game/components/ToolIcon";
 import { Icon } from "@/ui/Icon";
 import { WorldEmblem } from "@/ui/WorldEmblem";
 import { currentWorld, MapGlimpse, PlaceRoute, StarTally, Sticker } from "./FamilyParts";
+
+/** The share sheet's words, in the page's language. */
+function parentToolsCopy(t: Dictionary, name: string): ParentToolsCopy {
+  const s = t.family.share, l = t.library.share;
+  return {
+    list: tf(t.family.parentTools, { name }),
+    share: l.title,
+    sheetTitle: tf(s.title, { name }),
+    game: { title: l.send, text: tf(s.game, { name }), preparing: s.preparing, shareTitle: tf(l.shareTitle, { name }), shareText: tf(l.shareText, { name }), copied: l.copied, copyFailed: l.copyFailed, linkAria: l.linkAria },
+    friends: { title: t.friends.owner.share, text: s.friends },
+    passport: { title: t.family.sharePassport, text: tf(s.passport, { name }) },
+    settings: s.settings,
+    manage: t.library.manage,
+  };
+}
 
 /** `backgroundWork`: the scheduled tick is really running (jobs-heartbeat.service). Without it a world in preparation
  * moves only while its progress page is open, and the card says so instead of promising the server goes on alone. */
@@ -47,15 +62,14 @@ export function AdventureCard({ adventure, child, t, eager, friendIntent, backgr
       {adventure.worlds.length > 1 ? <ul className="adventure__worlds">{adventure.worlds.map(w => <li key={w.slug} className={w === world ? "is-current" : adventure.tracked && w.stamped === w.places ? "is-done" : undefined}>{w.name}</li>)}</ul> : null}
       {/* The play button's hit area stretches over the whole card (fm-stretch): the card is the way in, and stays one link. */}
       <div className="adventure__actions"><LinkButton href={play} className="adventure__play fm-stretch">{label}</LinkButton></div>
-      {/* The parent's controls, in the order a parent reaches for them: send the game to the family, invite
-          friends and see who found the child, then the rest of the game's settings. One list, one look (UX audit,
-          2026-11-30: sharing was behind a small grey "Manage game" link and two grey pills of a third style). */}
-      <ul className="parent-tools" aria-label={tf(f.parentTools, { name: child.name })}>
-        <li><Link href={`/library/${adventure.gameId}#share`} className="parent-tool"><Icon name="link" /><span className="parent-tool__label">{t.library.share.send}</span></Link></li>
-        {friendWorlds.length > 0 ? <li className="parent-tools__friends"><FamilyFriendSharing gameId={adventure.gameId} worlds={friendWorlds.map(world => ({ slug: world.slug, name: world.name }))}
-          initialOpen={Boolean(friendIntent && friendWorlds.some(world => world.slug === friendIntent))} initialWorld={friendIntent ?? undefined} /></li> : null}
-        {manage}
-      </ul>
+      {/* The parent's controls: one share row that opens the sheet of everything a family can send, who found the
+          child, then the game's own settings (UX audit, 2026-11-30; one share button, Guy 2026-12-01). */}
+      <ParentTools gameId={adventure.gameId} childId={child.id} copy={parentToolsCopy(t, child.name)}
+        friends={friendWorlds.length > 0 ? {
+          worlds: friendWorlds.map(world => ({ slug: world.slug, name: world.name })),
+          initialOpen: Boolean(friendIntent && friendWorlds.some(world => world.slug === friendIntent)),
+          initialWorld: friendIntent ?? undefined,
+        } : undefined} />
     </div>
   </article>;
 }
@@ -95,9 +109,7 @@ export function FamilyCompanion({ child, t, returningPrice, stamps, newWorlds = 
         {stamps.total > 0 ? <span className="family-passport__count">{tf(f.stamps, stamps)}</span> : null}
         <span className="family-passport__open">{f.openPassport}</span>
       </Link>
-      {/* Sharing the passport was only a small line under the open book; here it sits under the book it shares,
-          and opens the sharing panel straight away (?share=1). */}
-      <Link href={`/family/${child.id}/passport?share=1`} className="parent-tool parent-tool--solo"><Icon name="link" /><span className="parent-tool__label">{f.sharePassport}</span></Link>
+      {/* Sharing the passport is one of the three choices behind the adventure's share row (?share=1 opens it). */}
     </div>
     <section className="family-more" aria-labelledby={`family-more-${child.id}`}>
       <span className="family-more__icon"><ToolIcon name="map" /></span>

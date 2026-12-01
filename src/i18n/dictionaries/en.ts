@@ -213,6 +213,13 @@ export const en = {
       tagEyebrow: "Something small is waiting",
       tagName: "for Noa",
       tagFrom: "from Grandma & Grandpa",
+      open: "Open the gift",
+      hello: "Here I am!",
+      coverTitle: "Where's Noa?",
+      message: "Happy birthday, Noa! We hid you inside a whole world.",
+      signed: "Love, Grandma & Grandpa",
+      again: "Wrap it again",
+      tryIt: "Try it: this is how the gift opens for Noa.",
     },
     worlds: {
       title: "Where will we go this time?",
@@ -429,6 +436,15 @@ export const en = {
     moreLead: "Pick another world and add a recent photo. The passport keeps filling up.", exploreMore: "Explore adventures",
     /** The parent's own controls under an adventure: one list, one look, each named for what it does. */
     parentTools: "For parents: {name}’s adventure", sharePassport: "Share the passport", newWorld: "New world",
+    /** The one share sheet: what each choice sends, said from the receiving side. */
+    share: {
+      title: "Share {name}’s adventure",
+      game: "Anyone with the link can play {name}’s game.",
+      preparing: "Getting the link ready…",
+      friends: "Friends search this world with their own progress, without access to your family area.",
+      passport: "Anyone with the link sees {name}’s stamps and pictures, not the game itself.",
+      settings: "Greeting and link settings",
+    },
     passport: "{name}’s passport", back: "Family area", empty: "The first adventure starts here", emptyLead: "Create an adventure for a child. Their place in the family area appears after purchase.",
     tests: "QA: unassigned test adventures", count: "{n} adventures", countOne: "1 adventure", preparing: "This adventure is being prepared", noAdventures: "No adventures here yet.",
     getHelp: "Get help",

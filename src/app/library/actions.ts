@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { getContainer } from "@/services/container";
 import { destroySession, requestMagicLink } from "@/services/auth.service";
-import { deleteGame, updateGift } from "@/services/game.service";
+import { deleteGame, getOwnedGame, updateGift } from "@/services/game.service";
 import { rotatePlayerLink } from "@/services/share-link.service";
 import { SESSION_COOKIE, clearSessionCookie, currentUser, requestHeaders } from "@/lib/server/session";
 import { LIMITS, rateLimit } from "@/lib/server/rate-limit";
@@ -51,6 +51,15 @@ export async function updateGiftAction(_prev: FlowResult | null, formData: FormD
   if (!ok) return flowError("DRAFT_NOT_FOUND", "המשחק לא נמצא.");
   revalidatePath(`/library/${gameId}`);
   return { ok: true };
+}
+
+/** The game's link for the family area's share sheet: the same owner-fenced read the manage page makes. */
+export async function shareLinkAction(gameId: string): Promise<{ url: string | null }> {
+  await requireQaAccess();
+  const user = await currentUser();
+  if (!user || typeof gameId !== "string" || !gameId) return { url: null };
+  const owned = await getOwnedGame(getContainer(), gameId, user.id);
+  return { url: owned?.playUrl ?? null };
 }
 
 export async function rotateLinkAction(formData: FormData): Promise<void> {
