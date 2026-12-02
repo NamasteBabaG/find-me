@@ -9,12 +9,13 @@ import { guardDb } from "@/lib/server/db-guard";
 import { flowError, type FlowResult } from "@/i18n/errors";
 import { LIMITS, rateLimit } from "@/lib/server/rate-limit";
 import { worldPurchaseHref, worldPurchaseSignInHref } from "@/domain/world-purchase";
-import { purchasingClosed, purchasingEnabled } from "@/lib/purchasing";
+import { purchaseAllowedFor, purchasingClosed, purchasingEnabled } from "@/lib/purchasing";
 
 export async function continueWorldAction(childId: string, worldSlug: string, _previous: FlowResult | null, form: FormData): Promise<FlowResult> {
   await requireQaAccess();
   if (!purchasingEnabled()) return purchasingClosed();
   const user = await currentUser();
+  if (!purchaseAllowedFor(user?.email)) return purchasingClosed();
   const ageYears = Number(form.get("ageYears"));
   const searchLevel = String(form.get("searchLevel") ?? "") || null;
   const returnGameId = String(form.get("returnGame") ?? "") || null;

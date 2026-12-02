@@ -28,8 +28,12 @@ const EnvSchema = z.object({
   SESSION_SECRET: z.string().min(16).prefault(DEV_SESSION_SECRET),
 
   PAYMENT_PROVIDER: z.enum(["mock", "payplus"]).prefault("mock"),
-  /** Production creation and checkout stay closed until explicitly launched. QA/dev retain their existing flow. */
-  PURCHASING_ENABLED: z.enum(["on", "off"]).prefault("off"),
+  /** Production creation and checkout stay closed until explicitly launched. QA/dev retain their existing flow.
+   * "testers": production is open only to PURCHASE_TESTER_EMAILS (signed in, and as the checkout email): the first
+   * real-card charges and refunds before launch. */
+  PURCHASING_ENABLED: z.enum(["on", "off", "testers"]).prefault("off"),
+  /** The only buyers while PURCHASING_ENABLED=testers (comma-separated). */
+  PURCHASE_TESTER_EMAILS: z.string().prefault(""),
   /** The launch price (src/domain/package.ts) applies until this ISO time, e.g. 2027-01-01T00:00:00+02:00. Unset or
    * past: the list price. An order keeps the amount it was created with. */
   LAUNCH_PRICE_UNTIL: z.string().refine(value => !Number.isNaN(Date.parse(value)), "must be an ISO date and time").optional(),
@@ -101,6 +105,9 @@ const EnvSchema = z.object({
   PAYPLUS_SECRET_KEY: z.string().optional(),
   PAYPLUS_PAYMENT_PAGE_UID: z.string().optional(),
   PAYPLUS_ENVIRONMENT: z.enum(["sandbox", "live"]).optional(),
+  /** How each item is taxed on the PayPlus document. Guy is an עוסק פטור (2026-12-02): "exempt" (vat_type 2).
+   * A licensed dealer sets "included" (vat_type 0 on ₪ items); prices are always the final price either way. */
+  PAYPLUS_VAT: z.enum(["exempt", "included"]).prefault("exempt"),
   RESEND_API_KEY: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
@@ -267,8 +274,11 @@ export function env(): Env {
       settings.DATABASE_URL = database.toString();
     }
   }
-  if (appEnv === "production" && settings.PURCHASING_ENABLED === "on" && !realProvider) {
-    throw new Error("PURCHASING_ENABLED=on requires a qualified real payment provider in production (PAYMENT_PROVIDER=payplus with PAYPLUS_ENVIRONMENT=live).");
+  if (appEnv === "production" && settings.PURCHASING_ENABLED !== "off" && !realProvider) {
+    throw new Error(`PURCHASING_ENABLED=${settings.PURCHASING_ENABLED} requires a qualified real payment provider in production (PAYMENT_PROVIDER=payplus with PAYPLUS_ENVIRONMENT=live).`);
+  }
+  if (settings.PURCHASING_ENABLED === "testers" && !settings.PURCHASE_TESTER_EMAILS.split(",").some(s => s.trim())) {
+    throw new Error("PURCHASING_ENABLED=testers requires PURCHASE_TESTER_EMAILS: with nobody named, the shop would be closed to everyone while charging for real.");
   }
   if (appEnv === "production" && settings.GENERATION_PROVIDER !== "mock" && !realProvider) {
     throw new Error(
@@ -295,7 +305,8 @@ export function env(): Env {
   assertPaymentActivationQualified({
     appEnv, provider: settings.PAYMENT_PROVIDER,
     ...(settings.PAYMENT_PROVIDER === "payplus" && settings.PAYPLUS_ENVIRONMENT ? { providerEnvironment: settings.PAYPLUS_ENVIRONMENT } : {}),
-    purchasingEnabled: settings.PURCHASING_ENABLED === "on", realGeneration: settings.GENERATION_PROVIDER !== "mock",
+    purchasingEnabled: settings.PURCHASING_ENABLED === "on", qualificationRun: settings.PURCHASING_ENABLED === "testers",
+    realGeneration: settings.GENERATION_PROVIDER !== "mock",
   });
   cached = { ...parsed.data, APP_ENV: appEnv };
   return cached;

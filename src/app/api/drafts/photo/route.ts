@@ -4,7 +4,7 @@ import { getContainer } from "@/services/container";
 import { attachPhoto, draftBelongsTo } from "@/services/create-flow.service";
 import { currentUser, draftTokenFromCookie } from "@/lib/server/session";
 import { LIMITS, callerKey, rateLimit, tooManyRequests } from "@/lib/server/rate-limit";
-import { purchasingClosed, purchasingEnabled } from "@/lib/purchasing";
+import { purchaseAllowedFor, purchasingClosed, purchasingEnabled } from "@/lib/purchasing";
 
 export const runtime = "nodejs";
 
@@ -16,6 +16,8 @@ export async function POST(req: Request) {
   const denied = await qaAccessDenied(req);
   if (denied) return denied;
   if (!purchasingEnabled()) return NextResponse.json(purchasingClosed(), { status: 503, headers: { "Cache-Control": "no-store" } });
+  const user = await currentUser();
+  if (!purchaseAllowedFor(user?.email)) return NextResponse.json(purchasingClosed(), { status: 503, headers: { "Cache-Control": "no-store" } });
   // Uploads cost storage and generation, so a stranger gets a handful per window.
   const limited = rateLimit(callerKey(req, "photo"), LIMITS.photoUpload.limit, LIMITS.photoUpload.windowMs);
   if (!limited.ok) return tooManyRequests(limited);
@@ -27,7 +29,6 @@ export async function POST(req: Request) {
   const gameId = purchaseId ?? creationId;
   if (!token && !gameId) return NextResponse.json({ ok: false, code: "DRAFT_NOT_FOUND", reason: "הטיוטה לא נמצאה. התחילו מחדש." }, { status: 400 });
   const game = await c.db.game.findUnique({ where: gameId ? { id: gameId } : { draftToken: token! } });
-  const user = await currentUser();
   if (!game || game.deletedAt || !draftBelongsTo(game, token, user?.id ?? null)
     || purchaseId && (!user || game.ownerId !== user.id || !await c.db.childWorldPurchase.findFirst({ where: { activeGameId: game.id, ownerId: user.id, familyChildId: game.familyChildId ?? "" } }))) return NextResponse.json({ ok: false, code: "DRAFT_NOT_FOUND", reason: "הטיוטה לא נמצאה." }, { status: 404 });
 

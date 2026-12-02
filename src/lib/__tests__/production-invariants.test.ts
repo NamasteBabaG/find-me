@@ -210,6 +210,50 @@ describe("PayPlus (2026-11-30)", () => {
   });
 });
 
+describe("the real-card qualification run (PURCHASING_ENABLED=testers, Guy 2026-12-02)", () => {
+  const live = { PAYMENT_PROVIDER: "payplus", PAYPLUS_API_KEY: "synthetic-key", PAYPLUS_SECRET_KEY: "synthetic-secret",
+    PAYPLUS_PAYMENT_PAGE_UID: "synthetic-page", PAYPLUS_ENVIRONMENT: "live" };
+
+  it("opens production on the live terminal to the named buyers only", async () => {
+    const read = await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...live, PURCHASING_ENABLED: "testers", PURCHASE_TESTER_EMAILS: " Buyer@Example.invalid , second@example.invalid" });
+    expect(read).not.toThrow();
+    const { purchasingEnabled, purchaseAllowedFor, purchaseLimitedToTesters } = await import("../purchasing");
+    expect(purchasingEnabled()).toBe(true); expect(purchaseLimitedToTesters()).toBe(true);
+    expect(purchaseAllowedFor("buyer@example.invalid")).toBe(true);
+    expect(purchaseAllowedFor(" SECOND@example.invalid ")).toBe(true);
+    expect(purchaseAllowedFor("stranger@example.invalid")).toBe(false);
+    expect(purchaseAllowedFor(null)).toBe(false); expect(purchaseAllowedFor("")).toBe(false);
+  });
+
+  it("refuses a run with nobody named", async () => {
+    expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...live, PURCHASING_ENABLED: "testers", PURCHASE_TESTER_EMAILS: " , " }))
+      .toThrow(/PURCHASE_TESTER_EMAILS/);
+  });
+
+  it("refuses it on the mock or a sandbox: the run is for real money", async () => {
+    expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock", PURCHASING_ENABLED: "testers", PURCHASE_TESTER_EMAILS: "buyer@example.invalid" }))
+      .toThrow(/PURCHASING_ENABLED=testers requires a qualified real payment provider/);
+    expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...live, PAYPLUS_ENVIRONMENT: "sandbox", PURCHASING_ENABLED: "testers", PURCHASE_TESTER_EMAILS: "buyer@example.invalid" }))
+      .toThrow(/requires a qualified real payment provider/);
+  });
+
+  it("changes nothing for everyone else: off stays closed, on stays refused until qualified, QA ignores it", async () => {
+    await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...live, PURCHASING_ENABLED: "off", PURCHASE_TESTER_EMAILS: "buyer@example.invalid" }).then(read => read());
+    let gate = await import("../purchasing");
+    expect(gate.purchasingEnabled()).toBe(false); expect(gate.purchaseAllowedFor("buyer@example.invalid")).toBe(true);
+    expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...live, PURCHASING_ENABLED: "on" })).toThrow(/not qualified/);
+    await envWith({ APP_ENV: "qa", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock", PURCHASING_ENABLED: "testers", PURCHASE_TESTER_EMAILS: "buyer@example.invalid" }).then(read => read());
+    gate = await import("../purchasing");
+    expect(gate.purchaseAllowedFor("stranger@example.invalid")).toBe(true);
+  });
+
+  it("charges as a VAT-exempt dealer unless told otherwise", async () => {
+    expect((await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...live }))().PAYPLUS_VAT).toBe("exempt");
+    expect((await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...live, PAYPLUS_VAT: "included" }))().PAYPLUS_VAT).toBe("included");
+    expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...live, PAYPLUS_VAT: "zero" })).toThrow(/PAYPLUS_VAT/);
+  });
+});
+
 describe("the launch price (2026-11-30)", () => {
   it("accepts an ISO end time and refuses anything else", async () => {
     expect((await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock", LAUNCH_PRICE_UNTIL: "2027-01-01T00:00:00+02:00" }))().LAUNCH_PRICE_UNTIL)

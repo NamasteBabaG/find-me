@@ -1,7 +1,8 @@
 # PayPlus adapter (`src/infra/payment/payplus.ts`)
 
-Written 2026-11-30 (Guy: PayPlus as the gateway). The acquirer (Max or Isracard: to be confirmed by Guy before the
-terminal is opened) is a setting of the PayPlus terminal; nothing in the code depends on it. The adapter is built from
+Written 2026-11-30 (Guy: PayPlus as the gateway). The acquirer is **Isracard** (Guy, 2026-12-02: terms closed, supplier
+number issued, PayPlus account approved and opened). It is a setting of the PayPlus terminal; nothing in the code
+depends on it. Guy is an **עוסק פטור**: every item is sent VAT-exempt (see Configuration). The adapter is built from
 PayPlus's public REST documentation and, where the docs are silent, from PayPlus's official WooCommerce plugin.
 **Nothing here has run against a real PayPlus terminal yet**: `PAYPLUS_QUALIFICATION_GAPS`
 (`src/domain/payment-readiness.ts`) blocks real money until each gap is closed by evidence.
@@ -56,6 +57,11 @@ Authentication: the `api-key` and `secret-key` headers on every call.
 - `PAYPLUS_API_KEY`, `PAYPLUS_SECRET_KEY`: from the PayPlus dashboard. Sandbox and live are separate.
 - `PAYPLUS_PAYMENT_PAGE_UID`: the terminal's hosted payment page.
 - `PAYPLUS_ENVIRONMENT=sandbox` or `live`. There is no default to live.
+- `PAYPLUS_VAT=exempt` (the default) or `included`. **exempt** (an עוסק פטור): every item `vat_type: 2` and the page
+  `paying_vat: false`, in ₪ and in $. **included** (a licensed dealer): ₪ items `vat_type: 0`, VAT inside the price.
+  generateLink documents `vat_type` as 0 included, 1 not included, 2 exempt. The site says "final price", never
+  "includes VAT", so the copy is true either way.
+- `PURCHASING_ENABLED=testers` with `PURCHASE_TESTER_EMAILS` (comma-separated): the qualification run below.
 - `APP_URL` must be a public https host: the callback URL is `${APP_URL}/api/webhooks/payment`.
 
 Boot rules (`src/lib/env.ts`):
@@ -64,6 +70,16 @@ Boot rules (`src/lib/env.ts`):
   (`sandbox-payments-in-production`).
 - `PAYPLUS_ENVIRONMENT=live` with `PURCHASING_ENABLED=on` in production still refuses until every qualification gap is
   closed in code, with the evidence linked here.
+- `PURCHASING_ENABLED=testers` in production needs the live terminal (never the mock or a sandbox) and at least one
+  tester. Payment readiness reports it as `qualification`: ready for the named buyers, not qualified.
+
+**Who gets through in a testers run** (`src/lib/purchasing.ts`). Production stays closed to everyone else:
+- **Pages:** the create steps and the family world purchase show the prelaunch page unless the signed-in session's email
+  is a tester.
+- **Server actions and the photo upload:** they refuse the same way.
+- **`startCheckout`:** also refuses unless the checkout email (the one that pays and receives the game) is a tester,
+  before any read or write.
+- **Not changed:** QA and development ignore `testers`.
 
 ## Prices (same branch)
 
@@ -74,38 +90,61 @@ Boot rules (`src/lib/env.ts`):
 
 ## Before real payments (`PAYPLUS_QUALIFICATION_GAPS`)
 
-The acceptance test (Codex, 2026-11-30): **one test transaction that the server approves, opens one game, produces one
+The acceptance test (Codex, 2026-11-30): **one transaction that the server approves, opens one game, produces one
 receipt and ends in one refund.**
 
-1. `sandbox-payment-and-callback-unverified`: on a non-production deployment with sandbox keys, pay with the test card
-   (approved: 5326-1402-8077-9844, 05/30, CVV 000), receive the callback, see the order become PAID and exactly one game
-   queued. Then pay with the declined card (5326-1402-0001-0120) and see the page return marked declined with no order
-   change. Record the callback's HTTP method (the docs page header says GET; the official plugin receives a JSON POST,
-   which is what `/api/webhooks/payment` accepts) and its `user-agent` (the docs say `PayPlus`).
+**Where it runs (Guy, 2026-12-02).** Not in a PayPlus sandbox and not on QA. It runs on the real site,
+findmeworlds.com, with the live terminal, `PURCHASING_ENABLED=testers` and Guy's own card. This proves the things a
+sandbox cannot: the Isracard terminal, the real callback reaching production (no QA gate in the way), real mail, and the
+real Invoice+ receipt.
+- **Cost of each run:** one real game generation, plus any clearing fee.
+- **What it does not exercise:** a declined card and a lost callback. Both stay covered by the mocked tests.
+
+The gaps:
+
+1. `first-charge-and-callback-unverified`: Guy buys one world with his card.
+   - The callback arrives, the order becomes PAID, and exactly one game is queued and delivered by mail.
+   - Record the callback's HTTP method. The docs page header says GET; the official plugin receives a JSON POST, which
+     is what `/api/webhooks/payment` accepts.
+   - Record its `user-agent`. The docs say `PayPlus`.
 2. `callback-hash-unverified-against-a-real-callback`: record which of the two signature forms the real callback matches,
    and keep only that one if PayPlus confirms it.
-3. `sandbox-refund-unverified`: an admin refund in the sandbox returns an approved refund and the order becomes REFUNDED;
-   the `Refund` callback arrives and is recorded without a second state change. Record the exact `transaction_type`
-   string of a refund callback, and whether it carries `more_info` or any reference to the original charge (if it
-   does, map it so the callback alone can confirm a refund whose answer was lost).
-4. Receipt: the charge produces one receipt/invoice document (Invoice+ on the payment page; `initial_invoice` is not
-   sent, so the page's own setting decides) and the refund one credit document. If the refund produces none, add
-   `initial_invoice: true` to `RefundByTransactionUID` after checking it with the accountant.
-5. `live-terminal-first-charge-and-refund-unverified`: one real ₪ charge on the live terminal by Guy, refunded the same day.
+3. `refund-unverified`: the admin refund returns an approved refund and the order becomes REFUNDED.
+   - The `Refund` callback arrives and is recorded without a second state change.
+   - Record the exact `transaction_type` string of a refund callback.
+   - Record whether it carries `more_info` or any reference to the original charge. If it does, map it so the callback
+     alone can confirm a refund whose answer was lost.
+4. `receipt-and-credit-document-unverified`: the charge produces one receipt (קבלה: an עוסק פטור issues no tax invoice)
+   and the refund one credit document.
+   - Invoice+ is set on the payment page. `initial_invoice` is not sent, so the page's own setting decides.
+   - Check that the receipt shows no VAT.
+   - If the refund produces no document, add `initial_invoice: true` to `RefundByTransactionUID` after checking it with
+     the accountant.
 
-**Prerequisite.** The QA access gate turns away requests without a QA session, and PayPlus callbacks carry none. A
-sandbox run needs a deployment without the gate (preferred: a separate test deployment with its own database schema), or
-a deliberate, reviewed exemption for `/api/webhooks/payment` (safe only because every callback is signed).
+**Order of work:**
+1. Codex reviews and merges this branch.
+2. Guy: in PayPlus, creates a payment page (Page UID) and turns on Invoice+ receipts. In Vercel production he enters
+   `PAYMENT_PROVIDER=payplus`, `PAYPLUS_ENVIRONMENT=live`, the two keys, the page UID,
+   `PURCHASING_ENABLED=testers` and `PURCHASE_TESTER_EMAILS`.
+3. Release to production. This is the release lane's call: the prelaunch release tool currently refuses a changed
+   `PURCHASING_ENABLED`.
+4. The run: buy, check, refund, check. Record the evidence here.
+5. Close the gaps in code (a reviewed change), then `PURCHASING_ENABLED=on` is the launch.
 
 ## Open questions for PayPlus (ask before live)
 
 - Callback retry policy: how often and for how long an unacknowledged callback is retried (undocumented).
 - The exact `transaction_type` value of a refund callback, and whether dashboard refunds keep `more_info`.
-- Whether the same terminal and payment page take USD, or a separate page is needed; how VAT and the invoice are handled
-  for USD buyers abroad (`vat_type` is sent only for ILS today).
+- Whether the Isracard terminal and the payment page take USD, or a separate page is needed. As an עוסק פטור, USD items
+  are sent VAT-exempt like ₪ items.
 - Dashboard settings: callback URL override vs `refURL_callback`, PayPlus's own receipt email (on or off), invoice module.
+- Whether API calls need a server IP allowlist (the site runs on Vercel, with no fixed IP).
+- How `paying_vat: false` and `vat_type: 2` show on the Invoice+ receipt (checked in gap 4).
 
-## Sources (read 2026-11-30)
+## Sources (read 2026-11-30; `vat_type` and the dashboard paths 2026-12-02)
+
+- Dashboard (PayPlus FAQ, "העתקת הפרמטרים API Key/Secret Key/Page UID"): the keys are under הגדרות ← התממשקות לפיי פלוס
+  באמצעות API; the Page UID under תשלומים ← דפי תשלום.
 
 - https://docs.payplus.co.il/reference/payplus-rest-api-urls
 - https://docs.payplus.co.il/reference/post_paymentpages-generatelink

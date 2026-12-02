@@ -5,7 +5,7 @@ import { NameForm } from "./NameForm";
 import { currentDraft } from "@/lib/server/current-draft";
 import { getContainer } from "@/services/container";
 import { listFamilyChildren } from "@/services/family.service";
-import { purchasingEnabled } from "@/lib/purchasing";
+import { purchaseAllowedFor, purchasingEnabled } from "@/lib/purchasing";
 import { searchLevelTerms } from "@/services/create-flow.service";
 import { isSearchLevel } from "@/domain/search-level";
 
@@ -18,6 +18,7 @@ export default async function CreateNamePage({ searchParams }: { searchParams: P
   if (!purchasingEnabled()) return <CreationPrelaunch />;
   const params = await searchParams;
   const [user, draft, { t }] = await Promise.all([currentUser(), params.fresh === "1" || params.child ? null : currentDraft(params.draft, "creation"), getI18n()]);
+  if (!purchaseAllowedFor(user?.email)) return <CreationPrelaunch user={user} isAdmin={isAdminEmail(user?.email)} />;
   const initialName = draft?.childProfile?.displayName ?? (params.name ?? "").slice(0, 24);
   const c = getContainer();
   const children = user ? await listFamilyChildren(c.db, user.id) : [];

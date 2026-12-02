@@ -4,8 +4,8 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDict } from "@/i18n";
 
-const f = vi.hoisted(() => ({ appEnv: "production", mockWizard: "off", locale: "en" as "en" | "he", draft: vi.fn(), container: vi.fn(), user: vi.fn() }));
-vi.mock("@/lib/env", () => ({ env: () => ({ APP_ENV: f.appEnv, QA_WIZARD_MOCK: f.mockWizard, PURCHASING_ENABLED: "off" }) }));
+const f = vi.hoisted(() => ({ appEnv: "production", mockWizard: "off", purchasing: "off", locale: "en" as "en" | "he", draft: vi.fn(), container: vi.fn(), user: vi.fn() }));
+vi.mock("@/lib/env", () => ({ env: () => ({ APP_ENV: f.appEnv, QA_WIZARD_MOCK: f.mockWizard, PURCHASING_ENABLED: f.purchasing, PURCHASE_TESTER_EMAILS: "buyer@example.invalid" }) }));
 vi.mock("@/i18n/server", () => ({ getI18n: async () => ({ t: getDict(f.locale), locale: f.locale }) }));
 vi.mock("@/ui/Shell", () => ({ SiteHeader: () => <header />, SiteFooter: () => <footer />, Stepper: () => <div data-testid="stepper" /> }));
 vi.mock("../ScrollToTop", () => ({ ScrollToTop: () => null }));
@@ -15,7 +15,7 @@ vi.mock("@/lib/server/current-draft", () => ({ currentDraft: f.draft }));
 import CreateNamePage from "../page";
 import { CreateFrame, CreationPrelaunch } from "../CreateLayout";
 
-beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal("React", React); f.appEnv = "production"; f.mockWizard = "off"; f.locale = "en"; });
+beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal("React", React); f.appEnv = "production"; f.mockWizard = "off"; f.purchasing = "off"; f.locale = "en"; });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("prelaunch creation display", () => {
@@ -41,6 +41,23 @@ describe("prelaunch creation display", () => {
     const page = await CreateFrame({ step: 1, title: "Synthetic photo", user: null, isAdmin: false, children: <input aria-label="Synthetic photo" /> });
     expect(page.type).toBe(CreationPrelaunch);
     expect(page.props).not.toHaveProperty("children");
+  });
+
+  it("a named-buyer run (PURCHASING_ENABLED=testers) shows the wizard to a named buyer and the prelaunch page to everyone else", async () => {
+    f.purchasing = "testers";
+    const frame = (user: { email: string } | null) => CreateFrame({ step: 1, title: "Synthetic photo", user, isAdmin: false, children: <input aria-label="Synthetic photo" /> });
+    expect((await frame(null)).type).toBe(CreationPrelaunch);
+    expect((await frame({ email: "stranger@example.invalid" })).type).toBe(CreationPrelaunch);
+    render(await frame({ email: "Buyer@Example.invalid" }));
+    expect(screen.getByRole("textbox", { name: "Synthetic photo" })).toBeTruthy();
+  });
+
+  it("the create entry of a named-buyer run loads no family details or container for a stranger", async () => {
+    f.purchasing = "testers";
+    f.user.mockResolvedValue({ id: "synthetic-stranger", email: "stranger@example.invalid" }); f.draft.mockResolvedValue(null);
+    const page = await CreateNamePage({ searchParams: Promise.resolve({ name: "Synthetic" }) });
+    expect(page.type).toBe(CreationPrelaunch);
+    expect(f.container).not.toHaveBeenCalled();
   });
 
   it("QA keeps its existing wizard form and stepper", async () => {

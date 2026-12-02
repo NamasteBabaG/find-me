@@ -4,7 +4,7 @@ import { tf } from "@/i18n";
 import { SiteHeader, SiteFooter, Stepper } from "@/ui/Shell";
 import { ScrollToTop } from "./ScrollToTop";
 import { LinkButton } from "@/ui/Button";
-import { purchasingEnabled } from "@/lib/purchasing";
+import { purchaseAllowedFor, purchasingEnabled } from "@/lib/purchasing";
 import { env } from "@/lib/env";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { QaWizardSimulationNotice } from "./QaWizardSimulationNotice";
@@ -42,7 +42,7 @@ export async function CreationPrelaunch({ user = null, isAdmin = false }: { user
  * and lead stay a paragraph wide inside it.
  */
 export async function CreateFrame({ step, title, lead, user, isAdmin, width = "narrow", children }: { step: number; title: string; lead?: string; user: { email: string } | null; isAdmin: boolean; width?: "narrow" | "mid"; children: ReactNode }) {
-  if (!purchasingEnabled()) return <CreationPrelaunch user={user} isAdmin={isAdmin} />;
+  if (!purchasingEnabled() || !purchaseAllowedFor(user?.email)) return <CreationPrelaunch user={user} isAdmin={isAdmin} />;
   const { t } = await getI18n();
   return (
     <>

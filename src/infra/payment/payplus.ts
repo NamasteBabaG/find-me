@@ -32,6 +32,9 @@ export interface PayPlusOptions {
   environment: PayPlusEnvironment;
   /** Where PayPlus posts callbacks: the app's /api/webhooks/payment. Must be a public https URL. */
   callbackUrl: string;
+  /** PAYPLUS_VAT. "exempt" (an עוסק פטור): every item vat_type 2 and paying_vat false, in any currency. "included": ₪
+   * items vat_type 0 (VAT inside the price). generateLink docs: 0 included, 1 not included, 2 exempt. Default exempt. */
+  vat?: "exempt" | "included";
   /** Every call is bounded well inside a minute (the ceiling refund's attempt window assumes it). */
   timeoutMs?: number;
   fetch?: typeof fetch;
@@ -55,6 +58,9 @@ export const toMinor = (major: unknown): number | null => {
   const minor = Math.round(value * 100);
   return Number.isSafeInteger(minor) ? minor : null;
 };
+/** The VAT fields of a payment page request. An exempt dealer's document carries no VAT in any currency. */
+export const vatOf = (vat: "exempt" | "included", currency: string): { item: { vat_type?: 0 | 2 }; page: { paying_vat?: false } } =>
+  vat === "exempt" ? { item: { vat_type: 2 }, page: { paying_vat: false } } : { item: currency === "ILS" ? { vat_type: 0 } : {}, page: {} };
 const sameSecret = (expected: string, received: string) => {
   const a = Buffer.from(expected), b = Buffer.from(received);
   return a.length === b.length && timingSafeEqual(a, b);
@@ -110,7 +116,8 @@ export class PayPlusProvider implements PaymentProvider {
       // Our order id is the reference every callback carries back.
       more_info: req.orderId,
       customer: { customer_name: req.customerEmail, email: req.customerEmail },
-      items: [{ name: req.description.slice(0, 200), quantity: 1, price: amount, ...(currency === "ILS" ? { vat_type: 0 } : {}) }],
+      items: [{ name: req.description.slice(0, 200), quantity: 1, price: amount, ...vatOf(this.options.vat ?? "exempt", currency).item }],
+      ...vatOf(this.options.vat ?? "exempt", currency).page,
       refURL_success: req.successUrl, refURL_failure: failureUrl, refURL_cancel: req.cancelUrl, refURL_callback: this.options.callbackUrl,
       send_failure_callback: false, language_code: "he",
     });

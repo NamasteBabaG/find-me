@@ -108,7 +108,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
             <span>{ck.total}</span>
             <span className="summary__price">
               {prices.launch ? <span className="price-launch"><span className="price-launch__badge">{t.home.pricing.launchBadge}</span><s>{listPrice}</s></span> : null}
-              <strong>{price}</strong><small>{ck.vat}</small>
+              <strong>{price}</strong><small>{ck.finalPrice}</small>
             </span>
           </div>
         </section>

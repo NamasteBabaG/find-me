@@ -135,7 +135,7 @@ function build(): Container {
   // PayPlus callbacks are signed with the secret key (src/infra/payment/payplus.ts).
   const payment: PaymentProvider = e.PAYMENT_PROVIDER === "payplus"
     ? new PayPlusProvider({ apiKey: e.PAYPLUS_API_KEY ?? "", secretKey: e.PAYPLUS_SECRET_KEY ?? "", paymentPageUid: e.PAYPLUS_PAYMENT_PAGE_UID ?? "",
-      environment: e.PAYPLUS_ENVIRONMENT ?? "sandbox", callbackUrl: new URL("/api/webhooks/payment", e.APP_URL).toString() })
+      environment: e.PAYPLUS_ENVIRONMENT ?? "sandbox", callbackUrl: new URL("/api/webhooks/payment", e.APP_URL).toString(), vat: e.PAYPLUS_VAT })
     : new MockPaymentProvider(e.APP_URL, e.SESSION_SECRET);
 
   const email: EmailProvider = e.QA_WIZARD_MOCK === "on"

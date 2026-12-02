@@ -241,7 +241,7 @@ export const en = {
       launchNote: "Launch price until {date}. Afterwards {price} per world.",
       /** Only when buying several worlds together is allowed; it costs the same as adding them one by one. */
       bundle: "{count} worlds together: {price}",
-      note: "One-time payment for the worlds you choose. Billed in ₪ in Israel and in USD elsewhere; VAT included where it applies.",
+      note: "One-time payment for the worlds you choose. Billed in ₪ in Israel and in USD elsewhere. The price shown is the final price.",
       passport: "A personal passport is included and fills with discoveries as you play.",
       continuation: "Start with one world and add more later, each at {price}.",
       returning: "Another world for this passport: {price}.",
@@ -342,7 +342,8 @@ export const en = {
       editChild: "Edit name or age",
       editChildLevel: "Edit name, age or path",
       total: "Total",
-      vat: "Includes VAT",
+      /** Not "includes VAT": the business is VAT-exempt (2026-12-02). True either way: nothing is added at payment. */
+      finalPrice: "Final price",
       emailLabel: "Email for managing the game",
       emailHint: "We’ll send the game link here. For a gift, use the parent’s email.",
       pay: "Pay · {price}",

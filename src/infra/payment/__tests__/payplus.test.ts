@@ -45,6 +45,30 @@ describe("PayPlus adapter", () => {
     expect(payplus.checkoutRetryLeavesUnreachableSale).toBe(true); expect((payplus as PaymentProvider).supportsCheckoutIdempotency).toBeUndefined();
   });
 
+  it("marks every item VAT-exempt for an עוסק פטור by default, in shekels and in dollars (Guy, 2026-12-02)", async () => {
+    for (const currency of ["ils", "usd"]) {
+      const { payplus, calls } = provider(() => linkAnswer);
+      await payplus.createCheckout({ ...checkout, currency });
+      expect(calls[0]!.body).toMatchObject({ paying_vat: false, items: [{ quantity: 1, price: 29.9, vat_type: 2 }] });
+    }
+  });
+
+  it("puts VAT inside the shekel price for a licensed dealer, and says nothing about VAT in dollars", async () => {
+    for (const [currency, expected] of [["ils", { vat_type: 0 }], ["usd", {}]] as const) {
+      const calls: Call[] = [];
+      const fetcher = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        calls.push({ url: "", headers: {}, body: JSON.parse(String(init?.body ?? "{}")) });
+        return new Response(JSON.stringify(linkAnswer), { status: 200 });
+      });
+      const payplus = new PayPlusProvider({ apiKey: "synthetic-api-key", secretKey: SECRET, paymentPageUid: "page-uid-synthetic", environment: "sandbox",
+        callbackUrl: "https://shop.example/api/webhooks/payment", vat: "included", fetch: fetcher as unknown as typeof fetch });
+      await payplus.createCheckout({ ...checkout, currency });
+      const item = (calls[0]!.body.items as Record<string, unknown>[])[0]!;
+      expect(item.vat_type).toBe((expected as { vat_type?: number }).vat_type);
+      expect(calls[0]!.body).not.toHaveProperty("paying_vat");
+    }
+  });
+
   it("uses the live host only for the live environment, and refuses an unusable configuration", () => {
     const base = { apiKey: "k", secretKey: "s", paymentPageUid: "p", callbackUrl: "https://shop.example/api/webhooks/payment" };
     expect(() => new PayPlusProvider({ ...base, environment: "live" })).not.toThrow();

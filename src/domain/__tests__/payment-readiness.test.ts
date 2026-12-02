@@ -27,9 +27,27 @@ describe("PayPlus readiness (2026-11-30)", () => {
   it("blocks live PayPlus money until every qualification gap is closed by evidence", () => {
     const result = paymentReadiness({ appEnv: "production", provider: "payplus", providerEnvironment: "live", purchasingEnabled: true, realGeneration: true });
     expect(result).toMatchObject({ mode: "blocked", readyForRequestedUse: false, realPaymentsQualified: false });
-    expect(result.blockers).toEqual(["sandbox-payment-and-callback-unverified", "callback-hash-unverified-against-a-real-callback",
-      "sandbox-refund-unverified", "live-terminal-first-charge-and-refund-unverified"]);
+    expect(result.blockers).toEqual(["first-charge-and-callback-unverified", "callback-hash-unverified-against-a-real-callback",
+      "refund-unverified", "receipt-and-credit-document-unverified"]);
     expect(() => assertPaymentActivationQualified({ appEnv: "production", provider: "payplus", providerEnvironment: "live", purchasingEnabled: true, realGeneration: false }))
       .toThrow(/not qualified/);
+  });
+});
+
+describe("PayPlus qualification run on the live terminal (Guy, 2026-12-02)", () => {
+  it("lets named buyers pay for real while the gaps are open, without calling it qualified", () => {
+    const result = paymentReadiness({ appEnv: "production", provider: "payplus", providerEnvironment: "live", purchasingEnabled: false, qualificationRun: true, realGeneration: true });
+    expect(result).toMatchObject({ mode: "qualification", readyForRequestedUse: true, realPaymentsQualified: false, blockers: [] });
+    expect(result.qualificationGaps).toHaveLength(4);
+  });
+  it("never runs a qualification on the mock or a sandbox in production", () => {
+    for (const input of [{ provider: "mock" as const }, { provider: "payplus" as const, providerEnvironment: "sandbox" as const }]) {
+      expect(() => assertPaymentActivationQualified({ appEnv: "production", ...input, purchasingEnabled: false, qualificationRun: true, realGeneration: true }))
+        .toThrow(/not qualified/);
+    }
+  });
+  it("is not a way round the gaps for a public shop", () => {
+    expect(paymentReadiness({ appEnv: "production", provider: "payplus", providerEnvironment: "live", purchasingEnabled: true, qualificationRun: true, realGeneration: true }))
+      .toMatchObject({ mode: "blocked", readyForRequestedUse: false });
   });
 });

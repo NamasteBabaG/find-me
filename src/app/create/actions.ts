@@ -19,13 +19,19 @@ import { flowError, type FlowResult } from "@/i18n/errors";
 import { guardDb } from "@/lib/server/db-guard";
 import { chooseDraftChild } from "@/services/family.service";
 import { worldPurchaseDraftHref, worldPurchaseSignInHref } from "@/domain/world-purchase";
-import { purchasingClosed, purchasingEnabled } from "@/lib/purchasing";
+import { purchaseAllowedFor, purchaseLimitedToTesters, purchasingClosed, purchasingEnabled } from "@/lib/purchasing";
 
 export type ActionResult = FlowResult;
 
+/** Closed, or open only to named buyers and this visitor's session is not one of them. */
+async function closedToVisitor(): Promise<boolean> {
+  if (!purchasingEnabled()) return true;
+  return purchaseLimitedToTesters() && !purchaseAllowedFor((await currentUser())?.email);
+}
+
 export async function saveNameAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   await requireQaAccess();
-  if (!purchasingEnabled()) return purchasingClosed();
+  if (await closedToVisitor()) return purchasingClosed();
   const c = getContainer();
   const name = String(formData.get("name") ?? "");
   const ageYears = Number(formData.get("ageYears"));
@@ -72,7 +78,7 @@ export async function saveNameAction(_prev: ActionResult | null, formData: FormD
 
 export async function choosePackageAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   await requireQaAccess();
-  if (!purchasingEnabled()) return purchasingClosed();
+  if (await closedToVisitor()) return purchasingClosed();
   const c = getContainer();
   const tier = String(formData.get("tier") ?? "");
   let savedGameId: string | undefined;
@@ -88,7 +94,7 @@ export async function choosePackageAction(_prev: ActionResult | null, formData: 
 
 export async function chooseScenesAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   await requireQaAccess();
-  if (!purchasingEnabled()) return purchasingClosed();
+  if (await closedToVisitor()) return purchasingClosed();
   const c = getContainer();
   const slugs = formData.getAll("scene").map(String);
   let savedGameId: string | undefined;
@@ -104,7 +110,7 @@ export async function chooseScenesAction(_prev: ActionResult | null, formData: F
 
 export async function checkoutAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   await requireQaAccess();
-  if (!purchasingEnabled()) return purchasingClosed();
+  if (await closedToVisitor()) return purchasingClosed();
   const h = await requestHeaders();
   const ip = h["x-forwarded-for"]?.split(",")[0]?.trim() || h["x-real-ip"] || "unknown";
   if (!rateLimit(`checkout:${ip}`, LIMITS.checkout.limit, LIMITS.checkout.windowMs).ok) {

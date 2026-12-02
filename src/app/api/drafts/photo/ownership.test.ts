@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 const f = vi.hoisted(() => ({ user: {id:"owner"} as {id:string}|null, read:vi.fn(), intent:vi.fn(), asset:vi.fn(), get:vi.fn(), attach:vi.fn() }));
 vi.mock("@/lib/server/qa-access",()=>({qaAccessDenied:async()=>null}));
-vi.mock("@/lib/purchasing",()=>({purchasingEnabled:()=>true}));
+vi.mock("@/lib/purchasing",()=>({purchasingEnabled:()=>true,purchaseAllowedFor:()=>true}));
 vi.mock("@/services/container",()=>({getContainer:()=>({db:{game:{findUnique:f.read},childWorldPurchase:{findFirst:f.intent},asset:{findUnique:f.asset}},storage:{get:f.get}})}));
 vi.mock("@/services/create-flow.service",async()=>({attachPhoto:f.attach,...await import("@/domain/game/access")}));
 vi.mock("@/lib/server/session",()=>({currentUser:async()=>f.user,draftTokenFromCookie:async()=>"other-tab-cookie"}));
