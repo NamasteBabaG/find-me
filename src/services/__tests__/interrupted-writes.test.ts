@@ -33,6 +33,7 @@ let db: PrismaClient;
 let counter = 0;
 
 const png = async (side = 512) => sharp({ create: { width: side, height: side, channels: 3, background: "white" } }).png().toBuffer();
+const providerPaymentIdFor = (orderId: string) => `txn_${orderId}`;
 
 beforeAll(async () => {
   scratch = await mkdtemp(path.join(tmpdir(), "findme-interrupted-"));
@@ -60,21 +61,23 @@ function container(over: Partial<Container> = {}): Container {
 function payment(orderId: string, providerEventId: string, amountAgorot = 2200) {
   return {
     id: "audit-provider",
-    parseWebhook: async () => ({ ok: true as const, event: { orderId, providerEventId, kind: "PAID" as const, amountAgorot, currency: "USD", providerPaymentId: "pp_1", raw: {} } }),
+    parseWebhook: async () => ({ ok: true as const, event: { orderId, providerEventId, kind: "PAID" as const, amountAgorot, currency: "USD", providerPaymentId: providerPaymentIdFor(orderId), raw: {} } }),
   };
 }
 
 async function paidOrder(suffix: string, gameStatus: string, paymentStatus: string) {
   const id = `iw-${suffix}-${counter++}`;
+  const orderId = `${id}-order`;
   await db.user.create({ data: { id: `${id}-user`, email: `${id}@example.invalid` } });
   await db.game.create({ data: { id: `${id}-game`, ownerId: `${id}-user`, status: gameStatus, locale: "en" } });
   await db.order.create({
     data: {
-      id: `${id}-order`, userId: `${id}-user`, gameId: `${id}-game`, amountAgorot: 2200, currency: "USD",
-      packageTier: "ONE_WORLD", provider: "audit-provider", paymentStatus, ...(paymentStatus === "PAID" ? { paidAt: new Date() } : {}),
+      id: orderId, userId: `${id}-user`, gameId: `${id}-game`, amountAgorot: 2200, currency: "USD",
+      packageTier: "ONE_WORLD", provider: "audit-provider", paymentStatus,
+      ...(paymentStatus === "PAID" ? { paidAt: new Date(), providerPaymentId: providerPaymentIdFor(orderId) } : {}),
     },
   });
-  return { orderId: `${id}-order`, gameId: `${id}-game` };
+  return { orderId, gameId: `${id}-game` };
 }
 
 const statusOfGame = async (gameId: string) => (await db.game.findUniqueOrThrow({ where: { id: gameId }, select: { status: true } })).status;
@@ -119,6 +122,17 @@ describe("a payment recorded while its game was left behind (A01)", () => {
 
     expect(await handlePaymentWebhook(c, "", {})).toEqual({ status: 200, body: "already paid" });
     expect(await statusOfGame(gameId)).toBe("TARGETS_GENERATING");
+  });
+
+  it.each([null, "txn-another-sale"])("keeps a checkout pending when its paid order has provider payment ID %j", async providerPaymentId => {
+    const { orderId, gameId } = await paidOrder("unbound-sale", "CHECKOUT_PENDING", "PAID");
+    await db.order.update({ where: { id: orderId }, data: { providerPaymentId } });
+    const c = container({ payment: payment(orderId, `ev-unbound-sale-${orderId}`) as unknown as Container["payment"] });
+
+    expect(await handlePaymentWebhook(c, "", {})).toEqual({ status: 200, body: "payment recorded for another sale" });
+    expect(await statusOfGame(gameId)).toBe("CHECKOUT_PENDING");
+    expect((await db.order.findUniqueOrThrow({ where: { id: orderId } })).providerPaymentId).toBe(providerPaymentId);
+    expect(await db.auditLog.count({ where: { entityId: orderId, action: "payment:other-sale-paid" } })).toBe(1);
   });
 
   it("keeps the money on the order and asks for a person when the game can no longer be paid for", async () => {
