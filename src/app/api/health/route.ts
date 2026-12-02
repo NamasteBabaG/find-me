@@ -9,6 +9,7 @@ import { NEW_QA_WORLD_BUDGET_POLICY, NEW_QA_WORLD_CAP_MICRO_USD, newQaWorldBudge
 import { getContainer } from "@/services/container";
 import { env } from "@/lib/env";
 import { engineLaunched } from "@/lib/engine-env";
+import { purchaseTesters } from "@/lib/purchasing";
 import { BOARD_JUDGE_VERSION } from "@/infra/generation/board-verdict";
 import { deliverWithProblemsOf } from "@/services/container";
 import { visualReviewPolicy } from "@/domain/generation/visual-review-policy";
@@ -44,6 +45,7 @@ export async function GET(req: Request) {
   if (denied) return denied;
   const started = Date.now();
   const e = env();
+  const commit = process.env.APP_COMMIT ?? process.env.VERCEL_GIT_COMMIT_SHA ?? "local";
   const db = await checkDb();
   const dualConfigured = Boolean(e.OPENAI_API_KEY?.trim() && e.ANTHROPIC_API_KEY?.trim());
   // A LOW painter outside its qualified configuration refuses every new draft, so say so here first.
@@ -79,6 +81,10 @@ export async function GET(req: Request) {
     engine: { release: e.ENGINE_RELEASE, launched: engineLaunched() },
     ...(e.QA_WIZARD_MOCK === "on" ? { wizard: { mode: "mock", providerCharges: false } } : {}),
     providers: { storage: e.STORAGE_PROVIDER, generation: e.GENERATION_PROVIDER, payment: e.PAYMENT_PROVIDER, email: e.EMAIL_PROVIDER, generationEnabled: e.GENERATION_ENABLED === "on" },
+    ...(e.APP_ENV === "production" && e.PAYMENT_PROVIDER === "payplus" ? {
+      paymentQualification: { environment: e.PAYPLUS_ENVIRONMENT, purchasing: e.PURCHASING_ENABLED,
+        testersConfigured: purchaseTesters().length > 0, vat: e.PAYPLUS_VAT, callbackOrigin: new URL(e.APP_URL).origin },
+    } : {}),
     patchQuality: e.GENERATION_PATCH_QUALITY ?? e.GENERATION_QUALITY,
     patchRetryQuality: e.GENERATION_PATCH_RETRY_QUALITY ?? null,
     qualityGate: { version: BOARD_JUDGE_VERSION, autoApproveClean: e.QA_AUTO_APPROVE === "true", deliverWithProblems: deliverWithProblemsOf(e.QA_AUTO_APPROVE === "true", e.APP_ENV, e.QA_DELIVER_WITH_PROBLEMS === "true") },
@@ -106,10 +112,11 @@ export async function GET(req: Request) {
       ? { version: NEW_QA_WORLD_BUDGET_POLICY, capMicroUsd: NEW_QA_WORLD_CAP_MICRO_USD } : null, historicalDefaultCapMicroUsd: 5_000_000 },
     // CLI deploys carry no git sha; APP_COMMIT is set at deploy time so what is
     // checked can be shown to be what is deployed.
-    commit: (process.env.APP_COMMIT ?? process.env.VERCEL_GIT_COMMIT_SHA ?? "local").slice(0, 7),
+    commit: commit.slice(0, 7),
     tookMs: Date.now() - started,
   };
-  return NextResponse.json(body, { status: ok ? 200 : 503, headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json(body, { status: ok ? 200 : 503, headers: { "Cache-Control": "no-store",
+    ...(/^[a-f0-9]{40}$/.test(commit) ? { "X-FindMe-Commit": commit } : {}) } });
 }
 
 async function checkDb(): Promise<{ ok: boolean; code?: string; error?: string }> {

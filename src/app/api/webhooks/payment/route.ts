@@ -16,5 +16,7 @@ export async function POST(req: Request) {
   const headers: Record<string, string | undefined> = {};
   req.headers.forEach((v, k) => (headers[k.toLowerCase()] = v));
   const outcome = await handlePaymentWebhook(getContainer(), rawBody, headers);
-  return new Response(outcome.body, { status: outcome.status });
+  const commit = process.env.APP_COMMIT ?? process.env.VERCEL_GIT_COMMIT_SHA ?? "";
+  return new Response(outcome.body, { status: outcome.status, headers: { "Cache-Control": "no-store",
+    ...(/^[a-f0-9]{40}$/.test(commit) ? { "X-FindMe-Commit": commit } : {}) } });
 }

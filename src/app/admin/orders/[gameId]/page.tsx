@@ -27,7 +27,8 @@ import { LeanReviewRecoveryForm } from "./LeanReviewRecoveryForm";
 import { LocalPatchPaidRepairForm } from "./LocalPatchPaidRepairForm";
 import { LocalPatchExtraAttemptForm } from "./LocalPatchExtraAttemptForm";
 import { LocalPatchPartialReleaseForm } from "./LocalPatchPartialReleaseForm";
-import { adjustTargetAction, adminDeleteAction, adminRotateLinkAction, approveAction, recutAvatarAction, refundAction, regenTargetAction, requestPhotoAction, retryAction } from "../../actions";
+import { adjustTargetAction, adminDeleteAction, adminRotateLinkAction, approveAction, checkPayPlusChargeAction, holdForPayPlusDashboardRefundAction, recutAvatarAction, refundAction, regenTargetAction, requestPhotoAction, retryAction } from "../../actions";
+import { canCheckPayPlusCharge, payPlusDashboardRefundHeld, type PayPlusChargeCheck } from "@/services/payment-charge-reconciliation.service";
 import { LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED } from "@/services/generation/local-patch-world";
 import { LOCAL_PATCH_HUMAN_CONFIRMATION } from "@/services/generation/local-patch-human-approval";
 import { getI18n } from "@/i18n/server";
@@ -47,9 +48,9 @@ function judgeLabel(judge: { verdict: string; reason: string; claimedVerdict?: s
   return "? השופט לא הכריע";
 }
 
-export default async function AdminOrderPage({ params, searchParams }: { params: Promise<{ gameId: string }>; searchParams: Promise<{ v?: string; qaCompletion?: string; sourceContext?: string; repair?: string; paidRepair?: string; partialRelease?: string; delivery?: string; refund?: string; leanRecovery?: string; referenceRepair?: string; capacityRecovery?: string; detectivesBudget?: string; detectivesExtension?: string }> }) {
+export default async function AdminOrderPage({ params, searchParams }: { params: Promise<{ gameId: string }>; searchParams: Promise<{ v?: string; qaCompletion?: string; sourceContext?: string; repair?: string; paidRepair?: string; partialRelease?: string; delivery?: string; refund?: string; chargeCheck?: string; leanRecovery?: string; referenceRepair?: string; capacityRecovery?: string; detectivesBudget?: string; detectivesExtension?: string }> }) {
   await requireAdmin();
-  const [{ gameId }, { v, qaCompletion, sourceContext, repair, paidRepair, partialRelease, delivery, refund, leanRecovery, referenceRepair, capacityRecovery, detectivesBudget, detectivesExtension }, { t }] = await Promise.all([params, searchParams, getI18n()]);
+  const [{ gameId }, { v, qaCompletion, sourceContext, repair, paidRepair, partialRelease, delivery, refund, chargeCheck, leanRecovery, referenceRepair, capacityRecovery, detectivesBudget, detectivesExtension }, { t }] = await Promise.all([params, searchParams, getI18n()]);
   const variant: "A" | "B" = v === "B" ? "B" : "A";
   const c = getContainer();
   const detail = await orderDetailForAdmin(c, gameId);
@@ -59,7 +60,13 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
   const config = game.configJson ? withFreshAssetUrls(getContainer(), parseGameConfig(game.configJson)) : null;
   const legacyControls = game.styleVersion !== "local-patch-world-v1";
   const order = game.orders[0] ?? null;
-  const playUrl = isPlayable(status) ? (await ensurePlayerLink(c, gameId)).url : null;
+  const checkableOrder = order && canCheckPayPlusCharge(order) && c.payment.lookupCheckoutCharge ? order : null;
+  const chargeEvidence = chargeCheck && Object.hasOwn(t.adminPayPlusCharge.evidence, chargeCheck)
+    ? t.adminPayPlusCharge.evidence[chargeCheck as PayPlusChargeCheck] : null;
+  const [playUrl, dashboardRefundHeld] = await Promise.all([
+    isPlayable(status) ? ensurePlayerLink(c, gameId).then(link => link.url) : null,
+    checkableOrder ? payPlusDashboardRefundHeld(c.db, checkableOrder.id) : false,
+  ]);
   const avatarId = game.childProfile?.avatarAssetId;
   const photoId = game.childProfile?.originalPhotoAssetId;
 
@@ -98,6 +105,7 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
       {game.lastError ? <Notice kind="danger">{game.lastError}</Notice> : null}
       {refund === "recorded" ? <Notice>{t.adminRefund.recorded}</Notice> : null}
       {refund === "review" ? <Notice kind="danger">{t.adminRefund.review}</Notice> : null}
+      {chargeEvidence ? <Notice>{chargeEvidence}</Notice> : null}
       {repair === "queued" ? <Notice>ניסיונות התיקון אושרו ונוספו לתור היצירה בשרת.</Notice> : null}
       {repair === "blocked" ? <Notice kind="danger">התיקון לא אושר. רעננו ובדקו את מצב המשחק, ההרשאה והחיובים לפני ניסיון נוסף.</Notice> : null}
       {leanRecovery === "applied" ? <Notice>העולם שוחרר. התור הרגיל ימשיך אותו בסבב המתוזמן הבא, ושאלות על תמונות שהספק סיים בכשל יישאלו ב-default.</Notice> : null}
@@ -369,6 +377,16 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
                 <button className="fm-btn fm-btn--secondary fm-btn--sm" type="submit">
                   ביטול והחלפת קישור
                 </button>
+              </form>
+            ) : null}
+            {checkableOrder ? (
+              <form action={checkPayPlusChargeAction} className="fm-stack fm-stack--1">
+                <input type="hidden" name="gameId" value={gameId} />
+                <input type="hidden" name="orderId" value={checkableOrder.id} />
+                <p className="fm-small">{t.adminPayPlusCharge.reference} <bdi>{checkableOrder.id}</bdi></p>
+                <button className="fm-btn fm-btn--secondary" type="submit">{t.adminPayPlusCharge.check}</button>
+                {dashboardRefundHeld ? <Notice>{t.adminPayPlusCharge.held}</Notice> :
+                  <button className="fm-btn fm-btn--secondary" type="submit" formAction={holdForPayPlusDashboardRefundAction}>{t.adminPayPlusCharge.hold}</button>}
               </form>
             ) : null}
             {order?.paymentStatus === "PAID" ? (

@@ -75,6 +75,19 @@ export const en = {
     recorded: "The refund was recorded on this order.",
     review: "The refund was not confirmed in the system. Check the payment provider and this order before trying again.",
   },
+  adminPayPlusCharge: {
+    check: "Check charge in PayPlus",
+    reference: "PayPlus order reference",
+    hold: "Hold game for a refund in PayPlus",
+    held: "This game is on hold for a dashboard refund. Verify the charge and any previous refund in PayPlus before taking action there.",
+    evidence: {
+      "matching-charge": "PayPlus returned a matching approved charge. The game is waiting for the signed callback. If it never arrives, put the game on hold before refunding in PayPlus.",
+      unconfirmed: "The lookup did not confirm an approved charge. Check PayPlus before asking the buyer to pay again.",
+      review: "The transaction details need review in PayPlus. The order is still awaiting a signed callback.",
+      unavailable: "The PayPlus lookup is unavailable. Check the charge in PayPlus using the order reference.",
+      "not-pending": "This checkout is no longer eligible for a pending-charge check. Review the current order status.",
+    },
+  },
   magicLinkConfirm: {
     title: "Sign in to your family area",
     lead: "Continue only if this is the account you want to use.",

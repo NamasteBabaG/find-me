@@ -9,6 +9,7 @@ import { SiteHeader, SiteFooter } from "@/ui/Shell";
 import { LinkButton } from "@/ui/Button";
 import { ClosePaymentForm } from "./ClosePaymentForm";
 import { purchaseAllowedFor, purchasingEnabled } from "@/lib/purchasing";
+import { payPlusDashboardRefundHeld } from "@/services/payment-charge-reconciliation.service";
 
 export const metadata = { robots: { index: false, follow: false } };
 
@@ -22,7 +23,7 @@ export default async function ClosePaymentPage({ searchParams }: { searchParams:
   const game = await c.db.game.findFirst({ where: { id: gameId, ownerId: user.id }, select: {
     id: true, familyChild: { select: { id: true, ownerId: true, deletedAt: true } },
     orders: { where: { userId: user.id, paymentStatus: { in: ["PENDING", "FAILED", "CANCELLED", "PAID"] } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { id: true, paymentStatus: true, refundedAt: true, checkoutUrl: true, checkoutClaimUntil: true, providerPaymentId: true } },
+      select: { id: true, provider: true, paymentStatus: true, refundedAt: true, checkoutUrl: true, checkoutClaimUntil: true, providerPaymentId: true } },
   } });
   if (!game) notFound();
   const order = game.orders.find(outstandingCheckout);
@@ -30,7 +31,8 @@ export default async function ClosePaymentPage({ searchParams }: { searchParams:
   let returnPaymentHref: string | null = null;
   // Returning to a saved payment page is a purchase: someone who may not buy now (closed, or not a named buyer of a
   // testers run) can still cancel and reach support here, but is not sent back to pay (Codex review, 2026-12-02).
-  if (order?.checkoutUrl && purchasingEnabled() && purchaseAllowedFor(user.email)) {
+  if (order?.checkoutUrl && purchasingEnabled() && purchaseAllowedFor(user.email)
+    && (order.provider !== "payplus" || !await payPlusDashboardRefundHeld(c.db, order.id))) {
     try {
       const target = new URL(order.checkoutUrl, c.appUrl);
       if (["http:", "https:"].includes(target.protocol) && !target.username && !target.password) returnPaymentHref = target.toString();

@@ -29,6 +29,11 @@ const callback = (transaction: Record<string, unknown> = {}, type = "Charge") =>
     approval_number: "002341", ...transaction },
   data: { card_information: { four_digits: "9844", card_holder_name: "Synthetic Parent" }, customer_uid: "cust-1" } });
 const sign = (text: string) => createHmac("sha256", SECRET).update(text).digest("base64");
+const checkoutCharge = { more_info: "ord_1", transaction_uid: "trx-1", transaction_type: "Charge", transaction_is_cancelled: false,
+  status_code: "000", amount: 29.9, currency: "ILS" };
+const transactionView = (...transactions: unknown[]) => ({ results: { status: "success", code: 0 },
+  data: transactions.map(transaction => ({ transaction, data: { card_information: { card_holder_name: "Synthetic Parent" } } })) });
+const lookup = { orderId: "ord_1", amountAgorot: 2990, currency: "ILS" };
 
 describe("PayPlus adapter", () => {
   it("creates a hosted page with the documented fields, in major units, and returns the link as given", async () => {
@@ -94,7 +99,7 @@ describe("PayPlus adapter", () => {
     const { payplus } = provider(() => { throw new Error("no call expected"); });
     const body = callback();
     const parsed = await payplus.parseWebhook(body, { hash: sign(body), "user-agent": "PayPlus" });
-    expect(parsed).toEqual({ ok: true, event: { providerEventId: "payplus:charge:trx-1", orderId: "ord_1", kind: "PAID", providerPaymentId: "trx-1",
+    expect(parsed).toEqual({ ok: true, event: { providerEventId: "payplus:charge:trx-1", orderId: "ord_1", kind: "PAID", providerPaymentId: "trx-1", checkoutSessionId: "page-req-1",
       amountAgorot: 2990, currency: "ILS", raw: { transaction_type: "charge", uid: "trx-1", payment_request_uid: "page-req-1", status_code: "000", more_info: "ord_1" } } });
     expect(JSON.stringify(parsed)).not.toContain("Synthetic Parent"); expect(JSON.stringify(parsed)).not.toContain("9844");
   });
@@ -117,6 +122,7 @@ describe("PayPlus adapter", () => {
     expect(await signed(callback({ status_code: "003" }))).toMatchObject({ ok: false, acknowledge: true, reason: expect.stringContaining("not approved") });
     expect(await signed(callback({ more_info: "" }, "Refund"))).toMatchObject({ ok: false, acknowledge: true, reason: expect.stringContaining("order reference") });
     expect(await signed(callback({ amount: "free" }))).toMatchObject({ ok: false, acknowledge: true, reason: expect.stringContaining("amount") });
+    expect(await signed(callback({ amount: 29.899 }))).toMatchObject({ ok: false, acknowledge: true, reason: expect.stringContaining("amount") });
     expect(await signed(callback({}, "Approval"))).toMatchObject({ ok: false, acknowledge: true, reason: expect.stringContaining("ignored transaction_type") });
     // What is not PayPlus's own is never acknowledged.
     expect(await payplus.parseWebhook(callback({}, "Approval"), { hash: "forged" })).toEqual({ ok: false, reason: "bad signature" });
@@ -168,6 +174,29 @@ describe("PayPlus adapter", () => {
   it("converts between agorot and PayPlus's decimal amounts exactly", () => {
     for (const minor of [990, 1490, 2990, 3990, 7980, 11970, 1]) expect(toMinor(toMajor(minor))).toBe(minor);
     expect(toMinor("29.90")).toBe(2990);
-    for (const bad of [0, -1, "", "abc", null, undefined, Infinity]) expect(toMinor(bad)).toBeNull();
+    expect(toMinor("29.9000")).toBe(2990);
+    for (const bad of [0, -1, "", "abc", null, undefined, Infinity, 29.899999999, "2.995e1"]) expect(toMinor(bad)).toBeNull();
+  });
+
+  it("looks up one exact charge through the read-only view, without exposing PayPlus's returned card or customer data", async () => {
+    const { payplus, calls, fetcher } = provider(() => transactionView(checkoutCharge));
+    expect(await payplus.lookupCheckoutCharge(lookup)).toBe("matching-charge");
+    expect(calls).toEqual([expect.objectContaining({ url: "https://restapidev.payplus.co.il/api/v1.0/Transactions/View", body: { more_info: "ord_1" } })]);
+    expect(fetcher.mock.calls[0]![1]).toMatchObject({ method: "POST", redirect: "error", cache: "no-store" });
+  });
+
+  it.each([
+    { more_info: "ord_2" }, { transaction_uid: "" }, { transaction_type: "Refund" }, { transaction_is_cancelled: true },
+    { transaction_is_cancelled: undefined }, { amount: 29.899 }, { amount: 39.9 }, { currency: "USD" }, { status_code: undefined },
+  ])("requires an exact approved, uncancelled charge to report a match (%j)", async change => {
+    expect(await provider(() => transactionView({ ...checkoutCharge, ...change })).payplus.lookupCheckoutCharge(lookup)).toBe("review");
+  });
+
+  it("keeps absent or ambiguous evidence separate from a transport or response failure", async () => {
+    expect(await provider(() => transactionView()).payplus.lookupCheckoutCharge(lookup)).toBe("unconfirmed");
+    expect(await provider(() => transactionView({ ...checkoutCharge, status_code: "003" })).payplus.lookupCheckoutCharge(lookup)).toBe("unconfirmed");
+    expect(await provider(() => transactionView(checkoutCharge, { ...checkoutCharge, transaction_type: "Refund" })).payplus.lookupCheckoutCharge(lookup)).toBe("review");
+    expect(await provider(() => transactionView(checkoutCharge), 502).payplus.lookupCheckoutCharge(lookup)).toBe("unavailable");
+    expect(await provider(() => "<html />").payplus.lookupCheckoutCharge(lookup)).toBe("unavailable");
   });
 });

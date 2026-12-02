@@ -8,6 +8,7 @@ import { applyTestSchema } from "../../lib/test-schema";
 import { PayPlusProvider } from "../../infra/payment/payplus";
 import { boardsFor } from "../../domain/package";
 import { handlePaymentWebhook, startCheckout } from "../order.service";
+import { checkPayPlusCharge, holdForPayPlusDashboardRefund, payPlusDashboardRefundHeld } from "../payment-charge-reconciliation.service";
 import { runManualRefund } from "../payment-refund.service";
 import type { Container } from "../container";
 
@@ -55,8 +56,8 @@ function payplus(refundAnswer: (body: Record<string, unknown>) => { status: numb
   const c = { db, payment: provider, appUrl: "https://shop.example", analytics: { track: vi.fn() } } as unknown as Container;
   return { c, calls };
 }
-const callback = (orderId: string, type: "Charge" | "Refund", uid: string, amount = 39.9) => JSON.stringify({ transaction_type: type,
-  transaction: { uid, payment_request_uid: "page-req-path", status_code: "000", amount, currency: "ILS", more_info: orderId },
+const callback = (orderId: string, type: "Charge" | "Refund", uid: string, amount = 39.9, session = "page-req-path") => JSON.stringify({ transaction_type: type,
+  transaction: { uid, payment_request_uid: session, status_code: "000", amount, currency: "ILS", more_info: orderId },
   data: { card_information: { four_digits: "9844", card_holder_name: "Synthetic Parent" } } });
 
 describe("the PayPlus money path, end to end through the services", () => {
@@ -96,6 +97,60 @@ describe("the PayPlus money path, end to end through the services", () => {
     // A second refund request sends nothing.
     expect(await runManualRefund(c, order.id, { type: "ADMIN", id: "parent" } as never)).toMatchObject({ ok: false });
     expect(calls.filter(call => call.endpoint === "Transactions/RefundByTransactionUID")).toHaveLength(1);
+  });
+
+  it("finds a missing charge read-only and queues only on the signed callback for the saved session", async () => {
+    const game = await draft("path-missing-charge");
+    const { c, calls } = payplus(body => ({ status: 200, json: { results: { status: "success", code: 0 }, data: [{ transaction: {
+      transaction_uid: "trx-missing", transaction_type: "Charge", transaction_is_cancelled: false,
+      status_code: "000", more_info: body.more_info, amount: 39.9, currency: "ILS",
+    } }] } }));
+    expect(await startCheckout(c, { gameId: game.id, email: "buyer@example.invalid", currency: "ILS", access: { userId: "parent", draftToken: game.draftToken } })).toMatchObject({ ok: true });
+    const order = await db.order.findFirstOrThrow({ where: { gameId: game.id } });
+    expect(await checkPayPlusCharge(c, { gameId: "another-game", orderId: order.id })).toBe("not-pending");
+    expect(await checkPayPlusCharge(c, { gameId: game.id, orderId: order.id })).toBe("matching-charge");
+    expect(calls.slice(1)).toEqual([{ endpoint: "Transactions/View", body: { more_info: order.id } }]);
+    expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toEqual(order);
+    expect((await db.game.findUniqueOrThrow({ where: { id: game.id } })).status).toBe("CHECKOUT_PENDING");
+    expect(await db.paymentEvent.count({ where: { orderId: order.id } })).toBe(0);
+
+    for (const session of ["", "another-checkout"]) {
+      const unrelated = callback(order.id, "Charge", "trx-missing", order.amountAgorot / 100, session);
+      expect(await handlePaymentWebhook(c, unrelated, { hash: sign(unrelated) })).toEqual({ status: 400, body: "checkout session mismatch" });
+    }
+    expect(await db.paymentEvent.count({ where: { orderId: order.id } })).toBe(0);
+    const signedRecovery = callback(order.id, "Charge", "trx-missing");
+    expect(await handlePaymentWebhook(c, signedRecovery, { hash: sign(signedRecovery) })).toEqual({ status: 200, body: "ok" });
+    expect(await handlePaymentWebhook(c, signedRecovery, { hash: sign(signedRecovery) })).toEqual({ status: 200, body: "duplicate event ignored" });
+    expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ paymentStatus: "PAID", providerPaymentId: "trx-missing" });
+    expect((await db.game.findUniqueOrThrow({ where: { id: game.id } })).status).toBe("PAID");
+    expect(await db.paymentEvent.count({ where: { orderId: order.id } })).toBe(1);
+    expect(await checkPayPlusCharge(c, { gameId: game.id, orderId: order.id })).toBe("not-pending");
+    expect(await holdForPayPlusDashboardRefund(c, { gameId: game.id, orderId: order.id }, "synthetic-admin")).toBe(false);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("holds an unresolved checkout for a dashboard refund, preserving a late callback without granting generation", async () => {
+    const game = await draft("path-dashboard-refund");
+    const { c, calls } = payplus(() => { throw new Error("Only the initial checkout should call PayPlus"); });
+    const input = { gameId: game.id, email: "buyer@example.invalid", currency: "ILS" as const, access: { userId: "parent", draftToken: game.draftToken } };
+    expect(await startCheckout(c, input)).toMatchObject({ ok: true });
+    const order = await db.order.findFirstOrThrow({ where: { gameId: game.id } });
+    const reference = { gameId: game.id, orderId: order.id };
+    expect(await holdForPayPlusDashboardRefund(c, { ...reference, gameId: "another-game" }, "synthetic-admin")).toBe(false);
+    expect(await holdForPayPlusDashboardRefund(c, reference, "synthetic-admin")).toBe(true);
+    expect(await holdForPayPlusDashboardRefund(c, reference, "synthetic-admin")).toBe(true);
+    expect(await payPlusDashboardRefundHeld(db, order.id)).toBe(true);
+    expect(await startCheckout(c, input)).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });
+    const paid = callback(order.id, "Charge", "trx-held-dashboard-refund");
+    expect(await handlePaymentWebhook(c, paid, { hash: sign(paid) })).toEqual({ status: 200, body: "payment held for dashboard refund" });
+    expect(await handlePaymentWebhook(c, paid, { hash: sign(paid) })).toEqual({ status: 200, body: "duplicate event ignored" });
+    expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toEqual(order);
+    expect((await db.game.findUniqueOrThrow({ where: { id: game.id } })).status).toBe("CHECKOUT_PENDING");
+    expect(await db.paymentEvent.count({ where: { orderId: order.id, kind: "PAID" } })).toBe(1);
+    expect(await db.auditLog.count({ where: { entityId: order.id, action: "payment:charge-held-for-refund" } })).toBe(1);
+    expect(vi.mocked(c.analytics.track).mock.calls.filter(([name]) => name === "payment_completed")).toHaveLength(0);
+    expect(calls.map(call => call.endpoint)).toEqual(["PaymentPages/generateLink"]);
   });
 
   it("keeps the order paid and in review when the refund answer is approved but not clean (a 502, or less than asked)", async () => {

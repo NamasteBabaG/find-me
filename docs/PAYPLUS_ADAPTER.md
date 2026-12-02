@@ -5,7 +5,7 @@ number issued, PayPlus account approved and opened). It is a setting of the PayP
 depends on it. Guy is an **עוסק פטור**: every item is sent VAT-exempt (see Configuration). The adapter is built from
 PayPlus's public REST documentation and, where the docs are silent, from PayPlus's official WooCommerce plugin.
 **Nothing here has run against a real PayPlus terminal yet**: `PAYPLUS_QUALIFICATION_GAPS`
-(`src/domain/payment-readiness.ts`) blocks real money until each gap is closed by evidence.
+(`src/domain/payment-readiness.ts`) keeps public purchasing closed until each gap is closed by evidence. The named-buyer qualification run uses the live terminal.
 
 Built on Codex's `codex/findme-engine-handoff-20261126` (PayMe retired, durable manual refund in
 `src/services/payment-refund.service.ts`): an admin refund is claimed in the database before PayPlus is called, and a
@@ -19,6 +19,7 @@ lost answer never sends a second refund.
 | Payment / refund callback | JSON POST to `/api/webhooks/payment` | Signed: the `hash` header is base64(HMAC-SHA256(body, secret key)), compared in constant time. The docs hash the re-serialised JSON and the official plugin the raw body; both forms are accepted, nothing else. `transaction_type` `Charge` → PAID, `Refund` → REFUNDED; `status_code` must be `000`. |
 | Refund (admin) | `POST Transactions/RefundByTransactionUID` | `{transaction_uid, amount}` in major units. Success needs `results.status = success` **and** an approved (`000`) refund transaction. A definite error answer below HTTP 500 is a refusal (`ok:false`); anything else throws `PayPlusUnknownOutcome`. |
 | Refund status | — | PayPlus has no call this adapter trusts to prove a refund did *not* happen, so the adapter has no `refundStatus`. After a lost refund answer the manual refund stays "in review" and a person checks the PayPlus dashboard; nothing is sent twice. |
+| Missing charge callback | `POST Transactions/View` | The admin order page searches by exact `more_info` and compares the charge with the order. The lookup is read-only. The page can hold the checkout while the merchant resolves a refund in PayPlus. |
 
 Base URLs: sandbox `https://restapidev.payplus.co.il/api/v1.0/`, live `https://restapi.payplus.co.il/api/v1.0/`.
 Authentication: the `api-key` and `secret-key` headers on every call.
@@ -30,7 +31,8 @@ Authentication: the `api-key` and `secret-key` headers on every call.
   no saved-card token is ever sent, so a create retried after a lost answer leaves at most a page nobody was given. Once a
   link is stored it is returned again; no second page is made.
 - **A signed callback is PayPlus's statement.** Its order reference (`more_info`), amount and currency are what the order
-  service checks against the order (the existing amount/currency guard in `order.service.ts`).
+  service checks against the order in `order.service.ts`. A first charge must carry the stored `payment_request_uid`.
+  Amounts with fractional minor units fail the callback parser. Replays of the same charge are idempotent.
 - **The order's refund is recorded from the refund answer, not the callback.** A refund callback's `transaction.uid` is
   the refund's own transaction, and no documented field names the original charge. The order service therefore records
   such a callback as `payment:other-sale-refund` (answered 200) and does not close the world from it. The admin refund
@@ -180,29 +182,49 @@ The gaps:
 - a lost dispatch (keyed or unkeyed) is retried at its stored quote, and checkout shows that quote;
 - the refund answer's shape is logged for gap 3.
 
-Still open, for Codex and the release lane:
-1. **A production qualification profile in the release tooling** (`scripts/production-prelaunch-proof.mjs`). Its
-   requirements:
-   - `findmeworlds.com`, live PayPlus, `testers` and the full `launch-v1` configuration;
-   - exact-commit CI, production schema and private-asset verification kept;
-   - proof that PayPlus reaches `/api/webhooks/payment` without Vercel sign-in.
-2. **A verified replay or reconciliation path for a lost charge callback.** Candidates:
-   - `Transactions/View`: filters by `more_info`, our order id, and returns `transaction_type`, `status_code`,
-     `amount`, `currency` and `transaction_is_cancelled`, but no refund state.
-   - `PaymentPages/ipn`, by `page_request_uid`.
+## Production qualification profile
 
-   Until then, a charge whose callback never arrives leaves the order pending. During the run, Guy watches the PayPlus
-   dashboard and refunds there if that happens.
+Guy creates the hosted payment page, enables Invoice+ receipts, and sets the production environment in the dedicated
+`find-me-production` project. `PAYPLUS_VAT` defaults to `exempt`. The two PayPlus keys, Page UID, `PURCHASE_TESTER_EMAILS`,
+and `ADMIN_EMAILS` belong in the production environment. Use the full settings in [`ENGINE_LAUNCH_V1.md`](ENGINE_LAUNCH_V1.md),
+including the authorized `GENERATION_DAILY_CENTS` and the selected Kingdom release (v7 or v8). The profile pins live
+PayPlus, `PURCHASING_ENABLED=testers`, the canonical `APP_URL=https://findmeworlds.com`, and `launch-v1`.
 
-**Order of work:**
-1. Codex reviews and merges this branch.
-2. Guy: in PayPlus, creates a payment page (Page UID) and turns on Invoice+ receipts. In Vercel production he enters
-   `PAYMENT_PROVIDER=payplus`, `PAYPLUS_ENVIRONMENT=live`, the two keys, the page UID,
-   `PURCHASING_ENABLED=testers` and `PURCHASE_TESTER_EMAILS`.
-3. Release to production. This is the release lane's call: the prelaunch release tool currently refuses a changed
-   `PURCHASING_ENABLED`.
-4. The run: buy, check, refund, check. Record the evidence here.
-5. Close the gaps in code (a reviewed change), then `PURCHASING_ENABLED=on` is the launch.
+The release lane runs the following from a clean, linked production checkout. Each evidence file is a fresh sanitized
+observation for the exact commit. Use version `findme-production-payplus-qualification/v1`, the profile's non-secret
+`environment` values from `scripts/production-prelaunch-proof.mjs`, and booleans for credential and allowlist presence.
+Keep the credential-bound `app` schema, `findme_runtime`, all-table RLS, and the synthetic database probe. The exact push
+must pass Quality gate, including the production build and private-asset audit.
+
+```powershell
+node scripts/deploy-production-prelaunch.mjs --check --preflight <evidence.json> --profile payplus-qualification
+node scripts/deploy-production-prelaunch.mjs --deploy --preflight <evidence.json> --profile payplus-qualification
+node scripts/deploy-production-prelaunch.mjs --verify-live --preflight <fresh-evidence.json> --profile payplus-qualification
+```
+
+Stage with `--skip-domain`. Standard Protection keeps generated deployment URLs behind Vercel Authentication while
+allowing public traffic on the production domain. After confirming the staged build, the release lane assigns the
+verified canonical domain on the dedicated project and runs `--verify-live` before the first charge. That command
+requires healthy PayPlus qualification settings and the same full commit on both `/api/health` and the webhook.
+Its anonymous JSON POST uses the PayPlus user agent and receives the application's HTTP 400 signature rejection.
+The call uses no cookies, credentials, redirects, or protection bypass. The supervised purchase records evidence of
+the actual signed charge, receipt, game delivery, refund, and credit document.
+
+## Missing charge callback during the supervised run
+
+Open the pending order in admin and choose **Check charge in PayPlus**. The application queries the saved order ID
+with `Transactions/View`. One approved, uncancelled charge must match the exact order reference, amount and currency.
+Other results require review or leave the charge unconfirmed. The response's card and customer details are discarded.
+Neither an API lookup nor a browser redirect can authorize generation. A valid PayPlus callback settles the matching
+checkout through the normal idempotent path. PayPlus documents lookup endpoints, but the public docs do not specify a
+signed callback resend API or give the view a complete refund state.
+
+If the signed callback stays missing and the verified charge needs a dashboard refund, confirm **Hold game for a refund
+in PayPlus** on the order before using the dashboard. The hold keeps the current order intact, stops the app from
+offering the hosted link again, and records a late signed charge without starting the game. Verify the dashboard's
+current refund state, issue at most one refund, and keep its evidence for follow-up. A dashboard refund stays in
+reconciliation until it can be matched to the original charge. If the callback has already settled the order, use
+the normal admin refund flow. Do not submit a second payment to recover a missing callback.
 
 ## Open questions for PayPlus (ask before live)
 
@@ -225,8 +247,8 @@ Still open, for Codex and the release lane:
 - https://docs.payplus.co.il/reference/get_yourdomain-yourendpoint (transaction callback body, charge and refund)
 - https://docs.payplus.co.il/reference/validate-requests-received-from-payplus (`hash` header)
 - https://docs.payplus.co.il/reference/post_transactions-refundbytransactionuid
+- https://docs.payplus.co.il/en/payplus/v1/post-transactions-view (read-only order lookup)
+- https://docs.payplus.co.il/en/payplus/v1/post-paymentpages-ipn (lookup by saved payment request)
+- https://vercel.com/docs/deployment-protection (Standard Protection)
 - https://docs.payplus.co.il/reference/sandbox-credit-card-numbers
 - PayPlus's official WooCommerce plugin (`payplus-payment-gateway`), for the raw-body hash form
-
-Not used yet: `PaymentPages/ipn` and `Transactions/View` (read a page request or transaction by id). They are the
-candidates for reconciling a lost callback and, if PayPlus documents refund states there, for a `refundStatus`.

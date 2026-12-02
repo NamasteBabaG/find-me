@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { CheckoutRequest, CheckoutSession, PaymentProvider, PaymentWebhookEvent, WebhookParseResult } from "./types";
+import type { CheckoutChargeEvidence, CheckoutChargeQuery, CheckoutRequest, CheckoutSession, PaymentProvider, PaymentWebhookEvent, WebhookParseResult } from "./types";
 
 /**
  * PayPlus adapter (Guy, 2026-11-30: PayPlus as the gateway; the acquirer is a setting of the terminal, not of this
@@ -40,7 +40,7 @@ export interface PayPlusOptions {
   fetch?: typeof fetch;
 }
 
-type Answer = { results?: { status?: unknown; code?: unknown; description?: unknown }; data?: Record<string, unknown> } & Record<string, unknown>;
+type Answer = { results?: { status?: unknown; code?: unknown; description?: unknown }; data?: unknown };
 type CallbackTransaction = { uid?: unknown; payment_request_uid?: unknown; status_code?: unknown; amount?: unknown; currency?: unknown; more_info?: unknown };
 
 /** An answer whose outcome is unknown: PayPlus may or may not have acted. Never a reason to repeat money movement. */
@@ -51,19 +51,14 @@ export class PayPlusUnknownOutcome extends Error {
 const APPROVED = "000";
 /** Integer minor units to the decimal major units PayPlus takes: 2990 -> 29.9. */
 export const toMajor = (minor: number) => Math.round(minor) / 100;
-/** PayPlus's decimal amount to integer minor units, or null when it is not a usable amount. */
+/** Convert exactly to agorot/cents. Amounts with a fractional minor unit are unusable. */
 export const toMinor = (major: unknown): number | null => {
-  const value = typeof major === "string" && major.trim() !== "" ? Number(major) : major;
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
-  const minor = Math.round(value * 100);
-  return Number.isSafeInteger(minor) ? minor : null;
-};
-/** Like toMinor, but only for an amount that is exact to the agora: 29.899 is not 29.90. */
-export const exactMinor = (major: unknown): number | null => {
-  const value = typeof major === "string" && major.trim() !== "" ? Number(major) : major;
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
-  const cents = value * 100, minor = Math.round(cents);
-  return Math.abs(cents - minor) < 1e-6 && Number.isSafeInteger(minor) ? minor : null;
+  if (typeof major !== "number" && typeof major !== "string") return null;
+  const decimal = String(major).trim();
+  if (!/^\d+(?:\.\d{1,2}0*)?$/.test(decimal)) return null;
+  const [whole, fraction = ""] = decimal.split(".");
+  const cents = Number(whole) * 100 + Number(fraction.padEnd(2, "0").slice(0, 2));
+  return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
 };
 /** The per-item VAT field of a payment page request (generateLink: 0 included, 1 not included, 2 exempt). An exempt
  * dealer's items carry no VAT in any currency. The top-level `paying_vat` is not sent: its effect on the request and on
@@ -74,6 +69,7 @@ const sameSecret = (expected: string, received: string) => {
   const a = Buffer.from(expected), b = Buffer.from(received);
   return a.length === b.length && timingSafeEqual(a, b);
 };
+const record = (value: unknown) => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 
 export class PayPlusProvider implements PaymentProvider {
   readonly id = "payplus" as const;
@@ -96,12 +92,12 @@ export class PayPlusProvider implements PaymentProvider {
   }
 
   /** POST one documented endpoint. A transport failure, timeout or non-JSON body is an unknown outcome. */
-  private async post(endpoint: "PaymentPages/generateLink" | "Transactions/RefundByTransactionUID", body: Record<string, unknown>): Promise<{ http: number; answer: Answer }> {
+  private async post(endpoint: "PaymentPages/generateLink" | "Transactions/RefundByTransactionUID" | "Transactions/View", body: Record<string, unknown>): Promise<{ http: number; answer: Answer }> {
     let response: Response;
     try {
       response = await this.fetcher(`${this.base}/${endpoint}`, { method: "POST",
         headers: { "content-type": "application/json", accept: "application/json", "api-key": this.options.apiKey, "secret-key": this.options.secretKey },
-        body: JSON.stringify(body), signal: AbortSignal.timeout(this.timeoutMs) });
+        body: JSON.stringify(body), redirect: "error", cache: "no-store", signal: AbortSignal.timeout(this.timeoutMs) });
     } catch (error) {
       throw new PayPlusUnknownOutcome(endpoint, error instanceof Error && error.name === "TimeoutError" ? "timeout" : "transport");
     }
@@ -129,7 +125,7 @@ export class PayPlusProvider implements PaymentProvider {
       refURL_success: req.successUrl, refURL_failure: failureUrl, refURL_cancel: req.cancelUrl, refURL_callback: this.options.callbackUrl,
       send_failure_callback: false, language_code: "he",
     });
-    const data = answer.data ?? {}, link = typeof data.payment_page_link === "string" ? data.payment_page_link : "";
+    const data = record(answer.data) ?? {}, link = typeof data.payment_page_link === "string" ? data.payment_page_link : "";
     const pageRequestUid = typeof data.page_request_uid === "string" ? data.page_request_uid : "";
     if (http >= 500) throw new PayPlusUnknownOutcome("PaymentPages/generateLink", `HTTP ${http}`);
     if (answer.results?.status !== "success" || !link.startsWith("https://") || !pageRequestUid)
@@ -161,12 +157,14 @@ export class PayPlusProvider implements PaymentProvider {
     if (t.status_code !== APPROVED) return ignore(`transaction ${String(t.status_code ?? "without status")} is not approved`);
     const amount = toMinor(t.amount), currency = typeof t.currency === "string" ? t.currency.toUpperCase() : "";
     if (amount === null || !currency) return ignore("callback without amount or currency");
+    const checkoutSessionId = typeof t.payment_request_uid === "string" && t.payment_request_uid ? t.payment_request_uid : undefined;
     const event: PaymentWebhookEvent = {
       providerEventId: `payplus:${type}:${uid}`, orderId, kind,
       // A charge's uid is what a refund is made against; it replaces the page request uid stored at checkout. A refund
       // callback's uid is the refund's own transaction (no documented field names the original charge), so the order
       // service records it as a refund of another sale and the order's refund is recorded from the refund answer itself.
       providerPaymentId: uid, amountAgorot: amount, currency,
+      ...(kind === "PAID" && checkoutSessionId ? { checkoutSessionId } : {}),
       // No buyer or card details are kept: only the references the event was signed with.
       raw: { transaction_type: type, uid, payment_request_uid: typeof t.payment_request_uid === "string" ? t.payment_request_uid : null,
         status_code: t.status_code, more_info: orderId },
@@ -174,10 +172,30 @@ export class PayPlusProvider implements PaymentProvider {
     return { ok: true, event };
   }
 
+  async lookupCheckoutCharge(query: CheckoutChargeQuery): Promise<CheckoutChargeEvidence> {
+    try {
+      // The provider's transaction view documents exact order references, charge type and cancellation state.
+      // It does not prove the absence of a refund, and its result never becomes a webhook event.
+      const { http, answer } = await this.post("Transactions/View", { more_info: query.orderId });
+      if (http < 200 || http >= 300 || answer.results?.status !== "success" || answer.results.code !== 0 || !Array.isArray(answer.data)) return "unavailable";
+      if (answer.data.length === 0) return "unconfirmed";
+      if (answer.data.length !== 1) return "review";
+      const transaction = record(record(answer.data[0])?.transaction);
+      if (!transaction || transaction.more_info !== query.orderId || transaction.transaction_type !== "Charge"
+        || transaction.transaction_is_cancelled !== false || typeof transaction.transaction_uid !== "string" || !transaction.transaction_uid.trim()
+        || toMinor(transaction.amount) !== query.amountAgorot || transaction.currency !== query.currency) return "review";
+      if (transaction.status_code === APPROVED) return "matching-charge";
+      return typeof transaction.status_code === "string" && /^\d{3}$/.test(transaction.status_code) ? "unconfirmed" : "review";
+    } catch (error) {
+      if (error instanceof PayPlusUnknownOutcome) return "unavailable";
+      throw error;
+    }
+  }
+
   async refund(providerPaymentId: string, amountAgorot: number): Promise<{ ok: boolean; providerRefundId?: string }> {
     if (!providerPaymentId || !Number.isSafeInteger(amountAgorot) || amountAgorot <= 0) return { ok: false };
     const { http, answer } = await this.post("Transactions/RefundByTransactionUID", { transaction_uid: providerPaymentId, amount: toMajor(amountAgorot) });
-    const transaction = (answer.data?.transaction ?? {}) as { uid?: unknown; status_code?: unknown; amount?: unknown; currency?: unknown; type?: unknown };
+    const transaction = record(record(answer.data)?.transaction) ?? {};
     // Evidence for gap 3 (docs/PAYPLUS_ADAPTER.md): the shape of the real answer, allow-listed fields only (no card,
     // holder or customer data).
     console.info("[payplus] refund answer", { http, status: answer.results?.status, code: answer.results?.code, transactionKeys: Object.keys(transaction),
@@ -186,7 +204,7 @@ export class PayPlusProvider implements PaymentProvider {
     // asked, to the agora (Codex, 2026-12-02: an approved-looking 502, a ₪1 answer to a ₪29.90 refund, or 29.899
     // rounding to 29.90 must not close it). The documented answer carries data.transaction.amount.
     const approved = transaction.status_code === APPROVED;
-    const refunded = exactMinor(transaction.amount);
+    const refunded = toMinor(transaction.amount);
     if (http >= 200 && http < 300 && answer.results?.status === "success" && approved && refunded === amountAgorot)
       return { ok: true, ...(typeof transaction.uid === "string" ? { providerRefundId: transaction.uid } : {}) };
     // A definite answer from PayPlus that it did not refund: nothing moved. An error envelope around an approved

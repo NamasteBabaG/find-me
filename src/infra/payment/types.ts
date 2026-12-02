@@ -30,11 +30,17 @@ export type CloseCheckoutResult =
 
 export type PaymentEventKind = "PAID" | "FAILED" | "REFUNDED";
 
+export type CheckoutChargeQuery = Pick<CheckoutRequest, "orderId" | "amountAgorot" | "currency">;
+/** A provider lookup is support evidence. Only the signed webhook can settle a checkout. */
+export type CheckoutChargeEvidence = "matching-charge" | "unconfirmed" | "review" | "unavailable";
+
 export interface PaymentWebhookEvent {
   providerEventId: string;
   orderId: string;
   kind: PaymentEventKind;
   providerPaymentId: string;
+  /** The hosted checkout session that led to the charge, when the provider identifies it. */
+  checkoutSessionId?: string;
   amountAgorot: number;
   /** Minor-unit currency code, when the provider says. A payment in the wrong currency is not a payment. */
   currency?: string;
@@ -66,6 +72,8 @@ export interface PaymentProvider {
   createCheckout(req: CheckoutRequest): Promise<CheckoutSession>;
   /** Optional: only a confirmed terminal unpaid result permits replacement. */
   closeCheckout?(req: CloseCheckoutRequest): Promise<CloseCheckoutResult>;
+  /** Optional, read-only lookup for a missing callback. It grants no payment or generation authority. */
+  lookupCheckoutCharge?(query: CheckoutChargeQuery): Promise<CheckoutChargeEvidence>;
   parseWebhook(rawBody: string, headers: Record<string, string | undefined>): Promise<WebhookParseResult>;
   /** An adapter bounds this call well inside a minute: the ceiling refund's attempt window assumes it (kingdom-ceiling-refund/v1). */
   refund(providerPaymentId: string, amountAgorot: number): Promise<{ ok: boolean; providerRefundId?: string }>;

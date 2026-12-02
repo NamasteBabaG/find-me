@@ -17,6 +17,7 @@ import { currentPrices } from "@/lib/pricing";
 import { childHasPaidWorld } from "./child-pricing.service";
 import { outstandingCheckout, DraftCheckoutInProgress } from "./draft-checkout-lock";
 import { checkoutCloseReceiptId, closeReceiptState } from "./checkout-close.service";
+import { payPlusDashboardRefundHeld } from "./payment-charge-reconciliation.service";
 import { storedSearchLevel } from "@/domain/search-level";
 import { localPatchSourceSelectionAllowed } from "./generation/source-placement-release";
 
@@ -141,6 +142,7 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
         if (unsafePrevious.some(outstandingCheckout)) return { state: "busy" as const };
         if (legacy) {
           if (legacy.userId !== input.userId || legacy.provider !== c.payment.id) return { state: "locked" as const };
+          if (legacy.provider === "payplus" && await payPlusDashboardRefundHeld(tx, legacy.id)) return { state: "busy" as const };
           // A provider attempt keeps its stored quote, as above; only an order no provider has seen is repriced.
           const attempted = outstandingCheckout(legacy);
           if (attempted && legacy.currency !== input.currency) return { state: "busy" as const };

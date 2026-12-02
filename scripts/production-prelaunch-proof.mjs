@@ -12,10 +12,28 @@ export const PRELAUNCH_ENVIRONMENT = Object.freeze({
   STORAGE_PROVIDER: "db", ANALYTICS_PROVIDER: "none", QA_AUTO_APPROVE: "false", QA_DELIVER_WITH_PROBLEMS: "false",
   QA_BOARD_CONDITIONED_WIZARD: "false", LOCAL_PATCH_PLAYER_REVIEW: "off", ADMIN_EMAILS: "",
 });
+export const PAYPLUS_QUALIFICATION_PROFILE = "payplus-qualification";
+export const PAYPLUS_QUALIFICATION_VERSION = "findme-production-payplus-qualification/v1";
+export const QUALIFICATION_ORIGIN = "https://findmeworlds.com";
+export const QUALIFICATION_ENVIRONMENT = Object.freeze({
+  APP_ENV: "production", APP_URL: QUALIFICATION_ORIGIN, PURCHASING_ENABLED: "testers",
+  PAYMENT_PROVIDER: "payplus", PAYPLUS_ENVIRONMENT: "live", PAYPLUS_VAT: "exempt",
+  ENGINE_RELEASE: "launch-v1", GENERATION_ENABLED: "on", GENERATION_PROVIDER: "openai",
+  GENERATION_MODEL: "gpt-image-2", GENERATION_QUALITY: "medium", SEARCH_LEVEL_CHOICE: "on",
+  LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3",
+  LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_PAINTER: "sunburst-v1", LOCAL_PATCH_QUALITY_CHANNEL: "sync",
+  KINGDOM_QA_FOUR_DOLLAR_GAME_ID: "", EMAIL_PROVIDER: "resend", STORAGE_PROVIDER: "db", ANALYTICS_PROVIDER: "none",
+  QA_WIZARD_MOCK: "off", QA_AUTO_APPROVE: "false", QA_DELIVER_WITH_PROBLEMS: "false", QA_BOARD_CONDITIONED_WIZARD: "false",
+});
 const FRESH_MS = 15 * 60_000;
 const deny = reason => { throw Error(`Refusing production-prelaunch deployment: ${reason}`); };
 const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+const releaseSha = value => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
 const sha = value => createHash("sha256").update(value).digest("hex");
+const publicHost = new URL(QUALIFICATION_ORIGIN).hostname;
+const defaultDomain = name => typeof name === "string" && /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.vercel\.app$/.test(name);
+const isQualification = profile => profile === PAYPLUS_QUALIFICATION_PROFILE;
+const versionFor = profile => isQualification(profile) ? PAYPLUS_QUALIFICATION_VERSION : PRODUCTION_PRELAUNCH_VERSION;
 
 function object(value, fields, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)
@@ -23,11 +41,12 @@ function object(value, fields, label) {
 }
 
 export function productionPrelaunchMode(args) {
-  if (!Array.isArray(args) || args.length !== 3 || !["--check", "--deploy"].includes(args[0])
+  const qualification = Array.isArray(args) && args.length === 5 && args[3] === "--profile" && isQualification(args[4]);
+  if (!Array.isArray(args) || (!qualification && args.length !== 3) || !["--check", "--deploy", ...(qualification ? ["--verify-live"] : [])].includes(args[0])
     || args[1] !== "--preflight" || typeof args[2] !== "string" || !args[2].trim()) {
-    deny("use --check|--deploy --preflight <sanitized evidence.json>; extra deploy arguments are forbidden");
+    deny("use --check|--deploy --preflight <sanitized evidence.json>, adding --profile payplus-qualification for the live terminal; --verify-live requires that profile");
   }
-  return { mode: args[0], preflightPath: args[2] };
+  return { mode: args[0], preflightPath: args[2], profile: qualification ? PAYPLUS_QUALIFICATION_PROFILE : "foundation" };
 }
 
 export function assertProductionProjectLink(link) {
@@ -35,12 +54,42 @@ export function assertProductionProjectLink(link) {
     || link.projectName !== PRODUCTION_PRELAUNCH_TARGET.name) deny("checkout is not linked to the dedicated production project");
 }
 
+function assertDomains(domains, qualification, live) {
+  if (!Array.isArray(domains)) deny("missing production domain evidence");
+  for (const domain of domains) {
+    object(domain, qualification ? ["name", "verified", "redirect", "gitBranch", "customEnvironmentId"] : ["name"], "domain");
+    if (defaultDomain(domain.name)) continue;
+    if (qualification && domain.name === publicHost && domain.verified === true && !domain.redirect && !domain.gitBranch && !domain.customEnvironmentId) continue;
+    if (qualification && domain.name === `www.${publicHost}` && domain.redirect === publicHost) continue;
+    deny("unexpected domain or unverified canonical production routing");
+  }
+  if (live && !domains.some(domain => domain.name === publicHost)) deny("the canonical domain is not on the dedicated production project");
+}
+
+function approvedEnvironment(environment, qualification) {
+  const fixed = qualification ? QUALIFICATION_ENVIRONMENT : PRELAUNCH_ENVIRONMENT;
+  object(environment, [...Object.keys(fixed), ...(qualification ? ["KINGDOM_GENERATION_RELEASE", "GENERATION_DAILY_CENTS"] : [])], "environment");
+  for (const [key, required] of Object.entries(fixed)) {
+    if (environment[key] !== required) deny(`safe ${key} setting is missing or changed`);
+  }
+  if (qualification) {
+    const { KINGDOM_GENERATION_RELEASE, GENERATION_DAILY_CENTS } = environment;
+    if (!["v7", "v8"].includes(KINGDOM_GENERATION_RELEASE)) deny("KINGDOM_GENERATION_RELEASE must be v7 or v8");
+    if (typeof GENERATION_DAILY_CENTS !== "string" || !/^[1-9]\d*$/.test(GENERATION_DAILY_CENTS)
+      || !Number.isSafeInteger(Number(GENERATION_DAILY_CENTS))) deny("a configured positive GENERATION_DAILY_CENTS ceiling is required");
+    return { ...fixed, KINGDOM_GENERATION_RELEASE, GENERATION_DAILY_CENTS };
+  }
+  return { ...fixed };
+}
+
 /** The caller supplies freshly captured cloud metadata, never credentials.
  * An offline DDL manifest is deliberately not live database evidence. This
  * validates an operator preflight; it does not query or configure any cloud. */
-export function assertProductionPrelaunchProof(proof, { commit, schemaSource, now = Date.now() }) {
+export function assertProductionPrelaunchProof(proof, { commit, schemaSource, now = Date.now(), profile = "foundation", live = false }) {
+  const qualification = isQualification(profile), version = versionFor(profile);
+  if ((profile !== "foundation" || live) && !qualification) deny("invalid prelaunch profile");
   object(proof, ["version", "observedAt", "releaseCommit", "project", "environment", "credentialsConfigured", "database"], "preflight");
-  if (proof.version !== PRODUCTION_PRELAUNCH_VERSION || !/^[a-f0-9]{40}$/.test(commit) || proof.releaseCommit !== commit) deny("preflight is not bound to this exact release commit");
+  if (proof.version !== version || !releaseSha(commit) || proof.releaseCommit !== commit) deny("preflight is not bound to this exact release commit and profile");
   const observedAt = Date.parse(proof.observedAt);
   if (typeof proof.observedAt !== "string" || !Number.isFinite(observedAt) || !Number.isFinite(now)
     || now - observedAt > FRESH_MS || observedAt - now > 30_000) deny("preflight cloud observation is stale or in the future");
@@ -49,18 +98,18 @@ export function assertProductionPrelaunchProof(proof, { commit, schemaSource, no
   if (project.id !== PRODUCTION_PRELAUNCH_TARGET.projectId || project.teamId !== PRODUCTION_PRELAUNCH_TARGET.teamId
     || project.name !== PRODUCTION_PRELAUNCH_TARGET.name || project.paused !== false) deny("wrong or paused cloud project");
   object(project.ssoProtection, ["deploymentType"], "protection");
-  if (project.ssoProtection.deploymentType !== "all" || project.autoAssignCustomDomains !== false) deny("every deployment must be protected and automatic custom-domain assignment disabled");
-  if (project.nodeVersion !== "24.x" || !Array.isArray(project.regions) || project.regions.length !== 1 || project.regions[0] !== "fra1") deny("cloud runtime differs from the approved prelaunch configuration");
-  if (!Array.isArray(project.domains) || project.domains.some(domain => {
-    object(domain, ["name"], "domain");
-    return typeof domain.name !== "string" || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.vercel\.app$/.test(domain.name);
-  })) deny("custom/public domains are outside this prelaunch deployment");
-  object(proof.environment, Object.keys(PRELAUNCH_ENVIRONMENT), "environment");
-  for (const [key, required] of Object.entries(PRELAUNCH_ENVIRONMENT)) {
-    if (proof.environment[key] !== required) deny(`safe ${key} setting is missing or changed`);
+  const protection = qualification ? "prod_deployment_urls_and_all_previews" : "all";
+  if (project.ssoProtection.deploymentType !== protection || project.autoAssignCustomDomains !== false) {
+    deny(qualification ? "use Standard Protection with staged domain assignment for PayPlus qualification"
+      : "every deployment must be protected and automatic custom-domain assignment disabled");
   }
-  object(proof.credentialsConfigured, ["database", "session", "cron"], "credential presence");
-  if (["database", "session", "cron"].some(key => proof.credentialsConfigured[key] !== true)) deny("required independent credential presence is unverified");
+  if (project.nodeVersion !== "24.x" || !Array.isArray(project.regions) || project.regions.length !== 1 || project.regions[0] !== "fra1") deny("cloud runtime differs from the approved prelaunch configuration");
+  assertDomains(project.domains, qualification, live);
+  const environment = approvedEnvironment(proof.environment, qualification);
+  const configured = ["database", "session", "cron", ...(qualification ? ["payplusApiKey", "payplusSecretKey", "payplusPaymentPageUid",
+    "purchaseTesterEmails", "openAi", "anthropic", "resend", "adminEmails"] : [])];
+  object(proof.credentialsConfigured, configured, "credential presence");
+  if (configured.some(key => proof.credentialsConfigured[key] !== true)) deny("required independent credential or allowlist presence is unverified");
   const database = proof.database;
   object(database, ["version", "projectRef", "schema", "runtimeRole", "sourceSha256", "schemaVerified", "runtimeRoleVerified", "allTablesRlsVerified", "connectionIdentity", "runtimeProbeVerified"], "database");
   if (database.version !== "findme-production-database-live/v1" || database.projectRef !== PRODUCTION_PRELAUNCH_TARGET.projectRef
@@ -83,17 +132,47 @@ export function assertProductionPrelaunchProof(proof, { commit, schemaSource, no
     || connection.sourceSha256 !== database.sourceSha256 || database.runtimeProbeVerified !== true) {
     deny("the configured production database credential must verify the approved runtime connection and synthetic probe");
   }
-  return { version: PRODUCTION_PRELAUNCH_VERSION, projectId: project.id, commit, preflightSha256: sha(JSON.stringify(proof)) };
+  return { version, profile, projectId: project.id, commit, environment, preflightSha256: sha(JSON.stringify(proof)) };
 }
 
-export function productionPrelaunchDeployArgs(commit, preflightSha256) {
-  if (!/^[a-f0-9]{40}$/.test(commit) || !digest(preflightSha256)) deny("invalid release identity");
+export function productionPrelaunchDeployArgs(commit, preflightSha256, { profile = "foundation", environment = PRELAUNCH_ENVIRONMENT } = {}) {
+  if (!releaseSha(commit) || !digest(preflightSha256) || (profile !== "foundation" && !isQualification(profile))) deny("invalid release identity");
+  const settings = approvedEnvironment(environment, isQualification(profile));
   const args = ["deploy", "--prod", "--skip-domain", "--yes", "--no-wait", "--scope", PRODUCTION_PRELAUNCH_TARGET.teamId,
-    "--meta", `releaseCommit=${commit}`, "--meta", `prelaunchGuard=${PRODUCTION_PRELAUNCH_VERSION}`, "--meta", `preflightSha256=${preflightSha256}`];
-  // Nonsecret overrides are intentionally fixed, for build and runtime alike.
-  // This tool cannot be used to enable purchasing or a billed provider.
-  for (const [key, value] of Object.entries({ ...PRELAUNCH_ENVIRONMENT, APP_COMMIT: commit })) {
+    "--meta", `releaseCommit=${commit}`, "--meta", `prelaunchGuard=${versionFor(profile)}`, "--meta", `preflightSha256=${preflightSha256}`];
+  // Provider credentials and tester addresses stay in Vercel's production environment.
+  for (const [key, value] of Object.entries({ ...settings, APP_COMMIT: commit })) {
     args.push("--env", `${key}=${value}`, "--build-env", `${key}=${value}`);
   }
   return args;
+}
+
+/** Anonymous public ingress proof. The unsigned body is rejected before order lookup. */
+export async function verifyPayPlusQualificationIngress(commit, request = fetch) {
+  if (!releaseSha(commit)) deny("live verification needs the full release commit");
+  const probe = async (path, init) => {
+    try {
+      return await request(`${QUALIFICATION_ORIGIN}${path}`, { ...init, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(15_000) });
+    } catch {
+      deny(`public ${path} could not be reached`);
+    }
+  };
+  const health = await probe("/api/health");
+  if (health.status !== 200 || health.headers.get("x-findme-commit") !== commit) deny(`public health does not serve the exact release (HTTP ${health.status})`);
+  const status = await health.json().catch(() => null);
+  if (status?.ok !== true || status.db?.ok !== true || status.appEnv !== "production"
+    || status.engine?.release !== "launch-v1" || status.engine.launched !== true
+    || status.providers?.payment !== "payplus" || status.providers.generation !== "openai" || status.providers.generationEnabled !== true
+    || status.providers.storage !== "db" || status.providers.email !== "resend"
+    || status.paymentQualification?.environment !== "live" || status.paymentQualification.purchasing !== "testers"
+    || status.paymentQualification.testersConfigured !== true || status.paymentQualification.vat !== "exempt"
+    || status.paymentQualification.callbackOrigin !== QUALIFICATION_ORIGIN) {
+    deny("public health does not confirm the qualified PayPlus configuration");
+  }
+  const webhook = await probe("/api/webhooks/payment", { method: "POST", body: "{}",
+    headers: { "content-type": "application/json", "user-agent": "PayPlus" } });
+  if (webhook.status !== 400 || webhook.headers.get("x-findme-commit") !== commit || await webhook.text() !== "rejected: bad signature") {
+    deny(`anonymous payment webhook did not reach the exact application's signature check (HTTP ${webhook.status})`);
+  }
+  return { health: 200, webhook: 400, reachedSignatureCheck: true };
 }

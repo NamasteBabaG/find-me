@@ -13,6 +13,16 @@ const environment: Record<string, string> = {
   GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock", EMAIL_PROVIDER: "console", STORAGE_PROVIDER: "db", ANALYTICS_PROVIDER: "none",
   QA_AUTO_APPROVE: "false", QA_DELIVER_WITH_PROBLEMS: "false", QA_BOARD_CONDITIONED_WIZARD: "false", LOCAL_PATCH_PLAYER_REVIEW: "off", ADMIN_EMAILS: "",
 };
+const qualificationEnvironment: Record<string, string> = {
+  ...environment, APP_URL: "https://findmeworlds.com", PURCHASING_ENABLED: "testers", PAYMENT_PROVIDER: "payplus",
+  PAYPLUS_ENVIRONMENT: "live", PAYPLUS_VAT: "exempt", ENGINE_RELEASE: "launch-v1", GENERATION_ENABLED: "on",
+  GENERATION_PROVIDER: "openai", GENERATION_MODEL: "gpt-image-2", GENERATION_QUALITY: "medium", SEARCH_LEVEL_CHOICE: "on",
+  EMAIL_PROVIDER: "resend", LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3",
+  LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_PAINTER: "sunburst-v1", LOCAL_PATCH_QUALITY_CHANNEL: "sync", KINGDOM_GENERATION_RELEASE: "v8",
+  KINGDOM_QA_FOUR_DOLLAR_GAME_ID: "", QA_WIZARD_MOCK: "off", GENERATION_DAILY_CENTS: "600",
+};
+delete qualificationEnvironment.ADMIN_EMAILS;
+delete qualificationEnvironment.LOCAL_PATCH_PLAYER_REVIEW;
 function fixture() {
   return { version: "findme-production-prelaunch/v1", observedAt, releaseCommit: commit,
     project: { id: "prj_b2zHHVVG9B6ypJUsmXXUg3Uf62jG", teamId: "team_2bLUDGyHayGB1UHIvcCBgyWh", name: "find-me-production", paused: false,
@@ -23,6 +33,15 @@ function fixture() {
       connectionIdentity: { vercelProjectId: "prj_b2zHHVVG9B6ypJUsmXXUg3Uf62jG", vercelEnvironment: "production", projectRef: "pazdlpginuhnobeedzyn",
         schema: "app", database: "postgres", currentUser: "findme_runtime", sourceSha256: createHash("sha256").update(schemaSource).digest("hex") }, runtimeProbeVerified: true } };
 }
+const profile = "payplus-qualification";
+function qualificationFixture() {
+  const base = fixture();
+  return { ...base, version: "findme-production-payplus-qualification/v1", environment: { ...qualificationEnvironment },
+    project: { ...base.project, ssoProtection: { deploymentType: "prod_deployment_urls_and_all_previews" },
+      domains: [{ name: "findmeworlds.com", verified: true }, ...base.project.domains] },
+    credentialsConfigured: { ...base.credentialsConfigured, payplusApiKey: true, payplusSecretKey: true,
+      payplusPaymentPageUid: true, purchaseTesterEmails: true, openAi: true, anthropic: true, resend: true, adminEmails: true } };
+}
 const passing = { databaseId: 42, headSha: commit, workflowName: "Quality gate", status: "completed", conclusion: "success" };
 
 /** Real guard functions/command orchestrator, with every CLI and filesystem
@@ -32,7 +51,7 @@ function evaluate(operation: "proof" | "run" | "args", options: Record<string, u
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
     import {assertProductionPrelaunchProof,productionPrelaunchDeployArgs} from ${JSON.stringify(helperUrl)};
     import {runProductionPrelaunch} from ${JSON.stringify(commandUrl)};
-    const input=JSON.parse(process.argv[1]),calls=[],printed=[];
+    const input=JSON.parse(process.argv[1]),calls=[],printed=[],requests=[];
     let afterCi=false,statusReads=0,headReads=0;
     const now=()=>Date.parse(input.now)+(afterCi&&input.expireAfterCi?16*60_000:0);
     const read=(file)=>{
@@ -53,16 +72,28 @@ function evaluate(operation: "proof" | "run" | "args", options: Record<string, u
       if(command==='vercel')return '';
       throw Error('Unexpected external command');
     };
+    const request=async (url,init)=>{
+      const {signal,...rest}=init;
+      requests.push({url,...rest});
+      if(url.endsWith('/api/health'))return Response.json({ok:true,db:{ok:true},appEnv:'production',
+        engine:{release:'launch-v1',launched:true},providers:{payment:input.healthProvider??'payplus',generation:'openai',generationEnabled:true,storage:'db',email:'resend'},
+        paymentQualification:{environment:input.healthEnvironment??'live',purchasing:input.healthPurchasing??'testers',testersConfigured:input.healthTesters??true,vat:'exempt',
+          callbackOrigin:input.callbackOrigin??'https://findmeworlds.com'}},
+        {status:input.healthStatus??200,headers:{'x-findme-commit':input.healthCommit??input.commit}});
+      if (input.webhookTransport) throw Error('synthetic timeout');
+      return new Response(input.webhookBody??'rejected: bad signature',{status:input.webhookStatus??400,headers:{'x-findme-commit':input.webhookCommit??input.commit}});
+    };
     try {
-      const result=input.operation==='proof'?assertProductionPrelaunchProof(input.proof,{commit:input.commit,schemaSource:input.schemaSource,now:now()}):
+      const result=input.operation==='proof'?assertProductionPrelaunchProof(input.proof,{commit:input.commit,schemaSource:input.schemaSource,now:now(),profile:input.profile,live:input.live}):
         input.operation==='args'?productionPrelaunchDeployArgs(input.commit,'c'.repeat(64)):
-        runProductionPrelaunch({args:input.args??[input.mode,'--preflight','preflight.json'],cwd:'/synthetic',read,execute,now,platform:'linux',print:value=>printed.push(value)});
-      console.log(JSON.stringify({ok:true,result,calls,printed}));
-    }catch(error){console.log(JSON.stringify({ok:false,error:error.message,calls,printed}));}
+        await runProductionPrelaunch({args:input.args??[input.mode,'--preflight','preflight.json',...(input.profile?['--profile',input.profile]:[])],cwd:'/synthetic',read,execute,request,now,platform:'linux',print:value=>printed.push(value)});
+      console.log(JSON.stringify({ok:true,result,calls,printed,requests}));
+    }catch(error){console.log(JSON.stringify({ok:false,error:error.message,calls,printed,requests}));}
   `, JSON.stringify(input)], { encoding: "utf8", timeout: 10_000, windowsHide: true });
   expect(child.error).toBeUndefined(); expect(child.status, child.stderr).toBe(0);
   return JSON.parse(child.stdout) as { ok: boolean; error?: string; result: Record<string, unknown> | string[];
-    calls: Array<{ command: string; args: string[]; projectId?: string; orgId?: string }>; printed: Array<Record<string, unknown>> };
+    calls: Array<{ command: string; args: string[]; projectId?: string; orgId?: string }>; printed: Array<Record<string, unknown>>;
+    requests: Array<Record<string, unknown>> };
 }
 
 describe("closed production foundation deployment", () => {
@@ -190,5 +221,80 @@ describe("closed production foundation deployment", () => {
   it("rejects extra command arguments rather than exposing a launch override", () => {
     const result = evaluate("run", { args: ["--deploy", "--preflight", "preflight.json", "--env", "PURCHASING_ENABLED=on"] });
     expect(result.ok).toBe(false); expect(result.calls).toEqual([]);
+  });
+});
+
+describe("named-buyer PayPlus production qualification", () => {
+  it("pins the approved production settings and stages without alias promotion or exposing credential values", () => {
+    const proof = qualificationFixture();
+    const result = evaluate("run", { proof, profile, mode: "--deploy" });
+    expect(result.ok).toBe(true);
+    expect(result.requests).toEqual([]);
+    const deployment = result.calls.filter(call => call.command === "vercel");
+    expect(deployment).toHaveLength(1);
+    expect(deployment[0]!.args.slice(0, 5)).toEqual(["deploy", "--prod", "--skip-domain", "--yes", "--no-wait"]);
+    for (const [key, value] of Object.entries({ ...qualificationEnvironment, APP_COMMIT: commit })) {
+      for (const flag of ["--env", "--build-env"]) expect(deployment[0]!.args.some((arg, index) => arg === flag && deployment[0]!.args[index + 1] === `${key}=${value}`)).toBe(true);
+    }
+    expect(JSON.stringify(deployment)).not.toMatch(/(?:PURCHASE_TESTER_EMAILS|PAYPLUS_SECRET_KEY|PAYPLUS_PAYMENT_PAGE_UID|ADMIN_EMAILS)=/);
+    expect(result.printed).toEqual([expect.objectContaining({ profile, purchasing: "testers", generation: "on" })]);
+  });
+
+  it.each([
+    ["PURCHASING_ENABLED", "on"], ["PAYPLUS_ENVIRONMENT", "sandbox"], ["PAYPLUS_VAT", "included"], ["ENGINE_RELEASE", "off"],
+    ["LOCAL_PATCH_PAINTER", "by-version"], ["KINGDOM_GENERATION_RELEASE", "v6"], ["QA_WIZARD_MOCK", "on"],
+    ["GENERATION_DAILY_CENTS", "0"], ["GENERATION_DAILY_CENTS", "6&whoami"], ["APP_URL", "https://qa.findmeworlds.com"],
+  ])("refuses %s=%s before staging", (key, value) => {
+    const proof = qualificationFixture();
+    proof.environment[key] = value;
+    const result = evaluate("run", { proof, profile, mode: "--deploy" });
+    expect(result.ok).toBe(false);
+    expect(result.calls.some(call => call.command === "vercel")).toBe(false);
+  });
+
+  it("requires a named-buyer allowlist and keeps credential-bound production schema and exact CI checks", () => {
+    const proof = qualificationFixture();
+    proof.credentialsConfigured.purchaseTesterEmails = false;
+    expect(evaluate("proof", { proof, profile }).ok).toBe(false);
+    proof.credentialsConfigured.purchaseTesterEmails = true;
+    expect(evaluate("proof", { proof }).ok).toBe(false);
+    expect(evaluate("run", { proof, profile, mode: "--deploy", runs: [{ ...passing, headSha: "b".repeat(40) }] }).ok).toBe(false);
+    proof.database.connectionIdentity.schema = "qa";
+    expect(evaluate("proof", { proof, profile }).ok).toBe(false);
+  });
+
+  it("keeps generated deployments protected and requires apex attachment for live proof only", () => {
+    const proof = qualificationFixture();
+    proof.project.domains = [{ name: "find-me-production.vercel.app" }];
+    expect(evaluate("proof", { proof, profile }).ok).toBe(true);
+    expect(evaluate("proof", { proof, profile, live: true }).ok).toBe(false);
+    proof.project.domains = [{ name: "findmeworlds.com", verified: false }];
+    expect(evaluate("proof", { proof, profile }).ok).toBe(false);
+    proof.project.domains = [{ name: "findmeworlds.com", verified: true }];
+    proof.project.ssoProtection.deploymentType = "all";
+    expect(evaluate("proof", { proof, profile }).ok).toBe(false);
+  });
+
+  it("proves public ingress with an unsigned POST to the exact app after passing CI", () => {
+    const result = evaluate("run", { proof: qualificationFixture(), profile, mode: "--verify-live" });
+    expect(result.ok).toBe(true);
+    expect(result.requests).toEqual([
+      { url: "https://findmeworlds.com/api/health", redirect: "manual", cache: "no-store" },
+      { url: "https://findmeworlds.com/api/webhooks/payment", method: "POST", body: "{}", redirect: "manual", cache: "no-store",
+        headers: { "content-type": "application/json", "user-agent": "PayPlus" } },
+    ]);
+    expect(result.calls.some(call => call.command === "vercel")).toBe(false);
+    expect(result.printed).toEqual([expect.objectContaining({ anonymousIngress: { health: 200, webhook: 400, reachedSignatureCheck: true } })]);
+  });
+
+  it.each([
+    { healthStatus: 401 }, { healthCommit: commit.slice(0, 7) + "b".repeat(33) }, { healthProvider: "mock" },
+    { healthEnvironment: "sandbox" }, { healthPurchasing: "on" }, { healthTesters: false }, { callbackOrigin: "https://qa.findmeworlds.com" },
+    { webhookStatus: 302 }, { webhookStatus: 401 }, { webhookCommit: "b".repeat(40) },
+    { webhookBody: "Vercel Authentication Required" }, { webhookTransport: true },
+  ])("does not mistake a different, protected or unrelated response for webhook reachability (%j)", issue => {
+    const result = evaluate("run", { proof: qualificationFixture(), profile, mode: "--verify-live", ...issue });
+    expect(result.ok).toBe(false);
+    expect(result.printed).toEqual([]);
   });
 });

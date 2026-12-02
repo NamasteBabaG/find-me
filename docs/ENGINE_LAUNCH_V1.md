@@ -28,7 +28,7 @@ ENGINE_RELEASE=off | launch-v1        (default off)
 | Jobs and spend | `CRON_SECRET`, `GENERATION_DAILY_CENTS>0`, `ADMIN_EMAILS` |
 | QA-only switches | `QA_WIZARD_MOCK` off, `QA_DELIVER_WITH_PROBLEMS` off, `QA_BOARD_CONDITIONED_WIZARD` off |
 
-**The switch cannot be turned on yet.** Payment configuration currently accepts only `mock`. The launch guard rejects it even when the rest of the engine configuration is complete. A selected provider still needs real-payment qualification before the switch can be enabled. `production-invariants.test.ts` pins this.
+**Named-buyer PayPlus qualification.** The dedicated production profile can enable `launch-v1` with live PayPlus for `PURCHASING_ENABLED=testers`. Mock and sandbox payments cannot power this production engine. Public purchasing requires closing the live payment gaps in [`PAYPLUS_ADAPTER.md`](PAYPLUS_ADAPTER.md).
 
 `PURCHASING_ENABLED` remains independent of the switch. Turning purchases off stops new drafts while paid worlds finish.
 

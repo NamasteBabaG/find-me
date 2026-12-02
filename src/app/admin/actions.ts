@@ -17,6 +17,7 @@ import { revalidatePath } from "next/cache";
 import { getContainer } from "@/services/container";
 import { adjustTarget, approveAndPublish, markTargetForRegeneration, recutAvatar, requestNewPhoto, retryGeneration } from "@/services/admin.service";
 import { refundOrder } from "@/services/order.service";
+import { checkPayPlusCharge, holdForPayPlusDashboardRefund, type PayPlusChargeCheck } from "@/services/payment-charge-reconciliation.service";
 import { deleteGame } from "@/services/game.service";
 import { rotatePlayerLink } from "@/services/share-link.service";
 import { setSceneActive } from "@/services/scene-catalog.service";
@@ -176,6 +177,28 @@ export async function refundAction(fd: FormData): Promise<void> {
   catch { /* The provider may have acted: ask for reconciliation, not another click. */ }
   revalidatePath(destination);
   redirect(`${destination}?refund=${confirmed ? "recorded" : "review"}`);
+}
+
+export async function checkPayPlusChargeAction(fd: FormData): Promise<void> {
+  await admin();
+  const gameId = str(fd, "gameId"), orderId = str(fd, "orderId");
+  if (!/^[A-Za-z0-9_-]{1,160}$/.test(gameId) || !/^[A-Za-z0-9_-]{1,160}$/.test(orderId)) redirect("/admin/orders");
+  let result: PayPlusChargeCheck = "unavailable";
+  try { result = await checkPayPlusCharge(getContainer(), { gameId, orderId }); }
+  catch { /* The provider/DB error is private. The order remains in its existing state. */ }
+  redirect(`/admin/orders/${encodeURIComponent(gameId)}?chargeCheck=${result}`);
+}
+
+export async function holdForPayPlusDashboardRefundAction(fd: FormData): Promise<void> {
+  const actor = await admin();
+  const gameId = str(fd, "gameId"), orderId = str(fd, "orderId");
+  if (!/^[A-Za-z0-9_-]{1,160}$/.test(gameId) || !/^[A-Za-z0-9_-]{1,160}$/.test(orderId)) redirect("/admin/orders");
+  let result = "?chargeCheck=unavailable";
+  try { result = await holdForPayPlusDashboardRefund(getContainer(), { gameId, orderId }, actor.id) ? "" : "?chargeCheck=not-pending"; }
+  catch { /* A competing webhook may have settled the order. Show the current state. */ }
+  const destination = `/admin/orders/${encodeURIComponent(gameId)}`;
+  revalidatePath(destination);
+  redirect(`${destination}${result}`);
 }
 
 export async function adminDeleteAction(fd: FormData): Promise<void> {

@@ -4,12 +4,12 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { passingQaCiRun } from "./qa-ci-proof.mjs";
 import { assertProductionPrelaunchProof, assertProductionProjectLink, productionPrelaunchDeployArgs,
-  productionPrelaunchMode, PRODUCTION_PRELAUNCH_TARGET } from "./production-prelaunch-proof.mjs";
+  productionPrelaunchMode, PRODUCTION_PRELAUNCH_TARGET, verifyPayPlusQualificationIngress } from "./production-prelaunch-proof.mjs";
 
-/** Explicit prelaunch-only deployment. No alias promotion, schema mutation,
- * secret loading, cloud provisioning or public-launch mode lives here. */
-export function runProductionPrelaunch({ args = process.argv.slice(2), cwd = process.cwd(),
-  read = readFileSync, execute = execFileSync, now = Date.now, platform = process.platform, print = value => console.log(JSON.stringify(value)) } = {}) {
+/** Stages approved production candidates, and independently checks the public
+ * PayPlus endpoint after the release lane assigns the canonical domain. */
+export async function runProductionPrelaunch({ args = process.argv.slice(2), cwd = process.cwd(),
+  read = readFileSync, execute = execFileSync, request = fetch, now = Date.now, platform = process.platform, print = value => console.log(JSON.stringify(value)) } = {}) {
   const input = productionPrelaunchMode(args);
   const readJson = relative => {
     try { return JSON.parse(read(path.resolve(cwd, relative), "utf8")); }
@@ -23,7 +23,8 @@ export function runProductionPrelaunch({ args = process.argv.slice(2), cwd = pro
   projectLink(); clean();
   const commit = git("rev-parse", "HEAD");
   if (!/^[a-f0-9]{40}$/.test(commit)) throw Error("Cannot identify production prelaunch release commit");
-  const proof = () => assertProductionPrelaunchProof(readJson(input.preflightPath), { commit, schemaSource: read(path.resolve(cwd, "prisma/schema.prisma"), "utf8"), now: now() });
+  const proof = () => assertProductionPrelaunchProof(readJson(input.preflightPath), { commit, schemaSource: read(path.resolve(cwd, "prisma/schema.prisma"), "utf8"),
+    now: now(), profile: input.profile, live: input.mode === "--verify-live" });
   proof();
   git("fetch", "--prune", "find-me");
   const remoteBranches = git("for-each-ref", "--format=%(refname:short)", "--contains", commit, "refs/remotes/find-me/")
@@ -37,9 +38,13 @@ export function runProductionPrelaunch({ args = process.argv.slice(2), cwd = pro
   projectLink(); clean();
   if (git("rev-parse", "HEAD") !== commit) throw Error("Production prelaunch HEAD changed during verification");
   const approved = proof();
-  print({ target: PRODUCTION_PRELAUNCH_TARGET.name, commit, ciRun, remoteBranches, protected: true, purchasing: "off", generation: "off", preflightSha256: approved.preflightSha256 });
+  const ingress = input.mode === "--verify-live" ? await verifyPayPlusQualificationIngress(commit, request) : undefined;
+  print({ target: PRODUCTION_PRELAUNCH_TARGET.name, profile: input.profile, commit, ciRun, remoteBranches,
+    protection: input.profile === "foundation" ? "all" : "standard",
+    purchasing: approved.environment.PURCHASING_ENABLED, generation: approved.environment.GENERATION_ENABLED, preflightSha256: approved.preflightSha256,
+    ...(ingress ? { anonymousIngress: ingress } : {}) });
   if (input.mode === "--deploy") {
-    execute(platform === "win32" ? "vercel.cmd" : "vercel", productionPrelaunchDeployArgs(commit, approved.preflightSha256), {
+    execute(platform === "win32" ? "vercel.cmd" : "vercel", productionPrelaunchDeployArgs(commit, approved.preflightSha256, approved), {
       cwd, stdio: "inherit", shell: platform === "win32",
       env: { ...process.env, VERCEL_PROJECT_ID: PRODUCTION_PRELAUNCH_TARGET.projectId, VERCEL_ORG_ID: PRODUCTION_PRELAUNCH_TARGET.teamId },
     });
@@ -47,4 +52,4 @@ export function runProductionPrelaunch({ args = process.argv.slice(2), cwd = pro
   return approved;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) runProductionPrelaunch();
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) await runProductionPrelaunch();

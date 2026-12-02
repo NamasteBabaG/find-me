@@ -6,8 +6,11 @@ import { POST as login } from "@/app/qa-access/login/route";
 import { GET as gateStatus } from "@/app/api/qa-access/status/route";
 import { POST as paymentWebhook } from "@/app/api/webhooks/payment/route";
 import { qaAccessDenied, requireQaAccess } from "../server/qa-access";
+import { PayPlusProvider } from "@/infra/payment/payplus";
+import type { Container } from "@/services/container";
 
-const mocks = vi.hoisted(() => ({ cookie: undefined as string | undefined, container: vi.fn(() => { throw new Error("A locked request reached the container"); }) }));
+const mocks = vi.hoisted(() => ({ cookie: undefined as string | undefined,
+  container: vi.fn<() => Pick<Container, "payment">>(() => { throw new Error("A locked request reached the container"); }) }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => mocks.cookie ? { value: mocks.cookie } : undefined }) }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`REDIRECT:${url}`); } }));
 vi.mock("@/services/container", () => ({ getContainer: mocks.container }));
@@ -36,6 +39,24 @@ it("requires QA access at both layers for payment notifications", async () => {
   expect((await paymentWebhook(notification)).status).toBe(401);
   expect((await middleware(new NextRequest(origin + "/api/webhooks/payment"))).status).toBe(401);
   expect(mocks.container).not.toHaveBeenCalled();
+});
+
+it("lets an anonymous production POST reach PayPlus signature verification without looking up an order", async () => {
+  vi.stubEnv("APP_ENV", "production");
+  const release = "a".repeat(40);
+  vi.stubEnv("APP_COMMIT", release);
+  const fetcher = vi.fn();
+  const payment = new PayPlusProvider({ apiKey: "synthetic-api-key", secretKey: "synthetic-secret", paymentPageUid: "synthetic-page",
+    environment: "live", callbackUrl: "https://findmeworlds.com/api/webhooks/payment", fetch: fetcher });
+  mocks.container.mockReturnValueOnce({ payment });
+  const request = new NextRequest("https://findmeworlds.com/api/webhooks/payment", { method: "POST",
+    headers: { "content-type": "application/json", "user-agent": "PayPlus" }, body: "{}" });
+  expect((await middleware(request)).status).toBe(200);
+  const res = await paymentWebhook(request);
+  expect(res.status).toBe(400);
+  expect(res.headers.get("x-findme-commit")).toBe(release);
+  expect(await res.text()).toBe("rejected: bad signature");
+  expect(fetcher).not.toHaveBeenCalled();
 });
 
 describe("the QA login route", () => {

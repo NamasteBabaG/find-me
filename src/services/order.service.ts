@@ -24,6 +24,7 @@ import { claimChildWorldForCheckout, startOrdinaryCheckout, startWorldPurchaseCh
 import { DraftCheckoutInProgress, outstandingCheckoutOrder } from "./draft-checkout-lock";
 import { boardSlugs } from "@/domain/world";
 import { checkoutCloseReceiptId, closeReceiptState } from "./checkout-close.service";
+import { payPlusDashboardRefundHeld } from "./payment-charge-reconciliation.service";
 
 /**
  * Checkout + payment webhook. The webhook is the single source of truth for
@@ -325,6 +326,16 @@ async function applyPaymentEvent(c: Container, tx: Prisma.TransactionClient, ord
       }
     }
     if (order.paymentStatus === "REFUNDED") return { body: "ignored: order already refunded", track: [] };
+    if (order.provider === "payplus" && order.paymentStatus !== "PAID") {
+      if (!ev.checkoutSessionId || ev.checkoutSessionId !== order.providerPaymentId) {
+        await audit(c, WEBHOOK, "payment:checkout-session-mismatch", "Order", order.id, { providerEventId: ev.providerEventId }, tx);
+        return { body: "checkout session mismatch", track: [], rejected: true };
+      }
+      if (await payPlusDashboardRefundHeld(tx, order.id)) {
+        await audit(c, WEBHOOK, "payment:charge-held-for-refund", "Order", order.id, { providerEventId: ev.providerEventId }, tx);
+        return { body: "payment held for dashboard refund", track: [] };
+      }
+    }
     if (order.provider !== "mock" && order.paymentStatus === "PAID" && order.providerPaymentId !== ev.providerPaymentId) {
       await audit(c, WEBHOOK, "payment:other-sale-paid", "Order", order.id, { providerEventId: ev.providerEventId }, tx);
       return { body: "payment recorded for another sale", track: [] };
