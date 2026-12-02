@@ -58,6 +58,13 @@ export const toMinor = (major: unknown): number | null => {
   const minor = Math.round(value * 100);
   return Number.isSafeInteger(minor) ? minor : null;
 };
+/** Like toMinor, but only for an amount that is exact to the agora: 29.899 is not 29.90. */
+export const exactMinor = (major: unknown): number | null => {
+  const value = typeof major === "string" && major.trim() !== "" ? Number(major) : major;
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
+  const cents = value * 100, minor = Math.round(cents);
+  return Math.abs(cents - minor) < 1e-6 && Number.isSafeInteger(minor) ? minor : null;
+};
 /** The per-item VAT field of a payment page request (generateLink: 0 included, 1 not included, 2 exempt). An exempt
  * dealer's items carry no VAT in any currency. The top-level `paying_vat` is not sent: its effect on the request and on
  * the Invoice+ document is undocumented (Codex review, 2026-12-02); the live run checks the receipt instead. */
@@ -170,14 +177,21 @@ export class PayPlusProvider implements PaymentProvider {
   async refund(providerPaymentId: string, amountAgorot: number): Promise<{ ok: boolean; providerRefundId?: string }> {
     if (!providerPaymentId || !Number.isSafeInteger(amountAgorot) || amountAgorot <= 0) return { ok: false };
     const { http, answer } = await this.post("Transactions/RefundByTransactionUID", { transaction_uid: providerPaymentId, amount: toMajor(amountAgorot) });
-    const transaction = (answer.data?.transaction ?? {}) as { uid?: unknown; status_code?: unknown; amount?: unknown };
-    // ok closes the whole order, so it needs a clean HTTP answer, an approved refund and that refund's own amount equal
-    // to what was asked (Codex, 2026-12-02: an approved-looking 502 or a ₪1 answer to a ₪29.90 refund must not close it).
-    const refunded = toMinor(transaction.amount);
-    if (http >= 200 && http < 300 && answer.results?.status === "success" && transaction.status_code === APPROVED && refunded === amountAgorot)
+    const transaction = (answer.data?.transaction ?? {}) as { uid?: unknown; status_code?: unknown; amount?: unknown; currency?: unknown; type?: unknown };
+    // Evidence for gap 3 (docs/PAYPLUS_ADAPTER.md): the shape of the real answer, allow-listed fields only (no card,
+    // holder or customer data).
+    console.info("[payplus] refund answer", { http, status: answer.results?.status, code: answer.results?.code, transactionKeys: Object.keys(transaction),
+      transactionType: transaction.type, statusCode: transaction.status_code, amount: transaction.amount, currency: transaction.currency });
+    // ok closes the whole order, so it needs a clean HTTP answer, an approved refund and an amount equal to what was
+    // asked, to the agora (Codex, 2026-12-02: an approved-looking 502, a ₪1 answer to a ₪29.90 refund, or 29.899
+    // rounding to 29.90 must not close it). The documented answer carries data.transaction.amount.
+    const approved = transaction.status_code === APPROVED;
+    const refunded = exactMinor(transaction.amount);
+    if (http >= 200 && http < 300 && answer.results?.status === "success" && approved && refunded === amountAgorot)
       return { ok: true, ...(typeof transaction.uid === "string" ? { providerRefundId: transaction.uid } : {}) };
-    // A definite answer from PayPlus that it did not refund: nothing moved.
-    if (http < 500 && answer.results?.status === "error") return { ok: false };
+    // A definite answer from PayPlus that it did not refund: nothing moved. An error envelope around an approved
+    // transaction contradicts itself, so it is unknown, never a refusal that would invite a second refund.
+    if (http < 500 && answer.results?.status === "error" && !approved) return { ok: false };
     // Anything else (5xx, an unexpected shape, an approval without the full amount): unknown, and a person checks the
     // PayPlus dashboard. The manual refund stays in review and nothing is sent again.
     throw new PayPlusUnknownOutcome("Transactions/RefundByTransactionUID",

@@ -59,9 +59,9 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   // signed in with: a grandparent buying a gift while logged in as themselves
   // came back from a declined card to find their own email in the box.
   const lastOrder = await c.db.order.findFirst({ where: { gameId: draft.id }, orderBy: { createdAt: "desc" }, include: { user: { select: { email: true } } } });
-  // An open payment page keeps the quote it was opened with, and checkout returns the buyer to it
-  // (world-purchase-checkout.service.ts): show that amount, not today's price.
-  const savedQuote = lastOrder?.checkoutUrl && lastOrder.currency === currency && outstandingCheckout(lastOrder) ? lastOrder.amountAgorot : null;
+  // A provider attempt keeps the quote it was made with, whether its page was saved or its answer was lost and it is
+  // retried (world-purchase-checkout.service.ts): show that amount, not today's price.
+  const savedQuote = lastOrder && lastOrder.currency === currency && outstandingCheckout(lastOrder) ? lastOrder.amountAgorot : null;
   // Otherwise the prices in force now: the same table the order is charged from (order.service.ts).
   const prices = currentPrices();
   const price = formatMoney(savedQuote ?? priceFor(summary.pkg.tier, currency, continuation, prices.table), currency, locale);

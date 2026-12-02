@@ -77,10 +77,15 @@ Boot rules (`src/lib/env.ts`):
 
 - A live terminal is refused outside production (`PAYPLUS_ENVIRONMENT=live is for production only`). On QA and
   development `PURCHASING_ENABLED` gates nothing, so live keys there would take money from anyone with access.
+  - Production must be stated explicitly: `APP_ENV=production`, not the NODE_ENV fallback.
+  - On Vercel it must be the production deployment (`VERCEL_ENV=production`). A preview built from the same settings
+    never takes real money.
 - `testers` needs `ENGINE_RELEASE=launch-v1` (the qualified engine with generation on), so a real charge is always painted
   and delivered.
 - `off` on a real terminal with real generation boots as `closed`: no new sales, while orders already paid are painted
   and their callbacks and refunds keep working. Ending a run never takes settlement down with it.
+  - A PayPlus page handed out before `off` can still be paid: the adapter has no checkout-close call. Such a payment is
+    settled like any other: PAID, painted and refundable.
 
 **Who gets through in a testers run** (`src/lib/purchasing.ts`). Production stays closed to everyone else:
 - **Pages:** the create steps and the family world purchase show the prelaunch page unless the signed-in session's email
@@ -94,14 +99,28 @@ Boot rules (`src/lib/env.ts`):
 - **Deliberate exception:** the owner's photo replacement for a game already paid that needs a new photo
   (`/api/games/[gameId]/photo`, `NEEDS_NEW_PHOTO`) stays open. It repairs a paid order and sells nothing.
 
-**Saved quotes.** An open payment page keeps the amount it was opened with. If the launch price ends, or starts, while it
-is open, the buyer returns to that same page at that amount, and checkout shows that amount. Before this, the changed
-quote stranded the attempt, and PayPlus has no close call to release it. Another currency, or an attempt whose page is
-unknown, still waits.
+**Saved quotes.** A provider attempt keeps the amount it was made with. If the launch price ends, or starts, meanwhile,
+checkout shows that amount and:
+- **a saved page:** returns the buyer to that same page;
+- **an attempt whose answer was lost:** retries it after its lease, with the same order id and the stored amount, under
+  the retry contract;
+- **an unkeyed attempt from before checkout keys:** also keeps its quote.
 
-**Refund answers.** An approval closes the order only with HTTP 2xx, `status_code 000` and a refund `amount` equal to
-what was asked. Anything else is an unknown outcome: the manual refund stays in review and nothing is sent again. The
-live run records the real answer's shape (gap 3).
+Before this, a changed quote stranded the attempt, and PayPlus has no close call to release it. Only an order no
+provider has seen is repriced. Another currency waits.
+
+**Refund answers.**
+- An approval closes the order only with all of these:
+  - HTTP 2xx;
+  - `results.status success`;
+  - `status_code 000`;
+  - `data.transaction.amount` equal to what was asked, exact to the agora (29.899 is not 29.90).
+- An error envelope around an approved transaction contradicts itself, so it is unknown, not a refusal.
+- Anything unknown leaves the manual refund in review, and nothing is sent again.
+- The documented answer (RefundByTransactionUID, last updated 28 May 2025) carries `data.transaction` with `uid`,
+  `type`, `status_code`, `amount` and `currency`, and nothing that names the original charge.
+- The adapter logs the answer's allow-listed shape (`[payplus] refund answer`: keys, type, status, amount, currency; no
+  card or customer data). That log is the evidence for gap 3.
 
 ## Prices (same branch)
 
@@ -154,15 +173,26 @@ The gaps:
 - an end-to-end money path test (`payplus-money-path.test.ts`: checkout, a signed charge delivered twice, one queued
   game, the admin refund, PayPlus's refund callback, and unclean refund answers).
 
+**Codex re-review of 12ad648b (2026-12-02): MERGE AFTER FIXES.** Fixed on the branch:
+- live PayPlus bound to an explicit `APP_ENV=production` and to Vercel's production deployment;
+- refund amounts exact to the agora;
+- a contradictory error envelope stays unknown;
+- a lost dispatch (keyed or unkeyed) is retried at its stored quote, and checkout shows that quote;
+- the refund answer's shape is logged for gap 3.
+
 Still open, for Codex and the release lane:
 1. **A production qualification profile in the release tooling** (`scripts/production-prelaunch-proof.mjs`). Its
    requirements:
    - `findmeworlds.com`, live PayPlus, `testers` and the full `launch-v1` configuration;
    - exact-commit CI, production schema and private-asset verification kept;
    - proof that PayPlus reaches `/api/webhooks/payment` without Vercel sign-in.
-2. **A verified replay or reconciliation path for a lost charge callback.** Candidates are `PaymentPages/ipn` and
-   `Transactions/View` by `page_request_uid`. Until then, a charge whose callback never arrives leaves the order
-   pending. During the run, Guy watches the PayPlus dashboard and refunds there if that happens.
+2. **A verified replay or reconciliation path for a lost charge callback.** Candidates:
+   - `Transactions/View`: filters by `more_info`, our order id, and returns `transaction_type`, `status_code`,
+     `amount`, `currency` and `transaction_is_cancelled`, but no refund state.
+   - `PaymentPages/ipn`, by `page_request_uid`.
+
+   Until then, a charge whose callback never arrives leaves the order pending. During the run, Guy watches the PayPlus
+   dashboard and refunds there if that happens.
 
 **Order of work:**
 1. Codex reviews and merges this branch.
@@ -182,7 +212,8 @@ Still open, for Codex and the release lane:
   are sent VAT-exempt like ₪ items.
 - Dashboard settings: callback URL override vs `refURL_callback`, PayPlus's own receipt email (on or off), invoice module.
 - Whether API calls need a server IP allowlist (the site runs on Vercel, with no fixed IP).
-- How `paying_vat: false` and `vat_type: 2` show on the Invoice+ receipt (checked in gap 4).
+- How `vat_type: 2` shows on the Invoice+ receipt (checked in gap 4). `paying_vat` is not sent unless PayPlus confirms
+  what it does for generateLink.
 
 ## Sources (read 2026-11-30; `vat_type` and the dashboard paths 2026-12-02)
 

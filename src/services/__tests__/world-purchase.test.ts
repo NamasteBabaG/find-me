@@ -235,10 +235,12 @@ describe("server-owned same-child world continuation", () => {
     expect(await startCheckout(f.c, journey.checkoutInput)).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });
     await recordPriorPaidWorld(f);
     startLaunchPrice();
-    // A changed quote (₪29.90 now) cannot change money/body after an unknown PSP result.
-    expect(await startCheckout(f.c, kingdom.checkoutInput)).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });
-    expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ amountAgorot: 3990, checkoutKey: `world-checkout:${kingdom.result.gameId}`, checkoutUrl: null, checkoutClaimUntil: new Date(0) });
-    expect(await db.order.count({ where: { gameId: journey.result.gameId } })).toBe(0); expect(f.checkout).toHaveBeenCalledTimes(1);
+    // A changed quote (₪29.90 now) cannot change money/body after an unknown PSP result: the lost attempt is retried
+    // after its lease under the retry contract, with the same order and its stored ₪39.90 (Codex re-review, 2026-12-02).
+    expect(await startCheckout(f.c, kingdom.checkoutInput)).toMatchObject({ ok: true });
+    expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ amountAgorot: 3990, checkoutKey: `world-checkout:${kingdom.result.gameId}` });
+    expect(f.checkout.mock.calls.map(([request]) => [request.orderId, request.idempotencyKey, request.amountAgorot])).toEqual([[order.id, order.id, 3990], [order.id, order.id, 3990]]);
+    expect(await db.order.count({ where: { gameId: journey.result.gameId } })).toBe(0);
   });
 
   it("two worlds for one child serialize payment: the next is charged, at the same price, only after the first's verified payment", async () => {
@@ -253,6 +255,17 @@ describe("server-owned same-child world continuation", () => {
     expect(await startCheckout(f.c, loser)).toMatchObject({ ok: true });
     expect((await db.order.findFirstOrThrow({ where: { gameId: loser.gameId } })).amountAgorot).toBe(3990);
     expect(f.checkout.mock.calls.map(([request]) => request.amountAgorot)).toEqual([3990, 3990]);
+  });
+
+  it("retries an unkeyed attempt whose answer was lost at its stored quote, never today's price (Codex re-review, 2026-12-02)", async () => {
+    const f = await fixture(false), { result } = await prepared(f), orderId = `${result.gameId}-unkeyed-lost`;
+    // A provider attempt from before checkout keys: dispatched (its lease is set), its answer lost, the lease expired.
+    await db.order.create({ data: { id: orderId, gameId: result.gameId, userId: f.ownerId, amountAgorot: 3990, currency: "ILS", packageTier: "ONE_WORLD", provider: "mock", checkoutClaimUntil: new Date(0) } });
+    startLaunchPrice();
+    expect(await startWorldPurchaseCheckout(f.c, { gameId: result.gameId, userId: f.ownerId, email: f.email, amount: 2990, currency: "ILS", description: "Synthetic world", locale: "he" })).toMatchObject({ ok: true });
+    expect(await db.order.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({ amountAgorot: 3990, checkoutKey: `world-checkout:${result.gameId}`, paymentStatus: "PENDING" });
+    expect(f.checkout).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ orderId, idempotencyKey: orderId, amountAgorot: 3990 }));
+    expect(await db.order.count({ where: { gameId: result.gameId } })).toBe(1);
   });
 
   it("reprices a never-dispatched pending order under the child's final payment claim without replacing its ID", async () => {

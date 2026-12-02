@@ -244,6 +244,16 @@ describe("the real-card qualification run (PURCHASING_ENABLED=testers, Guy 2026-
     expect(await envWith({ ...launch, ...live, PURCHASING_ENABLED: "on" })).toThrow(/not qualified/);
   });
 
+  it("binds the live terminal to an explicit production on Vercel's production deployment", async () => {
+    // NODE_ENV=production alone falls back to production: not enough for real money.
+    expect(await envWith({ GENERATION_PROVIDER: "mock", ...live })).toThrow(/needs an explicit APP_ENV=production \(APP_ENV=unset\)/);
+    for (const target of ["preview", "development", ""]) {
+      expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...live, VERCEL: "1", VERCEL_ENV: target }))
+        .toThrow(/for Vercel's production deployment only/);
+    }
+    expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...live, VERCEL: "1", VERCEL_ENV: "production" })).not.toThrow();
+  });
+
   it.each(["qa", "development"])("refuses the live terminal on %s, where PURCHASING_ENABLED gates nothing", async appEnv => {
     for (const purchasing of ["off", "testers", "on"])
       expect(await envWith({ APP_ENV: appEnv, GENERATION_PROVIDER: "mock", ...live, PURCHASING_ENABLED: purchasing, PURCHASE_TESTER_EMAILS: "buyer@example.invalid" }))

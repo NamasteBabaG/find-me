@@ -282,8 +282,16 @@ export function env(): Env {
   }
   // Real money only where the shop's gates are (Codex review, 2026-12-02): on QA or a laptop, PURCHASING_ENABLED does
   // not gate checkout, so a live terminal there would take real payments from anyone with access.
-  if (settings.PAYMENT_PROVIDER === "payplus" && settings.PAYPLUS_ENVIRONMENT === "live" && appEnv !== "production") {
-    throw new Error(`PAYPLUS_ENVIRONMENT=live is for production only (APP_ENV=${appEnv}): use the sandbox here.`);
+  // Production must be said, not inferred from NODE_ENV, and on Vercel it must be the production deployment: a preview
+  // built from the same settings is not the shop (Codex re-review, 2026-12-02).
+  if (settings.PAYMENT_PROVIDER === "payplus" && settings.PAYPLUS_ENVIRONMENT === "live") {
+    if (parsed.data.APP_ENV !== "production") {
+      throw new Error(`PAYPLUS_ENVIRONMENT=live is for production only and needs an explicit APP_ENV=production (APP_ENV=${parsed.data.APP_ENV ?? "unset"}): use the sandbox here.`);
+    }
+    const vercelEnv = process.env.VERCEL_ENV?.trim();
+    if (process.env.VERCEL?.trim() && vercelEnv !== "production") {
+      throw new Error(`PAYPLUS_ENVIRONMENT=live is for Vercel's production deployment only (VERCEL_ENV=${vercelEnv || "unset"}): a preview never takes real money.`);
+    }
   }
   // A named buyer's real charge must be painted and delivered: the run needs the qualified engine, not a paused one.
   if (appEnv === "production" && settings.PURCHASING_ENABLED === "testers" && !launched) {

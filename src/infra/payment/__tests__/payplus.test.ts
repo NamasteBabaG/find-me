@@ -155,6 +155,14 @@ describe("PayPlus adapter", () => {
       await expect(provider(() => approved(amount)).payplus.refund("trx-1", 2990)).rejects.toBeInstanceOf(PayPlusUnknownOutcome);
     // The amount may come back as a string.
     expect(await provider(() => approved("29.90")).payplus.refund("trx-1", 2990)).toEqual({ ok: true, providerRefundId: "trx-refund-1" });
+    // Exact to the agora: 29.899 does not round its way into a full refund (Codex re-review, 2026-12-02).
+    for (const amount of [29.899, "29.899", 29.901])
+      await expect(provider(() => approved(amount)).payplus.refund("trx-1", 2990)).rejects.toBeInstanceOf(PayPlusUnknownOutcome);
+    // An error envelope around an approved refund contradicts itself: unknown, never a refusal that invites a retry.
+    await expect(provider(() => ({ results: { status: "error", code: 1 }, data: { transaction: { uid: "trx-r", status_code: "000", amount: 29.9 } } })).payplus.refund("trx-1", 2990))
+      .rejects.toBeInstanceOf(PayPlusUnknownOutcome);
+    // A plain refusal, or one with a declined transaction, is still a refusal.
+    expect(await provider(() => ({ results: { status: "error", code: 1 }, data: { transaction: { status_code: "003" } } })).payplus.refund("trx-1", 2990)).toEqual({ ok: false });
   });
 
   it("converts between agorot and PayPlus's decimal amounts exactly", () => {

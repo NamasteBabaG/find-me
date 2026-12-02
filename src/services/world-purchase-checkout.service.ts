@@ -119,9 +119,10 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
       if (order && (order.userId !== input.userId || order.provider !== c.payment.id || order.paymentStatus !== "PENDING")) return { state: "locked" as const };
       if (order && (order.amountAgorot !== amount || order.currency !== input.currency)) {
         if (outstandingCheckout(order)) {
-          // A dispatched page keeps the quote it was opened with, and the buyer returns to that exact page (a launch
-          // price that ended meanwhile is honoured). Another currency, or an attempt whose page is unknown, waits.
-          if (!order.checkoutUrl || order.currency !== input.currency) return { state: "busy" as const };
+          // A provider attempt keeps the quote it was made with (a launch price that ended meanwhile is honoured): a
+          // saved page is returned as it is, and an attempt whose answer was lost is retried after its lease, at its
+          // stored amount, under the provider's retry contract below (Codex re-review, 2026-12-02). Another currency waits.
+          if (order.currency !== input.currency) return { state: "busy" as const };
         } else {
           // No provider attempt exists: update the same un-dispatched order.
           order = await tx.order.update({ where: { id: order.id }, data: { amountAgorot: amount, currency: input.currency } });
@@ -140,9 +141,11 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
         if (unsafePrevious.some(outstandingCheckout)) return { state: "busy" as const };
         if (legacy) {
           if (legacy.userId !== input.userId || legacy.provider !== c.payment.id) return { state: "locked" as const };
-          if ((legacy.amountAgorot !== amount || legacy.currency !== input.currency) && outstandingCheckout(legacy)) return { state: "busy" as const };
+          // A provider attempt keeps its stored quote, as above; only an order no provider has seen is repriced.
+          const attempted = outstandingCheckout(legacy);
+          if (attempted && legacy.currency !== input.currency) return { state: "busy" as const };
           if (!legacy.checkoutUrl && legacy.checkoutClaimUntil && legacy.checkoutClaimUntil > now) return { state: "busy" as const };
-          order = await tx.order.update({ where: { id: legacy.id }, data: { checkoutKey: key, amountAgorot: amount, currency: input.currency,
+          order = await tx.order.update({ where: { id: legacy.id }, data: { checkoutKey: key, ...(attempted ? {} : { amountAgorot: amount, currency: input.currency }),
             ...(legacy.checkoutUrl ? {} : { checkoutClaimUntil: leaseUntil }) } });
           if (order.checkoutUrl) return { state: "ready" as const, order };
         } else {
