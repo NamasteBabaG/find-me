@@ -105,7 +105,9 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
         if (outstandingCheckout(order)) {
           // A decline may leave the same hosted session payable. Resume only
           // its exact saved quote; never dispatch, reprice or replace it here.
-          if (!order.checkoutUrl || order.amountAgorot !== amount || order.currency !== input.currency
+          // A quote that changed since (a launch price that ended) is honoured: the page holds it (Codex review,
+          // 2026-12-02: otherwise the attempt is stranded, with no PayPlus close to release it).
+          if (!order.checkoutUrl || order.currency !== input.currency
             || order.checkoutClaimUntil && order.checkoutClaimUntil > now) return { state: "busy" as const };
           const closing = await tx.auditLog.findUnique({ where: { id: checkoutCloseReceiptId(order.id) }, select: { metaJson: true } });
           if (closing) return { state: "busy" as const };
@@ -116,9 +118,14 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
       }
       if (order && (order.userId !== input.userId || order.provider !== c.payment.id || order.paymentStatus !== "PENDING")) return { state: "locked" as const };
       if (order && (order.amountAgorot !== amount || order.currency !== input.currency)) {
-        if (outstandingCheckout(order)) return { state: "busy" as const };
-        // No provider attempt exists: update the same un-dispatched order.
-        order = await tx.order.update({ where: { id: order.id }, data: { amountAgorot: amount, currency: input.currency } });
+        if (outstandingCheckout(order)) {
+          // A dispatched page keeps the quote it was opened with, and the buyer returns to that exact page (a launch
+          // price that ended meanwhile is honoured). Another currency, or an attempt whose page is unknown, waits.
+          if (!order.checkoutUrl || order.currency !== input.currency) return { state: "busy" as const };
+        } else {
+          // No provider attempt exists: update the same un-dispatched order.
+          order = await tx.order.update({ where: { id: order.id }, data: { amountAgorot: amount, currency: input.currency } });
+        }
       }
       if (order?.checkoutClaimUntil && order.checkoutClaimUntil > now) return { state: "busy" as const };
       const closing = order ? await tx.auditLog.findUnique({ where: { id: checkoutCloseReceiptId(order.id) }, select: { metaJson: true } }) : null;

@@ -57,10 +57,12 @@ Authentication: the `api-key` and `secret-key` headers on every call.
 - `PAYPLUS_API_KEY`, `PAYPLUS_SECRET_KEY`: from the PayPlus dashboard. Sandbox and live are separate.
 - `PAYPLUS_PAYMENT_PAGE_UID`: the terminal's hosted payment page.
 - `PAYPLUS_ENVIRONMENT=sandbox` or `live`. There is no default to live.
-- `PAYPLUS_VAT=exempt` (the default) or `included`. **exempt** (an עוסק פטור): every item `vat_type: 2` and the page
-  `paying_vat: false`, in ₪ and in $. **included** (a licensed dealer): ₪ items `vat_type: 0`, VAT inside the price.
-  generateLink documents `vat_type` as 0 included, 1 not included, 2 exempt. The site says "final price", never
-  "includes VAT", so the copy is true either way.
+- `PAYPLUS_VAT=exempt` (the default) or `included`:
+  - **exempt** (an עוסק פטור): every item `vat_type: 2`, in ₪ and in $.
+  - **included** (a licensed dealer): ₪ items `vat_type: 0`, VAT inside the price.
+  - generateLink documents `vat_type` as 0 included, 1 not included, 2 exempt.
+  - The top-level `paying_vat` is not sent: its effect is undocumented. The receipt is checked in gap 4.
+  - The site says "final price", never "includes VAT", so the copy is true either way.
 - `PURCHASING_ENABLED=testers` with `PURCHASE_TESTER_EMAILS` (comma-separated): the qualification run below.
 - `APP_URL` must be a public https host: the callback URL is `${APP_URL}/api/webhooks/payment`.
 
@@ -73,13 +75,33 @@ Boot rules (`src/lib/env.ts`):
 - `PURCHASING_ENABLED=testers` in production needs the live terminal (never the mock or a sandbox) and at least one
   tester. Payment readiness reports it as `qualification`: ready for the named buyers, not qualified.
 
+- A live terminal is refused outside production (`PAYPLUS_ENVIRONMENT=live is for production only`). On QA and
+  development `PURCHASING_ENABLED` gates nothing, so live keys there would take money from anyone with access.
+- `testers` needs `ENGINE_RELEASE=launch-v1` (the qualified engine with generation on), so a real charge is always painted
+  and delivered.
+- `off` on a real terminal with real generation boots as `closed`: no new sales, while orders already paid are painted
+  and their callbacks and refunds keep working. Ending a run never takes settlement down with it.
+
 **Who gets through in a testers run** (`src/lib/purchasing.ts`). Production stays closed to everyone else:
 - **Pages:** the create steps and the family world purchase show the prelaunch page unless the signed-in session's email
   is a tester.
 - **Server actions and the photo upload:** they refuse the same way.
 - **`startCheckout`:** also refuses unless the checkout email (the one that pays and receives the game) is a tester,
   before any read or write.
+- **Return to a saved payment page** (`/checkout/close`): shown only to someone who may buy now. Cancelling and support
+  stay available to everyone.
 - **Not changed:** QA and development ignore `testers`.
+- **Deliberate exception:** the owner's photo replacement for a game already paid that needs a new photo
+  (`/api/games/[gameId]/photo`, `NEEDS_NEW_PHOTO`) stays open. It repairs a paid order and sells nothing.
+
+**Saved quotes.** An open payment page keeps the amount it was opened with. If the launch price ends, or starts, while it
+is open, the buyer returns to that same page at that amount, and checkout shows that amount. Before this, the changed
+quote stranded the attempt, and PayPlus has no close call to release it. Another currency, or an attempt whose page is
+unknown, still waits.
+
+**Refund answers.** An approval closes the order only with HTTP 2xx, `status_code 000` and a refund `amount` equal to
+what was asked. Anything else is an unknown outcome: the manual refund stays in review and nothing is sent again. The
+live run records the real answer's shape (gap 3).
 
 ## Prices (same branch)
 
@@ -120,6 +142,27 @@ The gaps:
    - Check that the receipt shows no VAT.
    - If the refund produces no document, add `initial_invoice: true` to `RefundByTransactionUID` after checking it with
      the accountant.
+
+**Codex review of 31407d01 (2026-12-02): MERGE AFTER FIXES.** Fixed on the branch:
+- the saved-page link;
+- qualification scoped to production and to the qualified engine;
+- `off` settles instead of failing readiness;
+- live keys refused outside production;
+- clean full refunds only;
+- saved quotes honoured;
+- `paying_vat` dropped;
+- an end-to-end money path test (`payplus-money-path.test.ts`: checkout, a signed charge delivered twice, one queued
+  game, the admin refund, PayPlus's refund callback, and unclean refund answers).
+
+Still open, for Codex and the release lane:
+1. **A production qualification profile in the release tooling** (`scripts/production-prelaunch-proof.mjs`). Its
+   requirements:
+   - `findmeworlds.com`, live PayPlus, `testers` and the full `launch-v1` configuration;
+   - exact-commit CI, production schema and private-asset verification kept;
+   - proof that PayPlus reaches `/api/webhooks/payment` without Vercel sign-in.
+2. **A verified replay or reconciliation path for a lost charge callback.** Candidates are `PaymentPages/ipn` and
+   `Transactions/View` by `page_request_uid`. Until then, a charge whose callback never arrives leaves the order
+   pending. During the run, Guy watches the PayPlus dashboard and refunds there if that happens.
 
 **Order of work:**
 1. Codex reviews and merges this branch.

@@ -8,6 +8,7 @@ import { outstandingCheckout } from "@/services/draft-checkout-lock";
 import { SiteHeader, SiteFooter } from "@/ui/Shell";
 import { LinkButton } from "@/ui/Button";
 import { ClosePaymentForm } from "./ClosePaymentForm";
+import { purchaseAllowedFor, purchasingEnabled } from "@/lib/purchasing";
 
 export const metadata = { robots: { index: false, follow: false } };
 
@@ -27,7 +28,9 @@ export default async function ClosePaymentPage({ searchParams }: { searchParams:
   const order = game.orders.find(outstandingCheckout);
   const paid = game.orders.some(row => row.paymentStatus === "PAID" && !row.refundedAt);
   let returnPaymentHref: string | null = null;
-  if (order?.checkoutUrl) {
+  // Returning to a saved payment page is a purchase: someone who may not buy now (closed, or not a named buyer of a
+  // testers run) can still cancel and reach support here, but is not sent back to pay (Codex review, 2026-12-02).
+  if (order?.checkoutUrl && purchasingEnabled() && purchaseAllowedFor(user.email)) {
     try {
       const target = new URL(order.checkoutUrl, c.appUrl);
       if (["http:", "https:"].includes(target.protocol) && !target.username && !target.password) returnPaymentHref = target.toString();

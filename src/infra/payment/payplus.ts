@@ -32,8 +32,8 @@ export interface PayPlusOptions {
   environment: PayPlusEnvironment;
   /** Where PayPlus posts callbacks: the app's /api/webhooks/payment. Must be a public https URL. */
   callbackUrl: string;
-  /** PAYPLUS_VAT. "exempt" (an עוסק פטור): every item vat_type 2 and paying_vat false, in any currency. "included": ₪
-   * items vat_type 0 (VAT inside the price). generateLink docs: 0 included, 1 not included, 2 exempt. Default exempt. */
+  /** PAYPLUS_VAT. "exempt" (an עוסק פטור): every item vat_type 2, in any currency. "included": ₪ items vat_type 0 (VAT
+   * inside the price). generateLink docs: 0 included, 1 not included, 2 exempt. Default exempt. */
   vat?: "exempt" | "included";
   /** Every call is bounded well inside a minute (the ceiling refund's attempt window assumes it). */
   timeoutMs?: number;
@@ -58,9 +58,11 @@ export const toMinor = (major: unknown): number | null => {
   const minor = Math.round(value * 100);
   return Number.isSafeInteger(minor) ? minor : null;
 };
-/** The VAT fields of a payment page request. An exempt dealer's document carries no VAT in any currency. */
-export const vatOf = (vat: "exempt" | "included", currency: string): { item: { vat_type?: 0 | 2 }; page: { paying_vat?: false } } =>
-  vat === "exempt" ? { item: { vat_type: 2 }, page: { paying_vat: false } } : { item: currency === "ILS" ? { vat_type: 0 } : {}, page: {} };
+/** The per-item VAT field of a payment page request (generateLink: 0 included, 1 not included, 2 exempt). An exempt
+ * dealer's items carry no VAT in any currency. The top-level `paying_vat` is not sent: its effect on the request and on
+ * the Invoice+ document is undocumented (Codex review, 2026-12-02); the live run checks the receipt instead. */
+export const vatOf = (vat: "exempt" | "included", currency: string): { vat_type?: 0 | 2 } =>
+  vat === "exempt" ? { vat_type: 2 } : currency === "ILS" ? { vat_type: 0 } : {};
 const sameSecret = (expected: string, received: string) => {
   const a = Buffer.from(expected), b = Buffer.from(received);
   return a.length === b.length && timingSafeEqual(a, b);
@@ -116,8 +118,7 @@ export class PayPlusProvider implements PaymentProvider {
       // Our order id is the reference every callback carries back.
       more_info: req.orderId,
       customer: { customer_name: req.customerEmail, email: req.customerEmail },
-      items: [{ name: req.description.slice(0, 200), quantity: 1, price: amount, ...vatOf(this.options.vat ?? "exempt", currency).item }],
-      ...vatOf(this.options.vat ?? "exempt", currency).page,
+      items: [{ name: req.description.slice(0, 200), quantity: 1, price: amount, ...vatOf(this.options.vat ?? "exempt", currency) }],
       refURL_success: req.successUrl, refURL_failure: failureUrl, refURL_cancel: req.cancelUrl, refURL_callback: this.options.callbackUrl,
       send_failure_callback: false, language_code: "he",
     });
@@ -169,12 +170,17 @@ export class PayPlusProvider implements PaymentProvider {
   async refund(providerPaymentId: string, amountAgorot: number): Promise<{ ok: boolean; providerRefundId?: string }> {
     if (!providerPaymentId || !Number.isSafeInteger(amountAgorot) || amountAgorot <= 0) return { ok: false };
     const { http, answer } = await this.post("Transactions/RefundByTransactionUID", { transaction_uid: providerPaymentId, amount: toMajor(amountAgorot) });
-    const transaction = (answer.data?.transaction ?? {}) as { uid?: unknown; status_code?: unknown };
-    if (answer.results?.status === "success" && transaction.status_code === APPROVED)
+    const transaction = (answer.data?.transaction ?? {}) as { uid?: unknown; status_code?: unknown; amount?: unknown };
+    // ok closes the whole order, so it needs a clean HTTP answer, an approved refund and that refund's own amount equal
+    // to what was asked (Codex, 2026-12-02: an approved-looking 502 or a ₪1 answer to a ₪29.90 refund must not close it).
+    const refunded = toMinor(transaction.amount);
+    if (http >= 200 && http < 300 && answer.results?.status === "success" && transaction.status_code === APPROVED && refunded === amountAgorot)
       return { ok: true, ...(typeof transaction.uid === "string" ? { providerRefundId: transaction.uid } : {}) };
     // A definite answer from PayPlus that it did not refund: nothing moved.
     if (http < 500 && answer.results?.status === "error") return { ok: false };
-    // Anything else (5xx, an unexpected shape, a success without an approved refund): the outcome is unknown.
-    throw new PayPlusUnknownOutcome("Transactions/RefundByTransactionUID", `HTTP ${http} / ${String(answer.results?.status)} / ${String(transaction.status_code)}`);
+    // Anything else (5xx, an unexpected shape, an approval without the full amount): unknown, and a person checks the
+    // PayPlus dashboard. The manual refund stays in review and nothing is sent again.
+    throw new PayPlusUnknownOutcome("Transactions/RefundByTransactionUID",
+      `HTTP ${http} / ${String(answer.results?.status)} / ${String(transaction.status_code)} / refunded ${String(refunded)} of ${amountAgorot}`);
   }
 }

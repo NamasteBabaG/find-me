@@ -124,9 +124,8 @@ describe("production prelaunch purchasing", () => {
   });
 });
 
-describe("the engine launch (engine-launch/v1)", () => {
-  /** QA's qualified engine on a real shop, with synthetic credentials and a synthetic database. */
-  const launch = {
+/** QA's qualified engine on a real shop, with synthetic credentials and a synthetic database. */
+const launch = {
     APP_ENV: "production", ENGINE_RELEASE: "launch-v1",
     LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3",
     LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_PAINTER: "sunburst-v1", LOCAL_PATCH_QUALITY_CHANNEL: "sync",
@@ -138,6 +137,7 @@ describe("the engine launch (engine-launch/v1)", () => {
     GENERATION_DAILY_CENTS: "2000", ADMIN_EMAILS: "ops@example.invalid",
   };
 
+describe("the engine launch (engine-launch/v1)", () => {
   it.each(["qa", "development"])("is refused on %s, where it would mean nothing", async appEnv => {
     const read = await envWith({ APP_ENV: appEnv, GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock", ENGINE_RELEASE: "launch-v1" });
     expect(read).toThrow(/ENGINE_RELEASE=launch-v1 is for production only/);
@@ -214,8 +214,8 @@ describe("the real-card qualification run (PURCHASING_ENABLED=testers, Guy 2026-
   const live = { PAYMENT_PROVIDER: "payplus", PAYPLUS_API_KEY: "synthetic-key", PAYPLUS_SECRET_KEY: "synthetic-secret",
     PAYPLUS_PAYMENT_PAGE_UID: "synthetic-page", PAYPLUS_ENVIRONMENT: "live" };
 
-  it("opens production on the live terminal to the named buyers only", async () => {
-    const read = await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...live, PURCHASING_ENABLED: "testers", PURCHASE_TESTER_EMAILS: " Buyer@Example.invalid , second@example.invalid" });
+  it("opens production on the live terminal and the qualified engine to the named buyers only", async () => {
+    const read = await envWith({ ...launch, ...live, PURCHASING_ENABLED: "testers", PURCHASE_TESTER_EMAILS: " Buyer@Example.invalid , second@example.invalid" });
     expect(read).not.toThrow();
     const { purchasingEnabled, purchaseAllowedFor, purchaseLimitedToTesters } = await import("../purchasing");
     expect(purchasingEnabled()).toBe(true); expect(purchaseLimitedToTesters()).toBe(true);
@@ -226,8 +226,28 @@ describe("the real-card qualification run (PURCHASING_ENABLED=testers, Guy 2026-
   });
 
   it("refuses a run with nobody named", async () => {
-    expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...live, PURCHASING_ENABLED: "testers", PURCHASE_TESTER_EMAILS: " , " }))
+    expect(await envWith({ ...launch, ...live, PURCHASING_ENABLED: "testers", PURCHASE_TESTER_EMAILS: " , " }))
       .toThrow(/PURCHASE_TESTER_EMAILS/);
+  });
+
+  it("refuses a run that could charge without painting: no qualified engine, or generation paused", async () => {
+    expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...live, PURCHASING_ENABLED: "testers", PURCHASE_TESTER_EMAILS: "buyer@example.invalid" }))
+      .toThrow(/PURCHASING_ENABLED=testers requires ENGINE_RELEASE=launch-v1/);
+    expect(await envWith({ ...launch, ...live, GENERATION_ENABLED: "off", PURCHASING_ENABLED: "testers", PURCHASE_TESTER_EMAILS: "buyer@example.invalid" }))
+      .toThrow(/GENERATION_ENABLED=on/);
+  });
+
+  it("lets the run be switched off while paid orders are still painted, refunded and called back", async () => {
+    // Codex review, 2026-12-02: off must stop new sales without failing readiness for the payments already taken.
+    expect(await envWith({ ...launch, ...live, PURCHASING_ENABLED: "off" })).not.toThrow();
+    // A public shop stays refused until the gaps are closed.
+    expect(await envWith({ ...launch, ...live, PURCHASING_ENABLED: "on" })).toThrow(/not qualified/);
+  });
+
+  it.each(["qa", "development"])("refuses the live terminal on %s, where PURCHASING_ENABLED gates nothing", async appEnv => {
+    for (const purchasing of ["off", "testers", "on"])
+      expect(await envWith({ APP_ENV: appEnv, GENERATION_PROVIDER: "mock", ...live, PURCHASING_ENABLED: purchasing, PURCHASE_TESTER_EMAILS: "buyer@example.invalid" }))
+        .toThrow(/PAYPLUS_ENVIRONMENT=live is for production only/);
   });
 
   it("refuses it on the mock or a sandbox: the run is for real money", async () => {

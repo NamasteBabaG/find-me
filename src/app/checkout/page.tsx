@@ -55,10 +55,18 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   const ck = t.create.checkout;
   const currency = await getCurrency();
   const continuation = !!user && user.id === draft.ownerId && await childHasPaidWorld(c.db, { ownerId: user.id, familyChildId: draft.familyChildId, excludeGameId: draft.id });
-  // The prices in force now: the same table the order is charged from (order.service.ts).
+  // The address the parent typed last time, not the account they happen to be
+  // signed in with: a grandparent buying a gift while logged in as themselves
+  // came back from a declined card to find their own email in the box.
+  const lastOrder = await c.db.order.findFirst({ where: { gameId: draft.id }, orderBy: { createdAt: "desc" }, include: { user: { select: { email: true } } } });
+  // An open payment page keeps the quote it was opened with, and checkout returns the buyer to it
+  // (world-purchase-checkout.service.ts): show that amount, not today's price.
+  const savedQuote = lastOrder?.checkoutUrl && lastOrder.currency === currency && outstandingCheckout(lastOrder) ? lastOrder.amountAgorot : null;
+  // Otherwise the prices in force now: the same table the order is charged from (order.service.ts).
   const prices = currentPrices();
-  const price = formatMoney(priceFor(summary.pkg.tier, currency, continuation, prices.table), currency, locale);
+  const price = formatMoney(savedQuote ?? priceFor(summary.pkg.tier, currency, continuation, prices.table), currency, locale);
   const listPrice = formatMoney(priceFor(summary.pkg.tier, currency, continuation), currency, locale);
+  const showLaunch = prices.launch && savedQuote === null;
   const name = summary.child?.displayName ?? "";
   const shape = gameShape(summary.game.scenes);
   const worlds = worldsOwned(summary.game.scenes.map(s => s.sceneSlug));
@@ -66,10 +74,6 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   const facts = [summary.child?.ageYears != null ? tf(ck.childAge, { age: summary.child.ageYears }) : null,
     // The parent sees the path they chose before paying; a game from before the cards says nothing new.
     draft.searchLevel ? t.create.level[level].name : null].filter(Boolean).join(" · ");
-  // The address the parent typed last time, not the account they happen to be
-  // signed in with: a grandparent buying a gift while logged in as themselves
-  // came back from a declined card to find their own email in the box.
-  const lastOrder = await c.db.order.findFirst({ where: { gameId: draft.id }, orderBy: { createdAt: "desc" }, include: { user: { select: { email: true } } } });
   const defaultEmail = lastOrder?.user.email ?? user?.email ?? "";
   const outcome = params.declined === "1" ? "declined" : params.cancelled === "1" ? "cancelled" : null;
 
@@ -107,7 +111,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
           <div className="summary__total">
             <span>{ck.total}</span>
             <span className="summary__price">
-              {prices.launch ? <span className="price-launch"><span className="price-launch__badge">{t.home.pricing.launchBadge}</span><s>{listPrice}</s></span> : null}
+              {showLaunch ? <span className="price-launch"><span className="price-launch__badge">{t.home.pricing.launchBadge}</span><s>{listPrice}</s></span> : null}
               <strong>{price}</strong><small>{ck.finalPrice}</small>
             </span>
           </div>

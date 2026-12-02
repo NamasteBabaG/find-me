@@ -49,7 +49,9 @@ describe("PayPlus adapter", () => {
     for (const currency of ["ils", "usd"]) {
       const { payplus, calls } = provider(() => linkAnswer);
       await payplus.createCheckout({ ...checkout, currency });
-      expect(calls[0]!.body).toMatchObject({ paying_vat: false, items: [{ quantity: 1, price: 29.9, vat_type: 2 }] });
+      expect(calls[0]!.body).toMatchObject({ items: [{ quantity: 1, price: 29.9, vat_type: 2 }] });
+      // Undocumented in effect: not sent until PayPlus confirms it (Codex review, 2026-12-02).
+      expect(calls[0]!.body).not.toHaveProperty("paying_vat");
     }
   });
 
@@ -142,6 +144,17 @@ describe("PayPlus adapter", () => {
     const none = provider(() => { throw new Error("no call expected"); });
     expect(await none.payplus.refund("", 2990)).toEqual({ ok: false }); expect(await none.payplus.refund("trx-1", 0)).toEqual({ ok: false });
     expect(none.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("never closes an order on an approval that is not a clean, full refund (Codex review, 2026-12-02)", async () => {
+    const approved = (amount: unknown) => ({ results: { status: "success", code: 0 }, data: { transaction: { uid: "trx-refund-1", status_code: "000", amount } } });
+    // An approved-looking body on a gateway error.
+    await expect(provider(() => approved(29.9), 502).payplus.refund("trx-1", 2990)).rejects.toBeInstanceOf(PayPlusUnknownOutcome);
+    // An approval for less, for more, or without saying how much.
+    for (const amount of [1, 39.9, undefined, "", "abc"])
+      await expect(provider(() => approved(amount)).payplus.refund("trx-1", 2990)).rejects.toBeInstanceOf(PayPlusUnknownOutcome);
+    // The amount may come back as a string.
+    expect(await provider(() => approved("29.90")).payplus.refund("trx-1", 2990)).toEqual({ ok: true, providerRefundId: "trx-refund-1" });
   });
 
   it("converts between agorot and PayPlus's decimal amounts exactly", () => {

@@ -280,6 +280,15 @@ export function env(): Env {
   if (settings.PURCHASING_ENABLED === "testers" && !settings.PURCHASE_TESTER_EMAILS.split(",").some(s => s.trim())) {
     throw new Error("PURCHASING_ENABLED=testers requires PURCHASE_TESTER_EMAILS: with nobody named, the shop would be closed to everyone while charging for real.");
   }
+  // Real money only where the shop's gates are (Codex review, 2026-12-02): on QA or a laptop, PURCHASING_ENABLED does
+  // not gate checkout, so a live terminal there would take real payments from anyone with access.
+  if (settings.PAYMENT_PROVIDER === "payplus" && settings.PAYPLUS_ENVIRONMENT === "live" && appEnv !== "production") {
+    throw new Error(`PAYPLUS_ENVIRONMENT=live is for production only (APP_ENV=${appEnv}): use the sandbox here.`);
+  }
+  // A named buyer's real charge must be painted and delivered: the run needs the qualified engine, not a paused one.
+  if (appEnv === "production" && settings.PURCHASING_ENABLED === "testers" && !launched) {
+    throw new Error(`PURCHASING_ENABLED=testers requires ENGINE_RELEASE=${ENGINE_LAUNCH_RELEASE}: a real charge must be painted by the qualified engine and delivered.`);
+  }
   if (appEnv === "production" && settings.GENERATION_PROVIDER !== "mock" && !realProvider) {
     throw new Error(
       `GENERATION_PROVIDER is "${settings.GENERATION_PROVIDER}" while PAYMENT_PROVIDER is "${settings.PAYMENT_PROVIDER}" without a live environment: every game would cost real money and collect none. Set GENERATION_PROVIDER=mock or, for staging, APP_ENV=qa.`,

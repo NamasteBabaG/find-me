@@ -46,6 +46,16 @@ describe("PayPlus qualification run on the live terminal (Guy, 2026-12-02)", () 
         .toThrow(/not qualified/);
     }
   });
+  it("is production's alone: a live terminal elsewhere is never a qualification run", () => {
+    expect(paymentReadiness({ appEnv: "qa", provider: "payplus", providerEnvironment: "live", purchasingEnabled: false, qualificationRun: true, realGeneration: false }))
+      .toMatchObject({ mode: "blocked", readyForRequestedUse: false });
+  });
+  it("lets a real terminal with sales closed keep painting, calling back and refunding orders already paid", () => {
+    expect(paymentReadiness({ appEnv: "production", provider: "payplus", providerEnvironment: "live", purchasingEnabled: false, qualificationRun: false, realGeneration: true }))
+      .toMatchObject({ mode: "closed", readyForRequestedUse: true, realPaymentsQualified: false });
+    // Real painting paid by a mock is still refused.
+    expect(() => assertPaymentActivationQualified({ appEnv: "production", provider: "mock", purchasingEnabled: false, realGeneration: true })).toThrow(/mock-payments-in-production/);
+  });
   it("is not a way round the gaps for a public shop", () => {
     expect(paymentReadiness({ appEnv: "production", provider: "payplus", providerEnvironment: "live", purchasingEnabled: true, qualificationRun: true, realGeneration: true }))
       .toMatchObject({ mode: "blocked", readyForRequestedUse: false });

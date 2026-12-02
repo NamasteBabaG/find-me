@@ -352,7 +352,7 @@ describe("server-owned same-child world continuation", () => {
     expect(replacement.id).not.toBe(order.id); expect(f.checkout).toHaveBeenCalledTimes(2);
   });
 
-  it("a declined saved session cannot resume at a changed price or mutate its original quote", async () => {
+  it("a declined saved session resumes at its own saved quote after the price changes, and never mutates it", async () => {
     const f = await fixture(false), { result, checkoutInput } = await prepared(f);
     expect(await startCheckout(f.c, checkoutInput)).toMatchObject({ ok: true });
     const order = await db.order.findFirstOrThrow({ where: { gameId: result.gameId } });
@@ -361,9 +361,21 @@ describe("server-owned same-child world continuation", () => {
     const before = await db.order.findUniqueOrThrow({ where: { id: order.id } });
     await recordPriorPaidWorld(f);
     startLaunchPrice();
-    expect(await startCheckout(f.c, checkoutInput)).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });
+    // Codex review, 2026-12-02: the page holds the quote it was opened with; refusing would strand the attempt.
+    expect(await startCheckout(f.c, checkoutInput)).toMatchObject({ ok: true, checkoutUrl: before.checkoutUrl });
     expect(f.checkout).toHaveBeenCalledTimes(1); expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toEqual(before);
     expect(await db.order.count({ where: { gameId: result.gameId } })).toBe(1);
+  });
+
+  it("an open page keeps its quote when the launch price starts or ends: the buyer returns to the same page", async () => {
+    const f = await fixture(false), { result, checkoutInput } = await prepared(f);
+    const first = await startCheckout(f.c, checkoutInput);
+    expect(first).toMatchObject({ ok: true });
+    const before = await db.order.findFirstOrThrow({ where: { gameId: result.gameId } });
+    startLaunchPrice();
+    expect(await startCheckout(f.c, checkoutInput)).toMatchObject({ ok: true, checkoutUrl: before.checkoutUrl });
+    expect(f.checkout).toHaveBeenCalledTimes(1);
+    expect(await db.order.findUniqueOrThrow({ where: { id: before.id } })).toMatchObject({ amountAgorot: before.amountAgorot, currency: before.currency });
   });
 
   it("a verified payment that wins during a closure remains paid and never unlocks a replacement session", async () => {

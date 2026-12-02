@@ -26,14 +26,18 @@ const gapsOf = (provider: PaymentReadinessInput["provider"]): readonly string[] 
   provider === "payplus" ? PAYPLUS_QUALIFICATION_GAPS : ["real-payment-provider-required"];
 
 export function paymentReadiness(input: PaymentReadinessInput) {
-  const active = input.purchasingEnabled || !!input.qualificationRun || input.realGeneration;
   const sandbox = input.provider !== "mock" && input.providerEnvironment === "sandbox";
+  const realTerminal = input.provider !== "mock" && !sandbox;
+  // Sales make a payment provider active. Real generation does too, except on a real terminal with sales closed: then it
+  // only paints orders that were already paid, and their callbacks and refunds must keep working (Codex review,
+  // 2026-12-02: turning a run off must not take settlement down with it).
+  const active = input.purchasingEnabled || !!input.qualificationRun || (input.realGeneration && !realTerminal);
   const simulated = (input.provider === "mock" || sandbox) && input.appEnv !== "production";
   const gaps = gapsOf(input.provider);
   // A real provider whose every gap is closed is qualified; until then it stays blocked for real money.
-  const qualified = input.provider !== "mock" && !sandbox && gaps.length === 0;
-  // The run that closes the gaps: a real provider, open to named buyers only, never alongside a public shop.
-  const qualifying = !!input.qualificationRun && !input.purchasingEnabled && input.provider !== "mock" && !sandbox;
+  const qualified = realTerminal && gaps.length === 0;
+  // The run that closes the gaps: production's real terminal, open to named buyers only, never beside a public shop.
+  const qualifying = !!input.qualificationRun && !input.purchasingEnabled && realTerminal && input.appEnv === "production";
   const mode = !active ? "closed" : simulated ? "simulation" : qualified ? "live" : qualifying ? "qualification" : "blocked";
   const blockers = mode !== "blocked" ? [] : input.provider === "mock" ? ["mock-payments-in-production"]
     : sandbox ? ["sandbox-payments-in-production"] : [...gaps];
