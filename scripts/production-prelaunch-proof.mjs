@@ -142,6 +142,8 @@ export function productionPrelaunchDeployArgs(commit, preflightSha256, { profile
     "--meta", `releaseCommit=${commit}`, "--meta", `prelaunchGuard=${versionFor(profile)}`, "--meta", `preflightSha256=${preflightSha256}`];
   // Provider credentials and tester addresses stay in Vercel's production environment.
   for (const [key, value] of Object.entries({ ...settings, APP_COMMIT: commit })) {
+    // Empty values in the qualification evidence represent settings that must stay unset.
+    if (isQualification(profile) && value === "") continue;
     args.push("--env", `${key}=${value}`, "--build-env", `${key}=${value}`);
   }
   return args;

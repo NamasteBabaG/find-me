@@ -233,6 +233,10 @@ describe("named-buyer PayPlus production qualification", () => {
     expect(deployment).toHaveLength(1);
     expect(deployment[0]!.args.slice(0, 5)).toEqual(["deploy", "--prod", "--skip-domain", "--yes", "--no-wait"]);
     for (const [key, value] of Object.entries({ ...qualificationEnvironment, APP_COMMIT: commit })) {
+      if (value === "") {
+        expect(deployment[0]!.args.some(arg => arg.startsWith(`${key}=`))).toBe(false);
+        continue;
+      }
       for (const flag of ["--env", "--build-env"]) expect(deployment[0]!.args.some((arg, index) => arg === flag && deployment[0]!.args[index + 1] === `${key}=${value}`)).toBe(true);
     }
     expect(JSON.stringify(deployment)).not.toMatch(/(?:PURCHASE_TESTER_EMAILS|PAYPLUS_SECRET_KEY|PAYPLUS_PAYMENT_PAGE_UID|ADMIN_EMAILS)=/);
@@ -242,6 +246,7 @@ describe("named-buyer PayPlus production qualification", () => {
   it.each([
     ["PURCHASING_ENABLED", "on"], ["PAYPLUS_ENVIRONMENT", "sandbox"], ["PAYPLUS_VAT", "included"], ["ENGINE_RELEASE", "off"],
     ["LOCAL_PATCH_PAINTER", "by-version"], ["LOCAL_PATCH_PLAYER_REVIEW", "off"], ["KINGDOM_GENERATION_RELEASE", "v6"], ["QA_WIZARD_MOCK", "on"],
+    ["KINGDOM_QA_FOUR_DOLLAR_GAME_ID", `game_${"1".repeat(20)}`],
     ["GENERATION_DAILY_CENTS", "0"], ["GENERATION_DAILY_CENTS", "6&whoami"], ["APP_URL", "https://qa.findmeworlds.com"],
   ])("refuses %s=%s before staging", (key, value) => {
     const proof = qualificationFixture();
