@@ -18,11 +18,10 @@ const qualificationEnvironment: Record<string, string> = {
   PAYPLUS_ENVIRONMENT: "live", PAYPLUS_VAT: "exempt", ENGINE_RELEASE: "launch-v1", GENERATION_ENABLED: "on",
   GENERATION_PROVIDER: "openai", GENERATION_MODEL: "gpt-image-2", GENERATION_QUALITY: "medium", SEARCH_LEVEL_CHOICE: "on",
   EMAIL_PROVIDER: "resend", LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3",
-  LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_PAINTER: "sunburst-v1", LOCAL_PATCH_QUALITY_CHANNEL: "sync", KINGDOM_GENERATION_RELEASE: "v8",
+  LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_PAINTER: "sunburst-v1", LOCAL_PATCH_QUALITY_CHANNEL: "sync", LOCAL_PATCH_PLAYER_REVIEW: "on", KINGDOM_GENERATION_RELEASE: "v8",
   KINGDOM_QA_FOUR_DOLLAR_GAME_ID: "", QA_WIZARD_MOCK: "off", GENERATION_DAILY_CENTS: "600",
 };
 delete qualificationEnvironment.ADMIN_EMAILS;
-delete qualificationEnvironment.LOCAL_PATCH_PLAYER_REVIEW;
 function fixture() {
   return { version: "findme-production-prelaunch/v1", observedAt, releaseCommit: commit,
     project: { id: "prj_b2zHHVVG9B6ypJUsmXXUg3Uf62jG", teamId: "team_2bLUDGyHayGB1UHIvcCBgyWh", name: "find-me-production", paused: false,
@@ -78,7 +77,7 @@ function evaluate(operation: "proof" | "run" | "args", options: Record<string, u
       if(url.endsWith('/api/health'))return Response.json({ok:true,db:{ok:true},appEnv:'production',
         engine:{release:'launch-v1',launched:true},providers:{payment:input.healthProvider??'payplus',generation:'openai',generationEnabled:true,storage:'db',email:'resend'},
         paymentQualification:{environment:input.healthEnvironment??'live',purchasing:input.healthPurchasing??'testers',testersConfigured:input.healthTesters??true,vat:'exempt',
-          callbackOrigin:input.callbackOrigin??'https://findmeworlds.com'}},
+          callbackOrigin:input.callbackOrigin??'https://findmeworlds.com',playerReview:input.playerReview??'on'}},
         {status:input.healthStatus??200,headers:{'x-findme-commit':input.healthCommit??input.commit}});
       if (input.webhookTransport) throw Error('synthetic timeout');
       return new Response(input.webhookBody??'rejected: bad signature',{status:input.webhookStatus??400,headers:{'x-findme-commit':input.webhookCommit??input.commit}});
@@ -242,7 +241,7 @@ describe("named-buyer PayPlus production qualification", () => {
 
   it.each([
     ["PURCHASING_ENABLED", "on"], ["PAYPLUS_ENVIRONMENT", "sandbox"], ["PAYPLUS_VAT", "included"], ["ENGINE_RELEASE", "off"],
-    ["LOCAL_PATCH_PAINTER", "by-version"], ["KINGDOM_GENERATION_RELEASE", "v6"], ["QA_WIZARD_MOCK", "on"],
+    ["LOCAL_PATCH_PAINTER", "by-version"], ["LOCAL_PATCH_PLAYER_REVIEW", "off"], ["KINGDOM_GENERATION_RELEASE", "v6"], ["QA_WIZARD_MOCK", "on"],
     ["GENERATION_DAILY_CENTS", "0"], ["GENERATION_DAILY_CENTS", "6&whoami"], ["APP_URL", "https://qa.findmeworlds.com"],
   ])("refuses %s=%s before staging", (key, value) => {
     const proof = qualificationFixture();
@@ -289,7 +288,7 @@ describe("named-buyer PayPlus production qualification", () => {
 
   it.each([
     { healthStatus: 401 }, { healthCommit: commit.slice(0, 7) + "b".repeat(33) }, { healthProvider: "mock" },
-    { healthEnvironment: "sandbox" }, { healthPurchasing: "on" }, { healthTesters: false }, { callbackOrigin: "https://qa.findmeworlds.com" },
+    { healthEnvironment: "sandbox" }, { healthPurchasing: "on" }, { healthTesters: false }, { playerReview: "off" }, { callbackOrigin: "https://qa.findmeworlds.com" },
     { webhookStatus: 302 }, { webhookStatus: 401 }, { webhookCommit: "b".repeat(40) },
     { webhookBody: "Vercel Authentication Required" }, { webhookTransport: true },
   ])("does not mistake a different, protected or unrelated response for webhook reachability (%j)", issue => {

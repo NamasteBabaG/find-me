@@ -83,7 +83,8 @@ export async function GET(req: Request) {
     providers: { storage: e.STORAGE_PROVIDER, generation: e.GENERATION_PROVIDER, payment: e.PAYMENT_PROVIDER, email: e.EMAIL_PROVIDER, generationEnabled: e.GENERATION_ENABLED === "on" },
     ...(e.APP_ENV === "production" && e.PAYMENT_PROVIDER === "payplus" ? {
       paymentQualification: { environment: e.PAYPLUS_ENVIRONMENT, purchasing: e.PURCHASING_ENABLED,
-        testersConfigured: purchaseTesters().length > 0, vat: e.PAYPLUS_VAT, callbackOrigin: new URL(e.APP_URL).origin },
+        testersConfigured: purchaseTesters().length > 0, vat: e.PAYPLUS_VAT, callbackOrigin: new URL(e.APP_URL).origin,
+        playerReview: e.LOCAL_PATCH_PLAYER_REVIEW },
     } : {}),
     patchQuality: e.GENERATION_PATCH_QUALITY ?? e.GENERATION_QUALITY,
     patchRetryQuality: e.GENERATION_PATCH_RETRY_QUALITY ?? null,

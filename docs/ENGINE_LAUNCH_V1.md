@@ -49,7 +49,7 @@ Each item reads `engineEnvironment()` (QA, or a launched production) or passes `
   - the body gap;
   - the read-only bound source-neighbor reader.
 - **Identity-reason recovery:** the worker can reuse the original owned, settled review for a held identity when the world has a verified real order. It rechecks the order in the requeue transaction. The recovery adds no provider call and leaves the ledger intact.
-- **Player review:** follows the deployment's own `LOCAL_PATCH_PLAYER_REVIEW` value.
+- **Player review:** the PayPlus qualification profile pins `LOCAL_PATCH_PLAYER_REVIEW=on` to match QA. The live preflight verifies the effective value.
 - **Status route:** hold and recovery signals for a launched world. `qaCost` stays QA-only, so a parent never sees the world's dollars.
 - **Health:** shows `engine: { release, launched }`. The engine details stay on QA's gated health only.
 
@@ -91,4 +91,3 @@ Already open without any change (no env gate): ordinary self-repair (`local-patc
 
 - The production daily spend ceiling, `GENERATION_DAILY_CENTS`. It is required before launch.
 - Kingdom v7 or v8 in production. QA runs v8 today; both apply the same $4/$5/$6 rule.
-- `LOCAL_PATCH_PLAYER_REVIEW` in production. Copy QA's value.

@@ -210,6 +210,47 @@ Its anonymous JSON POST uses the PayPlus user agent and receives the application
 The call uses no cookies, credentials, redirects, or protection bypass. The supervised purchase records evidence of
 the actual signed charge, receipt, game delivery, refund, and credit document.
 
+### Step 3: who sets what, and when (2026-12-02)
+
+Everything below goes on the dedicated `find-me-production` project. **Nothing goes on `find-me`**, the project that
+serves findmeworlds.com today. It runs 6ee647e, which knows only `PAYMENT_PROVIDER=mock|payme` and
+`PURCHASING_ENABLED=on|off`, so any later redeploy of it would fail to boot. Settings on `find-me-production` change
+nothing public until the release lane moves the domain.
+
+**Guy enters these** (secrets and the tester list). Only their names are ever checked:
+- `PAYPLUS_API_KEY`, `PAYPLUS_SECRET_KEY`, `PAYPLUS_PAYMENT_PAGE_UID` (the existing page with "issue document" on).
+- `PURCHASE_TESTER_EMAILS`.
+- `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `RESEND_API_KEY`.
+- `ADMIN_EMAILS`: the foundation pinned it empty, and the profile needs a real address.
+- Already on the project by name on 2026-12-02: `DATABASE_URL` (the `findme_runtime` credential), `SESSION_SECRET`,
+  `CRON_SECRET`.
+
+**Guy's decisions** (2026-12-02): `KINGDOM_GENERATION_RELEASE=v8` and `GENERATION_DAILY_CENTS=2000`.
+The qualification profile also pins `LOCAL_PATCH_PLAYER_REVIEW=on`, the configured QA value.
+
+**Set at deploy time (non-secret):** run `node scripts/qualification-env.mjs --kingdom v8 --daily-cents 2000`.
+- Without `--apply` it prints the plan. With `--apply` it writes `QUALIFICATION_ENVIRONMENT` plus the two decisions.
+  These are the exact values `--check` requires.
+- The script requires production credential metadata and the absence of any QA-only setting pinned to an empty value.
+- Existing settings must have a single binding in the dedicated project's production environment. New settings get a production-only binding.
+
+**Order:**
+1. Guy enters the secrets.
+2. The release lane waits for exact-commit CI and checks the dedicated production database evidence. It runs
+   `qualification-env.mjs` in dry-run mode before applying the non-secret settings.
+3. The release lane sets Standard Protection with automatic custom-domain assignment off immediately before `--check`.
+   It stages the verified build with `--deploy`, assigns the canonical domain after the deployment is ready, and runs
+   `--verify-live` before the supervised purchase.
+4. The supervised purchase.
+
+The dedicated project reads its own isolated `app` schema. The domain move preserves the data on the legacy project.
+
+**Name on the receipt.** `customer_name` is the buyer's email (`payplus.ts`), and that stays for the run:
+- The app stores no buyer name: `User` holds an email only.
+- A child's name never goes to PayPlus.
+- Gap 4 records what the Invoice+ receipt shows. If PayPlus's page collects a name for the document, dropping
+  `customer_name` is the follow-up.
+
 ## Missing charge callback during the supervised run
 
 Open the pending order in admin and choose **Check charge in PayPlus**. The application queries the saved order ID

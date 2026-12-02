@@ -19,7 +19,7 @@ private input pictures exist. scripts/ is never imported by production src/.
 | Marketing | refresh-hero-found.ts, prepare-transformation-preview.ts, build-demo-assets.ts | Public demo assets, explicit apply where supported; never customer images |
 | Ready mail pictures | email-heroes.ts | Cuts public/email/*.jpg (1040x520) from the child-free board art listed in src/services/email/ready-hero.ts; no photo, provider or database |
 | Paid local-patch pilot/recovery | local-patch-style-pilot.ts, resume-local-patch-repairs.ts | Real spend/writes when enabled; explicit scope and budget required |
-| Environment/deployment | qa-secrets.mjs, qa-env-preflight.mjs | Preflight inspects; secrets script changes real settings |
+| Environment/deployment | qa-secrets.mjs, qa-env-preflight.mjs, qualification-env.mjs | Preflight inspects; secrets script changes real settings; qualification-env.mjs is a dry run unless `--apply`, then writes only the non-secret PayPlus qualification profile to find-me-production |
 | Historical authoring | fixed-*, board-conditioned-*, author-*, slot-patch.ts, prepare-boards.ts, rejudge.ts, character.ts | Different generations of contracts; may call providers or rewrite assets |
 
 The HTTP creation path is in src/services/generation/pipeline.ts and queue.ts,

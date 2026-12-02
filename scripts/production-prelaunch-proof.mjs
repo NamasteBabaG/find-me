@@ -21,7 +21,7 @@ export const QUALIFICATION_ENVIRONMENT = Object.freeze({
   ENGINE_RELEASE: "launch-v1", GENERATION_ENABLED: "on", GENERATION_PROVIDER: "openai",
   GENERATION_MODEL: "gpt-image-2", GENERATION_QUALITY: "medium", SEARCH_LEVEL_CHOICE: "on",
   LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3",
-  LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_PAINTER: "sunburst-v1", LOCAL_PATCH_QUALITY_CHANNEL: "sync",
+  LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_PAINTER: "sunburst-v1", LOCAL_PATCH_QUALITY_CHANNEL: "sync", LOCAL_PATCH_PLAYER_REVIEW: "on",
   KINGDOM_QA_FOUR_DOLLAR_GAME_ID: "", EMAIL_PROVIDER: "resend", STORAGE_PROVIDER: "db", ANALYTICS_PROVIDER: "none",
   QA_WIZARD_MOCK: "off", QA_AUTO_APPROVE: "false", QA_DELIVER_WITH_PROBLEMS: "false", QA_BOARD_CONDITIONED_WIZARD: "false",
 });
@@ -166,7 +166,7 @@ export async function verifyPayPlusQualificationIngress(commit, request = fetch)
     || status.providers.storage !== "db" || status.providers.email !== "resend"
     || status.paymentQualification?.environment !== "live" || status.paymentQualification.purchasing !== "testers"
     || status.paymentQualification.testersConfigured !== true || status.paymentQualification.vat !== "exempt"
-    || status.paymentQualification.callbackOrigin !== QUALIFICATION_ORIGIN) {
+    || status.paymentQualification.callbackOrigin !== QUALIFICATION_ORIGIN || status.paymentQualification.playerReview !== "on") {
     deny("public health does not confirm the qualified PayPlus configuration");
   }
   const webhook = await probe("/api/webhooks/payment", { method: "POST", body: "{}",
