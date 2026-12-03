@@ -45,6 +45,9 @@ export async function GET(req: Request) {
   if (denied) return denied;
   const started = Date.now();
   const e = env();
+  const qa = e.APP_ENV === "qa";
+  const launched = engineLaunched();
+  const engineActive = qa || launched;
   const commit = process.env.APP_COMMIT ?? process.env.VERCEL_GIT_COMMIT_SHA ?? "local";
   const db = await checkDb();
   const dualConfigured = Boolean(e.OPENAI_API_KEY?.trim() && e.ANTHROPIC_API_KEY?.trim());
@@ -58,12 +61,13 @@ export async function GET(req: Request) {
   const batchConfigured = !batchRequested || (e.GENERATION_PROVIDER === "openai" && !!e.ANTHROPIC_API_KEY?.trim());
   // local-patch-lean/v1 outside its qualified configuration refuses every new draft; without Sol's background transport
   // a lean world cannot enroll or be judged.
-  const leanRequested = e.APP_ENV === "qa" && e.LOCAL_PATCH_LEAN === "lean-v1";
-  const sunburstRequested = e.APP_ENV === "qa" && e.LOCAL_PATCH_PAINTER === "sunburst-v1";
-  const sunburstConfigured = !sunburstRequested || sunburstPainterConfigured({ appEnv: e.APP_ENV,
+  const leanRequested = engineActive && e.LOCAL_PATCH_LEAN === "lean-v1";
+  const sunburstRequested = engineActive && e.LOCAL_PATCH_PAINTER === "sunburst-v1";
+  const painterRelease = qa || sunburstRequested ? e.LOCAL_PATCH_PAINTER ?? "by-version" : "by-version";
+  const sunburstConfigured = !sunburstRequested || sunburstPainterConfigured({ appEnv: e.APP_ENV, launch: launched,
     promptRelease: e.LOCAL_PATCH_PROMPT_RELEASE, reviewRelease: e.LOCAL_PATCH_VISUAL_REVIEW === "dual-high-v3" ? DUAL_VISUAL_REVIEW_V3 : undefined,
     leanRelease: leanRequested ? "local-patch-lean/v1" : undefined });
-  const leanQualified = !leanRequested || leanReleaseQualified({ appEnv: e.APP_ENV, promptRelease: e.LOCAL_PATCH_PROMPT_RELEASE,
+  const leanQualified = !leanRequested || leanReleaseQualified({ appEnv: e.APP_ENV, launch: launched, promptRelease: e.LOCAL_PATCH_PROMPT_RELEASE,
     reviewRelease: e.LOCAL_PATCH_VISUAL_REVIEW === "dual-high-v3" ? DUAL_VISUAL_REVIEW_V3 : undefined });
   const detectivesNewPolicy = e.STORAGE_PROVIDER === "db" && detectivesOperationalQualified({appEnv:e.APP_ENV,promptRelease:e.LOCAL_PATCH_PROMPT_RELEASE,identitySource:e.LOCAL_PATCH_IDENTITY_SOURCE,reviewRelease:e.LOCAL_PATCH_VISUAL_REVIEW==="dual-high-v3"?DUAL_VISUAL_REVIEW_V3:undefined,leanRelease:leanRequested?"local-patch-lean/v1":undefined});
   const windowsRequested=e.DETECTIVES_WINDOW_RELEASE==='v1',windowsEnabled=windowsRequested&&detectivesNewPolicy;
@@ -76,9 +80,8 @@ export async function GET(req: Request) {
     db,
     host: await hostCheck(),
     appEnv: e.APP_ENV,
-    // engine-launch/v1: whether this production paints paid worlds. A launch with any gap does not boot at all
-    // (env.ts), so "launched" here means qualified. The engine's details stay on QA's gated health only.
-    engine: { release: e.ENGINE_RELEASE, launched: engineLaunched() },
+    // env.ts validates the engine settings before a production launch can boot.
+    engine: { release: e.ENGINE_RELEASE, launched },
     ...(e.QA_WIZARD_MOCK === "on" ? { wizard: { mode: "mock", providerCharges: false } } : {}),
     providers: { storage: e.STORAGE_PROVIDER, generation: e.GENERATION_PROVIDER, payment: e.PAYMENT_PROVIDER, email: e.EMAIL_PROVIDER, generationEnabled: e.GENERATION_ENABLED === "on" },
     ...(e.APP_ENV === "production" && e.PAYMENT_PROVIDER === "payplus" ? {
@@ -101,13 +104,13 @@ export async function GET(req: Request) {
     // Which wording NEW hides and identities receive; stored ones keep their own.
     promptRelease: e.LOCAL_PATCH_PROMPT_RELEASE,
     // The painting quality NEW local-patch drafts are pinned to; existing games keep their own.
-    painter: { newGames: e.APP_ENV === "qa" ? e.LOCAL_PATCH_PAINTER ?? "by-version" : "by-version", qualified: !painterUnqualified && sunburstConfigured,
-      ...(sunburstRequested ? { model: "gpt-image-2.6-sunburst", quality: "high", complexity: "low", realFindMeQualityMeasured: false } : {}) },
+    painter: { newGames: painterRelease, qualified: !painterUnqualified && sunburstConfigured,
+      ...(qa && sunburstRequested ? { model: "gpt-image-2.6-sunburst", quality: "high", complexity: "low", realFindMeQualityMeasured: false } : {}) },
     // Legacy channel configuration; new qualified Detectives use their combined SOL LOW policy; existing games keep their own.
     qualityChannel: { newGames: batchRequested ? "anthropic-batch-v1" : "sync", qualified: batchQualified, configured: batchConfigured },
     // Whether NEW local-patch drafts are pinned lean (local-patch-lean/v1), instead of the painter and channel above.
     lean: { newGames: leanRequested ? "lean-v1" : "off", qualified: leanQualified, configured: leanConfigured,
-      ...(leanRequested ? { worldCapMicroUsd: LEAN_WORLD_CAP_MICRO_USD } : {}) },
+      ...(qa && leanRequested ? { worldCapMicroUsd: LEAN_WORLD_CAP_MICRO_USD } : {}) },
     worldBudget: { newQaPolicy: newQaWorldBudgetEnabled({ appEnv: e.APP_ENV, storageId: e.STORAGE_PROVIDER ?? "",
       promptRelease: e.LOCAL_PATCH_PROMPT_RELEASE, reviewRelease: e.LOCAL_PATCH_VISUAL_REVIEW === "dual-high-v3" ? DUAL_VISUAL_REVIEW_V3 : undefined })
       ? { version: NEW_QA_WORLD_BUDGET_POLICY, capMicroUsd: NEW_QA_WORLD_CAP_MICRO_USD } : null, historicalDefaultCapMicroUsd: 5_000_000 },

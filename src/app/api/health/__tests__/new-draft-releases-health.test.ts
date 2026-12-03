@@ -27,6 +27,19 @@ describe("health reports the painter new drafts are pinned to", () => {
     Object.assign(f.environment, { APP_ENV: "production", LOCAL_PATCH_PAINTER: "low-v1" });
     expect((await health()).body.painter).toEqual({ newGames: "by-version", qualified: true });
   });
+  it("reports lean and Sunburst in launched production with only the public release summary", async () => {
+    Object.assign(f.environment, { APP_ENV: "production", ENGINE_RELEASE: "off", LOCAL_PATCH_PAINTER: "sunburst-v1",
+      LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_QUALITY_CHANNEL: "sync" });
+    expect(await health()).toMatchObject({ status: 200, body: { painter: { newGames: "by-version" }, lean: { newGames: "off" } } });
+
+    Object.assign(f.environment, { ENGINE_RELEASE: "launch-v1" });
+    const { status, body } = await health();
+    expect(status).toBe(200);
+    expect(body.engine).toEqual({ release: "launch-v1", launched: true });
+    expect(body.painter).toEqual({ newGames: "sunburst-v1", qualified: true });
+    expect(body.lean).toEqual({ newGames: "lean-v1", qualified: true, configured: true });
+    expect(body.visualReview.detectivesNewGames).toBeNull();
+  });
 });
 
 describe("health reports how new drafts' Opus quality questions are delivered", () => {
