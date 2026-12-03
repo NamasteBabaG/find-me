@@ -1,5 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
+import assets from '../../../content/demo/passport-v1-assets.json';
+
+const expectedAssets = [...Object.values(assets.photos), ...Object.values(assets.discoveries)];
 
 // Run the real CLI against an in-process synthetic transport. No network,
 // real login, private asset, provider or database is involved.
@@ -36,14 +39,16 @@ describe('public passport asset acceptance CLI', () => {
   it.each(['image/webp', 'IMAGE/WEBP; charset=binary'])('accepts exact WebP media type %s with matching bytes', type => {
     const run = probe({ type });
     expect(run.status, run.stderr).toBe(0);
-    expect(JSON.parse(run.stdout)).toMatchObject({ checked: 9, passed: true });
-    expect(run.stderr).toContain('PROBE_CALLS:{"login":1,"asset":9}');
+    const report = JSON.parse(run.stdout);
+    expect(report).toMatchObject({ checked: expectedAssets.length, passed: true });
+    expect(report.result).toMatchObject(expectedAssets.map(url => ({ url, hashMatches: true })));
+    expect(run.stderr).toContain(`PROBE_CALLS:${JSON.stringify({ login: 1, asset: expectedAssets.length })}`);
     expect(run.stdout).not.toContain('synthetic-session');
     expect(run.stdout).not.toContain('synthetic-test-only');
   });
   it.each(['text/html', 'image/webp-not-really', null])('fails the process as well as the report for media type %s', type => {
     const run = probe({ type });
-    expect(JSON.parse(run.stdout)).toMatchObject({ checked: 9, passed: false });
+    expect(JSON.parse(run.stdout)).toMatchObject({ checked: expectedAssets.length, passed: false });
     expect(run.status).toBe(1);
   });
   it.each([{ status: 307 }, { status: 403 }, { corrupt: true }])('rejects redirects, failed responses or wrong bytes: %j', options => {
