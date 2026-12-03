@@ -101,6 +101,9 @@ export class PayPlusProvider implements PaymentProvider {
     } catch (error) {
       throw new PayPlusUnknownOutcome(endpoint, error instanceof Error && error.name === "TimeoutError" ? "timeout" : "transport");
     }
+    if (endpoint === "PaymentPages/generateLink" && !response.ok) {
+      console.warn("[payplus] checkout link request rejected", { http: response.status });
+    }
     let answer: unknown;
     try { answer = await response.json(); } catch { throw new PayPlusUnknownOutcome(endpoint, `non-JSON answer (HTTP ${response.status})`); }
     if (!answer || typeof answer !== "object" || Array.isArray(answer)) throw new PayPlusUnknownOutcome(endpoint, `unexpected answer (HTTP ${response.status})`);

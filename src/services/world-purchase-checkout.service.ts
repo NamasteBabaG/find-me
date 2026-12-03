@@ -191,6 +191,6 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
   } catch {
     // Retain the same order/key after an unknown provider result; a supported
     // adapter retries it after the lease, never purchases a new session.
-    return flowError("CHECKOUT_IN_PROGRESS", "ממתינים לפתיחת התשלום. אפשר לנסות שוב בעוד רגע.");
+    return flowError("CHECKOUT_LINK_UNAVAILABLE", "דף התשלום לא נפתח. ההזמנה נשמרה.");
   }
 }

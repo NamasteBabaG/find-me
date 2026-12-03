@@ -23,12 +23,14 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
   // asks the server, which answers in the page's language, beside the field it is about.
   const failed = state && !state.ok ? state : null;
   const termsError = failed?.code === "TERMS_REQUIRED" ? errorText(t, failed) : null;
-  const emailError = failed && !termsError ? errorText(t, failed) : null;
+  const emailError = failed?.code === "INVALID_EMAIL" ? errorText(t, failed) : null;
+  const checkoutError = failed && !termsError && !emailError ? errorText(t, failed) : null;
   return (
     <form action={action} noValidate className="fm-card summary__card summary__pay-card">
       {draftGameId ? <input type="hidden" name="draftGameId" value={draftGameId} /> : null}
       {gameId ? <input type="hidden" name="gameId" value={gameId} /> : null}
       {outcome === "declined" ? <Notice kind="warn">{ck.declined}</Notice> : outcome === "cancelled" ? <Notice kind="warn">{ck.cancelled}</Notice> : null}
+      {checkoutError ? <Notice kind="danger">{checkoutError}</Notice> : null}
       <div className="fm-field">
         <label htmlFor="email" className="fm-label">
           {ck.emailLabel}

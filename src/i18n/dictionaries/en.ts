@@ -792,6 +792,7 @@ export const en = {
   },
   errors: {
     CHECKOUT_IN_PROGRESS: "An earlier payment is still open. Finish it or close it before starting another payment.",
+    CHECKOUT_LINK_UNAVAILABLE: "The payment page couldn't open. Your order was saved so you can continue from it.",
     DRAFT_LOCKED: "These game details cannot be edited at this stage. Return to the family area to check its status.",
     DRAFT_NOT_FOUND: "We couldn’t find this game. If you have already paid, check your family area before creating a new game.",
     NAME_TOO_SHORT: "Please enter at least two letters.",

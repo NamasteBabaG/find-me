@@ -178,7 +178,7 @@ describe("checkout adopts only its proven draft's private child photo", () => {
   it("a first-purchase lost provider acknowledgement never opens another order or unlocks photo edits", async () => {
     const f = await fixture(), create = MockPaymentProvider.prototype.createCheckout.bind(f.payment);
     f.pay.mockImplementationOnce(async request => { await create(request); throw Error("accepted response lost"); });
-    expect(await startCheckout(f.c, f.input)).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });
+    expect(await startCheckout(f.c, f.input)).toMatchObject({ ok: false, code: "CHECKOUT_LINK_UNAVAILABLE" });
     const order = await db.order.findFirstOrThrow({ where: { gameId: f.game.id } });
     expect(await attachPhoto(f.c, f.game.id, { buffer: photo, mimeType: "image/png", crop: null })).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });
     expect(await startCheckout(f.c, f.input)).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });

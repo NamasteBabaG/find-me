@@ -127,7 +127,7 @@ describe("server-owned same-child world continuation", () => {
   it("an uncertain provider response retries the identical order key, and only a verified webhook queues the game", async () => {
     const f = await fixture(), { result, checkoutInput } = await prepared(f), create = MockPaymentProvider.prototype.createCheckout.bind(f.payment);
     f.checkout.mockImplementationOnce(async request => { await create(request); throw Error("response lost after PSP accepted"); });
-    expect(await startCheckout(f.c, checkoutInput)).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });
+    expect(await startCheckout(f.c, checkoutInput)).toMatchObject({ ok: false, code: "CHECKOUT_LINK_UNAVAILABLE" });
     const before = await db.order.findFirstOrThrow({ where: { gameId: result.gameId } });
     expect(await startCheckout(f.c, checkoutInput)).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" }); expect(f.checkout).toHaveBeenCalledTimes(1);
     await db.order.update({ where: { id: before.id }, data: { checkoutClaimUntil: new Date(0) } });
@@ -228,7 +228,7 @@ describe("server-owned same-child world continuation", () => {
     const f = await fixture(false), kingdom = await prepared(f), journey = await prepared({ ...f, input: { ...f.input, worldSlug: "journey" } });
     const create = MockPaymentProvider.prototype.createCheckout.bind(f.payment);
     f.checkout.mockImplementationOnce(async request => { await create(request); throw Error("unknown accepted result"); });
-    expect(await startCheckout(f.c, kingdom.checkoutInput)).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });
+    expect(await startCheckout(f.c, kingdom.checkoutInput)).toMatchObject({ ok: false, code: "CHECKOUT_LINK_UNAVAILABLE" });
     const order = await db.order.findFirstOrThrow({ where: { gameId: kingdom.result.gameId } });
     await db.order.update({ where: { id: order.id }, data: { checkoutClaimUntil: new Date(0) } });
     expect(await attachPhoto(f.c, kingdom.result.gameId, { buffer: photo, mimeType: "image/png", crop: null })).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });
