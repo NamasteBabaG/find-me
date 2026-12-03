@@ -7,6 +7,17 @@ import { publicBeachDemo } from "../content/demo/beach-v1";
 import { passportPhotoCrop } from "../src/domain/passport/passport";
 import type { AdventureRect } from "../src/domain/adventure/content";
 
+function widerPhoto(rect: AdventureRect): AdventureRect {
+  const w = Math.min(1, rect.w * 1.5);
+  const h = Math.min(1, rect.h * 1.5);
+  return {
+    x: Math.max(0, Math.min(1 - w, rect.x + (rect.w - w) / 2)),
+    y: Math.max(0, Math.min(1 - h, rect.y + (rect.h - h) / 2)),
+    w,
+    h,
+  };
+}
+
 async function main() {
   const config = publicBeachDemo("en"), board = config.adventure!.boards[0]!, scene = config.scenes[0]!;
   const base = await readFile(path.join(process.cwd(), "public", board.art.base));
@@ -27,10 +38,14 @@ async function main() {
     const patch = await readFile(path.join(process.cwd(), "public", target.sprite.url));
     if (!target.sprite.url.includes(createHash("sha256").update(patch).digest("hex"))) throw new Error("Demo patch changed");
     const composite = await sharp(base).composite([{ input: await sharp(patch).resize(Math.round(binding.rect.w * board.art.width), Math.round(binding.rect.h * board.art.height), { fit: "fill" }).png().toBuffer(), left: Math.round(binding.rect.x * board.art.width), top: Math.round(binding.rect.y * board.art.height) }]).png().toBuffer();
-    photos[target.id] = await crop(composite, passportPhotoCrop(binding.hitRect, board.art), 900);
+    const photoRect = passportPhotoCrop(binding.hitRect, board.art);
+    photos[target.id] = await crop(composite, photoRect, 900);
+    if (target.id === "sandcastle" || target.id === "library") {
+      photos[target.id + "-wide"] = await crop(composite, widerPhoto(photoRect), 900);
+    }
   }
   for (const d of board.discoveries) discoveries[d.id] = await crop(base, d.cardCrop, 192);
   await writeFile(path.join(process.cwd(), "content/demo/passport-v1-assets.json"), JSON.stringify({ source: "approved-public-beach-v1", photos, discoveries }, null, 2) + "\n");
-  console.log("Passport demo: 3 public-example photographs and 6 discovery crops, no generation.");
+  console.log("Passport demo: 5 public-example photographs and 6 discovery crops, no generation.");
 }
 void main();

@@ -10,15 +10,12 @@ import { Icon } from "@/ui/Icon";
 export interface CarouselTile {
   key: string;
   label: string;
-  soon?: boolean;
 }
 
 export interface CarouselWorld {
   slug: string;
   name: string;
   tagline: string;
-  /** Not yet available in the catalogue. */
-  upcoming: boolean;
   /** Already in this visitor's library. */
   owned: boolean;
   available: boolean;

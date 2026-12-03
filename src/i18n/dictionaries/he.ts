@@ -238,6 +238,7 @@ export const he: Dictionary = {
       next: "לעולם הבא",
       owned: "באזור המשפחתי שלכם",
       inTheMaking: "עדיין לא זמין למשחק",
+      moreSoon: "עולמות נוספים בקרוב",
     },
     pricing: {
       title: "כמה רחוק יוצאים להרפתקה?",
@@ -457,6 +458,7 @@ export const he: Dictionary = {
   travelPassport: {
     memory: "המזכרת שלי", keepsakes: "אוצרות מהמקום הזה", collectionCount: "נאספו {n} מתוך {total} תגליות", collectionHint: "לכל תגלית יש סיפור קטן. נוגעים ומגלים עוד.", swipe: "מחליקים לצדדים ומדפדפים",
     demoHeading: "ההרפתקה נשארת איתם", demoLead: "מכל מקום חוזרים עם מזכרת: תמונה, חותמת וכל התגליות שמצאתם. פתחו את דרכון הדוגמה והציצו בפנים.", demoWorld: "הרפתקה קטנה ליד הים", demoFuture: "מקום חדש מחכה לנו",
+    demoPlaces: { sandcastle: "ליד ארמון החול", library: "ספריית החוף", trail: "שביל הטירות", promenade: "דוכני הטיילת" },
     enlarge: "רואים מקרוב", closePicture: "חזרה לעמוד שלי",
     title: "הדרכון שלי", subtitle: "תגליות קטנות. הרפתקאות גדולות.", open: "פותחים את הדרכון שלי", close: "חזרה לכריכה", worlds: "בוחרים עולם", places: "המקומות בעולם הזה",
     previous: "לעמוד הקודם", next: "לעמוד הבא", page: "מקום {n} מתוך {total}", stamped: "הייתי כאן!", progress: "נמצאו {n} מתוך {total} מחבואים",
