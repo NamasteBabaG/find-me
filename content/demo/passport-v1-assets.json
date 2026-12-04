@@ -2,7 +2,9 @@
   "source": "approved-public-beach-v1",
   "photos": {
     "sandcastle": "/demo/passport-v1/86859ca27fe6ec6a88b53fe5cdcdd34359bc3b247e53fb8f5ab8de9f9e076d71.webp",
+    "sandcastle-wide": "/demo/passport-v1/b3906745eb1778d422121b15b762423ba72431744324007095fd5d768c1941de.webp",
     "library": "/demo/passport-v1/77f0373a5c6281335233ccfdac964850d9bfc4660cbeb3697df3ea3672e969b2.webp",
+    "library-wide": "/demo/passport-v1/ac38cd826a0b7f14e4455333de96e404926287179181265d334d0bafa7811ce2.webp",
     "shells": "/demo/passport-v1/c5c453eccf7443e0983dff80456c44b5f709615c71a77561d7bab99e75e12e21.webp"
   },
   "discoveries": {

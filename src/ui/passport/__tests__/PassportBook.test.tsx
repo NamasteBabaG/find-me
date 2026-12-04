@@ -257,9 +257,21 @@ describe("passport book interaction", () => {
     act(() => notify([{ isIntersecting: false }] as IntersectionObserverEntry[], {} as IntersectionObserver));
     expect(sources).toEqual([]);
     act(() => notify([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver));
-    expect(sources).toHaveLength(3);
+    expect(sources).toHaveLength(6);
     expect(sources.every(src => /^\/demo\/passport-v1\/[a-f0-9]{64}\.webp$/.test(src))).toBe(true);
     expect(disconnect).toHaveBeenCalled();
+  });
+  it("shows a cached cover portrait without waiting for another load event", () => {
+    const complete = vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
+    const width = vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(112);
+    try {
+      const view = mount({ mode: "demo", book: demoPassport("en") });
+      const portrait = view.container.querySelector(".travel-passport__avatar .travel-passport__picture");
+      expect(portrait?.getAttribute("data-ready")).toBe("true");
+    } finally {
+      complete.mockRestore();
+      width.mockRestore();
+    }
   });
   it("does not prefetch private owner or capability media", () => {
     const observer = vi.fn(); vi.stubGlobal("IntersectionObserver", observer);

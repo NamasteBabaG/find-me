@@ -15,7 +15,13 @@ function Picture({ src, label, onFailure, onRecovery }: { src: string; label: st
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState(() => passportImageReady(src));
+  const bitmap = useRef<HTMLImageElement>(null);
   const { t } = useI18n();
+  useEffect(() => {
+    const image = bitmap.current;
+    // A cached image may have finished while the server markup was hydrating.
+    if (image?.complete && image.naturalWidth > 0) setReady(true);
+  }, [src, failed, attempt]);
   useEffect(() => {
     if (!failed || attempt >= 2) return;
     // Bounded recovery for an image still being prepared, never clear rewards
@@ -26,7 +32,7 @@ function Picture({ src, label, onFailure, onRecovery }: { src: string; label: st
   // Tiles are not live regions: announce recovery once for the whole reader.
   return failed ? <span className="travel-passport__photo-wait">{t.travelPassport.pictureUnavailable}</span> : <span className="travel-passport__picture" data-ready={ready} aria-busy={!ready}>
     {!ready ? <span className="travel-passport__picture-loading" aria-hidden="true" /> : null}
-    <img src={src} alt={label} onError={() => { setReady(false); setFailed(true); onFailure(); }} onLoad={event => {
+    <img ref={bitmap} src={src} alt={label} onError={() => { setReady(false); setFailed(true); onFailure(); }} onLoad={event => {
       const img = event.currentTarget;
       onRecovery();
       if (img.decode) void img.decode().catch(() => {}).then(() => { if (img.isConnected) setReady(true); });

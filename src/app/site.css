@@ -986,7 +986,7 @@
 .wc__title strong { font-size: var(--fs-500); line-height: var(--lh-500); letter-spacing: -0.01em; }
 .wc__title .fm-small { font-size: var(--fs-200); }
 .wc__count { font-family: var(--font-display); font-size: var(--fs-100); line-height: var(--lh-100); font-weight: 700; color: var(--ink-3); margin-top: var(--space-0-5); font-variant-numeric: tabular-nums; }
-/* Solid, brand yellow and large: these are the only way to reach worlds 2 and 3.
+/* Solid, brand yellow and large: the arrows reach the other world from the top.
    The world's own palette stays inside its tiles — chrome belongs to the product,
    or every world repaints the furniture and there is no design system left.
    They are the product's own button: soft depth and a sun glow on hover, not
@@ -1012,6 +1012,7 @@
 .wc__owned { display: inline-flex; align-items: center; gap: var(--space-0-5); font-family: var(--font-display); font-weight: 700; color: var(--leaf-deep); }
 .wc__state { font-family: var(--font-display); font-weight: 600; color: var(--sea-deep); }
 .wc__dots { display: flex; justify-content: center; gap: 0; }
+.wc__more { margin: 0; text-align: center; color: var(--ink-2); }
 .wc__dot {
   inline-size: var(--touch-min); block-size: var(--touch-min); padding: 0; border: 0; cursor: pointer;
   display: grid; place-items: center; background: transparent; border-radius: var(--radius-pill); }

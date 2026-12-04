@@ -11,7 +11,7 @@ beforeEach(() => vi.stubGlobal("React", React));
 afterEach(() => vi.unstubAllGlobals());
 describe("the worlds carousel", () => {
   it("teases every place with its own symbol, without sending paintings or discovery clues", () => {
-    for (const world of carouselWorlds("en").filter((w) => !w.upcoming)) {
+    for (const world of carouselWorlds("en")) {
       expect(world.tiles).toHaveLength(9);
       for (const tile of world.tiles) {
         expect(tile.label).toBeTruthy();
@@ -41,13 +41,10 @@ describe("the worlds carousel", () => {
   });
 
   it("keeps ownership independent of current purchase availability", () => {
-    const worlds = carouselWorlds("en");
-    const second = worlds[1];
-    if (!second || second.upcoming) return; // only meaningful once a second world ships
-    const owned = carouselWorlds("en", [second.slug])[1]!;
+    const owned = carouselWorlds("en", ["kingdom"]).find(world => world.slug === "kingdom")!;
     expect(owned.owned).toBe(true);
     expect(owned.available).toBe(false);
-    expect(carouselWorlds("en", [second.slug])[0]!.owned).toBe(false);
+    expect(carouselWorlds("en", ["kingdom"])[0]!.owned).toBe(false);
   });
 
   it("keeps purchase availability independent of the destination illustrations", () => {
@@ -55,7 +52,6 @@ describe("the worlds carousel", () => {
       const worlds = carouselWorlds(locale, [], { available: ["journey"] });
       expect(worlds.filter(w => w.available).map(w => w.slug)).toEqual(["journey"]);
       expect(worlds.find(w => w.slug === "kingdom")).toMatchObject({ available: false });
-      expect(worlds.find(w => w.slug === "timetravel")).toMatchObject({ available: false });
     }
   });
 
@@ -67,16 +63,10 @@ describe("the worlds carousel", () => {
     expect(presentationMatchesScene("newyork", { ...preview, base: "/other.webp" })).toBe(false);
   });
 
-  it("keeps the worlds still being painted apart from the ones on sale", () => {
-    const worlds = carouselWorlds("en");
-    const upcoming = worlds.filter((w) => w.upcoming);
-    for (const world of upcoming) {
-      expect(world.owned).toBe(false);
-      expect(world.tiles.every((t) => t.soon)).toBe(true);
-      expect(world.tiles.every((t) => !("spots" in t) && !("thumb" in t))).toBe(true);
-    }
-    // Painted worlds come first, unpainted after, in journey order.
-    const firstUpcoming = worlds.findIndex((w) => w.upcoming);
-    if (firstUpcoming >= 0) expect(worlds.slice(firstUpcoming).every((w) => w.upcoming)).toBe(true);
+  it.each(["he", "en"] as const)("only previews the two approved launch worlds in %s", locale => {
+    const worlds = carouselWorlds(locale, ["timetravel"], { available: ["journey", "kingdom", "timetravel"] });
+    expect(worlds.map(world => world.slug)).toEqual(["journey", "kingdom"]);
+    const html = renderToStaticMarkup(createElement(WorldsCarousel, { worlds, copy: getDict(locale).home.worlds }));
+    expect(html.match(/class="wc__dot(?: |")/g)).toHaveLength(2);
   });
 });

@@ -240,6 +240,7 @@ export const en = {
       next: "Next world",
       owned: "In your family area",
       inTheMaking: "Not available to play yet",
+      moreSoon: "More worlds coming soon",
     },
     pricing: {
       title: "How far will your adventure go?",
@@ -466,6 +467,7 @@ export const en = {
   travelPassport: {
     memory: "My memory", keepsakes: "Treasures from this place", collectionCount: "{n} of {total} discoveries", collectionHint: "Every discovery has a little story. Tap one to explore.", swipe: "Swipe to turn the page",
     demoHeading: "The adventure comes home with you", demoLead: "Every place becomes a keepsake: a picture, a stamp and the discoveries you found. Open this example and take a look.", demoWorld: "A little seaside adventure", demoFuture: "A new place is waiting",
+    demoPlaces: { sandcastle: "By the sandcastle", library: "The beach library", trail: "The sandcastle trail", promenade: "The boardwalk stalls" },
     enlarge: "A closer look", closePicture: "Back to my page",
     title: "My passport", subtitle: "Little discoveries. Big adventures.", open: "Open my passport", close: "Back to the cover", worlds: "Choose a world", places: "Places in this world",
     previous: "Previous page", next: "Next page", page: "Place {n} of {total}", stamped: "I was here!", progress: "{n} of {total} hiding spots found",

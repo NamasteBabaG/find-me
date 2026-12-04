@@ -147,8 +147,6 @@ export function GiftSection({ t }: SectionProps) {
 /* ─── Worlds ─── */
 export function Worlds({ t, carousel }: { t: Dictionary; carousel: CarouselWorld[] }) {
   const w = t.home.worlds;
-  // The catalog can preview unavailable worlds. Do not multiply that preview
-  // by a fixed hide count and present it as the purchased game's contents.
   return (
     <section id="worlds" className="worlds-sec band band--white">
       <div className="fm-container">
@@ -166,6 +164,7 @@ export function Worlds({ t, carousel }: { t: Dictionary; carousel: CarouselWorld
             inTheMaking: w.inTheMaking,
           }}
         />
+        <p className="wc__more fm-small">{w.moreSoon}</p>
       </div>
     </section>
   );
