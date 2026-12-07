@@ -100,7 +100,8 @@ describe("PayPlus adapter", () => {
     const body = callback();
     const parsed = await payplus.parseWebhook(body, { hash: sign(body), "user-agent": "PayPlus" });
     expect(parsed).toEqual({ ok: true, event: { providerEventId: "payplus:charge:trx-1", orderId: "ord_1", kind: "PAID", providerPaymentId: "trx-1", checkoutSessionId: "page-req-1",
-      amountAgorot: 2990, currency: "ILS", raw: { transaction_type: "charge", uid: "trx-1", payment_request_uid: "page-req-1", status_code: "000", more_info: "ord_1" } } });
+      amountAgorot: 2990, currency: "ILS", raw: { transaction_type: "charge", uid: "trx-1", payment_request_uid: "page-req-1", status_code: "000", more_info: "ord_1",
+        transactionKeys: ["amount", "approval_number", "currency", "more_info", "payment_request_uid", "status_code", "uid"] } } });
     expect(JSON.stringify(parsed)).not.toContain("Synthetic Parent"); expect(JSON.stringify(parsed)).not.toContain("9844");
   });
 
@@ -198,5 +199,21 @@ describe("PayPlus adapter", () => {
     expect(await provider(() => transactionView(checkoutCharge, { ...checkoutCharge, transaction_type: "Refund" })).payplus.lookupCheckoutCharge(lookup)).toBe("review");
     expect(await provider(() => transactionView(checkoutCharge), 502).payplus.lookupCheckoutCharge(lookup)).toBe("unavailable");
     expect(await provider(() => "<html />").payplus.lookupCheckoutCharge(lookup)).toBe("unavailable");
+  });
+
+  it("confirms a callback's charge only when the view shows it as the order's one exact approved charge", async () => {
+    const confirm = { ...lookup, providerPaymentId: "trx-1" };
+    expect(await provider(() => transactionView(checkoutCharge)).payplus.confirmCallbackCharge(confirm)).toBe(true);
+    expect(await provider(() => transactionView({ ...checkoutCharge, transaction_uid: " trx-1 " })).payplus.confirmCallbackCharge(confirm)).toBe(true);
+    // Another charge, no charge, two charges, a declined or cancelled one, another amount, or no answer: never.
+    expect(await provider(() => transactionView(checkoutCharge)).payplus.confirmCallbackCharge({ ...confirm, providerPaymentId: "trx-2" })).toBe(false);
+    expect(await provider(() => transactionView(checkoutCharge)).payplus.confirmCallbackCharge({ ...confirm, providerPaymentId: "" })).toBe(false);
+    expect(await provider(() => transactionView()).payplus.confirmCallbackCharge(confirm)).toBe(false);
+    expect(await provider(() => transactionView(checkoutCharge, checkoutCharge)).payplus.confirmCallbackCharge(confirm)).toBe(false);
+    expect(await provider(() => transactionView({ ...checkoutCharge, status_code: "003" })).payplus.confirmCallbackCharge(confirm)).toBe(false);
+    expect(await provider(() => transactionView({ ...checkoutCharge, transaction_is_cancelled: true })).payplus.confirmCallbackCharge(confirm)).toBe(false);
+    expect(await provider(() => transactionView(checkoutCharge)).payplus.confirmCallbackCharge({ ...confirm, amountAgorot: 3990 })).toBe(false);
+    expect(await provider(() => transactionView(checkoutCharge), 502).payplus.confirmCallbackCharge(confirm)).toBe(false);
+    expect(await provider(() => "<html />").payplus.confirmCallbackCharge(confirm)).toBe(false);
   });
 });

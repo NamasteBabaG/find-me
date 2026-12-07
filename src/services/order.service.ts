@@ -175,6 +175,19 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
   const seen = await c.db.paymentEvent.findUnique({ where: { provider_providerEventId: { provider: c.payment.id, providerEventId: ev.providerEventId } } });
   if (seen) return { status: 200, body: "duplicate event ignored" };
 
+  // A first PayPlus charge must name the stored checkout session. The first real charge (2026-12-07) was signed, for
+  // this order and amount, yet named another session reference, and the money was taken without a game. Before the
+  // transaction (a provider call never runs inside one), PayPlus's own API is asked whether this order has exactly one
+  // approved, uncancelled charge of this amount and currency and whether it is this callback's charge. Only a yes,
+  // for the checkout stored at the time of asking, stands in for the matching reference; it never settles alone.
+  let chargeConfirmedFor: string | null = null;
+  if (ev.kind === "PAID" && order.provider === "payplus" && order.paymentStatus !== "PAID" && order.paymentStatus !== "REFUNDED"
+    && order.providerPaymentId && ev.checkoutSessionId !== order.providerPaymentId && c.payment.confirmCallbackCharge) {
+    const confirmed = await c.payment.confirmCallbackCharge({ orderId: order.id, amountAgorot: order.amountAgorot, currency: order.currency,
+      providerPaymentId: ev.providerPaymentId }).catch(() => false);
+    if (confirmed) chargeConfirmedFor = order.providerPaymentId;
+  }
+
   // The order's money, the game's status and the event record commit together
   // or not at all.
   //
@@ -224,7 +237,7 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
           { expected: `${current.amountAgorot} ${current.currency}`, got: `${ev.amountAgorot} ${ev.currency ?? "?"}` }, tx);
         return { body: "amount mismatch", track: [], rejected: true };
       }
-      const result = await applyPaymentEvent(c, tx, current, ev);
+      const result = await applyPaymentEvent(c, tx, current, ev, chargeConfirmedFor);
       if (result.rejected) return result;
       await tx.paymentEvent.create({
         data: { id: newId("pev"), orderId: order.id, provider: c.payment.id, providerEventId: ev.providerEventId, kind: ev.kind, payloadJson: JSON.stringify(ev.raw) },
@@ -286,7 +299,8 @@ type OrderRow = Pick<Order, "id" | "gameId" | "paymentStatus" | "packageTier" | 
  * paid is nothing at all. A re-delivery of an event whose first attempt was
  * interrupted finishes the part that never happened.
  */
-async function applyPaymentEvent(c: Container, tx: Prisma.TransactionClient, order: OrderRow, ev: PaymentWebhookEvent): Promise<Applied> {
+async function applyPaymentEvent(c: Container, tx: Prisma.TransactionClient, order: OrderRow, ev: PaymentWebhookEvent,
+  chargeConfirmedFor: string | null = null): Promise<Applied> {
   const gameStatus = async () => statusOf(await tx.game.findUniqueOrThrow({ where: { id: order.gameId }, select: { status: true } }));
   /**
    * Move the game if it is not there already and the lifecycle allows it.
@@ -328,8 +342,14 @@ async function applyPaymentEvent(c: Container, tx: Prisma.TransactionClient, ord
     if (order.paymentStatus === "REFUNDED") return { body: "ignored: order already refunded", track: [] };
     if (order.provider === "payplus" && order.paymentStatus !== "PAID") {
       if (!ev.checkoutSessionId || ev.checkoutSessionId !== order.providerPaymentId) {
-        await audit(c, WEBHOOK, "payment:checkout-session-mismatch", "Order", order.id, { providerEventId: ev.providerEventId }, tx);
-        return { body: "checkout session mismatch", track: [], rejected: true };
+        // References only (PayPlus uids and callback key names), never buyer or card data: what the callback named.
+        const evidence = { providerEventId: ev.providerEventId, callbackSession: ev.checkoutSessionId ?? null, storedSession: order.providerPaymentId,
+          transactionKeys: (ev.raw as { transactionKeys?: unknown } | null)?.transactionKeys ?? null };
+        if (!chargeConfirmedFor || chargeConfirmedFor !== order.providerPaymentId) {
+          await audit(c, WEBHOOK, "payment:checkout-session-mismatch", "Order", order.id, { ...evidence, confirmedByProvider: false }, tx);
+          return { body: "checkout session mismatch", track: [], rejected: true };
+        }
+        await audit(c, WEBHOOK, "payment:checkout-session-confirmed-by-provider", "Order", order.id, evidence, tx);
       }
       if (await payPlusDashboardRefundHeld(tx, order.id)) {
         await audit(c, WEBHOOK, "payment:charge-held-for-refund", "Order", order.id, { providerEventId: ev.providerEventId }, tx);

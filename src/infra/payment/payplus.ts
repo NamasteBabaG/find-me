@@ -166,30 +166,47 @@ export class PayPlusProvider implements PaymentProvider {
       providerPaymentId: uid, amountAgorot: amount, currency,
       ...(kind === "PAID" && checkoutSessionId ? { checkoutSessionId } : {}),
       // No buyer or card details are kept: only the references the event was signed with.
+      // `transactionKeys` (names only) shows what a real callback carries when its session reference does not match.
       raw: { transaction_type: type, uid, payment_request_uid: typeof t.payment_request_uid === "string" ? t.payment_request_uid : null,
-        status_code: t.status_code, more_info: orderId },
+        status_code: t.status_code, more_info: orderId, transactionKeys: Object.keys(t).sort() },
     };
     return { ok: true, event };
   }
 
-  async lookupCheckoutCharge(query: CheckoutChargeQuery): Promise<CheckoutChargeEvidence> {
+  /** The order's charge as PayPlus's transaction view reports it, with the charge's transaction uid when it matches. */
+  private async viewOrderCharge(query: CheckoutChargeQuery): Promise<{ evidence: CheckoutChargeEvidence; transactionUid?: string }> {
     try {
       // The provider's transaction view documents exact order references, charge type and cancellation state.
       // It does not prove the absence of a refund, and its result never becomes a webhook event.
       const { http, answer } = await this.post("Transactions/View", { more_info: query.orderId });
-      if (http < 200 || http >= 300 || answer.results?.status !== "success" || answer.results.code !== 0 || !Array.isArray(answer.data)) return "unavailable";
-      if (answer.data.length === 0) return "unconfirmed";
-      if (answer.data.length !== 1) return "review";
+      if (http < 200 || http >= 300 || answer.results?.status !== "success" || answer.results.code !== 0 || !Array.isArray(answer.data)) return { evidence: "unavailable" };
+      if (answer.data.length === 0) return { evidence: "unconfirmed" };
+      if (answer.data.length !== 1) return { evidence: "review" };
       const transaction = record(record(answer.data[0])?.transaction);
       if (!transaction || transaction.more_info !== query.orderId || transaction.transaction_type !== "Charge"
         || transaction.transaction_is_cancelled !== false || typeof transaction.transaction_uid !== "string" || !transaction.transaction_uid.trim()
-        || toMinor(transaction.amount) !== query.amountAgorot || transaction.currency !== query.currency) return "review";
-      if (transaction.status_code === APPROVED) return "matching-charge";
-      return typeof transaction.status_code === "string" && /^\d{3}$/.test(transaction.status_code) ? "unconfirmed" : "review";
+        || toMinor(transaction.amount) !== query.amountAgorot || transaction.currency !== query.currency) return { evidence: "review" };
+      if (transaction.status_code === APPROVED) return { evidence: "matching-charge", transactionUid: transaction.transaction_uid.trim() };
+      return { evidence: typeof transaction.status_code === "string" && /^\d{3}$/.test(transaction.status_code) ? "unconfirmed" : "review" };
     } catch (error) {
-      if (error instanceof PayPlusUnknownOutcome) return "unavailable";
+      if (error instanceof PayPlusUnknownOutcome) return { evidence: "unavailable" };
       throw error;
     }
+  }
+
+  async lookupCheckoutCharge(query: CheckoutChargeQuery): Promise<CheckoutChargeEvidence> {
+    return (await this.viewOrderCharge(query)).evidence;
+  }
+
+  /**
+   * The first real charge (2026-12-07) arrived signed, for the right order and amount, but its `payment_request_uid` did
+   * not match the `page_request_uid` generateLink returned, and the order service rejected it. The signed callback is
+   * still PayPlus's statement; this asks PayPlus's own API whether the order has exactly one approved, uncancelled
+   * charge of that amount and currency, and whether it is this callback's charge. Anything else is false.
+   */
+  async confirmCallbackCharge(query: CheckoutChargeQuery & { providerPaymentId: string }): Promise<boolean> {
+    const { evidence, transactionUid } = await this.viewOrderCharge(query);
+    return evidence === "matching-charge" && !!query.providerPaymentId && transactionUid === query.providerPaymentId;
   }
 
   async refund(providerPaymentId: string, amountAgorot: number): Promise<{ ok: boolean; providerRefundId?: string }> {

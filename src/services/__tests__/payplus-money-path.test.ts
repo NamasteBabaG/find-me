@@ -114,11 +114,14 @@ describe("the PayPlus money path, end to end through the services", () => {
     expect((await db.game.findUniqueOrThrow({ where: { id: game.id } })).status).toBe("CHECKOUT_PENDING");
     expect(await db.paymentEvent.count({ where: { orderId: order.id } })).toBe(0);
 
+    // Another session's charge that PayPlus's own view does not show as this order's one charge settles nothing.
     for (const session of ["", "another-checkout"]) {
-      const unrelated = callback(order.id, "Charge", "trx-missing", order.amountAgorot / 100, session);
+      const unrelated = callback(order.id, "Charge", "trx-unrelated", order.amountAgorot / 100, session);
       expect(await handlePaymentWebhook(c, unrelated, { hash: sign(unrelated) })).toEqual({ status: 400, body: "checkout session mismatch" });
     }
     expect(await db.paymentEvent.count({ where: { orderId: order.id } })).toBe(0);
+    expect(await db.auditLog.findFirst({ where: { entityId: order.id, action: "payment:checkout-session-mismatch" }, orderBy: { createdAt: "desc" } }))
+      .toMatchObject({ metaJson: expect.stringContaining('"confirmedByProvider":false') });
     const signedRecovery = callback(order.id, "Charge", "trx-missing");
     expect(await handlePaymentWebhook(c, signedRecovery, { hash: sign(signedRecovery) })).toEqual({ status: 200, body: "ok" });
     expect(await handlePaymentWebhook(c, signedRecovery, { hash: sign(signedRecovery) })).toEqual({ status: 200, body: "duplicate event ignored" });
@@ -127,7 +130,39 @@ describe("the PayPlus money path, end to end through the services", () => {
     expect(await db.paymentEvent.count({ where: { orderId: order.id } })).toBe(1);
     expect(await checkPayPlusCharge(c, { gameId: game.id, orderId: order.id })).toBe("not-pending");
     expect(await holdForPayPlusDashboardRefund(c, { gameId: game.id, orderId: order.id }, "synthetic-admin")).toBe(false);
-    expect(calls).toHaveLength(2);
+    // One checkout, the admin's lookup, and one confirming lookup per mismatched callback; the matching one asks nothing.
+    expect(calls.map(call => call.endpoint)).toEqual(["PaymentPages/generateLink", "Transactions/View", "Transactions/View", "Transactions/View"]);
+  });
+
+  it("settles a signed charge with another session reference only when PayPlus's view shows it is the order's one charge", async () => {
+    // The first real charge (2026-12-07): signed, right order and amount, but payment_request_uid was not the stored
+    // page_request_uid. PayPlus's view confirms that charge, so it settles; an unavailable view leaves it rejected.
+    let viewAvailable = false;
+    const game = await draft("path-session-confirmed");
+    const { c, calls } = payplus(body => viewAvailable
+      ? { status: 200, json: { results: { status: "success", code: 0 }, data: [{ transaction: { transaction_uid: "trx-real", transaction_type: "Charge",
+        transaction_is_cancelled: false, status_code: "000", more_info: body.more_info, amount: 39.9, currency: "ILS" } }] } }
+      : { status: 503, json: { results: { status: "error" } } });
+    expect(await startCheckout(c, { gameId: game.id, email: "buyer@example.invalid", currency: "ILS", access: { userId: "parent", draftToken: game.draftToken } })).toMatchObject({ ok: true });
+    const order = await db.order.findFirstOrThrow({ where: { gameId: game.id } });
+    const real = callback(order.id, "Charge", "trx-real", 39.9, "payment-request-not-the-page-request");
+
+    expect(await handlePaymentWebhook(c, real, { hash: sign(real) })).toEqual({ status: 400, body: "checkout session mismatch" });
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).paymentStatus).toBe("PENDING");
+
+    viewAvailable = true;
+    expect(await handlePaymentWebhook(c, real, { hash: sign(real) })).toEqual({ status: 200, body: "ok" });
+    expect(await handlePaymentWebhook(c, real, { hash: sign(real) })).toEqual({ status: 200, body: "duplicate event ignored" });
+    expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ paymentStatus: "PAID", providerPaymentId: "trx-real" });
+    expect((await db.game.findUniqueOrThrow({ where: { id: game.id } })).status).toBe("PAID");
+    expect(await db.paymentEvent.count({ where: { orderId: order.id } })).toBe(1);
+    const confirmed = await db.auditLog.findFirstOrThrow({ where: { entityId: order.id, action: "payment:checkout-session-confirmed-by-provider" } });
+    expect(JSON.parse(confirmed.metaJson!)).toMatchObject({ callbackSession: "payment-request-not-the-page-request", storedSession: "page-req-path",
+      transactionKeys: ["amount", "currency", "more_info", "payment_request_uid", "status_code", "uid"] });
+    // No card or buyer data reaches the audit or the event.
+    expect(confirmed.metaJson).not.toMatch(/9844|Synthetic Parent/);
+    expect((await db.paymentEvent.findFirstOrThrow({ where: { orderId: order.id } })).payloadJson).not.toMatch(/9844|Synthetic Parent/);
+    expect(calls.map(call => call.endpoint)).toEqual(["PaymentPages/generateLink", "Transactions/View", "Transactions/View"]);
   });
 
   it("holds an unresolved checkout for a dashboard refund, preserving a late callback without granting generation", async () => {
