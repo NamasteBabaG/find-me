@@ -33,12 +33,13 @@ Authentication: the `api-key` and `secret-key` headers on every call.
 - **A signed callback is PayPlus's statement.** Its order reference (`more_info`), amount and currency are what the order
   service checks against the order in `order.service.ts`. A first charge must carry the stored `payment_request_uid`.
   **The first real charge (2026-12-07) did not**: it was signed, for the right order and amount, but its
-  `payment_request_uid` was not the `page_request_uid` generateLink returned, so the order stayed PENDING with the money
-  taken. Now, when a signed first charge names another session, the order service asks `Transactions/View` (before its
-  transaction) whether the order has exactly one approved, uncancelled charge of that amount and currency, and whether
-  it is this callback's `uid`. Only that yes stands in for the session reference (`payment:checkout-session-confirmed-by-provider`);
-  anything else is still `payment:checkout-session-mismatch` (400). Both audits keep the callback's and the stored
-  session reference and the callback's `transaction` key names (references only, no buyer or card data).
+  checkout reference did not match the `page_request_uid` returned by generateLink, and the charged order stayed PENDING.
+  When a signed first charge has a missing or different session reference, the order service asks `Transactions/View` before its
+  transaction whether the order has exactly one approved, uncancelled charge of that amount and currency, and whether
+  it is this callback's `uid`. Only that yes stands in for the session reference (`payment:checkout-session-confirmed-by-provider`).
+  A lookup that is unavailable or has yet to confirm the charge returns 503 and leaves the event unsettled for redelivery.
+  Conflicting evidence returns 400. The audit keeps fingerprints of the checkout references and allowlisted
+  `transaction` field names. The payment event retains the transaction and order references.
   Amounts with fractional minor units fail the callback parser. Replays of the same charge are idempotent.
 - **The order's refund is recorded from the refund answer, not the callback.** A refund callback's `transaction.uid` is
   the refund's own transaction, and no documented field names the original charge. The order service therefore records

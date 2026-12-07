@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { newId } from "@/lib/ids";
 import { LEGAL_VERSION } from "@/domain/legal";
 import { Prisma, type Order } from "@prisma/client";
@@ -9,7 +10,7 @@ import type { Container } from "./container";
 import { spendAllowedFor } from "@/domain/spend-policy";
 import { spendGuard } from "@/lib/env";
 import { purchaseAllowedFor, purchasingClosed, purchasingEnabled } from "@/lib/purchasing";
-import type { PaymentWebhookEvent } from "@/infra/payment/types";
+import type { CheckoutChargeEvidence, PaymentWebhookEvent } from "@/infra/payment/types";
 import { canTransition, isAfterPayment, type GameStatus } from "@/domain/order-state";
 import { ensureUser } from "./auth.service";
 import { detectiveSelectionEligible, draftBelongsTo, loadDraft, selectPackage, worldsForDraft, sceneVersionForLevel, searchLevelTerms } from "./create-flow.service";
@@ -156,7 +157,12 @@ export async function startCheckout(c: Container, input: { gameId: string; email
   });
 }
 
-export type WebhookOutcome = { status: 200 | 400 | 404; body: string };
+export type WebhookOutcome = { status: 200 | 400 | 404 | 503; body: string };
+type CheckoutSessionProof = { storedSession: string; evidence: CheckoutChargeEvidence };
+
+function checkoutSessionFingerprint(session: string | null | undefined): string | null {
+  return session ? createHash("sha256").update(session).digest("hex").slice(0, 16) : null;
+}
 
 export async function handlePaymentWebhook(c: Container, rawBody: string, headers: Record<string, string | undefined>): Promise<WebhookOutcome> {
   const parsed = await c.payment.parseWebhook(rawBody, headers);
@@ -175,17 +181,15 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
   const seen = await c.db.paymentEvent.findUnique({ where: { provider_providerEventId: { provider: c.payment.id, providerEventId: ev.providerEventId } } });
   if (seen) return { status: 200, body: "duplicate event ignored" };
 
-  // A first PayPlus charge must name the stored checkout session. The first real charge (2026-12-07) was signed, for
-  // this order and amount, yet named another session reference, and the money was taken without a game. Before the
-  // transaction (a provider call never runs inside one), PayPlus's own API is asked whether this order has exactly one
-  // approved, uncancelled charge of this amount and currency and whether it is this callback's charge. Only a yes,
-  // for the checkout stored at the time of asking, stands in for the matching reference; it never settles alone.
-  let chargeConfirmedFor: string | null = null;
+  // When a signed PayPlus callback does not match the stored checkout reference, corroborate its exact charge.
+  // Query PayPlus outside the database transaction and tie the evidence to the checkout read before the lookup.
+  let sessionProof: CheckoutSessionProof | null = null;
   if (ev.kind === "PAID" && order.provider === "payplus" && order.paymentStatus !== "PAID" && order.paymentStatus !== "REFUNDED"
+    && ev.amountAgorot === order.amountAgorot && ev.currency === order.currency
     && order.providerPaymentId && ev.checkoutSessionId !== order.providerPaymentId && c.payment.confirmCallbackCharge) {
-    const confirmed = await c.payment.confirmCallbackCharge({ orderId: order.id, amountAgorot: order.amountAgorot, currency: order.currency,
-      providerPaymentId: ev.providerPaymentId }).catch(() => false);
-    if (confirmed) chargeConfirmedFor = order.providerPaymentId;
+    const evidence = await c.payment.confirmCallbackCharge({ orderId: order.id, amountAgorot: order.amountAgorot, currency: order.currency,
+      providerPaymentId: ev.providerPaymentId }).catch(() => "unavailable" as const);
+    sessionProof = { storedSession: order.providerPaymentId, evidence };
   }
 
   // The order's money, the game's status and the event record commit together
@@ -219,7 +223,7 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
       // Re-read after the write fence: another delivery or a confirmed close
       // may have committed while this request was waiting for its turn.
       const current = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
-      if (current.provider !== c.payment.id) return { body: "provider mismatch", track: [], rejected: true };
+      if (current.provider !== c.payment.id) return { body: "provider mismatch", track: [], rejectionStatus: 400 };
       // A refund smaller than the order, in its currency, is not the order's refund (a partial refund made in the
       // provider's own dashboard): it is recorded for a person and changes nothing, rather than closing a world that
       // was paid. Checked before the amount guard so the provider's delivery is acknowledged, not retried forever.
@@ -235,10 +239,10 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
         && (ev.amountAgorot !== current.amountAgorot || (ev.currency !== undefined && ev.currency !== current.currency))) {
         await audit(c, WEBHOOK, "payment:amount-mismatch", "Order", current.id,
           { expected: `${current.amountAgorot} ${current.currency}`, got: `${ev.amountAgorot} ${ev.currency ?? "?"}` }, tx);
-        return { body: "amount mismatch", track: [], rejected: true };
+        return { body: "amount mismatch", track: [], rejectionStatus: 400 };
       }
-      const result = await applyPaymentEvent(c, tx, current, ev, chargeConfirmedFor);
-      if (result.rejected) return result;
+      const result = await applyPaymentEvent(c, tx, current, ev, sessionProof);
+      if (result.rejectionStatus) return result;
       await tx.paymentEvent.create({
         data: { id: newId("pev"), orderId: order.id, provider: c.payment.id, providerEventId: ev.providerEventId, kind: ev.kind, payloadJson: JSON.stringify(ev.raw) },
       });
@@ -257,7 +261,7 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
   for (const event of applied.track) c.analytics.track(event.name, event.props);
   // Presentation identity must not roll back the provider's committed money.
   // A crash/failure here is repaired idempotently on the next family read.
-  if (ev.kind === "PAID" && !applied.rejected) {
+  if (ev.kind === "PAID" && !applied.rejectionStatus) {
     try {
       const game = await c.db.game.findUnique({ where: { id: order.gameId }, select: { ownerId: true } });
       if (game?.ownerId) await reconcilePaidFamilyChildren(c.db, game.ownerId, order.gameId);
@@ -267,14 +271,14 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
   }
   // kingdom-ceiling-refund/v1 (QAV6-03): the provider's committed refund is positive proof that finishes an owed ceiling
   // refund (and sends its parent notice) without another refund. A no-op for every other game; the cron sweep is the backstop.
-  if (ev.kind === "REFUNDED" && !applied.rejected && !applied.partial) await wakeCeilingRefund(c, order.gameId);
+  if (ev.kind === "REFUNDED" && !applied.rejectionStatus && !applied.partial) await wakeCeilingRefund(c, order.gameId);
   // team-notices/v1: the team hears about every real order, a second payment for the same world, and a provider's refund.
-  if (!applied.rejected) {
+  if (!applied.rejectionStatus) {
     const kind = ev.kind === "PAID" ? (applied.body === "ok" ? "order-paid" : applied.body === "duplicate payment recorded" ? "order-duplicate-paid" : null)
       : ev.kind === "REFUNDED" && applied.body === "ok" ? "order-refunded" : null;
     if (kind) await notifyTeam(c, order.gameId, kind);
   }
-  return { status: applied.rejected ? 400 : 200, body: applied.body };
+  return { status: applied.rejectionStatus ?? 200, body: applied.body };
 }
 
 /**
@@ -288,7 +292,7 @@ async function notifyTeam(c: Container, gameId: string, kind: "order-paid" | "or
   catch { console.error("[team-notices] order notice deferred", { kind }); }
 }
 
-type Applied = { body: string; track: Array<{ name: "payment_completed"; props: Record<string, string> }>; rejected?: boolean; partial?: boolean };
+type Applied = { body: string; track: Array<{ name: "payment_completed"; props: Record<string, string> }>; rejectionStatus?: 400 | 503; partial?: boolean };
 type OrderRow = Pick<Order, "id" | "gameId" | "paymentStatus" | "packageTier" | "provider" | "providerPaymentId" | "paidAt">;
 
 /**
@@ -300,7 +304,7 @@ type OrderRow = Pick<Order, "id" | "gameId" | "paymentStatus" | "packageTier" | 
  * interrupted finishes the part that never happened.
  */
 async function applyPaymentEvent(c: Container, tx: Prisma.TransactionClient, order: OrderRow, ev: PaymentWebhookEvent,
-  chargeConfirmedFor: string | null = null): Promise<Applied> {
+  sessionProof: CheckoutSessionProof | null): Promise<Applied> {
   const gameStatus = async () => statusOf(await tx.game.findUniqueOrThrow({ where: { id: order.gameId }, select: { status: true } }));
   /**
    * Move the game if it is not there already and the lifecycle allows it.
@@ -336,18 +340,24 @@ async function applyPaymentEvent(c: Container, tx: Prisma.TransactionClient, ord
       const id = checkoutCloseReceiptId(order.id);
       const close = await tx.auditLog.findUnique({ where: { id } });
       if (close?.action === "checkout:close" && close.entityType === "Order" && close.entityId === order.id && closeReceiptState(close.metaJson) === "closed_unpaid") {
-        return { body: "rejected: closed mock checkout", track: [], rejected: true };
+        return { body: "rejected: closed mock checkout", track: [], rejectionStatus: 400 };
       }
     }
     if (order.paymentStatus === "REFUNDED") return { body: "ignored: order already refunded", track: [] };
     if (order.provider === "payplus" && order.paymentStatus !== "PAID") {
       if (!ev.checkoutSessionId || ev.checkoutSessionId !== order.providerPaymentId) {
-        // References only (PayPlus uids and callback key names), never buyer or card data: what the callback named.
-        const evidence = { providerEventId: ev.providerEventId, callbackSession: ev.checkoutSessionId ?? null, storedSession: order.providerPaymentId,
+        // The page-request UID can form a hosted payment URL. Audit only its fingerprint.
+        const providerEvidence = sessionProof && sessionProof.storedSession === order.providerPaymentId ? sessionProof.evidence : null;
+        const evidence = { providerEventId: ev.providerEventId, callbackSessionFingerprint: checkoutSessionFingerprint(ev.checkoutSessionId),
+          storedSessionFingerprint: checkoutSessionFingerprint(order.providerPaymentId), providerEvidence,
           transactionKeys: (ev.raw as { transactionKeys?: unknown } | null)?.transactionKeys ?? null };
-        if (!chargeConfirmedFor || chargeConfirmedFor !== order.providerPaymentId) {
+        if (providerEvidence === "unavailable" || providerEvidence === "unconfirmed") {
+          await audit(c, WEBHOOK, "payment:checkout-session-verification-pending", "Order", order.id, evidence, tx);
+          return { body: "checkout charge verification pending", track: [], rejectionStatus: 503 };
+        }
+        if (providerEvidence !== "matching-charge") {
           await audit(c, WEBHOOK, "payment:checkout-session-mismatch", "Order", order.id, { ...evidence, confirmedByProvider: false }, tx);
-          return { body: "checkout session mismatch", track: [], rejected: true };
+          return { body: "checkout session mismatch", track: [], rejectionStatus: 400 };
         }
         await audit(c, WEBHOOK, "payment:checkout-session-confirmed-by-provider", "Order", order.id, evidence, tx);
       }

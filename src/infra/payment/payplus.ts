@@ -49,6 +49,10 @@ export class PayPlusUnknownOutcome extends Error {
 }
 
 const APPROVED = "000";
+const CALLBACK_DIAGNOSTIC_FIELDS = new Set([
+  "amount", "approval_number", "currency", "more_info", "page_request_uid", "payment_request_uid",
+  "status_code", "transaction_uid", "type", "uid",
+]);
 /** Integer minor units to the decimal major units PayPlus takes: 2990 -> 29.9. */
 export const toMajor = (minor: number) => Math.round(minor) / 100;
 /** Convert exactly to agorot/cents. Amounts with a fractional minor unit are unusable. */
@@ -165,10 +169,10 @@ export class PayPlusProvider implements PaymentProvider {
       // service records it as a refund of another sale and the order's refund is recorded from the refund answer itself.
       providerPaymentId: uid, amountAgorot: amount, currency,
       ...(kind === "PAID" && checkoutSessionId ? { checkoutSessionId } : {}),
-      // No buyer or card details are kept: only the references the event was signed with.
-      // `transactionKeys` (names only) shows what a real callback carries when its session reference does not match.
-      raw: { transaction_type: type, uid, payment_request_uid: typeof t.payment_request_uid === "string" ? t.payment_request_uid : null,
-        status_code: t.status_code, more_info: orderId, transactionKeys: Object.keys(t).sort() },
+      // The event log retains the transaction and order references and the names of known fields.
+      // The checkout reference is used for validation above the adapter and can identify a hosted payment page.
+      raw: { transaction_type: type, uid, status_code: t.status_code, more_info: orderId,
+        transactionKeys: Object.keys(t).filter(key => CALLBACK_DIAGNOSTIC_FIELDS.has(key)).sort() },
     };
     return { ok: true, event };
   }
@@ -198,15 +202,10 @@ export class PayPlusProvider implements PaymentProvider {
     return (await this.viewOrderCharge(query)).evidence;
   }
 
-  /**
-   * The first real charge (2026-12-07) arrived signed, for the right order and amount, but its `payment_request_uid` did
-   * not match the `page_request_uid` generateLink returned, and the order service rejected it. The signed callback is
-   * still PayPlus's statement; this asks PayPlus's own API whether the order has exactly one approved, uncancelled
-   * charge of that amount and currency, and whether it is this callback's charge. Anything else is false.
-   */
-  async confirmCallbackCharge(query: CheckoutChargeQuery & { providerPaymentId: string }): Promise<boolean> {
+  /** Corroborate the exact charge named in a signed callback with the provider's transaction view. */
+  async confirmCallbackCharge(query: CheckoutChargeQuery & { providerPaymentId: string }): Promise<CheckoutChargeEvidence> {
     const { evidence, transactionUid } = await this.viewOrderCharge(query);
-    return evidence === "matching-charge" && !!query.providerPaymentId && transactionUid === query.providerPaymentId;
+    return evidence === "matching-charge" && transactionUid !== query.providerPaymentId ? "review" : evidence;
   }
 
   async refund(providerPaymentId: string, amountAgorot: number): Promise<{ ok: boolean; providerRefundId?: string }> {

@@ -75,11 +75,11 @@ export interface PaymentProvider {
   /** Optional, read-only lookup for a missing callback. It grants no payment or generation authority. */
   lookupCheckoutCharge?(query: CheckoutChargeQuery): Promise<CheckoutChargeEvidence>;
   /**
-   * Optional, read-only: true only when the provider's own API shows this order has exactly one approved, uncancelled
+   * Optional, read-only: a match means the provider's own API shows this order has exactly one approved, uncancelled
    * charge of this amount and currency, and that charge is `providerPaymentId`. Asked only for a SIGNED callback whose
    * checkout session reference does not match the stored one; it corroborates that callback and settles nothing alone.
    */
-  confirmCallbackCharge?(query: CheckoutChargeQuery & { providerPaymentId: string }): Promise<boolean>;
+  confirmCallbackCharge?(query: CheckoutChargeQuery & { providerPaymentId: string }): Promise<CheckoutChargeEvidence>;
   parseWebhook(rawBody: string, headers: Record<string, string | undefined>): Promise<WebhookParseResult>;
   /** An adapter bounds this call well inside a minute: the ceiling refund's attempt window assumes it (kingdom-ceiling-refund/v1). */
   refund(providerPaymentId: string, amountAgorot: number): Promise<{ ok: boolean; providerRefundId?: string }>;
