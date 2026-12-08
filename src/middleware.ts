@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isPaymentReturnPath } from "@/lib/payment-return-url";
 import { qaAccessConfig, qaAccessConfigured, qaCronAllowed, qaDeniedResponse, qaTokenFromRequest, safeQaNext, validQaSession } from "@/lib/qa-access";
 
 export async function middleware(req: NextRequest) {
@@ -8,6 +9,9 @@ export async function middleware(req: NextRequest) {
   const read = req.method === "GET" || req.method === "HEAD";
   const publicGate = (read && (path === "/qa-access" || path.startsWith("/_next/static/") || mailPicture(path))) ||
     (req.method === "POST" && path === "/qa-access/login");
+  // A cross-site payment return arrives without the SameSite=Lax QA cookie.
+  // This handler only issues a local redirect. The next GET checks QA access normally.
+  if (req.method === "POST" && isPaymentReturnPath(path)) return NextResponse.next();
   if (publicGate || await qaCronAllowed(req, c) || await validQaSession(qaTokenFromRequest(req, c), c)) {
     const response = NextResponse.next();
     response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");

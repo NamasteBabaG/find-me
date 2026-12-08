@@ -7,6 +7,7 @@ import { GET as gateStatus } from "@/app/api/qa-access/status/route";
 import { POST as paymentWebhook } from "@/app/api/webhooks/payment/route";
 import { qaAccessDenied, requireQaAccess } from "../server/qa-access";
 import { PayPlusProvider } from "@/infra/payment/payplus";
+import { paymentReturnUrl } from "@/lib/payment-return-url";
 import type { Container } from "@/services/container";
 
 const mocks = vi.hoisted(() => ({ cookie: undefined as string | undefined,
@@ -38,6 +39,17 @@ it("requires QA access at both layers for payment notifications", async () => {
   expect((await middleware(notification)).status).toBe(401);
   expect((await paymentWebhook(notification)).status).toBe(401);
   expect((await middleware(new NextRequest(origin + "/api/webhooks/payment"))).status).toBe(401);
+  expect(mocks.container).not.toHaveBeenCalled();
+});
+
+it("lets the cross-site payment return land while keeping the destination and payment APIs gated", async () => {
+  const url = paymentReturnUrl(origin + "/creating/game_1");
+  const request = new NextRequest(url, { method: "POST", headers: { origin: "https://provider.example.invalid" } });
+  expect((await middleware(request)).status).toBe(200);
+  expect((await middleware(new NextRequest(url))).status).toBe(401);
+  expect((await middleware(new NextRequest(url + "/extra", { method: "POST" }))).status).toBe(401);
+  const destination = await middleware(new NextRequest(origin + "/creating/game_1"));
+  expect(new URL(destination.headers.get("location")!).pathname).toBe("/qa-access");
   expect(mocks.container).not.toHaveBeenCalled();
 });
 
