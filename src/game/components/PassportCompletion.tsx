@@ -103,6 +103,8 @@ export function PassportCompletion({ store, scene, onStay }: { store: PlayStore;
   const photo = store.album ? passportPhoto(store.album, scene.slug, photoTargetId) : null;
   const found = new Set(store.album?.discoveries.filter(d => d.boardSlug === scene.slug).map(d => d.discoveryId));
   const remaining = board.discoveries.filter(item => !found.has(item.id)).length;
+  // Each empty slot's place in the wave that calls the child back to the picture.
+  const seekOrder = new Map(board.discoveries.filter(item => !found.has(item.id)).map((item, i) => [item.id, i]));
   const next = store.nextScene();
   const multiWorld = gameWorlds(store.config).length > 1;
   const folio = store.config.scenes.findIndex(s => s.slug === scene.slug) * 2 + 1;
@@ -123,14 +125,14 @@ export function PassportCompletion({ store, scene, onStay }: { store: PlayStore;
           <PassportStamp className="passport-finale__stamp" isNew={Boolean(delta?.stamp)} label={copy.stamped} />
           <span className="passport-finale__folio" aria-hidden="true">{folio}</span>
         </div>
-        <div className="passport-finale__collection"><h3>{copy.collected}</h3><ul className="passport-finale__items">{board.discoveries.map((item, i) => <li key={item.id} data-new={delta?.discoveryIds.includes(item.id) ?? false} data-collected={found.has(item.id)} style={{ "--arrival": `${80 + i * 45}ms` } as CSSProperties}>{found.has(item.id) ? <><AlbumCrop art={scene.art} crop={item.cardCrop} label={item.name} /><span>{item.name}</span></> : <span aria-label={copy.unknown}>?</span>}</li>)}</ul><span className="passport-finale__folio" aria-hidden="true">{folio + 1}</span></div>
+        <div className="passport-finale__collection"><h3>{copy.collected}</h3><ul className="passport-finale__items">{board.discoveries.map((item, i) => <li key={item.id} data-new={delta?.discoveryIds.includes(item.id) ?? false} data-collected={found.has(item.id)} style={{ "--arrival": `${80 + i * 45}ms`, "--seek": seekOrder.get(item.id) ?? 0 } as CSSProperties}>{found.has(item.id) ? <><AlbumCrop art={scene.art} crop={item.cardCrop} label={item.name} /><span>{item.name}</span></> : <span aria-label={copy.unknown}>?</span>}</li>)}</ul><span className="passport-finale__folio" aria-hidden="true">{folio + 1}</span></div>
       </div>
       </div>
       <p className="passport-finale__status" role="status">{store.demo ? copy.demo : saveIssue ?? (saving ? copy.saving : failed ? copy.unavailable : store.albumMode === "owner" ? copy.savedAccount : copy.savedLocal)}</p>
       {failed ? <button className="fm-btn fm-btn--ghost" onClick={() => setAttempt(n => n + 1)}>{copy.retry}</button> : null}
       <div className="passport-finale__actions">
         {!store.demo ? <button className="fm-btn fm-btn--lg" autoFocus onClick={() => leave(next ? () => store.openScene(next) : store.round?.active ? () => store.goToMap(scene.slug) : multiWorld ? store.goToWorlds : () => store.goToMap(scene.slug))}>{next ? g.complete.next : store.round?.active ? g.replay.roundFinished : multiWorld ? g.hub.back : g.scene.backToMap}</button> : <button className="fm-btn fm-btn--lg" autoFocus onClick={() => leave(() => store.replayScene())}>{g.complete.again}</button>}
-        {remaining > 0 ? <button className="fm-btn fm-btn--secondary" onClick={() => leave(onStay)}>{remaining === 1 ? g.collection.keepMoreOne : tf(g.collection.keepMore, { n: remaining })}</button> : null}
+        {remaining > 0 ? <button className="fm-btn fm-btn--secondary passport-finale__seek" style={{ "--seek-count": remaining } as CSSProperties} onClick={() => leave(onStay)}><span className="passport-finale__seek-mark" aria-hidden="true">?</span>{remaining === 1 ? g.collection.keepMoreOne : tf(g.collection.keepMore, { n: remaining })}</button> : null}
         {!store.demo ? <button className="fm-btn fm-btn--ghost" onClick={() => leave(store.openPassport)}>{copy.open}</button> : null}
       </div>
     </div>
