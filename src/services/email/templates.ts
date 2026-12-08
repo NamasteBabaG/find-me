@@ -2,7 +2,7 @@ import type { EmailMessage } from "@/infra/email/types";
 import { dirOf, getDict, tf, type Locale } from "@/i18n";
 import { escapeHtml } from "./html";
 import type { ReadyMailHero } from "./ready-hero";
-import type { TeamNoticeKind } from "@/domain/team-notices";
+import { MINIMAL_NOTICE_KINDS, type TeamNoticeKind } from "@/domain/team-notices";
 
 /**
  * Transactional emails in the recipient's language. Warm, one big button,
@@ -172,6 +172,9 @@ const ALERT_HEAD: Record<AdminAlertKind, { subject: string; lead: string }> = {
   "held-for-review": { subject: "🔎 המשחק של {name} ממתין לבדיקה", lead: "המשחק סיים עם בעיות ולא נשלח להורה: הוא מחכה לאדם. לפתוח באדמין, להסתכל על המחבואים, ולאשר או להריץ מחדש." },
   "generation-failed": { subject: "❌ יצירת המשחק של {name} נכשלה", lead: "הצינור נעצר בשגיאה והמשחק לא נשלח. לפתוח באדמין, לקרוא את השגיאה ולהריץ מחדש." },
   "needs-new-photo": { subject: "📷 המשחק של {name} צריך תמונה חדשה", lead: "אין תמונת מקור לצייר ממנה. ההורה רואה בקשה לתמונה חדשה בדף ההמתנה." },
+  // payment-stuck/v1 (Keren, 2026-12-08): the parent may have paid while the order here is still unpaid. No name, no email.
+  "payment-callback-rejected": { subject: "⚠️ אישור תשלום נדחה: הזמנה {order}", lead: "PayPlus שלחו אישור חתום על חיוב, והאתר דחה אותו. ייתכן שההורה חויב וההזמנה עדיין לא שולמה אצלנו. לבדוק בדשבורד של PayPlus ובאדמין." },
+  "payment-stuck-charged": { subject: "⚠️ חיוב בלי הזמנה משולמת: הזמנה {order}", lead: "ההזמנה ממתינה לתשלום כבר זמן רב, ו־PayPlus מראים עבורה חיוב. ההורה כנראה חויב והעולם לא נכנס להכנה. לבדוק בדשבורד של PayPlus ובאדמין." },
 };
 
 /**
@@ -193,8 +196,11 @@ export function adminAlertEmail(input: {
   error?: string;
   /** The world's orders, one line each (amount, currency, state, dates). Only order notices carry them. */
   orders?: string[];
+  /** The order a payment-stuck/v1 notice is about. */
+  orderId?: string;
 }): Omit<EmailMessage, "to"> {
   const head = ALERT_HEAD[input.kind];
+  if (MINIMAL_NOTICE_KINDS.has(input.kind)) return minimalAlertEmail(input, head);
   const subject = tf(head.subject, { name: input.childName || input.gameId });
   const facts = [
     `משחק: ${input.gameId} · ${input.sceneCount} לוחות · סטטוס ${input.status}`,
@@ -217,5 +223,19 @@ export function adminAlertEmail(input: {
      ${button(input.adminUrl, "לפתוח באדמין", "start")}`,
   );
   const text = [subject, "", head.lead, "", ...facts, ...(error.length ? ["", ...error] : []), ...(problems.length ? ["", "מה נמצא:", ...problems] : []), ...(spots.length ? ["", "מחבואים שלא צוירו:", ...spots] : []), "", `לפתוח באדמין: ${input.adminUrl}`].join("\n");
+  return { tag: "admin-alert", subject, html, text };
+}
+
+/** payment-stuck/v1: ids, the game's status, our own reason and the admin link. Never the child's name or the parent's email. */
+function minimalAlertEmail(input: { gameId: string; adminUrl: string; status: string; problems: string[]; orderId?: string }, head: { subject: string; lead: string }): Omit<EmailMessage, "to"> {
+  const subject = tf(head.subject, { order: input.orderId ?? input.gameId });
+  const facts = [...(input.orderId ? [`הזמנה: ${input.orderId}`] : []), `משחק: ${input.gameId} · סטטוס ${input.status}`];
+  const problems = input.problems.map((p) => `• ${p}`);
+  const list = (title: string, lines: string[]) => (lines.length ? `<p style="font-size:14px;line-height:22px;margin:16px 0 4px;font-weight:700;">${title}</p><p style="font-size:14px;line-height:22px;margin:0;">${lines.map(escapeHtml).join("<br>")}</p>` : "");
+  const html = layout("he", subject, `<p style="font-size:16px;line-height:24px;">${head.lead}</p>
+     ${list("פרטים", facts)}
+     ${list("מה נמצא", problems)}
+     ${button(input.adminUrl, "לפתוח באדמין", "start")}`);
+  const text = [subject, "", head.lead, "", ...facts, ...(problems.length ? ["", "מה נמצא:", ...problems] : []), "", `לפתוח באדמין: ${input.adminUrl}`].join("\n");
   return { tag: "admin-alert", subject, html, text };
 }

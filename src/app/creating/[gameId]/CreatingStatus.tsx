@@ -20,6 +20,8 @@ interface Status {
   playUrl: string | null;
   /** The scheduled tick is really running, so the world goes on with this page closed. Absent or false: say to keep it open. */
   backgroundWork?: boolean;
+  /** payment-stuck/v1: the payment has been unconfirmed for 15 minutes; tell the parent not to pay again. */
+  paymentCheck?: boolean;
   qaPreviewUrl?: string | null;
   qaBoards?: { boardId: string; name: string; state: string; attempts: number; slots: { slotId: string; state: string; reason: string | null }[] }[] | null;
   qaCost?: { spentCents: number; reservedCents: number; capCents: number; held: boolean } | null;
@@ -139,7 +141,14 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
     return (
       <div className="fm-stack fm-stack--3">
         <h1 className="create__title">{s.status === "PAYMENT_FAILED" ? cr.paymentFailed : cr.waitingPayment}</h1>
-        <LinkButton href="/checkout" variant="secondary">
+        {/* payment-stuck/v1: a parent who may already have paid is told not to pay again, and where to ask. */}
+        {s.paymentCheck ? (
+          <Notice kind="info">
+            {cr.paymentCheck} {cr.paymentCheckAsk} <Link href={`/support?order=${encodeURIComponent(gameId)}`}>{cr.paymentCheckWrite}</Link>
+          </Notice>
+        ) : null}
+        {/* While a payment is being confirmed, paying again is not the next step: the button stays, quieter. */}
+        <LinkButton href="/checkout" variant={s.status === "CHECKOUT_PENDING" ? "ghost" : "secondary"}>
           {cr.backToCheckout}
         </LinkButton>
       </div>

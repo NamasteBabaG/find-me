@@ -8,6 +8,7 @@ import { runRetentionIfDue } from "@/services/retention.service";
 import { retryFailedAdminAlerts } from "@/services/admin-alert.service";
 import { resumeKingdomCeilingRefunds } from "@/services/generation/kingdom-ceiling-refund";
 import { alertStalledGeneration } from "@/services/generation-health.service";
+import { alertStuckPayPlusCharges } from "@/services/payment-stuck-charge.service";
 import { sweepQualityBatches } from "@/services/generation/quality-batch";
 import { recordCronHeartbeat } from "@/services/jobs-heartbeat.service";
 import { env } from "@/lib/env";
@@ -185,6 +186,11 @@ export async function POST(req: Request) {
     if (!gameId) {
       enter("generation-health");
       await alertStalledGeneration(c, { deadlineAt: Math.min(hardDeadlineAt, Date.now() + 15_000) });
+      // payment-stuck/v1: a PayPlus order still unpaid here, for which PayPlus shows a charge, is told to the team.
+      enter("payment-stuck-scan");
+      await alertStuckPayPlusCharges(c, { deadlineAt: Math.min(hardDeadlineAt, Date.now() + 25_000) }).catch(() => {
+        console.error("[jobs/tick]", { requestId, event: "payment-stuck-scan-failed" });
+      });
       // Batch questions of games no longer generating: cancelled, settled, deleted at the provider.
       // Its window opens once its records are read, and closes in time for the generation slice.
       enter("quality-batch-sweep");

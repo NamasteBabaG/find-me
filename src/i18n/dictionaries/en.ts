@@ -422,6 +422,10 @@ export const en = {
       waitingPayment: "Still waiting for payment confirmation…",
       paymentFailed: "The payment didn't go through.",
       backToCheckout: "Back to payment",
+      // payment-stuck/v1 (Keren, 2026-12-08): shown once the payment has been unconfirmed for 15 minutes.
+      paymentCheck: "If you've already paid, there's no need to pay again. We're checking the payment with the card processor, which can take a little while.",
+      paymentCheckAsk: "Questions?",
+      paymentCheckWrite: "Write to us.",
       failed: "Creation failed. Open the game in your family area to check its status. You don't need a new order.",
       adminLink: "Open in admin",
       qa: "The team is reviewing the game.",
