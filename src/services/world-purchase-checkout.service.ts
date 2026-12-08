@@ -181,7 +181,7 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
         ...(claimed.familyChildId ? { familyChild: { is: { ownerId: input.userId, deletedAt: null } } } : {}) } }, select: { id: true } });
     if (!stillApplicable) return flowError("DRAFT_LOCKED", "ההזמנה השתנתה לפני פתיחת התשלום.");
     const session = await c.payment.createCheckout({ orderId: claimed.order.id, idempotencyKey: claimed.order.id,
-      amountAgorot: claimed.order.amountAgorot, currency: claimed.order.currency, description: input.description, customerEmail: input.email,
+      amountAgorot: claimed.order.amountAgorot, currency: claimed.order.currency, description: input.description, customerEmail: input.email, locale: input.locale,
       successUrl: `${c.appUrl}/creating/${input.gameId}`, cancelUrl: requireWorldIntent ? `${c.appUrl}/checkout?game=${encodeURIComponent(input.gameId)}&cancelled=1` : `${c.appUrl}${creationDraftHref("checkout", input.gameId)}&cancelled=1` });
     const saved = await c.db.order.updateMany({ where: { id: claimed.order.id, checkoutKey: key, paymentStatus: "PENDING", checkoutUrl: null, checkoutClaimUntil: leaseUntil,
       game: { ownerId: input.userId, deletedAt: null, status: "CHECKOUT_PENDING" } }, data: { checkoutUrl: session.checkoutUrl, providerPaymentId: session.providerPaymentId ?? null, checkoutClaimUntil: null } });

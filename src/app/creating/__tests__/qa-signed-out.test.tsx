@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/i18n/client";
 import { he } from "@/i18n/dictionaries/he";
@@ -18,27 +18,56 @@ it("says at once that the QA sign-in ran out, with a way back to this game", asy
   expect(view.getByRole("link", { name: he.create.creating.qaSignIn }).getAttribute("href")).toBe("/qa-access?next=%2Fcreating%2Fgame_1");
 });
 
-it("payment-stuck/v1: after 15 unconfirmed minutes, tells the parent not to pay again and where to write, with paying quieter", async () => {
+/** The status route answers `status`; the payment check answers `check`. */
+const routes = (status: Record<string, unknown>, check = "pending") => vi.fn(async (url: string) => new Response(JSON.stringify(
+  String(url).endsWith("/payment-check") ? { ok: true, result: check } : status), { status: 200, headers: { "content-type": "application/json" } }));
+const calls = (path: string) => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith(path));
+
+it("payment-return/v1: back from the payment page, a welcome and a drawing, the server asked, and no second payment offered", async () => {
   const cr = he.create.creating;
-  vi.stubGlobal("fetch", answer(200, { status: "CHECKOUT_PENDING", done: false, failed: false, paymentCheck: true }));
+  vi.stubGlobal("fetch", routes({ status: "CHECKOUT_PENDING", done: false, failed: false, paymentCheck: false }));
   const view = render(<I18nProvider locale="he" dict={he}><CreatingStatus gameId="game_1" childName="נועה" isAdmin={false} /></I18nProvider>);
-  await waitFor(() => expect(view.getByText(cr.waitingPayment)).toBeTruthy());
-  expect(view.getByRole("status").textContent).toContain(cr.paymentCheck);
-  expect(view.getByRole("link", { name: cr.paymentCheckWrite }).getAttribute("href")).toBe("/support?order=game_1");
-  expect(view.getByRole("link", { name: cr.backToCheckout }).className).toContain("fm-btn--ghost");
+  await waitFor(() => expect(view.getByText(cr.confirmingPayment)).toBeTruthy());
+  expect(view.getByText(/המשחק|העולם של נועה/)).toBeTruthy();
+  expect(view.getByRole("img", { name: cr.confirmingArt })).toBeTruthy();
+  expect(view.queryByRole("link", { name: cr.backToCheckout })).toBeNull();
+  expect(view.queryByText(cr.paymentCheckWrite)).toBeNull();
+  await waitFor(() => expect(calls("/payment-check")).toHaveLength(1));
+  expect(calls("/payment-check")[0]?.[1]).toMatchObject({ method: "POST" });
 });
 
-it("payment-stuck/v1: says nothing more while the payment is fresh, and a failed payment keeps its retry button", async () => {
+it("payment-return/v1: a paid answer reads the status again at once, without waiting out the interval", async () => {
+  vi.stubGlobal("fetch", routes({ status: "CHECKOUT_PENDING", done: false, failed: false }, "paid"));
+  render(<I18nProvider locale="he" dict={he}><CreatingStatus gameId="game_1" childName="נועה" isAdmin={false} /></I18nProvider>);
+  await waitFor(() => expect(calls("/status").length).toBeGreaterThanOrEqual(2), { timeout: 1_500 });
+});
+
+it("payment-return/v1 and payment-stuck/v1: later it says it is still waiting, offers payment quietly, and after 15 minutes where to write", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const cr = he.create.creating;
+    vi.stubGlobal("fetch", routes({ status: "CHECKOUT_PENDING", done: false, failed: false, paymentCheck: true }));
+    const view = render(<I18nProvider locale="he" dict={he}><CreatingStatus gameId="game_1" childName="נועה" isAdmin={false} /></I18nProvider>);
+    await waitFor(() => expect(view.getByText(cr.confirmingPayment)).toBeTruthy());
+    await act(async () => { vi.advanceTimersByTime(45_000); });
+    await waitFor(() => expect(view.getByText(cr.waitingPayment)).toBeTruthy());
+    expect(view.getByText(cr.waitingPaymentLead)).toBeTruthy();
+    expect(view.getByRole("status").textContent).toContain(cr.paymentCheck);
+    expect(view.getByRole("link", { name: cr.paymentCheckWrite }).getAttribute("href")).toBe("/support?order=game_1");
+    expect(view.getByRole("link", { name: cr.backToCheckout }).className).toContain("fm-btn--ghost");
+    // The page stops asking once the server's own bound is reached.
+    await act(async () => { vi.advanceTimersByTime(120_000); });
+    expect(calls("/payment-check").length).toBeLessThanOrEqual(12);
+  } finally { vi.useRealTimers(); }
+});
+
+it("a failed payment keeps its retry button, and asks the provider nothing", async () => {
   const cr = he.create.creating;
-  vi.stubGlobal("fetch", answer(200, { status: "CHECKOUT_PENDING", done: false, failed: false, paymentCheck: false }));
-  const fresh = render(<I18nProvider locale="he" dict={he}><CreatingStatus gameId="game_1" childName="נועה" isAdmin={false} /></I18nProvider>);
-  await waitFor(() => expect(fresh.getByText(cr.waitingPayment)).toBeTruthy());
-  expect(fresh.queryByText(cr.paymentCheckWrite)).toBeNull();
-  cleanup();
-  vi.stubGlobal("fetch", answer(200, { status: "PAYMENT_FAILED", done: false, failed: false }));
+  vi.stubGlobal("fetch", routes({ status: "PAYMENT_FAILED", done: false, failed: false }));
   const failed = render(<I18nProvider locale="he" dict={he}><CreatingStatus gameId="game_1" childName="נועה" isAdmin={false} /></I18nProvider>);
   await waitFor(() => expect(failed.getByText(cr.paymentFailed)).toBeTruthy());
   expect(failed.getByRole("link", { name: cr.backToCheckout }).className).toContain("fm-btn--secondary");
+  expect(calls("/payment-check")).toHaveLength(0);
 });
 
 it("keeps quiet about a passing server error, and never calls it a sign-in", async () => {

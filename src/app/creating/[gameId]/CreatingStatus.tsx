@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PaymentWaitArt } from "./PaymentWaitArt";
 import Link from "next/link";
 import { LinkButton } from "@/ui/Button";
 import { Notice } from "@/ui/primitives";
@@ -46,6 +47,10 @@ interface Status {
 
 /** How many polls may fail in a row before the page says so. */
 const QUIET_FAILURES = 3;
+/** payment-return/v1: past this, the welcome becomes "still waiting" and paying again is offered, quietly. */
+const CONFIRMING_MS = 45_000;
+/** The server bounds its own provider reads per order; the page stops asking after as many. */
+const RETURN_CHECKS = 12;
 
 /**
  * The wait, as a small game of its own.
@@ -70,10 +75,21 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
   const [signedOut, setSignedOut] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [resend, setResend] = useState<"idle" | "busy" | "sent" | "simulated" | "wait" | "error">("idle");
+  /** payment-return/v1: the first seconds back from the payment page read as a welcome, not as a delay. */
+  const [slowPayment, setSlowPayment] = useState(false);
+  const pendingPayment = s?.status === "CHECKOUT_PENDING";
+  useEffect(() => {
+    if (!pendingPayment) return;
+    const timer = setTimeout(() => setSlowPayment(true), CONFIRMING_MS);
+    return () => clearTimeout(timer);
+  }, [pendingPayment]);
 
   useEffect(() => {
     let alive = true;
     let working = false;
+    // payment-return/v1 (Guy, 2026-12-08): while the payment is unconfirmed, the server asks PayPlus itself rather than
+    // waiting for PayPlus's callback. A "paid" answer reads the status at once.
+    let checking = false, checks = 0, readNow = () => {};
     const polling = startSerialPoll({
       poll: async (signal) => {
         const res = await fetch(`/api/games/${gameId}/status`, { cache: "no-store", signal });
@@ -105,10 +121,20 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
             .catch(() => { /* The next status read is the source of truth. */ })
             .finally(() => { working = false; });
         }
+        if (status.status === "CHECKOUT_PENDING" && !checking && checks < RETURN_CHECKS) {
+          checking = true;
+          checks += 1;
+          void fetch(`/api/games/${gameId}/payment-check`, { method: "POST", cache: "no-store" })
+            .then(async (res) => (res.ok ? ((await res.json()) as { result?: string }).result : undefined))
+            .then((result) => { if (alive && result === "paid") readNow(); })
+            .catch(() => { /* The status read stays the source of truth. */ })
+            .finally(() => { checking = false; });
+        }
         return !status.done && !status.failed;
       },
       onError: () => { if (alive) setFailures((n) => n + 1); },
     });
+    readNow = () => void polling.refresh();
     // A phone that went to sleep, a tab that was switched away from: the moment
     // it is looked at again the page catches up instead of waiting out the interval.
     const onVisible = () => {
@@ -137,20 +163,33 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
 
   if (!s) return <div className="fm-stack fm-stack--3"><h1 className="create__title">{tf(cr.title, { name: childName })}</h1>{offline ? reconnecting : <div className="fm-skeleton" style={{ height: "var(--space-16)" }} aria-busy />}</div>;
 
-  if (s.status === "CHECKOUT_PENDING" || s.status === "PACKAGE_SELECTED" || s.status === "PAYMENT_FAILED") {
+  if (s.status === "CHECKOUT_PENDING") {
+    // payment-return/v1: back from the payment page, a world draws itself while the payment is confirmed. Only after
+    // CONFIRMING_MS does the page say it is still waiting, and offer the payment page again, quietly.
     return (
-      <div className="fm-stack fm-stack--3">
-        <h1 className="create__title">{s.status === "PAYMENT_FAILED" ? cr.paymentFailed : cr.waitingPayment}</h1>
+      <div className="fm-stack fm-stack--3 pw" aria-live="polite">
+        <div className="pw__stage"><PaymentWaitArt label={cr.confirmingArt} /></div>
+        <div className="create__head">
+          <h1 className="create__title">{slowPayment ? cr.waitingPayment : cr.confirmingPayment}</h1>
+          <p className="pw__lead">{slowPayment ? cr.waitingPaymentLead : tf(cr.confirmingPaymentLead, { name: childName })}</p>
+          <span className="pw__dots" aria-hidden><span /><span /><span /></span>
+        </div>
         {/* payment-stuck/v1: a parent who may already have paid is told not to pay again, and where to ask. */}
         {s.paymentCheck ? (
           <Notice kind="info">
             {cr.paymentCheck} {cr.paymentCheckAsk} <Link href={`/support?order=${encodeURIComponent(gameId)}`}>{cr.paymentCheckWrite}</Link>
           </Notice>
         ) : null}
-        {/* While a payment is being confirmed, paying again is not the next step: the button stays, quieter. */}
-        <LinkButton href="/checkout" variant={s.status === "CHECKOUT_PENDING" ? "ghost" : "secondary"}>
-          {cr.backToCheckout}
-        </LinkButton>
+        {slowPayment ? <LinkButton href="/checkout" variant="ghost">{cr.backToCheckout}</LinkButton> : null}
+      </div>
+    );
+  }
+
+  if (s.status === "PACKAGE_SELECTED" || s.status === "PAYMENT_FAILED") {
+    return (
+      <div className="fm-stack fm-stack--3">
+        <h1 className="create__title">{s.status === "PAYMENT_FAILED" ? cr.paymentFailed : cr.waitingPayment}</h1>
+        <LinkButton href="/checkout" variant="secondary">{cr.backToCheckout}</LinkButton>
       </div>
     );
   }

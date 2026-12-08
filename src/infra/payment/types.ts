@@ -8,6 +8,8 @@ export interface CheckoutRequest {
   customerEmail: string;
   successUrl: string;
   cancelUrl: string;
+  /** The language the parent bought in; a hosted page that can show it does (payment-return/v1: an English buyer saw Hebrew). */
+  locale?: "he" | "en";
 }
 
 export interface CheckoutSession {
@@ -31,7 +33,11 @@ export type CloseCheckoutResult =
 export type PaymentEventKind = "PAID" | "FAILED" | "REFUNDED";
 
 export type CheckoutChargeQuery = Pick<CheckoutRequest, "orderId" | "amountAgorot" | "currency">;
-/** A provider lookup is support evidence. Only the signed webhook can settle a checkout. */
+/**
+ * A provider lookup is evidence. It settles a checkout only on "matching-charge" with the charge's own transaction id:
+ * as corroboration of a signed callback, or when the parent returns from the hosted page (payment-return/v1, Guy, 2026-12-08).
+ * A redirect alone never settles anything.
+ */
 export type CheckoutChargeEvidence = "matching-charge" | "unconfirmed" | "review" | "unavailable";
 
 export interface PaymentWebhookEvent {
@@ -80,6 +86,11 @@ export interface PaymentProvider {
    * checkout session reference does not match the stored one; it corroborates that callback and settles nothing alone.
    */
   confirmCallbackCharge?(query: CheckoutChargeQuery & { providerPaymentId: string }): Promise<CheckoutChargeEvidence>;
+  /**
+   * Optional, read-only: the same lookup with the matching charge's transaction id. payment-return/v1 asks it while a
+   * parent who came back from the hosted page waits, and settles only on "matching-charge" with that id.
+   */
+  findCheckoutCharge?(query: CheckoutChargeQuery): Promise<{ evidence: CheckoutChargeEvidence; transactionUid?: string }>;
   parseWebhook(rawBody: string, headers: Record<string, string | undefined>): Promise<WebhookParseResult>;
   /** An adapter bounds this call well inside a minute: the ceiling refund's attempt window assumes it (kingdom-ceiling-refund/v1). */
   refund(providerPaymentId: string, amountAgorot: number): Promise<{ ok: boolean; providerRefundId?: string }>;

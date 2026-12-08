@@ -127,7 +127,7 @@ export class PayPlusProvider implements PaymentProvider {
       customer: { customer_name: req.customerEmail, email: req.customerEmail },
       items: [{ name: req.description.slice(0, 200), quantity: 1, price: amount, ...vatOf(this.options.vat ?? "exempt", currency) }],
       refURL_success: req.successUrl, refURL_failure: failureUrl, refURL_cancel: req.cancelUrl, refURL_callback: this.options.callbackUrl,
-      send_failure_callback: false, language_code: "he",
+      send_failure_callback: false, language_code: req.locale === "en" ? "en" : "he",
     });
     const data = record(answer.data) ?? {}, link = typeof data.payment_page_link === "string" ? data.payment_page_link : "";
     const pageRequestUid = typeof data.page_request_uid === "string" ? data.page_request_uid : "";
@@ -200,6 +200,11 @@ export class PayPlusProvider implements PaymentProvider {
 
   async lookupCheckoutCharge(query: CheckoutChargeQuery): Promise<CheckoutChargeEvidence> {
     return (await this.viewOrderCharge(query)).evidence;
+  }
+
+  /** The order's single approved charge and its transaction uid, for a parent back from the hosted page (payment-return/v1). */
+  async findCheckoutCharge(query: CheckoutChargeQuery): Promise<{ evidence: CheckoutChargeEvidence; transactionUid?: string }> {
+    return this.viewOrderCharge(query);
   }
 
   /** Corroborate the exact charge named in a signed callback with the provider's transaction view. */

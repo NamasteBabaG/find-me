@@ -158,7 +158,7 @@ export async function startCheckout(c: Container, input: { gameId: string; email
 }
 
 export type WebhookOutcome = { status: 200 | 400 | 404 | 503; body: string };
-type CheckoutSessionProof = { storedSession: string; evidence: CheckoutChargeEvidence };
+type CheckoutSessionProof = { storedSession: string; evidence: CheckoutChargeEvidence; via?: "return-view" };
 
 function checkoutSessionFingerprint(session: string | null | undefined): string | null {
   return session ? createHash("sha256").update(session).digest("hex").slice(0, 16) : null;
@@ -192,6 +192,30 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
     sessionProof = { storedSession: order.providerPaymentId, evidence };
   }
 
+  return settleVerifiedEvent(c, order, ev, sessionProof, "callback");
+}
+
+/**
+ * payment-return/v1 (Guy, 2026-12-08): the parent is back from PayPlus's page and the provider's own transaction view
+ * shows exactly one approved, uncancelled charge for this order, of its amount and currency. That charge is settled
+ * now, as the event PayPlus's callback for it will be: the same event id, so the callback that follows is a duplicate.
+ * The redirect proves nothing; the provider's answer is the evidence, and it goes through the same fenced transaction.
+ */
+export async function settleReturnedCharge(c: Container, orderId: string, transactionUid: string): Promise<WebhookOutcome> {
+  const order = await c.db.order.findUnique({ where: { id: orderId } });
+  if (!order || order.provider !== "payplus" || c.payment.id !== "payplus" || !order.providerPaymentId || !transactionUid.trim())
+    return { status: 400, body: "not a returned PayPlus checkout" };
+  const ev: PaymentWebhookEvent = { providerEventId: `payplus:charge:${transactionUid}`, orderId: order.id, kind: "PAID",
+    providerPaymentId: transactionUid, amountAgorot: order.amountAgorot, currency: order.currency,
+    raw: { source: "payment-return/v1", transaction_type: "charge", uid: transactionUid, more_info: order.id } };
+  const seen = await c.db.paymentEvent.findUnique({ where: { provider_providerEventId: { provider: c.payment.id, providerEventId: ev.providerEventId } } });
+  if (seen) return { status: 200, body: "duplicate event ignored" };
+  return settleVerifiedEvent(c, order, ev, { storedSession: order.providerPaymentId, evidence: "matching-charge", via: "return-view" }, "return-view");
+}
+
+/** One verified money event: the order, the game and the event record commit together, then the side effects. */
+async function settleVerifiedEvent(c: Container, order: Order, ev: PaymentWebhookEvent, sessionProof: CheckoutSessionProof | null,
+  source: "callback" | "return-view"): Promise<WebhookOutcome> {
   // The order's money, the game's status and the event record commit together
   // or not at all.
   //
@@ -280,7 +304,7 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
   }
   // payment-stuck/v1 (Keren, 2026-12-08): a signed charge we refuse may be money the parent already paid. A refusal is
   // told at once; "verification pending" only once it repeats for this order, since PayPlus's next retry usually settles it.
-  if (ev.kind === "PAID" && applied.rejectionStatus && order.provider !== "mock") {
+  if (source === "callback" && ev.kind === "PAID" && applied.rejectionStatus && order.provider !== "mock") {
     const repeated = applied.rejectionStatus === 400 || await c.db.auditLog.count({ where: { entityType: "Order", entityId: order.id,
       action: "payment:checkout-session-verification-pending" } }).then(n => n >= 2, () => true);
     if (repeated) await notifyTeam(c, order.gameId, "payment-callback-rejected",
@@ -359,7 +383,8 @@ async function applyPaymentEvent(c: Container, tx: Prisma.TransactionClient, ord
         const providerEvidence = sessionProof && sessionProof.storedSession === order.providerPaymentId ? sessionProof.evidence : null;
         const evidence = { providerEventId: ev.providerEventId, callbackSessionFingerprint: checkoutSessionFingerprint(ev.checkoutSessionId),
           storedSessionFingerprint: checkoutSessionFingerprint(order.providerPaymentId), providerEvidence,
-          transactionKeys: (ev.raw as { transactionKeys?: unknown } | null)?.transactionKeys ?? null };
+          transactionKeys: (ev.raw as { transactionKeys?: unknown } | null)?.transactionKeys ?? null,
+          ...(sessionProof?.via ? { via: sessionProof.via } : {}) };
         if (providerEvidence === "unavailable" || providerEvidence === "unconfirmed") {
           await audit(c, WEBHOOK, "payment:checkout-session-verification-pending", "Order", order.id, evidence, tx);
           return { body: "checkout charge verification pending", track: [], rejectionStatus: 503 };
