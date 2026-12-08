@@ -53,6 +53,16 @@ Authentication: the `api-key` and `secret-key` headers on every call.
   rejected with 400.
 - **Declined cards** return to the same checkout page with `declined=1` (`refURL_failure`); `send_failure_callback` is off,
   so failed attempts never reach the order.
+- **Browser returns drop the buyer's details (payment-return-url/v1, 2026-12-08).**
+  - PayPlus attaches transaction data to `refURL_success` and `refURL_failure`. In production this included a national
+    ID, contact details and partial card details.
+  - It arrives as GET (query) or POST (body), per the payment page's dashboard setting (docs: Website or App,
+    "4. Callbacks and redirects").
+  - All three refURLs point to `/api/payments/return/<base64url of the clean page>`. That route reads neither the query
+    nor the body, and answers 303 with the clean page.
+  - Set the page to **POST** in PayPlus's dashboard. With POST the details stay out of the URL on the way to us as well,
+    including request logs.
+  - `create_hash` only base64-encodes the customer object, so it is not a privacy measure.
 - **Unknown outcome.** These throw `PayPlusUnknownOutcome` and nothing sends money again automatically:
   - a timeout (20 s, capped at 30 s) or transport error;
   - a non-JSON or non-object body;

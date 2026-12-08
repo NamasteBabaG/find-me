@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+import { PAYMENT_RETURN_PREFIX, paymentReturnDestination } from "@/lib/payment-return-url";
 import { PayPlusProvider, PayPlusUnknownOutcome, toMajor, toMinor } from "../payplus";
 import type { PaymentProvider } from "../types";
 
@@ -42,9 +43,18 @@ describe("PayPlus adapter", () => {
     expect(calls[0]!.url).toBe("https://restapidev.payplus.co.il/api/v1.0/PaymentPages/generateLink");
     expect(calls[0]!.headers).toMatchObject({ "api-key": "synthetic-api-key", "secret-key": SECRET, "content-type": "application/json" });
     expect(calls[0]!.body).toMatchObject({ payment_page_uid: "page-uid-synthetic", amount: 29.9, currency_code: "ILS", charge_method: 1,
-      more_info: "ord_1", refURL_success: checkout.successUrl, refURL_cancel: checkout.cancelUrl,
-      refURL_failure: "https://shop.example/checkout?game=game_1&declined=1", refURL_callback: "https://shop.example/api/webhooks/payment",
+      more_info: "ord_1", refURL_callback: "https://shop.example/api/webhooks/payment",
       sendEmailApproval: false, sendEmailFailure: false, customer: { email: "parent@example.invalid" } });
+    // payment-return-url/v1: each browser return goes through the route that drops PayPlus's buyer details, and lands
+    // on the page the app asked for (a declined card on the same checkout, marked declined).
+    const lands = (key: string) => {
+      const url = new URL(String(calls[0]!.body[key]));
+      expect(url.origin).toBe("https://shop.example"); expect(url.pathname.startsWith(PAYMENT_RETURN_PREFIX)).toBe(true); expect(url.search).toBe("");
+      return paymentReturnDestination(url.pathname.slice(PAYMENT_RETURN_PREFIX.length));
+    };
+    expect(lands("refURL_success")).toBe("/creating/game_1");
+    expect(lands("refURL_cancel")).toBe("/checkout?game=game_1&cancelled=1");
+    expect(lands("refURL_failure")).toBe("/checkout?game=game_1&declined=1");
     // Hosted page only: never a saved-card token, which would charge without the buyer (and void the retry contract).
     expect(calls[0]!.body).not.toHaveProperty("create_token"); expect(calls[0]!.body).not.toHaveProperty("token");
     expect(payplus.checkoutRetryLeavesUnreachableSale).toBe(true); expect((payplus as PaymentProvider).supportsCheckoutIdempotency).toBeUndefined();
