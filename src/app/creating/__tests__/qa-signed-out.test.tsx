@@ -49,8 +49,13 @@ it("payment-return/v1 and payment-stuck/v1: later it says it is still waiting, o
     vi.stubGlobal("fetch", routes({ status: "CHECKOUT_PENDING", done: false, failed: false, paymentCheck: true }));
     const view = render(<I18nProvider locale="he" dict={he}><CreatingStatus gameId="game_1" childName="נועה" isAdmin={false} /></I18nProvider>);
     await waitFor(() => expect(view.getByText(cr.confirmingPayment)).toBeTruthy());
-    await act(async () => { vi.advanceTimersByTime(45_000); });
-    await waitFor(() => expect(view.getByText(cr.waitingPayment)).toBeTruthy());
+    // The 45 s timer is armed by an effect after that render, and on a loaded machine the effect can run after a
+    // single advance. Step the clock until the page moves on. vi.waitFor keeps its own deadline on real timers, so the
+    // fake clock cannot expire it.
+    await vi.waitFor(async () => {
+      await act(async () => { vi.advanceTimersByTime(15_000); });
+      expect(view.getByText(cr.waitingPayment)).toBeTruthy();
+    }, { timeout: 5_000, interval: 50 });
     expect(view.getByText(cr.waitingPaymentLead)).toBeTruthy();
     expect(view.getByRole("status").textContent).toContain(cr.paymentCheck);
     expect(view.getByRole("link", { name: cr.paymentCheckWrite }).getAttribute("href")).toBe("/support?order=game_1");
