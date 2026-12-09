@@ -313,7 +313,7 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
               <dt>ילד/ה</dt>
               <dd>{game.childProfile?.displayName}</dd>
               <dt>מייל</dt>
-              <dd dir="ltr">{game.owner?.email}</dd>
+              <dd className="kv__code" dir="ltr">{game.owner?.email}</dd>
               <dt>חבילה</dt>
               <dd>
                 {game.packageTier} · {(() => { const s = gameShape(game.scenes); return `${s.worlds} עולמות · ${s.places} מקומות · ${s.spots} מחבואים`; })()}
@@ -323,17 +323,21 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
                 {order ? `${formatPriceILS(order.amountAgorot, order.currency === "USD" ? "USD" : "ILS")} · ${order.paymentStatus} · ${order.provider}` : "—"}
               </dd>
               <dt>עלות יצירה</dt>
-              <dd>{costCents === null ? "עלות לא זמינה — נדרש בירור" : `${(costCents / 100).toFixed(2)} USD`}</dd>
-              {localPatchCost && <dd className="mt-1 text-xs text-muted-foreground">
-                בפנקס: {(localPatchCost.settledMicroUsd / 1_000_000).toFixed(6)} USD
-                {localPatchCost.estimated ? " — כולל אומדני תעריף, לא חשבונית ספק" : ""}.
-                {" "}זהות {(localPatchCost.byScope.identity.settledMicroUsd / 1_000_000).toFixed(4)},
-                {" "}תמונות {((localPatchCost.byScope.image.settledMicroUsd + localPatchCost.byScope.sheet.settledMicroUsd + localPatchCost.byScope.repair.settledMicroUsd) / 1_000_000).toFixed(4)},
-                {" "}שיפוט {(localPatchCost.byScope.judge.settledMicroUsd / 1_000_000).toFixed(4)} USD.
-                {localPatchCost.unresolved && <> הסכום אינו סופי: {localPatchCost.unknownCharges} חיובים לא ידועים; {(localPatchCost.reservedMicroUsd / 1_000_000).toFixed(4)} USD שמורים ואינם חיוב נוסף.</>}
-              </dd>}
+              {/* The ledger detail belongs to this value. A <dd> of its own fell into the label column and
+                  stretched it until every value wrapped letter by letter (Guy, 9.12). */}
+              <dd>
+                {costCents === null ? "עלות לא זמינה — נדרש בירור" : `${(costCents / 100).toFixed(2)} USD`}
+                {localPatchCost && <span className="kv__note">
+                  בפנקס: {(localPatchCost.settledMicroUsd / 1_000_000).toFixed(6)} USD
+                  {localPatchCost.estimated ? " — כולל אומדני תעריף, לא חשבונית ספק" : ""}.
+                  {" "}זהות {(localPatchCost.byScope.identity.settledMicroUsd / 1_000_000).toFixed(4)},
+                  {" "}תמונות {((localPatchCost.byScope.image.settledMicroUsd + localPatchCost.byScope.sheet.settledMicroUsd + localPatchCost.byScope.repair.settledMicroUsd) / 1_000_000).toFixed(4)},
+                  {" "}שיפוט {(localPatchCost.byScope.judge.settledMicroUsd / 1_000_000).toFixed(4)} USD.
+                  {localPatchCost.unresolved && <> הסכום אינו סופי: {localPatchCost.unknownCharges} חיובים לא ידועים; {(localPatchCost.reservedMicroUsd / 1_000_000).toFixed(4)} USD שמורים ואינם חיוב נוסף.</>}
+                </span>}
+              </dd>
               <dt>Game id</dt>
-              <dd>{game.id}</dd>
+              <dd className="kv__code" dir="ltr">{game.id}</dd>
               <dt>קישור</dt>
               <dd>{playUrl ? <a href={playUrl} target="_blank" rel="noreferrer">לפתיחת המשחק</a> : "—"}</dd>
             </dl>
