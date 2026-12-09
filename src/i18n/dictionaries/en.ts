@@ -298,6 +298,17 @@ export const en = {
       description: "Use a demo photo to test the upload. The game uses characters from existing illustrations, so the uploaded child is not drawn.",
     },
     steps: ["Name & age", "Photo", "World", "Payment"],
+    // Under every wizard step (Guy, 2026-12-08: the desktop wizard felt cramped and empty). Facts only.
+    assurance: {
+      label: "Good to know",
+      photoTitle: "The photo stays private",
+      photoText: "It's used only to create the drawing, and it never appears in the game.",
+      payTitle: "Secure payment",
+      payText: "Card details go only to PayPlus, the card processor. They never reach us.",
+      helpTitle: "We're here",
+      helpText: "Questions along the way?",
+      helpLink: "Write to us",
+    },
     prelaunch: { title: "Personal adventures are coming soon", lead: "Ordering opens very soon. Meanwhile, play the demo and see exactly how it works." },
     name: {
       title: "Who's hiding?",
@@ -419,9 +430,19 @@ export const en = {
       resendSimulated: "On this environment email is only logged, not delivered.",
       resendWait: "You can request another email in a minute.",
       resendError: "The email was not sent on this attempt. Your game is available here; you can try sending again.",
+      // payment-return/v1 (Guy, 2026-12-08): the first seconds back from the payment page are a welcome, not a worry.
+      confirmingPayment: "Confirming your payment…",
+      confirmingPaymentLead: "Welcome back. We’re waiting for confirmation from the payment processor. Once it arrives, we’ll start making {name}’s world.",
+      paymentChargeSeen: "The payment processor found your charge. We’re waiting for the site to register it. There’s no need to pay again.",
       waitingPayment: "Still waiting for payment confirmation…",
+      waitingPaymentLead: "The payment is being checked with the card processor. Keep this page open; it updates by itself.",
+      confirmingArt: "A small drawing of a world being sketched, with a pair of eyes peeking out from behind a tree",
       paymentFailed: "The payment didn't go through.",
       backToCheckout: "Back to payment",
+      // payment-stuck/v1 (Keren, 2026-12-08): shown once the payment has been unconfirmed for 15 minutes.
+      paymentCheck: "If you've already paid, there's no need to pay again. We're checking the payment with the card processor, which can take a little while.",
+      paymentCheckAsk: "Questions?",
+      paymentCheckWrite: "Write to us.",
       failed: "Creation failed. Open the game in your family area to check its status. You don't need a new order.",
       adminLink: "Open in admin",
       qa: "The team is reviewing the game.",

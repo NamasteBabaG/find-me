@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const f = vi.hoisted(() => ({ tick: vi.fn(), restore: vi.fn(), tail:vi.fn(), notify: vi.fn(), health: vi.fn(), retention: vi.fn(), user:vi.fn(), appEnv:'qa', storageId:'db' }));
+const f = vi.hoisted(() => ({ tick: vi.fn(), restore: vi.fn(), tail:vi.fn(), notify: vi.fn(), health: vi.fn(), retention: vi.fn(), user:vi.fn(), stuck: vi.fn(), appEnv:'qa', storageId:'db' }));
+vi.mock("@/services/payment-stuck-charge.service", () => ({ alertStuckPayPlusCharges: f.stuck }));
 vi.mock('@/services/generation/retained-window-recovery', () => ({ restoreRetainedWindow: f.restore }));
 vi.mock('@/services/generation/journey-source-head-recovery',()=>({resumeJourneySunburstTailHead:f.tail}));
 vi.mock("@/services/container", () => ({ getContainer: () => ({storage:{id:f.storageId}}) }));
@@ -21,6 +22,7 @@ beforeEach(() => { repairSelection.id = null;
   vi.spyOn(console, "info").mockImplementation(() => {}); vi.spyOn(console, "error").mockImplementation(() => {});
   f.tick.mockResolvedValue({ gameId: null, status: null, pending: false });
   f.notify.mockResolvedValue(null); f.health.mockResolvedValue({ attempted: 0 }); f.retention.mockResolvedValue(null);
+  f.stuck.mockResolvedValue({ checked: 0, alerted: 0 });
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 describe("tick diagnostics and remaining budget", () => {
@@ -104,6 +106,20 @@ describe("tick diagnostics and remaining budget", () => {
     expect(logs.at(-1)?.[1]).toMatchObject({ event: "end" });
     expect(JSON.stringify(logs)).not.toContain("synthetic-cron"); expect(vi.getTimerCount()).toBe(0);
     expect(f.health).toHaveBeenCalledOnce();
+    // payment-stuck/v1: the scheduled tick looks for stuck PayPlus charges, bounded to 25s.
+    expect(f.stuck).toHaveBeenCalledOnce();
+    expect(f.stuck.mock.calls[0]?.[1].deadlineAt - Date.now()).toBeLessThanOrEqual(25_000);
+  });
+  it("payment-stuck/v1: a failed stuck-charge scan is logged without detail and never stops the tick", async () => {
+    f.stuck.mockRejectedValue(Error("sensitive-order-detail"));
+    expect((await POST(request())).status).toBe(200);
+    expect(console.error).toHaveBeenCalledWith("[jobs/tick]", expect.objectContaining({ event: "payment-stuck-scan-failed" }));
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("sensitive-order-detail");
+    expect(f.tick).toHaveBeenCalled();
+  });
+  it("payment-stuck/v1: a tick for one world does not scan for stuck charges", async () => {
+    await POST(new Request("https://qa.example/api/jobs/tick?gameId=synthetic", { method: "POST", headers: { authorization: "Bearer synthetic-cron" } }));
+    expect(f.stuck).not.toHaveBeenCalled();
   });
   it("generation-fair-turns/v1: one cron request serves further worlds while a full turn fits, never one world twice", async () => {
     f.tick.mockResolvedValueOnce({ gameId: "world-waiting", status: "TARGETS_GENERATING", pending: true })

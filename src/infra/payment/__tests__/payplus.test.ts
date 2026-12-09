@@ -115,6 +115,17 @@ describe("PayPlus adapter", () => {
     expect(JSON.stringify(parsed)).not.toContain("Synthetic Parent"); expect(JSON.stringify(parsed)).not.toContain("9844");
   });
 
+  it("names payment_page_request_uid among the callback's keys, never its value (2026-12-07)", async () => {
+    const { payplus } = provider(() => { throw new Error("no call expected"); });
+    const body = callback({ payment_request_uid: undefined, payment_page_request_uid: "page-req-secret-1" });
+    const parsed = await payplus.parseWebhook(body, { hash: sign(body) });
+    if (!parsed.ok) throw new Error("expected a parsed charge");
+    // Not read as the checkout reference until PayPlus documents it: settlement then needs the transaction view.
+    expect(parsed.event.checkoutSessionId).toBeUndefined();
+    expect((parsed.event.raw as { transactionKeys: string[] }).transactionKeys).toContain("payment_page_request_uid");
+    expect(JSON.stringify(parsed)).not.toContain("page-req-secret-1");
+  });
+
   it("accepts the signature over the re-serialised body too (the documented form), and nothing else", async () => {
     const { payplus } = provider(() => null);
     const spaced = callback().replace("{", "{ ");

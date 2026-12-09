@@ -711,6 +711,39 @@
   .cropper--glide img, .cropper--looking .cropper__ring, .world-emblem__float, .world-emblem__cloud, .world-emblem__spark { animation: none; transition: none; }
 }
 
+/* The wizard on desktop (Guy, 2026-12-08: "cramped, and missing content"). The step fills the screen down to the fold,
+   sits in a small world (hills and the brand's eyes along the bottom) and reads at a desktop scale; under it, three
+   facts a parent wants before paying. Phones keep their compact layout; the facts stack under the step there too. */
+.create-page { position: relative; isolation: isolate; overflow: clip; background: linear-gradient(180deg, var(--paper) 40%, var(--band-sky) 100%); }
+.create-page__backdrop { display: none; }
+.create__assure { display: grid; gap: var(--space-2); grid-template-columns: minmax(0, 1fr); width: 100%; max-width: var(--container-mid); margin-inline: auto; }
+.create__assure-item { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-3); background: color-mix(in srgb, var(--white) 72%, transparent); box-shadow: var(--hairline); }
+.create__assure-item p { margin: 0; color: var(--ink-2); font-size: var(--fs-100); line-height: var(--lh-100); }
+.create__assure-item strong { display: block; color: var(--ink); font-family: var(--font-display); font-weight: 800; font-size: var(--fs-200); line-height: var(--lh-200); }
+.create__assure-icon { flex: none; display: grid; place-items: center; width: var(--space-5); height: var(--space-5); border-radius: var(--radius-2); background: var(--sun-soft); color: var(--ink); font-size: var(--fs-300); }
+@media (min-width: 1024px) {
+  .create-page__backdrop { display: block; position: absolute; inset: auto 0 0; z-index: -1; width: 100%; height: var(--space-20); pointer-events: none; }
+  .create-page__hill--far { fill: var(--leaf-soft); }
+  .create-page__hill--near { fill: var(--lime-soft); }
+  .create-page__eye { fill: var(--white); stroke: var(--ink); stroke-width: 2; }
+  .create-page__pupil { fill: var(--ink); }
+  .create-page__peek { animation: create-peek 7s var(--ease-in-out) 1.2s infinite; }
+  .create.fm-section { min-height: calc(100svh - var(--space-10)); padding-block: var(--space-8) calc(var(--space-20) + var(--space-2)); gap: var(--space-5); }
+  .create .fm-steps__item { width: var(--space-16); }
+  .create .fm-steps__dot { width: var(--space-4); height: var(--space-4); font-size: var(--fs-100); }
+  .create .fm-steps__item + .fm-steps__item::before { top: calc(var(--space-4) / 2 - 1px); }
+  .create .fm-steps__label { font-size: var(--fs-100); line-height: var(--lh-100); }
+  .create__head { gap: var(--space-2); }
+  .create__title { font-size: var(--fs-700); line-height: var(--lh-700); }
+  .create__head .fm-lead { font-size: var(--fs-300); line-height: var(--lh-300); }
+  .create .fm-card--pad-4, .create .fm-card--pad-6 { padding: var(--space-5) var(--space-6); border-radius: var(--radius-4); }
+  .create .fm-card--pad-4.fm-stack--3, .create .fm-card--pad-6.fm-stack--3 { gap: var(--space-3); }
+  /* A form step is 880px wide; the three facts take the wider row under it, centred on the step. */
+  .create__assure { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-2); align-self: center; margin-inline: 0; width: min(var(--container-mid), calc(100vw - 2 * var(--gutter))); max-width: none; }
+}
+@keyframes create-peek { 0%, 20%, 70%, 100% { transform: translateY(0); } 32%, 58% { transform: translateY(-22px); } }
+@media (prefers-reduced-motion: reduce) { .create-page__peek { animation: none; transform: translateY(-22px); } }
+
 /* Mock payment (the sandbox PSP page): a payment provider's small card, not a page of its own. */
 .psp { max-width: 440px; padding-block: var(--space-4) var(--space-6); }
 .psp__card { display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-3); background: var(--white); box-shadow: var(--hairline-out), var(--shadow-2); }
@@ -731,6 +764,58 @@
 .psp .fm-input { min-height: var(--touch-min); padding-inline: var(--space-2); font-size: var(--fs-200); line-height: var(--lh-200); }
 .psp .fm-btn--lg { min-height: var(--control-h); font-size: var(--fs-200); }
 .psp .fm-hint, .psp .fm-small { font-size: var(--fs-50); line-height: var(--lh-50); }
+
+/* payment-return/v1 (Guy, 2026-12-08): back from the payment page, a small world draws itself while the payment is
+   confirmed. Stroke offsets and transforms only; every part rests drawn and still under reduced motion. */
+.pw { align-items: center; text-align: center; gap: var(--space-3); padding-block: var(--space-6) var(--space-8); }
+.pw .create__head { align-items: center; max-width: 52ch; margin-inline: auto; }
+.pw__stage { width: min(100%, 440px); margin-inline: auto; border-radius: var(--radius-4); overflow: hidden; background: var(--white); box-shadow: var(--hairline-out), var(--shadow-2); }
+.pw-art { display: block; width: 100%; height: auto; }
+.pw-sky { fill: var(--band-sky); }
+.pw-sun circle { fill: var(--sun); }
+.pw-sun { transform-box: fill-box; transform-origin: center; animation: pw-sun 4.8s var(--ease-in-out) infinite; }
+.pw-cloud { fill: var(--white); animation: pw-cloud 9s var(--ease-in-out) infinite alternate; }
+.pw-hill--far { fill: var(--leaf-soft); }
+.pw-hill--near { fill: var(--lime-soft); }
+.pw-house rect:first-child { fill: var(--white); }
+.pw-window { fill: var(--sun-soft); }
+.pw-door { fill: var(--coral-soft); }
+.pw-trunk { fill: var(--sand); }
+.pw-crown { fill: var(--leaf); }
+.pw-eye-white { fill: var(--white); stroke: var(--ink); stroke-width: 2; }
+.pw-pupil { fill: var(--ink); }
+.pw-pencil-body { fill: var(--sun); stroke: var(--ink); stroke-width: 1.5; }
+.pw-pencil-tip { fill: var(--ink); }
+.pw-pencil-end { fill: var(--coral); stroke: var(--ink); stroke-width: 1.5; }
+.pw-draw { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1;
+  animation: pw-draw 900ms var(--ease-out) var(--d, 0s) forwards; }
+.pw-fill { opacity: 0; animation: pw-fill var(--dur-3) var(--ease-out) var(--d, 0s) forwards; }
+.pw-trail { fill: none; stroke: var(--ink-3); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 2 7; opacity: 0;
+  animation: pw-fill var(--dur-3) var(--ease-out) 2.4s forwards, pw-walk 1.4s linear 2.4s infinite; }
+.pw-peek { animation: pw-peek 5s var(--ease-in-out) 2.6s infinite; }
+.pw-peek .pw-pupil { animation: pw-look 5s var(--ease-in-out) 2.6s infinite; }
+.pw-pencil { transform-box: fill-box; transform-origin: 0% 100%; opacity: 0; animation: pw-fill var(--dur-2) var(--ease-out) 0.2s forwards, pw-scribble 1.6s var(--ease-in-out) infinite; }
+.pw__lead { color: var(--ink-2); font-size: var(--fs-300); line-height: var(--lh-300); }
+.pw__dots { display: inline-flex; gap: var(--space-0-5); justify-content: center; }
+.pw__dots span { width: var(--space-1); height: var(--space-1); border-radius: var(--radius-pill); background: var(--sun-deep); animation: pw-dot 1.2s var(--ease-in-out) infinite; }
+.pw__dots span:nth-child(2) { animation-delay: 0.15s; }
+.pw__dots span:nth-child(3) { animation-delay: 0.3s; }
+.pw .fm-btn { align-self: center; }
+@keyframes pw-draw { to { stroke-dashoffset: 0; } }
+@keyframes pw-fill { to { opacity: 1; } }
+@keyframes pw-walk { to { stroke-dashoffset: -18; } }
+@keyframes pw-sun { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+@keyframes pw-cloud { from { transform: translateX(0); } to { transform: translateX(24px); } }
+@keyframes pw-peek { 0%, 18%, 62%, 100% { transform: translateX(0); } 28%, 52% { transform: translateX(36px); } }
+@keyframes pw-look { 0%, 30% { transform: translateX(0); } 38%, 44% { transform: translateX(-1.4px); } 48%, 100% { transform: translateX(0); } }
+@keyframes pw-scribble { 0%, 100% { transform: translate(0, 0) rotate(0); } 25% { transform: translate(-6px, 3px) rotate(-6deg); } 50% { transform: translate(-12px, 0) rotate(0); } 75% { transform: translate(-6px, -3px) rotate(6deg); } }
+@keyframes pw-dot { 0%, 100% { transform: translateY(0); opacity: 0.4; } 50% { transform: translateY(-4px); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .pw-draw { animation: none; stroke-dashoffset: 0; }
+  .pw-fill, .pw-trail, .pw-pencil { animation: none; opacity: 1; }
+  .pw-sun, .pw-cloud, .pw-peek .pw-pupil, .pw__dots span { animation: none; }
+  .pw-peek { animation: none; transform: translateX(36px); }
+}
 
 /* Creating: one portrait, with progress underneath. */
 .cp__card { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); text-align: center; padding: var(--space-4); overflow: hidden; }

@@ -1,0 +1,73 @@
+import { createHash } from "node:crypto";
+import type { Container } from "./container";
+import { isAfterPayment, isGameStatus } from "@/domain/order-state";
+import { canCheckPayPlusCharge, checkPayPlusCharge, payPlusDashboardRefundHeld } from "./payment-charge-reconciliation.service";
+
+/** Bounded provider reads help a returning parent while the signed payment callback is in flight. */
+export const RETURN_CHECKS = 12;
+export const RETURN_MIN_GAP_MS = 2_000;
+export const RETURN_WINDOW_MS = 30 * 60_000;
+const VERSION = "payment-return/v1";
+const ACTION = "payment:return-view";
+
+export type ReturnCheck = "paid" | "charge-seen" | "pending" | "not-pending" | "unavailable";
+
+type Marker = { version: typeof VERSION; checks: number; lastAt: number; lastEvidence: string | null };
+
+export function returnCheckMarkerId(orderId: string): string {
+  return "aud_prv_" + createHash("sha256").update(orderId).digest("hex").slice(0, 40);
+}
+
+function parse(meta: string | null): Marker | null {
+  try {
+    const m = JSON.parse(meta ?? "") as Partial<Marker>;
+    return m.version === VERSION && Number.isSafeInteger(m.checks) && Number.isFinite(m.lastAt) ? m as Marker : null;
+  } catch { return null; }
+}
+
+/** Claim one provider read for this order, or say why not. Two tabs polling at once ask PayPlus once. */
+async function claim(c: Container, orderId: string, now: number): Promise<Marker | null> {
+  const id = returnCheckMarkerId(orderId);
+  const existing = await c.db.auditLog.findUnique({ where: { id }, select: { metaJson: true } });
+  if (!existing) {
+    const first: Marker = { version: VERSION, checks: 1, lastAt: now, lastEvidence: null };
+    try {
+      await c.db.auditLog.create({ data: { id, actorType: "SYSTEM", actorId: null,action: ACTION, entityType: "Order",
+        entityId: orderId, metaJson: JSON.stringify(first) } });
+      return first;
+    } catch { return null; }
+  }
+  const marker = parse(existing.metaJson);
+  if (!marker || marker.checks >= RETURN_CHECKS || now - marker.lastAt < RETURN_MIN_GAP_MS) return null;
+  const next: Marker = { ...marker, checks: marker.checks + 1, lastAt: now };
+  const won = await c.db.auditLog.updateMany({ where: { id, metaJson: existing.metaJson }, data: { metaJson: JSON.stringify(next) } });
+  return won.count === 1 ? next : null;
+}
+
+async function remember(c: Container, orderId: string, marker: Marker, evidence: string) {
+  await c.db.auditLog.updateMany({ where: { id: returnCheckMarkerId(orderId), metaJson: JSON.stringify(marker) },
+    data: { metaJson: JSON.stringify({ ...marker, lastEvidence: evidence }) } })
+    .catch(() => { /* The marker only bounds the reads; a lost note changes nothing. */ });
+}
+
+export async function checkReturnedPayment(c: Container, gameId: string, opts: { now?: number } = {}): Promise<ReturnCheck> {
+  const now = opts.now ?? Date.now();
+  if (c.payment.id !== "payplus" || !c.payment.lookupCheckoutCharge) return "unavailable";
+  const game = await c.db.game.findUnique({ where: { id: gameId }, select: { status: true, deletedAt: true } });
+  if (!game || game.deletedAt) return "not-pending";
+  if (game.status !== "CHECKOUT_PENDING") return isGameStatus(game.status) && isAfterPayment(game.status) ? "paid" : "not-pending";
+  const order = await c.db.order.findFirst({ where: { gameId, provider: "payplus", createdAt: { gte: new Date(now - RETURN_WINDOW_MS) } },
+    orderBy: { createdAt: "desc" } });
+  if (!order || !canCheckPayPlusCharge(order) || order.paymentStatus !== "PENDING") return "not-pending";
+  if (await payPlusDashboardRefundHeld(c.db, order.id)) return "not-pending";
+  const marker = await claim(c, order.id, now);
+  if (!marker) return "pending";
+  const evidence = await checkPayPlusCharge(c, { gameId, orderId: order.id }).catch(() => "unavailable" as const);
+  await remember(c, order.id, marker, evidence);
+  if (evidence === "matching-charge") return "charge-seen";
+  if (evidence === "not-pending") {
+    const current = await c.db.game.findUnique({ where: { id: gameId }, select: { status: true, deletedAt: true } });
+    return current && !current.deletedAt && isGameStatus(current.status) && isAfterPayment(current.status) ? "paid" : "not-pending";
+  }
+  return evidence === "unavailable" ? "unavailable" : "pending";
+}

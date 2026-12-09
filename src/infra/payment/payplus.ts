@@ -51,7 +51,7 @@ export class PayPlusUnknownOutcome extends Error {
 
 const APPROVED = "000";
 const CALLBACK_DIAGNOSTIC_FIELDS = new Set([
-  "amount", "approval_number", "currency", "more_info", "page_request_uid", "payment_request_uid",
+  "amount", "approval_number", "currency", "more_info", "page_request_uid", "payment_page_request_uid", "payment_request_uid",
   "status_code", "transaction_uid", "type", "uid",
 ]);
 /** Integer minor units to the decimal major units PayPlus takes: 2990 -> 29.9. */

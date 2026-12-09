@@ -8,6 +8,8 @@ export interface CheckoutRequest {
   customerEmail: string;
   successUrl: string;
   cancelUrl: string;
+  /** The language the parent bought in; a hosted page that can show it does (payment-return/v1: an English buyer saw Hebrew). */
+  locale?: "he" | "en";
 }
 
 export interface CheckoutSession {
@@ -31,7 +33,7 @@ export type CloseCheckoutResult =
 export type PaymentEventKind = "PAID" | "FAILED" | "REFUNDED";
 
 export type CheckoutChargeQuery = Pick<CheckoutRequest, "orderId" | "amountAgorot" | "currency">;
-/** A provider lookup is support evidence. Only the signed webhook can settle a checkout. */
+/** A provider lookup can corroborate a signed callback or inform checkout status. */
 export type CheckoutChargeEvidence = "matching-charge" | "unconfirmed" | "review" | "unavailable";
 
 export interface PaymentWebhookEvent {

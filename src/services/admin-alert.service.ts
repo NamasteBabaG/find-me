@@ -55,7 +55,7 @@ const noticeSchema = z.object({
 type Notice = z.infer<typeof noticeSchema>;
 type Event = { id: string; action: string; entityId: string; metaJson: string | null };
 
-export interface AdminAlertInput { gameId: string; kind: AdminAlertKind; problems?: string[]; error?: string }
+export interface AdminAlertInput { gameId: string; kind: AdminAlertKind; problems?: string[]; error?: string; orderId?: string }
 export interface AdminAlertOutcome { sent: string[]; failed: string[]; skipped: string[] }
 interface AlertMeta { sentTo: string[]; failedTo: string[]; noticeId?: string }
 
@@ -75,6 +75,9 @@ function relevant(input: AdminAlertInput, current: Awaited<ReturnType<typeof con
   if (input.kind === "order-refunded") return !game.deletedAt && game.orders.some(order => order.paymentStatus === "REFUNDED" || !!order.refundedAt);
   // kingdom-generation/v6: the one notice that is about a refund the service itself made at the ceiling.
   if (input.kind === "ceiling-refunded" || input.kind === "ceiling-notice-failed") return !game.deletedAt && game.status === "REFUNDED";
+  // payment-stuck/v1: true while a PayPlus order of the world is still unsettled here; a payment or refund recorded since cancels it.
+  if (input.kind === "payment-callback-rejected" || input.kind === "payment-stuck-charged") return !game.deletedAt
+    && game.orders.some(order => order.provider === "payplus" && ["PENDING", "FAILED"].includes(order.paymentStatus) && !order.paidAt && !order.refundedAt);
   if (game.deletedAt || ["DELETED", "REFUNDED", "CANCELLED"].includes(game.status)
     || game.orders.some(order => order.paymentStatus === "REFUNDED" || order.refundedAt)) return false;
   if (input.kind === "delivered-with-problems") return (game.status === "DELIVERED" || (allowReadyIntent && game.status === "READY"))
@@ -125,7 +128,8 @@ async function ensureNotice(c: Container, input: AdminAlertInput, to: string): P
     status: statusOf(game), sceneCount: game.scenes.length, problems: input.problems ?? [],
     failedSpots: failedSpots.map(f => ({ where: `${f.sceneSlug}/${f.targetId}/${f.variant}`, attempts: f.attempts, reason: f.lastError ?? "" })),
     costCents: await generationCostForDisplay(c, input.gameId), error: input.error,
-    ...(MONEY_NOTICE_KINDS.has(input.kind) ? { orders: orderLines(game.orders) } : {}) }), to, idempotencyKey: id };
+    ...(MONEY_NOTICE_KINDS.has(input.kind) ? { orders: orderLines(game.orders) } : {}),
+    ...(input.orderId ? { orderId: input.orderId } : {}) }), to, idempotencyKey: id };
   const bytes = Buffer.from(JSON.stringify(message)), payloadKey = `${adminAlertNotificationPrefix(input.gameId)}${id}.json`;
   const notice: Notice = { version: "admin-alert-notification/v1", kind: input.kind, state: "pending",
     payloadKey, payloadSha256: sha(bytes), recipientSha256: sha(to), attempts: 0,

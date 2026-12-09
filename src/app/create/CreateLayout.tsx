@@ -9,6 +9,8 @@ import { env } from "@/lib/env";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { QaWizardSimulationNotice } from "./QaWizardSimulationNotice";
 import { PrelaunchArt } from "./PrelaunchArt";
+import Link from "next/link";
+import { Icon } from "@/ui/Icon";
 
 /** Before ordering opens: what is coming, and two real ways to see it now. A disabled button that does nothing read
  * as a broken site (2026-11-26); the demo is the honest next step. */
@@ -48,16 +50,56 @@ export async function CreateFrame({ step, title, lead, user, isAdmin, width = "n
     <>
       <ScrollToTop />
       <SiteHeader user={user} isAdmin={isAdmin} />
-      <main className={`fm-container fm-container--${width} fm-section create create--${width}`}>
-        {env().QA_WIZARD_MOCK === "on" ? <QaWizardSimulationNotice t={t} /> : null}
-        <Stepper steps={t.create.steps} current={step} count={tf(t.common.stepOf, { n: step + 1, total: t.create.steps.length })} />
-        <div className="create__head">
-          <h1 className="create__title">{title}</h1>
-          {lead ? <p className="fm-lead">{lead}</p> : null}
-        </div>
-        {children}
-      </main>
+      <div className="create-page">
+        <CreateBackdrop />
+        <main className={`fm-container fm-container--${width} fm-section create create--${width}`}>
+          {env().QA_WIZARD_MOCK === "on" ? <QaWizardSimulationNotice t={t} /> : null}
+          <Stepper steps={t.create.steps} current={step} count={tf(t.common.stepOf, { n: step + 1, total: t.create.steps.length })} />
+          <div className="create__head">
+            <h1 className="create__title">{title}</h1>
+            {lead ? <p className="fm-lead">{lead}</p> : null}
+          </div>
+          {children}
+          <CreateAssurance t={t} />
+        </main>
+      </div>
       <SiteFooter />
     </>
+  );
+}
+
+/** Three facts under every step: what happens to the photo, who sees the card, where to ask (Guy, 2026-12-08). */
+function CreateAssurance({ t }: { t: Dictionary }) {
+  const a = t.create.assurance;
+  return (
+    <aside className="create__assure" aria-label={a.label}>
+      <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="lock" /></span>
+        <p><strong>{a.photoTitle}</strong> {a.photoText}</p></div>
+      <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="card" /></span>
+        <p><strong>{a.payTitle}</strong> {a.payText}</p></div>
+      <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="letter" /></span>
+        <p><strong>{a.helpTitle}</strong> {a.helpText} <Link href="/support">{a.helpLink}</Link></p></div>
+    </aside>
+  );
+}
+
+/**
+ * Desktop only: soft hills along the bottom of the step and the brand's eyes peeking from behind one, so a short step
+ * sits in a small world instead of floating above the footer. Decoration, hidden from assistive technology.
+ */
+function CreateBackdrop() {
+  return (
+    <svg className="create-page__backdrop" viewBox="0 0 1440 200" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">
+      <path className="create-page__hill create-page__hill--far" d="M0 120Q240 40 480 96T960 80T1440 96V200H0z" />
+      <g className="create-page__peek">
+        <g transform="translate(1176 98) scale(1.6)">
+          <ellipse className="create-page__eye" cx="10.5" cy="16" rx="6" ry="7.5" />
+          <ellipse className="create-page__eye" cx="21.5" cy="16" rx="6" ry="7.5" />
+          <circle className="create-page__pupil" cx="12.4" cy="17.4" r="2.9" />
+          <circle className="create-page__pupil" cx="23.4" cy="17.4" r="2.9" />
+        </g>
+      </g>
+      <path className="create-page__hill create-page__hill--near" d="M0 160Q300 104 640 144T1240 120Q1360 112 1440 128V200H0z" />
+    </svg>
   );
 }

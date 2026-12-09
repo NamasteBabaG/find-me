@@ -278,6 +278,14 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
       : ev.kind === "REFUNDED" && applied.body === "ok" ? "order-refunded" : null;
     if (kind) await notifyTeam(c, order.gameId, kind);
   }
+  // payment-stuck/v1 (Keren, 2026-12-08): a signed charge we refuse may be money the parent already paid. A refusal is
+  // told at once; "verification pending" only once it repeats for this order, since PayPlus's next retry usually settles it.
+  if (ev.kind === "PAID" && applied.rejectionStatus && order.provider !== "mock") {
+    const repeated = applied.rejectionStatus === 400 || await c.db.auditLog.count({ where: { entityType: "Order", entityId: order.id,
+      action: "payment:checkout-session-verification-pending" } }).then(n => n >= 2, () => true);
+    if (repeated) await notifyTeam(c, order.gameId, "payment-callback-rejected",
+      { orderId: order.id, problems: [`האתר ענה ${applied.rejectionStatus}: ${applied.body}`] });
+  }
   return { status: applied.rejectionStatus ?? 200, body: applied.body };
 }
 
@@ -286,9 +294,10 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
  * checkout is a test, not an order. Bounded so the provider's webhook is answered quickly; an unsent notice stays
  * pending and the cron sends it. Never throws: the money already moved and is committed.
  */
-async function notifyTeam(c: Container, gameId: string, kind: "order-paid" | "order-duplicate-paid" | "order-refunded") {
+async function notifyTeam(c: Container, gameId: string, kind: "order-paid" | "order-duplicate-paid" | "order-refunded" | "payment-callback-rejected",
+  detail: { orderId?: string; problems?: string[] } = {}) {
   if (c.payment.id === "mock") return;
-  try { await (await import("./admin-alert.service")).sendAdminAlert(c, { gameId, kind }, { deadlineAt: Date.now() + 6_000 }); }
+  try { await (await import("./admin-alert.service")).sendAdminAlert(c, { gameId, kind, ...detail }, { deadlineAt: Date.now() + 6_000 }); }
   catch { console.error("[team-notices] order notice deferred", { kind }); }
 }
 

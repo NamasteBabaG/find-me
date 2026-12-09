@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  game: vi.fn(), asset: vi.fn(), job: vi.fn(), user: vi.fn(), denied: vi.fn(), link: vi.fn(), proof: vi.fn(), hash: vi.fn(), wizard: vi.fn(), ledger: vi.fn(),
+  game: vi.fn(), order: vi.fn(), asset: vi.fn(), job: vi.fn(), user: vi.fn(), denied: vi.fn(), link: vi.fn(), proof: vi.fn(), hash: vi.fn(), wizard: vi.fn(), ledger: vi.fn(),
   revisionPending: vi.fn(), revisionHeld: vi.fn(), approved: vi.fn(), emergencyBudget: vi.fn(), newQaBudget: vi.fn(), leanBudget: vi.fn(), kingdomBudget: vi.fn(), completionBudget: vi.fn(), capacityBudget: vi.fn(), detectivesBudget: vi.fn(), admittedInterruptions: vi.fn(), extraPlan: vi.fn(),
   token: null as string | null, admin: false, settings: { APP_ENV: "qa" } as Record<string, string>,
 }));
@@ -27,7 +27,7 @@ vi.mock("@/services/generation/world-cost-rule", () => ({ readWorldCostRuleBudge
   worldCostPolicyOf: async () => null, worldCeilingMicroUsdOf: async () => null }));
 vi.mock("@/lib/server/qa-access", () => ({ qaAccessDenied: mocks.denied }));
 vi.mock("@/lib/server/session", () => ({ currentUser: mocks.user, draftTokenFromCookie: async () => mocks.token, isAdminEmail: () => mocks.admin }));
-vi.mock("@/services/container", () => ({ getContainer: () => ({ db: { game: { findUnique: mocks.game }, asset: { findUnique: mocks.asset }, generationJob: { findUnique: mocks.job }, worldBudgetLedger: { findUnique: mocks.ledger } }, email: { id: "console" } }) }));
+vi.mock("@/services/container", () => ({ getContainer: () => ({ db: { game: { findUnique: mocks.game }, order: { findFirst: mocks.order }, asset: { findUnique: mocks.asset }, generationJob: { findUnique: mocks.job }, worldBudgetLedger: { findUnique: mocks.ledger } }, email: { id: "console" } }) }));
 // This route's local-patch fixtures have no different-engine board-wizard grant.
 vi.mock("@/services/generation/board-wizard-budget-extension", async importOriginal => ({
   ...(await importOriginal<typeof import("@/services/generation/board-wizard-budget-extension")>()), readBoardWizardBudgetExtension: async () => null,
@@ -117,6 +117,20 @@ describe("fixed-world creation status boundary", () => {
     mocks.token = "foreign-draft";
     expect((await response()).status).toBe(403);
     expect(mocks.asset).not.toHaveBeenCalled(); expect(mocks.job).not.toHaveBeenCalled(); expect(mocks.proof).not.toHaveBeenCalled();
+  });
+  it("payment-stuck/v1: says a payment needs checking only while waiting for it, after 15 minutes", async () => {
+    mocks.game.mockResolvedValue({ ...game, status: "CHECKOUT_PENDING", styleVersion: "collage-v1" });
+    mocks.order.mockResolvedValue({ id: "ord_waiting" });
+    expect(await (await response()).json()).toMatchObject({ paymentCheck: true });
+    const where = mocks.order.mock.calls[0]?.[0].where;
+    expect(where).toMatchObject({ gameId: "synthetic", paymentStatus: "PENDING", paidAt: null, refundedAt: null });
+    expect(Date.now() - where.createdAt.lte.getTime()).toBeGreaterThanOrEqual(15 * 60_000);
+    mocks.order.mockResolvedValue(null);
+    expect(await (await response()).json()).toMatchObject({ paymentCheck: false });
+    mocks.order.mockClear();
+    mocks.game.mockResolvedValue({ ...game, status: "PAID", styleVersion: "collage-v1" });
+    expect(await (await response()).json()).toMatchObject({ paymentCheck: false });
+    expect(mocks.order).not.toHaveBeenCalled();
   });
   it("a missing status game retains 404 before all private evidence reads", async () => {
     mocks.game.mockResolvedValue(null);

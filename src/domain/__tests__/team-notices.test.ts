@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MONEY_NOTICE_KINDS, TEAM_NOTICE_KINDS, alertRecipients, allNoticeRecipients, noticeRecipients } from "../team-notices";
+import { MINIMAL_NOTICE_KINDS, MONEY_NOTICE_KINDS, TEAM_NOTICE_KINDS, alertRecipients, allNoticeRecipients, noticeRecipients } from "../team-notices";
 
 /** team-notices/v1 (Guy, 2026-11-26): every alert and order to the alerts inbox, orders and money also to finance. */
 const lists = { adminEmails: ["Admin@Example.test"], alertEmails: [" alerts@example.test ", "ALERTS@example.test"], financeEmails: ["money@example.test"] };
@@ -16,7 +16,12 @@ describe("who on the team is told what", () => {
       expect(noticeRecipients(lists, kind)).toEqual(MONEY_NOTICE_KINDS.has(kind) ? ["alerts@example.test", "money@example.test"] : ["alerts@example.test"]);
     }
     expect([...MONEY_NOTICE_KINDS].sort()).toEqual(["ceiling-held", "ceiling-notice-failed", "ceiling-refunded", "cost-above-alert",
-      "order-duplicate-paid", "order-paid", "order-refunded"]);
+      "order-duplicate-paid", "order-paid", "order-refunded", "payment-callback-rejected", "payment-stuck-charged"]);
+  });
+
+  it("payment-stuck/v1: the two notices about a charge unrecorded here are money notices, sent without personal details", () => {
+    expect([...MINIMAL_NOTICE_KINDS].sort()).toEqual(["payment-callback-rejected", "payment-stuck-charged"]);
+    for (const kind of MINIMAL_NOTICE_KINDS) expect(MONEY_NOTICE_KINDS.has(kind)).toBe(true);
   });
 
   it("never sends one address the same notice twice", () => {
