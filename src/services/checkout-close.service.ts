@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { Prisma } from "@prisma/client";
+import { Prisma, type Game, type Order } from "@prisma/client";
+import type { Actor } from "./audit.service";
 import type { Container } from "./container";
 import { transitionGame } from "./game-status";
 import { flowError, type FlowResult } from "@/i18n/errors";
@@ -14,6 +15,50 @@ function receiptLease(metaJson: string | null): number {
   try { const value = JSON.parse(metaJson ?? "null"); return typeof value?.leaseUntil === "number" ? value.leaseUntil : 0; } catch { return 0; }
 }
 const busy = () => flowError("CHECKOUT_IN_PROGRESS", "התשלום עדיין לא נסגר בוודאות. אפשר לחזור לסגירת התשלום.");
+
+async function releaseClosedCheckout(c: Container, tx: Prisma.TransactionClient, game: Pick<Game, "id" | "status" | "deletedAt">, actor: Actor) {
+  if (game.deletedAt) return;
+  const meta = { source: "confirmed-payment-close" };
+  if (game.status === "PAYMENT_FAILED") await transitionGame(c, game.id, "CHECKOUT_PENDING", actor, meta, tx);
+  if (["CHECKOUT_PENDING", "PAYMENT_FAILED"].includes(game.status)) await transitionGame(c, game.id, "PACKAGE_SELECTED", actor, meta, tx);
+}
+
+export function canCloseUnissuedPayPlusOrder(order: Pick<Order, "provider" | "checkoutUrl" | "providerPaymentId" |
+  "checkoutClaimUntil" | "paymentStatus" | "paidAt" | "refundedAt">, now = new Date()) {
+  return order.provider === "payplus" && ["PENDING", "FAILED"].includes(order.paymentStatus)
+    && !order.paidAt && !order.refundedAt && order.checkoutUrl === null && order.providerPaymentId === null
+    && (!order.checkoutClaimUntil || order.checkoutClaimUntil <= now);
+}
+
+/** A PayPlus page never published to the buyer cannot be paid. Existing hosted links require provider closure. */
+export async function closeUnissuedPayPlusCheckout(c: Container, input: { gameId: string; orderId: string },
+  actor: { type: "ADMIN"; id: string }): Promise<boolean> {
+  if (c.payment.id !== "payplus" || c.payment.checkoutRetryLeavesUnreachableSale !== true) return false;
+  return c.db.$transaction(async tx => {
+    const game = await tx.game.findUnique({ where: { id: input.gameId },
+      select: { id: true, status: true, deletedAt: true, ownerId: true, updatedAt: true } });
+    if (!game || game.deletedAt || !game.ownerId || !["CHECKOUT_PENDING", "PACKAGE_SELECTED", "PAYMENT_FAILED"].includes(game.status)) return false;
+    const order = await tx.order.findFirst({ where: { id: input.orderId, gameId: game.id, userId: game.ownerId, provider: "payplus" } });
+    if (!order) return false;
+    const id = checkoutCloseReceiptId(order.id);
+    const receipt = await tx.auditLog.findUnique({ where: { id }, select: { metaJson: true } });
+    if (receipt) return order.paymentStatus === "CANCELLED" && closeReceiptState(receipt.metaJson) === "closed_unpaid";
+    if (!canCloseUnissuedPayPlusOrder(order) || await tx.paymentEvent.count({ where: { orderId: order.id } })
+      || await tx.order.count({ where: { gameId: game.id, paymentStatus: "PAID" } })) return false;
+    const fence = await tx.game.updateMany({ where: { id: game.id, ownerId: game.ownerId, deletedAt: null,
+      status: game.status, updatedAt: game.updatedAt }, data: { updatedAt: new Date(Math.max(Date.now(), game.updatedAt.getTime() + 1)) } });
+    if (fence.count !== 1) return false;
+    const closed = await tx.order.updateMany({ where: { id: order.id, paymentStatus: order.paymentStatus,
+      checkoutUrl: null, providerPaymentId: null, checkoutClaimUntil: order.checkoutClaimUntil, paidAt: null, refundedAt: null },
+      data: { paymentStatus: "CANCELLED", checkoutKey: null, checkoutClaimUntil: null } });
+    if (closed.count !== 1) return false;
+    await releaseClosedCheckout(c, tx, game, actor);
+    await tx.auditLog.create({ data: { id, actorType: actor.type, actorId: actor.id, action: "checkout:close", entityType: "Order",
+      entityId: order.id, metaJson: JSON.stringify({ version: "checkout-close/v1", state: "closed_unpaid",
+        leaseUntil: 0, orderId: order.id, source: "unissued-payplus-page" }) } });
+    return true;
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 });
+}
 
 /** Parent-authorized closure only. Timeouts and declines do not prove nonpayment. */
 export async function closeDraftCheckout(c: Container, input: { ownerId: string; gameId: string; orderId?: string }): Promise<FlowResult> {
@@ -75,8 +120,7 @@ export async function closeDraftCheckout(c: Container, input: { ownerId: string;
       // Preserve financial history; only proven nonpayable attempts release the
       // child boundary and permit a new price/order. Source art is untouched.
       await tx.order.update({ where: { id: order.id }, data: { paymentStatus: "CANCELLED", checkoutKey: null, checkoutUrl: null, checkoutClaimUntil: null } });
-      if (!game.deletedAt && game.status === "PAYMENT_FAILED") await transitionGame(c, game.id, "CHECKOUT_PENDING", { type: "USER", id: input.ownerId }, { source: "confirmed-payment-close" }, tx);
-      if (!game.deletedAt && ["CHECKOUT_PENDING", "PAYMENT_FAILED"].includes(game.status)) await transitionGame(c, game.id, "PACKAGE_SELECTED", { type: "USER", id: input.ownerId }, { source: "confirmed-payment-close" }, tx);
+      await releaseClosedCheckout(c, tx, game, { type: "USER", id: input.ownerId });
       await tx.auditLog.update({ where: { id: claim.id }, data: { metaJson: JSON.stringify({ version: "checkout-close/v1", state: "closed_unpaid", leaseUntil: 0, orderId: order.id, providerCloseId: result.providerCloseId ?? null }) } });
       return { ok: true } as const;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 });

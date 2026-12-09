@@ -77,7 +77,8 @@ function evaluate(operation: "proof" | "run" | "args", options: Record<string, u
       if(url.endsWith('/api/health'))return Response.json({ok:true,db:{ok:true},appEnv:'production',
         engine:{release:'launch-v1',launched:true},providers:{payment:input.healthProvider??'payplus',generation:'openai',generationEnabled:true,storage:'db',email:'resend'},
         paymentQualification:{environment:input.healthEnvironment??'live',purchasing:input.healthPurchasing??'testers',testersConfigured:input.healthTesters??true,vat:'exempt',
-          callbackOrigin:input.callbackOrigin??'https://findmeworlds.com',playerReview:input.playerReview??'on'}},
+          callbackOrigin:input.callbackOrigin??'https://findmeworlds.com',playerReview:input.playerReview??'on',
+          dailyGenerationCents:input.healthDaily,launchPriceUntil:input.healthPriceUntil}},
         {status:input.healthStatus??200,headers:{'x-findme-commit':input.healthCommit??input.commit}});
       if (input.webhookTransport) throw Error('synthetic timeout');
       return new Response(input.webhookBody??'rejected: bad signature',{status:input.webhookStatus??400,headers:{'x-findme-commit':input.webhookCommit??input.commit}});
@@ -295,5 +296,52 @@ describe("named-buyer PayPlus production qualification", () => {
     const result = evaluate("run", { proof: qualificationFixture(), profile, mode: "--verify-live", ...issue });
     expect(result.ok).toBe(false);
     expect(result.printed).toEqual([]);
+  });
+});
+
+describe("public PayPlus production launch", () => {
+  const profile = "payplus-public";
+  const openDate = "2026-12-09T09:00:00.000Z", priceUntil = "2027-01-09T21:59:59.000Z";
+  const proofForPublic = () => {
+    const base = qualificationFixture();
+    return { ...base, version: "findme-production-payplus-public/v1", observedAt: openDate,
+      environment: { ...base.environment, PURCHASING_ENABLED: "on", GENERATION_DAILY_CENTS: "2000", LAUNCH_PRICE_UNTIL: priceUntil } };
+  };
+
+  it("sets the end of the corresponding Israeli date a calendar month after opening", async () => {
+    const { publicLaunchPriceUntil } = await import(helperUrl);
+    expect(publicLaunchPriceUntil(openDate)).toBe(priceUntil);
+    expect(publicLaunchPriceUntil("2026-12-09T22:10:00.000Z")).toBe("2027-01-10T21:59:59.000Z");
+    expect(publicLaunchPriceUntil("2027-01-31T10:00:00.000Z")).toBe("2027-02-28T21:59:59.000Z");
+    expect(publicLaunchPriceUntil("2027-04-05T10:00:00.000Z")).toBe("2027-05-05T20:59:59.000Z");
+  });
+
+  it("pins public checkout, daily cap and the launch price on an unaliased exact-commit build", () => {
+    const result = evaluate("run", { proof: proofForPublic(), now: openDate, profile, mode: "--deploy" });
+    expect(result.ok, result.error).toBe(true);
+    const deploy = result.calls.find(call => call.command === "vercel")!;
+    expect(deploy.args).toContain("--skip-domain");
+    for (const setting of ["PURCHASING_ENABLED=on", "GENERATION_DAILY_CENTS=2000", "LAUNCH_PRICE_UNTIL=" + priceUntil]) {
+      expect(deploy.args).toContain(setting);
+    }
+    expect(result.printed).toEqual([expect.objectContaining({ profile, purchasing: "on", launchPriceUntil: priceUntil })]);
+  });
+
+  it("refuses the old tester profile or an incorrect cap or expiry before staging", () => {
+    for (const overrides of [{ PURCHASING_ENABLED: "testers" }, { GENERATION_DAILY_CENTS: "2500" }, { LAUNCH_PRICE_UNTIL: "2027-01-08T21:59:59.000Z" }]) {
+      const proof = proofForPublic();
+      Object.assign(proof.environment, overrides);
+      const result = evaluate("run", { proof, now: openDate, profile, mode: "--deploy" });
+      expect(result.ok).toBe(false);
+      expect(result.calls.some(call => call.command === "vercel")).toBe(false);
+    }
+  });
+
+  it("verifies live ingress only with the exact public health and expected price and cap", () => {
+    const input = { proof: proofForPublic(), now: openDate, profile, mode: "--verify-live", healthPurchasing: "on", healthDaily: 2000, healthPriceUntil: priceUntil };
+    expect(evaluate("run", input).ok).toBe(true);
+    expect(evaluate("run", { ...input, healthPurchasing: "testers" }).ok).toBe(false);
+    expect(evaluate("run", { ...input, healthDaily: 1999 }).ok).toBe(false);
+    expect(evaluate("run", { ...input, healthPriceUntil: null }).ok).toBe(false);
   });
 });

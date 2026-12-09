@@ -38,10 +38,12 @@ export async function runProductionPrelaunch({ args = process.argv.slice(2), cwd
   projectLink(); clean();
   if (git("rev-parse", "HEAD") !== commit) throw Error("Production prelaunch HEAD changed during verification");
   const approved = proof();
-  const ingress = input.mode === "--verify-live" ? await verifyPayPlusQualificationIngress(commit, request) : undefined;
+  const ingress = input.mode === "--verify-live" ? await verifyPayPlusQualificationIngress(commit, request, approved) : undefined;
   print({ target: PRODUCTION_PRELAUNCH_TARGET.name, profile: input.profile, commit, ciRun, remoteBranches,
     protection: input.profile === "foundation" ? "all" : "standard",
-    purchasing: approved.environment.PURCHASING_ENABLED, generation: approved.environment.GENERATION_ENABLED, preflightSha256: approved.preflightSha256,
+    purchasing: approved.environment.PURCHASING_ENABLED, generation: approved.environment.GENERATION_ENABLED,
+    ...(approved.environment.LAUNCH_PRICE_UNTIL ? { launchPriceUntil: approved.environment.LAUNCH_PRICE_UNTIL } : {}),
+    preflightSha256: approved.preflightSha256,
     ...(ingress ? { anonymousIngress: ingress } : {}) });
   if (input.mode === "--deploy") {
     execute(platform === "win32" ? "vercel.cmd" : "vercel", productionPrelaunchDeployArgs(commit, approved.preflightSha256, approved), {

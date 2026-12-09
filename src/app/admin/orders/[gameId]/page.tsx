@@ -27,8 +27,9 @@ import { LeanReviewRecoveryForm } from "./LeanReviewRecoveryForm";
 import { LocalPatchPaidRepairForm } from "./LocalPatchPaidRepairForm";
 import { LocalPatchExtraAttemptForm } from "./LocalPatchExtraAttemptForm";
 import { LocalPatchPartialReleaseForm } from "./LocalPatchPartialReleaseForm";
-import { adjustTargetAction, adminDeleteAction, adminRotateLinkAction, approveAction, checkPayPlusChargeAction, holdForPayPlusDashboardRefundAction, recutAvatarAction, refundAction, regenTargetAction, requestPhotoAction, retryAction } from "../../actions";
+import { adjustTargetAction, adminDeleteAction, adminRotateLinkAction, approveAction, checkPayPlusChargeAction, holdForPayPlusDashboardRefundAction, reconcilePayPlusOrderAction, recutAvatarAction, refundAction, regenTargetAction, requestPhotoAction, retryAction } from "../../actions";
 import { canCheckPayPlusCharge, payPlusDashboardRefundHeld, type PayPlusChargeCheck } from "@/services/payment-charge-reconciliation.service";
+import { canCloseUnissuedPayPlusOrder } from "@/services/checkout-close.service";
 import { LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED } from "@/services/generation/local-patch-world";
 import { LOCAL_PATCH_HUMAN_CONFIRMATION } from "@/services/generation/local-patch-human-approval";
 import { getI18n } from "@/i18n/server";
@@ -48,9 +49,9 @@ function judgeLabel(judge: { verdict: string; reason: string; claimedVerdict?: s
   return "? השופט לא הכריע";
 }
 
-export default async function AdminOrderPage({ params, searchParams }: { params: Promise<{ gameId: string }>; searchParams: Promise<{ v?: string; qaCompletion?: string; sourceContext?: string; repair?: string; paidRepair?: string; partialRelease?: string; delivery?: string; refund?: string; chargeCheck?: string; leanRecovery?: string; referenceRepair?: string; capacityRecovery?: string; detectivesBudget?: string; detectivesExtension?: string }> }) {
+export default async function AdminOrderPage({ params, searchParams }: { params: Promise<{ gameId: string }>; searchParams: Promise<{ v?: string; qaCompletion?: string; sourceContext?: string; repair?: string; paidRepair?: string; partialRelease?: string; delivery?: string; refund?: string; chargeCheck?: string; checkoutRecovery?: string; leanRecovery?: string; referenceRepair?: string; capacityRecovery?: string; detectivesBudget?: string; detectivesExtension?: string }> }) {
   await requireAdmin();
-  const [{ gameId }, { v, qaCompletion, sourceContext, repair, paidRepair, partialRelease, delivery, refund, chargeCheck, leanRecovery, referenceRepair, capacityRecovery, detectivesBudget, detectivesExtension }, { t }] = await Promise.all([params, searchParams, getI18n()]);
+  const [{ gameId }, { v, qaCompletion, sourceContext, repair, paidRepair, partialRelease, delivery, refund, chargeCheck, checkoutRecovery, leanRecovery, referenceRepair, capacityRecovery, detectivesBudget, detectivesExtension }, { t }] = await Promise.all([params, searchParams, getI18n()]);
   const variant: "A" | "B" = v === "B" ? "B" : "A";
   const c = getContainer();
   const detail = await orderDetailForAdmin(c, gameId);
@@ -61,6 +62,9 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
   const legacyControls = game.styleVersion !== "local-patch-world-v1";
   const order = game.orders[0] ?? null;
   const checkableOrder = order && canCheckPayPlusCharge(order) && c.payment.lookupCheckoutCharge ? order : null;
+  const showCloseUnissued = order && canCloseUnissuedPayPlusOrder(order) && c.payment.id === "payplus"
+    && c.payment.checkoutRetryLeavesUnreachableSale === true
+    && ["CHECKOUT_PENDING", "PACKAGE_SELECTED", "PAYMENT_FAILED"].includes(status);
   const chargeEvidence = chargeCheck && Object.hasOwn(t.adminPayPlusCharge.evidence, chargeCheck)
     ? t.adminPayPlusCharge.evidence[chargeCheck as PayPlusChargeCheck] : null;
   const [playUrl, dashboardRefundHeld] = await Promise.all([
@@ -313,7 +317,7 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
               <dt>ילד/ה</dt>
               <dd>{game.childProfile?.displayName}</dd>
               <dt>מייל</dt>
-              <dd dir="ltr">{game.owner?.email}</dd>
+              <dd className="kv__code" dir="ltr">{game.owner?.email}</dd>
               <dt>חבילה</dt>
               <dd>
                 {game.packageTier} · {(() => { const s = gameShape(game.scenes); return `${s.worlds} עולמות · ${s.places} מקומות · ${s.spots} מחבואים`; })()}
@@ -323,17 +327,21 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
                 {order ? `${formatPriceILS(order.amountAgorot, order.currency === "USD" ? "USD" : "ILS")} · ${order.paymentStatus} · ${order.provider}` : "—"}
               </dd>
               <dt>עלות יצירה</dt>
-              <dd>{costCents === null ? "עלות לא זמינה — נדרש בירור" : `${(costCents / 100).toFixed(2)} USD`}</dd>
-              {localPatchCost && <dd className="mt-1 text-xs text-muted-foreground">
-                בפנקס: {(localPatchCost.settledMicroUsd / 1_000_000).toFixed(6)} USD
-                {localPatchCost.estimated ? " — כולל אומדני תעריף, לא חשבונית ספק" : ""}.
-                {" "}זהות {(localPatchCost.byScope.identity.settledMicroUsd / 1_000_000).toFixed(4)},
-                {" "}תמונות {((localPatchCost.byScope.image.settledMicroUsd + localPatchCost.byScope.sheet.settledMicroUsd + localPatchCost.byScope.repair.settledMicroUsd) / 1_000_000).toFixed(4)},
-                {" "}שיפוט {(localPatchCost.byScope.judge.settledMicroUsd / 1_000_000).toFixed(4)} USD.
-                {localPatchCost.unresolved && <> הסכום אינו סופי: {localPatchCost.unknownCharges} חיובים לא ידועים; {(localPatchCost.reservedMicroUsd / 1_000_000).toFixed(4)} USD שמורים ואינם חיוב נוסף.</>}
-              </dd>}
+              {/* The ledger detail belongs to this value. A <dd> of its own fell into the label column and
+                  stretched it until every value wrapped letter by letter (Guy, 9.12). */}
+              <dd>
+                {costCents === null ? "עלות לא זמינה — נדרש בירור" : `${(costCents / 100).toFixed(2)} USD`}
+                {localPatchCost && <span className="kv__note">
+                  בפנקס: {(localPatchCost.settledMicroUsd / 1_000_000).toFixed(6)} USD
+                  {localPatchCost.estimated ? " — כולל אומדני תעריף, לא חשבונית ספק" : ""}.
+                  {" "}זהות {(localPatchCost.byScope.identity.settledMicroUsd / 1_000_000).toFixed(4)},
+                  {" "}תמונות {((localPatchCost.byScope.image.settledMicroUsd + localPatchCost.byScope.sheet.settledMicroUsd + localPatchCost.byScope.repair.settledMicroUsd) / 1_000_000).toFixed(4)},
+                  {" "}שיפוט {(localPatchCost.byScope.judge.settledMicroUsd / 1_000_000).toFixed(4)} USD.
+                  {localPatchCost.unresolved && <> הסכום אינו סופי: {localPatchCost.unknownCharges} חיובים לא ידועים; {(localPatchCost.reservedMicroUsd / 1_000_000).toFixed(4)} USD שמורים ואינם חיוב נוסף.</>}
+                </span>}
+              </dd>
               <dt>Game id</dt>
-              <dd>{game.id}</dd>
+              <dd className="kv__code" dir="ltr">{game.id}</dd>
               <dt>קישור</dt>
               <dd>{playUrl ? <a href={playUrl} target="_blank" rel="noreferrer">לפתיחת המשחק</a> : "—"}</dd>
             </dl>
@@ -379,13 +387,31 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
                 </button>
               </form>
             ) : null}
+            {checkoutRecovery === "unpaid" ? <Notice>{t.adminPayPlusCharge.unpaidClosed}</Notice> : null}
+            {checkoutRecovery === "void" ? <Notice>{t.adminPayPlusCharge.voidRecorded}</Notice> : null}
+            {checkoutRecovery === "review" ? <Notice kind="danger">{t.adminPayPlusCharge.recoveryReview}</Notice> : null}
+            {showCloseUnissued && order ? (
+              <form action={reconcilePayPlusOrderAction} className="fm-stack fm-stack--1">
+                <input type="hidden" name="gameId" value={gameId} />
+                <input type="hidden" name="orderId" value={order.id} />
+                <button className="fm-btn fm-btn--secondary" type="submit" name="operation" value="close-unissued">
+                  {t.adminPayPlusCharge.closeUnissued}
+                </button>
+              </form>
+            ) : null}
             {checkableOrder ? (
               <form action={checkPayPlusChargeAction} className="fm-stack fm-stack--1">
                 <input type="hidden" name="gameId" value={gameId} />
                 <input type="hidden" name="orderId" value={checkableOrder.id} />
                 <p className="fm-small">{t.adminPayPlusCharge.reference} <bdi>{checkableOrder.id}</bdi></p>
                 <button className="fm-btn fm-btn--secondary" type="submit">{t.adminPayPlusCharge.check}</button>
-                {dashboardRefundHeld ? <Notice>{t.adminPayPlusCharge.held}</Notice> :
+                {dashboardRefundHeld ? <>
+                  <Notice>{t.adminPayPlusCharge.held}</Notice>
+                  {c.payment.confirmCheckoutCancellation ? (
+                    <button className="fm-btn fm-btn--secondary" type="submit" formAction={reconcilePayPlusOrderAction}
+                      name="operation" value="record-void">{t.adminPayPlusCharge.recordVoid}</button>
+                  ) : null}
+                </> :
                   <button className="fm-btn fm-btn--secondary" type="submit" formAction={holdForPayPlusDashboardRefundAction}>{t.adminPayPlusCharge.hold}</button>}
               </form>
             ) : null}

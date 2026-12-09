@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   const headers: Record<string, string | undefined> = {};
   req.headers.forEach((v, k) => (headers[k.toLowerCase()] = v));
   const outcome = await handlePaymentWebhook(getContainer(), rawBody, headers);
-  // Every delivery leaves one line: status and the answer's short text, never the request (see webhook-log.ts).
+  // Log the fixed outcome and status for each delivery.
   console.info("[payment-webhook]", webhookLogLine(ENDPOINT, outcome.status, outcome.body));
   const commit = process.env.APP_COMMIT ?? process.env.VERCEL_GIT_COMMIT_SHA ?? "";
   return new Response(outcome.body, { status: outcome.status, headers: { "Cache-Control": "no-store",

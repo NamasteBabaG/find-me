@@ -76,6 +76,11 @@ export const en = {
     review: "The refund was not confirmed in the system. Check the payment provider and this order before trying again.",
   },
   adminPayPlusCharge: {
+    closeUnissued: "Close unpaid order",
+    recordVoid: "Check and record PayPlus cancellation",
+    unpaidClosed: "The unpaid order is closed.",
+    voidRecorded: "The existing PayPlus cancellation is recorded.",
+    recoveryReview: "The order still needs review. Check its current status in PayPlus.",
     check: "Check charge in PayPlus",
     reference: "PayPlus order reference",
     hold: "Hold game for a refund in PayPlus",

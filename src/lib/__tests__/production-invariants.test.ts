@@ -200,9 +200,9 @@ describe("PayPlus (2026-11-30)", () => {
       .toThrow(/requires a qualified real payment provider/);
   });
 
-  it("keeps live PayPlus closed for real money until it is qualified", async () => {
+  it("refuses to charge in production without the qualified delivery engine", async () => {
     expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...payplus, PAYPLUS_ENVIRONMENT: "live", PURCHASING_ENABLED: "on" }))
-      .toThrow(/not qualified/);
+      .toThrow(/PURCHASING_ENABLED=on requires ENGINE_RELEASE=launch-v1/);
   });
 
   it("boots with live keys while purchases stay closed, so the site can carry them before the launch", async () => {
@@ -240,8 +240,9 @@ describe("the real-card qualification run (PURCHASING_ENABLED=testers, Guy 2026-
   it("lets the run be switched off while paid orders are still painted, refunded and called back", async () => {
     // Codex review, 2026-12-02: off must stop new sales without failing readiness for the payments already taken.
     expect(await envWith({ ...launch, ...live, PURCHASING_ENABLED: "off" })).not.toThrow();
-    // A public shop stays refused until the gaps are closed.
-    expect(await envWith({ ...launch, ...live, PURCHASING_ENABLED: "on" })).toThrow(/not qualified/);
+    // Public checkout is permitted on the qualified live terminal and launch engine.
+    expect(await envWith({ ...launch, ...live, PURCHASING_ENABLED: "on" })).not.toThrow();
+    expect(await envWith({ ...launch, ...live, GENERATION_ENABLED: "off", PURCHASING_ENABLED: "on" })).toThrow(/GENERATION_ENABLED=on/);
   });
 
   it("binds the live terminal to an explicit production on Vercel's production deployment", async () => {
@@ -267,11 +268,11 @@ describe("the real-card qualification run (PURCHASING_ENABLED=testers, Guy 2026-
       .toThrow(/requires a qualified real payment provider/);
   });
 
-  it("changes nothing for everyone else: off stays closed, on stays refused until qualified, QA ignores it", async () => {
+  it("keeps off closed and QA checkout simulated", async () => {
     await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...live, PURCHASING_ENABLED: "off", PURCHASE_TESTER_EMAILS: "buyer@example.invalid" }).then(read => read());
     let gate = await import("../purchasing");
     expect(gate.purchasingEnabled()).toBe(false); expect(gate.purchaseAllowedFor("buyer@example.invalid")).toBe(true);
-    expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...live, PURCHASING_ENABLED: "on" })).toThrow(/not qualified/);
+    expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", ...live, PURCHASING_ENABLED: "on" })).toThrow(/PURCHASING_ENABLED=on requires ENGINE_RELEASE=launch-v1/);
     await envWith({ APP_ENV: "qa", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock", PURCHASING_ENABLED: "testers", PURCHASE_TESTER_EMAILS: "buyer@example.invalid" }).then(read => read());
     gate = await import("../purchasing");
     expect(gate.purchaseAllowedFor("stranger@example.invalid")).toBe(true);

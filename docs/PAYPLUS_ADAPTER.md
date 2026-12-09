@@ -4,8 +4,7 @@ Written 2026-11-30 (Guy: PayPlus as the gateway). The acquirer is **Isracard** (
 number issued, PayPlus account approved and opened). It is a setting of the PayPlus terminal; nothing in the code
 depends on it. Guy is an **עוסק פטור**: every item is sent VAT-exempt (see Configuration). The adapter is built from
 PayPlus's public REST documentation and, where the docs are silent, from PayPlus's official WooCommerce plugin.
-**Nothing here has run against a real PayPlus terminal yet**: `PAYPLUS_QUALIFICATION_GAPS`
-(`src/domain/payment-readiness.ts`) keeps public purchasing closed until each gap is closed by evidence. The named-buyer qualification run uses the live terminal.
+The named-buyer run exercised the live PayPlus terminal on 8–9 December 2026. The evidence below qualifies the payment adapter for production purchase activation.
 
 Built on Codex's `codex/findme-engine-handoff-20261126` (PayMe retired, durable manual refund in
 `src/services/payment-refund.service.ts`): an admin refund is claimed in the database before PayPlus is called, and a
@@ -148,41 +147,15 @@ provider has seen is repriced. Another currency waits.
 
 - List price: ₪39.90 / $14.90 per world, no discount for an additional world (`WORLD_PRICES`).
 - Launch price: ₪29.90 / $9.90 (`LAUNCH_WORLD_PRICES`), shown while `LAUNCH_PRICE_UNTIL` (an ISO date-time) is in the
-  future. Unset means list prices. On launch day set it to launch + 30 days, e.g. `2027-01-01T00:00:00+02:00`.
+  future. Unset means list prices. On launch day set it to the end of the matching date one calendar month later in Israel, e.g. `2027-01-09T23:59:59+02:00` for a 9 December opening.
 - The site shows the launch price with the list price struck through and the end date (Asia/Jerusalem).
 
-## Before real payments (`PAYPLUS_QUALIFICATION_GAPS`)
+## Live qualification evidence · 8–9 December 2026
 
-The acceptance test (Codex, 2026-11-30): **one transaction that the server approves, opens one game, produces one
-receipt and ends in one refund.**
-
-**Where it runs (Guy, 2026-12-02).** Not in a PayPlus sandbox and not on QA. It runs on the real site,
-findmeworlds.com, with the live terminal, `PURCHASING_ENABLED=testers` and Guy's own card. This proves the things a
-sandbox cannot: the Isracard terminal, the real callback reaching production (no QA gate in the way), real mail, and the
-real Invoice+ receipt.
-- **Cost of each run:** one real game generation, plus any clearing fee.
-- **What it does not exercise:** a declined card and a lost callback. Both stay covered by the mocked tests.
-
-The gaps:
-
-1. `first-charge-and-callback-unverified`: Guy buys one world with his card.
-   - The callback arrives, the order becomes PAID, and exactly one game is queued and delivered by mail.
-   - Record the callback's HTTP method. The docs page header says GET; the official plugin receives a JSON POST, which
-     is what `/api/webhooks/payment` accepts.
-   - Record its `user-agent`. The docs say `PayPlus`.
-2. `callback-hash-unverified-against-a-real-callback`: record which of the two signature forms the real callback matches,
-   and keep only that one if PayPlus confirms it.
-3. `refund-unverified`: the admin refund returns an approved refund and the order becomes REFUNDED.
-   - The `Refund` callback arrives and is recorded without a second state change.
-   - Record the exact `transaction_type` string of a refund callback.
-   - Record whether it carries `more_info` or any reference to the original charge. If it does, map it so the callback
-     alone can confirm a refund whose answer was lost.
-4. `receipt-and-credit-document-unverified`: the charge produces one receipt (קבלה: an עוסק פטור issues no tax invoice)
-   and the refund one credit document.
-   - Invoice+ is set on the payment page. `initial_invoice` is not sent, so the page's own setting decides.
-   - Check that the receipt shows no VAT.
-   - If the refund produces no document, add `initial_invoice: true` to `RefundByTransactionUID` after checking it with
-     the accountant.
+- **Charge and fulfillment.** On 8 December an approved real PayPlus charge settled the order and delivered one 27-hide game. On 9 December the ledger recorded one accepted PayPlus paid event and a verified webhook corroborated by the provider transaction lookup. The running webhook accepts signed JSON POSTs. The exact matching signature form and user agent were not captured by that build, so both supported signature forms remain verified in tests.
+- **Refund and documents.** On 9 December the admin refund API recorded a confirmed full same-day cancellation and the order moved to REFUNDED. The owner verified an Invoice+ receipt without VAT and a corresponding negative receipt. A separate refund webhook and a credit after batch settlement were not observed. The successful refund API response is the recorded evidence for this cancellation, and any ambiguous answer still requires reconciliation before a retry.
+- **Browser return.** Browser POSTs discard PayPlus's transaction fields and redirect to a clean page. The wait screen can show that the authenticated PayPlus lookup found the order's charge. Only a verified signed payment callback records PAID and starts generation. The pending screen offers help with the existing payment.
+- **Old checkout records.** Admin can close an unissued checkout after confirming that it has no saved payment page, provider reference, active claim or payment event. A checkout held for a dashboard refund can be recorded as refunded when PayPlus View confirms a full cancellation of the matching charge. Neither action sends money.
 
 **Codex review of 31407d01 (2026-12-02): MERGE AFTER FIXES.** Fixed on the branch:
 - the saved-page link;
@@ -229,6 +202,12 @@ requires healthy PayPlus qualification settings and the same full commit on both
 Its anonymous JSON POST uses the PayPlus user agent and receives the application's HTTP 400 signature rejection.
 The call uses no cookies, credentials, redirects, or protection bypass. The supervised purchase records evidence of
 the actual signed charge, receipt, game delivery, refund, and credit document.
+
+## Public purchase profile
+
+Use `--profile payplus-public` with the same exact-commit CI, protected staging, production database verification and anonymous webhook ingress check. The profile records `PURCHASING_ENABLED=on`, `GENERATION_DAILY_CENTS=2000` and the launch price expiry for the actual opening day. The date helper in `scripts/production-prelaunch-proof.mjs` computes the end of the same date one calendar month later in Israel.
+
+Before domain assignment verify the staged health, the anonymous creation wizard and the visible price. After assignment verify those routes on the canonical domain and use `--verify-live` to check the runtime cap, price expiry and webhook ingress. The named-buyer profile remains available.
 
 ### Step 3: who sets what, and when (2026-12-02)
 

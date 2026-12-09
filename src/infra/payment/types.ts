@@ -76,6 +76,8 @@ export interface PaymentProvider {
   closeCheckout?(req: CloseCheckoutRequest): Promise<CloseCheckoutResult>;
   /** Optional, read-only lookup for a missing callback. It grants no payment or generation authority. */
   lookupCheckoutCharge?(query: CheckoutChargeQuery): Promise<CheckoutChargeEvidence>;
+  /** Positively verifies a provider-side void of the order's full charge. Never sends a refund. */
+  confirmCheckoutCancellation?(query: CheckoutChargeQuery): Promise<boolean>;
   /**
    * Optional, read-only: a match means the provider's own API shows this order has exactly one approved, uncancelled
    * charge of this amount and currency, and that charge is `providerPaymentId`. Asked only for a SIGNED callback whose

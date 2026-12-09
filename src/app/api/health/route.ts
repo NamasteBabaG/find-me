@@ -84,7 +84,7 @@ export async function GET(req: Request) {
     ...(e.APP_ENV === "production" && e.PAYMENT_PROVIDER === "payplus" ? {
       paymentQualification: { environment: e.PAYPLUS_ENVIRONMENT, purchasing: e.PURCHASING_ENABLED,
         testersConfigured: purchaseTesters().length > 0, vat: e.PAYPLUS_VAT, callbackOrigin: new URL(e.APP_URL).origin,
-        playerReview: e.LOCAL_PATCH_PLAYER_REVIEW },
+        playerReview: e.LOCAL_PATCH_PLAYER_REVIEW, dailyGenerationCents: e.GENERATION_DAILY_CENTS, launchPriceUntil: e.LAUNCH_PRICE_UNTIL ?? null },
     } : {}),
     patchQuality: e.GENERATION_PATCH_QUALITY ?? e.GENERATION_QUALITY,
     patchRetryQuality: e.GENERATION_PATCH_RETRY_QUALITY ?? null,

@@ -607,6 +607,47 @@
    and settles — the way a hand brings a stamp down onto a page. */
 @keyframes passport-stamp { 0% { opacity: 0; transform: scale(1.8) rotate(-22deg); } 65% { opacity: 1; transform: scale(.94) rotate(-5deg); } 100% { opacity: 1; transform: scale(1) rotate(-8deg); } }
 @keyframes passport-sticker { from { opacity: 0; transform: translateY(-20px) scale(1.1) rotate(-10deg); } to { opacity: 1; transform: none; } }
+/* The discoveries still hiding in the picture call the child back (Guy, 2026-12-08).
+   They are gold, not grey: a place waiting for a sticker, not a gap. Once the stamp
+   has landed, a hop runs through the empty slots one after another, each with a gold
+   ring that opens and fades, and repeats every few seconds while the page is open.
+   The "?" on the keep-searching button hops last, tying the slots to the way back.
+   Transform and opacity only, so a weak tablet keeps it on the compositor. */
+.passport-finale__items li[data-collected=false] {
+  position: relative;
+  color: var(--gold-edge);
+  background: var(--gold-soft);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--gold-deep) 55%, transparent), inset 0 2px 6px rgba(201, 122, 0, 0.14);
+}
+.passport-finale__items li[data-collected=false]::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  box-shadow: 0 0 0 3px var(--gold), var(--shadow-glow-sun);
+}
+.passport-finale[data-phase=settled] .passport-finale__items li[data-collected=false] {
+  animation: passport-seek 3200ms calc(300ms + var(--seek) * 110ms) cubic-bezier(.3, .7, .3, 1) infinite both;
+}
+.passport-finale[data-phase=settled] .passport-finale__items li[data-collected=false]::after {
+  animation: passport-seek-ring 3200ms calc(300ms + var(--seek) * 110ms) ease-out infinite both;
+}
+@keyframes passport-seek {
+  0%, 18%, 100% { transform: none; }
+  6% { transform: translateY(-8px) rotate(-5deg) scale(1.08); }
+  12% { transform: translateY(0) rotate(3deg) scale(.97); }
+}
+@keyframes passport-seek-ring {
+  0%, 24%, 100% { opacity: 0; transform: scale(.9); }
+  6% { opacity: 1; transform: scale(1); }
+  20% { opacity: 0; transform: scale(1.22); }
+}
+.passport-finale__seek-mark {
+  display: inline-grid; place-items: center; flex: none;
+  inline-size: var(--space-3); block-size: var(--space-3); border-radius: var(--radius-pill);
+  background: var(--gold); color: var(--ink); font-size: var(--fs-100); line-height: 1; font-weight: 800;
+  box-shadow: inset 0 0 0 2px var(--white);
+}
+.passport-finale[data-phase=settled] .passport-finale__seek-mark {
+  animation: passport-seek 3200ms calc(300ms + var(--seek-count, 6) * 110ms) cubic-bezier(.3, .7, .3, 1) infinite both;
+}
 @media (min-width: 601px) and (max-height: 800px) {
   .passport-finale header h2 { margin-bottom: var(--space-2); }
   .passport-finale__status { margin-top: var(--space-2); }

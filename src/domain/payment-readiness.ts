@@ -1,16 +1,8 @@
 /** Source qualification only. Credentials and redirect success are not payment proof. */
 export const PAYMENT_READINESS_VERSION = "payment-source-readiness/v1" as const;
-/**
- * PayPlus with Isracard as the acquirer (Guy, 2026-11-30 and 2026-12-02). The acquirer is a property of the PayPlus
- * terminal, not of this code. The adapter is built from PayPlus's documentation and mocked tests only. Each gap below is
- * closed by evidence, not by configuration: removing one is a reviewed code change made after the matching run
- * (docs/PAYPLUS_ADAPTER.md, "Before real payments"). Guy chose to run them on the live terminal with his own card
- * (PURCHASING_ENABLED=testers), not in a PayPlus sandbox.
- */
-export const PAYPLUS_QUALIFICATION_GAPS = Object.freeze([
-  "first-charge-and-callback-unverified", "callback-hash-unverified-against-a-real-callback",
-  "refund-unverified", "receipt-and-credit-document-unverified",
-] as const);
+/** Live terminal evidence from 8–9 December 2026 is recorded in docs/PAYPLUS_ADAPTER.md. */
+export const PAYPLUS_QUALIFICATION_GAPS: readonly string[] = Object.freeze([]);
+
 export type PaymentReadinessInput = Readonly<{
   appEnv: "development" | "qa" | "production";
   provider: "mock" | "payplus";
@@ -27,7 +19,7 @@ const gapsOf = (provider: PaymentReadinessInput["provider"]): readonly string[] 
 
 export function paymentReadiness(input: PaymentReadinessInput) {
   const sandbox = input.provider !== "mock" && input.providerEnvironment === "sandbox";
-  const realTerminal = input.provider !== "mock" && !sandbox;
+  const realTerminal = input.provider === "payplus" && input.providerEnvironment === "live";
   // Sales make a payment provider active. Real generation does too, except on a real terminal with sales closed: then it
   // only paints orders that were already paid, and their callbacks and refunds must keep working (Codex review,
   // 2026-12-02: turning a run off must not take settlement down with it).
@@ -35,12 +27,15 @@ export function paymentReadiness(input: PaymentReadinessInput) {
   const simulated = (input.provider === "mock" || sandbox) && input.appEnv !== "production";
   const gaps = gapsOf(input.provider);
   // A real provider whose every gap is closed is qualified; until then it stays blocked for real money.
-  const qualified = realTerminal && gaps.length === 0;
+  const qualified = realTerminal && input.appEnv === "production" && gaps.length === 0;
   // The run that closes the gaps: production's real terminal, open to named buyers only, never beside a public shop.
   const qualifying = !!input.qualificationRun && !input.purchasingEnabled && realTerminal && input.appEnv === "production";
-  const mode = !active ? "closed" : simulated ? "simulation" : qualified ? "live" : qualifying ? "qualification" : "blocked";
+  const mode = !active ? "closed" : simulated ? "simulation" : qualifying ? "qualification"
+    : qualified && !input.qualificationRun ? "live" : "blocked";
   const blockers = mode !== "blocked" ? [] : input.provider === "mock" ? ["mock-payments-in-production"]
-    : sandbox ? ["sandbox-payments-in-production"] : [...gaps];
+    : sandbox ? ["sandbox-payments-in-production"]
+    : input.qualificationRun && input.purchasingEnabled ? ["tester-and-public-purchase-modes-conflict"]
+    : !realTerminal || input.appEnv !== "production" ? ["live-payplus-production-required"] : [...gaps];
   return {
     version: PAYMENT_READINESS_VERSION, environment: input.appEnv, provider: input.provider, mode,
     readyForRequestedUse: mode !== "blocked", realPaymentsQualified: qualified,

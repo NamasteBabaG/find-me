@@ -8,7 +8,8 @@ import { applyTestSchema } from "../../lib/test-schema";
 import { PayPlusProvider } from "../../infra/payment/payplus";
 import { boardsFor } from "../../domain/package";
 import { handlePaymentWebhook, startCheckout } from "../order.service";
-import { checkPayPlusCharge, holdForPayPlusDashboardRefund, payPlusDashboardRefundHeld } from "../payment-charge-reconciliation.service";
+import { checkPayPlusCharge, holdForPayPlusDashboardRefund, payPlusDashboardRefundHeld, recordPayPlusDashboardRefund } from "../payment-charge-reconciliation.service";
+import { closeUnissuedPayPlusCheckout } from "../checkout-close.service";
 import { runManualRefund } from "../payment-refund.service";
 import type { Container } from "../container";
 
@@ -196,6 +197,51 @@ describe("the PayPlus money path, end to end through the services", () => {
     expect(await db.auditLog.count({ where: { entityId: order.id, action: "payment:charge-held-for-refund" } })).toBe(1);
     expect(vi.mocked(c.analytics.track).mock.calls.filter(([name]) => name === "payment_completed")).toHaveLength(0);
     expect(calls.map(call => call.endpoint)).toEqual(["PaymentPages/generateLink"]);
+  });
+
+  it("closes only an unissued checkout as unpaid and allows a fresh checkout", async () => {
+    const game = await draft("path-unissued");
+    const { c, calls } = payplus(() => { throw new Error("Unexpected money operation"); });
+    const actor = { type: "ADMIN", id: "synthetic-admin" } as const;
+    const order = await db.order.create({ data: { id: "synthetic-unissued-order", gameId: game.id, userId: "parent", provider: "payplus",
+      packageTier: "ONE_WORLD", currency: "ILS", amountAgorot: 3990, checkoutClaimUntil: new Date(Date.now() + 120_000) } });
+    const reference = { gameId: game.id, orderId: order.id };
+    expect(await closeUnissuedPayPlusCheckout(c, reference, actor)).toBe(false);
+    await db.order.update({ where: { id: order.id }, data: { checkoutClaimUntil: null } });
+    expect(await closeUnissuedPayPlusCheckout(c, { ...reference, gameId: "other-game" }, actor)).toBe(false);
+    expect(await closeUnissuedPayPlusCheckout(c, reference, actor)).toBe(true);
+    expect(await closeUnissuedPayPlusCheckout(c, reference, actor)).toBe(true);
+    expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ paymentStatus: "CANCELLED", paidAt: null, refundedAt: null });
+    expect(await db.paymentEvent.count({ where: { orderId: order.id } })).toBe(0);
+    expect(calls).toHaveLength(0);
+    expect(await startCheckout(c, { gameId: game.id, email: "buyer@example.invalid", currency: "ILS",
+      access: { userId: "parent", draftToken: game.draftToken } })).toMatchObject({ ok: true });
+  });
+
+  it("records a full held PayPlus void once without sending a refund or starting paint", async () => {
+    const game = await draft("path-record-full-void");
+    const actor = { type: "ADMIN", id: "synthetic-admin" } as const;
+    let amount = 1;
+    const { c, calls } = payplus(body => ({ status: 200, json: { results: { status: "success", code: 0 }, data: [{ transaction: {
+      transaction_uid: "trx-cancelled", transaction_type: "Charge", transaction_is_cancelled: true, status_code: "000",
+      more_info: body.more_info, amount, currency: "ILS",
+    } }] } }));
+    expect(await startCheckout(c, { gameId: game.id, email: "buyer@example.invalid", currency: "ILS",
+      access: { userId: "parent", draftToken: game.draftToken } })).toMatchObject({ ok: true });
+    const order = await db.order.findFirstOrThrow({ where: { gameId: game.id } });
+    const reference = { gameId: game.id, orderId: order.id };
+    expect(await closeUnissuedPayPlusCheckout(c, reference, actor)).toBe(false);
+    expect(await recordPayPlusDashboardRefund(c, reference, actor)).toBe(false);
+    expect(await holdForPayPlusDashboardRefund(c, reference, actor.id)).toBe(true);
+    expect(await recordPayPlusDashboardRefund(c, reference, actor)).toBe(false);
+    amount = 39.9;
+    expect(await recordPayPlusDashboardRefund(c, reference, actor)).toBe(true);
+    expect(await recordPayPlusDashboardRefund(c, reference, actor)).toBe(true);
+    expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ paymentStatus: "REFUNDED", refundedAt: expect.any(Date) });
+    expect(await db.game.findUniqueOrThrow({ where: { id: game.id } })).toMatchObject({ status: "REFUNDED" });
+    expect(await db.auditLog.count({ where: { entityId: order.id, action: "payment:dashboard-refund-recorded" } })).toBe(1);
+    expect(await db.paymentEvent.count({ where: { orderId: order.id } })).toBe(0);
+    expect(calls.map(call => call.endpoint)).toEqual(["PaymentPages/generateLink", "Transactions/View", "Transactions/View"]);
   });
 
   it("keeps the order paid and in review when the refund answer is approved but not clean (a 502, or less than asked)", async () => {

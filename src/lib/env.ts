@@ -293,9 +293,9 @@ export function env(): Env {
       throw new Error(`PAYPLUS_ENVIRONMENT=live is for Vercel's production deployment only (VERCEL_ENV=${vercelEnv || "unset"}): a preview never takes real money.`);
     }
   }
-  // A named buyer's real charge must be painted and delivered: the run needs the qualified engine, not a paused one.
-  if (appEnv === "production" && settings.PURCHASING_ENABLED === "testers" && !launched) {
-    throw new Error(`PURCHASING_ENABLED=testers requires ENGINE_RELEASE=${ENGINE_LAUNCH_RELEASE}: a real charge must be painted by the qualified engine and delivered.`);
+  // Open production checkout requires the engine that can deliver the purchase.
+  if (appEnv === "production" && settings.PURCHASING_ENABLED !== "off" && !launched) {
+    throw new Error(`PURCHASING_ENABLED=${settings.PURCHASING_ENABLED} requires ENGINE_RELEASE=${ENGINE_LAUNCH_RELEASE}: a real charge must be painted by the qualified engine and delivered.`);
   }
   if (appEnv === "production" && settings.GENERATION_PROVIDER !== "mock" && !realProvider) {
     throw new Error(

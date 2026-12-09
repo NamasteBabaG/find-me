@@ -233,6 +233,27 @@
 .scene__btn:disabled { opacity: 0.45; transform: none; background: rgba(255, 255, 255, 0.92); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.95), var(--shadow-1); }
 .scene__icon { width: var(--space-3); height: var(--space-3); display: block; }
 @media (prefers-reduced-motion: reduce) { .scene__btn { transition: background var(--dur-1); } }
+/* On the painting itself the tools step back (Guy, 2026-12-08): white discs hid
+   the people under them. The finger still gets the child's 64px, but what shows is
+   a 40px disc of frosted glass, the art blurred and darkened through it, a white
+   glyph on top. Gold under a finger is kept. */
+.scene__bar .scene__btn { position: relative; isolation: isolate; background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; color: var(--white); }
+.scene__bar .scene__btn::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  inset: calc((var(--touch-kid) - var(--space-5)) / 2); border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+  backdrop-filter: blur(12px) saturate(1.2) brightness(0.82); -webkit-backdrop-filter: blur(12px) saturate(1.2) brightness(0.82);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.38);
+  transition: background var(--dur-1), box-shadow var(--dur-2);
+}
+.scene__bar .scene__btn .scene__icon { width: calc(var(--space-2) + var(--space-0-5)); height: calc(var(--space-2) + var(--space-0-5)); filter: drop-shadow(0 1px 1px rgba(23, 22, 43, 0.5)); }
+.scene__bar .scene__btn:hover, .scene__bar .scene__btn:active, .scene__bar .scene__btn:disabled { background: transparent; box-shadow: none; }
+.scene__bar .scene__btn:hover { color: var(--ink); }
+.scene__bar .scene__btn:hover::before { background: var(--sun); box-shadow: inset 0 0 0 1px var(--white), var(--shadow-glow-sun); }
+.scene__bar .scene__btn:active { color: var(--ink); }
+.scene__bar .scene__btn:active::before { background: var(--sun-deep); }
+.scene__bar .scene__btn:hover .scene__icon, .scene__bar .scene__btn:active .scene__icon { filter: none; }
+.scene__bar .scene__btn:focus-visible { outline-offset: calc((var(--space-5) - var(--touch-kid)) / 2 + var(--space-0-5)); box-shadow: none; }
 .scene__title { display: inline-flex; align-items: center; gap: var(--space-1); background: rgba(255, 255, 255, 0.72); backdrop-filter: blur(10px); border-radius: var(--radius-pill); padding-inline: var(--space-2); min-height: var(--space-5); font-family: var(--font-display); font-weight: 600; font-size: var(--fs-100); line-height: var(--lh-100); box-shadow: var(--shadow-1); }
 .scene__count { color: var(--ink-3); }
 
@@ -884,12 +905,14 @@
   .game .scene__advance,
   .game .collect__fab,
   .game .collect__seek { backdrop-filter: none; -webkit-backdrop-filter: none; }
-  .game .scene__bar .scene__btn:not(:hover):not(:active),
   .game .scene__title,
   .game .mission,
   .game .scene__advance,
   .game .collect__fab,
   .game .collect__seek { background: var(--white); }
+  /* The tools' glass stays unblurred here too: a darker tint carries the white glyph instead. */
+  .game .scene__bar .scene__btn::before { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .game .scene__bar .scene__btn:not(:hover):not(:active)::before { background: color-mix(in srgb, var(--ink) 34%, transparent); }
 }
 
 /* ── The game's way out and its icons (2026-11-16) ──

@@ -14,6 +14,8 @@ export const PRELAUNCH_ENVIRONMENT = Object.freeze({
 });
 export const PAYPLUS_QUALIFICATION_PROFILE = "payplus-qualification";
 export const PAYPLUS_QUALIFICATION_VERSION = "findme-production-payplus-qualification/v1";
+export const PAYPLUS_PUBLIC_PROFILE = "payplus-public";
+export const PAYPLUS_PUBLIC_VERSION = "findme-production-payplus-public/v1";
 export const QUALIFICATION_ORIGIN = "https://findmeworlds.com";
 export const QUALIFICATION_ENVIRONMENT = Object.freeze({
   APP_ENV: "production", APP_URL: QUALIFICATION_ORIGIN, PURCHASING_ENABLED: "testers",
@@ -25,6 +27,9 @@ export const QUALIFICATION_ENVIRONMENT = Object.freeze({
   KINGDOM_QA_FOUR_DOLLAR_GAME_ID: "", EMAIL_PROVIDER: "resend", STORAGE_PROVIDER: "db", ANALYTICS_PROVIDER: "none",
   QA_WIZARD_MOCK: "off", QA_AUTO_APPROVE: "false", QA_DELIVER_WITH_PROBLEMS: "false", QA_BOARD_CONDITIONED_WIZARD: "false",
 });
+export const PUBLIC_PURCHASING_ENVIRONMENT = Object.freeze({
+  ...QUALIFICATION_ENVIRONMENT, PURCHASING_ENABLED: "on", GENERATION_DAILY_CENTS: "2000",
+});
 const FRESH_MS = 15 * 60_000;
 const deny = reason => { throw Error(`Refusing production-prelaunch deployment: ${reason}`); };
 const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -32,8 +37,24 @@ const releaseSha = value => typeof value === "string" && /^[a-f0-9]{40}$/.test(v
 const sha = value => createHash("sha256").update(value).digest("hex");
 const publicHost = new URL(QUALIFICATION_ORIGIN).hostname;
 const defaultDomain = name => typeof name === "string" && /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.vercel\.app$/.test(name);
-const isQualification = profile => profile === PAYPLUS_QUALIFICATION_PROFILE;
-const versionFor = profile => isQualification(profile) ? PAYPLUS_QUALIFICATION_VERSION : PRODUCTION_PRELAUNCH_VERSION;
+const isPaymentProfile = profile => profile === PAYPLUS_QUALIFICATION_PROFILE || profile === PAYPLUS_PUBLIC_PROFILE;
+const versionFor = profile => profile === PAYPLUS_PUBLIC_PROFILE ? PAYPLUS_PUBLIC_VERSION
+  : profile === PAYPLUS_QUALIFICATION_PROFILE ? PAYPLUS_QUALIFICATION_VERSION : PRODUCTION_PRELAUNCH_VERSION;
+
+export function publicLaunchPriceUntil(opening) {
+  const timeZone = "Asia/Jerusalem";
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "numeric", day: "numeric" })
+    .formatToParts(new Date(opening));
+  const year = Number(parts.find(part => part.type === "year").value);
+  const month = Number(parts.find(part => part.type === "month").value);
+  const day = Number(parts.find(part => part.type === "day").value);
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const closingDay = Math.min(day, lastDay);
+  const target = new Date(Date.UTC(year, month, closingDay, 23, 59, 59));
+  const offset = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" })
+    .formatToParts(new Date(Date.UTC(year, month, closingDay, 12))).find(part => part.type === "timeZoneName").value.slice(3);
+  return new Date(target.toISOString().slice(0, 19) + offset).toISOString();
+}
 
 function object(value, fields, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)
@@ -41,12 +62,12 @@ function object(value, fields, label) {
 }
 
 export function productionPrelaunchMode(args) {
-  const qualification = Array.isArray(args) && args.length === 5 && args[3] === "--profile" && isQualification(args[4]);
-  if (!Array.isArray(args) || (!qualification && args.length !== 3) || !["--check", "--deploy", ...(qualification ? ["--verify-live"] : [])].includes(args[0])
+  const paymentProfile = Array.isArray(args) && args.length === 5 && args[3] === "--profile" && isPaymentProfile(args[4]);
+  if (!Array.isArray(args) || (!paymentProfile && args.length !== 3) || !["--check", "--deploy", ...(paymentProfile ? ["--verify-live"] : [])].includes(args[0])
     || args[1] !== "--preflight" || typeof args[2] !== "string" || !args[2].trim()) {
-    deny("use --check|--deploy --preflight <sanitized evidence.json>, adding --profile payplus-qualification for the live terminal; --verify-live requires that profile");
+    deny("use --check|--deploy --preflight <sanitized evidence.json>, adding --profile payplus-qualification or payplus-public for the live terminal");
   }
-  return { mode: args[0], preflightPath: args[2], profile: qualification ? PAYPLUS_QUALIFICATION_PROFILE : "foundation" };
+  return { mode: args[0], preflightPath: args[2], profile: paymentProfile ? args[4] : "foundation" };
 }
 
 export function assertProductionProjectLink(link) {
@@ -66,18 +87,23 @@ function assertDomains(domains, qualification, live) {
   if (live && !domains.some(domain => domain.name === publicHost)) deny("the canonical domain is not on the dedicated production project");
 }
 
-function approvedEnvironment(environment, qualification) {
-  const fixed = qualification ? QUALIFICATION_ENVIRONMENT : PRELAUNCH_ENVIRONMENT;
-  object(environment, [...Object.keys(fixed), ...(qualification ? ["KINGDOM_GENERATION_RELEASE", "GENERATION_DAILY_CENTS"] : [])], "environment");
+function approvedEnvironment(environment, profile) {
+  const paymentProfile = isPaymentProfile(profile), publicShop = profile === PAYPLUS_PUBLIC_PROFILE;
+  const fixed = publicShop ? PUBLIC_PURCHASING_ENVIRONMENT : paymentProfile ? QUALIFICATION_ENVIRONMENT : PRELAUNCH_ENVIRONMENT;
+  const variable = paymentProfile ? ["KINGDOM_GENERATION_RELEASE", "GENERATION_DAILY_CENTS"] : [];
+  if (publicShop) variable.push("LAUNCH_PRICE_UNTIL");
+  object(environment, [...Object.keys(fixed), ...variable], "environment");
   for (const [key, required] of Object.entries(fixed)) {
     if (environment[key] !== required) deny(`safe ${key} setting is missing or changed`);
   }
-  if (qualification) {
-    const { KINGDOM_GENERATION_RELEASE, GENERATION_DAILY_CENTS } = environment;
+  if (paymentProfile) {
+    const { KINGDOM_GENERATION_RELEASE, GENERATION_DAILY_CENTS, LAUNCH_PRICE_UNTIL } = environment;
     if (!["v7", "v8"].includes(KINGDOM_GENERATION_RELEASE)) deny("KINGDOM_GENERATION_RELEASE must be v7 or v8");
     if (typeof GENERATION_DAILY_CENTS !== "string" || !/^[1-9]\d*$/.test(GENERATION_DAILY_CENTS)
       || !Number.isSafeInteger(Number(GENERATION_DAILY_CENTS))) deny("a configured positive GENERATION_DAILY_CENTS ceiling is required");
-    return { ...fixed, KINGDOM_GENERATION_RELEASE, GENERATION_DAILY_CENTS };
+    if (publicShop && (typeof LAUNCH_PRICE_UNTIL !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(LAUNCH_PRICE_UNTIL)
+      || !Number.isFinite(Date.parse(LAUNCH_PRICE_UNTIL)))) deny("a UTC LAUNCH_PRICE_UNTIL is required for public purchases");
+    return { ...fixed, KINGDOM_GENERATION_RELEASE, GENERATION_DAILY_CENTS, ...(publicShop ? { LAUNCH_PRICE_UNTIL } : {}) };
   }
   return { ...fixed };
 }
@@ -86,8 +112,8 @@ function approvedEnvironment(environment, qualification) {
  * An offline DDL manifest is deliberately not live database evidence. This
  * validates an operator preflight; it does not query or configure any cloud. */
 export function assertProductionPrelaunchProof(proof, { commit, schemaSource, now = Date.now(), profile = "foundation", live = false }) {
-  const qualification = isQualification(profile), version = versionFor(profile);
-  if ((profile !== "foundation" || live) && !qualification) deny("invalid prelaunch profile");
+  const paymentProfile = isPaymentProfile(profile), version = versionFor(profile);
+  if ((profile !== "foundation" || live) && !paymentProfile) deny("invalid prelaunch profile");
   object(proof, ["version", "observedAt", "releaseCommit", "project", "environment", "credentialsConfigured", "database"], "preflight");
   if (proof.version !== version || !releaseSha(commit) || proof.releaseCommit !== commit) deny("preflight is not bound to this exact release commit and profile");
   const observedAt = Date.parse(proof.observedAt);
@@ -98,15 +124,18 @@ export function assertProductionPrelaunchProof(proof, { commit, schemaSource, no
   if (project.id !== PRODUCTION_PRELAUNCH_TARGET.projectId || project.teamId !== PRODUCTION_PRELAUNCH_TARGET.teamId
     || project.name !== PRODUCTION_PRELAUNCH_TARGET.name || project.paused !== false) deny("wrong or paused cloud project");
   object(project.ssoProtection, ["deploymentType"], "protection");
-  const protection = qualification ? "prod_deployment_urls_and_all_previews" : "all";
+  const protection = paymentProfile ? "prod_deployment_urls_and_all_previews" : "all";
   if (project.ssoProtection.deploymentType !== protection || project.autoAssignCustomDomains !== false) {
-    deny(qualification ? "use Standard Protection with staged domain assignment for PayPlus qualification"
+    deny(paymentProfile ? "use Standard Protection with staged domain assignment for live PayPlus"
       : "every deployment must be protected and automatic custom-domain assignment disabled");
   }
   if (project.nodeVersion !== "24.x" || !Array.isArray(project.regions) || project.regions.length !== 1 || project.regions[0] !== "fra1") deny("cloud runtime differs from the approved prelaunch configuration");
-  assertDomains(project.domains, qualification, live);
-  const environment = approvedEnvironment(proof.environment, qualification);
-  const configured = ["database", "session", "cron", ...(qualification ? ["payplusApiKey", "payplusSecretKey", "payplusPaymentPageUid",
+  assertDomains(project.domains, paymentProfile, live);
+  const environment = approvedEnvironment(proof.environment, profile);
+  if (profile === PAYPLUS_PUBLIC_PROFILE && !live && environment.LAUNCH_PRICE_UNTIL !== publicLaunchPriceUntil(now)) {
+    deny("launch price must end one calendar month after the Israeli opening date");
+  }
+  const configured = ["database", "session", "cron", ...(paymentProfile ? ["payplusApiKey", "payplusSecretKey", "payplusPaymentPageUid",
     "purchaseTesterEmails", "openAi", "anthropic", "resend", "adminEmails"] : [])];
   object(proof.credentialsConfigured, configured, "credential presence");
   if (configured.some(key => proof.credentialsConfigured[key] !== true)) deny("required independent credential or allowlist presence is unverified");
@@ -136,8 +165,8 @@ export function assertProductionPrelaunchProof(proof, { commit, schemaSource, no
 }
 
 export function productionPrelaunchDeployArgs(commit, preflightSha256, { profile = "foundation", environment = PRELAUNCH_ENVIRONMENT } = {}) {
-  if (!releaseSha(commit) || !digest(preflightSha256) || (profile !== "foundation" && !isQualification(profile))) deny("invalid release identity");
-  const settings = approvedEnvironment(environment, isQualification(profile));
+  if (!releaseSha(commit) || !digest(preflightSha256) || (profile !== "foundation" && !isPaymentProfile(profile))) deny("invalid release identity");
+  const settings = approvedEnvironment(environment, profile);
   const args = ["deploy", "--prod", "--skip-domain", "--yes", "--no-wait", "--scope", PRODUCTION_PRELAUNCH_TARGET.teamId,
     "--meta", `releaseCommit=${commit}`, "--meta", `prelaunchGuard=${versionFor(profile)}`, "--meta", `preflightSha256=${preflightSha256}`];
   // Provider credentials and tester addresses stay in Vercel's production environment.
@@ -148,8 +177,10 @@ export function productionPrelaunchDeployArgs(commit, preflightSha256, { profile
 }
 
 /** Anonymous public ingress proof. The unsigned body is rejected before order lookup. */
-export async function verifyPayPlusQualificationIngress(commit, request = fetch) {
-  if (!releaseSha(commit)) deny("live verification needs the full release commit");
+export async function verifyPayPlusQualificationIngress(commit, request = fetch, { profile = PAYPLUS_QUALIFICATION_PROFILE,
+  environment = QUALIFICATION_ENVIRONMENT } = {}) {
+  if (!releaseSha(commit) || !isPaymentProfile(profile)) deny("live verification needs the full release commit and a PayPlus profile");
+  const publicShop = profile === PAYPLUS_PUBLIC_PROFILE;
   const probe = async (path, init) => {
     try {
       return await request(`${QUALIFICATION_ORIGIN}${path}`, { ...init, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(15_000) });
@@ -164,8 +195,10 @@ export async function verifyPayPlusQualificationIngress(commit, request = fetch)
     || status.engine?.release !== "launch-v1" || status.engine.launched !== true
     || status.providers?.payment !== "payplus" || status.providers.generation !== "openai" || status.providers.generationEnabled !== true
     || status.providers.storage !== "db" || status.providers.email !== "resend"
-    || status.paymentQualification?.environment !== "live" || status.paymentQualification.purchasing !== "testers"
+    || status.paymentQualification?.environment !== "live" || status.paymentQualification.purchasing !== (publicShop ? "on" : "testers")
     || status.paymentQualification.testersConfigured !== true || status.paymentQualification.vat !== "exempt"
+    || (publicShop && (status.paymentQualification.dailyGenerationCents !== 2000
+      || status.paymentQualification.launchPriceUntil !== environment.LAUNCH_PRICE_UNTIL))
     || status.paymentQualification.callbackOrigin !== QUALIFICATION_ORIGIN || status.paymentQualification.playerReview !== "on") {
     deny("public health does not confirm the qualified PayPlus configuration");
   }

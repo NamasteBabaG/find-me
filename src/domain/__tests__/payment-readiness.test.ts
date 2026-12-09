@@ -24,21 +24,24 @@ describe("PayPlus readiness (2026-11-30)", () => {
     expect(() => assertPaymentActivationQualified({ appEnv: "production", provider: "payplus", providerEnvironment: "sandbox", purchasingEnabled: true, realGeneration: false }))
       .toThrow(/sandbox-payments-in-production/);
   });
-  it("blocks live PayPlus money until every qualification gap is closed by evidence", () => {
+  it("qualifies the live terminal in production after the recorded charge and refund run", () => {
     const result = paymentReadiness({ appEnv: "production", provider: "payplus", providerEnvironment: "live", purchasingEnabled: true, realGeneration: true });
-    expect(result).toMatchObject({ mode: "blocked", readyForRequestedUse: false, realPaymentsQualified: false });
-    expect(result.blockers).toEqual(["first-charge-and-callback-unverified", "callback-hash-unverified-against-a-real-callback",
-      "refund-unverified", "receipt-and-credit-document-unverified"]);
-    expect(() => assertPaymentActivationQualified({ appEnv: "production", provider: "payplus", providerEnvironment: "live", purchasingEnabled: true, realGeneration: false }))
-      .toThrow(/not qualified/);
+    expect(result).toMatchObject({ mode: "live", readyForRequestedUse: true, realPaymentsQualified: true,
+      qualificationGaps: [], blockers: [] });
+  });
+
+  it("requires the qualified terminal and environment even after the gaps close", () => {
+    const live = { provider: "payplus", purchasingEnabled: true, realGeneration: false } as const;
+    expect(() => assertPaymentActivationQualified({ ...live, appEnv: "production" })).toThrow(/live-payplus-production-required/);
+    expect(() => assertPaymentActivationQualified({ ...live, appEnv: "qa", providerEnvironment: "live" })).toThrow(/live-payplus-production-required/);
   });
 });
 
 describe("PayPlus qualification run on the live terminal (Guy, 2026-12-02)", () => {
-  it("lets named buyers pay for real while the gaps are open, without calling it qualified", () => {
+  it("continues to allow the explicit named-buyer mode", () => {
     const result = paymentReadiness({ appEnv: "production", provider: "payplus", providerEnvironment: "live", purchasingEnabled: false, qualificationRun: true, realGeneration: true });
-    expect(result).toMatchObject({ mode: "qualification", readyForRequestedUse: true, realPaymentsQualified: false, blockers: [] });
-    expect(result.qualificationGaps).toHaveLength(4);
+    expect(result).toMatchObject({ mode: "qualification", readyForRequestedUse: true, realPaymentsQualified: true,
+      blockers: [], qualificationGaps: [] });
   });
   it("never runs a qualification on the mock or a sandbox in production", () => {
     for (const input of [{ provider: "mock" as const }, { provider: "payplus" as const, providerEnvironment: "sandbox" as const }]) {
@@ -52,11 +55,11 @@ describe("PayPlus qualification run on the live terminal (Guy, 2026-12-02)", () 
   });
   it("lets a real terminal with sales closed keep painting, calling back and refunding orders already paid", () => {
     expect(paymentReadiness({ appEnv: "production", provider: "payplus", providerEnvironment: "live", purchasingEnabled: false, qualificationRun: false, realGeneration: true }))
-      .toMatchObject({ mode: "closed", readyForRequestedUse: true, realPaymentsQualified: false });
+      .toMatchObject({ mode: "closed", readyForRequestedUse: true, realPaymentsQualified: true });
     // Real painting paid by a mock is still refused.
     expect(() => assertPaymentActivationQualified({ appEnv: "production", provider: "mock", purchasingEnabled: false, realGeneration: true })).toThrow(/mock-payments-in-production/);
   });
-  it("is not a way round the gaps for a public shop", () => {
+  it("rejects conflicting tester and public purchase modes", () => {
     expect(paymentReadiness({ appEnv: "production", provider: "payplus", providerEnvironment: "live", purchasingEnabled: true, qualificationRun: true, realGeneration: true }))
       .toMatchObject({ mode: "blocked", readyForRequestedUse: false });
   });

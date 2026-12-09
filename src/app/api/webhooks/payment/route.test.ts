@@ -28,14 +28,14 @@ describe("payment webhook log line (2026-12-07)", () => {
     } finally { info.mockRestore(); }
   });
 
-  it("never logs a uid, checkout session, order id or amount, even when an answer quotes one", async () => {
+  it("never logs provider text, including an address without digits", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     try {
-      f.webhook.mockResolvedValue({ status: 200, body: `ignored: transaction ${UID} of ${AMOUNT} for ${ORDER} on ${SESSION} is not approved` });
+      f.webhook.mockResolvedValue({ status: 200, body: `ignored: transaction ${UID} of ${AMOUNT} for ${ORDER} on ${SESSION} for buyer@example.invalid is not approved` });
       await POST(delivery());
       const logged = JSON.stringify(info.mock.calls);
-      for (const secret of [UID, SESSION, ORDER, AMOUNT, "39", "page-req"]) expect(logged).not.toContain(secret);
-      expect(info).toHaveBeenCalledWith("[payment-webhook]", { endpoint: "/api/webhooks/payment", status: 200, body: "ignored: transaction # of # for # on # is not approved" });
+      for (const secret of [UID, SESSION, ORDER, AMOUNT, "39", "page-req", "buyer@example.invalid"]) expect(logged).not.toContain(secret);
+      expect(info).toHaveBeenCalledWith("[payment-webhook]", { endpoint: "/api/webhooks/payment", status: 200, body: "ignored callback" });
     } finally { info.mockRestore(); }
   });
 

@@ -1,12 +1,12 @@
-/**
- * One log line per payment-provider callback (2026-12-07). Without it a delivery left no trace in the runtime logs:
- * ten PayPlus callbacks were rejected and only the audit table showed it.
- *
- * The line carries the endpoint, the answer's HTTP status and the answer's short text. Nothing from the request is
- * logged. The text is reduced further: any word with a digit in it, or longer than 24 characters, becomes "#", so no
- * transaction uid, checkout reference, order id or amount can reach the log, even inside a provider-supplied reason.
- */
+/** Log a fixed outcome for each delivery without recording provider-supplied text. */
+const PAYMENT_CALLBACK_OUTCOMES = new Set([
+  "ok", "denied by access gate", "rate limited", "rejected: bad signature", "rejected: invalid json",
+  "unknown order", "provider mismatch", "duplicate event ignored", "amount mismatch", "checkout session mismatch",
+  "checkout charge verification pending", "payment held for dashboard refund", "payment recorded for another sale",
+  "refund recorded for another sale", "partial refund recorded for a person",
+]);
+
 export function webhookLogLine(endpoint: string, status: number, body: string) {
-  const summary = body.split(/\s+/).filter(Boolean).map(word => /\d/.test(word) || word.length > 24 ? "#" : word).join(" ").slice(0, 80);
+  const summary = PAYMENT_CALLBACK_OUTCOMES.has(body) ? body : body.startsWith("ignored: ") ? "ignored callback" : "other callback outcome";
   return { endpoint, status, body: summary };
 }

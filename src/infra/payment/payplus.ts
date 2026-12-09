@@ -131,7 +131,7 @@ export class PayPlusProvider implements PaymentProvider {
       // each one goes through a route that drops them and answers 303 with the clean page.
       refURL_success: paymentReturnUrl(req.successUrl), refURL_failure: paymentReturnUrl(failureUrl),
       refURL_cancel: paymentReturnUrl(req.cancelUrl), refURL_callback: this.options.callbackUrl,
-      send_failure_callback: false, language_code: "he",
+      send_failure_callback: false, language_code: req.locale === "en" ? "en" : "he",
     });
     const data = record(answer.data) ?? {}, link = typeof data.payment_page_link === "string" ? data.payment_page_link : "";
     const pageRequestUid = typeof data.page_request_uid === "string" ? data.page_request_uid : "";
@@ -182,7 +182,7 @@ export class PayPlusProvider implements PaymentProvider {
   }
 
   /** The order's charge as PayPlus's transaction view reports it, with the charge's transaction uid when it matches. */
-  private async viewOrderCharge(query: CheckoutChargeQuery): Promise<{ evidence: CheckoutChargeEvidence; transactionUid?: string }> {
+  private async viewOrderCharge(query: CheckoutChargeQuery): Promise<{ evidence: CheckoutChargeEvidence; transactionUid?: string; cancelled?: true }> {
     try {
       // The provider's transaction view documents exact order references, charge type and cancellation state.
       // It does not prove the absence of a refund, and its result never becomes a webhook event.
@@ -192,8 +192,10 @@ export class PayPlusProvider implements PaymentProvider {
       if (answer.data.length !== 1) return { evidence: "review" };
       const transaction = record(record(answer.data[0])?.transaction);
       if (!transaction || transaction.more_info !== query.orderId || transaction.transaction_type !== "Charge"
-        || transaction.transaction_is_cancelled !== false || typeof transaction.transaction_uid !== "string" || !transaction.transaction_uid.trim()
+        || typeof transaction.transaction_is_cancelled !== "boolean" || typeof transaction.transaction_uid !== "string" || !transaction.transaction_uid.trim()
         || toMinor(transaction.amount) !== query.amountAgorot || transaction.currency !== query.currency) return { evidence: "review" };
+      if (transaction.transaction_is_cancelled) return transaction.status_code === APPROVED
+        ? { evidence: "review", cancelled: true } : { evidence: "review" };
       if (transaction.status_code === APPROVED) return { evidence: "matching-charge", transactionUid: transaction.transaction_uid.trim() };
       return { evidence: typeof transaction.status_code === "string" && /^\d{3}$/.test(transaction.status_code) ? "unconfirmed" : "review" };
     } catch (error) {
@@ -204,6 +206,10 @@ export class PayPlusProvider implements PaymentProvider {
 
   async lookupCheckoutCharge(query: CheckoutChargeQuery): Promise<CheckoutChargeEvidence> {
     return (await this.viewOrderCharge(query)).evidence;
+  }
+
+  async confirmCheckoutCancellation(query: CheckoutChargeQuery): Promise<boolean> {
+    return (await this.viewOrderCharge(query)).cancelled === true;
   }
 
   /** Corroborate the exact charge named in a signed callback with the provider's transaction view. */

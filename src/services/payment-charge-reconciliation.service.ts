@@ -2,6 +2,8 @@ import { Prisma, type Order } from "@prisma/client";
 import type { CheckoutChargeEvidence } from "@/infra/payment/types";
 import type { Container } from "./container";
 import { checkoutCloseReceiptId, closeReceiptState } from "./checkout-close.service";
+import { recordConfirmedOrderRefund } from "./payment-refund.service";
+import { audit } from "./audit.service";
 
 export type PayPlusChargeCheck = CheckoutChargeEvidence | "not-pending";
 type OrderReference = { gameId: string; orderId: string };
@@ -49,6 +51,33 @@ export async function holdForPayPlusDashboardRefund(c: Container, input: OrderRe
     if (fence.count !== 1) return false;
     await tx.auditLog.create({ data: { id, actorType: "ADMIN", actorId: adminId, action: "checkout:close", entityType: "Order", entityId: order.id,
       metaJson: JSON.stringify({ version: "checkout-close/v1", state: DASHBOARD_REFUND_HOLD, orderId: order.id }) } });
+    return true;
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 });
+}
+
+/** Record a confirmed out-of-band void. An absent or ambiguous provider result never closes the order. */
+export async function recordPayPlusDashboardRefund(c: Container, input: OrderReference, actor: { type: "ADMIN"; id: string }): Promise<boolean> {
+  if (c.payment.id !== "payplus" || !c.payment.confirmCheckoutCancellation) return false;
+  const where = { id: input.orderId, gameId: input.gameId, provider: "payplus" };
+  const order = await c.db.order.findFirst({ where, select: pendingOrderFields });
+  if (!order || !await payPlusDashboardRefundHeld(c.db, order.id)) return false;
+  if (order.paymentStatus === "REFUNDED") return true;
+  if (!canCheckPayPlusCharge(order)) return false;
+  if (!await c.payment.confirmCheckoutCancellation({ orderId: order.id, amountAgorot: order.amountAgorot, currency: order.currency })) return false;
+
+  return c.db.$transaction(async tx => {
+    const current = await tx.order.findFirst({ where, select: { ...pendingOrderFields, gameId: true } });
+    if (!current || !await payPlusDashboardRefundHeld(tx, current.id)) return false;
+    if (current.paymentStatus === "REFUNDED") return true;
+    if (!canCheckPayPlusCharge(current) || current.checkoutUrl !== order.checkoutUrl
+      || current.providerPaymentId !== order.providerPaymentId || current.amountAgorot !== order.amountAgorot || current.currency !== order.currency) return false;
+    const game = await tx.game.findUnique({ where: { id: input.gameId }, select: { status: true, updatedAt: true, deletedAt: true } });
+    if (!game || game.deletedAt || !["CHECKOUT_PENDING", "PAYMENT_FAILED"].includes(game.status)) return false;
+    const fence = await tx.game.updateMany({ where: { id: input.gameId, status: game.status, updatedAt: game.updatedAt, deletedAt: null },
+      data: { updatedAt: new Date(Math.max(Date.now(), game.updatedAt.getTime() + 1)) } });
+    if (fence.count !== 1) return false;
+    await recordConfirmedOrderRefund(c, tx, current, actor);
+    await audit(c, actor, "payment:dashboard-refund-recorded", "Order", current.id, { proof: "payplus-full-charge-void" }, tx);
     return true;
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 });
 }

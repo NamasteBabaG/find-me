@@ -17,7 +17,8 @@ import { revalidatePath } from "next/cache";
 import { getContainer } from "@/services/container";
 import { adjustTarget, approveAndPublish, markTargetForRegeneration, recutAvatar, requestNewPhoto, retryGeneration } from "@/services/admin.service";
 import { refundOrder } from "@/services/order.service";
-import { checkPayPlusCharge, holdForPayPlusDashboardRefund, type PayPlusChargeCheck } from "@/services/payment-charge-reconciliation.service";
+import { checkPayPlusCharge, holdForPayPlusDashboardRefund, recordPayPlusDashboardRefund, type PayPlusChargeCheck } from "@/services/payment-charge-reconciliation.service";
+import { closeUnissuedPayPlusCheckout } from "@/services/checkout-close.service";
 import { deleteGame } from "@/services/game.service";
 import { rotatePlayerLink } from "@/services/share-link.service";
 import { setSceneActive } from "@/services/scene-catalog.service";
@@ -199,6 +200,22 @@ export async function holdForPayPlusDashboardRefundAction(fd: FormData): Promise
   const destination = `/admin/orders/${encodeURIComponent(gameId)}`;
   revalidatePath(destination);
   redirect(`${destination}${result}`);
+}
+
+export async function reconcilePayPlusOrderAction(fd: FormData): Promise<void> {
+  const actor = await admin();
+  const gameId = str(fd, "gameId"), orderId = str(fd, "orderId"), operation = str(fd, "operation");
+  if (!/^[A-Za-z0-9_-]{1,160}$/.test(gameId) || !/^[A-Za-z0-9_-]{1,160}$/.test(orderId)) redirect("/admin/orders");
+  let result: "unpaid" | "void" | "review" = "review";
+  try {
+    const c = getContainer();
+    if (operation === "close-unissued" && await closeUnissuedPayPlusCheckout(c, { gameId, orderId }, actor)) result = "unpaid";
+    if (operation === "record-void" && await recordPayPlusDashboardRefund(c, { gameId, orderId }, actor)) result = "void";
+  } catch { /* A provider or database error keeps the order in review. */ }
+  const destination = `/admin/orders/${encodeURIComponent(gameId)}`;
+  revalidatePath(destination);
+  revalidatePath("/admin/orders");
+  redirect(`${destination}?checkoutRecovery=${result}`);
 }
 
 export async function adminDeleteAction(fd: FormData): Promise<void> {
