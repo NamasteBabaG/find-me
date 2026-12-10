@@ -33,7 +33,7 @@
   "dependencies": {
     "@mediapipe/tasks-vision": "1.2.3",
     "@prisma/client": "^6.19.3",
-    "next": "15.5.28",
+    "next": "15.5.29",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "sharp": "0.35.5",

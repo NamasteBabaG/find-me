@@ -19,7 +19,7 @@ import { localPatchSourceSelectionAllowed } from "./generation/source-placement-
 import { GameStatusConflict, statusOf, transitionGame } from "./game-status";
 import { WEBHOOK, audit, type Actor } from "./audit.service";
 import { recordConfirmedOrderRefund, runManualRefund } from "./payment-refund.service";
-import { bindCheckoutFamilyChild, reconcilePaidFamilyChildren } from "./family.service";
+import { bindCheckoutFamilyChild, reconcilePaidFamilyChildren, UNVERIFIED_ADOPTION_ACTION } from "./family.service";
 import { childHasPaidWorld } from "./child-pricing.service";
 import { claimChildWorldForCheckout, startOrdinaryCheckout, startWorldPurchaseCheckout } from "./world-purchase-checkout.service";
 import { DraftCheckoutInProgress, outstandingCheckoutOrder } from "./draft-checkout-lock";
@@ -128,6 +128,11 @@ export async function startCheckout(c: Container, input: { gameId: string; email
       const photoChanged = await tx.asset.updateMany({ where: { id: photo.id, ownerId: game.ownerId, storagePath: photo.storagePath,
         type: "ORIGINAL_PHOTO", visibility: "PRIVATE", status: "READY", deletedAt: null }, data: { ownerId: user.id } });
       requireCheckoutDraft(childChanged.count === 1 && photoChanged.count === 1);
+      // FM-PM-13 A1: nobody is signed in as this email. The draft is paid for in its name, but its parent never gets it
+      // as a draft to resume (family.service). The trail holds no address.
+      if (input.access.userId !== user.id && !await tx.auditLog.findFirst({ where: { action: UNVERIFIED_ADOPTION_ACTION, entityType: "Game", entityId: game.id }, select: { id: true } })) {
+        await audit(c, input.access.userId ? { type: "USER", id: input.access.userId } : { type: "SYSTEM" }, UNVERIFIED_ADOPTION_ACTION, "Game", game.id, { signedIn: input.access.userId !== null }, tx);
+      }
       if (current.familyChildId) requireCheckoutDraft(await bindCheckoutFamilyChild(tx, { gameId: game.id, familyChildId: current.familyChildId, ownerId: user.id, displayName: child.displayName }));
       if (current.familyChildId) requireCheckoutDraft(await claimChildWorldForCheckout(tx, { gameId: game.id, ownerId: user.id, familyChildId: current.familyChildId, scenes: game.scenes }));
       continuation = await childHasPaidWorld(tx, { ownerId: user.id, familyChildId: current.familyChildId, excludeGameId: game.id });

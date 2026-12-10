@@ -159,15 +159,13 @@ export async function verifyPayPlusQualificationIngress(commit, request = fetch)
   };
   const health = await probe("/api/health");
   if (health.status !== 200 || health.headers.get("x-findme-commit") !== commit) deny(`public health does not serve the exact release (HTTP ${health.status})`);
+  // FM-PM-13 S5: public health answers only ok, the commit and purchasing; the providers, engine, VAT and callback
+  // origin it used to show are now the CRON_SECRET bearer's or an admin's. They are proved before deploy by the
+  // preflight evidence (assertProductionPrelaunchProof); live, this proves the exact release answers, healthy, with
+  // purchasing open to testers only.
   const status = await health.json().catch(() => null);
-  if (status?.ok !== true || status.db?.ok !== true || status.appEnv !== "production"
-    || status.engine?.release !== "launch-v1" || status.engine.launched !== true
-    || status.providers?.payment !== "payplus" || status.providers.generation !== "openai" || status.providers.generationEnabled !== true
-    || status.providers.storage !== "db" || status.providers.email !== "resend"
-    || status.paymentQualification?.environment !== "live" || status.paymentQualification.purchasing !== "testers"
-    || status.paymentQualification.testersConfigured !== true || status.paymentQualification.vat !== "exempt"
-    || status.paymentQualification.callbackOrigin !== QUALIFICATION_ORIGIN || status.paymentQualification.playerReview !== "on") {
-    deny("public health does not confirm the qualified PayPlus configuration");
+  if (status?.ok !== true || status.commit !== commit.slice(0, 7) || status.paymentQualification?.purchasing !== "testers") {
+    deny("public health does not confirm the qualified release");
   }
   const webhook = await probe("/api/webhooks/payment", { method: "POST", body: "{}",
     headers: { "content-type": "application/json", "user-agent": "PayPlus" } });

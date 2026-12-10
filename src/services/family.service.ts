@@ -4,7 +4,7 @@ import { GAME_STATUSES, isEditableDraft, type GameStatus } from "@/domain/order-
 import { newChildAgeAllowed } from "@/domain/child-appearance";
 import { isSearchLevel, storedSearchLevel, type SearchLevel } from "@/domain/search-level";
 import { normalizeChildName } from "@/lib/copy";
-import { newId } from "@/lib/ids";
+import { newDraftToken, newId } from "@/lib/ids";
 import { flowError, type FlowResult } from "@/i18n/errors";
 import { assertNoOutstandingCheckout, DraftCheckoutInProgress } from "./draft-checkout-lock";
 import { localPatchSourceSelectionAllowed } from "./generation/source-placement-release";
@@ -18,18 +18,40 @@ export async function listFamilyChildren(db: PrismaClient, ownerId: string) {
   });
 }
 
+/**
+ * FM-PM-13 A1: checkout moved a draft into the name of an email that nobody was signed in as. Whoever typed it still
+ * holds the draft's token. The draft is paid for in that name, but that parent never sees it among their drafts and
+ * can never resume it: otherwise they could add their own child's photo to a draft a stranger can open.
+ */
+export const UNVERIFIED_ADOPTION_ACTION = "checkout:unverified-adoption";
+
+async function unverifiedAdoptions(db: PrismaClient, gameIds: string[]): Promise<Set<string>> {
+  if (gameIds.length === 0) return new Set();
+  const rows = await db.auditLog.findMany({ where: { action: UNVERIFIED_ADOPTION_ACTION, entityType: "Game", entityId: { in: gameIds } }, select: { entityId: true } });
+  return new Set(rows.map(row => row.entityId));
+}
+
+const resumableDraft = (ownerId: string) => ({ ownerId, deletedAt: null, status: { in: GAME_STATUSES.filter(isEditableDraft) }, orders: { none: { paymentStatus: "PAID" } } });
+
 /** Unpaid work remains resumable, without creating a phantom child/passport. */
 export async function familyDrafts(db: PrismaClient, ownerId: string) {
   if (!ownerId) return [];
-  return db.game.findMany({
-    where: { ownerId, deletedAt: null, status: { in: GAME_STATUSES.filter(isEditableDraft) }, orders: { none: { paymentStatus: "PAID" } } },
-    orderBy: { updatedAt: "desc" }, select: { id: true, title: true },
-  });
+  const drafts = await db.game.findMany({ where: resumableDraft(ownerId), orderBy: { updatedAt: "desc" }, select: { id: true, title: true } });
+  const adopted = await unverifiedAdoptions(db, drafts.map(draft => draft.id));
+  return drafts.filter(draft => !adopted.has(draft.id));
 }
 
-export async function familyDraftToResume(db: PrismaClient, ownerId: string, gameId: string) {
-  if (!ownerId) return null;
-  return db.game.findFirst({ where: { id: gameId, ownerId, deletedAt: null, status: { in: GAME_STATUSES.filter(isEditableDraft) }, orders: { none: { paymentStatus: "PAID" } } }, select: { draftToken: true } });
+/**
+ * Resuming hands this browser a new draft token. Every other holder of the old one (another browser, or whoever
+ * started the draft) loses the draft and its photo. The owner's other signed-in browsers keep it through the session.
+ */
+export async function rotateFamilyDraftToResume(db: PrismaClient, ownerId: string, gameId: string): Promise<{ draftToken: string } | null> {
+  if (!ownerId || !gameId) return null;
+  const draft = await db.game.findFirst({ where: { id: gameId, ...resumableDraft(ownerId) }, select: { id: true, status: true, draftToken: true } });
+  if (!draft?.draftToken || (await unverifiedAdoptions(db, [draft.id])).size > 0) return null;
+  const draftToken = newDraftToken();
+  const rotated = await db.game.updateMany({ where: { id: draft.id, ownerId, status: draft.status, draftToken: draft.draftToken, deletedAt: null }, data: { draftToken } });
+  return rotated.count === 1 ? { draftToken } : null;
 }
 
 /** Only this child's purchases, not the parent's pooled world entitlements. */

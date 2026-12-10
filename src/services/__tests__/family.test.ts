@@ -4,7 +4,7 @@ import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { applyTestSchema } from "../../lib/test-schema";
-import { bindCheckoutFamilyChild, chooseDraftChild, familyOverview, listFamilyChildren, familyDrafts, familyDraftToResume } from "../family.service";
+import { bindCheckoutFamilyChild, chooseDraftChild, familyOverview, listFamilyChildren, familyDrafts, rotateFamilyDraftToResume } from "../family.service";
 
 let scratch: string, db: PrismaClient, sequence = 0;
 beforeAll(async () => {
@@ -59,9 +59,12 @@ describe("family identity is separate from rendering identity", () => {
     await db.order.create({ data: { id: `order-${paid.id}`, gameId: paid.id, userId: "parent", paymentStatus: "PAID", amountAgorot: 1, provider: "mock", packageTier: "ONE_WORLD" } });
     const ids = (await familyDrafts(db, "parent")).map(g => g.id);
     expect(ids).toContain(own.id); expect(ids).not.toContain(foreign.id); expect(ids).not.toContain(removed.id); expect(ids).not.toContain(paid.id);
-    expect(await familyDraftToResume(db, "parent", own.id)).toEqual({ draftToken: own.draftToken });
-    for (const id of [foreign.id, removed.id, paid.id]) expect(await familyDraftToResume(db, "parent", id)).toBeNull();
-    expect(await familyDraftToResume(db, "", own.id)).toBeNull();
+    for (const id of [foreign.id, removed.id, paid.id]) expect(await rotateFamilyDraftToResume(db, "parent", id)).toBeNull();
+    expect(await rotateFamilyDraftToResume(db, "", own.id)).toBeNull();
+    // FM-PM-13 A1: resuming issues a new token; the stored one is replaced.
+    const resumed = await rotateFamilyDraftToResume(db, "parent", own.id);
+    expect(resumed).toEqual({ draftToken: expect.any(String) }); expect(resumed!.draftToken).not.toBe(own.draftToken);
+    expect((await db.game.findUniqueOrThrow({ where: { id: own.id } })).draftToken).toBe(resumed!.draftToken);
   });
   it("keeps same-name siblings distinct and lists only the owner's children", async () => {
     const first = await child(), second = await child(), foreign = await child("other");

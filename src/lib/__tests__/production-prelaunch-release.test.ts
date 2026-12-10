@@ -74,10 +74,9 @@ function evaluate(operation: "proof" | "run" | "args", options: Record<string, u
     const request=async (url,init)=>{
       const {signal,...rest}=init;
       requests.push({url,...rest});
-      if(url.endsWith('/api/health'))return Response.json({ok:true,db:{ok:true},appEnv:'production',
-        engine:{release:'launch-v1',launched:true},providers:{payment:input.healthProvider??'payplus',generation:'openai',generationEnabled:true,storage:'db',email:'resend'},
-        paymentQualification:{environment:input.healthEnvironment??'live',purchasing:input.healthPurchasing??'testers',testersConfigured:input.healthTesters??true,vat:'exempt',
-          callbackOrigin:input.callbackOrigin??'https://findmeworlds.com',playerReview:input.playerReview??'on'}},
+      // FM-PM-13 S5: the public health answer is only ok, the short commit and purchasing.
+      if(url.endsWith('/api/health'))return Response.json({ok:input.healthOk??true,commit:input.healthBodyCommit??input.commit.slice(0,7),
+        ...(input.healthPurchasing===null?{}:{paymentQualification:{purchasing:input.healthPurchasing??'testers'}})},
         {status:input.healthStatus??200,headers:{'x-findme-commit':input.healthCommit??input.commit}});
       if (input.webhookTransport) throw Error('synthetic timeout');
       return new Response(input.webhookBody??'rejected: bad signature',{status:input.webhookStatus??400,headers:{'x-findme-commit':input.webhookCommit??input.commit}});
@@ -287,8 +286,8 @@ describe("named-buyer PayPlus production qualification", () => {
   });
 
   it.each([
-    { healthStatus: 401 }, { healthCommit: commit.slice(0, 7) + "b".repeat(33) }, { healthProvider: "mock" },
-    { healthEnvironment: "sandbox" }, { healthPurchasing: "on" }, { healthTesters: false }, { playerReview: "off" }, { callbackOrigin: "https://qa.findmeworlds.com" },
+    { healthStatus: 401 }, { healthCommit: commit.slice(0, 7) + "b".repeat(33) }, { healthOk: false }, { healthBodyCommit: "b".repeat(7) },
+    { healthPurchasing: "on" }, { healthPurchasing: "off" }, { healthPurchasing: null },
     { webhookStatus: 302 }, { webhookStatus: 401 }, { webhookCommit: "b".repeat(40) },
     { webhookBody: "Vercel Authentication Required" }, { webhookTransport: true },
   ])("does not mistake a different, protected or unrelated response for webhook reachability (%j)", issue => {

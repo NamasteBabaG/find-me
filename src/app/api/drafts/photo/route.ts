@@ -5,6 +5,7 @@ import { attachPhoto, draftBelongsTo } from "@/services/create-flow.service";
 import { currentUser, draftTokenFromCookie } from "@/lib/server/session";
 import { LIMITS, callerKey, rateLimit, tooManyRequests } from "@/lib/server/rate-limit";
 import { purchaseAllowedFor, purchasingClosed, purchasingEnabled } from "@/lib/purchasing";
+import { isEditableDraft, isGameStatus } from "@/domain/order-state";
 
 export const runtime = "nodejs";
 
@@ -65,8 +66,9 @@ export async function POST(req: Request) {
     const result = await attachPhoto(c, game.id, { buffer, mimeType: file.type, crop });
     return NextResponse.json(result, { status: result.ok ? 200 : 422 });
   } catch (err) {
+    // FM-PM-13 P6: the details stay in the server log. The parent gets the code, which the page words itself.
     console.error("[photo upload] failed", err);
-    return NextResponse.json({ ok: false, code: "UPLOAD_FAILED", reason: err instanceof Error ? err.message : "unknown" }, { status: 500 });
+    return NextResponse.json({ ok: false, code: "UPLOAD_FAILED" }, { status: 500 });
   }
 }
 
@@ -89,6 +91,9 @@ export async function GET(req: Request) {
   const user = gameId ? await currentUser() : null;
   if (purchaseId && (!user || game?.ownerId !== user.id || !await c.db.childWorldPurchase.findFirst({ where: { activeGameId: gameId, ownerId: user.id, familyChildId: game.familyChildId ?? "" } }))) return new Response("not found", { status: 404 });
   if (creationId && (!game || !draftBelongsTo(game, token, user?.id ?? null))) return new Response("not found", { status: 404 });
+  // FM-PM-13 A1: the creation path opens the photo only while the game is still a draft. After payment no page asks
+  // for it, and a draft token that outlived its draft must not keep a child's photo within reach.
+  if (!purchaseId && game && !(isGameStatus(game.status) && isEditableDraft(game.status))) return new Response("not found", { status: 404 });
   const photoId = game?.childProfile?.originalPhotoAssetId;
   if (!game || game.deletedAt || game.childProfile?.deletedAt || !photoId) return new Response("not found", { status: 404 });
   const asset = await c.db.asset.findUnique({ where: { id: photoId } });

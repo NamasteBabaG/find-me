@@ -225,7 +225,10 @@ node scripts/deploy-production-prelaunch.mjs --verify-live --preflight <fresh-ev
 Stage with `--skip-domain`. Standard Protection keeps generated deployment URLs behind Vercel Authentication while
 allowing public traffic on the production domain. After confirming the staged build, the release lane assigns the
 verified canonical domain on the dedicated project and runs `--verify-live` before the first charge. That command
-requires healthy PayPlus qualification settings and the same full commit on both `/api/health` and the webhook.
+requires a healthy public `/api/health` with purchasing open to testers only, and the same full commit on both
+`/api/health` and the webhook. Since FM-PM-13 S5 the public health answer is only `ok`, the commit and
+`paymentQualification.purchasing`; the full qualification (providers, engine, VAT, callback origin, player review) is
+proved by the preflight evidence before deploy, and live only to a request with the `CRON_SECRET` bearer or an admin.
 Its anonymous JSON POST uses the PayPlus user agent and receives the application's HTTP 400 signature rejection.
 The call uses no cookies, credentials, redirects, or protection bypass. The supervised purchase records evidence of
 the actual signed charge, receipt, game delivery, refund, and credit document.
