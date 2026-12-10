@@ -187,7 +187,8 @@ The release lane runs the following from a clean, linked production checkout. Ea
 observation for the exact commit. Use version `findme-production-payplus-qualification/v1`, the profile's non-secret
 `environment` values from `scripts/production-prelaunch-proof.mjs`, and booleans for credential and allowlist presence.
 Keep the credential-bound `app` schema, `findme_runtime`, all-table RLS, and the synthetic database probe. The exact push
-must pass Quality gate, including the production build and private-asset audit.
+must pass the full Quality gate (a workflow_dispatch run, see docs/CI_TIERS.md), including the production build and
+private-asset audit.
 
 ```powershell
 node scripts/deploy-production-prelaunch.mjs --check --preflight <evidence.json> --profile payplus-qualification

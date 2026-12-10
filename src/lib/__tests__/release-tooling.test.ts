@@ -1,20 +1,44 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 describe("reviewed release tooling", () => {
-  it("requires passing evidence for the exact commit and latest quality run", () => {
+  it("requires passing evidence for the exact commit and latest full quality run", () => {
     const moduleUrl = pathToFileURL(path.resolve("scripts/qa-ci-proof.mjs")).href;
     const evaluate = (runs: unknown) => spawnSync(process.execPath, ["--input-type=module", "-e",
       `import { passingQaCiRun } from ${JSON.stringify(moduleUrl)}; console.log(passingQaCiRun(JSON.parse(process.argv[1]), process.argv[2]));`, JSON.stringify(runs), "a".repeat(40)], { encoding: "utf8" });
-    const pass = { databaseId: 123, headSha: "a".repeat(40), workflowName: "Quality gate", status: "completed", conclusion: "success" };
+    const pass = { databaseId: 123, headSha: "a".repeat(40), workflowName: "Quality gate", status: "completed", conclusion: "success", event: "workflow_dispatch" };
+    const corePush = { ...pass, databaseId: 456, event: "push" };
     expect(evaluate([pass]).stdout.trim()).toBe("123");
-    for (const runs of [[], [{ ...pass, headSha: "b".repeat(40) }], [{ ...pass, status: "in_progress" }], [{ ...pass, conclusion: "failure" }, pass], [{ ...pass, workflowName: "Other workflow" }]]) {
+    // A newer Core-only push run neither counts as proof nor hides the full run.
+    expect(evaluate([corePush, pass]).stdout.trim()).toBe("123");
+    for (const runs of [[], [corePush], [{ ...pass, event: "pull_request" }], [{ ...pass, headSha: "b".repeat(40) }], [{ ...pass, status: "in_progress" }],
+      [{ ...pass, conclusion: "failure" }, pass], [{ ...pass, workflowName: "Other workflow" }]]) {
       expect(evaluate(runs).stderr).toContain("Refusing QA deployment");
     }
+  });
+  it("refuses a green full run unless every full-only job ran and passed exactly once", async () => {
+    const { assertFullQualityJobs, requireFullQualityRun, FULL_QUALITY_JOBS } = await import(pathToFileURL(path.resolve("scripts/qa-ci-proof.mjs")).href);
+    const jobs = FULL_QUALITY_JOBS.map((name: string) => ({ name, status: "completed", conclusion: "success" }));
+    expect(() => assertFullQualityJobs(jobs)).not.toThrow();
+    const detective = "Complete Detective worlds (3/4)";
+    for (const broken of [
+      jobs.filter((job: { name: string }) => job.name !== "Complete generation worlds (2/2)"),
+      jobs.map((job: { name: string }) => job.name === detective ? { ...job, conclusion: "skipped" } : job),
+      jobs.map((job: { name: string }) => job.name === "Complete controlled lean worlds" ? { ...job, status: "in_progress", conclusion: "" } : job),
+      [...jobs, { name: detective, status: "completed", conclusion: "success" }],
+    ]) expect(() => assertFullQualityJobs(broken)).toThrow("Refusing QA deployment");
+    const commit = "a".repeat(40), calls: string[][] = [];
+    const run = { databaseId: 77, headSha: commit, workflowName: "Quality gate", status: "completed", conclusion: "success", event: "workflow_dispatch" };
+    const gh = (view: unknown) => (args: string[]) => { calls.push(args); return JSON.stringify(args[1] === "view" ? view : [run]); };
+    expect(requireFullQualityRun(commit, gh({ headSha: commit, event: "workflow_dispatch", jobs }))).toBe(77);
+    expect(calls[0]).toEqual(expect.arrayContaining(["--commit", commit, "--event", "workflow_dispatch"]));
+    expect(calls[1]!.slice(0, 3)).toEqual(["run", "view", "77"]);
+    expect(() => requireFullQualityRun(commit, gh({ headSha: "b".repeat(40), event: "workflow_dispatch", jobs }))).toThrow("do not match");
+    expect(() => requireFullQualityRun(commit, gh({ headSha: commit, event: "push", jobs }))).toThrow("do not match");
   });
   it("keeps mock application environment confined to the build step", () => {
     const workflow = readFileSync(".github/workflows/quality.yml", "utf8");
@@ -39,13 +63,49 @@ describe("reviewed release tooling", () => {
       [{ name: "", file: "/synthetic/" + WORLD_TEST_FILE }]]) expect(() => planWorldShard(invalid, 1)).toThrow();
     for (const invalid of [0, 5, 1.5]) expect(() => planWorldShard(inventory, invalid)).toThrow();
   });
-  it("requires core, lean and all isolated Detective world jobs before the quality gate can pass", () => {
-    const workflow = readFileSync(".github/workflows/quality.yml", "utf8");
-    expect(workflow).toContain("needs: [checks, lean-world, detective-world]");
-    expect(workflow).toContain("shard: [1, 2, 3, 4]");expect(workflow).toContain("fail-fast: false");
-    expect(workflow).toContain("node scripts/ci-detective-worlds.mjs --shard ${{ matrix.shard }}/4");
-    expect(workflow).toContain('test "$DETECTIVE_RESULT" = success');
-    expect(workflow).toContain("--exclude src/services/generation/__tests__/detectives-single-review-world.test.ts");
+  it("runs Core on push and requires every full-only job, never a skipped one, in a full run", async () => {
+    const workflow = readFileSync(".github/workflows/quality.yml", "utf8").replaceAll("\r\n", "\n");
+    const on = workflow.split("\npermissions:")[0]!.split("\non:\n")[1]!;
+    expect(on.trim().split("\n").map(line => line.trim())).toEqual(["push:", "workflow_dispatch:"]);
+    expect(workflow).toContain("group: quality-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}");
+    expect(workflow).toContain("needs: [checks, generation-world, lean-world, detective-world]");
+    const job = (id: string) => workflow.split(`\n  ${id}:\n`)[1]!.split(/\n  [a-z-]+:\n/)[0]!;
+    expect(job("checks")).not.toContain("if:");
+    expect(job("checks")).toContain("run: node scripts/ci-test-tiers.mjs core");
+    for (const id of ["generation-world", "lean-world", "detective-world"]) {
+      expect(job(id)).toContain("    needs: checks\n    if: github.event_name == 'workflow_dispatch'\n");
+    }
+    for (const id of ["generation-world", "detective-world"]) expect(job(id)).toContain("fail-fast: false");
+    expect(job("generation-world")).toContain("group: [1, 2]");
+    expect(job("generation-world")).toContain("run: node scripts/ci-test-tiers.mjs generation-${{ matrix.group }}");
+    expect(job("detective-world")).toContain("shard: [1, 2, 3, 4]");
+    expect(job("detective-world")).toContain("node scripts/ci-detective-worlds.mjs --shard ${{ matrix.shard }}/4");
+    const verify = job("verify");
+    expect(verify).toContain("if: always()");
+    expect(verify).toContain("FULL_RUN: ${{ github.event_name == 'workflow_dispatch' }}");
+    expect(verify).toContain('if [ "$FULL_RUN" = true ]; then expected=success; else expected=skipped; fi');
+    for (const result of ["GENERATION", "LEAN", "DETECTIVE"]) expect(verify).toContain(`test "$${result}_RESULT" = "$expected"`);
+    expect(verify).toContain('test "$CORE_RESULT" = success');
+    // The release proof names exactly the jobs this workflow creates in a full run.
+    const { FULL_QUALITY_JOBS } = await import(pathToFileURL(path.resolve("scripts/qa-ci-proof.mjs")).href);
+    const named = (id: string) => /(?:^|\n)    name: (.+)\n/.exec(job(id))![1]!;
+    expect([...FULL_QUALITY_JOBS].sort()).toEqual([named("checks"), ...[1, 2].map(group => named("generation-world").replace("${{ matrix.group }}", String(group))),
+      named("lean-world"), ...[1, 2, 3, 4].map(shard => named("detective-world").replace("${{ matrix.shard }}", String(shard))), "verify"].sort());
+  });
+  it("keeps every full-only test file out of Core and in exactly one full-run job", async () => {
+    const tiers = await import(pathToFileURL(path.resolve("scripts/ci-test-tiers.mjs")).href);
+    const { WORLD_TEST_FILE } = await import(pathToFileURL(path.resolve("scripts/ci-detective-worlds.mjs")).href);
+    const full: string[] = tiers.FULL_ONLY_TEST_FILES;
+    expect(new Set(full).size).toBe(full.length);
+    for (const file of full) expect(existsSync(file), file).toBe(true);
+    const core: string[] = tiers.tierArgs("core");
+    expect(core.slice(0, 4)).toEqual(["run", "check", "--", "--maxWorkers=4"]);
+    expect(core.filter((_, i) => core[i - 1] === "--exclude").sort()).toEqual([...full].sort());
+    const groups: string[][] = tiers.GENERATION_WORLD_GROUPS.map((_: unknown, i: number) => tiers.tierArgs(`generation-${i + 1}`).slice(3, -1));
+    // lean and Detective files have their own jobs; every other full-only file is in one generation group.
+    expect([...groups.flat(), tiers.LEAN_WORLD_FILE, WORLD_TEST_FILE].sort()).toEqual([...full].sort());
+    expect(readFileSync(".github/workflows/quality.yml", "utf8")).toContain(`run: npm run test -- ${tiers.LEAN_WORLD_FILE} --maxWorkers=1`);
+    for (const tier of ["", "generation-0", "generation-3", "all"]) expect(() => tiers.tierArgs(tier)).toThrow("Unknown CI test tier");
   });
   it("requires a clean commit on a freshly verified remote, while allowing detached release snapshots", () => {
     const root = mkdtempSync(path.join(tmpdir(), "findme-release-guard-"));

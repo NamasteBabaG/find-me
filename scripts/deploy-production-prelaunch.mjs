@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { passingQaCiRun } from "./qa-ci-proof.mjs";
+import { requireFullQualityRun } from "./qa-ci-proof.mjs";
 import { assertProductionPrelaunchProof, assertProductionProjectLink, productionPrelaunchDeployArgs,
   productionPrelaunchMode, PRODUCTION_PRELAUNCH_TARGET, verifyPayPlusQualificationIngress } from "./production-prelaunch-proof.mjs";
 
@@ -31,9 +31,7 @@ export async function runProductionPrelaunch({ args = process.argv.slice(2), cwd
   const remoteBranches = git("for-each-ref", "--format=%(refname:short)", "--contains", commit, "refs/remotes/find-me/")
     .split(/\r?\n/).filter(branch => branch && branch !== "find-me/HEAD");
   if (!remoteBranches.length) throw Error("Refusing an unpushed production prelaunch release commit");
-  const runs = JSON.parse(execute(platform === "win32" ? "gh.exe" : "gh", ["run", "list", "--repo", "NamasteBabaG/find-me", "--workflow", "quality.yml", "--commit", commit,
-    "--limit", "20", "--json", "databaseId,headSha,workflowName,status,conclusion"], { cwd, encoding: "utf8" }));
-  const ciRun = passingQaCiRun(runs, commit);
+  const ciRun = requireFullQualityRun(commit, ghArgs => execute(platform === "win32" ? "gh.exe" : "gh", ghArgs, { cwd, encoding: "utf8" }));
   // Recheck after remote/CI reads: neither a changed checkout/link nor an
   // expired observation can ride an earlier passing decision into deployment.
   projectLink(); clean();

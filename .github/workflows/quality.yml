@@ -1,18 +1,26 @@
 name: Quality gate
+# Two tiers (scripts/ci-test-tiers.mjs is the one list of full-only test files):
+# - push: Core only. Typecheck, every other test, validators, production build
+#   and private-asset audit. The full-only jobs report "skipped".
+# - workflow_dispatch: the full gate on the exact commit. Every QA or production
+#   release requires one (scripts/qa-ci-proof.mjs refuses anything else):
+#     gh workflow run quality.yml --repo NamasteBabaG/find-me --ref <pushed branch>
+# No pull_request trigger: the branch push already tested the same commit, and
+# one commit must not spend Actions minutes twice.
 on:
   push:
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: quality-${{ github.workflow }}-${{ github.ref }}
+  # A later push must not cancel a full release run on the same branch.
+  group: quality-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 jobs:
   checks:
     name: Core quality and privacy
     runs-on: ubuntu-latest
-    # The two expensive complete-world files have isolated runners below.
+    # Full-only world files have isolated runners below.
     # Every other test, validators and the private-asset build audit stay here.
     timeout-minutes: 100
     env:
@@ -26,7 +34,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Typecheck and core tests
-        run: npm run check -- --maxWorkers=4 --exclude src/services/generation/__tests__/local-patch-lean-world.test.ts --exclude src/services/generation/__tests__/detectives-single-review-world.test.ts
+        run: node scripts/ci-test-tiers.mjs core
       - run: npm run scenes:validate
       - run: npm run adventures:validate
       - name: Production build and private-asset audit
@@ -49,8 +57,37 @@ jobs:
         run: git diff --exit-code
       # No deployment credentials, customer DB or paid image provider in CI.
 
+  generation-world:
+    name: Complete generation worlds (${{ matrix.group }}/2)
+    # Full run only, and only after Core passed: a broken commit does not
+    # spend the heavy minutes. In a push run this job reports "skipped".
+    needs: checks
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2]
+    env:
+      APP_COMMIT: ${{ github.sha }}
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Full-only generation world files
+        run: node scripts/ci-test-tiers.mjs generation-${{ matrix.group }}
+      - name: No generation generated source drift
+        run: git diff --exit-code
+
   lean-world:
     name: Complete controlled lean worlds
+    needs: checks
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -70,6 +107,8 @@ jobs:
 
   detective-world:
     name: Complete Detective worlds (${{ matrix.shard }}/4)
+    needs: checks
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -91,16 +130,24 @@ jobs:
       - name: No Detective generated source drift
         run: git diff --exit-code
 
-  # Preserve the required verify status. A skipped, failed or cancelled part
-  # cannot turn the full quality gate green, even when the other job passed.
+  # Preserve the verify status. Core must pass in every run. In a full run a
+  # skipped, failed or cancelled heavy job cannot turn the gate green; in a push
+  # run the heavy jobs must be skipped, so a Core run never looks like a full one.
   verify:
-    needs: [checks, lean-world, detective-world]
+    needs: [checks, generation-world, lean-world, detective-world]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Every complete quality job passed
+      - name: Core passed, and every full-only job passed in a full run
         env:
+          FULL_RUN: ${{ github.event_name == 'workflow_dispatch' }}
           CORE_RESULT: ${{ needs.checks.result }}
+          GENERATION_RESULT: ${{ needs.generation-world.result }}
           LEAN_RESULT: ${{ needs.lean-world.result }}
           DETECTIVE_RESULT: ${{ needs.detective-world.result }}
-        run: test "$CORE_RESULT" = success && test "$LEAN_RESULT" = success && test "$DETECTIVE_RESULT" = success
+        run: |
+          test "$CORE_RESULT" = success
+          if [ "$FULL_RUN" = true ]; then expected=success; else expected=skipped; fi
+          test "$GENERATION_RESULT" = "$expected"
+          test "$LEAN_RESULT" = "$expected"
+          test "$DETECTIVE_RESULT" = "$expected"

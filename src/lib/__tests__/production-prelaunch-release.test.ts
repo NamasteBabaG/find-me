@@ -41,13 +41,15 @@ function qualificationFixture() {
     credentialsConfigured: { ...base.credentialsConfigured, payplusApiKey: true, payplusSecretKey: true,
       payplusPaymentPageUid: true, purchaseTesterEmails: true, openAi: true, anthropic: true, resend: true, adminEmails: true } };
 }
-const passing = { databaseId: 42, headSha: commit, workflowName: "Quality gate", status: "completed", conclusion: "success" };
+const passing = { databaseId: 42, headSha: commit, workflowName: "Quality gate", status: "completed", conclusion: "success", event: "workflow_dispatch" };
+const fullJobs = ["Core quality and privacy", "Complete generation worlds (1/2)", "Complete generation worlds (2/2)", "Complete controlled lean worlds",
+  ...[1, 2, 3, 4].map(shard => `Complete Detective worlds (${shard}/4)`), "verify"].map(name => ({ name, status: "completed", conclusion: "success" }));
 const cronSecret = "synthetic-health-verification";
 
 /** Real guard functions/command orchestrator, with every CLI and filesystem
  * read supplied in memory. No remote, cloud, DB, secrets or provider is read. */
 function evaluate(operation: "proof" | "run" | "args", options: Record<string, unknown> = {}) {
-  const input = { operation, proof: fixture(), commit, now: observedAt, schemaSource, mode: "--check", runs: [passing], ...options };
+  const input = { operation, proof: fixture(), commit, now: observedAt, schemaSource, mode: "--check", runs: [passing], jobs: fullJobs, ...options };
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
     import {assertProductionPrelaunchProof,productionPrelaunchDeployArgs} from ${JSON.stringify(helperUrl)};
     import {runProductionPrelaunch} from ${JSON.stringify(commandUrl)};
@@ -68,7 +70,7 @@ function evaluate(operation: "proof" | "run" | "args", options: Record<string, u
         if(args[0]==='fetch')return '';
         if(args[0]==='for-each-ref')return input.unpushed?'':'find-me/codex/prelaunch';
       }
-      if(command==='gh'){afterCi=true;return JSON.stringify(input.runs);}
+      if(command==='gh'){afterCi=true;return JSON.stringify(args[1]==='view'?{headSha:input.commit,event:'workflow_dispatch',jobs:input.jobs}:input.runs);}
       if(command==='vercel')return '';
       throw Error('Unexpected external command');
     };
@@ -204,7 +206,8 @@ describe("closed production foundation deployment", () => {
     expect(result.ok).toBe(true);
     expect(result.calls).toEqual(expect.arrayContaining([
       expect.objectContaining({ command: "git", args: ["fetch", "--prune", "find-me"] }),
-      expect.objectContaining({ command: "gh", args: expect.arrayContaining(["quality.yml", "--commit", commit]) }),
+      expect.objectContaining({ command: "gh", args: expect.arrayContaining(["quality.yml", "--commit", commit, "--event", "workflow_dispatch"]) }),
+      expect.objectContaining({ command: "gh", args: expect.arrayContaining(["run", "view", "42"]) }),
     ]));
     expect(result.calls.some(call => call.command === "vercel")).toBe(false);
   });
@@ -214,9 +217,17 @@ describe("closed production foundation deployment", () => {
     expect(result.ok).toBe(false); expect(result.calls.some(call => call.command === "vercel")).toBe(false);
   });
 
-  it.each([[], [{ ...passing, status: "in_progress" }], [{ ...passing, headSha: "b".repeat(40) }], [{ ...passing, conclusion: "failure" }, passing]].map(runs => ({ runs })))("cannot deploy without latest completed exact-CI proof ($runs)", ({ runs }) => {
+  it.each([[], [{ ...passing, status: "in_progress" }], [{ ...passing, headSha: "b".repeat(40) }], [{ ...passing, conclusion: "failure" }, passing],
+    [{ ...passing, event: "push" }]].map(runs => ({ runs })))("cannot deploy without latest completed exact-CI proof ($runs)", ({ runs }) => {
     const result = evaluate("run", { runs, mode: "--deploy" });
     expect(result.ok).toBe(false); expect(result.calls.some(call => call.command === "vercel")).toBe(false);
+  });
+
+  it("cannot deploy on a green full run whose heavy job was skipped", () => {
+    const jobs = fullJobs.map(job => job.name === "Complete Detective worlds (2/4)" ? { ...job, conclusion: "skipped" } : job);
+    const result = evaluate("run", { jobs, mode: "--deploy" });
+    expect(result.ok).toBe(false); expect(result.error).toContain("Complete Detective worlds (2/4)");
+    expect(result.calls.some(call => call.command === "vercel")).toBe(false);
   });
 
   it("pins every build/runtime flag off/mock and the exact target, never promoting an alias", () => {
