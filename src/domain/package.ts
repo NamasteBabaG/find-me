@@ -25,10 +25,10 @@ export const WORLD_PRICES: PriceTable = {
   ILS: { first: 3990, additional: 3990 },
   USD: { first: 1490, additional: 1490 },
 };
-/** The launch price for the first month of sales (₪29.90 / $9.90 per world), while LAUNCH_PRICE_UNTIL is ahead. */
+/** The launch price for the first month of sales (₪29 / $14 per world, Guy 2026-12-10), while LAUNCH_PRICE_UNTIL is ahead. */
 export const LAUNCH_WORLD_PRICES: PriceTable = {
-  ILS: { first: 2990, additional: 2990 },
-  USD: { first: 990, additional: 990 },
+  ILS: { first: 2900, additional: 2900 },
+  USD: { first: 1400, additional: 1400 },
 };
 
 /** Which prices apply at `nowMs`: the launch prices strictly before `launchUntil` (an ISO time), the list otherwise. */

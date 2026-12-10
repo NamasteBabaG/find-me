@@ -146,7 +146,7 @@ provider has seen is repriced. Another currency waits.
 ## Prices (same branch)
 
 - List price: ₪39.90 / $14.90 per world, no discount for an additional world (`WORLD_PRICES`).
-- Launch price: ₪29.90 / $9.90 (`LAUNCH_WORLD_PRICES`), shown while `LAUNCH_PRICE_UNTIL` (an ISO date-time) is in the
+- Launch price: ₪29 / $14 (`LAUNCH_WORLD_PRICES`, Guy 2026-12-10), shown while `LAUNCH_PRICE_UNTIL` (an ISO date-time) is in the
   future. Unset means list prices. On launch day set it to the end of the matching date one calendar month later in Israel, e.g. `2027-01-09T23:59:59+02:00` for a 9 December opening.
 - The site shows the launch price with the list price struck through and the end date (Asia/Jerusalem).
 

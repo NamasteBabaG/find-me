@@ -41,8 +41,8 @@ describe("packages", () => {
     const until = "2026-12-31T22:00:00Z", end = Date.parse(until);
     const during = worldPricesAt(end - 1, until), at = worldPricesAt(end, until);
     expect(during).toMatchObject({ launch: true, launchUntilMs: end, table: LAUNCH_WORLD_PRICES });
-    expect(formatMoney(priceFor("ONE_WORLD", "ILS", false, during.table), "ILS", "he")).toBe("29.90 ₪");
-    expect(formatMoney(priceFor("ONE_WORLD", "USD", true, during.table), "USD")).toBe("$9.90");
+    expect(formatMoney(priceFor("ONE_WORLD", "ILS", false, during.table), "ILS", "he")).toBe("29 ₪");
+    expect(formatMoney(priceFor("ONE_WORLD", "USD", true, during.table), "USD")).toBe("$14");
     expect(at).toMatchObject({ launch: false, launchUntilMs: null, table: WORLD_PRICES });
     expect(worldPricesAt(end - 1, undefined).launch).toBe(false);
     expect(worldPricesAt(end - 1, "not a date").launch).toBe(false);
