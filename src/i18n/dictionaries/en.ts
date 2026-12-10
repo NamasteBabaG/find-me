@@ -472,6 +472,17 @@ export const en = {
     passport: "{name}’s passport", back: "Family area", empty: "The first adventure starts here", emptyLead: "Create an adventure for a child. Their place in the family area appears after purchase.",
     tests: "QA: unassigned test adventures", count: "{n} adventures", countOne: "1 adventure", preparing: "This adventure is being prepared", noAdventures: "No adventures here yet.",
     getHelp: "Get help",
+    deletion: {
+      button: "Delete", confirm: "Delete", cancel: "Cancel", close: "Close",
+      draftTitle: "Delete “{title}”?", draftLead: "This adventure was not paid for yet. You can always start a new one.",
+      draftStarted: "Started {date}", draftPaying: "Payment in progress",
+      adventureTitle: "Delete {world}?",
+      adventureLead: "{name}'s game, progress and stamps will be deleted, and its link will stop working. This cannot be undone.",
+      childButton: "Remove {name}", childTitle: "Remove {name}?",
+      childLead: "{name}'s card will be removed from the family area. This cannot be undone.",
+      draftDone: "The unfinished adventure was deleted.", adventureDone: "The adventure was deleted.", childDone: "The card was removed.",
+      failed: "We couldn't delete it right now. A payment may still be in progress; try again later.",
+    },
     generationState: {
       preparing: { title: "This adventure is being prepared", hint: "You can leave this page. Preparation continues on the server.", hintOpenPage: "Preparation moves forward while the progress page is open. Open it and keep it open until the game is ready." },
       repairing: { title: "Finishing this adventure", hint: "Automatic recovery is continuing. Your progress is saved." },

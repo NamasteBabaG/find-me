@@ -5,6 +5,8 @@ import { LinkButton } from "@/ui/Button";
 import { FamilyFriendSharing } from "@/ui/friends/FamilyFriendSharing";
 import { ToolIcon } from "@/game/components/ToolIcon";
 import { currentWorld, MapGlimpse, PlaceRoute, StarTally, Sticker } from "./FamilyParts";
+import { deleteFamilyAdventureAction } from "./actions";
+import { DeleteControl } from "./DeleteControl";
 
 /** `backgroundWork`: the scheduled tick is really running (jobs-heartbeat.service). Without it a world in preparation
  * moves only while its progress page is open, and the card says so instead of promising the server goes on alone. */
@@ -46,7 +48,13 @@ export function AdventureCard({ adventure, child, t, eager, friendIntent, backgr
       {/* The play button's hit area stretches over the whole card (fm-stretch): the card is the way in, and stays one link. */}
       <div className="adventure__actions"><LinkButton href={play} className="adventure__play fm-stretch">{label}</LinkButton></div>
       <div className="adventure__tools">
-        {manage}
+        <div className="adventure__manage">
+          {manage}
+          {/* Only a ready adventure is deleted from here; one still being made goes through manage and support. */}
+          <DeleteControl action={deleteFamilyAdventureAction} fields={{ gameId: adventure.gameId, childId: child.id }} label={f.deletion.button}
+            title={tf(f.deletion.adventureTitle, { world: world?.name ?? adventure.title ?? f.untitledDraft })} lead={tf(f.deletion.adventureLead, { name: child.name })}
+            confirm={f.deletion.confirm} cancel={f.deletion.cancel} close={f.deletion.close} />
+        </div>
         {friendWorlds.length > 0 ? <FamilyFriendSharing gameId={adventure.gameId} worlds={friendWorlds.map(world => ({ slug: world.slug, name: world.name }))}
           initialOpen={Boolean(friendIntent && friendWorlds.some(world => world.slug === friendIntent))} initialWorld={friendIntent ?? undefined} /> : null}
       </div>

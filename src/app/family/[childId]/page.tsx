@@ -10,7 +10,9 @@ import { childHasPaidWorld } from "@/services/child-pricing.service";
 import { getContainer } from "@/services/container";
 import { familyAdventures } from "@/services/family-adventures.service";
 import { backgroundWorkRunning } from "@/services/jobs-heartbeat.service";
-import { SiteHeader, SiteFooter } from "@/ui/Shell";
+import { SiteHeader, SiteFooter, Notice } from "@/ui/Shell";
+import { removeFamilyChildAction } from "../actions";
+import { DeleteControl } from "../DeleteControl";
 import { Sticker } from "../FamilyParts";
 import { AdventureCard, FamilyCompanion } from "../FamilyCards";
 import "../family.css";
@@ -21,7 +23,7 @@ export const metadata = { robots: { index: false, follow: false } };
  * One child's place in the family area (Guy, 2026-10-01: the area felt odd and unfinished). Each adventure is its
  * map with the child standing where they are, and one way in; the passport is the small book beside it.
  */
-export default async function ChildPage({ params, searchParams }: { params: Promise<{ childId: string }>; searchParams: Promise<{ friends?: string; world?: string }> }) {
+export default async function ChildPage({ params, searchParams }: { params: Promise<{ childId: string }>; searchParams: Promise<{ friends?: string; world?: string; deleted?: string }> }) {
   await requireQaAccess();
   const [user, { t, locale }, { childId }, currency, query] = await Promise.all([currentUser(), getI18n(), params, getCurrency(), searchParams]);
   if (!user) {
@@ -46,8 +48,14 @@ export default async function ChildPage({ params, searchParams }: { params: Prom
       </header>
       <div className="family-desk">
         <section className="family-desk__main" aria-label={tf(f.open, { name: child.name })}>
+          {query.deleted === "adventure" ? <Notice kind="success">{f.deletion.adventureDone}</Notice> : null}
+          {query.deleted === "failed" ? <Notice kind="warn">{f.deletion.failed}</Notice> : null}
           {child.adventures.length === 0 ? <p className="fm-lead">{f.noAdventures}</p> : null}
           {child.adventures.map((adventure, i) => <AdventureCard key={adventure.gameId} adventure={adventure} child={child} t={t} eager={i === 0} friendIntent={query.friends === adventure.gameId ? query.world ?? null : null} backgroundWork={backgroundWork} />)}
+          {/* A card with nothing left on it can go too. A child with any adventure keeps the card. */}
+          {child.adventures.length === 0 ? <DeleteControl action={removeFamilyChildAction} fields={{ childId: child.id }} label={tf(f.deletion.childButton, { name: child.name })}
+            title={tf(f.deletion.childTitle, { name: child.name })} lead={tf(f.deletion.childLead, { name: child.name })}
+            confirm={f.deletion.confirm} cancel={f.deletion.cancel} close={f.deletion.close} className="family-delete family-delete--child" /> : null}
         </section>
         <FamilyCompanion child={child} t={t} returningPrice={continuation ? formatMoney(currentPrices().table[currency].additional, currency, locale) : null} stamps={stamps} />
       </div>

@@ -246,6 +246,17 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
 .family-drafts { display: flex; flex-direction: column; gap: var(--space-2); }
 .family-drafts h2 { margin: 0; font-size: var(--fs-400); line-height: var(--lh-400); }
 .family-draft { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-2) var(--space-3); background: var(--white); border-radius: var(--radius-3); box-shadow: var(--shadow-1); }
+.family-draft__name { display: flex; flex-direction: column; gap: var(--space-0-5); min-width: 0; }
+.family-draft__name > span { color: var(--ink-2); font-size: var(--fs-100); line-height: var(--lh-100); }
+.family-draft__actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+
+/* Delete is quiet and grey at rest (never red: a child may be holding the phone); the dialog asks first. */
+.family-delete { display: contents; }
+.family-delete__open { border: 0; background: transparent; cursor: pointer; font: inherit; font-weight: 700; }
+.family-delete--child { display: block; margin-block-start: var(--space-3); }
+.adventure__manage { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.adventure__manage .family-delete__open { padding-inline: var(--space-1); font-size: var(--fs-100); line-height: var(--lh-100); }
+.family-delete__open:focus-visible { outline: 3px solid var(--focus); outline-offset: var(--space-0-5); }
 
 /* ─── Phones ──────────────────────────────────────────────────────────── */
 @media (max-width: 600px) {
@@ -266,7 +277,9 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
   .family-passport__title, .family-passport__count { grid-column: 2; }
   .family-passport__open { grid-column: 1 / -1; justify-content: center; }
   .family-empty { padding: var(--space-3); }
-  .family-draft .fm-btn { width: 100%; }
+  .family-draft__actions { width: 100%; flex-direction: column; align-items: stretch; gap: var(--space-1); }
+  .family-draft__actions > form > .fm-btn { width: 100%; }
+  .family-draft__actions .family-delete__open { align-self: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {

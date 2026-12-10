@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Button } from "./Button";
+import { Icon } from "./Icon";
 
 interface Props {
   open: boolean;
@@ -12,6 +13,10 @@ interface Props {
   /** The confirming button's look: the destructive one for deletion. */
   danger?: boolean;
   pending?: boolean;
+  /** A mark above the title: the question before a deletion. */
+  icon?: "question";
+  /** When given, a plain × closes the dialog too; the word is only its accessible name. */
+  closeLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -21,7 +26,7 @@ interface Props {
  * words and look: a native <dialog> (focus trap, Escape, backdrop) dressed as
  * `.fm-dialog`, instead of the browser's confirm() box.
  */
-export function ConfirmDialog({ open, title, children, confirmLabel, cancelLabel, danger = false, pending = false, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ open, title, children, confirmLabel, cancelLabel, danger = false, pending = false, icon, closeLabel, onConfirm, onCancel }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -56,6 +61,8 @@ export function ConfirmDialog({ open, title, children, confirmLabel, cancelLabel
       }}
     >
       <div className="fm-dialog__body">
+        {closeLabel ? <button type="button" className="fm-dialog__close" aria-label={closeLabel} onClick={onCancel}><span aria-hidden="true">×</span></button> : null}
+        {icon ? <span className={`fm-dialog__icon fm-dialog__icon--${icon}`}><Icon name={icon} /></span> : null}
         <h2 id={titleId} className="fm-dialog__title">{title}</h2>
         {children ? <div id={descriptionId} className="fm-dialog__text">{children}</div> : null}
         <div className="fm-row fm-dialog__actions">

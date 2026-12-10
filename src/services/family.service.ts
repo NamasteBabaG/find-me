@@ -36,7 +36,7 @@ const resumableDraft = (ownerId: string) => ({ ownerId, deletedAt: null, status:
 /** Unpaid work remains resumable, without creating a phantom child/passport. */
 export async function familyDrafts(db: PrismaClient, ownerId: string) {
   if (!ownerId) return [];
-  const drafts = await db.game.findMany({ where: resumableDraft(ownerId), orderBy: { updatedAt: "desc" }, select: { id: true, title: true } });
+  const drafts = await db.game.findMany({ where: resumableDraft(ownerId), orderBy: { updatedAt: "desc" }, select: { id: true, title: true, status: true, createdAt: true } });
   const adopted = await unverifiedAdoptions(db, drafts.map(draft => draft.id));
   return drafts.filter(draft => !adopted.has(draft.id));
 }
