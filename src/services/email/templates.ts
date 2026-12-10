@@ -239,3 +239,21 @@ function minimalAlertEmail(input: { gameId: string; adminUrl: string; status: st
   const text = [subject, "", head.lead, "", ...facts, ...(problems.length ? ["", "מה נמצא:", ...problems] : []), "", `לפתוח באדמין: ${input.adminUrl}`].join("\n");
   return { tag: "admin-alert", subject, html, text };
 }
+
+/**
+ * FM-PM-13 P1: the hourly retention run skipped items it could not handle. Internal and Hebrew, like the other team
+ * notices. It names steps, ids and error kinds only: no child, no address, no error text.
+ */
+export function retentionFailedEmail(input: { failures: number; items: Array<{ step: string; id: string; error: string }>; adminUrl: string }): Omit<EmailMessage, "to"> {
+  const subject = `מחיקה אוטומטית: ${input.failures} פריטים לא טופלו`;
+  const lead = "הריצה השעתית של מחיקת המידע הישן דילגה על הפריטים האלה והמשיכה הלאה. עד שיטופלו, ייתכן שתמונות של ילדים נשמרות יותר זמן ממה שכתוב במדיניות הפרטיות.";
+  const lines = input.items.map(item => `${item.step} · ${item.id} · ${item.error}`);
+  const more = input.failures > input.items.length ? [`ועוד ${input.failures - input.items.length}. הרשימה המלאה נמצאת ביומן השרת.`] : [];
+  const html = layout("he", subject,
+    `<p style="font-size:16px;line-height:24px;">${escapeHtml(lead)}</p>
+     <p style="font-size:14px;line-height:22px;margin:16px 0 4px;font-weight:700;">מה דולג</p>
+     <p style="font-size:14px;line-height:22px;margin:0;">${[...lines, ...more].map(escapeHtml).join("<br>")}</p>
+     ${button(input.adminUrl, "לפתוח באדמין", "start")}`);
+  const text = [subject, "", lead, "", "מה דולג:", ...lines, ...more, "", `לפתוח באדמין: ${input.adminUrl}`].join("\n");
+  return { tag: "admin-alert", subject, html, text };
+}

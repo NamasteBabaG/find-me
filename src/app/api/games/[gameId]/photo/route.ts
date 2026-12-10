@@ -42,8 +42,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ gameId: string
     const result = await replacePhotoForPaidGame(c, gameId, { buffer, mimeType: file.type, crop });
     return NextResponse.json(result, { status: result.ok ? 200 : 422 });
   } catch (err) {
+    // FM-PM-13 P6: the details stay in the server log. The parent gets the code, which the page words itself.
     console.error("[new photo] failed", err);
-    return NextResponse.json({ ok: false, code: "UPLOAD_FAILED", reason: err instanceof Error ? err.message : "unknown" }, { status: 500 });
+    return NextResponse.json({ ok: false, code: "UPLOAD_FAILED" }, { status: 500 });
   }
 }
 

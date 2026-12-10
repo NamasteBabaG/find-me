@@ -198,23 +198,34 @@ node scripts/deploy-production-prelaunch.mjs --verify-live --preflight <fresh-ev
 Stage with `--skip-domain`. Standard Protection keeps generated deployment URLs behind Vercel Authentication while
 allowing public traffic on the production domain. After confirming the staged build, the release lane assigns the
 verified canonical domain on the dedicated project and runs `--verify-live` before the first charge. That command
-requires healthy PayPlus qualification settings and the same full commit on both `/api/health` and the webhook.
-Its anonymous JSON POST uses the PayPlus user agent and receives the application's HTTP 400 signature rejection.
-The call uses no cookies, credentials, redirects, or protection bypass. The supervised purchase records evidence of
-the actual signed charge, receipt, game delivery, refund, and credit document.
+requires the same full commit on both `/api/health` and the webhook. Public PayPlus health exposes only `ok`, the short
+commit and `paymentQualification.purchasing`. When the operator process has the existing production `CRON_SECRET`,
+the command also verifies the protected report for providers, engine, VAT, callback origin and player review. A signed-in
+admin can see the same report. Keep the secret out of the evidence file and command arguments.
+
+The webhook check sends an unsigned JSON POST with the PayPlus user agent and requires the application's HTTP 400
+signature rejection. That POST is anonymous. The supervised purchase records evidence of the signed charge, receipt,
+game delivery, refund and corresponding document.
 
 ## Public purchase profile
 
-Use `--profile payplus-public` with the same exact-commit CI, protected staging, production database verification and anonymous webhook ingress check. The profile records `PURCHASING_ENABLED=on`, `GENERATION_DAILY_CENTS=2000` and the launch price expiry for the actual opening day. The date helper in `scripts/production-prelaunch-proof.mjs` computes the end of the same date one calendar month later in Israel.
+Ship Wave 0 to the canonical domain first with `payplus-qualification` and confirm `purchasing=testers` there. Keep
+that deployment as the rollback target. Stage `payplus-public` separately with exact-commit CI, protected staging,
+production database evidence and preflight version `findme-production-payplus-public/v1`. The profile pins
+`PURCHASING_ENABLED=on`, `GENERATION_DAILY_CENTS=15000` ($150 per day) and `LAUNCH_PRICE_UNTIL`. The date helper in
+`scripts/production-prelaunch-proof.mjs` computes the expiry in UTC for 23:59:59 in Israel one calendar month after opening.
+If promotion slips to a different Israeli date, regenerate the expiry and stage a new build.
 
-Before domain assignment verify the staged health, the anonymous creation wizard and the visible price. After assignment verify those routes on the canonical domain and use `--verify-live` to check the runtime cap, price expiry and webhook ingress. The named-buyer profile remains available.
+Before assigning the domain, use the protected staged URL to check both health responses, the anonymous creation wizard
+and the visible launch price. After assignment, repeat these checks on the canonical domain. For `--verify-live` with
+`payplus-public`, supply the existing production `CRON_SECRET` in the operator process environment. The command
+checks the public response and short and full commit, the runtime settings (including price expiry and daily cap)
+through authenticated health, and anonymous webhook ingress.
 
-### Step 3: who sets what, and when (2026-12-02)
+### Initial production setup (2026-12-02)
 
-Everything below goes on the dedicated `find-me-production` project. **Nothing goes on `find-me`**, the project that
-serves findmeworlds.com today. It runs 6ee647e, which knows only `PAYMENT_PROVIDER=mock|payme` and
-`PURCHASING_ENABLED=on|off`, so any later redeploy of it would fail to boot. Settings on `find-me-production` change
-nothing public until the release lane moves the domain.
+These settings are for `find-me-production`. The legacy `find-me` project hosted the domain when this setup was written.
+The verified canonical domain now belongs on the dedicated production project.
 
 **Guy enters these** (secrets and the tester list). Only their names are ever checked:
 - `PAYPLUS_API_KEY`, `PAYPLUS_SECRET_KEY`, `PAYPLUS_PAYMENT_PAGE_UID` (the existing page with "issue document" on).

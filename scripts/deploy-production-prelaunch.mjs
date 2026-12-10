@@ -9,7 +9,8 @@ import { assertProductionPrelaunchProof, assertProductionProjectLink, production
 /** Stages approved production candidates, and independently checks the public
  * PayPlus endpoint after the release lane assigns the canonical domain. */
 export async function runProductionPrelaunch({ args = process.argv.slice(2), cwd = process.cwd(),
-  read = readFileSync, execute = execFileSync, request = fetch, now = Date.now, platform = process.platform, print = value => console.log(JSON.stringify(value)) } = {}) {
+  read = readFileSync, execute = execFileSync, request = fetch, cronSecret = process.env.CRON_SECRET, now = Date.now,
+  platform = process.platform, print = value => console.log(JSON.stringify(value)) } = {}) {
   const input = productionPrelaunchMode(args);
   const readJson = relative => {
     try { return JSON.parse(read(path.resolve(cwd, relative), "utf8")); }
@@ -38,7 +39,7 @@ export async function runProductionPrelaunch({ args = process.argv.slice(2), cwd
   projectLink(); clean();
   if (git("rev-parse", "HEAD") !== commit) throw Error("Production prelaunch HEAD changed during verification");
   const approved = proof();
-  const ingress = input.mode === "--verify-live" ? await verifyPayPlusQualificationIngress(commit, request, approved) : undefined;
+  const ingress = input.mode === "--verify-live" ? await verifyPayPlusQualificationIngress(commit, request, { ...approved, cronSecret }) : undefined;
   print({ target: PRODUCTION_PRELAUNCH_TARGET.name, profile: input.profile, commit, ciRun, remoteBranches,
     protection: input.profile === "foundation" ? "all" : "standard",
     purchasing: approved.environment.PURCHASING_ENABLED, generation: approved.environment.GENERATION_ENABLED,

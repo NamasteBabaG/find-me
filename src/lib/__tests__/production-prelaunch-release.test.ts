@@ -42,6 +42,7 @@ function qualificationFixture() {
       payplusPaymentPageUid: true, purchaseTesterEmails: true, openAi: true, anthropic: true, resend: true, adminEmails: true } };
 }
 const passing = { databaseId: 42, headSha: commit, workflowName: "Quality gate", status: "completed", conclusion: "success" };
+const cronSecret = "synthetic-health-verification";
 
 /** Real guard functions/command orchestrator, with every CLI and filesystem
  * read supplied in memory. No remote, cloud, DB, secrets or provider is read. */
@@ -74,19 +75,34 @@ function evaluate(operation: "proof" | "run" | "args", options: Record<string, u
     const request=async (url,init)=>{
       const {signal,...rest}=init;
       requests.push({url,...rest});
-      if(url.endsWith('/api/health'))return Response.json({ok:true,db:{ok:true},appEnv:'production',
-        engine:{release:'launch-v1',launched:true},providers:{payment:input.healthProvider??'payplus',generation:'openai',generationEnabled:true,storage:'db',email:'resend'},
-        paymentQualification:{environment:input.healthEnvironment??'live',purchasing:input.healthPurchasing??'testers',testersConfigured:input.healthTesters??true,vat:'exempt',
-          callbackOrigin:input.callbackOrigin??'https://findmeworlds.com',playerReview:input.playerReview??'on',
-          dailyGenerationCents:input.healthDaily,launchPriceUntil:input.healthPriceUntil}},
-        {status:input.healthStatus??200,headers:{'x-findme-commit':input.healthCommit??input.commit}});
+      if (url.endsWith('/api/health')) {
+        const purchasing = input.healthPurchasing ?? 'testers';
+        const publicHealth = { ok: input.healthOk ?? true, commit: input.healthBodyCommit ?? input.commit.slice(0,7),
+          ...(input.healthPurchasing === null ? {} : { paymentQualification: { purchasing,
+            ...(input.publicPaymentExtra ? { vat: 'exempt' } : {}) } }),
+          ...(input.publicExtra ? { appEnv: 'production' } : {}) };
+        const authenticated = init.headers?.authorization === "Bearer synthetic-health-verification";
+        if (!authenticated) return Response.json(publicHealth, {
+          status: input.healthStatus ?? 200, headers: { 'x-findme-commit': input.healthCommit ?? input.commit },
+        });
+        return Response.json({
+          ok: true, commit: input.authenticatedHealthBodyCommit ?? input.commit.slice(0,7), db: { ok: true }, appEnv: 'production',
+          engine: { release: 'launch-v1', launched: true },
+          providers: { payment: input.healthProvider ?? 'payplus', generation: 'openai', generationEnabled: true, storage: 'db', email: 'resend' },
+          paymentQualification: { environment: input.healthEnvironment ?? 'live', purchasing, testersConfigured: input.healthTesters ?? true,
+            vat: 'exempt', callbackOrigin: input.callbackOrigin ?? 'https://findmeworlds.com', playerReview: input.playerReview ?? 'on',
+            dailyGenerationCents: input.healthDaily, launchPriceUntil: input.healthPriceUntil },
+        }, {
+          status: input.authenticatedHealthStatus ?? 200, headers: { 'x-findme-commit': input.authenticatedHealthCommit ?? input.commit },
+        });
+      }
       if (input.webhookTransport) throw Error('synthetic timeout');
       return new Response(input.webhookBody??'rejected: bad signature',{status:input.webhookStatus??400,headers:{'x-findme-commit':input.webhookCommit??input.commit}});
     };
     try {
       const result=input.operation==='proof'?assertProductionPrelaunchProof(input.proof,{commit:input.commit,schemaSource:input.schemaSource,now:now(),profile:input.profile,live:input.live}):
         input.operation==='args'?productionPrelaunchDeployArgs(input.commit,'c'.repeat(64)):
-        await runProductionPrelaunch({args:input.args??[input.mode,'--preflight','preflight.json',...(input.profile?['--profile',input.profile]:[])],cwd:'/synthetic',read,execute,request,now,platform:'linux',print:value=>printed.push(value)});
+        await runProductionPrelaunch({args:input.args??[input.mode,'--preflight','preflight.json',...(input.profile?['--profile',input.profile]:[])],cwd:'/synthetic',read,execute,request,cronSecret:input.cronSecret??null,now,platform:'linux',print:value=>printed.push(value)});
       console.log(JSON.stringify({ok:true,result,calls,printed,requests}));
     }catch(error){console.log(JSON.stringify({ok:false,error:error.message,calls,printed,requests}));}
   `, JSON.stringify(input)], { encoding: "utf8", timeout: 10_000, windowsHide: true });
@@ -288,8 +304,8 @@ describe("named-buyer PayPlus production qualification", () => {
   });
 
   it.each([
-    { healthStatus: 401 }, { healthCommit: commit.slice(0, 7) + "b".repeat(33) }, { healthProvider: "mock" },
-    { healthEnvironment: "sandbox" }, { healthPurchasing: "on" }, { healthTesters: false }, { playerReview: "off" }, { callbackOrigin: "https://qa.findmeworlds.com" },
+    { healthStatus: 401 }, { healthCommit: commit.slice(0, 7) + "b".repeat(33) }, { healthOk: false }, { healthBodyCommit: "b".repeat(7) },
+    { healthPurchasing: "on" }, { healthPurchasing: "off" }, { healthPurchasing: null }, { publicExtra: true }, { publicPaymentExtra: true },
     { webhookStatus: 302 }, { webhookStatus: 401 }, { webhookCommit: "b".repeat(40) },
     { webhookBody: "Vercel Authentication Required" }, { webhookTransport: true },
   ])("does not mistake a different, protected or unrelated response for webhook reachability (%j)", issue => {
@@ -299,13 +315,26 @@ describe("named-buyer PayPlus production qualification", () => {
   });
 });
 
+describe("authenticated PayPlus configuration", () => {
+  it.each([
+    { healthProvider: "mock" }, { healthEnvironment: "sandbox" }, { healthTesters: false },
+    { playerReview: "off" }, { callbackOrigin: "https://qa.findmeworlds.com" },
+    { authenticatedHealthStatus: 401 }, { authenticatedHealthCommit: "b".repeat(40) }, { authenticatedHealthBodyCommit: "b".repeat(7) },
+  ])("rejects a mismatched protected report (%j)", issue => {
+    const result = evaluate("run", { proof: qualificationFixture(), profile, mode: "--verify-live", cronSecret, ...issue });
+    expect(result.ok).toBe(false);
+    expect(result.printed).toEqual([]);
+    expect(result.requests).toHaveLength(2);
+  });
+});
+
 describe("public PayPlus production launch", () => {
   const profile = "payplus-public";
   const openDate = "2026-12-09T09:00:00.000Z", priceUntil = "2027-01-09T21:59:59.000Z";
   const proofForPublic = () => {
     const base = qualificationFixture();
     return { ...base, version: "findme-production-payplus-public/v1", observedAt: openDate,
-      environment: { ...base.environment, PURCHASING_ENABLED: "on", GENERATION_DAILY_CENTS: "2000", LAUNCH_PRICE_UNTIL: priceUntil } };
+      environment: { ...base.environment, PURCHASING_ENABLED: "on", GENERATION_DAILY_CENTS: "15000", LAUNCH_PRICE_UNTIL: priceUntil } };
   };
 
   it("sets the end of the corresponding Israeli date a calendar month after opening", async () => {
@@ -321,14 +350,14 @@ describe("public PayPlus production launch", () => {
     expect(result.ok, result.error).toBe(true);
     const deploy = result.calls.find(call => call.command === "vercel")!;
     expect(deploy.args).toContain("--skip-domain");
-    for (const setting of ["PURCHASING_ENABLED=on", "GENERATION_DAILY_CENTS=2000", "LAUNCH_PRICE_UNTIL=" + priceUntil]) {
+    for (const setting of ["PURCHASING_ENABLED=on", "GENERATION_DAILY_CENTS=15000", "LAUNCH_PRICE_UNTIL=" + priceUntil]) {
       expect(deploy.args).toContain(setting);
     }
     expect(result.printed).toEqual([expect.objectContaining({ profile, purchasing: "on", launchPriceUntil: priceUntil })]);
   });
 
   it("refuses the old tester profile or an incorrect cap or expiry before staging", () => {
-    for (const overrides of [{ PURCHASING_ENABLED: "testers" }, { GENERATION_DAILY_CENTS: "2500" }, { LAUNCH_PRICE_UNTIL: "2027-01-08T21:59:59.000Z" }]) {
+    for (const overrides of [{ PURCHASING_ENABLED: "testers" }, { GENERATION_DAILY_CENTS: "2000" }, { GENERATION_DAILY_CENTS: "15001" }, { LAUNCH_PRICE_UNTIL: "2027-01-08T21:59:59.000Z" }]) {
       const proof = proofForPublic();
       Object.assign(proof.environment, overrides);
       const result = evaluate("run", { proof, now: openDate, profile, mode: "--deploy" });
@@ -337,11 +366,29 @@ describe("public PayPlus production launch", () => {
     }
   });
 
-  it("verifies live ingress only with the exact public health and expected price and cap", () => {
-    const input = { proof: proofForPublic(), now: openDate, profile, mode: "--verify-live", healthPurchasing: "on", healthDaily: 2000, healthPriceUntil: priceUntil };
-    expect(evaluate("run", input).ok).toBe(true);
-    expect(evaluate("run", { ...input, healthPurchasing: "testers" }).ok).toBe(false);
-    expect(evaluate("run", { ...input, healthDaily: 1999 }).ok).toBe(false);
-    expect(evaluate("run", { ...input, healthPriceUntil: null }).ok).toBe(false);
+  function publicLiveInput() {
+    return { proof: proofForPublic(), now: openDate, profile, mode: "--verify-live", healthPurchasing: "on", healthDaily: 15000, healthPriceUntil: priceUntil };
+  }
+
+  it("verifies the redacted public health and sends the bearer only to the protected health request", () => {
+    const result = evaluate("run", { ...publicLiveInput(), cronSecret });
+    expect(result.ok, result.error).toBe(true);
+    expect(result.requests).toEqual([
+      { url: "https://findmeworlds.com/api/health", redirect: "manual", cache: "no-store" },
+      { url: "https://findmeworlds.com/api/health", redirect: "manual", cache: "no-store", headers: { authorization: `Bearer ${cronSecret}` } },
+      { url: "https://findmeworlds.com/api/webhooks/payment", method: "POST", body: "{}", redirect: "manual", cache: "no-store",
+        headers: { "content-type": "application/json", "user-agent": "PayPlus" } },
+    ]);
+    expect(JSON.stringify(result.printed)).not.toContain(cronSecret);
+  });
+
+  it.each([
+    { cronSecret: null }, { cronSecret: " " }, { cronSecret: "incorrect" }, { healthPurchasing: "testers" },
+    { healthDaily: 2000 }, { healthDaily: 14999 }, { healthPriceUntil: null },
+  ])("refuses public launch proof without access or the exact runtime settings (%j)", issue => {
+    const result = evaluate("run", { ...publicLiveInput(), cronSecret, ...issue });
+    expect(result.ok).toBe(false);
+    expect(result.printed).toEqual([]);
+    expect(result.requests.some(request => request.url === "https://findmeworlds.com/api/webhooks/payment")).toBe(false);
   });
 });

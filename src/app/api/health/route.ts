@@ -4,6 +4,9 @@ import { SOURCE_BODY_REPAIR_MANIFEST_SHA256 } from "../../../../content/detectiv
 import { JOURNEY_WINDOW_RELEASE,JOURNEY_WINDOW_MANIFEST_SHA256,JOURNEY_WINDOW_BODY_SHA256 } from '../../../../content/detectives/journey-window-release-v1';
 import { promises as dns } from "node:dns";
 import { qaAccessDenied } from "@/lib/server/qa-access";
+import { currentAdmin } from "@/lib/server/session";
+import { callerKey, rateLimit, tooManyRequests } from "@/lib/server/rate-limit";
+import { safeEqual } from "@/lib/ids";
 import { NextResponse } from "next/server";
 import { NEW_QA_WORLD_BUDGET_POLICY, NEW_QA_WORLD_CAP_MICRO_USD, newQaWorldBudgetEnabled } from "@/domain/generation/qa-world-budget-policy";
 import { getContainer } from "@/services/container";
@@ -36,15 +39,22 @@ export const dynamic = "force-dynamic";
  * touched further in, and Vercel does not apply a changed environment variable
  * until the next deploy. This answers the question in one request.
  *
- * Public outside QA; the QA password gate also covers diagnostics. It
- * says whether things work and never what they are. No hostnames, no
- * connection strings, no counts.
+ * FM-PM-13 S5/A3: in production the public answer is only `ok`, the commit and whether purchasing is open; that is
+ * what a release is checked against. The full report (database host, providers, models, quality gates, budget caps)
+ * needs the CRON_SECRET bearer or a signed-in admin. On QA the password gate in front of this route already decides
+ * who reads it. Callers without the bearer are rate limited before the database is touched.
  */
 export async function GET(req: Request) {
   const denied = await qaAccessDenied(req);
   if (denied) return denied;
   const started = Date.now();
   const e = env();
+  const bearer = cronBearer(req, e.CRON_SECRET);
+  if (!bearer) {
+    const limited = rateLimit(callerKey(req, "health"), HEALTH_LIMIT.limit, HEALTH_LIMIT.windowMs);
+    if (!limited.ok) return tooManyRequests(limited);
+  }
+  const full = bearer || e.APP_ENV === "qa" || e.APP_ENV === "development" || await signedInAdmin();
   const commit = process.env.APP_COMMIT ?? process.env.VERCEL_GIT_COMMIT_SHA ?? "local";
   const db = await checkDb();
   const dualConfigured = Boolean(e.OPENAI_API_KEY?.trim() && e.ANTHROPIC_API_KEY?.trim());
@@ -71,13 +81,20 @@ export async function GET(req: Request) {
   const kingdomGeneration = detectivesNewPolicy && sunburstRequested && sunburstConfigured && leanConfigured && e.QA_WIZARD_MOCK !== 'on';
   const ok = db.ok && !(e.APP_ENV === "qa" && e.LOCAL_PATCH_VISUAL_REVIEW !== "legacy" && !dualConfigured) && !painterUnqualified
     && batchQualified && batchConfigured && leanQualified && leanConfigured && sunburstConfigured && (!windowsRequested||windowsEnabled);
+  // The commit is public anyway (the repository is), and a release is verified against it; the header stays.
+  const headers = { "Cache-Control": "no-store", ...(/^[a-f0-9]{40}$/.test(commit) ? { "X-FindMe-Commit": commit } : {}) };
+  if (!full) {
+    return NextResponse.json({ ok, commit: commit.slice(0, 7),
+      ...(e.APP_ENV === "production" && e.PAYMENT_PROVIDER === "payplus" ? { paymentQualification: { purchasing: e.PURCHASING_ENABLED } } : {}) },
+    { status: ok ? 200 : 503, headers });
+  }
   const body = {
     ok,
     db,
     host: await hostCheck(),
     appEnv: e.APP_ENV,
     // engine-launch/v1: whether this production paints paid worlds. A launch with any gap does not boot at all
-    // (env.ts), so "launched" here means qualified. The engine's details stay on QA's gated health only.
+    // (env.ts), so "launched" here means qualified. The engine's details stay in the protected report.
     engine: { release: e.ENGINE_RELEASE, launched: engineLaunched() },
     ...(e.QA_WIZARD_MOCK === "on" ? { wizard: { mode: "mock", providerCharges: false } } : {}),
     providers: { storage: e.STORAGE_PROVIDER, generation: e.GENERATION_PROVIDER, payment: e.PAYMENT_PROVIDER, email: e.EMAIL_PROVIDER, generationEnabled: e.GENERATION_ENABLED === "on" },
@@ -116,8 +133,24 @@ export async function GET(req: Request) {
     commit: commit.slice(0, 7),
     tookMs: Date.now() - started,
   };
-  return NextResponse.json(body, { status: ok ? 200 : 503, headers: { "Cache-Control": "no-store",
-    ...(/^[a-f0-9]{40}$/.test(commit) ? { "X-FindMe-Commit": commit } : {}) } });
+  return NextResponse.json(body, { status: ok ? 200 : 503, headers });
+}
+
+/** Anyone may ask whether the site is up; a burst of them must not become a burst of database round trips. */
+const HEALTH_LIMIT = { limit: 30, windowMs: 60_000 } as const;
+
+function cronBearer(req: Request, secret: string | undefined): boolean {
+  const header = req.headers.get("authorization");
+  return Boolean(secret?.trim() && header && safeEqual(`Bearer ${secret}`, header));
+}
+
+/** Only consulted in production without the bearer. A broken session lookup means "not an admin", never a 500. */
+async function signedInAdmin(): Promise<boolean> {
+  try {
+    return Boolean(await currentAdmin());
+  } catch {
+    return false;
+  }
 }
 
 async function checkDb(): Promise<{ ok: boolean; code?: string; error?: string }> {

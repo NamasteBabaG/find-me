@@ -28,7 +28,7 @@ export const QUALIFICATION_ENVIRONMENT = Object.freeze({
   QA_WIZARD_MOCK: "off", QA_AUTO_APPROVE: "false", QA_DELIVER_WITH_PROBLEMS: "false", QA_BOARD_CONDITIONED_WIZARD: "false",
 });
 export const PUBLIC_PURCHASING_ENVIRONMENT = Object.freeze({
-  ...QUALIFICATION_ENVIRONMENT, PURCHASING_ENABLED: "on", GENERATION_DAILY_CENTS: "2000",
+  ...QUALIFICATION_ENVIRONMENT, PURCHASING_ENABLED: "on", GENERATION_DAILY_CENTS: "15000",
 });
 const FRESH_MS = 15 * 60_000;
 const deny = reason => { throw Error(`Refusing production-prelaunch deployment: ${reason}`); };
@@ -176,32 +176,49 @@ export function productionPrelaunchDeployArgs(commit, preflightSha256, { profile
   return args;
 }
 
-/** Anonymous public ingress proof. The unsigned body is rejected before order lookup. */
+/** Check public health, protected payment configuration and anonymous webhook ingress. */
 export async function verifyPayPlusQualificationIngress(commit, request = fetch, { profile = PAYPLUS_QUALIFICATION_PROFILE,
-  environment = QUALIFICATION_ENVIRONMENT } = {}) {
+  environment = QUALIFICATION_ENVIRONMENT, cronSecret } = {}) {
   if (!releaseSha(commit) || !isPaymentProfile(profile)) deny("live verification needs the full release commit and a PayPlus profile");
   const publicShop = profile === PAYPLUS_PUBLIC_PROFILE;
+  const purchasing = publicShop ? "on" : "testers";
+  if (publicShop && !cronSecret?.trim()) deny("public purchase verification requires CRON_SECRET in the operator environment");
   const probe = async (path, init) => {
     try {
       return await request(`${QUALIFICATION_ORIGIN}${path}`, { ...init, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(15_000) });
     } catch {
-      deny(`public ${path} could not be reached`);
+      deny(`${path} could not be reached`);
     }
   };
   const health = await probe("/api/health");
   if (health.status !== 200 || health.headers.get("x-findme-commit") !== commit) deny(`public health does not serve the exact release (HTTP ${health.status})`);
   const status = await health.json().catch(() => null);
-  if (status?.ok !== true || status.db?.ok !== true || status.appEnv !== "production"
-    || status.engine?.release !== "launch-v1" || status.engine.launched !== true
-    || status.providers?.payment !== "payplus" || status.providers.generation !== "openai" || status.providers.generationEnabled !== true
-    || status.providers.storage !== "db" || status.providers.email !== "resend"
-    || status.paymentQualification?.environment !== "live" || status.paymentQualification.purchasing !== (publicShop ? "on" : "testers")
-    || status.paymentQualification.testersConfigured !== true || status.paymentQualification.vat !== "exempt"
-    || (publicShop && (status.paymentQualification.dailyGenerationCents !== 2000
-      || status.paymentQualification.launchPriceUntil !== environment.LAUNCH_PRICE_UNTIL))
-    || status.paymentQualification.callbackOrigin !== QUALIFICATION_ORIGIN || status.paymentQualification.playerReview !== "on") {
-    deny("public health does not confirm the qualified PayPlus configuration");
+  if (status?.ok !== true || status.commit !== commit.slice(0, 7) || status.paymentQualification?.purchasing !== purchasing
+    || Object.keys(status).length !== 3 || Object.keys(status.paymentQualification).length !== 1) {
+    deny("public health does not confirm the qualified release and redacted response");
   }
+
+  // Public launch needs runtime proof of the price and cap. The bearer is used only for this canonical health request.
+  if (cronSecret?.trim()) {
+    const authenticated = await probe("/api/health", { headers: { authorization: `Bearer ${cronSecret}` } });
+    if (authenticated.status !== 200 || authenticated.headers.get("x-findme-commit") !== commit) {
+      deny(`authenticated health does not serve the exact release (HTTP ${authenticated.status})`);
+    }
+    const detail = await authenticated.json().catch(() => null);
+    const payment = detail?.paymentQualification;
+    if (detail?.ok !== true || detail.commit !== commit.slice(0, 7) || detail.db?.ok !== true || detail.appEnv !== "production"
+      || detail.engine?.release !== "launch-v1" || detail.engine.launched !== true
+      || detail.providers?.payment !== "payplus" || detail.providers.generation !== "openai" || detail.providers.generationEnabled !== true
+      || detail.providers.storage !== "db" || detail.providers.email !== "resend"
+      || payment?.environment !== "live" || payment.purchasing !== purchasing || payment.testersConfigured !== true || payment.vat !== "exempt"
+      || (publicShop && (payment.dailyGenerationCents !== Number(environment.GENERATION_DAILY_CENTS)
+        || payment.launchPriceUntil !== environment.LAUNCH_PRICE_UNTIL))
+      || payment.callbackOrigin !== QUALIFICATION_ORIGIN || payment.playerReview !== "on") {
+      deny("authenticated health does not confirm the qualified PayPlus configuration");
+    }
+  }
+
+  // An unsigned body is rejected before order lookup. The webhook must be reachable anonymously.
   const webhook = await probe("/api/webhooks/payment", { method: "POST", body: "{}",
     headers: { "content-type": "application/json", "user-agent": "PayPlus" } });
   if (webhook.status !== 400 || webhook.headers.get("x-findme-commit") !== commit || await webhook.text() !== "rejected: bad signature") {

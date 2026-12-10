@@ -9,7 +9,7 @@ vi.mock("@/lib/server/rate-limit",()=>({LIMITS:{photoUpload:{limit:12,windowMs:6
 import {GET,POST} from "./route";
 beforeEach(()=>{
  vi.clearAllMocks();f.user={id:"owner"};
- f.read.mockResolvedValue({id:"first-game",ownerId:"owner",draftToken:"first-token",deletedAt:null,childProfile:{originalPhotoAssetId:"first-photo",deletedAt:null}});
+ f.read.mockResolvedValue({id:"first-game",ownerId:"owner",draftToken:"first-token",status:"PHOTO_APPROVED",deletedAt:null,childProfile:{originalPhotoAssetId:"first-photo",deletedAt:null}});
  f.intent.mockResolvedValue(null);
  f.asset.mockResolvedValue({ownerId:"owner",type:"ORIGINAL_PHOTO",visibility:"PRIVATE",status:"READY",deletedAt:null,storagePath:"private/synthetic-first",mimeType:"image/png"});
  f.get.mockResolvedValue(Buffer.from("synthetic-photo"));
@@ -20,11 +20,14 @@ it("serves the first tab's owned photo after another creation changed the cookie
  expect(f.read).toHaveBeenCalledOnce();expect(f.read.mock.calls[0]![0].where).toEqual({id:"first-game"});
  expect(result.headers.get("Cache-Control")).toBe("private, no-store");expect(f.intent).not.toHaveBeenCalled();
 });
-it.each(["foreign","signed-out","missing","deleted","foreign-photo"])("never returns private bytes for an invalid explicit creation selector: %s",async kind=>{
+it.each(["foreign","signed-out","missing","deleted","foreign-photo","paid","corrupt-status"])("never returns private bytes for an invalid explicit creation selector: %s",async kind=>{
  if(kind==="foreign")f.user={id:"other-owner"};
+ // FM-PM-13 A1: once paid, the creation path is closed even to the token's holder.
+ if(kind==="paid")f.read.mockResolvedValue({id:"first-game",ownerId:"owner",draftToken:"first-token",status:"PAID",deletedAt:null,childProfile:{originalPhotoAssetId:"first-photo",deletedAt:null}});
+ if(kind==="corrupt-status")f.read.mockResolvedValue({id:"first-game",ownerId:"owner",draftToken:"first-token",status:"NOT_A_STATUS",deletedAt:null,childProfile:{originalPhotoAssetId:"first-photo",deletedAt:null}});
  if(kind==="signed-out")f.user=null;
  if(kind==="missing")f.read.mockResolvedValue(null);
- if(kind==="deleted")f.read.mockResolvedValue({id:"first-game",ownerId:"owner",draftToken:"first-token",deletedAt:new Date(),childProfile:{originalPhotoAssetId:"first-photo"}});
+ if(kind==="deleted")f.read.mockResolvedValue({id:"first-game",ownerId:"owner",draftToken:"first-token",status:"PHOTO_APPROVED",deletedAt:new Date(),childProfile:{originalPhotoAssetId:"first-photo"}});
  if(kind==="foreign-photo")f.asset.mockResolvedValue({ownerId:"other-owner",type:"ORIGINAL_PHOTO",visibility:"PRIVATE",status:"READY",deletedAt:null});
  const result=await GET(new Request("https://qa.example.invalid/api/drafts/photo?draft=first-game"));
  expect(result.status).toBe(404);expect(f.get).not.toHaveBeenCalled();expect(f.read).toHaveBeenCalledOnce();

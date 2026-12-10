@@ -7,10 +7,12 @@ import { GET } from "../route";
 import { JOURNEY_WINDOW_MANIFEST_SHA256,JOURNEY_WINDOW_BODY_SHA256 } from '../../../../../content/detectives/journey-window-release-v1';
 import { SOURCE_BODY_REPAIR_MANIFEST_SHA256 } from '../../../../../content/detectives/source-body-repair';
 import { KINGDOM_GENERATION_WINDOWS_V2_SHA256 } from '../../../../../content/detectives/retained-window-v1';
-beforeEach(() => { f.environment = { APP_ENV: "qa", STORAGE_PROVIDER: "db", LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_PAINTER: "low-v1",
+// FM-PM-13 S5: outside QA the full report needs the CRON_SECRET bearer; these read it as the cron does.
+const AS_CRON = { headers: { authorization: "Bearer synthetic-cron-secret" } };
+beforeEach(() => { f.environment = { APP_ENV: "qa", CRON_SECRET: "synthetic-cron-secret", STORAGE_PROVIDER: "db", LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_PAINTER: "low-v1",
   LOCAL_PATCH_QUALITY_CHANNEL: "anthropic-batch-v1", LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3", GENERATION_PROVIDER: "openai",
   OPENAI_API_KEY: "synthetic", ANTHROPIC_API_KEY: "synthetic" }; });
-const health = async () => { const response = await GET(new Request("https://qa.example.invalid/api/health")); return { status: response.status, body: await response.json() }; };
+const health = async () => { const response = await GET(new Request("https://qa.example.invalid/api/health", AS_CRON)); return { status: response.status, body: await response.json() }; };
 
 describe("health reports the painter new drafts are pinned to", () => {
   it("shows LOW in its qualified configuration", async () => {
