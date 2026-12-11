@@ -69,7 +69,6 @@ export function WorldsCarousel({ worlds, copy }: { worlds: CarouselWorld[]; copy
         {world.tiles.map((tile, i) => (
           <Reveal as="article" key={tile.key} className="world" delay={(i % 3) * 60}>
             <div className="world__destination">
-              <span className="world__route" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
               <PlaceEmblem place={tile.key} />
             </div>
             <div className="world__body">

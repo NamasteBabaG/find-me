@@ -50,18 +50,19 @@
 .fm-pill--coral { background: var(--coral); color: var(--ink); }
 .fm-pill--aqua { background: var(--aqua-soft); color: var(--ink-2); }
 
-/* Buttons */
+/* Buttons: the sticker (Guy, 2026-12-11). Every pressable button wears the ink stroke and stands on a hard ink
+   shadow; a pointer lifts it a little higher and a press pushes it down onto its shadow. One answer across every
+   variant, only the face colour changes. The ghost and the danger buttons are quieter on purpose. */
 .fm-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
   min-height: max(var(--control-h), var(--touch-min)); min-inline-size: var(--touch-min); padding-inline: var(--space-3);
-  border-radius: var(--radius-2); font-family: var(--font-display); font-weight: 800; font-size: var(--fs-200); line-height: var(--lh-200); letter-spacing: -0.005em;
-  background: var(--sun); color: var(--ink); box-shadow: var(--btn-sun-depth);
-  transition: transform var(--dur-2) var(--ease-expo), box-shadow var(--dur-2) var(--ease-expo), background-color var(--dur-1), color var(--dur-1);
+  border: var(--stroke); border-radius: var(--radius-pill); font-family: var(--font-display); font-weight: 800; font-size: var(--fs-200); line-height: var(--lh-200); letter-spacing: -0.005em;
+  background: var(--sun); color: var(--ink); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5), var(--lift);
+  transition: transform var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out), background-color var(--dur-1), color var(--dur-1);
   text-decoration: none; white-space: nowrap; user-select: none; -webkit-tap-highlight-color: transparent;
 }
-/* One answer to a pointer across every variant: a 1px lift and the variant's own shadow. Nothing bounces. */
-.fm-btn:hover { transform: translateY(-1px); background-color: color-mix(in srgb, var(--sun) 88%, var(--sun-deep)); }
-.fm-btn:active { transform: translateY(0); box-shadow: var(--btn-sun-depth); transition-duration: var(--dur-1); }
+.fm-btn:hover { transform: translate(-1px, -2px); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5), var(--lift-hover); }
+.fm-btn:active { transform: translate(var(--press-x), var(--press-y)); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.3), var(--lift-pressed); transition-duration: 60ms; }
 .fm-btn:disabled, .fm-btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
 a.fm-btn[aria-disabled="true"] { pointer-events: none; }
 /* Keep the idle width and accessible name while the spinner replaces the label. */
@@ -69,26 +70,21 @@ a.fm-btn[aria-disabled="true"] { pointer-events: none; }
 .fm-btn[aria-busy="true"] .fm-btn__label { opacity: 0; }
 .fm-btn[aria-busy="true"] .fm-spinner { position: absolute; inset: 0; margin: auto; }
 .fm-btn__label { display: inline-flex; align-items: center; gap: var(--space-1); }
-.fm-btn--secondary { background: var(--white); color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink-4), 0 1px 2px rgba(23, 22, 43, 0.05); }
-.fm-btn--secondary:hover { background: var(--white); box-shadow: inset 0 0 0 1px var(--ink-3), var(--shadow-1); }
-.fm-btn--secondary:active { box-shadow: inset 0 0 0 1px var(--ink-3); }
-.fm-btn--night { background: var(--ink); color: var(--white); box-shadow: var(--btn-ink-depth); }
-.fm-btn--night:hover { background: color-mix(in srgb, var(--ink) 88%, var(--night-3)); box-shadow: var(--btn-ink-depth), 0 12px 28px -8px rgba(23, 22, 43, 0.5); }
-.fm-btn--night:active { box-shadow: var(--btn-ink-depth); }
-.fm-btn--white { background: var(--white); color: var(--ink); box-shadow: 0 1px 2px rgba(23, 22, 43, 0.08); }
-.fm-btn--white:hover { background: var(--white); box-shadow: var(--shadow-2); }
-.fm-btn--white:active { box-shadow: 0 1px 2px rgba(23, 22, 43, 0.08); }
-.fm-btn--coral { background: var(--coral); color: var(--ink); box-shadow: none; }
-.fm-btn--coral:hover { background: var(--coral); box-shadow: var(--shadow-glow-coral); }
-.fm-btn--sea { background: var(--sea); color: var(--ink); box-shadow: none; }
-.fm-btn--sea:hover { background: var(--sea); box-shadow: 0 2px 4px rgba(27, 111, 168, 0.16), 0 12px 28px -8px rgba(47, 164, 214, 0.55); }
-.fm-btn--berry { background: var(--berry); color: var(--ink); box-shadow: none; }
-.fm-btn--berry:hover { background: var(--berry); box-shadow: var(--shadow-glow-coral); }
-.fm-btn--ghost { background: transparent; box-shadow: none; color: var(--ink-2); }
+/* Light faces (white, secondary) keep the same stroke and shadow; only the fill is paper-white. */
+.fm-btn--secondary, .fm-btn--white { background: var(--white); color: var(--ink); }
+/* The night face is ink, so its own shadow would melt into it: a lit top edge keeps the face and the step apart. */
+.fm-btn--night { background: var(--ink); color: var(--white); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.22), var(--lift); }
+.fm-btn--night:hover { background: color-mix(in srgb, var(--ink) 86%, var(--night-3)); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.22), var(--lift-hover); }
+.fm-btn--night:active { box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.12), var(--lift-pressed); }
+.fm-btn--coral { background: var(--coral); color: var(--ink); }
+.fm-btn--sea { background: var(--sea); color: var(--ink); }
+.fm-btn--berry { background: var(--berry); color: var(--ink); }
+.fm-btn--ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--ink-2); }
 .fm-btn--ghost:hover { background: var(--paper-2); box-shadow: none; color: var(--ink); transform: none; }
-.fm-btn--ghost:active { box-shadow: none; }
-.fm-btn--danger { background: var(--white); color: var(--berry-deep); box-shadow: inset 0 0 0 1px var(--coral); }
-.fm-btn--danger:hover { background: var(--white); box-shadow: inset 0 0 0 1px var(--coral-deep), var(--shadow-1); }
+.fm-btn--ghost:active { box-shadow: none; transform: none; }
+.fm-btn--danger { background: var(--white); color: var(--berry-deep); border-color: var(--berry-deep); box-shadow: 2px 3px 0 var(--berry-deep); }
+.fm-btn--danger:hover { box-shadow: 3px 4px 0 var(--berry-deep); }
+.fm-btn--danger:active { box-shadow: 0 0 0 var(--berry-deep); }
 .fm-btn--sm { min-height: max(var(--control-h-sm), var(--touch-min)); padding-inline: var(--space-2); font-size: var(--fs-100); }
 .fm-btn--lg { font-size: var(--fs-300); }
 .fm-btn--xl { min-height: var(--space-10); padding-inline: var(--space-6); font-size: var(--fs-400); }

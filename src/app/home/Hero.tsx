@@ -69,6 +69,8 @@ export function coverPoint(p: { x: number; y: number }, image: number, box: numb
 /** A 1x1 transparent gif: the phone crop is only fetched where the phone is shown (>720px). */
 const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 const SPARKS: Array<[number, number, string]> = [[-72, -56, "0s"], [80, -72, "0.1s"], [-88, 32, "0.05s"], [96, 24, "0.15s"], [0, -104, "0.08s"]];
+/** The stars a child collects, scattered round the stage as stickers: [left %, top %, size, delay]. */
+const CONFETTI: Array<[number, number, number, string]> = [[3, 6, 1.2, "0s"], [84, 4, 0.8, "0.7s"], [91, 88, 1.3, "1.4s"], [10, 88, 0.9, "2.1s"]];
 const HAND = "M19 27V9.5a3.5 3.5 0 0 1 7 0V22l6.5-1.2a3.5 3.5 0 0 1 4.2 3.4V30c0 6.2-4.6 11-11 11h-3.3c-3.4 0-6.4-1.6-8.3-4.4L7.6 27.5a3 3 0 0 1 4.6-3.7L19 30";
 
 interface Child {
@@ -254,6 +256,13 @@ export function Hero({ child, children }: { child: Child; children?: ReactNode }
         </div>
         {/* The moment, on two devices in turn; decoration to a screen reader, the copy says it all. */}
         <div ref={stageRef} className="hero4__stage" aria-hidden>
+          <span className="hero4__confetti">
+            {CONFETTI.map(([x, y, s, delay], i) => (
+              <span key={i} className="hero4__confetto" style={{ left: `${x}%`, top: `${y}%`, "--s": s, animationDelay: delay } as CSSProperties}>
+                <GoldStar />
+              </span>
+            ))}
+          </span>
           <div className="hero4__frames">
             <div className="hero4__dev hero4__dev--phone">
               <div className="hero4__frame hero4__frame--phone">

@@ -55,11 +55,6 @@ export async function Transformation() {
         </ol>
 
         <Reveal>
-          <ul className="tf-points">
-            {tr.points.map((point) => (
-              <li key={point}>{point}</li>
-            ))}
-          </ul>
           <div className="tf-cta">
             <Link href="/create" className="fm-btn fm-btn--lg">
               {t.common.createGame}
