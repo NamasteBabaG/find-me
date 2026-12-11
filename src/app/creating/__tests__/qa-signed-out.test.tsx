@@ -28,12 +28,37 @@ it("payment-return/v1: back from the payment page, a welcome and a drawing, the 
   vi.stubGlobal("fetch", routes({ status: "CHECKOUT_PENDING", done: false, failed: false, paymentCheck: false }));
   const view = render(<I18nProvider locale="he" dict={he}><CreatingStatus gameId="game_1" childName="נועה" isAdmin={false} /></I18nProvider>);
   await waitFor(() => expect(view.getByText(cr.confirmingPayment)).toBeTruthy());
-  expect(view.getByText(/המשחק|העולם של נועה/)).toBeTruthy();
+  expect(view.getByText(/העולם של נועה/)).toBeTruthy();
   expect(view.getByRole("img", { name: cr.confirmingArt })).toBeTruthy();
   expect(view.queryByRole("link", { name: cr.backToCheckout })).toBeNull();
   expect(view.queryByText(cr.paymentCheckWrite)).toBeNull();
   await waitFor(() => expect(calls("/payment-check")).toHaveLength(1));
   expect(calls("/payment-check")[0]?.[1]).toMatchObject({ method: "POST" });
+});
+
+it("payment-step/v1: the payment is the first step of the creation screen, current while it is confirmed and done after", async () => {
+  const cr = he.create.creating;
+  vi.stubGlobal("fetch", routes({ status: "CHECKOUT_PENDING", done: false, failed: false }));
+  const pending = render(<I18nProvider locale="he" dict={he}><CreatingStatus gameId="game_1" childName="נועה" isAdmin={false} /></I18nProvider>);
+  await waitFor(() => expect(pending.getByText(cr.paymentStep)).toBeTruthy());
+  expect(pending.getByRole("heading", { level: 1 }).textContent).toBe("מכינים את ההרפתקה של נועה");
+  const waiting = pending.getAllByRole("listitem");
+  expect(waiting[0]?.textContent).toBe(cr.paymentStep);
+  expect(waiting[0]?.getAttribute("aria-current")).toBe("step");
+  expect(waiting[1]?.textContent).toContain(cr.milestones.photo);
+  expect(waiting.filter((li) => li.getAttribute("aria-current"))).toHaveLength(1);
+  cleanup();
+
+  vi.stubGlobal("fetch", routes({ status: "GENERATING", done: false, failed: false, state: "working", percent: 20, pending: false,
+    milestones: { photo: "done", character: "active", hiding: "todo", assemble: "todo", check: "todo" }, current: "character",
+    avatarUrl: null, spotsDone: 0, spotsTotal: 27, place: null }));
+  const paid = render(<I18nProvider locale="he" dict={he}><CreatingStatus gameId="game_1" childName="נועה" isAdmin={false} /></I18nProvider>);
+  await waitFor(() => expect(paid.getByText(cr.paymentStepDone)).toBeTruthy());
+  const making = paid.getAllByRole("listitem");
+  expect(making[0]?.textContent).toBe(cr.paymentStepDone);
+  expect(making[0]?.getAttribute("aria-current")).toBeNull();
+  expect(making[2]?.getAttribute("aria-current")).toBe("step");
+  expect(paid.queryByText(cr.paymentStep)).toBeNull();
 });
 
 it("payment-return/v1: a paid answer reads the status again at once, without waiting out the interval", async () => {

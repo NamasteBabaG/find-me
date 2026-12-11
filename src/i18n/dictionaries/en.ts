@@ -419,6 +419,9 @@ export const en = {
       progressAria: "How far along the game is",
       automaticCheck: "Automatic review and publication",
       milestones: { photo: "Receiving the photo", character: "Drawing {name}’s character", hiding: "Hiding {name} in the places", assemble: "Assembling the game", check: "Checking the game" },
+      /** payment-step/v1 (Guy, 2026-12-11): the payment is the first step of the creation screen, not a screen of its own. */
+      paymentStep: "Confirming the payment",
+      paymentStepDone: "Payment confirmed",
       spotsCount: "{done} of {total} hiding spots",
       needsNewPhoto: "To continue, we need another photo of {name}. Choose a clear photo of the face. Your order stays the same.",
       newPhotoButton: "Choose another photo",

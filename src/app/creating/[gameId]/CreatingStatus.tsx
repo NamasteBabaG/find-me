@@ -172,15 +172,55 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
 
   if (!s) return <div className="fm-stack fm-stack--3"><h1 className="create__title">{tf(cr.title, { name: childName })}</h1>{offline ? reconnecting : <div className="fm-skeleton" style={{ height: "var(--space-16)" }} aria-busy />}</div>;
 
+  const labels: Record<CreationMilestone, string> = {
+    photo: cr.milestones.photo,
+    character: tf(cr.milestones.character, { name: childName }),
+    hiding: tf(cr.milestones.hiding, { name: childName }),
+    assemble: cr.milestones.assemble,
+    check: s.automaticPublication ? cr.automaticCheck : cr.milestones.check,
+  };
+  /**
+   * payment-step/v1 (Guy, 2026-12-11): confirming the payment is the first step of making the world, not a
+   * screen of its own. The list is the same before and after payment; only the first step changes state.
+   */
+  const steps = (payment: MilestoneState) => (
+    <ol className="cp__steps">
+      <li className={`cp__step cp__step--${payment}`} aria-current={payment === "active" ? "step" : undefined}>
+        <span className="cp__dot" aria-hidden>{payment === "done" ? <Icon name="check" strokeWidth={3} /> : <span className="fm-spinner" />}</span>
+        <span className="cp__label">{payment === "done" ? cr.paymentStepDone : cr.paymentStep}</span>
+      </li>
+      {CREATION_MILESTONES.map((m, i) => {
+        // Before payment no creation step has begun, whatever the server derived.
+        const state: MilestoneState = payment === "done" ? s.milestones[m] : "todo";
+        return (
+          <li key={m} className={`cp__step cp__step--${state}`} aria-current={state === "active" ? "step" : undefined}>
+            <span className="cp__dot" aria-hidden>
+              {state === "done" ? <Icon name="check" strokeWidth={3} /> : state === "active" ? <span className="fm-spinner" /> : i + 2}
+            </span>
+            <span className="cp__label">
+              {labels[m]}
+              {m === "hiding" && s.spotsTotal > 0 && (state !== "todo" || s.state === "held") ? <span className="cp__count">{tf(cr.spotsCount, { done: s.spotsDone, total: s.spotsTotal })}</span> : null}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+
   if (s.status === "CHECKOUT_PENDING") {
     return (
-      <div className="fm-stack fm-stack--3 pw" aria-live="polite">
-        <div className="pw__stage"><PaymentWaitArt label={cr.confirmingArt} /></div>
+      <div className="fm-stack fm-stack--3 cp">
         <div className="create__head">
-          <h1 className="create__title">{slowPayment ? cr.waitingPayment : cr.confirmingPayment}</h1>
-          <p className="pw__lead">{slowPayment ? cr.waitingPaymentLead : tf(cr.confirmingPaymentLead, { name: childName })}</p>
-          <span className="pw__dots" aria-hidden><span /><span /><span /></span>
+          <h1 className="create__title">{tf(cr.title, { name: childName })}</h1>
+          <p className="fm-lead">{slowPayment ? cr.waitingPaymentLead : tf(cr.confirmingPaymentLead, { name: childName })}</p>
         </div>
+        {reconnecting}
+        <section className="fm-card cp__card pw" aria-live="polite">
+          <div className="pw__stage"><PaymentWaitArt label={cr.confirmingArt} /></div>
+          <h2 className="cp__title">{slowPayment ? cr.waitingPayment : cr.confirmingPayment}</h2>
+          <span className="pw__dots" aria-hidden><span /><span /><span /></span>
+        </section>
+        {steps("active")}
         {chargeSeen || slowPayment || s.paymentCheck ? (
           <Notice kind="info">
             {chargeSeen ? cr.paymentChargeSeen : cr.paymentCheck} {cr.paymentCheckAsk} <Link href={`/support?order=${encodeURIComponent(gameId)}`}>{cr.paymentCheckWrite}</Link>
@@ -279,13 +319,6 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
   }
 
   const percent = Math.max(0, Math.min(100, s.percent));
-  const labels: Record<CreationMilestone, string> = {
-    photo: cr.milestones.photo,
-    character: tf(cr.milestones.character, { name: childName }),
-    hiding: tf(cr.milestones.hiding, { name: childName }),
-    assemble: cr.milestones.assemble,
-    check: s.automaticPublication ? cr.automaticCheck : cr.milestones.check,
-  };
 
   return (
     <div className="fm-stack fm-stack--3 cp">
@@ -329,22 +362,7 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
         <p className="cp__percent">{tf(s.state === "held" ? cr.heldPercent : cr.percent, { percent })}</p>
       </section>
 
-      <ol className="cp__steps">
-        {CREATION_MILESTONES.map((m, i) => {
-          const state = s.milestones[m];
-          return (
-            <li key={m} className={`cp__step cp__step--${state}`} aria-current={state === "active" ? "step" : undefined}>
-              <span className="cp__dot" aria-hidden>
-                {state === "done" ? <Icon name="check" strokeWidth={3} /> : state === "active" ? <span className="fm-spinner" /> : i + 1}
-              </span>
-              <span className="cp__label">
-                {labels[m]}
-                {m === "hiding" && s.spotsTotal > 0 && (state !== "todo" || s.state === "held") ? <span className="cp__count">{tf(cr.spotsCount, { done: s.spotsDone, total: s.spotsTotal })}</span> : null}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
+      {steps("done")}
 
       {s.state === "held" ? (
         <Notice kind="warn">{cr.heldAction} {isAdmin ? <Link href={`/admin/orders/${gameId}`}>{cr.qaAdmin}</Link> : <Link href="/library">{cr.backToLibrary}</Link>}</Notice>
