@@ -98,7 +98,9 @@ describe("the mounted creating screen", () => {
     expect(view.getByRole("heading", { name: dict.create.creating.heldTitle })).toBeTruthy();
     expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("20");
     expect(view.getByRole("progressbar").getAttribute("aria-valuetext")).toContain("20");
-    expect(view.container.querySelectorAll(".cp__step--done")).toHaveLength(2);
+    // payment-step/v1: the paid payment is a true completion tick ahead of the two finished creation steps.
+    expect(view.container.querySelectorAll(".cp__step--done")).toHaveLength(3);
+    expect(view.container.querySelector(".cp__step--done")?.textContent).toBe(dict.create.creating.paymentStepDone);
     expect(view.container.querySelectorAll(".cp__step--active, .fm-spinner")).toHaveLength(0);
     expect(view.getByText(dict.create.creating.heldAction)).toBeTruthy();
     expect(view.queryByText(/Paris/)).toBeNull();
