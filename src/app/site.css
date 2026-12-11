@@ -1276,3 +1276,51 @@
 @keyframes hero4-twinkle { 0%, 100% { transform: rotate(-10deg); } 50% { transform: translateY(calc(var(--space-0-5) * -1)) rotate(10deg) scale(1.08); } }
 @media (max-width: 720px) { .hero4__confetti { display: none; } }
 @media (prefers-reduced-motion: reduce) { .hero4__confetto { animation: none; } }
+/* ═══ Wizard in the sticker language (Guy, 2026-12-11: "the wizard works the same way, in the same language").
+   Choices stand on ink and stay pressed down once chosen; read-only panels stand on a tint; chips take the stroke. ═══ */
+.pick { border: var(--stroke); box-shadow: var(--lift); transition: transform var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out), background-color var(--dur-1); }
+.pick:hover { transform: translate(-1px, -2px); box-shadow: var(--lift-hover); }
+.pick:active { transform: translate(var(--press-x), var(--press-y)); box-shadow: var(--lift-pressed); }
+.pick--in, .pick--in:hover { border-color: var(--ink); background: var(--sun-soft); transform: translate(var(--press-x), var(--press-y)); box-shadow: var(--lift-pressed); }
+.pick__check { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink-4); }
+.pick--in .pick__check { background: var(--sun); color: var(--ink); box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.level-card__check { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.level-card.fm-card--selected .level-card__check { background: var(--sun); box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.level-card.fm-card--selected .level-card__check::after { background: var(--ink); }
+/* The photo slot: a dashed ink circle on a sun slab, the same sticker it will become. */
+.dropzone__slot { border-color: var(--ink); box-shadow: 0 0 0 6px var(--white), 0 0 0 8px var(--ink), 6px 8px 0 8px var(--sun); }
+.dropzone__slot .fm-icon { border: var(--stroke); }
+.dropzone:hover .dropzone__slot, .dropzone--over .dropzone__slot { border-color: var(--ink); }
+.cropper { box-shadow: 0 0 0 6px var(--white), 0 0 0 8px var(--ink), 6px 8px 0 8px var(--sun); }
+.cropper__pill { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.cropper__found { box-shadow: 0 0 0 4px var(--white), 0 0 0 6px var(--ink); }
+.cropper__tool--on { background: var(--sun-soft); transform: translate(var(--press-x), var(--press-y)); box-shadow: var(--lift-pressed); }
+.cropper__zoom::-webkit-slider-thumb { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink), var(--lift-sm); }
+.cropper__zoom::-moz-range-thumb { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink), var(--lift-sm); }
+.cropper__status--ask { border: var(--stroke); }
+/* Consent: an outlined row; ticked, it turns sun-lit. */
+.uploader__consent { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); border-radius: var(--radius-3); }
+.uploader__consent:hover { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); background: var(--paper); }
+.uploader__consent:has(:checked) { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); background: var(--sun-soft); }
+.uploader__tick { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.uploader__consent:has(:checked) .uploader__tick { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+/* Summary: the order card stands on sun, the payment card on aqua; its chips are outlined. */
+.summary > :first-child, .summary > .summary__card:first-child { --card-lift: var(--sun); }
+.summary > :last-child { --card-lift: var(--aqua); }
+.summary__edit { background: var(--white); box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.summary__edit:hover { background: var(--sun-soft); }
+.summary__world { background: var(--paper); box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.summary__included .fm-icon { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); color: var(--ink); }
+.summary__total { border-top: var(--stroke); border-top-style: dashed; }
+.create__assure-item { background: var(--white); border: var(--stroke); box-shadow: 4px 5px 0 var(--tint, var(--sun)); }
+.create__assure-item:nth-child(3n+2) { --tint: var(--aqua); }
+.create__assure-item:nth-child(3n+3) { --tint: var(--lavender); }
+.create__assure-icon { border: var(--stroke); border-radius: var(--radius-pill); }
+/* After payment: the mock payment, the wait and the progress all stand on the same slab. */
+.psp__card, .pw__stage { border: var(--stroke); box-shadow: 8px 10px 0 var(--sun); }
+.cp__step { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink-4); }
+.cp__step--active { background: var(--sun-soft); box-shadow: inset 0 0 0 var(--stroke-w) var(--ink), var(--lift-sm); }
+.cp__bar { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }/* On a short laptop window the step's button bar is a cream band; on the sky ground its square ends showed. Its sides fade too. */
+@media (min-width: 721px) and (max-height: 900px) {
+  .create__actions--bar { -webkit-mask-image: linear-gradient(to right, transparent, #000 20%, #000 80%, transparent); mask-image: linear-gradient(to right, transparent, #000 20%, #000 80%, transparent); }
+}

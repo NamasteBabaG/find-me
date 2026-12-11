@@ -8,11 +8,15 @@
 /* The individual scale property leaves each control's position/animations intact.
    A link stretched over its card (.fm-stretch, ui.css) is left out: scale or filter would shrink its cover to the
    button mid-press. Its card shows the press. */
-:is(button, a.fm-btn, [role="button"], summary):not(.fm-stretch)[data-press-feedback="true"],
-:is(button, a.fm-btn, [role="button"], summary):not(.fm-stretch):active:not(:disabled):not([aria-disabled="true"]) {
+/* A sticker button (.fm-btn) presses down onto its own shadow instead (ui.css); shrinking it as well blurred the step. */
+:is(button, [role="button"], summary):not(.fm-stretch):not(.fm-btn)[data-press-feedback="true"],
+:is(button, [role="button"], summary):not(.fm-stretch):not(.fm-btn):active:not(:disabled):not([aria-disabled="true"]) {
   scale: .96;
   filter: brightness(.94);
 }
+.fm-btn:not(.fm-btn--ghost)[data-press-feedback="true"] { transform: translate(var(--press-x), var(--press-y)); box-shadow: var(--lift-pressed); }
+/* A ghost button has no shadow to press onto, so it keeps the shrink. */
+.fm-btn--ghost[data-press-feedback="true"], .fm-btn--ghost:active:not(:disabled):not([aria-disabled="true"]) { scale: .96; filter: brightness(.94); }
 a:not(.fm-btn)[data-press-feedback="true"] { background-color: rgba(96, 179, 196, .18); }
 @media (prefers-reduced-motion: reduce) {
   :is(button, a.fm-btn, [role="button"], summary):not(.fm-stretch)[data-press-feedback="true"],

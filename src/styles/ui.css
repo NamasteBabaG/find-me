@@ -380,3 +380,29 @@ a.fm-btn[aria-disabled="true"] { pointer-events: none; }
   .fm-spinner { border-color: GrayText; border-block-start-color: CanvasText; }
   .fm-dialog { border: 2px solid CanvasText; }
 }
+
+/* ═══ Sticker primitives (Guy, 2026-12-11: "the wizard and the parents' area too — the whole product in this
+   language"). The same rule as the landing: an ink stroke on every surface; an INK lift only on what is pressed;
+   a card that is only read stands on a tint (--card-lift, sun by default). Kept last so it reads as one layer. ═══ */
+.fm-card { border: var(--stroke); box-shadow: 5px 6px 0 var(--card-lift, var(--sun)); }
+.fm-card--flat { border-color: var(--ink-4); box-shadow: none; }
+/* A choice is pressable: it stands on ink, lifts under a pointer, and once chosen it stays pressed down, sun-lit. */
+.fm-card--selectable { box-shadow: var(--lift); transition: transform var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out), background-color var(--dur-1); }
+.fm-card--selectable:hover { transform: translate(-1px, -2px); box-shadow: var(--lift-hover); }
+.fm-card--selected, .fm-card--selected:hover { border-color: var(--ink); background: var(--sun-soft); transform: translate(var(--press-x), var(--press-y)); box-shadow: var(--lift-pressed); }
+.fm-badge { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.fm-badge--outline { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink-4); }
+.fm-input { border-color: var(--ink); }
+.fm-input:hover { border-color: var(--ink); }
+.fm-input:focus { border-color: var(--ink); box-shadow: 0 0 0 4px var(--sea-soft), 0 0 0 6px var(--sea); }
+.fm-steps__item + .fm-steps__item::before { background: var(--ink-4); }
+.fm-steps__dot { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink-4); }
+.fm-steps__item.is-done .fm-steps__dot { background: var(--sun-soft); box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.fm-steps__item.is-current .fm-steps__dot { background: var(--sun); box-shadow: inset 0 0 0 var(--stroke-w) var(--ink), var(--lift-sm); }
+@media (max-width: 720px) {
+  .fm-steps__dot { box-shadow: none; }
+  .fm-steps__item.is-done .fm-steps__dot { background: var(--sun); box-shadow: inset 0 0 0 1px var(--ink); }
+  .fm-steps__item.is-current .fm-steps__dot { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+}
+.fm-notice { border: var(--stroke); border-radius: var(--radius-3); }
+.fm-dialog { border: 3px solid var(--ink); box-shadow: 8px 10px 0 var(--sun); }
