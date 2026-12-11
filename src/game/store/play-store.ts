@@ -185,9 +185,10 @@ export function createPlayStore(config: GameConfig, opts: PlayStoreOptions) {
   };
 
   /** Record one album event: once in the domain, once in this browser, once to the account. */
-  const recordAlbum = (set: (partial: Partial<PlayStore>) => void, get: () => PlayStore, event: AdventureEvent): boolean => {
+  const recordAlbum = (set: (partial: Partial<PlayStore>) => void, get: () => PlayStore, event: AdventureEvent, earnedInRound = false): boolean => {
     const album = get().album;
-    if (!album || !book || get().replay && event.kind === "target-found") return false;
+    // A replayed find is not a new star, unless the earned journey never had that place complete.
+    if (!album || !book || get().replay && event.kind === "target-found" && !earnedInRound) return false;
     let result: ReturnType<typeof recordAdventureEvent>;
     try {
       result = recordAdventureEvent(album, config.gameId, book, event);
@@ -484,10 +485,18 @@ export function createPlayStore(config: GameConfig, opts: PlayStoreOptions) {
           const updated = { ...round, progress: recordFindAny(round.progress, scene, next, roundScenes) };
           set({ round: updated, roundSaved: !persist || saveRound(updated) });
         }
-        if (!get().replay) telemetry.track({ eventType: "target_found", sceneSlug: scene.slug, targetId: action.targetId, hintsUsed: mission.hintLevel });
-        if (scene.playMode === "find-any" && !get().replay) {
+        // A round never takes anything away from the earned journey, but a hiding place the child has never found
+        // is a real find wherever it happens. "Play again" from a finished place walks on into places the earned
+        // journey has not reached; their finds used to stay in the round only, so the passport kept them empty
+        // after the child had found every one (Guy, 2026-12-11, Bar's game).
+        const earned = scene.playMode === "find-any" && (!get().replay || !sceneIsComplete(get().progress, scene));
+        if (earned) telemetry.track({ eventType: "target_found", sceneSlug: scene.slug, targetId: action.targetId, hintsUsed: mission.hintLevel });
+        if (earned) {
           const before = get().progress;
-          const progress = recordFindAny(before, scene, next, config.scenes);
+          const saved = sceneProgress(before, scene.slug);
+          // The earned board keeps what it had and gains this round's finds.
+          const merged = get().replay ? { ...next, found: { ...Object.fromEntries(sceneFoundIds(before, scene).map(id => [id, saved.foundRecords?.[id] ?? { hintsUsed: 0, misses: 0, elapsedMs: 0 }])), ...next.found } } : next;
+          const progress = recordFindAny(before, scene, merged, config.scenes);
           if (persist) saveProgress(progress);
           if (!sceneCanAdvance(before, scene) && sceneCanAdvance(progress, scene)) telemetry.track({ eventType: "scene_unlocked", sceneSlug: scene.slug });
           if (!sceneIsComplete(before, scene) && sceneIsComplete(progress, scene)) telemetry.track({ eventType: "scene_completed", sceneSlug: scene.slug, hintsUsed: sceneSummary(next).hintsUsed });
@@ -495,7 +504,7 @@ export function createPlayStore(config: GameConfig, opts: PlayStoreOptions) {
           if (!before.completedAt && progress.completedAt) telemetry.track({ eventType: "game_completed" });
           set({ progress });
           // The album remembers the find with the variant that was on the board.
-          recordAlbum(set, get, { kind: "target-found", boardSlug: scene.slug, targetId: action.targetId, variant: next.plan.variants[action.targetId] ?? "A" });
+          recordAlbum(set, get, { kind: "target-found", boardSlug: scene.slug, targetId: action.targetId, variant: next.plan.variants[action.targetId] ?? "A" }, true);
         }
       }
       if (action.type === "REQUEST_HINT" && next.hintLevel !== mission.hintLevel) {

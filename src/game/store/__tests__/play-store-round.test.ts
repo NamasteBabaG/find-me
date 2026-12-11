@@ -30,19 +30,19 @@ function finish(store: ReturnType<typeof create>) {
 }
 
 describe("a new round preserves the original journey", () => {
-  it("starts before the original is complete, keeps its partial finds/cursor byte-for-byte, and resumes each independently after refresh", () => {
+  it("starts before the original is complete, keeps its own score, and a hiding place first found in the round is earned too", () => {
     const store = create(); store.getState().reveal(); store.getState().openScene("place-0");
     store.getState().dispatch({ type: "START", now: 1 }); hit(store, "hide-1");
-    const earned = store.getState().progress, saved = storage.get(key), album = storage.get(`findme:album:v1:${config.gameId}`);
     store.getState().startRound();
     expect(store.getState().mission!.found).toEqual({});
     store.getState().dispatch({ type: "START", now: 1 }); hit(store, "hide-2");
-    expect(store.getState().progress).toBe(earned);
-    expect(storage.get(key)).toBe(saved); expect(storage.get(`findme:album:v1:${config.gameId}`)).toBe(album);
+    // The earned journey keeps hide-1 and gains hide-2; nothing earned is ever taken away.
+    expect(sceneFoundIds(store.getState().progress, config.scenes[0]!).sort()).toEqual(["hide-1", "hide-2"]);
+    expect(store.getState().album!.finds.map(f => f.targetId).sort()).toEqual(["hide-1", "hide-2"]);
     const refreshed = create(); refreshed.getState().resumeRound();
     expect(Object.keys(refreshed.getState().mission!.found)).toEqual(["hide-2"]);
     refreshed.getState().pauseRound(); refreshed.getState().openScene("place-0");
-    expect(Object.keys(refreshed.getState().mission!.found)).toEqual(["hide-1"]);
+    expect(Object.keys(refreshed.getState().mission!.found).sort()).toEqual(["hide-1", "hide-2"]);
     const again = create(); expect(again.getState().round?.active).toBe(false);
     again.getState().resumeRound(); expect(Object.keys(again.getState().mission!.found)).toEqual(["hide-2"]);
   });
@@ -78,6 +78,24 @@ describe("a new round preserves the original journey", () => {
     expect(refreshed.getState().replay?.discoveryIds).toEqual(["cat"]);
   });
 
+  it("Play again from a finished place earns the places beyond it that the saved journey never reached (Bar's game, 2026-12-11)", () => {
+    const store = create(); store.getState().reveal();
+    store.getState().openScene("place-0"); finish(store);
+    expect(gameStars(store.getState().progress, config.scenes)).toEqual({ found: 3, total: 9 });
+    store.getState().replayScene("place-0");
+    expect(store.getState().round!.route).toEqual(["place-0", "place-1", "place-2"]);
+    finish(store);
+    // place-0 was already earned: replaying it changes nothing there.
+    expect(gameStars(store.getState().progress, config.scenes)).toEqual({ found: 3, total: 9 });
+    store.getState().openScene(store.getState().nextScene()!); finish(store);
+    store.getState().openScene(store.getState().nextScene()!); finish(store);
+    // Every place found in the round is now on the saved journey and in the passport.
+    expect(gameStars(store.getState().progress, config.scenes)).toEqual({ found: 9, total: 9 });
+    expect(store.getState().album!.finds).toHaveLength(9);
+    const refreshed = create(); refreshed.getState().pauseRound();
+    expect(gameStars(refreshed.getState().progress, config.scenes)).toEqual({ found: 9, total: 9 });
+    expect(refreshed.getState().gameDone()).toBe(true);
+  });
   it("rejects foreign or reordered saved routes without touching earned progress, and reports a storage failure", () => {
     const round = newRound(config)!;
     expect(parseRound(JSON.stringify({ ...round, gameId: "foreign" }), config)).toBeNull();
