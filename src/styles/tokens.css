@@ -41,11 +41,12 @@
   --measure: 60ch;
 
   /* Ground & ink */
-  /* The ground is a clean warm white, not cream (Guy, 2026-11-16: "less Claude, more professional").
-     The warmth stays a whisper so the paintings, not the page, carry the colour. */
-  --paper: #fbfaf7;
-  --paper-2: #f4f2ec;
-  --paper-3: #e9e6dd;
+  /* The ground is a warm cream-white (Guy, 2026-12-11: "the cream white is nice", after 2026-11-16 had pulled it
+     back to near-white). Still light enough that the paintings carry the colour; --ink-3 stays AA on paper-2
+     (4.57:1). */
+  --paper: #fdf9f2;
+  --paper-2: #f8f2e6;
+  --paper-3: #ece4d4;
   --white: #ffffff;
   /* Section bands (Guy, 2026-11-26: "not the whole site in one colour"): full-width grounds the landing alternates
      with white and paper. Light enough that --ink-3 still reads at AA on each (4.5:1 or more); the sun sections and
@@ -132,6 +133,17 @@
   /* The primary button's own depth: a lit top edge and a warm base, so the yellow reads as a pressable object. */
   --btn-sun-depth: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -2px 0 rgba(201, 122, 0, 0.22), 0 1px 2px rgba(201, 122, 0, 0.2);
   --btn-ink-depth: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(23, 22, 43, 0.3);
+  /* The sticker (Guy, 2026-12-11: "the 3D button with its stroke and its shadow is cute — go that way"): an ink
+     stroke and a hard offset shadow. An INK lift means "press me" and belongs to controls; a surface that is only
+     looked at (a card, a tile) takes its lift in a colour of the tint run instead, so it never reads as a key. */
+  --stroke-w: 2px;
+  --stroke: var(--stroke-w) solid var(--ink);
+  --lift-sm: 2px 3px 0 var(--ink);
+  --lift: 3px 4px 0 var(--ink);
+  --lift-hover: 4px 6px 0 var(--ink);
+  --lift-pressed: 0 0 0 var(--ink);
+  --press-x: 3px;
+  --press-y: 4px;
   --shadow-glow-gold: 0 0 24px rgba(255, 207, 51, 0.65);
   --shadow-sticker: 0 6px 16px rgba(23, 22, 43, 0.22);
   --sticker-outline: 0 0 0 4px var(--white);

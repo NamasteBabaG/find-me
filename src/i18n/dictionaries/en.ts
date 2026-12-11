@@ -171,7 +171,7 @@ export const en = {
     hero: {
       pill: "One photo · Ages 4–10 · No app needed",
       title: "Wait… that's me!",
-      lead: "A personal search game where children find themselves inside illustrated adventures. Upload a photo, get an illustrated character, and start exploring — one hiding spot at a time.",
+      lead: "Upload one photo of your child and they're drawn into giant adventure paintings. All that's left is to find themselves.",
       cta: "Create a personal game",
       demo: "Try the demo",
       found: "Found me!",
@@ -186,7 +186,7 @@ export const en = {
       title: "Your photo. Their adventure.",
       lead: "See how a character from your photo becomes part of the game.",
       photo: { label: "Choose a photo", text: "One photo with a clear view of the face." },
-      character: { label: "Meet the illustrated character", text: "The photo supplies the face and hair; your chosen age guides height and body proportions." },
+      character: { label: "Meet the illustrated character", text: "Face and hair from the photo, height from the age you choose." },
       world: { label: "Find them in the adventure", text: "The character joins the scenes, and the search begins." },
       placeholder: "Real photo · shoulders and up",
       photoAlt: "The original photo in this example",
@@ -194,7 +194,6 @@ export const en = {
       worldAlt: "The example character inside an adventure scene",
       previewUnavailable: "The example is temporarily unavailable. You can still try the live demo.",
       previewLoading: "Loading the example…",
-      points: ["A personal character made from your photo", "Placed inside the game’s illustrations", "A clear photo. A character to recognise."],
     },
     how: {
       title: "From one photo to a personal adventure",
@@ -210,18 +209,18 @@ export const en = {
       title: "More to discover",
       lead: "A personal character, pictures full of detail, and a search at your own pace.",
       tiles: {
-        three: { title: "Find themselves", text: "The personal character hides inside the picture. Found them? On to the next hiding spot." },
-        hints: { title: "A hand when you need it", text: "Ask for a hint, zoom in and keep exploring. There are no lives to lose." },
-        noFail: { title: "Play at your own pace", text: "Keep looking, with no penalties for a wrong tap." },
-        replay: { title: "Back for another round", text: "Open a completed place and choose Play again. Search the same hiding spots without changing your saved achievements." },
-        bag: { title: "Their adventure passport", text: "A picture, a stamp and the discoveries from every place — a keepsake that grows with each adventure." },
-        link: { title: "Play together, too", text: "Search around the same screen, or share the game link with family." },
+        three: { title: "Find themselves", text: "The character hides in the picture. Found them? On to the next spot." },
+        hints: { title: "A hand when you need it", text: "Ask for a hint or zoom in." },
+        noFail: { title: "Play at your own pace", text: "No penalties for a wrong tap." },
+        replay: { title: "Back for another round", text: "Play any place again; achievements stay saved." },
+        bag: { title: "Their adventure passport", text: "A stamp and discoveries from every place, a keepsake that grows with them." },
+        link: { title: "Send it to Grandma", text: "Share the game with family and see who found how many." },
       },
     },
     gift: {
       title: "A gift they can find themselves in",
-      lead: "Create a personal game for a birthday, a holiday, or time together. After payment, add a sender and greeting in the family area, then share the link when the game is ready.",
-      features: ["A digital gift that opens in a browser — no physical delivery.", "Anyone with the game link can open it. Keep account sign-in links to yourself.", "Manage your games in your family area."],
+      lead: "A personal game for a birthday, a holiday, or just because. After payment, add a greeting and send the link when the game is ready.",
+      features: ["A digital gift that opens in a browser, no delivery.", "Send the link, and whoever gets it can play.", "Manage everything in your family area."],
       occasions: [
         { title: "Birthday", text: "A game featuring the birthday child, with a message from you." },
         { title: "Time together", text: "Open the game, look closely at the picture, and search together." },
@@ -254,7 +253,7 @@ export const en = {
       /** One price per world (Guy, 2026-11-26): the first world and every world after it cost the same. */
       perWorld: "Each world",
       start: "Create the first adventure",
-      sameForMore: "Another world for the same child costs the same, whenever it's time for the next adventure. You add it from the family area.",
+      sameForMore: "Another world costs the same, whenever you like. Add it from the family area.",
       /** Shown while LAUNCH_PRICE_UNTIL is ahead, beside the struck list price. */
       launchBadge: "Launch price",
       launchNote: "Launch price until {date}. Afterwards {price} per world.",

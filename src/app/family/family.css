@@ -274,3 +274,33 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
   .adventure, .kid, .family-passport, .family-back, .family-manage, .family-add, .kid__go { transition: none; }
   .kid:hover, .family-passport:hover { transform: none; }
 }
+
+/* ═══ The family area in the sticker language (Guy, 2026-12-11: "the parents' area too — the whole product").
+   Whole cards that open something stand on ink and press down; panels that are only read stand on a tint. The
+   map and the passport keep their own drawing: they are the game's objects. ═══ */
+.adventure, .kid { border: var(--stroke); box-shadow: var(--lift); }
+.adventure:has(.adventure__play:hover), .kid:hover { transform: translate(-1px, -2px); box-shadow: var(--lift-hover); }
+.adventure:has(.adventure__play:active, .adventure__play[data-press-feedback="true"]), .kid:active { transform: translate(var(--press-x), var(--press-y)); box-shadow: var(--lift-pressed); filter: none; }
+.adventure { transition: transform var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out); }
+.adventure__map, .kid > :first-child:not(.kid__body) { border-block-end: var(--stroke); }
+@container (min-width: 720px) { .adventure__map { border-block-end: 0; border-inline-end: var(--stroke); } }
+.adventure__tools { border-block-start: 2px dashed var(--ink-4); }
+.adventure__tools .family-friends > .fm-btn { background: var(--white); box-shadow: var(--lift-sm); }
+.adventure__tools .family-friends > .fm-btn:hover { background: var(--sun-soft); box-shadow: var(--lift); }
+.adventure__tools .family-friends > .fm-btn:active { box-shadow: var(--lift-pressed); }
+.adventure__worlds li { background: var(--white); box-shadow: inset 0 0 0 var(--stroke-w) var(--ink-4); }
+.adventure__worlds li.is-current { background: var(--sun-soft); box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.tally { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.kid__go { border: var(--stroke); box-shadow: var(--lift-sm); }
+.kid:hover .kid__go { box-shadow: var(--lift); }
+.family-passport__open { border: var(--stroke); box-shadow: 3px 4px 0 var(--gold-edge); }
+.family-more { border: var(--stroke); box-shadow: 6px 8px 0 var(--lavender); }
+.family-more__icon { border: var(--stroke); border-radius: var(--radius-pill); }
+.family-more__price { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink-4); }
+.family-empty { border: var(--stroke); box-shadow: 8px 10px 0 var(--sun); }
+.family-draft { border: var(--stroke); box-shadow: 4px 5px 0 var(--aqua); }
+/* Room for another child: an open place on the shelf, drawn as a dashed outline waiting to be filled. */
+.family-add { background: transparent; box-shadow: none; border: 2px dashed var(--ink-3); }
+.family-add:hover { background: var(--sun-soft); border-color: var(--ink); }
+.family-add__plus { border-color: var(--ink); color: var(--ink); background: var(--white); }
+.family-back:hover, .family-manage:hover { background: var(--white); box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }

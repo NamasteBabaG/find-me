@@ -265,7 +265,8 @@
    white. `--band` is the section's own ground, for the details that must match it (a ticket's punch holes, the ring
    around a step's number). */
 .band { background: var(--band); }
-.band--white { --band: var(--white); }
+/* "White" sections sit on the cream (Guy, 2026-12-11: most sections were plain white). */
+.band--white { --band: var(--paper); }
 .band--sky { --band: var(--band-sky); }
 .band--lilac { --band: var(--band-lilac); }
 .band--mint { --band: var(--band-mint); }
@@ -359,7 +360,6 @@
 .places { display: grid; gap: var(--space-3); grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 880px; margin-inline: auto; width: 100%; }
 .world { position: relative; overflow: hidden; border-radius: var(--radius-4); background: var(--white); box-shadow: var(--hairline), var(--shadow-1); }
 .world__destination { position: relative; display: grid; place-items: center; padding: var(--space-2) var(--space-3) 0; background: linear-gradient(160deg, var(--white), var(--paper)); }
-.world__route { position: absolute; inset-block-start: var(--space-2); inset-inline-start: var(--space-3); font-family: var(--font-display); font-size: var(--fs-100); font-weight: 800; color: var(--ink-2); opacity: .65; letter-spacing: .06em; }
 .place-emblem { display: block; width: min(100%, 188px); height: auto; }
 .world__body { position: relative; margin-inline: var(--space-3); padding: var(--space-2) 0 var(--space-3); display: grid; place-items: center; border-top: 1px dashed var(--line); }
 .world__body::before, .world__body::after { content: ""; position: absolute; top: -7px; width: 14px; height: 14px; background: var(--band, var(--paper)); border-radius: 50%; }
@@ -373,7 +373,6 @@
   .world__body { margin-inline: var(--space-1); padding-block: var(--space-1); min-height: var(--touch-min); }
   .world__body::before { inset-inline-start: calc(-1 * var(--space-1) - 7px); }
   .world__body::after { inset-inline-end: calc(-1 * var(--space-1) - 7px); }
-  .world__route { inset-inline-start: var(--space-1); inset-block-start: var(--space-1); font-size: var(--fs-50); }
   /* Three across a phone: the longest name ("אנטארקטיקה") still fits one line. */
   .world__name { font-size: var(--fs-100); line-height: var(--lh-100); }
 }
@@ -980,8 +979,9 @@
 .type-sample { display: flex; flex-direction: column; gap: var(--space-2); }
 
 /* From photo to character (photo → sticker → hidden in the world) */
-.tf { background: var(--white); }
-.tf-flow { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-6); }
+.tf { --band: var(--paper-2); background: var(--band); }
+/* A strip, not a full-width spread (Guy, 2026-12-11: "it takes a lot of room, it can be smaller"). */
+.tf-flow { list-style: none; margin: 0 auto; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-6); max-width: 920px; }
 .tf-card { position: relative; display: flex; flex-direction: column; gap: var(--space-1); background: var(--paper); border-radius: var(--radius-4); padding: var(--space-3); box-shadow: var(--hairline); }
 /* The turn from one card to the next: a sun disc with the drawn arrow, never a text glyph. */
 .tf-card:not(:last-child)::after { content: ""; position: absolute; top: calc(40% - var(--space-2)); inset-inline-end: calc(-1 * (var(--space-3) + var(--space-2))); width: var(--space-5); height: var(--space-5); border-radius: var(--radius-pill); background: var(--sun) var(--icon-arrow-ink) center / 20px no-repeat; box-shadow: 0 0 0 4px var(--white), var(--shadow-1); z-index: 1; }
@@ -1012,9 +1012,6 @@
 @keyframes tf-bubble-bob { 0%, 100% { transform: translate(-50%, calc(-100% - var(--space-2))); } 50% { transform: translate(-50%, calc(-100% - var(--space-2) - var(--space-0-5))); } }
 .tf-card__label { font-family: var(--font-display); font-weight: 800; font-size: var(--fs-300); line-height: var(--lh-300); margin-top: var(--space-1); }
 .tf-card__text { color: var(--ink-2); }
-.tf-points { list-style: none; margin: var(--space-6) auto 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); max-width: 1100px; }
-.tf-points li { display: grid; grid-template-columns: var(--space-3) minmax(0, 1fr); gap: var(--space-1-5, 12px); align-items: start; font-weight: 600; text-align: start; }
-.tf-points li::before { content: ""; width: var(--space-3); height: var(--space-3); border-radius: var(--radius-pill); background: var(--leaf) var(--icon-check-on) center / 14px no-repeat; }
 .tf-cta { display: flex; justify-content: center; margin-top: var(--space-5); }
 /* Real example pair: the photo breathes, the character floats with a couple of sparkles, the found one glows and speaks */
 .tf-card__media--photo img { animation: tf-kenburns 14s var(--ease-in-out) infinite alternate; transform-origin: 50% 35%; }
@@ -1025,14 +1022,24 @@
 @keyframes tf-nudge-rtl { 0%, 100% { translate: 0 0; } 50% { translate: -4px 0; } }
 @media (max-width: 720px) {
   .tf { padding-block: var(--space-8); }
-  .tf-flow { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); max-width: 420px; margin-inline: auto; }
-  [dir] .tf-card:not(:last-child)::after { top: auto; bottom: calc(-1 * (var(--space-3) + var(--space-2))); inset-inline-end: calc(50% - var(--space-2-5, 20px)); transform: rotate(90deg); }
-  /* All three cards keep the same frame. A 4:3 mobile override used to move
-     the board independently of its patch and the speech-bubble anchor. */
-  .tf-card__media { aspect-ratio: 4 / 5; }
-  [dir] .tf-card:not(:last-child)::after { animation-name: tf-nudge-down; }
+  /* Phone (Guy, 2026-12-11): three full-width cards made one long scroll. The photo and the character sit side by
+     side, small, with the arrow between them; the find runs under both, its picture beside its words. All three
+     keep the 4:5 frame: a 4:3 mobile override once moved the board away from its patch and the bubble anchor. */
+  .tf-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5) var(--space-4); max-width: 420px; }
+  .tf-flow > .tf-card { padding: var(--space-1); border-radius: var(--radius-3); gap: var(--space-0-5); }
+  .tf-card__media { aspect-ratio: 4 / 5; border-radius: var(--radius-2); }
+  .tf-card__label { font-size: var(--fs-200); line-height: var(--lh-200); margin-top: var(--space-0-5); }
+  .tf-card__text { font-size: var(--fs-100); line-height: var(--lh-100); }
+  .tf-flow > .tf-card:last-child { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); grid-template-rows: 1fr auto auto 1fr; column-gap: var(--space-2); }
+  .tf-flow > .tf-card:last-child > .tf-card__media { grid-row: 1 / -1; }
+  .tf-flow > .tf-card:last-child > .tf-card__label { grid-column: 2; grid-row: 2; margin-top: 0; }
+  .tf-flow > .tf-card:last-child > .tf-card__text { grid-column: 2; grid-row: 3; }
+  .tf-world__bubble { font-size: var(--fs-100); line-height: var(--lh-100); padding-inline: var(--space-1); }
+  /* Photo to character: a small arrow in the gap between them, pointing the reading way. */
+  .tf-flow > .tf-card:first-child::after { width: var(--space-4); height: var(--space-4); background-size: 16px; inset-inline-end: calc(-1 * var(--space-4)); }
+  /* Character to the find: the arrow turns down, under the character. */
+  [dir] .tf-flow > .tf-card:nth-child(2)::after { width: var(--space-4); height: var(--space-4); background-size: 16px; top: auto; bottom: calc(-1 * (var(--space-5) / 2 + var(--space-2))); inset-inline-end: calc(50% - var(--space-2)); transform: rotate(90deg); animation-name: tf-nudge-down; }
   @keyframes tf-nudge-down { 0%, 100% { translate: 0 0; } 50% { translate: 0 4px; } }
-  .tf-points { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); margin-top: var(--space-5); }
 }
 
 /* ═══ Phone overrides (kept last on purpose: same specificity as the desktop rules above) ═══ */
@@ -1171,3 +1178,149 @@
 .psp__brand .fm-icon { margin-inline-end: var(--space-0-5); }
 /* The brand mark at the size of a page that hid: error, not-found, a link that no longer opens. */
 .fm-logo__mark--big { width: var(--space-12); height: var(--space-12); border-radius: var(--radius-4); margin-inline: auto; }
+
+
+/* ═══ Sticker pass (Guy, 2026-12-11) ═══
+   The landing keeps its structure; its surfaces now speak the button's language: an ink stroke and a hard offset
+   shadow. An ink lift means "press me". A surface that is only looked at takes its lift in a colour of the tint
+   run (sun, aqua, lavender, coral) so a card never reads as a key. Kept last on purpose, as one layer over the
+   rules above: it changes strokes, grounds and shadows, never layout. */
+
+/* Playful seams: each tinted band is scalloped where it meets the cream on either side. */
+.band--sky, .band--lilac, .band--mint { position: relative; }
+.band--sky::before, .band--lilac::before, .band--mint::before,
+.band--sky::after, .band--lilac::after, .band--mint::after {
+  content: ""; position: absolute; inset-inline: 0; z-index: 1; height: var(--space-2); background: var(--band); pointer-events: none;
+}
+.band--sky::before, .band--lilac::before, .band--mint::before {
+  bottom: calc(100% - 1px);
+  -webkit-mask: radial-gradient(circle at 50% 100%, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
+  mask: radial-gradient(circle at 50% 100%, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
+}
+.band--sky::after, .band--lilac::after, .band--mint::after {
+  top: calc(100% - 1px);
+  -webkit-mask: radial-gradient(circle at 50% 0, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
+  mask: radial-gradient(circle at 50% 0, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
+}
+
+/* Hero: the devices stand on a sun slab, the facts are little stickers, the world names are stickers too. */
+.hero4__frame { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 14px 16px 0 0 var(--sun), 14px 16px 0 var(--stroke-w) var(--ink), var(--lit-bloom); }
+.hero4__card { border: 3px solid var(--ink); box-shadow: 10px 12px 0 0 var(--sun), 10px 12px 0 3px var(--ink); }
+.hero4__pill { gap: var(--space-1); color: var(--ink); }
+.hero4__fact { min-height: var(--space-4); padding-inline: var(--space-1) var(--space-2); border: var(--stroke); border-radius: var(--radius-pill); background: var(--white); }
+.hero4__fact .fm-icon { color: var(--leaf-deep); }
+.marquee .chip { background: var(--white); border: var(--stroke); box-shadow: none; color: var(--ink); }
+
+/* Photo to world: three sticker cards, each standing on its own tint; the turn between them is a sun sticker. */
+.tf-flow > .tf-card { background: var(--white); border: var(--stroke); box-shadow: 6px 8px 0 var(--tint, var(--sun)); }
+.tf-flow > .tf-card:nth-child(1) { --tint: var(--sun); }
+.tf-flow > .tf-card:nth-child(2) { --tint: var(--aqua); }
+.tf-flow > .tf-card:nth-child(3) { --tint: var(--lavender); }
+.tf-card__media { border: var(--stroke); }
+.tf-flow > .tf-card:not(:last-child)::after { border: var(--stroke); box-shadow: 0 0 0 4px var(--band, var(--paper)); }
+
+/* How it works: the stop numbers are sun stickers. */
+.step__num { border: var(--stroke); box-shadow: 0 0 0 3px var(--band, var(--paper)); }
+
+/* What's inside: six tiles, each on its tint, the icon chip outlined in ink. */
+.features { column-gap: var(--space-4); row-gap: var(--space-4); }
+.features > .feature { padding: var(--space-3); border: var(--stroke); border-radius: var(--radius-3); background: var(--white); box-shadow: 5px 6px 0 var(--tint, var(--sun)); }
+.features > .feature:nth-child(4n + 1) { --tint: var(--sun); }
+.features > .feature:nth-child(4n + 2) { --tint: var(--aqua); }
+.features > .feature:nth-child(4n + 3) { --tint: var(--lavender); }
+.features > .feature:nth-child(4n + 4) { --tint: var(--coral); }
+.features .feature__icon { border: var(--stroke); box-shadow: none; color: var(--ink); }
+.features .tint--sun { background: var(--sun-soft); }
+.features .tint--aqua { background: var(--aqua-soft); }
+.features .tint--lavender { background: var(--lavender-soft); }
+.features .tint--coral { background: var(--coral-soft); }
+
+/* Icon chips everywhere else follow the same run: a tint, an ink stroke, the icon in ink. */
+.occasion__icon, .trust__icon { border: var(--stroke); box-shadow: none; color: var(--ink); }
+.occasions > :nth-child(4n + 1) .occasion__icon, .trust > :nth-child(4n + 1) .trust__icon { background: var(--sun-soft); }
+.occasions > :nth-child(4n + 2) .occasion__icon, .trust > :nth-child(4n + 2) .trust__icon { background: var(--aqua-soft); }
+.occasions > :nth-child(4n + 3) .occasion__icon, .trust > :nth-child(4n + 3) .trust__icon { background: var(--lavender-soft); }
+.occasions > :nth-child(4n + 4) .occasion__icon, .trust > :nth-child(4n + 4) .trust__icon { background: var(--coral-soft); }
+
+/* Gift: the parcel and its tag are stickers on the lilac. */
+.gift-box { border: 3px solid var(--ink); box-shadow: 10px 12px 0 var(--lavender-deep); }
+.gift-tag { border: var(--stroke); box-shadow: 5px 6px 0 var(--sun); }
+.gift-features li::before { box-shadow: 0 0 0 var(--stroke-w) var(--ink); }
+
+/* Worlds: the place tickets are outlined, standing on the world's own sky. The arrows are buttons. */
+.places > .world { border: var(--stroke); border-radius: var(--radius-3); box-shadow: 4px 5px 0 var(--wc-sky, var(--sea)); }
+.world__body { border-top-color: var(--ink-4); }
+.wc__arrow { border: var(--stroke); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5), var(--lift); transition: transform var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out); }
+.wc__arrow:hover { transform: translate(-1px, -2px); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5), var(--lift-hover); }
+.wc__arrow:active { transform: translate(var(--press-x), var(--press-y)); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.3), var(--lift-pressed); transition-duration: 60ms; }
+.wc__dot.is-on::before { box-shadow: 0 0 0 var(--stroke-w) var(--ink); }
+
+/* Pricing: the dark card stands on a sun slab; on the dark face a button's step is drawn in white. */
+.offer { border: var(--stroke); box-shadow: 10px 12px 0 var(--sun); }
+.offer__first { --lift: 3px 4px 0 var(--white); --lift-hover: 4px 6px 0 var(--white); --lift-pressed: 0 0 0 var(--white); }
+
+/* FAQ: the open/close disc is a sticker. */
+.faq summary::after { background-color: var(--white); box-shadow: 0 0 0 var(--stroke-w) var(--ink); }
+
+/* The close: the sun sheet outlined in ink on a coral slab; the peeking eyes are a sticker. */
+.final__sheet { border: 3px solid var(--ink); box-shadow: 10px 12px 0 var(--coral); }
+.final__peek { border: 3px solid var(--ink); box-shadow: none; }
+
+/* The demo frame is played on: it gets the ink step, on wide screens (a phone runs it edge to edge). */
+@media (min-width: 721px) {
+  .demo__frame { box-shadow: 0 0 0 6px var(--white), 0 0 0 9px var(--ink), 12px 14px 0 9px var(--ink), 0 0 72px rgba(255, 255, 255, 0.72); }
+}
+/* Hero confetti: the game's gold stars stuck round the stage, each with the sticker's hard ink shadow. Wide screens only. */
+.hero4__confetti { position: absolute; inset: 0; pointer-events: none; }
+.hero4__confetto { position: absolute; width: calc(var(--space-5) * var(--s, 1)); height: calc(var(--space-5) * var(--s, 1)); filter: drop-shadow(2px 3px 0 var(--ink)); animation: hero4-twinkle 4s var(--ease-in-out) infinite; }
+@keyframes hero4-twinkle { 0%, 100% { transform: rotate(-10deg); } 50% { transform: translateY(calc(var(--space-0-5) * -1)) rotate(10deg) scale(1.08); } }
+@media (max-width: 720px) { .hero4__confetti { display: none; } }
+@media (prefers-reduced-motion: reduce) { .hero4__confetto { animation: none; } }
+/* ═══ Wizard in the sticker language (Guy, 2026-12-11: "the wizard works the same way, in the same language").
+   Choices stand on ink and stay pressed down once chosen; read-only panels stand on a tint; chips take the stroke. ═══ */
+.pick { border: var(--stroke); box-shadow: var(--lift); transition: transform var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out), background-color var(--dur-1); }
+.pick:hover { transform: translate(-1px, -2px); box-shadow: var(--lift-hover); }
+.pick:active { transform: translate(var(--press-x), var(--press-y)); box-shadow: var(--lift-pressed); }
+.pick--in, .pick--in:hover { border-color: var(--ink); background: var(--sun-soft); transform: translate(var(--press-x), var(--press-y)); box-shadow: var(--lift-pressed); }
+.pick__check { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink-4); }
+.pick--in .pick__check { background: var(--sun); color: var(--ink); box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.level-card__check { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.level-card.fm-card--selected .level-card__check { background: var(--sun); box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.level-card.fm-card--selected .level-card__check::after { background: var(--ink); }
+/* The photo slot: a dashed ink circle on a sun slab, the same sticker it will become. */
+.dropzone__slot { border-color: var(--ink); box-shadow: 0 0 0 6px var(--white), 0 0 0 8px var(--ink), 6px 8px 0 8px var(--sun); }
+.dropzone__slot .fm-icon { border: var(--stroke); }
+.dropzone:hover .dropzone__slot, .dropzone--over .dropzone__slot { border-color: var(--ink); }
+.cropper { box-shadow: 0 0 0 6px var(--white), 0 0 0 8px var(--ink), 6px 8px 0 8px var(--sun); }
+.cropper__pill { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.cropper__found { box-shadow: 0 0 0 4px var(--white), 0 0 0 6px var(--ink); }
+.cropper__tool--on { background: var(--sun-soft); transform: translate(var(--press-x), var(--press-y)); box-shadow: var(--lift-pressed); }
+.cropper__zoom::-webkit-slider-thumb { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink), var(--lift-sm); }
+.cropper__zoom::-moz-range-thumb { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink), var(--lift-sm); }
+.cropper__status--ask { border: var(--stroke); }
+/* Consent: an outlined row; ticked, it turns sun-lit. */
+.uploader__consent { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); border-radius: var(--radius-3); }
+.uploader__consent:hover { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); background: var(--paper); }
+.uploader__consent:has(:checked) { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); background: var(--sun-soft); }
+.uploader__tick { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.uploader__consent:has(:checked) .uploader__tick { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+/* Summary: the order card stands on sun, the payment card on aqua; its chips are outlined. */
+.summary > :first-child, .summary > .summary__card:first-child { --card-lift: var(--sun); }
+.summary > :last-child { --card-lift: var(--aqua); }
+.summary__edit { background: var(--white); box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.summary__edit:hover { background: var(--sun-soft); }
+.summary__world { background: var(--paper); box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.summary__included .fm-icon { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); color: var(--ink); }
+.summary__total { border-top: var(--stroke); border-top-style: dashed; }
+.create__assure-item { background: var(--white); border: var(--stroke); box-shadow: 4px 5px 0 var(--tint, var(--sun)); }
+.create__assure-item:nth-child(3n+2) { --tint: var(--aqua); }
+.create__assure-item:nth-child(3n+3) { --tint: var(--lavender); }
+.create__assure-icon { border: var(--stroke); border-radius: var(--radius-pill); }
+/* After payment: the mock payment, the wait and the progress all stand on the same slab. */
+.psp__card, .pw__stage { border: var(--stroke); box-shadow: 8px 10px 0 var(--sun); }
+.cp__step { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink-4); }
+.cp__step--active { background: var(--sun-soft); box-shadow: inset 0 0 0 var(--stroke-w) var(--ink), var(--lift-sm); }
+.cp__bar { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }/* On a short laptop window the step's button bar is a cream band; on the sky ground its square ends showed. Its sides fade too. */
+@media (min-width: 721px) and (max-height: 900px) {
+  .create__actions--bar { -webkit-mask-image: linear-gradient(to right, transparent, #000 20%, #000 80%, transparent); mask-image: linear-gradient(to right, transparent, #000 20%, #000 80%, transparent); }
+}

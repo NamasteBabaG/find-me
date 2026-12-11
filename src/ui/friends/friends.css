@@ -83,3 +83,11 @@
 }
 @media (max-width: 600px) { .friend-lobby__card { padding: var(--space-3); } .friend-person { padding: var(--space-2); } .friend-dialog__body { padding-inline: var(--space-2); } .friend-reaction__choices { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .friend-dialog[open] { animation: none; } .friend-names__choice, .family-friends__details > summary::after { transition: none; } .friend-names__choice:active, .friend-reaction__choices button:active { transform: none; } }
+
+/* Sticker language (Guy, 2026-12-11): the share dialog stands on a sun slab, its fields and close button are outlined. */
+.friend-dialog { border: 3px solid var(--ink); box-shadow: 8px 10px 0 var(--sun); }
+.friend-dialog__close { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink), var(--lift-sm); }
+.friend-dialog__close:active { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.family-friends__world select, .family-friends__link input { border: var(--stroke); }
+.family-friends__details > summary::after { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
+.family-friends__adult { border: var(--stroke); }
