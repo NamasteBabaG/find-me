@@ -182,8 +182,6 @@ export function Pricing({ t, locale, allowedTiers, currency, prices }: SectionPr
   const p = t.home.pricing;
   const money = (amount: number) => formatMoney(amount, currency, locale);
   const bundles = PACKAGE_ORDER.filter(tier => tier !== "ONE_WORLD" && allowedTiers.includes(tier));
-  // The last day of the launch price, in Israel: an end at midnight belongs to the day before it.
-  const until = prices.launchUntilMs === null ? "" : new Intl.DateTimeFormat(locale === "he" ? "he-IL" : "en-GB", { day: "numeric", month: "long", timeZone: "Asia/Jerusalem" }).format(prices.launchUntilMs - 1);
   return (
     <section id="pricing" className="pricing-sec">
       <div className="fm-container">
@@ -200,7 +198,7 @@ export function Pricing({ t, locale, allowedTiers, currency, prices }: SectionPr
                 <span className="offer__price">{money(prices.table[currency].first)}</span>
               </span>
             </div>
-            {prices.launch ? <p className="offer__launch">{tf(p.launchNote, { date: until, price: money(WORLD_PRICES[currency].first) })}</p> : null}
+            {prices.launch ? <p className="offer__launch">{tf(p.launchNote, { price: money(WORLD_PRICES[currency].first) })}</p> : null}
             <ul className="offer__feats">
               <li>{tf(p.feats.boards, { boards: boardsFor("ONE_WORLD") })}</li>
               <li>{p.passport}</li>

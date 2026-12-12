@@ -256,7 +256,7 @@ export const en = {
       sameForMore: "Another world costs the same, whenever you like. Add it from the family area.",
       /** Shown while LAUNCH_PRICE_UNTIL is ahead, beside the struck list price. */
       launchBadge: "Launch price",
-      launchNote: "Launch price until {date}. Afterwards {price} per world.",
+      launchNote: "A special price for the launch period. Afterwards {price} per world.",
       /** Only when buying several worlds together is allowed; it costs the same as adding them one by one. */
       bundle: "{count} worlds together: {price}",
       note: "One-time payment for the worlds you choose. Billed in ₪ in Israel and in USD elsewhere. The price shown is the final price.",

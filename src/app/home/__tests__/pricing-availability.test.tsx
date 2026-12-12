@@ -33,13 +33,16 @@ describe("homepage pricing", () => {
     expect(links[0]!.textContent).toBe(t.home.pricing.start);
   });
 
-  it.each(["en", "he"] as const)("shows the launch price in %s with the list price struck beside it, until its date", locale => {
+  // Guy, 2026-12-12: the launch period may run one month or two, so the page promises no end date.
+  it.each(["en", "he"] as const)("shows the launch price in %s with the list price struck beside it, without an end date", locale => {
     const t = locale === "he" ? he : en;
     const view = render(<Pricing t={t} locale={locale} currency="ILS" allowedTiers={["ONE_WORLD"]} prices={launch} />);
     expect(view.container.querySelector(".offer__price")!.textContent).toBe(formatMoney(LAUNCH_WORLD_PRICES.ILS.first, "ILS", locale));
     expect(view.container.querySelector(".price-launch s")!.textContent).toBe(formatMoney(WORLD_PRICES.ILS.first, "ILS", locale));
     expect(view.getByText(t.home.pricing.launchBadge)).toBeTruthy();
-    expect(view.container.querySelector(".offer__launch")!.textContent).toContain(locale === "he" ? "31 בדצמבר" : "31 December");
+    const note = view.container.querySelector(".offer__launch")!.textContent;
+    expect(note).toBe(tf(t.home.pricing.launchNote, { price: formatMoney(WORLD_PRICES.ILS.first, "ILS", locale) }));
+    expect(note).not.toContain(locale === "he" ? "בדצמבר" : "December");
   });
 
   it("adds a bundle link only when the purchase policy explicitly allows its tier", () => {
