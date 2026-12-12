@@ -250,8 +250,11 @@ describe("named-buyer PayPlus production qualification", () => {
     expect(deployment).toHaveLength(1);
     expect(deployment[0]!.args.slice(0, 5)).toEqual(["deploy", "--prod", "--skip-domain", "--yes", "--no-wait"]);
     for (const [key, value] of Object.entries({ ...qualificationEnvironment, APP_COMMIT: commit })) {
-      for (const flag of ["--env", "--build-env"]) expect(deployment[0]!.args.some((arg, index) => arg === flag && deployment[0]!.args[index + 1] === `${key}=${value}`)).toBe(true);
+      // An empty profile value means "absent": sending KEY= makes env() refuse the whole deployment.
+      const sent = value !== "";
+      for (const flag of ["--env", "--build-env"]) expect(deployment[0]!.args.some((arg, index) => arg === flag && deployment[0]!.args[index + 1] === `${key}=${value}`)).toBe(sent);
     }
+    expect(deployment[0]!.args.some(arg => arg.startsWith("KINGDOM_QA_FOUR_DOLLAR_GAME_ID="))).toBe(false);
     expect(JSON.stringify(deployment)).not.toMatch(/(?:PURCHASE_TESTER_EMAILS|PAYPLUS_SECRET_KEY|PAYPLUS_PAYMENT_PAGE_UID|ADMIN_EMAILS)=/);
     expect(result.printed).toEqual([expect.objectContaining({ profile, purchasing: "testers", generation: "on" })]);
   });
