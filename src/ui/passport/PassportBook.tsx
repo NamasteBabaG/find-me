@@ -11,7 +11,7 @@ import { useHomeQaRecovery } from "@/ui/qa/HomeQaRecovery";
 import { passportImageReady, warmPassportBook } from "./image-preload";
 import "./passport.css";
 
-function Picture({ src, label, onFailure, onRecovery }: { src: string; label: string; onFailure: () => void; onRecovery: () => void }) {
+function Picture({ src, label, lazy, onFailure, onRecovery }: { src: string; label: string; lazy: boolean; onFailure: () => void; onRecovery: () => void }) {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState(() => passportImageReady(src));
@@ -37,7 +37,7 @@ function Picture({ src, label, onFailure, onRecovery }: { src: string; label: st
       onRecovery();
       if (img.decode) void img.decode().catch(() => {}).then(() => { if (img.isConnected) setReady(true); });
       else setReady(true);
-    }} loading="eager" decoding="async" />
+    }} loading={lazy ? "lazy" : "eager"} decoding="async" />
   </span>;
 }
 
@@ -60,7 +60,9 @@ export function PassportBook({ book, mode = "owner", onPhotoSelect, onPlay, rend
   const animationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const coverButton = useRef<HTMLButtonElement>(null), zoomDialog = useRef<HTMLDialogElement>(null), heading = useRef<HTMLHeadingElement>(null);
   const gesture = useRef<{ x: number; y: number; at: number; pointer: number; captured: boolean } | null>(null), suppressClick = useRef(false);
-  const image = (src: string, label: string) => renderImage ? renderImage(src, label) : <Picture key={`${imageEpoch}:${src}`} src={src} label={label} onFailure={() => setFailedImages(urls => urls.includes(src) ? urls : [...urls, src])} onRecovery={() => setFailedImages(urls => urls.includes(src) ? urls.filter(url => url !== src) : urls)} />;
+  // The home page's sample book sits far below the hero: its pictures wait for the reader to come near (an eager
+  // <img> in the server shell is preloaded in the head and raced the hero's picture). A real passport stays eager.
+  const image = (src: string, label: string) => renderImage ? renderImage(src, label) : <Picture key={`${imageEpoch}:${src}`} src={src} label={label} lazy={mode === "demo"} onFailure={() => setFailedImages(urls => urls.includes(src) ? urls : [...urls, src])} onRecovery={() => setFailedImages(urls => urls.includes(src) ? urls.filter(url => url !== src) : urls)} />;
   const world = book.worlds.find(w => w.id === worldId) ?? book.worlds[0];
   const page = world?.pages.find(p => p.id === pageId) ?? world?.pages[0];
   const index = page ? world!.pages.indexOf(page) : 0;

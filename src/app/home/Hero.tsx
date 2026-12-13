@@ -3,6 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { preload } from "react-dom";
 import { useI18n } from "@/i18n/client";
 import { GoldStar } from "@/game/components/GoldStar";
 import { Icon } from "@/ui/Icon";
@@ -41,6 +42,8 @@ import found from "../../../content/home/hero-found.json";
  * child.
  */
 
+/** How long after `load` the hero's loops start (they stand still, fully drawn, until then). */
+export const MOTION_AFTER_LOAD_MS = 600;
 /** The tray follows the actual demo, not a separate marketing claim. */
 const SLOTS = found.targetCount;
 /** The two devices are drawn at this size and scaled as one to the column (--k). */
@@ -66,6 +69,9 @@ export function coverPoint(p: { x: number; y: number }, image: number, box: numb
   const h = box / image;
   return { x: p.x, y: p.y * h - (h - 1) / 2 };
 }
+/** Where the frameless card replaces the devices (site.css switches at the same width). */
+const PHONE_MEDIA = "(max-width: 720px)";
+const WIDE_MEDIA = "(min-width: 721px)";
 /** A 1x1 transparent gif: the phone crop is only fetched where the phone is shown (>720px). */
 const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 const SPARKS: Array<[number, number, string]> = [[-72, -56, "0s"], [80, -72, "0.1s"], [-88, 32, "0.05s"], [96, 24, "0.15s"], [0, -104, "0.08s"]];
@@ -78,6 +84,11 @@ interface Child {
   avatarUrl: string;
 }
 
+/** The demo child's face at HUD size (built with the crops); any other child keeps its own picture. */
+export function faceOf(child: Child) {
+  return child.avatarUrl === found.face ? found.faceThumb.src : child.avatarUrl;
+}
+
 /** One game screen: the board with the child in it, the search HUD, and the find. */
 function Screen({ kind, child }: { kind: Kind; child: Child }) {
   const { t, tf, locale } = useI18n();
@@ -88,7 +99,7 @@ function Screen({ kind, child }: { kind: Kind; child: Child }) {
     <div className={`hero4__screen hero4__screen--${kind}`} data-screen={kind}>
       {kind === "phone" ? (
         <picture>
-          <source media="(min-width: 721px)" srcSet={crop.src} />
+          <source media={WIDE_MEDIA} srcSet={crop.src} />
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="hero4__art" src={BLANK} alt="" draggable={false} fetchPriority="high" />
         </picture>
@@ -111,7 +122,7 @@ function Screen({ kind, child }: { kind: Kind; child: Child }) {
         {/* One compact search row: the whole face, name and stars, then hint. */}
         <div className="hero4__hud" dir={locale === "he" ? "rtl" : "ltr"}>
           <div className="hero4__hud-top">
-            <Image src={child.avatarUrl} alt="" width={56} height={56} unoptimized className="hero4__face" draggable={false} />
+            <Image src={faceOf(child)} alt="" width={56} height={56} unoptimized className="hero4__face" draggable={false} />
             <div className="hero4__hud-col">
               <span className="hero4__mission">{tf(t.game.scene.findChild, { name: child.name })}</span>
               <span className="hero4__tray">
@@ -135,7 +146,7 @@ function Screen({ kind, child }: { kind: Kind; child: Child }) {
       <div className="hero4__fx" style={{ left: `${(head.x * 100).toFixed(2)}%`, top: `${(head.y * 100).toFixed(2)}%` }} data-fx>
         <span className="hero4__ring" />
         {SPARKS.map(([sx, sy, delay], i) => (
-          <span key={i} className="hero4__spark" style={{ "--sx": `calc(${sx}px * var(--ui))`, "--sy": `calc(${sy}px * var(--ui))`, animationDelay: delay } as CSSProperties}>
+          <span key={i} className="hero4__spark" style={{ "--sx": `calc(${sx}px * var(--ui))`, "--sy": `calc(${sy}px * var(--ui))`, animationDelay: `calc(var(--hero-lead) + ${delay})` } as CSSProperties}>
             <GoldStar />
           </span>
         ))}
@@ -158,6 +169,10 @@ export function Hero({ child, children }: { child: Child; children?: ReactNode }
   const h = t.home.hero;
   const rootRef = useRef<HTMLElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  // The first picture is announced in the document's head, ahead of the styles and scripts, and only the one this
+  // screen shows: the card on a phone, the phone's crop on wider screens (the tablet's turn comes 8 s later).
+  preload(found.crops.card.src, { as: "image", fetchPriority: "high", media: PHONE_MEDIA });
+  preload(found.crops.phone.src, { as: "image", fetchPriority: "high", media: WIDE_MEDIA });
 
   useEffect(() => {
     const root = rootRef.current;
@@ -214,6 +229,23 @@ export function Hero({ child, children }: { child: Child; children?: ReactNode }
       ro?.disconnect();
     };
   }, [locale, child.name]);
+
+  // The loops wait for the page: they start a moment after `load`, once the first picture is painted, never
+  // during it (on a slow phone they competed with the paint and kept every frame changing).
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const start = () => {
+      timer = setTimeout(() => root.setAttribute("data-motion", ""), MOTION_AFTER_LOAD_MS);
+    };
+    if (document.readyState === "complete") start();
+    else window.addEventListener("load", start, { once: true });
+    return () => {
+      window.removeEventListener("load", start);
+      clearTimeout(timer);
+    };
+  }, []);
 
   // The title's last mark is the one that moves: "?" in one language, "!" in the other.
   const mark = h.title.slice(-1);

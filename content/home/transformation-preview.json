@@ -10,6 +10,23 @@
     "width": 1016,
     "height": 1270
   },
+  "portrait": {
+    "src": "/home/transform-portrait-a0ce3b04c1955992be8888124df7c88ab32a4a6280caae52c6d78107a201ccec.webp",
+    "sha256": "a0ce3b04c1955992be8888124df7c88ab32a4a6280caae52c6d78107a201ccec",
+    "bytes": 46408,
+    "width": 512,
+    "height": 512,
+    "crop": {
+      "left": 0,
+      "top": 0,
+      "width": 512,
+      "height": 512
+    },
+    "source": {
+      "identitySheet": "/demo/beach-v1/160123ffedfdaa4ab8b3acb3651898a2b1f85ad0afff9af5a9e7d472ea6be8bf.webp",
+      "identitySheetSha256": "160123ffedfdaa4ab8b3acb3651898a2b1f85ad0afff9af5a9e7d472ea6be8bf"
+    }
+  },
   "bubble": {
     "x": 0.4881889763779528,
     "y": 0.4393700787401575

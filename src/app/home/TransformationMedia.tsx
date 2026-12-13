@@ -5,20 +5,22 @@ import { useEffect, useRef, useState } from "react";
 import { useHomeQaRecovery } from "@/ui/qa/HomeQaRecovery";
 
 /**
- * Crop the portrait quadrant in the UI; the identity sheet is unchanged.
+ * The identity sheet's portrait quadrant, prepared offline
+ * (`scripts/prepare-transformation-preview.ts`): the same pixels the card used to
+ * crop out of the whole 1 MB sheet, at a twentieth of the weight.
  *
  * No caption plate: the card already says "an illustrated character" under it,
  * and a picture of a drawn child labelled "the illustrated character" tells the
  * reader what they can see (Guy).
  */
-export function TransformationPortrait({ src, alt, unavailable }: { src: string; alt: string; unavailable: string }) {
+export function TransformationPortrait({ src, size, alt, unavailable }: { src: string; size: number; alt: string; unavailable: string }) {
   const [failed, setFailed] = useState(false);
   useHomeQaRecovery(true, failed, () => setFailed(false));
   return (
     <div className="tf-card__media tf-card__media--portrait">
       {failed ? <p className="tf-media__status">{unavailable}</p> : (
         <div className="tf-portrait">
-          <Image src={src} alt={alt} width={1024} height={1024} sizes="(max-width: 720px) 200vw, 70vw" onError={() => setFailed(true)} />
+          <Image src={src} alt={alt} width={size} height={size} sizes="(max-width: 720px) 100vw, 35vw" onError={() => setFailed(true)} />
         </div>
       )}
     </div>

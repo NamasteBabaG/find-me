@@ -49,6 +49,18 @@ describe("hero board crops", () => {
       expect(crop.child.y).toBeCloseTo((geometry.center.y * scene.art.height - box.top) / box.height, 4);
     }
   });
+  it("ship the HUD face as a small copy of the live demo's own face, byte for byte", async () => {
+    const thumb = found.faceThumb;
+    const expected = await sharp(readFileSync(`public${demo.child.avatarUrl}`)).resize({ width: 168, height: 168, fit: "inside" }).webp({ quality: 82, alphaQuality: 90, effort: 6 }).toBuffer();
+    const actual = readFileSync(`public${thumb.assetPath}`);
+    expect(actual.equals(expected)).toBe(true);
+    expect(sha(actual)).toBe(thumb.assetSha256);
+    expect(actual.length).toBe(thumb.bytes);
+    expect(thumb.src).toBe(`${thumb.assetPath}?v=${thumb.assetSha256.slice(0, 16)}`);
+    // Big enough for a 3x screen at the HUD's ~48 CSS px, a few KB instead of the 512px master.
+    expect(thumb.width).toBeGreaterThanOrEqual(144);
+    expect(thumb.bytes).toBeLessThan(20_000);
+  });
   it("match the shipped files byte for byte, with a cache-busting URL and the child inside every crop", () => {
     for (const crop of Object.values(found.crops)) {
       const actual = readFileSync(`public${crop.assetPath}`);

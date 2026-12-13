@@ -54,6 +54,19 @@ describe("the photo-to-game proof", () => {
     }
     expect(samples).toBeGreaterThan(1000);
   });
+  it("ships the character card as the identity sheet's own portrait quadrant, byte for byte", async () => {
+    const sheet = readFileSync(`public${example.identitySheet}`);
+    const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+    expect(prepared.portrait.source).toEqual({ identitySheet: example.identitySheet, identitySheetSha256: sha(sheet) });
+    const { width, height } = await sharp(sheet).metadata();
+    expect(prepared.portrait.crop).toEqual({ left: 0, top: 0, width: width! / 2, height: height! / 2 });
+    const expected = await sharp(sheet).extract(prepared.portrait.crop).webp({ quality: 86, effort: 6 }).toBuffer();
+    const shipped = readFileSync(`public${prepared.portrait.src}`);
+    expect(shipped.equals(expected)).toBe(true);
+    expect(prepared.portrait.src).toBe(`/home/transform-portrait-${sha(shipped)}.webp`);
+    expect(shipped.length).toBe(prepared.portrait.bytes);
+    expect(shipped.length).toBeLessThan(sheet.length / 10);
+  });
   it("renders the prepared complete demo composition, and waits for it before showing the bubble", async () => {
     const view = render(await Transformation());
     const picture = view.container.querySelector(".tf-world__prepared")!;
@@ -61,7 +74,7 @@ describe("the photo-to-game proof", () => {
     expect(picture.getAttribute("src")).toBe(prepared.src);
     expect(picture.getAttribute("loading")).toBe("lazy");
     expect(view.container.querySelector(`img[src="${buildDemoConfig("en").scenes[0]!.art.base}"]`)).toBeNull();
-    expect(view.container.querySelector(".tf-portrait img")?.getAttribute("src")).toBe(example.identitySheet);
+    expect(view.container.querySelector(".tf-portrait img")?.getAttribute("src")).toBe(prepared.portrait.src);
     expect(view.container.textContent).not.toContain("כובע");
     expect(view.container.querySelector(".tf-world__bubble")).toBeNull();
     fireEvent.load(picture);

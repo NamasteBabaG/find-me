@@ -7,6 +7,7 @@ import sharp from "sharp";
 import { buildDemoConfig } from "../src/services/demo";
 import { scenePreview } from "../src/game/engine/scene-preview";
 import { targetGeometry } from "../src/game/engine/target-geometry";
+import { transformationExample } from "../content/demo/transformation";
 
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 async function main() {
@@ -23,14 +24,24 @@ async function main() {
   const composed = await sharp(board).composite([{ input: layer, left: rect.left, top: rect.top }]).png().toBuffer();
   const bytes = await sharp(composed).extract(crop).resize(720, 900).webp({ quality: 80, effort: 6 }).toBuffer();
   const sha256 = hash(bytes), src = `/home/transform-found-${sha256}.webp`;
-  const manifest = { src, sha256, bytes: bytes.length, width: 720, height: 900, crop,
+  // The character card shows the identity sheet's top-left quadrant (the portrait pose). Ship that quadrant alone:
+  // the same pixels at the same resolution, a fraction of the 1 MB sheet the page used to fetch below the hero.
+  const sheet = readFileSync(`public${transformationExample.identitySheet}`);
+  const sheetMeta = await sharp(sheet).metadata();
+  const portraitCrop = { left: 0, top: 0, width: Math.floor(sheetMeta.width! / 2), height: Math.floor(sheetMeta.height! / 2) };
+  const portraitBytes = await sharp(sheet).extract(portraitCrop).webp({ quality: 86, effort: 6 }).toBuffer();
+  const portraitSha256 = hash(portraitBytes);
+  const portrait = { src: `/home/transform-portrait-${portraitSha256}.webp`, sha256: portraitSha256, bytes: portraitBytes.length, width: portraitCrop.width, height: portraitCrop.height,
+    crop: portraitCrop, source: { identitySheet: transformationExample.identitySheet, identitySheetSha256: hash(sheet) } };
+  const manifest = { src, sha256, bytes: bytes.length, width: 720, height: 900, crop, portrait,
     bubble: { x: (geometry.head.x * scene.art.width - crop.left) / crop.width, y: (geometry.head.y * scene.art.height - crop.top) / crop.height },
     source: { board: scene.art.base, boardSha256: hash(board), patch: sprite.url, patchSha256: hash(patch), sceneVersion: scene.version, target: target.id, variant: "A", rect } };
   if (process.argv.includes("--apply")) {
     mkdirSync("public/home", { recursive: true });
     writeFileSync(`public${src}`, bytes);
+    writeFileSync(`public${portrait.src}`, portraitBytes);
     writeFileSync("content/home/transformation-preview.json", JSON.stringify(manifest, null, 2) + "\n");
   }
-  console.log(JSON.stringify({ applied: process.argv.includes("--apply"), bytes: bytes.length, masterBytes: board.length, src }));
+  console.log(JSON.stringify({ applied: process.argv.includes("--apply"), bytes: bytes.length, masterBytes: board.length, src, portraitBytes: portrait.bytes, sheetBytes: sheet.length }));
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

@@ -2,7 +2,7 @@
 import React from "react";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Hero, coverPoint } from "../Hero";
+import { Hero, MOTION_AFTER_LOAD_MS, coverPoint, faceOf } from "../Hero";
 import found from "../../../../content/home/hero-found.json";
 
 const language = vi.hoisted(() => ({ locale: "en" }));
@@ -88,6 +88,28 @@ describe("hero: the find on two devices", () => {
     language.locale = "he";
     view.rerender(<Hero child={child} />);
     expect(Array.from(view.container.querySelectorAll(".hero4__hud")).every(hud => hud.getAttribute("dir") === "rtl")).toBe(true);
+  });
+  it("holds every loop still until a moment after the page has loaded", () => {
+    vi.useFakeTimers();
+    const state = vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
+    try {
+      const view = render(<Hero child={child} />);
+      const root = view.container.querySelector<HTMLElement>(".hero4")!;
+      vi.advanceTimersByTime(MOTION_AFTER_LOAD_MS * 4);
+      expect(root.hasAttribute("data-motion")).toBe(false);
+      state.mockReturnValue("complete");
+      window.dispatchEvent(new Event("load"));
+      vi.advanceTimersByTime(MOTION_AFTER_LOAD_MS - 1);
+      expect(root.hasAttribute("data-motion")).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(root.hasAttribute("data-motion")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("draws the demo child's face from its HUD-sized copy, any other child from its own picture", () => {
+    expect(faceOf({ name: "Noa", avatarUrl: found.face })).toBe(found.faceThumb.src);
+    expect(faceOf(child)).toBe(child.avatarUrl);
   });
   it("keeps the introductory label quiet text, not a yellow button", () => {
     const view = render(<Hero child={child} />);

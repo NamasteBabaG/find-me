@@ -1,15 +1,18 @@
 {
-  "purpose": "Pinned, unmodified local copies of the existing Rubik and Fredoka families; builds do not fetch Google Fonts.",
+  "purpose": "Pinned local copies of the existing Rubik and Fredoka families; builds do not fetch Google Fonts. The site serves each upstream TTF losslessly re-wrapped as WOFF2 (same glyphs, outlines, cmap and tables; only the container is compressed).",
   "license": "SIL Open Font License 1.1; original notices accompany each family.",
   "fonts": [
     {
       "family": "rubik",
       "googleFontsCommit": "8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5",
       "files": {
-        "rubik-variable.ttf": {
+        "rubik-variable.woff2": {
           "upstream": "https://raw.githubusercontent.com/google/fonts/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/rubik/Rubik%5Bwght%5D.ttf",
-          "sha256": "1b3a7437ba2af80e465e773ed60c5036d1ba6ace492d89046dbcf18fb31e4e88",
-          "bytes": 359804
+          "upstreamSha256": "1b3a7437ba2af80e465e773ed60c5036d1ba6ace492d89046dbcf18fb31e4e88",
+          "upstreamBytes": 359804,
+          "sha256": "8358f0a47ba7922be1c6c6ee17d6ed2acbf914ab0726126ef6764033c26cadf2",
+          "bytes": 112420,
+          "derivation": "fontTools.ttLib.woff2.compress(upstream TTF) with fontTools 4.68.0; lossless, no subsetting"
         },
         "rubik-OFL.txt": {
           "upstream": "https://raw.githubusercontent.com/google/fonts/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/rubik/OFL.txt",
@@ -26,10 +29,13 @@
       "family": "fredoka",
       "googleFontsCommit": "a60a77e14f28abd4ef243a1b5dfc48df0cec5205",
       "files": {
-        "fredoka-variable.ttf": {
+        "fredoka-variable.woff2": {
           "upstream": "https://raw.githubusercontent.com/google/fonts/a60a77e14f28abd4ef243a1b5dfc48df0cec5205/ofl/fredoka/Fredoka%5Bwdth%2Cwght%5D.ttf",
-          "sha256": "2ba02e68b152868aef9ba28e24b3648c7d457fe6f25c761f2c2c53fb61a73fc8",
-          "bytes": 159184
+          "upstreamSha256": "2ba02e68b152868aef9ba28e24b3648c7d457fe6f25c761f2c2c53fb61a73fc8",
+          "upstreamBytes": 159184,
+          "sha256": "23a171c4d595d134261436637f2c7e7e614264577a54779dbaccfd228eb289ad",
+          "bytes": 86568,
+          "derivation": "fontTools.ttLib.woff2.compress(upstream TTF) with fontTools 4.68.0; lossless, no subsetting"
         },
         "fredoka-OFL.txt": {
           "upstream": "https://raw.githubusercontent.com/google/fonts/a60a77e14f28abd4ef243a1b5dfc48df0cec5205/ofl/fredoka/OFL.txt",

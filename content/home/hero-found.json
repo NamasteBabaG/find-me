@@ -27,6 +27,14 @@
   },
   "face": "/demo/beach-v1/6d31eb05a6afc245428ffcb6f028d9fcbca856dbc16f3efddfc61ed5da503950.webp",
   "faceSha256": "6d31eb05a6afc245428ffcb6f028d9fcbca856dbc16f3efddfc61ed5da503950",
+  "faceThumb": {
+    "src": "/home/hero-face.webp?v=d38cf711db2dd306",
+    "assetPath": "/home/hero-face.webp",
+    "assetSha256": "d38cf711db2dd306867ebf5c132068ecd48e5bc2005b7f76c0e9a1decd792ab4",
+    "bytes": 6876,
+    "width": 168,
+    "height": 168
+  },
   "crops": {
     "wide": {
       "src": "/home/hero-found-wide.webp?v=c6f4f5aa8b9d8687",

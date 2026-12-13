@@ -273,6 +273,11 @@ describe("passport book interaction", () => {
       width.mockRestore();
     }
   });
+  it("leaves the home page's sample book lazy, so its pictures never race the hero's", () => {
+    const view = mount({ mode: "demo", book: demoPassport("en") });
+    const portrait = view.container.querySelector<HTMLImageElement>(".travel-passport__avatar .travel-passport__picture img");
+    expect(portrait?.getAttribute("loading")).toBe("lazy");
+  });
   it("does not prefetch private owner or capability media", () => {
     const observer = vi.fn(); vi.stubGlobal("IntersectionObserver", observer);
     mount({ mode: "owner" });

@@ -27,6 +27,7 @@ const SCREENS = [
   { name: "phone", aspect: 288 / 616, width: 720 },
   { name: "card", aspect: 2 / 3, width: 720 },
 ] as const;
+const FACE_WIDTH = 168;
 
 async function main() {
   const apply = process.argv.includes("--apply");
@@ -85,6 +86,15 @@ async function main() {
       writeFileSync(path.join("public", assetPath), bytes);
     }
   }
+  // The HUD's face is drawn at about 48 CSS px: a 168px copy covers a 3x screen,
+  // where the demo's 512px master would cost the first paint ~200 KB.
+  const faceMaster = readFileSync(path.join("public", demo.child.avatarUrl));
+  const faceBytes = await sharp(faceMaster).resize({ width: FACE_WIDTH, height: FACE_WIDTH, fit: "inside" }).webp({ quality: 82, alphaQuality: 90, effort: 6 }).toBuffer();
+  const faceMeta = await sharp(faceBytes).metadata();
+  const faceAssetPath = "/home/hero-face.webp";
+  const faceAssetSha256 = hash(faceBytes);
+  const faceThumb = { src: `${faceAssetPath}?v=${faceAssetSha256.slice(0, 16)}`, assetPath: faceAssetPath, assetSha256: faceAssetSha256, bytes: faceBytes.length, width: faceMeta.width, height: faceMeta.height };
+  if (apply) writeFileSync(path.join("public", faceAssetPath), faceBytes);
   const manifest = {
     scene: SLUG,
     targetCount: scene.targets.length,
@@ -102,7 +112,8 @@ async function main() {
     anchorNorm: geometry.head,
     centerNorm: geometry.center,
     face: demo.child.avatarUrl,
-    faceSha256: hash(readFileSync(path.join("public", demo.child.avatarUrl))),
+    faceSha256: hash(faceMaster),
+    faceThumb,
     crops,
   };
   if (apply) {

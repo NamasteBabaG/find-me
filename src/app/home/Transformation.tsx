@@ -42,7 +42,7 @@ export async function Transformation() {
           </Reveal>
 
           <Reveal as="li" className="tf-card" delay={160}>
-            <TransformationPortrait src={example.identitySheet} alt={tr.characterAlt} unavailable={tr.previewUnavailable} />
+            <TransformationPortrait src={preparedPreview.portrait.src} size={preparedPreview.portrait.width} alt={tr.characterAlt} unavailable={tr.previewUnavailable} />
             <span className="tf-card__label">{tr.character.label}</span>
             <p className="tf-card__text">{tr.character.text}</p>
           </Reveal>

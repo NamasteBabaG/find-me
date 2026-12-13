@@ -7,9 +7,13 @@ import { dirOf } from "@/i18n/config";
 import { InteractionFeedback } from "@/ui/InteractionFeedback";
 import "./globals.css";
 
-// Rubik carries the site (400–900, Latin + Hebrew). Fredoka is reserved for kid-facing game UI.
-const rubik = localFont({ src: "./fonts/rubik-variable.ttf", weight: "400 900", variable: "--font-rubik", display: "swap" });
-const fredoka = localFont({ src: "./fonts/fredoka-variable.ttf", weight: "400 600", variable: "--font-fredoka", display: "swap" });
+// Rubik carries the site (400–900, Latin + Hebrew) and every heading, so it is preloaded. Fredoka is reserved for
+// kid-facing game UI: nothing of it is on screen when a page first paints, so it loads when used instead of
+// competing with the first picture. Both are the pinned upstream TTFs re-wrapped losslessly as WOFF2 (sources.json).
+// Its stand-in while it loads is "Rubik Metric Fallback" (src/styles/base.css): next/font's single Arial estimate laid
+// the Hebrew hero out narrower than Rubik, and the page moved when the font arrived.
+const rubik = localFont({ src: "./fonts/rubik-variable.woff2", weight: "400 900", variable: "--font-rubik", display: "swap", preload: true, adjustFontFallback: false, fallback: ["Rubik Metric Fallback"] });
+const fredoka = localFont({ src: "./fonts/fredoka-variable.woff2", weight: "400 600", variable: "--font-fredoka", display: "swap", preload: false });
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getI18n();

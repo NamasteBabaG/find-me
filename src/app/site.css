@@ -26,9 +26,10 @@
 /* Two lines at most, balanced: "Wait…" / "that's me!" and "רגע… זה" / "אני שם!" - never a word alone on a third line. */
 .hero4__title { font-family: var(--font-display); font-size: clamp(56px, 7vw, 100px); line-height: 1; font-weight: 900; letter-spacing: -0.035em; color: var(--ink); text-wrap: balance; }
 /* The page's one authored entrance: the title rises first, the words and the buttons follow, the devices settle in
-   beside them. It plays once, on arrival; every element is fully drawn at the end and on reduced motion. */
-@keyframes hero-in { from { opacity: 0; transform: translate3d(0, var(--space-4), 0); } to { opacity: 1; transform: none; } }
-@keyframes hero-stage-in { from { opacity: 0; transform: translate3d(0, var(--space-3), 0) scale(0.97); } to { opacity: 1; transform: none; } }
+   beside them. It plays once, on arrival. Only transform moves: the title, the buttons and the picture are painted,
+   fully opaque, in the very first frame (a fade from opacity 0 held the page's largest paint back until it ended). */
+@keyframes hero-in { from { transform: translate3d(0, var(--space-4), 0); } to { transform: none; } }
+@keyframes hero-stage-in { from { transform: translate3d(0, var(--space-3), 0) scale(0.97); } to { transform: none; } }
 .hero4__title, .hero4__lead, .hero4__cta, .hero4__pill { animation: hero-in var(--dur-reveal) var(--ease-expo) both; }
 .hero4__lead { animation-delay: 90ms; }
 .hero4__cta { animation-delay: 180ms; }
@@ -55,10 +56,15 @@
 /* Two devices take turns: eight seconds each, one find per turn. The phone
    leans a little (a straight phone read as a spec sheet, Guy); the tablet
    fills the stage's width - as large as it gets without leaving the column. */
-.hero4__dev { position: absolute; opacity: 0; animation: hero4-cyc 16s var(--ease-in-out) infinite; }
+/* The loops (the devices, the find, the title's mark, the clouds, the world strip) stand still until the component
+   sets [data-motion] after the page has loaded, so nothing moves while the first picture is being painted. Every
+   loop starts --hero-lead into its cycle: the phone is already on screen in the first frame, not fading in. */
+.hero4 { --hero-lead: -480ms; }
+.hero4:not([data-motion]) :is(.hero4__dev, .hero4__hand, .hero4__ring, .hero4__bubble, .hero4__spark, .hero4__fly, .hero4__fly-star, .hero4__landed, .hero4__q, .hero4__confetto, .sky__cloud, .sky__shape, .marquee__track) { animation-play-state: paused; }
+.hero4__dev { position: absolute; opacity: 0; animation: hero4-cyc 16s var(--ease-in-out) var(--hero-lead) infinite; }
 .hero4__dev--phone { left: 200px; top: 16px; width: 304px; height: 632px; rotate: -6deg; }
 /* 3:2 like the board, so the whole map fits the screen with nothing cut or letterboxed (Guy). */
-.hero4__dev--tablet { left: 0; top: 116px; width: 704px; height: 472px; animation-delay: 8s; }
+.hero4__dev--tablet { left: 0; top: 116px; width: 704px; height: 472px; animation-delay: calc(8s + var(--hero-lead)); }
 @keyframes hero4-cyc { 0% { opacity: 0; transform: translateY(24px) scale(0.96); } 3%, 47% { opacity: 1; transform: translateY(0) scale(1); } 50%, 100% { opacity: 0; transform: translateY(-24px) scale(0.96); } }
 /* The case: dark, with a rim of light along its top edge where a real one
    catches the room, and the screen's own light spilling onto the page around
@@ -112,7 +118,7 @@
 .hero4__tray { display: inline-flex; gap: calc(var(--space-0-5) * var(--ui)); }
 .hero4__slot { position: relative; display: block; width: calc(var(--space-2) * var(--ui)); height: calc(var(--space-2) * var(--ui)); flex-shrink: 0; }
 .hero4__tray .star--empty .star__body { fill: var(--white); stroke: var(--ink-3); stroke-dasharray: none; }
-.hero4__landed { position: absolute; inset: 0; opacity: 0; transform: scale(0.6); animation: hero4-land 8s var(--ease-out) infinite; }
+.hero4__landed { position: absolute; inset: 0; opacity: 0; transform: scale(0.6); animation: hero4-land 8s var(--ease-out) var(--hero-lead) infinite; }
 .hero4__hintbtn { display: inline-flex; align-items: center; justify-content: center; min-height: calc(var(--space-4) * var(--ui)); padding-inline: calc(var(--space-1) * var(--ui)); border-radius: var(--radius-pill); background: var(--sun); font-family: var(--font-display); font-weight: 800; font-size: calc(var(--fs-50) * var(--ui)); color: var(--ink); box-shadow: var(--shadow-1); flex-shrink: 0; }
 .hero4__mission { font-family: var(--font-display); font-size: calc(var(--fs-200) * var(--ui)); line-height: calc(var(--lh-200) * var(--ui)); font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
 .hero4__screen--phone .hero4__chrome { flex-direction: column-reverse; }
@@ -131,14 +137,14 @@
    star swap at the same size and place, so nothing pops. All gone by 90 %,
    under the device's fade. */
 .hero4__fx { position: absolute; width: 0; height: 0; z-index: 4; }
-.hero4__hand { position: absolute; left: calc(-10px * var(--ui)); top: calc(-6px * var(--ui)); width: max(var(--space-4), calc(var(--space-6) * var(--ui))); height: max(var(--space-4), calc(var(--space-6) * var(--ui))); opacity: 0; animation: hero4-hand 8s var(--ease-in-out) infinite; z-index: 6; filter: drop-shadow(0 6px 10px rgba(23, 22, 43, 0.4)); }
-.hero4__ring { position: absolute; left: calc(var(--space-8) * -1 * var(--ui)); top: calc(var(--space-3) * -1 * var(--ui)); width: calc(var(--space-16) * var(--ui)); height: calc(var(--space-16) * var(--ui)); border-radius: var(--radius-pill); border: 3px solid var(--gold); box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.7), var(--shadow-glow-gold); opacity: 0; animation: hero4-ring 8s var(--ease-out) infinite; }
-.hero4__bubble { position: absolute; left: 0; top: calc(var(--space-5) * -1 * var(--ui)); transform: translate(-50%, -100%); background: var(--white); color: var(--ink); font-family: var(--font-kid); font-weight: 600; font-size: max(var(--fs-50), calc(var(--fs-200) * var(--ui))); line-height: 1.5; padding: calc(var(--space-0-5) * var(--ui)) calc(var(--space-2) * var(--ui)); border-radius: calc(var(--radius-2) * var(--ui)); box-shadow: 0 0 0 3px var(--ink), var(--shadow-2); white-space: nowrap; opacity: 0; animation: hero4-bubble 8s var(--ease-out) infinite; }
+.hero4__hand { position: absolute; left: calc(-10px * var(--ui)); top: calc(-6px * var(--ui)); width: max(var(--space-4), calc(var(--space-6) * var(--ui))); height: max(var(--space-4), calc(var(--space-6) * var(--ui))); opacity: 0; animation: hero4-hand 8s var(--ease-in-out) var(--hero-lead) infinite; z-index: 6; filter: drop-shadow(0 6px 10px rgba(23, 22, 43, 0.4)); }
+.hero4__ring { position: absolute; left: calc(var(--space-8) * -1 * var(--ui)); top: calc(var(--space-3) * -1 * var(--ui)); width: calc(var(--space-16) * var(--ui)); height: calc(var(--space-16) * var(--ui)); border-radius: var(--radius-pill); border: 3px solid var(--gold); box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.7), var(--shadow-glow-gold); opacity: 0; animation: hero4-ring 8s var(--ease-out) var(--hero-lead) infinite; }
+.hero4__bubble { position: absolute; left: 0; top: calc(var(--space-5) * -1 * var(--ui)); transform: translate(-50%, -100%); background: var(--white); color: var(--ink); font-family: var(--font-kid); font-weight: 600; font-size: max(var(--fs-50), calc(var(--fs-200) * var(--ui))); line-height: 1.5; padding: calc(var(--space-0-5) * var(--ui)) calc(var(--space-2) * var(--ui)); border-radius: calc(var(--radius-2) * var(--ui)); box-shadow: 0 0 0 3px var(--ink), var(--shadow-2); white-space: nowrap; opacity: 0; animation: hero4-bubble 8s var(--ease-out) var(--hero-lead) infinite; }
 .hero4__bubble::after { content: ""; position: absolute; left: 50%; bottom: -10px; width: 12px; height: 12px; background: var(--white); border-right: 3px solid var(--ink); border-bottom: 3px solid var(--ink); transform: translateX(-50%) rotate(45deg); }
 .hero4__screen--card .hero4__bubble::after { top: -8px; bottom: auto; transform: translateX(-50%) rotate(225deg); }
 .hero4__spark { position: absolute; left: calc(var(--space-1) * -1 * var(--ui)); top: calc(var(--space-1) * -1 * var(--ui)); width: calc(var(--space-2) * var(--ui)); height: calc(var(--space-2) * var(--ui)); opacity: 0; animation: hero4-spark 8s var(--ease-out) infinite; filter: drop-shadow(0 0 5px rgba(255, 207, 51, 0.8)); }
-.hero4__fly { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 5; animation: hero4-fly 8s cubic-bezier(0.55, 0, 0.3, 1) infinite; }
-.hero4__fly-star { position: absolute; left: calc(var(--space-2) * -1 * var(--ui)); top: calc(var(--space-2) * -1 * var(--ui)); width: calc(var(--space-4) * var(--ui)); height: calc(var(--space-4) * var(--ui)); opacity: 0; animation: hero4-arc 8s ease infinite; filter: drop-shadow(0 0 8px rgba(255, 207, 51, 0.9)); }
+.hero4__fly { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 5; animation: hero4-fly 8s cubic-bezier(0.55, 0, 0.3, 1) var(--hero-lead) infinite; }
+.hero4__fly-star { position: absolute; left: calc(var(--space-2) * -1 * var(--ui)); top: calc(var(--space-2) * -1 * var(--ui)); width: calc(var(--space-4) * var(--ui)); height: calc(var(--space-4) * var(--ui)); opacity: 0; animation: hero4-arc 8s ease var(--hero-lead) infinite; filter: drop-shadow(0 0 8px rgba(255, 207, 51, 0.9)); }
 @keyframes hero4-hand { 0%, 10% { opacity: 0; transform: translate(calc(110px * var(--ui)), calc(130px * var(--ui))); } 18% { opacity: 1; transform: translate(0, 0) scale(1); } 20.5% { transform: translate(0, 0) scale(0.84); } 23% { transform: translate(0, 0) scale(1); opacity: 1; } 30% { opacity: 0; transform: translate(calc(40px * var(--ui)), calc(60px * var(--ui))); } 100% { opacity: 0; transform: translate(calc(40px * var(--ui)), calc(60px * var(--ui))); } }
 @keyframes hero4-ring { 0%, 20.5% { transform: scale(0.5); opacity: 0; } 24.5% { transform: scale(1.12); opacity: 1; } 27% { transform: scale(1); } 86% { opacity: 1; transform: scale(1); } 90%, 100% { opacity: 0; transform: scale(1.1); } }
 @keyframes hero4-bubble { 0%, 22% { transform: translate(-50%, -100%) scale(0.6); opacity: 0; } 26% { transform: translate(-50%, -100%) scale(1.08); opacity: 1; } 29% { transform: translate(-50%, -100%) scale(1); } 86% { opacity: 1; transform: translate(-50%, -100%) scale(1); } 90%, 100% { opacity: 0; transform: translate(-50%, -100%) scale(1); } }
@@ -997,7 +1003,7 @@
 .tf-card__media--portrait::after { bottom: var(--space-8); inset-inline-end: var(--space-2); width: var(--space-2); height: var(--space-2); animation-delay: 1.1s; }
 .tf-portrait { position: relative; width: 100%; aspect-ratio: 1; overflow: hidden; animation: tf-float 5s var(--ease-in-out) infinite; }
 @keyframes tf-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(calc(var(--space-1) * -1)); } }
-.tf-portrait img { position: absolute; left: 0; top: 0; width: 200%; height: 200%; max-width: none; }
+.tf-portrait img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; max-width: none; }
 .tf-media__status { margin: 0; padding: var(--space-3); text-align: center; color: var(--ink-2); font-size: var(--fs-100); line-height: var(--lh-100); }
 .tf-card__media--world { background: var(--sea-soft); aspect-ratio: 4 / 5; }
 .tf-world__composition { position: absolute; inset: 0; }

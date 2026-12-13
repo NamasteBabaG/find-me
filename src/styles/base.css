@@ -5,6 +5,25 @@
   box-sizing: border-box;
 }
 
+/* Rubik's stand-in while it loads (layout.tsx: adjustFontFallback off, this family instead). Arial scaled to Rubik's
+   own widths, per weight band and per script, measured over every string in the he/en dictionaries: Rubik is
+   1.7-6.6% wider than Arial in Hebrew and 2-8% in Latin, and next/font's single estimate (102.64%, from a Latin
+   average) let the first paint lay the hero out narrower than Rubik does, then move it when the font arrived.
+   Bold bands use Arial Bold itself, so the stand-in stays bold. Vertical metrics are Rubik's (ascent 0.935,
+   descent 0.25, no line gap) divided by the same factor. Where Arial is missing (Android) the stack goes on. */
+@font-face { font-family: "Rubik Metric Fallback"; src: local("Arial"), local("ArialMT"); font-weight: 1 450; size-adjust: 104.78%; ascent-override: 89.24%; descent-override: 23.86%; line-gap-override: 0%; }
+@font-face { font-family: "Rubik Metric Fallback"; src: local("Arial"), local("ArialMT"); font-weight: 451 550; size-adjust: 108.17%; ascent-override: 86.44%; descent-override: 23.11%; line-gap-override: 0%; }
+@font-face { font-family: "Rubik Metric Fallback"; src: local("Arial Bold"), local("Arial-BoldMT"); font-weight: 551 650; size-adjust: 102.01%; ascent-override: 91.66%; descent-override: 24.51%; line-gap-override: 0%; }
+@font-face { font-family: "Rubik Metric Fallback"; src: local("Arial Bold"), local("Arial-BoldMT"); font-weight: 651 750; size-adjust: 103.67%; ascent-override: 90.19%; descent-override: 24.12%; line-gap-override: 0%; }
+@font-face { font-family: "Rubik Metric Fallback"; src: local("Arial Bold"), local("Arial-BoldMT"); font-weight: 751 850; size-adjust: 106.38%; ascent-override: 87.89%; descent-override: 23.50%; line-gap-override: 0%; }
+@font-face { font-family: "Rubik Metric Fallback"; src: local("Arial Bold"), local("Arial-BoldMT"); font-weight: 851 1000; size-adjust: 109.06%; ascent-override: 85.74%; descent-override: 22.92%; line-gap-override: 0%; }
+@font-face { font-family: "Rubik Metric Fallback"; src: local("Arial"), local("ArialMT"); font-weight: 1 450; unicode-range: U+0590-05FF, U+FB1D-FB4F; size-adjust: 102.95%; ascent-override: 90.82%; descent-override: 24.28%; line-gap-override: 0%; }
+@font-face { font-family: "Rubik Metric Fallback"; src: local("Arial"), local("ArialMT"); font-weight: 451 550; unicode-range: U+0590-05FF, U+FB1D-FB4F; size-adjust: 105.24%; ascent-override: 88.84%; descent-override: 23.76%; line-gap-override: 0%; }
+@font-face { font-family: "Rubik Metric Fallback"; src: local("Arial Bold"), local("Arial-BoldMT"); font-weight: 551 650; unicode-range: U+0590-05FF, U+FB1D-FB4F; size-adjust: 101.70%; ascent-override: 91.94%; descent-override: 24.58%; line-gap-override: 0%; }
+@font-face { font-family: "Rubik Metric Fallback"; src: local("Arial Bold"), local("Arial-BoldMT"); font-weight: 651 750; unicode-range: U+0590-05FF, U+FB1D-FB4F; size-adjust: 102.86%; ascent-override: 90.90%; descent-override: 24.30%; line-gap-override: 0%; }
+@font-face { font-family: "Rubik Metric Fallback"; src: local("Arial Bold"), local("Arial-BoldMT"); font-weight: 751 850; unicode-range: U+0590-05FF, U+FB1D-FB4F; size-adjust: 104.78%; ascent-override: 89.24%; descent-override: 23.86%; line-gap-override: 0%; }
+@font-face { font-family: "Rubik Metric Fallback"; src: local("Arial Bold"), local("Arial-BoldMT"); font-weight: 851 1000; unicode-range: U+0590-05FF, U+FB1D-FB4F; size-adjust: 106.62%; ascent-override: 87.69%; descent-override: 23.45%; line-gap-override: 0%; }
+
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
