@@ -8,6 +8,7 @@ import { listFamilyChildren } from "@/services/family.service";
 import { purchaseAllowedFor, purchasingEnabled } from "@/lib/purchasing";
 import { searchLevelTerms } from "@/services/create-flow.service";
 import { isSearchLevel } from "@/domain/search-level";
+import { hasOutstandingCheckout } from "@/services/draft-checkout-lock";
 
 export async function generateMetadata() {
   const { t } = await getI18n();
@@ -24,8 +25,13 @@ export default async function CreateNamePage({ searchParams }: { searchParams: P
   const children = user ? await listFamilyChildren(c.db, user.id) : [];
   const preferred = params.child === "new" ? "" : params.child ?? draft?.familyChildId ?? "";
   const initialChildId = children.some(child => child.id === preferred) ? preferred : "";
+  // A draft with a payment page already issued cannot change until that payment settles or is
+  // closed, and a PayPlus page cannot be closed from here. Saving the name step would only show
+  // CHECKOUT_IN_PROGRESS on every visit (Guy, 2026-12-13), so start a fresh adventure instead.
+  // The open order keeps its own draft: a late payment still settles that draft.
+  const paymentOpen = draft ? await hasOutstandingCheckout(c.db, draft.id) : false;
   // The same terms the save will apply: this draft's, or a new one for a fresh adventure.
-  const continuing = params.child || params.fresh === "1" ? null : draft;
+  const continuing = params.child || params.fresh === "1" || paymentOpen ? null : draft;
   const levels = await searchLevelTerms(c, continuing);
   // Choosing another child in the form starts a new draft on save (the action drops a draft
   // that already has a different child), so the form also needs a new draft's terms.
@@ -33,7 +39,7 @@ export default async function CreateNamePage({ searchParams }: { searchParams: P
   const savedLevel = continuing?.searchLevel;
   return (
     <CreateFrame step={0} title={t.create.name.title} user={user} isAdmin={isAdminEmail(user?.email)}>
-      <NameForm draftGameId={continuing?.id} initialName={params.child === "new" ? "" : initialName} initialAge={params.child ? null : draft?.childProfile?.ageYears} children={children} initialChildId={initialChildId} fresh={Boolean(params.child) || params.fresh === "1"}
+      <NameForm draftGameId={continuing?.id} initialName={params.child === "new" ? "" : initialName} initialAge={params.child ? null : draft?.childProfile?.ageYears} children={children} initialChildId={initialChildId} fresh={Boolean(params.child) || params.fresh === "1" || paymentOpen}
         levelChoice={levels.asked} freshLevelChoice={fresh.asked} allowedLevels={levels.allowedLevels} freshAllowedLevels={fresh.allowedLevels} initialLevel={isSearchLevel(savedLevel) ? savedLevel : null}
         draftChild={continuing?.childProfileId ? { familyChildId: continuing.familyChildId ?? "" } : null} />
     </CreateFrame>

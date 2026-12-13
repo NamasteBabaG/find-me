@@ -12,6 +12,8 @@ vi.mock("../ScrollToTop", () => ({ ScrollToTop: () => null }));
 vi.mock("@/lib/server/session", () => ({ currentUser: f.user, isAdminEmail: () => false }));
 vi.mock("@/services/container", () => ({ getContainer: f.container }));
 vi.mock("@/lib/server/current-draft", () => ({ currentDraft: f.draft }));
+vi.mock("@/services/family.service", () => ({ listFamilyChildren: async () => [] }));
+vi.mock("@/services/create-flow.service", () => ({ searchLevelTerms: async () => ({ asked: false, detectives: false }) }));
 import CreateNamePage from "../page";
 import { CreateFrame, CreationPrelaunch } from "../CreateLayout";
 
@@ -68,6 +70,24 @@ describe("prelaunch creation display", () => {
     expect(screen.queryByText(getDict("en").create.prelaunch.title)).toBeNull();
     expect(screen.queryByText(getDict("en").create.qaSimulation.title)).toBeNull();
   });
+
+  // Guy, 2026-12-13: a PayPlus page opened on 7.12 and never paid left his browser's draft
+  // locked, so every visit to /create ended in CHECKOUT_IN_PROGRESS on the name step.
+  it.each([["an issued payment page", { id: "synthetic-order" }], ["no payment attempt", null]] as const)(
+    "with %s, the name step continues or starts fresh without editing a locked draft", async (_kind, order) => {
+      f.purchasing = "on";
+      f.user.mockResolvedValue({ id: "synthetic-owner", email: "buyer@example.invalid" });
+      f.draft.mockResolvedValue({ id: "synthetic-draft", childProfileId: "synthetic-profile", familyChildId: null,
+        childProfile: { displayName: "Synthetic", ageYears: 6 }, searchLevel: null });
+      const findFirst = vi.fn().mockResolvedValue(order);
+      f.container.mockReturnValue({ db: { order: { findFirst } } });
+      const page = await CreateNamePage({ searchParams: Promise.resolve({}) });
+      const form = (page.props as { children: { props: Record<string, unknown> } }).children;
+      expect(form.props.fresh).toBe(order !== null);
+      expect(form.props.draftGameId).toBe(order ? undefined : "synthetic-draft");
+      expect(form.props.initialName).toBe("Synthetic");
+      expect(findFirst.mock.calls[0]![0].where.gameId).toBe("synthetic-draft");
+    });
 
   it.each(["en", "he"] as const)("%s labels the free Wizard from the first step", async locale => {
     f.appEnv = "qa";
