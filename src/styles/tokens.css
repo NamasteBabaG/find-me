@@ -144,6 +144,20 @@
   --lift-pressed: 0 0 0 var(--ink);
   --press-x: 3px;
   --press-y: 4px;
+  /* Contained stickers (Guy, 2026-12-13: "the strokes are crazy strong… only the main frame; inside it, much weaker").
+     Of each visual group only the OUTER container wears --stroke and an offset lift (and the one primary CTA keeps its
+     sticker). Everything inside it takes a 1px edge and no offset:
+     - --edge-soft for what is only looked at (pictures, chips, icon rings, separators);
+     - --edge-control for what is operated (fields, choice cards, inner buttons): 3:1 or more on white and paper-2,
+       as WCAG 1.4.11 asks of a control's boundary. Chosen and focused states speak through fill and a ring, not weight. */
+  --stroke-soft-w: 1px;
+  --edge-soft: color-mix(in srgb, var(--ink) 22%, transparent);
+  --edge-control: color-mix(in srgb, var(--ink) 55%, transparent);
+  --stroke-soft: var(--stroke-soft-w) solid var(--edge-soft);
+  --stroke-control: var(--stroke-soft-w) solid var(--edge-control);
+  --ring-soft: inset 0 0 0 var(--stroke-soft-w) var(--edge-soft);
+  --ring-control: inset 0 0 0 var(--stroke-soft-w) var(--edge-control);
+  --ring-chosen: 0 0 0 3px var(--sun);
   --shadow-glow-gold: 0 0 24px rgba(255, 207, 51, 0.65);
   --shadow-sticker: 0 6px 16px rgba(23, 22, 43, 0.22);
   --sticker-outline: 0 0 0 4px var(--white);

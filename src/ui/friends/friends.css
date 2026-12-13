@@ -86,8 +86,9 @@
 
 /* Sticker language (Guy, 2026-12-11): the share dialog stands on a sun slab, its fields and close button are outlined. */
 .friend-dialog { border: 3px solid var(--ink); box-shadow: 8px 10px 0 var(--sun); }
-.friend-dialog__close { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink), var(--lift-sm); }
-.friend-dialog__close:active { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
-.family-friends__world select, .family-friends__link input { border: var(--stroke); }
-.family-friends__details > summary::after { box-shadow: inset 0 0 0 var(--stroke-w) var(--ink); }
-.family-friends__adult { border: var(--stroke); }
+/* Inside the dialog's frame: a 1px edge on the close, the fields and the adult panel; no offset. */
+.friend-dialog__close { box-shadow: var(--ring-control); }
+.friend-dialog__close:active { box-shadow: var(--ring-control); }
+.family-friends__world select, .family-friends__link input { border: var(--stroke-control); }
+.family-friends__details > summary::after { box-shadow: var(--ring-control); }
+.family-friends__adult { border: var(--stroke-soft); }
