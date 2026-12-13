@@ -15,6 +15,7 @@ const fixture = vi.hoisted(() => ({
   availablePackages: vi.fn(),
   pricing: vi.fn(),
   carousel: vi.fn(),
+  levels: { shown: true, detectives: true },
 }));
 
 vi.mock("../../../../content/scenes", () => ({ SCENE_CATALOG: [{ scene: { slug: "beach" } }] }));
@@ -28,6 +29,10 @@ vi.mock("@/services/create-flow.service", () => ({
   newDraftStyleVersion: () => "pinned-style",
   sceneVersionForDraft: () => 10,
   availablePackages: fixture.availablePackages,
+  searchLevelChoice: async (_c: unknown, style: string) => {
+    expect(style).toBe("pinned-style");
+    return fixture.levels;
+  },
   worldsForDraft: async (_c: unknown, style: string) => {
     expect(style).toBe("pinned-style");
     return fixture.offeredWorlds.map(slug => ({ slug }));
@@ -56,6 +61,7 @@ vi.mock("../FinalCta", () => ({ FinalCta: () => <section data-section="FinalCta"
 vi.mock("../sections", () => ({
   Marquee: () => <div data-section="Marquee" />,
   HowItWorks: () => <section data-section="HowItWorks" />,
+  Levels: () => <section data-section="Levels" />,
   Inside: () => <section data-section="Inside" />,
   Worlds: () => <section data-section="Worlds" />,
   GiftSection: () => <section data-section="GiftSection" />,
@@ -76,6 +82,7 @@ beforeEach(() => {
   fixture.offeredWorlds = ["public-world"];
   fixture.availablePackages.mockResolvedValue([PACKAGES.ONE_WORLD]);
   fixture.carousel.mockReturnValue([]);
+  fixture.levels = { shown: true, detectives: true };
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -90,6 +97,7 @@ describe("homepage composition", () => {
       "DemoSection",
       "PassportDemo",
       "HowItWorks",
+      "Levels",
       "Inside",
       "Worlds",
       "GiftSection",
@@ -108,6 +116,14 @@ describe("homepage composition", () => {
     const demo = fixture.demoConfig.mock.calls[0]![0] as GameConfig;
     expect(demo).toBe(fixture.demo);
     expect(fixture.heroChild.mock.calls[0]![0]).toBe(demo.child);
+  });
+
+  it("leaves the two search paths out while the wizard does not offer them", async () => {
+    fixture.levels = { shown: false, detectives: false };
+    const view = render(await HomePage());
+    const sections = Array.from(view.getByRole("main").children, section => section.getAttribute("data-section"));
+    expect(sections).not.toContain("Levels");
+    expect(sections.indexOf("Inside")).toBe(sections.indexOf("HowItWorks") + 1);
   });
 
   it("shows both independent world choices while pricing follows the checkout's one-world policy", async () => {

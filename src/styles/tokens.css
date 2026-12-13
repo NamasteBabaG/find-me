@@ -54,6 +54,11 @@
   --band-sky: #edf6fb;
   --band-lilac: #f3f0ff;
   --band-mint: #e5f7f3;
+  /* One deep band (Guy, 2026-12-13: "not only white all the time", pointing at the sea blue of the redesign
+     mockup). White text reads 9.4:1 on it; --on-sea for secondary text, 7.4:1. */
+  --band-sea: #0b4a74;
+  --on-sea: rgba(255, 255, 255, 0.86);
+  --on-sea-pane: rgba(255, 255, 255, 0.08);
   --ink: #17162b;
   --ink-2: #4b4a63;
   /* Tertiary text still reads as text: 5.1:1 on white, 4.9:1 on paper, 4.55:1 on paper-2 (WCAG AA 4.5:1).

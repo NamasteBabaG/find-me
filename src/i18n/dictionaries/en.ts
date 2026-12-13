@@ -197,7 +197,6 @@ export const en = {
     },
     how: {
       title: "From one photo to a personal adventure",
-      lead: "A few steps for you. Then the search begins.",
       steps: [
         { time: "Photo", title: "Meet who's hiding", text: "Add a name, the character's age, and a clear picture." },
         { time: "World", title: "Choose where to go", text: "Pick a world, see what's included, then continue to payment." },
@@ -207,7 +206,6 @@ export const en = {
     },
     inside: {
       title: "More to discover",
-      lead: "A personal character, pictures full of detail, and a search at your own pace.",
       tiles: {
         three: { title: "Find themselves", text: "The character hides in the picture. Found them? On to the next spot." },
         hints: { title: "A hand when you need it", text: "Ask for a hint or zoom in." },
@@ -239,7 +237,6 @@ export const en = {
         timetravel: "From dinosaurs to robots — adventures between past and future.",
       },
       lead: "Nine places in every world. Pick an adventure and discover each stop as you play.",
-      worldOf: "World {n} of {total}",
       prev: "Previous world",
       next: "Next world",
       owned: "In your family area",

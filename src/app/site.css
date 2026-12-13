@@ -1329,3 +1329,67 @@
 @media (min-width: 721px) and (max-height: 900px) {
   .create__actions--bar { -webkit-mask-image: linear-gradient(to right, transparent, #000 20%, #000 80%, transparent); mask-image: linear-gradient(to right, transparent, #000 20%, #000 80%, transparent); }
 }
+
+
+/* ═══ Polish round (Guy, 2026-12-13): the landing keeps its look, with more colour between the sections and less
+   said. One deep sea band carries "what's inside" and the price; the two search paths get a section of their own;
+   inner tiles and the header's second button drop the sticker slab. Kept last, like the layers above. ═══ */
+.band--sea { --band: var(--band-sea); position: relative; color: var(--white); }
+.band--sea .sec-head h2, .band--sea h3 { color: var(--white); }
+.band--sea .fm-lead, .band--sea .fm-small { color: var(--on-sea); }
+.band--sea::before, .band--sea::after { content: ""; position: absolute; inset-inline: 0; z-index: 1; height: var(--space-2); background: var(--band); pointer-events: none; }
+.band--sea::before {
+  bottom: calc(100% - 1px);
+  -webkit-mask: radial-gradient(circle at 50% 100%, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
+  mask: radial-gradient(circle at 50% 100%, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
+}
+.band--sea::after {
+  top: calc(100% - 1px);
+  -webkit-mask: radial-gradient(circle at 50% 0, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
+  mask: radial-gradient(circle at 50% 0, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
+}
+
+/* What's inside, on the sea: quiet panes, every icon on a sun disc. */
+.band--sea .features > .feature { background: var(--on-sea-pane); border: 0; box-shadow: none; }
+.band--sea .feature p { color: var(--on-sea); }
+.band--sea .features .feature__icon { background: var(--sun); border: 0; color: var(--ink); }
+
+/* The price card on the sea keeps its sun slab; the sea gives it a white edge so the dark face does not sink. */
+.band--sea .offer { border-color: var(--white); }
+
+/* Explorers or Detectives: two equal cards, each a frame on its own tint. */
+.levels-sec { padding-block: var(--section-y); }
+.lv { list-style: none; padding: 0; margin: 0 auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); max-width: 880px; }
+.lv__card { display: grid; justify-items: center; align-content: start; text-align: center; gap: var(--space-1); padding: var(--space-5) var(--space-4); background: var(--white); border: var(--stroke); border-radius: var(--radius-4); box-shadow: 6px 8px 0 var(--tint, var(--aqua)); }
+.lv__card--explorers { --tint: var(--aqua); }
+.lv__card--detectives { --tint: var(--lavender); }
+.lv__art { display: grid; place-items: center; width: var(--space-12); height: var(--space-12); margin-bottom: var(--space-1); border-radius: var(--radius-4); color: var(--ink); transform: rotate(-4deg); }
+.lv__card--explorers .lv__art { background: var(--aqua-soft); }
+.lv__card--detectives .lv__art { background: var(--lavender-soft); }
+.lv__art .level-art { width: var(--space-8); height: var(--space-8); }
+.lv__name { font-size: var(--fs-500); line-height: var(--lh-500); letter-spacing: -0.01em; }
+.lv__line { color: var(--ink-2); }
+.lv__meter { display: flex; gap: var(--space-0-5); margin-top: var(--space-1); }
+.lv__meter i { width: var(--space-3); height: var(--space-1); border-radius: var(--radius-pill); background: var(--ink-4); }
+.lv__meter i.is-on { background: var(--sea-deep); }
+.lv__same { display: flex; align-items: center; justify-content: center; gap: var(--space-1); margin-top: var(--space-5); color: var(--ink-2); text-align: center; }
+.lv__same .fm-icon { flex: none; color: var(--leaf-deep); }
+@media (max-width: 720px) {
+  .lv { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+  /* On a phone a card lies on its side: the picture at the start, the words beside it. */
+  .lv__card { grid-template-columns: auto minmax(0, 1fr); justify-items: start; text-align: start; column-gap: var(--space-3); row-gap: var(--space-0-5); padding: var(--space-3); }
+  .lv__art { grid-row: 1 / span 3; width: var(--space-10); height: var(--space-10); margin-bottom: 0; }
+  .lv__art .level-art { width: var(--space-6); height: var(--space-6); }
+  .lv__same { align-items: flex-start; justify-content: flex-start; text-align: start; }
+}
+
+/* Worlds: the place tiles are pictures inside the carousel, not frames: a soft edge and a soft shadow. */
+.places > .world { border: var(--stroke-soft); box-shadow: var(--shadow-1); }
+
+/* Header: the sun "create" button is the one stroked key; signing in is a quiet control beside it. */
+.fm-header__cta .fm-btn--secondary { border: var(--stroke-control); box-shadow: none; }
+.fm-header__cta .fm-btn--secondary:hover { transform: none; background: var(--sun-soft); box-shadow: none; }
+.fm-header__cta .fm-btn--secondary:active { transform: translateY(1px); box-shadow: none; }
+
+/* The passport demo sits on the sky band (its own sheet set paper-2). */
+.passport-demo.band--sky { background: var(--band-sky); }

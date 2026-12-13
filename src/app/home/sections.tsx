@@ -7,6 +7,8 @@ import { Reveal } from "./Reveal";
 import { WorldsCarousel, type CarouselWorld } from "./WorldsCarousel";
 import { Icon, type IconName } from "@/ui/Icon";
 import { StepArt } from "./StepArt";
+import { SearchLevelArt } from "../create/SearchLevelChoice";
+import { SEARCH_LEVELS } from "@/domain/search-level";
 
 /** The colour grammar's chip run: one fixed order of the four gouache tints, for every row of icon chips on paper. */
 const TINTS = ["sun", "aqua", "lavender", "coral"] as const;
@@ -45,7 +47,6 @@ export function HowItWorks({ t }: SectionProps) {
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2>{h.title}</h2>
-          <p className="fm-lead">{h.lead}</p>
         </Reveal>
         {/* One road, four stops: the list arrives as a group, its stops in order, and the road between them draws itself. */}
         <Reveal as="ol" className="steps">
@@ -67,6 +68,32 @@ export function HowItWorks({ t }: SectionProps) {
   );
 }
 
+/* ─── Explorers or Detectives: the wizard's two paths, shown before the parent meets them ─── */
+export function Levels({ t }: { t: Dictionary }) {
+  const l = t.create.level;
+  return (
+    <section id="levels" className="levels-sec band band--mint">
+      <div className="fm-container">
+        <Reveal className="sec-head">
+          <h2>{l.title}</h2>
+        </Reveal>
+        <ul className="lv">
+          {SEARCH_LEVELS.map((level, i) => (
+            <Reveal as="li" key={level} className={`lv__card lv__card--${level}`} delay={i * 90}>
+              <span className="lv__art" aria-hidden><SearchLevelArt level={level} /></span>
+              <h3 className="lv__name">{l[level].name}</h3>
+              <p className="lv__line">{l[level].line}</p>
+              {/* How busy the search is, drawn, never a number: one step for Explorers, three for Detectives. */}
+              <span className="lv__meter" aria-hidden>{[0, 1, 2].map(n => <i key={n} className={n === 0 || level === "detectives" ? "is-on" : undefined} />)}</span>
+            </Reveal>
+          ))}
+        </ul>
+        <p className="lv__same"><Icon name="check" strokeWidth={2.6} />{l.same}</p>
+      </div>
+    </section>
+  );
+}
+
 /* ─── What's inside: six promises as one ruled table, each chip in the next tint of the run ─── */
 const INSIDE_ORDER = ["three", "hints", "noFail", "replay", "bag", "link"] as const;
 /** One picture per promise (a check on every card said nothing). */
@@ -75,11 +102,10 @@ const INSIDE_ICONS: readonly IconName[] = ["search", "bulb", "heart", "replay", 
 export function Inside({ t }: SectionProps) {
   const s = t.home.inside;
   return (
-    <section id="inside" className="fm-section band band--sky">
+    <section id="inside" className="fm-section band band--sea">
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2>{s.title}</h2>
-          <p className="fm-lead">{s.lead}</p>
         </Reveal>
         <div className="features">
           {INSIDE_ORDER.map((key, i) => {
@@ -157,7 +183,6 @@ export function Worlds({ t, carousel }: { t: Dictionary; carousel: CarouselWorld
         <WorldsCarousel
           worlds={carousel}
           copy={{
-            worldOf: w.worldOf,
             prev: w.prev,
             next: w.next,
             owned: w.owned,
@@ -183,7 +208,7 @@ export function Pricing({ t, locale, allowedTiers, currency, prices }: SectionPr
   const money = (amount: number) => formatMoney(amount, currency, locale);
   const bundles = PACKAGE_ORDER.filter(tier => tier !== "ONE_WORLD" && allowedTiers.includes(tier));
   return (
-    <section id="pricing" className="pricing-sec">
+    <section id="pricing" className="pricing-sec band band--sea">
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2>{p.title}</h2>

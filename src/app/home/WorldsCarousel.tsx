@@ -24,7 +24,6 @@ export interface CarouselWorld {
 }
 
 export interface WorldsCopy {
-  worldOf: string;
   prev: string;
   next: string;
   owned: string;
@@ -36,7 +35,6 @@ export function WorldsCarousel({ worlds, copy }: { worlds: CarouselWorld[]; copy
   const world = worlds[at];
   if (!world) return null;
   const go = (d: number) => setAt((n) => (n + d + worlds.length) % worlds.length);
-  const fill = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ""));
 
   return (
     // The world's palette tints its own tiles and nothing else: the arrows, the
@@ -50,7 +48,6 @@ export function WorldsCarousel({ worlds, copy }: { worlds: CarouselWorld[]; copy
         <div className="wc__title">
           <strong>{world.name}</strong>
           <span className="fm-small">{world.tagline}</span>
-          <span className="wc__count">{fill(copy.worldOf, { n: at + 1, total: worlds.length })}</span>
         </div>
         <button type="button" className="wc__arrow wc__arrow--next" onClick={() => go(1)} aria-label={copy.next}>
           <Icon name="chevron" strokeWidth={2.6} />
