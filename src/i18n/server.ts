@@ -1,5 +1,5 @@
 import { cookies, headers } from "next/headers";
-import { DEFAULT_LOCALE, LOCALE_COOKIE, isLocale, type Currency, type Locale } from "./config";
+import { DEFAULT_LOCALE, LOCALE_COOKIE, LOCALE_HEADER, isLocale, type Currency, type Locale } from "./config";
 import { getDict, type Dictionary } from "./index";
 
 export const COUNTRY_COOKIE = "findme_country";
@@ -26,11 +26,19 @@ export async function getCurrency(): Promise<Currency> {
   return (await getCountry()) === "IL" ? "ILS" : "USD";
 }
 
+/** The locale fixed by the address (/he, /en), set by the middleware; null on every other page. */
+export async function getRouteLocale(): Promise<Locale | null> {
+  const v = (await headers()).get(LOCALE_HEADER);
+  return isLocale(v) ? v : null;
+}
+
 /**
- * Server-side locale resolution. Order: cookie (the parent's explicit choice)
- * → visitor country (Israel ⇒ Hebrew) → default (en).
+ * Server-side locale resolution. Order: the address (/he, /en) → cookie (the
+ * parent's explicit choice) → visitor country (Israel ⇒ Hebrew) → default (en).
  */
 export async function getLocale(): Promise<Locale> {
+  const routed = await getRouteLocale();
+  if (routed) return routed;
   const jar = await cookies();
   const v = jar.get(LOCALE_COOKIE)?.value;
   if (isLocale(v)) return v;

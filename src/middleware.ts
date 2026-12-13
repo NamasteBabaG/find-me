@@ -1,10 +1,33 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isPaymentReturnPath } from "@/lib/payment-return-url";
 import { qaAccessConfig, qaAccessConfigured, qaCronAllowed, qaDeniedResponse, qaTokenFromRequest, safeQaNext, validQaSession } from "@/lib/qa-access";
+import { LOCALE_COOKIE, LOCALE_HEADER, localeOfHomePath } from "@/i18n/config";
+
+/**
+ * Passes the request on. /he and /en are the home page in one fixed language: rewritten to / with the locale in a
+ * request header (only the middleware may set it; a header sent by the visitor is dropped), and remembered in the
+ * language cookie so the pages after it stay in that language.
+ */
+function forward(req: NextRequest): NextResponse {
+  const locale = localeOfHomePath(req.nextUrl.pathname);
+  // Every other request passes untouched, unless it arrives carrying the header itself.
+  if (!locale && !req.headers.has(LOCALE_HEADER)) return NextResponse.next();
+  const headers = new Headers(req.headers);
+  headers.delete(LOCALE_HEADER);
+  if (!locale) return NextResponse.next({ request: { headers } });
+  headers.set(LOCALE_HEADER, locale);
+  const url = req.nextUrl.clone();
+  url.pathname = "/";
+  const response = NextResponse.rewrite(url, { request: { headers } });
+  if (req.cookies.get(LOCALE_COOKIE)?.value !== locale) {
+    response.cookies.set(LOCALE_COOKIE, locale, { path: "/", sameSite: "lax", maxAge: 60 * 60 * 24 * 365 });
+  }
+  return response;
+}
 
 export async function middleware(req: NextRequest) {
   const c = qaAccessConfig();
-  if (!c.enabled) return NextResponse.next();
+  if (!c.enabled) return forward(req);
   const path = req.nextUrl.pathname;
   const read = req.method === "GET" || req.method === "HEAD";
   const publicGate = (read && (path === "/qa-access" || path.startsWith("/_next/static/") || mailPicture(path))) ||
@@ -13,7 +36,7 @@ export async function middleware(req: NextRequest) {
   // This handler only issues a local redirect. The next GET checks QA access normally.
   if (req.method === "POST" && isPaymentReturnPath(path)) return NextResponse.next();
   if (publicGate || await qaCronAllowed(req, c) || await validQaSession(qaTokenFromRequest(req, c), c)) {
-    const response = NextResponse.next();
+    const response = forward(req);
     response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     if (read && mailPicture(path)) response.headers.set("Cache-Control", "public, max-age=86400");
     // Public board pixels can reuse their body through Next's static ETag,

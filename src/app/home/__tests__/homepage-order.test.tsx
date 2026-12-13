@@ -40,7 +40,12 @@ vi.mock("@/services/create-flow.service", () => ({
 }));
 vi.mock("@/services/demo", () => ({ buildDemoConfig: fixture.buildDemoConfig }));
 vi.mock("@/lib/server/session", () => ({ currentUser: async () => null, isAdminEmail: () => false }));
-vi.mock("@/i18n/server", () => ({ getI18n: async () => ({ locale: "en", t: {} }), getCurrency: async () => "USD" }));
+vi.mock("@/i18n/server", () => ({
+  // Only what the page itself reads (the structured data); every section is mocked below.
+  getI18n: async () => ({ locale: "en", t: { common: { brand: "Brand" }, meta: { description: "Description" }, home: { faq: { items: [] } } } }),
+  getCurrency: async () => "USD",
+  getRouteLocale: async () => null,
+}));
 vi.mock("@/ui/Shell", () => ({ SiteHeader: () => <header />, SiteFooter: () => <footer /> }));
 vi.mock("../worlds-data", () => ({ carouselWorlds: fixture.carousel }));
 vi.mock("../Hero", () => ({

@@ -4,7 +4,12 @@ import { getContainer } from "@/services/container";
 import { boardsOfWorlds, ownedWorldSlugs } from "@/services/world-catalog.service";
 import { availablePackages, newDraftStyleVersion, searchLevelChoice, worldsForDraft } from "@/services/create-flow.service";
 import { currentUser, isAdminEmail } from "@/lib/server/session";
-import { getCurrency, getI18n } from "@/i18n/server";
+import type { Metadata } from "next";
+import { getCurrency, getI18n, getRouteLocale } from "@/i18n/server";
+import { getDict } from "@/i18n";
+import { otherLocale } from "@/i18n/config";
+import { env } from "@/lib/env";
+import { homeStructuredData, jsonLdText } from "./home/structured-data";
 import { SiteFooter, SiteHeader } from "@/ui/Shell";
 import { Hero } from "./home/Hero";
 import { DemoSection } from "./home/DemoSection";
@@ -16,6 +21,35 @@ import { carouselWorlds } from "./home/worlds-data";
 import { qaAccessConfig } from "@/lib/qa-access";
 import { currentPrices } from "@/lib/pricing";
 import { HomeQaRecovery } from "@/ui/qa/HomeQaRecovery";
+
+/** The share picture and the logo, both child-free (public/og). */
+const SHARE_IMAGE = { url: "/og/find-me.jpg", width: 1200, height: 630 };
+const LOGO = "/og/logo.png";
+
+/**
+ * One home page, three addresses: /he and /en always speak one language and are what search engines index; plain /
+ * adapts to the visitor (cookie, then country) and is the x-default between them. Each names itself as canonical.
+ */
+export async function generateMetadata(): Promise<Metadata> {
+  const [{ locale, t }, routed] = await Promise.all([getI18n(), getRouteLocale()]);
+  const canonical = routed ? `/${routed}` : "/";
+  return {
+    title: { absolute: t.meta.title },
+    description: t.meta.description,
+    alternates: { canonical, languages: { he: "/he", en: "/en", "x-default": "/" } },
+    openGraph: {
+      type: "website",
+      siteName: t.common.brand,
+      title: t.meta.title,
+      description: t.meta.description,
+      url: canonical,
+      locale: locale === "he" ? "he_IL" : "en_US",
+      alternateLocale: locale === "he" ? ["en_US"] : ["he_IL"],
+      images: [{ ...SHARE_IMAGE, alt: t.meta.imageAlt }],
+    },
+    twitter: { card: "summary_large_image", title: t.meta.title, description: t.meta.description, images: [{ url: SHARE_IMAGE.url, alt: t.meta.imageAlt }] },
+  };
+}
 
 export default async function HomePage() {
   const c = getContainer();
@@ -33,9 +67,26 @@ export default async function HomePage() {
   const sellable = new Set(boardsOfWorlds(worlds));
   const scenes = SCENE_CATALOG.map((e) => e.scene).filter((s) => sellable.has(s.slug));
   const demo = buildDemoConfig(locale, "beach");
+  const site = env().APP_URL.replace(/\/$/, "");
+  const routed = await getRouteLocale();
+  const structured = homeStructuredData({
+    siteUrl: site,
+    pageUrl: `${site}/${routed ?? locale}`,
+    inLanguage: locale,
+    brand: t.common.brand,
+    alternateBrand: getDict(otherLocale(locale)).common.brand,
+    description: t.meta.description,
+    imageUrl: `${site}${SHARE_IMAGE.url}`,
+    logoUrl: `${site}${LOGO}`,
+    // Only an offer anyone can take: while purchasing is closed or testers-only, no price is announced to search.
+    prices: env().PURCHASING_ENABLED === "on" ? currentPrices().table : null,
+    currency,
+    faq: t.home.faq.items,
+  });
 
   return (
     <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdText(structured) }} />
       <SiteHeader user={user} isAdmin={isAdminEmail(user?.email)} clear />
       <HomeQaRecovery enabled={qaAccessConfig().enabled}><main>
         <Hero child={demo.child}>

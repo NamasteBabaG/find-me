@@ -14,6 +14,8 @@ const fredoka = localFont({ src: "./fonts/fredoka-variable.ttf", weight: "400 60
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getI18n();
   return {
+    // Relative URLs in metadata (canonical, alternates, share picture) resolve against the site's own address.
+    metadataBase: new URL(env().APP_URL),
     title: { default: t.meta.title, template: `%s · ${t.common.brand}` },
     description: t.meta.description,
     robots: { index: env().APP_ENV !== "qa", follow: env().APP_ENV !== "qa" },

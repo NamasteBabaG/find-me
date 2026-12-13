@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
-import { LOCALES, type Locale } from "./config";
+import { LOCALES, localeOfHomePath, type Locale } from "./config";
 import { useI18n } from "./client";
 import { setLocaleAction } from "./actions";
 
@@ -89,7 +89,11 @@ export function LanguageSwitcher() {
     if (next === locale) return;
     start(async () => {
       await setLocaleAction(next);
-      router.refresh();
+      // A fixed-language home address (/he, /en) keeps its language whatever the cookie says: go to the other one.
+      // The address bar, not usePathname: under the middleware rewrite the server renders "/" for "/he". A full load,
+      // because both addresses are one route to the client router, which would keep the old language's page.
+      if (localeOfHomePath(window.location.pathname)) window.location.assign(`/${next}${window.location.hash}`);
+      else router.refresh();
     });
   };
 

@@ -125,6 +125,8 @@ export const en = {
   meta: {
     title: "Find Me Worlds | A personal search game starring your child",
     description: "Turn one photo into a personal browser game: children search for their illustrated selves in adventure scenes, with hints and a digital gift option.",
+    /** The share picture (a busy beach painting from the demo world). */
+    imageAlt: "A busy illustrated beach full of people, umbrellas and sandcastles to search through",
   },
   common: {
     loading: "Loading…",
