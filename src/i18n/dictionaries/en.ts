@@ -696,6 +696,8 @@ export const en = {
       /** Read out when the picture takes focus: searching without a finger. */
       keyboardHint: "Use the arrow keys to move the marker over the picture, hold Shift to move faster, and press Enter to look there. + and − zoom; 0 shows the whole picture. Escape puts the marker away.",
       expandMission: "Show the mission",
+      /** The small face in the corner once the "who to find" card has faded away. */
+      showMissionCard: "Show who to find",
       missionOf: "Mission {n} of {total}",
       foundOf: "{found} of {total} hiding spots found",
       hint: "Hint",

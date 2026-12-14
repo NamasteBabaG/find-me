@@ -677,6 +677,7 @@ export const he: Dictionary = {
       loadBack: "למפה",
       keyboardHint: "מזיזים את הסמן על הציור עם מקשי החצים, מחזיקים Shift כדי לזוז מהר יותר, ולוחצים Enter כדי לחפש שם. + ו־− משנים את הזום; 0 מראה את כל הציור. Escape מסתיר את הסמן.",
       expandMission: "להראות את המשימה",
+      showMissionCard: "להראות את מי מחפשים",
       missionOf: "משימה {n} מתוך {total}",
       foundOf: "{found} מתוך {total} מחבואים נמצאו",
       hint: "רמז",

@@ -444,7 +444,7 @@
    being looked for. Taps pass through the card to the board; only its
    buttons catch them. The world's stars are not here at all — inside a
    board, only that board's stars matter. */
-.mission { position: absolute; z-index: var(--z-ui); pointer-events: none; top: max(var(--space-1), env(safe-area-inset-top)); right: max(var(--space-1), env(safe-area-inset-right)); display: flex; flex-direction: column; gap: var(--space-1); width: max-content; max-width: min(calc(var(--space-16) * 2), calc(100% - var(--space-10))); padding: var(--space-0-5) var(--space-1); border-radius: var(--radius-2); background: rgba(255, 255, 255, 0.86); backdrop-filter: blur(12px); box-shadow: var(--shadow-2); }
+.mission { position: absolute; z-index: var(--z-ui); pointer-events: none; top: max(var(--space-1), env(safe-area-inset-top)); right: max(var(--space-1), env(safe-area-inset-right)); display: flex; flex-direction: column; gap: var(--space-1); width: max-content; max-width: min(calc(var(--space-16) * 2), calc(100% - var(--space-10))); padding: var(--space-0-5) var(--space-1); border-radius: var(--radius-2); background: var(--hud-glass); backdrop-filter: blur(12px); box-shadow: var(--shadow-1); transition: opacity var(--dur-2) var(--ease-out); }
 .mission__top { position: relative; display: flex; align-items: center; gap: var(--space-1); }
 /* The folded hint has its own native control; its hit area ends before Hint. */
 .mission__expand { position: absolute; inset: 0; min-width: var(--touch-kid); min-height: var(--touch-kid); border-radius: var(--radius-1); background: transparent; pointer-events: auto; }
@@ -502,6 +502,28 @@
 .scene--compact .mission--obscured { opacity: 0; translate: 0 calc(var(--space-1) * -1); }
 .scene--compact[data-chrome-hidden="true"] .scene__tools { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .scene--compact .mission, .scene--compact .scene__tools { transition: none; } }
+/* ─── The HUD is glass and does not stay (Guy, 2026-12-14) ──────────────────
+   The card is mostly see-through and fades away two seconds after a board opens
+   (ScenePlayer, hud-timing.ts). Its words keep a soft white halo so they read on
+   any painting without an opaque panel behind them. When it is away, the child's
+   face stays in the same corner as the one way back. Less motion: no fade, it
+   simply shows and hides. */
+.scene { --hud-glass: color-mix(in srgb, var(--white) 48%, transparent); --hud-glass-bare: color-mix(in srgb, var(--white) 64%, transparent); --hud-halo: 0 0 var(--space-0-5) var(--white), 0 0 var(--space-1) var(--white); }
+.mission__text, .mission__count, .mission__hint, .mission__replay-label { text-shadow: var(--hud-halo); }
+.mission--away { opacity: 0; pointer-events: none; }
+.mission--away * { pointer-events: none; }
+.mission-handle { position: absolute; z-index: var(--z-ui); top: max(var(--space-1), env(safe-area-inset-top)); right: max(var(--space-1), env(safe-area-inset-right)); display: grid; place-items: center; width: var(--touch-kid); height: var(--touch-kid); padding: 0; border: 0; border-radius: 50%; background: var(--hud-glass); box-shadow: var(--shadow-1); cursor: pointer; -webkit-tap-highlight-color: transparent; animation: fm-fade-up var(--dur-2) var(--ease-out); transition: opacity var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out); }
+.mission-handle:active { transform: scale(0.92); }
+.mission-handle:focus-visible { outline: 3px solid var(--sea); outline-offset: 3px; }
+.mission-handle__face { width: var(--space-6); height: var(--space-6); border-radius: 50%; overflow: hidden; opacity: 0.8; }
+.mission-handle__face .mission__face { border-radius: 50%; box-shadow: none; }
+/* The card is holding the way forward: a gold ring says so without opening it. */
+.mission-handle--go { box-shadow: 0 0 0 3px var(--gold-light), var(--shadow-1); }
+.mission-handle--go .mission-handle__face { opacity: 1; }
+/* A stuck player: the hint is behind the face, so the face pulses like the hint button does. */
+.mission-handle--hint { box-shadow: 0 0 0 6px var(--sun-soft), var(--shadow-1); animation: fm-pulse 1.2s var(--ease-in-out) infinite; }
+.mission-handle--obscured { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .mission, .mission-handle, .mission-handle--hint { transition: none; animation: none; } }
 /* "The next place is open": one moment — a slim toast at the bottom that leaves on its own. */
 /* Centred with auto margins, not a translateX: the entrance animates `transform`, and a
    transform-centred toast slid in off-centre and jumped into place when it ended. */
@@ -906,10 +928,11 @@
   .game .collect__fab,
   .game .collect__seek { backdrop-filter: none; -webkit-backdrop-filter: none; }
   .game .scene__title,
-  .game .mission,
   .game .scene__advance,
-  .game .collect__fab,
   .game .collect__seek { background: var(--white); }
+  /* The HUD card and the tray's button stay see-through glass here too, just without the blur. */
+  .game .mission,
+  .game .collect__fab { background: var(--hud-glass-bare); }
   /* The tools' glass stays unblurred here too: a darker tint carries the white glyph instead. */
   .game .scene__bar .scene__btn::before { backdrop-filter: none; -webkit-backdrop-filter: none; }
   .game .scene__bar .scene__btn:not(:hover):not(:active)::before { background: color-mix(in srgb, var(--ink) 34%, transparent); }

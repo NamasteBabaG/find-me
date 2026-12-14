@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { guidedFixture } from "../../../domain/adventure/__tests__/guided-fixture";
 import { GameI18nProvider } from "../../i18n";
 import { Collection, PEEK_MS, REMINDER_MS, STICKER_FLIGHT_MS } from "../Collection";
+import { TRAY_FIND_PEEK_MS, TRAY_OPEN_MS } from "../../hud-timing";
 
 /**
  * The sticker collection on the board: ONE shape on every screen — a button in
@@ -349,5 +350,78 @@ describe("the discovery tray", () => {
     expect(slot().classList.contains("sticker--fresh")).toBe(true);
     expect(slot().querySelector(".sticker__check")).not.toBeNull();
     expect(view.container.querySelector(".collect__tally")?.textContent).toBe("1/6");
+    // A tray the child opened stays theirs: the find does not fold it away.
+    act(() => { vi.advanceTimersByTime(TRAY_FIND_PEEK_MS + 400); });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("opens a shut tray to show a new discovery, flies it into its slot, and folds away two seconds after it lands", () => {
+    vi.useFakeTimers();
+    const props = { ...base, onSelect: vi.fn(), onHint: vi.fn() };
+    const view = render(provide(<><button type="button">Board control</button><Collection {...props} collectedIds={[]} /></>));
+    act(() => { vi.advanceTimersByTime(PEEK_MS + 400); });
+    expect(view.container.querySelector(".collect__sheet")).toBeNull();
+    const boardControl = screen.getByRole("button", { name: "Board control" });
+    boardControl.focus();
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 100, y: 500, left: 100, top: 500, right: 148, bottom: 548, width: 48, height: 48, toJSON() {} });
+    view.rerender(provide(<><button type="button">Board control</button><Collection {...props} collectedIds={["item-2"]} arrival={{ id: "item-2", from: { x: 400, y: 200 }, key: 1 }} /></>));
+    // Open at once, as decoration: inert, hidden from the tree, no focus taken from the board.
+    const sheet = view.container.querySelector(".collect__sheet")!;
+    expect(sheet.classList.contains("collect__sheet--peek")).toBe(true);
+    expect(sheet.getAttribute("aria-hidden")).toBe("true");
+    expect(sheet.hasAttribute("inert")).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(boardControl);
+    const slot = () => view.container.querySelector('[data-discovery="item-2"]')!;
+    // The sticker waits for the tray to finish opening, then flies into its own slot.
+    expect(slot().classList.contains("sticker--arriving")).toBe(true);
+    expect(view.container.querySelector(".collect__fly")).toBeNull();
+    act(() => { vi.advanceTimersByTime(TRAY_OPEN_MS); });
+    expect(view.container.querySelector(".collect__fly")).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(STICKER_FLIGHT_MS); });
+    expect(slot().classList.contains("sticker--got")).toBe(true);
+    expect(slot().querySelector(".sticker__check")).not.toBeNull();
+    // Two seconds to see it, then it folds back into the button.
+    act(() => { vi.advanceTimersByTime(TRAY_FIND_PEEK_MS - 1); });
+    expect(view.container.querySelector(".collect__sheet--peek")).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(view.container.querySelector(".collect__sheet--closing")).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(400); });
+    expect(view.container.querySelector(".collect__sheet")).toBeNull();
+    expect(document.activeElement).toBe(boardControl);
+    vi.restoreAllMocks();
+  });
+
+  it("with less motion, shows the new discovery at once and simply hides again, with no flight or fold", () => {
+    vi.useFakeTimers();
+    motion(true);
+    const props = { ...base, onSelect: vi.fn(), onHint: vi.fn() };
+    const view = render(provide(<Collection {...props} collectedIds={[]} />));
+    expect(view.container.querySelector(".collect__sheet")).toBeNull();
+    view.rerender(provide(<Collection {...props} collectedIds={["item-3"]} arrival={{ id: "item-3", from: { x: 10, y: 10 }, key: 1 }} />));
+    expect(view.container.querySelector(".collect__sheet--peek")).not.toBeNull();
+    expect(view.container.querySelector(".collect__fly")).toBeNull();
+    expect(view.container.querySelector('[data-discovery="item-3"]')!.classList.contains("sticker--got")).toBe(true);
+    act(() => { vi.advanceTimersByTime(TRAY_FIND_PEEK_MS); });
+    expect(view.container.querySelector(".collect__sheet")).toBeNull();
+  });
+
+  it("does not owe the welcome peek again when a find's peek is cut short by a camera gesture", () => {
+    vi.useFakeTimers();
+    const props = { ...base, onSelect: vi.fn(), onHint: vi.fn() };
+    const view = render(provide(<Collection {...props} collectedIds={[]} />));
+    act(() => { vi.advanceTimersByTime(PEEK_MS + 400); });
+    // One arrival, held as state by the player: the same object across renders.
+    const arrival = { id: "item-1", from: { x: 10, y: 10 }, key: 1 };
+    view.rerender(provide(<Collection {...props} collectedIds={["item-1"]} arrival={arrival} />));
+    expect(view.container.querySelector(".collect__sheet--peek")).not.toBeNull();
+    view.rerender(provide(<Collection {...props} collectedIds={["item-1"]} arrival={arrival} obscured />));
+    expect(view.container.querySelector(".collect__sheet")).toBeNull();
+    view.rerender(provide(<Collection {...props} collectedIds={["item-1"]} arrival={arrival} />));
+    expect(view.container.querySelector(".collect__sheet")).toBeNull();
+    act(() => { vi.advanceTimersByTime(6000); });
+    expect(view.container.querySelector(".collect__sheet")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Discoveries: 1 of 6 collected" }));
+    expect(view.container.querySelector('[data-discovery="item-1"]')!.classList.contains("sticker--got")).toBe(true);
   });
 });

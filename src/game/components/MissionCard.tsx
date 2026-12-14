@@ -35,6 +35,15 @@ interface Props {
   quiet?: boolean;
   /** Temporarily out of the way during a physical phone-camera gesture. */
   obscured?: boolean;
+  /**
+   * Faded away so the whole board is visible (see `useMissionReveal`). The
+   * child's face stays in the corner as a small handle that brings it back.
+   */
+  away?: boolean;
+  /** The handle was tapped. `keyboard` is true for Enter/Space, so focus can follow into the card. */
+  onReveal?: (keyboard: boolean) => void;
+  /** Focus entered (true) or left (false) the card: a keyboard reader's card does not fade under them. */
+  onHold?: (held: boolean) => void;
   onExpand?: () => void;
   onHint: () => void;
   /** Guided collection can move the camera away from the final child hint. */
@@ -57,6 +66,14 @@ interface Props {
 }
 
 /**
+ * Only a keyboard's focus holds the card. A finger on the hint button focuses it
+ * too in some browsers, and the card would then never fade.
+ */
+function keyboardFocus(el: Element): boolean {
+  try { return el.matches(":focus-visible"); } catch { return false; }
+}
+
+/**
  * The search HUD: who to look for, the board's gold stars, the hint.
  *
  * One row is always there - the child's face, name and one star slot per hiding
@@ -64,12 +81,25 @@ interface Props {
  * hint details sit below and fold away once read (see `quiet`); the stars never do, because they are the
  * score a child keeps glancing at. What the WORLD has collected is not shown
  * here at all - inside a board, only that board's stars matter (Guy).
+ *
+ * The whole card is glass and does not stay (Guy, 2026-12-14): it shows as a
+ * board opens and fades away after two seconds, leaving only the child's face
+ * in the corner to bring it back. ScenePlayer decides when (`away`).
  */
-export function MissionCard({ index, total, target, found, order, stars, trayRef, hintLevel, hintPulse, hintText, onHint, repeatLastHint = false, avatarUrl, childName, quiet = false, obscured = false, onExpand, minimal = false, findAny = false, onAdvance, advanceLabel, replay = false, showReplayNote = true, onReplay }: Props) {
+export function MissionCard({ index, total, target, found, order, stars, trayRef, hintLevel, hintPulse, hintText, onHint, repeatLastHint = false, avatarUrl, childName, quiet = false, obscured = false, away = false, onReveal, onHold, onExpand, minimal = false, findAny = false, onAdvance, advanceLabel, replay = false, showReplayNote = true, onReplay }: Props) {
   const { g, tf } = useGameText();
   const hintDetailsId = useId();
   const hintDetailsRef = useRef<HTMLDivElement>(null);
   const focusHintDetails = useRef(false);
+  const cardRef = useRef<HTMLElement>(null);
+  const focusCard = useRef(false);
+  // The handle was pressed from the keyboard: the handle itself goes, so focus
+  // moves to the card's first button instead of dropping to the page.
+  useLayoutEffect(() => {
+    if (away || !focusCard.current) return;
+    focusCard.current = false;
+    cardRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+  }, [away]);
   // A keyboard-opened disclosure hands focus to its revealed words before
   // the next paint. Automatic hint changes never move focus.
   useLayoutEffect(() => {
@@ -89,11 +119,15 @@ export function MissionCard({ index, total, target, found, order, stars, trayRef
   const hasHintDetails = !minimal && hintLevel >= 1 && (!!hintText || !!target?.mission);
   const expandable = quiet && hasHintDetails && !!onExpand;
   void order;
-  return (
+  const hidden = obscured || away;
+  return (<>
     <section
-      className={`mission${expandable ? " mission--quiet" : ""}${findAny ? " mission--free" : ""}${obscured ? " mission--obscured" : ""}`}
-      inert={obscured ? true : undefined}
-      aria-hidden={obscured ? true : undefined}
+      ref={cardRef}
+      className={`mission${expandable ? " mission--quiet" : ""}${findAny ? " mission--free" : ""}${obscured ? " mission--obscured" : ""}${away ? " mission--away" : ""}`}
+      inert={hidden ? true : undefined}
+      aria-hidden={hidden ? true : undefined}
+      onFocus={onHold ? (event) => { if (keyboardFocus(event.target)) onHold(true); } : undefined}
+      onBlur={onHold ? (event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onHold(false); } : undefined}
     >
       <div className="mission__top">
         {/* A native disclosure over the identity cue. Hint and the way forward
@@ -150,5 +184,24 @@ export function MissionCard({ index, total, target, found, order, stars, trayRef
       ) : null}
       {onReplay ? <button type="button" className={onAdvance ? "mission__continue mission__continue--secondary" : "mission__continue"} onClick={onReplay}>{g.complete.again}</button> : null}
     </section>
-  );
+    {/* While the card is away: the child's face, small, in the same corner - the one way back to it.
+        A gold ring says the card is holding a way forward. */}
+    {away && onReveal ? (
+      <button
+        type="button"
+        className={`mission-handle${onAdvance || onReplay ? " mission-handle--go" : ""}${hintPulse ? " mission-handle--hint" : ""}${obscured ? " mission-handle--obscured" : ""}`}
+        aria-label={g.scene.showMissionCard}
+        inert={obscured ? true : undefined}
+        aria-hidden={obscured ? true : undefined}
+        onClick={(event) => {
+          focusCard.current = event.detail === 0;
+          onReveal(event.detail === 0);
+        }}
+      >
+        <span className="mission-handle__face" aria-hidden>
+          {avatarUrl ? <Image src={avatarUrl} alt="" width={64} height={64} unoptimized className="mission__sprite mission__face" draggable={false} /> : null}
+        </span>
+      </button>
+    ) : null}
+  </>);
 }

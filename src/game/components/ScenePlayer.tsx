@@ -30,11 +30,13 @@ import { useGameText } from "../i18n";
 import { QA_HOME_SIGN_IN, useHomeQaRecovery } from "@/ui/qa/HomeQaRecovery";
 import { getDict } from "@/i18n";
 import { Icon } from "@/ui/Icon";
+import { MISSION_HINT_READ_MS, MISSION_REOPEN_MS } from "../hud-timing";
+import { useMissionReveal } from "./useMissionReveal";
 
 /** How long the clouds take to part. Matches the CSS transition. */
 const CURTAIN_MS = 900;
 /** How long the words on the HUD stay open before folding to face + stars + hint. */
-const QUIET_AFTER_MS = 6000;
+const QUIET_AFTER_MS = MISSION_HINT_READ_MS;
 /** A brief pause lets the eye finish searching before the phone controls return. */
 export const CHROME_RETURN_MS = 600;
 /** Cloud opacity finishes after its 900ms transform. Hidden banks can idle. */
@@ -510,6 +512,19 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
   // "The next place is open" is one moment, not a wall: the toast leaves the
   // board on its own, and the HUD keeps the way forward.
   const unlockToast = !store.replay && canAdvance && foundIds.length === advanceAt && mission.phase === "searching" && !turn && !staying;
+  // The "who to find" card is glass and does not stay (Guy, 2026-12-14). It is
+  // held while the clouds are shut, while the child is found and the star flies
+  // into it, and while a keyboard's focus is in it; let go, it lingers two
+  // seconds and fades, so every board opens with it. The landing demo keeps it:
+  // a visitor has not been told who to find yet.
+  const [missionHeld, setMissionHeld] = useState(false);
+  useEffect(() => setMissionHeld(false), [scene.slug, mission.currentIndex]);
+  const missionPinned = store.demo || !curtainOpen || (mission.phase !== "searching" && mission.phase !== "complete") || missionHeld;
+  const missionReveal = useMissionReveal(missionPinned);
+  // A stuck player is offered the hint once: the card comes back with its
+  // pulsing button for a while, then the face in the corner keeps pulsing.
+  const revealMission = missionReveal.reveal;
+  useEffect(() => { if (hintPulse) revealMission(MISSION_REOPEN_MS); }, [hintPulse, revealMission]);
   useEffect(() => {
     if (!unlockToast) return;
     const t = setTimeout(() => setStaying(true), UNLOCK_TOAST_MS);
@@ -610,6 +625,7 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
           repeatLastHint={guided}
           onHint={() => {
             if (turn || loadFailed || !revealed || mission.phase !== "searching") return;
+            missionReveal.reveal(MISSION_HINT_READ_MS);
             if (guided) { setSelectedDiscovery(null); setDiscoveryHint(0); }
             if (guided && mission.hintLevel >= 3 && currentTarget) {
               const { hintZone } = targetGeometry(scene, currentTarget, mission.plan.variants[currentTarget.id] ?? "A");
@@ -620,6 +636,9 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
           childName={store.config.child.name}
           quiet={quiet}
           obscured={compact && chromeHidden}
+          away={!missionReveal.shown}
+          onReveal={() => missionReveal.reveal(MISSION_REOPEN_MS)}
+          onHold={setMissionHeld}
           onExpand={() => setQuiet(false)}
           minimal={false}
           findAny={free}

@@ -15,6 +15,9 @@ import { targetGeometry } from "../engine/target-geometry";
 import { stageToScreen } from "../engine/viewport-math";
 import { sounds } from "../audio/sounds";
 import { getDict } from "@/i18n";
+import { MISSION_HINT_READ_MS, MISSION_PEEK_MS, MISSION_REOPEN_MS, TRAY_FIND_PEEK_MS, TRAY_OPEN_MS } from "../hud-timing";
+import { HINT_PULSE_AFTER_MS } from "@/domain/game/hints";
+import { STICKER_FLIGHT_MS } from "../components/Collection";
 
 const originalDecode = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "decode");
 function mountedDecode(decode: (image: HTMLImageElement) => Promise<void>) {
@@ -122,6 +125,61 @@ async function mountPlayer(size: { width: number; height: number }, scene = scen
   return { ...view, store, stage, viewport, hit, tap, visible, curtainOpen, scene };
 }
 
+describe("the who-to-find card does not stay on the board", () => {
+  const away = (view: { container: HTMLElement }) => view.container.querySelector(".mission")!.classList.contains("mission--away");
+
+  it("fades two seconds into each board, comes back from the face in the corner, and holds for a find and a stuck player", async () => {
+    const player = await mountPlayer({ width: 1600, height: 900 });
+    expect(away(player)).toBe(false);
+    expect(player.container.querySelector(".mission-handle")).toBeNull();
+    act(() => vi.advanceTimersByTime(MISSION_PEEK_MS));
+    expect(away(player)).toBe(true);
+    const card = player.container.querySelector(".mission")!;
+    expect(card.getAttribute("aria-hidden")).toBe("true");
+    expect(card.hasAttribute("inert")).toBe(true);
+
+    // The face in the corner is the way back; it stays for a while, then fades again.
+    fireEvent.click(screen.getByRole("button", { name: getDict("en").game.scene.showMissionCard }), { detail: 1 });
+    expect(away(player)).toBe(false);
+    expect(player.container.querySelector(".mission-handle")).toBeNull();
+    act(() => vi.advanceTimersByTime(MISSION_REOPEN_MS - 1));
+    expect(away(player)).toBe(false);
+    act(() => vi.advanceTimersByTime(1));
+    expect(away(player)).toBe(true);
+
+    // A hint needs reading time.
+    fireEvent.click(screen.getByRole("button", { name: getDict("en").game.scene.showMissionCard }), { detail: 1 });
+    fireEvent.click(player.container.querySelector(".mission__hintbtn")!);
+    act(() => vi.advanceTimersByTime(MISSION_HINT_READ_MS - 1));
+    expect(away(player)).toBe(false);
+    act(() => vi.advanceTimersByTime(1));
+    expect(away(player)).toBe(true);
+
+    // A find holds the card while its star flies in; the next hiding spot opens with it for two seconds.
+    player.hit(player.visible()[0]!);
+    expect(away(player)).toBe(false);
+    let reopened = false;
+    for (let step = 0; step < 40 && !reopened; step++) {
+      await act(async () => { vi.advanceTimersByTime(100); for (const image of LoadedImage.instances) image.onload?.(); });
+      reopened = player.store.getState().mission!.phase === "searching" && player.container.querySelector(".scene")!.getAttribute("data-turning") === "false" && !!player.curtainOpen();
+      expect(away(player)).toBe(false);
+    }
+    expect(reopened).toBe(true);
+    act(() => vi.advanceTimersByTime(MISSION_PEEK_MS));
+    expect(away(player)).toBe(true);
+
+    // A player who has not found anyone for a while is offered the hint once: the card comes back with its
+    // pulsing button, then fades again and the face in the corner keeps pulsing. It does not stay.
+    const mission = player.store.getState().mission!;
+    act(() => vi.advanceTimersByTime(Math.max(0, mission.missionStartedAt + HINT_PULSE_AFTER_MS - Date.now())));
+    expect(player.container.querySelector(".mission__hintbtn--pulse")).not.toBeNull();
+    expect(away(player)).toBe(false);
+    act(() => vi.advanceTimersByTime(MISSION_REOPEN_MS));
+    expect(away(player)).toBe(true);
+    expect(player.container.querySelector(".mission-handle--hint")).not.toBeNull();
+  });
+});
+
 describe("tablet interaction feedback", () => {
   it("schedules a find sound before subscribers render, once, and keeps progress if audio fails", async () => {
     const player = await mountPlayer({ width: 1366, height: 1024 });
@@ -215,7 +273,15 @@ describe("guided discoveries through the real viewport", () => {
     collect(2); collect(2);
     expect(player.store.getState().album!.discoveries).toHaveLength(1);
     expect(Object.keys(player.store.getState().mission!.found)).toHaveLength(0);
+    // The new discovery is shown in the tray for a moment; the search for the chosen one then comes back.
+    expect(player.container.querySelector(".collect__sheet--peek")).not.toBeNull();
+    // One act per stage: each stage's timer is armed by the render the previous one caused.
+    for (const ms of [TRAY_OPEN_MS, STICKER_FLIGHT_MS, TRAY_FIND_PEEK_MS, 400]) act(()=>vi.advanceTimersByTime(ms));
+    expect(player.container.querySelector(".collect__sheet")).toBeNull();
     expect(screen.getByText("Looking for")).toBeTruthy();
+    // Waiting out the tray let the two quick taps above play as a double-tap zoom: fit the picture again.
+    fireEvent.click(screen.getByRole("button",{name:getDict("en").game.scene.reset}));
+    act(()=>vi.advanceTimersByTime(1000));
     expect(player.visible()).toHaveLength(1);
     for(let i=0;i<3;i++) {
       player.hit(player.visible()[0]!);
