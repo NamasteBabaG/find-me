@@ -9,6 +9,8 @@ import { firstPlayFeedbackEmail } from "./email/templates";
 
 const minute = 60_000;
 const linkLifetime = 30 * 24 * 60 * minute;
+/** The feedback mail, and the gift-opened mail to the buyer, go out no sooner than this after the first play. */
+export const FIRST_PLAY_DELAY_MS = 24 * 60 * minute;
 const capabilityInput = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("reply"), gameId: z.string().max(128), expires: z.number().int(), choice: likenessInput.optional() }),
   z.object({ kind: z.literal("optout"), ownerId: z.string().max(128), expires: z.number().int() }),
@@ -103,7 +105,9 @@ export async function unsubscribeFeedback(c: Container, token: string): Promise<
 
 function eligibleFeedback(earliestPlay: Date, now: Date, excludedEmails: string[]): Prisma.GameWhereInput {
   const firstScene = { eventType: "scene_started" };
-  const until = new Date(+now - 90 * minute);
+  // Guy, 14.12: a day after the first real play (the first scene_started), never before. A mark that falls
+  // outside the Israel daytime window waits for the next 09:00 (the sweep only runs inside it).
+  const until = new Date(+now - FIRST_PLAY_DELAY_MS);
   const quietSince = new Date(+now - 30 * minute);
   return {
     status: { in: ["READY", "DELIVERED"] }, deletedAt: null, paidAt: { not: null }, feedback: { is: null },

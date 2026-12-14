@@ -14,8 +14,9 @@ import { feedbackActivation, feedbackToken, readFeedbackToken, saveFeedback, swe
 let db: PrismaClient;
 let scratch: string;
 const now = new Date("2026-12-14T10:00:00Z");
-const earliestPlay = new Date("2026-12-14T00:00:00Z");
+const earliestPlay = new Date("2026-12-11T00:00:00Z");
 const minute = 60_000;
+const day = 24 * 60;
 const secret = "test-only-feedback-secret";
 const send = vi.fn(async (_mail: EmailMessage) => ({ id: "synthetic-mail" }));
 const track = vi.fn();
@@ -43,7 +44,7 @@ const container = () => ({
 }) as unknown as Container;
 
 async function game(id: string, firstMinutesAgo: number, options: {
-  lastMinutesAgo?: number; gift?: boolean; provider?: string; optOut?: boolean; deleted?: boolean;
+  lastMinutesAgo?: number; gift?: boolean; provider?: string; optOut?: boolean; deleted?: boolean; played?: boolean;
 } = {}) {
   const owner = await db.user.create({ data: { id: `usr_${id}`, email: `${id}@example.invalid`, feedbackOptOutAt: options.optOut ? now : null } });
   const child = await db.childProfile.create({ data: { id: `child-${id}`, displayName: "Synthetic & safe" } });
@@ -52,7 +53,10 @@ async function game(id: string, firstMinutesAgo: number, options: {
   await db.order.create({ data: { id: `order-${id}`, gameId: id, userId: owner.id, amountAgorot: 3990,
     paidAt: earliestPlay, paymentStatus: "PAID", provider: options.provider ?? "payplus", packageTier: "ONE_WORLD" } });
   const session = await db.playSession.create({ data: { id: `session-${id}`, gameId: id, anonymousSessionId: id } });
-  await db.progressEvent.create({ data: { id: `first-${id}`, sessionId: session.id, eventType: "scene_started", createdAt: new Date(+now - firstMinutesAgo * minute) } });
+  // An unplayed game may still have a session (the link was opened), but never a scene_started.
+  if (options.played !== false) {
+    await db.progressEvent.create({ data: { id: `first-${id}`, sessionId: session.id, eventType: "scene_started", createdAt: new Date(+now - firstMinutesAgo * minute) } });
+  }
   if (options.lastMinutesAgo !== undefined) {
     const second = await db.playSession.create({ data: { id: `second-session-${id}`, gameId: id, anonymousSessionId: "new-device" } });
     await db.progressEvent.create({ data: { id: `last-${id}`, sessionId: second.id, eventType: "target_found", createdAt: new Date(+now - options.lastMinutesAgo * minute) } });
@@ -68,14 +72,29 @@ function messageToken(mail: EmailMessage, position = 0) {
 }
 
 describe("first-play feedback", () => {
-  it("waits 90 minutes and requires 30 quiet minutes across sessions", async () => {
-    await game("not-yet", 89);
-    await game("another-device", 95, { lastMinutesAgo: 29 });
-    await game("eligible", 90, { lastMinutesAgo: 30 });
+  it("waits a full day after the first play and requires 30 quiet minutes across sessions", async () => {
+    await game("not-yet", day - 1);
+    await game("gift-not-yet", day - 1, { gift: true });
+    await game("another-device", day + 5, { lastMinutesAgo: 29 });
+    await game("eligible", day, { lastMinutesAgo: 30 });
     await sweep();
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0]![0]).toMatchObject({ to: "eligible@example.invalid", tag: "first-play-feedback" });
     expect(await db.feedbackResponse.count()).toBe(1);
+  });
+
+  it("sends nothing, feedback or gift, for a game that was never played", async () => {
+    await game("unplayed", 3 * day, { played: false });
+    await game("unplayed-gift", 3 * day, { played: false, gift: true });
+    await sweep();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("sends the gift notice a day after the first play, like the feedback mail", async () => {
+    await game("gift-day", day, { gift: true });
+    await sweep();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![0]).toMatchObject({ to: "gift-day@example.invalid", subject: "Your gift was opened 🎁" });
   });
 
   it("checks Israel's quiet hours through the winter and summer", () => {
@@ -86,9 +105,12 @@ describe("first-play feedback", () => {
     expect(firstPlayFeedbackWindow(new Date("2026-07-14T06:00:00Z"))).toBe(true);
   });
 
-  it("keeps the request pending overnight and claims it once under concurrency", async () => {
-    await game("overnight", 120);
+  it("holds a day mark that falls at night until the next 09:00, and claims it once under concurrency", async () => {
+    // First played 13.12 at 22:00 Israel: the day mark is 14.12 at 22:00, outside the window.
+    await game("overnight", 14 * 60);
+    await sweep(new Date("2026-12-14T19:59:00Z"));
     await sweep(new Date("2026-12-14T20:00:00Z"));
+    await sweep(new Date("2026-12-15T06:59:00Z"));
     expect(send).not.toHaveBeenCalled();
     const morning = new Date("2026-12-15T07:00:00Z");
     await Promise.all([sweep(morning), sweep(morning)]);
@@ -97,11 +119,11 @@ describe("first-play feedback", () => {
   });
 
   it("excludes opted-out, deleted, mock, pre-activation and admin games", async () => {
-    await game("mock", 120, { provider: "mock" });
-    await game("opted", 120, { optOut: true });
-    await game("deleted", 120, { deleted: true });
-    await game("test-admin", 120);
-    await game("older", 660);
+    await game("mock", day + 120, { provider: "mock" });
+    await game("opted", day + 120, { optOut: true });
+    await game("deleted", day + 120, { deleted: true });
+    await game("test-admin", day + 120);
+    await game("older", 4 * day);
     await sweep(now, ["test-admin@example.invalid"]);
     expect(send).not.toHaveBeenCalled();
   });
@@ -117,7 +139,7 @@ describe("first-play feedback", () => {
   });
 
   it("sends the gift notice with a forwardable link that has no preselected answer", async () => {
-    await game("gift", 120, { gift: true });
+    await game("gift", day + 120, { gift: true });
     await sweep();
     const mail = send.mock.calls[0]![0];
     expect(mail.subject).toBe("Your gift was opened 🎁");
@@ -127,7 +149,7 @@ describe("first-play feedback", () => {
   });
 
   it("rejects forged and expired links, updates one response and never tracks free text", async () => {
-    await game("feedback", 120);
+    await game("feedback", day + 120);
     await sweep();
     const mail = send.mock.calls[0]![0], first = messageToken(mail), second = messageToken(mail, 1);
     expect(await saveFeedback(container(), first + "broken")).toBe(false);
@@ -146,7 +168,7 @@ describe("first-play feedback", () => {
   });
 
   it("removes feedback with the game while its separate unsubscribe remains usable", async () => {
-    await game("erase", 120);
+    await game("erase", day + 120);
     await sweep();
     const mail = send.mock.calls[0]![0];
     await db.$transaction(async tx => {
@@ -160,7 +182,7 @@ describe("first-play feedback", () => {
   });
 
   it("does not repeat a delivery after an ambiguous transport error", async () => {
-    await game("unknown", 120);
+    await game("unknown", day + 120);
     send.mockRejectedValueOnce(new Error("synthetic timeout"));
     await sweep();
     await sweep();
