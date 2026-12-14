@@ -1,6 +1,8 @@
 import type { EmailMessage } from "@/infra/email/types";
 import { dirOf, getDict, tf, type Locale } from "@/i18n";
 import { escapeHtml } from "./html";
+import { feedbackCopy } from "@/i18n/feedback";
+import { feedbackChoices, type Likeness } from "@/domain/feedback";
 import type { ReadyMailHero } from "./ready-hero";
 import { MINIMAL_NOTICE_KINDS, type TeamNoticeKind } from "@/domain/team-notices";
 
@@ -88,6 +90,31 @@ function button(href: string, label: string, align: "center" | "start" = "center
 
 const paragraph = (text: string, size = 17) =>
   `<p style="margin:0 auto;max-width:430px;font-family:${FONT};font-size:${size}px;line-height:${size + 10}px;color:${P.text};">${escapeHtml(text)}</p>`;
+
+export function firstPlayFeedbackEmail(input: {
+  to: string;
+  locale: Locale;
+  childName: string;
+  links: { gift: string } | { choices: Record<Likeness, string> };
+  unsubscribe: string;
+}): EmailMessage {
+  const text = feedbackCopy[input.locale];
+  const vars = { name: input.childName };
+  const links = input.links;
+  const gift = "gift" in links;
+  const subject = gift ? text.giftSubject : tf(text.subject, vars);
+  const intro = gift ? [tf(text.giftIntro, vars)] : [text.greeting, text.intro, tf(text.likeness, vars)];
+  const buttons = "gift" in links ? [{ href: links.gift, label: text.open }] :
+    feedbackChoices.likeness.map(choice => ({ href: links.choices[choice], label: tf(text.likenessChoices[choice], vars) }));
+  const unsubscribe = `<p><a href="${escapeHtml(input.unsubscribe)}">${escapeHtml(text.unsubscribe)}</a></p>`;
+  return {
+    to: input.to, subject, senderName: text.sender, tag: "first-play-feedback",
+    html: layout(input.locale, subject, intro.map(line => paragraph(line)).join("") +
+      buttons.map(link => button(link.href, link.label)).join("") + paragraph(text.signature) + unsubscribe),
+    text: [...intro, ...buttons.map(link => `${link.label}\n${link.href}`), text.signature,
+      `${text.unsubscribe}\n${input.unsubscribe}`].join("\n\n"),
+  };
+}
 
 export function magicLinkEmail(input: { to: string; link: string; locale: Locale }): EmailMessage {
   const m = getDict(input.locale).email.magic;

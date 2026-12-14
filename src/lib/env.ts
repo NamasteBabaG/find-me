@@ -34,6 +34,8 @@ const EnvSchema = z.object({
   PURCHASING_ENABLED: z.enum(["on", "off", "testers"]).prefault("off"),
   /** The only buyers while PURCHASING_ENABLED=testers (comma-separated). */
   PURCHASE_TESTER_EMAILS: z.string().prefault(""),
+  /** Prospective first-play feedback activation in production. Unset while the email is in review. */
+  FIRST_PLAY_FEEDBACK_FROM: z.iso.datetime({ offset: true }).optional(),
   /** The launch price (src/domain/package.ts) applies until this ISO time, e.g. 2027-01-01T00:00:00+02:00. Unset or
    * past: the list price. An order keeps the amount it was created with. */
   LAUNCH_PRICE_UNTIL: z.string().refine(value => !Number.isNaN(Date.parse(value)), "must be an ISO date and time").optional(),

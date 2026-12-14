@@ -32,6 +32,9 @@ export const ANALYTICS_EVENTS = [
   "share_opened",
   "share_clicked",
   "game_deleted",
+  "feedback_email_sent",
+  "feedback_answered",
+  "feedback_completed",
 ] as const;
 
 export type AnalyticsEvent = (typeof ANALYTICS_EVENTS)[number];
@@ -57,6 +60,11 @@ export const ALLOWED_PROPS = [
   "reason",
   "channel",
   "variant",
+  "likeness",
+  "creation",
+  "difficulty",
+  "extras",
+  "more",
 ] as const;
 
 export type AnalyticsProps = Partial<Record<(typeof ALLOWED_PROPS)[number], string | number | boolean>>;

@@ -14,7 +14,7 @@ export default function robots(): MetadataRoute.Robots {
       allow: "/",
       disallow: [
         "/api/", "/admin", "/auth/", "/checkout", "/create", "/creating/", "/family", "/friends", "/library",
-        "/passport", "/play/", "/qa", "/qa-access", "/qa-review/", "/dev/", "/design-system",
+        "/passport", "/play/", "/feedback/", "/qa", "/qa-access", "/qa-review/", "/dev/", "/design-system",
       ],
     },
     sitemap: `${site}/sitemap.xml`,

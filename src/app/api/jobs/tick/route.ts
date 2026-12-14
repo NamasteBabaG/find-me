@@ -12,6 +12,8 @@ import { alertStuckPayPlusCharges } from "@/services/payment-stuck-charge.servic
 import { sweepQualityBatches } from "@/services/generation/quality-batch";
 import { recordCronHeartbeat } from "@/services/jobs-heartbeat.service";
 import { env } from "@/lib/env";
+import { purchaseTesters } from "@/lib/purchasing";
+import { feedbackActivation, sweepFirstPlayFeedback } from "@/services/first-play-feedback.service";
 import { currentUser, draftTokenFromCookie, isAdminEmail } from "@/lib/server/session";
 import { safeEqual } from "@/lib/ids";
 import { REVIEW_EXISTING_WORK_MODE } from '@/domain/generation/work-mode';
@@ -184,6 +186,15 @@ export async function POST(req: Request) {
       console.error("[jobs/tick]", { requestId, event: "ceiling-refund-sweep-failed" });
     });
     if (!gameId) {
+      const feedbackFrom = feedbackActivation(env(), c.email?.id);
+      if (feedbackFrom) {
+        enter("first-play-feedback");
+        await sweepFirstPlayFeedback(c, {
+          earliestPlay: feedbackFrom,
+          deadlineAt: Math.min(hardDeadlineAt - SLICE_MS, Date.now() + 20_000),
+          excludedEmails: [...purchaseTesters(), ...(c.adminEmails ?? [])],
+        }).catch(() => console.error("[jobs/tick]", { requestId, event: "first-play-feedback-failed" }));
+      }
       enter("generation-health");
       await alertStalledGeneration(c, { deadlineAt: Math.min(hardDeadlineAt, Date.now() + 15_000) });
       // payment-stuck/v1: a PayPlus order still unpaid here, for which PayPlus shows a charge, is told to the team.
