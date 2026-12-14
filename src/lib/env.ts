@@ -45,6 +45,9 @@ const EnvSchema = z.object({
   ENGINE_RELEASE: z.enum(["off", "launch-v1"]).prefault("off"),
   GENERATION_PROVIDER: z.enum(["mock", "replicate", "openai"]).prefault("mock"),
   QA_WIZARD_MOCK: z.enum(["on", "off"]).prefault("off"),
+  /** Development and QA only: the mock photo check answers this verdict for every upload, to preview each refusal
+   * (src/infra/photo-safety/types.ts). Refused in production. */
+  PHOTO_SAFETY_MOCK_VERDICT: z.enum(["clear", "adult", "multiple", "no-face", "unclear", "not-photo", "blocked", "content-down", "face-down"]).optional(),
   /** Blocks new protected work in instances that loaded "off". Does not cancel
    * in-flight calls or govern every manual script; verify the deployed value. */
   GENERATION_ENABLED: z.enum(["on", "off"]).prefault("on"),
@@ -231,6 +234,9 @@ export function env(): Env {
   // gap does not boot, and the error names the gaps (never their values).
   if (settings.ENGINE_RELEASE !== "off" && appEnv !== "production") {
     throw new Error(`ENGINE_RELEASE=${settings.ENGINE_RELEASE} is for production only; QA runs its engine without it. Unset it here.`);
+  }
+  if (settings.PHOTO_SAFETY_MOCK_VERDICT && appEnv === "production") {
+    throw new Error("PHOTO_SAFETY_MOCK_VERDICT is for development and QA previews only. Unset it here.");
   }
   const launched = appEnv === "production" && settings.ENGINE_RELEASE === ENGINE_LAUNCH_RELEASE;
   if (launched) {

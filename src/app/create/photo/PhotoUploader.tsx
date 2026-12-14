@@ -39,6 +39,14 @@ const ACCEPT = "image/*";
 const UNREADABLE_TYPES = new Set(["image/heic", "image/heif", "image/heic-sequence", "image/heif-sequence"]);
 
 /**
+ * The photo checks that refuse a photo the game cannot draw (Guy, 14.12): each has its own title and reason,
+ * shown as one card beside the photo. Until another photo is chosen there is no way on from this step.
+ */
+export const PHOTO_REFUSALS = ["ADULT_FACE", "MULTIPLE_FACES", "NO_FACE", "UNCLEAR_FACE", "NOT_A_PHOTO", "PHOTO_NOT_ALLOWED"] as const;
+type Refusal = typeof PHOTO_REFUSALS[number];
+const refusalOf = (code: string | null | undefined): Refusal | null => PHOTO_REFUSALS.find(r => r === code) ?? null;
+
+/**
  * The picture that actually goes over the wire.
  *
  * A phone photo is routinely 5-12MB and the serverless host rejects a request
@@ -104,7 +112,8 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
-  const [error, setError] = useState<string | null>(rejectedCode ? errorText(t, { code: rejectedCode }) : null);
+  const [refused, setRefused] = useState<Refusal | null>(refusalOf(rejectedCode));
+  const [error, setError] = useState<string | null>(rejectedCode && !refusalOf(rejectedCode) ? errorText(t, { code: rejectedCode }) : null);
   const [over, setOver] = useState(false);
   const [look, setLook] = useState<Look>("looking");
   const [small, setSmall] = useState(false);
@@ -117,6 +126,7 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
   const cropperRef = useRef<HTMLDivElement | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
   const errorRef = useRef<HTMLDivElement | null>(null);
+  const refusalRef = useRef<HTMLElement | null>(null);
   // The visible crop box is sized by CSS (--crop). The crop math must use the real size.
   const [BOX, setBox] = useState(BOX_MAX);
 
@@ -137,6 +147,10 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
     if (error) errorRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [error]);
 
+  useEffect(() => {
+    if (refused) refusalRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [refused]);
+
   useEffect(() => () => {
     if (url) URL.revokeObjectURL(url);
   }, [url]);
@@ -148,6 +162,7 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
       return;
     }
     setError(null);
+    setRefused(null);
     setFile(f);
     setUrl(URL.createObjectURL(f));
     setNatural(null);
@@ -234,7 +249,7 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
   const onPointerUp = () => (drag.current = null);
 
   const upload = async () => {
-    if (busy || !file || !natural || !consent) return;
+    if (busy || !file || !natural || !consent || refused) return;
     setBusy(true);
     setError(null);
     const crop = { x: -offset.x / scale / natural.w, y: -offset.y / scale / natural.h, w: BOX / scale / natural.w, h: BOX / scale / natural.h };
@@ -257,6 +272,13 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
       const res = await fetch(endpoint, { method: "POST", body: fd });
       const data = (await res.json().catch(() => ({ ok: false, code: "UPLOAD_FAILED", reason: `HTTP ${res.status}` }))) as { ok: boolean; code?: string; reason?: string };
       if (!data.ok) {
+        const refusal = refusalOf(data.code);
+        if (refusal) {
+          // A hard stop: this photo cannot be confirmed again, only replaced.
+          setRefused(refusal);
+          setBusy(false);
+          return;
+        }
         setError(errorText(t, { code: data.code ?? "UPLOAD_FAILED", reason: data.reason }) || p.failed);
         setBusy(false);
         return;
@@ -276,6 +298,22 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
       <input type="file" accept={ACCEPT} className="visually-hidden" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
     </label>
   );
+  /** Why this photo cannot be drawn, what a good one looks like, and the one way on: another photo. */
+  const refusalCard = (withAction: boolean) => refused ? (
+    <section ref={refusalRef} className="refusal" role="alert" aria-labelledby="photo-refusal-title">
+      <span className="refusal__icon" aria-hidden><Icon name="camera" /></span>
+      <h2 id="photo-refusal-title" className="refusal__title">{p.refusal.titles[refused]}</h2>
+      <p className="refusal__reason">{errorText(t, { code: refused })}</p>
+      <p className="refusal__good"><Icon name="check" strokeWidth={2.6} /><span>{p.refusal.good}</span></p>
+      {withAction ? (
+        <label className="fm-btn fm-btn--lg fm-btn--block refusal__action">
+          <Icon name="camera" />
+          {p.refusal.another}
+          <input type="file" accept={ACCEPT} className="visually-hidden" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
+        </label>
+      ) : null}
+    </section>
+  ) : null;
   const nextLabel = nextHref.startsWith("/create/scenes") ? p.next : t.common.continue;
   const status = look === "looking" ? p.looking : look === "missed" ? p.missed : look === "found" ? (small ? p.small : tf(p.found, { name: childName })) : "";
 
@@ -292,7 +330,7 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
           <div className="uploader__stage">
             <div
               ref={cropperRef}
-              className={`cropper cropper--${look}${glide ? " cropper--glide" : ""}`}
+              className={`cropper cropper--${look}${glide ? " cropper--glide" : ""}${refused ? " cropper--refused" : ""}`}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
@@ -342,10 +380,10 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
             </div>
             <span id="cropper-keys" className="visually-hidden">{p.cropKeys}</span>
             {/* Spoken always; shown only when the parent has something to do (no face, or a small one). */}
-            <p className={`cropper__status${look === "missed" || small ? " cropper__status--ask" : " visually-hidden"}`} role="status">
-              {status}
+            <p className={`cropper__status${!refused && (look === "missed" || small) ? " cropper__status--ask" : " visually-hidden"}`} role="status">
+              {refused ? "" : status}
             </p>
-            <div className="cropper__tools">
+            <div className="cropper__tools" hidden={Boolean(refused)}>
               {changePhoto}
               <button type="button" className={`fm-btn fm-btn--secondary fm-btn--sm cropper__tool${adjusting ? " cropper__tool--on" : ""}`}
                 aria-expanded={adjusting} aria-controls="cropper-zoom" onClick={() => setAdjusting((a) => !a)}>
@@ -361,8 +399,8 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
               <span className="cropper__zoom-glyph cropper__zoom-glyph--big" aria-hidden><Icon name="search" /></span>
             </label>
           </div>
-          {/* The notice and the consent sit with the button they unlock. */}
-          <div className="uploader__confirm">
+          {/* The notice and the consent sit with the button they unlock. A refused photo has no button to unlock. */}
+          {refused ? refusalCard(true) : <div className="uploader__confirm">
             <p className="uploader__legal">{legal.photoNotice} <Link href="/privacy">{legal.privacy}</Link> · <Link href="/support">{legal.support}</Link></p>
             {/* The tick is the product's own: a sun-filled rounded box, not the
                 operating system's blue square. The whole label is the target. */}
@@ -375,7 +413,7 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
               {busy ? p.checking : p.confirm}
               <span className="fm-btn__arrow" aria-hidden />
             </Button>
-          </div>
+          </div>}
         </>
       ) : hasPhoto ? (
         <>
@@ -394,6 +432,7 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
         </>
       ) : (
         <>
+          {refusalCard(false)}
           <label
             className={`dropzone${over ? " dropzone--over" : ""}`}
             onDragOver={(e) => {
@@ -413,11 +452,11 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
             <span className="fm-btn fm-btn--lg dropzone__button">{p.pickButton}</span>
             <input type="file" accept={ACCEPT} className="visually-hidden" onChange={(e) => pick(e.target.files?.[0])} />
           </label>
-          <ul className="tips__list" aria-label={p.tipsTitle}>
+          {refused ? null : <ul className="tips__list" aria-label={p.tipsTitle}>
             {p.tips.map((tip) => (
               <li key={tip}><Icon name="check" className="fm-icon tips__mark" strokeWidth={2.6} />{tip}</li>
             ))}
-          </ul>
+          </ul>}
         </>
       )}
     </div>

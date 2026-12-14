@@ -31,6 +31,8 @@ export type FlowErrorCode =
   | "NO_FACE"
   | "MULTIPLE_FACES"
   | "UNCLEAR_FACE"
+  | "ADULT_FACE"
+  | "NOT_A_PHOTO"
   | "PHOTO_NOT_ALLOWED"
   | "PHOTO_CHECK_UNAVAILABLE"
   | "NO_FILE"
