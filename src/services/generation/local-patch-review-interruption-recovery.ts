@@ -3,10 +3,15 @@ import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, isSingleVisualReviewVersion, type 
 import { singleLowReviewAuthorization as detectivesSingleReviewAuthorization, hasSingleLowCapacity as hasDetectivesLowCapacity } from "./single-low-policy";
 import { detectiveAutomaticRecoveryQualified } from "./detective-automatic-recovery";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { interruptedLocalPatchReviewRequest } from "../../domain/scene/local-patch-review-request";
-import { boardWizardBudgetOf } from "./board-conditioned-wizard";
+import { boardWizardBudgetOf, readBoardWizardBudgetAuthority } from "./board-conditioned-wizard";
+import { boardWizardBudget } from "./board-wizard-budget";
+import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
+import { CasWorldBudgetRepository } from "../../infra/db/world-budget-repository";
+import { admittedUnknownReviewRecovery } from "./unknown-review-recovery";
+import { identityRevisionPending } from "./identity-source-revision-state";
 import type { prepareLocalPatchBoardReview } from "./local-patch-board-review";
 import { fenceLocalPatchImages, LocalPatchRetainedPurchaseStore } from "./local-patch-lifecycle";
 import { sha256Bytes } from "./fixed-sprite";
@@ -169,15 +174,17 @@ export async function recoverPreparedLocalPatchReviews(c: Container, prepared: P
     if ("refused" in one) return refuse(one.refused);
     planned.push(one);
   }
+  if (planned.length !== 1 && planned.some(one => one.authorized.operator))
+    return refuse("The operator reviewed one isolated interruption and its ledger has changed");
   // Every permanent ledger refusal (over its cap, a conflict, an overrun, spent limits) was refused above, from what this
   // pass read; one here means the ledger moved under it (a concurrent continuation), so another turn decides.
-  for (const one of planned) if (!await writeApproval(c, prepared, one)) {
+  for (const one of planned) if (!one.authorized.operator && !await writeApproval(c, prepared, one)) {
     if (options.why) options.why.transient = true;
     return refuse(`${one.authorized.question.requestKey}: the world ledger refused its continuation`);
   }
   // An enrolled world keeps the last complete proof beside the interruption, so its paid continuity answer about
   // the same pixels can still be reused; a historical world's bytes are unchanged.
-  if (await recordInterruptions(c, prepared, planned.map(one => one.authorized), fence, enrolled, options.releaseParkedJob !== false)) return true;
+  if (await recordInterruptions(c, prepared, planned, fence, enrolled, options.releaseParkedJob !== false)) return true;
   // The image's row moved under this write: a concurrent pass recorded it first, or the image changed.
   if (options.why) options.why.transient = true;
   return refuse(`${questions.map(q => q.requestKey).join(", ")}: the image changed while its continuation was recorded`);
@@ -185,7 +192,8 @@ export async function recoverPreparedLocalPatchReviews(c: Container, prepared: P
 
 export type InterruptedQuestion = Question & { readonly requestKey: string; readonly fingerprint: string; readonly single?: SingleVisualReviewVersion; readonly reserveMicroUsd?: number; readonly continued?: number };
 type Authorized = { question: InterruptedQuestion; policyId: string; approvalId: string; proof: Record<string, unknown>;
-  reserveMicroUsd: number; shape: "timeout" | "provider-failed"; wireFault: "timeout" | "http" };
+  reserveMicroUsd: number; shape: "timeout" | "provider-failed"; wireFault: "timeout" | "http";
+  operator?: Pick<NonNullable<Awaited<ReturnType<typeof admittedUnknownReviewRecovery>>>, "hold" | "ledgerRevision"> };
 type Planned = { authorized: Authorized; recovery: WorldAutomaticReviewRecovery | WorldAutomaticReviewRecoveryV2 | WorldAutomaticReviewRecoveryV3 | WorldAutomaticReviewRecoveryV4 | WorldAutomaticReviewRecoveryV5 };
 const REVIEW_APPROVAL_V1 = "world-automatic-review-recovery/v1", REVIEW_APPROVAL_V2 = "world-automatic-review-recovery/v2";
 const REVIEW_APPROVAL_V3 = "world-automatic-review-recovery/v3", REVIEW_APPROVAL_V4 = "world-automatic-review-recovery/v4", REVIEW_APPROVAL_V5 = "world-automatic-review-recovery/v5";
@@ -257,7 +265,16 @@ async function checkInterruption(c: Container, prepared: Prepared, question: Int
   if (!retained || retained.evidence || retained.operationFingerprint !== fingerprint) return null;
   // HTTP errors, authentication/quota refusals, unpriced usable answers, wrong
   // models and malformed successful replies are not transport interruptions.
-  const admitted = await admittedInterruption(c, game.id, worldId, requestKey, retained);
+  const ordinary = await admittedInterruption(c, game.id, worldId, requestKey, retained);
+  const operatorRound = !ordinary && admitProviderFailed && release === "v5" && single?.kind === "from-birth" && scene.sceneVersion === 13
+    && question.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
+    ? await backgroundRoundOfKey(c.db, game.id, worldId, requestKey) : null;
+  const operator = operatorRound && operatorRound.intent.binding.variantId === selected.row.id
+    && operatorRound.intent.binding.imageSha256 === selected.imageSha256
+    && operatorRound.intent.binding.geometrySha256 === selected.geometrySha256
+    && operatorRound.intent.binding.identitySha256 === sha256Bytes(prepared.sheet)
+    ? await admittedUnknownReviewRecovery(c, game.id, held, retained, operatorRound) : null;
+  const admitted = ordinary ?? operator;
   if (!admitted || admitted.shape === "provider-failed" && !admitProviderFailed) return null;
   const { shape, reply } = admitted;
   // local-patch-lean-review-recovery/v1: a provider-declared failure of a kind never asked again, or past its image's
@@ -304,6 +321,7 @@ async function checkInterruption(c: Container, prepared: Prepared, question: Int
     ...(capacity ? { grantSha256: capacity.authorizationSha256 } : {}),
     ...(single ? { single: question.single, grantSha256: single.authorizationSha256 } : {}),
     ...(tail ? { completionGrantSha256: tail.authorizationSha256 } : {}),
+    ...(operator ? { operatorDispositionSha256: operator.planSha256 } : {}),
     ...(startedFlexRound ? { startedFlexRound } : {}) };
   const proofHash = sha256Bytes(Buffer.from(JSON.stringify(proof)));
   const approvalId = release === "v1" ? `auto-review-${proofHash}` : `auto-review-${release}-${proofHash}`;
@@ -323,15 +341,24 @@ async function checkInterruption(c: Container, prepared: Prepared, question: Int
       variantId: selected.row.id, imageSha256: selected.imageSha256,
       ...(tail ? { completionGrantSha256: tail.authorizationSha256 } : {}),
       authorizedAt: prior?.version === "world-automatic-review-recovery/v5" ? prior.authorizedAt : selected.row.updatedAt.toISOString() };
-  return { authorized: { question, policyId, approvalId, proof, reserveMicroUsd: held.reserveMicroUsd, shape, wireFault }, recovery };
+  return { authorized: { question, policyId, approvalId, proof, reserveMicroUsd: held.reserveMicroUsd, shape, wireFault,
+    ...(operator ? { operator: { hold: operator.hold, ledgerRevision: operator.ledgerRevision } } : {}) }, recovery };
 }
 
 /** One transaction: every authorized question recorded on its image, which goes back to its evidence questions. */
-async function recordInterruptions(c: Container, prepared: Prepared, authorized: readonly Authorized[],
+async function recordInterruptions(c: Container, prepared: Prepared, planned: readonly Planned[],
   fence: ((tx: Prisma.TransactionClient) => Promise<void>) | undefined, keepProof: boolean, releaseParkedJob: boolean): Promise<boolean> {
+  const authorized = planned.map(one => one.authorized);
   const { game, request } = prepared, selected = prepared.entries.find(e => e.hide.id === request.hides[0]!.hideId)!, first = authorized[0]!;
   return c.db.$transaction(async tx => {
     await fenceLocalPatchImages(tx, game.id); await fence?.(tx);
+    const operatorStore = first.operator ? PrismaWorldBudgetStore.forContinuationApprovalTransaction(tx) : null;
+    if (first.operator && operatorStore) {
+      if (planned.length !== 1 || releaseParkedJob || await identityRevisionPending(tx, game.id)) return false;
+      const { hold, ledgerRevision } = first.operator;
+      const matched = await tx.generationJob.updateMany({ where: hold, data: { updatedAt: hold.updatedAt } });
+      if (matched.count !== 1 || (await operatorStore.read(prepared.worldId))?.revision !== ledgerRevision) return false;
+    }
     const currentGame = await tx.game.findUniqueOrThrow({ where: { id: game.id }, include: { scenes: true, orders: true } });
     if (currentGame.status !== "TARGETS_GENERATING" || currentGame.ownerId !== game.ownerId || currentGame.configJson
       || currentGame.deletedAt || currentGame.readyAt || !paidGame(currentGame)
@@ -361,11 +388,20 @@ async function recordInterruptions(c: Container, prepared: Prepared, authorized:
             evidenceReviewedAt: at, raw: null, model: null, costUnknown: true,
             ...(keepProof && prior.boardReview?.dual ? { dual: prior.boardReview.dual } : {}) } }) } });
     if (changed.count !== 1) return false;
+    if (operatorStore) {
+      const recovery = planned[0]!.recovery;
+      if (recovery.version !== REVIEW_APPROVAL_V5) throw Error("Operator review continuation requires the existing MEDIUM transport policy");
+      const tc = { ...c, db: tx as unknown as Container["db"] };
+      const budget = boardWizardBudget(new CasWorldBudgetRepository(operatorStore), 1,
+        { authorizeAutomaticReviewRecoveryV5: async captured => JSON.stringify(captured) === JSON.stringify(recovery) },
+        worldId => readBoardWizardBudgetAuthority(tc, worldId));
+      await budget.authorizeAutomaticReviewRecoveryV5(prepared.worldId, recovery);
+    }
     await tx.targetInstance.update({ where: { id: selected.row.targetInstanceId }, data: { status: "FAILED" } });
     for (const one of authorized) await tx.auditLog.upsert({ where: { id: one.approvalId }, update: {}, create: { id: one.approvalId, actorType: "SYSTEM",
       action: one.policyId, entityType: "Game", entityId: game.id, metaJson: JSON.stringify(one.proof) } });
     if (releaseParkedJob) await tx.generationJob.updateMany({ where: { id: `job_${game.id}`, status: "FAILED", currentStep: "local-patch:needs-release" },
       data: { status: "QUEUED", currentStep: "local-patch", lastError: null } });
     return true;
-  }, { timeout: 30_000 });
+  }, { timeout: 30_000, ...(first.operator ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable } : {}) });
 }

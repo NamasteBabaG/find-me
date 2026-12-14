@@ -87,6 +87,7 @@ import { advanceContinuityInBackground, backgroundReviewAnswered, kingdomFlexOut
 import { enrollLeanWorld } from "./lean-enrollment";
 import { isLeanWorld } from "./lean-release";
 import { boundLeanRecoveryHold } from "./lean-review-recovery-pin";
+import { boundUnknownReviewRecoveryHold } from "./unknown-review-recovery";
 import { leanSubjectOnlyRefusal } from "./lean-repair";
 import { kingdomPaintLimit } from '../../domain/generation/kingdom-generation';
 import { KINGDOM_GENERATION_V2, kingdomGenerationReleaseOf } from './kingdom-generation-release';
@@ -184,11 +185,11 @@ export const LOCAL_PATCH_INTERRUPTION_HOLD = /^self-repair:board:[a-z0-9-]+:[0-9
  * local-patch-lean-review-recovery/v1: a hold a person released this world from (`boundLeanRecoveryHold`: the exact
  * job, reason and moment they read) is resumed the same way, on the held requests their release names.
  */
-async function resumeParkedInterruption(c: Container, gameId: string, observed: { id: string; lastError: string | null; updatedAt: Date },
+async function resumeParkedInterruption(c: Container, gameId: string, observed: { id: string; attempts: number; lastError: string | null; updatedAt: Date },
   deps: Pick<LocalPatchBoardReviewDeps, "readBoardArt">, deadlineAt: number): Promise<void> {
   if (await identityRevisionPending(c.db, gameId)) return;
-  const unchanged = { id: observed.id, status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: observed.lastError, updatedAt: observed.updatedAt };
-  const bound = await boundLeanRecoveryHold(c.db, gameId, observed);
+  const unchanged = { id: observed.id, attempts: observed.attempts, status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: observed.lastError, updatedAt: observed.updatedAt };
+  const bound = await boundLeanRecoveryHold(c.db, gameId, observed) ?? await boundUnknownReviewRecoveryHold(c.db, gameId, observed);
   const writeUnrevisedHold = async (data: { lastError: string | null; status?: string; currentStep?: string }) => c.db.$transaction(async tx => {
     await fenceLocalPatchImages(tx, gameId);
     if (!await identityRevisionPending(tx, gameId)) await tx.generationJob.updateMany({ where: unchanged, data });

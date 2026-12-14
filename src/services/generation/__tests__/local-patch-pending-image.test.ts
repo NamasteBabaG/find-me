@@ -7,6 +7,7 @@ import { applyTestSchema } from "../../../lib/test-schema";
 import { DbStorage } from "../../../infra/storage/db";
 import { localPatchBoardsForVersion } from "../../../domain/scene/local-patch-catalog";
 import { PENDING_IMAGE_LEASE_MS } from "../../../domain/generation/pending-image-lease";
+import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from "../../../domain/generation/sunburst-painter";
 import type { Container } from "../../container";
 import { boardsOfWorlds } from "../../world-catalog.service";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
@@ -14,9 +15,13 @@ import { reconcilePendingLocalPatchImages } from "../local-patch-pending-image";
 import { recoverLocalPatchImageInterruptions, localPatchBudgetReadyForPublication } from "../local-patch-interruption-recovery";
 import { LocalPatchRetainedPurchaseStore, LocalPatchDeleted } from "../local-patch-lifecycle";
 import { purchaseOnce, RETAINED_PURCHASE_VERSION, retainedPayloadDigest } from "../paid-operation";
+import { LOCAL_PATCH_SUNBURST_PAINTER, pinLocalPatchPainter } from "../painter-release";
+import { LOCAL_PATCH_LEAN_RELEASE, pinLeanRelease } from "../lean-release";
+import { DUAL_VISUAL_REVIEW_V3, pinVisualReviewRelease } from "../visual-review-release";
+import { pinWorldCostRule, WORLD_COST_RULE, WORLD_COST_RULE_CEILING_MICRO_USD } from "../world-cost-rule";
 
 const policy = vi.hoisted(() => ({ kind: "from-birth" as string, version: 12 }));
-vi.mock("../../../lib/env", () => ({ env: () => ({ APP_ENV: "qa", STORAGE_PROVIDER: "db" }) }));
+vi.mock("../../../lib/env", () => ({ env: () => ({ APP_ENV: "qa", STORAGE_PROVIDER: "db", LOCAL_PATCH_PROMPT_RELEASE: "v19" }) }));
 // Authority/source hash verification has whole-world regressions of its own.
 // These tests keep a qualified authority while exercising real DB/CAS/receipts.
 vi.mock("../single-low-policy", () => ({ singleLowReviewAuthorization: async () => policy.kind === "none" ? null : ({
@@ -36,20 +41,40 @@ afterAll(async () => {
   vi.unstubAllGlobals(); await db.$disconnect();
   if (path.dirname(directory) === realpathSync(tmpdir()) && path.basename(directory).startsWith("findme-pending-image-")) rmSync(directory, { recursive: true });
 });
-async function seed(id: string, count = 1, version = 12) {
+async function seed(id: string, count = 1, version = 12, options: {
+  sunburst?: boolean;
+  reserveMicroUsd?: number;
+  placement?: { board: string; targetId: string };
+} = {}) {
   policy.version = version;
   const boards = localPatchBoardsForVersion(version).filter(b => journey.has(b.board));
   await db.user.create({ data: { id: "usr-" + id, email: id + "@example.invalid" } });
-  await db.game.create({ data: { id, ownerId: "usr-" + id, packageTier: "ONE_WORLD", status: "TARGETS_GENERATING", styleVersion: "local-patch-world-v1", sceneCount: 9 } });
+  await db.game.create({ data: { id, ownerId: "usr-" + id, packageTier: "ONE_WORLD", status: options.sunburst ? "DRAFT" : "TARGETS_GENERATING",
+    styleVersion: "local-patch-world-v1", searchLevel: version === 13 ? "detectives" : "explorers", sceneCount: 9 } });
+  if (options.sunburst) {
+    await db.$transaction(async tx => {
+      await pinVisualReviewRelease(tx, id, DUAL_VISUAL_REVIEW_V3);
+      await pinLeanRelease(tx, id, LOCAL_PATCH_LEAN_RELEASE);
+      await pinWorldCostRule(tx, id, WORLD_COST_RULE);
+      await pinLocalPatchPainter(tx, id, LOCAL_PATCH_SUNBURST_PAINTER);
+    });
+    await db.game.update({ where: { id }, data: { status: "TARGETS_GENERATING" } });
+  }
   await db.order.create({ data: { id: "ord-" + id, gameId: id, userId: "usr-" + id, provider: "mock", packageTier: "ONE_WORLD", amountAgorot: 3900, paymentStatus: "PAID", paidAt: new Date() } });
   await db.generationJob.create({ data: { id: "job_" + id, gameId: id, status: "RUNNING", currentStep: "local-patch", attempts: 2 } });
   for (const [i, b] of boards.entries()) await db.gameScene.create({ data: { id: `sc-${id}-${b.board}`, gameId: id, sceneSlug: b.board, sceneVersion: version, orderIndex: i } });
   const budget = boardWizardBudgetOf(c), worldId = boardWizardWorldId(id);
-  const requests = boards.slice(0, count).map(b => ({ requestKey: `${b.hides[0]!.id}:${b.hides[0]!.pose}:render:1`, scope: "image" as const, operationFingerprint: "a".repeat(64), reserveMicroUsd: 120000 }));
+  const placement = options.placement;
+  const placements = placement
+    ? boards.filter(board => board.board === placement.board).map(board => ({ board, hide: board.hides.find(hide => hide.targetId === placement.targetId)! }))
+    : boards.slice(0, count).map(board => ({ board, hide: board.hides[0]! }));
+  const requests = placements.map(({ hide }) => ({ requestKey: `${hide.id}:${hide.pose}:render:1`, scope: "image" as const,
+    operationFingerprint: "a".repeat(64), reserveMicroUsd: options.reserveMicroUsd ?? 120_000 }));
   for (const [i, request] of requests.entries()) {
-    const b = boards[i]!, h = b.hides[0]!;
-    await db.targetInstance.create({ data: { id: `tgt-${id}-${i}`, gameSceneId: `sc-${id}-${b.board}`, targetId: h.targetId, targetType: "child", slotAId: "hide-1-A", slotBId: "hide-1-B", status: "PENDING" } });
-    await db.targetVariantAsset.create({ data: { id: `row-${id}-${i}`, targetInstanceId: `tgt-${id}-${i}`, variant: "A", slotId: "hide-1-A", status: "PENDING", attempts: 1, provider: "local-patch" } });
+    const { board: b, hide: h } = placements[i]!;
+    const slotAId = `${h.targetId}-A`, slotBId = `${h.targetId}-B`;
+    await db.targetInstance.create({ data: { id: `tgt-${id}-${i}`, gameSceneId: `sc-${id}-${b.board}`, targetId: h.targetId, targetType: "child", slotAId, slotBId, status: "PENDING" } });
+    await db.targetVariantAsset.create({ data: { id: `row-${id}-${i}`, targetInstanceId: `tgt-${id}-${i}`, variant: "A", slotId: slotAId, status: "PENDING", attempts: 1, provider: "local-patch" } });
     await budget.reserve(worldId, request);
   }
   const claim = async (n: number) => {
@@ -84,6 +109,42 @@ describe("pending image ownership and conservative automatic continuation", () =
     expect(await f.budget.reserve(f.worldId, { ...f.requests[0]!, requestKey: f.requests[0]!.requestKey.replace(/:1$/, ":2") })).toMatchObject({ acquired: true });
     expect(await reconcilePendingLocalPatchImages(c, f.id, 4, await f.claim(4))).toBe(0);
   });
+  it("closes a Journey Detectives Sunburst reservation at its original amount only after a later full lease", async () => {
+    const f = await seed("journey-sunburst-pending", 1, 13, {
+      sunburst: true, reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, placement: { board: "sydney", targetId: "hide-2" },
+    });
+    const request = f.requests[0]!;
+    expect(request.requestKey).toBe("sydney-detectives-hide-2:kneeling:render:1");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const start = Date.now();
+    expect(await reconcilePendingLocalPatchImages(c, f.id, 2, await f.claim(2))).toBe(0);
+    vi.setSystemTime(start + PENDING_IMAGE_LEASE_MS - 1);
+    expect(await reconcilePendingLocalPatchImages(c, f.id, 3, await f.claim(3))).toBe(0);
+    expect(await f.budget.readRequest(f.worldId, request.requestKey)).toMatchObject({ state: "pending" });
+    vi.setSystemTime(start + PENDING_IMAGE_LEASE_MS + 1);
+    expect(await reconcilePendingLocalPatchImages(c, f.id, 4, await f.claim(4))).toBe(1);
+    expect(await recoverLocalPatchImageInterruptions(c, f.id)).toBe(1);
+    expect(await recoverLocalPatchImageInterruptions(c, f.id)).toBe(0);
+    expect(await f.budget.readRequest(f.worldId, request.requestKey)).toMatchObject({ state: "unknown", reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD });
+    expect(await f.budget.audit(f.worldId)).toMatchObject({ reservedMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD,
+      settledMicroUsd: 0, capMicroUsd: WORLD_COST_RULE_CEILING_MICRO_USD, held: false, pendingRequestKeys: [] });
+    expect(await db.targetVariantAsset.findUnique({ where: { id: `row-${f.id}-0` } })).toMatchObject({ status: "FAILED", attempts: 1 });
+    const buy = vi.fn();
+    expect(await purchaseOnce({ ledger: f.budget, store: f.store }, { worldId: f.worldId, ...request, buy })).toMatchObject({ kind: "unresolved" });
+    expect(buy).not.toHaveBeenCalled();
+    expect(await localPatchBudgetReadyForPublication(f.budget, f.worldId, 13, { reviewRecoveryV3: true })).toBe(true);
+  });
+  it("leaves a Sunburst-sized Journey reservation pending without its painter pin", async () => {
+    const f = await seed("journey-no-sunburst-pin", 1, 13, {
+      reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, placement: { board: "sydney", targetId: "hide-2" },
+    });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    expect(await reconcilePendingLocalPatchImages(c, f.id, 2, await f.claim(2))).toBe(0);
+    vi.setSystemTime(Date.now() + PENDING_IMAGE_LEASE_MS + 1);
+    expect(await reconcilePendingLocalPatchImages(c, f.id, 3, await f.claim(3))).toBe(0);
+    expect(await f.budget.readRequest(f.worldId, f.requests[0]!.requestKey)).toMatchObject({ state: "pending" });
+    expect(await db.auditLog.count({ where: { entityId: f.id } })).toBe(0);
+  });
   it("does not infer abandonment from a rapid new claim or refreshed variant timestamps", async () => {
     const f = await seed("fresh-pending");
     expect(await reconcilePendingLocalPatchImages(c, f.id, 2, await f.claim(2))).toBe(0);
@@ -94,8 +155,10 @@ describe("pending image ownership and conservative automatic continuation", () =
     expect((await f.budget.readRequest(f.worldId, f.requests[0]!.requestKey))?.state).toBe("pending");
     expect(await db.auditLog.count({ where: { entityId: f.id } })).toBe(1);
   });
-  it("replays a late retained paid answer instead of authorizing a replacement", async () => {
-    const f = await seed("late-kept");
+  it.each([12,13])("replays a late retained paid answer in version %i instead of authorizing a replacement", async version => {
+    const f = await seed("late-kept-" + version, 1, version, version === 13 ? {
+      sunburst: true, reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, placement: { board: "sydney", targetId: "hide-2" },
+    } : {});
     vi.useFakeTimers({ toFake: ["Date"] }); const start = Date.now();
     await reconcilePendingLocalPatchImages(c, f.id, 2, await f.claim(2));
     const bytes = Buffer.from("synthetic-paid-answer");

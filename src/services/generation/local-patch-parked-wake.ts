@@ -3,6 +3,7 @@ import type { Container } from "../container";
 import { LOCAL_PATCH_CONTINUE_IN_SLICE, LOCAL_PATCH_INTERRUPTION_HOLD, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_STYLE } from "./local-patch-world";
 import { subjectUpgradeOf } from "./subject-enrollment";
 import { boundLeanRecoveryHold, parkedHoldSha256 } from "./lean-review-recovery-pin";
+import { boundUnknownReviewRecoveryHold } from "./unknown-review-recovery";
 
 export { parkedHoldSha256 };
 
@@ -45,10 +46,11 @@ export async function nextParkedWake(c: Pick<Container, "db">, now = Date.now())
       OR: [{ lastError: { startsWith: "self-repair:board:", contains: " its charge cannot be stated (" } },
         { lastError: { startsWith: `${LOCAL_PATCH_CONTINUE_IN_SLICE}: ` } }],
       game: { status: "TARGETS_GENERATING", deletedAt: null, styleVersion: LOCAL_PATCH_STYLE } },
-    orderBy: { updatedAt: "desc" }, select: { id: true, gameId: true, lastError: true, updatedAt: true } });
+    orderBy: { updatedAt: "desc" }, select: { id: true, gameId: true, attempts: true, lastError: true, updatedAt: true } });
   for (const job of jobs) {
     // A pin that cannot be read is the world's own slice to refuse; it never stops the scheduled tick for every other world.
-    if (!LOCAL_PATCH_INTERRUPTION_HOLD.test(job.lastError ?? "") && !await boundLeanRecoveryHold(c.db, job.gameId, job).catch(() => null)) continue;
+    if (!LOCAL_PATCH_INTERRUPTION_HOLD.test(job.lastError ?? "") && !await boundLeanRecoveryHold(c.db, job.gameId, job).catch(() => null)
+      && !await boundUnknownReviewRecoveryHold(c.db, job.gameId, job).catch(() => null)) continue;
     if (!await subjectUpgradeOf(c.db, job.gameId)) continue;
     const holdSha256 = parkedHoldSha256(job);
     const turns = await c.db.auditLog.findMany({ where: { id: { startsWith: receiptPrefix(holdSha256) }, action: LOCAL_PATCH_PARKED_WAKE_ACTION },

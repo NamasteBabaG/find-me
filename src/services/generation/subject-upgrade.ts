@@ -17,6 +17,7 @@ import { LocalPatchRetainedPurchaseStore } from "./local-patch-lifecycle";
 import { admittedInterruption, continuationRecorded, isAutomaticReviewApproval, providerFailureRefusal, recoverPreparedLocalPatchReview,
   recoverPreparedLocalPatchReviews } from "./local-patch-review-interruption-recovery";
 import { backgroundReviewWaiting, backgroundRoundOfKey } from "./continuity-background";
+import { admittedUnknownReviewRecovery } from "./unknown-review-recovery";
 import { DUAL_VISUAL_REVIEW_V3, dualVisualReviewVersion } from "./visual-review-release";
 import { sha256Bytes } from "./fixed-sprite";
 import {
@@ -279,7 +280,9 @@ export async function openAdmittedInterruptions(c: Container, gameId: string, wh
     if (approval && (!isAutomaticReviewApproval(approval) || await continuationRecorded(c, gameId, approval))) continue;
     const retained = requestKey.startsWith("self-repair:board:") ? await store.get(worldId, requestKey) : null;
     const round = retained ? await backgroundRoundOfKey(c.db, gameId, worldId, requestKey) : null;
-    const admitted = retained && !retained.evidence && round ? await admittedInterruption(c, gameId, worldId, requestKey, retained) : null;
+    const ordinary = retained && !retained.evidence && round ? await admittedInterruption(c, gameId, worldId, requestKey, retained) : null;
+    const request = !ordinary && retained && !retained.evidence && round ? await budget.readRequest(worldId, requestKey) : null;
+    const admitted = ordinary ?? (request && retained && round ? await admittedUnknownReviewRecovery(c, gameId, request, retained, round) : null);
     if (!retained || retained.evidence || !round || !admitted)
       return blocked(`${requestKey} is an unknown charge the automatic continuation does not admit (${!retained ? "no retained review answer"
         : retained.evidence ? "its retained answer carries a bill" : !round ? "no background round" : retained.unknownReason ?? "no reason recorded"})`

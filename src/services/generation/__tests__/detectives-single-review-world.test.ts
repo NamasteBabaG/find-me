@@ -302,6 +302,89 @@ function controlledSol(interrupted = false, guided = false, guidedHideId?: strin
   return { fake, creates };
 }
 
+it("continues only the pinned, unpriceable MEDIUM review and preserves its original reserve", async () => {
+  const gameId = "synthetic-partial-medium-failure";
+  await newDetectiveWorld(gameId, 7, true, false, false, false, false, true);
+  const worldId = boardWizardWorldId(gameId), budget = boardWizardBudgetOf(c), deadlineAt = () => Date.now() + 270_000;
+  const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+  const context = await resolveLocalPatchBoardsForGame(db, gameId, 13);
+  const board = context.boards.find(value => value.board === "giza")!, hide = board.hides[1]!;
+  const scene = await db.gameScene.findUniqueOrThrow({ where: { gameId_sceneSlug: { gameId, sceneSlug: board.board } } });
+  const provider = controlledSol(true, false, undefined, true);
+  const retrieve = provider.fake.retrieve.bind(provider.fake);
+  provider.fake.retrieve = async responseId => {
+    const answer = await retrieve(responseId);
+    return answer.status === "failed" ? { ...answer, reading: { ...answer.reading, raw: "Partial thought before a synthetic fault" } } : answer;
+  };
+  const forbidden = vi.fn(async () => { throw Error("This recovery cannot use a synchronous review"); });
+  const container = { ...c, backgroundReview: provider.fake, visualReview: { request: forbidden } } as Container;
+  const render = vi.fn<LocalPatchHideDeps["render"]>(async input => {
+    const mask = maskForHide(hide), figure = await sharp({
+      create: { width: Math.round(mask.width * .6), height: Math.round(mask.height * .8), channels: 4, background: "#315782" },
+    }).png().toBuffer();
+    const png = await sharp(input.stylePng).composite([{ input: figure, left: mask.left + Math.round(mask.width * .2),
+      top: mask.top + Math.round(mask.height * .2) }]).png().toBuffer();
+    return paintedOk(png, bill("synthetic-recovery-paint", 50_000));
+  });
+  const deps = { readBoardArt: readArt, renderPolicySha256: localPatchRenderPolicySha256(LOCAL_PATCH_IMAGE_POLICY), render,
+    judge: forbidden, fence: async () => {} };
+  expect(await runLocalPatchHide(container, deps, { gameId, board, hide })).toMatchObject({ state: "generated" });
+  const review = () => reviewLocalPatchBoard(container, { gameId, sceneId: scene.id, deadlineAt: deadlineAt() },
+    deps, { onlyHideId: hide.id });
+  const poll = () => advanceContinuityInBackground(container, gameId, { deadlineAt: deadlineAt() });
+  await review();
+  for (let turn = 0; turn < 4; turn++) await poll();
+  const before = await budget.audit(worldId), requestKey = before.unknownRequestKeys[0]!;
+  expect(before).toMatchObject({ held: true, capMicroUsd: 6_000_000, pendingRequestKeys: [] });
+  const request = await budget.readRequest(worldId, requestKey);
+  expect(request).toMatchObject({ state: "unknown", scope: "judge" });
+  const job = await db.generationJob.update({ where: { id: "job_" + gameId }, data: {
+    status: "FAILED", currentStep: "local-patch:needs-release",
+    lastError: "local-patch-continue-in-slice/v1: " + requestKey +
+      " is an unknown charge the automatic continuation does not admit (Background review charge could not be verified); a person reconciles or authorizes it",
+  } });
+  const { applyUnknownReviewRecovery, planUnknownReviewRecovery, boundUnknownReviewRecoveryHold } = await import("../unknown-review-recovery");
+  const { continueAdmittedReviewInterruptions, reviewContinuationRecorded } = await import("../subject-upgrade");
+  const resume = () => continueAdmittedReviewInterruptions(container, gameId, { readBoardArt: readArt }, deadlineAt());
+  expect(await resume()).toBe("blocked");
+  const plan = await planUnknownReviewRecovery(container, gameId);
+  expect(plan.reserveMicroUsd).toBe(request!.reserveMicroUsd);
+  const input = { gameId, operatorId: game.ownerId!, expectedPlanSha256: plan.planSha256 };
+  await expect(applyUnknownReviewRecovery(container, { ...input, expectedPlanSha256: "0".repeat(64) })).rejects.toThrow("did not qualify");
+  await applyUnknownReviewRecovery(container, input);
+  await applyUnknownReviewRecovery(container, input);
+  expect(await budget.audit(worldId)).toEqual(before);
+  expect(await boundUnknownReviewRecoveryHold(db, gameId, job)).toEqual({ heldRequestKeys: [requestKey] });
+  expect(await boundUnknownReviewRecoveryHold(db, gameId, { ...job, attempts: job.attempts + 1 })).toBeNull();
+  expect(provider.creates.map(call => call.tier)).toEqual(["flex"]);
+  // Lose the atomic continuation write. The original charge stays held and the
+  // next pass can replay the same ADMIN pin without making a second purchase.
+  const transactionStore = PrismaWorldBudgetStore.forContinuationApprovalTransaction;
+  const store = vi.spyOn(PrismaWorldBudgetStore, "forContinuationApprovalTransaction").mockImplementationOnce(tx => ({
+    ...transactionStore(tx), compareAndSwap: async () => { throw Error("Synthetic continuation transaction loss"); },
+  }));
+  try { await expect(resume()).rejects.toThrow("Synthetic continuation transaction loss"); }
+  finally { store.mockRestore(); }
+  expect(await budget.audit(worldId)).toEqual(before);
+  expect(await reviewContinuationRecorded(container, gameId, requestKey)).toBe(false);
+  expect(await resume()).toBe("done");
+  expect(await db.generationJob.findUniqueOrThrow({ where: { id: job.id } })).toEqual(job);
+  expect(await reviewContinuationRecorded(container, gameId, requestKey)).toBe(true);
+  expect(await resume()).toBe("none");
+  expect(await budget.readRequest(worldId, requestKey)).toEqual(request);
+  expect(await budget.audit(worldId)).toMatchObject({ held: false, committedMicroUsd: before.committedMicroUsd, reservedMicroUsd: before.reservedMicroUsd });
+  const approval = await budget.readContinuationApproval(worldId, requestKey);
+  if (approval?.version !== "world-automatic-review-recovery/v5") throw Error("Expected ordinary v5 continuation");
+  const { singleLowContinuationPublishable } = await import("../detectives-completion-budget");
+  expect(await singleLowContinuationPublishable(db, gameId, approval)).toBe(true);
+  expect(provider.creates.map(call => call.tier)).toEqual(["flex"]);
+  for (let turn = 0; turn < 4; turn++) { await review(); await poll(); }
+  expect(provider.creates.map(call => call.tier)).toEqual(["flex", "default"]);
+  expect(render).toHaveBeenCalledTimes(1);
+  expect(forbidden).not.toHaveBeenCalled();
+  expect(await budget.readRequest(worldId, requestKey)).toEqual(request);
+}, 120_000);
+
 it.each([{joinReplay:false,label:'original v1'},{joinReplay:true,label:'already-paid v2 replay'}])('source-head recovery $label preserves26 paid Explorer appearances and the legacy contract, buys one finite MEDIUM head, and requires a fresh ordinary verdict',async({joinReplay})=>{
  vi.useFakeTimers({toFake:['Date']});
  try{

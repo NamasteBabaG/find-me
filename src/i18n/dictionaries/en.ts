@@ -57,6 +57,15 @@ export const en = {
     committed: "Total committed", reserved: "Included uncertain reserves", cap: "World cap", confirm: "I have explicit authorization for up to three reference candidates within this world's existing cap, including continuing after an unresolved reference attempt while keeping its full reserve. This is not image approval or permission to publish the rejected result.",
     begin: "Start reference repair", started: "Reference repair is authorized. The regular creation queue will draw and review the replacement, then reassess all 27 appearances. The rejected reference cannot be published.", blocked: "Reference repair did not start. Refresh to check the source, payment, job and historical charges.",
   },
+  adminUnknownReviewRecovery: {
+    title: "Continue after a failed review",
+    reserve: "Full reserve counted against the world budget",
+    description: "The provider ended the review before returning a usable result. A fresh review checks the same image against every publication requirement. Any new charges count against the current world budget.",
+    confirm: "I have explicit authorization to keep the full reserve and buy a fresh review within the current budget.",
+    authorize: "Authorize a fresh review",
+    authorized: "Authorization recorded. The creation queue will check the image again.",
+    blocked: "Authorization was blocked. Refresh to check the current job and budget.",
+  },
   adminQaCompletion: {
     title: "Complete this existing QA game", description: "After explicit owner authorization, give this original MEDIUM QA world a cumulative working ceiling of {cap}. Existing charges, uncertain reservations, identity, image attempts and every automatic quality check remain. Only the saved work resumes.",
     committed: "Total committed", reserved: "Included uncertain reserves", cap: "Cumulative working ceiling", evidence: "SHA-256 of the recorded owner authorization",

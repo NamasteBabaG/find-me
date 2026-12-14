@@ -10,7 +10,10 @@ import { LocalPatchRetainedPurchaseStore, fenceLocalPatchImages } from "./local-
 import { singleLowReviewAuthorization } from "./single-low-policy";
 import type { WorldBudgetRequest } from "./world-budget";
 import { KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT } from "../../domain/generation/kingdom-image-interruption";
+import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from "../../domain/generation/sunburst-painter";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
+import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease } from "./painter-release";
+import { detectiveSelectionWorld } from "./source-family-scope";
 import { worldCeilingMicroUsdOf } from "./world-cost-rule";
 
 const observationId = (gameId: string, key: string) => "aud_pending_image_" + hash([gameId, key]);
@@ -47,9 +50,8 @@ export async function abandonedLocalPatchImageProof(c: Pick<Container, "db">, ga
  * first-image reservation. Only a later claim, after another full takeover
  * window, can conclude that no worker retained its answer. The existing image
  * interruption policy then decides whether its ONE replacement is allowed.
- * kingdom-generation/v6 (review P1-5): also a Sunburst first painting (150000)
- * under the v6 ceiling; kingdom-image-interruption/v1
- * then decides its replacement. Older worlds keep exactly the checks below. */
+ * The first-painting rule also covers Journey Detectives with its own
+ * immutable Sunburst painter pin. Kingdom v6 keeps its separate policy. */
 export async function reconcilePendingLocalPatchImages(c: Container, gameId: string, claim: number,
   fence: (tx: Prisma.TransactionClient) => Promise<void>): Promise<number> {
   if (!engineEnvironment() || c.storage.id !== "db") return 0;
@@ -62,9 +64,13 @@ export async function reconcilePendingLocalPatchImages(c: Container, gameId: str
     || !game.orders.some(o => o.userId === game.ownerId && o.paymentStatus === "PAID" && o.paidAt && !o.refundedAt)
     || game.orders.some(o => o.refundedAt || o.paymentStatus === "REFUNDED")) return 0;
   const worldId = boardWizardWorldId(gameId), budget = boardWizardBudgetOf(c), audit = await budget.audit(worldId);
+  if (!audit.pendingRequestKeys.length) return 0;
   const kingdom = await kingdomV6RecoveryOf(c.db, gameId);
   // The world's own pinned ceiling (kingdom v6/v7, world-cost-rule/v1), else four dollars.
   if (audit.capMicroUsd !== (await worldCeilingMicroUsdOf(c.db, gameId) ?? 4000000) || audit.overCapMicroUsd || audit.conflictRequestKeys.length || audit.overrunRequestKeys.length) return 0;
+  const journeySunburst = !kingdom && detectiveSelectionWorld(game.scenes, true) === "journey"
+    && await localPatchPainterRelease(c.db, gameId) === LOCAL_PATCH_SUNBURST_PAINTER;
+  const ordinaryReserve = kingdom ? SUNBURST_IMAGE_RESERVE_MICRO_USD : 120_000;
   const store = new LocalPatchRetainedPurchaseStore(c, gameId, budget);
   let closed = 0;
   for (const key of audit.pendingRequestKeys) {
@@ -72,7 +78,8 @@ export async function reconcilePendingLocalPatchImages(c: Container, gameId: str
     if (!authored || (kingdom ? authored.attempt < 1 || authored.attempt > KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT : authored.attempt !== 1)
       || (authored.sceneVersion ?? 12) !== authority.sceneVersion
       || !request || request.state !== "pending" || request.scope !== "image" || request.origin !== "reserved"
-      || request.reserveMicroUsd !== (kingdom ? 150000 : 120000) || request.conflicts.length || request.unknownReasons.length
+      || (request.reserveMicroUsd !== ordinaryReserve && !(journeySunburst && request.reserveMicroUsd === SUNBURST_IMAGE_RESERVE_MICRO_USD))
+      || request.conflicts.length || request.unknownReasons.length
       || await store.get(worldId, key)) continue;
     const scene = game.scenes.find(s => s.sceneSlug === authored.board.board);
     if (!scene) continue;

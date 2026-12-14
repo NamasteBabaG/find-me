@@ -24,6 +24,7 @@ import { DetectivesCompletionBudgetForm } from "./DetectivesCompletionBudgetForm
 import { LeanCapacityRecoveryForm } from "./LeanCapacityRecoveryForm";
 import { IdentitySourceRevisionForm } from "./IdentitySourceRevisionForm";
 import { LeanReviewRecoveryForm } from "./LeanReviewRecoveryForm";
+import { UnknownReviewRecoveryForm } from "./UnknownReviewRecoveryForm";
 import { LocalPatchPaidRepairForm } from "./LocalPatchPaidRepairForm";
 import { LocalPatchExtraAttemptForm } from "./LocalPatchExtraAttemptForm";
 import { LocalPatchPartialReleaseForm } from "./LocalPatchPartialReleaseForm";
@@ -49,9 +50,9 @@ function judgeLabel(judge: { verdict: string; reason: string; claimedVerdict?: s
   return "? השופט לא הכריע";
 }
 
-export default async function AdminOrderPage({ params, searchParams }: { params: Promise<{ gameId: string }>; searchParams: Promise<{ v?: string; qaCompletion?: string; sourceContext?: string; repair?: string; paidRepair?: string; partialRelease?: string; delivery?: string; refund?: string; chargeCheck?: string; checkoutRecovery?: string; leanRecovery?: string; referenceRepair?: string; capacityRecovery?: string; detectivesBudget?: string; detectivesExtension?: string }> }) {
+export default async function AdminOrderPage({ params, searchParams }: { params: Promise<{ gameId: string }>; searchParams: Promise<{ v?: string; qaCompletion?: string; sourceContext?: string; repair?: string; paidRepair?: string; partialRelease?: string; delivery?: string; refund?: string; chargeCheck?: string; checkoutRecovery?: string; leanRecovery?: string; unknownReviewRecovery?: string; referenceRepair?: string; capacityRecovery?: string; detectivesBudget?: string; detectivesExtension?: string }> }) {
   await requireAdmin();
-  const [{ gameId }, { v, qaCompletion, sourceContext, repair, paidRepair, partialRelease, delivery, refund, chargeCheck, checkoutRecovery, leanRecovery, referenceRepair, capacityRecovery, detectivesBudget, detectivesExtension }, { t }] = await Promise.all([params, searchParams, getI18n()]);
+  const [{ gameId }, { v, qaCompletion, sourceContext, repair, paidRepair, partialRelease, delivery, refund, chargeCheck, checkoutRecovery, leanRecovery, unknownReviewRecovery, referenceRepair, capacityRecovery, detectivesBudget, detectivesExtension }, { t }] = await Promise.all([params, searchParams, getI18n()]);
   const variant: "A" | "B" = v === "B" ? "B" : "A";
   const c = getContainer();
   const detail = await orderDetailForAdmin(c, gameId);
@@ -114,6 +115,8 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
       {repair === "blocked" ? <Notice kind="danger">התיקון לא אושר. רעננו ובדקו את מצב המשחק, ההרשאה והחיובים לפני ניסיון נוסף.</Notice> : null}
       {leanRecovery === "applied" ? <Notice>העולם שוחרר. התור הרגיל ימשיך אותו בסבב המתוזמן הבא, ושאלות על תמונות שהספק סיים בכשל יישאלו ב-default.</Notice> : null}
       {leanRecovery === "blocked" ? <Notice kind="danger">השחרור לא בוצע. רעננו ובדקו את מצב המשחק, ה-job וספר החשבונות לפני ניסיון נוסף.</Notice> : null}
+      {unknownReviewRecovery === "authorized" ? <Notice>{t.adminUnknownReviewRecovery.authorized}</Notice> : null}
+      {unknownReviewRecovery === "blocked" ? <Notice kind="danger">{t.adminUnknownReviewRecovery.blocked}</Notice> : null}
       {paidRepair === "queued" ? <Notice>התיקונים מתמונות שכבר שולמו נוספו לתור לבדיקה. אין רינדור חדש ואין אישור פרסום בשלב זה.</Notice> : null}
       {partialRelease === "published" && playable ? <Notice>המשחק פורסם עם המחבואים שנשארו. מספר המחבואים והכוכבים בכל לוח תואם לתמונות שבמשחק.</Notice> : null}
       {partialRelease === "published" && playable && delivery === "pending" ? <Notice kind="danger">המשחק פורסם, אך המשך מסירת הקישור לא אושר. יש לבדוק את מצב הקישור והמשלוח.</Notice> : null}
@@ -138,6 +141,8 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
       <BoardWizardRecoveryForm gameId={gameId} />
       <LocalPatchRepairResumeForm gameId={gameId} />
       <LeanReviewRecoveryForm gameId={gameId} />
+      {status === "TARGETS_GENERATING" && game.jobs[0]?.currentStep === LOCAL_PATCH_NEEDS_RELEASE
+        ? <Suspense fallback={null}><UnknownReviewRecoveryForm gameId={gameId} /></Suspense> : null}
       <LocalPatchPaidRepairForm game={game} />
       <LocalPatchExtraAttemptForm gameId={gameId} />
 
