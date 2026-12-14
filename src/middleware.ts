@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isPaymentReturnPath } from "@/lib/payment-return-url";
 import { qaAccessConfig, qaAccessConfigured, qaCronAllowed, qaDeniedResponse, qaTokenFromRequest, safeQaNext, validQaSession } from "@/lib/qa-access";
 import { LOCALE_COOKIE, LOCALE_HEADER, localeOfHomePath } from "@/i18n/config";
+import { GA4_FRAME_HOST, GA4_FRAME_PATH, isPublicAnalyticsPage } from "@/infra/analytics/ga4";
 
 /**
  * Passes the request on. /he and /en are the home page in one fixed language: rewritten to / with the locale in a
@@ -26,9 +27,14 @@ function forward(req: NextRequest): NextResponse {
 }
 
 export async function middleware(req: NextRequest) {
+  const path = req.nextUrl.pathname;
+  if (req.headers.get("host") === GA4_FRAME_HOST
+    && (req.method !== "GET" || !path.startsWith(`${GA4_FRAME_PATH}/`)
+      || !isPublicAnalyticsPage(path.slice(GA4_FRAME_PATH.length + 1)))) {
+    return new NextResponse(null, { status: 404, headers: { "X-Robots-Tag": "noindex", "Cache-Control": "no-store" } });
+  }
   const c = qaAccessConfig();
   if (!c.enabled) return forward(req);
-  const path = req.nextUrl.pathname;
   const read = req.method === "GET" || req.method === "HEAD";
   const publicGate = (read && (path === "/qa-access" || path.startsWith("/_next/static/") || mailPicture(path))) ||
     (req.method === "POST" && path === "/qa-access/login");

@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { readFileSync } from "node:fs";
+import { GA4_FRAME_CSP, GA4_FRAME_ORIGIN, GA4_FRAME_PATH } from "./src/infra/analytics/ga4";
 
 const isDev = process.env.NODE_ENV !== "production";
 const databaseSchemaTrace = /^postgres(ql)?:\/\//.test(process.env.DATABASE_URL ?? "")
@@ -40,13 +41,12 @@ if (activeBoardCatalog.boards.length !== 9 || activeBoardAssetPaths.length !== 3
 /**
  * Content Security Policy.
  *
- * Everything the app loads is its own: the art, the sprites and the fonts are
- * served from this origin, and there is no third-party script, iframe or beacon.
+ * The app serves its art, sprites and fonts from this origin. Public visit
+ * measurement has its own sandboxed document with a separate policy below.
  * So the policy is "self and nothing else", which is worth having even though
  * `script-src` has to allow inline: Next streams inline bootstrap scripts, and
- * nonces would mean opting every route out of static rendering. What the policy
- * does buy is that no *external* script, style, frame or connection can be
- * introduced — by an injected string, a dependency, or a mistake.
+ * nonces would mean opting every route out of static rendering. The main
+ * policy allows first-party assets and the dedicated measurement frame.
  *
  * `img-src` allows data: and blob: because the photo step previews the parent's
  * file locally before it is ever uploaded.
@@ -63,6 +63,7 @@ const csp = [
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
+  `frame-src 'self' ${GA4_FRAME_ORIGIN}${GA4_FRAME_PATH}/`,
   "object-src 'none'",
   "img-src 'self' data: blob:",
   "media-src 'self' data:",
@@ -111,7 +112,13 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: "12mb" },
   },
   async headers() {
-    return [{ source: "/(.*)", headers: securityHeaders }];
+    return [
+      { source: "/(.*)", headers: securityHeaders },
+      { source: `${GA4_FRAME_PATH}/:page`, headers: [
+        { key: "Content-Security-Policy", value: GA4_FRAME_CSP },
+        { key: "Referrer-Policy", value: "no-referrer" },
+      ] },
+    ];
   },
 };
 

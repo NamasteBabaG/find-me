@@ -5,6 +5,12 @@
 import { worldPurchaseEn, worldSelectorEn, friendsEn } from "./world-features";
 
 export const en = {
+  analyticsPrivacy: {
+    title: "Visit measurement",
+    notice: "For visits from Israel, Google Analytics measures views of the home page and public information pages. It uses visit cookies, a random visit identifier, the page address without query parameters and technical information about the browser and device. The game, orders, checkout and sign-in are outside this measurement. Form contents and account details stay out of the reports. When measurement is available, the button below turns it off for this browser.",
+    enable: "Turn on visit measurement in this browser",
+    disable: "Turn off visit measurement in this browser",
+  },
   adminIdentityRevision: {
     sourceContextTitle: "Complete source context repair",
     sourceContextDescription: "One diagnosed fourth painting of the remaining Great Wall appearance, with complete neighbouring heads in the input. The original return region, all 26 accepted appearances and all 27 required hides stay fixed. The new image receives one combined MEDIUM assessment.",
@@ -350,6 +356,7 @@ export const en = {
       next: "Continue to worlds",
       consent: "I'm the parent or legal guardian of this child, or I have their permission to upload this photo.",
       badType: "Please upload a JPG, PNG or WebP.",
+      checking: "Checking the photo…",
       unreadable: "We couldn't open that image. Try a JPG or PNG straight from your phone or camera.",
       failed: "The upload didn't go through. Try again in a moment.",
       network: "We couldn’t connect. Check your connection and try again.",
@@ -846,6 +853,11 @@ export const en = {
     BAD_TYPE: "Please upload a JPG, PNG or WebP.",
     TOO_SMALL: "The photo is too small. A clear shoulders-up shot works best.",
     UNREADABLE: "We couldn’t open the file. Try another photo in JPG, PNG or WebP format.",
+    NO_FACE: "We couldn’t find a clear face. Try a well-lit photo of your child from the shoulders up.",
+    MULTIPLE_FACES: "There’s more than one person in the photo. Please choose a photo with just your child in it.",
+    UNCLEAR_FACE: "The face is too small or blurry. Try a closer, sharper photo.",
+    PHOTO_NOT_ALLOWED: "We can’t use this photo. Please choose a regular portrait of your child.",
+    PHOTO_CHECK_UNAVAILABLE: "We couldn’t check the photo right now. Please try again in a moment.",
     NO_FILE: "No photo was received. Choose a file and try again.",
     PHOTO_TOO_LARGE: "The photo file is too large. Choose a compressed or smaller-size copy.",
     UPLOAD_FAILED: "We couldn’t upload the photo. Try again. If the problem continues, choose another photo.",

@@ -372,7 +372,7 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
               <span>{p.consent}</span>
             </label>
             <Button size="lg" block onClick={upload} loading={busy} disabled={!natural || !consent}>
-              {p.confirm}
+              {busy ? p.checking : p.confirm}
               <span className="fm-btn__arrow" aria-hidden />
             </Button>
           </div>

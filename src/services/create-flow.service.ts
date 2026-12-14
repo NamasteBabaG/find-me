@@ -16,6 +16,7 @@ import { flowError, type FlowResult } from "@/i18n/errors";
 import type { Container } from "./container";
 import { pinJourneyWindowRelease } from './generation/journey-window-release';
 import { checkPhoto, deleteAsset, storeAsset } from "./asset.service";
+import { checkUploadSafety } from "./photo-safety.service";
 import { GameStatusConflict, transitionGame, statusOf } from "./game-status";
 import { activeScenes, sceneBySlug } from "./scene-catalog.service";
 import { boardsOfWorlds, purchasableWorlds } from "./world-catalog.service";
@@ -167,20 +168,21 @@ export async function attachPhoto(c: Container, gameId: string, input: { buffer:
     throw error;
   }
   const check = await checkPhoto(input.buffer, input.mimeType);
-  if (!check.ok) {
+  const validated = check.ok ? (await checkUploadSafety(c, gameId, input.buffer)) ?? check : check;
+  if (!validated.ok) {
     const rejected = await c.db.$transaction(async tx => {
       if (!await fencePhotoCompletion(tx, game, photoClaim)) return false;
-      await tx.game.update({ where: { id: gameId }, data: { lastError: `${check.code}: ${check.reason}` } });
-      await transitionGame(c, gameId, "PHOTO_REJECTED", SYSTEM, { code: check.code }, tx);
+      await tx.game.update({ where: { id: gameId }, data: { lastError: check.ok ? validated.code : `${validated.code}: ${validated.reason}` } });
+      await transitionGame(c, gameId, "PHOTO_REJECTED", SYSTEM, { code: validated.code }, tx);
       return true;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     if (!rejected) return flowError("DRAFT_LOCKED", "תמונה אחרת כבר התקבלה לטיוטה.");
-    c.analytics.track("photo_rejected", { reason: check.code });
-    return flowError(check.code, check.reason);
+    c.analytics.track("photo_rejected", { reason: validated.code });
+    return flowError(validated.code, validated.reason);
   }
 
   try {
-    if (!await swapDraftPhoto(c, game, photoClaim, input, check)) return flowError("DRAFT_LOCKED", "תמונה אחרת כבר התקבלה לטיוטה.");
+    if (!await swapDraftPhoto(c, game, photoClaim, input, validated)) return flowError("DRAFT_LOCKED", "תמונה אחרת כבר התקבלה לטיוטה.");
   } catch (error) {
     // The storage was out, or the row would not take the new pointer. The
     // draft used to be left in PHOTO_VALIDATING — which is not an editable
@@ -474,13 +476,14 @@ export async function replacePhotoForPaidGame(c: Container, gameId: string, inpu
   if (game.styleVersion === "local-patch-world-v1" || isFixedWorldStyle(game.styleVersion)) return flowError("DRAFT_LOCKED", "החלפת מקור מחייבת מסלול התאוששות מתאים.");
   if (statusOf(game) !== "NEEDS_NEW_PHOTO") return flowError("DRAFT_LOCKED", "המשחק לא מחכה לתמונה חדשה.");
   const check = await checkPhoto(input.buffer, input.mimeType);
-  if (!check.ok) {
-    c.analytics.track("photo_rejected", { reason: check.code });
-    return flowError(check.code, check.reason);
+  const validated = check.ok ? (await checkUploadSafety(c, gameId, input.buffer)) ?? check : check;
+  if (!validated.ok) {
+    c.analytics.track("photo_rejected", { reason: validated.code });
+    return flowError(validated.code, validated.reason);
   }
   // Store, then point the profile at it, then drop the old sheet and avatar:
   // a storage outage here must not leave the paid game with no photo at all.
-  await swapChildPhoto(c, game.ownerId, game.childProfile, input, check, true);
+  await swapChildPhoto(c, game.ownerId, game.childProfile, input, validated, true);
   await c.db.game.update({ where: { id: gameId }, data: { lastError: null } });
   // Back to drawing. AVATAR_GENERATING is resumable, so the next tick — the
   // creating page's or the cron's — picks the game up where it left off.
