@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { currentAdmin, currentUser, isAdminEmail } from "@/lib/server/session";
 import { SiteHeader } from "@/ui/Shell";
+import { feedbackCopy } from "@/i18n/feedback";
+import { getI18n } from "@/i18n/server";
 
 export const metadata = { title: "אדמין", robots: { index: false } };
 
@@ -21,6 +23,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       </>
     );
   }
+  const { locale } = await getI18n();
   return (
     <>
       <SiteHeader user={admin} isAdmin={isAdminEmail(admin.email)} />
@@ -30,6 +33,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <Link href="/admin/scenes">עולמות</Link>
           <Link href="/admin/costs">עלויות</Link>
           <Link href="/admin/support">פניות שירות</Link>
+          <Link href="/admin/feedback">{feedbackCopy[locale].admin}</Link>
         </nav>
         {children}
       </main>

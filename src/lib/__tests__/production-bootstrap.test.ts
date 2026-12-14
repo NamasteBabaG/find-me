@@ -120,10 +120,11 @@ describe("offline production bootstrap", () => {
     const result = successful("const generated=bootstrap.generatePostgresDdl(); const ddl=bootstrap.qualifyBootstrapDdl(generated.ddl,generated.source); const prepared=bootstrap.prepareBootstrap({...input,ddl,sourceSha256:generated.sourceSha256}); console.log(JSON.stringify(prepared.manifest))", target);
     const models = [...original.matchAll(/^model\s+(\w+)\s*\{/gm)].map(row => row[1]);
     expect(Object.keys(result.metadata.tables).sort()).toEqual(models.sort());
-    expect(result.tables).toBe(26);
-    expect(result.columns).toBe(230);
-    expect(result.indexes).toBe(63);
-    expect(result.foreignKeys).toBe(26);
+    expect(result.tables).toBe(27);
+    expect(result.columns).toBe(245);
+    expect(result.indexes).toBe(65);
+    expect(result.foreignKeys).toBe(27);
+    expect(result.metadata.constraints["FeedbackResponse.FeedbackResponse_gameId_fkey"].deleteAction).toBe("c");
     expect(result.metadata.constraints["GuestParticipant.GuestParticipant_shareId_fkey"].deleteAction).toBe("c");
     expect(result.metadata.columns["FileBlob.data"].type).toBe("bytea");
     expect(result.metadata.indexes["Order.Order_checkoutKey_key"].unique).toBe(true);

@@ -26,6 +26,7 @@ model User {
   locale      String    @default("he")
   createdAt   DateTime  @default(now())
   lastLoginAt DateTime?
+  feedbackOptOutAt DateTime?
 
   childProfiles ChildProfile[]
   familyChildren FamilyChild[]
@@ -146,10 +147,32 @@ model Game {
   passportPages PassportPagePreference[]
   friendsShares GuestShare[]
   activeWorldPurchase ChildWorldPurchase?
+  feedback     FeedbackResponse?
 
   @@index([familyChildId, createdAt])
   @@index([ownerId])
   @@index([childProfileId])
+}
+
+model FeedbackResponse {
+  gameId      String    @id
+  claimedAt   DateTime  @default(now())
+  sentAt      DateTime?
+  failedAt    DateTime?
+  answeredAt  DateTime?
+  completedAt DateTime?
+  likeness    String?
+  creation    String?
+  difficulty  String?
+  extras      String?
+  more        String?
+  change      String?
+  contact     Boolean   @default(false)
+  updatedAt   DateTime  @updatedAt
+
+  game Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@index([sentAt])
 }
 
 /// Optional owner-only album. Guest player links never read or update this row.

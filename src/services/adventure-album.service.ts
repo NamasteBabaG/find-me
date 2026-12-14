@@ -82,4 +82,5 @@ export async function deleteAdventureAlbum(tx: Pick<Prisma.TransactionClient, "$
     WHERE "revokedAt" IS NULL AND "familyChildId" IN (SELECT "familyChildId" FROM ${sqlTable("Game", databaseUrl)} WHERE "id" = ${gameId})`);
   await tx.$executeRaw(Prisma.sql`DELETE FROM ${sqlTable("PassportPagePreference", databaseUrl)} WHERE "gameId" = ${gameId}`);
   await tx.$executeRaw(Prisma.sql`DELETE FROM ${sqlTable("AdventureAlbumProgress", databaseUrl)} WHERE "gameId" = ${gameId}`);
+  await tx.$executeRaw(Prisma.sql`DELETE FROM ${sqlTable("FeedbackResponse", databaseUrl)} WHERE "gameId" = ${gameId}`);
 }

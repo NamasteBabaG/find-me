@@ -114,6 +114,11 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/(.*)", headers: securityHeaders },
+      { source: "/feedback/:path*", headers: [
+        { key: "Referrer-Policy", value: "no-referrer" },
+        { key: "Cache-Control", value: "private, no-store" },
+        { key: "X-Robots-Tag", value: "noindex, nofollow" },
+      ] },
       { source: `${GA4_FRAME_PATH}/:page`, headers: [
         { key: "Content-Security-Policy", value: GA4_FRAME_CSP },
         { key: "Referrer-Policy", value: "no-referrer" },

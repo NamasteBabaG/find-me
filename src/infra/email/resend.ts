@@ -15,6 +15,8 @@ export class ResendEmailProvider implements EmailProvider {
   async send(message: EmailMessage, options: { deadlineAt?: number } = {}): Promise<{ id: string }> {
     const timeoutMs = Math.min(15_000, (options.deadlineAt ?? Date.now() + 15_000) - Date.now());
     if (timeoutMs <= 0) throw new Error("Email dispatch deadline exhausted");
+    const address = /<([^<>]+)>$/.exec(this.from.trim())?.[1] ?? this.from;
+    const from = message.senderName ? `${message.senderName} <${address}>` : this.from;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -23,7 +25,7 @@ export class ResendEmailProvider implements EmailProvider {
       signal: controller.signal,
       headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json",
         ...(message.idempotencyKey ? { "Idempotency-Key": message.idempotencyKey } : {}) },
-      body: JSON.stringify({ from: this.from, to: [message.to], ...(this.replyTo ? { reply_to: [this.replyTo] } : {}),
+      body: JSON.stringify({ from, to: [message.to], ...(this.replyTo ? { reply_to: [this.replyTo] } : {}),
         subject: message.subject, html: message.html, text: message.text, tags: [{ name: "kind", value: message.tag }] }),
     });
     if (!res.ok) throw new Error(`Resend failed: ${res.status} ${await res.text()}`);
