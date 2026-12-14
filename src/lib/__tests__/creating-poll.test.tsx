@@ -57,7 +57,23 @@ describe("the mounted creating screen", () => {
       const view = mount();
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
       expect(view.getByText(lead)).toBeTruthy();
+      // Guy, 14.12: how long it takes is always said, as its own card's heading.
+      expect(view.getByRole("heading", { level: 2, name: en.create.creating.timeTitle })).toBeTruthy();
     });
+  it.each(["needs_new_photo", "held"] as const)("steps the time card aside while the parent has something else to read (%s)", async (state) => {
+    const payload = { status: "TARGETS_GENERATING", ...creationProgress({ status: "TARGETS_GENERATING", characterReady: true, spotsDone: 3, spotsTotal: 27 }),
+      state, newPhotoUrl: "/creating/test-game/photo", pending: false, playUrl: null, avatarUrl: null, place: null, backgroundWork: true };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(payload))));
+    const view = mount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(view.queryByText(en.create.creating.timeTitle)).toBeNull();
+    expect(view.queryByText(en.create.creating.lead)).toBeNull();
+  });
+  it("tells a Hebrew parent the same three things", () => {
+    expect(he.create.creating.timeTitle).toBe("המשחק יהיה מוכן בעוד שעה עד שעתיים");
+    expect(he.create.creating.lead).toContain("לסגור");
+    expect(he.create.creating.lead).toContain("מייל");
+  });
   it.each([["QA_PENDING", "/play/test"], ["READY", null]] as const)("does not invite before a playable game and URL both exist (%s / %s)", async (value, playUrl) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(status(value, playUrl)));
     const view = mount();
