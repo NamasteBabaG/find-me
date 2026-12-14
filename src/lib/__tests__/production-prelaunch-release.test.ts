@@ -289,6 +289,13 @@ describe("named-buyer PayPlus production qualification", () => {
     expect(evaluate("proof", { proof, profile, live: true }).ok).toBe(false);
     proof.project.domains = [{ name: "findmeworlds.com", verified: false }];
     expect(evaluate("proof", { proof, profile }).ok).toBe(false);
+    proof.project.domains = [{ name: "findmeworlds.com", verified: true }, { name: "analytics.findmeworlds.com", verified: true }];
+    expect(evaluate("proof", { proof, profile, live: true }).ok).toBe(true);
+    for (const extra of [{ name: "analytics.findmeworlds.com", verified: false }, { name: "analytics.findmeworlds.com", verified: true, redirect: "findmeworlds.com" },
+      { name: "analytics.findmeworlds.com", verified: true, gitBranch: "main" }, { name: "shop.findmeworlds.com", verified: true }]) {
+      proof.project.domains = [{ name: "findmeworlds.com", verified: true }, extra];
+      expect(evaluate("proof", { proof, profile, live: true }).ok).toBe(false);
+    }
     proof.project.domains = [{ name: "findmeworlds.com", verified: true }];
     proof.project.ssoProtection.deploymentType = "all";
     expect(evaluate("proof", { proof, profile }).ok).toBe(false);

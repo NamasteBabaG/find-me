@@ -82,6 +82,8 @@ function assertDomains(domains, qualification, live) {
     if (defaultDomain(domain.name)) continue;
     if (qualification && domain.name === publicHost && domain.verified === true && !domain.redirect && !domain.gitBranch && !domain.customEnvironmentId) continue;
     if (qualification && domain.name === `www.${publicHost}` && domain.redirect === publicHost) continue;
+    // The first-party GA4 tag host (added 2026-12-14). Same strict shape as the apex; nothing else is allowed.
+    if (qualification && domain.name === `analytics.${publicHost}` && domain.verified === true && !domain.redirect && !domain.gitBranch && !domain.customEnvironmentId) continue;
     deny("unexpected domain or unverified canonical production routing");
   }
   if (live && !domains.some(domain => domain.name === publicHost)) deny("the canonical domain is not on the dedicated production project");
