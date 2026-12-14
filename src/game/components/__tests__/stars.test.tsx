@@ -246,6 +246,56 @@ describe("MissionCard", () => {
     const { container } = he(<MissionCard index={3} total={3} target={target("c")} found={["a", "b"]} order={["a", "b", "c"]} hintLevel={0} hintPulse={false} hintText={null} onHint={() => undefined} childName="יובל" />);
     expect([...container.querySelectorAll(".mission__stars .stars__slot.is-lit")]).toHaveLength(2);
   });
+
+  it("fades away to the child's face in the corner, which brings the card back and hands a keyboard its first button", () => {
+    const onReveal = vi.fn();
+    const props = { index: 1, total: 3, target: target("a"), found: [], order: ["a", "b", "c"], hintLevel: 0 as const, hintPulse: false, hintText: null, onHint: vi.fn(), childName: "יובל", avatarUrl: "/face.png", onReveal };
+    const view = he(<MissionCard {...props} away />);
+    const card = view.container.querySelector(".mission")!;
+    expect(card.classList.contains("mission--away")).toBe(true);
+    expect(card.hasAttribute("inert")).toBe(true);
+    expect(card.getAttribute("aria-hidden")).toBe("true");
+    // The one way back, named in words and not a red X; the gold ring only when the card holds a way forward.
+    const handle = view.getByRole("button", { name: "להראות את מי מחפשים" });
+    expect(handle.classList.contains("mission-handle--go")).toBe(false);
+    expect(handle.querySelector(".mission__face")).not.toBeNull();
+    fireEvent.click(handle);
+    expect(onReveal).toHaveBeenCalledWith(true);
+    view.rerender(<GameI18nProvider locale="he"><MissionCard {...props} /></GameI18nProvider>);
+    expect(card.classList.contains("mission--away")).toBe(false);
+    expect(card.hasAttribute("inert")).toBe(false);
+    expect(view.queryByRole("button", { name: "להראות את מי מחפשים" })).toBeNull();
+    expect(document.activeElement).toBe(view.container.querySelector(".mission__hintbtn"));
+    // A finger's tap does not move focus.
+    view.rerender(<GameI18nProvider locale="he"><MissionCard {...props} away onAdvance={vi.fn()} /></GameI18nProvider>);
+    const go = view.getByRole("button", { name: "להראות את מי מחפשים" });
+    expect(go.classList.contains("mission-handle--go")).toBe(true);
+    fireEvent.click(go, { detail: 1 });
+    expect(onReveal).toHaveBeenLastCalledWith(false);
+    // While a camera gesture clears the board, the handle goes too.
+    view.rerender(<GameI18nProvider locale="he"><MissionCard {...props} away obscured /></GameI18nProvider>);
+    expect(view.container.querySelector(".mission-handle")!.classList.contains("mission-handle--obscured")).toBe(true);
+    expect(view.container.querySelector(".mission-handle")!.hasAttribute("inert")).toBe(true);
+  });
+
+  it("is see-through glass whose handle keeps the child's touch floor and whose fade stops for less motion", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/game/game.css"), "utf8");
+    const tray = readFileSync(resolve(process.cwd(), "src/game/components/collection.css"), "utf8");
+    const rule = (selector: string, source = css) => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const body = source.match(new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]+)\\}`))?.[1];
+      expect(body, selector).toBeDefined();
+      return body!;
+    };
+    expect(rule(".mission")).toContain("background: var(--hud-glass)");
+    expect(rule(".mission--away")).toContain("opacity: 0");
+    expect(rule(".mission-handle")).toContain("width: var(--touch-kid)");
+    expect(rule(".mission-handle")).toContain("height: var(--touch-kid)");
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.mission, \.mission-handle, \.mission-handle--hint \{ transition: none; animation: none; \} \}/);
+    // Touch screens drop the blur, never the glass.
+    expect(css).toMatch(/\.game \.collect__fab \{ background: var\(--hud-glass-bare\); \}/);
+    expect(rule(".collect__sheet", tray)).toContain("background: var(--hud-glass-bare, var(--white))");
+  });
 });
 
 function gameConfig(): GameConfig {

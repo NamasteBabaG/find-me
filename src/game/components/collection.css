@@ -67,7 +67,7 @@
 .sticker--got .sticker__name { color: var(--ink); }
 
 /* ─── The button: the collection's one handle ─────────────────────────────── */
-.collect__fab { position: relative; display: grid; place-items: center; width: var(--touch-kid); height: var(--touch-kid); padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(10px); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.95), var(--shadow-2); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform var(--dur-1) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+.collect__fab { position: relative; display: grid; place-items: center; width: var(--touch-kid); height: var(--touch-kid); padding: 0; border: 0; border-radius: 50%; background: var(--hud-glass-bare, var(--white)); backdrop-filter: blur(10px); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.95), var(--shadow-2); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform var(--dur-1) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
 .collect__fab:not(:disabled):hover { transform: translateY(-2px); box-shadow: inset 0 0 0 2px var(--white), var(--shadow-glow-sun); }
 .collect__fab:active { transform: scale(0.92); }
 .collect__fab:disabled { opacity: 0.6; cursor: default; }
@@ -93,7 +93,13 @@
    the button is. */
 /* Never sideways: a long rarity word ("Extraordinary") is wider than its column, and with `overflow: auto` on both
    axes the tray scrolled sideways (Guy, 2026-10-05). It scrolls up and down only. */
-.collect__sheet { transform-origin: bottom right; width: min(360px, calc(100vw - var(--space-4))); max-height: min(72dvh, 520px); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-3); background: var(--white); box-shadow: 0 0 0 1px rgba(23, 22, 43, 0.05), var(--shadow-3); animation: collect-sheet-in var(--dur-2) var(--ease-pop) both; scrollbar-width: thin; }
+.collect__sheet { transform-origin: bottom right; width: min(360px, calc(100vw - var(--space-4))); max-height: min(72dvh, 520px); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-3); background: var(--hud-glass-bare, var(--white)); box-shadow: 0 0 0 1px rgba(23, 22, 43, 0.05), var(--shadow-1); animation: collect-sheet-in var(--dur-2) var(--ease-pop) both; scrollbar-width: thin; }
+/* Glass, not a panel (Guy, 2026-12-14): the board stays visible through the tray. A pointer that can afford it
+   gets a blur behind the glass; a touch screen does not sample the moving painting (game.css, pointer: coarse).
+   The words keep a white halo instead of an opaque backing. */
+@media (pointer: fine) { .collect__sheet { background: var(--hud-glass, var(--white)); backdrop-filter: blur(12px); } }
+.collect__sheet-title, .collect__note, .collect__sheet .sticker__name { text-shadow: var(--hud-halo, none); }
+.collect__tally { background: var(--hud-glass-bare, var(--paper-2)); }
 @keyframes collect-sheet-in { from { opacity: 0; transform: translateY(var(--space-2)) scale(0.84); } to { opacity: 1; transform: none; } }
 .collect__sheet--closing { animation: collect-sheet-out 220ms var(--ease-out) both; pointer-events: none; }
 @keyframes collect-sheet-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(var(--space-1)) scale(0.88); } }

@@ -10,6 +10,7 @@ import { ToolIcon } from "./ToolIcon";
 import { flightLift } from "./StarFlight";
 import "./collection.css";
 import { Icon } from "@/ui/Icon";
+import { TRAY_FIND_PEEK_MS, TRAY_OPEN_MS, TRAY_PEEK_MS, TRAY_REMINDER_MS } from "../hud-timing";
 
 type Board = AdventureBook["boards"][number];
 type Discovery = Board["discoveries"][number];
@@ -19,9 +20,8 @@ export interface Arrival { id: string; from: Point; key: number }
 
 /** How long a sticker is in the air. The slot lights when it lands. */
 export const STICKER_FLIGHT_MS = 700;
-/** The tray holds itself open once, on arrival, so the button is never a mystery. */
-export const PEEK_MS = 2000;
-export const REMINDER_MS = 3200;
+/** The tray holds itself open once, on arrival, so the button is never a mystery. All HUD timings live in hud-timing.ts. */
+export { TRAY_PEEK_MS as PEEK_MS, TRAY_REMINDER_MS as REMINDER_MS, TRAY_FIND_PEEK_MS as FIND_PEEK_MS } from "../hud-timing";
 /** Long enough to read as folding back into the button, short enough not to be a wait. */
 const SHEET_OUT_MS = 220;
 const WIGGLE_MS = 600;
@@ -104,6 +104,10 @@ export function Collection({ board, scene, collectedIds, selectedId, hintLevel, 
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const peeked = useRef(false);
   const reminded = useRef(false);
+  /** Which automatic opening is showing, so an interrupted one is owed again only if it was the welcome or the reminder. */
+  const peekKind = useRef<"welcome" | "reminder" | "find" | null>(null);
+  /** A new discovery waiting for its slot to be in place before it flies. */
+  const [pending, setPending] = useState<Arrival | null>(null);
 
   // What is open, readable from a timer that was armed several renders ago: the
   // peek's own closer fires two seconds after the render that armed it, and a
@@ -112,6 +116,8 @@ export function Collection({ board, scene, collectedIds, selectedId, hintLevel, 
   openRef.current = open;
 
   const cancelPeek = () => { if (peekTimer.current) { clearTimeout(peekTimer.current); peekTimer.current = null; } };
+  /** An automatic opening folds itself away after `ms`. */
+  const foldAfter = (ms: number) => { cancelPeek(); peekTimer.current = setTimeout(() => { peekTimer.current = null; shut(false); }, ms); };
   /** Shut it the way it opened: folding back into the button, not blinking out. */
   const shut = (focusBack: boolean) => {
     cancelPeek();
@@ -172,8 +178,9 @@ export function Collection({ board, scene, collectedIds, selectedId, hintLevel, 
     if (peeked.current || disabled || obscured || complete || selectedId) return;
     peeked.current = true;
     if (stillMotion()) return;
+    peekKind.current = "welcome";
     setOpen("peek");
-    peekTimer.current = setTimeout(() => { peekTimer.current = null; shut(false); }, PEEK_MS);
+    foldAfter(TRAY_PEEK_MS);
     return cancelPeek;
   }, [disabled, obscured, complete, selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
   // Let the last-star celebration finish first. Returning to the board then
@@ -184,10 +191,10 @@ export function Collection({ board, scene, collectedIds, selectedId, hintLevel, 
       if (openRef.current === "user") { reminded.current = true; return; }
       reminded.current = true;
       if (stillMotion()) return;
-      cancelPeek();
       setBump((b) => b + 1);
+      peekKind.current = "reminder";
       setOpen("peek");
-      peekTimer.current = setTimeout(() => { peekTimer.current = null; shut(false); }, REMINDER_MS);
+      foldAfter(TRAY_REMINDER_MS);
     }, 1200);
     return () => clearTimeout(timer);
   }, [searchComplete, disabled, obscured, complete, total, selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -195,7 +202,8 @@ export function Collection({ board, scene, collectedIds, selectedId, hintLevel, 
   useEffect(() => {
     if (obscured) {
       if (openRef.current === "peek") {
-        if (searchComplete) reminded.current = false; else peeked.current = false;
+        if (peekKind.current === "reminder") reminded.current = false;
+        else if (peekKind.current === "welcome") peeked.current = false;
       }
       cancelPeek();
       if (outTimer.current) { clearTimeout(outTimer.current); outTimer.current = null; }
@@ -209,22 +217,44 @@ export function Collection({ board, scene, collectedIds, selectedId, hintLevel, 
   useEffect(() => () => { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); }, []);
   useEffect(() => { if (muted && "speechSynthesis" in window) window.speechSynthesis.cancel(); }, [muted]);
 
-  // The sticker just collected flies into its slot (or the button, when the tray is shut), then the slot lights.
+  // A new discovery is shown IN the tray (Guy, 2026-12-14): a shut tray opens
+  // by itself, the sticker flies into its slot once the slot is in place, and
+  // the tray folds back two seconds after it lands. Like the welcome peek it is
+  // decoration - inert, no focus, taps go through to the board. A tray the
+  // child opened stays theirs. Less motion: it shows and hides, no flight.
   useLayoutEffect(() => {
     if (!arrival) return;
-    const land = () => { setLanded((l) => (l.includes(arrival.id) ? l : [...l, arrival.id])); setBump((b) => b + 1); };
+    if (openRef.current === "user" || disabled || obscured) { setPending(arrival); return; }
+    const opening = openRef.current === null;
+    cancelPeek();
+    if (outTimer.current) { clearTimeout(outTimer.current); outTimer.current = null; }
+    setClosing(false);
+    peekKind.current = "find";
+    setOpen("peek");
+    if (!opening || stillMotion()) { setPending(arrival); return; }
+    const t = setTimeout(() => setPending(arrival), TRAY_OPEN_MS);
+    return () => clearTimeout(t);
+  }, [arrival]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The sticker flies into its slot (or the button, when the tray stayed shut), then the slot lights.
+  useLayoutEffect(() => {
+    if (!pending) return;
+    const land = () => {
+      setLanded((l) => (l.includes(pending.id) ? l : [...l, pending.id]));
+      setBump((b) => b + 1);
+      if (openRef.current === "peek" && peekKind.current === "find") foldAfter(TRAY_FIND_PEEK_MS);
+    };
     // The tap point arrives in the scene's pixels; the flight is drawn inside
     // this tray, so both ends are moved into the tray's own frame.
     const own = root.current?.getBoundingClientRect();
     const sceneBox = root.current?.closest(".scene")?.getBoundingClientRect() ?? root.current?.parentElement?.getBoundingClientRect();
-    const target = slots.current.get(arrival.id) ?? trigger.current;
+    const target = slots.current.get(pending.id) ?? trigger.current;
     const r = target?.getBoundingClientRect();
     if (!own || !sceneBox || !r || r.width === 0 || stillMotion()) { land(); return; }
-    const from = { x: arrival.from.x + sceneBox.left - own.left, y: arrival.from.y + sceneBox.top - own.top };
-    setFlight({ id: arrival.id, from, to: { x: r.left - own.left + r.width / 2, y: r.top - own.top + r.height / 2 }, key: arrival.key });
+    const from = { x: pending.from.x + sceneBox.left - own.left, y: pending.from.y + sceneBox.top - own.top };
+    setFlight({ id: pending.id, from, to: { x: r.left - own.left + r.width / 2, y: r.top - own.top + r.height / 2 }, key: pending.key });
     const t = setTimeout(() => { setFlight(null); land(); }, STICKER_FLIGHT_MS);
     return () => clearTimeout(t);
-  }, [arrival]);
+  }, [pending]); // eslint-disable-line react-hooks/exhaustive-deps
   // Collected some other way (a refresh, the account): shown at once.
   useEffect(() => {
     const missing = collectedIds.filter((x) => !landed.includes(x) && x !== arrival?.id && x !== flight?.id);

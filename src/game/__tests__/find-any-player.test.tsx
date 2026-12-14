@@ -82,6 +82,9 @@ describe("find-any rendering and mobile feedback", () => {
     const view = render(<Player />); await decodeAll(); act(() => vi.advanceTimersByTime(2200));
     const before = structuredClone(store.getState().progress);
     const mission = view.container.querySelector(".mission")!, collection = view.container.querySelector(".collect")!;
+    // The who-to-find card has faded by now; its face handle brings it back.
+    expect(mission.hasAttribute("inert")).toBe(true);
+    fireEvent.click(view.getByRole("button", { name: g.scene.showMissionCard }));
     const hint = view.getByRole("button", { name: g.scene.hint });
     fireEvent.click(hint);
     expect(mission.hasAttribute("inert")).toBe(false); // A requested hint is not a physical gesture.
