@@ -7,6 +7,7 @@ import { firstPlayFeedbackWindow, tappedFeedbackLink } from "@/domain/feedback";
 import type { EmailMessage } from "@/infra/email/types";
 import { applyTestSchema } from "@/lib/test-schema";
 import { deleteAdventureAlbum } from "../adventure-album.service";
+import { firstPlayFeedbackEmail } from "../email/templates";
 import type { Container } from "../container";
 import { feedbackActivation, feedbackToken, readFeedbackToken, saveFeedback, sweepFirstPlayFeedback, unsubscribeFeedback } from "../first-play-feedback.service";
 
@@ -165,6 +166,21 @@ describe("first-play feedback", () => {
     await sweep();
     expect(send).toHaveBeenCalledOnce();
     expect(await db.feedbackResponse.findUnique({ where: { gameId: "unknown" } })).toMatchObject({ sentAt: null, failedAt: now });
+  });
+
+  it("draws one question with three answers, only the warm one in sun, and a quiet unsubscribe", () => {
+    const links = { choices: { very: "https://x.invalid/v", somewhat: "https://x.invalid/s", no: "https://x.invalid/n" } };
+    for (const locale of ["he", "en"] as const) {
+      const mail = firstPlayFeedbackEmail({ to: "a@example.invalid", locale, childName: "Synthetic", links, unsubscribe: "https://x.invalid/o" });
+      expect(mail.html).toContain(`dir="${locale === "he" ? "rtl" : "ltr"}"`);
+      for (const href of Object.values(links.choices)) expect(mail.html.split(`href="${href}"`)).toHaveLength(2);
+      expect(mail.html.match(/background:#FFC53D;border:2px solid/g)).toHaveLength(1);
+      expect(mail.html).toMatch(/<a href="https:\/\/x\.invalid\/o" style="[^"]*color:#6E6C81;/);
+      expect(mail.html).not.toMatch(/\p{Extended_Pictographic}/u);
+      const gift = firstPlayFeedbackEmail({ to: "a@example.invalid", locale, childName: "Synthetic", links: { gift: "https://x.invalid/g" }, unsubscribe: "https://x.invalid/o" });
+      expect(gift.html).toMatch(/background:#17162B;[^>]*>\s*<a href="https:\/\/x\.invalid\/g"/);
+      expect(gift.html).not.toMatch(/\p{Extended_Pictographic}/u);
+    }
   });
 
   it("lets a deliberate navigation record immediately, and leaves link previews read-only", () => {

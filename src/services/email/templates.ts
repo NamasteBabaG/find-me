@@ -22,6 +22,11 @@ const P = {
   sunGlow: "rgba(245,178,27,0.32)",
   sunSoft: "#FFF2CC",
   panel: "#FFF8E8",
+  /** The rim of a white answer card, and the empty dots of a scale. */
+  /** Quiet words that must still be read (the unsubscribe, the forward note): --ink-3, AA on white and page. */
+  quiet: "#6E6C81",
+  rim: "#CBC9D8",
+  line: "#D9D6E2",
 };
 const FONT = "Rubik,'Segoe UI',Helvetica,Arial,sans-serif";
 
@@ -33,6 +38,14 @@ interface LayoutOptions {
   align?: "center" | "start";
   /** A board across the top of the card, and the world's name above the title. */
   hero?: ReadyMailHero;
+  /** A short hello on a soft sun pill above the title, so the title can be the one thing that is asked. */
+  kicker?: string;
+  /** The title and `capLead` sit in a warm sun-soft cap across the top of the card (the gift mail). */
+  cap?: boolean;
+  /** One line under the title inside the cap. */
+  capLead?: string;
+  /** A quiet link under the footer line (the feedback mails' unsubscribe), in the footer's own ink. */
+  footerLink?: { href: string; label: string };
 }
 
 /** The board, flush with the card's rounded top; while it loads or is blocked, the world's colour and its name. */
@@ -58,6 +71,19 @@ function layout(locale: Locale, title: string, bodyHtml: string, options: Layout
   const preheader = options.preheader
     ? `<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;">${escapeHtml(options.preheader)}</div>`
     : "";
+  const kicker = options.kicker
+    ? `<p style="margin:0 0 14px;"><span style="display:inline-block;padding:6px 14px;border-radius:999px;background:${P.sunSoft};font-family:${FONT};font-size:14px;line-height:20px;font-weight:700;color:${P.ink};">${escapeHtml(options.kicker)}</span></p>`
+    : "";
+  const heading = `<h1 style="margin:0 0 12px;font-family:${FONT};font-size:28px;line-height:36px;font-weight:800;color:${P.ink};">${escapeHtml(title)}</h1>`;
+  const cap = options.cap
+    ? `<tr><td bgcolor="${P.sunSoft}" style="background:${P.sunSoft};border-radius:28px 28px 0 0;border-bottom:2px dashed ${P.sun};padding:32px 30px 26px;text-align:${align};">
+          ${kicker}${heading.replace("margin:0 0 12px", "margin:0")}
+          ${options.capLead ? `<p style="margin:10px auto 0;max-width:430px;font-family:${FONT};font-size:18px;line-height:28px;font-weight:700;color:${P.ink};">${escapeHtml(options.capLead)}</p>` : ""}
+        </td></tr>`
+    : "";
+  const footerLink = options.footerLink
+    ? `<br><a href="${escapeHtml(options.footerLink.href)}" style="display:inline-block;margin-top:6px;padding:6px 0;font-family:${FONT};font-size:12px;line-height:18px;color:${P.quiet};text-decoration:underline;">${escapeHtml(options.footerLink.label)}</a>`
+    : "";
   return `<!doctype html><html dir="${dir}" lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light"><title>${escapeHtml(title)}</title></head>
 <body style="margin:0;padding:0;background:${P.page};">${preheader}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${P.page}" style="background:${P.page};"><tr><td align="center" style="padding:32px 14px 40px;">
@@ -67,29 +93,62 @@ function layout(locale: Locale, title: string, bodyHtml: string, options: Layout
     </td></tr>
     <tr><td bgcolor="${P.card}" style="background:${P.card};border-radius:28px;box-shadow:0 14px 34px rgba(23,22,43,0.07);">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-        ${options.hero ? heroRow(options.hero) : ""}
-        <tr><td style="padding:${options.hero ? "24px" : "28px"} 30px 32px;text-align:${align};">
+        ${options.hero ? heroRow(options.hero) : ""}${cap}
+        <tr><td style="padding:${options.hero || options.cap ? "24px" : "28px"} 30px 32px;text-align:${align};">
           ${options.hero ? worldPill(options.hero) : ""}
-          <h1 style="margin:0 0 12px;font-family:${FONT};font-size:28px;line-height:36px;font-weight:800;color:${P.ink};">${escapeHtml(title)}</h1>
+          ${options.cap ? "" : kicker + heading}
           ${bodyHtml}
         </td></tr>
       </table>
     </td></tr>
-    <tr><td style="padding:22px 12px 0;text-align:center;font-family:${FONT};font-size:12px;line-height:18px;color:${P.muted};">${t.email.footer}</td></tr>
+    <tr><td style="padding:22px 12px 0;text-align:center;font-family:${FONT};font-size:12px;line-height:18px;color:${P.muted};">${t.email.footer}${footerLink}</td></tr>
   </table>
 </td></tr></table>
 </body></html>`;
 }
 
-/** A pill that stays a pill where it can, and a clear block everywhere else. */
-function button(href: string, label: string, align: "center" | "start" = "center"): string {
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"${align === "center" ? ' align="center"' : ""} style="margin:24px ${align === "center" ? "auto" : "0"} 6px;"><tr><td bgcolor="${P.sun}" style="background:${P.sun};border-radius:999px;box-shadow:0 8px 18px ${P.sunGlow};">
-    <a href="${escapeHtml(href)}" style="display:inline-block;padding:16px 36px;font-family:${FONT};font-size:18px;line-height:22px;font-weight:700;color:${P.ink};text-decoration:none;border-radius:999px;">${escapeHtml(label)}</a>
+/** A pill that stays a pill where it can, and a clear block everywhere else. Sun is the action; ink is the
+ * gift mail's one call, which sits under a sun-soft cap where another sun would disappear. */
+function button(href: string, label: string, align: "center" | "start" = "center", tone: "sun" | "ink" = "sun"): string {
+  const fill = tone === "ink" ? P.ink : P.sun;
+  const glow = tone === "ink" ? "rgba(23,22,43,0.18)" : P.sunGlow;
+  const color = tone === "ink" ? P.card : P.ink;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"${align === "center" ? ' align="center"' : ""} style="margin:24px ${align === "center" ? "auto" : "0"} 6px;"><tr><td bgcolor="${fill}" style="background:${fill};border-radius:999px;box-shadow:0 8px 18px ${glow};">
+    <a href="${escapeHtml(href)}" style="display:inline-block;padding:16px 36px;font-family:${FONT};font-size:18px;line-height:22px;font-weight:700;color:${color};text-decoration:none;border-radius:999px;">${escapeHtml(label)}</a>
   </td></tr></table>`;
 }
 
 const paragraph = (text: string, size = 17) =>
   `<p style="margin:0 auto;max-width:430px;font-family:${FONT};font-size:${size}px;line-height:${size + 10}px;color:${P.text};">${escapeHtml(text)}</p>`;
+
+/** How much the character looked like the child, as a three-dot scale: drawn with a plain text glyph, never an
+ * emoji (every phone draws those differently) and never a picture (the answers must read with images off). */
+const LIKENESS_DOTS: Record<Likeness, number> = { very: 3, somewhat: 2, no: 1 };
+const likenessMeter = (filled: number, end: "left" | "right", chip: string) =>
+  `<span aria-hidden="true" style="display:inline-block;margin-${end}:12px;padding:0 6px 0 9px;border-radius:999px;background:${chip};font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:24px;letter-spacing:3px;color:${P.ink};vertical-align:1px;">${"●".repeat(filled)}<span style="color:${P.line};">${"●".repeat(3 - filled)}</span></span>`;
+
+/**
+ * One question, three answers: equal full-width rows, each one link (a single tap records the answer).
+ * Only the warm answer is sun; the others are white cards with a quiet rim. The whole row is the link where a
+ * client honours a block link; in Outlook the words are the link. Every row is at least 56px tall.
+ */
+function likenessChoices(choices: Array<{ href: string; label: string; choice: Likeness }>, start: "left" | "right"): string {
+  const end = start === "right" ? "left" : "right";
+  const rows = choices.map(({ href, label, choice }) => {
+    const warm = choice === "very";
+    const fill = warm ? P.sun : P.card;
+    const rim = warm ? P.sun : P.rim;
+    return `<tr><td style="padding:0 0 8px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${fill}" style="background:${fill};border:2px solid ${rim};border-radius:16px;${warm ? `box-shadow:0 8px 18px ${P.sunGlow};` : ""}">
+        <a href="${escapeHtml(href)}" style="display:block;padding:14px 20px;font-family:${FONT};font-size:17px;line-height:24px;font-weight:700;color:${P.ink};text-decoration:none;text-align:${start};">${likenessMeter(LIKENESS_DOTS[choice], end, warm ? P.sunSoft : P.page)}${escapeHtml(label)}</a>
+      </td></tr></table>
+    </td></tr>`;
+  }).join("");
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0 12px;">${rows}</table>`;
+}
+
+const signature = (text: string, align: "center" | "start" = "start") =>
+  `<p style="margin:16px 0 0;font-family:${FONT};font-size:15px;line-height:24px;font-weight:700;color:${P.ink};${align === "center" ? "text-align:center;" : ""}">${escapeHtml(text)}</p>`;
 
 export function firstPlayFeedbackEmail(input: {
   to: string;
@@ -101,18 +160,32 @@ export function firstPlayFeedbackEmail(input: {
   const text = feedbackCopy[input.locale];
   const vars = { name: input.childName };
   const links = input.links;
-  const gift = "gift" in links;
-  const subject = gift ? text.giftSubject : tf(text.subject, vars);
-  const intro = gift ? [tf(text.giftIntro, vars)] : [text.greeting, text.intro, tf(text.likeness, vars)];
-  const buttons = "gift" in links ? [{ href: links.gift, label: text.open }] :
-    feedbackChoices.likeness.map(choice => ({ href: links.choices[choice], label: tf(text.likenessChoices[choice], vars) }));
-  const unsubscribe = `<p><a href="${escapeHtml(input.unsubscribe)}">${escapeHtml(text.unsubscribe)}</a></p>`;
+  const start = dirOf(input.locale) === "rtl" ? "right" : "left";
+  const footerLink = { href: input.unsubscribe, label: text.unsubscribe };
+  const unsubscribe = `${text.unsubscribe}\n${input.unsubscribe}`;
+  const base = { to: input.to, senderName: text.sender, tag: "first-play-feedback" } as const;
+
+  if ("gift" in links) {
+    const intro = tf(text.giftIntro, vars);
+    const forward = `<p style="margin:18px auto 0;max-width:400px;font-family:${FONT};font-size:14px;line-height:22px;color:${P.quiet};">${escapeHtml(text.giftForward)}</p>`;
+    return {
+      ...base, subject: text.giftSubject,
+      html: layout(input.locale, text.giftTitle,
+        paragraph(text.giftAsk) + button(links.gift, text.open, "center", "ink") + forward + signature(text.signature, "center"),
+        { align: "center", cap: true, capLead: intro, preheader: `${intro} ${text.giftAsk}`, footerLink }),
+      text: [text.giftTitle, intro, text.giftAsk, `${text.open}\n${links.gift}`, text.giftForward, text.signature, unsubscribe].join("\n\n"),
+    };
+  }
+
+  const question = tf(text.likeness, vars);
+  const choices = feedbackChoices.likeness.map(choice => ({ choice, href: links.choices[choice], label: tf(text.likenessChoices[choice], vars) }));
   return {
-    to: input.to, subject, senderName: text.sender, tag: "first-play-feedback",
-    html: layout(input.locale, subject, intro.map(line => paragraph(line)).join("") +
-      buttons.map(link => button(link.href, link.label)).join("") + paragraph(text.signature) + unsubscribe),
-    text: [...intro, ...buttons.map(link => `${link.label}\n${link.href}`), text.signature,
-      `${text.unsubscribe}\n${input.unsubscribe}`].join("\n\n"),
+    ...base, subject: tf(text.subject, vars),
+    html: layout(input.locale, question,
+      `<p style="margin:0;max-width:430px;font-family:${FONT};font-size:16px;line-height:24px;color:${P.text};">${escapeHtml(text.intro)}</p>` +
+        likenessChoices(choices, start) + signature(text.signature),
+      { align: "start", kicker: text.greeting, preheader: text.intro, footerLink }),
+    text: [text.greeting, question, text.intro, ...choices.map(link => `${link.label}\n${link.href}`), text.signature, unsubscribe].join("\n\n"),
   };
 }
 
