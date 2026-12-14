@@ -48,6 +48,13 @@ describe("checkout after a photo change", () => {
     expect(await db.order.count({ where: { gameId: f.id } })).toBe(1);
   });
 
+  it("stops a plainly mistyped mail provider before any order, with the address that was meant", async () => {
+    const f = await draft("PACKAGE_SELECTED", ["journey"]);
+    const typed = f.email.replace("@example.invalid", "@gmail.comb");
+    expect(await startCheckout(f.c, { ...f.input, email: typed })).toMatchObject({ ok: false, code: "EMAIL_TYPO", params: { suggestion: typed.replace(".comb", ".com") } });
+    expect(await db.order.count({ where: { gameId: f.id } })).toBe(0);
+  });
+
   it("still sends a draft with no world chosen back to the previous steps", async () => {
     const f = await draft("PHOTO_APPROVED", []);
     expect(await startCheckout(f.c, f.input)).toMatchObject({ ok: false, code: "PREVIOUS_STEPS" });

@@ -40,4 +40,15 @@ describe("checkout form keeps what the parent typed", () => {
     expect((view.getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
     expect((view.getByLabelText(en.create.checkout.emailLabel) as HTMLInputElement).value).toBe("parent@example.test");
   });
+
+  it("offers the meant address after a typo is stopped, and one tap puts it in", async () => {
+    actions.checkoutAction.mockResolvedValue({ ok: false, code: "EMAIL_TYPO", params: { suggestion: "parent@gmail.com" } });
+    const view = render(<I18nProvider locale="en" dict={en}><CheckoutForm defaultEmail="" priceLabel="$10" outcome={null} draftGameId="game_synthetic" /></I18nProvider>);
+    fireEvent.change(view.getByLabelText(en.create.checkout.emailLabel), { target: { value: "parent@gmail.comb" } });
+    await act(async () => { fireEvent.submit(view.container.querySelector("form")!); });
+    await waitFor(() => expect(view.container.querySelector("#email-error")?.textContent).toContain("parent@gmail.com"));
+    fireEvent.click(view.getByRole("button", { name: "Use parent@gmail.com" }));
+    expect((view.getByLabelText(en.create.checkout.emailLabel) as HTMLInputElement).value).toBe("parent@gmail.com");
+    expect(view.queryByRole("button", { name: "Use parent@gmail.com" })).toBeNull();
+  });
 });
