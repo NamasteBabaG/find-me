@@ -35,9 +35,11 @@ export const LOCAL_PATCH_PARKED_WAKE_ACTION = "generation:parked-wake";
 export const PARKED_WAKE_ATTEMPTS = 3;
 export const PARKED_WAKE_SPACING_MS = 10 * 60_000;
 
-export type ParkedWake = { readonly gameId: string; readonly jobId: string; readonly holdSha256: string; readonly attempt: number };
+export type ParkedWake = { readonly gameId: string; readonly jobId: string; readonly holdSha256: string; readonly attempt: number;
+  readonly operatorPlanSha256?: string };
 
-const receiptPrefix = (holdSha256: string) => `aud_wake_${holdSha256.slice(0, 40)}_`;
+const receiptPrefix = (holdSha256: string, operatorPlanSha256?: string) => operatorPlanSha256
+  ? `aud_wake_operator_${holdSha256.slice(0, 40)}_${operatorPlanSha256}_` : `aud_wake_${holdSha256.slice(0, 40)}_`;
 
 /** The parked world whose turn it is, or null. Reads only. */
 export async function nextParkedWake(c: Pick<Container, "db">, now = Date.now()): Promise<ParkedWake | null> {
@@ -49,14 +51,16 @@ export async function nextParkedWake(c: Pick<Container, "db">, now = Date.now())
     orderBy: { updatedAt: "desc" }, select: { id: true, gameId: true, attempts: true, lastError: true, updatedAt: true } });
   for (const job of jobs) {
     // A pin that cannot be read is the world's own slice to refuse; it never stops the scheduled tick for every other world.
-    if (!LOCAL_PATCH_INTERRUPTION_HOLD.test(job.lastError ?? "") && !await boundLeanRecoveryHold(c.db, job.gameId, job).catch(() => null)
-      && !await boundUnknownReviewRecoveryHold(c.db, job.gameId, job).catch(() => null)) continue;
+    const ordinary = LOCAL_PATCH_INTERRUPTION_HOLD.test(job.lastError ?? "") || !!await boundLeanRecoveryHold(c.db, job.gameId, job).catch(() => null);
+    const operator = ordinary ? null : await boundUnknownReviewRecoveryHold(c.db, job.gameId, job).catch(() => null);
+    if (!ordinary && !operator) continue;
     if (!await subjectUpgradeOf(c.db, job.gameId)) continue;
     const holdSha256 = parkedHoldSha256(job);
-    const turns = await c.db.auditLog.findMany({ where: { id: { startsWith: receiptPrefix(holdSha256) }, action: LOCAL_PATCH_PARKED_WAKE_ACTION },
+    const turns = await c.db.auditLog.findMany({ where: { id: { startsWith: receiptPrefix(holdSha256, operator?.planSha256) }, action: LOCAL_PATCH_PARKED_WAKE_ACTION },
       select: { createdAt: true } });
     if (turns.length >= PARKED_WAKE_ATTEMPTS || turns.some(turn => now - turn.createdAt.getTime() < PARKED_WAKE_SPACING_MS)) continue;
-    return { gameId: job.gameId, jobId: job.id, holdSha256, attempt: turns.length + 1 };
+    return { gameId: job.gameId, jobId: job.id, holdSha256, attempt: turns.length + 1,
+      ...(operator ? { operatorPlanSha256: operator.planSha256 } : {}) };
   }
   return null;
 }
@@ -64,9 +68,10 @@ export async function nextParkedWake(c: Pick<Container, "db">, now = Date.now())
 /** Takes this turn, once: false when another tick already took it. */
 export async function claimParkedWake(c: Pick<Container, "db">, wake: ParkedWake): Promise<boolean> {
   try {
-    await c.db.auditLog.create({ data: { id: `${receiptPrefix(wake.holdSha256)}${wake.attempt}`, actorType: "SYSTEM", actorId: null,
+    await c.db.auditLog.create({ data: { id: `${receiptPrefix(wake.holdSha256, wake.operatorPlanSha256)}${wake.attempt}`, actorType: "SYSTEM", actorId: null,
       action: LOCAL_PATCH_PARKED_WAKE_ACTION, entityType: "Game", entityId: wake.gameId,
-      metaJson: JSON.stringify({ policy: LOCAL_PATCH_PARKED_WAKE_POLICY, jobId: wake.jobId, holdSha256: wake.holdSha256, attempt: wake.attempt }) } });
+      metaJson: JSON.stringify({ policy: LOCAL_PATCH_PARKED_WAKE_POLICY, jobId: wake.jobId, holdSha256: wake.holdSha256, attempt: wake.attempt,
+        ...(wake.operatorPlanSha256 ? { operatorPlanSha256: wake.operatorPlanSha256 } : {}) }) } });
     return true;
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return false;

@@ -70,7 +70,8 @@ export async function reconcilePendingLocalPatchImages(c: Container, gameId: str
   if (audit.capMicroUsd !== (await worldCeilingMicroUsdOf(c.db, gameId) ?? 4000000) || audit.overCapMicroUsd || audit.conflictRequestKeys.length || audit.overrunRequestKeys.length) return 0;
   const journeySunburst = !kingdom && detectiveSelectionWorld(game.scenes, true) === "journey"
     && await localPatchPainterRelease(c.db, gameId) === LOCAL_PATCH_SUNBURST_PAINTER;
-  const ordinaryReserve = kingdom ? SUNBURST_IMAGE_RESERVE_MICRO_USD : 120_000;
+  // The draft's immutable painter pin determines the first image's reservation.
+  const expectedReserve = kingdom || journeySunburst ? SUNBURST_IMAGE_RESERVE_MICRO_USD : 120_000;
   const store = new LocalPatchRetainedPurchaseStore(c, gameId, budget);
   let closed = 0;
   for (const key of audit.pendingRequestKeys) {
@@ -78,7 +79,7 @@ export async function reconcilePendingLocalPatchImages(c: Container, gameId: str
     if (!authored || (kingdom ? authored.attempt < 1 || authored.attempt > KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT : authored.attempt !== 1)
       || (authored.sceneVersion ?? 12) !== authority.sceneVersion
       || !request || request.state !== "pending" || request.scope !== "image" || request.origin !== "reserved"
-      || (request.reserveMicroUsd !== ordinaryReserve && !(journeySunburst && request.reserveMicroUsd === SUNBURST_IMAGE_RESERVE_MICRO_USD))
+      || request.reserveMicroUsd !== expectedReserve
       || request.conflicts.length || request.unknownReasons.length
       || await store.get(worldId, key)) continue;
     const scene = game.scenes.find(s => s.sceneSlug === authored.board.board);

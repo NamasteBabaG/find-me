@@ -6,7 +6,7 @@ import { beforeAll, afterAll, afterEach, describe, expect, it, vi } from "vitest
 import { applyTestSchema } from "../../../lib/test-schema";
 import { DbStorage } from "../../../infra/storage/db";
 import { localPatchBoardsForVersion } from "../../../domain/scene/local-patch-catalog";
-import { PENDING_IMAGE_LEASE_MS } from "../../../domain/generation/pending-image-lease";
+import { PENDING_IMAGE_LEASE_MS, PENDING_IMAGE_LEASE_VERSION } from "../../../domain/generation/pending-image-lease";
 import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from "../../../domain/generation/sunburst-painter";
 import type { Container } from "../../container";
 import { boardsOfWorlds } from "../../world-catalog.service";
@@ -134,16 +134,19 @@ describe("pending image ownership and conservative automatic continuation", () =
     expect(buy).not.toHaveBeenCalled();
     expect(await localPatchBudgetReadyForPublication(f.budget, f.worldId, 13, { reviewRecoveryV3: true })).toBe(true);
   });
-  it("leaves a Sunburst-sized Journey reservation pending without its painter pin", async () => {
-    const f = await seed("journey-no-sunburst-pin", 1, 13, {
-      reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, placement: { board: "sydney", targetId: "hide-2" },
+  it.each([
+    ["Sunburst-sized reservation without its painter pin", "journey-no-sunburst-pin", false, SUNBURST_IMAGE_RESERVE_MICRO_USD],
+    ["legacy-sized reservation with a Sunburst painter pin", "journey-wrong-sunburst-reserve", true, 120_000],
+  ] as const)("leaves a Journey %s pending", async (_case, id, sunburst, reserveMicroUsd) => {
+    const f = await seed(id, 1, 13, {
+      sunburst, reserveMicroUsd, placement: { board: "sydney", targetId: "hide-2" },
     });
     vi.useFakeTimers({ toFake: ["Date"] });
     expect(await reconcilePendingLocalPatchImages(c, f.id, 2, await f.claim(2))).toBe(0);
     vi.setSystemTime(Date.now() + PENDING_IMAGE_LEASE_MS + 1);
     expect(await reconcilePendingLocalPatchImages(c, f.id, 3, await f.claim(3))).toBe(0);
-    expect(await f.budget.readRequest(f.worldId, f.requests[0]!.requestKey)).toMatchObject({ state: "pending" });
-    expect(await db.auditLog.count({ where: { entityId: f.id } })).toBe(0);
+    expect(await f.budget.readRequest(f.worldId, f.requests[0]!.requestKey)).toMatchObject({ state: "pending", reserveMicroUsd });
+    expect(await db.auditLog.count({ where: { entityId: f.id, action: PENDING_IMAGE_LEASE_VERSION } })).toBe(0);
   });
   it("does not infer abandonment from a rapid new claim or refreshed variant timestamps", async () => {
     const f = await seed("fresh-pending");

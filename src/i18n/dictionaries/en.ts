@@ -60,6 +60,9 @@ export const en = {
   adminUnknownReviewRecovery: {
     title: "Continue after a failed review",
     reserve: "Full reserve counted against the world budget",
+    committed: "Spent or reserved",
+    cap: "World budget cap",
+    remaining: "Available",
     description: "The provider ended the review before returning a usable result. A fresh review checks the same image against every publication requirement. Any new charges count against the current world budget.",
     confirm: "I have explicit authorization to keep the full reserve and buy a fresh review within the current budget.",
     authorize: "Authorize a fresh review",

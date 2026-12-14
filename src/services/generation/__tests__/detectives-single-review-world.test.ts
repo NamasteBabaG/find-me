@@ -52,6 +52,7 @@ import { SOURCE_FIGURE_ACTION, SOURCE_FIGURE_RETURN_VERSION, sourceFigureAuditId
 import { KINGDOM_FIGURE_RETURNS } from '../../../../content/detectives/kingdom/figure-return-v1';
 import { PLACEMENT_GUIDE_VERSION, PLACEMENT_GUIDE_V2_VERSION, placementGuideEditableRect } from "../../../domain/generation/placement-guide";
 import { PENDING_IMAGE_LEASE_MS } from "../../../domain/generation/pending-image-lease";
+import { visualReviewInputBound } from "../../../domain/generation/visual-review-input-bound";
 import { ensureSingleMediumReviewPolicy, singleMediumReviewPolicyOf } from "../single-medium-policy";
 import { WORLD_COST_RULE, pinWorldCostRule, worldCostRuleOf, worldCostPolicyOf } from "../world-cost-rule";
 import { planQaCompletionCapacity,authorizeQaCompletionCapacity,readQaCompletionCapacity,qaCompletionCapacityStatus,
@@ -89,7 +90,8 @@ import * as repairComposer from "../local-patch-repair-compose";
 import { expectedAuthoredLocalPatchReturn, authoredLocalPatchRecoveryEvidenceMatches } from "../local-patch-authored-return";
 import { NATIVE_SIZE_REPLAY_FAILURE, nativeSizeSelfRepairWork, needsSelfRepair, type SelfRepairDecision } from "../../../domain/scene/local-patch-self-repair";
 import { reviewLocalPatchBoard } from "../local-patch-board-review";
-import { advanceContinuityInBackground, backgroundReviewAnswered } from "../continuity-background";
+import { advanceContinuityInBackground, backgroundPolicyOfIntent, backgroundReviewAnswered, backgroundRoundOfKey } from "../continuity-background";
+import { claimParkedWake, nextParkedWake } from "../local-patch-parked-wake";
 import { SINGLE_VISUAL_REVIEW_VERSION, SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../../domain/generation/single-visual-review";
 import { targetHeadReturnDecision,TARGET_HEAD_VISIBLE_VERSION } from "../../../domain/generation/target-head-return";
 import { targetGeometry } from "../../../game/engine/target-geometry";
@@ -302,7 +304,7 @@ function controlledSol(interrupted = false, guided = false, guidedHideId?: strin
   return { fake, creates };
 }
 
-it("continues only the pinned, unpriceable MEDIUM review and preserves its original reserve", async () => {
+it("wakes the exact operator-authorized MEDIUM hold and reserves one fresh Default review without replacing its painting", async () => {
   const gameId = "synthetic-partial-medium-failure";
   await newDetectiveWorld(gameId, 7, true, false, false, false, false, true);
   const worldId = boardWizardWorldId(gameId), budget = boardWizardBudgetOf(c), deadlineAt = () => Date.now() + 270_000;
@@ -311,6 +313,17 @@ it("continues only the pinned, unpriceable MEDIUM review and preserves its origi
   const board = context.boards.find(value => value.board === "giza")!, hide = board.hides[1]!;
   const scene = await db.gameScene.findUniqueOrThrow({ where: { gameId_sceneSlug: { gameId, sceneSlug: board.board } } });
   const provider = controlledSol(true, false, undefined, true);
+  const create = provider.fake.create.bind(provider.fake);
+  const defaultBodies: Parameters<BackgroundReviewTransport["create"]>[0][] = [];
+  provider.fake.create = async body => {
+    const text = (body.input as { content: { text: string }[] }[])[0]!.content[0]!.text;
+    expect(boundHide(text).hideId).toBe(hide.id);
+    if (body.service_tier === "default") {
+      expect(defaultBodies).toHaveLength(0);
+      defaultBodies.push(body);
+    }
+    return create(body);
+  };
   const retrieve = provider.fake.retrieve.bind(provider.fake);
   provider.fake.retrieve = async responseId => {
     const answer = await retrieve(responseId);
@@ -319,6 +332,8 @@ it("continues only the pinned, unpriceable MEDIUM review and preserves its origi
   const forbidden = vi.fn(async () => { throw Error("This recovery cannot use a synchronous review"); });
   const container = { ...c, backgroundReview: provider.fake, visualReview: { request: forbidden } } as Container;
   const render = vi.fn<LocalPatchHideDeps["render"]>(async input => {
+    expect(input.requestKey).toBe(`${hide.id}:${hide.pose}:render:1`);
+    expect(render).toHaveBeenCalledTimes(1);
     const mask = maskForHide(hide), figure = await sharp({
       create: { width: Math.round(mask.width * .6), height: Math.round(mask.height * .8), channels: 4, background: "#315782" },
     }).png().toBuffer();
@@ -338,7 +353,7 @@ it("continues only the pinned, unpriceable MEDIUM review and preserves its origi
   expect(before).toMatchObject({ held: true, capMicroUsd: 6_000_000, pendingRequestKeys: [] });
   const request = await budget.readRequest(worldId, requestKey);
   expect(request).toMatchObject({ state: "unknown", scope: "judge" });
-  const job = await db.generationJob.update({ where: { id: "job_" + gameId }, data: {
+  const firstHold = await db.generationJob.update({ where: { id: "job_" + gameId }, data: {
     status: "FAILED", currentStep: "local-patch:needs-release",
     lastError: "local-patch-continue-in-slice/v1: " + requestKey +
       " is an unknown charge the automatic continuation does not admit (Background review charge could not be verified); a person reconciles or authorizes it",
@@ -347,15 +362,59 @@ it("continues only the pinned, unpriceable MEDIUM review and preserves its origi
   const { continueAdmittedReviewInterruptions, reviewContinuationRecorded } = await import("../subject-upgrade");
   const resume = () => continueAdmittedReviewInterruptions(container, gameId, { readBoardArt: readArt }, deadlineAt());
   expect(await resume()).toBe("blocked");
-  const plan = await planUnknownReviewRecovery(container, gameId);
-  expect(plan.reserveMicroUsd).toBe(request!.reserveMicroUsd);
-  const input = { gameId, operatorId: game.ownerId!, expectedPlanSha256: plan.planSha256 };
+  const firstPlan = await planUnknownReviewRecovery(container, gameId);
+  expect(firstPlan.reserveMicroUsd).toBe(request!.reserveMicroUsd);
+  const input = { gameId, operatorId: game.ownerId!, expectedPlanSha256: firstPlan.planSha256 };
   await expect(applyUnknownReviewRecovery(container, { ...input, expectedPlanSha256: "0".repeat(64) })).rejects.toThrow("did not qualify");
   await applyUnknownReviewRecovery(container, input);
-  await applyUnknownReviewRecovery(container, input);
+  const adminReceipts = () => db.auditLog.findMany({ where: { entityId: gameId, actorType: "ADMIN",
+    action: "generation:unknown-single-medium-review-disposition/v1" } });
+  const [staleReceipt] = await adminReceipts();
+  if (!staleReceipt) throw Error("Expected the first ADMIN disposition");
+  for (const bad of [{ metaJson: "{" }, { actorId: "synthetic-foreign-admin" }]) {
+    await db.auditLog.update({ where: { id: staleReceipt.id }, data: bad });
+    try {
+      expect(await boundUnknownReviewRecoveryHold(db, gameId, firstHold)).toBeNull();
+      expect(await nextParkedWake(container)).toBeNull();
+      await expect(applyUnknownReviewRecovery(container, input)).rejects.toThrow("did not qualify");
+    } finally {
+      await db.auditLog.update({ where: { id: staleReceipt.id }, data: { metaJson: staleReceipt.metaJson, actorId: staleReceipt.actorId } });
+    }
+  }
+  const job = await db.generationJob.update({ where: { id: firstHold.id }, data: { attempts: { increment: 1 } } });
+  expect(await boundUnknownReviewRecoveryHold(db, gameId, job)).toBeNull();
+  expect(await nextParkedWake(container)).toBeNull();
+  const onCurrentHold = await planUnknownReviewRecovery(container, gameId);
+  expect(onCurrentHold.planSha256).not.toBe(firstPlan.planSha256);
+  await applyUnknownReviewRecovery(container, { ...input, expectedPlanSha256: onCurrentHold.planSha256 });
+  const firstWake = await nextParkedWake(container);
+  expect(firstWake).toMatchObject({ gameId, jobId: job.id, attempt: 1, operatorPlanSha256: onCurrentHold.planSha256 });
+  if (!firstWake) throw Error("Expected the original scheduled wake on the current hold");
+  expect(await claimParkedWake(container, firstWake)).toBe(true);
+  // Advance only the ledger revision. The stale plan may be scheduled from its
+  // exact hold, but it can no longer authorize a continuation or reset cron.
+  await db.worldBudgetLedger.update({ where: { worldId }, data: { revision: { increment: 1 } } });
+  expect(await resume()).toBe("blocked");
+  expect(await db.generationJob.findUniqueOrThrow({ where: { id: job.id } })).toEqual(job);
+  expect(await nextParkedWake(container)).toBeNull();
+  expect(await budget.readContinuationApproval(worldId, requestKey)).toBeNull();
+  const plan = await planUnknownReviewRecovery(container, gameId);
+  expect(plan).toMatchObject({ reserveMicroUsd: request!.reserveMicroUsd, capMicroUsd: before.capMicroUsd,
+    committedMicroUsd: before.committedMicroUsd, remainingMicroUsd: before.remainingMicroUsd });
+  expect(plan.planSha256).not.toBe(onCurrentHold.planSha256);
+  const currentInput = { ...input, expectedPlanSha256: plan.planSha256 };
+  await applyUnknownReviewRecovery(container, currentInput);
+  await applyUnknownReviewRecovery(container, currentInput);
+  expect(await adminReceipts()).toEqual(expect.arrayContaining([staleReceipt]));
+  expect(await adminReceipts()).toHaveLength(3);
   expect(await budget.audit(worldId)).toEqual(before);
-  expect(await boundUnknownReviewRecoveryHold(db, gameId, job)).toEqual({ heldRequestKeys: [requestKey] });
+  expect(await boundUnknownReviewRecoveryHold(db, gameId, job)).toMatchObject({ heldRequestKeys: [requestKey], planSha256: plan.planSha256 });
   expect(await boundUnknownReviewRecoveryHold(db, gameId, { ...job, attempts: job.attempts + 1 })).toBeNull();
+  const wake = await nextParkedWake(container);
+  expect(wake).toMatchObject({ gameId, jobId: job.id, holdSha256: firstWake.holdSha256, attempt: 1, operatorPlanSha256: plan.planSha256 });
+  if (!wake) throw Error("Expected an exact scheduled wake for the current hold");
+  expect(await claimParkedWake(container, wake)).toBe(true);
+  expect(await claimParkedWake(container, wake)).toBe(false);
   expect(provider.creates.map(call => call.tier)).toEqual(["flex"]);
   // Lose the atomic continuation write. The original charge stays held and the
   // next pass can replay the same ADMIN pin without making a second purchase.
@@ -367,7 +426,23 @@ it("continues only the pinned, unpriceable MEDIUM review and preserves its origi
   finally { store.mockRestore(); }
   expect(await budget.audit(worldId)).toEqual(before);
   expect(await reviewContinuationRecorded(container, gameId, requestKey)).toBe(false);
-  expect(await resume()).toBe("done");
+
+  // Lose the worker immediately before it requeues the held job. The v5
+  // approval and SYSTEM proof must already be committed together on the image.
+  let stopBeforeRequeue = true, requeued = 0;
+  const workerDb = db.$extends({ query: { generationJob: { async updateMany({ args, query }) {
+    if (args.where?.id !== job.id || args.data.status !== "QUEUED" || args.where.currentStep !== LOCAL_PATCH_NEEDS_RELEASE) {
+      return query(args);
+    }
+    expect(args.where).toMatchObject({ id: job.id, status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE,
+      lastError: job.lastError, updatedAt: job.updatedAt });
+    if (stopBeforeRequeue) throw Error("Synthetic worker stopped before requeue");
+    const result = await query(args);
+    requeued += result.count;
+    return result;
+  } } } });
+  const worker = { ...container, db: workerDb as unknown as Container["db"] };
+  await expect(runLocalPatchWorldSlice(worker, deps, gameId, { hardDeadlineAt: deadlineAt() })).rejects.toThrow("Synthetic worker stopped before requeue");
   expect(await db.generationJob.findUniqueOrThrow({ where: { id: job.id } })).toEqual(job);
   expect(await reviewContinuationRecorded(container, gameId, requestKey)).toBe(true);
   expect(await resume()).toBe("none");
@@ -375,15 +450,63 @@ it("continues only the pinned, unpriceable MEDIUM review and preserves its origi
   expect(await budget.audit(worldId)).toMatchObject({ held: false, committedMicroUsd: before.committedMicroUsd, reservedMicroUsd: before.reservedMicroUsd });
   const approval = await budget.readContinuationApproval(worldId, requestKey);
   if (approval?.version !== "world-automatic-review-recovery/v5") throw Error("Expected ordinary v5 continuation");
+  const systemProof = await db.auditLog.findUniqueOrThrow({ where: { id: approval.approvalId } });
+  expect(systemProof).toMatchObject({ actorType: "SYSTEM", entityId: gameId, action: "single-sol-medium-transport-recovery/v1" });
+  expect(JSON.parse(systemProof.metaJson!)).toMatchObject({ requestKey, operatorDispositionSha256: plan.planSha256 });
   const { singleLowContinuationPublishable } = await import("../detectives-completion-budget");
   expect(await singleLowContinuationPublishable(db, gameId, approval)).toBe(true);
   expect(provider.creates.map(call => call.tier)).toEqual(["flex"]);
-  for (let turn = 0; turn < 4; turn++) { await review(); await poll(); }
+  stopBeforeRequeue = false;
+  // Use the existing review-only slice option to avoid buying fixture siblings.
+  // The normal parked recovery and job transition are identical in this mode.
+  expect(await runLocalPatchWorldSlice(worker, deps, gameId, {
+    hardDeadlineAt: deadlineAt(), workMode: REVIEW_EXISTING_WORK_MODE,
+  })).toMatchObject({ pending: true, attention: null });
+  expect(requeued).toBe(1);
+  expect(await db.generationJob.findUnique({ where: { id: job.id } })).toMatchObject({
+    status: "QUEUED", currentStep: "local-patch", lastError: null,
+  });
+  expect(await nextParkedWake(container)).toBeNull();
+  // The world scheduler gives every sibling its first turn before a retry. Test
+  // the same board-review path directly so the fixture never paints siblings.
+  for (let turn = 0; turn < 4; turn++) {
+    await review();
+    await poll();
+  }
+  expect(requeued).toBe(1);
+  expect(await db.auditLog.findUnique({ where: { id: systemProof.id } })).toEqual(systemProof);
   expect(provider.creates.map(call => call.tier)).toEqual(["flex", "default"]);
+  expect(provider.creates.every(call => call.hideId === hide.id)).toBe(true);
+  const [defaultBody] = defaultBodies;
+  expect(defaultBody).toMatchObject({ model: "gpt-6.1-sol", service_tier: "default", reasoning: { effort: "medium" } });
+  const started = await new PrismaWorldBudgetStore(db).read(worldId);
+  const boardRequests = started?.snapshot.requests.filter(item => item.scope === "judge"
+    && item.requestKey.startsWith(`self-repair:board:${board.board}:`));
+  expect(boardRequests).toHaveLength(2);
+  const defaultRequest = boardRequests?.find(item => item.requestKey !== requestKey);
+  if (!defaultRequest || !defaultBody) throw Error("Expected a new reserved Default request");
+  const originalRound = await backgroundRoundOfKey(db, gameId, worldId, requestKey);
+  const defaultRound = await backgroundRoundOfKey(db, gameId, worldId, defaultRequest.requestKey);
+  if (!originalRound || !defaultRound) throw Error("Expected both provider rounds");
+  expect(defaultRequest.operationFingerprint).not.toBe(request!.operationFingerprint);
+  expect(defaultRound.intent).toMatchObject({ requestKey: defaultRequest.requestKey,
+    fingerprint: defaultRequest.operationFingerprint, reserveMicroUsd: defaultRequest.reserveMicroUsd, binding: originalRound.intent.binding });
+  expect(backgroundPolicyOfIntent(defaultRound.intent)).toMatchObject({ serviceTier: "default", effort: "medium" });
+  expect(defaultRound.terminal).toMatchObject({ kind: "outcome", state: "answered", providerStatus: "completed" });
+  const content = (defaultBody.input as { content: { type: string; text?: string; image_url?: string; detail?: string }[] }[])[0]!.content;
+  const imageBlocks = content.filter(block => block.type === "input_image");
+  expect(imageBlocks.every(block => block.detail === "high" && block.image_url?.startsWith("data:image/png;base64,"))).toBe(true);
+  const bound = visualReviewInputBound({ provider: "openai", model: "gpt-6.1-sol", detail: "high",
+    prompt: content[0]!.text!, labels: content.slice(1).filter(block => block.type === "input_text").map(block => block.text!),
+    images: imageBlocks.map(block => Buffer.from(block.image_url!.slice("data:image/png;base64,".length), "base64")) });
+  if (!bound.ok || typeof defaultBody.max_output_tokens !== "number") throw Error("Expected a bounded Default request");
+  // The fresh body is charged at the Standard ceiling: 2.5 microdollars per
+  // input token and 10 microdollars per output token, rounded up.
+  expect(defaultRequest.reserveMicroUsd).toBe(Math.ceil(bound.inputTokens * 2.5 + defaultBody.max_output_tokens * 10));
   expect(render).toHaveBeenCalledTimes(1);
   expect(forbidden).not.toHaveBeenCalled();
   expect(await budget.readRequest(worldId, requestKey)).toEqual(request);
-}, 120_000);
+}, 180_000);
 
 it.each([{joinReplay:false,label:'original v1'},{joinReplay:true,label:'already-paid v2 replay'}])('source-head recovery $label preserves26 paid Explorer appearances and the legacy contract, buys one finite MEDIUM head, and requires a fresh ordinary verdict',async({joinReplay})=>{
  vi.useFakeTimers({toFake:['Date']});

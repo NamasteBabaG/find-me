@@ -46,13 +46,15 @@ describe("authorize a fresh review under the full existing reserve", () => {
     expect(f.apply).not.toHaveBeenCalled();
   });
 
-  it.each(["cross-origin", "cross-site", "no-origin", "unchecked", "duplicate-game", "duplicate-plan", "malformed-plan", "duplicate-confirm"])(
+  it.each(["cross-origin", "cross-site", "no-origin", "http-origin", "forwarded-host", "unchecked", "duplicate-game", "duplicate-plan", "malformed-plan", "duplicate-confirm"])(
     "rejects %s before writing",
     async (mode) => {
       const form = submission();
       if (mode === "cross-origin") f.requestHeaders.set("origin", "https://untrusted.invalid");
       if (mode === "cross-site") f.requestHeaders.set("sec-fetch-site", "cross-site");
       if (mode === "no-origin") f.requestHeaders.delete("origin");
+      if (mode === "http-origin") f.requestHeaders.set("origin", "http://example.invalid");
+      if (mode === "forwarded-host") f.requestHeaders.set("x-forwarded-host", "different.invalid");
       if (mode === "unchecked") form.delete("confirm");
       if (mode === "duplicate-game") form.append("gameId", "different-synthetic-game");
       if (mode === "duplicate-plan") form.append("planSha256", "b".repeat(64));

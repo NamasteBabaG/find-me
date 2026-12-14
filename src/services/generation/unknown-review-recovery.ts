@@ -28,15 +28,20 @@ const key = z.string().regex(/^self-repair:board:[a-z0-9-]+:[a-f0-9]{64}$/);
 const bindingSchema = z.object({
   gameId: id, worldId: z.string(), jobId: id, jobAttempts: z.number().int().nonnegative(),
   holdSha256: hex, requestKey: key, reserveMicroUsd: z.number().int().positive().max(250_000),
+  committedMicroUsd: z.number().int().nonnegative(), remainingMicroUsd: z.number().int().nonnegative(), capMicroUsd: z.number().int().positive(),
   ledgerRevision: z.number().int().nonnegative(), requestSha256: hex, roundSha256: hex,
   retainedPayloadSha256: hex, candidateSha256: hex, mediumPolicySha256: hex,
 }).strict();
 const receiptSchema = z.object({ binding: bindingSchema, operatorId: id, authorizedAt: z.string().datetime(), planSha256: hex }).strict();
 type Reader = Pick<Prisma.TransactionClient, "auditLog">;
+type AuditRow = NonNullable<Awaited<ReturnType<Reader["auditLog"]["findFirst"]>>>;
 type Job = { id: string; attempts: number; updatedAt: Date; lastError: string | null };
 const jobSelection = { id: true, attempts: true, updatedAt: true, lastError: true, status: true, currentStep: true } as const;
-const auditId = (gameId: string) => "aud_unknown_single_medium_" + gameId;
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const gamePrefix = (gameId: string) => "aud_unknown_single_medium_" + hash(gameId) + "_";
+const holdPrefix = (gameId: string, attempts: number, holdSha256: string) => gamePrefix(gameId) + hash([attempts, holdSha256]) + "_";
+const auditId = (binding: z.infer<typeof bindingSchema>, planSha256: string) =>
+  holdPrefix(binding.gameId, binding.jobAttempts, binding.holdSha256) + planSha256;
 const parseRecord = (text: string | null): Record<string, unknown> | null => {
   try {
     const value: unknown = JSON.parse(text ?? "null");
@@ -51,24 +56,34 @@ const nonJsonText = (value: unknown): value is string => {
   try { JSON.parse(value); return false; } catch { return true; }
 };
 
-async function readDisposition(db: Reader, gameId: string) {
-  const row = await db.auditLog.findUnique({ where: { id: auditId(gameId) } });
-  if (!row) return null;
+function decodeDisposition(row: AuditRow, gameId: string) {
   const parsed = receiptSchema.safeParse(parseRecord(row.metaJson));
-  demand(parsed.success);
+  if (!parsed.success) return null;
   const receipt = parsed.data;
-  demand(row.actorType === "ADMIN" && row.actorId === receipt.operatorId && row.action === ACTION && row.entityType === "Game" && row.entityId === gameId
+  return row.id === auditId(receipt.binding, receipt.planSha256) && row.actorType === "ADMIN" && row.actorId === receipt.operatorId
+    && row.action === ACTION && row.entityType === "Game" && row.entityId === gameId
     && receipt.binding.jobId === "job_" + gameId && receipt.binding.gameId === gameId && receipt.binding.worldId === boardWizardWorldId(gameId)
-    && receipt.planSha256 === hash(receipt.binding));
-  return receipt;
+    && receipt.planSha256 === hash(receipt.binding) ? receipt : null;
+}
+
+async function currentDisposition(db: Reader, gameId: string, job: Job, requireValid = false) {
+  const holdSha256 = parkedHoldSha256(job);
+  const row = await db.auditLog.findFirst({
+    where: { id: { startsWith: holdPrefix(gameId, job.attempts, holdSha256) } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+  if (!row) return null;
+  const receipt = decodeDisposition(row, gameId);
+  const matching = receipt?.binding.jobId === job.id && receipt.binding.jobAttempts === job.attempts
+    && receipt.binding.holdSha256 === holdSha256 ? receipt : null;
+  if (requireValid) demand(matching);
+  return matching ? { ...matching, createdAt: row.createdAt } : null;
 }
 
 /** The admin disposition is for this exact parked hold. It cannot wake a later hold. */
 export async function boundUnknownReviewRecoveryHold(db: Reader, gameId: string, job: Job) {
-  const receipt = await readDisposition(db, gameId);
-  const binding = receipt?.binding;
-  return binding && binding.jobId === job.id && binding.jobAttempts === job.attempts && binding.holdSha256 === parkedHoldSha256(job)
-    ? { heldRequestKeys: [binding.requestKey] } : null;
+  const receipt = await currentDisposition(db, gameId, job);
+  return receipt ? { heldRequestKeys: [receipt.binding.requestKey], planSha256: receipt.planSha256 } : null;
 }
 
 /** Only a transient failed MEDIUM/Flex reply without usage or a complete JSON answer qualifies. */
@@ -137,6 +152,7 @@ async function inspect(c: Container, gameId: string, transaction?: Prisma.Transa
     && qualified && grant?.kind === "from-birth" && grant.sceneVersion === 13 && policy?.sceneVersion === 13
     && job?.status === "FAILED" && job.currentStep === PARKED && job.lastError?.startsWith(EXPLANATION) && state);
   const budget = boardWizardBudgetOf(c), audit = await budget.audit(worldId);
+  demand((await store.read(worldId))?.revision === state.revision);
   const requestKey = audit.unknownRequestKeys[0], request = state.snapshot.requests.find(r => r.requestKey === requestKey);
   demand(request && audit.held && audit.unknownRequestKeys.length === 1 && !audit.pendingRequestKeys.length
     && !audit.conflictRequestKeys.length && !audit.overrunRequestKeys.length && audit.overCapMicroUsd === 0
@@ -152,16 +168,20 @@ async function inspect(c: Container, gameId: string, transaction?: Prisma.Transa
   ]);
   demand(candidate && imageRounds.length === 1 && imageRounds[0]?.requestKey === request.requestKey && candidate.ownerId === game.ownerId
     && createHash("sha256").update(await c.storage.get(candidate.storagePath)).digest("hex") === round.intent.binding.imageSha256);
-  return bindingSchema.parse({ gameId, worldId, jobId: job.id, jobAttempts: job.attempts, holdSha256: parkedHoldSha256(job),
+  const binding = bindingSchema.parse({ gameId, worldId, jobId: job.id, jobAttempts: job.attempts, holdSha256: parkedHoldSha256(job),
     requestKey: request.requestKey, reserveMicroUsd: request.reserveMicroUsd, ledgerRevision: state.revision, requestSha256: hash(request),
+    committedMicroUsd: audit.committedMicroUsd, remainingMicroUsd: audit.remainingMicroUsd, capMicroUsd: audit.capMicroUsd,
     roundSha256: hash(round), retainedPayloadSha256: retained.payloadSha256, candidateSha256: candidate.candidateSha256,
     mediumPolicySha256: policy.authorizationSha256 });
+  return { binding, job };
 }
 
 export async function planUnknownReviewRecovery(c: Container, gameId: string) {
-  demand(!await readDisposition(c.db, gameId));
-  const binding = await inspect(c, gameId);
-  return { planSha256: hash(binding), reserveMicroUsd: binding.reserveMicroUsd };
+  const { binding, job } = await inspect(c, gameId);
+  const planSha256 = hash(binding), current = await currentDisposition(c.db, gameId, job, true);
+  demand(current?.planSha256 !== planSha256);
+  const { reserveMicroUsd, committedMicroUsd, remainingMicroUsd, capMicroUsd } = binding;
+  return { planSha256, reserveMicroUsd, committedMicroUsd, remainingMicroUsd, capMicroUsd };
 }
 
 /** Only pins the disposition. The existing parked worker owns continuation, queue, spend and publication. */
@@ -170,34 +190,44 @@ export async function applyUnknownReviewRecovery(c: Container, input: { gameId: 
   const apply = async (tx: Prisma.TransactionClient) => {
     const operator = await tx.user.findUnique({ where: { id: input.operatorId }, select: { email: true } });
     demand(operator && c.adminEmails?.some(email => email.trim().toLowerCase() === operator.email.toLowerCase()));
-    const old = await readDisposition(tx, input.gameId);
-    if (old) {
-      demand(old.operatorId === input.operatorId && old.planSha256 === input.expectedPlanSha256);
+    const prior = await tx.auditLog.findFirst({
+      where: { id: { startsWith: gamePrefix(input.gameId), endsWith: "_" + input.expectedPlanSha256 } },
+    });
+    if (prior) {
+      const old = decodeDisposition(prior, input.gameId);
+      demand(old?.operatorId === input.operatorId && old.planSha256 === input.expectedPlanSha256);
       return;
     }
     const tc = { ...c, db: tx as unknown as Container["db"], storage: new DbStorage(tx) };
-    const binding = await inspect(tc, input.gameId, tx), planSha256 = hash(binding);
+    const { binding, job } = await inspect(tc, input.gameId, tx), planSha256 = hash(binding);
     demand(planSha256 === input.expectedPlanSha256);
-    const receipt = receiptSchema.parse({ binding, operatorId: input.operatorId, planSha256, authorizedAt: new Date().toISOString() });
-    await tx.auditLog.create({ data: { id: auditId(input.gameId), actorType: "ADMIN", actorId: input.operatorId,
+    const current = await currentDisposition(tx, input.gameId, job, true);
+    // Keep an unambiguous append order even when the database clock exposes only whole seconds.
+    const now = new Date(), createdAt = new Date(Math.max(now.getTime(), (current?.createdAt.getTime() ?? -1) + 1));
+    const receipt = receiptSchema.parse({ binding, operatorId: input.operatorId, planSha256, authorizedAt: now.toISOString() });
+    await tx.auditLog.create({ data: { id: auditId(binding, planSha256), createdAt, actorType: "ADMIN", actorId: input.operatorId,
       action: ACTION, entityType: "Game", entityId: input.gameId, metaJson: JSON.stringify(receipt) } });
   };
-  await c.db.$transaction(apply, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
+  const transaction = () => c.db.$transaction(apply, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
+  try { await transaction(); }
+  catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || !["P2002", "P2034"].includes(error.code)) throw error;
+    await transaction();
+  }
 }
 
 /** Called only by the normal v5 parked recovery. An approval written by a prior pass may be resumed idempotently. */
 export async function admittedUnknownReviewRecovery(c: Pick<Container, "db">, gameId: string,
   request: WorldBudgetRequest, retained: RetainedPurchase, round: BackgroundReviewRound) {
-  const receipt = await readDisposition(c.db, gameId);
+  const job = await c.db.generationJob.findUnique({ where: { id: "job_" + gameId }, select: jobSelection });
+  if (job?.status !== "FAILED" || job.currentStep !== PARKED) return null;
+  const receipt = await currentDisposition(c.db, gameId, job);
   if (!receipt) return null;
   const binding = receipt.binding;
   if (binding.requestKey !== request.requestKey || binding.requestSha256 !== hash(request)
     || binding.retainedPayloadSha256 !== retained.payloadSha256 || binding.roundSha256 !== hash(round)) return null;
-  const [job, policy] = await Promise.all([
-    c.db.generationJob.findUnique({ where: { id: binding.jobId }, select: jobSelection }), singleMediumReviewPolicyOf(c.db, gameId),
-  ]);
-  if (job?.status !== "FAILED" || job.currentStep !== PARKED || job.attempts !== binding.jobAttempts
-    || parkedHoldSha256(job) !== binding.holdSha256 || policy?.authorizationSha256 !== binding.mediumPolicySha256) return null;
+  const policy = await singleMediumReviewPolicyOf(c.db, gameId);
+  if (job.id !== binding.jobId || policy?.authorizationSha256 !== binding.mediumPolicySha256) return null;
   const reply = failedReply(gameId, request, retained, round);
   if (!reply || (await inspectCandidate(c, gameId, request.requestKey, round))?.candidateSha256 !== binding.candidateSha256) return null;
   return { shape: "provider-failed" as const, reply, planSha256: receipt.planSha256, ledgerRevision: binding.ledgerRevision,
