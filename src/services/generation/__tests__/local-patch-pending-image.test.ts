@@ -6,7 +6,7 @@ import { beforeAll, afterAll, afterEach, describe, expect, it, vi } from "vitest
 import { applyTestSchema } from "../../../lib/test-schema";
 import { DbStorage } from "../../../infra/storage/db";
 import { localPatchBoardsForVersion } from "../../../domain/scene/local-patch-catalog";
-import { PENDING_IMAGE_LEASE_MS, PENDING_IMAGE_LEASE_VERSION } from "../../../domain/generation/pending-image-lease";
+import { PENDING_IMAGE_LEASE_MS } from "../../../domain/generation/pending-image-lease";
 import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from "../../../domain/generation/sunburst-painter";
 import type { Container } from "../../container";
 import { boardsOfWorlds } from "../../world-catalog.service";
@@ -141,12 +141,14 @@ describe("pending image ownership and conservative automatic continuation", () =
     const f = await seed(id, 1, 13, {
       sunburst, reserveMicroUsd, placement: { board: "sydney", targetId: "hide-2" },
     });
+    const countAuditRows = () => db.auditLog.count({ where: { entityId: f.id } });
+    const auditRowsBefore = await countAuditRows();
     vi.useFakeTimers({ toFake: ["Date"] });
     expect(await reconcilePendingLocalPatchImages(c, f.id, 2, await f.claim(2))).toBe(0);
     vi.setSystemTime(Date.now() + PENDING_IMAGE_LEASE_MS + 1);
     expect(await reconcilePendingLocalPatchImages(c, f.id, 3, await f.claim(3))).toBe(0);
     expect(await f.budget.readRequest(f.worldId, f.requests[0]!.requestKey)).toMatchObject({ state: "pending", reserveMicroUsd });
-    expect(await db.auditLog.count({ where: { entityId: f.id, action: PENDING_IMAGE_LEASE_VERSION } })).toBe(0);
+    expect(await countAuditRows()).toBe(auditRowsBefore);
   });
   it("does not infer abandonment from a rapid new claim or refreshed variant timestamps", async () => {
     const f = await seed("fresh-pending");
