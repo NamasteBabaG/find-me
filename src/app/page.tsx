@@ -21,6 +21,7 @@ import { carouselWorlds } from "./home/worlds-data";
 import { qaAccessConfig } from "@/lib/qa-access";
 import { currentPrices } from "@/lib/pricing";
 import { HomeQaRecovery } from "@/ui/qa/HomeQaRecovery";
+import { PublicPageView } from "@/ui/analytics/PublicPageView";
 
 /** The share picture and the logo, both child-free (public/og). */
 const SHARE_IMAGE = { url: "/og/find-me.jpg", width: 1200, height: 630 };
@@ -108,6 +109,7 @@ export default async function HomePage() {
         <FinalCta />
       </main></HomeQaRecovery>
       <SiteFooter />
+      <PublicPageView page={routed ?? "home"} />
     </>
   );
 }

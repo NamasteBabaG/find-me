@@ -5,6 +5,12 @@
 import { worldPurchaseEn, worldSelectorEn, friendsEn } from "./world-features";
 
 export const en = {
+  analyticsPrivacy: {
+    title: "Visit measurement",
+    notice: "For visits from Israel, Google Analytics measures views of the home page and public information pages. It uses visit cookies, a random visit identifier, the page address without query parameters and technical information about the browser and device. The game, orders, checkout and sign-in are outside this measurement. Form contents and account details stay out of the reports. When measurement is available, the button below turns it off for this browser.",
+    enable: "Turn on visit measurement in this browser",
+    disable: "Turn off visit measurement in this browser",
+  },
   adminIdentityRevision: {
     sourceContextTitle: "Complete source context repair",
     sourceContextDescription: "One diagnosed fourth painting of the remaining Great Wall appearance, with complete neighbouring heads in the input. The original return region, all 26 accepted appearances and all 27 required hides stay fixed. The new image receives one combined MEDIUM assessment.",
