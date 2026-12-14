@@ -47,6 +47,7 @@ vi.mock("@/i18n/server", () => ({
   getRouteLocale: async () => null,
 }));
 vi.mock("@/ui/Shell", () => ({ SiteHeader: () => <header />, SiteFooter: () => <footer /> }));
+vi.mock("@/ui/analytics/PublicPageView", () => ({ PublicPageView: () => null }));
 vi.mock("../worlds-data", () => ({ carouselWorlds: fixture.carousel }));
 vi.mock("../Hero", () => ({
   Hero: ({ child, children }: { child: GameConfig["child"]; children: React.ReactNode }) => {
