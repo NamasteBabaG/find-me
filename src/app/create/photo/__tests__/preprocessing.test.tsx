@@ -71,6 +71,17 @@ it("never warms a guarded step before upload and navigates once only after stora
   expect(router.push).not.toHaveBeenCalled();
 });
 
+it("asks for any image so Android opens the gallery, and refuses HEIC on the spot", () => {
+  const view = render(<I18nProvider locale="en" dict={en}><PhotoUploader childName="Example" hasPhoto={false} rejectedCode={null} /></I18nProvider>);
+  const input = view.container.querySelector('input[type="file"]')!;
+  // An explicit MIME list makes Chrome on Android show Camera/Camcorder/Files instead of the gallery.
+  expect(input.getAttribute("accept")).toBe("image/*");
+  fireEvent.change(input, { target: { files: [new File(["synthetic"], "sample.heic", { type: "image/heic" })] } });
+  expect(view.getByText(en.create.photo.badType)).toBeTruthy();
+  expect(view.container.querySelector(".cropper img")).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 it("resumes a saved paid-game photo through its supplied route, not the new-order package step", () => {
   const view = render(<I18nProvider locale="en" dict={en}><PhotoUploader childName="Example" hasPhoto rejectedCode={null} nextHref="/creating/synthetic-paid-game" /></I18nProvider>);
   expect(view.getByRole("link", { name: new RegExp(en.common.continue) }).getAttribute("href")).toBe("/creating/synthetic-paid-game");

@@ -26,7 +26,17 @@ interface Props {
 }
 
 const BOX_MAX = 320;
-const ACCEPT = "image/jpeg,image/png,image/webp";
+/**
+ * Any image, on purpose. An explicit list ("image/jpeg,image/png,image/webp")
+ * makes Chrome on Android (Samsung especially) open the generic chooser —
+ * Camera, Camcorder, Files — instead of the gallery, so a parent cannot find
+ * the photos they want (Guy's cousin, 2026-12-14). The real format is decided
+ * by the server from the file's bytes (`checkPhoto`), and the browser
+ * re-encodes to JPEG before upload; HEIC, which neither can read, is refused
+ * on the spot below.
+ */
+const ACCEPT = "image/*";
+const UNREADABLE_TYPES = new Set(["image/heic", "image/heif", "image/heic-sequence", "image/heif-sequence"]);
 
 /**
  * The picture that actually goes over the wire.
@@ -133,7 +143,7 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
 
   const pick = (f: File | undefined) => {
     if (!f) return;
-    if (!f.type.startsWith("image/")) {
+    if (!f.type.startsWith("image/") || UNREADABLE_TYPES.has(f.type.toLowerCase())) {
       setError(p.badType);
       return;
     }
