@@ -26,8 +26,9 @@ export default async function CreatePhotoPage({ searchParams }: { searchParams: 
   if (params.game && !user) redirect(worldPurchaseSignInHref(worldPurchaseDraftHref(params.game, "photo")));
   if (!draft?.childProfile) redirect("/create");
   const name = draft.childProfile.displayName;
-  const hasPhoto = Boolean(draft.childProfile.originalPhotoAssetId);
   const rejectedCode = draft.status === "PHOTO_REJECTED" ? (draft.lastError?.split(":")[0] ?? null) : null;
+  // After a refusal the step asks for a new photo: an earlier saved one is not offered as a way past it.
+  const hasPhoto = Boolean(draft.childProfile.originalPhotoAssetId) && draft.status !== "PHOTO_REJECTED";
   const intent = user && draft.ownerId === user.id ? await getContainer().db.childWorldPurchase.findUnique({ where: { activeGameId: draft.id } }) : null;
   const purchase = intent && user && intent.ownerId === user.id && intent.familyChildId === draft.familyChildId ? intent : null;
   const suffix = `?game=${encodeURIComponent(draft.id)}`;

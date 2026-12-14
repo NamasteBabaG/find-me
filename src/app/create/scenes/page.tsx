@@ -24,7 +24,8 @@ export default async function CreateScenesPage({ searchParams }: { searchParams:
   const c = getContainer();
   const [user, draft, { t, locale }] = await Promise.all([currentUser(), currentDraft(params?.draft, "creation"), getI18n()]);
   if (!draft?.childProfile) redirect(creationDraftHref("name", params?.draft));
-  if (!draft.childProfile.originalPhotoAssetId) redirect(creationDraftHref("photo", draft.id));
+  // A refused upload is never stored, but the draft waits for a fitting photo: an earlier one does not carry it on.
+  if (!draft.childProfile.originalPhotoAssetId || draft.status === "PHOTO_REJECTED") redirect(creationDraftHref("photo", draft.id));
   // There is no package step: a new adventure starts with one world, which this
   // step settles when the parent picks it. A draft that has a package keeps it.
   const want = PACKAGES[draft.packageTier && isPackageTier(draft.packageTier) ? draft.packageTier : "ONE_WORLD"].worldCount;

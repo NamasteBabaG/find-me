@@ -168,7 +168,7 @@ export async function attachPhoto(c: Container, gameId: string, input: { buffer:
     throw error;
   }
   const check = await checkPhoto(input.buffer, input.mimeType);
-  const validated = check.ok ? (await checkUploadSafety(c, gameId, input.buffer)) ?? check : check;
+  const validated = check.ok ? (await checkUploadSafety(c, gameId, input.buffer, { crop: input.crop, ageYears: game.childProfile.ageYears })) ?? check : check;
   if (!validated.ok) {
     const rejected = await c.db.$transaction(async tx => {
       if (!await fencePhotoCompletion(tx, game, photoClaim)) return false;
@@ -476,7 +476,7 @@ export async function replacePhotoForPaidGame(c: Container, gameId: string, inpu
   if (game.styleVersion === "local-patch-world-v1" || isFixedWorldStyle(game.styleVersion)) return flowError("DRAFT_LOCKED", "החלפת מקור מחייבת מסלול התאוששות מתאים.");
   if (statusOf(game) !== "NEEDS_NEW_PHOTO") return flowError("DRAFT_LOCKED", "המשחק לא מחכה לתמונה חדשה.");
   const check = await checkPhoto(input.buffer, input.mimeType);
-  const validated = check.ok ? (await checkUploadSafety(c, gameId, input.buffer)) ?? check : check;
+  const validated = check.ok ? (await checkUploadSafety(c, gameId, input.buffer, { crop: input.crop, ageYears: game.childProfile.ageYears })) ?? check : check;
   if (!validated.ok) {
     c.analytics.track("photo_rejected", { reason: validated.code });
     return flowError(validated.code, validated.reason);

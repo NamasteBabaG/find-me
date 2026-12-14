@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { PhotoUploader } from "../PhotoUploader";
+import { PHOTO_REFUSALS, PhotoUploader } from "../PhotoUploader";
 import { I18nProvider } from "@/i18n/client";
 import { en } from "@/i18n/dictionaries/en";
+import { he } from "@/i18n/dictionaries/he";
+import type { Dictionary } from "@/i18n/dictionaries/en";
 import { navigateToSavedStep } from "../../saved-step-navigation";
 vi.mock("../../saved-step-navigation", () => ({ navigateToSavedStep: vi.fn() }));
 // The real finder runs MediaPipe in the browser; here it answers what each test says.
@@ -99,6 +101,73 @@ it("frames a found face by itself: centred, with room for hair, and sends that c
   expect(crop.x + crop.w / 2).toBeCloseTo(0.5);
   expect(crop.y + crop.h / 2).toBeCloseTo(0.37);
   expect(crop.w).toBeCloseTo((200 * 2.5) / 800);
+});
+
+const pickAndConfirm = async (view: ReturnType<typeof render>, dict: Dictionary) => {
+  fireEvent.change(view.container.querySelector('input[type="file"]')!, { target: { files: [new File(["synthetic"], "sample.png", { type: "image/png" })] } });
+  const img = view.container.querySelector(".cropper img")!;
+  Object.defineProperties(img, { naturalWidth: { value: 100 }, naturalHeight: { value: 100 } });
+  fireEvent.load(img);
+  fireEvent.click(view.getByRole("checkbox"));
+  fireEvent.click(view.getByRole("button", { name: new RegExp(dict.create.photo.confirm) }));
+};
+
+describe.each<["en" | "he", Dictionary]>([["en", en], ["he", he]])("a refused photo (%s)", (locale, dict) => {
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => ({ drawImage: vi.fn() }) as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(cb => cb(new Blob(["synthetic"], { type: "image/jpeg" })));
+  });
+
+  it.each(PHOTO_REFUSALS)("%s: its own card beside the photo, and no way on but another photo", async code => {
+    vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ ok: false, code, reason: "synthetic" }), { status: 422, headers: { "content-type": "application/json" } }));
+    const view = render(<I18nProvider locale={locale} dict={dict}><PhotoUploader childName="Example" hasPhoto={false} rejectedCode={null} /></I18nProvider>);
+    await pickAndConfirm(view, dict);
+    const card = await waitFor(() => { const el = view.container.querySelector<HTMLElement>(".refusal"); if (!el) throw Error("no refusal card yet"); return el; });
+    expect(card.querySelector("h2")!.textContent).toBe(dict.create.photo.refusal.titles[code]);
+    expect(card.querySelector(".refusal__reason")!.textContent).toBe(dict.errors[code]);
+    expect(card.querySelector(".refusal__good")!.textContent).toBe(dict.create.photo.refusal.good);
+    // Beside the photo, which stays in its circle.
+    expect(view.container.querySelector(".uploader__stage + .refusal")).toBe(card);
+    expect(view.container.querySelector(".cropper--refused img")).toBeTruthy();
+    // A hard stop: no consent, no confirm, nothing to continue to. The one primary action picks another file.
+    expect(view.queryByRole("button", { name: new RegExp(dict.create.photo.confirm) })).toBeNull();
+    expect(view.queryByRole("checkbox")).toBeNull();
+    expect(view.queryByRole("link", { name: new RegExp(dict.create.photo.next) })).toBeNull();
+    const another = card.querySelector("label.fm-btn")!;
+    expect(another.textContent).toBe(dict.create.photo.refusal.another);
+    expect(another.querySelector('input[type="file"]')).toBeTruthy();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(navigateToSavedStep).not.toHaveBeenCalled();
+  });
+
+  it("gives the confirm step back only for a newly chosen photo", async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ ok: false, code: "ADULT_FACE" }), { status: 422, headers: { "content-type": "application/json" } }));
+    const view = render(<I18nProvider locale={locale} dict={dict}><PhotoUploader childName="Example" hasPhoto={false} rejectedCode={null} /></I18nProvider>);
+    await pickAndConfirm(view, dict);
+    const card = await waitFor(() => { const el = view.container.querySelector<HTMLElement>(".refusal"); if (!el) throw Error("no refusal card yet"); return el; });
+    fireEvent.change(card.querySelector('input[type="file"]')!, { target: { files: [new File(["other"], "other.png", { type: "image/png" })] } });
+    expect(view.container.querySelector(".refusal")).toBeNull();
+    expect(view.getByRole("button", { name: new RegExp(dict.create.photo.confirm) })).toBeTruthy();
+  });
+
+  it("shows a refusal saved on the draft over the empty slot, with no saved photo to continue from", () => {
+    const view = render(<I18nProvider locale={locale} dict={dict}><PhotoUploader childName="Example" hasPhoto={false} rejectedCode="MULTIPLE_FACES" /></I18nProvider>);
+    expect(view.container.querySelector(".refusal")!.getAttribute("role")).toBe("alert");
+    expect(view.container.querySelector(".refusal h2")?.textContent).toBe(dict.create.photo.refusal.titles.MULTIPLE_FACES);
+    expect(view.getByText(dict.errors.MULTIPLE_FACES!)).toBeTruthy();
+    expect(view.queryByRole("link", { name: new RegExp(dict.create.photo.next) })).toBeNull();
+  });
+});
+
+it("keeps a check outage as a plain retry, not a refusal", async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => ({ drawImage: vi.fn() }) as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(cb => cb(new Blob(["synthetic"], { type: "image/jpeg" })));
+  vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ ok: false, code: "PHOTO_CHECK_UNAVAILABLE" }), { status: 422, headers: { "content-type": "application/json" } }));
+  const view = render(<I18nProvider locale="en" dict={en}><PhotoUploader childName="Example" hasPhoto={false} rejectedCode={null} /></I18nProvider>);
+  await pickAndConfirm(view, en);
+  await waitFor(() => expect(view.getByText(en.errors.PHOTO_CHECK_UNAVAILABLE!)).toBeTruthy());
+  expect(view.container.querySelector(".refusal")).toBeNull();
+  expect((view.getByRole("button", { name: new RegExp(en.create.photo.confirm) }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 it("opens the adjust controls and says what to do when no face is found", async () => {

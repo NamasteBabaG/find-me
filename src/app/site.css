@@ -574,6 +574,22 @@
 .uploader__consent input { position: absolute; opacity: 0; width: 0; height: 0; }
 .uploader__tick { flex-shrink: 0; display: grid; place-items: center; width: var(--space-3); height: var(--space-3); border-radius: var(--radius-1); background: var(--white); box-shadow: inset 0 0 0 2px var(--ink-4); color: transparent; font-size: var(--fs-200); transition: background var(--dur-1), box-shadow var(--dur-1), color var(--dur-1), transform var(--dur-2) var(--ease-pop); }
 .uploader__consent:has(:checked) .uploader__tick { background: var(--sun); box-shadow: inset 0 0 0 2px var(--sun-deep); color: var(--ink); transform: scale(1.08); }
+/* A refused photo (Guy, 14.12): one calm card where the consent and the button were. A short title, the one
+   reason, what a good photo looks like, and the only way on: another photo. No red, no cross, no blame; the
+   circle's halo turns coral-soft so the photo and the card read as one answer. */
+.cropper--refused { box-shadow: 0 0 0 6px var(--white), 0 0 0 8px var(--coral-soft), var(--shadow-2); }
+.cropper__tools[hidden] { display: none; }
+.refusal { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-2); width: 100%; max-width: 400px; padding: var(--space-3); border-radius: var(--radius-4); background: var(--white); box-shadow: var(--hairline-out), var(--shadow-1); text-align: start; animation: fm-fade-up var(--dur-2) var(--ease-out); }
+.refusal__icon { display: grid; place-items: center; width: var(--space-6); height: var(--space-6); border-radius: var(--radius-3); background: var(--coral-soft); color: var(--ink); font-size: var(--fs-400); transform: rotate(-4deg); }
+.refusal__title { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: var(--fs-400); line-height: var(--lh-400); color: var(--ink); text-wrap: balance; }
+.refusal__reason, .refusal__good, .refusal__action { grid-column: 1 / -1; }
+.refusal__reason { margin: 0; font-size: var(--fs-200); line-height: var(--lh-200); color: var(--ink-2); }
+.refusal__good { display: flex; gap: var(--space-1); align-items: flex-start; margin: 0; padding: var(--space-1) var(--space-2); border-radius: var(--radius-2); background: var(--leaf-soft); font-size: var(--fs-100); line-height: var(--lh-100); color: var(--ink); }
+.refusal__good .fm-icon { flex: none; margin-block-start: var(--space-0-5); font-size: var(--fs-200); color: var(--leaf-deep); }
+.refusal__action { white-space: normal; text-align: center; }
+.refusal__action .fm-icon { font-size: var(--fs-300); }
+.refusal__action:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 4px; }
+@media (prefers-reduced-motion: reduce) { .refusal { animation: none; } }
 /* Wide enough, the photo and what goes with it sit side by side: the circle and its tools on one side,
    the consent and the button on the other. Same order for a screen reader. */
 @media (min-width: 721px) {
@@ -690,7 +706,10 @@
   .uploader { --crop: min(62vw, 28svh, 260px); }
   .uploader.uploader--pick { --crop: min(56vw, 28svh, 240px); }
   .dropzone { gap: var(--space-2); }
-  .uploader__confirm .fm-btn--lg { min-height: var(--control-h); font-size: var(--fs-200); }
+  .uploader__confirm .fm-btn--lg, .refusal__action.fm-btn--lg { min-height: var(--control-h); font-size: var(--fs-200); }
+  .refusal { padding: var(--space-2); }
+  .refusal__icon { width: var(--space-5); height: var(--space-5); font-size: var(--fs-300); }
+  .refusal__title { font-size: var(--fs-300); line-height: var(--lh-300); }
   /* A phone lists the worlds as rows: the emblem beside its name, so two worlds fit one screen. */
   .picker { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   .pick { display: grid; grid-template-columns: var(--space-12) minmax(0, 1fr); grid-template-areas: "art name" "art tag"; align-content: center; column-gap: var(--space-2); padding: var(--space-1); padding-inline-end: var(--space-6); text-align: start; border-radius: var(--radius-3); }

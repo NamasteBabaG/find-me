@@ -5,17 +5,21 @@ import { PrismaClient } from "@prisma/client";
 import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DbStorage } from "@/infra/storage/db";
-import type { PhotoSafetyVerdict } from "@/infra/photo-safety/types";
+import type { MockPhotoVerdict, PhotoFace, PhotoSafetyVerdict } from "@/infra/photo-safety/types";
+import { MOCK_PHOTO_VERDICTS, mockPhotoSafetyWith } from "@/infra/photo-safety/types";
 import { applyTestSchema } from "@/lib/test-schema";
-import { attachPhoto, createDraft, replacePhotoForPaidGame, setChildName } from "../create-flow.service";
+import { attachPhoto, createDraft, replacePhotoForPaidGame, selectPackage, setChildName } from "../create-flow.service";
+import { faceRefusal } from "../photo-safety.service";
 import type { Container } from "../container";
 
 vi.mock("@/lib/env", () => ({ env: () => ({ APP_ENV: "qa" }) }));
 
 let db: PrismaClient, scratch: string, image: Buffer;
 const input = () => ({ buffer: image, mimeType: "image/png", crop: null });
-const clear: PhotoSafetyVerdict = { kind: "content-clear", face: { faceCount: 1, realPhoto: true, faceClear: true } };
+const clear: PhotoSafetyVerdict = { kind: "content-clear", face: { faceCount: 1, realPhoto: true, faceClear: true, apparentAdult: "no", photoFaceCount: 1 } };
 const down: PhotoSafetyVerdict = { kind: "content-unavailable" };
+const face = (over: Partial<PhotoFace>): PhotoSafetyVerdict => ({ kind: "content-clear",
+  face: { faceCount: 1, realPhoto: true, faceClear: true, apparentAdult: "no", photoFaceCount: 1, ...over } });
 
 beforeAll(async () => {
   scratch = mkdtempSync(path.join(realpathSync(tmpdir()), "findme-photo-safety-"));
@@ -45,10 +49,11 @@ async function fixture(verdict: PhotoSafetyVerdict) {
 
 describe("photo upload safety", () => {
   const invalid: [PhotoSafetyVerdict, string][] = [
-    [{ kind: "content-clear", face: { faceCount: 0, realPhoto: true, faceClear: false } }, "NO_FACE"],
-    [{ kind: "content-clear", face: { faceCount: 1, realPhoto: false, faceClear: true } }, "NO_FACE"],
-    [{ kind: "content-clear", face: { faceCount: 2, realPhoto: true, faceClear: true } }, "MULTIPLE_FACES"],
-    [{ kind: "content-clear", face: { faceCount: 1, realPhoto: true, faceClear: false } }, "UNCLEAR_FACE"],
+    [face({ faceCount: 0, faceClear: false }), "NO_FACE"],
+    [face({ realPhoto: false }), "NOT_A_PHOTO"],
+    [face({ faceCount: 2, photoFaceCount: 2 }), "MULTIPLE_FACES"],
+    [face({ faceCount: 1, faceClear: false }), "UNCLEAR_FACE"],
+    [face({ apparentAdult: "yes" }), "ADULT_FACE"],
     [{ kind: "blocked", category: "violence/graphic" }, "PHOTO_NOT_ALLOWED"],
     [down, "PHOTO_CHECK_UNAVAILABLE"],
   ];
@@ -126,5 +131,101 @@ describe("photo upload safety", () => {
     expect(f.put).toHaveBeenCalledOnce();
     expect(await db.game.findUnique({ where: { id: f.gameId }, include: { childProfile: true } }))
       .toMatchObject({ status: "NEEDS_NEW_PHOTO", childProfile: { originalPhotoAssetId: expect.any(String) } });
+  });
+});
+
+describe("the region the game will draw", () => {
+  // A tall phone photo with a grown-up beside the child (game_x1b3g6estu9k3gt11nzz, 14.12).
+  const circle = { x: 0.1, y: 0.2, w: 0.5, h: 0.4 };
+
+  it("judges the circle the parent confirmed, with the age the game will draw", async () => {
+    const f = await fixture(clear);
+    expect(await attachPhoto(f.c, f.gameId, { ...input(), crop: circle })).toEqual({ ok: true });
+    expect(f.check).toHaveBeenCalledExactlyOnceWith(image, { crop: circle });
+    const saved = await db.game.findUniqueOrThrow({ where: { id: f.gameId }, include: { childProfile: true } });
+    expect(JSON.parse(saved.childProfile!.photoCropJson!)).toEqual(circle);
+  });
+
+  it("refuses a clear grown-up in the circle: nothing stored, no order, no way on to the worlds", async () => {
+    const f = await fixture(face({ apparentAdult: "yes" }));
+    expect(await attachPhoto(f.c, f.gameId, { ...input(), crop: circle })).toMatchObject({ ok: false, code: "ADULT_FACE" });
+    expect(f.put).not.toHaveBeenCalled();
+    expect(await db.game.findUnique({ where: { id: f.gameId }, include: { childProfile: true } }))
+      .toMatchObject({ status: "PHOTO_REJECTED", lastError: "ADULT_FACE", childProfile: { originalPhotoAssetId: null, photoCropJson: null } });
+    expect(await db.order.count({ where: { gameId: f.gameId } })).toBe(0);
+    expect(await selectPackage(f.c, f.gameId, "ONE_WORLD")).toMatchObject({ ok: false, code: "PHOTO_FIRST" });
+    expect(f.track).toHaveBeenCalledWith("photo_rejected", { reason: "ADULT_FACE" });
+  });
+
+  it("keeps the earlier accepted photo but holds the draft at the photo step after a refused replacement", async () => {
+    const f = await fixture(clear);
+    expect(await attachPhoto(f.c, f.gameId, input())).toEqual({ ok: true });
+    const accepted = (await db.game.findUniqueOrThrow({ where: { id: f.gameId }, include: { childProfile: true } })).childProfile!.originalPhotoAssetId;
+    f.check.mockResolvedValueOnce(face({ faceCount: 2, photoFaceCount: 2 }));
+    expect(await attachPhoto(f.c, f.gameId, { ...input(), crop: circle })).toMatchObject({ ok: false, code: "MULTIPLE_FACES" });
+    expect(f.put).toHaveBeenCalledOnce();
+    expect(await db.game.findUnique({ where: { id: f.gameId }, include: { childProfile: true } }))
+      .toMatchObject({ status: "PHOTO_REJECTED", childProfile: { originalPhotoAssetId: accepted } });
+    expect(await selectPackage(f.c, f.gameId, "ONE_WORLD")).toMatchObject({ ok: false, code: "PHOTO_FIRST" });
+  });
+
+  it.each<[string, Partial<PhotoFace>]>([
+    ["an unsure age", { apparentAdult: "unsure" }],
+    ["a second person outside the circle", { faceCount: 1, photoFaceCount: 2 }],
+    ["a child", { apparentAdult: "no" }],
+  ])("lets %s through", async (_, over) => {
+    const f = await fixture(face(over));
+    expect(await attachPhoto(f.c, f.gameId, { ...input(), crop: circle })).toEqual({ ok: true });
+    expect(f.put).toHaveBeenCalledOnce();
+    expect(await db.game.findUnique({ where: { id: f.gameId } })).toMatchObject({ status: "PHOTO_APPROVED" });
+  });
+
+  it("lets a photo through when the face check is down, and refuses it when the content check is", async () => {
+    const open = await fixture({ kind: "content-clear", face: null });
+    expect(await attachPhoto(open.c, open.gameId, { ...input(), crop: circle })).toEqual({ ok: true });
+    const closed = await fixture(down);
+    closed.check.mockRejectedValueOnce(Error("synthetic outage"));
+    expect(await attachPhoto(closed.c, closed.gameId, { ...input(), crop: circle })).toMatchObject({ code: "PHOTO_CHECK_UNAVAILABLE" });
+    expect(closed.put).not.toHaveBeenCalled();
+    expect(await db.order.count({ where: { gameId: closed.gameId } })).toBe(0);
+  });
+
+  it("refuses a grown-up as the new photo of a paid game, judged on its circle", async () => {
+    const f = await fixture(clear);
+    expect(await attachPhoto(f.c, f.gameId, input())).toEqual({ ok: true });
+    await db.game.update({ where: { id: f.gameId }, data: { styleVersion: "collage-v1", status: "NEEDS_NEW_PHOTO" } });
+    f.check.mockResolvedValueOnce(face({ apparentAdult: "yes" }));
+    expect(await replacePhotoForPaidGame(f.c, f.gameId, { ...input(), crop: circle })).toMatchObject({ code: "ADULT_FACE" });
+    expect(f.check).toHaveBeenLastCalledWith(image, { crop: circle });
+    expect(f.put).toHaveBeenCalledOnce();
+  });
+});
+
+describe("forced mock verdicts for local previews", () => {
+  it.each<[MockPhotoVerdict, string | null]>([
+    ["clear", null], ["face-down", null], ["adult", "ADULT_FACE"], ["multiple", "MULTIPLE_FACES"], ["no-face", "NO_FACE"],
+    ["unclear", "UNCLEAR_FACE"], ["not-photo", "NOT_A_PHOTO"], ["blocked", "PHOTO_NOT_ALLOWED"], ["content-down", "PHOTO_CHECK_UNAVAILABLE"],
+  ])("%s answers %s", async (name, code) => {
+    const f = await fixture(MOCK_PHOTO_VERDICTS[name]);
+    f.c.photoSafety = mockPhotoSafetyWith(name);
+    expect(await attachPhoto(f.c, f.gameId, input())).toMatchObject(code ? { ok: false, code } : { ok: true });
+  });
+});
+
+describe("faceRefusal", () => {
+  const one: PhotoFace = { faceCount: 1, realPhoto: true, faceClear: true, apparentAdult: "no", photoFaceCount: 1 };
+  it("refuses a grown-up only for a child's game, and only on a clear verdict", () => {
+    expect(faceRefusal({ ...one, apparentAdult: "yes" }, 8)).toBe("ADULT_FACE");
+    expect(faceRefusal({ ...one, apparentAdult: "yes" }, null)).toBe("ADULT_FACE");
+    expect(faceRefusal({ ...one, apparentAdult: "yes" }, 18)).toBeNull();
+    expect(faceRefusal({ ...one, apparentAdult: "unsure" }, 8)).toBeNull();
+    expect(faceRefusal(one, 8)).toBeNull();
+  });
+  it("reads two people in the circle before the age, and a blurred face before either", () => {
+    expect(faceRefusal({ ...one, faceCount: 2, apparentAdult: "yes" }, 8)).toBe("MULTIPLE_FACES");
+    expect(faceRefusal({ ...one, faceClear: false, apparentAdult: "yes" }, 8)).toBe("UNCLEAR_FACE");
+    expect(faceRefusal({ ...one, photoFaceCount: 2 }, 8)).toBeNull();
+    expect(faceRefusal({ ...one, realPhoto: false, faceCount: 2 }, 8)).toBe("NOT_A_PHOTO");
+    expect(faceRefusal({ ...one, realPhoto: false, faceCount: 0 }, 8)).toBe("NO_FACE");
   });
 });

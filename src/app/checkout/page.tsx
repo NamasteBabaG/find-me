@@ -38,6 +38,8 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   const intent = user && draft.ownerId === user.id ? await c.db.childWorldPurchase.findUnique({ where: { activeGameId: draft.id } }) : null;
   const purchase = intent && user && intent.ownerId === user.id && intent.familyChildId === draft.familyChildId ? intent : null;
   if (purchase && !draft.childProfile.originalPhotoAssetId) redirect(`/create/photo?game=${encodeURIComponent(draft.id)}`);
+  // The last photo was refused (an adult, two people in the circle…): back to the photo step, never to payment.
+  if (draft.status === "PHOTO_REJECTED") redirect(purchase ? `/create/photo?game=${encodeURIComponent(draft.id)}` : creationDraftHref("photo", draft.id));
   // The same terms checkout applies. Only a draft that was asked must have answered; a
   // level that can no longer be sold is asked again; an open payment keeps its terms and
   // is never sent away from them. A family world purchase fixed its level when it began.
