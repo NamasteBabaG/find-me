@@ -503,6 +503,28 @@ describe("live source-completion progress regression", () => {
     expect(mocks.link).not.toHaveBeenCalled();
   });
 
+  it("reports an image replacement backoff as retrying while the unknown charge stays reserved", async () => {
+    activeLocalJob("QUEUED", "local-patch:image-replacement-wait");
+    mocks.ledger.mockResolvedValue({ snapshotJson: JSON.stringify(localBudget("unknown")) });
+    expect(await (await response()).json()).toMatchObject({ state: "retrying", pending: true, awaitingQa: false,
+      qaCost: { reservedCents: 40, held: true } });
+    expect(mocks.link).not.toHaveBeenCalled();
+  });
+
+  it("keeps a real ledger ceiling held even during an image replacement backoff", async () => {
+    activeLocalJob("QUEUED", "local-patch:image-replacement-wait");
+    mocks.ledger.mockResolvedValue({ snapshotJson: JSON.stringify(spentTo(6_100_000)) });
+    mocks.completionBudget.mockResolvedValue(completion);
+    expect(await (await response()).json()).toMatchObject({ state: "held", pending: false,
+      qaCost: { capCents: 600, held: true } });
+  });
+
+  it("refreshes unreadable live progress while an active job still has its next turn", async () => {
+    activeLocalJob("RUNNING");
+    mocks.ledger.mockRejectedValue(Error("Synthetic transient database failure"));
+    expect(await (await response()).json()).toMatchObject({ state: "retrying", pending: true, awaitingQa: false, qaCost: null });
+  });
+
   it.each(["blocked", "empty", "unavailable", "parked", "inactive", "extra-plan"])("keeps a real operator hold for %s recovery evidence", async mode => {
     activeLocalJob(mode === "inactive" ? "FAILED" : "QUEUED", mode === "parked" ? "local-patch:needs-release" : "local-patch");
     mocks.ledger.mockResolvedValue({ snapshotJson: JSON.stringify(interruptedReview()) });

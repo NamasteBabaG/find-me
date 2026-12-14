@@ -78,18 +78,22 @@ const routes = manifests.map(manifest => {
     missingFiles, privateFiles, staleCatalogFiles,
     publicCdnFiles: [...paths].filter(file => /^public\/(scenes|worlds)\//.test(rel(file)) && !expectedCollection.includes(file)).length };
 });
-const jobs = routes.find(route => route.manifest === ".next/server/app/api/jobs/tick/route.js.nft.json");
+const traceFor = (route) => routes.find(row => row.manifest === `.next/server/app/${route}/route.js.nft.json`);
+const jobs = traceFor("api/jobs/tick");
+const worker = traceFor("api/jobs/worker");
 const problems = [];
-for (const route of ["api/health", "api/jobs/tick"]) {
-  if (!routes.find(row => row.manifest === `.next/server/app/${route}/route.js.nft.json`)?.databaseCaTraced)
+for (const route of ["api/health", "api/jobs/tick", "api/jobs/worker", "api/jobs/maintenance"]) {
+  if (!traceFor(route)?.databaseCaTraced)
     problems.push(`database trust certificate missing from ${route} runtime`);
-  if (usesPostgres && !routes.find(row => row.manifest === `.next/server/app/${route}/route.js.nft.json`)?.databaseSchemaTraced)
+  if (usesPostgres && !traceFor(route)?.databaseSchemaTraced)
     problems.push(`Postgres source schema directory missing from ${route} TLS runtime`);
 }
-if (!jobs || jobs.catalogFiles !== 37) problems.push("generation route does not trace all36 static PNGs pluscatalog");
-if (!jobs || jobs.localPatchFiles !== 10) problems.push("generation route does not trace nine local-patch base images plus manifest");
-if (!jobs || jobs.collectionFiles !== collectionManifests.length) problems.push("generation route must trace historical journey, refreshed journey and kingdom collection hash manifests");
-if (!jobs || jobs.detectiveFiles!==detectiveManifests.length) problems.push("generation route must trace both Detective source manifests");
+for (const [name, trace] of [["generation tick", jobs], ["generation worker", worker]]) {
+  if (trace?.catalogFiles !== 37) problems.push(`${name} must trace 36 static PNGs and the catalog`);
+  if (trace?.localPatchFiles !== 10) problems.push(`${name} must trace nine local-patch base images and the manifest`);
+  if (trace?.collectionFiles !== collectionManifests.length) problems.push(`${name} must trace all collection hash manifests`);
+  if (trace?.detectiveFiles !== detectiveManifests.length) problems.push(`${name} must trace both Detective source manifests`);
+}
 if (routes.some(route => route.privateFiles.length)) problems.push("private local files or dotenv were traced");
 if (routes.some(route => route.missingFiles.length)) problems.push("trace references missing files");
 if (routes.some(route => route.publicCdnFiles)) problems.push("undeclared public CDN scene art duplicated inside server function");
@@ -101,7 +105,7 @@ const report = { version: "board-catalog-tracing-audit/v1", status: problems.len
   catalogRevision: catalog.revision, catalogSha256: sha(catalogBytes), nextConfigSha256: sha(readFileSync("next.config.ts")),
   boards: catalog.boards.length, slots: images.length - catalog.boards.length, staticPngCount: images.length,
   staticBytes: images.reduce((sum, image) => sum + statSync(image.path).size, 0),
-  tracedRoutes: routes.length, jobs, largest: [...routes].sort((a, b) => b.uncompressedBytes - a.uncompressedBytes).slice(0, 5),
+  tracedRoutes: routes.length, jobs, worker, largest: [...routes].sort((a, b) => b.uncompressedBytes - a.uncompressedBytes).slice(0, 5),
   privateLeaks: routes.filter(route => route.privateFiles.length), problems,
   measurement: "deduplicated route NFT closure plusentrypoint; not a remote Vercel function artifact", automaticRelease: false };
 console.log(JSON.stringify(report, null, 2));

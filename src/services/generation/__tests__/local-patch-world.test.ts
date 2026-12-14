@@ -325,6 +325,33 @@ describe("a world of hides, one slice at a time", () => {
     expect(late.dispatched).toEqual([]);
   }, 120_000);
 
+  it("lets three paid worlds paint concurrently while a repeated turn buys nothing", async () => {
+    const gameIds: string[] = [];
+    for (let index = 0; index < 3; index++) gameIds.push((await seed({ gameId: `game-parallel-${index}` })).gameId);
+    const arrived = new Set<string>();
+    let release!: () => void;
+    const barrier = new Promise<void>(resolve => { release = resolve; });
+    const workers = gameIds.map(gameId => worker({ beforeAnswering: async () => { arrived.add(gameId); await barrier; } }));
+    const running = Promise.all(gameIds.map((gameId, index) => runLocalPatchWorldSlice(c, workers[index]!.deps, gameId)));
+    try {
+      // All providers have to be in flight before any of them can finish.
+      await vi.waitFor(() => expect(arrived.size).toBe(3), { timeout: 30_000 });
+      const duplicate = worker();
+      const result = await runLocalPatchWorldSlice(c, duplicate.deps, gameIds[0]!);
+      expect(result).toMatchObject({ claimed: false, pending: true });
+      expect(duplicate.dispatched).toEqual([]);
+    } finally {
+      release();
+      await running;
+    }
+    for (const [index, result] of (await running).entries()) {
+      expect(result.outcomes.map(outcome => outcome.state)).toEqual(["generated"]);
+      expect(workers[index]!.dispatched).toEqual(["sydney-1:standing:render:1", "judge"]);
+      expect(await done(gameIds[index]!)).toBe(1);
+      expect((await boardWizardBudgetOf(c).audit(boardWizardWorldId(gameIds[index]!))).pendingRequestKeys).toEqual([]);
+    }
+  }, 120_000);
+
   it("takes the work over from a worker that stopped answering", async () => {
     const { gameId } = await seed();
     await db.generationJob.update({ where: { id: `job_${gameId}` },

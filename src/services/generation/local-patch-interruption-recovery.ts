@@ -54,7 +54,10 @@ export async function localPatchBudgetReadyForPublication(budget: Pick<WorldBudg
  * attempt on ANY hide, while the ledger has room, each after its backoff;
  * a replacement still waiting reports its time through `onWait`. */
 export async function recoverLocalPatchImageInterruptions(c: Container, gameId: string,
-  fence?: (tx: Prisma.TransactionClient) => Promise<void>, options: { onWait?: (retryAt: number) => void } = {}): Promise<number> {
+  fence?: (tx: Prisma.TransactionClient) => Promise<void>, options: {
+    onWait?: (retryAt: number, hideId: string) => void;
+    onRecovered?: (hideId: string) => void;
+  } = {}): Promise<number> {
   const game = await c.db.game.findUnique({ where: { id: gameId }, include: { scenes: true, orders: true } });
   if (!game || game.styleVersion !== "local-patch-world-v1" || game.status !== "TARGETS_GENERATING" || game.deletedAt
     || game.configJson || !game.ownerId || game.scenes.length !== 9 || new Set(game.scenes.map(s => s.sceneVersion)).size !== 1 || game.scenes.some(s => !hasLocalPatchCapability(s.sceneVersion, "integratedQuality"))
@@ -124,7 +127,7 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
     if (kingdom && !prior) {
       // kingdom-image-interruption/v1: from the third interruption on, the replacement waits out its backoff.
       const retryAt = Date.parse(authorizedAt) + kingdomImageInterruptionBackoffMs(admitted + 1);
-      if (Date.now() < retryAt) { options.onWait?.(retryAt); continue; }
+      if (Date.now() < retryAt) { options.onWait?.(retryAt, hide.id); continue; }
     }
     const recovery: WorldAutomaticImageRecovery = { version: "world-automatic-image-recovery/v1", worldId, approvalId,
       requestKey, scope: "image", operationFingerprint: request.operationFingerprint, reserveMicroUsd: request.reserveMicroUsd,
@@ -136,7 +139,7 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
       if (error instanceof WorldBudgetError && ["invalid_snapshot", "world_held", "invalid_input"].includes(error.code)) continue;
       throw error;
     }
-    await c.db.$transaction(async tx => {
+    const replaced = await c.db.$transaction(async tx => {
       await fenceLocalPatchImages(tx, gameId); await fence?.(tx);
       const live = await tx.game.findUniqueOrThrow({ where: { id: gameId }, include: { orders: true } });
       if (live.status !== "TARGETS_GENERATING" || live.ownerId !== game.ownerId || live.configJson
@@ -146,14 +149,15 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
         data: { status: "FAILED", lastError: "image-interruption: no image returned; unknown charge remains fully reserved; use the next attempt",
           judgeJson: JSON.stringify({ ...priorReceipt, renderFault: "image-interruption: no image returned; the next image requires a new request key",
             imageInterruption: { ...proof, recoveryId: approvalId, reservedMicroUsd: request.reserveMicroUsd } }) } });
-      if (changed.count !== 1) return;
+      if (changed.count !== 1) return false;
       await tx.targetInstance.update({ where: { id: row.targetInstanceId }, data: { status: "FAILED" } });
       await tx.auditLog.upsert({ where: { id: approvalId }, update: {}, create: { id: approvalId, actorType: "SYSTEM",
         action: policyId, entityType: "Game", entityId: gameId, metaJson: JSON.stringify(proof) } });
       await tx.generationJob.updateMany({ where: { id: `job_${gameId}`, status: "FAILED", currentStep: "local-patch:needs-release" },
         data: { status: "QUEUED", currentStep: "local-patch", lastError: null } });
-      recovered++;
+      return true;
     });
+    if (replaced) { recovered++; options.onRecovered?.(hide.id); }
   }
   if (reconciled && !(await budget.audit(worldId)).held) {
     await c.db.$transaction(async tx => {

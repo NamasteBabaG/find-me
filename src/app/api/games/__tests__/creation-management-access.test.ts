@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const f = vi.hoisted(() => ({
   game: vi.fn(), user: vi.fn(), denied: vi.fn(), mail: vi.fn(), photo: vi.fn(), tick: vi.fn(),
-  notify: vi.fn(), health: vi.fn(), retention: vi.fn(), token: null as string | null, admin: false,
+  notify: vi.fn(), health: vi.fn(), retention: vi.fn(), scheduled: vi.fn(), heartbeat: vi.fn(),
+  token: null as string | null, admin: false,
 }));
 vi.mock("@/services/container", () => ({ getContainer: () => ({ db: { game: { findUnique: f.game } } }) }));
 vi.mock("@/lib/server/qa-access", () => ({ qaAccessDenied: f.denied }));
@@ -10,7 +11,8 @@ vi.mock("@/lib/server/session", () => ({ currentUser: f.user, draftTokenFromCook
 vi.mock("@/lib/env", () => ({ env: () => ({ CRON_SECRET: "synthetic-cron" }) }));
 vi.mock("@/services/create-flow.service", () => ({ replacePhotoForPaidGame: f.photo }));
 vi.mock("@/services/publish.service", () => ({ resendGameMail: f.mail }));
-vi.mock("@/services/generation/queue", () => ({ tickGeneration: f.tick }));
+vi.mock("@/services/generation/queue", () => ({ tickGeneration: f.tick, scheduledGenerationGames: f.scheduled }));
+vi.mock("@/services/jobs-heartbeat.service", () => ({ recordCronHeartbeat: f.heartbeat }));
 vi.mock("@/services/admin-alert.service", () => ({ retryFailedAdminAlerts: f.notify }));
 vi.mock("@/services/generation-health.service", () => ({ alertStalledGeneration: f.health }));
 vi.mock("@/services/retention.service", () => ({ runRetentionIfDue: f.retention }));
@@ -24,6 +26,7 @@ beforeEach(() => {
   f.denied.mockResolvedValue(null); f.user.mockResolvedValue(null);
   f.game.mockResolvedValue({ ownerId: "owner", draftToken: "synthetic-draft" });
   f.mail.mockResolvedValue({ ok: true }); f.tick.mockResolvedValue({ pending: false });
+  f.scheduled.mockResolvedValue([]);
   f.notify.mockResolvedValue(null); f.health.mockResolvedValue(null); f.retention.mockResolvedValue(null);
 });
 
@@ -70,5 +73,10 @@ describe.each(routes)("$name creation management authorization", route => {
 it("a verified cron remains independent of game cookies and account ownership", async () => {
   const response = await tick(new Request("https://example.invalid/api/jobs/tick", { method: "POST", headers: { authorization: "Bearer synthetic-cron" } }));
   expect(response.status).toBe(200); expect(f.game).not.toHaveBeenCalled(); expect(f.user).not.toHaveBeenCalled();
-  expect(f.tick).toHaveBeenCalledOnce(); expect(f.notify).toHaveBeenCalledOnce(); expect(f.health).toHaveBeenCalledOnce(); expect(f.retention).toHaveBeenCalledOnce();
+  expect(f.scheduled).toHaveBeenCalledOnce();
+  expect(f.heartbeat).toHaveBeenCalledOnce();
+  expect(f.tick).not.toHaveBeenCalled();
+  expect(f.notify).not.toHaveBeenCalled();
+  expect(f.health).not.toHaveBeenCalled();
+  expect(f.retention).not.toHaveBeenCalled();
 });

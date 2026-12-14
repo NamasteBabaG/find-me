@@ -2,18 +2,12 @@ import { canManageGameCreation } from "@/domain/game/access";
 import { NextResponse } from "next/server";
 import { qaAccessDenied } from "@/lib/server/qa-access";
 import { getContainer } from "@/services/container";
-import { nextIdentitySourceRevision } from "@/services/generation/identity-source-revision-queue";
-import { tickGeneration } from "@/services/generation/queue";
-import { runRetentionIfDue } from "@/services/retention.service";
-import { retryFailedAdminAlerts } from "@/services/admin-alert.service";
-import { resumeKingdomCeilingRefunds } from "@/services/generation/kingdom-ceiling-refund";
-import { alertStalledGeneration } from "@/services/generation-health.service";
-import { alertStuckPayPlusCharges } from "@/services/payment-stuck-charge.service";
-import { sweepQualityBatches } from "@/services/generation/quality-batch";
+import { scheduledGenerationGames, tickGeneration } from "@/services/generation/queue";
+import { dispatchGenerationWorkers, jobCronAuthorized } from "@/services/generation/worker-dispatch";
+import { runWithWorldProviderScope } from "@/infra/generation/world-provider-scope";
 import { recordCronHeartbeat } from "@/services/jobs-heartbeat.service";
 import { env } from "@/lib/env";
 import { currentUser, draftTokenFromCookie, isAdminEmail } from "@/lib/server/session";
-import { safeEqual } from "@/lib/ids";
 import { REVIEW_EXISTING_WORK_MODE } from '@/domain/generation/work-mode';
 import { JOURNEY_WALL_COAT_SELECTOR } from '@/domain/generation/journey-wall-coat';
 import { JOURNEY_PARIS_CHAIR_SELECTOR } from '@/domain/generation/journey-paris-chair';
@@ -43,17 +37,10 @@ const SLICE_MS = 30_000;
 /** The request's hard limit for generation work: the host's 300s less room for I/O and the answer. */
 const HARD_MS = 270_000;
 const SUNBURST_PUBLICATION_MS = 540_000;
-/** A cron request serves at most this many worlds, and starts another only with this much of its budget left. */
-const CRON_MAX_TURNS = 4;
-const CRON_NEXT_TURN_MIN_MS = 150_000;
-
 /**
- * Move generation forward.
- *
- * Two callers, on purpose: the cron (so a game finishes even if the parent
- * closes the tab) and the /creating page (so it finishes *quickly* while they
- * are watching). Both are safe to run at once — every step is idempotent and a
- * finished hiding spot is skipped.
+ * The scheduler dispatches one invocation per eligible world. An authorized
+ * named turn (while a parent watches or for an explicit QA action) keeps its
+ * existing endpoint and uses the same per-world engine lease as a worker.
  */
 export async function POST(req: Request) {
   const startedAt = Date.now();
@@ -82,9 +69,14 @@ export async function POST(req: Request) {
     if (!(await isAllowed(req, gameId))) return NextResponse.json({ error: "forbidden" }, { status: 403 });
     if (requestedMode !== null && (requestedMode !== 'review-existing' || !gameId || env().APP_ENV !== 'qa' || c.storage.id !== 'db'))
       return NextResponse.json({ error: 'unsupported-work-mode' }, { status: 400 });
-    // Only the scheduled tick comes without a game (isAllowed: the cron's own credential). Its run is what lets a
-    // screen tell a parent the window may close (jobs-heartbeat.service).
-    if (!gameId) await recordCronHeartbeat(c.db);
+    if (!gameId) {
+      if (query.size) return NextResponse.json({ error: "unsupported-cron-query" }, { status: 400 });
+      enter("dispatch");
+      const games = await scheduledGenerationGames(c);
+      const dispatch = await dispatchGenerationWorkers(c, req, games);
+      if (dispatch.accepted > 0 || dispatch.eligible === 0) await recordCronHeartbeat(c.db);
+      return NextResponse.json(dispatch, { status: dispatch.failed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
+    }
     if (publication !== null) {
       if (publication !== 'sunburst-tail-v1' || requestedMode !== 'review-existing' || !gameId || restore !== null
         || query.getAll('publication').length !== 1)
@@ -96,8 +88,8 @@ export async function POST(req: Request) {
       watchdog = deadlineWatchdog(deadline);
       watchdog.unref?.();
       enter('sunburst-publication');
-      const result = await tickGeneration(c, gameId, SLICE_MS, Math.max(0, deadline - Date.now()),
-        { workMode: REVIEW_EXISTING_WORK_MODE, publicationOwnerId: owner.id });
+      const result = await runWithWorldProviderScope(gameId, () => tickGeneration(c, gameId, SLICE_MS, Math.max(0, deadline - Date.now()),
+        { workMode: REVIEW_EXISTING_WORK_MODE, publicationOwnerId: owner.id }));
       return NextResponse.json({ ...result, retention: null }, { headers: { 'Cache-Control': 'no-store' } });
     }
     if (restore !== null) {
@@ -169,62 +161,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ restored, providerCalls: 0, approvalTransferred: false }, { headers: { 'Cache-Control': 'no-store' } });
     }
     const workMode = requestedMode === 'review-existing' ? REVIEW_EXISTING_WORK_MODE : undefined;
-    // A source repair needs one full provider window. Optional chores must not starve it every minute.
-    const referenceRepair = !gameId ? await nextIdentitySourceRevision(c, null) : null;
-    if (referenceRepair && hardDeadlineAt - Date.now() >= 230_000) {
-      enter("reference-repair");
-      const result = await tickGeneration(c, referenceRepair, SLICE_MS, hardDeadlineAt - Date.now());
-      return NextResponse.json({ ...result, retention: null }, { headers: { "Cache-Control": "no-store" } });
-    }
-    // Give persisted notification intent a bounded turn before new painting.
-    enter("notification-retry");
-    if (!gameId) await retryFailedAdminAlerts(c, { deadlineAt: Math.min(hardDeadlineAt, Date.now() + 20_000) });
-    // kingdom-ceiling-refund/v1: owed refunds and their parent notices finish even after a crash or a transient failure.
-    if (!gameId) await resumeKingdomCeilingRefunds(c, { deadlineAt: Math.min(hardDeadlineAt, Date.now() + 20_000) }).catch(() => {
-      console.error("[jobs/tick]", { requestId, event: "ceiling-refund-sweep-failed" });
-    });
-    if (!gameId) {
-      enter("generation-health");
-      await alertStalledGeneration(c, { deadlineAt: Math.min(hardDeadlineAt, Date.now() + 15_000) });
-      // payment-stuck/v1: a PayPlus order still unpaid here, for which PayPlus shows a charge, is told to the team.
-      enter("payment-stuck-scan");
-      await alertStuckPayPlusCharges(c, { deadlineAt: Math.min(hardDeadlineAt, Date.now() + 25_000) }).catch(() => {
-        console.error("[jobs/tick]", { requestId, event: "payment-stuck-scan-failed" });
-      });
-      // Batch questions of games no longer generating: cancelled, settled, deleted at the provider.
-      // Its window opens once its records are read, and closes in time for the generation slice.
-      enter("quality-batch-sweep");
-      await sweepQualityBatches(c, { deadlineAt: hardDeadlineAt - SLICE_MS }).catch(() => {
-        console.error("[jobs/tick]", { requestId, event: "quality-batch-sweep-failed" });
-      });
-    }
     if (hardDeadlineAt - Date.now() < SLICE_MS) {
       log("deferred");
       return NextResponse.json({ pending: true, deferred: true }, { status: 202, headers: { "Cache-Control": "no-store", "Retry-After": "30" } });
     }
     enter("generation");
     const remainingMs = Math.max(0, hardDeadlineAt - Date.now());
-    const result = workMode === undefined ? await tickGeneration(c, gameId, SLICE_MS, remainingMs)
-      : await tickGeneration(c, gameId, SLICE_MS, remainingMs, { workMode });
-    // generation-fair-turns/v1 (review P0-3): one cron request keeps serving other worlds while a full turn still fits.
-    // A world that only waits returns in seconds, so it no longer spends the whole minute's turn. Each slice still keeps
-    // its own claim, spend gates and hard deadline; the served worlds are not offered again in this request.
-    if (!gameId && workMode === undefined && result?.gameId) {
-      const served = [result.gameId];
-      for (let turn = 1; turn < CRON_MAX_TURNS && hardDeadlineAt - Date.now() >= CRON_NEXT_TURN_MIN_MS; turn++) {
-        enter("generation-turn-" + turn);
-        const next = await tickGeneration(c, null, SLICE_MS, Math.max(0, hardDeadlineAt - Date.now()), { exclude: [...served] });
-        if (!next?.gameId || served.includes(next.gameId)) break;
-        served.push(next.gameId);
-      }
-    }
-    // Retention rides only the cron, with room for its database operations.
-    enter("retention");
-    const retention = gameId || hardDeadlineAt - Date.now() < 30_000 ? null : await runRetentionIfDue(c).catch(() => {
-      console.error("[jobs/tick]", { requestId, event: "retention-failed" });
-      return null;
-    });
-    return NextResponse.json({ ...result, retention }, { headers: { "Cache-Control": "no-store" } });
+    const result = await runWithWorldProviderScope(gameId, () => workMode === undefined
+      ? tickGeneration(c, gameId, SLICE_MS, remainingMs)
+      : tickGeneration(c, gameId, SLICE_MS, remainingMs, { workMode }));
+    return NextResponse.json({ ...result, retention: null }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("[jobs/tick]", { requestId, event: "failed", phase, elapsedMs: Date.now() - startedAt });
     throw error;
@@ -240,9 +186,7 @@ export async function GET(req: Request) {
 }
 
 async function isAllowed(req: Request, gameId: string | null): Promise<boolean> {
-  const secret = env().CRON_SECRET;
-  const header = req.headers.get("authorization");
-  if (secret && header && safeEqual(`Bearer ${secret}`, header)) return true;
+  if (jobCronAuthorized(req)) return true;
   if (!gameId) return false;
   // Otherwise this only advances a game the caller can already see. A database
   // that is missing or broken means "no", not a 500 on a public endpoint.
