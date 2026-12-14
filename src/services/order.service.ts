@@ -52,6 +52,15 @@ export async function startCheckout(c: Container, input: { gameId: string; email
     if (!selected.ok) return selected;
     game = await loadDraft(c, input.gameId);
     if (!game?.childProfile) return flowError("DRAFT_NOT_FOUND", "הטיוטה לא נמצאה.");
+  } else if (game.status === "PHOTO_APPROVED" && game.packageTier && isPackageTier(game.packageTier) && game.scenes.length === boardsFor(game.packageTier)) {
+    // A new photo after the world was chosen returns the draft to PHOTO_APPROVED and keeps the world. With one
+    // world on sale the scenes step skips straight back here, so checkout settles the kept choice itself
+    // (selectPackage re-checks it) instead of answering "finish the previous steps" in a loop
+    // (two stuck Detectives drafts, a parent on a Galaxy S26, 2026-12-14).
+    const selected = await selectPackage(c, game.id, game.packageTier);
+    if (!selected.ok) return selected;
+    game = await loadDraft(c, input.gameId);
+    if (!game?.childProfile) return flowError("DRAFT_NOT_FOUND", "הטיוטה לא נמצאה.");
   }
   const status = statusOf(game);
   if (status !== "PACKAGE_SELECTED" && status !== "CHECKOUT_PENDING" && status !== "PAYMENT_FAILED") return flowError("PREVIOUS_STEPS", "צריך לסיים את השלבים הקודמים.");
