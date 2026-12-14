@@ -36,6 +36,9 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
   const failed = state && !state.ok ? state : null;
   const termsError = failed?.code === "TERMS_REQUIRED" ? errorText(t, failed) : null;
   const emailError = failed && !termsError ? errorText(t, failed) : null;
+  // A plainly mistyped provider ("gmail.comb") is stopped before payment with the address we think was meant.
+  // Shown only while the field still holds the address that was refused; one tap puts the suggestion in.
+  const suggestion = failed?.code === "EMAIL_TYPO" && typeof failed.params?.suggestion === "string" && failed.params.suggestion !== email ? failed.params.suggestion : null;
   return (
     <form onSubmit={submit} noValidate className="fm-card summary__card summary__pay-card">
       {draftGameId ? <input type="hidden" name="draftGameId" value={draftGameId} /> : null}
@@ -49,6 +52,11 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
           aria-describedby={emailError ? "email-hint email-error" : "email-hint"} aria-invalid={emailError ? true : undefined} />
         <p id="email-hint" className="fm-hint">{ck.emailHint}</p>
         {emailError ? <p id="email-error" className="fm-error" role="alert">{emailError}</p> : null}
+        {suggestion && !lockedEmail ? (
+          <Button type="button" variant="secondary" onClick={() => setEmail(suggestion)}>
+            <bdi dir="ltr">{tf(ck.useSuggestion, { suggestion })}</bdi>
+          </Button>
+        ) : null}
       </div>
       <input type="hidden" name="legalVersion" value={LEGAL_VERSION} />
       {/* The same tick as the photo consent: the product's sun box, not the browser's blue square. */}

@@ -21,6 +21,7 @@ export type FlowErrorCode =
   | "PURCHASING_CLOSED"
   | "PREVIOUS_STEPS"
   | "INVALID_EMAIL"
+  | "EMAIL_TYPO"
   | "SCENES_INCOMPLETE"
   | "CHECKOUT_IN_PROGRESS"
   | "TOO_LARGE"

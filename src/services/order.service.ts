@@ -3,6 +3,7 @@ import { newId } from "@/lib/ids";
 import { LEGAL_VERSION } from "@/domain/legal";
 import { Prisma, type Order } from "@prisma/client";
 import { boardsFor, PACKAGES, isPackageTier, isCurrency, priceFor } from "@/domain/package";
+import { emailTypoSuggestion } from "@/domain/email-typo";
 import { currentPrices } from "@/lib/pricing";
 import { type Currency, pick, type Locale } from "@/i18n/config";
 import { flowError, type FlowError } from "@/i18n/errors";
@@ -40,6 +41,9 @@ export async function startCheckout(c: Container, input: { gameId: string; email
   // Open to named buyers only: the email that pays and receives the game must be one of them, whoever is signed in.
   if (!purchaseAllowedFor(input.email)) return purchasingClosed();
   if (input.legalVersion !== undefined && input.legalVersion !== LEGAL_VERSION) return flowError("TERMS_REQUIRED", "יש לאשר את הנוסח העדכני לפני התשלום.");
+  // A plainly mistyped provider ("gmail.comb") stops here, before any order: the game's mail could never arrive.
+  const suggestion = emailTypoSuggestion(input.email.trim());
+  if (suggestion) return flowError("EMAIL_TYPO", "נראה שנפלה טעות בכתובת המייל.", { suggestion });
   // Server callers must resolve geography explicitly. Never infer money from
   // the child's game language, and fail before side effects on invalid input.
   if (!isCurrency(input.currency)) throw new Error("Checkout requires a server-resolved currency");
