@@ -401,9 +401,8 @@ export const en = {
     },
     creating: {
       title: "Preparing {name}'s adventure",
-      timeTitle: "Ready in about one to two hours",
-      lead: "You can close this page, and even your phone. Preparation keeps going on our side.",
-      timeMail: "When the game is ready, we'll email you a link. You can also check on it in the family area.",
+      timeTitle: "Ready in one to two hours",
+      lead: "You can close this page. We'll email you when it's ready.",
       // Pilot QA (2026-11-23): where nothing advances a world but this page, the page says so.
       leadKeepOpen: "Keep this page open: preparation moves forward while it's open. If it closes, open it again from the family area and it picks up where it stopped.",
       drawing: "Drawing {name}…",

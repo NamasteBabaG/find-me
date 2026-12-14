@@ -332,14 +332,7 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
         <section className="cp-time" aria-labelledby="cp-time-title">
           <span className="cp-time__icon" aria-hidden><Icon name="hourglass" /></span>
           <h2 id="cp-time-title" className="cp-time__title">{cr.timeTitle}</h2>
-          {s.backgroundWork ? (
-            <>
-              <p className="cp-time__row"><Icon name="home" />{cr.lead}</p>
-              <p className="cp-time__row"><Icon name="letter" />{cr.timeMail}</p>
-            </>
-          ) : (
-            <p className="cp-time__row"><Icon name="home" />{cr.leadKeepOpen}</p>
-          )}
+          <p className="cp-time__row">{s.backgroundWork ? cr.lead : cr.leadKeepOpen}</p>
         </section>
       )}
       {reconnecting}
