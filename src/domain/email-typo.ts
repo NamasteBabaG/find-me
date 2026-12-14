@@ -5,6 +5,10 @@
  * arrive. This only answers for domains that cannot be what the parent meant: a big mail provider with a
  * slip in its name or ending, or an ending that does not exist ("con", "comb"). Any other domain, a
  * company's own included, is left alone. Pure: no I/O.
+ *
+ * The parent cannot pay past an offer, and taking a wrong one sends the game to a stranger's mailbox
+ * (yahoo.co.jp was offered yahoo.com, 2026-12-14). So a slipped name is only ever corrected to a domain
+ * in KNOWN, and a provider's exact name with a real country ending is the parent's own.
  */
 
 /** Real, common mail domains. Anything here is accepted as typed. */
@@ -12,13 +16,14 @@ const KNOWN = new Set([
   "gmail.com", "googlemail.com", "hotmail.com", "hotmail.co.il", "hotmail.co.uk", "hotmail.fr", "outlook.com", "outlook.co.il",
   "live.com", "live.co.uk", "msn.com", "yahoo.com", "yahoo.co.uk", "ymail.com", "rocketmail.com", "icloud.com", "me.com", "mac.com",
   "walla.co.il", "walla.com", "aol.com", "protonmail.com", "proton.me", "email.com", "mail.com", "gmx.com", "gmx.net",
-  "bezeqint.net", "netvision.net.il", "012.net.il", "zahav.net.il",
+  "bezeqint.net", "netvision.net.il", "012.net.il", "zahav.net.il", "cloud.com",
 ]);
 
 /** Providers whose name is long enough that one slip still points at them unambiguously. */
-const PROVIDERS: Record<string, string> = {
-  gmail: "gmail.com", hotmail: "hotmail.com", outlook: "outlook.com", yahoo: "yahoo.com", icloud: "icloud.com",
-};
+const PROVIDERS = ["gmail", "hotmail", "outlook", "yahoo", "icloud"] as const;
+
+/** Providers with a single mail domain: their exact name with any other ending cannot be real. */
+const SINGLE_DOMAIN: Record<string, string> = { gmail: "gmail.com", icloud: "icloud.com" };
 
 /** Endings that are not real top-level domains but are one key away from one. */
 const ENDINGS: Record<string, string> = {
@@ -55,15 +60,21 @@ export function emailTypoSuggestion(email: string): string | null {
   const label = dot === -1 ? domain : domain.slice(0, dot);
   const ending = dot === -1 ? "" : domain.slice(dot + 1);
 
-  // A provider's name, exact or one slip away, with any ending that is not its own.
-  for (const [name, home] of Object.entries(PROVIDERS)) {
-    if (label === name || (label.length >= 4 && distance(label, name) === 1)) return `${local}@${home}`;
+  const fixed = ENDINGS[ending];
+
+  for (const name of PROVIDERS) {
+    // A single-domain provider's exact name with an ending that is not its own ("gmail.co.il").
+    // hotmail.de and yahoo.co.jp are real, so a many-country provider's exact name falls through.
+    const home = SINGLE_DOMAIN[name];
+    if (label === name && home) return `${local}@${home}`;
+    // A slip in the name, corrected only to a real domain with the parent's own ending
+    // ("hotmial.co.il", "gmial.con"). mail.ru and email.cz are one slip from gmail and stay theirs.
+    if (label !== name && label.length >= 4 && distance(label, name) === 1) {
+      const meant = `${name}.${fixed ?? ending}`;
+      if (KNOWN.has(meant)) return `${local}@${meant}`;
+    }
   }
   // An ending that does not exist, on any domain.
-  const fixed = ENDINGS[ending];
-  if (fixed) {
-    const suggestion = `${label}.${fixed}`;
-    return `${local}@${suggestion}`;
-  }
+  if (fixed) return `${local}@${label}.${fixed}`;
   return null;
 }
