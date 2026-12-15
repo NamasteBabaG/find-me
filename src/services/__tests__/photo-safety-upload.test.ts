@@ -148,7 +148,7 @@ describe("photo upload safety", () => {
 });
 
 describe("the region the game will draw", () => {
-  // A tall phone photo with a grown-up beside the child (game_x1b3g6estu9k3gt11nzz, 14.12).
+  // A tall phone photo with a grown-up beside the child.
   const circle = { x: 0.1, y: 0.2, w: 0.5, h: 0.4 };
 
   it("judges the circle the parent confirmed, with the age the game will draw", async () => {
