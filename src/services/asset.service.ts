@@ -133,7 +133,9 @@ export function withFreshAssetUrls<T>(c: Pick<Container, "secret">, config: T, t
   return JSON.parse(json) as T;
 }
 
-export type AssetViewer = { userId: string | null; isAdmin: boolean; signature: string | null; expires: string | null };
+type DiagnosticViewer = { userId: string | null; isAdmin: boolean };
+export type AssetViewer = { signature: string | null; expires: string | null }
+  & (DiagnosticViewer | { diagnosticViewer: () => Promise<DiagnosticViewer> });
 
 export function publishedSpriteIn(config: GameConfig, assetId: string): boolean {
   return config.scenes.some(scene => scene.targets.some(target =>
@@ -155,7 +157,11 @@ export async function readAsset(c: Container, assetId: string, viewer: AssetView
   const asset = await c.db.asset.findUnique({ where: { id: assetId } });
   if (!asset || asset.status === "DELETED" || asset.deletedAt) return { error: 404 };
   const signed = asset.visibility === "GAME" && verifyAssetSignature(c, assetId, viewer.signature, viewer.expires);
-  const diagnostic = viewer.isAdmin || (asset.ownerId !== null && asset.ownerId === viewer.userId);
+  const canDiagnose = async () => {
+    const session = "diagnosticViewer" in viewer ? await viewer.diagnosticViewer() : viewer;
+    return session.isAdmin || (asset.ownerId !== null && asset.ownerId === session.userId);
+  };
+  const diagnostic = !signed && await canDiagnose();
   if (!signed && !diagnostic) return { error: 403 };
   const gameId = asset.providerRequestId;
   let cacheable = signed;
@@ -178,7 +184,7 @@ export async function readAsset(c: Container, assetId: string, viewer: AssetView
         }
       }
       if (!published && !priorImageSha256) {
-        if (!diagnostic) return { error: 404 };
+        if (!(signed ? await canDiagnose() : diagnostic)) return { error: 404 };
         const { isOneHideOwnerCandidateAsset } = await import("./generation/one-hide-owner-recovery");
         if (await isOneHideOwnerCandidateAsset(c, gameId, asset.id)) return { error: 404 };
         cacheable = false;

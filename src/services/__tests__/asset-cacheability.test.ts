@@ -21,17 +21,21 @@ vi.mock("@/lib/server/session", () => ({ currentUser: routeSession.user, isAdmin
 const SECRET = "test-only-session-secret-not-a-real-one";
 const bytes = Buffer.from("pretend-png");
 
-type AssetDbFixture = { job?: Record<string, unknown>; rows?: Record<string, unknown>[]; audits?: Map<string, unknown> };
+type AssetDbFixture = {
+  job?: Record<string, unknown>; rows?: Record<string, unknown>[]; audits?: Map<string, unknown>;
+  read?: <T>(result: T) => Promise<T>;
+};
 
 function container(asset: Record<string, unknown>, game: Record<string, unknown> | null = null, fixture: AssetDbFixture = {}): Container {
+  const read = fixture.read ?? (async <T>(result: T) => result);
   return {
     secret: SECRET,
     appUrl: "https://example.test",
-    db: { asset: { findUnique: async () => asset }, game: { findUnique: async () => game },
-      generationJob: { findUnique: async () => fixture.job ?? null },
-      targetVariantAsset: { findMany: async ({ where }: { where: { status?: string } }) =>
-        (fixture.rows ?? []).filter(row => !where.status || row.status === where.status) },
-      auditLog: { findUnique: async ({ where }: { where: { id: string } }) => fixture.audits?.get(where.id) ?? null } },
+    db: { asset: { findUnique: () => read(asset) }, game: { findUnique: () => read(game) },
+      generationJob: { findUnique: () => read(fixture.job ?? null) },
+      targetVariantAsset: { findMany: ({ where }: { where: { status?: string } }) =>
+        read((fixture.rows ?? []).filter(row => !where.status || row.status === where.status)) },
+      auditLog: { findUnique: ({ where }: { where: { id: string } }) => read(fixture.audits?.get(where.id) ?? null) } },
     storage: { get: async () => bytes },
   } as unknown as Container;
 }
@@ -101,6 +105,75 @@ function signatureFor(assetId: string) {
 }
 
 describe("whether an asset's bytes may be cached", () => {
+  it("serves a signed published drawing without reading a logged-in player's session", async () => {
+    const { game, asset } = crownFixture(), c = container(asset, game);
+    routeSession.container.mockReturnValue(c);
+    routeSession.user.mockClear().mockResolvedValue({ id: "u1", email: "synthetic-customer@example.test" });
+    const response = await GET(new Request(new URL(signedAssetUrl(c, asset.id), c.appUrl)), {
+      params: Promise.resolve({ assetId: asset.id }),
+    });
+    expect(response.status).toBe(200);
+    expect(routeSession.user).not.toHaveBeenCalled();
+  });
+
+  it("queues a 27-image Postgres-backed burst instead of opening concurrent asset reads", async () => {
+    const { game, asset } = crownFixture();
+    let active = 0, peak = 0;
+    const base = container(asset, game, { async read(result) {
+      peak = Math.max(peak, ++active);
+      try {
+        await Promise.resolve();
+        return result;
+      } finally { active--; }
+    } });
+    const c: Container = { ...base, databaseUrl: "postgresql://fixture.invalid/postgres?schema=app" };
+    const find = vi.spyOn(c.db.asset, "findUnique");
+    routeSession.container.mockReturnValue(c);
+    routeSession.user.mockResolvedValue(null);
+    const url = new URL(signedAssetUrl(c, asset.id), c.appUrl);
+    const responses = await Promise.all(Array.from({ length: 27 }, () =>
+      GET(new Request(url), { params: Promise.resolve({ assetId: asset.id }) })));
+    expect(responses.map(response => response.status)).toEqual(Array(27).fill(200));
+    expect(find).toHaveBeenCalledTimes(27);
+    expect(peak).toBe(1);
+  });
+
+  it("does not fan out DB reads inside a protected diagnostic request", async () => {
+    const { game, ...fixture } = r4Hold();
+    const asset = { ...gameAsset, type: "TARGET_SPRITE", provider: "local-patch", providerRequestId: game.id };
+    let active = 0, peak = 0;
+    const base = container(asset, game, { ...fixture, async read(result) {
+      peak = Math.max(peak, ++active);
+      try {
+        await Promise.resolve();
+        return result;
+      } finally { active--; }
+    } });
+    const c: Container = { ...base, databaseUrl: "postgresql://fixture.invalid/postgres?schema=app" };
+    vi.spyOn(c.storage, "get");
+    routeSession.container.mockReturnValue(c);
+    routeSession.user.mockResolvedValue({ id: "qa-admin", email: "synthetic-admin@example.test" });
+    const response = await GET(new Request(`${c.appUrl}/api/assets/${asset.id}`), {
+      params: Promise.resolve({ assetId: asset.id }),
+    });
+    expect(response.status).toBe(404);
+    expect(c.storage.get).not.toHaveBeenCalled();
+    expect(peak).toBe(1);
+  });
+
+  it("keeps the browser cache private and caps it at the remaining signature lifetime", async () => {
+    const c = container(gameAsset);
+    routeSession.container.mockReturnValue(c);
+    routeSession.user.mockResolvedValue(null);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    try {
+      const url = new URL(signedAssetUrl(c, gameAsset.id, 25), c.appUrl);
+      const response = await GET(new Request(url), { params: Promise.resolve({ assetId: gameAsset.id }) });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Cache-Control")).toBe("private, max-age=25, immutable");
+    } finally { clock.mockRestore(); }
+  });
+
   it.each(["TARGET_SPRITE", "REJECTED_PATCH"])("keeps an R4-bound unpublished %s off the general route", async type => {
     const { game, ...fixture } = r4Hold();
     const c = container({ ...gameAsset, type, provider: "local-patch", providerRequestId: game.id }, game, fixture);

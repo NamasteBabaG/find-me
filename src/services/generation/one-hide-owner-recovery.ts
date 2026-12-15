@@ -100,10 +100,10 @@ export function oneHideCandidateIds(row: { assetId: string | null; rejectedAsset
 /** Protected before submission by the eligible failed inventory, and afterward
  * by its exact owner-plan decisions even if the row's status has advanced. */
 export async function isOneHideOwnerCandidateAsset(c: Container, gameId: string, assetId: string) {
-  const [batch, legacySaved, legacyRepair, job] = await Promise.all([
-    readOwnerHideSet(c.db, gameId), readOneHideRecord(c.db, gameId, "saved"), readOneHideRecord(c.db, gameId, "repair"),
-    c.db.generationJob.findUnique({ where: { id: `job_${gameId}` }, select: { status: true, currentStep: true } }),
-  ]);
+  // Keep diagnostic asset reads within the same connection allowance as player assets.
+  const batch = await readOwnerHideSet(c.db, gameId);
+  const legacySaved = await readOneHideRecord(c.db, gameId, "saved");
+  const legacyRepair = await readOneHideRecord(c.db, gameId, "repair");
   const plans = [...(batch ?? []), ...[legacySaved, legacyRepair].filter(plan => plan !== null)];
   if (plans.some(plan => plan.version === OWNER_HIDE_SET && plan.candidateAssetIds?.includes(assetId)
     || plan.choice.mode === "saved" && plan.choice.assetId === assetId)) return true;
@@ -114,6 +114,7 @@ export async function isOneHideOwnerCandidateAsset(c: Container, gameId: string,
     }, select: { assetId: true, rejectedAssetIdsJson: true } });
     if (plannedRows.some(row => oneHideCandidateIds(row).includes(assetId))) return true;
   }
+  const job = await c.db.generationJob.findUnique({ where: { id: `job_${gameId}` }, select: { status: true, currentStep: true } });
   if (job?.status !== "FAILED" || !isOneHideWaitStep(job.currentStep)) return false;
   if (await hasQaRecoveryPrecedence(c, gameId)) return false;
   // A written owner hold already records the classification. Its failed
@@ -126,15 +127,14 @@ export async function isOneHideOwnerCandidateAsset(c: Container, gameId: string,
   }
   // Older production holds lack the QA marker. Bind by their exact failed
   // inventory; losing payment or identity authority cannot expose its bytes.
-  const [game, rows] = await Promise.all([
-    c.db.game.findUnique({ where: { id: gameId }, select: { styleVersion: true, packageTier: true,
-      scenes: { select: { id: true, sceneSlug: true, sceneVersion: true } } } }),
-    c.db.targetVariantAsset.findMany({ where: { variant: "A", targetInstance: { gameScene: { gameId } } }, select: {
-      status: true, assetId: true, rejectedAssetIdsJson: true, judgeJson: true, provider: true, attempts: true,
-      targetInstance: { select: { gameSceneId: true } },
-    } }),
-  ]);
-  if (game?.styleVersion !== "local-patch-world-v1" || game.packageTier !== "ONE_WORLD" || !completeDetectiveInventory(game.scenes, rows)) return false;
+  const game = await c.db.game.findUnique({ where: { id: gameId }, select: { styleVersion: true, packageTier: true,
+    scenes: { select: { id: true, sceneSlug: true, sceneVersion: true } } } });
+  if (game?.styleVersion !== "local-patch-world-v1" || game.packageTier !== "ONE_WORLD") return false;
+  const rows = await c.db.targetVariantAsset.findMany({ where: { variant: "A", targetInstance: { gameScene: { gameId } } }, select: {
+    status: true, assetId: true, rejectedAssetIdsJson: true, judgeJson: true, provider: true, attempts: true,
+    targetInstance: { select: { gameSceneId: true } },
+  } });
+  if (!completeDetectiveInventory(game.scenes, rows)) return false;
   return ownerFailedHides(rows)?.some(row => oneHideCandidateIds(row).includes(assetId)) ?? false;
 }
 
