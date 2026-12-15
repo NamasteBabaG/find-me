@@ -71,6 +71,7 @@ const EnvSchema = z.object({
    * version's own quality (MEDIUM for v12). low-v1 is qualified only on QA with
    * v19 and dual-high-v3, and a draft is refused rather than painted otherwise. */
   LOCAL_PATCH_PAINTER: z.enum(["by-version", "low-v1", "sunburst-v1"]).prefault("by-version"),
+  LOCAL_PATCH_PARALLEL_PAINTS: z.coerce.number().int().min(1).max(27).prefault(1),
   /** How NEW local-patch drafts have their Opus quality questions delivered, pinned
    * per game: synchronously, or by Anthropic's Message Batches at half price with a
    * six-hour deadline. Qualified only on QA with dual-high-v3; never retroactive. */

@@ -195,6 +195,39 @@ export class PrismaWorldBudgetStore extends WorldBudgetStorageAccess {
     };
   }
 
+  /** Only append an image reservation under the caller's transaction. The
+   * caller must await its outer commit before using the dispatch permission. */
+  static forImageReservationTransaction(tx: Prisma.TransactionClient, terms: {
+    worldId: string; requestKey: string; operationFingerprint: string; reserveMicroUsd: number;
+  }): AtomicWorldBudgetStore {
+    const access = new WorldBudgetStorageAccess(tx);
+    const requireWorld = (id: string) => {
+      if (id !== terms.worldId) fail("invalid_ledger", "Wrong reservation world");
+    };
+    const append = (id: string, previous: WorldBudgetSnapshot, incoming: WorldBudgetSnapshot) => {
+      requireWorld(id);
+      const next = checkedSnapshot(id, incoming), request = next.requests.at(-1);
+      if (next.requests.length !== previous.requests.length + 1
+        || JSON.stringify(next.requests.slice(0, -1)) !== JSON.stringify(previous.requests)
+        || JSON.stringify(next.unknownContinuationApprovals ?? []) !== JSON.stringify(previous.unknownContinuationApprovals ?? [])
+        || !request || request.state !== "pending" || request.origin !== "reserved" || request.scope !== "image"
+        || request.requestKey !== terms.requestKey || request.operationFingerprint !== terms.operationFingerprint
+        || request.reserveMicroUsd !== terms.reserveMicroUsd || request.unknownReasons.length || request.conflicts.length)
+        fail("invalid_ledger", "Image reservation transaction may only append its exact pending request");
+      return next;
+    };
+    return {
+      read: async id => { requireWorld(id); return access.read(id); },
+      insertIfAbsent: (id, next) => access.insertIfAbsent(id, append(id, { worldId: id, requests: [] }, next)),
+      compareAndSwap: async (id, revision, next) => {
+        requireWorld(id);
+        const old = await access.read(id);
+        if (!old || old.revision !== revision) return false;
+        return access.compareAndSwap(id, revision, append(id, old.snapshot, next));
+      },
+    };
+  }
+
   /** Narrow admin recovery capability: ONLY append continuation approvals to an
    * existing ledger, atomically with Game/Job resume. Cannot create, reserve,
    * settle or change any request. Caller must await the OUTER commit before

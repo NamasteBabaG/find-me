@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { BudgetedOpenAiFixedSourceProvider, prepareFixedSource, type FixedSourcePolicy } from "../openai-fixed-source";
 import { WorldBudget, type WorldBudgetSnapshot } from "../../../services/generation/world-budget";
 import { CasWorldBudgetRepository, type AtomicWorldBudgetStore, type VersionedWorldBudgetSnapshot } from "../../db/world-budget-repository";
-import { fixedSourceFailureReceiptSchema, type FixedSourceFailureReceipt, type FixedSourceFailureSink } from "../fixed-source-diagnostics";
+import { fixedSourceFailureReceiptSchema, fixedSourceRateLimitBackoffMs, type FixedSourceFailureReceipt, type FixedSourceFailureSink } from "../fixed-source-diagnostics";
 
 /** Test-only atomic backing; never used as production durability. */
 class Store implements AtomicWorldBudgetStore {
@@ -48,6 +48,33 @@ async function fixture(custom: () => Promise<Response> = async () => reply(), se
 }
 
 describe("budgeted fixed LOW image transport (no live API)", () => {
+  it.each([
+    [429, "rate_limit_exceeded", "rate_limit_error", "42", 42_000, 42_000],
+    [429, "rate_limit_exceeded", "rate_limit_error", "Wed, 16 Dec 2026 12:01:30 GMT", 90_000, 90_000],
+    [429, "rate_limit_exceeded", "rate_limit_error", "4", 4_000, 30_000],
+    [429, "rate_limit_exceeded", "rate_limit_error", "opaque-private-value", undefined, 30_000],
+    [429, "unrecognized", "unrecognized", undefined, undefined, null],
+    [429, "unrecognized", "unrecognized", "42", 42_000, 42_000],
+    [429, "insufficient_quota", "insufficient_quota", "42", 42_000, null],
+    [429, "invalid_api_key", "rate_limit_error", "42", 42_000, null],
+    [503, "server_error", "server_error", "42", undefined, null],
+  ] as const)("captures only usable Retry-After timing for an image response (%s %s %s %s)", async (status, code, type, header, recorded, delay) => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 16, 12));
+    try {
+      const f = await fixture(async () => new Response(JSON.stringify({ error: { code, type } }), {
+        status, headers: header ? { "Retry-After": header } : undefined,
+      }));
+      await expect(f.provider.generate(f.input)).rejects.toMatchObject({ code: "cost_unknown", diagnostic: { billing: "unknown" } });
+      const receipt = f.diagnostics[0]!;
+      expect(receipt.retryAfterMs).toBe(recorded);
+      expect(fixedSourceRateLimitBackoffMs(receipt)).toBe(delay);
+      expect(fixedSourceFailureReceiptSchema.parse(receipt)).toEqual(receipt);
+      expect(JSON.stringify(receipt)).not.toContain("opaque-private-value");
+      expect((await f.budget.audit(f.input.worldId)).reservedMicroUsd).toBe(250_000);
+      expect(await f.provider.generate(f.input)).toMatchObject({ kind: "already-recorded" });
+      expect(f.fetchOnce).toHaveBeenCalledTimes(1);
+    } finally { now.mockRestore(); }
+  });
   it.each([
     [401, "invalid_api_key", "authentication_error"],
     [429, "insufficient_quota", "insufficient_quota"],

@@ -12,6 +12,7 @@ import type { Prisma } from "@prisma/client";
 import { interruptedLocalPatchImageRequest } from "../../domain/scene/local-patch-image-request";
 import { KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT, KINGDOM_IMAGE_INTERRUPTION_POLICY, kingdomImageInterruptionBackoffMs } from "../../domain/generation/kingdom-image-interruption";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
+import { hasParallelHides } from "./parallel-hide-release";
 
 export const IMAGE_INTERRUPTION_POLICY = "local-patch-image-interruption/v1" as const;
 const hash = (value: unknown) => sha256Bytes(Buffer.from(JSON.stringify(value)));
@@ -67,6 +68,7 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
   const worldId = boardWizardWorldId(gameId), budget = boardWizardBudgetOf(c), audit = await budget.audit(worldId);
   if (audit.overCapMicroUsd || audit.conflictRequestKeys.length || audit.overrunRequestKeys.length) return 0;
   const store = new LocalPatchRetainedPurchaseStore(c, gameId, budget);
+  const parallel = game.scenes[0]!.sceneVersion === 13 && await hasParallelHides(c.db, gameId);
   const kingdom = await kingdomV6RecoveryOf(c.db, gameId);
   const policyId = kingdom ? KINGDOM_IMAGE_INTERRUPTION_POLICY : IMAGE_INTERRUPTION_POLICY;
   // A v6 world records only Kingdom-policy image recoveries, so every one it holds counts toward the backoff.
@@ -97,6 +99,7 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
         }
         continue;
       }
+      if (parallel) continue;
       let envelope: { version?: string; bytesBase64?: unknown; failureReceipt?: unknown };
       try { envelope = JSON.parse(retained.bytes.toString()); } catch { continue; }
       if (envelope.version !== RETAINED_RENDER_VERSION || envelope.bytesBase64 !== null) continue;
@@ -110,6 +113,7 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
         || d.httpStatus !== null && [408, 429, 500, 502, 503, 504].includes(d.httpStatus))) continue;
       diagnostic = d;
     } else {
+      if (parallel) continue;
       // Legacy adapter discarded the typed transport receipt. Only its exact
       // missing-result marker qualifies, not arbitrary unknown billing evidence.
       const legacy = `${requestKey} failed after dispatch: LOCAL_PATCH_PAINTER: ${requestKey} was dispatched and no usable image came back (cost_unknown: Request billing is unknown; reservation retained and no retry dispatched)`;

@@ -123,7 +123,9 @@ export type LocalPatchRenderDeps = {
    */
   readonly render: (input: LocalPatchRenderInput) => Promise<LocalPatchPurchase>;
   /** Free preflight. Present only for providers that can bind all charges to one prepared edit. */
-  readonly prepareBoundedRender?: (input: Omit<LocalPatchRenderInput, "timeoutMs">) => Promise<PreparedBoundedRender | null>;
+  readonly prepareBoundedRender?: (input: Omit<LocalPatchRenderInput, "timeoutMs"> & {
+    readonly operationFingerprint: string;
+  }) => Promise<PreparedBoundedRender | null>;
   /** Overridable so a test can answer without a network. */
   readonly judge?: (request: LocalPatchJudgeRequest) => Promise<LocalPatchJudgeResult>;
 };
@@ -257,6 +259,7 @@ export type LocalPatchAttempt = {
    */
   readonly needsOperator: boolean;
   readonly waitingForPurchase?: boolean;
+  readonly failureReceipt?: FixedSourceFailureReceipt;
 };
 
 /** What to hold while a render or a judgement is in flight. */
@@ -740,6 +743,10 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
   }
   const prompt = promptWith(subject);
   const renderFingerprint = fingerprintFor(prompt, subject);
+  const readBoundedFailure = (value: unknown) => {
+    const receipt = fixedSourceFailureReceiptSchema.safeParse(value).data;
+    return receipt?.worldId === worldId && receipt.requestKey === renderKey && receipt.fingerprint === renderFingerprint ? receipt : undefined;
+  };
   const renderInput = { worldId, requestKey: renderKey, prompt, stylePng, identityPng: renderIdentityPng, maskPng,
     ...(placementGuidePng ? { placementGuidePng, placementGuideVersion:input.placementGuide?input.placementGuide.version:input.wholeSourceContext?WHOLE_SOURCE_CONTEXT_VERSION:bodyGeometry?SOURCE_BODY_REPAIR_VERSION:GUIDED_FRAME_RECOVERY_VERSION } : {}),
     ...(input.wholeSourceContext && painterNeighbors?.ok ? { wholeSourceContext: { plan: input.wholeSourceContext.plan, contract: painterNeighbors.contract, child: authoredMask } } : {}),
@@ -752,7 +759,7 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
     : subject?.quality === "high" ? LOCAL_PATCH_SUNBURST_IMAGE_POLICY.reserveMicroUsd : LOCAL_PATCH_RESERVE.renderMicroUsd;
   let boundedRender: PreparedBoundedRender | null | undefined;
   const prepareReservation = input.requireRenderChargeBound ? async () => {
-    boundedRender = await deps.prepareBoundedRender?.(renderInput);
+    boundedRender = await deps.prepareBoundedRender?.({ ...renderInput, operationFingerprint: renderFingerprint });
     return boundedRender ? boundedRenderCharge(boundedRender) : null;
   } : undefined;
 
@@ -773,13 +780,16 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
       if (input.requireRenderChargeBound && !boundedRender) throw Error("Owner image requires a prepared, bounded dispatch");
       const result = boundedRender ? await boundedRender.dispatch(timeoutMs)
         : await deps.render({ ...renderInput, ...(timeoutMs === null ? {} : { timeoutMs }) });
-      const kept = result.png ?? result.quarantined;
+      const failureReceipt = result.failureReceipt === undefined ? undefined : input.requireRenderChargeBound
+        ? readBoundedFailure(result.failureReceipt) : fixedSourceFailureReceiptSchema.parse(result.failureReceipt);
+      const foreignReceipt = result.failureReceipt !== undefined && failureReceipt === undefined;
+      const kept = foreignReceipt ? null : result.png ?? result.quarantined;
       const keep: RetainedRender = {
         version: RETAINED_RENDER_VERSION,
         bytesBase64: kept ? kept.toString("base64") : null,
-        rejected: result.rejected,
+        rejected: foreignReceipt ? "Bounded painter returned a failure receipt for a different request" : result.rejected,
         ...(input.wholeSourceContext ? { wholeSourceContext: { marker: input.wholeSourceContext.marker, plan: input.wholeSourceContext.plan } } : {}),
-        ...(result.failureReceipt ? { failureReceipt: fixedSourceFailureReceiptSchema.parse(result.failureReceipt) } : {}),
+        ...(failureReceipt ? { failureReceipt } : {}),
         ...(input.sourceBodyRepair?{sourceBodyRepair:input.sourceBodyRepair}:{}),
         ...(input.sourceBodyBirth?{sourceBodyBirth:input.sourceBodyBirth}:{}),
         ...(sourceHead?{sourceHeadRecovery:sourceHead.marker}:{}),
@@ -797,8 +807,15 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
   });
   if (bought.kind === "deferred") return bought.reserved ? heldForOperator(bought.reason)
     : { ...deferred(bought.reason), ...(input.requireRenderChargeBound ? { waitingForPurchase: true } : {}) };
-  if (bought.kind !== "bought") return { ...stopped(bought.reason),
-    ...(input.requireRenderChargeBound && bought.kind === "in-progress" ? { waitingForPurchase: true } : {}) };
+  if (bought.kind !== "bought") {
+    let failureReceipt: FixedSourceFailureReceipt | undefined;
+    if (input.requireRenderChargeBound && "bytes" in bought && bought.bytes) {
+      try { failureReceipt = readBoundedFailure(JSON.parse(bought.bytes.toString()).failureReceipt); }
+      catch { /* An unreadable envelope remains held. */ }
+    }
+    return { ...stopped(bought.reason), ...(failureReceipt ? { failureReceipt } : {}),
+      ...(input.requireRenderChargeBound && bought.kind === "in-progress" ? { waitingForPurchase: true } : {}) };
+  }
 
   const renderCents = bought.evidence.amountMicroUsd / 10_000;
   // Re-read from the retained envelope, never from what this process happens to
@@ -806,8 +823,12 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
   let painted: RetainedRender;
   try { painted = JSON.parse(bought.bytes.toString()) as RetainedRender; }
   catch { return refusedRender(`${renderKey}: the retained render cannot be read`, renderCents); }
+  const failureReceipt = input.requireRenderChargeBound ? readBoundedFailure(painted.failureReceipt) : undefined;
+  if (input.requireRenderChargeBound && painted.failureReceipt !== undefined && !failureReceipt)
+    return refusedRender(`${renderKey}: retained failure receipt names a different request`, renderCents);
   if (painted.rejected !== null || !painted.bytesBase64) {
-    return refusedRender(painted.rejected ?? `${renderKey}: nothing usable was retained`, renderCents);
+    return { ...refusedRender(painted.rejected ?? `${renderKey}: nothing usable was retained`, renderCents),
+      ...(failureReceipt ? { failureReceipt } : {}) };
   }
   if (input.wholeSourceContext && JSON.stringify(painted.wholeSourceContext) !== JSON.stringify({ marker: input.wholeSourceContext.marker, plan: input.wholeSourceContext.plan }))
     throw Error("WHOLE_SOURCE_CONTEXT: retained native mapping changed");

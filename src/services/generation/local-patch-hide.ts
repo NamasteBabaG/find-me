@@ -62,6 +62,9 @@ import { PLACEMENT_GUIDE_V2_VERSION, placementGuideOf, placementGuideSchema, typ
 import { expectedGuidedLocalPatchReturn } from "./local-patch-authored-return";
 import { maskForHide } from "../../domain/scene/local-patch-hides";
 import { PENDING_IMAGE_LEASE_MS } from "../../domain/generation/pending-image-lease";
+import { ParallelHideSourceChanged, type ParallelHideInputs } from "./parallel-hide-inputs";
+import { parallelHidePurchaseLedger } from "./parallel-hide-purchase-budget";
+import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 export { LOCAL_PATCH_MAX_ATTEMPTS, nextLocalPatchAttempt } from "../../domain/scene/local-patch-attempts";
 
 /**
@@ -137,6 +140,7 @@ export type LocalPatchHideOutcome = {
   readonly costUnknown: boolean;
   readonly replayed: boolean;
   readonly waitingForPurchase?: boolean;
+  readonly failureReceipt?: Awaited<ReturnType<typeof renderLocalPatchHide>>["failureReceipt"];
 };
 
 export type LocalPatchHideDeps = Pick<LocalPatchRenderDeps, "render" | "judge" | "renderPolicySha256" | "prepareBoundedRender"> & {
@@ -176,11 +180,13 @@ async function keepHidePicture(c: Container, input: {
   readonly id: string; readonly gameId: string; readonly ownerId: string | null; readonly buffer: Buffer;
   readonly type: "TARGET_SPRITE" | "REJECTED_PATCH"; readonly visibility: "GAME" | "PRIVATE";
   readonly width: number; readonly height: number; readonly costCents: number;
+  readonly fence?: LocalPatchHideDeps["fence"];
 }) {
   const key = `${input.visibility.toLowerCase()}/${input.id}.png`;
   demand(c.storage.id === "db", "local-patch imagery requires DB-backed private storage");
   return c.db.$transaction(async tx => {
     await fenceLocalPatchImages(tx, input.gameId);
+    await input.fence?.(tx);
     const existing = await tx.asset.findUnique({ where: { id: input.id } });
     if (existing) {
       demand(existing.storagePath === key && existing.status === "READY" && !existing.deletedAt && existing.type === input.type
@@ -247,6 +253,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   readonly sourceHeadRecovery?: boolean;
   readonly journeyHeadRecovery?: boolean;
   readonly wholeSourceContext?: boolean;
+  readonly parallel?: ParallelHideInputs;
 }): Promise<LocalPatchHideOutcome> {
   const { gameId, board, hide } = input;
   const { identityRevisionPending } = await import("./identity-source-revision-state");
@@ -279,8 +286,10 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   const identity = await c.db.asset.findUniqueOrThrow({ where: { id: child.identityAssetId! } });
   demand(identity.ownerId === game.ownerId && identity.visibility === "PRIVATE" && identity.type === "IDENTITY_SHEET"
     && identity.status === "READY" && !identity.deletedAt, "the identity sheet is not a live private asset of this owner");
-  const sheet = await c.storage.get(identity.storagePath);
-  const normalized = await normalizeBoardWizardIdentity(sheet);
+  const parallel = input.parallel;
+  if (parallel && (parallel.identityAssetId !== identity.id || !deps.fence || scene.sceneVersion !== 13)) throw new ParallelHideSourceChanged();
+  const sheet = parallel ? parallel.identitySheet() : await c.storage.get(identity.storagePath);
+  const sheetSha256 = parallel?.identitySha256 ?? (await normalizeBoardWizardIdentity(sheet)).sourceSha256;
   const catalogSha256 = await identityStyleCatalogSha256(scene.sceneSlug, scene.sceneVersion);
   const worldId = boardWizardWorldId(gameId);
   const budget = boardWizardBudgetOf(c, 1, {}, input.ownerBudgetAuthorizationSha256);
@@ -288,7 +297,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   // this age and this crop, with the review's own charge validated. Not a
   // boolean a caller passes in.
   const identityApproval = await requireBoardWizardIdentityApproval(c, budget, {
-    gameId, identityAssetId: identity.id, sheetSha256: normalized.sourceSha256, catalogSha256,
+    gameId, identityAssetId: identity.id, sheetSha256, catalogSha256,
     photoAssetId: child.originalPhotoAssetId, ageYears: child.ageYears!,
     crop: child.photoCropJson ? JSON.parse(child.photoCropJson) : null,
     contentVersion: scene.sceneVersion,
@@ -308,11 +317,32 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   const existingRow = await c.db.targetVariantAsset.findUnique({ where: { targetInstanceId_variant: { targetInstanceId: instance.id, variant: LOCAL_PATCH_VARIANT } } });
   // A fresh row takes the release chosen for new questions; a stored one keeps its own.
   const promptVersion = pinnedLocalPatchPromptVersion(existingRow, legacyPromptVersion, scene.sceneVersion, env().LOCAL_PATCH_PROMPT_RELEASE);
-  const row = existingRow ?? await c.db.targetVariantAsset.create({ data: {
+  let row = existingRow ?? await c.db.targetVariantAsset.create({ data: {
       id: newId("tva"), targetInstanceId: instance.id, variant: LOCAL_PATCH_VARIANT, slotId: target.slots[0].id,
       provider: LOCAL_PATCH_PROVIDER, promptVersion,
       ...(isLocalPatchStrictVersion(scene.sceneVersion) ? { judgeJson: JSON.stringify({ adaptiveRecovery: initialAdaptiveRecovery() }) } : {}),
     } });
+  const previousPaint = parallel ? JSON.parse(row.judgeJson ?? "{}")?.parallelPaint : null;
+  if (parallel && row.status === "PENDING" && previousPaint?.attempt === row.attempts
+    && previousPaint.identitySha256 !== sheetSha256) {
+    const stale = row;
+    demand(previousPaint.variantId === stale.id && previousPaint.hideId === hide.id
+      && previousPaint.requestKey === `${hide.id}:${hide.pose}:render:${stale.attempts}`, "stale parallel attempt binding changed");
+    row = await c.db.$transaction(async tx => {
+      await parallel.fence(tx);
+      const snapshot = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(worldId);
+      const purchase = snapshot?.snapshot.requests.find(request => request.requestKey === previousPaint.requestKey);
+      if (purchase && purchase.state !== "settled" && purchase.state !== "linked")
+        throw new WorldBudgetError("world_held", "The prior identity's in-flight paint needs charge reconciliation");
+      const closed = await tx.targetVariantAsset.updateMany({ where: { id: stale.id, status: "PENDING", attempts: stale.attempts, judgeJson: stale.judgeJson }, data: {
+        status: "FAILED", attempts: purchase ? stale.attempts : stale.attempts - 1, lastError: "Parallel paint belonged to the prior identity revision",
+      } });
+      demand(closed.count === 1, "stale parallel attempt moved");
+      await tx.auditLog.create({ data: { id: newId("aud"), action: "local-patch:parallel-paint-stale/v1", actorType: "SYSTEM",
+        entityType: "Game", entityId: gameId, metaJson: JSON.stringify({ ...previousPaint, newIdentitySha256: sheetSha256 }) } });
+      return tx.targetVariantAsset.findUniqueOrThrow({ where: { id: stale.id } });
+    });
+  }
   const fallback = isKingdomAlternate(placementContext, hide.id) ? kingdomFallbackRecoveryFrom(placementContext) : null;
   if (fallback) demand(kingdomFallbackPainting(fallback, row) && deps.fence && !input.extraAttemptAuthorizationId
     && !input.guidedFrame && !input.nativeMaskTail && !input.sourceHeadRecovery && !input.journeyHeadRecovery
@@ -453,7 +483,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   // piece of the world while they name the same picture.
   demand(`public${definition.art.base}` === board.art,
     `${board.board} places hides against ${board.art} while the scene ships ${definition.art.base}`);
-  const artwork = await (deps.readBoardArt ?? readShippedBoardArt)(board.art, definition.art.sha256 ?? "");
+  const artwork = await (parallel?.readArt ?? deps.readBoardArt ?? readShippedBoardArt)(board.art, definition.art.sha256 ?? "");
   const metadata = await sharp(artwork, { limitInputPixels: 8_294_400 }).metadata();
   const art = { width: metadata.width ?? 0, height: metadata.height ?? 0 };
   demand(art.width === definition.art.width && art.height === definition.art.height,
@@ -490,6 +520,22 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   }
   if (priorGuide?.attempt === attempt) demand(placementGuide, "Persisted placement guide cannot be removed from a started painting");
   if (placementGuide) guidedHistory = { ...guidedHistory, placementGuide };
+  const requestKey = `${hide.id}:${hide.pose}:render:${attempt}`;
+  const binding = parallel ? { wave: previousPaint?.attempt === attempt && previousPaint.identitySha256 === sheetSha256
+    && previousPaint.hideId === hide.id && previousPaint.variantId === row.id && previousPaint.requestKey === requestKey
+    && Number.isSafeInteger(previousPaint.wave) ? previousPaint.wave as number : parallel.wave, hideId: hide.id, variantId: row.id,
+    identitySha256: sheetSha256, requestKey, attempt } : null;
+  if (binding) {
+    guidedHistory.parallelPaint = binding;
+    const prior = JSON.parse(row.judgeJson ?? "{}");
+    const history = Array.isArray(prior.reviewHistory) ? prior.reviewHistory : [];
+    if (previousPaint?.attempt !== attempt && prior.boardReview) guidedHistory.reviewHistory = [...history, {
+      boardReview: prior.boardReview, verdict: prior.verdict, qualityDisposition: prior.qualityDisposition,
+      wireFault: prior.wireFault, evidenceAttempts: prior.evidenceAttempts, supersededBy: requestKey,
+      assetId: row.assetId, paint: previousPaint,
+    }];
+    else if (history.length) guidedHistory.reviewHistory = history;
+  }
   const adaptiveRecovery = ownerRepair || fallback || journeyRecovery || headRecovery || wholeContext || guidedFrame || placementGuide || bodyRepair || bodyBirth ? null : prepareAdaptiveRecovery(row.judgeJson, row, attempt, {
     gameId, rowId: row.id, contentVersion: scene.sceneVersion, promptVersion, hide,
     boardSha256: sha256Bytes(artwork), identitySha256: sha256Bytes(sheet), ageYears: child.ageYears,
@@ -524,25 +570,38 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     const claimed = await tx.targetVariantAsset.updateMany({ where: { id: row.id, status: row.status, attempts: row.attempts, judgeJson: row.judgeJson }, data: {
       attempts: attempt, status: "PENDING", lastError: null,
       provider: LOCAL_PATCH_PROVIDER, promptVersion, slotId: target.slots[0].id,
-      ...((ownerRepair || adaptiveRecovery || journeyRecovery || headRecovery || wholeContext || guidedFrame || placementGuide || bodyRepair || bodyBirth) ? { judgeJson: JSON.stringify({ ...JSON.parse(row.judgeJson ?? "{}"), ...guidedHistory, ...(adaptiveRecovery ? { adaptiveRecovery } : {}) }) } : {}),
+      ...((binding || ownerRepair || adaptiveRecovery || journeyRecovery || headRecovery || wholeContext || guidedFrame || placementGuide || bodyRepair || bodyBirth) ? { judgeJson: JSON.stringify({ ...JSON.parse(row.judgeJson ?? "{}"), ...guidedHistory, ...(adaptiveRecovery ? { adaptiveRecovery } : {}) }) } : {}),
     } });
     demand(claimed.count === 1, "Painting row changed before its recipe could be pinned");
     if (!ownerResume) await recordWindowAttemptSource(tx,gameId,row,attempt);
   });
   const started = { ...base, attempts: attempt };
 
-  const identityReferences = await prepareLocalPatchIdentityReferences(sheet, scene.sceneVersion);
+  const identityReferences = parallel?.identityReferences() ?? await prepareLocalPatchIdentityReferences(sheet, scene.sceneVersion);
   // An enrolled world's subject plan for this appearance; absent for every other world.
   const subjectDirection = nativeDetailSubjectDirection(await subjectDirectionFor(c, gameId, hide.id, scene.sceneVersion, fallback ? null : row.judgeJson,
     { basePolicySha256: paint.renderPolicySha256, attemptNumber: attempt, placement: placementContext }));
   const nativeDetailRepair=!journeyRecovery&&repairChecks?.includes('styleMatch') ? nativeDetailRepairOf(row.judgeJson,hide.id,scene.sceneVersion) : undefined;
+  const paintLedger = parallel ? parallelHidePurchaseLedger(c, budget, {
+    gameId, variantId: row.id, hideId: hide.id, targetId: hide.targetId, pose: hide.pose,
+    requestKey, attempt, identitySha256: sheetSha256, beforeReserve: parallel.fence,
+  }) : budget;
+  const prepareBoundedRender: LocalPatchRenderDeps["prepareBoundedRender"] = parallel && paint.prepareBoundedRender
+    ? async preparedInput => {
+      demand(preparedInput.worldId === worldId && preparedInput.requestKey === requestKey, "parallel painter scope changed");
+      const prepared = await paint.prepareBoundedRender!(preparedInput);
+      return prepared && { ...prepared, dispatch: async timeout => {
+        await c.db.$transaction(parallel.fence);
+        return prepared.dispatch(timeout);
+      } };
+    } : paint.prepareBoundedRender;
   const attemptResult = await renderLocalPatchHide({
-    ledger: budget, store: new LocalPatchRetainedPurchaseStore(c, gameId, budget, input.deadlineAt),
+    ledger: paintLedger, store: new LocalPatchRetainedPurchaseStore(c, gameId, paintLedger, input.deadlineAt),
     renderPolicySha256: paint.renderPolicySha256, render: paint.render, ...(deps.judge ? { judge: deps.judge } : {}),
-    ...(paint.prepareBoundedRender ? { prepareBoundedRender: paint.prepareBoundedRender } : {}),
+    ...(prepareBoundedRender ? { prepareBoundedRender } : {}),
   }, {
     worldId, board, hide, composedPng: artwork, contentVersion: scene.sceneVersion, placementContext,
-    requireRenderChargeBound: !!ownerRepair,
+    requireRenderChargeBound: !!ownerRepair || !!parallel,
     ...(hide.returnRect ? { authoredSource: { sha256: definition.art.sha256 ?? "", width: definition.art.width, height: definition.art.height } } : {}),
     expectedPromptVersion: promptVersion,
     ...(paintRecipeForPinnedPrompt(promptVersion) ? { paintRecipe: paintRecipeForPinnedPrompt(promptVersion) } : {}),
@@ -570,6 +629,17 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     // A free join replay preserves that row total and the real ledger bill.
     renderCents: headRecovery?.join?0:attemptResult.renderCents, judgeCents: attemptResult.judgeCents,
     costUnknown: attemptResult.costUnknown, replayed: attemptResult.replayed,
+    ...(attemptResult.failureReceipt ? { failureReceipt: attemptResult.failureReceipt } : {}),
+  };
+  const recordParallelResult = async (tx: Prisma.TransactionClient, assetId: string | null) => {
+    if (!binding) return;
+    const current = await tx.targetVariantAsset.findUniqueOrThrow({ where: { id: row.id },
+      select: { targetInstanceId: true, status: true, attempts: true, judgeJson: true } });
+    demand(current.targetInstanceId === instance.id && current.status === "PENDING" && current.attempts === attempt
+      && JSON.stringify(JSON.parse(current.judgeJson ?? "null")?.parallelPaint) === JSON.stringify(binding),
+    "parallel painting result no longer owns this attempt");
+    await tx.auditLog.create({ data: { id: newId("aud"), action: "local-patch:parallel-paint-result/v1", actorType: "SYSTEM",
+      entityType: "Game", entityId: gameId, metaJson: JSON.stringify({ ...binding, assetId, judgedSha256: attemptResult.judgedSha256 }) } });
   };
 
   if (attemptResult.refusedBecause === "stopped") {
@@ -595,7 +665,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     const rejected = attemptResult.shippingPng && attemptResult.judgedSha256
       ? await keepHidePicture(c, { id: pictureId(gameId, hide.id, attemptResult.judgedSha256), gameId, ownerId: game.ownerId,
         buffer: attemptResult.shippingPng, type: "REJECTED_PATCH", visibility: "PRIVATE",
-        width: crop.width, height: crop.height, costCents: 0 })
+        width: crop.width, height: crop.height, costCents: 0, ...(parallel ? { fence: parallel.fence } : {}) })
       : null;
     const rejectedIds = [...readIds(row.rejectedAssetIdsJson), ...(rejected ? [rejected.id] : [])];
     await c.db.$transaction(async tx => {
@@ -609,6 +679,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     if (extra) await fenceLocalPatchExtraAttempt(tx, {
         gameId, hideId: hide.id, rowId: row.id, authorizationId: input.extraAttemptAuthorizationId!,
       });
+      await recordParallelResult(tx, rejected?.id ?? null);
       await tx.targetVariantAsset.update({ where: { id: row.id }, data: {
       status: "FAILED", lastError: reason.slice(0, 500),
       costCents: Math.round(row.costCents + money.renderCents + attemptResult.judgeCents),
@@ -643,6 +714,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     id: assetId, gameId, ownerId: game.ownerId, buffer: shipping,
     type: "TARGET_SPRITE", visibility: "GAME",
     width: crop.width, height: crop.height, costCents: money.renderCents,
+    ...(parallel ? { fence: parallel.fence } : {}),
   });
 
   await c.db.$transaction(async tx => {
@@ -671,13 +743,15 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
       ...(attemptResult.sourceHeadComposition?{sourceHeadComposition:attemptResult.sourceHeadComposition}:{}),
       ...(attemptResult.journeyHeadComposition?{journeyHeadComposition:attemptResult.journeyHeadComposition}:{}),
       geometryBasis: measured.basis, measuredFraction: Number(measured.measuredFraction.toFixed(4)), hide: hide.id, pose: hide.pose });
+    await recordParallelResult(tx, assetId);
     await tx.targetVariantAsset.update({ where: { id: row.id }, data: {
       assetId,
       ...geometry,
       status: "GENERATED", lastError: null,
       costCents: Math.round(row.costCents + money.renderCents + attemptResult.judgeCents),
       promptVersion: attemptResult.promptVersion, provider: LOCAL_PATCH_PROVIDER,
-      ...(headRecovery||journeyRecovery?{rejectedAssetIdsJson:JSON.stringify([...new Set([...readIds(row.rejectedAssetIdsJson),...(row.assetId?[row.assetId]:[])])])}:{}),
+      ...(headRecovery || journeyRecovery || parallel && row.assetId && row.assetId !== assetId
+        ? { rejectedAssetIdsJson: JSON.stringify([...new Set([...readIds(row.rejectedAssetIdsJson), ...(row.assetId ? [row.assetId] : [])])]) } : {}),
       judgeJson,
     } });
     await tx.targetInstance.update({ where: { id: instance.id }, data: {

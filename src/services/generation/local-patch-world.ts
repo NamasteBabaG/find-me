@@ -56,6 +56,10 @@ import { retainedPurchaseKeysFor } from "../../infra/db/prisma-retained-purchase
 import { buyLocalPatch, LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchImagePolicyForVersion, localPatchRenderPolicySha256 } from "../../infra/generation/openai-local-patch";
 import { SUNBURST_REVIEW_COVERAGE_MICRO_USD } from "../../domain/generation/sunburst-painter";
 import { fenceLocalPatchImages } from "./local-patch-lifecycle";
+import { parallelHideReviewFailure, parallelHideWave, repeatedParallelHideFailure, runParallelHideWave, type ParallelHideFailure } from "../../domain/generation/parallel-hide-wave";
+import { fixedSourceRateLimitBackoffMs } from "../../infra/generation/fixed-source-diagnostics";
+import { hasParallelHides } from "./parallel-hide-release";
+import { ParallelHideSourceChanged, pinParallelHideInputs } from "./parallel-hide-inputs";
 import { env } from "../../lib/env";
 import { identityRevisionPending } from "./identity-source-revision-state";
 import { finishLocalPatchGame, LocalPatchPublicationDeadline } from "./local-patch-player";
@@ -100,7 +104,7 @@ import { prepareKingdomWindow } from './retained-window-recovery';
 import { kingdomDefaultTail } from './kingdom-default-tail';
 import { retainedWindowMarkerSchema } from '../../domain/generation/retained-window';
 import {
-  LOCAL_PATCH_MAX_ATTEMPTS, LOCAL_PATCH_PROVIDER, LOCAL_PATCH_VARIANT, runLocalPatchHide,
+  LOCAL_PATCH_MAX_ATTEMPTS, LOCAL_PATCH_PROVIDER, LOCAL_PATCH_VARIANT, readShippedBoardArt, runLocalPatchHide,
   type LocalPatchHideDeps, type LocalPatchHideOutcome,
 } from "./local-patch-hide";
 
@@ -277,6 +281,8 @@ type LocalPatchSliceOptions = {
   /** Synthetic correction review; production still uses the existing key. */
   readonly repairJudge?: Parameters<typeof runLocalPatchPaidRepair>[2]["judge"];
   readonly diagnose?: SelfRepairDeps["diagnose"];
+  /** Comparison ordering for the synthetic pilot. */
+  readonly spreadParallelPaints?: boolean;
 };
 
 type LocalPatchRetry = { retryAt?: number; verifiedWait?: boolean; failure?: string };
@@ -310,6 +316,12 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const advisory = game.scenes.length > 0 && game.scenes.every(scene => isLocalPatchAdvisoryVersion(scene.sceneVersion));
   const strict = game.scenes.length > 0 && game.scenes.every(scene => isLocalPatchStrictVersion(scene.sceneVersion));
   const automatic = game.scenes.length === 9 && game.scenes.every(scene => selfRepairEnabled(scene.sceneVersion));
+  const parallelPaints = game.scenes.length === 9 && game.scenes.every(scene => scene.sceneVersion === 13)
+    && await hasParallelHides(c.db, gameId) ? env().LOCAL_PATCH_PARALLEL_PAINTS ?? 1 : 0;
+  if (parallelPaints && (env().APP_ENV === "production" || !deps.prepareBoundedRender)) {
+    return { ...empty, pending: false, claimed: false, paused: true,
+      attention: "Parallel hide release requires a verified bounded painter and the mock pilot." };
+  }
   if (game.scenes.some(scene => isLocalPatchAdvisoryVersion(scene.sceneVersion))
     && (!advisory || new Set(game.scenes.map(scene => scene.sceneVersion)).size !== 1)) {
     throw new Error("LOCAL_PATCH_WORLD: mixed legacy and five-hide scene versions are not a valid world");
@@ -1243,6 +1255,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     ...todo.map(item => { const row = stateOf(item.sceneId, item.hide.targetId);
       return { item, kind: "render" as const, order: order(item), inFlight: row?.status === "PENDING", served: row?.attempts ?? 0, exhausted: false }; }),
   ]) : null;
+  const entries = ordered ?? todo.map(item => ({ item, kind: "render" as const }));
 
   try {
     // A new failure after recovery returns here with its actual review evidence.
@@ -1256,6 +1269,85 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       game.scenes.find(scene => scene.id === item.sceneId)!.generationStatus = "NEEDS_REGENERATION";
       return true;
     };
+    if (parallelPaints && workMode !== REVIEW_EXISTING_WORK_MODE && !neighborReview) {
+      const failuresByWave = new Map<number, ParallelHideFailure[]>();
+      let awaitingAssessment = 0;
+      for (const row of rows) {
+        const evidence = JSON.parse(row.judgeJson ?? "{}");
+        const wave = evidence?.parallelPaint?.wave;
+        if (!Number.isSafeInteger(wave) || evidence.parallelPaint.attempt !== row.attempts) continue;
+        if (readyReviewOwed(row) || localPatchContinuityPending(row)) awaitingAssessment++;
+        if (row.status !== "FAILED") continue;
+        const failure = parallelHideReviewFailure(evidence);
+        if (!failure) continue;
+        const failures = failuresByWave.get(wave) ?? [];
+        failures.push(failure);
+        failuresByWave.set(wave, failures);
+      }
+      const systemicReview = [...failuresByWave.values()].map(repeatedParallelHideFailure).find(Boolean);
+      if (systemicReview) {
+        const reason = `local-patch: parallel wave held after repeated ${systemicReview} failures`;
+        await parkExhausted(reason);
+        return { ...empty, claimed: true, pending: false, paused: false, attention: reason };
+      }
+      const eligible = entries.flatMap(({ item, kind }) => {
+        const row = stateOf(item.sceneId, item.hide.targetId);
+        if (extraPlan || journeyPainting(row) || headPainting(row)
+          || contextPainting(row) || bodyPainting(row) || nativeFourthPainting(row) || guidedThirdPainting(row)
+          || row && (crownTabCandidate(row) || fallbackRow(row))) return [];
+        // The parallel release only purchases via its per-hide bounded painter.
+        // It can repaint a concluded refusal in the ordinary authorized mask;
+        // a previously started specialist repair retains its own operator path.
+        if (kind === "repair" && (!row || row.status !== "FAILED" || row.attempts >= attemptLimit
+          || ["diagnosing", "applying"].includes(selfRepairOf(row)?.phase ?? ""))) return [];
+        return [{ item, sceneId: item.sceneId, hideId: item.hide.id,
+          finalRepair: kind === "repair" || plan.finalRepair || leanThirdPainting(row) }];
+      });
+      const wave = parallelHideWave(eligible, Math.max(0, parallelPaints - awaitingAssessment), options.spreadParallelPaints);
+      if (wave.length && (options.hardDeadlineAt === undefined || options.hardDeadlineAt - Date.now() >= minHideMs)) {
+        const source = await pinParallelHideInputs(c, gameId, fence, deps.readBoardArt ?? readShippedBoardArt, claim);
+        const { settled, systemicFailure } = await runParallelHideWave(wave, ({ item, finalRepair }) =>
+          runLocalPatchHide(c, { ...deps, fence: source.fence }, {
+            gameId, board: item.board, hide: item.hide, finalRepair, parallel: source,
+            ...(options.hardDeadlineAt === undefined ? {} : { deadlineAt: options.hardDeadlineAt }),
+          }), outcome => outcome.failureReceipt && (outcome.failureReceipt.httpStatus ?? 0) >= 400
+            && fixedSourceRateLimitBackoffMs(outcome.failureReceipt) === null ? "provider" : undefined);
+        let firstError: unknown;
+        let retryMs = 0;
+        for (const [index, entry] of settled.entries()) {
+          if (entry.status === "rejected") {
+            if (entry.reason instanceof ParallelHideSourceChanged) paused = true;
+            else if (entry.reason instanceof WorldBudgetError && entry.reason.code === "cap_exceeded") deferredBudgetError = entry.reason;
+            else firstError ??= entry.reason;
+            continue;
+          }
+          const { hideId } = wave[index]!;
+          let outcome = entry.value;
+          retryMs = Math.max(retryMs, fixedSourceRateLimitBackoffMs(outcome.failureReceipt) ?? 0);
+          if (outcome.state === "generated") {
+            const corrected = await applyPropJoinRepair(c, gameId, hideId, { fence: source.fence, readBoardArt: source.readArt });
+            if (corrected) outcome = { ...outcome, assetId: corrected };
+            const crown = await applySourceCrownReturn(c, gameId, hideId, { fence: source.fence, readBoardArt: source.readArt });
+            if (crown) outcome = { ...outcome, assetId: crown };
+          }
+          outcomes.push(outcome);
+          if (outcome.state === "held" || outcome.state === "stopped" && !outcome.waitingForPurchase)
+            imageHoldReason ??= (outcome.reason ?? LOCAL_PATCH_NEEDS_RELEASE).slice(0, 500);
+        }
+        if (systemicFailure) {
+          const reason = `local-patch: parallel wave held after repeated ${systemicFailure} failures`;
+          await parkExhausted(reason);
+          return { ...empty, claimed: true, pending: false, paused: false, attention: reason, outcomes, blocked };
+        }
+        if (retryMs) {
+          const jitterMs = parseInt(boardConditioningHash(gameId).slice(0, 4), 16) % 10_000;
+          return { ...await yieldToContinue({ retryAt: Date.now() + retryMs + jitterMs, verifiedWait: true }), outcomes, blocked };
+        }
+        if (paused) return { ...await yieldToContinue({ verifiedWait: true }), paused: true, outcomes, blocked };
+        if (firstError) throw firstError;
+        if (imageHoldReason) attention = imageHoldReason;
+      }
+    }
     const repairOne = async (item: (typeof work)[number]) => {
       if (await tabbedInstead(item)) return;
       try {
@@ -1269,13 +1361,13 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       game.scenes.find(scene => scene.id === item.sceneId)!.generationStatus = "NEEDS_REGENERATION";
     };
     // Historical order: every repair first, then the renders.
-    for (const item of ordered ? [] : automaticWork) {
+    for (const item of parallelPaints || ordered ? [] : automaticWork) {
       if (repairsStarted >= limit) break;
       if (options.hardDeadlineAt !== undefined && options.hardDeadlineAt - Date.now() < minHideMs) break;
       await repairOne(item);
     }
     // local-patch-progress/v1 takes repairs and renders as one ordered list.
-    for (const entry of ordered ?? todo.map(item => ({ item, kind: "render" as const }))) {
+    for (const entry of parallelPaints ? [] : entries) {
       const item = entry.item;
       if (entry.kind === "repair") {
         if (repairsStarted + (kingdomRelease ? outcomes.length : 0) >= limit) continue;
