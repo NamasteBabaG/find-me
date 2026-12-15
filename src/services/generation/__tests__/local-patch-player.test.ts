@@ -17,7 +17,7 @@ import { identityApprovedForDisplay } from "../board-wizard-identity-gate";
 import { publishGame } from "../../publish.service";
 import { ensurePlayerLink, resolvePlayToken } from "../../share-link.service";
 import { selectPackage } from "../../create-flow.service";
-import { readAsset, verifyAssetSignature } from "../../asset.service";
+import { readAsset, signedAssetUrl, verifyAssetSignature } from "../../asset.service";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import type { LocalPatchHideDeps } from "../local-patch-hide";
 import { bill, boardPng, paintedCrop, paintedOk, PASSING_ANSWER, reply, seedApprovedGame } from "./local-patch-fixtures";
@@ -106,7 +106,10 @@ describe("the full local-patch world becomes a playable product", () => {
         expect(result.pending).toBe(true);
         if (i === 0) {
           const asset = await db.asset.findFirstOrThrow({ where: { provider: "local-patch", providerRequestId: gameId, type: "TARGET_SPRITE" } });
+          const signature = new URL(signedAssetUrl(c, asset.id), c.appUrl).searchParams;
           await expect(readAsset(c, asset.id, { userId: game.ownerId, isAdmin: false, signature: null, expires: null }))
+            .resolves.toMatchObject({ buffer: expect.any(Buffer), cacheable: false });
+          await expect(readAsset(c, asset.id, { userId: null, isAdmin: false, signature: signature.get("s"), expires: signature.get("e") }))
             .resolves.toEqual({ error: 404 });
         }
       } else {

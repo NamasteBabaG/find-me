@@ -1,11 +1,11 @@
 import { WorldBudgetError } from "./world-budget";
-import { bindBookImage } from "../../domain/adventure/image-binding";
+import { bindBookImage, gameAssetId } from "../../domain/adventure/image-binding";
 import sharp from "sharp";
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import type { Container } from '../container';
 import { env } from '../../lib/env';
-import { GameConfigSchema,SpriteRefSchema,parseGameConfig } from '../../domain/game/config';
+import { GameConfigSchema,SpriteRefSchema,parseGameConfig,type GameConfig } from '../../domain/game/config';
 import { SOURCE_CROWN_RETURN_CONTRACTS,sourceCrownCorrectionSchema } from '../../domain/scene/source-crown-return';
 import { SINGLE_VISUAL_REVIEW_VERSION } from '../../domain/generation/single-visual-review';
 import { readSubjectAnswerV2 } from '../../domain/generation/subject-policy';
@@ -38,10 +38,11 @@ const schema=z.object({version:z.literal(VERSION),gameId:id,operatorId:id,ownerI
  selected:z.array(selected).length(2),protectedRows:z.array(z.object({rowId:id,rowSha256:digest}).strict()).length(25),createdAt:z.string().datetime(),authorizationSha256:digest}).strict();
 type Pin=z.infer<typeof schema>;
 const stateSchema=z.object({version:z.literal(VERSION),authorizationSha256:digest,phase:z.enum(['staged','blocked','committed']),reason:z.string().max(1000).nullable(),configSha256:digest.nullable()}).strict();
+type CrownAuditReader = Pick<Prisma.TransactionClient, 'auditLog'>;
 const jobHash=(j:{id:string;status:string;attempts:number;currentStep:string|null;lastError:string|null})=>hash([j.id,j.status,j.attempts,j.currentStep,j.lastError]);
 const rowsOf=(db:Prisma.TransactionClient,gameId:string)=>db.targetVariantAsset.findMany({where:{variant:'A',targetInstance:{gameScene:{gameId}}},orderBy:{id:'asc'}});
 
-async function stateOf(db:Prisma.TransactionClient,p:Pin){
+async function stateOf(db:CrownAuditReader,p:Pin){
  const a=await db.auditLog.findUnique({where:{id:stateId(p.gameId)}}),s=stateSchema.safeParse(JSON.parse(a?.metaJson??'null'));
  return a?.actorType==='SYSTEM'&&a.actorId===null&&a.action===STATE_ACTION&&a.entityType==='Game'&&a.entityId===p.gameId&&s.success&&s.data.authorizationSha256===p.authorizationSha256?s.data:null;
 }
@@ -49,15 +50,43 @@ async function stateWrite(db:Prisma.TransactionClient,p:Pin,phase:'staged'|'bloc
  const metaJson=JSON.stringify(stateSchema.parse({version:VERSION,authorizationSha256:p.authorizationSha256,phase,reason,configSha256}));
  await db.auditLog.upsert({where:{id:stateId(p.gameId)},update:{metaJson},create:{id:stateId(p.gameId),actorType:'SYSTEM',action:STATE_ACTION,entityType:'Game',entityId:p.gameId,metaJson}});
 }
-export async function publishedCrownRepairOf(db:Prisma.TransactionClient,gameId:string,sceneId?:string){
- if(env().APP_ENV!=="qa")return null;
+async function readPublishedCrownPin(db:CrownAuditReader,gameId:string){
  const a=await db.auditLog.findUnique({where:{id:pinId(gameId)}});if(!a)return null;
  try{const p=schema.parse(JSON.parse(a.metaJson??'null')),{authorizationSha256,...body}=p;
-  if(env().APP_ENV!=='qa'||a.actorType!=='ADMIN'||a.actorId!==p.operatorId||a.entityType!=='Game'||a.entityId!==gameId||a.action!==ACTION
+  if(a.actorType!=='ADMIN'||a.actorId!==p.operatorId||a.entityType!=='Game'||a.entityId!==gameId||a.action!==ACTION
    ||p.gameId!==gameId||p.operatorId!==p.ownerId||hash(body)!==authorizationSha256
    ||!SOURCE_CROWN_RETURN_CONTRACTS.every(c=>p.selected.some(s=>s.hideId===c.hideId&&s.boardId===c.boardId&&s.correction.contractSha256===hash(c)))
    ||new Set(p.selected.map(s=>s.rowId)).size!==2||new Set(p.protectedRows.map(s=>s.rowId)).size!==25||p.selected.some(s=>p.protectedRows.some(r=>r.rowId===s.rowId))
-   ||sceneId!==undefined&&!p.selected.some(s=>s.sceneId===sceneId))return null;
+   ||p.selected.some(s=>s.originalInput.gameId!==gameId||s.originalInput.variantId!==s.rowId||s.originalInput.hideId!==s.hideId
+    ||s.originalInput.attempts!==s.attempt||s.originalInput.identityAssetId!==p.identityAssetId||s.originalInput.identitySha256!==p.identitySha256
+    ||s.correction.baselineImageSha256!==s.originalInput.imageSha256||s.originalInput.assetId===s.candidateAssetId))return null;
+  return p;
+ }catch{return null;}
+}
+
+const configHasCrownImage = (config: GameConfig, selection: Pin['selected'][number], assetId: string) => {
+ const target = config.scenes.find(scene => scene.slug === selection.boardId)?.targets.find(t => t.id === selection.targetId);
+ return target && [target.sprite, target.spriteByVariant?.A, target.spriteByVariant?.B]
+   .some(sprite => sprite?.kind === 'image' && gameAssetId(sprite.url) === assetId);
+};
+
+/** Crown's committed receipt retains the exact originals after the player config
+ * advances. Match its live replacements, so harmless gift edits do not revoke
+ * issued image URLs. The caller still checks the old bytes and GAME permission. */
+export async function priorPublishedCrownImage(db:CrownAuditReader,config:GameConfig,ownerId:string,assetId:string) {
+ const p=await readPublishedCrownPin(db,config.gameId);
+ if(!p||p.ownerId!==ownerId)return null;
+ const original=p.selected.find(s=>s.originalInput.assetId===assetId);
+ if(!original||!p.selected.every(s=>configHasCrownImage(config,s,s.candidateAssetId)))return null;
+ const state=await stateOf(db,p);
+ return state?.phase==='committed'&&state.configSha256?original.originalInput.imageSha256:null;
+}
+
+export async function publishedCrownRepairOf(db:Prisma.TransactionClient,gameId:string,sceneId?:string){
+ if(env().APP_ENV!=="qa")return null;
+ const p=await readPublishedCrownPin(db,gameId);
+ if(!p||sceneId!==undefined&&!p.selected.some(s=>s.sceneId===sceneId))return null;
+ try{
   const authority=await singleLowReviewAuthorization(db,gameId),game=await db.game.findUnique({where:{id:gameId},include:{childProfile:true,scenes:true,orders:true}}),child=game?.childProfile;
   if(authority?.kind!=='from-birth'||authority.sceneVersion!==13||authority.identitySha256!==p.identitySha256
    ||!game||game.deletedAt||game.ownerId!==p.ownerId||!['READY','DELIVERED'].includes(game.status)||game.styleVersion!=='local-patch-world-v1'
@@ -86,6 +115,9 @@ export async function planPublishedCrownRepair(c:Container,gameId:string){
    candidateAssetId:p.assetId,candidateImageSha256:p.correction.imageSha256,candidateGeometry:p.geometry,correction:p.correction,originalInput:{...p.originalInput,sceneVersion:13 as const}})),
   protectedRows:rows.filter(r=>!plans.some(p=>p.row.id===r.id)).map(r=>({rowId:r.id,rowSha256:sourceCrownRowHash(r)})),createdAt:new Date().toISOString()};
  const pin=schema.parse({...body,authorizationSha256:hash(body)});
+ const originalConfig=parseGameConfig(game.configJson!);
+ demand(originalConfig.gameId===gameId&&pin.selected.every(s=>configHasCrownImage(originalConfig,s,s.originalInput.assetId)),
+  'the exact source images must already be in the live player config');
  // The plan shown in the form excludes its clock, so re-reading an unchanged
  // plan does not invalidate the submit. The immutable saved pin keeps it.
  const {createdAt:_clock,...stable}=body;return{pin,plans,planSha256:hash(stable),remainingMicroUsd:budget.remainingMicroUsd};

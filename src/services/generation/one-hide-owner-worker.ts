@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { DbStorage } from "../../infra/storage/db";
 import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
-import { oneHideRoom, ownerRepairAttemptAllowed } from "../../domain/generation/one-hide-owner-recovery";
+import { ONE_HIDE_NEW_PAID_REPAIRS, oneHideRoom, ownerRepairAttemptAllowed } from "../../domain/generation/one-hide-owner-recovery";
 import { PENDING_IMAGE_LEASE_MS } from "../../domain/generation/pending-image-lease";
 import { SUNBURST_MIN_CAPACITY_MICRO_USD } from "../../domain/generation/sunburst-painter";
 import { paidOrderPermitsSpend } from "../../domain/spend-policy";
@@ -166,12 +166,16 @@ export async function tickOneHideOwnerRecovery(c: Container, gameId: string, har
       if (plan.choice.mode !== "repair") continue;
       const { choice } = plan;
       if (unchanged || painting) {
+        requireOneHide(ONE_HIDE_NEW_PAID_REPAIRS || resumableKeys.has(choice.imageRequestKey), "new-paid-repairs-disabled");
         if (!resumableKeys.has(choice.imageRequestKey)) requireOneHide(!audit.pendingRequestKeys.length
           && oneHideRoom(audit, audit.committedMicroUsd, choice.extraCapMicroUsd, SUNBURST_MIN_CAPACITY_MICRO_USD), "repair-cap-unavailable");
         if (hardDeadlineAt - Date.now() < 100_000) return wait();
         const deps = await painter();
         requireOneHide(deps, "painter-unavailable");
-        const outcome = await runLocalPatchHide(c, { ...deps, fence }, {
+        const { prepareBoundedRender, ...replayDeps } = deps;
+        const outcome = await runLocalPatchHide(c, {
+          ...replayDeps, fence, ...(ONE_HIDE_NEW_PAID_REPAIRS && prepareBoundedRender ? { prepareBoundedRender } : {}),
+        }, {
           gameId, board, hide, finalRepair: true, ownerOneHideRepair: oneHideDigest(plan), ownerBudgetAuthorizationSha256,
           deadlineAt: hardDeadlineAt,
         });
@@ -180,6 +184,7 @@ export async function tickOneHideOwnerRecovery(c: Container, gameId: string, har
         return wait();
       }
       if (receipt.reviewState === "board-review-complete") continue;
+      requireOneHide(ONE_HIDE_NEW_PAID_REPAIRS, "new-paid-repairs-disabled");
       const reviewId = oneHideReviewId(gameId, plan.version === OWNER_HIDE_SET ? plan.variantId : undefined);
       const result = await reviewLocalPatchBoard(c, { gameId, sceneId: scene.id, deadlineAt: hardDeadlineAt }, {
         fence, ownerBudgetAuthorizationSha256,

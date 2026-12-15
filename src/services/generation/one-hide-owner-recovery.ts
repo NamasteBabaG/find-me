@@ -6,7 +6,7 @@ import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purc
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { cropOf } from "../../domain/scene/local-patch-hides";
 import { NO_LOCAL_PATCH_STALL } from "../../domain/generation/local-patch-stall";
-import { isOneHideWorldCeiling, oneHideRoom, ONE_HIDE_WORLD_CEILINGS, ownerRepairableHide, ownerRepairAttemptAllowed,
+import { isOneHideWorldCeiling, oneHideRoom, ONE_HIDE_NEW_PAID_REPAIRS, ONE_HIDE_WORLD_CEILINGS, ownerRepairableHide, ownerRepairAttemptAllowed,
   type OneHideWorldCeiling } from "../../domain/generation/one-hide-owner-recovery";
 import { SUNBURST_IMAGE_RESERVE_MICRO_USD, SUNBURST_MIN_CAPACITY_MICRO_USD } from "../../domain/generation/sunburst-painter";
 import { paidOrderPermitsSpend } from "../../domain/spend-policy";
@@ -24,8 +24,8 @@ import { resolveLocalPatchBoardsForGame, sourceBodyBirthForHide } from "./source
 import { sceneBySlug } from "../scene-catalog.service";
 import { singleLowReviewAuthorization } from "./single-low-policy";
 import { auditWorldBudget, sameChargeEvidence } from "./world-budget";
-import { ONE_HIDE_AWAITING_OWNER, ownerFailedHides } from "./one-hide-owner-hold";
-import { ONE_HIDE_HOLD, ONE_HIDE_STEP, OWNER_HIDE_SET, oneHideDigest, ownerHideSetKey, ownerHideSetRecord,
+import { hasQaRecoveryPrecedence, ownerFailedHides } from "./one-hide-owner-hold";
+import { isOneHideWaitStep, ONE_HIDE_AWAITING_OWNER, ONE_HIDE_STEP, OWNER_HIDE_SET, oneHideDigest, ownerHideSetKey, ownerHideSetRecord,
   ownerHideBudgetAuthorization, ownerHideLedgerSha256, readOneHideRecord, readOwnerHideSet, type OwnerHideDecisionRecord } from "./one-hide-owner-record";
 
 const transactionContainer = (c: Container, tx: Prisma.TransactionClient): Container =>
@@ -41,6 +41,12 @@ export async function isOneHideOperator(c: Container, operatorId: string) {
   return user?.email.toLowerCase() === configured && !!c.adminEmails?.some(email => email.trim().toLowerCase() === configured);
 }
 
+function completeDetectiveInventory(scenes: readonly { id: string; sceneSlug: string; sceneVersion: number }[],
+  rows: readonly { targetInstance: { gameSceneId: string } }[]) {
+  return scenes.length === 9 && new Set(scenes.map(scene => scene.sceneSlug)).size === 9
+    && scenes.every(scene => scene.sceneVersion === 13 && rows.filter(row => row.targetInstance.gameSceneId === scene.id).length === 3);
+}
+
 export async function oneHideState(c: Container, gameId: string) {
   const [game, job, rows] = await Promise.all([
     c.db.game.findUnique({ where: { id: gameId }, include: { orders: { orderBy: { id: "asc" } }, childProfile: true,
@@ -52,8 +58,7 @@ export async function oneHideState(c: Container, gameId: string) {
   requireOneHide(game?.ownerId && game.styleVersion === "local-patch-world-v1" && game.packageTier === "ONE_WORLD"
     && game.status === "TARGETS_GENERATING" && !game.deletedAt && !game.configJson && !game.readyAt && !game.deliveredAt
     && game.paidAt && game.childProfile?.identityAssetId && !game.childProfile.deletedAt && game.childProfile.ownerId === game.ownerId
-    && job?.gameId === gameId && game.scenes.length === 9 && new Set(game.scenes.map(s => s.sceneSlug)).size === 9
-    && game.scenes.every(scene => scene.sceneVersion === 13 && rows.filter(row => row.targetInstance.gameSceneId === scene.id).length === 3),
+    && job?.gameId === gameId && completeDetectiveInventory(game.scenes, rows),
   "world-ineligible");
   requireOneHide(env().APP_ENV === "production" ? paidOrderPermitsSpend(game.ownerId, game.orders)
     : game.orders.some(o => o.userId === game.ownerId && o.paymentStatus === "PAID" && o.paidAt && !o.refundedAt)
@@ -75,8 +80,8 @@ export function oneHideSiblings(rows: Awaited<ReturnType<typeof oneHideState>>["
 
 async function selectedHides(c: Container, state: Awaited<ReturnType<typeof oneHideState>>) {
   const rows = ownerFailedHides(state.rows);
-  requireOneHide(rows && state.job.status === "FAILED"
-    && (state.job.currentStep === ONE_HIDE_HOLD || state.job.currentStep === ONE_HIDE_AWAITING_OWNER), "hold-changed");
+  requireOneHide(rows && state.job.status === "FAILED" && isOneHideWaitStep(state.job.currentStep), "hold-changed");
+  requireOneHide(!await hasQaRecoveryPrecedence(c, state.game.id), "other-recovery-active");
   const placement = await resolveLocalPatchBoardsForGame(c.db, state.game.id, 13);
   return rows.map(row => {
     const scene = state.game.scenes.find(s => s.id === row.targetInstance.gameSceneId);
@@ -90,6 +95,45 @@ function candidateIds(row: { assetId: string | null; rejectedAssetIdsJson: strin
   const rejected: unknown = JSON.parse(row.rejectedAssetIdsJson ?? "[]");
   requireOneHide(Array.isArray(rejected) && rejected.every(id => typeof id === "string"), "invalid-inventory");
   return [...new Set([...rejected as string[], ...(row.assetId ? [row.assetId] : [])])];
+}
+
+/** Protected before submission by the eligible failed inventory, and afterward
+ * by its exact owner-plan decisions even if the row's status has advanced. */
+export async function isOneHideOwnerCandidateAsset(c: Container, gameId: string, assetId: string) {
+  const [batch, legacySaved, legacyRepair, job] = await Promise.all([
+    readOwnerHideSet(c.db, gameId), readOneHideRecord(c.db, gameId, "saved"), readOneHideRecord(c.db, gameId, "repair"),
+    c.db.generationJob.findUnique({ where: { id: `job_${gameId}` }, select: { status: true, currentStep: true } }),
+  ]);
+  const plans = [...(batch ?? []), ...[legacySaved, legacyRepair].filter(plan => plan !== null)];
+  if (plans.some(plan => plan.choice.mode === "saved" && plan.choice.assetId === assetId)) return true;
+  if (plans.length) {
+    const plannedRows = await c.db.targetVariantAsset.findMany({ where: {
+      id: { in: plans.map(plan => plan.variantId) }, variant: "A", targetInstance: { gameScene: { gameId } },
+    }, select: { assetId: true, rejectedAssetIdsJson: true } });
+    if (plannedRows.some(row => candidateIds(row).includes(assetId))) return true;
+  }
+  if (job?.status !== "FAILED" || !isOneHideWaitStep(job.currentStep)) return false;
+  if (await hasQaRecoveryPrecedence(c, gameId)) return false;
+  // A written owner hold already records the classification. Its failed
+  // inventory stays protected if payment or identity becomes ineligible later.
+  if (job.currentStep === ONE_HIDE_AWAITING_OWNER) {
+    const failedRows = await c.db.targetVariantAsset.findMany({ where: {
+      status: "FAILED", provider: "local-patch", variant: "A", targetInstance: { gameScene: { gameId, sceneVersion: 13 } },
+    }, select: { assetId: true, rejectedAssetIdsJson: true } });
+    return failedRows.some(row => candidateIds(row).includes(assetId));
+  }
+  // Older production holds lack the QA marker. Bind by their exact failed
+  // inventory; losing payment or identity authority cannot expose its bytes.
+  const [game, rows] = await Promise.all([
+    c.db.game.findUnique({ where: { id: gameId }, select: { styleVersion: true, packageTier: true,
+      scenes: { select: { id: true, sceneSlug: true, sceneVersion: true } } } }),
+    c.db.targetVariantAsset.findMany({ where: { variant: "A", targetInstance: { gameScene: { gameId } } }, select: {
+      status: true, assetId: true, rejectedAssetIdsJson: true, judgeJson: true, provider: true, attempts: true,
+      targetInstance: { select: { gameSceneId: true } },
+    } }),
+  ]);
+  if (game?.styleVersion !== "local-patch-world-v1" || game.packageTier !== "ONE_WORLD" || !completeDetectiveInventory(game.scenes, rows)) return false;
+  return ownerFailedHides(rows)?.some(row => candidateIds(row).includes(assetId)) ?? false;
 }
 
 export async function readOneHideOwnerCandidate(c: Container, input: { gameId: string; hideId: string; assetId: string; operatorId: string }) {
@@ -138,7 +182,7 @@ export async function oneHideOwnerOptions(c: Container, gameId: string, operator
     const state = await oneHideState(c, gameId), selected = await selectedHides(c, state);
     const worldId = boardWizardWorldId(gameId), ledger = boardWizardBudgetOf(c), audit = await ownerRecoveryBudget(c, gameId);
     const maxCap = Math.max(audit.capMicroUsd, ...ONE_HIDE_WORLD_CEILINGS);
-    const repairEnabled = audit.committedMicroUsd + SUNBURST_MIN_CAPACITY_MICRO_USD <= maxCap
+    const repairEnabled = ONE_HIDE_NEW_PAID_REPAIRS && audit.committedMicroUsd + SUNBURST_MIN_CAPACITY_MICRO_USD <= maxCap
       && !await readOneHideRecord(c.db, gameId, "repair")
       && (await singleLowReviewAuthorization(c.db, gameId))?.sceneVersion === 13
       && await supportsBoundedOwnerEdit(c, gameId);
@@ -176,9 +220,10 @@ export async function stageOneHideOwnerRecovery(c: Container, gameId: string, op
   const worldId = boardWizardWorldId(gameId), ledger = boardWizardBudgetOf(c), audit = await ownerRecoveryBudget(c, gameId);
   requireOneHide(game.ownerId, "world-ineligible");
   const repairCount = decisions.filter(item => item.mode === "repair").length;
+  requireOneHide(repairCount === 0 || ONE_HIDE_NEW_PAID_REPAIRS, "paid-repairs-disabled");
   const needed = audit.committedMicroUsd + repairCount * SUNBURST_MIN_CAPACITY_MICRO_USD;
   if (worldCeilingMicroUsd !== undefined) {
-    requireOneHide(isOneHideWorldCeiling(worldCeilingMicroUsd) && repairCount > 0 && needed > audit.capMicroUsd,
+    requireOneHide(isOneHideWorldCeiling(worldCeilingMicroUsd) && needed > audit.capMicroUsd,
       "world-cap-unavailable");
   }
   const worldCapMicroUsd = worldCeilingMicroUsd ?? audit.capMicroUsd;
@@ -259,6 +304,7 @@ export async function stageOneHideOwnerRecovery(c: Container, gameId: string, op
     await fenceLocalPatchImages(tx, gameId);
     const scoped = transactionContainer(c, tx);
     const fresh = await oneHideState(scoped, gameId);
+    requireOneHide(!await hasQaRecoveryPrecedence(scoped, gameId), "other-recovery-active");
     const budget = await ownerRecoveryBudget(scoped, gameId);
     requireOneHide(fresh.authoritySha256 === pin.authoritySha256 && oneHideSiblings(fresh.rows, selectedIds) === pin.siblingsSha256
       && pins.every(item => oneHideDigest(fresh.rows.find(r => r.id === item.variantId) ?? null) === item.initialRowSha256)

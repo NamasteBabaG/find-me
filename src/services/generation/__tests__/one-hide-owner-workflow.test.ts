@@ -6,39 +6,47 @@ import path from "node:path";
 import { applyTestSchema } from "../../../lib/test-schema";
 import { DbStorage } from "../../../infra/storage/db";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../../domain/generation/single-visual-review";
-import { cropOf } from "../../../domain/scene/local-patch-hides";
+import { parseGameConfig } from "../../../domain/game/config";
+import { cropOf, maskForHide, type LocalPatchHide } from "../../../domain/scene/local-patch-hides";
 import { KINGDOM_DETECTIVE_PATCH_BOARDS } from "../../../../content/detectives/kingdom/runtime-release";
+import { detectiveSourceBoard } from "../../../../content/detectives/kingdom/source-release";
+import { readAsset } from "../../asset.service";
 import type { Container } from "../../container";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import { sha256Bytes } from "../fixed-sprite";
-import { ONE_HIDE_HOLD, ONE_HIDE_STEP, OWNER_HIDE_SET, oneHideDigest, readOwnerHidePlan } from "../one-hide-owner-record";
+import { ONE_HIDE_ACTION, ONE_HIDE_HOLD, ONE_HIDE_STEP, OWNER_HIDE_SET, oneHideDigest, oneHideKey, ownerHideSetKey,
+  readOwnerHideBudgetGrant, readOwnerHidePlan } from "../one-hide-owner-record";
 import { ONE_HIDE_AWAITING_OWNER, oneHideExhaustedStep } from "../one-hide-owner-hold";
-import { oneHideOwnerOptions, readOneHideOwnerCandidate, stageOneHideOwnerRecovery } from "../one-hide-owner-recovery";
+import { oneHideOwnerOptions, oneHideSiblings, oneHideState, readOneHideOwnerCandidate, stageOneHideOwnerRecovery } from "../one-hide-owner-recovery";
 import { ONE_HIDE_FINAL_HOLD, tickOneHideOwnerRecovery } from "../one-hide-owner-worker";
 import { runScheduledGeneration, scheduledGenerationGames, scheduledRecoveryGames, tickGeneration } from "../queue";
 import { purchaseOnce } from "../paid-operation";
 import { PrismaRetainedPurchaseStore } from "../../../infra/db/prisma-retained-purchase-store";
 
 const mocks = vi.hoisted(() => ({ paint: vi.fn(), judge: vi.fn(), finish: vi.fn(), single: vi.fn(), birth: vi.fn(),
-  storageBytes: Buffer.from("synthetic-approved-path"), geometry: { rect: { x: .2, y: .2, w: .4, h: .4 },
-    hitRect: { x: .3, y: .3, w: .1, h: .1 }, anchor: { x: .35, y: .31 } } }));
+  storageBytes: Buffer.from("synthetic-approved-path") }));
 vi.mock("../../../lib/env", async importOriginal => ({
   ...await importOriginal<typeof import("../../../lib/env")>(),
   env: () => ({ APP_ENV: "qa", GENERATION_RECOVERY_OWNER_EMAIL: "owner@example.invalid" }),
   spendGuard: () => ({}), flag: () => false, adminEmails: () => [],
 }));
-vi.mock("../local-patch-hide", () => ({ runLocalPatchHide: mocks.paint, readShippedBoardArt: async () => mocks.storageBytes }));
+vi.mock("../local-patch-hide", async importOriginal => ({
+  ...await importOriginal<typeof import("../local-patch-hide")>(),
+  runLocalPatchHide: mocks.paint, readShippedBoardArt: async () => mocks.storageBytes,
+}));
 vi.mock("../local-patch-board-review", () => ({ reviewLocalPatchBoard: mocks.judge }));
 vi.mock("../local-patch-player", () => ({ finishLocalPatchGame: mocks.finish }));
 vi.mock("../single-low-policy", () => ({ singleLowReviewAuthorization: mocks.single }));
-vi.mock("../local-patch-geometry", () => ({ localPatchGeometry: async () => ({ geometry: mocks.geometry }) }));
+vi.mock("../local-patch-geometry", () => ({ localPatchGeometry: async ({ hide, board }: {
+  hide: LocalPatchHide; board: { width: number; height: number };
+}) => ({ geometry: fixtureGeometry(hide, board) }) }));
 vi.mock("../local-patch-publication-policy", async importOriginal => ({
   ...await importOriginal<typeof import("../local-patch-publication-policy")>(), hasLocalPatchPublicationPolicy: async () => true,
 }));
 vi.mock("../source-placement-release", async importOriginal => {
   const actual = await importOriginal<typeof import("../source-placement-release")>();
   return { ...actual, resolveLocalPatchBoardsForGame: async () => ({ boards: KINGDOM_DETECTIVE_PATCH_BOARDS }),
-    sourceBodyBirthForHide: mocks.birth };
+    sourceBodyBirthForHide: mocks.birth, isKingdomAlternate: () => false };
 });
 vi.mock("../local-patch-world", async importOriginal => ({
   ...await importOriginal<typeof import("../local-patch-world")>(),
@@ -58,6 +66,14 @@ const unreadable = {
 };
 const paid = (id: string, micro: number) => ({ providerNamespace: "synthetic", providerRequestId: id, usageId: id,
   rawUsage: { units: 1 }, model: "synthetic", amountMicroUsd: micro, costBasis: "provider-billed" as const });
+
+function fixtureGeometry(hide: LocalPatchHide, { width, height }: { width: number; height: number }) {
+  const crop = cropOf(hide), mask = maskForHide(hide);
+  const rect = { x: crop.left / width, y: crop.top / height, w: crop.width / width, h: crop.height / height };
+  const hitRect = { x: (crop.left + mask.left + mask.width / 4) / width, y: (crop.top + mask.top + mask.height / 4) / height,
+    w: mask.width / (2 * width), h: mask.height / (2 * height) };
+  return { rect, hitRect, anchor: { x: hitRect.x + hitRect.w / 2, y: hitRect.y } };
+}
 
 beforeAll(async () => {
   directory = mkdtempSync(path.join(tmpdir(), "fm-one-hide-workflow-"));
@@ -92,12 +108,14 @@ async function fixture(gameId: string, second?: "refused" | "unreadable") {
   const ids: string[] = [];
   for (const [orderIndex, board] of KINGDOM_DETECTIVE_PATCH_BOARDS.entries()) {
     const sceneId = gameId + "-" + board.board;
+    const art = detectiveSourceBoard(board.board);
     await db.gameScene.create({ data: { id: sceneId, gameId, sceneSlug: board.board, sceneVersion: 13, orderIndex } });
     for (const spot of board.hides) {
       const targetId = gameId + "-" + spot.id, rowId = rowIdFor(spot.id), raster = cropOf(spot);
       const failed = failedHides.some(item => item.id === spot.id);
       const unreadableSecond = second === "unreadable" && spot.id === secondHide.id;
       const assetId = failed ? candidateFor(spot.id) : "asset-" + targetId;
+      const geometry = fixtureGeometry(spot, art);
       await db.asset.create({ data: { id: assetId, ownerId: parent, visibility: "GAME", type: "TARGET_SPRITE", provider: "local-patch",
         providerRequestId: gameId, status: "READY", storagePath: "synthetic-art", mimeType: "image/png", costCents: 6,
         width: raster.width, height: raster.height } });
@@ -105,6 +123,7 @@ async function fixture(gameId: string, second?: "refused" | "unreadable") {
         slotAId: "slot-a", slotBId: "slot-b", status: failed ? "FAILED" : "GENERATED", spriteAssetId: assetId } });
       await db.targetVariantAsset.create({ data: { id: rowId, targetInstanceId: targetId, variant: "A", slotId: "slot-a", assetId,
         attempts: unreadableSecond ? 2 : 3, provider: "local-patch", status: failed ? "FAILED" : "GENERATED",
+        rectJson: JSON.stringify(geometry.rect), hitRectJson: JSON.stringify(geometry.hitRect), headAnchorJson: JSON.stringify(geometry.anchor),
         lastError: unreadableSecond ? "quality-unresolved: no usable review answer" : null,
         judgeJson: JSON.stringify(unreadableSecond ? unreadable : receipt(failed ? "retry" : "acceptable")) } });
       ids.push(rowId);
@@ -132,6 +151,27 @@ const repairDecision = (hideId: string) => ({ hideId, mode: "repair" as const, c
 const ownerSubmissionCount = (gameId: string) =>
   db.auditLog.count({ where: { entityType: "Game", entityId: gameId } });
 
+async function seedOldRepairPlan(f: Awaited<ReturnType<typeof fixture>>, mode: "repair" | typeof OWNER_HIDE_SET) {
+  const { job, rows, authoritySha256 } = await oneHideState(c, f.gameId);
+  const row = rows.find(item => item.id === f.rowId)!;
+  const world = await f.ledger.audit(f.worldId);
+  const pinned = { gameId: f.gameId, jobId: job.id, operatorId: owner, ownerId: parent, identityAssetId: identity,
+    identitySha256: byteHash, authoritySha256, siblingsSha256: oneHideSiblings(rows, new Set([row.id])),
+    createdAtMs: Date.now(), baselineMicroUsd: world.committedMicroUsd, worldCapMicroUsd: world.capMicroUsd };
+  const decision = { sceneId: row.targetInstance.gameSceneId, hideId: hide.id, variantId: row.id, targetId: row.targetInstanceId,
+    initialRowSha256: oneHideDigest(row), attemptsBefore: row.attempts, choice: { mode: "repair" as const,
+      extraCapMicroUsd: 400_000, imageRequestKey: `${hide.id}:${hide.pose}:render:${row.attempts + 1}` } };
+  await db.auditLog.create({ data: { entityId: f.gameId, entityType: "Game", actorType: "ADMIN", actorId: owner,
+    ...(mode === "repair" ? { id: oneHideKey(f.gameId, mode), action: ONE_HIDE_ACTION,
+      metaJson: JSON.stringify({ version: "owner-one-hide/v1", ...pinned, ...decision }) }
+      : { id: ownerHideSetKey(f.gameId), action: OWNER_HIDE_SET,
+        metaJson: JSON.stringify({ version: OWNER_HIDE_SET, ...pinned, decisions: [decision] }) }) } });
+  await db.generationJob.update({ where: { id: job.id }, data: { status: "QUEUED", currentStep: ONE_HIDE_STEP, lastError: mode } });
+  const plan = await readOwnerHidePlan(db, f.gameId, "repair", row.id);
+  if (plan?.choice.mode !== "repair") throw Error("Expected an authenticated synthetic legacy plan");
+  return { plan, choice: plan.choice };
+}
+
 async function addUnknownCharge(f: Awaited<ReturnType<typeof fixture>>, settledDelta: number, reserveMicroUsd: number) {
   await f.ledger.importSettled(f.worldId, { scope: "judge", operationFingerprint: "earlier-bills",
     evidence: paid(f.gameId + "-earlier", settledDelta) });
@@ -141,6 +181,68 @@ async function addUnknownCharge(f: Awaited<ReturnType<typeof fixture>>, settledD
 }
 
 describe("admit and run a complete owner recovery plan", () => {
+  it("publishes all 27 appearances with two stored candidates above the old ceiling and zero new spend", async () => {
+    const f = await fixture("synthetic-two-stored-above-ceiling", "unreadable");
+    await addUnknownCharge(f, 636_508, 150_000);
+    const ledgerWhere = { worldId: f.worldId };
+    const ledgerBefore = await db.worldBudgetLedger.findUniqueOrThrow({ where: ledgerWhere });
+    const snapshot = JSON.parse(ledgerBefore.snapshotJson);
+    const decisions = [
+      { hideId: hide.id, mode: "saved" as const, assetId: f.chosen, reason },
+      { hideId: secondHide.id, mode: "saved" as const, assetId: f.secondCandidate, reason },
+    ];
+    const avatarId = `${f.gameId}-avatar`;
+    await db.asset.create({ data: { id: avatarId, ownerId: parent, type: "AVATAR", visibility: "GAME", status: "READY",
+      storagePath: "synthetic-art", mimeType: "image/png" } });
+    await db.childProfile.update({ where: { id: `child-${f.gameId}` }, data: { avatarAssetId: avatarId } });
+    await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, decisions)).rejects.toThrow("world-cap-unavailable");
+    expect(await ownerSubmissionCount(f.gameId)).toBe(0);
+    await stageOneHideOwnerRecovery(c, f.gameId, owner, decisions, 5_000_000);
+    const { finishLocalPatchGame } = await vi.importActual<typeof import("../local-patch-player")>("../local-patch-player");
+    const publicationContainer = { ...c, secret: "synthetic-only", appUrl: "https://synthetic.invalid" };
+    mocks.finish.mockImplementationOnce(async (_container, gameId, fence, options) => {
+      const key = options.ownerBudgetAuthorizationSha256;
+      expect(await readOwnerHideBudgetGrant(db, snapshot, key, 4_000_000)).toMatchObject({ capMicroUsd: 5_000_000, requests: [] });
+      const changed = structuredClone(snapshot);
+      changed.requests[0].operationFingerprint = "synthetic-unrelated-evidence";
+      await expect(readOwnerHideBudgetGrant(db, changed, key, 4_000_000)).rejects.toThrow("budget baseline changed");
+      const scoped = boardWizardBudgetOf(c, 1, {}, key);
+      for (const scope of ["image", "judge"] as const) {
+        await expect(scoped.reserve(f.worldId, { scope, requestKey: `forbidden-${scope}`,
+          operationFingerprint: `synthetic-${scope}`, reserveMicroUsd: 1 })).rejects.toMatchObject({ code: "cap_exceeded" });
+      }
+      return finishLocalPatchGame(publicationContainer, gameId, fence, options);
+    });
+    const outcome = await f.turn();
+    await mocks.finish.mock.results[0]?.value;
+    expect(outcome).toEqual({ pending: false });
+    const game = await db.game.findUniqueOrThrow({ where: { id: f.gameId } });
+    expect(game.status).toBe("READY");
+    expect(await db.targetVariantAsset.count({ where: { id: { in: [f.rowId, f.secondRowId] }, status: "APPROVED" } })).toBe(2);
+    const sprites = parseGameConfig(game.configJson!).scenes.flatMap(scene => scene.targets.map(target => target.sprite));
+    expect(sprites).toHaveLength(27);
+    for (const sprite of sprites) {
+      if (sprite.kind !== "image") throw Error("Every published appearance must use its image");
+      const url = new URL(sprite.url, publicationContainer.appUrl);
+      await expect(readAsset(publicationContainer, url.pathname.split("/").at(-1)!, {
+        userId: null, isAdmin: false, signature: url.searchParams.get("s"), expires: url.searchParams.get("e"),
+      })).resolves.toMatchObject({ buffer: mocks.storageBytes, cacheable: true });
+    }
+    expect(await db.worldBudgetLedger.findUniqueOrThrow({ where: ledgerWhere })).toEqual(ledgerBefore);
+    expect(f.painter).not.toHaveBeenCalled();
+    expect(mocks.judge).not.toHaveBeenCalled();
+  });
+
+  it("refuses staging paid repair without an audit even with a bounded painter available", async () => {
+    const f = await fixture("synthetic-disabled-paid-admission");
+    const where = { id: `job_${f.gameId}` };
+    const originalJob = await db.generationJob.findUniqueOrThrow({ where });
+    await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, [repairDecision(hide.id)]))
+      .rejects.toThrow("paid-repairs-disabled");
+    expect(await ownerSubmissionCount(f.gameId)).toBe(0);
+    expect(await db.generationJob.findUniqueOrThrow({ where })).toEqual(originalJob);
+  });
+
   it("reads candidate bytes only for the configured operator with the exact game, hide and asset", async () => {
     const f = await fixture("synthetic-candidate-access", "refused");
     const anotherGame = await fixture("synthetic-candidate-access-other");
@@ -173,22 +275,44 @@ describe("admit and run a complete owner recovery plan", () => {
     } finally { mocks.birth.mockReset(); }
   });
 
-  it.each(["before reservation", "after reservation", "after retaining the answer", "after a settlement timeout", "unknown charge"])(
-    "resumes only the exact approved painting after interruption %s", async checkpoint => {
+  it.each(["repair", OWNER_HIDE_SET] as const)("keeps a persisted %s repair from reserving even with a bounded painter", async mode => {
+    const f = await fixture(`synthetic-disable-paid-worker-${mode.replaceAll("/", "-")}`);
+    const { choice } = await seedOldRepairPlan(f, mode);
+    const before = await f.ledger.audit(f.worldId);
+    const requestKey = choice.imageRequestKey, store = new PrismaRetainedPurchaseStore(db);
+    const dispatch = vi.fn(async () => ({ bytes: Buffer.from("synthetic answer"), evidence: paid("synthetic-new-image", 60_000) }));
+    const painterCapability = vi.fn();
+    f.painter.mockResolvedValueOnce({ apiKey: "synthetic", prepareBoundedRender: painterCapability } as never);
+    mocks.paint.mockImplementationOnce(async () => {
+      await purchaseOnce({ ledger: f.ledger, store }, { worldId: f.worldId, requestKey, scope: "image",
+        operationFingerprint: "synthetic-old-approved-request", reserveMicroUsd: 150_000, buy: dispatch });
+      return { state: "generated" };
+    });
+    try {
+      const result = await f.turn();
+      expect(await f.ledger.readRequest(f.worldId, requestKey)).toBeNull();
+      expect(await f.ledger.audit(f.worldId)).toEqual(before);
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(f.painter).not.toHaveBeenCalled();
+      expect(mocks.judge).not.toHaveBeenCalled();
+      expect(result).toEqual({ pending: false, attention: ONE_HIDE_FINAL_HOLD });
+    } finally { mocks.paint.mockReset(); }
+  });
+
+  it.each(["before reservation", "after reservation", "after retaining the answer", "after a settlement timeout", "unknown charge", "late retained answer"])(
+    "never reserves again and reconciles only the retained legacy painting after interruption %s", async checkpoint => {
       const f = await fixture(`synthetic-paint-resume-${checkpoint.replaceAll(" ", "-")}`);
-      await stageOneHideOwnerRecovery(c, f.gameId, owner, [repairDecision(hide.id)]);
-      const pin = await readOwnerHidePlan(db, f.gameId, "repair", f.rowId);
-      if (pin?.choice.mode !== "repair") throw Error("Expected synthetic repair plan");
+      const { plan: pin, choice } = await seedOldRepairPlan(f, OWNER_HIDE_SET);
       const dispatch = vi.fn(async () => ({ bytes: Buffer.from("synthetic answer"), evidence: paid(`${f.gameId}-answer`, 60_000) }));
-      const key = pin.choice.imageRequestKey, store = new PrismaRetainedPurchaseStore(db);
+      const key = choice.imageRequestKey, store = new PrismaRetainedPurchaseStore(db);
       const request = { requestKey: key, scope: "image" as const,
         operationFingerprint: oneHideDigest("synthetic-frozen-recipe"), reserveMicroUsd: 150_000 };
       await db.generationJob.update({ where: { id: `job_${f.gameId}` }, data: { status: "RUNNING", updatedAt: new Date(0) } });
       await db.targetVariantAsset.update({ where: { id: f.rowId }, data: { status: "PENDING", attempts: 4,
         judgeJson: JSON.stringify({ ...receipt("retry"), ownerOneHideRepair: oneHideDigest(pin) }) } });
       if (checkpoint !== "before reservation") await f.ledger.reserve(f.worldId, request);
-      if (checkpoint === "unknown charge") await f.ledger.markUnknown(f.worldId, key, "Synthetic unknown charge");
-      if (checkpoint === "after retaining the answer" || checkpoint === "after a settlement timeout") {
+      if (checkpoint === "unknown charge" || checkpoint === "late retained answer") await f.ledger.markUnknown(f.worldId, key, "Synthetic unknown charge");
+      if (["after retaining the answer", "after a settlement timeout", "late retained answer"].includes(checkpoint)) {
         const { retainedPayloadDigest, RETAINED_PURCHASE_VERSION } = await import("../paid-operation");
         const bytes = Buffer.from("synthetic answer");
         await store.put(f.worldId, key, { ...request, worldId: f.worldId, version: RETAINED_PURCHASE_VERSION, bytes,
@@ -201,98 +325,54 @@ describe("admit and run a complete owner recovery plan", () => {
         await expect(f.turn()).resolves.toEqual({ pending: true });
         await db.generationJob.update({ where: { id: `job_${f.gameId}` }, data: { updatedAt: new Date(0) } });
       }
-      mocks.paint.mockImplementationOnce(async (_c, _deps, input) => {
+      const painterCapability = vi.fn();
+      f.painter.mockResolvedValueOnce({ apiKey: "synthetic", prepareBoundedRender: painterCapability } as never);
+      mocks.paint.mockImplementationOnce(async (_c, deps, input) => {
         expect(input.ownerOneHideRepair).toBe(oneHideDigest(pin));
+        expect(deps.prepareBoundedRender).toBeUndefined();
         const result = await purchaseOnce({ ledger: f.ledger, store }, { ...request, worldId: f.worldId, buy: dispatch });
         if (result.kind !== "bought") throw Error("Resumed painting must settle from its original key");
         await db.targetVariantAsset.update({ where: { id: f.rowId }, data: { status: "GENERATED",
           judgeJson: JSON.stringify({ ownerOneHideRepair: input.ownerOneHideRepair, reviewState: "pending-board-review" }) } });
         return { state: "generated" };
       });
-      if (checkpoint === "unknown charge") {
+      if (checkpoint === "unknown charge" || checkpoint === "before reservation") {
         await expect(f.turn()).resolves.toEqual({ pending: false, attention: ONE_HIDE_FINAL_HOLD });
         expect(mocks.paint).not.toHaveBeenCalled();
+        if (checkpoint === "before reservation") expect(await f.ledger.readRequest(f.worldId, key)).toBeNull();
       } else {
         await expect(f.turn()).resolves.toEqual({ pending: true });
         if (checkpoint === "after reservation") expect(mocks.paint).not.toHaveBeenCalled();
         else expect(await f.ledger.readRequest(f.worldId, key)).toMatchObject({ state: "settled" });
       }
-      expect(dispatch).toHaveBeenCalledTimes(checkpoint === "before reservation" ? 1 : 0);
+      expect(dispatch).not.toHaveBeenCalled();
       expect((await db.targetVariantAsset.findUniqueOrThrow({ where: { id: f.rowId } })).attempts).toBe(4);
       mocks.paint.mockReset();
     });
 
-  it("admits one repair at five dollars with the entire earlier unknown reserve committed", async () => {
-    const f = await fixture("synthetic-one-with-unknown");
-    const prior = await addUnknownCharge(f, 265_333, 209_488);
-    expect(await oneHideOwnerOptions(c, f.gameId, owner)).toMatchObject({
-      hides: [{ hideId: hide.id, canRepair: true }], budget: { committedMicroUsd: 3_854_821, capMicroUsd: 4_000_000 },
+  it("parks a persisted repair that has an image but would need a new review", async () => {
+    const f = await fixture("synthetic-disable-paid-review");
+    const { plan, choice } = await seedOldRepairPlan(f, "repair");
+    const store = new PrismaRetainedPurchaseStore(db);
+    const image = { worldId: f.worldId, requestKey: choice.imageRequestKey, scope: "image" as const,
+      operationFingerprint: "synthetic-existing-paid-image", reserveMicroUsd: 150_000 };
+    await purchaseOnce({ ledger: f.ledger, store }, { ...image, buy: async () =>
+      ({ bytes: Buffer.from("synthetic paid image"), evidence: paid("synthetic-existing-paid", 60_000) }) });
+    await db.targetVariantAsset.update({ where: { id: f.rowId }, data: { status: "GENERATED", attempts: 4,
+      judgeJson: JSON.stringify({ ownerOneHideRepair: oneHideDigest(plan), reviewState: "pending-board-review" }) } });
+    const before = await f.ledger.audit(f.worldId);
+    mocks.judge.mockImplementationOnce(async (_c, _input, deps) => {
+      const requestKey = "synthetic-would-create-review";
+      await deps.beforeSingleQuestion(requestKey, 210_000);
+      await f.ledger.reserve(f.worldId, { requestKey, scope: "judge", operationFingerprint: "review", reserveMicroUsd: 210_000 });
+      return { state: "pending" };
     });
-    await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, [repairDecision(hide.id)])).rejects.toThrow("world-cap-unavailable");
-    expect(await ownerSubmissionCount(f.gameId)).toBe(0);
-    await stageOneHideOwnerRecovery(c, f.gameId, owner, [repairDecision(hide.id)], 5_000_000);
-    expect(await ownerSubmissionCount(f.gameId)).toBe(1);
-    const pin = await readOwnerHidePlan(db, f.gameId, "repair", f.rowId);
-    expect(pin).toMatchObject({
-      worldCapMicroUsd: 5_000_000, baselineMicroUsd: 3_854_821,
-      version: OWNER_HIDE_SET, budgetAuthorization: { authorizationSha256: expect.stringMatching(/^[a-f0-9]{64}$/) },
-    });
-    expect(await f.ledger.reserve(f.worldId, prior)).toMatchObject({ acquired: false, request: { state: "unknown" } });
-    expect(await f.ledger.audit(f.worldId)).toMatchObject({ capMicroUsd: 4_000_000, reservedMicroUsd: 209_488 });
-    const imageKey = `${hide.id}:${hide.pose}:render:4`;
-    mocks.paint.mockImplementationOnce(async (_c, _deps, input) => {
-      const budget = boardWizardBudgetOf(c, 1, {}, input.ownerBudgetAuthorizationSha256);
-      const image = { scope: "image" as const, requestKey: imageKey, operationFingerprint: "new-appearance", reserveMicroUsd: 150_000 };
-      await expect(f.ledger.reserve(f.worldId, image)).rejects.toThrow();
-      await expect(budget.reserve(f.worldId, { ...image, requestKey: "unrelated-image" })).rejects.toThrow();
-      expect(await budget.reserve(f.worldId, image)).toMatchObject({ acquired: true });
-      await budget.settle(f.worldId, imageKey, paid("synthetic-new-appearance", 60_000));
-      await db.targetVariantAsset.update({ where: { id: f.rowId }, data: { status: "GENERATED", attempts: 4,
-        judgeJson: JSON.stringify({ ownerOneHideRepair: input.ownerOneHideRepair, reviewState: "pending-board-review" }) } });
-      return { state: "generated" };
-    });
-    await expect(f.turn()).resolves.toEqual({ pending: true });
-    mocks.judge.mockImplementationOnce(async (_c, _scene, deps, options) => {
-      expect(options.onlyHideId).toBe(hide.id);
-      const budget = boardWizardBudgetOf(c, 1, {}, deps.ownerBudgetAuthorizationSha256);
-      const question = { scope: "judge" as const, requestKey: "one-authorized-question", operationFingerprint: "new-question", reserveMicroUsd: 210_000 };
-      await expect(budget.reserve(f.worldId, question)).rejects.toThrow();
-      await deps.beforeSingleQuestion(question.requestKey, question.reserveMicroUsd);
-      expect(await budget.reserve(f.worldId, question)).toMatchObject({ acquired: true });
-      await budget.settle(f.worldId, question.requestKey, paid("synthetic-new-review", 50_000));
-      await db.targetVariantAsset.update({ where: { id: f.rowId }, data: {
-        judgeJson: JSON.stringify({ ...receipt("acceptable"), ownerOneHideRepair: oneHideDigest(pin) }),
-      } });
-      return { state: "done" };
-    });
-    await expect(f.turn()).resolves.toEqual({ pending: true });
-    mocks.finish.mockImplementationOnce(async (_c, gameId: string, fence: (tx: Prisma.TransactionClient) => Promise<void>, options) => {
-      expect(options.ownerBudgetAuthorizationSha256).toMatch(/^[a-f0-9]{64}$/);
-      await db.$transaction(async tx => {
-        await fence(tx);
-        const budget = boardWizardBudgetOf({ ...c, db: tx as Container["db"] }, 1, {}, options.ownerBudgetAuthorizationSha256);
-        expect(await budget.audit(f.worldId)).toMatchObject({ held: false, capMicroUsd: 5_000_000,
-          committedMicroUsd: 3_964_821, reservedMicroUsd: 209_488, unknownRequestKeys: [prior.requestKey] });
-        await tx.generationJob.update({ where: { id: "job_" + gameId }, data: { currentStep: null, status: "DONE" } });
-      });
-    });
-    await expect(f.turn()).resolves.toEqual({ pending: false });
-    expect(await f.ledger.readRequest(f.worldId, prior.requestKey)).toMatchObject({ state: "unknown", reserveMicroUsd: 209_488 });
-    expect(await f.snapshot()).toEqual(f.before);
-  });
-
-  it("rejects five dollars for two repairs above the old ceiling and admits both at six dollars", async () => {
-    const f = await fixture("synthetic-two-over-base", "unreadable");
-    await addUnknownCharge(f, 636_508, 150_000);
-    const decisions = [repairDecision(hide.id), repairDecision(secondHide.id)];
-    expect(await oneHideOwnerOptions(c, f.gameId, owner)).toMatchObject({
-      hides: [{ canRepair: true }, { canRepair: true }], budget: { committedMicroUsd: 4_226_508, capMicroUsd: 4_000_000 },
-    });
-    await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, decisions, 5_000_000)).rejects.toThrow("world-cap-unavailable");
-    expect(await ownerSubmissionCount(f.gameId)).toBe(0);
-    await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, decisions, 6_000_000)).resolves.toBeUndefined();
-    expect(await ownerSubmissionCount(f.gameId)).toBe(1);
-    expect(await readOwnerHidePlan(db, f.gameId, "repair", f.secondRowId)).toMatchObject({ worldCapMicroUsd: 6_000_000 });
+    try {
+      await expect(f.turn()).resolves.toEqual({ pending: false, attention: ONE_HIDE_FINAL_HOLD });
+      expect(await f.ledger.audit(f.worldId)).toEqual(before);
+      expect(mocks.judge).not.toHaveBeenCalled();
+      expect(mocks.finish).not.toHaveBeenCalled();
+    } finally { mocks.judge.mockReset(); }
   });
 
   it("still refuses an actual pending provider request before recording an owner submission", async () => {
@@ -405,103 +485,15 @@ describe("admit and run a complete owner recovery plan", () => {
     expect(mocks.judge).not.toHaveBeenCalled();
   });
 
-  it("repairs an unreadable attempt below the ordinary maximum and waits to apply the saved sibling", async () => {
-    const f = await fixture("synthetic-mixed-unreadable", "unreadable");
-    const first = { hideId: hide.id, mode: "saved" as const, assetId: f.chosen, reason };
-    const second = { hideId: secondHide.id, mode: "repair" as const, capMicroUsd: 400_000 };
-    await stageOneHideOwnerRecovery(c, f.gameId, owner, [first, second]);
-    const pin = await readOwnerHidePlan(db, f.gameId, "repair", f.secondRowId);
-    const expectedKey = `${secondHide.id}:${secondHide.pose}:render:3`;
-    expect(pin).toMatchObject({ hideId: secondHide.id, attemptsBefore: 2, choice: { mode: "repair", imageRequestKey: expectedKey } });
-    mocks.paint.mockImplementationOnce(async (_c, _deps, input) => {
-      expect(input.hide.id).toBe(secondHide.id);
-      expect(input.ownerOneHideRepair).toBe(oneHideDigest(pin));
-      await f.ledger.reserve(f.worldId, { scope: "image", requestKey: expectedKey, operationFingerprint: "exact-new", reserveMicroUsd: 150_000 });
-      await f.ledger.settle(f.worldId, expectedKey, paid("synthetic-unreadable-new", 60_000));
-      await db.targetVariantAsset.update({ where: { id: f.secondRowId }, data: { status: "GENERATED", attempts: 3,
-        judgeJson: JSON.stringify({ ownerOneHideRepair: input.ownerOneHideRepair, reviewState: "pending-board-review" }) } });
-      return { state: "generated" };
-    });
-    await expect(f.turn()).resolves.toEqual({ pending: true });
-    expect((await db.targetVariantAsset.findUniqueOrThrow({ where: { id: f.rowId } })).status).toBe("FAILED");
-    expect(mocks.finish).not.toHaveBeenCalled();
 
-    mocks.judge.mockImplementationOnce(async (_c, _scene, deps, options) => {
-      expect(options.onlyHideId).toBe(secondHide.id);
-      const key = "synthetic-unreadable-exact-review";
-      await deps.beforeSingleQuestion(key, 210_000);
-      await f.ledger.reserve(f.worldId, { scope: "judge", requestKey: key, operationFingerprint: "one-answer", reserveMicroUsd: 210_000 });
-      await f.ledger.settle(f.worldId, key, paid("synthetic-unreadable-review", 50_000));
-      await db.targetVariantAsset.update({ where: { id: f.secondRowId }, data: {
-        judgeJson: JSON.stringify({ ...receipt("acceptable"), ownerOneHideRepair: oneHideDigest(pin) }),
-      } });
-      return { state: "done" };
-    });
-    await expect(f.turn()).resolves.toEqual({ pending: true });
-    expect((await db.targetVariantAsset.findUniqueOrThrow({ where: { id: f.rowId } })).status).toBe("FAILED");
-    expect(mocks.finish).not.toHaveBeenCalled();
-
-    mocks.finish.mockImplementationOnce(async (_c, gameId: string, fence: (tx: Prisma.TransactionClient) => Promise<void>, options) => {
-      expect(options.ownerSaved).toMatchObject([{ variantId: f.rowId, assetId: f.chosen }]);
-      await db.$transaction(async tx => {
-        await fence(tx);
-        expect(await tx.targetVariantAsset.count({ where: { targetInstance: { gameScene: { gameId } }, status: { in: ["APPROVED", "GENERATED"] } } })).toBe(27);
-        await tx.generationJob.update({ where: { id: "job_" + gameId }, data: { currentStep: null, status: "DONE" } });
-      });
-    });
-    await expect(f.turn()).resolves.toEqual({ pending: false });
-    expect(await f.snapshot()).toEqual(f.before);
-    expect(await f.ledger.audit(f.worldId)).toMatchObject({ committedMicroUsd: 3_550_000, reservedMicroUsd: 0 });
-    expect(mocks.paint).toHaveBeenCalledTimes(1);
-    expect(mocks.judge).toHaveBeenCalledTimes(1);
-  });
-
-  it("paints once, reviews the selected hide once, and returns to the hold on a refusal", async () => {
-    const f = await fixture("synthetic-repair");
-    await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, { mode: "repair", capMicroUsd: 390_000 })).rejects.toThrow("cap-too-low");
-    await stageOneHideOwnerRecovery(c, f.gameId, owner, { mode: "repair", capMicroUsd: 500_000 });
-    const pin = await readOwnerHidePlan(db, f.gameId, "repair", f.rowId);
-    expect(pin?.choice.mode).toBe("repair");
-    mocks.paint.mockImplementationOnce(async (_c, _deps, input) => {
-      expect(input.ownerOneHideRepair).toBe(oneHideDigest(pin));
-      const key = pin!.choice.mode === "repair" ? pin!.choice.imageRequestKey : "";
-      await f.ledger.reserve(f.worldId, { scope: "image", requestKey: key, operationFingerprint: "exact-new", reserveMicroUsd: 150_000 });
-      await f.ledger.settle(f.worldId, key, paid("synthetic-single-new", 60_000));
-      await db.targetVariantAsset.update({ where: { id: f.rowId }, data: { status: "GENERATED", attempts: 4,
-        judgeJson: JSON.stringify({ ownerOneHideRepair: input.ownerOneHideRepair, reviewState: "pending-board-review" }) } });
-      return { state: "generated" };
-    });
-    await expect(f.turn()).resolves.toEqual({ pending: true });
-    mocks.judge.mockImplementationOnce(async (_c, _scene, deps, options) => {
-      expect(options.onlyHideId).toBe(hide.id);
-      const key = "synthetic-exact-review";
-      await deps.beforeSingleQuestion(key, 210_000);
-      await f.ledger.reserve(f.worldId, { scope: "judge", requestKey: key, operationFingerprint: "one-answer", reserveMicroUsd: 210_000 });
-      await f.ledger.settle(f.worldId, key, paid("synthetic-one-review", 50_000));
-      await expect(deps.beforeSingleQuestion("synthetic-second-review", 210_000)).rejects.toThrow("second-judgment-forbidden");
-      await db.targetVariantAsset.update({ where: { id: f.rowId }, data: { status: "FAILED" } });
-      return { state: "retry" };
-    });
-    await expect(f.turn()).resolves.toEqual({ pending: false, attention: ONE_HIDE_FINAL_HOLD });
-    await expect(f.turn()).resolves.toEqual({ pending: false });
-    expect(await scheduledGenerationGames(c)).not.toContain(f.gameId);
-    expect((await scheduledRecoveryGames(c)).games).not.toContain(f.gameId);
-    await expect(runScheduledGeneration(c, f.gameId, 30_000, 270_000, true)).resolves.toMatchObject({ pending: false });
-    await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, { mode: "repair", capMicroUsd: 500_000 })).rejects.toThrow();
-    expect(mocks.paint).toHaveBeenCalledTimes(1);
-    expect(mocks.judge).toHaveBeenCalledTimes(1);
-    expect(mocks.finish).not.toHaveBeenCalled();
-    expect(await f.snapshot()).toEqual(f.before);
-    expect(await f.ledger.audit(f.worldId)).toMatchObject({ committedMicroUsd: 3_490_000, reservedMicroUsd: 0 });
-  });
-
-  it("stops before painting when an already approved appearance changes", async () => {
+  it("stops before publishing saved candidates when another approved appearance changes", async () => {
     const f = await fixture("synthetic-stale");
-    await stageOneHideOwnerRecovery(c, f.gameId, owner, { mode: "repair", capMicroUsd: 500_000 });
+    await stageOneHideOwnerRecovery(c, f.gameId, owner, { mode: "saved", assetId: f.chosen, reason });
     await db.targetVariantAsset.update({ where: { id: f.before[0]!.id }, data: { judgeJson: "{}" } });
     await expect(f.turn()).resolves.toEqual({ pending: false, attention: ONE_HIDE_FINAL_HOLD });
     expect(mocks.paint).not.toHaveBeenCalled();
     expect(mocks.judge).not.toHaveBeenCalled();
+    expect(mocks.finish).not.toHaveBeenCalled();
     expect((await f.ledger.audit(f.worldId)).committedMicroUsd).toBe(3_380_000);
   });
 

@@ -2,8 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { readAsset, signedAssetUrl } from "../asset.service";
 import type { Container } from "../container";
 import { GET } from "@/app/api/assets/[assetId]/route";
+import { adventureFixture } from "@/domain/adventure/__tests__/fixture";
+import { SOURCE_CROWN_RETURN_CONTRACTS } from "@/domain/scene/source-crown-return";
+import { boardConditioningHash as hash } from "../generation/board-conditioned-source";
+import { sha256Bytes } from "../generation/fixed-sprite";
 
-const routeSession = vi.hoisted(() => ({ container: vi.fn(), user: vi.fn() }));
+const routeSession = vi.hoisted(() => ({ container: vi.fn(), user: vi.fn(), appEnv: "production" }));
+vi.mock("@/lib/env", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/env")>(), env: () => ({ APP_ENV: routeSession.appEnv }) }));
 vi.mock("@/services/container", () => ({ getContainer: routeSession.container }));
 vi.mock("@/lib/server/qa-access", () => ({ qaAccessDenied: async () => null }));
 vi.mock("@/lib/server/session", () => ({ currentUser: routeSession.user, isAdminEmail: (email?: string) => email === "synthetic-admin@example.test" }));
@@ -16,13 +21,74 @@ vi.mock("@/lib/server/session", () => ({ currentUser: routeSession.user, isAdmin
 const SECRET = "test-only-session-secret-not-a-real-one";
 const bytes = Buffer.from("pretend-png");
 
-function container(asset: Record<string, unknown>, game: Record<string, unknown> | null = null): Container {
+type AssetDbFixture = { job?: Record<string, unknown>; rows?: Record<string, unknown>[]; audits?: Map<string, unknown> };
+
+function container(asset: Record<string, unknown>, game: Record<string, unknown> | null = null, fixture: AssetDbFixture = {}): Container {
   return {
     secret: SECRET,
     appUrl: "https://example.test",
-    db: { asset: { findUnique: async () => asset }, game: { findUnique: async () => game } },
+    db: { asset: { findUnique: async () => asset }, game: { findUnique: async () => game },
+      generationJob: { findUnique: async () => fixture.job ?? null },
+      targetVariantAsset: { findMany: async ({ where }: { where: { status?: string } }) =>
+        (fixture.rows ?? []).filter(row => !where.status || row.status === where.status) },
+      auditLog: { findUnique: async ({ where }: { where: { id: string } }) => fixture.audits?.get(where.id) ?? null } },
     storage: { get: async () => bytes },
   } as unknown as Container;
+}
+
+function r4Hold() {
+  const gameId = "synthetic-game", now = new Date();
+  const scenes = Array.from({ length: 9 }, (_, i) => ({ id: `scene-${i}`, sceneVersion: 13, sceneSlug: `board-${i}` }));
+  const game = { id: gameId, status: "TARGETS_GENERATING", ownerId: "u1", styleVersion: "local-patch-world-v1", packageTier: "ONE_WORLD",
+    configJson: null, paidAt: now, scenes, childProfile: { id: "synthetic-child", ownerId: "u1", identityAssetId: "synthetic-sheet" as string | null },
+    orders: [{ id: "synthetic-order", userId: "u1", paymentStatus: "PAID", paidAt: now, provider: "payplus", providerPaymentId: "synthetic-payment" }] };
+  const rows = Array.from({ length: 27 }, (_, i) => ({ id: `variant-${i}`, assetId: i === 0 ? gameAsset.id : `sibling-${i}`,
+    provider: "local-patch", attempts: 3, status: i === 0 ? "FAILED" : "GENERATED",
+    judgeJson: '{"reviewState":"board-review-complete","qualityDisposition":{"state":"acceptable"}}',
+    targetInstance: { gameSceneId: scenes[Math.floor(i / 3)]!.id, targetId: `target-${i}` } }));
+  const job = { id: `job_${gameId}`, gameId, status: "FAILED", currentStep: "local-patch:recovery-exhausted" };
+  return { game, rows, job };
+}
+
+function crownFixture() {
+  const gameId = "synthetic-crown-game", config = adventureFixture(3).config;
+  const { adventure: _book, ...baseConfig } = config;
+  const proof = "e".repeat(64), originalSha = sha256Bytes(bytes);
+  const selected = SOURCE_CROWN_RETURN_CONTRACTS.map((contract, i) => {
+    const rowId = `crown-row-${i}`, candidateAssetId = `crown-new-${i}`;
+    return { hideId: contract.hideId, boardId: contract.boardId, targetId: "hide-3", sceneId: `crown-scene-${i}`, rowId,
+      targetInstanceId: `crown-target-${i}`, attempt: 1, candidateAssetId, candidateImageSha256: proof,
+      candidateGeometry: { rectJson: "{}", hitRectJson: "{}", headAnchorJson: "{}" },
+      correction: { version: "source-crown-return/v1", contractSha256: hash(contract), parentSha256: proof, gameId, rowId, attempt: 1,
+        sourceRequestKey: `${contract.hideId}:render:1`, sourceFingerprint: proof, sourcePayloadSha256: proof, normalizedRawSha256: proof,
+        sourcePngSha256: proof, baselineImageSha256: originalSha, imageSha256: proof, identitySha256: proof, returned: contract.returned,
+        outsideReturnChangedPixels: 0, unchangedBelowTop: contract.parentReturned.top + 12, changedBelowBandPixels: 0 },
+      originalInput: { gameId, sceneVersion: 13, hideId: contract.hideId, variantId: rowId, attempts: 1, identityAssetId: "synthetic-sheet",
+        identitySha256: proof, assetId: i === 0 ? gameAsset.id : "other-original", imageSha256: originalSha, geometrySha256: proof, judgeJson: "{}" } };
+  });
+  const makeConfig = (before: boolean) => JSON.stringify({ ...baseConfig, gameId, scenes: selected.map(p => {
+    const scene = structuredClone(baseConfig.scenes[0]!);
+    scene.slug = p.boardId;
+    const target = scene.targets[2]!;
+    target.id = p.targetId;
+    target.sprite = { kind: "image", url: `/api/assets/${before ? p.originalInput.assetId : p.candidateAssetId}`, width: 512, height: 768 };
+    delete target.spriteByVariant;
+    return scene;
+  }) });
+  const before = makeConfig(true), after = makeConfig(false), version = "published-crown-repair/v1";
+  const body = { version, gameId, operatorId: "u1", ownerId: "u1", identityAssetId: "synthetic-sheet", identitySha256: proof, ageYears: 6,
+    worldCapMicroUsd: 4_000_000, automaticBudgetExtension: false, originalConfigSha256: sha256Bytes(Buffer.from(before)), jobStateSha256: proof,
+    selected, protectedRows: Array.from({ length: 25 }, (_, i) => ({ rowId: `protected-${i}`, rowSha256: proof })), createdAt: new Date().toISOString() };
+  const authorizationSha256 = hash(body), stateId = `aud_published_crown_state_${hash(gameId)}`;
+  const audits = new Map<string, unknown>([
+    [`aud_published_crown_${hash(gameId)}`, { action: "generation:published-crown-repair/v1", actorType: "ADMIN", actorId: "u1", entityType: "Game", entityId: gameId,
+      metaJson: JSON.stringify({ ...body, authorizationSha256 }) }],
+    [stateId, { action: "generation:published-crown-repair-state/v1", actorType: "SYSTEM", actorId: null, entityType: "Game", entityId: gameId,
+      metaJson: JSON.stringify({ version, authorizationSha256, phase: "committed", reason: null, configSha256: sha256Bytes(Buffer.from(after)) }) }],
+  ]);
+  const game = { id: gameId, ownerId: "u1", status: "DELIVERED", styleVersion: "local-patch-world-v1", configJson: before, deletedAt: null as Date | null };
+  const asset = { ...gameAsset, type: "TARGET_SPRITE", provider: "local-patch", providerRequestId: gameId, deletedAt: null as Date | null };
+  return { game, asset, audits, after, stateId };
 }
 
 const gameAsset = { id: "a_game", status: "READY", visibility: "GAME", ownerId: "u1", storagePath: "p", mimeType: "image/png" };
@@ -35,9 +101,9 @@ function signatureFor(assetId: string) {
 }
 
 describe("whether an asset's bytes may be cached", () => {
-  it.each(["TARGET_SPRITE", "REJECTED_PATCH"])("does not read an unpublished %s for the customer, any administrator, or a signed link", async type => {
-    const c = container({ ...gameAsset, type, provider: "local-patch", providerRequestId: "synthetic-game" },
-      { status: "TARGETS_GENERATING", ownerId: "u1", configJson: null });
+  it.each(["TARGET_SPRITE", "REJECTED_PATCH"])("keeps an R4-bound unpublished %s off the general route", async type => {
+    const { game, ...fixture } = r4Hold();
+    const c = container({ ...gameAsset, type, provider: "local-patch", providerRequestId: game.id }, game, fixture);
     const get = vi.spyOn(c.storage, "get");
     routeSession.container.mockReturnValue(c);
     for (const [user, url] of [
@@ -51,6 +117,58 @@ describe("whether an asset's bytes may be cached", () => {
       expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     }
     expect(get).not.toHaveBeenCalled();
+  });
+
+  it.each(["TARGET_SPRITE", "REJECTED_PATCH"])("keeps authorized diagnostics for a non-R4 %s", async type => {
+    const { game, ...fixture } = r4Hold();
+    const c = container({ ...gameAsset, type, provider: "local-patch", providerRequestId: game.id }, game,
+      { ...fixture, job: { ...fixture.job, currentStep: "local-patch:review" } });
+    routeSession.container.mockReturnValue(c);
+    routeSession.user.mockResolvedValue({ id: "qa-admin", email: "synthetic-admin@example.test" });
+    const response = await GET(new Request(`${c.appUrl}/api/assets/${gameAsset.id}`), { params: Promise.resolve({ assetId: gameAsset.id }) });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+  });
+
+  it.each([
+    ["qa", "local-patch:one-hide-awaiting-owner", "refund"],
+    ["production", "local-patch:recovery-exhausted", "refund"],
+    ["production", "local-patch:recovery-exhausted", "identity"],
+  ])("keeps the held hide private in %s with %s after %s while its unrelated sibling stays diagnosable", async (appEnv, currentStep, change) => {
+    const { game, job, rows } = r4Hold();
+    const asset = { ...gameAsset, type: "TARGET_SPRITE", provider: "local-patch", providerRequestId: game.id };
+    const c = container(asset, game, { rows, job: { ...job, currentStep } });
+    routeSession.container.mockReturnValue(c);
+    routeSession.user.mockResolvedValue({ id: "qa-admin", email: "synthetic-admin@example.test" });
+    const request = () => GET(new Request(`${c.appUrl}/api/assets/${asset.id}`), { params: Promise.resolve({ assetId: asset.id }) });
+    routeSession.appEnv = appEnv;
+    try {
+      expect((await request()).status).toBe(404);
+      if (change === "refund") game.orders[0]!.paymentStatus = "REFUNDED";
+      else game.childProfile.identityAssetId = null;
+      expect((await request()).status).toBe(404);
+      asset.id = "sibling-1";
+      expect((await request()).status).toBe(200);
+    } finally { routeSession.appEnv = "production"; }
+  });
+
+  it("still serves a valid signed Crown original after replacement, until its publication proof or asset is revoked", async () => {
+    const { game, asset, audits, after, stateId } = crownFixture(), c = container(asset, game, { audits });
+    routeSession.container.mockReturnValue(c);
+    routeSession.user.mockResolvedValue(null);
+    const request = () => GET(new Request(new URL(signedAssetUrl(c, asset.id), c.appUrl)), { params: Promise.resolve({ assetId: asset.id }) });
+    expect((await request()).status).toBe(200);
+    game.configJson = after;
+    const previous = await request();
+    expect(previous.status).toBe(200);
+    expect(Buffer.from(await previous.arrayBuffer())).toEqual(bytes);
+    const state = audits.get(stateId);
+    audits.delete(stateId);
+    expect((await request()).status).toBe(404);
+    audits.set(stateId, state);
+    asset.deletedAt = new Date();
+    expect((await request()).status).toBe(404);
   });
 
   it("lets a GAME asset with a signature that verifies be cached", async () => {

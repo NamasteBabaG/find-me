@@ -32,7 +32,8 @@ import { LocalPatchPartialReleaseForm } from "./LocalPatchPartialReleaseForm";
 import { adjustTargetAction, adminDeleteAction, adminRotateLinkAction, approveAction, checkPayPlusChargeAction, holdForPayPlusDashboardRefundAction, reconcilePayPlusOrderAction, recutAvatarAction, refundAction, regenTargetAction, requestPhotoAction, retryAction } from "../../actions";
 import { canCheckPayPlusCharge, payPlusDashboardRefundHeld, type PayPlusChargeCheck } from "@/services/payment-charge-reconciliation.service";
 import { canCloseUnissuedPayPlusOrder } from "@/services/checkout-close.service";
-import { LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED } from "@/services/generation/local-patch-world";
+import { LOCAL_PATCH_NEEDS_RELEASE } from "@/services/generation/local-patch-world";
+import { isOneHideWaitStep } from "@/services/generation/one-hide-owner-record";
 import { LOCAL_PATCH_HUMAN_CONFIRMATION } from "@/services/generation/local-patch-human-approval";
 import { getI18n } from "@/i18n/server";
 
@@ -75,6 +76,7 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
   ]);
   const avatarId = game.childProfile?.avatarAssetId;
   const photoId = game.childProfile?.originalPhotoAssetId;
+  const recoveryHold = game.jobs.find(job => isOneHideWaitStep(job.currentStep));
 
   return (
     <div className="fm-stack fm-stack--3">
@@ -111,7 +113,7 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
       {game.lastError ? <Notice kind="danger">{game.lastError}</Notice> : null}
       {oneHide === "queued" ? <Notice>{t.adminOneHideRecovery.queued}</Notice> : null}
       {oneHide === "blocked" ? <Notice kind="danger">{t.adminOneHideRecovery.blocked}</Notice> : null}
-      {game.jobs.some(job => job.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED) ? (
+      {recoveryHold ? (
         <Suspense fallback={null}><OneHideOwnerRecoveryForm gameId={gameId} operatorId={actor.id} /></Suspense>
       ) : null}
       {refund === "recorded" ? <Notice>{t.adminRefund.recorded}</Notice> : null}
@@ -467,9 +469,9 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
                 ממתין לשחרור ידני: {game.jobs[0].lastError ?? LOCAL_PATCH_NEEDS_RELEASE}
               </p>
             ) : null}
-            {game.jobs[0]?.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED ? (
+            {recoveryHold ? (
               <p className="fm-small" style={{ color: "var(--fm-danger, #b00)" }}>
-                ההתאוששות האוטומטית מוצתה, נדרשת החלטת שירות: {game.jobs[0].lastError ?? LOCAL_PATCH_RECOVERY_EXHAUSTED}
+                ההתאוששות האוטומטית מוצתה, נדרשת החלטת שירות: {recoveryHold.lastError ?? recoveryHold.currentStep}
               </p>
             ) : null}
           </section>

@@ -41,9 +41,12 @@ import { sceneBySlug } from "../../scene-catalog.service";
 import { PrismaRetainedPurchaseStore } from "../../../infra/db/prisma-retained-purchase-store";
 import { purchaseOnce } from "../paid-operation";
 import { SINGLE_LOW_REVIEW_POLICIES } from "../../../domain/generation/visual-review-policy";
+import { ONE_HIDE_AWAITING_OWNER, oneHideExhaustedStep } from "../one-hide-owner-hold";
+import { oneHideOwnerOptions, stageOneHideOwnerRecovery } from "../one-hide-owner-recovery";
+import { runScheduledGeneration, scheduledRecoveryGames } from "../queue";
 
 const fixture=vi.hoisted(()=>({testers:[] as string[]}));
-vi.mock("../../../lib/env",()=>({env:()=>({APP_ENV:"qa",GENERATION_ENABLED:"on",GENERATION_DAILY_CENTS:0,LOCAL_PATCH_PLAYER_REVIEW:"on",GENERATION_PROVIDER:"openai",GENERATION_MODEL:"gpt-image-2",GENERATION_QUALITY:"medium",LOCAL_PATCH_PROMPT_RELEASE:"v19",LOCAL_PATCH_IDENTITY_SOURCE:"full-source-v1"}),spendGuard:()=>({appEnv:"qa",realGeneration:true,testers:fixture.testers}),flag:()=>false,adminEmails:()=>[]}));
+vi.mock("../../../lib/env",()=>({env:()=>({APP_ENV:"qa",GENERATION_RECOVERY_OWNER_EMAIL:"r4-operator@example.invalid",GENERATION_ENABLED:"on",GENERATION_DAILY_CENTS:0,LOCAL_PATCH_PLAYER_REVIEW:"on",GENERATION_PROVIDER:"openai",GENERATION_MODEL:"gpt-image-2",GENERATION_QUALITY:"medium",LOCAL_PATCH_PROMPT_RELEASE:"v19",LOCAL_PATCH_IDENTITY_SOURCE:"full-source-v1"}),spendGuard:()=>({appEnv:"qa",realGeneration:true,testers:fixture.testers}),flag:()=>false,adminEmails:()=>[]}));
 let db:PrismaClient,c:Container,dir:string,before:Buffer,misplacedRaw:Buffer;
 beforeAll(async()=>{
  dir=realpathSync(mkdtempSync(path.join(realpathSync(tmpdir()),"findme-prop-join-")));
@@ -126,6 +129,39 @@ describe("public-source prop compositor",()=>{
  });
 });
 describe("paid lineage, finite software wake and publication",()=>{
+ it("gives an authenticated prop-join wake precedence over a matching owner-recovery hold",async()=>{
+  const f=await seed("prop-r4-precedence"),gameId=f.id;
+  const scoped={...c,adminEmails:["r4-operator@example.invalid"]};
+  await db.game.update({where:{id:gameId},data:{paidAt:new Date(),packageTier:"ONE_WORLD"}});
+  const peers=DETECTIVE_PATCH_BOARDS.flatMap(board=>board.hides.filter(hide=>hide.id!==contract.hideId).map(hide=>({board,hide})));
+  expect(peers).toHaveLength(26);
+  await db.targetInstance.createMany({data:peers.map(({board,hide})=>({id:`r4-peer-${hide.id}`,gameSceneId:`gsc-${gameId}-${board.board}`,
+    targetId:hide.targetId,targetType:"child",slotAId:"synthetic-a",slotBId:"synthetic-b",status:"GENERATED"}))});
+  await db.targetVariantAsset.createMany({data:peers.map(({hide})=>({id:`r4-row-${hide.id}`,targetInstanceId:`r4-peer-${hide.id}`,
+    variant:"A",slotId:"synthetic-a",provider:"local-patch",assetId:f.oldAssetId,status:"GENERATED",attempts:1,
+    judgeJson:JSON.stringify({reviewState:"board-review-complete",qualityDisposition:{state:"acceptable"}})}))});
+  const job={id:`job_${gameId}`};
+  const original=await db.generationJob.findUniqueOrThrow({where:job});
+  const baseline=await f.budget.audit(f.worldId);
+  expect(await nextPropJoinRepair(scoped)).toBe(gameId);
+  await db.generationJob.update({where:job,data:{status:"RUNNING",currentStep:"local-patch"}});
+  expect.soft(await oneHideExhaustedStep(scoped,gameId)).toBe("local-patch:recovery-exhausted");
+  await db.generationJob.update({where:job,data:{status:original.status,currentStep:original.currentStep}});
+  expect.soft((await scheduledRecoveryGames(scoped)).games).toContain(gameId);
+  await db.generationJob.update({where:job,data:{currentStep:ONE_HIDE_AWAITING_OWNER}});
+  expect.soft((await scheduledRecoveryGames(scoped)).games).toContain(gameId);
+  const operatorId="synthetic-prop-r4-operator";
+  await db.user.create({data:{id:operatorId,email:"r4-operator@example.invalid"}});
+  await expect(oneHideOwnerOptions(scoped,gameId,operatorId)).resolves.toBeNull();
+  await expect(stageOneHideOwnerRecovery(scoped,gameId,operatorId,{mode:"saved",assetId:f.oldAssetId,reason:"Synthetic owner decision"}))
+    .rejects.toThrow("other-recovery-active");
+  // A short worker turn consumes the validated software wake and leaves the
+  // ordinary generation step queued. No provider configuration is needed.
+  await runScheduledGeneration(scoped,gameId,1_000,1_000,true);
+  expect.soft(await db.generationJob.findUniqueOrThrow({where:job})).toMatchObject({status:"QUEUED",currentStep:"local-patch",attempts:10});
+  expect.soft(await f.budget.audit(f.worldId)).toEqual(baseline);
+  expect.soft(fetch).not.toHaveBeenCalled();
+ },180000);
  it("keeps all charges and three attempts, discards the old decision, then requires a fresh judge",async()=>{
   const f=await seed("prop-financial");const old=await f.budget.audit(f.worldId);
   expect(await nextPropJoinRepair(c)).toBe(f.id);expect(await resumePropJoinRepair(c,f.id)).toBe(true);expect(await resumePropJoinRepair(c,f.id)).toBe(false);

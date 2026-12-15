@@ -6,6 +6,8 @@ import type { BoardWizardOwnerRepairBudgetGrant } from "./board-wizard-budget";
 
 export const ONE_HIDE_STEP = "local-patch:owner-one-hide";
 export const ONE_HIDE_HOLD = "local-patch:recovery-exhausted";
+export const ONE_HIDE_AWAITING_OWNER = "local-patch:one-hide-awaiting-owner";
+export const isOneHideWaitStep = (step: string | null | undefined) => step === ONE_HIDE_HOLD || step === ONE_HIDE_AWAITING_OWNER;
 export const ONE_HIDE_ACTION = "local-patch:owner-one-hide";
 export const OWNER_HIDE_SET = "owner-hide-set/v2";
 
@@ -174,6 +176,8 @@ export async function readOwnerHideBudgetGrant(db: RecoveryBudgetReader, snapsho
   const game = await db.game.findUnique({ where: { id: gameId }, select: { deletedAt: true, readyAt: true, status: true } });
   if (!game || game.deletedAt || game.readyAt || game.status !== "TARGETS_GENERATING" || !await ownerHideWorkerActive(db, plan))
     throw Error("ONE_HIDE: inactive budget authority");
+  // A saved-only ceiling covers the pinned historical accounting with an
+  // empty purchase allowlist. Only named repair decisions contribute keys.
   const requests = await ownerHideRepairs(db, batch, snapshot);
   const baseline = { ...snapshot, requests: snapshot.requests.filter(row => !requests.some(request => request.requestKey === row.requestKey && request.scope === row.scope)) };
   const accounting = auditWorldBudget(baseline);

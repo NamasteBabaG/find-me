@@ -12,8 +12,9 @@ import { LOCAL_PATCH_CEILING_CLOSED } from '../../domain/generation/kingdom-ceil
 import { keepLocalPatchPolling, localPatchMilestones, localPatchStallAfterClaim, LOCAL_PATCH_WORKER_ERRORS, NO_LOCAL_PATCH_STALL } from "../../domain/generation/local-patch-stall";
 import { applySourceCrownReturn } from "./source-crown-pixels";
 import { correctSourceFigureReturn, sourceFigureCandidate } from './source-figure-return';
-import { ONE_HIDE_STEP, readOneHideRecord, readOwnerHideSet, readOwnerReviewKey } from "./one-hide-owner-record";
+import { isOneHideWaitStep, ONE_HIDE_STEP, readOneHideRecord, readOwnerHideSet, readOwnerReviewKey } from "./one-hide-owner-record";
 import { isOneHideAwaitingOwner, ONE_HIDE_AWAITING_OWNER, oneHideExhaustedStep } from "./one-hide-owner-hold";
+import { DbStorage } from "../../infra/storage/db";
 import { sourceBodyGapCandidate } from '../../domain/generation/source-body-gap';
 import { sourceHeadRecoveryPinOf, sourceHeadRecoveryCandidate } from './source-head-recovery';
 import { journeyHeadPinsOf, journeyHeadCandidate } from './journey-source-head-recovery';
@@ -425,16 +426,16 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // not.
   // A bounded free compositor correction can resume ONLY its authenticated
   // from-birth prop refusal. It grants no picture, opinion or budget.
-  if (!finalizingTail && job.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && await resumeBoundEnvelopeReconciliation(c, gameId))
+  if (!finalizingTail && isOneHideWaitStep(job.currentStep) && await resumeBoundEnvelopeReconciliation(c, gameId))
     job = await c.db.generationJob.findUniqueOrThrow({ where: { id: job.id } });
   if (!finalizingTail && job.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && await resumeKingdomNeighborReview(c, gameId))
     job = await c.db.generationJob.findUniqueOrThrow({ where: { id: job.id } });
   if (!finalizingTail && kingdomPlacement && job.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED
     && await resumeKingdomHeadEdge(c, gameId, job, deps.readBoardArt))
     return { ...empty, pending: true, claimed: false, paused: false };
-  if (!finalizingTail && job.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && await resumePropJoinRepair(c, gameId))
+  if (!finalizingTail && isOneHideWaitStep(job.currentStep) && await resumePropJoinRepair(c, gameId))
     job = await c.db.generationJob.findUniqueOrThrow({ where: { id: job.id } });
-  if (!finalizingTail && job.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && await resumeQaCompletionRecovery(c, gameId))
+  if (!finalizingTail && isOneHideWaitStep(job.currentStep) && await resumeQaCompletionRecovery(c, gameId))
     job = await c.db.generationJob.findUniqueOrThrow({ where: { id: job.id } });
   // A job parked for a person is not a job to take. Every OTHER failure stays
   // claimable, because those do get better by trying again.
@@ -573,9 +574,13 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const parkExhausted = async (reason: string, rests?: readonly LocalPatchRest[]) => c.db.$transaction(async tx => {
     await fence(tx);
     await saveRestDiagnostics(tx, reason, rests);
-    const currentStep = await oneHideExhaustedStep({ ...c, db: tx as Container["db"] }, gameId);
-    await tx.generationJob.update({ where: { id: job.id }, data: { status: "FAILED", currentStep, lastError: reason.slice(0, 500) } });
-  });
+    const held = await tx.generationJob.update({ where: { id: job.id }, data: {
+      status: "FAILED", currentStep: LOCAL_PATCH_RECOVERY_EXHAUSTED, lastError: reason.slice(0, 500),
+    } });
+    const scoped = { ...c, db: tx as Container["db"], storage: c.storage.id === "db" ? new DbStorage(tx) : c.storage };
+    const currentStep = await oneHideExhaustedStep(scoped, gameId);
+    if (currentStep !== held.currentStep) await tx.generationJob.update({ where: { id: job.id }, data: { currentStep, updatedAt: held.updatedAt } });
+  }, env().APP_ENV === "qa" ? { timeout: 30_000 } : undefined);
   const yieldToContinue = async (options: LocalPatchRetry & { rests?: readonly LocalPatchRest[] } = {}) => {
     const attention = await c.db.$transaction(async tx => {
       await fence(tx);

@@ -1,4 +1,5 @@
 import { jobRecoveryEvidence } from "./job-recovery-evidence";
+import { ONE_HIDE_AWAITING_OWNER } from "./one-hide-owner-record";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { env } from "../../lib/env";
@@ -74,33 +75,42 @@ async function authenticRefusal(db:Prisma.TransactionClient,gameId:string,row:{j
  }catch{return false;}
 }
 
+/** Read the exact existing R3 authority before choosing how to park the job. */
+async function availablePropJoin(c:Container,gameId:string){
+ if(c.storage?.id!=="db")return null;
+ const ctx=await context(c.db,gameId);
+ if(!ctx||await c.db.auditLog.findUnique({where:{id:wakeId(gameId)}}))return null;
+ const row=await c.db.targetVariantAsset.findFirst({where:{variant:"A",provider:"local-patch",targetInstance:{gameSceneId:ctx.scene.id,targetId:ctx.hide.targetId}}});
+ if(!row||!candidate(row,false)||!await authenticRefusal(c.db,gameId,row,ctx)||await c.db.auditLog.findUnique({where:{id:auditId(gameId,row.attempts)}}))return null;
+ const a=await boardWizardBudgetOf(c).audit(gameId+":board-wizard");
+ // The world's own pinned ceiling (kingdom v6/v7, world-cost-rule/v1), else four dollars.
+ return a.capMicroUsd===(await worldCeilingMicroUsdOf(c.db,gameId)??4000000)&&!a.held&&!a.pendingRequestKeys.length&&a.remainingMicroUsd>=250000
+  ? {ctx,row} : null;
+}
+
+export async function canResumePropJoinRepair(c:Container,gameId:string){
+ return !!await availablePropJoin(c,gameId);
+}
+
 /** Reads only. A once-only software correction gets a normal cron turn; an
  * unrelated/historical/operator hold and an already-corrected image never do. */
 export async function nextPropJoinRepair(c:Container):Promise<string|null>{
  if(env().APP_ENV!=="qa"||c.storage?.id!=="db")return null;
- const jobs=await c.db.generationJob.findMany({where:{status:"FAILED",currentStep:EXHAUSTED,
+ const jobs=await c.db.generationJob.findMany({where:{status:"FAILED",currentStep:{in:[EXHAUSTED,ONE_HIDE_AWAITING_OWNER]},
   game:{status:"TARGETS_GENERATING",deletedAt:null,styleVersion:"local-patch-world-v1"}},orderBy:{updatedAt:"asc"},select:{gameId:true}});
- for(const {gameId} of jobs){try{
-  const ctx=await context(c.db,gameId);if(!ctx||await c.db.auditLog.findUnique({where:{id:wakeId(gameId)}}))continue;
-  const row=await c.db.targetVariantAsset.findFirst({where:{variant:"A",provider:"local-patch",targetInstance:{gameSceneId:ctx.scene.id,targetId:ctx.hide.targetId}}});
-  if(!row||!candidate(row,false)||!await authenticRefusal(c.db,gameId,row,ctx)||await c.db.auditLog.findUnique({where:{id:auditId(gameId,row.attempts)}}))continue;
-  const a=await boardWizardBudgetOf(c).audit(gameId+":board-wizard");
-  if(a.capMicroUsd===(await worldCeilingMicroUsdOf(c.db,gameId)??4000000)&&!a.held&&!a.pendingRequestKeys.length&&a.remainingMicroUsd>=250000)return gameId;
- }catch{/* An invalid authority never changes another world's scheduling. */}}
+ for(const {gameId} of jobs){try{if(await canResumePropJoinRepair(c,gameId))return gameId;}
+ catch{/* An invalid authority never changes another world's scheduling. */}}
  return null;
 }
 
 /** A free software wake, compared against the exact exhausted hold. No budget,
  * image allowance, paid status, approval or ready state changes here. */
 export async function resumePropJoinRepair(c:Container,gameId:string):Promise<boolean>{
- const ctx=await context(c.db,gameId);if(!ctx||c.storage?.id!=="db")return false;
  const job=await c.db.generationJob.findUnique({where:{id:"job_"+gameId}});
- if(!job||job.status!=="FAILED"||job.currentStep!==EXHAUSTED||await c.db.auditLog.findUnique({where:{id:wakeId(gameId)}}))return false;
- const row=await c.db.targetVariantAsset.findFirst({where:{variant:"A",provider:"local-patch",targetInstance:{gameSceneId:ctx.scene.id,targetId:ctx.hide.targetId}}});
- if(!row||!candidate(row,false)||!await authenticRefusal(c.db,gameId,row,ctx)||await c.db.auditLog.findUnique({where:{id:auditId(gameId,row.attempts)}}))return false;
- const a=await boardWizardBudgetOf(c).audit(gameId+":board-wizard");
- // The world's own pinned ceiling (kingdom v6/v7, world-cost-rule/v1), else four dollars.
- if(a.capMicroUsd!==(await worldCeilingMicroUsdOf(c.db,gameId)??4000000)||a.held||a.pendingRequestKeys.length||a.remainingMicroUsd<250000)return false;
+ if(!job||job.status!=="FAILED"||job.currentStep!==EXHAUSTED
+  && !(env().APP_ENV==="qa"&&job.currentStep===ONE_HIDE_AWAITING_OWNER))return false;
+ const available=await availablePropJoin(c,gameId);if(!available)return false;
+ const {ctx,row}=available;
  return c.db.$transaction(async tx=>{
   await fenceLocalPatchImages(tx,gameId);
   const live=await context(tx,gameId),current=await tx.targetVariantAsset.findUnique({where:{id:row.id}});

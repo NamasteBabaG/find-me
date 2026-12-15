@@ -153,25 +153,44 @@ export function publishedSpriteIn(config: GameConfig, assetId: string): boolean 
  */
 export async function readAsset(c: Container, assetId: string, viewer: AssetViewer): Promise<{ buffer: Buffer; mimeType: string; cacheable: boolean } | { error: 404 | 403 }> {
   const asset = await c.db.asset.findUnique({ where: { id: assetId } });
-  if (!asset || asset.status === "DELETED") return { error: 404 };
+  if (!asset || asset.status === "DELETED" || asset.deletedAt) return { error: 404 };
   const signed = asset.visibility === "GAME" && verifyAssetSignature(c, assetId, viewer.signature, viewer.expires);
-  const allowed = signed || viewer.isAdmin || (asset.ownerId !== null && asset.ownerId === viewer.userId);
-  if (!allowed) return { error: 403 };
-  if (asset.type === "REJECTED_PATCH") return { error: 404 };
-  if (asset.type === "TARGET_SPRITE" && asset.provider === "local-patch") {
-    // The renderer retains candidates with GAME visibility before the game is
-    // published. Only a sprite in the live player config may use this route.
-    if (asset.visibility !== "GAME" || asset.status !== "READY" || asset.deletedAt || !asset.providerRequestId) return { error: 404 };
-    const game = await c.db.game.findUnique({ where: { id: asset.providerRequestId },
+  const diagnostic = viewer.isAdmin || (asset.ownerId !== null && asset.ownerId === viewer.userId);
+  if (!signed && !diagnostic) return { error: 403 };
+  const gameId = asset.providerRequestId;
+  let cacheable = signed;
+  let priorImageSha256: string | null = null;
+  if (asset.provider === "local-patch" && gameId && (asset.type === "TARGET_SPRITE" || asset.type === "REJECTED_PATCH")) {
+    const game = await c.db.game.findUnique({ where: { id: gameId },
       select: { ownerId: true, status: true, deletedAt: true, configJson: true } });
-    if (!game?.configJson || game.deletedAt || game.ownerId !== asset.ownerId || !["READY", "DELIVERED"].includes(game.status)) return { error: 404 };
+    if (!game || game.deletedAt || game.status === "DELETED" || game.ownerId !== asset.ownerId) return { error: 404 };
+    let published = false;
     try {
-      const config = parseGameConfig(game.configJson);
-      if (config.gameId !== asset.providerRequestId || !publishedSpriteIn(config, asset.id)) return { error: 404 };
+      if (asset.type === "TARGET_SPRITE" && asset.visibility === "GAME" && asset.status === "READY" && game?.configJson
+        && ["READY", "DELIVERED"].includes(game.status)) {
+        const config = parseGameConfig(game.configJson);
+        if (config.gameId === gameId) {
+          published = publishedSpriteIn(config, asset.id);
+          if (signed && !published && game.ownerId) {
+            const { priorPublishedCrownImage } = await import("./generation/published-crown-repair");
+            priorImageSha256 = await priorPublishedCrownImage(c.db, config, game.ownerId, asset.id);
+          }
+        }
+      }
+      if (!published && !priorImageSha256) {
+        if (!diagnostic) return { error: 404 };
+        const { isOneHideOwnerCandidateAsset } = await import("./generation/one-hide-owner-recovery");
+        if (await isOneHideOwnerCandidateAsset(c, gameId, asset.id)) return { error: 404 };
+        cacheable = false;
+      }
     } catch { return { error: 404 }; }
   }
   const buffer = await c.storage.get(asset.storagePath);
-  return { buffer, mimeType: asset.mimeType, cacheable: signed };
+  if (priorImageSha256) {
+    const { sha256Bytes } = await import("./generation/fixed-sprite");
+    if (sha256Bytes(buffer) !== priorImageSha256) return { error: 404 };
+  }
+  return { buffer, mimeType: asset.mimeType, cacheable };
 }
 
 export async function readAssetBuffer(c: Container, assetId: string): Promise<Buffer> {

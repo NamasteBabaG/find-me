@@ -14,7 +14,7 @@ import type { Container } from "../container";
 import { LEASE_MS as PIPELINE_LEASE_MS, RESUMABLE_STATUSES, runGenerationPipeline } from "./pipeline";
 import { FIXED_WORLD_STYLE_PREFIX, isFixedWorldStyle } from "./fixed-world-stage-record";
 import { BOARD_WIZARD_STYLE, boardWizardEnabled, runBoardConditionedWizardSlice } from "./board-conditioned-wizard";
-import { ONE_HIDE_STEP } from "./one-hide-owner-record";
+import { isOneHideWaitStep, ONE_HIDE_STEP } from "./one-hide-owner-record";
 import { isOneHideAwaitingOwner, ONE_HIDE_AWAITING_OWNER, qaOwnerRecoveryConfigured } from "./one-hide-owner-hold";
 import { ONE_HIDE_FINAL_HOLD, tickOneHideOwnerRecovery } from "./one-hide-owner-worker";
 import { LOCAL_PATCH_LEASE_MS, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_QUALITY_FAILED, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_RECOVERY_BUDGET_WAIT, LOCAL_PATCH_RECOVERY_BACKOFF_MS, LEAN_RECOVERY_BACKOFF_MS, LOCAL_PATCH_EVIDENCE_RETRY_WAIT, LOCAL_PATCH_STYLE, localPatchPainterForGame, runLocalPatchWorldSlice } from "./local-patch-world";
@@ -192,9 +192,9 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
     return { gameId, status: before ? statusOf(before) : null, pending: false };
   const status = statusOf(before);
   const job = before.jobs[0];
-  const parked = job?.currentStep === LOCAL_PATCH_NEEDS_RELEASE || job?.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED;
+  const parked = job?.currentStep === LOCAL_PATCH_NEEDS_RELEASE || isOneHideWaitStep(job?.currentStep);
   if (job) {
-    if (job.currentStep === ONE_HIDE_AWAITING_OWNER || recovery && (job.currentStep === ONE_HIDE_STEP
+    if (recovery && (job.currentStep === ONE_HIDE_STEP
       || job.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && job.lastError === ONE_HIDE_FINAL_HOLD
       || await isOneHideAwaitingOwner(c, gameId, job)))
       return { gameId, status, pending: false };
@@ -286,7 +286,7 @@ export async function scheduledRecoveryGames(c: Container): Promise<{ games: str
     ...(env().APP_ENV === "qa" && c.storage.id === "db" ? [{ status: "TARGETS_GENERATING" as const, searchLevel: "detectives" as const,
       jobs: { some: { status: "FAILED" as const, OR: [
         { currentStep: LOCAL_PATCH_NEEDS_RELEASE },
-        { currentStep: LOCAL_PATCH_RECOVERY_EXHAUSTED,
+        { currentStep: { in: [LOCAL_PATCH_RECOVERY_EXHAUSTED, ONE_HIDE_AWAITING_OWNER] },
           OR: [{ lastError: null }, { lastError: { not: ONE_HIDE_FINAL_HOLD } }] },
       ] } } }] : []),
   ] }, select: { id: true } });

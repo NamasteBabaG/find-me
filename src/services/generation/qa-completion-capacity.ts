@@ -31,6 +31,7 @@ import { legacyHeadCorrectionCandidate } from "../../domain/generation/legacy-pa
 import { visibleHeadPolicyRecoveryCandidate } from "../../domain/generation/visible-head-policy-recovery";
 import { retainedNormalHeadRecoveryCandidate } from "../../domain/generation/retained-normal-head";
 import { localPatchVarietyExhaustedUndecided } from "./local-patch-dual-evidence";
+import { isOneHideWaitStep } from "./one-hide-owner-record";
 
 const ACTION = "generation:qa-medium-completion-capacity";
 const TAIL_ACTION = "generation:qa-kingdom-tail-capacity";
@@ -253,7 +254,7 @@ export async function authorizeQaCompletionCapacity(c: Container,input:{gameId:s
 export async function planQaCompletionRecovery(c: Container, gameId: string) {
   if (!qualified(c) || !/^[A-Za-z0-9_-]{1,160}$/.test(gameId)) return null;
   const job = await c.db.generationJob.findUnique({ where: { id: "job_" + gameId } });
-  if (!job || job.gameId !== gameId || job.status !== "FAILED" || job.currentStep !== EXHAUSTED
+  if (!job || job.gameId !== gameId || job.status !== "FAILED" || !isOneHideWaitStep(job.currentStep)
     || !qaCompletionEngineRest(job.lastError)) return null;
   const receipt = await effectiveReceipt(c.db, gameId); if (!receipt) return null;
   let live; try { live = await stateOf(c, gameId); } catch { return null; }
@@ -294,7 +295,7 @@ export async function resumeQaCompletionRecovery(c: Container, gameId: string): 
       const fresh = await planQaCompletionRecovery(scoped, gameId);
       if (!fresh || fresh.planSha256 !== plan.planSha256) throw new CompletionRecoveryChanged();
       const ledger = await tx.worldBudgetLedger.updateMany({ where: { worldId: plan.worldId, revision: plan.ledgerRevision }, data: { revision: { increment: 1 } } });
-      const job = await tx.generationJob.updateMany({ where: { id: plan.job.id, gameId, status: "FAILED", currentStep: EXHAUSTED,
+      const job = await tx.generationJob.updateMany({ where: { id: plan.job.id, gameId, status: "FAILED", currentStep: plan.job.currentStep,
         attempts: plan.job.attempts, updatedAt: plan.job.updatedAt, lastError: plan.job.lastError }, data: { status: "QUEUED", currentStep: "local-patch", lastError: null } });
       if (ledger.count !== 1 || job.count !== 1) throw new CompletionRecoveryChanged();
       await tx.auditLog.create({ data: { id: plan.wakeId, actorType: "SYSTEM", action: "generation:qa-medium-completion-resumed",

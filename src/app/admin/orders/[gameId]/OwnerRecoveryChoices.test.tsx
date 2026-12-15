@@ -96,3 +96,25 @@ it("shows the committed amount and required room, and submits only a ceiling tha
   fireEvent.change(ceiling, { target: { value: "6" } });
   expect(submit.disabled).toBe(true);
 });
+
+it("requires an owner ceiling to cover existing commitments even when both drawings are stored", () => {
+  const copy = getDict("en").adminOneHideRecovery;
+  const hides = ["first-hide", "second-hide"].map(hideId => ({ hideId, candidates: [`synthetic-${hideId}`], canRepair: false }));
+  render(<OwnerRecoveryChoices gameId="synthetic-game" copy={copy} budget={{ committedMicroUsd: 4_226_508, capMicroUsd: 4_000_000 }} hides={hides} />);
+  for (const { hideId } of hides) {
+    const hide = within(screen.getByRole("group", { name: hideId }));
+    fireEvent.click(hide.getByRole("radio", { name: copy.choose }));
+    fireEvent.click(hide.getByRole("radio", { name: tf(copy.candidate, { number: 1 }) }));
+    fireEvent.change(hide.getByLabelText(copy.reason), { target: { value: "The whole drawing is visible." } });
+  }
+  const ceiling = screen.getByRole<HTMLSelectElement>("combobox");
+  expect(screen.getByText("$4.226508")).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  fireEvent.change(ceiling, { target: { value: "5" } });
+  fireEvent.click(screen.getByRole("checkbox"));
+  const submit = screen.getByRole<HTMLButtonElement>("button", { name: copy.authorize });
+  expect(submit.disabled).toBe(false);
+  const data = new FormData(submit.form!);
+  expect(data.get("worldCeiling")).toBe("5");
+  expect(data.has("cap.0") || data.has("cap.1")).toBe(false);
+});

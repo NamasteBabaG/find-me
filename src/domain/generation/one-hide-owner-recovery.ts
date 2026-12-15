@@ -4,6 +4,8 @@ import { LOCAL_PATCH_MAX_ATTEMPTS } from "../scene/local-patch-attempts";
 type ReviewedRow = { status: string; assetId: string | null; judgeJson: string | null };
 
 export const ONE_HIDE_WORLD_CEILINGS = [5_000_000, 6_000_000] as const;
+/** This release publishes stored candidates and permits no new R4 provider purchases. */
+export const ONE_HIDE_NEW_PAID_REPAIRS: boolean = false;
 export type OneHideWorldCeiling = typeof ONE_HIDE_WORLD_CEILINGS[number];
 export function isOneHideWorldCeiling(value: unknown): value is OneHideWorldCeiling {
   return value === ONE_HIDE_WORLD_CEILINGS[0] || value === ONE_HIDE_WORLD_CEILINGS[1];

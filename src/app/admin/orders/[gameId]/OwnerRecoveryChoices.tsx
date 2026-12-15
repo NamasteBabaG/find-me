@@ -40,7 +40,7 @@ export function OwnerRecoveryChoices({ gameId, hides, budget, copy }: {
   const repairCount = hides.filter(hide => choices[hide.hideId]?.mode === "repair").length;
   const roomNeeded = repairCount * SUNBURST_MIN_CAPACITY_MICRO_USD;
   const requiredTotal = budget.committedMicroUsd + roomNeeded;
-  const needsWorldCeiling = repairCount > 0 && requiredTotal > budget.capMicroUsd;
+  const needsWorldCeiling = (hasSaved || repairCount > 0) && requiredTotal > budget.capMicroUsd;
   const chosenCeiling = parseOneHideCap(worldCeiling);
   const ceilingFits = !needsWorldCeiling || (isOneHideWorldCeiling(chosenCeiling) && requiredTotal <= chosenCeiling);
 
@@ -105,16 +105,16 @@ export function OwnerRecoveryChoices({ gameId, hides, budget, copy }: {
             </fieldset>
           );
         })}
-        {repairCount > 0 ? (
+        {repairCount > 0 || needsWorldCeiling ? (
           <p className="fm-row" aria-live="polite">
             <span>{copy.worldCommitted} <bdi>{usd.format(budget.committedMicroUsd / 1_000_000)}</bdi></span>
-            <span>{copy.worldRoomNeeded} <bdi>{usd.format(roomNeeded / 1_000_000)}</bdi></span>
+            {repairCount > 0 ? <span>{copy.worldRoomNeeded} <bdi>{usd.format(roomNeeded / 1_000_000)}</bdi></span> : null}
             <span>{copy.worldCurrentCeiling} <bdi>{usd.format(budget.capMicroUsd / 1_000_000)}</bdi></span>
           </p>
         ) : null}
         {needsWorldCeiling ? (
           <>
-            <p>{copy.worldCeilingScope}</p>
+            <p>{repairCount > 0 ? copy.worldCeilingScope : copy.savedWorldCeilingScope}</p>
             <label>{copy.worldCeiling}
               <select className="fm-input" style={adultTouch} name="worldCeiling" dir="ltr" value={worldCeiling}
                 onChange={event => { setWorldCeiling(event.target.value); setConfirmed(false); }} required>

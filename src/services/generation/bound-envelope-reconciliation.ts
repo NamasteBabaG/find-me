@@ -10,8 +10,8 @@ import { fenceLocalPatchImages } from "./local-patch-lifecycle";
 import { singleMediumReviewPolicyOf } from "./single-medium-policy";
 import { identityRevisionPending } from "./identity-source-revision-state";
 import { worldCeilingMicroUsdOf } from "./world-cost-rule";
+import { isOneHideWaitStep, ONE_HIDE_AWAITING_OWNER, ONE_HIDE_HOLD } from "./one-hide-owner-record";
 
-const EXHAUSTED = "local-patch:recovery-exhausted";
 const ACTION = "generation:bound-envelope-reconciliation";
 const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 type Reader = Prisma.TransactionClient;
@@ -35,7 +35,7 @@ async function eligible(c:Container,gameId:string) {
   // The typed exhausted step covers both spent repair/evidence cycles and
   // budget exhaustion. Its display wording is not authority for a free read.
   // Every paid-answer, identity, image, budget and once-only fence below still applies.
-  if(!job||job.status!=="FAILED"||job.currentStep!==EXHAUSTED
+  if(!job||job.status!=="FAILED"||!isOneHideWaitStep(job.currentStep)
     ||!job.lastError?.startsWith("local-patch: "))return null;
   const budget=await boardWizardBudgetOf(c).audit(gameId+":board-wizard");
   // UNKNOWN money remains fully reserved. Free reconciliation grants no capacity.
@@ -61,13 +61,17 @@ async function eligible(c:Container,gameId:string) {
   return null;
 }
 
+export async function canResumeBoundEnvelopeReconciliation(c:Container,gameId:string):Promise<boolean>{
+  return !!await eligible(c,gameId);
+}
+
 /** A normal cron can select exactly this free, verifiable unfinished adoption.
  * A forged, foreign, unbound or already consumed answer never gains a turn. */
 export async function nextBoundEnvelopeReconciliation(c:Container):Promise<string|null>{
   if(env().APP_ENV!=="qa"||c.storage?.id!=="db")return null;
-  const jobs=await c.db.generationJob.findMany({where:{status:"FAILED",currentStep:EXHAUSTED,
+  const jobs=await c.db.generationJob.findMany({where:{status:"FAILED",currentStep:{in:[ONE_HIDE_HOLD,ONE_HIDE_AWAITING_OWNER]},
     game:{status:"TARGETS_GENERATING",deletedAt:null,styleVersion:"local-patch-world-v1"}},orderBy:{updatedAt:"asc"},select:{gameId:true}});
-  for(const job of jobs)try{if(await eligible(c,job.gameId))return job.gameId;}catch{/* One invalid receipt cannot starve other worlds. */}
+  for(const job of jobs)try{if(await canResumeBoundEnvelopeReconciliation(c,job.gameId))return job.gameId;}catch{/* One invalid receipt cannot starve other worlds. */}
   return null;
 }
 

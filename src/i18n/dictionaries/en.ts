@@ -23,6 +23,7 @@ export const en = {
     "worldCeiling": "World ceiling for these repairs",
     "worldCeilingPrompt": "Select a ceiling",
     "worldCeilingScope": "A higher ceiling is required for the selected repairs. It applies only to their new drawings and judgments.",
+    "savedWorldCeilingScope": "Choose a ceiling that covers the existing commitments. Using the saved drawings costs $0.",
     "worldCeilingTooLow": "The selected repairs need more room than this ceiling allows.",
     "confirmRepair": "I authorize each selected repair and judgment up to its entered limit, within the world ceiling shown above.",
     "authorize": "Queue recovery",
