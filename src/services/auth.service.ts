@@ -91,7 +91,7 @@ export async function createSession(c: Container, userId: string, db: SessionDb 
   return { sessionToken, expiresAt };
 }
 
-export async function userFromSession(c: Container, sessionToken: string | undefined | null) {
+export async function userFromSession(c: Pick<Container, "db">, sessionToken: string | undefined | null) {
   if (!sessionToken) return null;
   const session = await c.db.session.findUnique({ where: { tokenHash: hashToken(sessionToken) }, include: { user: true } });
   if (!session || session.expiresAt.getTime() < Date.now()) return null;

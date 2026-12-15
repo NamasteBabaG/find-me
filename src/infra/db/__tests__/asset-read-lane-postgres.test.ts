@@ -45,12 +45,12 @@ it.skipIf(!database)("serves a burst of 27 reads on a Prisma pool with a one-con
     await setup.$disconnect();
   }
 
-  const burst = async (schedule: typeof parallel) => {
+  const burst = async (schedule: typeof parallel, statementSeconds: number) => {
     const db = client();
     try {
       return await Promise.allSettled(Array.from({ length: 27 }, (_, index) => schedule(async () => {
-        const [asset] = await db.$queryRaw<{ id: number }[]>`SELECT ${index}::integer AS id FROM pg_sleep(0.02)`;
-        const [blob] = await db.$queryRaw<{ bytes: Uint8Array }[]>`SELECT convert_to(${`asset-${asset!.id}`}, 'UTF8') AS bytes FROM pg_sleep(0.02)`;
+        const [asset] = await db.$queryRaw<{ id: number }[]>`SELECT ${index}::integer AS id FROM pg_sleep(${statementSeconds})`;
+        const [blob] = await db.$queryRaw<{ bytes: Uint8Array }[]>`SELECT convert_to(${`asset-${asset!.id}`}, 'UTF8') AS bytes FROM pg_sleep(${statementSeconds})`;
         return Buffer.from(blob!.bytes).toString();
       })));
     } finally {
@@ -61,12 +61,17 @@ it.skipIf(!database)("serves a burst of 27 reads on a Prisma pool with a one-con
   vi.stubEnv("DATABASE_URL", connection);
   try {
     const { withAssetDatabaseRead } = await import("../asset-read-lane");
-    const baseline = await burst(parallel);
+    const baseline = await burst(parallel, 0.02);
     const errors = baseline.flatMap(result => result.status === "rejected" ? [result.reason.code ?? result.reason.errorCode] : []);
     expect(errors).toContain("P2037");
 
-    const bounded = await burst(withAssetDatabaseRead);
+    // 26 × 400ms ≈ 10.4s for the final image to enter the lane, plus 400ms to read it.
+    const started = performance.now();
+    const bounded = await burst(withAssetDatabaseRead, 0.2);
+    const elapsedMs = Math.round(performance.now() - started);
+    console.info("Synthetic one-instance PostgreSQL burst", { elapsedMs, p2037Before: errors.filter(code => code === "P2037").length });
     expect(bounded).toEqual(Array.from({ length: 27 }, (_, index) => ({ status: "fulfilled", value: `asset-${index}` })));
+    expect(elapsedMs).toBeLessThan(20_000);
   } finally {
     vi.unstubAllEnvs();
   }

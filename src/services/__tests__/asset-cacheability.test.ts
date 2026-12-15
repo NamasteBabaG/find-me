@@ -7,11 +7,15 @@ import { SOURCE_CROWN_RETURN_CONTRACTS } from "@/domain/scene/source-crown-retur
 import { boardConditioningHash as hash } from "../generation/board-conditioned-source";
 import { sha256Bytes } from "../generation/fixed-sprite";
 
-const routeSession = vi.hoisted(() => ({ container: vi.fn(), user: vi.fn(), appEnv: "production" }));
+const routeSession = vi.hoisted(() => ({ container: vi.fn(), user: vi.fn(), guestMedia: vi.fn(), appEnv: "production" }));
 vi.mock("@/lib/env", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/env")>(), env: () => ({ APP_ENV: routeSession.appEnv }) }));
 vi.mock("@/services/container", () => ({ getContainer: routeSession.container }));
 vi.mock("@/lib/server/qa-access", () => ({ qaAccessDenied: async () => null }));
 vi.mock("@/lib/server/session", () => ({ currentUser: routeSession.user, isAdminEmail: (email?: string) => email === "synthetic-admin@example.test" }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock("../guest-sharing.service", async importOriginal => ({
+  ...await importOriginal<typeof import("../guest-sharing.service")>(), guestMedia: routeSession.guestMedia,
+}));
 
 /**
  * A private photograph of a child must never be stored by a browser, whatever
@@ -28,14 +32,18 @@ type AssetDbFixture = {
 
 function container(asset: Record<string, unknown>, game: Record<string, unknown> | null = null, fixture: AssetDbFixture = {}): Container {
   const read = fixture.read ?? (async <T>(result: T) => result);
+  const tx = {
+    $executeRaw: async () => 0,
+    asset: { findUnique: () => read(asset) }, game: { findUnique: () => read(game) },
+    generationJob: { findUnique: () => read(fixture.job ?? null) },
+    targetVariantAsset: { findMany: ({ where }: { where: { status?: string } }) =>
+      read((fixture.rows ?? []).filter(row => !where.status || row.status === where.status)) },
+    auditLog: { findUnique: ({ where }: { where: { id: string } }) => read(fixture.audits?.get(where.id) ?? null) },
+  };
   return {
     secret: SECRET,
     appUrl: "https://example.test",
-    db: { asset: { findUnique: () => read(asset) }, game: { findUnique: () => read(game) },
-      generationJob: { findUnique: () => read(fixture.job ?? null) },
-      targetVariantAsset: { findMany: ({ where }: { where: { status?: string } }) =>
-        read((fixture.rows ?? []).filter(row => !where.status || row.status === where.status)) },
-      auditLog: { findUnique: ({ where }: { where: { id: string } }) => read(fixture.audits?.get(where.id) ?? null) } },
+    db: { ...tx, $transaction: (run: (tx: unknown) => Promise<unknown>) => run(tx) },
     storage: { get: async () => bytes },
   } as unknown as Container;
 }
@@ -139,6 +147,8 @@ describe("whether an asset's bytes may be cached", () => {
   });
 
   it("does not fan out DB reads inside a protected diagnostic request", async () => {
+    // Load the diagnostic module before applying real time limits to fake DB reads.
+    await import("../generation/one-hide-owner-recovery");
     const { game, ...fixture } = r4Hold();
     const asset = { ...gameAsset, type: "TARGET_SPRITE", provider: "local-patch", providerRequestId: game.id };
     let active = 0, peak = 0;
@@ -172,6 +182,52 @@ describe("whether an asset's bytes may be cached", () => {
       expect(response.status).toBe(200);
       expect(response.headers.get("Cache-Control")).toBe("private, max-age=25, immutable");
     } finally { clock.mockRestore(); }
+  });
+
+  it("does not cache a published signed image when the QA gate is enabled", async () => {
+    const c = container(gameAsset);
+    routeSession.container.mockReturnValue(c);
+    routeSession.appEnv = "qa";
+    try {
+      const response = await GET(new Request(new URL(signedAssetUrl(c, gameAsset.id), c.appUrl)), {
+        params: Promise.resolve({ assetId: gameAsset.id }),
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    } finally { routeSession.appEnv = "production"; }
+  });
+
+  it("returns a retryable response to a guest and a regular player stuck behind a slow read", async () => {
+    vi.useFakeTimers();
+    const c = { ...container(gameAsset), databaseUrl: "postgresql://fixture.invalid/postgres?schema=app" };
+    routeSession.container.mockReturnValue(c);
+    routeSession.guestMedia.mockClear().mockResolvedValue({ bytes, mimeType: "image/png" });
+    let finishRead!: () => void;
+    const blocked = new Promise<void>(resolve => { finishRead = resolve; });
+    vi.spyOn(c.storage, "get").mockImplementationOnce(async () => { await blocked; return bytes; });
+    const params = Promise.resolve({ assetId: gameAsset.id });
+    const signed = new Request(new URL(signedAssetUrl(c, gameAsset.id), c.appUrl));
+    const guest = new URL(`/api/assets/${gameAsset.id}`, c.appUrl);
+    guest.search = new URLSearchParams({ guestShare: `gsr_${"a".repeat(20)}`,
+      guestParticipant: `gpt_${"b".repeat(20)}`, guestProof: "x".repeat(43) }).toString();
+    try {
+      const first = GET(signed, { params });
+      await vi.advanceTimersByTimeAsync(10);
+      const waitingGuest = GET(new Request(guest), { params });
+      const waitingPlayer = GET(signed, { params });
+      const answered = vi.fn();
+      const responses = Promise.all([first, waitingGuest, waitingPlayer]);
+      void responses.then(answered);
+      await vi.advanceTimersByTimeAsync(4_000);
+      const answeredEarly = answered.mock.calls.length;
+      finishRead();
+      const results = await responses;
+      expect(answeredEarly).toBe(1);
+      expect(results.map(response => [response.status, response.headers.get("Cache-Control")])).toEqual(
+        Array.from({ length: 3 }, () => [503, "private, no-store"]),
+      );
+      expect(routeSession.guestMedia).not.toHaveBeenCalled();
+    } finally { finishRead(); vi.useRealTimers(); }
   });
 
   it.each(["TARGET_SPRITE", "REJECTED_PATCH"])("keeps an R4-bound unpublished %s off the general route", async type => {

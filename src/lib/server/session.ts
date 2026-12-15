@@ -1,7 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { cache } from "react";
 import { adminEmails } from "@/lib/env";
-import { getContainer } from "@/services/container";
+import { getContainer, type Container } from "@/services/container";
 import { userFromSession } from "@/services/auth.service";
 
 /** Next.js glue for cookies. Everything else lives in services. */
@@ -11,10 +11,11 @@ export const DRAFT_COOKIE = "findme_draft";
 // cookie so setting/clearing a session in an action never returns an old user.
 const sessionUser = cache((token: string) => userFromSession(getContainer(), token));
 
-export async function currentUser() {
+export async function currentUser(readContext?: Pick<Container, "db">) {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
+  if (readContext) return userFromSession(readContext, token);
   try {
     return await sessionUser(token);
   } catch (err) {

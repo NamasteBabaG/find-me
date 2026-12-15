@@ -2,6 +2,7 @@ import sharp, { type Metadata } from "sharp";
 import { hmacSign, newId, safeEqual } from "@/lib/ids";
 import { gameAssetId } from "@/domain/adventure/image-binding";
 import { parseGameConfig, type GameConfig } from "@/domain/game/config";
+import { isAssetReadUnavailable } from "@/infra/db/asset-read-lane";
 import type { Container } from "./container";
 
 /** IDENTITY_SHEET is the child drawn in the worlds style: PRIVATE, a reference, never shipped to a player. */
@@ -189,7 +190,10 @@ export async function readAsset(c: Container, assetId: string, viewer: AssetView
         if (await isOneHideOwnerCandidateAsset(c, gameId, asset.id)) return { error: 404 };
         cacheable = false;
       }
-    } catch { return { error: 404 }; }
+    } catch (error) {
+      if (isAssetReadUnavailable(error)) throw error;
+      return { error: 404 };
+    }
   }
   const buffer = await c.storage.get(asset.storagePath);
   if (priorImageSha256) {
