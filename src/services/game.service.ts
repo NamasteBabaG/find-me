@@ -21,7 +21,7 @@ import { deleteBoardWizardIdentityGame } from "./generation/board-wizard-identit
 import { LOCAL_PATCH_STYLE } from "./generation/local-patch-world";
 import { deleteLocalPatchGame } from "./generation/local-patch-deletion";
 import { avatarRepairLineageAssets, purgeAvatarRepairLineage } from "./generation/avatar-repair-lineage";
-import { purgePhotoScreening } from "./photo-safety.service";
+import { closePhotoUploads, purgePhotoTrail } from "./photo-safety.service";
 
 /** Library + owner actions. Everything here requires the owner's user id. */
 export async function listGamesForUser(c: Container, userId: string) {
@@ -108,13 +108,16 @@ function rejectedIds(json: string | null): string[] {
 }
 
 /**
- * Every engine's deletion, then the photo screening's records: nothing read from the child's photo outlives the
- * game (Codex, 15.12). Purged whenever the game is gone, so a retry after a failed purge still clears them.
+ * Nothing read from the child's photo outlives the game (Codex, 15.12), on every engine's path, legacy included.
+ * Before any engine runs, an upload already under way for this game is turned away (the photo guard); after, the
+ * screening rows and the refusal codes go. Purged whenever the game is gone, so a retry after a failed purge still
+ * clears them. Only the owner or an administrator closes the uploads: a stranger's refused call changes nothing.
  */
 export async function deleteGame(c: Container, gameId: string, actor: Actor, userId?: string): Promise<boolean> {
+  await closePhotoUploads(c, gameId, actor);
   const deleted = await deleteGameByEngine(c, gameId, actor, userId);
   const game = await c.db.game.findUnique({ where: { id: gameId }, select: { deletedAt: true, status: true } });
-  if (game && (game.deletedAt || game.status === "DELETED")) await purgePhotoScreening(c.db, gameId);
+  if (game && (game.deletedAt || game.status === "DELETED")) await purgePhotoTrail(c, gameId);
   return deleted;
 }
 

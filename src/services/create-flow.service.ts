@@ -3,20 +3,21 @@ import { pinExplorersOperationalPolicy } from "./generation/explorers-operationa
 import { pinDetectivesOperationalPolicy } from "./generation/detectives-operational-policy";
 import { pinWorldCostRule } from "./generation/world-cost-rule";
 import { Prisma } from "@prisma/client";
+import { DbStorage } from "@/infra/storage/db";
 import { newDraftToken, newId } from "@/lib/ids";
 import { normalizeChildName } from "@/lib/copy";
 import { newChildAgeAllowed } from "@/domain/child-appearance";
 import { PACKAGES, isPackageTier, purchasableTiers, type PackageTier } from "@/domain/package";
 import { WORLDS_PER_ORDER } from "@/domain/offering";
-import { isEditableDraft } from "@/domain/order-state";
+import { InvalidTransitionError, isEditableDraft } from "@/domain/order-state";
 import { boardSlugs } from "@/domain/world";
 import type { CropBox } from "@/infra/generation/types";
 import { pick, type Locale } from "@/i18n/config";
 import { flowError, type FlowResult } from "@/i18n/errors";
 import type { Container } from "./container";
 import { pinJourneyWindowRelease } from './generation/journey-window-release';
-import { checkPhoto, deleteAsset, storeAsset } from "./asset.service";
-import { checkUploadSafety } from "./photo-safety.service";
+import { checkPhoto, deleteAsset, dropPendingPhoto, settlePendingPhoto, storeAsset, storePendingPhoto } from "./asset.service";
+import { checkUploadSafety, holdPhotoGuard, photoEpoch, photoUploadOpen } from "./photo-safety.service";
 import { GameStatusConflict, transitionGame, statusOf } from "./game-status";
 import { activeScenes, sceneBySlug } from "./scene-catalog.service";
 import { boardsOfWorlds, purchasableWorlds } from "./world-catalog.service";
@@ -145,6 +146,8 @@ export async function attachPhoto(c: Container, gameId: string, input: { buffer:
   const status = statusOf(game);
   if (!isEditableDraft(status)) return flowError("DRAFT_LOCKED", "הטיוטה כבר לא ניתנת לעריכה.");
 
+  // Read before the claim: a deletion or purge after this point turns away every write this upload makes.
+  const epoch = await photoEpoch(c, gameId);
   // Claim the photo step together with the payment check. Checkout and edits
   // share the game write fence; no payment attempt can appear in the gap.
   let photoClaim: Date;
@@ -168,9 +171,10 @@ export async function attachPhoto(c: Container, gameId: string, input: { buffer:
     throw error;
   }
   const check = await checkPhoto(input.buffer, input.mimeType);
-  const validated = check.ok ? (await checkUploadSafety(c, gameId, input.buffer, { crop: input.crop, ageYears: game.childProfile.ageYears })) ?? check : check;
+  const validated = check.ok ? (await checkUploadSafety(c, gameId, input.buffer, { crop: input.crop, ageYears: game.childProfile.ageYears }, epoch)) ?? check : check;
   if (!validated.ok) {
     const rejected = await c.db.$transaction(async tx => {
+      if (!await holdPhotoGuard(tx, gameId, epoch)) return false;
       if (!await fencePhotoCompletion(tx, game, photoClaim)) return false;
       await tx.game.update({ where: { id: gameId }, data: { lastError: check.ok ? validated.code : `${validated.code}: ${validated.reason}` } });
       await transitionGame(c, gameId, "PHOTO_REJECTED", SYSTEM, { code: validated.code }, tx);
@@ -182,7 +186,7 @@ export async function attachPhoto(c: Container, gameId: string, input: { buffer:
   }
 
   try {
-    if (!await swapDraftPhoto(c, game, photoClaim, input, validated)) return flowError("DRAFT_LOCKED", "תמונה אחרת כבר התקבלה לטיוטה.");
+    if (!await swapDraftPhoto(c, game, photoClaim, epoch, input, validated)) return flowError("DRAFT_LOCKED", "תמונה אחרת כבר התקבלה לטיוטה.");
   } catch (error) {
     // The storage was out, or the row would not take the new pointer. The
     // draft used to be left in PHOTO_VALIDATING — which is not an editable
@@ -212,15 +216,21 @@ async function fencePhotoCompletion(tx: Prisma.TransactionClient, game: DraftGam
 
 /** Storage may finish after a newer upload or checkout. Only this exact photo
  * claim can publish its pointer and approval; a stale candidate is removed. */
-async function swapDraftPhoto(c: Container, game: DraftGame, photoClaim: Date,
+async function swapDraftPhoto(c: Container, game: DraftGame, photoClaim: Date, epoch: number,
   input: { buffer: Buffer; crop: CropBox | null }, check: { mimeType: string; width: number; height: number }): Promise<boolean> {
   const child = game.childProfile!;
-  const asset = await storeAsset(c, { ownerId: game.ownerId, type: "ORIGINAL_PHOTO", visibility: "PRIVATE", buffer: input.buffer,
+  // A draft deleted or purged while the photo was checked gets no copy of it, not even for a moment.
+  if (!await photoUploadOpen(c, game.id, epoch)) return false;
+  // Stored before the step, under a note that retention follows if the process dies before the step settles it:
+  // writing a draft's bytes inside the step would hold the draft (and checkout) for the length of the upload.
+  const asset = await storePendingPhoto(c, { ownerId: game.ownerId, type: "ORIGINAL_PHOTO", visibility: "PRIVATE", buffer: input.buffer,
     mimeType: check.mimeType, width: check.width, height: check.height });
   let saved: boolean;
   try {
     saved = await c.db.$transaction(async tx => {
+      if (!await holdPhotoGuard(tx, game.id, epoch)) return false;
       if (!await fencePhotoCompletion(tx, game, photoClaim)) return false;
+      if (!await settlePendingPhoto(tx, asset.id)) return false;
       const changed = await tx.childProfile.updateMany({ where: { id: child.id, ownerId: game.ownerId, deletedAt: null,
         originalPhotoAssetId: child.originalPhotoAssetId, avatarAssetId: child.avatarAssetId, identityAssetId: child.identityAssetId },
         data: { originalPhotoAssetId: asset.id, avatarAssetId: null, photoCropJson: input.crop ? JSON.stringify(input.crop) : null } });
@@ -230,14 +240,25 @@ async function swapDraftPhoto(c: Container, game: DraftGame, photoClaim: Date,
       return true;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   } catch (error) {
-    await deleteAsset(c, asset.id);
+    await dropPendingPhoto(c, asset.id);
     if (error instanceof GameStatusConflict || error instanceof DraftCheckoutInProgress) return false;
     throw error;
   }
-  if (!saved) { await deleteAsset(c, asset.id); return false; }
+  if (!saved) { await dropPendingPhoto(c, asset.id); return false; }
   for (const old of [child.originalPhotoAssetId, child.avatarAssetId]) await deleteAsset(c, old);
   return true;
 }
+
+/**
+ * Where a paid game's new photo is written (Keren, 15.12: a process that died between storing the bytes and
+ * cleaning up a refused step left a child's photo for a deleted game). With storage in the database, the default in
+ * production, the bytes are written inside the guarded step and go with it if it is refused or fails: nothing to
+ * clean up. Other storage (a developer's disk) cannot join a transaction: the copy is written first, under the
+ * pending note retention follows.
+ */
+type PhotoRecord = Omit<Parameters<typeof storeAsset>[1], "id">;
+const inTransaction = (c: Container, tx: Prisma.TransactionClient): Container => ({ ...c, db: tx as Container["db"], storage: new DbStorage(tx) });
+const storedOutside = (c: Container, record: PhotoRecord) => c.storage.id === "db" ? Promise.resolve(null) : storePendingPhoto(c, record);
 
 /**
  * Put the new photo in place, then drop what it replaced.
@@ -249,16 +270,24 @@ async function swapDraftPhoto(c: Container, game: DraftGame, photoClaim: Date,
  */
 type PhotoChild = { id: string; originalPhotoAssetId: string | null; avatarAssetId: string | null; identityAssetId: string | null };
 
+/**
+ * The paid game's new photo goes in under the photo guard (Codex, 15.12: an approval that arrived after the game
+ * was deleted wrote a new private photo and pointed the deleted profile at it). The pointer, the cleared error and
+ * the move back to drawing are one step, taken only while the upload's epoch stands and the game still waits for
+ * a photo. A refused step deletes the copy it stored.
+ */
 async function swapChildPhoto(
   c: Container,
+  gameId: string,
+  epoch: number,
   ownerId: string | null,
   child: PhotoChild,
   input: { buffer: Buffer; crop: CropBox | null },
   check: { mimeType: string; width: number; height: number },
-  dropIdentity = false,
-): Promise<void> {
-  const previous = [child.originalPhotoAssetId, child.avatarAssetId, ...(dropIdentity ? [child.identityAssetId] : [])];
-  const asset = await storeAsset(c, {
+): Promise<boolean> {
+  if (!await photoUploadOpen(c, gameId, epoch)) return false;
+  const previous = [child.originalPhotoAssetId, child.avatarAssetId, child.identityAssetId];
+  const record: PhotoRecord = {
     ownerId,
     type: "ORIGINAL_PHOTO",
     visibility: "PRIVATE",
@@ -266,13 +295,34 @@ async function swapChildPhoto(
     mimeType: check.mimeType,
     width: check.width,
     height: check.height,
-  });
-  await c.db.childProfile.update({
-    where: { id: child.id },
-    data: { originalPhotoAssetId: asset.id, avatarAssetId: null, ...(dropIdentity ? { identityAssetId: null } : {}), photoCropJson: input.crop ? JSON.stringify(input.crop) : null },
-  });
+  };
+  const outside = await storedOutside(c, record);
+  let saved = false;
+  try {
+    saved = await c.db.$transaction(async tx => {
+      if (!await holdPhotoGuard(tx, gameId, epoch)) return false;
+      if (outside && !await settlePendingPhoto(tx, outside.id)) return false;
+      const asset = outside ?? await storeAsset(inTransaction(c, tx), record);
+      const changed = await tx.childProfile.updateMany({
+        where: { id: child.id, deletedAt: null, originalPhotoAssetId: child.originalPhotoAssetId, avatarAssetId: child.avatarAssetId, identityAssetId: child.identityAssetId },
+        data: { originalPhotoAssetId: asset.id, avatarAssetId: null, identityAssetId: null, photoCropJson: input.crop ? JSON.stringify(input.crop) : null },
+      });
+      if (changed.count !== 1) return false;
+      await tx.game.update({ where: { id: gameId }, data: { lastError: null } });
+      // Back to drawing. AVATAR_GENERATING is resumable, so the next tick — the
+      // creating page's or the cron's — picks the game up where it left off.
+      await transitionGame(c, gameId, "AVATAR_GENERATING", SYSTEM, { reason: "new photo" }, tx);
+      return true;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  } catch (error) {
+    if (outside) await dropPendingPhoto(c, outside.id);
+    if (error instanceof GameStatusConflict || error instanceof InvalidTransitionError) return false;
+    throw error;
+  }
+  if (!saved) { if (outside) await dropPendingPhoto(c, outside.id); return false; }
   // Only now: nothing still points at these.
   for (const old of previous) await deleteAsset(c, old);
+  return true;
 }
 
 /**
@@ -475,19 +525,19 @@ export async function replacePhotoForPaidGame(c: Container, gameId: string, inpu
   if (!game || !game.childProfile) return flowError("DRAFT_NOT_FOUND", "המשחק לא נמצא.");
   if (game.styleVersion === "local-patch-world-v1" || isFixedWorldStyle(game.styleVersion)) return flowError("DRAFT_LOCKED", "החלפת מקור מחייבת מסלול התאוששות מתאים.");
   if (statusOf(game) !== "NEEDS_NEW_PHOTO") return flowError("DRAFT_LOCKED", "המשחק לא מחכה לתמונה חדשה.");
+  // Read before the check: a deletion or purge after this point turns away every write this upload makes.
+  const epoch = await photoEpoch(c, gameId);
   const check = await checkPhoto(input.buffer, input.mimeType);
-  const validated = check.ok ? (await checkUploadSafety(c, gameId, input.buffer, { crop: input.crop, ageYears: game.childProfile.ageYears })) ?? check : check;
+  const validated = check.ok ? (await checkUploadSafety(c, gameId, input.buffer, { crop: input.crop, ageYears: game.childProfile.ageYears }, epoch)) ?? check : check;
   if (!validated.ok) {
     c.analytics.track("photo_rejected", { reason: validated.code });
     return flowError(validated.code, validated.reason);
   }
   // Store, then point the profile at it, then drop the old sheet and avatar:
   // a storage outage here must not leave the paid game with no photo at all.
-  await swapChildPhoto(c, game.ownerId, game.childProfile, input, validated, true);
-  await c.db.game.update({ where: { id: gameId }, data: { lastError: null } });
-  // Back to drawing. AVATAR_GENERATING is resumable, so the next tick — the
-  // creating page's or the cron's — picks the game up where it left off.
-  await transitionGame(c, gameId, "AVATAR_GENERATING", SYSTEM, { reason: "new photo" });
+  if (!await swapChildPhoto(c, gameId, epoch, game.ownerId, game.childProfile, input, validated)) {
+    return flowError("DRAFT_LOCKED", "המשחק לא מחכה לתמונה חדשה.");
+  }
   c.analytics.track("photo_uploaded", {});
   c.analytics.track("photo_approved", {});
   return { ok: true };
