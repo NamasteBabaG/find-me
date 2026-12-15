@@ -1,5 +1,5 @@
 import { alertRecipients } from "@/domain/team-notices";
-import type { PhotoFace } from "@/infra/photo-safety/types";
+import { mockPhotoSafety, type PhotoFace } from "@/infra/photo-safety/types";
 import type { CropBox } from "@/infra/generation/types";
 import { getDict } from "@/i18n";
 import { flowError, type FlowError, type FlowErrorCode } from "@/i18n/errors";
@@ -66,8 +66,7 @@ export function faceRefusal(face: PhotoFace, ageYears: number | null): SafetyCod
 }
 
 export async function checkUploadSafety(c: Container, gameId: string, buffer: Buffer, subject: UploadSubject): Promise<FlowError | null> {
-  if (!c.photoSafety) return null;
-  const verdict = await c.photoSafety.check(buffer, { crop: subject.crop }).catch(() => ({ kind: "content-unavailable" as const }));
+  const verdict = await (c.photoSafety ?? mockPhotoSafety).check(buffer, { crop: subject.crop }).catch(() => ({ kind: "content-unavailable" as const }));
   if (verdict.kind === "unreadable") return reject("UNREADABLE");
   if (verdict.kind === "blocked") {
     try {
