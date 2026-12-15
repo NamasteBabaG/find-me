@@ -1,11 +1,11 @@
-import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { alertRecipients } from "@/domain/team-notices";
-import { mockPhotoSafety, type PhotoFace, type PhotoSafetyVerdict } from "@/infra/photo-safety/types";
+import { mockPhotoSafety, type PhotoFace, type PhotoSafetyVerdict, type PreparedPhoto } from "@/infra/photo-safety/types";
 import type { CropBox } from "@/infra/generation/types";
+import { DbStorage } from "@/infra/storage/db";
 import { getDict } from "@/i18n";
 import { flowError, type FlowError, type FlowErrorCode } from "@/i18n/errors";
-import { hashToken } from "@/lib/ids";
+import { hashToken, newId } from "@/lib/ids";
 import { audit, SYSTEM, type Actor } from "./audit.service";
 import type { Container } from "./container";
 import { escapeHtml } from "./email/html";
@@ -13,9 +13,28 @@ import { escapeHtml } from "./email/html";
 const outageWindowMs = 10 * 60_000;
 const unavailable = "photo_content_check_unavailable";
 const outageAlert = "photo_content_outage_alert";
-type SafetyCode = Extract<FlowErrorCode, "UNREADABLE" | "NO_FACE" | "MULTIPLE_FACES" | "UNCLEAR_FACE" | "ADULT_FACE" | "NOT_A_PHOTO" | "PHOTO_NOT_ALLOWED" | "PHOTO_CHECK_UNAVAILABLE">;
+export type SafetyCode = Extract<FlowErrorCode, "UNREADABLE" | "NO_FACE" | "MULTIPLE_FACES" | "UNCLEAR_FACE" | "ADULT_FACE" | "NOT_A_PHOTO" | "PHOTO_NOT_ALLOWED" | "PHOTO_CHECK_UNAVAILABLE">;
 
-const reject = (code: SafetyCode) => flowError(code, getDict("he").errors[code] ?? code);
+type Tx = Prisma.TransactionClient;
+
+/** The parent-facing refusal for a code the screening decided. */
+export const safetyRefusal = (code: SafetyCode): FlowError => flowError(code, getDict("he").errors[code] ?? code);
+
+/**
+ * Keren, 15.12 (round 4): Prisma's interactive transactions default to five seconds, and the screening holds one
+ * for the provider's answer (at most four seconds), the writes and an alert (at most a second and a half).
+ * A deletion or a retention purge waits on the same lock, so it allows for a whole screening before its own work.
+ */
+export const SCREENING_TX = { timeout: 20_000, maxWait: 10_000 } as const;
+export const WAITING_TX = { timeout: 30_000, maxWait: 10_000 } as const;
+
+/** The screening's own connection (production: a second client, one connection), so normal traffic never waits behind a provider call. */
+const screeningClient = (c: Container) => c.screeningDb?.() ?? c.db;
+
+/** One step's view of the container: its writes, the photo's bytes included when they live in the database, join the step. */
+export function withinStep(c: Container, tx: Tx): Container {
+  return { ...c, db: tx as Container["db"], storage: c.storage instanceof DbStorage ? new DbStorage(tx) : c.storage };
+}
 
 async function sendSafetyNotice(c: Container, subject: string, text: string, id: string): Promise<void> {
   const deadlineAt = Date.now() + 1_500;
@@ -31,20 +50,20 @@ async function sendSafetyNotice(c: Container, subject: string, text: string, id:
   }
 }
 
-async function noteOutage(c: Container, gameId: string, now: Date): Promise<void> {
+type Notice = { subject: string; text: string; id: string };
+
+/** Inside the screening: count the failure, and say whether this one owns the window's alert. */
+async function noteOutage(tx: Tx, gameId: string, now: Date): Promise<Notice | null> {
   const recent = { gte: new Date(+now - outageWindowMs) };
-  await audit(c, SYSTEM, unavailable, "Game", gameId);
-  const count = await c.db.auditLog.count({ where: { action: unavailable, createdAt: recent } });
-  if (count <= 5 || await c.db.auditLog.count({ where: { action: outageAlert, createdAt: recent } })) return;
-  const id = `aud_photo_safety_${Math.floor(+now / outageWindowMs)}`;
-  try {
-    await c.db.auditLog.create({ data: { id, actorType: "SYSTEM", action: outageAlert, entityType: "Game", entityId: gameId } });
-  } catch (error) {
-    if ((error as { code?: string }).code !== "P2002") throw error;
-    return;
-  }
-  await sendSafetyNotice(c, "שירות בדיקת התוכן לתמונות אינו זמין",
-    `${count} בדיקות תוכן לא הושלמו בעשר דקות.\n${now.toISOString()}`, id);
+  await tx.auditLog.create({ data: { id: newId("aud"), actorType: "SYSTEM", action: unavailable, entityType: "Game", entityId: gameId } });
+  const count = await tx.auditLog.count({ where: { action: unavailable, createdAt: recent } });
+  if (count <= 5 || await tx.auditLog.count({ where: { action: outageAlert, createdAt: recent } })) return null;
+  // One alert a window across games: a fixed id, taken with an upsert (a refused insert would end a PostgreSQL transaction).
+  const id = `aud_photo_safety_${Math.floor(+now / outageWindowMs)}`, marker = newId("aud");
+  const row = await tx.auditLog.upsert({ where: { id }, update: { actorType: "SYSTEM" },
+    create: { id, actorType: "SYSTEM", action: outageAlert, entityType: "Game", entityId: gameId, metaJson: JSON.stringify({ marker }) } });
+  if (row.metaJson !== JSON.stringify({ marker })) return null;
+  return { subject: "שירות בדיקת התוכן לתמונות אינו זמין", text: `${count} בדיקות תוכן לא הושלמו בעשר דקות.\n${now.toISOString()}`, id };
 }
 
 /** What the upload is for: the circle the parent confirmed, and the age the game will draw. */
@@ -67,67 +86,31 @@ export function faceRefusal(face: PhotoFace, ageYears: number | null): SafetyCod
   return null;
 }
 
-/**
- * One paid screening per photo, circle, age and game (Codex, 14.12: two identical uploads at once both paid).
- * The first request writes a claim row under a fixed id. A request for the same photo that finds the
- * claim waits for that screening's answer and reuses it, as does the same photo sent again later.
- * An outage answered nothing and paid for no face check, so it is not reused. A claim with no answer
- * after `screeningStaleMs` belonged to a request that died, and may be taken over.
- *
- * What is kept is only what saves a second payment (Codex, 15.12: a deleted game kept the face count and
- * adult estimate read from the child's photo): the answer's code ("OK" or the refusal), and its time. The
- * id is a hash over the game, the photo digest, the circle and the age the answer depends on, so neither
- * the picture nor its digest is stored. Nothing reads the provider's fields after the answer is made.
- * The rows go when the game is deleted or its photo is purged (`purgePhotoTrail`), and the photo guard below
- * keeps an answer that arrives after that from being written again.
- */
-const screeningAction = "photo_screening";
-const screenedAction = "photo_screened";
-const screeningWaitMs = 10_000;
-const screeningStaleMs = 60_000;
-const screeningPollMs = 100;
-const saveTries = 3;
-
-type ScreeningCode = "OK" | SafetyCode;
-const screeningCodes = new Set<string>(["OK", "UNREADABLE", "NO_FACE", "MULTIPLE_FACES", "UNCLEAR_FACE", "ADULT_FACE", "NOT_A_PHOTO", "PHOTO_NOT_ALLOWED", "PHOTO_CHECK_UNAVAILABLE"]);
-
-export function photoScreeningId(gameId: string, buffer: Buffer, crop: CropBox | null, ageYears: number | null): string {
-  const photo = createHash("sha256").update(buffer).digest("hex");
-  return `aud_photo_screen_${hashToken(JSON.stringify([gameId, photo, crop, ageYears]))}`;
-}
-const screenedId = (claimId: string) => `${claimId}_done`;
-
 /** The provider's verdict reduced to the one thing the upload acts on. */
-function answerOf(verdict: PhotoSafetyVerdict, ageYears: number | null): ScreeningCode {
+function answerOf(verdict: PhotoSafetyVerdict, ageYears: number | null): "OK" | SafetyCode {
   if (verdict.kind === "unreadable") return "UNREADABLE";
   if (verdict.kind === "blocked") return "PHOTO_NOT_ALLOWED";
   if (verdict.kind === "content-unavailable") return "PHOTO_CHECK_UNAVAILABLE";
   return verdict.face ? faceRefusal(verdict.face, ageYears) ?? "OK" : "OK";
 }
 
-function readCode(metaJson: string | null): ScreeningCode | null {
-  try {
-    const code = (JSON.parse(metaJson ?? "null") as { code?: unknown } | null)?.code;
-    return typeof code === "string" && screeningCodes.has(code) ? code as ScreeningCode : null;
-  } catch { return null; }
-}
-
 const isDuplicate = (error: unknown) => (error as { code?: string }).code === "P2002";
-const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
- * The photo guard (Codex, 15.12, second review: answers that arrived after a deletion or a retention purge wrote
- * the block category, an alert, the refusal code and even a new photo). One row per game holds an epoch and
- * nothing from the photo. An upload reads the epoch before it starts; every write it makes after that, screening
- * rows, block event, refusal, photo pointer, runs in a transaction that first takes the row (a write that changes
- * nothing locks it) and goes ahead only while the epoch is the one it read and the game is not deleted. Deleting a
- * game and purging its photo take the same row and move the epoch on: an upload already under way can no longer
- * write anything, and one that starts later reads the new epoch, so a parent can still send a new photo.
- * The row is never deleted: a fresh epoch 0 would let an old upload through.
+ * The photo guard. One row per game holds an epoch and nothing from the photo.
+ *
+ * Codex, 15.12 (third review of the guard): a deletion between paying for a check and sending the photo still sent
+ * it, and alerts, outage rows and refusals were written after a deletion had finished. Keren's shape (round 4): the
+ * screening holds this row's lock from before it pays until after its last write, the alert included; a deletion and
+ * a retention purge take the same lock first, so they wait for a screening under way, and move the epoch, so an
+ * upload that read the old one is turned away. A deletion also closes the row until its engine has finished, so no
+ * upload starts on a game being deleted. The row is never deleted: a fresh epoch 0 would let an old upload through.
+ *
+ * Lock order, everywhere: guard, then Game, then ChildProfile.
  */
 const guardAction = "photo_guard";
 const guardId = (gameId: string) => `aud_photo_guard_${gameId}`;
-const epochMeta = (epoch: number) => JSON.stringify({ epoch });
+const guardMeta = (epoch: number, closed = false) => JSON.stringify(closed ? { epoch, closed } : { epoch });
 
 function readEpoch(metaJson: string | null | undefined): number {
   try {
@@ -136,14 +119,12 @@ function readEpoch(metaJson: string | null | undefined): number {
   } catch { return 0; }
 }
 
-type GuardDb = Pick<Prisma.TransactionClient, "auditLog" | "game">;
-
-async function ensureGuard(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string): Promise<{ metaJson: string | null }> {
+async function ensureGuard(db: Pick<Tx, "auditLog">, gameId: string): Promise<{ metaJson: string | null }> {
   const row = await db.auditLog.findUnique({ where: { id: guardId(gameId) }, select: { metaJson: true } });
   if (row) return row;
   try {
     return await db.auditLog.create({ data: { id: guardId(gameId), actorType: "SYSTEM", action: guardAction, entityType: "Game", entityId: gameId,
-      metaJson: epochMeta(0) }, select: { metaJson: true } });
+      metaJson: guardMeta(0) }, select: { metaJson: true } });
   } catch (error) {
     if (!isDuplicate(error)) throw error;
     return db.auditLog.findUniqueOrThrow({ where: { id: guardId(gameId) }, select: { metaJson: true } });
@@ -155,189 +136,188 @@ export async function photoEpoch(c: Container, gameId: string): Promise<number> 
   return readEpoch((await ensureGuard(c.db, gameId)).metaJson);
 }
 
-/** Inside a transaction: lock the guard, and say whether this upload may still write. Take it before the Game row. */
-export async function holdPhotoGuard(tx: GuardDb, gameId: string, epoch: number): Promise<boolean> {
-  const held = await tx.auditLog.updateMany({ where: { id: guardId(gameId), metaJson: epochMeta(epoch) }, data: { actorType: "SYSTEM" } });
+/** The first statement of a step: a write that changes nothing, which waits for (and then holds) the guard's lock. */
+async function lockGuard(tx: Tx, gameId: string): Promise<string | null> {
+  if ((await tx.auditLog.updateMany({ where: { id: guardId(gameId) }, data: { actorType: "SYSTEM" } })).count !== 1) return null;
+  return (await tx.auditLog.findUniqueOrThrow({ where: { id: guardId(gameId) }, select: { metaJson: true } })).metaJson;
+}
+
+/** Inside a transaction, as its first statement: lock the guard, and say whether this upload may still write. */
+export async function holdPhotoGuard(tx: Tx, gameId: string, epoch: number): Promise<boolean> {
+  const held = await tx.auditLog.updateMany({ where: { id: guardId(gameId), metaJson: guardMeta(epoch) }, data: { actorType: "SYSTEM" } });
   if (held.count !== 1) return false;
   const game = await tx.game.findUnique({ where: { id: gameId }, select: { deletedAt: true, status: true } });
   return !!game && !game.deletedAt && game.status !== "DELETED";
 }
 
-/** The same question without a lock, to skip work (storing bytes, paying) whose write would be refused anyway. */
-export async function photoUploadOpen(c: Container, gameId: string, epoch: number): Promise<boolean> {
-  const [guard, game] = await Promise.all([
-    c.db.auditLog.findUnique({ where: { id: guardId(gameId) }, select: { metaJson: true } }),
-    c.db.game.findUnique({ where: { id: gameId }, select: { deletedAt: true, status: true } }),
-  ]);
-  return guard?.metaJson === epochMeta(epoch) && !!game && !game.deletedAt && game.status !== "DELETED";
+/** Run `work` under the guard, on the main client; null, with nothing written, when the upload may no longer write. */
+export async function guarded<T>(c: Container, gameId: string, epoch: number, work: (tx: Tx) => Promise<T>): Promise<T | null> {
+  return c.db.$transaction(async tx => (await holdPhotoGuard(tx, gameId, epoch) ? work(tx) : null), WAITING_TX);
 }
 
-/** Run `work` under the guard; null, with nothing written, when the upload may no longer write. */
-async function guarded<T>(c: Container, gameId: string, epoch: number, work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T | null> {
-  return c.db.$transaction(async tx => (await holdPhotoGuard(tx, gameId, epoch) ? work(tx) : null));
-}
-
-async function moveEpoch(tx: Prisma.TransactionClient, gameId: string): Promise<void> {
-  await tx.auditLog.updateMany({ where: { id: guardId(gameId) }, data: { actorType: "SYSTEM" } });
-  const row = await tx.auditLog.findUniqueOrThrow({ where: { id: guardId(gameId) }, select: { metaJson: true } });
-  await tx.auditLog.update({ where: { id: guardId(gameId) }, data: { metaJson: epochMeta(readEpoch(row.metaJson) + 1) } });
-}
+/** Every code an upload can leave on the game: the local checks, storage, and the screening. */
+const photoCodes = ["TOO_LARGE", "BAD_TYPE", "TOO_SMALL", "UNREADABLE", "UPLOAD_FAILED", "NO_FACE", "MULTIPLE_FACES", "UNCLEAR_FACE",
+  "ADULT_FACE", "NOT_A_PHOTO", "PHOTO_NOT_ALLOWED", "PHOTO_CHECK_UNAVAILABLE"];
 
 /**
- * Turn away every upload already under way for this game. Taken before a deletion starts, for the owner or an
- * administrator only: a stranger's call, which the deletion will refuse, changes nothing.
+ * Under the guard's lock: turn away every upload that read an earlier epoch, and take away what was read from the
+ * photo: the refusal code in `lastError`, and any code or category an older version kept on its events. The bare
+ * events stay; the paid-screening count holds nothing from the photo and stays.
  */
-export async function closePhotoUploads(c: Container, gameId: string, actor: Actor): Promise<void> {
+export async function moveEpochAndClear(tx: Tx, gameId: string, metaJson: string | null, closed = false): Promise<void> {
+  await tx.auditLog.update({ where: { id: guardId(gameId) }, data: { metaJson: guardMeta(readEpoch(metaJson) + 1, closed) } });
+  await tx.auditLog.deleteMany({ where: { entityType: "Game", entityId: gameId, action: { in: ["photo_screening", "photo_screened"] } } });
+  await tx.auditLog.updateMany({ where: { entityType: "Game", entityId: gameId, metaJson: { not: null },
+    OR: [{ action: "photo_blocked" }, { action: { endsWith: "->PHOTO_REJECTED" } }] }, data: { metaJson: null } });
+  await tx.game.updateMany({ where: { id: gameId, OR: [{ lastError: { in: photoCodes } }, ...photoCodes.map(code => ({ lastError: { startsWith: `${code}:` } }))] },
+    data: { lastError: null } });
+}
+
+/** A step that purges a game's photo (retention): under the guard's lock, which waits for a screening under way. */
+export async function underPhotoGuard<T>(c: Container, gameId: string, work: (tx: Tx, guard: string | null) => Promise<T>): Promise<T> {
   await ensureGuard(c.db, gameId);
-  await c.db.$transaction(async tx => {
-    if (actor.type === "USER" && await tx.game.count({ where: { id: gameId, ownerId: actor.id } }) !== 1) return;
-    await moveEpoch(tx, gameId);
+  return c.db.$transaction(async tx => work(tx, await lockGuard(tx, gameId)), WAITING_TX);
+}
+
+const mayDelete = async (c: Container, gameId: string, actor: Actor, userId?: string) => {
+  if (actor.type === "USER" || userId) {
+    const owner = userId ?? (actor as { id: string }).id;
+    return await c.db.game.count({ where: { id: gameId, ownerId: owner } }) === 1;
+  }
+  return await c.db.game.count({ where: { id: gameId } }) === 1;
+};
+
+/**
+ * Before a deletion's engine runs: wait for a screening under way, close the game to new ones, and clear what the
+ * photo left (`moveEpochAndClear`). For the owner or an administrator only: a stranger's call, which the deletion
+ * will refuse, writes nothing, not even the guard row. Returns whether it closed; `reopenPhotoUploads` undoes it
+ * when the engine did not delete the game.
+ */
+export async function closePhotoUploads(c: Container, gameId: string, actor: Actor, userId?: string): Promise<boolean> {
+  if (!await mayDelete(c, gameId, actor, userId)) return false;
+  await underPhotoGuard(c, gameId, (tx, guard) => moveEpochAndClear(tx, gameId, guard, true));
+  return true;
+}
+
+export async function reopenPhotoUploads(c: Container, gameId: string): Promise<void> {
+  await underPhotoGuard(c, gameId, async (tx, guard) => {
+    const meta = JSON.parse(guard ?? "{}") as { closed?: unknown };
+    if (meta.closed === true) await tx.auditLog.update({ where: { id: guardId(gameId) }, data: { metaJson: guardMeta(readEpoch(guard) + 1) } });
   });
 }
 
-const refusalCodes = ["UNREADABLE", "NO_FACE", "MULTIPLE_FACES", "UNCLEAR_FACE", "ADULT_FACE", "NOT_A_PHOTO", "PHOTO_NOT_ALLOWED", "PHOTO_CHECK_UNAVAILABLE"];
-
 /**
- * When the game is deleted or its photo purged: close the uploads under way, and take away what was read from
- * the photo: the screening rows, the block category, the refusal code in the PHOTO_REJECTED moves and in
- * `lastError`. The bare events stay. The paid-screening count stays: it holds nothing from the photo.
- */
-export async function purgePhotoTrail(c: Container, gameId: string): Promise<void> {
-  await ensureGuard(c.db, gameId);
-  await c.db.$transaction(async tx => {
-    await moveEpoch(tx, gameId);
-    await tx.auditLog.deleteMany({ where: { entityType: "Game", entityId: gameId, action: { in: [screeningAction, screenedAction] } } });
-    await tx.auditLog.updateMany({ where: { entityType: "Game", entityId: gameId, metaJson: { not: null },
-      OR: [{ action: "photo_blocked" }, { action: { endsWith: "->PHOTO_REJECTED" } }] }, data: { metaJson: null } });
-    await tx.game.updateMany({ where: { id: gameId, OR: [{ lastError: { in: refusalCodes } }, ...refusalCodes.map(code => ({ lastError: { startsWith: `${code}:` } }))] },
-      data: { lastError: null } });
-  });
-}
-
-/**
- * At most `paidPerDay` provider calls per game per UTC day, whatever the races, stale claims or failed saves:
- * each call first takes one of that many fixed ids, which the database lets exist once.
+ * At most `paidPerDay` provider calls per game per UTC day: each call first takes one of that many fixed ids,
+ * committed before the call, so a step that fails afterwards still counts.
  */
 const paidAction = "photo_paid";
 const paidPerDay = 5;
+const dayMs = 24 * 60 * 60_000;
 
-async function takePaidSlot(tx: Prisma.TransactionClient, gameId: string, now: Date): Promise<boolean> {
+/** The slot, and the end of its UTC day: the provider starts no request after it (Codex, 15.12: 10 calls in one day). */
+async function takePaidSlot(tx: Tx, gameId: string, now: Date): Promise<{ notAfter: number } | null> {
   const day = now.toISOString().slice(0, 10);
   const ids = Array.from({ length: paidPerDay }, (_, i) => `aud_photo_paid_${gameId}_${day}_${i + 1}`);
   const taken = new Set((await tx.auditLog.findMany({ where: { id: { in: ids } }, select: { id: true } })).map(row => row.id));
   const free = ids.find(id => !taken.has(id));
-  if (!free) return false;
+  if (!free) return null;
   await tx.auditLog.create({ data: { id: free, actorType: "SYSTEM", action: paidAction, entityType: "Game", entityId: gameId } });
+  return { notAfter: (Math.floor(+now / dayMs) + 1) * dayMs };
+}
+
+/** What the upload does with the answer, inside the screening's transaction. */
+export interface ScreeningStep {
+  gameId: string;
+  epoch: number;
+  ageYears: number | null;
+  photo: PreparedPhoto;
+  /** Read only: false when this upload can no longer be accepted (a newer upload, a moved status). Nothing is paid then. */
+  ready(tx: Tx): Promise<boolean>;
+  /** A pass: store the photo and point at it. Throw `ScreeningClosed` to undo the step when the game moved on. */
+  accept(tx: Tx): Promise<void>;
+  /** A refusal: record the code where the upload keeps it. False when the upload can no longer record it. */
+  refuse(tx: Tx, code: SafetyCode): Promise<boolean>;
+}
+
+export type ScreeningResult = { kind: "accepted" } | { kind: "refused"; code: SafetyCode } | { kind: "closed" };
+
+/** Thrown inside a step to undo it: the game moved on while the photo was checked. */
+export class ScreeningClosed extends Error {
+  constructor() { super("photo step closed"); }
+}
+
+/** A refusal, with its analytics, inside the step; the code alone, nothing the provider read. */
+async function recordRefusal(c: Container, tx: Tx, step: ScreeningStep, code: SafetyCode): Promise<boolean> {
+  if (!await step.refuse(tx, code)) return false;
+  c.analytics.track("photo_rejected", { reason: code });
   return true;
 }
 
-type Step = { kind: "known"; code: ScreeningCode } | { kind: "wait" } | { kind: "capped" } | { kind: "screen" };
-
-/** Under the guard: reuse a known answer, wait for a screening under way, or claim this one and a paid slot. */
-function claimScreening(c: Container, gameId: string, epoch: number, claimId: string, doneId: string): Promise<Step | null> {
-  return guarded(c, gameId, epoch, async (tx): Promise<Step> => {
-    const done = await tx.auditLog.findUnique({ where: { id: doneId } });
-    const known = done && readCode(done.metaJson);
-    if (known && known !== "PHOTO_CHECK_UNAVAILABLE") return { kind: "known", code: known };
-    const claim = await tx.auditLog.findUnique({ where: { id: claimId } });
-    // An outage, or a record that cannot be read, judged nothing. A claim with no answer either is under way or died.
-    if (!done && claim && Date.now() - claim.createdAt.getTime() <= screeningStaleMs) return { kind: "wait" };
-    await tx.auditLog.deleteMany({ where: { id: { in: [doneId, claimId] } } });
-    if (!await takePaidSlot(tx, gameId, new Date())) return { kind: "capped" };
-    await tx.auditLog.create({ data: { id: claimId, actorType: "SYSTEM", action: screeningAction, entityType: "Game", entityId: gameId } });
-    return { kind: "screen" };
-  });
-}
-
 /**
- * Keep a paid answer under the guard. A save that keeps failing leaves the claim, so the same photo waits for
- * `screeningStaleMs` instead of paying; the daily cap bounds what a database refusing writes can cost.
+ * Screen an upload and act on the answer, all under the game's photo lock (Keren, 15.12, round 4). Two steps on the
+ * screening connection: the first takes a paid slot and commits it, so a failure later still counts against the
+ * day's five; the second calls the provider and writes everything that follows from the answer, the photo itself
+ * included, then sends any alert last. Nothing about a pass is kept, and nothing the provider read beyond the
+ * refusal code. A step that throws fails closed: nothing is accepted and no alert goes.
+ *
+ * A failure in the commit after an alert was sent leaves at most one admin alert without its record (accepted by
+ * Keren, 15.12).
  */
-async function saveAnswer(c: Container, gameId: string, epoch: number, claimId: string, doneId: string, code: ScreeningCode): Promise<void> {
-  for (let tries = 1; ; tries++) {
-    try {
-      const saved = await guarded(c, gameId, epoch, async tx => {
-        if (!await tx.auditLog.findUnique({ where: { id: doneId }, select: { id: true } })) {
-          await tx.auditLog.create({ data: { id: doneId, actorType: "SYSTEM", action: screenedAction, entityType: "Game", entityId: gameId,
-            metaJson: JSON.stringify({ code }) } });
+export async function screenUpload(c: Container, step: ScreeningStep): Promise<ScreeningResult> {
+  const db = screeningClient(c);
+  const { gameId, epoch } = step;
+  const paid = await db.$transaction(async tx => {
+    if (!await holdPhotoGuard(tx, gameId, epoch) || !await step.ready(tx)) return { kind: "closed" } as const;
+    const slot = await takePaidSlot(tx, gameId, new Date());
+    if (slot) return { kind: "slot", notAfter: slot.notAfter } as const;
+    // The day's paid screenings are spent: nothing is sent.
+    return await recordRefusal(c, tx, step, "PHOTO_CHECK_UNAVAILABLE") ? { kind: "capped" } as const : { kind: "closed" } as const;
+  }, SCREENING_TX);
+  if (paid.kind === "closed") return paid;
+  if (paid.kind === "capped") return { kind: "refused", code: "PHOTO_CHECK_UNAVAILABLE" };
+
+  try {
+    return await db.$transaction(async (tx): Promise<ScreeningResult> => {
+      // A deletion or purge that came between the two steps moved the epoch: the slot is spent, the photo is not sent.
+      if (!await holdPhotoGuard(tx, gameId, epoch) || !await step.ready(tx)) return { kind: "closed" };
+      const verdict = await (c.photoSafety ?? mockPhotoSafety).check(step.photo, { notAfter: paid.notAfter })
+        .catch((): PhotoSafetyVerdict => ({ kind: "content-unavailable" }));
+      const code = answerOf(verdict, step.ageYears);
+      if (code === "OK") {
+        if (verdict.kind === "content-clear" && !verdict.face) console.warn("[photo-safety] face check unavailable");
+        await step.accept(tx);
+        return { kind: "accepted" };
+      }
+      const recorded = await recordRefusal(c, tx, step, code);
+      const notices: Notice[] = [];
+      if (verdict.kind === "blocked") {
+        // The stored event keeps no category; the team's alert does.
+        await audit(c, SYSTEM, "photo_blocked", "Game", gameId, undefined, tx);
+        // Image moderation cannot distinguish sexual/minors. A sexual flag on the
+        // child-photo surface calls for triage without asserting age or contents.
+        if (verdict.category === "sexual" || verdict.category === "sexual/minors") {
+          notices.push({ subject: "תמונה נחסמה במסלול תמונות ילדים", text: `${gameId}\n${new Date().toISOString()}\n${verdict.category}`, id: `${gameId}/${Date.now()}` });
         }
-        return true;
-      });
-      // Turned away: the game or its photo went while the provider answered. Its claim holds nothing from the photo.
-      if (!saved) await c.db.auditLog.deleteMany({ where: { id: claimId } });
-      return;
-    } catch {
-      if (tries >= saveTries) { console.error("[photo-safety] screening record unavailable"); return; }
-      await pause(screeningPollMs * tries);
-    }
+      }
+      if (verdict.kind === "content-unavailable") {
+        const notice = await noteOutage(tx, gameId, new Date());
+        if (notice) notices.push(notice);
+      }
+      // Last, while the lock still holds the game: every write above is in place, and no deletion has begun.
+      for (const notice of notices) await sendSafetyNotice(c, notice.subject, notice.text, notice.id);
+      return recorded ? { kind: "refused", code } : { kind: "closed" };
+    }, SCREENING_TX);
+  } catch (error) {
+    if (error instanceof ScreeningClosed) return { kind: "closed" };
+    throw error;
   }
 }
 
-/** The answer for this photo, and the verdict when this request paid for it (and so owns its alerts). */
-async function sharedScreening(c: Container, gameId: string, buffer: Buffer, subject: UploadSubject, epoch: number): Promise<{ code: ScreeningCode; paid?: PhotoSafetyVerdict }> {
-  const claimId = photoScreeningId(gameId, buffer, subject.crop, subject.ageYears);
-  const doneId = screenedId(claimId);
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const step = await claimScreening(c, gameId, epoch, claimId, doneId);
-    // The game or its photo is gone, or the day's paid screenings are spent: nothing is paid.
-    if (!step || step.kind === "capped") return { code: "PHOTO_CHECK_UNAVAILABLE" };
-    if (step.kind === "known") return { code: step.code };
-    if (step.kind === "wait") {
-      const waited = await awaitAnswer(c, claimId, doneId);
-      if (waited) return { code: waited };
-      continue;
-    }
-    const verdict = await (c.photoSafety ?? mockPhotoSafety).check(buffer, { crop: subject.crop }).catch(() => ({ kind: "content-unavailable" as const }));
-    const code = answerOf(verdict, subject.ageYears);
-    await saveAnswer(c, gameId, epoch, claimId, doneId, code);
-    return { code, paid: verdict };
-  }
-  // Every claim was taken and no answer came: answer as an outage rather than pay again.
-  return { code: "PHOTO_CHECK_UNAVAILABLE" };
-}
-
-/** Wait for another request's screening. Null when its claim went stale or was cleared: the caller may claim again. */
-async function awaitAnswer(c: Container, claimId: string, doneId: string): Promise<ScreeningCode | null> {
-  const until = Date.now() + screeningWaitMs;
-  for (;;) {
-    const done = await c.db.auditLog.findUnique({ where: { id: doneId } });
-    if (done) return readCode(done.metaJson) ?? "PHOTO_CHECK_UNAVAILABLE";
-    const claim = await c.db.auditLog.findUnique({ where: { id: claimId } });
-    if (!claim || Date.now() - claim.createdAt.getTime() > screeningStaleMs) return null;
-    if (Date.now() >= until) return "PHOTO_CHECK_UNAVAILABLE";
-    await pause(screeningPollMs);
-  }
-}
-
-export async function checkUploadSafety(c: Container, gameId: string, buffer: Buffer, subject: UploadSubject, epoch: number): Promise<FlowError | null> {
-  const { code, paid: verdict } = await sharedScreening(c, gameId, buffer, subject, epoch);
-  // The request that paid for the verdict audits and alerts; a reused answer only answers.
-  if (!verdict) return code === "OK" ? null : reject(code);
-  if (verdict.kind === "unreadable") return reject("UNREADABLE");
-  if (verdict.kind === "blocked") {
-    // The stored event keeps no category; the team's alert does, and goes only for a game still here.
-    let live: boolean;
-    try {
-      live = !!await guarded(c, gameId, epoch, async tx => { await audit(c, SYSTEM, "photo_blocked", "Game", gameId, undefined, tx); return true; });
-    } catch {
-      console.error("[photo-safety] block audit unavailable");
-      live = await photoUploadOpen(c, gameId, epoch).catch(() => true);
-    }
-    if (!live) return reject("PHOTO_NOT_ALLOWED");
-    // Image moderation cannot distinguish sexual/minors. A sexual flag on the
-    // child-photo surface calls for triage without asserting age or contents.
-    if (verdict.category === "sexual" || verdict.category === "sexual/minors") {
-      const time = new Date().toISOString();
-      await sendSafetyNotice(c, "תמונה נחסמה במסלול תמונות ילדים",
-        `${gameId}\n${time}\n${verdict.category}`, `${gameId}/${Date.now()}`);
-    }
-    return reject("PHOTO_NOT_ALLOWED");
-  }
-  if (verdict.kind === "content-unavailable") {
-    try { await noteOutage(c, gameId, new Date()); }
-    catch { console.error("[photo-safety] content check unavailable"); }
-    return reject("PHOTO_CHECK_UNAVAILABLE");
-  }
-  if (!verdict.face) console.warn("[photo-safety] face check unavailable");
-  return code === "OK" ? null : reject(code);
+/** A refusal decided before the provider (the local checks, an undecodable file), recorded under the guard. */
+export async function refuseUnderGuard(c: Container, gameId: string, epoch: number, refuse: (tx: Tx) => Promise<boolean>, code: FlowErrorCode): Promise<boolean> {
+  return !!await guarded(c, gameId, epoch, async tx => {
+    if (!await refuse(tx)) return false;
+    c.analytics.track("photo_rejected", { reason: code });
+    return true;
+  });
 }

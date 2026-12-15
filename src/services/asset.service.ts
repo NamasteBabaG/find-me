@@ -59,39 +59,45 @@ function extFor(mime: string): string {
 const assetKey = (visibility: AssetVisibility, id: string, mimeType: string) => `${visibility.toLowerCase()}/${id}.${extFor(mimeType)}`;
 
 /**
- * A child's photo stored before the step that points at it (Keren, 15.12: a process that died between storing the
- * bytes and cleaning up a refused step left the photo behind, with nothing pointing at it and nothing to find it).
- * A note naming the asset is written before the bytes; the step that points at the photo removes it in the same
- * transaction. A note older than `pendingPhotoMs` belongs to an upload that died: retention deletes its photo.
+ * A child's photo on storage that cannot join a transaction (a developer's disk; production keeps photos in the
+ * database, where the step that points at a photo also writes it). Keren, 15.12: a process that died between storing
+ * the bytes and cleaning up left the photo behind, with nothing pointing at it and nothing to find it.
+ * A note naming the asset and its key is written before anything is checked; the step settles it, then writes the
+ * bytes. A note older than `pendingPhotoMs` belongs to an upload that died: the sweep, on every maintenance tick,
+ * deletes its bytes (Codex, 15.12: hourly retention on a 30-minute note kept a photo up to 90 minutes).
  * The note holds the asset id and its storage key, nothing from the picture.
  */
 const pendingAction = "photo_upload_pending";
-export const pendingPhotoMs = 30 * 60_000;
+export const pendingPhotoMs = 15 * 60_000;
 const pendingId = (assetId: string) => `aud_photo_pending_${assetId}`;
-type PhotoInput = Omit<Parameters<typeof storeAsset>[1], "id">;
+export type PendingPhoto = { id: string; key: string };
 
-export async function storePendingPhoto(c: Container, input: PhotoInput): Promise<{ id: string }> {
-  const id = newId("ast");
+export async function reservePendingPhoto(c: Container, visibility: AssetVisibility, mimeType: string): Promise<PendingPhoto> {
+  const id = newId("ast"), key = assetKey(visibility, id, mimeType);
   await c.db.auditLog.create({ data: { id: pendingId(id), actorType: "SYSTEM", action: pendingAction, entityType: "Asset", entityId: id,
-    metaJson: JSON.stringify({ key: assetKey(input.visibility, id, input.mimeType) }) } });
-  return storeAsset(c, { ...input, id });
+    metaJson: JSON.stringify({ key }) } });
+  return { id, key };
 }
 
-/** Inside the step that points at the photo. False when retention already took it: the step must not go ahead. */
+/** Inside the step, before the bytes are written. False when the sweep already took the note: nothing may be written. */
 export async function settlePendingPhoto(tx: Pick<Container["db"], "auditLog">, assetId: string): Promise<boolean> {
   return (await tx.auditLog.deleteMany({ where: { id: pendingId(assetId), action: pendingAction } })).count === 1;
 }
 const sweepingAction = "photo_upload_sweeping";
 
-/** A refused step: the photo goes, then its note. */
-export async function dropPendingPhoto(c: Container, assetId: string): Promise<void> {
-  await deleteAsset(c, assetId);
-  await c.db.auditLog.deleteMany({ where: { id: pendingId(assetId) } });
+/** An upload that was not accepted: its bytes, if any were written, then its note. What fails is left to the sweep. */
+export async function abandonPendingPhoto(c: Container, note: PendingPhoto): Promise<void> {
+  try {
+    await c.storage.delete(note.key);
+    await c.db.auditLog.deleteMany({ where: { id: pendingId(note.id) } });
+  } catch {
+    console.error("[asset] pending photo left for the sweep");
+  }
 }
 
 /**
- * Retention: the photos of uploads that died before their step. A note is claimed (marked) before its photo is
- * deleted, so a step still running is refused; a sweep that fails part-way keeps its marked note for the next run.
+ * The photos of uploads that died before their step. A note is claimed (marked) before its photo is deleted, so a
+ * step still running is refused; a sweep that fails part-way keeps its marked note for the next run.
  */
 export async function sweepPendingPhotos(c: Container, now: Date): Promise<number> {
   const stale = await c.db.auditLog.findMany({ where: { OR: [{ action: sweepingAction },
