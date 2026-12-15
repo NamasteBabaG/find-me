@@ -376,6 +376,32 @@ describe("public PayPlus production launch", () => {
     }
   });
 
+  it("keeps the observed production expiry on a public re-release after the opening date", () => {
+    const now = "2026-12-15T08:00:00.000Z", existingLaunchPriceUntil = "2027-01-14T21:59:59.000Z";
+    const proof = { ...proofForPublic(), observedAt: now, existingLaunchPriceUntil };
+    proof.environment.LAUNCH_PRICE_UNTIL = existingLaunchPriceUntil;
+    const result = evaluate("run", { proof, now, profile, mode: "--deploy" });
+    expect(result.ok, result.error).toBe(true);
+    const deploy = result.calls.find(call => call.command === "vercel")!;
+    expect(deploy.args.filter(arg => arg.startsWith("LAUNCH_PRICE_UNTIL="))).toEqual([
+      "LAUNCH_PRICE_UNTIL=" + existingLaunchPriceUntil, "LAUNCH_PRICE_UNTIL=" + existingLaunchPriceUntil,
+    ]);
+
+    proof.environment.LAUNCH_PRICE_UNTIL = "2027-01-15T21:59:59.000Z";
+    const changed = evaluate("run", { proof, now, profile, mode: "--deploy" });
+    expect(changed.ok).toBe(false);
+    expect(changed.calls.some(call => call.command === "vercel")).toBe(false);
+  });
+
+  it("rejects an invalid calendar date even when both re-release values match", () => {
+    const existingLaunchPriceUntil = "2027-02-29T21:59:59.000Z";
+    const proof = { ...proofForPublic(), existingLaunchPriceUntil };
+    proof.environment.LAUNCH_PRICE_UNTIL = existingLaunchPriceUntil;
+    const result = evaluate("run", { proof, now: openDate, profile, mode: "--deploy" });
+    expect(result.ok).toBe(false);
+    expect(result.calls.some(call => call.command === "vercel")).toBe(false);
+  });
+
   function publicLiveInput() {
     return { proof: proofForPublic(), now: openDate, profile, mode: "--verify-live", healthPurchasing: "on", healthDaily: 15000, healthPriceUntil: priceUntil };
   }

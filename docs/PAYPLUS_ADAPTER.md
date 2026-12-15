@@ -213,8 +213,11 @@ Ship Wave 0 to the canonical domain first with `payplus-qualification` and confi
 that deployment as the rollback target. Stage `payplus-public` separately with exact-commit CI, protected staging,
 production database evidence and preflight version `findme-production-payplus-public/v1`. The profile pins
 `PURCHASING_ENABLED=on`, `GENERATION_DAILY_CENTS=15000` ($150 per day) and `LAUNCH_PRICE_UNTIL`. The date helper in
-`scripts/production-prelaunch-proof.mjs` computes the expiry in UTC for 23:59:59 in Israel one calendar month after opening.
-If promotion slips to a different Israeli date, regenerate the expiry and stage a new build.
+`scripts/production-prelaunch-proof.mjs` computes the expiry in UTC for 23:59:59 in Israel one calendar month after
+the first public opening. If the initial promotion slips to a different Israeli date, regenerate the expiry and
+stage a new build. For a re-release of the open shop, capture the current expiry from authenticated production
+health before rotating credentials. Record it as `existingLaunchPriceUntil` in sanitized preflight evidence and
+use the same value for `environment.LAUNCH_PRICE_UNTIL`. The gate requires both timestamps to match.
 
 Before assigning the domain, use the protected staged URL to check both health responses, the anonymous creation wizard
 and the visible launch price. After assignment, repeat these checks on the canonical domain. For `--verify-live` with

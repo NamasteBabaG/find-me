@@ -34,6 +34,8 @@ const FRESH_MS = 15 * 60_000;
 const deny = reason => { throw Error(`Refusing production-prelaunch deployment: ${reason}`); };
 const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const releaseSha = value => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
+const utcTimestamp = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)
+  && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
 const sha = value => createHash("sha256").update(value).digest("hex");
 const publicHost = new URL(QUALIFICATION_ORIGIN).hostname;
 const defaultDomain = name => typeof name === "string" && /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.vercel\.app$/.test(name);
@@ -103,8 +105,7 @@ function approvedEnvironment(environment, profile) {
     if (!["v7", "v8"].includes(KINGDOM_GENERATION_RELEASE)) deny("KINGDOM_GENERATION_RELEASE must be v7 or v8");
     if (typeof GENERATION_DAILY_CENTS !== "string" || !/^[1-9]\d*$/.test(GENERATION_DAILY_CENTS)
       || !Number.isSafeInteger(Number(GENERATION_DAILY_CENTS))) deny("a configured positive GENERATION_DAILY_CENTS ceiling is required");
-    if (publicShop && (typeof LAUNCH_PRICE_UNTIL !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(LAUNCH_PRICE_UNTIL)
-      || !Number.isFinite(Date.parse(LAUNCH_PRICE_UNTIL)))) deny("a UTC LAUNCH_PRICE_UNTIL is required for public purchases");
+    if (publicShop && !utcTimestamp(LAUNCH_PRICE_UNTIL)) deny("a UTC LAUNCH_PRICE_UNTIL is required for public purchases");
     return { ...fixed, KINGDOM_GENERATION_RELEASE, GENERATION_DAILY_CENTS, ...(publicShop ? { LAUNCH_PRICE_UNTIL } : {}) };
   }
   return { ...fixed };
@@ -114,9 +115,10 @@ function approvedEnvironment(environment, profile) {
  * An offline DDL manifest is deliberately not live database evidence. This
  * validates an operator preflight; it does not query or configure any cloud. */
 export function assertProductionPrelaunchProof(proof, { commit, schemaSource, now = Date.now(), profile = "foundation", live = false }) {
-  const paymentProfile = isPaymentProfile(profile), version = versionFor(profile);
+  const paymentProfile = isPaymentProfile(profile), publicShop = profile === PAYPLUS_PUBLIC_PROFILE, version = versionFor(profile);
   if ((profile !== "foundation" || live) && !paymentProfile) deny("invalid prelaunch profile");
-  object(proof, ["version", "observedAt", "releaseCommit", "project", "environment", "credentialsConfigured", "database"], "preflight");
+  object(proof, ["version", "observedAt", "releaseCommit", "project", "environment", "credentialsConfigured", "database",
+    ...(publicShop ? ["existingLaunchPriceUntil"] : [])], "preflight");
   if (proof.version !== version || !releaseSha(commit) || proof.releaseCommit !== commit) deny("preflight is not bound to this exact release commit and profile");
   const observedAt = Date.parse(proof.observedAt);
   if (typeof proof.observedAt !== "string" || !Number.isFinite(observedAt) || !Number.isFinite(now)
@@ -134,8 +136,16 @@ export function assertProductionPrelaunchProof(proof, { commit, schemaSource, no
   if (project.nodeVersion !== "24.x" || !Array.isArray(project.regions) || project.regions.length !== 1 || project.regions[0] !== "fra1") deny("cloud runtime differs from the approved prelaunch configuration");
   assertDomains(project.domains, paymentProfile, live);
   const environment = approvedEnvironment(proof.environment, profile);
-  if (profile === PAYPLUS_PUBLIC_PROFILE && !live && environment.LAUNCH_PRICE_UNTIL !== publicLaunchPriceUntil(now)) {
-    deny("launch price must end one calendar month after the Israeli opening date");
+  if (publicShop) {
+    // The operator observes this nonsecret value on the already-open shop before
+    // rotating credentials. The deployment must carry that same value forward.
+    if (proof.existingLaunchPriceUntil !== undefined) {
+      if (!utcTimestamp(proof.existingLaunchPriceUntil) || environment.LAUNCH_PRICE_UNTIL !== proof.existingLaunchPriceUntil) {
+        deny("a public re-release must keep the observed production LAUNCH_PRICE_UNTIL");
+      }
+    } else if (!live && environment.LAUNCH_PRICE_UNTIL !== publicLaunchPriceUntil(now)) {
+      deny("launch price must end one calendar month after the Israeli opening date");
+    }
   }
   const configured = ["database", "session", "cron", ...(paymentProfile ? ["payplusApiKey", "payplusSecretKey", "payplusPaymentPageUid",
     "purchaseTesterEmails", "openAi", "anthropic", "resend", "adminEmails"] : [])];
