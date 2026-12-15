@@ -1271,15 +1271,22 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     };
     if (parallelPaints && workMode !== REVIEW_EXISTING_WORK_MODE && !neighborReview) {
       const failuresByWave = new Map<number, ParallelHideFailure[]>();
+      const unassessedWaves = new Set<number>();
+      const failedRows = new Map<string, number>();
       let awaitingAssessment = 0;
       for (const row of rows) {
         const evidence = JSON.parse(row.judgeJson ?? "{}");
         const wave = evidence?.parallelPaint?.wave;
         if (!Number.isSafeInteger(wave) || evidence.parallelPaint.attempt !== row.attempts) continue;
-        if (readyReviewOwed(row) || localPatchContinuityPending(row)) awaitingAssessment++;
+        if (subjectUpgrade && evidence.parallelPaint.identitySha256 !== subjectUpgrade.identitySha256) continue;
+        if (readyReviewOwed(row) || localPatchContinuityPending(row)) {
+          awaitingAssessment++;
+          unassessedWaves.add(wave);
+        }
         if (row.status !== "FAILED") continue;
         const failure = parallelHideReviewFailure(evidence);
         if (!failure) continue;
+        failedRows.set(row.id, wave);
         const failures = failuresByWave.get(wave) ?? [];
         failures.push(failure);
         failuresByWave.set(wave, failures);
@@ -1295,6 +1302,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         if (extraPlan || journeyPainting(row) || headPainting(row)
           || contextPainting(row) || bodyPainting(row) || nativeFourthPainting(row) || guidedThirdPainting(row)
           || row && (crownTabCandidate(row) || fallbackRow(row))) return [];
+        const failedWave = row ? failedRows.get(row.id) : undefined;
+        if (failedWave !== undefined && unassessedWaves.has(failedWave)) return [];
         // The parallel release only purchases via its per-hide bounded painter.
         // It can repaint a concluded refusal in the ordinary authorized mask;
         // a previously started specialist repair retains its own operator path.

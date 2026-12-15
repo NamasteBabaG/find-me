@@ -149,17 +149,19 @@ import type { EmailMessage } from "../../../infra/email/types";
 import { BackgroundReviewRefused } from "../../../infra/generation/types";
 import { kingdomRateLimitBackoffMs } from "../../../domain/generation/kingdom-rate-limit";
 import { GOOD_V12_VERDICT, boundHide, longAnswer, publicationBinding } from "./local-patch-dual-fixtures";
+import { pinParallelHides } from "../parallel-hide-release";
 
 /** Actual public Detective sources plus synthetic identity/paint/review transport.
  * This exercises the complete ledger/publication/player path; it proves no
  * likeness, crowd anatomy, provider latency or two-hour live-delivery target. */
-const fixture = vi.hoisted(() => ({ testers: [] as string[], kingdomRelease: 'v1' }));
+const fixture = vi.hoisted(() => ({ testers: [] as string[], kingdomRelease: 'v1', parallelPaints: 1 }));
 vi.mock("../../../lib/env", () => ({ env: () => ({ APP_ENV: "qa", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: 0, LOCAL_PATCH_PLAYER_REVIEW: "on",
   GENERATION_PROVIDER: "openai", GENERATION_MODEL: "gpt-image-2", GENERATION_QUALITY: "medium", LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1",
-  KINGDOM_GENERATION_RELEASE: fixture.kingdomRelease }),
+  KINGDOM_GENERATION_RELEASE: fixture.kingdomRelease, LOCAL_PATCH_PARALLEL_PAINTS: fixture.parallelPaints }),
   spendGuard: () => ({ appEnv: "qa", realGeneration: true, testers: fixture.testers }), flag: () => false, adminEmails: () => [] }));
 let directory: string, db: PrismaClient, c: Container;
 const sourceBytes = new Map<string, Promise<Buffer>>();
+const parallelPilotResults = new Map<string, unknown>();
 const readArt: NonNullable<LocalPatchHideDeps["readBoardArt"]> = (art, sha) => {
   const key = JSON.stringify([art, sha]); let bytes = sourceBytes.get(key);
   if (!bytes) { bytes = readShippedBoardArt(art, sha); sourceBytes.set(key, bytes); } return bytes;
@@ -172,7 +174,7 @@ beforeAll(async () => {
     email: { id: "console", send: async () => ({ id: "synthetic-mail" }) }, emailFallbackTo: null } as unknown as Container;
   vi.stubGlobal("fetch", vi.fn(async () => { throw Error("Real provider calls forbidden in Detective integration"); }));
 }, 180_000);
-afterEach(()=>{fixture.kingdomRelease='v1';vi.useRealTimers();vi.restoreAllMocks();});
+afterEach(()=>{fixture.kingdomRelease='v1';fixture.parallelPaints=1;vi.useRealTimers();vi.restoreAllMocks();});
 afterAll(async () => {
   sourceBytes.clear(); vi.useRealTimers(); vi.unstubAllGlobals(); await db.$disconnect();
   if (path.dirname(directory) === realpathSync(tmpdir()) && path.basename(directory).startsWith("findme-detective-world-")) rmSync(directory, { recursive: true });
@@ -927,9 +929,17 @@ it.each(["newyork-detectives-hide-1", "giza-detectives-hide-2"])("Sunburst refus
   expect(rows).toHaveLength(1); expect(rows[0]).toMatchObject({ attempts: 0, status: "PENDING" });
 });
 
-it.each([{mode:"clean",interrupted:false,guided:false},{mode:"transport",interrupted:true,guided:false},{mode:"guided",interrupted:false,guided:true},{mode:"tail",interrupted:false,guided:true},{mode:"body",interrupted:false,guided:true}].map(v=>({...v,born:false})).concat([{mode:"born-clean",interrupted:false,guided:false,born:true},{mode:"born-guided",interrupted:false,guided:true,born:true},{mode:"born-transport",interrupted:true,guided:false,born:true},{mode:"born-crown",interrupted:false,guided:false,born:true},{mode:"kingdom-clean",interrupted:false,guided:false,born:true},{mode:"kingdom-transport",interrupted:true,guided:false,born:true},{mode:"kingdom-guided",interrupted:false,guided:true,born:true},{mode:"window-clean",interrupted:false,guided:false,born:true},{mode:"sunburst-clean",interrupted:false,guided:false,born:true},{mode:"kingdom-sunburst-paced",interrupted:true,guided:false,born:true}]).concat([{mode:"kingdom-neighbor-recovery",interrupted:false,guided:false,born:true},{mode:"kingdom-v6-unreadable",interrupted:false,guided:false,born:true},{mode:"kingdom-v6-rate-limit",interrupted:false,guided:false,born:true},{mode:"kingdom-v6-image-interruptions",interrupted:false,guided:false,born:true},{mode:"kingdom-v7-placement-recovery",interrupted:false,guided:false,born:true}]).map(testCase => ({ ...testCase, reviewEffort: testCase.born && testCase.mode !== "born-crown" ? "MEDIUM" : "LOW" })))("completes 27 hides with bounded $reviewEffort review and no extra planner; mode=$mode", async ({mode,interrupted,guided,born}) => {
+// The opt-in matrix compiles ten full worlds with pinned public artwork.
+const parallelWorldPilotCases = process.env.FINDME_RUN_PARALLEL_WORLD_MATRIX === "1"
+  ? ["journey", "kingdom"].flatMap(world => ["1", "3", "6", "6-spread", "9-spread"].map(limit => ({
+    mode: `parallel-${world}-${limit}`, interrupted: false, guided: false, born: true,
+  }))) : [];
+
+it.each([{mode:"clean",interrupted:false,guided:false},{mode:"transport",interrupted:true,guided:false},{mode:"guided",interrupted:false,guided:true},{mode:"tail",interrupted:false,guided:true},{mode:"body",interrupted:false,guided:true}].map(v=>({...v,born:false})).concat([{mode:"born-clean",interrupted:false,guided:false,born:true},{mode:"born-guided",interrupted:false,guided:true,born:true},{mode:"born-transport",interrupted:true,guided:false,born:true},{mode:"born-crown",interrupted:false,guided:false,born:true},{mode:"kingdom-clean",interrupted:false,guided:false,born:true},{mode:"kingdom-transport",interrupted:true,guided:false,born:true},{mode:"kingdom-guided",interrupted:false,guided:true,born:true},{mode:"window-clean",interrupted:false,guided:false,born:true},{mode:"sunburst-clean",interrupted:false,guided:false,born:true},{mode:"kingdom-sunburst-paced",interrupted:true,guided:false,born:true}]).concat([{mode:"kingdom-neighbor-recovery",interrupted:false,guided:false,born:true},{mode:"kingdom-v6-unreadable",interrupted:false,guided:false,born:true},{mode:"kingdom-v6-rate-limit",interrupted:false,guided:false,born:true},{mode:"kingdom-v6-image-interruptions",interrupted:false,guided:false,born:true},{mode:"kingdom-v7-placement-recovery",interrupted:false,guided:false,born:true}]).concat(parallelWorldPilotCases).map(testCase => ({ ...testCase, reviewEffort: testCase.born && testCase.mode !== "born-crown" ? "MEDIUM" : "LOW" })))("completes 27 hides with bounded $reviewEffort review and no extra planner; mode=$mode", async ({mode,interrupted,guided,born}) => {
   vi.useFakeTimers({ toFake: ["Date"] });
-  const kingdom = mode.startsWith("kingdom-"), crown = mode === "born-crown", body = mode === "body";
+  const parallel = /^parallel-(journey|kingdom)-(\d+)(-spread)?$/.exec(mode);
+  if (parallel) fixture.parallelPaints = Number(parallel[2]);
+  const kingdom = mode.startsWith("kingdom-") || parallel?.[1] === "kingdom", crown = mode === "born-crown", body = mode === "body";
   const neighborRecovery = mode === 'kingdom-neighbor-recovery';
   const placementRecovery = mode === 'kingdom-v7-placement-recovery';
   const { KINGDOM_FALLBACK_PLACEMENT: alternate, KINGDOM_FALLBACK_RECOVERY_ACTION } = await import('../../../../content/detectives/kingdom/fallback-placement-v1');
@@ -943,14 +953,15 @@ it.each([{mode:"clean",interrupted:false,guided:false},{mode:"transport",interru
   const v6Images = mode === 'kingdom-v6-image-interruptions', interruptedPaintings = new Map([
     ['castlegate-detectives-hide-2', [1]], ['cloudcity-detectives-hide-3', [1]], ['nightcarnival-detectives-hide-1', [1]], ['underwater-detectives-hide-2', [1]]]);
   const v6 = v6Unreadable || v6RateLimit || v6Images;
-  const compact = mode === 'kingdom-sunburst-paced' || neighborRecovery || v6 || placementRecovery;
-  const paced = mode === 'kingdom-sunburst-paced', sunburst = mode === 'sunburst-clean' || compact;
+  const compact = mode === 'kingdom-sunburst-paced' || neighborRecovery || v6 || placementRecovery || !!parallel && kingdom;
+  const paced = mode === 'kingdom-sunburst-paced', sunburst = mode === 'sunburst-clean' || compact || !!parallel;
   const age = compact || !body && !born ? 8 : 7;
   const gameId = "detective-single-world-synthetic-" + mode;
   if (neighborRecovery) fixture.kingdomRelease = 'v4';
   if (v6) fixture.kingdomRelease = 'v6';
   if (placementRecovery) fixture.kingdomRelease = 'v7';
   await newDetectiveWorld(gameId, age, born, false, kingdom, mode === 'window-clean', sunburst);
+  if (parallel) await pinParallelHides(db, gameId);
   if (compact) await db.game.update({ where: { id: gameId }, data: { paidAt: new Date() } });
   if (sunburst) expect(await localPatchPainterRelease(db, gameId)).toBe(LOCAL_PATCH_SUNBURST_PAINTER);
   expect(!!await kingdomGenerationReleaseOf(db, gameId)).toBe(compact);
@@ -1141,9 +1152,51 @@ it.each([{mode:"clean",interrupted:false,guided:false},{mode:"transport",interru
       return paintedOk(png, { ...bill("paint-" + gameId + "-" + requestKey, born ? 66500 : undefined), ...(sunburst ? {model:"gpt-image-2.6-sunburst"} : {}) });
     } };
   const diagnose = vi.fn(async () => { throw Error("Clean controlled answers cannot authorize a diagnosis"); });
+  let activePaints = 0, peakPaints = 0;
+  let firstWaveArrivals = 0, releaseFirstWave!: () => void;
+  const firstWave = new Promise<void>(resolve => { releaseFirstWave = resolve; });
+  let firstWaveDeadline: ReturnType<typeof setTimeout> | undefined;
+  const painter: LocalPatchHideDeps = parallel ? {
+    ...deps,
+    prepareBoundedRender: async input => ({
+      usageCeiling: { textInputTokens: 0, imageInputTokens: 0, imageOutputTokens: 150_000 },
+      rateCard: { textInput: 0, imageInput: 0, imageOutput: 1 },
+      dispatch: async () => {
+        peakPaints = Math.max(++activePaints, peakPaints);
+        try {
+          const arrival = ++firstWaveArrivals;
+          if (arrival === 1) firstWaveDeadline = setTimeout(releaseFirstWave, 10_000);
+          if (arrival === fixture.parallelPaints) { clearTimeout(firstWaveDeadline); releaseFirstWave(); }
+          await firstWave;
+          return await deps.render(input);
+        }
+        finally { activePaints--; }
+      },
+    }),
+  } : deps;
+  let siblingsReviewedDuringDelay = false;
+  if (mode === "parallel-journey-6") {
+    const firstScene = await db.gameScene.findFirstOrThrow({ where: { gameId }, orderBy: { orderIndex: "asc" } });
+    const [delayed, ...siblings] = context.boards.find(board => board.board === firstScene.sceneSlug)!.hides;
+    const retrieve = provider.fake.retrieve.bind(provider.fake);
+    let delayedPolls = 0;
+    provider.fake.retrieve = async responseId => {
+      const index = Number(responseId.replace("resp_detective_", "")) - 1;
+      if (provider.creates[index]?.hideId === delayed!.id && !siblingsReviewedDuringDelay) {
+        const rows = await db.targetVariantAsset.findMany({ where: { variant: "A", targetInstance: {
+          gameSceneId: firstScene.id, targetId: { in: siblings.map(hide => hide.targetId) },
+        } } });
+        siblingsReviewedDuringDelay = prompts.size > 6 && rows.length === 2
+          && rows.every(row => JSON.parse(row.judgeJson ?? "null")?.qualityDisposition?.state === "acceptable");
+        if (!siblingsReviewedDuringDelay && ++delayedPolls <= 12) return { status: "in_progress" };
+      }
+      return retrieve(responseId);
+    };
+  }
   let result = { pending: true, attention: null as string | null }, ticks = 0, observedPeak = 0, cooldownChecked = false;
   for (; ticks < 900 && result.pending; ticks++) {
-    result = await runLocalPatchWorldSlice(container, deps, gameId, { hardDeadlineAt: Date.now() + 270_000, diagnose, ...(body||mode==="born-clean"?{maxHides:1}:{}) });
+    result = await runLocalPatchWorldSlice(container, painter, gameId, { hardDeadlineAt: Date.now() + 270_000, diagnose,
+      spreadParallelPaints: !!parallel?.[3], ...(body||mode==="born-clean"?{maxHides:1}:{}) });
     if (placementRecovery && result.attention && !placementAdopted) {
       expect(result.attention).toContain(alternate.hideId);
       const current = await db.targetVariantAsset.findMany({ where: { variant: 'A', targetInstance: { gameScene: { gameId } } }, orderBy: { id: 'asc' } });
@@ -1271,11 +1324,12 @@ it.each([{mode:"clean",interrupted:false,guided:false},{mode:"transport",interru
       expect(checkpoint.status).toBe("QUEUED"); expect(result.pending).toBe(true); nativePendingChecked=true;
     }
     if (checkpoint.currentStep === "local-patch:recovery-budget-wait") {
-      expect((await boardWizardBudgetOf(container).audit(boardWizardWorldId(gameId))).capMicroUsd).toBe(8_000_000);
+      expect((await boardWizardBudgetOf(container).audit(boardWizardWorldId(gameId))).capMicroUsd).toBe(parallel ? 4_000_000 : 8_000_000);
       // Model the same three-minute normal queue wait; no live pause or direct job mutation.
       await vi.advanceTimersByTimeAsync(LEAN_RECOVERY_BACKOFF_MS + 1);
     }
   }
+  if (mode === "parallel-journey-6") expect(siblingsReviewedDuringDelay).toBe(true);
   expect(result.pending).toBe(false); expect(ticks).toBeLessThan(900);
   const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
   expect(["READY", "DELIVERED"]).toContain(game.status);
@@ -1482,6 +1536,18 @@ shippingSha256: proof.imageSha256, geometrySha256: proof.geometrySha256,
     expect(observedPeak).toBeGreaterThan(3_000_000);
   }
   const audit = await boardWizardBudgetOf(c).audit(worldId);
+  if (parallel) {
+    const world = parallel[1]!;
+    const witness = {
+      geometry: config.scenes.map(scene => scene.targets.map(target => targetGeometry(scene, target, "A"))),
+      paintKeys: [...prompts.keys()].sort(), reviewCount: provider.creates.length, committedMicroUsd: audit.committedMicroUsd,
+    };
+    const serial = parallelPilotResults.get(world);
+    if (serial) expect(witness).toEqual(serial);
+    if (fixture.parallelPaints === 1) parallelPilotResults.set(world, witness);
+    expect(peakPaints).toBe(fixture.parallelPaints);
+    console.info("Synthetic Detective parallel pilot", { world, paintsInFlight: peakPaints, mode, ticks, costMicroUsd: audit.committedMicroUsd });
+  }
   expect(audit).toMatchObject({ capMicroUsd: placementRecovery ? 6_000_000 : v6 ? 7_000_000 : born?4_000_000:tail ? 10_000_000 : 8_000_000, held: false, pendingRequestKeys: [] });
   if (paced) {
     await expect(boardWizardBudgetOf(c).reserve(worldId, { scope: 'judge', requestKey: 'over-inclusive-cap',

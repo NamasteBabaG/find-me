@@ -133,19 +133,25 @@ it("binds three concurrent v13 provider inputs and reversed paint replies to the
       expect(judge).not.toHaveBeenCalled();
       expect(digest(composedPng)).toBe(sourceSha256);
 
-      const foreignReceipt = fixedSourceFailureReceipt({ worldId, requestKey: requestKeys[1]!, fingerprint: "1".repeat(64),
-        quality: "high", model: "gpt-image-2.6-sunburst", reason: "image-data", billing: "settled", jsonStatus: "parsed" });
-      const bounded = { ...deps, prepareBoundedRender: async () => ({
-        usageCeiling: { textInputTokens: 0, imageInputTokens: 0, imageOutputTokens: 150_000 },
-        rateCard: { textInput: 0, imageInput: 0, imageOutput: 1 },
-        dispatch: async () => ({ png: results[0]!.patchPng!, quarantined: null, rejected: null,
-          evidence: bill("synthetic-foreign-diagnostic", 50_000), unknownReason: null, failureReceipt: foreignReceipt }),
-      }) };
-      const next = { ...first, attempt: 2, requireRenderChargeBound: true };
-      const failed = await renderLocalPatchHide(bounded, next);
-      expect(failed).toMatchObject({ accepted: false, renderCents: 5 });
-      expect(failed.failureReceipt).toBeUndefined();
-      expect(await renderLocalPatchHide(bounded, next)).toMatchObject({ accepted: false, renderCents: 5 });
+      for (const [index, altered] of [{ worldId: "game_other:board-wizard" }, { requestKey: requestKeys[0]! }, { fingerprint: "1".repeat(64) }].entries()) {
+        const prepareBoundedRender: LocalPatchRenderDeps["prepareBoundedRender"] = async wire => {
+          const failureReceipt = fixedSourceFailureReceipt({ worldId: wire.worldId, requestKey: wire.requestKey,
+            fingerprint: wire.operationFingerprint, ...altered, quality: "high", model: "gpt-image-2.6-sunburst",
+            reason: "image-data", billing: "settled", jsonStatus: "parsed" });
+          return {
+            usageCeiling: { textInputTokens: 0, imageInputTokens: 0, imageOutputTokens: 150_000 },
+            rateCard: { textInput: 0, imageInput: 0, imageOutput: 1 },
+            dispatch: async () => ({ png: results[index]!.patchPng!, quarantined: null, rejected: null,
+              evidence: bill(`synthetic-foreign-diagnostic-${index}`, 50_000), unknownReason: null, failureReceipt }),
+          };
+        };
+        const bounded = { ...deps, prepareBoundedRender };
+        const next = { ...inputs[index]!, attempt: 2, requireRenderChargeBound: true };
+        const failed = await renderLocalPatchHide(bounded, next);
+        expect(failed).toMatchObject({ accepted: false, renderCents: 5 });
+        expect(failed.failureReceipt).toBeUndefined();
+        expect(await renderLocalPatchHide(bounded, next)).toMatchObject({ accepted: false, renderCents: 5 });
+      }
     } finally {
       releases.forEach(item => item.release());
       await Promise.allSettled(attempts);
