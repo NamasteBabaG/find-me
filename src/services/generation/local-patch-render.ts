@@ -358,7 +358,7 @@ type RetainedRender = {
   readonly chargeBoundViolation?: boolean;
   readonly providerAnsweredAt?: number;
   readonly unboundCharge?: { readonly evidence: WorldChargeEvidence | null; readonly failureReceipt?: FixedSourceFailureReceipt;
-    readonly submission?: LocalPatchSubmission };
+    readonly submission?: LocalPatchSubmission; readonly imageSha256?: string };
   readonly version: typeof RETAINED_RENDER_VERSION;
   /** Base64 of what came back, whether it may be drawn or not. */
   readonly bytesBase64: string | null;
@@ -814,14 +814,15 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
         ? readBoundedFailure(result.failureReceipt, result.submission) : fixedSourceFailureReceiptSchema.parse(result.failureReceipt);
       const foreignReceipt = result.failureReceipt !== undefined && failureReceipt === undefined
         || !!boundedRender?.submission && !sameLocalPatchSubmission(boundedRender.submission, result.submission);
-      const kept = result.png ?? result.quarantined;
+      const returned = result.png ?? result.quarantined;
       const keep: RetainedRender = {
         version: RETAINED_RENDER_VERSION,
-        bytesBase64: kept ? kept.toString("base64") : null,
+        bytesBase64: !foreignReceipt && returned ? returned.toString("base64") : null,
         rejected: foreignReceipt ? "Bounded painter returned a reply for a different submission" : result.rejected,
         ...(foreignReceipt ? { unboundCharge: { evidence: result.evidence,
           ...(result.failureReceipt ? { failureReceipt: result.failureReceipt } : {}),
           ...(result.submission ? { submission: result.submission } : {}),
+          ...(returned ? { imageSha256: sha(returned) } : {}),
         } } : result.submission ? { submission: result.submission } : {}),
         ...(result.chargeBoundViolation ? { chargeBoundViolation: true } : {}),
         ...(deps.requireSubmissionBinding && failureReceipt ? { providerAnsweredAt: Date.now() } : {}),

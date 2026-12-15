@@ -156,7 +156,10 @@ it.each(["foreign failure receipts", "two swapped successes"])("binds concurrent
           const key = requestKeys[index]!.replace(":render:1", ":render:2");
           const kept = await store.get(worldId, key);
           expect(kept?.evidence).toBeNull();
-          expect(JSON.parse(kept!.bytes.toString()).unboundCharge.submission.requestKey).toBe(requestKeys[1 - index]!.replace(":render:1", ":render:2"));
+          expect(JSON.parse(kept!.bytes.toString())).toMatchObject({
+            bytesBase64: null, unboundCharge: { submission: { requestKey: requestKeys[1 - index]!.replace(":render:1", ":render:2") },
+              imageSha256: digest(results[0]!.patchPng!) },
+          });
           expect(await ledger.readRequest(worldId, key)).toMatchObject({ state: "unknown" });
         }
         return;
@@ -189,7 +192,8 @@ it.each(["foreign failure receipts", "two swapped successes"])("binds concurrent
         expect(await ledger.readRequest(worldId, key)).toMatchObject({ state: "unknown", reserveMicroUsd: 150_000 });
         const kept = await store.get(worldId, key);
         expect(kept?.evidence).toBeNull();
-        expect(JSON.parse(kept!.bytes.toString()).unboundCharge.evidence).toMatchObject({ amountMicroUsd: 50_000 });
+        expect(JSON.parse(kept!.bytes.toString())).toMatchObject({ bytesBase64: null,
+          unboundCharge: { evidence: { amountMicroUsd: 50_000 }, imageSha256: digest(results[index]!.patchPng!) } });
         expect(await renderLocalPatchHide(bounded, next)).toMatchObject({ accepted: false, renderCents: 0, costUnknown: true });
       }));
     } finally {
