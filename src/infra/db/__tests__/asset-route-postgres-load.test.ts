@@ -22,9 +22,16 @@ vi.mock("@/lib/env", async importOriginal => ({ ...await importOriginal<typeof i
   env: () => ({ APP_ENV: "production" }),
 }));
 
-// Use the isolated PostgreSQL client and loopback database from asset-read-lane-postgres.test.ts.
-// Apply the fixture's schema with Prisma db push --skip-generate, ALTER the disposable role to
-// CONNECTION LIMIT 3, and set FINDME_PG_ASSET_MIXED_URL to the same loopback URL for this suite.
+/**
+ * Opt-in load test. On a disposable loopback PostgreSQL server, create:
+ *   CREATE ROLE synthetic_runtime LOGIN CONNECTION LIMIT 3 PASSWORD 'local-test-password';
+ *   CREATE DATABASE synthetic_load OWNER synthetic_runtime;
+ * Copy prisma/schema.prisma to a scratch directory, set the datasource provider to
+ * "postgresql" and client generator output to "./client", then generate the isolated
+ * client and apply the schema with Prisma db push --skip-generate against this database.
+ * Set FINDME_PG_ASSET_MIXED_URL to the loopback database URL without parameters and
+ * FINDME_PG_ASSET_LOAD_CLIENT to the absolute path of the generated client/index.js.
+ */
 const database = process.env.FINDME_PG_ASSET_MIXED_URL;
 
 it.skipIf(!database)("serves player and guest images alongside an R3 worker on three PostgreSQL connections", async () => {
@@ -36,23 +43,20 @@ it.skipIf(!database)("serves player and guest images alongside an R3 worker on t
   const clientPath = process.env.FINDME_PG_ASSET_LOAD_CLIENT;
   if (!clientPath || !isAbsolute(clientPath)) throw new Error("FINDME_PG_ASSET_LOAD_CLIENT must name an isolated generated client index.js");
   const { PrismaClient: Pg } = createRequire(import.meta.url)(clientPath) as { PrismaClient: typeof PrismaClient };
-  const dbUrl = (connectionLimit: number) => {
-    const target = new URL(url);
-    target.searchParams.set("connection_limit", String(connectionLimit));
-    target.searchParams.set("connect_timeout", "5");
-    return target.toString();
-  };
+  url.searchParams.set("connection_limit", "1");
+  url.searchParams.set("pool_timeout", "10");
+  url.searchParams.set("connect_timeout", "5");
+  const databaseUrl = url.toString();
   const errors: string[] = [];
-  const connect = (connectionLimit: number) => {
-    const databaseUrl = dbUrl(connectionLimit);
+  const connect = () => {
     const db = new Pg({ datasources: { db: { url: databaseUrl } }, log: [{ level: "error", emit: "event" }] });
     db.$on("error", event => { if (event.message.includes("too many connections for role")) errors.push("P2037"); });
     return db;
   };
   const container = (db: PrismaClient) => ({ db, storage: new DbStorage(db), secret: "synthetic-friends-load-only-secret",
-    appUrl: "https://synthetic.invalid", databaseUrl: dbUrl(5) } as unknown as Container);
+    appUrl: "https://synthetic.invalid", databaseUrl } as unknown as Container);
 
-  const seedDb = connect(1);
+  const seedDb = connect();
   const seed = container(seedDb);
   const gameId = `synthetic-mixed-load-${randomUUID()}`, workerId = `${gameId}-worker`, ownerId = `${gameId}-owner`;
   const guestAssetId = `${gameId}-avatar`;
@@ -92,23 +96,19 @@ it.skipIf(!database)("serves player and guest images alongside an R3 worker on t
     guestUrl = (await guestPlay(seed, token, guestCookie, joined.view.participant!.id)).config.child.avatarUrl;
   } finally { await seedDb.$disconnect(); }
 
-  // Isolate the two module-local lanes, and supply separate pools as two warm server instances would.
+  // Simulate two warm server instances, each sharing one Prisma pool across all of its requests.
   const a = await import("@/app/api/assets/[assetId]/route");
   vi.resetModules();
   const b = await import("@/app/api/assets/[assetId]/route");
-  const first = container(connect(5)), second = container(connect(5)), worker = container(connect(1));
+  const first = container(connect()), second = container(connect()), worker = container(connect());
   try {
-    // Start each client with a single established connection. A lane must not let a burst create more.
     await first.db.$connect();
     await second.db.$connect();
     await worker.db.$connect();
-    const get = (index: number, id: string, href: string, cookie?: string) => {
-      const instance = index % 2 ? { route: a, container: first } : { route: b, container: second };
-      return requestContext.run({ container: instance.container, guestCookie: cookie }, () =>
-        instance.route.GET(new Request(new URL(href, instance.container.appUrl)), { params: Promise.resolve({ assetId: id }) }));
-    };
     const read = async (index: number, id: string, href: string, cookie?: string) => {
-      const response = await get(index, id, href, cookie);
+      const instance = index % 2 ? { route: a, container: first } : { route: b, container: second };
+      const response = await requestContext.run({ container: instance.container, guestCookie: cookie }, () =>
+        instance.route.GET(new Request(new URL(href, instance.container.appUrl)), { params: Promise.resolve({ assetId: id }) }));
       return { status: response.status, bytes: response.ok ? Buffer.from(await response.arrayBuffer()).toString() : null };
     };
     const started = performance.now();
@@ -126,26 +126,5 @@ it.skipIf(!database)("serves player and guest images alongside an R3 worker on t
     expect(workerTurns.every(turn => turn.pending)).toBe(true);
     expect(errors).toEqual([]);
     expect(elapsedMs).toBeLessThan(20_000);
-
-    let markLocked!: () => void, releaseLock!: () => void;
-    const locked = new Promise<void>(done => { markLocked = done; });
-    const release = new Promise<void>(done => { releaseLock = done; });
-    const blocker = worker.db.$transaction(async tx => {
-      await tx.$executeRaw`LOCK TABLE "public"."FileBlob" IN ACCESS EXCLUSIVE MODE`;
-      markLocked();
-      await release;
-    }, { timeout: 8_000 });
-    const firstAsset = playerAssets[0]!, signed = signedAssetUrl(seed, firstAsset);
-    try {
-      await Promise.race([locked, blocker]);
-      const lockedReadStarted = performance.now();
-      const blocked = await get(0, firstAsset, signed);
-      const lockedReadMs = Math.round(performance.now() - lockedReadStarted);
-      console.info("Synthetic locked PostgreSQL asset read", { elapsedMs: lockedReadMs, status: blocked.status });
-      expect(blocked.status).toBe(503);
-      expect(blocked.headers.get("Retry-After")).toBe("1");
-      expect(lockedReadMs).toBeLessThan(4_000);
-    } finally { releaseLock(); await blocker; }
-    expect(await read(0, firstAsset, signed)).toEqual({ status: 200, bytes: firstAsset });
   } finally { await Promise.all([first.db.$disconnect(), second.db.$disconnect(), worker.db.$disconnect()]); }
 }, 30_000);

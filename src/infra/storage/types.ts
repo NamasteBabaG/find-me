@@ -1,3 +1,9 @@
+export class StorageNotFoundError extends Error {
+  constructor(key: string) {
+    super(`storage: missing ${key}`);
+  }
+}
+
 /**
  * Object storage behind an interface. Paths are relative keys such as
  * `private/usr_x/ast_y.jpg` or `game/ast_z.png`. The prefix mirrors the

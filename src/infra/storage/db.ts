@@ -1,5 +1,5 @@
 import type { Db } from "@/infra/db/prisma";
-import type { StorageProvider } from "./types";
+import { StorageNotFoundError, type StorageProvider } from "./types";
 
 /**
  * Blobs in the database (Postgres bytea / SQLite blob). Zero extra services,
@@ -17,7 +17,7 @@ export class DbStorage implements StorageProvider {
 
   async get(key: string): Promise<Buffer> {
     const row = await this.db.fileBlob.findUnique({ where: { key } });
-    if (!row) throw new Error(`storage: missing ${key}`);
+    if (!row) throw new StorageNotFoundError(key);
     return Buffer.from(row.data);
   }
 

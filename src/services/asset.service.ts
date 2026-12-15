@@ -2,7 +2,7 @@ import sharp, { type Metadata } from "sharp";
 import { hmacSign, newId, safeEqual } from "@/lib/ids";
 import { gameAssetId } from "@/domain/adventure/image-binding";
 import { parseGameConfig, type GameConfig } from "@/domain/game/config";
-import { isAssetReadUnavailable } from "@/infra/db/asset-read-lane";
+import { StorageNotFoundError } from "@/infra/storage/types";
 import type { Container } from "./container";
 
 /** IDENTITY_SHEET is the child drawn in the worlds style: PRIVATE, a reference, never shipped to a player. */
@@ -144,17 +144,10 @@ export function publishedSpriteIn(config: GameConfig, assetId: string): boolean 
       sprite?.kind === "image" && gameAssetId(sprite.url) === assetId)));
 }
 
-/**
- * `cacheable` says whether the bytes may be stored, and it is a property of the
- * ASSET, not of the request.
- *
- * The route used to decide by whether a `?s=` was present, so an owner who
- * happened to have that parameter on the URL got a private photograph of their
- * child back with `max-age=86400, immutable` - kept in the browser cache after
- * signing out, and after the photograph itself was deleted. Only a GAME asset
- * fetched with a signature that actually verified may be cached.
- */
-export async function readAsset(c: Container, assetId: string, viewer: AssetViewer): Promise<{ buffer: Buffer; mimeType: string; cacheable: boolean } | { error: 404 | 403 }> {
+type AssetDenial = { error: 404 | 403 };
+type AssetAccess = { storagePath: string; mimeType: string; cacheable: boolean; priorImageSha256: string | null };
+
+async function authorizeAsset(c: Container, assetId: string, viewer: AssetViewer): Promise<AssetAccess | AssetDenial> {
   const asset = await c.db.asset.findUnique({ where: { id: assetId } });
   if (!asset || asset.status === "DELETED" || asset.deletedAt) return { error: 404 };
   const signed = asset.visibility === "GAME" && verifyAssetSignature(c, assetId, viewer.signature, viewer.expires);
@@ -190,17 +183,31 @@ export async function readAsset(c: Container, assetId: string, viewer: AssetView
         if (await isOneHideOwnerCandidateAsset(c, gameId, asset.id)) return { error: 404 };
         cacheable = false;
       }
-    } catch (error) {
-      if (isAssetReadUnavailable(error)) throw error;
-      return { error: 404 };
-    }
+    } catch { return { error: 404 }; }
   }
-  const buffer = await c.storage.get(asset.storagePath);
-  if (priorImageSha256) {
+  return { storagePath: asset.storagePath, mimeType: asset.mimeType, cacheable, priorImageSha256 };
+}
+
+/** Only a GAME asset reached through a valid signature may be cached. */
+export async function readAsset(c: Container, assetId: string, viewer: AssetViewer): Promise<{ buffer: Buffer; mimeType: string; cacheable: boolean } | AssetDenial> {
+  const access = await authorizeAsset(c, assetId, viewer);
+  if ("error" in access) return access;
+  let buffer: Buffer;
+  try { buffer = await c.storage.get(access.storagePath); }
+  catch (error) {
+    if (error instanceof StorageNotFoundError || c.storage.id === "local" && (error as NodeJS.ErrnoException).code === "ENOENT") return { error: 404 };
+    throw error;
+  }
+  // Release the bytes only if a fresh read still authorizes this address. In
+  // particular, a completed deletion must invalidate an in-flight download.
+  const current = await authorizeAsset(c, assetId, viewer);
+  if ("error" in current) return current;
+  if (current.storagePath !== access.storagePath || current.mimeType !== access.mimeType) return { error: 404 };
+  if (current.priorImageSha256) {
     const { sha256Bytes } = await import("./generation/fixed-sprite");
-    if (sha256Bytes(buffer) !== priorImageSha256) return { error: 404 };
+    if (sha256Bytes(buffer) !== current.priorImageSha256) return { error: 404 };
   }
-  return { buffer, mimeType: asset.mimeType, cacheable };
+  return { buffer, mimeType: current.mimeType, cacheable: current.cacheable };
 }
 
 export async function readAssetBuffer(c: Container, assetId: string): Promise<Buffer> {

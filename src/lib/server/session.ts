@@ -15,6 +15,7 @@ export async function currentUser(readContext?: Pick<Container, "db">) {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
+  // Asset diagnostics revalidate after storage I/O, including session revocation.
   if (readContext) return userFromSession(readContext, token);
   try {
     return await sessionUser(token);

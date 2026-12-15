@@ -102,8 +102,6 @@ export function oneHideCandidateIds(row: { assetId: string | null; rejectedAsset
 export async function isOneHideOwnerCandidateAsset(c: Container, gameId: string, assetId: string): Promise<boolean> {
   // A submit writes the plan and advances the job together. Read both sides
   // of the transition from one snapshot, including the failed inventory.
-  // The PostgreSQL asset route already supplies a repeatable-read transaction.
-  if (typeof c.db.$transaction !== "function") return classifyOwnerCandidate(c, gameId, assetId);
   return c.db.$transaction(tx => {
     const scoped = c.storage.id === "db" ? transactionContainer(c, tx) : { ...c, db: tx as Container["db"] };
     return classifyOwnerCandidate(scoped, gameId, assetId);
