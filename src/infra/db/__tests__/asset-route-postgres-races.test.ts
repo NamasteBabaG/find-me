@@ -12,6 +12,7 @@ import { createSession } from "@/services/auth.service";
 import type { Container } from "@/services/container";
 import { guestConfig } from "@/services/__tests__/guest-sharing-fixture";
 
+const adminEmail = vi.hoisted(() => "synthetic-race-admin@example.invalid");
 const requestContext = new AsyncLocalStorage<{ container: Container; token?: string; entered?: () => void }>();
 vi.mock("@/services/container", () => ({ getContainer: () => {
   const request = requestContext.getStore()!;
@@ -22,7 +23,7 @@ vi.mock("@/lib/server/qa-access", () => ({ qaAccessDenied: async () => null }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (key: string) =>
   key === "findme_session" ? { value: requestContext.getStore()?.token } : undefined }) }));
 vi.mock("@/lib/env", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/env")>(),
-  env: () => ({ APP_ENV: "production" }), adminEmails: () => [],
+  env: () => ({ APP_ENV: "production" }), adminEmails: () => [adminEmail],
 }));
 
 // On the disposable loopback PostgreSQL server used by the asset load suite:
@@ -102,8 +103,14 @@ it.skipIf(!database)("isolates an owner's private photo from overlapping anonymo
   } finally { release.resolve(); await close(); }
 }, 15_000);
 
-it.skipIf(!database).each(["delete before blob read", "delete after blob read", "unpublish after blob read"] as const)(
-  "returns 404 for a signed sprite when the game changes concurrently (%s)", async change => {
+it.skipIf(!database).each([
+  ["delete before blob read", "anonymous"],
+  ["delete after blob read", "anonymous"],
+  ["unpublish after blob read", "anonymous"],
+  ["unpublish after blob read", "owner"],
+  ["unpublish after blob read", "admin"],
+] as const)(
+  "returns 404 for a signed sprite when the game changes concurrently (%s, %s)", async (change, viewer) => {
     const { reader, writer, container, close } = clients();
     const atBlob = deferred(), release = deferred();
     const gameId = `synthetic-race-${randomUUID()}`, userId = `${gameId}-owner`, assetId = `${gameId}-image`;
@@ -120,7 +127,14 @@ it.skipIf(!database).each(["delete before blob read", "delete after blob read", 
       await writer.asset.create({ data: { id: assetId, ownerId: userId, type: "TARGET_SPRITE", visibility: "GAME", storagePath: assetId,
         mimeType: "image/png", provider: "local-patch", providerRequestId: gameId } });
       await writerContainer.storage.put(assetId, bytes, "image/png");
-      const baseline = await request(container(reader), assetId, href);
+      let sessionToken: string | undefined;
+      if (viewer !== "anonymous") {
+        const viewerId = viewer === "owner" ? userId : (await writer.user.upsert({
+          where: { email: adminEmail }, create: { id: `${gameId}-admin`, email: adminEmail }, update: {},
+        })).id;
+        sessionToken = (await createSession(writerContainer, viewerId)).sessionToken;
+      }
+      const baseline = await request(container(reader), assetId, href, sessionToken);
       expect(baseline.status).toBe(200);
       expect(baseline.headers.get("Cache-Control")).toContain("max-age=");
 
@@ -136,7 +150,7 @@ it.skipIf(!database).each(["delete before blob read", "delete after blob read", 
         await release.promise;
         return result;
       } } } }) as unknown as PrismaClient;
-      const started = request(container(db), assetId, href);
+      const started = request(container(db), assetId, href, sessionToken);
       await Promise.race([atBlob.promise, started.then(() => { throw new Error("Signed GET finished before reaching the file read"); })]);
       if (change === "unpublish after blob read") {
         target.sprite = { ...target.sprite, url: signedAssetUrl(writerContainer, `${assetId}-replacement`) };
@@ -154,6 +168,12 @@ it.skipIf(!database).each(["delete before blob read", "delete after blob read", 
       expect.soft(response.status).toBe(404);
       expect.soft(response.headers.get("Cache-Control")).toBe("private, no-store");
       expect.soft(Buffer.from(await response.arrayBuffer())).not.toEqual(bytes);
+      if (sessionToken) {
+        const diagnostic = await request(container(reader), assetId, `/api/assets/${assetId}`, sessionToken);
+        expect(diagnostic.status).toBe(200);
+        expect(diagnostic.headers.get("Cache-Control")).toBe("private, no-store");
+        expect(Buffer.from(await diagnostic.arrayBuffer())).toEqual(bytes);
+      }
     } finally { release.resolve(); await close(); }
   }, 15_000,
 );

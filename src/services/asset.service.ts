@@ -145,12 +145,15 @@ export function publishedSpriteIn(config: GameConfig, assetId: string): boolean 
 }
 
 type AssetDenial = { error: 404 | 403 };
-type AssetAccess = { storagePath: string; mimeType: string; cacheable: boolean; priorImageSha256: string | null };
+type AssetGrant = "publication" | "diagnostic";
+type AssetAccess = { storagePath: string; mimeType: string; grant: AssetGrant; priorImageSha256: string | null };
 
-async function authorizeAsset(c: Container, assetId: string, viewer: AssetViewer): Promise<AssetAccess | AssetDenial> {
+async function authorizeAsset(c: Container, assetId: string, viewer: AssetViewer, requiredGrant?: AssetGrant): Promise<AssetAccess | AssetDenial> {
   const asset = await c.db.asset.findUnique({ where: { id: assetId } });
   if (!asset || asset.status === "DELETED" || asset.deletedAt) return { error: 404 };
-  const signed = asset.visibility === "GAME" && verifyAssetSignature(c, assetId, viewer.signature, viewer.expires);
+  const signed = requiredGrant !== "diagnostic" && asset.visibility === "GAME"
+    && verifyAssetSignature(c, assetId, viewer.signature, viewer.expires);
+  if (requiredGrant === "publication" && !signed) return { error: 404 };
   const canDiagnose = async () => {
     const session = "diagnosticViewer" in viewer ? await viewer.diagnosticViewer() : viewer;
     return session.isAdmin || (asset.ownerId !== null && asset.ownerId === session.userId);
@@ -158,7 +161,7 @@ async function authorizeAsset(c: Container, assetId: string, viewer: AssetViewer
   const diagnostic = !signed && await canDiagnose();
   if (!signed && !diagnostic) return { error: 403 };
   const gameId = asset.providerRequestId;
-  let cacheable = signed;
+  let grant: AssetGrant = signed ? "publication" : "diagnostic";
   let priorImageSha256: string | null = null;
   if (asset.provider === "local-patch" && gameId && (asset.type === "TARGET_SPRITE" || asset.type === "REJECTED_PATCH")) {
     const game = await c.db.game.findUnique({ where: { id: gameId },
@@ -178,14 +181,14 @@ async function authorizeAsset(c: Container, assetId: string, viewer: AssetViewer
         }
       }
       if (!published && !priorImageSha256) {
-        if (!(signed ? await canDiagnose() : diagnostic)) return { error: 404 };
+        if (requiredGrant === "publication" || !(signed ? await canDiagnose() : diagnostic)) return { error: 404 };
         const { isOneHideOwnerCandidateAsset } = await import("./generation/one-hide-owner-recovery");
         if (await isOneHideOwnerCandidateAsset(c, gameId, asset.id)) return { error: 404 };
-        cacheable = false;
+        grant = "diagnostic";
       }
     } catch { return { error: 404 }; }
   }
-  return { storagePath: asset.storagePath, mimeType: asset.mimeType, cacheable, priorImageSha256 };
+  return { storagePath: asset.storagePath, mimeType: asset.mimeType, grant, priorImageSha256 };
 }
 
 /** Only a GAME asset reached through a valid signature may be cached. */
@@ -198,16 +201,15 @@ export async function readAsset(c: Container, assetId: string, viewer: AssetView
     if (error instanceof StorageNotFoundError || c.storage.id === "local" && (error as NodeJS.ErrnoException).code === "ENOENT") return { error: 404 };
     throw error;
   }
-  // Release the bytes only if a fresh read still authorizes this address. In
-  // particular, a completed deletion must invalidate an in-flight download.
-  const current = await authorizeAsset(c, assetId, viewer);
+  // The grant that authorized the fetch must still authorize these bytes.
+  const current = await authorizeAsset(c, assetId, viewer, access.grant);
   if ("error" in current) return current;
   if (current.storagePath !== access.storagePath || current.mimeType !== access.mimeType) return { error: 404 };
   if (current.priorImageSha256) {
     const { sha256Bytes } = await import("./generation/fixed-sprite");
     if (sha256Bytes(buffer) !== current.priorImageSha256) return { error: 404 };
   }
-  return { buffer, mimeType: current.mimeType, cacheable: current.cacheable };
+  return { buffer, mimeType: current.mimeType, cacheable: current.grant === "publication" };
 }
 
 export async function readAssetBuffer(c: Container, assetId: string): Promise<Buffer> {
