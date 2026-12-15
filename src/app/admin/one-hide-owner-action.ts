@@ -3,7 +3,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { parseOneHideCap } from "@/domain/generation/one-hide-owner-recovery";
+import { isOneHideWorldCeiling, parseOneHideCap } from "@/domain/generation/one-hide-owner-recovery";
 import { requireAdmin } from "@/lib/server/require-admin";
 import { requireQaAccess } from "@/lib/server/qa-access";
 import { getContainer } from "@/services/container";
@@ -49,10 +49,12 @@ export async function authorizeOneHideOwnerRecovery(form: FormData): Promise<voi
   const sameOrigin = source?.protocol === "https:" && source.host === host && h.get("sec-fetch-site") !== "cross-site";
   if (!sameOrigin || get("confirm") !== "yes") redirect(location + "?oneHide=blocked");
   const selection = form.has("hideId") ? readDecisions(form, get) : readChoice(get);
-  if (!selection) redirect(location + "?oneHide=blocked");
+  const ceiling = parseOneHideCap(get("worldCeiling"));
+  const worldCeiling = isOneHideWorldCeiling(ceiling) ? ceiling : undefined;
+  if (!selection || (form.has("worldCeiling") && worldCeiling === undefined)) redirect(location + "?oneHide=blocked");
   let queued = false;
   try {
-    await stageOneHideOwnerRecovery(getContainer(), gameId, actor.id, selection);
+    await stageOneHideOwnerRecovery(getContainer(), gameId, actor.id, selection, worldCeiling);
     queued = true;
   } catch { /* The UI contains no customer content or provider receipts. */ }
   revalidatePath(location);

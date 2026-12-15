@@ -15,6 +15,21 @@ function repository(afterRead?: () => Promise<void>) {
 const evidence = (id: string, amountMicroUsd: number) => ({ providerNamespace: "fixture", providerRequestId: id, usageId: id, rawUsage: { tokens: 1 }, model: "gpt-image-2", amountMicroUsd, costBasis: "conservative-upper-estimate" as const });
 const reserve = (key: string, cents: number) => ({ requestKey: key, scope: "image" as const, operationFingerprint: key, reserveMicroUsd: cents * 10_000 });
 describe("QA wizard four-dollar budget", () => {
+  it("keeps a pre-existing finite image grant narrow when an owner only accounts for an old unknown", async () => {
+    const repo = repository(), worldId = "finite-then-owner-world", unknownKey = "older-unknown", ownerImage = "owner-next-paint";
+    const finite = async (id: string) => ({ worldId: id, capMicroUsd: 5_000_000 as const,
+      authorizationSha256: "a".repeat(64), imageAboveBaseOnly: { baseCapMicroUsd: 4_000_000 as const,
+        requestKey: "finite-grant-image", reserveMicroUsd: 150_000 } });
+    const ordinary = boardWizardBudget(repo, 1, {}, finite);
+    const scoped = boardWizardBudget(repo, 1, {}, finite, undefined, async () => ({ kind: "owner-repair",
+      worldId, capMicroUsd: 5_000_000, authorizationSha256: "b".repeat(64), countedUnknownRequestKeys: new Set([unknownKey]),
+      requests: [{ scope: "image", requestKey: ownerImage, reservationCapMicroUsd: 4_300_000 }] }));
+    await ordinary.importSettled(worldId, { scope: "image", operationFingerprint: "old", evidence: evidence("old", 3_800_000) });
+    await ordinary.recordUnknown(worldId, { ...reserve(unknownKey, 10), reason: "Synthetic retained charge" });
+    await expect(scoped.reserve(worldId, reserve(ownerImage, 15))).rejects.toMatchObject({ code: "cap_exceeded",
+      refusedReservation: { worldId, requestKey: ownerImage, reserveMicroUsd: 150_000 } });
+    expect(await ordinary.readRequest(worldId, ownerImage)).toBeNull();
+  });
   it("limits the extra dollar to the named image while retaining full review capacity and historical bills", async () => {
     const repo = repository(), worldId = "finite-five-world", imageKey = "paris-detectives-hide-1:standing:render:2";
     const b = boardWizardBudget(repo, 1, {}, async id => ({ worldId: id, capMicroUsd: 5_000_000,

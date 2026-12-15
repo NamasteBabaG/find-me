@@ -11,8 +11,8 @@ import { KINGDOM_DETECTIVE_PATCH_BOARDS } from "../../../../content/detectives/k
 import type { Container } from "../../container";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import { sha256Bytes } from "../fixed-sprite";
-import { ONE_HIDE_HOLD, ONE_HIDE_STEP, oneHideDigest, readOwnerHidePlan } from "../one-hide-owner-record";
-import { stageOneHideOwnerRecovery } from "../one-hide-owner-recovery";
+import { ONE_HIDE_HOLD, ONE_HIDE_STEP, OWNER_HIDE_SET, oneHideDigest, readOwnerHidePlan } from "../one-hide-owner-record";
+import { oneHideOwnerOptions, stageOneHideOwnerRecovery } from "../one-hide-owner-recovery";
 import { ONE_HIDE_FINAL_HOLD, tickOneHideOwnerRecovery } from "../one-hide-owner-worker";
 import { runScheduledGeneration, scheduledGenerationGames, scheduledRecoveryGames, tickGeneration } from "../queue";
 import { purchaseOnce } from "../paid-operation";
@@ -122,8 +122,100 @@ async function fixture(gameId: string, second?: "refused" | "unreadable") {
 }
 
 const reason = "The entire subject and its hands are intact.";
+const repairDecision = (hideId: string) => ({ hideId, mode: "repair" as const, capMicroUsd: 400_000 });
+const ownerSubmissionCount = (gameId: string) =>
+  db.auditLog.count({ where: { entityType: "Game", entityId: gameId } });
+
+async function addUnknownCharge(f: Awaited<ReturnType<typeof fixture>>, settledDelta: number, reserveMicroUsd: number) {
+  await f.ledger.importSettled(f.worldId, { scope: "judge", operationFingerprint: "earlier-bills",
+    evidence: paid(f.gameId + "-earlier", settledDelta) });
+  const prior = { scope: "judge" as const, requestKey: "earlier-unknown", operationFingerprint: "earlier-call", reserveMicroUsd };
+  await f.ledger.recordUnknown(f.worldId, { ...prior, reason: "Synthetic unknown billing outcome" });
+  return prior;
+}
 
 describe("admit and run a complete owner recovery plan", () => {
+  it("admits one repair at five dollars with the entire earlier unknown reserve committed", async () => {
+    const f = await fixture("synthetic-one-with-unknown");
+    const prior = await addUnknownCharge(f, 265_333, 209_488);
+    expect(await oneHideOwnerOptions(c, f.gameId, owner)).toMatchObject({
+      hides: [{ hideId: hide.id, canRepair: true }], budget: { committedMicroUsd: 3_854_821, capMicroUsd: 4_000_000 },
+    });
+    await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, [repairDecision(hide.id)])).rejects.toThrow("world-cap-unavailable");
+    expect(await ownerSubmissionCount(f.gameId)).toBe(0);
+    await stageOneHideOwnerRecovery(c, f.gameId, owner, [repairDecision(hide.id)], 5_000_000);
+    expect(await ownerSubmissionCount(f.gameId)).toBe(1);
+    const pin = await readOwnerHidePlan(db, f.gameId, "repair", f.rowId);
+    expect(pin).toMatchObject({
+      worldCapMicroUsd: 5_000_000, baselineMicroUsd: 3_854_821,
+      version: OWNER_HIDE_SET, budgetAuthorization: { authorizationSha256: expect.stringMatching(/^[a-f0-9]{64}$/) },
+    });
+    expect(await f.ledger.reserve(f.worldId, prior)).toMatchObject({ acquired: false, request: { state: "unknown" } });
+    expect(await f.ledger.audit(f.worldId)).toMatchObject({ capMicroUsd: 4_000_000, reservedMicroUsd: 209_488 });
+    const imageKey = `${hide.id}:${hide.pose}:render:4`;
+    mocks.paint.mockImplementationOnce(async (_c, _deps, input) => {
+      const budget = boardWizardBudgetOf(c, 1, {}, input.ownerBudgetAuthorizationSha256);
+      const image = { scope: "image" as const, requestKey: imageKey, operationFingerprint: "new-appearance", reserveMicroUsd: 150_000 };
+      await expect(f.ledger.reserve(f.worldId, image)).rejects.toThrow();
+      await expect(budget.reserve(f.worldId, { ...image, requestKey: "unrelated-image" })).rejects.toThrow();
+      expect(await budget.reserve(f.worldId, image)).toMatchObject({ acquired: true });
+      await budget.settle(f.worldId, imageKey, paid("synthetic-new-appearance", 60_000));
+      await db.targetVariantAsset.update({ where: { id: f.rowId }, data: { status: "GENERATED", attempts: 4,
+        judgeJson: JSON.stringify({ ownerOneHideRepair: input.ownerOneHideRepair, reviewState: "pending-board-review" }) } });
+      return { state: "generated" };
+    });
+    await expect(f.turn()).resolves.toEqual({ pending: true });
+    mocks.judge.mockImplementationOnce(async (_c, _scene, deps, options) => {
+      expect(options.onlyHideId).toBe(hide.id);
+      const budget = boardWizardBudgetOf(c, 1, {}, deps.ownerBudgetAuthorizationSha256);
+      const question = { scope: "judge" as const, requestKey: "one-authorized-question", operationFingerprint: "new-question", reserveMicroUsd: 210_000 };
+      await expect(budget.reserve(f.worldId, question)).rejects.toThrow();
+      await deps.beforeSingleQuestion(question.requestKey, question.reserveMicroUsd);
+      expect(await budget.reserve(f.worldId, question)).toMatchObject({ acquired: true });
+      await budget.settle(f.worldId, question.requestKey, paid("synthetic-new-review", 50_000));
+      await db.targetVariantAsset.update({ where: { id: f.rowId }, data: {
+        judgeJson: JSON.stringify({ ...receipt("acceptable"), ownerOneHideRepair: oneHideDigest(pin) }),
+      } });
+      return { state: "done" };
+    });
+    await expect(f.turn()).resolves.toEqual({ pending: true });
+    mocks.finish.mockImplementationOnce(async (_c, gameId: string, fence: (tx: Prisma.TransactionClient) => Promise<void>, options) => {
+      expect(options.ownerBudgetAuthorizationSha256).toMatch(/^[a-f0-9]{64}$/);
+      await db.$transaction(async tx => {
+        await fence(tx);
+        const budget = boardWizardBudgetOf({ ...c, db: tx as Container["db"] }, 1, {}, options.ownerBudgetAuthorizationSha256);
+        expect(await budget.audit(f.worldId)).toMatchObject({ held: false, capMicroUsd: 5_000_000,
+          committedMicroUsd: 3_964_821, reservedMicroUsd: 209_488, unknownRequestKeys: [prior.requestKey] });
+        await tx.generationJob.update({ where: { id: "job_" + gameId }, data: { currentStep: null, status: "DONE" } });
+      });
+    });
+    await expect(f.turn()).resolves.toEqual({ pending: false });
+    expect(await f.ledger.readRequest(f.worldId, prior.requestKey)).toMatchObject({ state: "unknown", reserveMicroUsd: 209_488 });
+    expect(await f.snapshot()).toEqual(f.before);
+  });
+
+  it("rejects five dollars for two repairs above the old ceiling and admits both at six dollars", async () => {
+    const f = await fixture("synthetic-two-over-base", "unreadable");
+    await addUnknownCharge(f, 636_508, 150_000);
+    const decisions = [repairDecision(hide.id), repairDecision(secondHide.id)];
+    expect(await oneHideOwnerOptions(c, f.gameId, owner)).toMatchObject({
+      hides: [{ canRepair: true }, { canRepair: true }], budget: { committedMicroUsd: 4_226_508, capMicroUsd: 4_000_000 },
+    });
+    await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, decisions, 5_000_000)).rejects.toThrow("world-cap-unavailable");
+    expect(await ownerSubmissionCount(f.gameId)).toBe(0);
+    await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, decisions, 6_000_000)).resolves.toBeUndefined();
+    expect(await ownerSubmissionCount(f.gameId)).toBe(1);
+    expect(await readOwnerHidePlan(db, f.gameId, "repair", f.secondRowId)).toMatchObject({ worldCapMicroUsd: 6_000_000 });
+  });
+
+  it("still refuses an actual pending provider request before recording an owner submission", async () => {
+    const f = await fixture("synthetic-pending-owner");
+    await f.ledger.reserve(f.worldId, { scope: "judge", requestKey: "in-flight", operationFingerprint: "active", reserveMicroUsd: 50_000 });
+    expect(await oneHideOwnerOptions(c, f.gameId, owner)).toBeNull();
+    await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, [repairDecision(hide.id)], 5_000_000)).rejects.toThrow("ledger-unresolved");
+    expect(await ownerSubmissionCount(f.gameId)).toBe(0);
+  });
+
   it("lets only the dedicated owner reuse a paid drawing and protects every other result", async () => {
     const f = await fixture("synthetic-free");
     const jobId = "job_" + f.gameId, fairnessTimestamp = new Date(Date.now() - 10 * 60_000);

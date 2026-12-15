@@ -45,10 +45,13 @@ export async function singleMediumReviewPolicyOf(db: Reader, gameId: string) {
   return receipt;
 }
 export async function ensureSingleMediumReviewPolicy(c: Container, gameId: string,
-  fence: (tx: Prisma.TransactionClient) => Promise<void>) {
+  fence: (tx: Prisma.TransactionClient) => Promise<void>, ownerBudgetAuthorizationSha256?: string) {
   if (await singleMediumReviewPolicyOf(c.db, gameId)) return;
-  const budget = await boardWizardBudgetOf(c).audit(gameId + ":board-wizard");
-  if (budget.capMicroUsd !== await pinnedCap(c.db, gameId) || budget.overCapMicroUsd || budget.conflictRequestKeys.length || budget.overrunRequestKeys.length)
+  const worldId = gameId + ":board-wizard";
+  const original = await boardWizardBudgetOf(c).audit(worldId);
+  const budget = ownerBudgetAuthorizationSha256 ? await boardWizardBudgetOf(c, 1, {}, ownerBudgetAuthorizationSha256).audit(worldId) : original;
+  if (original.capMicroUsd !== await pinnedCap(c.db, gameId) || budget.overCapMicroUsd || budget.conflictRequestKeys.length
+    || budget.overrunRequestKeys.length || (ownerBudgetAuthorizationSha256 && budget.held))
     throw Error("SINGLE_MEDIUM: original four-dollar ledger must remain intact");
   await c.db.$transaction(async tx => {
     await fenceLocalPatchImages(tx, gameId); await fence(tx);

@@ -14,7 +14,7 @@ it("requires a complete choice for both hides and refreshes consent when the cap
   const copy = getDict("he").adminOneHideRecovery;
   const firstCandidate = "ast_lp_" + "a".repeat(24);
   const secondCandidate = "ast_lp_" + "b".repeat(24);
-  render(<OwnerRecoveryChoices gameId="synthetic-game" copy={copy} hides={[
+  render(<OwnerRecoveryChoices gameId="synthetic-game" copy={copy} budget={{ committedMicroUsd: 3_000_000, capMicroUsd: 4_000_000 }} hides={[
     { hideId: "first-hide", candidates: [firstCandidate, secondCandidate], canRepair: true },
     { hideId: "second-hide", candidates: [], canRepair: true },
   ]} />);
@@ -41,8 +41,41 @@ it("requires a complete choice for both hides and refreshes consent when the cap
   expect(data.getAll("hideId")).toEqual(["first-hide", "second-hide"]);
   expect(data.get("assetId.0")).toBe(secondCandidate);
   expect(data.get("cap.1")).toBe("0.65");
+  expect(data.has("worldCeiling")).toBe(false);
   expect(data.get("confirm")).toBe("yes");
 
   fireEvent.change(cap, { target: { value: "0.60" } });
+  expect(submit.disabled).toBe(true);
+});
+
+it("shows the committed amount and required room, and submits only a ceiling that fits both repairs", () => {
+  const copy = getDict("en").adminOneHideRecovery;
+  render(<OwnerRecoveryChoices gameId="synthetic-game" copy={copy} budget={{ committedMicroUsd: 4_226_508, capMicroUsd: 4_000_000 }} hides={[
+    { hideId: "first-hide", candidates: [], canRepair: true },
+    { hideId: "second-hide", candidates: [], canRepair: true },
+  ]} />);
+  const submit = screen.getByRole<HTMLButtonElement>("button", { name: copy.authorize });
+  expect(screen.queryByRole("combobox")).toBeNull();
+  for (const hideId of ["first-hide", "second-hide"]) {
+    const hide = within(screen.getByRole("group", { name: hideId }));
+    fireEvent.click(hide.getByRole("radio", { name: copy.repair }));
+    fireEvent.change(hide.getByLabelText(copy.cap), { target: { value: "0.40" } });
+  }
+
+  expect(screen.getByText("$4.226508")).toBeTruthy();
+  expect(screen.getByText("$0.80")).toBeTruthy();
+  const ceiling = screen.getByRole<HTMLSelectElement>("combobox");
+  expect(ceiling.value).toBe("");
+  expect([...ceiling.options].map(option => option.value)).toEqual(["", "5", "6"]);
+  fireEvent.change(ceiling, { target: { value: "5" } });
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(submit.disabled).toBe(true);
+
+  fireEvent.change(ceiling, { target: { value: "6" } });
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(submit.disabled).toBe(false);
+  expect(new FormData(submit.form!).get("worldCeiling")).toBe("6");
+  fireEvent.change(ceiling, { target: { value: "5" } });
+  fireEvent.change(ceiling, { target: { value: "6" } });
   expect(submit.disabled).toBe(true);
 });

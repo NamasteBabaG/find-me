@@ -7,5 +7,5 @@ export async function OneHideOwnerRecoveryForm({ gameId, operatorId }: { gameId:
   const options = await oneHideOwnerOptions(getContainer(), gameId, operatorId);
   if (!options || options.hides.some(hide => !hide.candidates.length && !hide.canRepair)) return null;
   const { t } = await getI18n();
-  return <OwnerRecoveryChoices gameId={gameId} hides={options.hides} copy={t.adminOneHideRecovery} />;
+  return <OwnerRecoveryChoices gameId={gameId} hides={options.hides} budget={options.budget} copy={t.adminOneHideRecovery} />;
 }

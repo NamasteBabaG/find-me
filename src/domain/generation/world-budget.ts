@@ -146,6 +146,14 @@ export interface WorldBudgetOptions {
   /** Trusted composition root resolves immutable world authority inside each transaction.
    * Snapshot/caller JSON cannot raise the cap; absence preserves historical five dollars. */
   resolveCapMicroUsd?: (worldId: string) => Promise<WorldBudgetCapMicroUsd>;
+  /** A trusted, request-specific resolver may admit new capacity against exact
+   * historical unknown charges in the transaction snapshot. Existing keys
+   * always follow their original idempotent path. */
+  resolveReservationPolicy?: (snapshot: WorldBudgetSnapshot, request: Readonly<WorldReservationInput>) => Promise<{
+    capMicroUsd: WorldBudgetCapMicroUsd;
+    reservationCapMicroUsd: number;
+    countedUnknownRequestKeys: ReadonlySet<string>;
+  }>;
   /** Trusted operator entrypoint supplies this verifier after authenticating the
    * actor/grant. A JSON caller's self-asserted role is not authorization. */
   authorizeUnknownContinuation?: (approval: Readonly<WorldUnknownContinuationApproval>) => Promise<boolean>;
@@ -446,7 +454,8 @@ export function getMatchingUnknownContinuationApproval(snapshot: WorldBudgetSnap
 }
 
 /** Pure audit; corrupt/duplicate canonical rows fail closed instead of undercounting. */
-export function auditWorldBudget(snapshot: WorldBudgetSnapshot, capMicroUsd: WorldBudgetCapMicroUsd = WORLD_BUDGET_CAP_MICRO_USD): WorldBudgetAudit {
+export function auditWorldBudget(snapshot: WorldBudgetSnapshot, capMicroUsd: WorldBudgetCapMicroUsd = WORLD_BUDGET_CAP_MICRO_USD,
+  countedUnknownRequestKeys?: ReadonlySet<string>): WorldBudgetAudit {
   if (capMicroUsd !== WORLD_BUDGET_CAP_MICRO_USD && capMicroUsd !== 6_000_000 && capMicroUsd !== 7_000_000 && capMicroUsd !== 8_000_000 && capMicroUsd !== 10_000_000 && capMicroUsd !== 12_000_000) fail("invalid_input", "Unsupported verified world budget ceiling");
   nonempty(snapshot.worldId, "worldId");
   validateWorldUnknownContinuationApprovals(snapshot);
@@ -489,7 +498,8 @@ export function auditWorldBudget(snapshot: WorldBudgetSnapshot, capMicroUsd: Wor
   const committedMicroUsd = add(settledMicroUsd, reservedMicroUsd);
   const overCapMicroUsd = Math.max(0, committedMicroUsd - capMicroUsd);
   const remainingMicroUsd = Math.max(0, capMicroUsd - committedMicroUsd);
-  const held = Boolean(unknownRequestKeys.some(key => !getMatchingUnknownContinuationApproval(snapshot, key)) || overrunRequestKeys.length || conflictRequestKeys.length || overCapMicroUsd);
+  const held = Boolean(unknownRequestKeys.some(key => !countedUnknownRequestKeys?.has(key) && !getMatchingUnknownContinuationApproval(snapshot, key))
+    || overrunRequestKeys.length || conflictRequestKeys.length || overCapMicroUsd);
   return { worldId: snapshot.worldId, capMicroUsd, settledMicroUsd, reservedMicroUsd, committedMicroUsd, remainingMicroUsd, overCapMicroUsd, held, canReserve: !held && remainingMicroUsd > 0, state: held ? "held" : remainingMicroUsd === 0 ? "exhausted" : "open", pendingRequestKeys, unknownRequestKeys, overrunRequestKeys, conflictRequestKeys, linkedRequestKeys, byScope };
 }
 
@@ -633,15 +643,19 @@ export class WorldBudget {
     input = structuredClone(input);
     return this.transact(worldId, async (tx, capMicroUsd) => {
       const existing = tx.snapshot.requests.find(item => item.requestKey === input.requestKey);
-      const audit = auditWorldBudget(tx.snapshot, capMicroUsd);
       if (existing) {
         if (existing.origin !== "reserved" || existing.scope !== input.scope || existing.operationFingerprint !== input.operationFingerprint || existing.reserveMicroUsd !== input.reserveMicroUsd) fail("key_conflict", "Request key already pins different operation inputs or reservation");
-        return { acquired: false, request: structuredClone(existing), audit };
+        return { acquired: false, request: structuredClone(existing), audit: auditWorldBudget(tx.snapshot, capMicroUsd) };
       }
+      const policy = await this.options.resolveReservationPolicy?.(tx.snapshot, input);
+      const cap = policy?.capMicroUsd ?? capMicroUsd;
+      const audit = auditWorldBudget(tx.snapshot, cap, policy?.countedUnknownRequestKeys);
       if (audit.held) fail("world_held", "World has unresolved cost, overrun or conflicting evidence; no new request may dispatch");
-      if (input.reserveMicroUsd > audit.remainingMicroUsd) fail("cap_exceeded", capMicroUsd === WORLD_BUDGET_CAP_MICRO_USD ? "Reservation exceeds the five-dollar world budget" : "Reservation exceeds the verified QA world budget");
+      if (policy && input.reserveMicroUsd > Math.min(audit.remainingMicroUsd, policy.reservationCapMicroUsd - audit.committedMicroUsd))
+        throw new WorldBudgetError("cap_exceeded", "Reservation exceeds its scoped world ceiling", { worldId, ...input });
+      if (input.reserveMicroUsd > audit.remainingMicroUsd) fail("cap_exceeded", cap === WORLD_BUDGET_CAP_MICRO_USD ? "Reservation exceeds the five-dollar world budget" : "Reservation exceeds the verified QA world budget");
       const request: WorldBudgetRequest = { ...input, origin: "reserved", state: "pending", unknownReasons: [], conflicts: [] };
-      const nextAudit = auditWorldBudget(snapshotWith(tx.snapshot, request), capMicroUsd);
+      const nextAudit = auditWorldBudget(snapshotWith(tx.snapshot, request), cap, policy?.countedUnknownRequestKeys);
       await tx.createRequest(structuredClone(request));
       return { acquired: true, request, audit: nextAudit };
     });

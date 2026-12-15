@@ -52,6 +52,7 @@ type Fence = (tx: Prisma.TransactionClient) => Promise<void>;
 export type BackgroundAsk = {
   readonly gameId: string; readonly worldId: string; readonly requestKey: string; readonly question: PreparedVisualReview;
   readonly reserveMicroUsd: number; readonly binding: BackgroundReviewBinding; readonly fence: Fence; readonly deadlineAt?: number;
+  readonly ownerBudgetAuthorizationSha256?: string;
 };
 type Ctx = Omit<BackgroundAsk, "question"> & {
   readonly question: Pick<PreparedVisualReview, "policy" | "fingerprint">;
@@ -99,10 +100,10 @@ function eventsOfRows(rows: readonly RoundRow[], gameId: string, roundId: string
 export async function backgroundReviewWaiting(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string,
   /** `inFlightOnly`: only a round whose create was claimed, so it is bound to end (answered, refused, cancelled at its
    * deadline, or lost after its create grace). withinDeadlineAt limits the result to work still within that window. */
-  options: { inFlightOnly?: boolean; withinDeadlineAt?: number } = {}): Promise<Set<string>> {
+  options: { inFlightOnly?: boolean; withinDeadlineAt?: number; ignoreUnknownRequestKeys?: ReadonlySet<string> } = {}): Promise<Set<string>> {
   const waitingRows = new Set<string>();
   for (const { round } of await recordedRounds(db, gameId)) {
-    if (round.terminal || (options.inFlightOnly && round.claimAt === null)) continue;
+    if (round.terminal || options.ignoreUnknownRequestKeys?.has(round.intent.requestKey) || (options.inFlightOnly && round.claimAt === null)) continue;
     if (options.withinDeadlineAt !== undefined) {
       const step = nextBackgroundStep(round, options.withinDeadlineAt);
       if (step.step !== "wait" && (step.step !== "poll" || step.cancelDue || round.cancelAt !== null)) continue;
@@ -292,7 +293,9 @@ const OPENAI_BACKGROUND_NAMESPACE = "openai:find-me-existing";
 
 async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Record<string, unknown>): Promise<BackgroundGate | null> {
   if (!roomFor(ctx, CREATE_NEED_MS)) return waiting("too little of this request is left to create the response");
-  const budget = boardWizardBudgetOf(ctx.c);
+  const budget = boardWizardBudgetOf(ctx.c, 1, {}, ctx.ownerBudgetAuthorizationSha256);
+  if (ctx.ownerBudgetAuthorizationSha256 !== undefined && (await budget.audit(ctx.worldId)).held)
+    return held("the owner repair ledger is held; nothing was sent");
   // In deletion's inventory before anything is reserved or sent under the key.
   await inventorySelfRepairRequest(ctx.c, ctx.gameId, ctx.requestKey, ctx.fence);
   try {

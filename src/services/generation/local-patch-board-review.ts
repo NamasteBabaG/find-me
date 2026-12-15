@@ -113,6 +113,7 @@ export type LocalPatchBoardReviewOutcome = { state: "done" | "pending" | "held" 
 export type LocalPatchBoardReviewDeps = {
   fence(tx: Prisma.TransactionClient): Promise<void>;
   beforeSingleQuestion?(requestKey: string, reserveMicroUsd: number): Promise<void>;
+  ownerBudgetAuthorizationSha256?: string;
   apiKey?: string;
   judge?(request: LocalPatchBoardJudgeRequest): Promise<LocalPatchBoardJudgeResult>;
   readBoardArt?(relativePath: string, expectedSha256: string): Promise<Buffer>;

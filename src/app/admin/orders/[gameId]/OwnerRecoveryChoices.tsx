@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useFormStatus } from "react-dom";
-import { parseOneHideCap } from "@/domain/generation/one-hide-owner-recovery";
+import { isOneHideWorldCeiling, ONE_HIDE_WORLD_CEILINGS, parseOneHideCap } from "@/domain/generation/one-hide-owner-recovery";
+import { SUNBURST_MIN_CAPACITY_MICRO_USD } from "@/domain/generation/sunburst-painter";
 import type { Dictionary } from "@/i18n";
 import { fillTemplate } from "@/lib/copy";
 import { authorizeOneHideOwnerRecovery } from "../../one-hide-owner-action";
@@ -10,13 +11,18 @@ import { authorizeOneHideOwnerRecovery } from "../../one-hide-owner-action";
 type HideOptions = { hideId: string; candidates: string[]; canRepair: boolean };
 type Choice = { mode: "" | "saved" | "repair"; assetId: string; reason: string; cap: string };
 type RecoveryCopy = Dictionary["adminOneHideRecovery"];
+type RecoveryBudget = { committedMicroUsd: number; capMicroUsd: number };
 
 const emptyChoice: Choice = { mode: "", assetId: "", reason: "", cap: "" };
 const adultTouch = { minBlockSize: "var(--touch-min)" };
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 6 });
 
-export function OwnerRecoveryChoices({ gameId, hides, copy }: { gameId: string; hides: HideOptions[]; copy: RecoveryCopy }) {
+export function OwnerRecoveryChoices({ gameId, hides, budget, copy }: {
+  gameId: string; hides: HideOptions[]; budget: RecoveryBudget; copy: RecoveryCopy;
+}) {
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [confirmed, setConfirmed] = useState(false);
+  const [worldCeiling, setWorldCeiling] = useState("");
   function updateChoice(hideId: string, update: Partial<Choice>) {
     setChoices(current => ({ ...current, [hideId]: { ...(current[hideId] ?? emptyChoice), ...update } }));
     setConfirmed(false);
@@ -31,7 +37,12 @@ export function OwnerRecoveryChoices({ gameId, hides, copy }: { gameId: string; 
     return choice?.mode === "repair" && canRepair && parseOneHideCap(choice.cap) !== null;
   });
   const hasSaved = hides.some(hide => choices[hide.hideId]?.mode === "saved");
-  const hasRepair = hides.some(hide => choices[hide.hideId]?.mode === "repair");
+  const repairCount = hides.filter(hide => choices[hide.hideId]?.mode === "repair").length;
+  const roomNeeded = repairCount * SUNBURST_MIN_CAPACITY_MICRO_USD;
+  const requiredTotal = budget.committedMicroUsd + roomNeeded;
+  const needsWorldCeiling = repairCount > 0 && requiredTotal > budget.capMicroUsd;
+  const chosenCeiling = parseOneHideCap(worldCeiling);
+  const ceilingFits = !needsWorldCeiling || (isOneHideWorldCeiling(chosenCeiling) && requiredTotal <= chosenCeiling);
 
   return (
     <section className="fm-card fm-stack fm-stack--2">
@@ -90,14 +101,36 @@ export function OwnerRecoveryChoices({ gameId, hides, copy }: { gameId: string; 
             </fieldset>
           );
         })}
-        {complete ? (
+        {repairCount > 0 ? (
+          <p className="fm-row" aria-live="polite">
+            <span>{copy.worldCommitted} <bdi>{usd.format(budget.committedMicroUsd / 1_000_000)}</bdi></span>
+            <span>{copy.worldRoomNeeded} <bdi>{usd.format(roomNeeded / 1_000_000)}</bdi></span>
+            <span>{copy.worldCurrentCeiling} <bdi>{usd.format(budget.capMicroUsd / 1_000_000)}</bdi></span>
+          </p>
+        ) : null}
+        {needsWorldCeiling ? (
+          <>
+            <p>{copy.worldCeilingScope}</p>
+            <label>{copy.worldCeiling}
+              <select className="fm-input" style={adultTouch} name="worldCeiling" dir="ltr" value={worldCeiling}
+                onChange={event => { setWorldCeiling(event.target.value); setConfirmed(false); }} required>
+                <option value="">{copy.worldCeilingPrompt}</option>
+                {ONE_HIDE_WORLD_CEILINGS.map(cap => (
+                  <option key={cap} value={cap / 1_000_000}>{usd.format(cap / 1_000_000)}</option>
+                ))}
+              </select>
+            </label>
+            {worldCeiling && !ceilingFits ? <p role="status">{copy.worldCeilingTooLow}</p> : null}
+          </>
+        ) : null}
+        {complete && ceilingFits ? (
           <label className="fm-row" style={adultTouch}>
             <input type="checkbox" name="confirm" value="yes" checked={confirmed}
               onChange={event => setConfirmed(event.target.checked)} required />
-            <span>{[hasSaved ? copy.confirmSaved : null, hasRepair ? copy.confirmRepair : null].filter(Boolean).join(" ")}</span>
+            <span>{[hasSaved ? copy.confirmSaved : null, repairCount > 0 ? copy.confirmRepair : null].filter(Boolean).join(" ")}</span>
           </label>
         ) : null}
-        <QueueRecovery disabled={!complete || !confirmed} copy={copy} />
+        <QueueRecovery disabled={!complete || !confirmed || !ceilingFits} copy={copy} />
       </form>
     </section>
   );

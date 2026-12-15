@@ -35,15 +35,27 @@ export interface BoardWizardBudgetCeiling { worldId: string;
   capMicroUsd: typeof LEAN_BOARD_WIZARD_CAP_MICRO_USD | typeof QA_KINGDOM_TAIL_CAP | 6_000_000; authorizationSha256: string }
 export type BoardWizardBudgetExtension = BoardWizardBudgetGrant | BoardWizardBudgetCeiling;
 export type BoardWizardBudgetExtensionResolver = (worldId: string) => Promise<BoardWizardBudgetExtension | null>;
+/** A worker-local authority. It is never installed as the world's ordinary cap. */
+export interface BoardWizardOwnerRepairBudgetGrant {
+  kind: "owner-repair";
+  worldId: string;
+  capMicroUsd: BoardWizardBudgetExtension["capMicroUsd"];
+  authorizationSha256: string;
+  requests: readonly { scope: "image" | "judge"; requestKey: string; reservationCapMicroUsd: number }[];
+  countedUnknownRequestKeys: ReadonlySet<string>;
+}
+type OwnerRepairBudgetResolver = (snapshot: WorldBudgetSnapshot, baseCapMicroUsd: BoardWizardOwnerRepairBudgetGrant["capMicroUsd"]) => Promise<BoardWizardOwnerRepairBudgetGrant>;
+const ledgerCap = (cap: BoardWizardOwnerRepairBudgetGrant["capMicroUsd"]) => cap === 4_000_000 ? 5_000_000 : cap;
 /** Narrower commercial cap, enforced INSIDE the same serializable transaction.
  * Actual settlements/imports are never discarded, including provider overruns. */
 export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1, options: WorldBudgetOptions = {},
   resolveExtension?: BoardWizardBudgetExtensionResolver, additionalReservationCap?:
-    (worldId: string, request: { scope: string; requestKey: string }, snapshot: WorldBudgetSnapshot) => Promise<number | null>) {
+    (worldId: string, request: { scope: string; requestKey: string }, snapshot: WorldBudgetSnapshot) => Promise<number | null>,
+  resolveOwnerRepair?: OwnerRepairBudgetResolver) {
   if (attempt !== 1 && attempt !== 2) throw new Error("Only two board attempts are authorized");
   const authorityFor = async (worldId: string) => {
     const extension = await resolveExtension?.(worldId);
-    if (!extension) return { cap: BOARD_WIZARD_CAP_MICRO_USD, imageAboveBaseOnly: undefined, imageAboveBaseSet: undefined };
+    if (!extension) return { cap: BOARD_WIZARD_CAP_MICRO_USD, imageAboveBaseOnly: undefined, imageAboveBaseSet: undefined } as const;
     if (extension.worldId !== worldId || (extension.capMicroUsd !== LEAN_BOARD_WIZARD_CAP_MICRO_USD && extension.capMicroUsd !== 5_000_000
       && extension.capMicroUsd !== 6_000_000 && extension.capMicroUsd !== QA_KINGDOM_TAIL_CAP && extension.capMicroUsd !== 8_000_000 && extension.capMicroUsd !== 10_000_000 && extension.capMicroUsd !== QA_PILOT_COMPLETION_CAP_MICRO_USD) || !/^[a-f0-9]{64}$/.test(extension.authorizationSha256)) {
       throw new WorldBudgetError("invalid_input", "Verified budget extension does not bind this exact world");
@@ -62,6 +74,14 @@ export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1
     return { cap: extension.capMicroUsd, imageAboveBaseOnly, imageAboveBaseSet };
   };
   const capFor = async (worldId: string) => (await authorityFor(worldId)).cap;
+  const ownerGrantFor = async (snapshot: WorldBudgetSnapshot) => {
+    const baseCap = await capFor(snapshot.worldId);
+    const grant = await resolveOwnerRepair!(snapshot, baseCap);
+    if (attempt !== 1 || grant.kind !== "owner-repair" || grant.worldId !== snapshot.worldId || !/^[a-f0-9]{64}$/.test(grant.authorizationSha256)
+      || grant.capMicroUsd !== baseCap && !((grant.capMicroUsd === 5_000_000 || grant.capMicroUsd === 6_000_000) && grant.capMicroUsd > baseCap))
+      throw new WorldBudgetError("invalid_input", "Owner repair budget does not bind this exact world and ceiling");
+    return { grant, baseCap };
+  };
   const reservationCapFor = async (worldId: string, request: { scope: string; requestKey: string; reserveMicroUsd: number }) => {
     const { cap, imageAboveBaseOnly: only, imageAboveBaseSet: set } = await authorityFor(worldId);
     if (set) {
@@ -79,7 +99,7 @@ export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1
     createRequest: async request => {
       // Only a new reservation asks for capacity. A linked alias's charge is the canonical row's, counted once;
       // an unknown charge recorded as spent (`recordUnknown`) grants no dispatch and must be counted whatever the room.
-      if (request.origin === "reserved" && request.state === "pending" && auditWorldBudget(tx.snapshot).committedMicroUsd + request.reserveMicroUsd > Math.min(await reservationCapFor(worldId, request),
+      if (!resolveOwnerRepair && request.origin === "reserved" && request.state === "pending" && auditWorldBudget(tx.snapshot).committedMicroUsd + request.reserveMicroUsd > Math.min(await reservationCapFor(worldId, request),
         await additionalReservationCap?.(worldId, request, tx.snapshot) ?? Infinity)) {
         throw new WorldBudgetError("cap_exceeded", "Reservation exceeds the inclusive authorized QA world ceiling",
           { worldId, requestKey: request.requestKey, scope: request.scope, operationFingerprint: request.operationFingerprint,
@@ -92,7 +112,14 @@ export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1
   })) };
   const key = (value: string) => attempt === 1 ? value : `attempt-2:${value}`;
   class AttemptBudget extends WorldBudget {
+    existingReservationCap(worldId: string, input: Pick<WorldReservationInput, "requestKey" | "scope" | "reserveMicroUsd">) {
+      return reservationCapFor(worldId, { ...input, requestKey: key(input.requestKey) });
+    }
     override async audit(worldId: string) {
+      if (resolveOwnerRepair) return repository.transactWorld(worldId, async tx => {
+        const { grant } = await ownerGrantFor(tx.snapshot);
+        return applyBoardWizardBudgetCap(auditWorldBudget(tx.snapshot, ledgerCap(grant.capMicroUsd), grant.countedUnknownRequestKeys), grant.capMicroUsd);
+      });
       const audit = await super.audit(worldId), capMicroUsd = await capFor(worldId);
       return applyBoardWizardBudgetCap(audit, capMicroUsd);
     }
@@ -113,8 +140,17 @@ export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1
   }
   return new AttemptBudget(guarded, { ...options,
     // Only this verified resolver can raise the generic maximum for this world.
-    resolveCapMicroUsd: async worldId => {
-      const cap = await capFor(worldId);
-      return cap === 6_000_000 || cap === QA_KINGDOM_TAIL_CAP || cap === 8_000_000 || cap === 10_000_000 || cap === QA_PILOT_COMPLETION_CAP_MICRO_USD ? cap : 5_000_000;
-    } });
+    resolveCapMicroUsd: async worldId => ledgerCap(await capFor(worldId)),
+    resolveReservationPolicy: resolveOwnerRepair ? async (snapshot, request) => {
+      const { grant, baseCap } = await ownerGrantFor(snapshot);
+      const allowed = grant.requests.find(item => item.requestKey === request.requestKey && item.scope === request.scope);
+      if (!allowed) throw new WorldBudgetError("cap_exceeded", "Request is outside the owner repair submission", { worldId: snapshot.worldId, ...request });
+      const cap = ledgerCap(grant.capMicroUsd);
+      if (auditWorldBudget(snapshot, cap).pendingRequestKeys.length)
+        throw new WorldBudgetError("world_held", "A live request blocks a new owner repair reservation");
+      const originalRequestCap = grant.capMicroUsd === baseCap ? await reservationCapFor(snapshot.worldId, request) : grant.capMicroUsd;
+      return { capMicroUsd: cap, reservationCapMicroUsd: Math.min(originalRequestCap, allowed.reservationCapMicroUsd),
+        countedUnknownRequestKeys: grant.countedUnknownRequestKeys };
+    } : undefined,
+  });
 }

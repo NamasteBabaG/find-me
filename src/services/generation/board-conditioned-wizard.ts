@@ -26,7 +26,7 @@ import { boardConditioningHash, prepareBoardConditionedSource } from "./board-co
 import { generateBoardConditionedAppearances, type BoardConditionedCheckpointStore } from "./board-conditioned-generation";
 import { prepareBoardConditionedPlayerBoard, bindBoardConditionedPlayerGame, type BoardConditionedPrivateAsset } from "./board-conditioned-player";
 import { boardWizardBudget, BOARD_WIZARD_CAP_MICRO_USD } from "./board-wizard-budget";
-import { oneHideReservationCap } from "./one-hide-owner-record";
+import { oneHideReservationCap, readOwnerHideBudgetGrant } from "./one-hide-owner-record";
 import { type BudgetJson, type WorldBudgetOptions } from "./world-budget";
 import { sha256Bytes } from "./fixed-sprite";
 import type { Actor } from "../audit.service";
@@ -134,8 +134,11 @@ export async function readBoardWizardBudgetAuthority(c: Container, worldId: stri
     // The QA-only extension refuses to be read elsewhere; a launched production has none and keeps the default ceiling.
     ?? (env().APP_ENV === "qa" ? readBoardWizardBudgetExtension(c, worldId) : null);
 }
-function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}) { return boardWizardBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(c.db)), attempt, options,
-  worldId => readBoardWizardBudgetAuthority(c, worldId), (worldId, request, snapshot) => oneHideReservationCap(c.db, worldId, request, snapshot)); }
+function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, ownerBudgetAuthorizationSha256?: string) {
+  return boardWizardBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(c.db)), attempt, options,
+    worldId => readBoardWizardBudgetAuthority(c, worldId), (worldId, request, snapshot) => oneHideReservationCap(c.db, worldId, request, snapshot),
+    ownerBudgetAuthorizationSha256 === undefined ? undefined : (snapshot, baseCap) => readOwnerHideBudgetGrant(c.db, snapshot, ownerBudgetAuthorizationSha256, baseCap));
+}
 
 async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" | "local-patch" = "board-wizard", gameId?: string) {
   demand((engine === "local-patch" ? engineEnvironment() : boardWizardEnabled()) && c.storage.id === "db", "QA generation is not explicitly enabled with durable storage");
@@ -170,7 +173,8 @@ async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" 
  * switch somebody has to remember to turn off too.
  */
 export const boardWizardWorldId = (gameId: string) => scope(gameId);
-export const boardWizardBudgetOf = (c: Container, attempt = 1, options: WorldBudgetOptions = {}) => budgetOf(c, attempt, options);
+export const boardWizardBudgetOf = (c: Container, attempt = 1, options: WorldBudgetOptions = {}, ownerBudgetAuthorizationSha256?: string) =>
+  budgetOf(c, attempt, options, ownerBudgetAuthorizationSha256);
 /** `gameId` is required in a launched production (its paid order is the permission); QA keeps the tester list. */
 export const assertGenerationSpendAllowed = (c: Container, ownerId: string, gameId?: string) => spendCheck(c, ownerId, "local-patch", gameId);
 

@@ -1,12 +1,14 @@
 import type { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { DbStorage } from "../../infra/storage/db";
+import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
 import { oneHideRoom } from "../../domain/generation/one-hide-owner-recovery";
 import { PENDING_IMAGE_LEASE_MS } from "../../domain/generation/pending-image-lease";
 import { SUNBURST_MIN_CAPACITY_MICRO_USD } from "../../domain/generation/sunburst-painter";
 import { paidOrderPermitsSpend } from "../../domain/spend-policy";
 import { env } from "../../lib/env";
 import { boardWizardBudgetOf, boardWizardWorldId } from "./board-conditioned-wizard";
+import { backgroundRoundOfKey } from "./continuity-background";
 import { sha256Bytes } from "./fixed-sprite";
 import { reviewLocalPatchBoard } from "./local-patch-board-review";
 import { localPatchGeometry } from "./local-patch-geometry";
@@ -44,6 +46,8 @@ export async function tickOneHideOwnerRecovery(c: Container, gameId: string, har
     const plans = mode === OWNER_HIDE_SET ? await readOwnerHideSet(c.db, gameId) : legacy && [legacy];
     requireOneHide(plans?.length, "owner-plan-missing");
     const authority = plans[0]!;
+    const ownerBudgetAuthorizationSha256 = "budgetAuthorization" in authority
+      ? authority.budgetAuthorization?.authorizationSha256 : undefined;
     requireOneHide(authority.jobId === job.id && await isOneHideOperator(c, authority.operatorId), "owner-missing");
     requireOneHide(Date.now() - authority.createdAtMs < 60 * 60_000, "authorization-expired");
 
@@ -67,7 +71,7 @@ export async function tickOneHideOwnerRecovery(c: Container, gameId: string, har
       && identity.status === "READY" && !identity.deletedAt
       && sha256Bytes(await c.storage.get(identity.storagePath)) === authority.identitySha256, "identity-changed");
 
-    const worldId = boardWizardWorldId(gameId), ledger = boardWizardBudgetOf(c);
+    const worldId = boardWizardWorldId(gameId), ledger = boardWizardBudgetOf(c, 1, {}, ownerBudgetAuthorizationSha256);
     const fence = async (tx: Prisma.TransactionClient) => {
       await fenceLocalPatchImages(tx, gameId);
       const order = await tx.game.findUnique({ where: { id: gameId }, include: { orders: true, childProfile: true } });
@@ -142,13 +146,14 @@ export async function tickOneHideOwnerRecovery(c: Container, gameId: string, har
       if (plan.choice.mode !== "repair") continue;
       const { choice } = plan;
       if (unchanged) {
-        requireOneHide(!audit.reservedMicroUsd
+        requireOneHide(!audit.pendingRequestKeys.length
           && oneHideRoom(audit, audit.committedMicroUsd, choice.extraCapMicroUsd, SUNBURST_MIN_CAPACITY_MICRO_USD), "repair-cap-unavailable");
         if (hardDeadlineAt - Date.now() < 100_000) return wait();
         const deps = await painter();
         requireOneHide(deps, "painter-unavailable");
         const outcome = await runLocalPatchHide(c, { ...deps, fence }, {
-          gameId, board, hide, finalRepair: true, ownerOneHideRepair: oneHideDigest(plan), deadlineAt: hardDeadlineAt,
+          gameId, board, hide, finalRepair: true, ownerOneHideRepair: oneHideDigest(plan), ownerBudgetAuthorizationSha256,
+          deadlineAt: hardDeadlineAt,
         });
         requireOneHide(outcome.state === "generated", "one-image-refused");
         return wait();
@@ -156,19 +161,25 @@ export async function tickOneHideOwnerRecovery(c: Container, gameId: string, har
       if (receipt.reviewState === "board-review-complete") continue;
       const reviewId = oneHideReviewId(gameId, plan.version === OWNER_HIDE_SET ? plan.variantId : undefined);
       const result = await reviewLocalPatchBoard(c, { gameId, sceneId: scene.id, deadlineAt: hardDeadlineAt }, {
-        fence,
+        fence, ownerBudgetAuthorizationSha256,
         beforeSingleQuestion: async (key, reserve) => {
           const recorded = await readOwnerReviewKey(c.db, plan);
           requireOneHide(!recorded || recorded === key, "second-judgment-forbidden");
           if (recorded) return;
           const budget = await ledger.audit(worldId);
           const imageCost = ownerRepairCost(await ledger.readRequest(worldId, choice.imageRequestKey));
-          requireOneHide(budget.capMicroUsd === authority.worldCapMicroUsd
+          requireOneHide(!budget.pendingRequestKeys.length && budget.capMicroUsd === authority.worldCapMicroUsd
             && oneHideRoom(budget, budget.committedMicroUsd - imageCost, choice.extraCapMicroUsd, reserve), "judgment-cap-unavailable");
           await c.db.$transaction(async tx => {
             await fence(tx);
             const oldKey = await readOwnerReviewKey(tx, plan);
             requireOneHide(!oldKey || oldKey === key, "second-judgment-forbidden");
+            if (!oldKey && ownerBudgetAuthorizationSha256) {
+              const scoped = { ...c, db: tx as Container["db"] };
+              requireOneHide(!await boardWizardBudgetOf(scoped).readRequest(worldId, key)
+                && !await new PrismaRetainedPurchaseStore(tx).get(worldId, key)
+                && !await backgroundRoundOfKey(tx, gameId, worldId, key), "judgment-already-requested");
+            }
             if (!oldKey) await tx.auditLog.create({ data: {
               id: reviewId, action: ONE_HIDE_REVIEW_ACTION, entityType: "Game", entityId: gameId, actorType: "SYSTEM",
               metaJson: JSON.stringify({ plan: oneHideDigest(plan), key }),
@@ -180,15 +191,15 @@ export async function tickOneHideOwnerRecovery(c: Container, gameId: string, har
       return wait();
     }
 
-    requireOneHide(!audit.reservedMicroUsd, "settlement-unresolved");
+    requireOneHide(!audit.pendingRequestKeys.length, "settlement-unresolved");
     await finishLocalPatchGame(c, gameId, async tx => {
       await fence(tx);
       const scoped = { ...c, db: tx as Container["db"], storage: new DbStorage(tx) };
       const live = await oneHideState(scoped, gameId);
-      const budget = await boardWizardBudgetOf(scoped).audit(worldId);
+      const budget = await boardWizardBudgetOf(scoped, 1, {}, ownerBudgetAuthorizationSha256).audit(worldId);
       requireOneHide(live.authoritySha256 === authority.authoritySha256 && oneHideDigest(live.rows) === oneHideDigest(fresh.rows),
         "publication-inventory-changed");
-      requireOneHide(!budget.held && !budget.reservedMicroUsd && budget.capMicroUsd === authority.worldCapMicroUsd
+      requireOneHide(!budget.held && !budget.pendingRequestKeys.length && budget.capMicroUsd === authority.worldCapMicroUsd
         && budget.committedMicroUsd === expectedCommitted, "publication-budget-changed");
       for (const approved of ownerSaved) {
         const selectedHide = selected.find(item => item.row.id === approved.variantId)!;
@@ -204,7 +215,7 @@ export async function tickOneHideOwnerRecovery(c: Container, gameId: string, har
           status: "APPROVED", spriteAssetId: appearance.assetId, spriteKind: "image",
         } });
       }
-    }, { ownerSaved });
+    }, { ownerSaved, ownerBudgetAuthorizationSha256 });
     return { pending: false };
   } catch (error) {
     console.warn("[owner-one-hide] parked", { code: error instanceof Error && /^ONE_HIDE: [a-z-]+$/.test(error.message) ? error.message : "recovery-held" });

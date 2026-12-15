@@ -7,6 +7,9 @@ import { applyTestSchema } from "../../../lib/test-schema";
 import { PrismaWorldBudgetStore } from "../../../infra/db/prisma-world-budget-store";
 import { CasWorldBudgetRepository } from "../../../infra/db/world-budget-repository";
 import { boardWizardBudget } from "../board-wizard-budget";
+import { boardWizardBudgetOf } from "../board-conditioned-wizard";
+import { DbStorage } from "../../../infra/storage/db";
+import type { Container } from "../../container";
 import { ONE_HIDE_ACTION, ONE_HIDE_HOLD, ONE_HIDE_REVIEW_ACTION, ONE_HIDE_STEP, OWNER_HIDE_SET, oneHideDigest, oneHideKey, oneHideRecord, oneHideReservationCap,
   oneHideReviewId, ownerFourthAttemptAuthorized, ownerHideSetKey, ownerHideSetRecord, ownerSavedAppearanceAuthorized, readOwnerHideSet } from "../one-hide-owner-record";
 
@@ -32,6 +35,57 @@ afterAll(async () => {
 });
 
 describe("owner one-hide ledger", () => {
+  it("admits only new requests under the matching submission's budget authority and keeps an old unknown charged", async () => {
+    const gameId = "synthetic-scoped-owner", worldId = `${gameId}:board-wizard`;
+    const c = { db, storage: new DbStorage(db) } as unknown as Container;
+    const budget = boardWizardBudgetOf(c);
+    const past = reserve("historical-unknown", "image", 209_488);
+    const paint = reserve("exact-owner-paint", "image", 150_000);
+    const assess = reserve("exact-owner-judge", "judge", 250_000);
+    await budget.importSettled(worldId, { scope: "image", operationFingerprint: "earlier-bill", evidence: paid("scoped-earlier", 3_645_333) });
+    await budget.recordUnknown(worldId, { ...past, reason: "Synthetic historical unknown outcome" });
+    const ledger = await new PrismaWorldBudgetStore(db).read(worldId);
+    function submissionFor(id: string, createdAtMs = Date.now()) {
+      const receipt = ownerHideSetRecord.parse({ version: OWNER_HIDE_SET, gameId: id, jobId: `job_${id}`,
+        operatorId: base.operatorId, ownerId: base.ownerId, identityAssetId: base.identityAssetId, identitySha256: digest,
+        authoritySha256: digest, siblingsSha256: digest, createdAtMs, baselineMicroUsd: 3_854_821, worldCapMicroUsd: 5_000_000,
+        decisions: [{ sceneId: base.sceneId, hideId: base.hideId, variantId: base.variantId, targetId: base.targetId,
+          initialRowSha256: digest, attemptsBefore: 3,
+          choice: { mode: "repair", imageRequestKey: paint.requestKey, extraCapMicroUsd: 400_000 } }],
+      });
+      const authorizationBody = { worldId: `${id}:board-wizard`, baseCapMicroUsd: 4_000_000,
+        baselineLedgerSha256: oneHideDigest({ ...ledger!.snapshot, worldId: `${id}:board-wizard` }) };
+      const budgetAuthorization = { ...authorizationBody, authorizationSha256: oneHideDigest([receipt, authorizationBody]) };
+      return { ...receipt, budgetAuthorization };
+    }
+    const receipt = submissionFor(gameId);
+    await db.game.create({ data: { id: gameId, status: "TARGETS_GENERATING" } });
+    await db.generationJob.create({ data: { id: receipt.jobId, gameId, status: "RUNNING", currentStep: ONE_HIDE_STEP, lastError: OWNER_HIDE_SET } });
+    await db.auditLog.create({ data: { id: ownerHideSetKey(gameId), action: OWNER_HIDE_SET, actorType: "ADMIN",
+      actorId: receipt.operatorId, entityType: "Game", entityId: gameId, metaJson: JSON.stringify(receipt) } });
+    const scoped = boardWizardBudgetOf(c, 1, {}, receipt.budgetAuthorization.authorizationSha256);
+    expect(await scoped.audit(worldId)).toMatchObject({ capMicroUsd: 5_000_000, committedMicroUsd: 3_854_821, held: false,
+      unknownRequestKeys: [past.requestKey] });
+    expect(await budget.audit(worldId)).toMatchObject({ capMicroUsd: 4_000_000, committedMicroUsd: 3_854_821, held: true });
+    await expect(scoped.reserve(worldId, past)).resolves.toMatchObject({ acquired: false, request: { state: "unknown" } });
+    await expect(budget.reserve(worldId, paint)).rejects.toMatchObject({ code: "world_held" });
+    await expect(scoped.reserve(worldId, reserve("unrelated", "judge", 50_000))).rejects.toBeDefined();
+    expect(await budget.readRequest(worldId, "unrelated")).toBeNull();
+    await expect(scoped.reserve(worldId, paint)).resolves.toMatchObject({ acquired: true });
+    const [plan] = (await readOwnerHideSet(db, gameId))!;
+    await db.auditLog.create({ data: { id: oneHideReviewId(gameId, plan!.variantId), action: ONE_HIDE_REVIEW_ACTION, actorType: "SYSTEM",
+      entityType: "Game", entityId: gameId, metaJson: JSON.stringify({ plan: oneHideDigest(plan), key: assess.requestKey }) } });
+    await expect(scoped.reserve(worldId, assess)).rejects.toMatchObject({ code: "world_held" });
+    await budget.settle(worldId, paint.requestKey, paid("scoped-paint", 61_500));
+    await expect(scoped.reserve(worldId, assess)).resolves.toMatchObject({ acquired: true });
+    const changed = submissionFor(gameId, receipt.createdAtMs + 1);
+    await db.auditLog.update({ where: { id: ownerHideSetKey(gameId) }, data: { metaJson: JSON.stringify(changed) } });
+    await expect(scoped.audit(worldId)).rejects.toThrow("invalid budget authority");
+    await db.auditLog.update({ where: { id: ownerHideSetKey(gameId) }, data: { metaJson: JSON.stringify(receipt) } });
+    await budget.markUnknown(worldId, past.requestKey, "Different evidence at the same amount");
+    await expect(scoped.audit(worldId)).rejects.toThrow("budget baseline changed");
+  });
+
   it("admits only one image and one bound judge under both ceilings", async () => {
     const budget = boardWizardBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(db)), 1, {}, undefined,
       (world, request) => oneHideReservationCap(db, world, request));

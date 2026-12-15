@@ -1290,10 +1290,12 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
       reason:"The retained question differs from the rebuilt immutable evidence",replayed:true,costCents:0}};
   if(!retained){
     await deps.beforeSingleQuestion?.(requestKey, bound.microUsd);
-    if (singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION) await ensureSingleMediumReviewPolicy(c, prepared.game.id, deps.fence);
+    if (singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION)
+      await ensureSingleMediumReviewPolicy(c, prepared.game.id, deps.fence, deps.ownerBudgetAuthorizationSha256);
     await inventorySelfRepairRequest(c, prepared.game.id, requestKey, deps.fence);
     const gate = await askContinuityInBackground(c, { gameId: prepared.game.id, worldId: prepared.worldId, requestKey, question,
       reserveMicroUsd: bound.microUsd, fence: deps.fence, ...(deadlineAt === undefined ? {} : { deadlineAt }),
+      ...(deps.ownerBudgetAuthorizationSha256 === undefined ? {} : { ownerBudgetAuthorizationSha256: deps.ownerBudgetAuthorizationSha256 }),
       binding: { hideId, variantId: entry.row.id, imageSha256: binding.imageSha256, geometrySha256: binding.geometrySha256,
         identitySha256: binding.identitySha256, ...(binding.authoredReturn ? { authoredReviewBinding: authoredLocalPatchReviewBinding(binding)! } : {}) } });
     if (gate.kind !== 'proceed') return { kind: 'waiting', outcome: { state: gate.kind === 'held' && !replayOnly ? 'held' : 'pending', reason: gate.reason, replayed: false, costCents: 0 } };

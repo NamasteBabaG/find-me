@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { auditWorldBudget, type WorldBudgetRequest, type WorldBudgetSnapshot } from "../../domain/generation/world-budget";
+import type { BoardWizardOwnerRepairBudgetGrant } from "./board-wizard-budget";
 
 export const ONE_HIDE_STEP = "local-patch:owner-one-hide";
 export const ONE_HIDE_HOLD = "local-patch:recovery-exhausted";
@@ -37,15 +38,25 @@ export const oneHideRecord = z.object({
   ...authority.pick({ createdAtMs: true, baselineMicroUsd: true, worldCapMicroUsd: true }).shape,
   choice: decision.shape.choice,
 }).strict();
-export const ownerHideSetRecord = authority.extend({ version: z.literal(OWNER_HIDE_SET), decisions: z.array(decision).min(1).max(2) })
+const ownerHideSetFields = authority.extend({ version: z.literal(OWNER_HIDE_SET), decisions: z.array(decision).min(1).max(2) }).strict();
+const budgetAuthorization = z.object({ worldId: z.string(), baseCapMicroUsd: amount,
+  baselineLedgerSha256: digest, authorizationSha256: digest }).strict();
+export const ownerHideSetRecord = ownerHideSetFields.extend({ budgetAuthorization: budgetAuthorization.optional() })
   .strict().refine(({ decisions }) => new Set(decisions.map(item => item.hideId)).size === decisions.length
     && new Set(decisions.map(item => item.variantId)).size === decisions.length
     && decisions.every(item => item.choice.mode === "saved" || item.attemptsBefore <= 3), "Distinct, finite hide decisions are required");
 export type OneHideRecord = z.infer<typeof oneHideRecord>;
 export type OwnerHideDecisionRecord = z.infer<typeof decision>;
 type OwnerHideSetRecord = z.infer<typeof ownerHideSetRecord>;
+export const ownerHideLedgerSha256 = (snapshot: WorldBudgetSnapshot) => oneHideDigest(snapshot);
+export function ownerHideBudgetAuthorization(record: Omit<OwnerHideSetRecord, "budgetAuthorization">,
+  baselineLedgerSha256: string, baseCapMicroUsd: number) {
+  const baseline = { worldId: `${record.gameId}:board-wizard`, baseCapMicroUsd, baselineLedgerSha256 };
+  return { ...baseline, authorizationSha256: oneHideDigest([ownerHideSetFields.parse(record), baseline]) };
+}
 export type OwnerHidePlan = OneHideRecord | (Omit<OwnerHideSetRecord, "decisions"> & OwnerHideDecisionRecord & { batchSha256: string });
 type AuditReader = Pick<Prisma.TransactionClient, "auditLog">;
+type RecoveryBudgetReader = AuditReader & Pick<Prisma.TransactionClient, "game" | "generationJob">;
 
 export async function readOneHideRecord(db: AuditReader, gameId: string, mode: OneHideRecord["choice"]["mode"]) {
   const entry = await db.auditLog.findUnique({ where: { id: oneHideKey(gameId, mode) } });
@@ -64,6 +75,10 @@ export async function readOwnerHideSet(db: AuditReader, gameId: string) {
   if (entry.action !== OWNER_HIDE_SET || entry.actorType !== "ADMIN" || entry.entityType !== "Game" || entry.entityId !== gameId
     || !parsed.success || parsed.data.gameId !== gameId || parsed.data.jobId !== `job_${gameId}` || parsed.data.operatorId !== entry.actorId)
     throw Error("ONE_HIDE: invalid authority");
+  const { budgetAuthorization: budget, ...body } = parsed.data;
+  if (budget && (budget.worldId !== `${gameId}:board-wizard`
+    || budget.authorizationSha256 !== ownerHideBudgetAuthorization(body, budget.baselineLedgerSha256, budget.baseCapMicroUsd).authorizationSha256))
+    throw Error("ONE_HIDE: invalid budget authority");
   const { decisions, ...shared } = parsed.data;
   return decisions.map(item => ({ ...shared, ...item, batchSha256: oneHideDigest(parsed.data) }));
 }
@@ -115,7 +130,51 @@ export function ownerRepairCost(request: WorldBudgetRequest | null | undefined) 
     ? request.reserveMicroUsd : 0;
 }
 
-export async function oneHideReservationCap(db: AuditReader & Pick<Prisma.TransactionClient, "game" | "generationJob">, worldId: string,
+type BatchPlan = Extract<OwnerHidePlan, { version: typeof OWNER_HIDE_SET }>;
+async function ownerHideWorkerActive(db: RecoveryBudgetReader, plan: BatchPlan) {
+  if (Date.now() - plan.createdAtMs >= 60 * 60_000) return false;
+  const job = await db.generationJob.findUnique({ where: { id: plan.jobId }, select: { gameId: true, status: true, currentStep: true, lastError: true } });
+  return job?.gameId === plan.gameId && job.status === "RUNNING" && job.currentStep === ONE_HIDE_STEP && job.lastError === OWNER_HIDE_SET;
+}
+
+async function ownerHideRepairs(db: AuditReader, batch: readonly BatchPlan[], snapshot: WorldBudgetSnapshot) {
+  const committedMicroUsd = auditWorldBudget(snapshot).committedMicroUsd;
+  return (await Promise.all(batch.map(async plan => {
+    if (plan.choice.mode !== "repair") return [];
+    const { imageRequestKey, extraCapMicroUsd } = plan.choice;
+    const judgeRequestKey = await readOwnerReviewKey(db, plan);
+    const repairCost = snapshot.requests.filter(row => row.requestKey === imageRequestKey || row.requestKey === judgeRequestKey)
+      .reduce((cost, row) => cost + ownerRepairCost(row), 0);
+    const reservationCapMicroUsd = Math.min(plan.worldCapMicroUsd, committedMicroUsd - repairCost + extraCapMicroUsd);
+    return [{ scope: "image" as const, requestKey: imageRequestKey, reservationCapMicroUsd },
+      ...(judgeRequestKey ? [{ scope: "judge" as const, requestKey: judgeRequestKey, reservationCapMicroUsd }] : [])];
+  }))).flat();
+}
+
+/** Only the running owner worker carrying this exact submission's digest can claim its room. */
+export async function readOwnerHideBudgetGrant(db: RecoveryBudgetReader, snapshot: WorldBudgetSnapshot, authorizationSha256: string,
+  baseCapMicroUsd: BoardWizardOwnerRepairBudgetGrant["capMicroUsd"]): Promise<BoardWizardOwnerRepairBudgetGrant> {
+  const worldId = snapshot.worldId, gameId = worldId.slice(0, -":board-wizard".length);
+  const batch = worldId.endsWith(":board-wizard") ? await readOwnerHideSet(db, gameId) : null;
+  const plan = batch?.[0], authorization = plan?.budgetAuthorization;
+  if (!batch || !plan || !authorization || authorization.authorizationSha256 !== authorizationSha256 || authorization.worldId !== worldId
+    || authorization.baseCapMicroUsd !== baseCapMicroUsd) throw Error("ONE_HIDE: invalid budget authority");
+  const cap = plan.worldCapMicroUsd;
+  if (cap !== baseCapMicroUsd && !((cap === 5_000_000 || cap === 6_000_000) && cap > baseCapMicroUsd))
+    throw Error("ONE_HIDE: invalid budget ceiling");
+  const game = await db.game.findUnique({ where: { id: gameId }, select: { deletedAt: true, readyAt: true, status: true } });
+  if (!game || game.deletedAt || game.readyAt || game.status !== "TARGETS_GENERATING" || !await ownerHideWorkerActive(db, plan))
+    throw Error("ONE_HIDE: inactive budget authority");
+  const requests = await ownerHideRepairs(db, batch, snapshot);
+  const baseline = { ...snapshot, requests: snapshot.requests.filter(row => !requests.some(request => request.requestKey === row.requestKey && request.scope === row.scope)) };
+  const accounting = auditWorldBudget(baseline);
+  if (ownerHideLedgerSha256(baseline) !== authorization.baselineLedgerSha256 || accounting.committedMicroUsd !== plan.baselineMicroUsd
+    || accounting.pendingRequestKeys.length) throw Error("ONE_HIDE: budget baseline changed");
+  return { kind: "owner-repair", worldId, capMicroUsd: cap, authorizationSha256, requests,
+    countedUnknownRequestKeys: new Set(accounting.unknownRequestKeys) };
+}
+
+export async function oneHideReservationCap(db: RecoveryBudgetReader, worldId: string,
   request: { scope: string; requestKey: string }, snapshot?: WorldBudgetSnapshot) {
   if (!worldId.endsWith(":board-wizard")) return null;
   const gameId = worldId.slice(0, -":board-wizard".length);
@@ -124,21 +183,10 @@ export async function oneHideReservationCap(db: AuditReader & Pick<Prisma.Transa
     const game = await db.game.findUnique({ where: { id: gameId }, select: { readyAt: true, status: true } });
     // A published Crown has its own repair contract and authority.
     if (game?.readyAt && (game.status === "READY" || game.status === "DELIVERED")) return null;
-    if (!snapshot || game?.status !== "TARGETS_GENERATING" || Date.now() - batch[0]!.createdAtMs >= 60 * 60_000) return 0;
-    const job = await db.generationJob.findUnique({ where: { id: batch[0]!.jobId }, select: { gameId: true, status: true, currentStep: true, lastError: true } });
-    if (job?.gameId !== gameId || job.status !== "RUNNING" || job.currentStep !== ONE_HIDE_STEP || job.lastError !== OWNER_HIDE_SET) return 0;
-    for (const plan of batch) {
-      if (plan.choice.mode !== "repair") continue;
-      const imageKey = plan.choice.imageRequestKey;
-      const reviewKey = await readOwnerReviewKey(db, plan);
-      if (!(request.scope === "image" && request.requestKey === imageKey)
-        && !(request.scope === "judge" && request.requestKey === reviewKey)) continue;
-      const repairCost = snapshot.requests.filter(row => row.requestKey === imageKey || row.requestKey === reviewKey)
-        .reduce((cost, row) => cost + ownerRepairCost(row), 0);
-      const otherCost = auditWorldBudget(snapshot).committedMicroUsd - repairCost;
-      return Math.min(plan.worldCapMicroUsd, otherCost + plan.choice.extraCapMicroUsd);
-    }
-    return 0;
+    if (!snapshot || batch[0]!.budgetAuthorization || game?.status !== "TARGETS_GENERATING"
+      || !await ownerHideWorkerActive(db, batch[0]!)) return 0;
+    return (await ownerHideRepairs(db, batch, snapshot))
+      .find(allowed => allowed.scope === request.scope && allowed.requestKey === request.requestKey)?.reservationCapMicroUsd ?? 0;
   }
   const plan = await readOneHideRecord(db, gameId, "repair");
   if (!plan || plan.choice.mode !== "repair") return null;

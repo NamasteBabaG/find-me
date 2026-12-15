@@ -242,6 +242,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   readonly nativeMaskTail?: boolean;
   readonly sourceBodyRepair?: boolean;
   readonly ownerOneHideRepair?: string;
+  readonly ownerBudgetAuthorizationSha256?: string;
   readonly sourceHeadRecovery?: boolean;
   readonly journeyHeadRecovery?: boolean;
   readonly wholeSourceContext?: boolean;
@@ -281,7 +282,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   const normalized = await normalizeBoardWizardIdentity(sheet);
   const catalogSha256 = await identityStyleCatalogSha256(scene.sceneSlug, scene.sceneVersion);
   const worldId = boardWizardWorldId(gameId);
-  const budget = boardWizardBudgetOf(c);
+  const budget = boardWizardBudgetOf(c, 1, {}, input.ownerBudgetAuthorizationSha256);
   // The same gate, at full strength: hash-bound to this sheet, this photograph,
   // this age and this crop, with the review's own charge validated. Not a
   // boolean a caller passes in.
@@ -376,6 +377,8 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     gameId, hideId: hide.id, rowId: row.id, authorizationId: input.extraAttemptAuthorizationId,
   }) : null;
   const ownerRepair = input.ownerOneHideRepair ? await readOwnerHidePlan(c.db, gameId, "repair", row.id) : null;
+  const ownerBudget = ownerRepair && "budgetAuthorization" in ownerRepair ? ownerRepair.budgetAuthorization : undefined;
+  demand(ownerBudget?.authorizationSha256 === input.ownerBudgetAuthorizationSha256, "the painting must carry its exact owner submission budget");
   if (input.ownerOneHideRepair) demand(ownerRepair?.choice.mode === "repair" && scene.sceneVersion === 13
     && oneHideDigest(ownerRepair) === input.ownerOneHideRepair && ownerRepair.variantId === row.id && ownerRepair.hideId === hide.id
     && row.status === "FAILED" && ownerRepair.initialRowSha256 === oneHideDigest({ ...row, targetInstance: { gameSceneId: scene.id, targetId: hide.targetId } })

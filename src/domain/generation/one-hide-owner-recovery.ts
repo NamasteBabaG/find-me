@@ -2,6 +2,12 @@ import { selfRepairProgress } from "../scene/local-patch-progress";
 
 type ReviewedRow = { status: string; assetId: string | null; judgeJson: string | null };
 
+export const ONE_HIDE_WORLD_CEILINGS = [5_000_000, 6_000_000] as const;
+export type OneHideWorldCeiling = typeof ONE_HIDE_WORLD_CEILINGS[number];
+export function isOneHideWorldCeiling(value: unknown): value is OneHideWorldCeiling {
+  return value === ONE_HIDE_WORLD_CEILINGS[0] || value === ONE_HIDE_WORLD_CEILINGS[1];
+}
+
 export function selectFailedHides<T extends ReviewedRow>(rows: readonly T[]): T[] | null {
   if (rows.length !== 27) return null;
   const failed = rows.filter(row => row.status === "FAILED");

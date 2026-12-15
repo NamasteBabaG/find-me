@@ -192,7 +192,8 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
 
 /** Publish only an entirely verified world, atomically with the worker fence. */
 export async function finishLocalPatchGame(c: Container, gameId: string, fence: (tx: Prisma.TransactionClient) => Promise<void>,
-  options: { transactionTimeoutMs?: 30_000 | 120_000; sunburstTail?: SunburstTailPublication; ownerSaved?: readonly OwnerSavedAppearance[] } = {}): Promise<void> {
+  options: { transactionTimeoutMs?: 30_000 | 120_000; sunburstTail?: SunburstTailPublication; ownerSaved?: readonly OwnerSavedAppearance[];
+    ownerBudgetAuthorizationSha256?: string } = {}): Promise<void> {
   const config = await assembleLocalPatchGame(c, gameId, options.sunburstTail, options.ownerSaved);
   if (options.ownerSaved) demand(config.scenes.length === 9 && config.scenes.every(scene => scene.targets.length === 3),
     "owner approval requires all 27 appearances");
@@ -219,16 +220,22 @@ export async function finishLocalPatchGame(c: Container, gameId: string, fence: 
       demand(contentVersion === 13 && grant?.authorizationSha256 === options.sunburstTail.authorizationSha256,
         "the original paid Sunburst world and its exact completion grant must still be active");
     }
-    const budget = boardWizardBudgetOf({ ...c, db: tx as unknown as Container["db"] }), worldId = boardWizardWorldId(gameId);
-    const enrolled = !!await subjectUpgradeOf(tx, gameId);
-    demand(await localPatchBudgetReadyForPublication(budget, worldId, contentVersion,
-      { reviewRecoveryV2: enrolled, reviewRecoveryV3: enrolled && (contentVersion === 13 ? await detectiveAutomaticRecoveryQualified(tx, gameId) : !!await leanReviewRecoveryOf(tx, gameId)),
-        capacityContinuation: approval => capacityContinuationPublishable(tx, gameId, approval),
-        singleLowContinuation: approval => singleLowContinuationPublishable(tx, gameId, approval),
-        sourceReferenceContinuation: approval => identityRevisionContinuationPublishable(tx, budget, gameId, approval),
-        journeyProviderRetryContinuation: async approval => (await import("./journey-source-head-recovery")).journeyWallProviderRetryPublishable(tx, gameId, approval) }),
-      "unresolved spending must be reconciled before publication");
+    const budget = boardWizardBudgetOf({ ...c, db: tx as unknown as Container["db"] }, 1, {}, options.ownerBudgetAuthorizationSha256);
+    const worldId = boardWizardWorldId(gameId);
+    if (!options.ownerBudgetAuthorizationSha256) {
+      const enrolled = !!await subjectUpgradeOf(tx, gameId);
+      demand(await localPatchBudgetReadyForPublication(budget, worldId, contentVersion,
+        { reviewRecoveryV2: enrolled, reviewRecoveryV3: enrolled && (contentVersion === 13 ? await detectiveAutomaticRecoveryQualified(tx, gameId) : !!await leanReviewRecoveryOf(tx, gameId)),
+          capacityContinuation: approval => capacityContinuationPublishable(tx, gameId, approval),
+          singleLowContinuation: approval => singleLowContinuationPublishable(tx, gameId, approval),
+          sourceReferenceContinuation: approval => identityRevisionContinuationPublishable(tx, budget, gameId, approval),
+          journeyProviderRetryContinuation: async approval => (await import("./journey-source-head-recovery")).journeyWallProviderRetryPublishable(tx, gameId, approval) }),
+        "unresolved spending must be reconciled before publication");
+    }
     const audit = await budget.audit(worldId);
+    if (options.ownerBudgetAuthorizationSha256)
+      demand(contentVersion === 13 && options.ownerSaved && !audit.held && !audit.pendingRequestKeys.length,
+        "owner recovery requires the authorized ledger with no pending work");
     if (options.sunburstTail)
       demand(audit.capMicroUsd === options.sunburstTail.capMicroUsd && audit.committedMicroUsd <= audit.capMicroUsd,
         "the Sunburst completion must remain within its original cumulative cap");
@@ -256,7 +263,7 @@ export async function finishLocalPatchGame(c: Container, gameId: string, fence: 
     await tx.auditLog.create({ data: { id: newId("aud"), actorType: "SYSTEM", action: "local-patch:ready", entityType: "Game", entityId: gameId,
       metaJson: JSON.stringify({ boards: 9, targets: expectedAssets - 1, configSha256: sha(Buffer.from(JSON.stringify(config))), settledMicroUsd: audit.settledMicroUsd }) } });
     if (isLocalPatchAdvisoryVersion(contentVersion ?? 0)) await enqueueLocalPatchNotifications(c, tx, gameId, config);
-  }, { ...(options.sunburstTail ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable } : {}),
+  }, { ...(options.sunburstTail || options.ownerBudgetAuthorizationSha256 ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable } : {}),
     maxWait: 10_000, timeout: Math.min(options.transactionTimeoutMs ?? 30_000,
     options.sunburstTail?.deadlineAt === undefined ? Infinity : Math.max(1, options.sunburstTail.deadlineAt - Date.now() - 11_000)) });
 }
