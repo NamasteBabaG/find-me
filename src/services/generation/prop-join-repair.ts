@@ -1,3 +1,4 @@
+import { jobRecoveryEvidence } from "./job-recovery-evidence";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { env } from "../../lib/env";
@@ -108,7 +109,7 @@ export async function resumePropJoinRepair(c:Container,gameId:string):Promise<bo
    data:{status:"QUEUED",currentStep:"local-patch",lastError:null}});
   if(changed.count!==1)return false;
   await tx.auditLog.create({data:{id:wakeId(gameId),actorType:"SYSTEM",action:ACTION,entityType:"Game",entityId:gameId,
-   metaJson:JSON.stringify({version:PROP_JOIN_VERSION,kind:"software-wake",contractSha256:hash(ctx.contract),rowId:row.id,previousHoldSha256:hash(job),attemptsPreserved:true,capPreserved:true,providerCalls:0})}});
+   metaJson:JSON.stringify({version:PROP_JOIN_VERSION,kind:"software-wake",contractSha256:hash(ctx.contract),rowId:row.id,previousHoldSha256:hash(jobRecoveryEvidence(job)),attemptsPreserved:true,capPreserved:true,providerCalls:0})}});
   return true;
  });
 }

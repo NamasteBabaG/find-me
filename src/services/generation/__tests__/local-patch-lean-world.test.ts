@@ -110,7 +110,7 @@ afterAll(async () => {
   if (path.dirname(directory) === realpathSync(tmpdir()) && path.basename(directory).startsWith("findme-lean-world-")) rmSync(directory, { recursive: true });
 });
 
-afterEach(() => { fakes.apiKey = undefined; fakes.promptRelease = undefined; });
+afterEach(() => { fakes.apiKey = undefined; fakes.promptRelease = undefined; vi.useRealTimers(); });
 
 it("reuses only exact verified Journey artwork bytes and retries a failed read", async () => {
   const read = vi.fn(async (art: string, digest: string) => Buffer.from(`${art}:${digest}`)), memo = memoizedJourneyArt(read);
@@ -413,14 +413,20 @@ describe("local-patch-lean/v1 on a whole paid world", () => {
     });
 
     // The first slice enrolls the world before anything is painted.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const firstTurnAt = Date.now();
+    const turn = (tick: number) => {
+      vi.setSystemTime(firstTurnAt + tick * 60_000);
+      return runLocalPatchWorldSlice(container, painter(gameId, prompts, qualities), gameId,
+        { hardDeadlineAt: Date.now() + 270_000, respectSchedule: true, diagnose });
+    };
     expect(await subjectUpgradeOf(db, gameId)).toBeNull();
-    let result = await runLocalPatchWorldSlice(container, painter(gameId, prompts, qualities), gameId, { hardDeadlineAt: Date.now() + 270_000, diagnose });
+    let result = await turn(0);
     expect(result.attention).toBeNull();
     expect(await subjectUpgradeOf(db, gameId)).toMatchObject({ actorType: "SYSTEM", operatorId: SYSTEM_ENROLLMENT_OPERATOR, ageYears: 8 });
 
     let ticks = 1;
-    for (; ticks < 900 && result.pending; ticks++)
-      result = await runLocalPatchWorldSlice(container, painter(gameId, prompts, qualities), gameId, { hardDeadlineAt: Date.now() + 270_000, diagnose });
+    for (; ticks < 900 && result.pending; ticks++) result = await turn(ticks);
     expect(result.attention).toBeNull();
     const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
     expect(game.status).not.toBe("TARGETS_GENERATING");

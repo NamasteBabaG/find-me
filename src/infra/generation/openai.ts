@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { createHash } from "node:crypto";
+import { WorldImagePacer } from "./world-provider-scope";
 import type {
   AvatarInput,
   AvatarOutput,
@@ -84,36 +85,6 @@ function flatUsage(usage: Usage | undefined): Record<string, number> | undefined
   return Object.keys(out).length ? out : undefined;
 }
 
-/**
- * Image endpoints are rate-limited per minute (5/min on tier 1), and a game is
- * up to 27 calls, so the provider paces itself instead of bursting and failing.
- *
- * This counts only what THIS instance has sent. On a serverless host every
- * function instance has its own, so several games generating at once can still
- * exceed the account's limit between them — deliberately: the alternative is a
- * shared counter in the database on the hot path of every image. What actually
- * protects the account is the 429 handling below, and the fact that the job
- * lease allows one runner per game. If this ever becomes the binding constraint,
- * the fix is a queue with a global concurrency of one, not a cleverer limiter.
- */
-class RateLimiter {
-  private times: number[] = [];
-  constructor(private readonly perMinute: number) {}
-
-  async take(): Promise<void> {
-    for (;;) {
-      const now = Date.now();
-      this.times = this.times.filter((t) => now - t < 60_000);
-      if (this.times.length < this.perMinute) {
-        this.times.push(now);
-        return;
-      }
-      const wait = 60_000 - (now - this.times[0]!) + 50;
-      await new Promise((r) => setTimeout(r, wait));
-    }
-  }
-}
-
 interface CallResult {
   png: Buffer;
   model: string;
@@ -161,7 +132,7 @@ export class OpenAiAvatarProvider implements AvatarProvider {
   readonly id = "openai" as const;
   /** images/edits works in this square; the crop and the mask are fitted to it and the edit comes back in it. */
   readonly patchOutputPx = PATCH_OUTPUT_PX;
-  private readonly limiter: RateLimiter;
+  private readonly limiter: WorldImagePacer;
   private readonly model: string;
   private readonly quality: string;
   private readonly patchQuality: string;
@@ -182,7 +153,7 @@ export class OpenAiAvatarProvider implements AvatarProvider {
     // with the lease still held. The retry count is the ceiling; this is the
     // limit that actually binds.
     this.budgetMs = options.budgetMs ?? 150_000;
-    this.limiter = new RateLimiter(options.perMinute ?? 5);
+    this.limiter = new WorldImagePacer(options.perMinute ?? 5);
     this.matteInputFidelity = options.matteInputFidelity ?? (this.model === "gpt-image-1" ? "high" : undefined);
   }
 
@@ -203,7 +174,7 @@ export class OpenAiAvatarProvider implements AvatarProvider {
         lastError = lastError || `out of time after ${Math.round((Date.now() - started) / 1000)}s`;
         break;
       }
-      await this.limiter.take();
+      await this.limiter.take(deadline);
       if (deadline - Date.now() < 15_000) throw new Error(`out of time before image request for ${parts.label}`);
       const form = new FormData();
       form.append("model", model);

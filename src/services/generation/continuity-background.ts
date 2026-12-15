@@ -98,12 +98,16 @@ function eventsOfRows(rows: readonly RoundRow[], gameId: string, roundId: string
  */
 export async function backgroundReviewWaiting(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string,
   /** `inFlightOnly`: only a round whose create was claimed, so it is bound to end (answered, refused, cancelled at its
-   * deadline, or lost after its create grace). An intent the held ledger refused to send is not in flight. */
-  options: { inFlightOnly?: boolean } = {}): Promise<Set<string>> {
+   * deadline, or lost after its create grace). withinDeadlineAt limits the result to work still within that window. */
+  options: { inFlightOnly?: boolean; withinDeadlineAt?: number } = {}): Promise<Set<string>> {
   const waitingRows = new Set<string>();
   for (const { round } of await recordedRounds(db, gameId)) {
-    if (!round.terminal && (!options.inFlightOnly || round.claimAt !== null))
-      waitingRows.add(`${round.intent.binding.variantId}:${round.intent.binding.imageSha256}`);
+    if (round.terminal || (options.inFlightOnly && round.claimAt === null)) continue;
+    if (options.withinDeadlineAt !== undefined) {
+      const step = nextBackgroundStep(round, options.withinDeadlineAt);
+      if (step.step !== "wait" && (step.step !== "poll" || step.cancelDue || round.cancelAt !== null)) continue;
+    }
+    waitingRows.add(`${round.intent.binding.variantId}:${round.intent.binding.imageSha256}`);
   }
   return waitingRows;
 }

@@ -177,15 +177,20 @@ describe("QA middleware and cron boundary", () => {
     }
     expect((await middleware(new NextRequest("https://qa.findmeworlds.com/create"))).status).toBe(503);
   });
-  it("only allows the exact cron path with a valid bearer, not arbitrary APIs or a gameId", async () => {
+  it("admits only the internal job routes and methods with a valid bearer", async () => {
     setQaEnv();
-    for (const method of ["GET", "POST"]) {
-      const req = new NextRequest("https://qa.findmeworlds.com/api/jobs/tick", { method, headers: { authorization: `Bearer ${fixture.cronSecret}` } });
-      expect(await qaCronAllowed(req, fixture)).toBe(true);
-      expect((await middleware(req)).headers.get("x-middleware-next")).toBe("1");
+    const origin = "https://qa.findmeworlds.com";
+    const authorization = `Bearer ${fixture.cronSecret}`;
+    for (const name of ["tick", "maintenance", "worker"]) {
+      for (const method of name === "worker" ? ["POST"] : ["GET", "POST"]) {
+        const req = new NextRequest(`${origin}/api/jobs/${name}`, { method, headers: { authorization } });
+        expect(await qaCronAllowed(req, fixture)).toBe(true);
+        expect((await middleware(req)).headers.get("x-middleware-next")).toBe("1");
+        expect(await qaCronAllowed(new Request(req.url + "?gameId=synthetic", { method, headers: { authorization } }), fixture)).toBe(false);
+      }
     }
-    for (const path of ["/api/jobs/tick?gameId=synthetic", "/api/jobs/tick/", "/api/dev/mock-pay", "/create"]) {
-      expect(await qaCronAllowed(new Request(`https://qa.findmeworlds.com${path}`, { headers: { authorization: `Bearer ${fixture.cronSecret}` } }), fixture)).toBe(false);
+    for (const path of ["/api/jobs/worker", "/api/jobs/tick/", "/api/dev/mock-pay", "/create"]) {
+      expect(await qaCronAllowed(new Request(origin + path, { headers: { authorization } }), fixture)).toBe(false);
     }
     expect(await qaCronAllowed(new Request("https://qa.findmeworlds.com/api/jobs/tick", { headers: { authorization: "Bearer wrong" } }), fixture)).toBe(false);
   });

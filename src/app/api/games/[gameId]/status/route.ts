@@ -4,7 +4,8 @@ import { qaAccessDenied } from "@/lib/server/qa-access";
 import { getContainer } from "@/services/container";
 import { creationStep, isPlayable } from "@/domain/order-state";
 import { creationProgress, type CreationSignals } from "@/domain/creation-progress";
-import { LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_QUALITY_FAILED, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_STYLE } from "@/services/generation/local-patch-world";
+import { LOCAL_PATCH_EVIDENCE_RETRY_WAIT, LOCAL_PATCH_IMAGE_REPLACEMENT_WAIT, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_QUALITY_FAILED,
+  LOCAL_PATCH_RECOVERY_BUDGET_WAIT, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_STYLE } from "@/services/generation/local-patch-world";
 import { isLocalPatchAdvisoryVersion } from "@/domain/scene/local-patch-catalog";
 import { selfRepairEnabled } from "@/domain/scene/local-patch-self-repair";
 import { statusOf } from "@/services/game-status";
@@ -102,20 +103,25 @@ export async function GET(req: Request, ctx: { params: Promise<{ gameId: string 
   }
 
   const boardWizard = game.styleVersion === BOARD_WIZARD_STYLE;
-  const loadStatusJob = () => c.db.generationJob.findUnique({ where: { id: `job_${gameId}` }, select: { gameId: true, status: true, stepsJson: true, currentStep: true } });
+  const loadStatusJob = () => c.db.generationJob.findUnique({ where: { id: `job_${gameId}` },
+    select: { gameId: true, status: true, stepsJson: true, currentStep: true, noProgressClaims: true, nextEligibleAt: true } });
   let statusJobRead: ReturnType<typeof loadStatusJob> | undefined;
   const readStatusJob = () => statusJobRead ??= loadStatusJob();
   let qaPreviewUrl: string | null = null;
   let qaBoards: { boardId: string; name: string; state: string; attempts: number; slots: { slotId: string; state: string; reason: string | null }[] }[] | null = null;
   let qaCost: { spentCents: number; reservedCents: number; capCents: number; held: boolean } | null = null;
   let localPatchBudgetHeld = false;
+  let localPatchLedgerUnavailable = false;
   let localPatchRecoveryCheckAllowed = false;
   // The hold and recovery signals belong to the engine (QA or the launched engine, engine-launch/v1); the cost
   // panel stays QA's, so a parent in production never sees the world's dollars.
   if (game.styleVersion === LOCAL_PATCH_STYLE && engineEnvironment()) {
     try {
       const worldId = `${gameId}:board-wizard`;
-      const ledger = await c.db.worldBudgetLedger.findUnique({ where: { worldId } });
+      const ledger = await c.db.worldBudgetLedger.findUnique({ where: { worldId } }).catch(error => {
+        localPatchLedgerUnavailable = true;
+        throw error;
+      });
       const snapshot = ledger ? JSON.parse(ledger.snapshotJson) : { worldId, requests: [] };
       if (snapshot.worldId !== worldId) throw new Error("Wrong local-patch budget world");
       // This ledger already includes identity, painting and judging. Adding
@@ -208,6 +214,12 @@ export async function GET(req: Request, ctx: { params: Promise<{ gameId: string 
   const localPatchJob = game.styleVersion === LOCAL_PATCH_STYLE ? await readStatusJob() : undefined;
   const parkedStep = localPatchJob?.currentStep;
   const parked = parkedStep === LOCAL_PATCH_NEEDS_RELEASE || parkedStep === LOCAL_PATCH_RECOVERY_EXHAUSTED;
+  const activeLocalJob = localPatchJob?.status === "QUEUED" || localPatchJob?.status === "RUNNING";
+  const coolingDown = (localPatchJob?.nextEligibleAt?.getTime() ?? 0) > Date.now();
+  const imageWait = activeLocalJob && parkedStep === LOCAL_PATCH_IMAGE_REPLACEMENT_WAIT && localPatchRecoveryCheckAllowed;
+  const activeRetry = activeLocalJob && (parkedStep === LOCAL_PATCH_EVIDENCE_RETRY_WAIT
+    || parkedStep === LOCAL_PATCH_RECOVERY_BUDGET_WAIT || parkedStep === LOCAL_PATCH_IMAGE_REPLACEMENT_WAIT
+    || (localPatchJob.noProgressClaims ?? 0) > 0 || localPatchLedgerUnavailable);
   const qualityFailed = game.styleVersion === LOCAL_PATCH_STYLE
     && !(game.scenes.length === 9 && game.scenes.every(scene => selfRepairEnabled(scene.sceneVersion)))
     && (await readStatusJob())?.currentStep === LOCAL_PATCH_QUALITY_FAILED;
@@ -217,7 +229,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ gameId: string 
   // This is progress only: reservations, full unknowns and publication gates stay unchanged.
   let automaticReviewRecovery = false;
   if (!referenceRepair && !parked && !qualityFailed && localPatchRecoveryCheckAllowed
-    && parkedStep === "local-patch" && localPatchJob && ["QUEUED", "RUNNING"].includes(localPatchJob.status)) {
+    && parkedStep === "local-patch" && activeLocalJob) {
     try {
       if (!await readLocalPatchExtraAttemptPlan(c, gameId)) {
         const open = await openAdmittedInterruptions(c, gameId);
@@ -226,8 +238,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ gameId: string 
     } catch { /* Unreadable recovery evidence remains held. */ }
   }
   const progress = creationProgress({ status, characterReady, spotsDone, spotsTotal, fixedAssemblyReady, boardWizardState,
-    ...(parked || localPatchBudgetHeld && !automaticReviewRecovery ? { operatorHold: true } : {}), ...(referenceRepair ? { referenceRepair } : {}) });
-  if (automaticReviewRecovery) progress.state = "retrying";
+    ...(parked || localPatchBudgetHeld && !(automaticReviewRecovery || imageWait || activeLocalJob && localPatchLedgerUnavailable)
+      ? { operatorHold: true } : {}), ...(referenceRepair ? { referenceRepair } : {}) });
+  if ((automaticReviewRecovery || activeRetry || coolingDown) && progress.state === "working") progress.state = "retrying";
   // GENERATION_FAILED normally means an automatic retry; this exact durable
   // marker is a terminal quality exception only for historical engines. The
   // current collection resumes automatically, including before its first tick.
@@ -257,7 +270,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ gameId: string 
       qaCost,
       qaCompletionAuthority,
       awaitingQa: progress.state === "awaiting_review" || progress.state === "held",
-      pending: qualityFailed || progress.state === "held" ? false : boardWizard ? boardWizardPending : !fixed && RESUMABLE_STATUSES.includes(status),
+      pending: qualityFailed || progress.state === "held" || coolingDown ? false
+        : boardWizard ? boardWizardPending : !fixed && RESUMABLE_STATUSES.includes(status),
       // "Ready" and "sent" are different facts: DELIVERED means a real recipient
       // got the mail. On a box whose mail provider is the console, nothing was.
       delivered: status === "DELIVERED" && progress.done,
