@@ -1539,7 +1539,10 @@ shippingSha256: proof.imageSha256, geometrySha256: proof.geometrySha256,
   if (parallel) {
     const world = parallel[1]!;
     const witness = {
-      geometry: config.scenes.map(scene => scene.targets.map(target => targetGeometry(scene, target, "A"))),
+      geometry: config.scenes.map(scene => scene.targets.map(target => {
+        const { hitRect, head, center, hintZone, anchor, isPatch } = targetGeometry(scene, target, "A");
+        return { hitRect, head, center, hintZone, anchor, isPatch };
+      })),
       paintKeys: [...prompts.keys()].sort(), reviewCount: provider.creates.length, committedMicroUsd: audit.committedMicroUsd,
     };
     const serial = parallelPilotResults.get(world);

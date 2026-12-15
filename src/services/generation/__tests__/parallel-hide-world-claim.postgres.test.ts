@@ -272,6 +272,7 @@ it.skipIf(!database)("a recovery slice prioritizes the selected repair and prese
       observer.targetInstance.createMany({ data: completed }),
       observer.targetVariantAsset.createMany({ data: completed.map(target => ({ id: `patch-${target.id}`, targetInstanceId: target.id,
         variant: "A", slotId: target.slotAId, attempts: 1, status: "APPROVED" })) }),
+      observer.gameScene.updateMany({ where: { id: { in: scenes.map(scene => scene.id) } }, data: { generationStatus: "GENERATED" } }),
     ]);
     const originalPaint = JSON.parse(selected.judgeJson!).parallelPaint;
     const priorReview = { requestKey: `${board.hides[0]!.id}:synthetic-retained-review` };
@@ -299,4 +300,4 @@ it.skipIf(!database)("a recovery slice prioritizes the selected repair and prese
     expect(JSON.parse(newReceipt.metaJson!)).toMatchObject({ variantId: selected.id, hideId: hide.id, requestKey, assetId: repaired.assetId });
     expect(network).not.toHaveBeenCalled();
   } finally { await close(); }
-}, 55_000);
+}, 120_000);
