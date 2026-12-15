@@ -46,6 +46,8 @@ import { readKingdomGenerationBudget } from './kingdom-generation-release';
 import { readWorldCostRuleBudget } from "./world-cost-rule";
 import { recoverBoardOccludedUpperBody, type BoardUpperBodyRecoveryRequest } from "./board-upper-body-recovery";
 import { prepareBoardUpperBodyRecoveryPlayerBoard, bindBoardUpperBodyRecoveryPlayerGame } from "./board-conditioned-player";
+import { reserveParallelBoardWizardPurchase, type ParallelAssessmentBinding } from "./parallel-hide-purchase-budget";
+import { hasParallelHides, parallelPilotMatches } from "./parallel-hide-release";
 
 /** Distinct from the admin probe and legacy fixed import: never published automatically. */
 export const BOARD_WIZARD_STYLE = "fixed-sprite-board-wizard-v1";
@@ -123,6 +125,10 @@ const assetPath = (id: string) => `private/board-wizard/${id}.png`;
 /** Exact authority precedence shared by purchases and display. Only explicitly
  * bound recovery grants raise a lean pin; ordinary defaults never do. */
 export async function readBoardWizardBudgetAuthority(c: Container, worldId: string) {
+  if (worldId.endsWith(":board-wizard")) {
+    const gameId = worldId.slice(0, -":board-wizard".length);
+    if (parallelPilotMatches(gameId) && await hasParallelHides(c.db, gameId)) return null;
+  }
   const kingdomCeiling = await readKingdomGenerationBudget(c.db, worldId);
   if (kingdomCeiling) return kingdomCeiling;
   // The explicit five-dollar completion of one existing game is read first and is
@@ -134,10 +140,12 @@ export async function readBoardWizardBudgetAuthority(c: Container, worldId: stri
     // The QA-only extension refuses to be read elsewhere; a launched production has none and keeps the default ceiling.
     ?? (env().APP_ENV === "qa" ? readBoardWizardBudgetExtension(c, worldId) : null);
 }
-function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, ownerBudgetAuthorizationSha256?: string) {
+function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, ownerBudgetAuthorizationSha256?: string,
+  parallelAssessment?: ParallelAssessmentBinding) {
   return boardWizardBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(c.db)), attempt, options,
     worldId => readBoardWizardBudgetAuthority(c, worldId), (worldId, request, snapshot) => oneHideReservationCap(c.db, worldId, request, snapshot),
-    ownerBudgetAuthorizationSha256 === undefined ? undefined : (snapshot, baseCap) => readOwnerHideBudgetGrant(c.db, snapshot, ownerBudgetAuthorizationSha256, baseCap));
+    ownerBudgetAuthorizationSha256 === undefined ? undefined : (snapshot, baseCap) => readOwnerHideBudgetGrant(c.db, snapshot, ownerBudgetAuthorizationSha256, baseCap),
+    (worldId, reservation) => reserveParallelBoardWizardPurchase(c, worldId, reservation, parallelAssessment));
 }
 
 async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" | "local-patch" = "board-wizard", gameId?: string) {
@@ -156,7 +164,7 @@ async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" 
     const user = await c.db.user.findUnique({ where: { id: ownerId }, select: { email: true } });
     demand(user && spendAllowedFor({ ...spendGuard(), realGeneration: true }, user.email), "Owner is not a permitted QA tester");
   }
-  if (env().GENERATION_DAILY_CENTS > 0) {
+  if (env().GENERATION_DAILY_CENTS > 0 && !(gameId && parallelPilotMatches(gameId) && await hasParallelHides(c.db, gameId))) {
     const { totalCents: cents } = await dailyGenerationSpend(c.db);
     if (!underDailyCeiling(cents, env().GENERATION_DAILY_CENTS)) throw new GenerationPaused("daily-ceiling");
   }
@@ -173,8 +181,8 @@ async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" 
  * switch somebody has to remember to turn off too.
  */
 export const boardWizardWorldId = (gameId: string) => scope(gameId);
-export const boardWizardBudgetOf = (c: Container, attempt = 1, options: WorldBudgetOptions = {}, ownerBudgetAuthorizationSha256?: string) =>
-  budgetOf(c, attempt, options, ownerBudgetAuthorizationSha256);
+export const boardWizardBudgetOf = (c: Container, attempt = 1, options: WorldBudgetOptions = {}, ownerBudgetAuthorizationSha256?: string,
+  parallelAssessment?: ParallelAssessmentBinding) => budgetOf(c, attempt, options, ownerBudgetAuthorizationSha256, parallelAssessment);
 /** `gameId` is required in a launched production (its paid order is the permission); QA keeps the tester list. */
 export const assertGenerationSpendAllowed = (c: Container, ownerId: string, gameId?: string) => spendCheck(c, ownerId, "local-patch", gameId);
 

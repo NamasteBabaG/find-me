@@ -2,7 +2,7 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import {
   auditWorldBudget, WorldBudgetError, WORLD_BUDGET_SCOPES, validateUnknownContinuationApproval, validateWorldUnknownContinuationApprovals,
-  type BudgetJson, type WorldBudgetSnapshot, type WorldContinuationRecord,
+  type BudgetJson, type WorldBudgetRequest, type WorldBudgetSnapshot, type WorldContinuationRecord,
 } from "../../domain/generation/world-budget";
 import type { AtomicWorldBudgetStore, VersionedWorldBudgetSnapshot } from "./world-budget-repository";
 
@@ -26,7 +26,7 @@ const evidenceSchema = z.object({
   providerNamespace: nonempty, providerRequestId: nonempty, usageId: nonempty,
   rawUsage: z.record(z.string(), jsonValue).refine(value => Object.keys(value).length > 0),
   model: nonempty, amountMicroUsd: money,
-  costBasis: z.enum(["provider-billed", "conservative-upper-estimate"]),
+  costBasis: z.enum(["provider-billed", "conservative-upper-estimate", "verified-not-dispatched"]),
 }).strict();
 const base = {
   requestKey: nonempty, scope: z.enum(WORLD_BUDGET_SCOPES), operationFingerprint: nonempty,
@@ -195,10 +195,10 @@ export class PrismaWorldBudgetStore extends WorldBudgetStorageAccess {
     };
   }
 
-  /** Only append an image reservation under the caller's transaction. The
+  /** Only append this reservation under the caller's transaction. The
    * caller must await its outer commit before using the dispatch permission. */
-  static forImageReservationTransaction(tx: Prisma.TransactionClient, terms: {
-    worldId: string; requestKey: string; operationFingerprint: string; reserveMicroUsd: number;
+  static forReservationTransaction(tx: Prisma.TransactionClient, terms: {
+    worldId: string; requestKey: string; operationFingerprint: string; reserveMicroUsd: number; scope: WorldBudgetRequest["scope"];
   }): AtomicWorldBudgetStore {
     const access = new WorldBudgetStorageAccess(tx);
     const requireWorld = (id: string) => {
@@ -210,10 +210,10 @@ export class PrismaWorldBudgetStore extends WorldBudgetStorageAccess {
       if (next.requests.length !== previous.requests.length + 1
         || JSON.stringify(next.requests.slice(0, -1)) !== JSON.stringify(previous.requests)
         || JSON.stringify(next.unknownContinuationApprovals ?? []) !== JSON.stringify(previous.unknownContinuationApprovals ?? [])
-        || !request || request.state !== "pending" || request.origin !== "reserved" || request.scope !== "image"
+        || !request || request.state !== "pending" || request.origin !== "reserved" || request.scope !== terms.scope
         || request.requestKey !== terms.requestKey || request.operationFingerprint !== terms.operationFingerprint
         || request.reserveMicroUsd !== terms.reserveMicroUsd || request.unknownReasons.length || request.conflicts.length)
-        fail("invalid_ledger", "Image reservation transaction may only append its exact pending request");
+        fail("invalid_ledger", "Reservation transaction may only append its exact pending request");
       return next;
     };
     return {

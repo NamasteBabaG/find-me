@@ -30,9 +30,10 @@ import { pinLocalPatchSourceFamily, resolveLocalPatchBoardsForGame } from "../so
 import { DUAL_VISUAL_REVIEW_V3, pinVisualReviewRelease } from "../visual-review-release";
 import { bill, paintedOk, seedApprovedGame } from "./local-patch-fixtures";
 
-const fixtureEnv = vi.hoisted(() => ({ owners: [] as string[], appEnv: "qa" as "qa" | "production" }));
+const fixtureEnv = vi.hoisted(() => ({ owners: [] as string[], appEnv: "qa" as "qa" | "production", parallelGate: "on" }));
 vi.mock("../../../lib/env", () => ({ env: () => ({
   APP_ENV: fixtureEnv.appEnv, GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: 0, LOCAL_PATCH_PLAYER_REVIEW: "on",
+  LOCAL_PATCH_PARALLEL_HIDES: fixtureEnv.parallelGate,
   GENERATION_PROVIDER: "openai", GENERATION_MODEL: "gpt-image-2", GENERATION_QUALITY: "medium",
   LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_PARALLEL_PAINTS: 3,
 }), spendGuard: () => ({ appEnv: fixtureEnv.appEnv, realGeneration: true, testers: fixtureEnv.owners }), flag: () => false, adminEmails: () => [] }));
@@ -51,6 +52,7 @@ function postgres() {
   const { PrismaClient: Pg } = createRequire(import.meta.url)(clientPath) as { PrismaClient: typeof PrismaClient };
   url.searchParams.set("connection_limit", "1");
   url.searchParams.set("pool_timeout", "10");
+  url.searchParams.set("pgbouncer", "true");
   const databaseUrl = url.toString();
   const clients = Array.from({ length: 3 }, () => new Pg({ datasources: { db: { url: databaseUrl } } }));
   return { clients, databaseUrl, close: () => Promise.all(clients.map(db => db.$disconnect())) };
@@ -119,13 +121,16 @@ async function claimFixture(respond?: (input: Parameters<LocalPatchHideDeps["ren
     const paintDigests = new Map<string, string>();
     const deps = (worker: number): LocalPatchHideDeps => ({ readBoardArt: readShippedBoardArt,
       renderPolicySha256: localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY), render: network, judge: network,
-      prepareBoundedRender: async input => ({ usageCeiling: { textInputTokens: 0, imageInputTokens: 0, imageOutputTokens: 150_000 },
+      prepareBoundedRender: async input => {
+        const submission = { worldId: input.worldId, requestKey: input.requestKey, operationFingerprint: input.operationFingerprint,
+          wireFingerprint: input.operationFingerprint };
+        return { submission, usageCeiling: { textInputTokens: 0, imageInputTokens: 0, imageOutputTokens: 150_000 },
         rateCard: { textInput: 0, imageInput: 0, imageOutput: 1 }, dispatch: async () => {
           const hide = board.hides.find(item => input.requestKey.startsWith(`${item.id}:`));
           if (!hide) throw Error("Unexpected board in the first concurrent wave");
           paints.push({ worker, requestKey: input.requestKey });
           const injected = await respond?.(input, source, paints.length - 1);
-          if (injected) return injected;
+          if (injected) return { ...injected, submission };
           const mask = maskForHide(hide), returned = localPatchReturnRegion(cropOf(hide), mask, hide.returnRect).local;
           const frame = input.placementGuidePng ? guidedFrameGeometry(mask, returned).target : mask;
           const figure = await sharp({ create: { width: Math.round(frame.width * .6), height: Math.round(frame.height * .8),
@@ -133,8 +138,8 @@ async function claimFixture(respond?: (input: Parameters<LocalPatchHideDeps["ren
           const png = await sharp(input.stylePng).composite([{ input: figure, left: frame.left + Math.round(frame.width * .2),
             top: frame.top + Math.round(frame.height * .2) }]).png().toBuffer();
           paintDigests.set(input.requestKey, sha256Bytes(png));
-          return paintedOk(png, { ...bill(`${gameId}-${input.requestKey}`, 66_500), model: "gpt-image-2.6-sunburst" });
-        } }),
+          return { ...paintedOk(png, { ...bill(`${gameId}-${input.requestKey}`, 66_500), model: "gpt-image-2.6-sunburst" }), submission };
+        } }; },
     });
     return { observer: observer!, workers, gameId, jobId, board, boards, source, container, network, paints, paintDigests, deps,
       close: async () => { vi.unstubAllGlobals(); await close(); } };
@@ -311,6 +316,23 @@ it.skipIf(!database).each(["missing-bound", "production"] as const)("refuses a p
     expect(network).not.toHaveBeenCalled();
   } finally { fixtureEnv.appEnv = "qa"; await close(); }
 }, 30_000);
+
+it.skipIf(!database)("uses the serial path without looking up the pilot pin when the gate is off", async () => {
+  const { workers, gameId, container, paints, deps, close } = await claimFixture();
+  try {
+    fixtureEnv.parallelGate = "off";
+    const markerRead = vi.fn();
+    const db = workers[0]!.$extends({ query: { auditLog: { async findUnique({ args, query }) {
+      if (args.where.id === `aud_parallel_hides_${gameId}`) markerRead();
+      return query(args);
+    } } } }) as unknown as PrismaClient;
+    const result = await runLocalPatchWorldSlice(container(db), { ...deps(0), prepareBoundedRender: undefined }, gameId,
+      { hardDeadlineAt: Date.now() + 30_000 });
+    expect(result).toMatchObject({ claimed: false, paused: false });
+    expect(markerRead).not.toHaveBeenCalled();
+    expect(paints).toEqual([]);
+  } finally { fixtureEnv.parallelGate = "on"; await close(); }
+}, 90_000);
 
 it.skipIf(!database)("a recovery slice prioritizes the selected repair and preserves its two siblings in PostgreSQL", async () => {
   const { observer, workers, gameId, jobId, board, boards, container, network, paints, deps, close } = await claimFixture();

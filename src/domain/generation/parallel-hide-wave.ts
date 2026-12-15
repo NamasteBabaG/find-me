@@ -1,5 +1,12 @@
 export type ParallelHideFailure = "subject" | "head" | "provider";
 
+/** Consume a complete board's answers in its authored order. */
+export function nextParallelDiversityDecision(order: readonly string[],
+  stateOf: (hideId: string) => "waiting" | "answered" | "decided") {
+  const states = order.map(stateOf);
+  return states.includes("waiting") ? undefined : order[states.indexOf("answered")];
+}
+
 export function repeatedParallelHideFailure(failures: Iterable<ParallelHideFailure | undefined>) {
   const seen = new Set<ParallelHideFailure>();
   for (const failure of failures) {

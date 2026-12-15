@@ -57,7 +57,7 @@ import { HEAD_RETENTION_VERSION } from "../../domain/generation/head-retention";
 import { COLLECTION_VARIETY_EXHAUSTED_VERSION } from "../../domain/generation/collection-variety-exhausted";
 import { SUBJECT_REJUDGE_VERSION, subjectRejudgePending } from "./subject-rejudge";
 import { qualityBatchWaiting } from "./quality-batch";
-import { backgroundReviewWaiting } from "./continuity-background";
+import { backgroundReviewAnswered, backgroundReviewWaiting } from "./continuity-background";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
 import { KINGDOM_UNREADABLE_FAULT, KINGDOM_UNREADABLE_LOG_CODE, KINGDOM_UNREADABLE_QUESTIONS_PER_IMAGE, KINGDOM_UNREADABLE_RECOVERY } from "../../domain/generation/kingdom-unreadable-recovery";
 
@@ -269,8 +269,14 @@ export async function prepareLocalPatchBoardReview(c: Container, input: { gameId
   // background response, goes last, so its siblings' questions are sent meanwhile.
   // No round: no change.
   const inBatch = incremental ? new Set([...await qualityBatchWaiting(c.db, game.id), ...await backgroundReviewWaiting(c.db, game.id)]) : new Set<string>();
+  const pilot = incremental && entries.some(({ row }) => JSON.parse(row.judgeJson ?? "null")?.parallelPaint?.attempt === row.attempts);
+  const answered = pilot ? await backgroundReviewAnswered(c.db, game.id, sha256Bytes(sheet)) : null;
+  const questionRank = (entry: typeof entries[number]) => {
+    const key = `${entry.row.id}:${entry.imageSha256}`;
+    return inBatch.has(key) ? 2 : answered?.has(key) ? 1 : 0;
+  };
   const nextFirst = (a: typeof entries[number], b: typeof entries[number]) =>
-    Number(inBatch.has(`${a.row.id}:${a.imageSha256}`)) - Number(inBatch.has(`${b.row.id}:${b.imageSha256}`))
+    questionRank(a) - questionRank(b)
     || (localPatchEvidenceRecovery(a.row)?.nextAttempt ?? 1) - (localPatchEvidenceRecovery(b.row)?.nextAttempt ?? 1);
   // The request below and the question it asks pick the SAME appearance: a saved
   // quality answer's continuity question first, then the earliest evidence round.

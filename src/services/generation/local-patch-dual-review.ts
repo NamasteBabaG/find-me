@@ -3,6 +3,9 @@ import { KINGDOM_UNREADABLE_DIRECTION, KINGDOM_UNREADABLE_LOG_CODE } from "../..
 import { KINGDOM_RATE_LIMIT_STATUS, kingdomRateLimitDirection } from "../../domain/generation/kingdom-rate-limit";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
 import { collectionVarietyApplies } from "../../domain/generation/collection-variety-exhausted";
+import { nextParallelDiversityDecision } from "../../domain/generation/parallel-hide-wave";
+import { backgroundReviewAnswered } from "./continuity-background";
+import { boardWizardBudgetOf } from "./board-conditioned-wizard";
 import type { NativeDetailEvidence } from "../../domain/generation/native-detail";
 import { BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2 } from "../../domain/generation/bound-subject-quality-envelope";
 import { authenticateBoundSourceNeighborReading } from './bound-source-neighbor-reading';
@@ -772,7 +775,9 @@ async function dualReview(c: Container, prepared: Prepared, deps: LocalPatchBoar
       throw Error(`${requestKey}: a background question is never bought synchronously`);
     await c.db.$transaction(async tx => { await fenceLocalPatchImages(tx, game.id); await deps.fence(tx); });
     await inventorySelfRepairRequest(c, game.id, requestKey, deps.fence);
-    const bought = await purchaseOnce({ ledger: budget, store: new LocalPatchRetainedPurchaseStore(c, game.id, budget) }, {
+    const assessmentBudget = prepared.scene.sceneVersion === 13
+      ? boardWizardBudgetOf(c, 1, {}, deps.ownerBudgetAuthorizationSha256, { variantId: entry.row.id, imageSha256: binding.imageSha256 }) : budget;
+    const bought = await purchaseOnce({ ledger: assessmentBudget, store: new LocalPatchRetainedPurchaseStore(c, game.id, assessmentBudget) }, {
       worldId, requestKey, operationFingerprint: question.fingerprint, scope: "judge", reserveMicroUsd,
       ...(deadlineAt === undefined ? {} : { dispatchWindow: { deadlineAt,
         needMs: LOCAL_PATCH_MIN_PROVIDER_MS.judge + LOCAL_PATCH_PHASE_MARGIN_MS, retainMs: LOCAL_PATCH_PHASE_MARGIN_MS } }),
@@ -1295,6 +1300,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     await inventorySelfRepairRequest(c, prepared.game.id, requestKey, deps.fence);
     const gate = await askContinuityInBackground(c, { gameId: prepared.game.id, worldId: prepared.worldId, requestKey, question,
       reserveMicroUsd: bound.microUsd, fence: deps.fence, ...(deadlineAt === undefined ? {} : { deadlineAt }),
+      ...(JSON.parse(entry.row.judgeJson ?? "null")?.parallelPaint?.attempt === entry.row.attempts ? { completePilotCover: true } : {}),
       ...(deps.ownerBudgetAuthorizationSha256 === undefined ? {} : { ownerBudgetAuthorizationSha256: deps.ownerBudgetAuthorizationSha256 }),
       binding: { hideId, variantId: entry.row.id, imageSha256: binding.imageSha256, geometrySha256: binding.geometrySha256,
         identitySha256: binding.identitySha256, ...(binding.authoredReturn ? { authoredReviewBinding: authoredLocalPatchReviewBinding(binding)! } : {}) } });
@@ -1304,6 +1310,22 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     worldId: prepared.worldId, requestKey, operationFingerprint: question.fingerprint, scope: 'judge', reserveMicroUsd: bound.microUsd,
     buy: async () => { throw Error('SINGLE_REVIEW: background answer must only replay its retained purchase'); } });
   if (bought.kind !== 'bought') return { kind: 'waiting', outcome: { state: bought.kind === 'unresolved' && !replayOnly ? 'held' : 'pending', reason: bought.reason, replayed: false, costCents: 0 } };
+  const paint = JSON.parse(entry.row.judgeJson ?? "null")?.parallelPaint;
+  if (paint?.attempt === entry.row.attempts && paint?.hideId === hideId && paint?.identitySha256 === binding.identitySha256
+    && !prepared.extraPlan) {
+    const answers = await backgroundReviewAnswered(c.db, prepared.game.id, binding.identitySha256);
+    const next = nextParallelDiversityDecision(prepared.board.hides.map(hide => hide.id), id => {
+      const hide = prepared.board.hides.find(item => item.id === id)!;
+      const row = prepared.scene.targets.find(target => target.targetId === hide.targetId)?.variants.find(row => row.variant === "A");
+      if (!row) return "waiting";
+      const prior = JSON.parse(row.judgeJson ?? "null");
+      if (id !== hideId && (row.status === "FAILED" || prior?.reviewState === "board-review-complete")) return "decided";
+      if (row.status !== "GENERATED") return "waiting";
+      return id === hideId || answers.has(`${row.id}:${prior?.judgedSha256}`) ? "answered" : "waiting";
+    });
+    if (next !== hideId) return { kind: "waiting", outcome: { state: "pending", replayed: true, costCents: 0,
+      reason: "Waiting for the board's retained answers in authored order" } };
+  }
   const wire = JSON.parse(bought.bytes.toString()) as LocalPatchJudgeResult;
   if (binding.authoredReturn && JSON.parse(bought.bytes.toString()).authoredReviewBinding !== authoredLocalPatchReviewBinding(binding))
     throw Error('SINGLE_REVIEW: retained answer differs from dispatched authored candidate');

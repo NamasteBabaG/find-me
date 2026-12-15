@@ -34,7 +34,7 @@ import {
   assertPlaceable, cropOf,
   type LocalPatchBoard, type LocalPatchHide,
 } from "../../domain/scene/local-patch-hides";
-import { fenceLocalPatchImages, LocalPatchRetainedPurchaseStore } from "./local-patch-lifecycle";
+import { fenceLocalPatchImages, localPatchImageIsolation, LocalPatchRetainedPurchaseStore } from "./local-patch-lifecycle";
 import { normalizeBoardWizardIdentity } from "./board-wizard-identity";
 import { requireBoardWizardIdentityApproval } from "./board-wizard-identity-gate";
 import { identityStyleCatalogSha256 } from "./local-patch-identity-catalog";
@@ -63,7 +63,8 @@ import { expectedGuidedLocalPatchReturn } from "./local-patch-authored-return";
 import { maskForHide } from "../../domain/scene/local-patch-hides";
 import { PENDING_IMAGE_LEASE_MS } from "../../domain/generation/pending-image-lease";
 import { ParallelHideSourceChanged, type ParallelHideInputs } from "./parallel-hide-inputs";
-import { parallelHidePurchaseLedger } from "./parallel-hide-purchase-budget";
+import { claimParallelPaintDispatch, parallelHidePurchaseLedger, readParallelPaintDispatch, retainParallelPaintSignal } from "./parallel-hide-purchase-budget";
+import { sameLocalPatchSubmission } from "../../infra/generation/bounded-local-patch-edit";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 export { LOCAL_PATCH_MAX_ATTEMPTS, nextLocalPatchAttempt } from "../../domain/scene/local-patch-attempts";
 
@@ -181,6 +182,7 @@ async function keepHidePicture(c: Container, input: {
   readonly type: "TARGET_SPRITE" | "REJECTED_PATCH"; readonly visibility: "GAME" | "PRIVATE";
   readonly width: number; readonly height: number; readonly costCents: number;
   readonly fence?: LocalPatchHideDeps["fence"];
+  readonly parallel?: true;
 }) {
   const key = `${input.visibility.toLowerCase()}/${input.id}.png`;
   demand(c.storage.id === "db", "local-patch imagery requires DB-backed private storage");
@@ -207,7 +209,7 @@ async function keepHidePicture(c: Container, input: {
       key, data: new Uint8Array(input.buffer), contentType: "image/png",
     } });
     return existing ?? await tx.asset.findUniqueOrThrow({ where: { id: input.id } });
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
+  }, { isolationLevel: localPatchImageIsolation(c, input.parallel === true), timeout: 30_000 });
 }
 
 /**
@@ -323,8 +325,11 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
       ...(isLocalPatchStrictVersion(scene.sceneVersion) ? { judgeJson: JSON.stringify({ adaptiveRecovery: initialAdaptiveRecovery() }) } : {}),
     } });
   const previousPaint = parallel ? JSON.parse(row.judgeJson ?? "{}")?.parallelPaint : null;
+  const previousPurchase = parallel && row.status === "PENDING" && previousPaint?.attempt === row.attempts
+    ? await budget.readRequest(worldId, previousPaint.requestKey) : null;
+  const wasCancelled = previousPurchase?.state === "settled" && previousPurchase.evidence.costBasis === "verified-not-dispatched";
   if (parallel && row.status === "PENDING" && previousPaint?.attempt === row.attempts
-    && previousPaint.identitySha256 !== sheetSha256) {
+    && (previousPaint.identitySha256 !== sheetSha256 || wasCancelled)) {
     const stale = row;
     demand(previousPaint.variantId === stale.id && previousPaint.hideId === hide.id
       && previousPaint.requestKey === `${hide.id}:${hide.pose}:render:${stale.attempts}`, "stale parallel attempt binding changed");
@@ -335,7 +340,8 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
       if (purchase && purchase.state !== "settled" && purchase.state !== "linked")
         throw new WorldBudgetError("world_held", "The prior identity's in-flight paint needs charge reconciliation");
       const closed = await tx.targetVariantAsset.updateMany({ where: { id: stale.id, status: "PENDING", attempts: stale.attempts, judgeJson: stale.judgeJson }, data: {
-        status: "FAILED", attempts: purchase ? stale.attempts : stale.attempts - 1, lastError: "Parallel paint belonged to the prior identity revision",
+        status: "FAILED", attempts: purchase ? stale.attempts : stale.attempts - 1,
+        lastError: wasCancelled ? "The prior paint was recorded as unsent" : "Parallel paint belonged to the prior identity revision",
       } });
       demand(closed.count === 1, "stale parallel attempt moved");
       await tx.auditLog.create({ data: { id: newId("aud"), action: "local-patch:parallel-paint-stale/v1", actorType: "SYSTEM",
@@ -386,7 +392,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   if(sunburstHead)demand(deps.sunburstHeadRender&&sunburstHead.imagePolicySha256===localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY),
     'JOURNEY_HEAD: the finite Sunburst head requires its explicit per-call painter');
   const paint: Pick<LocalPatchRenderDeps, "renderPolicySha256" | "render" | "prepareBoundedRender"> = sunburstHead
-    ? { renderPolicySha256: sunburstHead.imagePolicySha256, render: deps.sunburstHeadRender! } : deps;
+    ? { renderPolicySha256: sunburstHead.imagePolicySha256, render: deps.sunburstHeadRender!, prepareBoundedRender: deps.prepareBoundedRender } : deps;
   if(journeyRecovery)demand(input.finalRepair&&!headRecovery&&!input.guidedFrame&&!input.nativeMaskTail&&!input.sourceBodyRepair&&!input.wholeSourceContext
     &&!input.extraAttemptAuthorizationId&&scene.sceneVersion===13&&journeyRecovery.pin.hideId===hide.id,'Only the exact finite journey head may use this second key');
   if(headRecovery){
@@ -450,7 +456,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   if (exhausted) {
     return { ...base, attempt: row.attempts, state: "gave-up", reason: row.lastError ?? `gave up after ${row.attempts} attempts` };
   }
-  if (paint.renderPolicySha256 === localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY)
+  if (!parallel && paint.renderPolicySha256 === localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY)
     && !await budget.readRequest(worldId, `${hide.id}:${hide.pose}:render:${attempt}`)) {
     const room = await budget.audit(worldId);
     if (room.held || room.remainingMicroUsd < await sunburstRequiredPaintCapacity(c, gameId, row.id))
@@ -582,23 +588,25 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   const subjectDirection = nativeDetailSubjectDirection(await subjectDirectionFor(c, gameId, hide.id, scene.sceneVersion, fallback ? null : row.judgeJson,
     { basePolicySha256: paint.renderPolicySha256, attemptNumber: attempt, placement: placementContext }));
   const nativeDetailRepair=!journeyRecovery&&repairChecks?.includes('styleMatch') ? nativeDetailRepairOf(row.judgeJson,hide.id,scene.sceneVersion) : undefined;
-  const paintLedger = parallel ? parallelHidePurchaseLedger(c, budget, {
+  const purchaseBinding = parallel ? {
     gameId, variantId: row.id, hideId: hide.id, targetId: hide.targetId, pose: hide.pose,
     requestKey, attempt, identitySha256: sheetSha256, beforeReserve: parallel.fence,
-  }) : budget;
-  const prepareBoundedRender: LocalPatchRenderDeps["prepareBoundedRender"] = parallel && paint.prepareBoundedRender
-    ? async preparedInput => {
-      demand(preparedInput.worldId === worldId && preparedInput.requestKey === requestKey, "parallel painter scope changed");
-      const prepared = await paint.prepareBoundedRender!(preparedInput);
-      return prepared && { ...prepared, dispatch: async timeout => {
-        await c.db.$transaction(parallel.fence);
-        return prepared.dispatch(timeout);
-      } };
-    } : paint.prepareBoundedRender;
+  } : null;
+  const guarded = purchaseBinding && parallelHidePurchaseLedger(c, budget, purchaseBinding);
+  const paintLedger = guarded || budget;
   const attemptResult = await renderLocalPatchHide({
-    ledger: paintLedger, store: new LocalPatchRetainedPurchaseStore(c, gameId, paintLedger, input.deadlineAt),
+    ledger: paintLedger, store: new LocalPatchRetainedPurchaseStore(c, gameId, paintLedger, input.deadlineAt,
+      guarded ? guarded.settleDeleted.bind(guarded) : undefined),
     renderPolicySha256: paint.renderPolicySha256, render: paint.render, ...(deps.judge ? { judge: deps.judge } : {}),
-    ...(prepareBoundedRender ? { prepareBoundedRender } : {}),
+    ...(paint.prepareBoundedRender ? { prepareBoundedRender: paint.prepareBoundedRender } : {}),
+    ...(parallel && purchaseBinding ? { requireSubmissionBinding: true,
+      authorizeDispatch: (submission, canSend) => claimParallelPaintDispatch(c, purchaseBinding, submission, parallel.fence, canSend),
+      afterRetain: value => retainParallelPaintSignal(c, purchaseBinding, value),
+      verifySubmission: async submission => {
+        const dispatch = await readParallelPaintDispatch(c.db, gameId, requestKey);
+        return !!dispatch && dispatch.reason === null && sameLocalPatchSubmission(dispatch.submission, submission);
+      },
+    } : {}),
   }, {
     worldId, board, hide, composedPng: artwork, contentVersion: scene.sceneVersion, placementContext,
     requireRenderChargeBound: !!ownerRepair || !!parallel,
@@ -665,7 +673,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     const rejected = attemptResult.shippingPng && attemptResult.judgedSha256
       ? await keepHidePicture(c, { id: pictureId(gameId, hide.id, attemptResult.judgedSha256), gameId, ownerId: game.ownerId,
         buffer: attemptResult.shippingPng, type: "REJECTED_PATCH", visibility: "PRIVATE",
-        width: crop.width, height: crop.height, costCents: 0, ...(parallel ? { fence: parallel.fence } : {}) })
+        width: crop.width, height: crop.height, costCents: 0, ...(parallel ? { fence: parallel.fence, parallel: true } : {}) })
       : null;
     const rejectedIds = [...readIds(row.rejectedAssetIdsJson), ...(rejected ? [rejected.id] : [])];
     await c.db.$transaction(async tx => {
@@ -714,7 +722,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     id: assetId, gameId, ownerId: game.ownerId, buffer: shipping,
     type: "TARGET_SPRITE", visibility: "GAME",
     width: crop.width, height: crop.height, costCents: money.renderCents,
-    ...(parallel ? { fence: parallel.fence } : {}),
+    ...(parallel ? { fence: parallel.fence, parallel: true } : {}),
   });
 
   await c.db.$transaction(async tx => {

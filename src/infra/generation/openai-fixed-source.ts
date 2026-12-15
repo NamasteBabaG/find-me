@@ -137,6 +137,8 @@ export interface FixedSourcePolicy {
   /** Reviewed rate card in integer micro-USD/token. Do not silently use legacy rates. */
   rateCard: { id: string; textInput: number; imageInput: number; imageOutput: number };
   timeoutMs: number;
+  /** The isolated pilot consumes this pacing hint. Historical receipts keep their exact shape. */
+  captureRetryAfter?: boolean;
 }
 export class FixedSourceError extends Error {
   constructor(readonly code: "invalid_input" | "cost_unknown" | "ledger_unavailable" | "world_held" | "invalid_output", message: string,
@@ -352,7 +354,8 @@ export class BudgetedOpenAiFixedSourceProvider {
       established?: { evidence?: WorldChargeEvidence; png?: Buffer; rejectedPng?: Buffer }): Promise<never> => {
       const receipt = fixedSourceFailureReceipt({ worldId, requestKey, fingerprint: prepared.fingerprint,
         ...(prepared.capture.settings.model === "gpt-image-2" ? {} : { model: prepared.capture.settings.model }),
-        quality: prepared.capture.settings.quality, reason, billing, response, json, jsonStatus, usageValid, transport });
+        quality: prepared.capture.settings.quality, reason, billing, response, json, jsonStatus, usageValid, transport,
+        captureRetryAfter: this.policy.captureRetryAfter });
       let stored = false;
       // A diagnostic storage failure never authorizes redispatch, zero cost, or
       // returning a paid image. The safe receipt also remains on the typed error.

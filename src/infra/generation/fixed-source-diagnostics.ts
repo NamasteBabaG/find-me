@@ -60,7 +60,7 @@ export function fixedSourceFailureReceipt(input: { worldId: string; requestKey: 
   model?: FixedSourceFailureReceipt["requestedModel"];
   quality: "low" | "medium" | "high"; reason: FixedSourceFailureReceipt["reason"]; billing: FixedSourceFailureReceipt["billing"];
   response?: Pick<Response, "status" | "headers">; json?: unknown; jsonStatus: FixedSourceFailureReceipt["jsonStatus"];
-  usageValid?: boolean; transport?: FixedSourceFailureReceipt["transport"] }): FixedSourceFailureReceipt {
+  usageValid?: boolean; transport?: FixedSourceFailureReceipt["transport"]; captureRetryAfter?: boolean }): FixedSourceFailureReceipt {
   const body = object(input.json), u = object(body?.usage), details = object(u?.input_tokens_details), err = object(body?.error);
   const id = input.response?.headers.get("x-request-id") ?? null;
   const validId = isSafeFixedSourceRequestId(id);
@@ -70,7 +70,8 @@ export function fixedSourceFailureReceipt(input: { worldId: string; requestKey: 
       || u.total_tokens !== undefined && u.total_tokens !== (u.input_tokens as number) + (u.output_tokens as number));
   const pick = <T extends readonly string[]>(allowed: T, value: unknown): T[number] | null => value === undefined || value === null ? null : typeof value === "string" && allowed.includes(value) ? value : "unrecognized";
   const requestedModel = input.model ?? "gpt-image-2";
-  const retryAfterMs = input.response?.status === 429 ? retryAfterMilliseconds(input.response.headers.get("retry-after")) : undefined;
+  const retryAfterMs = input.captureRetryAfter && input.response?.status === 429
+    ? retryAfterMilliseconds(input.response.headers.get("retry-after")) : undefined;
   return fixedSourceFailureReceiptSchema.parse({
     version: "fixed-source-failure/v1", worldId: input.worldId, requestKey: input.requestKey, fingerprint: input.fingerprint,
     reason: input.reason, billing: input.billing, httpStatus: input.response?.status ?? null,

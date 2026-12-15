@@ -15,6 +15,7 @@ import { PrismaWorldBudgetStore } from "../../../infra/db/prisma-world-budget-st
 import { CasWorldBudgetRepository } from "../../../infra/db/world-budget-repository";
 import { LOCAL_PATCH_PORTRAIT_ONLY_REFERENCE_MODE, LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256 } from "../../../infra/generation/openai-local-patch";
 import { fixedSourceFailureReceipt } from "../../../infra/generation/fixed-source-diagnostics";
+import { createBoundedSunburstEditAdapter } from "../../../infra/generation/bounded-local-patch-edit";
 import type { Container } from "../../container";
 import { boardWizardBudget } from "../board-wizard-budget";
 import { pinIdentitySourceRelease } from "../identity-source-release";
@@ -40,7 +41,7 @@ function gate() {
   return { wait, release };
 }
 
-it("binds three concurrent v13 provider inputs and reversed paint replies to their own hides", async () => {
+it.each(["foreign failure receipts", "two swapped successes"])("binds concurrent v13 replies and quarantines %s", async failure => {
   const temporary = realpathSync(tmpdir());
   const directory = realpathSync(mkdtempSync(path.join(temporary, "findme-parallel-render-binding-")));
   const db = new PrismaClient({ datasources: { db: { url: "file:" + path.join(directory, "test.sqlite").replaceAll("\\", "/") } } });
@@ -133,7 +134,37 @@ it("binds three concurrent v13 provider inputs and reversed paint replies to the
       expect(judge).not.toHaveBeenCalled();
       expect(digest(composedPng)).toBe(sourceSha256);
 
-      for (const [index, altered] of [{ worldId: "game_other:board-wizard" }, { requestKey: requestKeys[0]! }, { fingerprint: "1".repeat(64) }].entries()) {
+      if (failure === "two swapped successes") {
+        const ready = gate();
+        const replies = new Map<string, Awaited<ReturnType<LocalPatchRenderDeps["render"]>>>();
+        const prepareBoundedRender = createBoundedSunburstEditAdapter({
+          certify: spec => ({ wireFingerprint: spec.wireFingerprint, textInputTokens: 100, imageInputTokens: spec.images.map(() => 100),
+            maskTokens: 100, outputTokens: 4000 }),
+          send: async ({ submission }) => {
+            replies.set(submission.requestKey, { ...paintedOk(results[0]!.patchPng!, bill(`synthetic-${submission.requestKey}`, 50_000)), submission });
+            if (replies.size === 2) ready.release();
+            await ready.wait;
+            const foreign = [...replies.entries()].find(([key]) => key !== submission.requestKey)![1];
+            return { ...foreign, submission: foreign.submission! };
+          },
+        });
+        const bound = { ...deps, prepareBoundedRender, requireSubmissionBinding: true };
+        const next = inputs.slice(0, 2).map(input => ({ ...input, attempt: 2, requireRenderChargeBound: true }));
+        const answers = await Promise.all(next.map(input => renderLocalPatchHide(bound, input)));
+        for (const [index, answer] of answers.entries()) {
+          expect(answer).toMatchObject({ accepted: false, costUnknown: true, renderCents: 0 });
+          const key = requestKeys[index]!.replace(":render:1", ":render:2");
+          const kept = await store.get(worldId, key);
+          expect(kept?.evidence).toBeNull();
+          expect(JSON.parse(kept!.bytes.toString()).unboundCharge.submission.requestKey).toBe(requestKeys[1 - index]!.replace(":render:1", ":render:2"));
+          expect(await ledger.readRequest(worldId, key)).toMatchObject({ state: "unknown" });
+        }
+        return;
+      }
+      const foreignArrivals = gate();
+      let foreignCount = 0;
+      const bad = [{ worldId: "game_other:board-wizard" }, { requestKey: requestKeys[0]! }, { fingerprint: "1".repeat(64) }];
+      await Promise.all(bad.map(async (altered, index) => {
         const prepareBoundedRender: LocalPatchRenderDeps["prepareBoundedRender"] = async wire => {
           const failureReceipt = fixedSourceFailureReceipt({ worldId: wire.worldId, requestKey: wire.requestKey,
             fingerprint: wire.operationFingerprint, ...altered, quality: "high", model: "gpt-image-2.6-sunburst",
@@ -141,17 +172,26 @@ it("binds three concurrent v13 provider inputs and reversed paint replies to the
           return {
             usageCeiling: { textInputTokens: 0, imageInputTokens: 0, imageOutputTokens: 150_000 },
             rateCard: { textInput: 0, imageInput: 0, imageOutput: 1 },
-            dispatch: async () => ({ png: results[index]!.patchPng!, quarantined: null, rejected: null,
-              evidence: bill(`synthetic-foreign-diagnostic-${index}`, 50_000), unknownReason: null, failureReceipt }),
+            dispatch: async () => {
+              if (++foreignCount === bad.length) foreignArrivals.release();
+              await foreignArrivals.wait;
+              return { png: results[index]!.patchPng!, quarantined: null, rejected: null,
+                evidence: bill(`synthetic-foreign-diagnostic-${index}`, 50_000), unknownReason: null, failureReceipt };
+            },
           };
         };
         const bounded = { ...deps, prepareBoundedRender };
         const next = { ...inputs[index]!, attempt: 2, requireRenderChargeBound: true };
         const failed = await renderLocalPatchHide(bounded, next);
-        expect(failed).toMatchObject({ accepted: false, renderCents: 5 });
+        expect(failed).toMatchObject({ accepted: false, renderCents: 0, costUnknown: true });
         expect(failed.failureReceipt).toBeUndefined();
-        expect(await renderLocalPatchHide(bounded, next)).toMatchObject({ accepted: false, renderCents: 5 });
-      }
+        const key = `${next.hide.id}:${next.hide.pose}:render:2`;
+        expect(await ledger.readRequest(worldId, key)).toMatchObject({ state: "unknown", reserveMicroUsd: 150_000 });
+        const kept = await store.get(worldId, key);
+        expect(kept?.evidence).toBeNull();
+        expect(JSON.parse(kept!.bytes.toString()).unboundCharge.evidence).toMatchObject({ amountMicroUsd: 50_000 });
+        expect(await renderLocalPatchHide(bounded, next)).toMatchObject({ accepted: false, renderCents: 0, costUnknown: true });
+      }));
     } finally {
       releases.forEach(item => item.release());
       await Promise.allSettled(attempts);

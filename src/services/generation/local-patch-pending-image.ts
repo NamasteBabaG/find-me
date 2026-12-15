@@ -88,6 +88,7 @@ export async function reconcilePendingLocalPatchImages(c: Container, gameId: str
     const row = await c.db.targetVariantAsset.findFirst({ where: { variant: "A", provider: "local-patch", status: "PENDING",
       attempts: attempt, assetId: null, targetInstance: { gameSceneId: scene.id, targetId: authored.hide.targetId } } });
     if (!row) continue;
+    if (JSON.parse(row.judgeJson ?? "null")?.parallelPaint?.requestKey === key) continue;
     const id = observationId(gameId, key), observed = await c.db.auditLog.findUnique({ where: { id } });
     if (!observed) {
       await c.db.$transaction(async tx => {

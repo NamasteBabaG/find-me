@@ -71,7 +71,9 @@ const EnvSchema = z.object({
    * version's own quality (MEDIUM for v12). low-v1 is qualified only on QA with
    * v19 and dual-high-v3, and a draft is refused rather than painted otherwise. */
   LOCAL_PATCH_PAINTER: z.enum(["by-version", "low-v1", "sunburst-v1"]).prefault("by-version"),
+  LOCAL_PATCH_PARALLEL_HIDES: z.enum(["off", "on"]).prefault("off"),
   LOCAL_PATCH_PARALLEL_PAINTS: z.coerce.number().int().min(1).max(27).prefault(1),
+  LOCAL_PATCH_PARALLEL_PILOT_GAME_ID: z.string().regex(/^game_[a-z0-9]{20}$/).optional(),
   /** How NEW local-patch drafts have their Opus quality questions delivered, pinned
    * per game: synchronously, or by Anthropic's Message Batches at half price with a
    * six-hour deadline. Qualified only on QA with dual-high-v3; never retroactive. */
@@ -229,6 +231,14 @@ export function env(): Env {
   // cannot tell a staging box from the real thing.
   const appEnv = parsed.data.APP_ENV ?? (parsed.data.NODE_ENV === "production" ? "production" : "development");
   const settings = parsed.data;
+  if (settings.LOCAL_PATCH_PARALLEL_HIDES === "on") {
+    const url = URL.canParse(settings.DATABASE_URL) ? new URL(settings.DATABASE_URL) : null;
+    if (appEnv !== "qa" || !settings.LOCAL_PATCH_PARALLEL_PILOT_GAME_ID || settings.GENERATION_DAILY_CENTS !== 400
+      || settings.PAYMENT_PROVIDER !== "mock" || settings.QA_WIZARD_MOCK === "on"
+      || !url || !["postgres:", "postgresql:"].includes(url.protocol) || url.searchParams.getAll("schema").join(",") !== "qa_parallel_pilot") {
+      throw new Error("Parallel hides require isolated QA, one enrolled game, mock payment and a 400-cent daily ceiling");
+    }
+  }
   // A real shop collects with a real provider: never the mock, and never a provider's sandbox.
   const realProvider = settings.PAYMENT_PROVIDER !== "mock"
     && !(settings.PAYMENT_PROVIDER === "payplus" && settings.PAYPLUS_ENVIRONMENT !== "live");

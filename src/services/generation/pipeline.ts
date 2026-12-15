@@ -36,6 +36,7 @@ import { boardWizardBudget } from "./board-wizard-budget";
 import { CasWorldBudgetRepository } from "../../infra/db/world-budget-repository";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { LOCAL_PATCH_STYLE, LOCAL_PATCH_QUALITY_FAILED, localPatchPainterForGame, runLocalPatchWorldSlice } from "./local-patch-world";
+import { parallelHidesEnabledForGame, parallelHideAdmissionsEnabled } from "./parallel-hide-release";
 import { LOCAL_PATCH_CEILING_CLOSED } from "../../domain/generation/kingdom-ceiling";
 import { finishLocalPatchIdentity, preflightLocalPatchIdentity, requireLocalPatchIdentityTime, LocalPatchIdentityDeferred, type LocalPatchIdentityPreflightProof } from "./local-patch-identity";
 import { worldForBoard } from "../world-catalog.service";
@@ -100,6 +101,13 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
   }
   const game = await c.db.game.findUnique({ where: { id: gameId }, include: { childProfile: true, scenes: { include: { targets: true }, orderBy: { orderIndex: "asc" } } } });
   if (!game || !game.childProfile) return;
+  const pilotId = env().LOCAL_PATCH_PARALLEL_PILOT_GAME_ID;
+  if (pilotId && parallelHideAdmissionsEnabled()) {
+    // This QA database is isolated. The paid identity adapter also needs a
+    // provider-backed bound before there can be a from-birth pilot.
+    if (gameId !== pilotId || game.status !== "TARGETS_GENERATING"
+      || !await parallelHidesEnabledForGame(c.db, gameId, game.scenes[0]?.sceneVersion)) return;
+  }
   const mockWizard = game.styleVersion === QA_WIZARD_MOCK_STYLE;
   if (mockWizard !== (env().QA_WIZARD_MOCK === "on") || (mockWizard && c.avatars.id !== "mock")) return;
   const localPatch = game.styleVersion === LOCAL_PATCH_STYLE;

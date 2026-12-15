@@ -58,12 +58,12 @@ describe("budgeted fixed LOW image transport (no live API)", () => {
     [429, "insufficient_quota", "insufficient_quota", "42", 42_000, null],
     [429, "invalid_api_key", "rate_limit_error", "42", 42_000, null],
     [503, "server_error", "server_error", "42", undefined, null],
-  ] as const)("captures only usable Retry-After timing for an image response (%s %s %s %s)", async (status, code, type, header, recorded, delay) => {
+  ] as const)("captures only usable Retry-After timing for a pilot image response (%s %s %s %s)", async (status, code, type, header, recorded, delay) => {
     const now = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 16, 12));
     try {
       const f = await fixture(async () => new Response(JSON.stringify({ error: { code, type } }), {
         status, headers: header ? { "Retry-After": header } : undefined,
-      }));
+      }), { ...policy, captureRetryAfter: true });
       await expect(f.provider.generate(f.input)).rejects.toMatchObject({ code: "cost_unknown", diagnostic: { billing: "unknown" } });
       const receipt = f.diagnostics[0]!;
       expect(receipt.retryAfterMs).toBe(recorded);
@@ -74,6 +74,14 @@ describe("budgeted fixed LOW image transport (no live API)", () => {
       expect(await f.provider.generate(f.input)).toMatchObject({ kind: "already-recorded" });
       expect(f.fetchOnce).toHaveBeenCalledTimes(1);
     } finally { now.mockRestore(); }
+  });
+
+  it("keeps the R5 failure receipt byte shape when the pilot transport is absent", async () => {
+    const f = await fixture(async () => new Response(JSON.stringify({ error: { code: "rate_limit_exceeded", type: "rate_limit_error" } }), {
+      status: 429, headers: { "Retry-After": "42" },
+    }));
+    await expect(f.provider.generate(f.input)).rejects.toMatchObject({ code: "cost_unknown" });
+    expect(f.diagnostics[0]).not.toHaveProperty("retryAfterMs");
   });
   it.each([
     [401, "invalid_api_key", "authentication_error"],

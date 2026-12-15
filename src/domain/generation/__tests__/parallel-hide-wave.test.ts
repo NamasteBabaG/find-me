@@ -1,7 +1,35 @@
 import { expect, it } from "vitest";
-import { parallelHideWave, runParallelHideWave } from "../parallel-hide-wave";
+import { nextParallelDiversityDecision, parallelHideWave, runParallelHideWave } from "../parallel-hide-wave";
+import { subjectCollectionRefusal, type SubjectAppearance } from "../subject-policy";
 
 const board = (sceneId: string) => Array.from({ length: 3 }, (_, index) => ({ sceneId, hideId: `${sceneId}-${index}` }));
+
+it("waits for all three answers and chooses the same diversity repair in either completion order", () => {
+  const ordered = ["a", "b", "c"];
+  const same: SubjectAppearance = { head: "frontal", expression: "neutral", engagement: "acting", portraitCopy: false };
+  const other: SubjectAppearance = { ...same, portraitCopy: true };
+  const play = (delivery: string[]) => {
+    const accepted = Array.from({ length: 8 }, (_, index) => ({ hideId: `existing-${index}`, appearance: same }));
+    const arrived = new Map<string, SubjectAppearance>();
+    const decided = new Set<string>();
+    const repair: string[] = [];
+    for (const hideId of delivery) {
+      arrived.set(hideId, hideId === "c" ? other : same);
+      for (;;) {
+        const next = nextParallelDiversityDecision(ordered, id => decided.has(id) ? "decided" : arrived.has(id) ? "answered" : "waiting");
+        if (!next) break;
+        expect(arrived.size).toBe(3);
+        const candidate = { hideId: next, appearance: arrived.get(next)! };
+        if (subjectCollectionRefusal(candidate, accepted, 27)) repair.push(next);
+        else accepted.push(candidate);
+        decided.add(next);
+      }
+    }
+    return { repair, decided: [...decided] };
+  };
+  expect(play(ordered)).toEqual({ repair: ["b"], decided: ordered });
+  expect(play([...ordered].reverse())).toEqual(play(ordered));
+});
 
 it("fills the configured capacity from complete boards before using another board", () => {
   const a = board("a"), b = board("b"), c = board("c");

@@ -12,7 +12,7 @@ import type { Prisma } from "@prisma/client";
 import { interruptedLocalPatchImageRequest } from "../../domain/scene/local-patch-image-request";
 import { KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT, KINGDOM_IMAGE_INTERRUPTION_POLICY, kingdomImageInterruptionBackoffMs } from "../../domain/generation/kingdom-image-interruption";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
-import { hasParallelHides } from "./parallel-hide-release";
+import { parallelHidesEnabledForGame } from "./parallel-hide-release";
 
 export const IMAGE_INTERRUPTION_POLICY = "local-patch-image-interruption/v1" as const;
 const hash = (value: unknown) => sha256Bytes(Buffer.from(JSON.stringify(value)));
@@ -68,7 +68,7 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
   const worldId = boardWizardWorldId(gameId), budget = boardWizardBudgetOf(c), audit = await budget.audit(worldId);
   if (audit.overCapMicroUsd || audit.conflictRequestKeys.length || audit.overrunRequestKeys.length) return 0;
   const store = new LocalPatchRetainedPurchaseStore(c, gameId, budget);
-  const parallel = game.scenes[0]!.sceneVersion === 13 && await hasParallelHides(c.db, gameId);
+  const parallel = await parallelHidesEnabledForGame(c.db, gameId, game.scenes[0]!.sceneVersion);
   const kingdom = await kingdomV6RecoveryOf(c.db, gameId);
   const policyId = kingdom ? KINGDOM_IMAGE_INTERRUPTION_POLICY : IMAGE_INTERRUPTION_POLICY;
   // A v6 world records only Kingdom-policy image recoveries, so every one it holds counts toward the backoff.
@@ -83,6 +83,7 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
     const row = await c.db.targetVariantAsset.findFirst({ where: { variant: "A", targetInstance: { gameSceneId: scene.id, targetId: hide.targetId } } });
     if (!row || row.attempts !== authored.attempt || row.assetId || row.provider !== "local-patch") continue;
     const priorReceipt = JSON.parse(row.judgeJson ?? "{}");
+    if (priorReceipt.parallelPaint?.requestKey === requestKey) continue;
     const unfinishedTransition = row.status === "FAILED" && row.lastError?.startsWith("image-interruption:")
       && priorReceipt.imageInterruption?.requestKey === requestKey && !priorReceipt.renderFault;
     if (row.status !== "PENDING" && !unfinishedTransition) continue;

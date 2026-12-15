@@ -27,7 +27,7 @@ export interface WorldChargeEvidence {
   model: string;
   amountMicroUsd: number;
   /** An upper estimate is retained as an estimate, not presented as an invoice. */
-  costBasis: "provider-billed" | "conservative-upper-estimate";
+  costBasis: "provider-billed" | "conservative-upper-estimate" | "verified-not-dispatched";
 }
 
 export interface WorldReservationInput {
@@ -264,7 +264,9 @@ function json(value: BudgetJson, seen = new Set<object>()): string {
 function evidence(value: WorldChargeEvidence) {
   nonempty(value.providerNamespace, "providerNamespace"); nonempty(value.providerRequestId, "providerRequestId");
   nonempty(value.usageId, "usageId"); nonempty(value.model, "model"); money(value.amountMicroUsd, "amountMicroUsd");
-  if (value.costBasis !== "provider-billed" && value.costBasis !== "conservative-upper-estimate") fail("invalid_input", "An explicit cost basis is required");
+  if (value.costBasis === "verified-not-dispatched") {
+    if (value.amountMicroUsd !== 0 || value.providerNamespace !== "internal:parallel-paint") fail("invalid_input", "Invalid pre-dispatch cancellation");
+  } else if (value.costBasis !== "provider-billed" && value.costBasis !== "conservative-upper-estimate") fail("invalid_input", "An explicit cost basis is required");
   if (value.rawUsage === null || typeof value.rawUsage !== "object" || Array.isArray(value.rawUsage) || Object.keys(value.rawUsage).length === 0) fail("invalid_input", "Nonempty raw usage evidence is required to settle; otherwise mark unknown");
   json(value.rawUsage);
 }

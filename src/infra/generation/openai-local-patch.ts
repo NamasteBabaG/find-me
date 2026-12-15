@@ -191,6 +191,8 @@ class CapturedCharge implements FixedSourceLedger {
  */
 export type LocalPatchPurchase = {
   readonly failureReceipt?: FixedSourceFailureReceipt;
+  readonly submission?: LocalPatchSubmission;
+  readonly chargeBoundViolation?: boolean;
   /** The picture, when there is a usable one. */
   readonly png: Buffer | null;
   /** Why there is no usable picture. Null when `png` is the picture. */
@@ -205,6 +207,13 @@ export type LocalPatchPurchase = {
   readonly unknownReason: string | null;
 };
 
+export type LocalPatchSubmission = {
+  readonly worldId: string;
+  readonly requestKey: string;
+  readonly operationFingerprint: string;
+  readonly wireFingerprint: string;
+};
+
 /**
  * One patch, one HTTP request, ever.
  *
@@ -213,10 +222,7 @@ export type LocalPatchPurchase = {
  * a throw into an unknown charge with the reservation retained, which is the
  * correct reading of "we dispatched and cannot say what came back".
  */
-export async function buyLocalPatch(apiKey: string, input: LocalPatchRenderInput, options: {
-  readonly policy?: FixedSourcePolicy;
-  readonly fetchOnce?: typeof fetch;
-} = {}): Promise<LocalPatchPurchase> {
+export async function prepareLocalPatchEdit(input: LocalPatchRenderInput, chosen: FixedSourcePolicy) {
   if (input.wholeSourceContext) {
     const owned = structuredClone(input.wholeSourceContext);
     assertWholeSourceContextPlan(owned.plan, owned.contract, owned.child);
@@ -224,7 +230,6 @@ export async function buyLocalPatch(apiKey: string, input: LocalPatchRenderInput
       maskPng: Buffer.from(input.maskPng), ...(input.subjectPhotoPng ? { subjectPhotoPng: Buffer.from(input.subjectPhotoPng) } : {}),
       ...(input.placementGuidePng ? { placementGuidePng: Buffer.from(input.placementGuidePng) } : {}) };
   }
-  const chosen = options.policy ?? LOCAL_PATCH_IMAGE_POLICY;
   if (input.wholeSourceContext) {
     const expected = wholeSourceContextImagePolicy(input.subjectQuality === "low" ? LOCAL_PATCH_LOW_IMAGE_POLICY : LOCAL_PATCH_IMAGE_POLICY);
     if (localPatchRenderPolicySha256(chosen) !== localPatchRenderPolicySha256(expected) || chosen.reserveMicroUsd !== expected.reserveMicroUsd
@@ -286,6 +291,14 @@ export async function buyLocalPatch(apiKey: string, input: LocalPatchRenderInput
       : input.boardPeoplePng ? { referencePngs: [input.boardPeoplePng, ...(canonical ? [canonical] : [])] } : {}),
   };
   const prepared = await prepareFixedSource(request, policy);
+  return { request, prepared, policy };
+}
+
+export async function buyLocalPatch(apiKey: string, input: LocalPatchRenderInput, options: {
+  readonly policy?: FixedSourcePolicy;
+  readonly fetchOnce?: typeof fetch;
+} = {}): Promise<LocalPatchPurchase> {
+  const { request, prepared, policy } = await prepareLocalPatchEdit(input, options.policy ?? LOCAL_PATCH_IMAGE_POLICY);
   const charge = new CapturedCharge();
   const provider = new BudgetedOpenAiFixedSourceProvider(apiKey, charge, policy, options.fetchOnce);
 
