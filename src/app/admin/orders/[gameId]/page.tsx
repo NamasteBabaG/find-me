@@ -25,6 +25,7 @@ import { LeanCapacityRecoveryForm } from "./LeanCapacityRecoveryForm";
 import { IdentitySourceRevisionForm } from "./IdentitySourceRevisionForm";
 import { LeanReviewRecoveryForm } from "./LeanReviewRecoveryForm";
 import { UnknownReviewRecoveryForm } from "./UnknownReviewRecoveryForm";
+import { OneHideOwnerRecoveryForm } from "./OneHideOwnerRecoveryForm";
 import { LocalPatchPaidRepairForm } from "./LocalPatchPaidRepairForm";
 import { LocalPatchExtraAttemptForm } from "./LocalPatchExtraAttemptForm";
 import { LocalPatchPartialReleaseForm } from "./LocalPatchPartialReleaseForm";
@@ -50,9 +51,9 @@ function judgeLabel(judge: { verdict: string; reason: string; claimedVerdict?: s
   return "? השופט לא הכריע";
 }
 
-export default async function AdminOrderPage({ params, searchParams }: { params: Promise<{ gameId: string }>; searchParams: Promise<{ v?: string; qaCompletion?: string; sourceContext?: string; repair?: string; paidRepair?: string; partialRelease?: string; delivery?: string; refund?: string; chargeCheck?: string; checkoutRecovery?: string; leanRecovery?: string; unknownReviewRecovery?: string; referenceRepair?: string; capacityRecovery?: string; detectivesBudget?: string; detectivesExtension?: string }> }) {
-  await requireAdmin();
-  const [{ gameId }, { v, qaCompletion, sourceContext, repair, paidRepair, partialRelease, delivery, refund, chargeCheck, checkoutRecovery, leanRecovery, unknownReviewRecovery, referenceRepair, capacityRecovery, detectivesBudget, detectivesExtension }, { t }] = await Promise.all([params, searchParams, getI18n()]);
+export default async function AdminOrderPage({ params, searchParams }: { params: Promise<{ gameId: string }>; searchParams: Promise<{ v?: string; qaCompletion?: string; sourceContext?: string; repair?: string; paidRepair?: string; partialRelease?: string; delivery?: string; refund?: string; chargeCheck?: string; checkoutRecovery?: string; leanRecovery?: string; unknownReviewRecovery?: string; referenceRepair?: string; capacityRecovery?: string; detectivesBudget?: string; detectivesExtension?: string; oneHide?: string }> }) {
+  const actor = await requireAdmin();
+  const [{ gameId }, { v, qaCompletion, sourceContext, repair, paidRepair, partialRelease, delivery, refund, chargeCheck, checkoutRecovery, leanRecovery, unknownReviewRecovery, referenceRepair, capacityRecovery, detectivesBudget, detectivesExtension, oneHide }, { t }] = await Promise.all([params, searchParams, getI18n()]);
   const variant: "A" | "B" = v === "B" ? "B" : "A";
   const c = getContainer();
   const detail = await orderDetailForAdmin(c, gameId);
@@ -108,6 +109,11 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
         </div>
       </div>
       {game.lastError ? <Notice kind="danger">{game.lastError}</Notice> : null}
+      {oneHide === "queued" ? <Notice>{t.adminOneHideRecovery.queued}</Notice> : null}
+      {oneHide === "blocked" ? <Notice kind="danger">{t.adminOneHideRecovery.blocked}</Notice> : null}
+      {game.jobs.some(job => job.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED) ? (
+        <Suspense fallback={null}><OneHideOwnerRecoveryForm gameId={gameId} operatorId={actor.id} /></Suspense>
+      ) : null}
       {refund === "recorded" ? <Notice>{t.adminRefund.recorded}</Notice> : null}
       {refund === "review" ? <Notice kind="danger">{t.adminRefund.review}</Notice> : null}
       {chargeEvidence ? <Notice>{chargeEvidence}</Notice> : null}

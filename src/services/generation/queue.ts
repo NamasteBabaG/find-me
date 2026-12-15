@@ -13,6 +13,8 @@ import type { Container } from "../container";
 import { LEASE_MS as PIPELINE_LEASE_MS, RESUMABLE_STATUSES, runGenerationPipeline } from "./pipeline";
 import { FIXED_WORLD_STYLE_PREFIX, isFixedWorldStyle } from "./fixed-world-stage-record";
 import { BOARD_WIZARD_STYLE, boardWizardEnabled, runBoardConditionedWizardSlice } from "./board-conditioned-wizard";
+import { ONE_HIDE_STEP } from "./one-hide-owner-record";
+import { ONE_HIDE_FINAL_HOLD, tickOneHideOwnerRecovery } from "./one-hide-owner-worker";
 import { LOCAL_PATCH_LEASE_MS, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_QUALITY_FAILED, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_RECOVERY_BUDGET_WAIT, LOCAL_PATCH_RECOVERY_BACKOFF_MS, LEAN_RECOVERY_BACKOFF_MS, LOCAL_PATCH_EVIDENCE_RETRY_WAIT, LOCAL_PATCH_STYLE, localPatchPainterForGame, runLocalPatchWorldSlice } from "./local-patch-world";
 import { generationWorkMode, REVIEW_EXISTING_WORK_MODE, type GenerationWorkMode } from '../../domain/generation/work-mode';
 import { LOCAL_PATCH_EVIDENCE_RETRY_BACKOFF_MS } from "./local-patch-review-recovery";
@@ -177,6 +179,8 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
       return { gameId, status: null, pending: false, attention: 'Only the owner can publish this reviewed QA game.' };
     if (!before || before.deletedAt || before.styleVersion !== LOCAL_PATCH_STYLE || before.status !== 'TARGETS_GENERATING')
       return { gameId, status: before ? statusOf(before) : null, pending: false };
+    const job = await c.db.generationJob.findUnique({ where: { id: `job_${gameId}` }, select: { currentStep: true } });
+    if (job?.currentStep === ONE_HIDE_STEP) return { gameId, status: statusOf(before), pending: true };
     const painter = await localPatchPainterForGame(c, gameId, before.scenes[0]?.sceneVersion);
     if (!painter) return { gameId, status: statusOf(before), pending: false };
     const paused = await pauseLocalPatchForSpendGuard(c, gameId, LOCAL_PATCH_LEASE_MS,
@@ -213,6 +217,13 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
   if (!before) return { gameId: id, status: null, pending: false };
   if (before.styleVersion === LOCAL_PATCH_STYLE) {
     const terminal = await c.db.generationJob.findUnique({ where: { id: `job_${id}` }, select: { currentStep: true, lastError: true } });
+    if (terminal?.currentStep === ONE_HIDE_STEP) {
+      const result = await tickOneHideOwnerRecovery(c, id, now + hardMs, () => localPatchPainterForGame(c, id, before.scenes[0]?.sceneVersion));
+      const after = await c.db.game.findUnique({ where: { id }, select: { status: true } });
+      return { gameId: id, status: after ? statusOf(after) : null, ...result };
+    }
+    if (terminal?.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && terminal.lastError === ONE_HIDE_FINAL_HOLD)
+      return { gameId: id, status: statusOf(before), pending: false, attention: terminal.lastError };
     // A world closed at its hard ceiling (kingdom-generation/v6 refunding, v7 held for a person) is never resumed by a
     // tick: its GENERATION_FAILED is final, not a failure to retry. Cron already skips it; this covers a named tick
     // (the parent's waiting page, an admin link). Only a person's explicit action may continue it.

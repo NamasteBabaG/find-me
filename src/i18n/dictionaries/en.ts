@@ -5,6 +5,23 @@
 import { worldPurchaseEn, worldSelectorEn, friendsEn } from "./world-features";
 
 export const en = {
+  adminOneHideRecovery: {
+    "title": "Finish the one remaining hide",
+    "scope": "26 hides already passed. The remaining hide is",
+    "choose": "Use a saved drawing for $0",
+    "candidate": "Saved drawing {number}",
+    "preview": "Open drawing",
+    "reason": "Reason for approval based on the picture",
+    "confirmSaved": "I checked the child, hands, surrounding figures and joins in this drawing.",
+    "approve": "Approve this drawing for $0",
+    "repair": "Approve one targeted repair",
+    "paidScope": "Includes one new drawing and one judgment. If it fails, the game returns to the same hold.",
+    "cap": "Additional limit in US dollars",
+    "confirmRepair": "I authorize this repair and judgment up to the entered limit, within the original game budget.",
+    "authorize": "Authorize one repair",
+    "queued": "The selected action is queued for this game.",
+    "blocked": "The action was refused. Check the current hold, saved drawings and remaining budget."
+  },
   analyticsPrivacy: {
     title: "Visit measurement",
     notice: "For visits from Israel, Google Analytics measures views of the home page and public information pages. It uses visit cookies, a random visit identifier, the page address without query parameters and technical information about the browser and device. The game, orders, checkout and sign-in are outside this measurement. Form contents and account details stay out of the reports. When measurement is available, the button below turns it off for this browser.",

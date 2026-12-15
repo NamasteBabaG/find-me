@@ -93,6 +93,7 @@ const EnvSchema = z.object({
   DEFAULT_COUNTRY: z.string().optional(),
 
   ADMIN_EMAILS: z.string().prefault(""),
+  GENERATION_RECOVERY_OWNER_EMAIL: z.string().trim().prefault(""),
   /** team-notices/v1: the inbox for every game alert and order notice (comma-separated). Unset: the admins. Grants nothing. */
   ALERT_EMAILS: z.string().prefault(""),
   /** team-notices/v1: also told about orders and money (payments, refunds, cost thresholds). Grants nothing. */
