@@ -1,3 +1,4 @@
+import { jobRecoveryEvidence } from "./job-recovery-evidence";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
@@ -171,7 +172,7 @@ export async function planQaFiveCompletion(c: Container, gameId: string) {
   const rows = await c.db.targetVariantAsset.findMany({ where: { variant: "A", targetInstance: { gameScene: { gameId } } }, orderBy: { id: "asc" } });
   demand(rows.length === 27, "All27 original appearances required");
   const plan = qaFiveCompletionPlanSchema.parse({ version: QA_FIVE_COMPLETION_VERSION, state,
-    baseCapMicroUsd: QA_FIVE_COMPLETION_BASE_CAP, capMicroUsd: QA_FIVE_COMPLETION_CAP, jobId: job.id, jobSha256: hash(job),
+    baseCapMicroUsd: QA_FIVE_COMPLETION_BASE_CAP, capMicroUsd: QA_FIVE_COMPLETION_CAP, jobId: job.id, jobSha256: hash(jobRecoveryEvidence(job)),
     ledgerRevision: stored!.revision, ledgerSha256: hash(stored!.snapshot), rowsSha256: hash(rows),
     committedMicroUsd: audit.committedMicroUsd, reservedMicroUsd: audit.reservedMicroUsd, nextOperation,
     originalRequests: stored!.snapshot.requests.map(r => ({ requestKey: r.requestKey, sha256: hash(r) })),

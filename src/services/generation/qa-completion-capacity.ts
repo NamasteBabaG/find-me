@@ -1,3 +1,4 @@
+import { jobRecoveryEvidence } from "./job-recovery-evidence";
 import { Prisma } from "@prisma/client";
 import { DbStorage } from "../../infra/storage/db";
 import type { Container } from "../container";
@@ -205,7 +206,7 @@ export async function planQaCompletionCapacity(c: Container, gameId: string) {
   const binding=qaCompletionPlanSchema.parse({version:previous ? QA_KINGDOM_TAIL_CAPACITY : kingdomAgeEight ? QA_KINGDOM_COMPLETION_CAPACITY : QA_COMPLETION_CAPACITY,
     state,baseCapMicroUsd:previous ? QA_KINGDOM_COMPLETION_CAP : 4_000_000,
     capMicroUsd:previous ? QA_KINGDOM_TAIL_CAP : kingdomAgeEight ? QA_KINGDOM_COMPLETION_CAP : QA_COMPLETION_CAP,
-    jobId:job.id,jobSha256:hash(job),ledgerRevision:stored.revision,ledgerSha256:hash(stored.snapshot),rowsSha256:hash(rows),
+    jobId:job.id,jobSha256:hash(jobRecoveryEvidence(job)),ledgerRevision:stored.revision,ledgerSha256:hash(stored.snapshot),rowsSha256:hash(rows),
     committedMicroUsd:audit.committedMicroUsd,reservedMicroUsd:audit.reservedMicroUsd,
     unknowns:stored.snapshot.requests.filter(r=>r.state==="unknown").map(r=>({requestKey:r.requestKey,operationFingerprint:r.operationFingerprint,reserveMicroUsd:r.reserveMicroUsd})).sort((a,b)=>a.requestKey.localeCompare(b.requestKey)),
     ...tail});
@@ -275,7 +276,7 @@ export async function planQaCompletionRecovery(c: Container, gameId: string) {
   const wakeId = "aud_qa_medium_continue_" + hash({ authorizationSha256: receipt.authorizationSha256, rowsSha256, ledgerSha256 });
   if (await c.db.auditLog.findUnique({ where: { id: wakeId } })) return null;
   const body = { version: QA_COMPLETION_RECOVERY, gameId, authorizationSha256: receipt.authorizationSha256,
-    rowsSha256, ledgerSha256, ledgerRevision: ledger.revision, jobSha256: hash(job),
+    rowsSha256, ledgerSha256, ledgerRevision: ledger.revision, jobSha256: hash(jobRecoveryEvidence(job)),
     readyRows: ready.map(row => row.id), diagnosisRows: diagnose.map(row => row.id) };
   return { ...body, wakeId, planSha256: hash(body), job, worldId: receipt.state.worldId };
 }

@@ -25,7 +25,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   start = Date.now(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(start);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
-  await db.auditLog.deleteMany(); await db.fileBlob.deleteMany(); await db.game.deleteMany();
+  await db.auditLog.deleteMany(); await db.fileBlob.deleteMany(); await db.order.deleteMany(); await db.game.deleteMany();
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 afterAll(async () => {
@@ -63,6 +63,18 @@ function container(options: { receiptFailure?: boolean } = {}) {
 async function notices() { return db.auditLog.findMany({ where: { id: { startsWith: "aud_aan_" } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }); }
 
 describe("durable admin notifications with real SQLite", () => {
+  it("keeps a paid no-progress alert relevant after a fresh job heartbeat", async () => {
+    const f = container();
+    await game(input.gameId, "TARGETS_GENERATING");
+    const paidAt = new Date(start - 40 * 60_000);
+    await db.order.create({ data: { id: "paid-alert-order", gameId: input.gameId, userId: "parent_test",
+      provider: "mock", paymentStatus: "PAID", paidAt, packageTier: "ONE_WORLD", amountAgorot: 100 } });
+    await db.generationJob.create({ data: { id: "job_" + input.gameId, gameId: input.gameId,
+      currentStep: "local-patch", updatedAt: new Date(start), noProgressSince: paidAt, noProgressClaims: 4 } });
+    await sendAdminAlert(f.c, { gameId: input.gameId, kind: "generation-stalled" });
+    expect(f.send).toHaveBeenCalledOnce();
+  });
+
   it("commits one immutable payload and one unique claim across concurrent direct and cron callers", async () => {
     await game(); const f = container();
     let entered!: () => void, release!: () => void;

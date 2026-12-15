@@ -46,6 +46,17 @@ describe("review P0-3: a local-patch world is judged by its real progress", () =
     expect(await alertStalledGeneration(c)).toEqual({ attempted: 1 });
     expect(send.mock.calls.map(([, notice]) => notice.gameId)).toEqual(["looping-world"]);
   });
+  it("alerts once when a no-progress job parks even though its ledger and lease just moved", async () => {
+    await seed("parked-stall", { stale: false, step: "local-patch:recovery-exhausted" });
+    await db.game.update({ where: { id: "parked-stall" }, data: { styleVersion: "local-patch-world-v1" } });
+    await db.generationJob.update({ where: { id: "job_parked-stall" },
+      data: { status: "FAILED", noProgressSince: new Date(Date.now() - 21 * 60_000), noProgressClaims: 6 } });
+    await db.worldBudgetLedger.create({ data: { worldId: "parked-stall:board-wizard", snapshotJson: "{}" } });
+    expect(await alertStalledGeneration(c)).toEqual({ attempted: 1 });
+    expect(send.mock.calls[0]?.[1]).toMatchObject({ gameId: "parked-stall",
+      problems: [expect.stringContaining("repeated turns")] });
+    expect(await alertStalledGeneration(c)).toEqual({ attempted: 0 });
+  });
 });
 
 describe("bounded discovery of stalled paid games", () => {

@@ -121,10 +121,23 @@ describe("offline production bootstrap", () => {
     const models = [...original.matchAll(/^model\s+(\w+)\s*\{/gm)].map(row => row[1]);
     expect(Object.keys(result.metadata.tables).sort()).toEqual(models.sort());
     expect(result.tables).toBe(27);
-    expect(result.columns).toBe(245);
-    expect(result.indexes).toBe(65);
+    expect(result.columns).toBe(249);
+    expect(result.indexes).toBe(66);
     expect(result.foreignKeys).toBe(27);
     expect(result.metadata.constraints["FeedbackResponse.FeedbackResponse_gameId_fkey"].deleteAction).toBe("c");
+    expect(result.metadata).toMatchObject({
+      columns: {
+        "GenerationJob.lastServedAt": { type: "timestamp(3) without time zone", nullable: true },
+        "GenerationJob.nextEligibleAt": { type: "timestamp(3) without time zone", nullable: true },
+        "GenerationJob.noProgressSince": { type: "timestamp(3) without time zone", nullable: true },
+        "GenerationJob.noProgressClaims": { type: "integer", nullable: false, default: "0" },
+      },
+      indexes: {
+        "GenerationJob.GenerationJob_status_nextEligibleAt_lastServedAt_idx": {
+          columns: ["status", "nextEligibleAt", "lastServedAt"], unique: false,
+        },
+      },
+    });
     expect(result.metadata.constraints["GuestParticipant.GuestParticipant_shareId_fkey"].deleteAction).toBe("c");
     expect(result.metadata.columns["FileBlob.data"].type).toBe("bytea");
     expect(result.metadata.indexes["Order.Order_checkoutKey_key"].unique).toBe(true);

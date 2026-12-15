@@ -431,12 +431,17 @@ model GenerationJob {
   attempts    Int      @default(0)
   lastError   String?
   stepsJson   String   @default("{}") // { [stepName]: { status, startedAt, finishedAt, error? } }
+  lastServedAt DateTime?
+  nextEligibleAt DateTime?
+  noProgressSince DateTime?
+  noProgressClaims Int   @default(0)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   game Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
 
   @@index([gameId])
+  @@index([status, nextEligibleAt, lastServedAt])
 }
 
 // ─── Play telemetry (aggregate, no PII) ──────────────────────
