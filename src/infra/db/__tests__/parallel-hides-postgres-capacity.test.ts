@@ -36,19 +36,19 @@ it.skipIf(!fixtureUrl)("measures three hides per world beside web readers on the
   async function sample() {
     const [stats] = await observer.$queryRaw<{ total: number; active: number }[]>`
       SELECT count(*)::int AS total, (count(*) FILTER (WHERE state = 'active'))::int AS active
-      FROM pg_stat_activity WHERE usename = 'synthetic_parallel_runtime'`;
+      FROM pg_catalog.pg_stat_activity WHERE usename = 'synthetic_parallel_runtime'`;
     return stats!;
   }
 
   try {
     const [role] = await observer.$queryRaw<{ limit: number; superuser: boolean }[]>`
-      SELECT rolconnlimit AS "limit", rolsuper AS superuser FROM pg_roles WHERE rolname = 'synthetic_parallel_runtime'`;
+      SELECT rolconnlimit AS "limit", rolsuper AS superuser FROM pg_catalog.pg_roles WHERE rolname = 'synthetic_parallel_runtime'`;
     expect(role).toEqual({ limit: 15, superuser: false });
-    await observer.$executeRaw`CREATE TABLE IF NOT EXISTS "FileBlob" (
+    await observer.$executeRaw`CREATE TABLE IF NOT EXISTS "public"."FileBlob" (
       key text PRIMARY KEY, data bytea NOT NULL, "contentType" text NOT NULL,
       "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`;
-    await observer.$executeRaw`GRANT SELECT, INSERT, UPDATE ON "FileBlob" TO synthetic_parallel_runtime`;
+    await observer.$executeRaw`GRANT SELECT, INSERT, UPDATE ON "public"."FileBlob" TO synthetic_parallel_runtime`;
     const storage = new DbStorage(observer);
     await storage.put(source, Buffer.alloc(1_080_000), "application/octet-stream");
     await storage.put(image, Buffer.alloc(256_000), "image/png");
@@ -78,7 +78,7 @@ it.skipIf(!fixtureUrl)("measures three hides per world beside web readers on the
           return input.length;
         });
         const webRequests = web.flatMap(runtime => Array.from({ length: 10 }, async () => {
-          await runtime.$queryRaw`SELECT length(key) FROM "FileBlob", pg_sleep(0.005) WHERE key = ${image}`;
+          await runtime.$queryRaw`SELECT length(key) FROM "public"."FileBlob", pg_catalog.pg_sleep(0.005) WHERE key = ${image}`;
           return (await new DbStorage(runtime).get(image)).length;
         }));
         const results = await Promise.allSettled([...hideRequests, ...webRequests]);
