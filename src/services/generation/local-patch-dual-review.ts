@@ -688,6 +688,7 @@ async function dualReview(c: Container, prepared: Prepared, deps: LocalPatchBoar
   }
   if (subjectContext && singleAuthority)
     return singleLowReview(c, prepared, deps, version, subjectContext, deadlineAt, undefined, options.replayOnly);
+  if (deps.beforeSingleQuestion) throw Error("ONE_HIDE: one-judgment-policy-required");
   if (options.replayOnly) return replayRefused("A replay-only reading applies only to one single-review answer");
   const makeKey = (question: PreparedVisualReview) => `self-repair:board:${prepared.board.board}:${question.fingerprint}`;
   // local-patch-lean/v1: Sol HIGH answers both questions in the background, on Flex; a Flex question whose create
@@ -1288,6 +1289,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     ||retained.prior.quality.fingerprint!==question.fingerprint))return{kind:"waiting",outcome:{state:"pending",
       reason:"The retained question differs from the rebuilt immutable evidence",replayed:true,costCents:0}};
   if(!retained){
+    await deps.beforeSingleQuestion?.(requestKey, bound.microUsd);
     if (singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION) await ensureSingleMediumReviewPolicy(c, prepared.game.id, deps.fence);
     await inventorySelfRepairRequest(c, prepared.game.id, requestKey, deps.fence);
     const gate = await askContinuityInBackground(c, { gameId: prepared.game.id, worldId: prepared.worldId, requestKey, question,

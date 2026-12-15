@@ -37,7 +37,9 @@ export type BoardWizardBudgetExtension = BoardWizardBudgetGrant | BoardWizardBud
 export type BoardWizardBudgetExtensionResolver = (worldId: string) => Promise<BoardWizardBudgetExtension | null>;
 /** Narrower commercial cap, enforced INSIDE the same serializable transaction.
  * Actual settlements/imports are never discarded, including provider overruns. */
-export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1, options: WorldBudgetOptions = {}, resolveExtension?: BoardWizardBudgetExtensionResolver) {
+export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1, options: WorldBudgetOptions = {},
+  resolveExtension?: BoardWizardBudgetExtensionResolver, additionalReservationCap?:
+    (worldId: string, request: { scope: string; requestKey: string }) => Promise<number | null>) {
   if (attempt !== 1 && attempt !== 2) throw new Error("Only two board attempts are authorized");
   const authorityFor = async (worldId: string) => {
     const extension = await resolveExtension?.(worldId);
@@ -77,7 +79,8 @@ export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1
     createRequest: async request => {
       // Only a new reservation asks for capacity. A linked alias's charge is the canonical row's, counted once;
       // an unknown charge recorded as spent (`recordUnknown`) grants no dispatch and must be counted whatever the room.
-      if (request.origin === "reserved" && request.state === "pending" && auditWorldBudget(tx.snapshot).committedMicroUsd + request.reserveMicroUsd > await reservationCapFor(worldId, request)) {
+      if (request.origin === "reserved" && request.state === "pending" && auditWorldBudget(tx.snapshot).committedMicroUsd + request.reserveMicroUsd > Math.min(await reservationCapFor(worldId, request),
+        await additionalReservationCap?.(worldId, request) ?? Infinity)) {
         throw new WorldBudgetError("cap_exceeded", "Reservation exceeds the inclusive authorized QA world ceiling",
           { worldId, requestKey: request.requestKey, scope: request.scope, operationFingerprint: request.operationFingerprint,
             reserveMicroUsd: request.reserveMicroUsd });

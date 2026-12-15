@@ -6,6 +6,7 @@ import { retainedWindowAuthorityFor } from '../../../content/detectives/retained
 import { SOURCE_CROWN_COMPOSITION_VERSION, sourceCrownReturned } from "../../domain/scene/source-crown-return";
 import { identityApprovedForDisplay, identityGateReceiptOf, validateIdentityGateBill } from "./board-wizard-identity-gate";
 import { wholeSourceContextPublicationAuthorized } from "./whole-source-context-pin";
+import { ownerFourthAttemptAuthorized } from "./one-hide-owner-record";
 import { sourceBodyMarker } from '../../domain/scene/source-body-repair';
 import { nativeMaskTailPublicationAuthorized } from "./detectives-completion-budget";
 import { nativeMaskTailMarker } from "../../domain/generation/native-mask-tail";
@@ -111,6 +112,7 @@ export type LocalPatchBoardReviewOutcome = { state: "done" | "pending" | "held" 
   sourceNeighborReadingApplied?: true };
 export type LocalPatchBoardReviewDeps = {
   fence(tx: Prisma.TransactionClient): Promise<void>;
+  beforeSingleQuestion?(requestKey: string, reserveMicroUsd: number): Promise<void>;
   apiKey?: string;
   judge?(request: LocalPatchBoardJudgeRequest): Promise<LocalPatchBoardJudgeResult>;
   readBoardArt?(relativePath: string, expectedSha256: string): Promise<Buffer>;
@@ -230,9 +232,9 @@ export async function prepareLocalPatchBoardReview(c: Container, input: { gameId
   const nativeFourth = !extraPlan && entries.some(entry => entry.row.attempts > LOCAL_PATCH_MAX_ATTEMPTS);
   if (nativeFourth) for (const entry of entries.filter(e => e.row.attempts > LOCAL_PATCH_MAX_ATTEMPTS)) {
     const scope = { gameId: game.id, variantId: entry.row.id, hideId: entry.hide.id, attempts: entry.row.attempts, sceneVersion: scene.sceneVersion, judgeJson: entry.row.judgeJson };
-    demand(scene.sceneVersion === 12 ? await wholeSourceContextPublicationAuthorized(c.db,scope)
+    demand(await ownerFourthAttemptAuthorized(c.db, scope) || (scene.sceneVersion === 12 ? await wholeSourceContextPublicationAuthorized(c.db,scope)
       || await (await import('./source-head-recovery')).sourceHeadPublicationAuthorized(c.db,scope)
-      : scene.sceneVersion === 13 && (entry.row.attempts === 4 || !!sourceBodyMarker(entry.row)) && await nativeMaskTailPublicationAuthorized(c.db,scope),
+      : scene.sceneVersion === 13 && (entry.row.attempts === 4 || !!sourceBodyMarker(entry.row)) && await nativeMaskTailPublicationAuthorized(c.db,scope)),
       "A fourth-attempt review requires its exact immutable finite source authority");
   }
   if (extraPlan) await requireLocalPatchExtraReview(c, { gameId: game.id, sceneId: scene.id, authorizationId: extraPlan.authorizationId });

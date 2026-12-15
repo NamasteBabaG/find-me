@@ -21,6 +21,7 @@ import { localPatchBudgetReadyForPublication } from "./local-patch-interruption-
 import { LOCAL_PATCH_PROVIDER, LOCAL_PATCH_VARIANT } from "./local-patch-hide";
 import { JUDGE_CHECKS, localPatchVerdictSchema } from "./local-patch-judge";
 import { identityGateReceiptOf, identityReceiptReadyForPublication } from "./board-wizard-identity-gate";
+import { ownerSavedAppearanceAuthorized } from "./one-hide-owner-record";
 import { hasLocalPatchHumanApproval, localPatchGeometryDigest } from "./local-patch-human-approval";
 import { hasLocalPatchPublicationPolicy, localPatchPublicationGeometryHash } from "./local-patch-publication-policy";
 import { enqueueLocalPatchNotifications } from "../local-patch-notifications";
@@ -53,9 +54,12 @@ export async function composeLocalPatchGame(c: Container, gameId: string): Promi
   return assembleLocalPatchGame(c, gameId);
 }
 
+type OwnerSavedAppearance = { variantId: string; assetId: string; rectJson: string; hitRectJson: string; headAnchorJson: string };
+
 type SunburstTailPublication = { capMicroUsd: number; authorizationSha256: string; deadlineAt?: number; renewLease?: () => Promise<void> };
 
-async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail?: SunburstTailPublication): Promise<GameConfig> {
+async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail?: SunburstTailPublication,
+  ownerSaved?: OwnerSavedAppearance): Promise<GameConfig> {
   demand(!await identityRevisionPending(c.db, gameId), "reference revision must finish before assembly");
   const partialRelease = await readLocalPatchPartialRelease(c, gameId);
   const game = await c.db.game.findUniqueOrThrow({ where: { id: gameId },
@@ -91,7 +95,9 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
     const includedHides = board.hides.filter(hide => !partialRelease?.omittedHideIds.includes(hide.id));
     const verifySprite = async (hide: (typeof includedHides)[number]) => {
       const target = scene.targets.find(t => t.targetId === hide.targetId);
-      const row = target?.variants.find(v => v.variant === LOCAL_PATCH_VARIANT);
+      const existing = target?.variants.find(v => v.variant === LOCAL_PATCH_VARIANT);
+      const row = existing && ownerSaved?.variantId === existing.id && existing.status === "FAILED"
+        ? { ...existing, ...ownerSaved, status: "APPROVED" } : existing;
       demand(target && row && ["GENERATED", "APPROVED"].includes(row.status) && row.provider === LOCAL_PATCH_PROVIDER && row.assetId,
         `${hide.id} does not have an approved painted appearance`);
       const asset = await c.db.asset.findUnique({ where: { id: row.assetId } });
@@ -109,8 +115,10 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
           const humanSubset = partialRelease?.selected.some(item => item.hideId === hide.id && item.variantId === row.id
             && item.assetId === asset.id && item.imageSha256 === imageSha256 && item.attempts === row.attempts
             && item.geometrySha256 === localPatchPublicationGeometryHash(row));
-          demand(row.status === "GENERATED" && (humanSubset || await hasLocalPatchPublicationPolicy(c, { ...binding,
-            sceneVersion: scene.sceneVersion, geometrySha256: localPatchPublicationGeometryHash(row) })),
+          const geometrySha256 = localPatchPublicationGeometryHash(row);
+          const accepted = row.status === "APPROVED" ? scene.sceneVersion === 13 && await ownerSavedAppearanceAuthorized(c.db, { ...binding, geometrySha256 })
+            : row.status === "GENERATED" && (humanSubset || await hasLocalPatchPublicationPolicy(c, { ...binding, sceneVersion: scene.sceneVersion, geometrySha256 }));
+          demand(accepted,
           `${hide.id} has no publication policy for these pixels, identity and tap geometry`);
         } else demand(await hasLocalPatchHumanApproval(c, binding), `${hide.id} has no human approval for these pixels and tap geometry`);
       } else {
@@ -183,8 +191,10 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
 
 /** Publish only an entirely verified world, atomically with the worker fence. */
 export async function finishLocalPatchGame(c: Container, gameId: string, fence: (tx: Prisma.TransactionClient) => Promise<void>,
-  options: { transactionTimeoutMs?: 30_000 | 120_000; sunburstTail?: SunburstTailPublication } = {}): Promise<void> {
-  const config = await assembleLocalPatchGame(c, gameId, options.sunburstTail);
+  options: { transactionTimeoutMs?: 30_000 | 120_000; sunburstTail?: SunburstTailPublication; ownerSaved?: OwnerSavedAppearance } = {}): Promise<void> {
+  const config = await assembleLocalPatchGame(c, gameId, options.sunburstTail, options.ownerSaved);
+  if (options.ownerSaved) demand(config.scenes.length === 9 && config.scenes.every(scene => scene.targets.length === 3),
+    "owner approval requires all 27 appearances");
   if (options.sunburstTail) {
     demand(config.scenes.length === 9 && config.scenes.every(scene => scene.targets.length === 3), "Sunburst completion requires all 27 appearances");
     if (options.sunburstTail.deadlineAt !== undefined && options.sunburstTail.deadlineAt - Date.now() < 25_000)
