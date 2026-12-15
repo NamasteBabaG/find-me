@@ -36,13 +36,22 @@ export type CheckoutDraftAccess = { draftToken: string | null; userId: string | 
 class CheckoutDraftConflict extends Error {}
 function requireCheckoutDraft(ok: unknown): asserts ok { if (!ok) throw new CheckoutDraftConflict("Checkout draft ownership or photo changed"); }
 
-export async function startCheckout(c: Container, input: { gameId: string; email: string; currency: Currency; access: CheckoutDraftAccess; legalVersion?: string }): Promise<{ ok: true; checkoutUrl: string; userId: string } | FlowError> {
+/** The parent said the refused address is right; it counts only for that exact address (trimmed, any case). */
+function keptAsTyped(email: string, kept: string | undefined): boolean {
+  const typed = email.trim().toLowerCase();
+  return !!typed && kept?.trim().toLowerCase() === typed;
+}
+
+export async function startCheckout(c: Container, input: { gameId: string; email: string; currency: Currency; access: CheckoutDraftAccess; legalVersion?: string; keptEmail?: string }): Promise<{ ok: true; checkoutUrl: string; userId: string } | FlowError> {
   if (!purchasingEnabled()) return purchasingClosed();
   // Open to named buyers only: the email that pays and receives the game must be one of them, whoever is signed in.
   if (!purchaseAllowedFor(input.email)) return purchasingClosed();
   if (input.legalVersion !== undefined && input.legalVersion !== LEGAL_VERSION) return flowError("TERMS_REQUIRED", "יש לאשר את הנוסח העדכני לפני התשלום.");
   // A plainly mistyped provider ("gmail.comb") stops here, before any order: the game's mail could never arrive.
-  const suggestion = emailTypoSuggestion(input.email.trim());
+  // It is a guess, so it never has the last word: a real xmail.com address was taken for gmail.com and the parent
+  // could not pay (R1 stopped, 2026-12-15; yahoo.co.jp on 2026-12-14). Once the parent confirms the exact refused
+  // address, it goes through as typed. Any other address is checked as usual.
+  const suggestion = keptAsTyped(input.email, input.keptEmail) ? null : emailTypoSuggestion(input.email.trim());
   if (suggestion) return flowError("EMAIL_TYPO", "נראה שנפלה טעות בכתובת המייל.", { suggestion });
   // Server callers must resolve geography explicitly. Never infer money from
   // the child's game language, and fail before side effects on invalid input.

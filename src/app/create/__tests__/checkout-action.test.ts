@@ -41,6 +41,12 @@ describe("checkout server action rate gates", () => {
     expect(f.checkout).toHaveBeenCalledOnce();
     expect(f.limit).toHaveBeenNthCalledWith(1, "checkout:192.0.2.1", 10, 600000);
   });
+  it("passes the address the parent confirmed after a typo offer to checkout, unchanged", async () => {
+    const form = new FormData(); form.set("legalAccepted", "1"); form.set("legalVersion", LEGAL_VERSION);
+    form.set("email", "parent@xmail.com"); form.set("keptEmail", "parent@xmail.com");
+    await expect(checkoutAction(null, form)).rejects.toThrow("REDIRECT:/checkout/synthetic");
+    expect(f.checkout).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ email: "parent@xmail.com", keptEmail: "parent@xmail.com" }));
+  });
   it.each(["missing", "stale"])("rejects %s terms acceptance before any payment", async kind => {
     const form = new FormData();
     if (kind === "stale") { form.set("legalAccepted", "1"); form.set("legalVersion", "previous"); }

@@ -55,6 +55,34 @@ describe("checkout after a photo change", () => {
     expect(await db.order.count({ where: { gameId: f.id } })).toBe(0);
   });
 
+  /**
+   * The typo check is a guess, and a guess must never stand between a parent and payment: a real address at
+   * xmail.com was refused as "gmail.com" (R1 stopped, 2026-12-15), and yahoo.co.jp before it. The parent can say
+   * the address is right, and the form sends that exact address back with it.
+   */
+  it("lets a parent keep a real address the check took for a typo, and the order opens", async () => {
+    const f = await draft("PACKAGE_SELECTED", ["journey"]);
+    const typed = f.email.replace("@example.invalid", "@xmail.com");
+    expect(await startCheckout(f.c, { ...f.input, email: typed })).toMatchObject({ ok: false, code: "EMAIL_TYPO", params: { suggestion: typed.replace("@xmail.com", "@gmail.com") } });
+    expect(await startCheckout(f.c, { ...f.input, email: typed, keptEmail: ` ${typed.toUpperCase()} ` })).toMatchObject({ ok: true });
+    expect(await db.order.count({ where: { gameId: f.id } })).toBe(1);
+  });
+
+  it("keeps only the address the parent confirmed, never another", async () => {
+    const f = await draft("PACKAGE_SELECTED", ["journey"]);
+    const typed = f.email.replace("@example.invalid", "@xmail.com");
+    expect(await startCheckout(f.c, { ...f.input, email: typed, keptEmail: `other-${typed}` })).toMatchObject({ ok: false, code: "EMAIL_TYPO" });
+    expect(await startCheckout(f.c, { ...f.input, email: typed.replace("@xmail.com", "@gmail.comb"), keptEmail: typed })).toMatchObject({ ok: false, code: "EMAIL_TYPO" });
+    expect(await db.order.count({ where: { gameId: f.id } })).toBe(0);
+  });
+
+  it("still stops gmail.comb first, with the suggestion, when nothing was confirmed", async () => {
+    const f = await draft("PACKAGE_SELECTED", ["journey"]);
+    const typed = f.email.replace("@example.invalid", "@gmail.comb");
+    expect(await startCheckout(f.c, { ...f.input, email: typed, keptEmail: "" })).toMatchObject({ ok: false, code: "EMAIL_TYPO", params: { suggestion: typed.replace(".comb", ".com") } });
+    expect(await db.order.count({ where: { gameId: f.id } })).toBe(0);
+  });
+
   it("still sends a draft with no world chosen back to the previous steps", async () => {
     const f = await draft("PHOTO_APPROVED", []);
     expect(await startCheckout(f.c, f.input)).toMatchObject({ ok: false, code: "PREVIOUS_STEPS" });

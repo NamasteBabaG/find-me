@@ -407,6 +407,7 @@ export const en = {
       emailLabel: "Email for managing the game",
       emailHint: "We’ll send the game link here. For a gift, use the parent’s email.",
     useSuggestion: "Use {suggestion}",
+      keepTyped: "The address is right, continue",
       pay: "Pay · {price}",
       openingPayment: "Opening payment…",
       backScenes: "Change world",

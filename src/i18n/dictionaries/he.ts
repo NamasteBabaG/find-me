@@ -396,6 +396,7 @@ export const he: Dictionary = {
       emailLabel: "כתובת מייל לניהול המשחק",
       emailHint: "לכאן נשלח את הקישור למשחק. במתנה, מזינים את המייל של ההורה.",
     useSuggestion: "תיקון ל־{suggestion}",
+      keepTyped: "הכתובת נכונה, המשיכו",
       pay: "לתשלום · {price}",
       openingPayment: "פותחים את התשלום…",
       backScenes: "החלפת עולם",

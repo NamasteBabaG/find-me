@@ -26,10 +26,17 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
   const [email, setEmail] = useState(defaultEmail);
   const [accepted, setAccepted] = useState(false);
   const [, startTransition] = useTransition();
+  // The address each press sent, and one the parent confirmed as typed after the typo check doubted it.
+  const [submitted, setSubmitted] = useState<string | null>(null);
+  const [kept, setKept] = useState<string | null>(null);
+  const keptNow = kept !== null && kept.trim().toLowerCase() === email.trim().toLowerCase() ? kept : null;
+  const send = (data: FormData) => {
+    setSubmitted(String(data.get("email") ?? ""));
+    startTransition(() => action(data));
+  };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    startTransition(() => action(data));
+    send(new FormData(event.currentTarget));
   };
   // The browser's own bubbles speak the browser's language (pilot QA: English on a Hebrew page), so the form
   // asks the server, which answers in the page's language, beside the field it is about.
@@ -39,6 +46,17 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
   // A plainly mistyped provider ("gmail.comb") is stopped before payment with the address we think was meant.
   // Shown only while the field still holds the address that was refused; one tap puts the suggestion in.
   const suggestion = failed?.code === "EMAIL_TYPO" && typeof failed.params?.suggestion === "string" && failed.params.suggestion !== email ? failed.params.suggestion : null;
+  // The check is only a guess (a real xmail.com address was taken for gmail.com, 2026-12-15), so it never blocks:
+  // beside the offer, the parent can keep the refused address. That exact address then goes back with every press
+  // until the field changes, and the server skips the guess for it alone.
+  const keepable = suggestion !== null && !lockedEmail && submitted === email;
+  const keep = (form: HTMLFormElement | null) => {
+    if (!form) return;
+    const data = new FormData(form);
+    data.set("keptEmail", email);
+    setKept(email);
+    send(data);
+  };
   return (
     <form onSubmit={submit} noValidate className="fm-card summary__card summary__pay-card">
       {draftGameId ? <input type="hidden" name="draftGameId" value={draftGameId} /> : null}
@@ -53,10 +71,18 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
         <p id="email-hint" className="fm-hint">{ck.emailHint}</p>
         {emailError ? <p id="email-error" className="fm-error" role="alert">{emailError}</p> : null}
         {suggestion && !lockedEmail ? (
-          <Button type="button" variant="secondary" onClick={() => setEmail(suggestion)}>
-            <bdi dir="ltr">{tf(ck.useSuggestion, { suggestion })}</bdi>
-          </Button>
+          <div className="fm-row">
+            <Button type="button" variant="secondary" onClick={() => setEmail(suggestion)}>
+              <bdi dir="ltr">{tf(ck.useSuggestion, { suggestion })}</bdi>
+            </Button>
+            {keepable ? (
+              <Button type="button" variant="ghost" disabled={pending} onClick={(event) => keep(event.currentTarget.form)}>
+                {ck.keepTyped}
+              </Button>
+            ) : null}
+          </div>
         ) : null}
+        {keptNow ? <input type="hidden" name="keptEmail" value={keptNow} /> : null}
       </div>
       <input type="hidden" name="legalVersion" value={LEGAL_VERSION} />
       {/* The same tick as the photo consent: the product's sun box, not the browser's blue square. */}

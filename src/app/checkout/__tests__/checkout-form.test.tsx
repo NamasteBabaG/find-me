@@ -51,4 +51,36 @@ describe("checkout form keeps what the parent typed", () => {
     expect((view.getByLabelText(en.create.checkout.emailLabel) as HTMLInputElement).value).toBe("parent@gmail.com");
     expect(view.queryByRole("button", { name: "Use parent@gmail.com" })).toBeNull();
   });
+
+  it("lets the parent keep the address as typed, and sends that exact address back with every later press", async () => {
+    actions.checkoutAction.mockResolvedValueOnce({ ok: false, code: "EMAIL_TYPO", params: { suggestion: "parent@gmail.com" } }).mockResolvedValue({ ok: false, code: "TERMS_REQUIRED" });
+    const view = render(<I18nProvider locale="en" dict={en}><CheckoutForm defaultEmail="" priceLabel="$10" outcome={null} draftGameId="game_synthetic" /></I18nProvider>);
+    fireEvent.change(view.getByLabelText(en.create.checkout.emailLabel), { target: { value: "parent@xmail.com" } });
+    await act(async () => { fireEvent.submit(view.container.querySelector("form")!); });
+    await waitFor(() => expect(view.getByRole("button", { name: en.create.checkout.keepTyped })).toBeTruthy());
+    expect((actions.checkoutAction.mock.calls[0]![1] as FormData).get("keptEmail")).toBeNull();
+    await act(async () => { fireEvent.click(view.getByRole("button", { name: en.create.checkout.keepTyped })); });
+    await waitFor(() => expect(actions.checkoutAction).toHaveBeenCalledTimes(2));
+    const kept = actions.checkoutAction.mock.calls[1]![1] as FormData;
+    expect(kept.get("email")).toBe("parent@xmail.com");
+    expect(kept.get("keptEmail")).toBe("parent@xmail.com");
+    // The terms tick was missing; the next press still carries the confirmation.
+    await waitFor(() => expect(view.container.querySelector("#terms-error")).toBeTruthy());
+    await act(async () => { fireEvent.submit(view.container.querySelector("form")!); });
+    await waitFor(() => expect(actions.checkoutAction).toHaveBeenCalledTimes(3));
+    expect((actions.checkoutAction.mock.calls[2]![1] as FormData).get("keptEmail")).toBe("parent@xmail.com");
+  });
+
+  it("does not carry a confirmation over to a different address", async () => {
+    actions.checkoutAction.mockResolvedValueOnce({ ok: false, code: "EMAIL_TYPO", params: { suggestion: "parent@gmail.com" } }).mockResolvedValue({ ok: false, code: "TERMS_REQUIRED" });
+    const view = render(<I18nProvider locale="en" dict={en}><CheckoutForm defaultEmail="" priceLabel="$10" outcome={null} draftGameId="game_synthetic" /></I18nProvider>);
+    fireEvent.change(view.getByLabelText(en.create.checkout.emailLabel), { target: { value: "parent@xmail.com" } });
+    await act(async () => { fireEvent.submit(view.container.querySelector("form")!); });
+    await act(async () => { fireEvent.click(await view.findByRole("button", { name: en.create.checkout.keepTyped })); });
+    await waitFor(() => expect(actions.checkoutAction).toHaveBeenCalledTimes(2));
+    fireEvent.change(view.getByLabelText(en.create.checkout.emailLabel), { target: { value: "parent@gmail.comb" } });
+    await act(async () => { fireEvent.submit(view.container.querySelector("form")!); });
+    await waitFor(() => expect(actions.checkoutAction).toHaveBeenCalledTimes(3));
+    expect((actions.checkoutAction.mock.calls[2]![1] as FormData).get("keptEmail")).toBeNull();
+  });
 });

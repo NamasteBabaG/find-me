@@ -131,9 +131,11 @@ export async function checkoutAction(_prev: ActionResult | null, formData: FormD
     return flowError("TERMS_REQUIRED", "יש לאשר את תנאי השימוש ומדיניות הביטול לפני התשלום.");
   }
   const email = String(formData.get("email") ?? "");
+  // Set only after the parent confirmed a refused address as typed; checkout honours it for that address alone.
+  const keptEmail = String(formData.get("keptEmail") ?? "") || undefined;
   const currency = await getCurrency();
   const draftToken = await draftTokenFromCookie();
-  const res = await guardDb(() => startCheckout(c, { gameId: draft.id, email, currency, access: { draftToken, userId: user?.id ?? null }, legalVersion: LEGAL_VERSION }));
+  const res = await guardDb(() => startCheckout(c, { gameId: draft.id, email, currency, access: { draftToken, userId: user?.id ?? null }, legalVersion: LEGAL_VERSION, keptEmail }));
   if (!res.ok) return res;
   redirect(res.checkoutUrl);
 }
