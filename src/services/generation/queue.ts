@@ -1,8 +1,9 @@
 import { nextWholeSourceContextWake, resumeWholeSourceContextRepair } from "./whole-source-context-repair";
-import { nextBoundEnvelopeReconciliation } from "./bound-envelope-reconciliation";
+import type { Prisma } from "@prisma/client";
+import { nextBoundEnvelopeReconciliation, resumeBoundEnvelopeReconciliation } from "./bound-envelope-reconciliation";
 import { nextQaCompletionRecovery, resumeQaCompletionRecovery } from "./qa-completion-capacity";
 import { nextPublishedCrownRepair,tickPublishedCrownRepair } from "./published-crown-repair";
-import { nextPropJoinRepair } from "./prop-join-repair";
+import { nextPropJoinRepair, resumePropJoinRepair } from "./prop-join-repair";
 import { nextIdentitySourceRevision, tickIdentitySourceRevision } from "./identity-source-revision-queue";
 import { resumeIdentityReasonHold } from "./identity-reason-recovery";
 import { resumeSourceHeadRecovery } from './source-head-recovery';
@@ -17,16 +18,20 @@ import { LOCAL_PATCH_LEASE_MS, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_QUALITY_FA
 import { generationWorkMode, REVIEW_EXISTING_WORK_MODE, type GenerationWorkMode } from '../../domain/generation/work-mode';
 import { LOCAL_PATCH_EVIDENCE_RETRY_BACKOFF_MS } from "./local-patch-review-recovery";
 import { LOCAL_PATCH_SPEND_PAUSED, LOCAL_PATCH_SPEND_PAUSE_RECHECK_MS, pauseLocalPatchForSpendGuard } from "./local-patch-spend-pause";
-import { claimParkedWake, nextParkedWake } from "./local-patch-parked-wake";
+import { claimParkedWake, nextParkedWake, scheduledParkedGames } from "./local-patch-parked-wake";
 import { selfRepairEnabled } from "../../domain/scene/local-patch-self-repair";
 import { transitionGame } from "../game-status";
 import { SYSTEM } from "../audit.service";
 import { GENERATION_RETRY_BACKOFF_MS } from "../../domain/generation-health";
+import { keepLocalPatchPolling, localPatchStallAfterClaim, LOCAL_PATCH_WORKER_ERRORS, NO_LOCAL_PATCH_STALL } from "../../domain/generation/local-patch-stall";
 import { isLeanWorld } from "./lean-release";
 import { LOCAL_PATCH_CEILING_CLOSED } from "../../domain/generation/kingdom-ceiling";
 import { noticeKingdomCostAboveAlert } from "./kingdom-cost-policy";
 import { advanceCeilingRefund } from "./kingdom-ceiling-refund";
 import { deliverLocalPatchNotifications } from "../local-patch-notifications";
+import { runWithWorldProviderScope } from "../../infra/generation/world-provider-scope";
+import { env } from "../../lib/env";
+import { backgroundReviewWaiting } from "./continuity-background";
 
 /** kingdom-generation/v6: after a world's slice, tell the service once if it passed the alert line. Never throws. */
 async function costNotice(c: Container, gameId: string | null, hardDeadlineAt: number) {
@@ -83,7 +88,15 @@ export async function nextPendingGame(c: Container, options: { readonly exclude?
 }
 
 async function oldestPendingGame(c: Container, notIn: readonly string[] = []): Promise<string | null> {
-  const now = Date.now();
+  const game = await c.db.game.findFirst({
+    where: await pendingGameWhere(c, Date.now(), notIn),
+    orderBy: { paidAt: "asc" },
+    select: { id: true },
+  });
+  return game?.id ?? null;
+}
+
+async function pendingGameWhere(c: Container, now: number, notIn: readonly string[] = []): Promise<Prisma.GameWhereInput> {
   // The slice already uses three minutes for verified lean worlds. Cron must
   // admit those same worlds after that pause, including when their page is closed.
   // This selects a turn only; the slice still owns its claim and all spend gates.
@@ -96,22 +109,14 @@ async function oldestPendingGame(c: Container, notIn: readonly string[] = []): P
       } } },
     select: { gameId: true },
   });
-  const earlyLeanIds: string[] = [];
-  for (const gameId of new Set(earlyBudgetJobs.map(job => job.gameId))) {
+  const earlyLeanIds = (await Promise.all([...new Set(earlyBudgetJobs.map(job => job.gameId))].map(async gameId => {
     // A malformed pin is that world's own refusal, never authority for an early
     // turn or a reason to stop cron from selecting another runnable world.
-    try { if (await isLeanWorld(c.db, gameId)) earlyLeanIds.push(gameId); } catch { /* fail closed for this candidate */ }
-  }
-  const game = await c.db.game.findFirst({
-    // Fixed-from-birth games await their qualified import/manual QA, not this
-    // painter. Selecting the oldest fixed PAID game would starve legacy work.
-    //
-    // And a world parked for a person is not a candidate at all. Parking is on
-    // the JOB while the game stays TARGETS_GENERATING, so the oldest parked game
-    // kept being chosen, its slice kept declining, and every runnable game
-    // behind it waited on a decision nobody had made yet. It can still be ticked
-    // directly, by an operator who knows what they are looking at.
-    where: { status: { in: [...RESUMABLE_STATUSES] }, deletedAt: null, ...(notIn.length ? { id: { notIn: [...notIn] } } : {}),
+    return await isLeanWorld(c.db, gameId).catch(() => false) ? gameId : null;
+  }))).filter(id => id !== null);
+  // Fixed worlds use their qualified import. Persistently held worlds only
+  // enter the separate recovery lane under their existing wake policies.
+  return { status: { in: [...RESUMABLE_STATUSES] }, deletedAt: null, ...(notIn.length ? { id: { notIn: [...notIn] } } : {}),
       jobs: { none: { currentStep: { in: [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_CEILING_CLOSED] } } },
       // A minute cron must not spend its turn nudging a healthy paid render
       // already held by another worker. Match the world claimant's strict
@@ -119,9 +124,9 @@ async function oldestPendingGame(c: Container, notIn: readonly string[] = []): P
       AND: [
         // A failed attempt gets a bounded retry pause; the remaining paid games
         // receive cron turns while it waits. Direct owner ticks remain available.
-        { NOT: { status: "GENERATION_FAILED", jobs: { some: { status: "FAILED", updatedAt: { gt: new Date(Date.now() - GENERATION_RETRY_BACKOFF_MS) } } } } },
+        { NOT: { status: "GENERATION_FAILED", jobs: { some: { status: "FAILED", updatedAt: { gt: new Date(now - GENERATION_RETRY_BACKOFF_MS) } } } } },
         { NOT: { styleVersion: { not: LOCAL_PATCH_STYLE }, jobs: { some: {
-          status: "RUNNING", updatedAt: { gte: new Date(Date.now() - PIPELINE_LEASE_MS) },
+          status: "RUNNING", updatedAt: { gte: new Date(now - PIPELINE_LEASE_MS) },
         } } } },
         { OR: [{ jobs: { none: { currentStep: LOCAL_PATCH_QUALITY_FAILED } } }, { orders: {
           some: { paymentStatus: "PAID", paidAt: { not: null }, refundedAt: null },
@@ -131,24 +136,157 @@ async function oldestPendingGame(c: Container, notIn: readonly string[] = []): P
           updatedAt: { lte: new Date(now - LEAN_RECOVERY_BACKOFF_MS) } } } }, { NOT: { jobs: { some: {
           currentStep: LOCAL_PATCH_RECOVERY_BUDGET_WAIT, updatedAt: { gt: new Date(now - LOCAL_PATCH_RECOVERY_BACKOFF_MS) },
         } } } }] },
-        { NOT: { jobs: { some: { currentStep: LOCAL_PATCH_EVIDENCE_RETRY_WAIT, updatedAt: { gt: new Date(Date.now() - LOCAL_PATCH_EVIDENCE_RETRY_BACKOFF_MS) } } } } },
+        { NOT: { jobs: { some: { currentStep: LOCAL_PATCH_EVIDENCE_RETRY_WAIT, updatedAt: { gt: new Date(now - LOCAL_PATCH_EVIDENCE_RETRY_BACKOFF_MS) } } } } },
         // Paused by this deployment's spend guard: looked at again every ten minutes, never claimed meanwhile.
-        { NOT: { jobs: { some: { currentStep: LOCAL_PATCH_SPEND_PAUSED, updatedAt: { gt: new Date(Date.now() - LOCAL_PATCH_SPEND_PAUSE_RECHECK_MS) } } } } },
+        { NOT: { jobs: { some: { currentStep: LOCAL_PATCH_SPEND_PAUSED, updatedAt: { gt: new Date(now - LOCAL_PATCH_SPEND_PAUSE_RECHECK_MS) } } } } },
         { NOT: { jobs: { some: { currentStep: LOCAL_PATCH_QUALITY_FAILED } }, OR: [
           { scenes: { none: {} } }, { scenes: { some: { sceneVersion: { notIn: [10, 11, 12, 13] } } } },
         ] } },
         { NOT: { styleVersion: LOCAL_PATCH_STYLE, status: "TARGETS_GENERATING", jobs: { some: {
-          status: "RUNNING", updatedAt: { gte: new Date(Date.now() - LOCAL_PATCH_LEASE_MS) },
+          status: "RUNNING", updatedAt: { gte: new Date(now - LOCAL_PATCH_LEASE_MS) },
         } } } },
         { NOT: { styleVersion: LOCAL_PATCH_STYLE, status: { in: ["PAID", "AVATAR_GENERATING", "GENERATION_FAILED"] }, jobs: { some: {
-          status: "RUNNING", updatedAt: { gte: new Date(Date.now() - PIPELINE_LEASE_MS) },
+          status: "RUNNING", updatedAt: { gte: new Date(now - PIPELINE_LEASE_MS) },
         } } } },
       ],
-      ...(boardWizardEnabled() ? { OR: [{ styleVersion: BOARD_WIZARD_STYLE }, { NOT: { styleVersion: { startsWith: FIXED_WORLD_STYLE_PREFIX } } }] } : { NOT: { styleVersion: { startsWith: FIXED_WORLD_STYLE_PREFIX } } }) },
-    orderBy: { paidAt: "asc" },
-    select: { id: true },
+      ...(boardWizardEnabled() ? { OR: [{ styleVersion: BOARD_WIZARD_STYLE }, { NOT: { styleVersion: { startsWith: FIXED_WORLD_STYLE_PREFIX } } }] } : { NOT: { styleVersion: { startsWith: FIXED_WORLD_STYLE_PREFIX } } }) };
+}
+
+const paidGameWhere = {
+  deletedAt: null,
+  paidAt: { not: null },
+  orders: {
+    some: { paymentStatus: "PAID", paidAt: { not: null }, refundedAt: null },
+    none: { OR: [{ paymentStatus: "REFUNDED" }, { refundedAt: { not: null } }] },
+  },
+} satisfies Prisma.GameWhereInput;
+
+/** A minute offers a turn to every runnable paid world, oldest turn first. */
+export async function scheduledGenerationGames(c: Container): Promise<string[]> {
+  const now = Date.now();
+  const games = await c.db.game.findMany({
+    where: { AND: [paidGameWhere, await pendingGameWhere(c, now), { jobs: { none: { nextEligibleAt: { gt: new Date(now) } } } }] },
+    select: { id: true, paidAt: true, jobs: { select: { lastServedAt: true } } },
   });
-  return game?.id ?? null;
+  const servedAt = (game: typeof games[number]) => Math.max(0, ...game.jobs.map(job => job.lastServedAt?.getTime() ?? 0));
+  return games.sort((a, b) => servedAt(a) - servedAt(b)
+    || (a.paidAt?.getTime() ?? 0) - (b.paidAt?.getTime() ?? 0)
+    || a.id.localeCompare(b.id)).map(game => game.id);
+}
+
+/** Recheck the paid world and its retry window after dispatch. The engine still owns the provider lease. */
+export async function runScheduledGeneration(c: Container, gameId: string, budgetMs: number, hardMs: number,
+  recovery = false): Promise<TickResult> {
+  const servedAt = new Date();
+  const startedAt = servedAt.getTime();
+  const before = await c.db.game.findFirst({ where: { id: gameId, ...paidGameWhere }, select: {
+    status: true, styleVersion: true, updatedAt: true, scenes: { select: { sceneVersion: true } },
+    jobs: { where: { id: `job_${gameId}` }, select: {
+      id: true, status: true, currentStep: true, updatedAt: true, nextEligibleAt: true, lastServedAt: true, attempts: true,
+    } },
+  } });
+  if (!before || !recovery && !RESUMABLE_STATUSES.includes(statusOf(before)))
+    return { gameId, status: before ? statusOf(before) : null, pending: false };
+  const status = statusOf(before);
+  const job = before.jobs[0];
+  const parked = job?.currentStep === LOCAL_PATCH_NEEDS_RELEASE || job?.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED;
+  if (job) {
+    const leaseMs = before.styleVersion === LOCAL_PATCH_STYLE && before.status === "TARGETS_GENERATING"
+      ? LOCAL_PATCH_LEASE_MS : PIPELINE_LEASE_MS;
+    if (job.currentStep === LOCAL_PATCH_CEILING_CLOSED || !recovery && parked) return { gameId, status, pending: false };
+    if ((job.nextEligibleAt?.getTime() ?? 0) > startedAt || job.status === "RUNNING" && job.updatedAt.getTime() >= startedAt - leaseMs)
+      return { gameId, status, pending: true };
+    // Scheduling records the turn without refreshing the engine's lease.
+    // This single-row update never acquires a Game lock after a Job lock.
+    const served = await c.db.generationJob.updateMany({ where: {
+      id: job.id, status: job.status, currentStep: job.currentStep,
+      updatedAt: job.updatedAt, lastServedAt: job.lastServedAt, nextEligibleAt: job.nextEligibleAt,
+      game: { status: before.status, ...paidGameWhere },
+    }, data: { lastServedAt: servedAt, updatedAt: job.updatedAt } });
+    if (served.count !== 1) return { gameId, status, pending: true };
+  } else if (!recovery) {
+    const created = await c.db.$transaction(async tx => {
+      // Creating the deterministic job follows Game → Job and leaves the
+      // game's observed activity timestamp unchanged.
+      const locked = await tx.game.updateMany({ where: { id: gameId, status: before.status,
+        updatedAt: before.updatedAt, ...paidGameWhere }, data: { updatedAt: before.updatedAt } });
+      if (locked.count !== 1) return false;
+      await tx.generationJob.upsert({ where: { id: `job_${gameId}` }, update: {},
+        create: { id: `job_${gameId}`, gameId, lastServedAt: servedAt } });
+      return true;
+    });
+    if (!created) return { gameId, status, pending: true };
+  }
+  return runWithWorldProviderScope(gameId, async () => {
+    if (recovery && parked && !await resumeScheduledHold(c, gameId)) return { gameId, status, pending: false };
+    const elapsed = Date.now() - startedAt;
+    try {
+      return await tickGeneration(c, gameId, Math.max(0, budgetMs - elapsed), Math.max(0, hardMs - elapsed), { scheduled: true });
+    } catch (error) {
+      if (!recovery && before.status === "TARGETS_GENERATING" && before.styleVersion === LOCAL_PATCH_STYLE
+        && before.scenes.length === 9 && before.scenes.every(scene => selfRepairEnabled(scene.sceneVersion)))
+        await backOffUnclaimedWorldTurn(c, gameId, servedAt, job?.attempts ?? 0).catch(() => {
+          console.warn("[generation/worker] retry checkpoint unavailable");
+        });
+      throw error;
+    }
+  });
+}
+
+async function backOffUnclaimedWorldTurn(c: Container, gameId: string, servedAt: Date, attempts: number) {
+  // The engine records failures once it owns a claim. The scheduler can
+  // classify only a turn that failed before creating one.
+  const where = {
+    id: `job_${gameId}`, lastServedAt: servedAt, attempts, status: { in: ["QUEUED", "FAILED"] },
+    OR: [{ currentStep: "local-patch" }, { currentStep: null }],
+    game: { ...paidGameWhere, status: "TARGETS_GENERATING", styleVersion: LOCAL_PATCH_STYLE },
+  } satisfies Prisma.GenerationJobWhereInput;
+  const job = await c.db.generationJob.findFirst({ where, select: {
+    noProgressSince: true, noProgressClaims: true, updatedAt: true, attempts: true,
+  } });
+  if (!job) return;
+  const now = Date.now();
+  const inFlight = c.backgroundReview
+    && (await backgroundReviewWaiting(c.db, gameId, { inFlightOnly: true, withinDeadlineAt: now }).catch(() => null))?.size;
+  const stall = localPatchStallAfterClaim(job, now, false, true);
+  const { exhausted, ...checkpoint } = inFlight ? keepLocalPatchPolling(stall, now) : stall;
+  await c.db.generationJob.updateMany({
+    where: { ...where, updatedAt: job.updatedAt, attempts: job.attempts, noProgressClaims: job.noProgressClaims },
+    data: { ...checkpoint, ...(exhausted ? {
+      status: "FAILED", currentStep: LOCAL_PATCH_RECOVERY_EXHAUSTED,
+      lastError: LOCAL_PATCH_WORKER_ERRORS,
+    } : { status: "QUEUED" }) },
+  });
+}
+
+async function resumeScheduledHold(c: Container, gameId: string): Promise<boolean> {
+  if (await nextIdentitySourceRevision(c, gameId)) return true;
+  const wake = await nextParkedWake(c, Date.now(), gameId);
+  if (wake) return claimParkedWake(c, wake);
+  if (env().APP_ENV !== "qa" || c.storage.id !== "db") return false;
+  return await resumeBoundEnvelopeReconciliation(c, gameId)
+    || await resumeQaCompletionRecovery(c, gameId)
+    || await resumeWholeSourceContextRepair(c, gameId)
+    || Boolean(await nextDetectivesCompletionWake(c, gameId))
+    || await resumePropJoinRepair(c, gameId);
+}
+
+/** Explicitly held work is discovered on a separate cron so it cannot delay ordinary dispatch. */
+export async function scheduledRecoveryGames(c: Container): Promise<{ games: string[]; discoveryFailed: number }> {
+  const held = c.db.game.findMany({ where: { ...paidGameWhere, styleVersion: LOCAL_PATCH_STYLE, OR: [
+    { status: "MANUAL_REVIEW", jobs: { some: { status: "DONE", lastError: "board-wizard: unresolved-identity" } } },
+    ...(env().APP_ENV === "qa" && c.storage.id === "db" ? [{ status: "TARGETS_GENERATING" as const, searchLevel: "detectives" as const,
+      jobs: { some: { status: "FAILED" as const, currentStep: { in: [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED] } } } }] : []),
+  ] }, select: { id: true } });
+  const candidates = await Promise.allSettled([
+    held.then(rows => rows.map(row => row.id)), nextPublishedCrownRepair(c, null), nextIdentitySourceRevision(c, null),
+    scheduledParkedGames(c), nextPropJoinRepair(c),
+    nextBoundEnvelopeReconciliation(c), nextQaCompletionRecovery(c), nextWholeSourceContextWake(c),
+  ]);
+  return {
+    games: [...new Set(candidates.flatMap(candidate => candidate.status === "fulfilled" && candidate.value ? candidate.value : []))],
+    discoveryFailed: candidates.filter(candidate => candidate.status === "rejected").length,
+  };
 }
 
 /**
@@ -156,12 +294,12 @@ async function oldestPendingGame(c: Container, notIn: readonly string[] = []): P
  * concurrently: every step is idempotent and a finished hiding spot is skipped.
  */
 export async function tickGeneration(c: Container, gameId: string | null, budgetMs: number, hardMs = 270_000,
-  control: { readonly workMode?: GenerationWorkMode; readonly publicationOwnerId?: string; readonly exclude?: readonly string[] } = {}): Promise<TickResult> {
+  control: { readonly workMode?: GenerationWorkMode; readonly publicationOwnerId?: string; readonly exclude?: readonly string[]; readonly scheduled?: boolean } = {}): Promise<TickResult> {
   const now = Date.now();
   // kingdom-ceiling-refund/v1: a named tick also finishes this world's owed refund and notice (no-op for every other world).
-  if (gameId) await advanceCeilingRefund(c, gameId).catch(() => console.error("[generation] ceiling refund unavailable"));
+  if (gameId && !control.scheduled) await advanceCeilingRefund(c, gameId).catch(() => console.error("[generation] ceiling refund unavailable"));
   // Review P1-7: a READY world's pending parent mail goes out on its own next tick, not only on a cron sweep.
-  if (gameId) await deliverLocalPatchNotifications(c, gameId, { deadlineAt: Math.min(now + hardMs, Date.now() + 20_000) })
+  if (gameId && !control.scheduled) await deliverLocalPatchNotifications(c, gameId, { deadlineAt: Math.min(now + hardMs, Date.now() + 20_000) })
     .catch(() => console.error("[generation] ready mail unavailable"));
   const workMode = generationWorkMode(control.workMode);
   if (control.publicationOwnerId !== undefined && workMode !== REVIEW_EXISTING_WORK_MODE)
@@ -182,7 +320,7 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
     const paused = await pauseLocalPatchForSpendGuard(c, gameId, LOCAL_PATCH_LEASE_MS,
       [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED]);
     if (paused) return { gameId, status: statusOf(before), pending: false, attention: paused };
-    const result = await runLocalPatchWorldSlice(c, painter, gameId, { hardDeadlineAt: now + hardMs, workMode,
+    const result = await runLocalPatchWorldSlice(c, painter, gameId, { hardDeadlineAt: now + hardMs, respectSchedule: true, workMode,
       ...(control.publicationOwnerId === undefined ? {} : { publicationOwnerId: control.publicationOwnerId }) });
     await costNotice(c, gameId, now + hardMs);
     const after = await c.db.game.findUnique({ where: { id: gameId }, select: { status: true } });
@@ -249,7 +387,7 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
       const paused = await pauseLocalPatchForSpendGuard(c, id, LOCAL_PATCH_LEASE_MS, [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED]);
       if (paused) return { gameId: id, status: statusOf(before), pending: false, attention: paused };
     }
-    const result = await runLocalPatchWorldSlice(c, painter, id, { hardDeadlineAt: now + hardMs });
+    const result = await runLocalPatchWorldSlice(c, painter, id, { hardDeadlineAt: now + hardMs, respectSchedule: true });
     await costNotice(c, id, now + hardMs);
     const after = await c.db.game.findUnique({ where: { id }, select: { status: true } });
     return { gameId: id, status: after ? statusOf(after) : null, pending: result.pending, attention: result.attention };
@@ -281,7 +419,7 @@ export async function resumeAutomaticLocalPatchRecovery(c: Container, gameId: st
       || !game.orders.some(o => o.userId === game.ownerId && o.paymentStatus === "PAID" && o.paidAt && !o.refundedAt)
       || game.orders.some(o => o.paymentStatus === "REFUNDED" || o.refundedAt)) return;
     const claimed = await tx.generationJob.updateMany({ where: { id: job.id, status: "DONE", attempts: job.attempts, currentStep: LOCAL_PATCH_QUALITY_FAILED },
-      data: { status: "QUEUED", currentStep: "local-patch", lastError: null, attempts: { increment: 1 } } });
+      data: { ...NO_LOCAL_PATCH_STALL, nextEligibleAt: null, status: "QUEUED", currentStep: "local-patch", lastError: null, attempts: { increment: 1 } } });
     if (claimed.count !== 1) return;
     await transitionGame(c, gameId, "TARGETS_GENERATING", SYSTEM, { reason: "automatic-quality-recovery", preservedExistingTargets: true }, tx);
     await tx.game.update({ where: { id: gameId }, data: { lastError: null } });

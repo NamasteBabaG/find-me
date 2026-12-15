@@ -1,3 +1,4 @@
+import { jobRecoveryEvidence } from "./job-recovery-evidence";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
@@ -193,7 +194,7 @@ export async function planQaSunburstTailCompletion(c: Container, gameId: string)
   demand(audit.remainingMicroUsd < requiredMicroUsd, "The complete list still fits the original four dollars");
   demand(audit.committedMicroUsd + requiredMicroUsd <= QA_SUNBURST_TAIL_CAP, "The complete list does not fit five dollars");
   const plan = qaSunburstTailPlanSchema.parse({ version: QA_SUNBURST_TAIL_COMPLETION_VERSION, state,
-    baseCapMicroUsd: QA_SUNBURST_TAIL_BASE_CAP, capMicroUsd: QA_SUNBURST_TAIL_CAP, jobId: job.id, jobSha256: hash(job),
+    baseCapMicroUsd: QA_SUNBURST_TAIL_BASE_CAP, capMicroUsd: QA_SUNBURST_TAIL_CAP, jobId: job.id, jobSha256: hash(jobRecoveryEvidence(job)),
     ledgerRevision: stored!.revision, ledgerSha256: hash(stored!.snapshot), rowsSha256: hash(rows),
     committedMicroUsd: audit.committedMicroUsd, reservedMicroUsd: audit.reservedMicroUsd, remainingUnderBaseMicroUsd: audit.remainingMicroUsd,
     requiredMicroUsd, operations,

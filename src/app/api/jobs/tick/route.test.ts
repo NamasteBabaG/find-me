@@ -1,30 +1,40 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const f = vi.hoisted(() => ({ tick: vi.fn(), restore: vi.fn(), tail:vi.fn(), notify: vi.fn(), health: vi.fn(), retention: vi.fn(), user:vi.fn(), stuck: vi.fn(), appEnv:'qa', storageId:'db' }));
+const f = vi.hoisted(() => ({ tick: vi.fn(), scheduledGames: vi.fn(), heartbeat: vi.fn(), restore: vi.fn(), tail:vi.fn(), notify: vi.fn(), health: vi.fn(), retention: vi.fn(), user:vi.fn(), stuck: vi.fn(), appEnv:'qa', storageId:'db' }));
 vi.mock("@/services/payment-stuck-charge.service", () => ({ alertStuckPayPlusCharges: f.stuck }));
 vi.mock('@/services/generation/retained-window-recovery', () => ({ restoreRetainedWindow: f.restore }));
 vi.mock('@/services/generation/journey-source-head-recovery',()=>({resumeJourneySunburstTailHead:f.tail}));
-vi.mock("@/services/container", () => ({ getContainer: () => ({storage:{id:f.storageId}}) }));
+vi.mock("@/services/container", () => ({ getContainer: () => ({ appUrl: "https://qa.example", storage:{id:f.storageId} }) }));
 vi.mock("@/lib/server/qa-access", () => ({ qaAccessDenied: async () => null }));
-vi.mock("@/lib/env", () => ({ env: () => ({ CRON_SECRET: "synthetic-cron", APP_ENV:f.appEnv }) }));
+vi.mock("@/lib/env", () => ({ env: () => ({ CRON_SECRET: "synthetic-cron", APP_ENV:f.appEnv, APP_URL: "https://qa.example" }) }));
 vi.mock("@/lib/server/session", () => ({ currentUser: f.user }));
-vi.mock("@/services/generation/identity-source-revision-queue", () => ({ nextIdentitySourceRevision: async () => repairSelection.id }));
-vi.mock("@/services/generation/queue", () => ({ tickGeneration: f.tick }));
+vi.mock("@/services/generation/queue", () => ({
+  tickGeneration: f.tick, scheduledGenerationGames: f.scheduledGames,
+  scheduledRecoveryGames: async () => ({ games: [], discoveryFailed: 0 }),
+}));
+vi.mock("@/services/jobs-heartbeat.service", () => ({ recordCronHeartbeat: f.heartbeat }));
 vi.mock("@/services/admin-alert.service", () => ({ retryFailedAdminAlerts: f.notify }));
 vi.mock("@/services/generation-health.service", () => ({ alertStalledGeneration: f.health }));
+vi.mock("@/services/generation/capacity-alert", () => ({ alertGenerationCapacity: async () => {} }));
+vi.mock("@/services/generation/kingdom-ceiling-refund", () => ({ resumeKingdomCeilingRefunds: async () => {} }));
+vi.mock("@/services/generation/quality-batch", () => ({ sweepQualityBatches: async () => {} }));
+vi.mock("@/services/local-patch-notifications", () => ({ deliverLocalPatchNotifications: async () => {} }));
 vi.mock("@/services/retention.service", () => ({ runRetentionIfDue: f.retention }));
 import { POST } from "./route";
-const repairSelection = vi.hoisted(() => ({ id: null as string | null }));
-const request = () => new Request("https://qa.example/api/jobs/tick", { method: "POST", headers: { authorization: "Bearer synthetic-cron" } });
-beforeEach(() => { repairSelection.id = null;
+import { POST as maintenance } from "../maintenance/route";
+const request = (pathname = "/api/jobs/tick") => new Request("https://qa.example" + pathname, { method: "POST", headers: { authorization: "Bearer synthetic-cron" } });
+const named = () => request("/api/jobs/tick?gameId=synthetic");
+beforeEach(() => {
   f.appEnv='qa';f.storageId='db';
   vi.useFakeTimers(); vi.clearAllMocks();
   f.user.mockResolvedValue(null);
   vi.spyOn(console, "info").mockImplementation(() => {}); vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   f.tick.mockResolvedValue({ gameId: null, status: null, pending: false });
+  f.scheduledGames.mockResolvedValue([]);
   f.notify.mockResolvedValue(null); f.health.mockResolvedValue({ attempted: 0 }); f.retention.mockResolvedValue(null);
   f.stuck.mockResolvedValue({ checked: 0, alerted: 0 });
 });
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe("tick diagnostics and remaining budget", () => {
   it.each(['amazon-detectives-hide-3','greatwall-detectives-hide-1','paris-detectives-hide-1'])('enrolls only a named finite tail operation without buying anything: %s',async hideId=>{
     f.tail.mockResolvedValue(true);
@@ -100,52 +110,82 @@ describe("tick diagnostics and remaining budget", () => {
     expect(response.status).toBe(400);expect(f.tick).not.toHaveBeenCalled();expect(f.notify).not.toHaveBeenCalled();expect(vi.getTimerCount()).toBe(0);
   });
   it("logs phase boundaries, clears its watchdog and leaks no bearer token", async () => {
-    expect((await POST(request())).status).toBe(200);
+    expect((await POST(named())).status).toBe(200);
     const logs = vi.mocked(console.info).mock.calls;
     expect(logs.map(row => row[1]?.phase)).toContain("generation");
     expect(logs.at(-1)?.[1]).toMatchObject({ event: "end" });
     expect(JSON.stringify(logs)).not.toContain("synthetic-cron"); expect(vi.getTimerCount()).toBe(0);
+    expect(f.health).not.toHaveBeenCalled();
+  });
+  it("runs independent maintenance without entering a generation worker", async () => {
+    expect((await maintenance(request("/api/jobs/maintenance"))).ok).toBe(true);
     expect(f.health).toHaveBeenCalledOnce();
-    // payment-stuck/v1: the scheduled tick looks for stuck PayPlus charges, bounded to 25s.
     expect(f.stuck).toHaveBeenCalledOnce();
     expect(f.stuck.mock.calls[0]?.[1].deadlineAt - Date.now()).toBeLessThanOrEqual(25_000);
+    expect(f.tick).not.toHaveBeenCalled();
   });
-  it("payment-stuck/v1: a failed stuck-charge scan is logged without detail and never stops the tick", async () => {
+  it("payment-stuck/v1: a failed stuck-charge scan is logged without leaking payment details", async () => {
     f.stuck.mockRejectedValue(Error("sensitive-order-detail"));
-    expect((await POST(request())).status).toBe(200);
-    expect(console.error).toHaveBeenCalledWith("[jobs/tick]", expect.objectContaining({ event: "payment-stuck-scan-failed" }));
-    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("sensitive-order-detail");
-    expect(f.tick).toHaveBeenCalled();
+    const response = await maintenance(request("/api/jobs/maintenance"));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ ok: false, failed: 1 });
+    expect(console.warn).toHaveBeenCalledWith("[jobs/maintenance] task failed", { task: "payment-stuck-scan" });
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain("sensitive-order-detail");
+    expect(f.tick).not.toHaveBeenCalled();
+    expect(f.retention).toHaveBeenCalledOnce();
   });
   it("payment-stuck/v1: a tick for one world does not scan for stuck charges", async () => {
     await POST(new Request("https://qa.example/api/jobs/tick?gameId=synthetic", { method: "POST", headers: { authorization: "Bearer synthetic-cron" } }));
     expect(f.stuck).not.toHaveBeenCalled();
   });
-  it("generation-fair-turns/v1: one cron request serves further worlds while a full turn fits, never one world twice", async () => {
-    f.tick.mockResolvedValueOnce({ gameId: "world-waiting", status: "TARGETS_GENERATING", pending: true })
-      .mockResolvedValueOnce({ gameId: "world-next", status: "TARGETS_GENERATING", pending: true })
-      .mockResolvedValueOnce({ gameId: null, status: null, pending: false });
-    expect((await POST(request())).status).toBe(200);
-    expect(f.tick).toHaveBeenCalledTimes(3);
-    expect(f.tick.mock.calls[1]?.[1]).toBeNull(); expect(f.tick.mock.calls[1]?.[4]).toEqual({ exclude: ["world-waiting"] });
-    expect(f.tick.mock.calls[2]?.[4]).toEqual({ exclude: ["world-waiting", "world-next"] });
+  it("offers a separate request to every eligible world before any worker acknowledges", async () => {
+    const worlds = ["world-loop", "world-fault", "world-one", "world-two", "world-three"];
+    f.scheduledGames.mockResolvedValue(worlds);
+    let acknowledge!: () => void;
+    const barrier = new Promise<void>(resolve => { acknowledge = resolve; });
+    const accepted: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const sent = new Request(input, init);
+      expect(new URL(sent.url).origin).toBe("https://qa.example");
+      expect(new URL(sent.url).pathname).toBe("/api/jobs/worker");
+      expect(sent.method).toBe("POST");
+      expect(sent.headers.get("authorization")).toBe("Bearer synthetic-cron");
+      const body = await sent.json() as { gameId: string };
+      accepted.push(body.gameId);
+      await barrier;
+      return new Response(null, { status: 202 });
+    }));
+    const dispatch = POST(request());
+    try {
+      await vi.waitFor(() => expect([...accepted].sort()).toEqual([...worlds].sort()));
+    } finally {
+      acknowledge();
+      expect((await dispatch).ok).toBe(true);
+    }
+    expect(f.tick).not.toHaveBeenCalled();
+    expect(f.notify).not.toHaveBeenCalled();
+    expect(f.retention).not.toHaveBeenCalled();
+    expect(f.heartbeat).toHaveBeenCalledOnce();
   });
-  it("generation-fair-turns/v1: no further turn starts without room for a full one", async () => {
-    f.tick.mockImplementationOnce(async () => { vi.setSystemTime(Date.now() + 150_000); return { gameId: "world-slow", status: "TARGETS_GENERATING", pending: true }; });
-    expect((await POST(request())).status).toBe(200);
-    expect(f.tick).toHaveBeenCalledOnce();
-  });
-  it("defers instead of starting a painter after the available window is exhausted", async () => {
-    f.notify.mockImplementation(async () => { vi.setSystemTime(Date.now() + 250_000); });
+  it.each([true, false])("reports partial or total dispatch failure (one accepted: %s)", async accepted => {
+    f.scheduledGames.mockResolvedValue(["world-fault", "world-healthy"]);
+    const fetchWorker = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { gameId } = await new Request(input, init).json() as { gameId: string };
+      return new Response(null, { status: accepted && gameId === "world-healthy" ? 202 : 503 });
+    });
+    vi.stubGlobal("fetch", fetchWorker);
     const response = await POST(request());
-    expect(response.status).toBe(202); expect(response.headers.get("retry-after")).toBe("30");
-    expect(f.tick).not.toHaveBeenCalled(); expect(vi.getTimerCount()).toBe(0);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ eligible: 2, accepted: Number(accepted), failed: accepted ? 1 : 2 });
+    expect(fetchWorker).toHaveBeenCalledTimes(2);
+    expect(f.tick).not.toHaveBeenCalled();
+    expect(f.heartbeat).toHaveBeenCalledTimes(Number(accepted));
   });
   it("reports a hung phase without returning a false success or detaching work", async () => {
     let finish!: () => void;
     f.tick.mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
     let returned = false;
-    const work = POST(request()).then(result => { returned = true; return result; });
+    const work = POST(named()).then(result => { returned = true; return result; });
     await vi.advanceTimersByTimeAsync(270_000);
     expect(returned).toBe(false);
     expect(console.error).toHaveBeenCalledWith("[jobs/tick]", expect.objectContaining({ event: "deadline-exceeded", phase: "generation" }));
@@ -153,16 +193,8 @@ describe("tick diagnostics and remaining budget", () => {
   });
   it("records a safe failure marker while retaining the error for the caller", async () => {
     f.tick.mockRejectedValue(Error("sensitive-provider-detail"));
-    await expect(POST(request())).rejects.toThrow("sensitive-provider-detail");
+    await expect(POST(named())).rejects.toThrow("sensitive-provider-detail");
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("sensitive-provider-detail");
     expect(vi.getTimerCount()).toBe(0);
   });
-});
-
-
-it("gives an authorized source repair a full cron window before optional chores can consume it", async () => {
-  repairSelection.id = "game-synthetic-repair"; f.notify.mockImplementation(async () => { vi.setSystemTime(Date.now() + 250_000); });
-  const response = await POST(request()); expect(response.status).toBe(200);
-  expect(f.notify).not.toHaveBeenCalled(); expect(f.health).not.toHaveBeenCalled(); expect(f.tick).toHaveBeenCalledOnce();
-  expect(f.tick.mock.calls[0]?.slice(1)).toEqual(["game-synthetic-repair", 30_000, 270_000]); expect(vi.getTimerCount()).toBe(0);
 });

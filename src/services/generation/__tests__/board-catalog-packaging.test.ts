@@ -114,12 +114,6 @@ describe("active-catalog-only server traces", () => {
     await writeFile(path.join(f.root, databaseSchema), syntheticSchema);
     await writeFile(path.join(f.root, clientSchema), syntheticSchema);
     const tlsPaths = [databaseCa, databaseSchema, clientSchema];
-    const entry = path.join(f.root, ".next/server/app/api/jobs/tick/route.js");
-    await mkdir(path.dirname(entry), { recursive: true }); await writeFile(entry, "export{};");
-    const healthEntry = path.join(f.root, ".next/server/app/api/health/route.js");
-    await mkdir(path.dirname(healthEntry), { recursive: true }); await writeFile(healthEntry, "export{};");
-    await writeFile(`${healthEntry}.nft.json`, JSON.stringify({ version: 1,
-      files: tlsPaths.map(file => path.relative(path.dirname(healthEntry), path.join(f.root, file))) }));
     const assets = f.staged.catalog.boards.flatMap(board => [board.board.path, ...board.slots.map(slot => slot.foreground.path)]);
     const stale = "content/board-conditioned-qa/stale-v1/board-0/board.png";
     await mkdir(path.dirname(path.join(f.root, stale)), { recursive: true }); await writeFile(path.join(f.root, stale), "unused old bytes");
@@ -161,43 +155,52 @@ describe("active-catalog-only server traces", () => {
     const tracePaths = [...tlsPaths, "content/board-conditioned-qa/catalog.json", ...assets, stale, privateFile,
       localPatchManifest, ...localPatchBoards.map(board => `public${board.base}`), undeclaredPublic,
       collectionManifest, refreshedManifest, kingdomManifest, ...detectiveManifests, ...collectionArt.map(board => board.path)];
-    await writeFile(`${entry}.nft.json`, JSON.stringify({ version: 1, files: tracePaths.map(file => path.relative(path.dirname(entry), path.join(f.root, file))) }));
+    const routes = [["api/health", tlsPaths], ["api/jobs/tick", tracePaths],
+      ["api/jobs/worker", tracePaths], ["api/jobs/maintenance", tlsPaths]] as const;
+    const routeEntry = (route: string) => path.join(f.root, ".next/server/app", route, "route.js");
+    for (const [route, files] of routes) {
+      const entry = routeEntry(route);
+      await mkdir(path.dirname(entry), { recursive: true });
+      await writeFile(entry, "export{};");
+      await writeFile(`${entry}.nft.json`, JSON.stringify({ version: 1,
+        files: files.map(file => path.relative(path.dirname(entry), path.join(f.root, file))) }));
+    }
     const run = (script: string) => spawnSync(process.execPath, [path.join(project, "scripts", script)], { cwd: f.root, encoding: "utf8", windowsHide: true });
     const before = run("audit-board-catalog-tracing.mjs"); expect(before.status).toBe(1);
     expect(before.stdout).toContain("inactive board catalog revision");
     expect(run("finalize-build-traces.mjs").status).toBe(0);
     const after = run("audit-board-catalog-tracing.mjs"); expect(after.status).toBe(0);
-    const result = JSON.parse(after.stdout); expect(result.jobs.catalogFiles).toBe(37); expect(result.jobs.staleCatalogFiles).toEqual([]); expect(result.jobs.privateFiles).toEqual([]);
-    expect(result.jobs.localPatchFiles).toBe(10);
-    expect(result.jobs.collectionFiles).toBe(3);
-    expect(result.jobs.detectiveFiles).toBe(2);
-    expect(result.jobs.publicCdnFiles).toBe(0);
-    expect(result.jobs.databaseCaTraced).toBe(true);
-    expect(result.jobs.databaseSchemaTraced).toBe(true);
+    const result = JSON.parse(after.stdout);
+    for (const trace of [result.jobs, result.worker]) expect(trace).toMatchObject({
+      catalogFiles: 37, staleCatalogFiles: [], privateFiles: [], localPatchFiles: 10, collectionFiles: 3,
+      detectiveFiles: 2, publicCdnFiles: 0, databaseCaTraced: true, databaseSchemaTraced: true,
+    });
     expect(await present(path.join(f.root, stale))).toBe(true); expect(await present(path.join(f.root, privateFile))).toBe(true);
     expect(run("finalize-build-traces.mjs").stdout).toContain('"changed":0');
     // A CA file present in the build source cannot compensate for its absence
     // from a function. Nor can a CA-only closure preserve Prisma's generated
-    // configDir; health and jobs must each retain the source schema anchor.
-    for (const routeEntry of [entry, healthEntry]) {
-      const original = await readFile(`${routeEntry}.nft.json`, "utf8");
+    // configDir; each of these routes must retain the source schema anchor.
+    for (const [route] of routes) {
+      const entry = routeEntry(route);
+      const original = await readFile(`${entry}.nft.json`, "utf8");
       for (const [file, reason] of [[databaseCa, "database trust certificate missing"],
         [databaseSchema, "Postgres source schema directory missing"]]) {
         const missing = JSON.parse(original);
-        missing.files = missing.files.filter((item: string) => path.resolve(path.dirname(routeEntry), item) !== path.join(f.root, file!));
-        await writeFile(`${routeEntry}.nft.json`, JSON.stringify(missing));
+        missing.files = missing.files.filter((item: string) => path.resolve(path.dirname(entry), item) !== path.join(f.root, file!));
+        await writeFile(`${entry}.nft.json`, JSON.stringify(missing));
         const rejected = run("audit-board-catalog-tracing.mjs");
         expect(rejected.status, rejected.stderr).toBe(1);
-        expect(rejected.stdout).toContain(reason);
-        await writeFile(`${routeEntry}.nft.json`, original);
+        expect(rejected.stdout).toContain(`${reason} from ${route}`);
+        await writeFile(`${entry}.nft.json`, original);
       }
     }
     expect(run("audit-board-catalog-tracing.mjs").status).toBe(0);
+    const entry = routeEntry("api/jobs/worker");
     const traced = JSON.parse(await readFile(`${entry}.nft.json`, "utf8"));
     traced.files = traced.files.filter((file: string) => path.resolve(path.dirname(entry), file) !== path.join(f.root, kingdomManifest));
     await writeFile(`${entry}.nft.json`, JSON.stringify(traced));
     const missingKingdom = run("audit-board-catalog-tracing.mjs");
     expect(missingKingdom.status).toBe(1);
-    expect(missingKingdom.stdout).toContain("kingdom collection hash manifests");
+    expect(missingKingdom.stdout).toContain("generation worker must trace all collection hash manifests");
   }, IO_TIMEOUT_MS);
 });

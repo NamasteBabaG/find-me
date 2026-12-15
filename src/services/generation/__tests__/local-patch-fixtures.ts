@@ -9,6 +9,9 @@ import { IDENTITY_GATE_ACTION, IDENTITY_GATE_KEY, LEGACY_IDENTITY_GATE_VERSION a
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import type { LocalPatchJudgeResult } from "../local-patch-judge";
 import type { WorldChargeEvidence } from "../world-budget";
+import { localPatchBoardsForVersion } from "@/domain/scene/local-patch-catalog";
+import { boardsOfWorlds } from "@/services/world-catalog.service";
+import { LOCAL_PATCH_STYLE } from "../local-patch-world";
 
 /**
  * A paid game with an approved illustrated identity, exactly as the wizard
@@ -135,6 +138,36 @@ export async function seedApprovedGame(c: Container, db: PrismaClient, options: 
       reason: "Recognisable, painted, correctly laid out.", requestId: "req-identity-gate", costMicroUsd: 260_000,
       usage, model: "gpt-5.6-sol", effort: "high", prompt: identityGatePrompt(8, IDENTITY_GATE_VERSION) }) } });
   return { gameId, userId, email, sheet };
+}
+
+export async function seedStalledLocalPatchGame(c: Container, db: PrismaClient, gameId: string) {
+  const journey = new Set(boardsOfWorlds(["journey"]));
+  const boards = localPatchBoardsForVersion(12).filter(board => journey.has(board.board));
+  const { userId } = await seedApprovedGame(c, db, { gameId, approved: false, styleVersion: LOCAL_PATCH_STYLE,
+    status: "TARGETS_GENERATING", withJob: true, scenes: boards.map(board => ({ slug: board.board, version: 12 })) });
+  const paidAt = new Date();
+  await db.game.update({ where: { id: gameId }, data: { paidAt } });
+  await db.order.create({ data: { id: "order-" + gameId, gameId, userId, paymentStatus: "PAID", paidAt,
+    provider: "mock", packageTier: "ONE_WORLD", amountAgorot: 1 } });
+  await db.gameScene.updateMany({ where: { gameId }, data: { generationStatus: "GENERATED" } });
+  const worldId = boardWizardWorldId(gameId), budget = boardWizardBudgetOf(c);
+  await budget.reserve(worldId, { requestKey: "older-reservation", scope: "judge", operationFingerprint: "synthetic-proof",
+    reserveMicroUsd: 150_000 });
+  const budgetBefore = await budget.audit(worldId);
+  let ordinal = 0;
+  for (const board of boards) for (const hide of board.hides) {
+    const id = `target-${++ordinal}`;
+    const status = ordinal <= 3 ? "FAILED" : ordinal === 4 ? "PENDING" : "APPROVED";
+    await db.targetInstance.create({ data: {
+      id, gameSceneId: `gsc-${gameId}-${board.board}`, targetId: hide.targetId, targetType: "CHILD", slotAId: "a", slotBId: "b", status,
+      variants: { create: { id: `appearance-${ordinal}`, variant: "A", slotId: "a", status,
+        attempts: status === "FAILED" ? 3 : 1, assetId: status === "APPROVED" ? `synthetic-image-${ordinal}` : null,
+        judgeJson: JSON.stringify({ renderFault: "synthetic non-recomposable fixture", selfRepair: { subjectV2Cycles: 3, phase: "rejected" } }),
+      } },
+    } });
+  }
+  if (ordinal !== 27) throw Error("Expected 27 appearances in the stalled world fixture");
+  return { budget, worldId, budgetBefore };
 }
 
 /** Every table these tests touch, emptied between them. */

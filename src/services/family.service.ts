@@ -66,7 +66,7 @@ export async function familyOverview(db: PrismaClient, ownerId: string, childId?
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: { id: true, title: true, status: true, styleVersion: true, updatedAt: true,
         scenes: { select: { sceneVersion: true } },
-        jobs: { select: { status: true, currentStep: true, updatedAt: true }, orderBy: { updatedAt: "desc" }, take: 1 },
+        jobs: { select: { status: true, currentStep: true, updatedAt: true, nextEligibleAt: true }, orderBy: { updatedAt: "desc" }, take: 1 },
         childProfile: { select: { avatarAssetId: true } } },
     } },
   });

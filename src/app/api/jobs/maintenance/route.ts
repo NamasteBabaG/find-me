@@ -1,0 +1,69 @@
+import { NextResponse } from "next/server";
+import { env } from "@/lib/env";
+import { purchaseTesters } from "@/lib/purchasing";
+import { qaAccessDenied } from "@/lib/server/qa-access";
+import { retryFailedAdminAlerts } from "@/services/admin-alert.service";
+import { getContainer } from "@/services/container";
+import { feedbackActivation, sweepFirstPlayFeedback } from "@/services/first-play-feedback.service";
+import { alertStalledGeneration } from "@/services/generation-health.service";
+import { alertGenerationCapacity } from "@/services/generation/capacity-alert";
+import { resumeKingdomCeilingRefunds } from "@/services/generation/kingdom-ceiling-refund";
+import { sweepQualityBatches } from "@/services/generation/quality-batch";
+import { scheduledRecoveryGames } from "@/services/generation/queue";
+import { dispatchGenerationWorkers, jobCronAuthorized } from "@/services/generation/worker-dispatch";
+import { deliverLocalPatchNotifications } from "@/services/local-patch-notifications";
+import { alertStuckPayPlusCharges } from "@/services/payment-stuck-charge.service";
+import { runRetentionIfDue } from "@/services/retention.service";
+
+export const runtime = "nodejs";
+export const maxDuration = 300;
+const noStore = { "Cache-Control": "no-store" };
+
+export async function POST(request: Request) {
+  const denied = await qaAccessDenied(request, true);
+  if (denied) return denied;
+  if (!jobCronAuthorized(request)) return NextResponse.json({ error: "forbidden" }, { status: 403, headers: noStore });
+  if (new URL(request.url).search) return NextResponse.json({ error: "unexpected-query" }, { status: 400, headers: noStore });
+  const c = getContainer();
+  const hardDeadline = Date.now() + 270_000;
+  const failures: string[] = [];
+  async function maintain(name: string, windowMs: number, task: (options: { deadlineAt: number }) => Promise<unknown>) {
+    const deadlineAt = Math.min(hardDeadline, Date.now() + windowMs);
+    if (Date.now() >= deadlineAt) return;
+    try {
+      await task({ deadlineAt });
+    } catch {
+      failures.push(name);
+      console.warn("[jobs/maintenance] task failed", { task: name });
+    }
+  }
+  const recovery = maintain("recovery-dispatch", 25_000, async () => {
+    const candidates = await scheduledRecoveryGames(c);
+    const dispatch = await dispatchGenerationWorkers(c, request, candidates.games, true);
+    if (candidates.discoveryFailed || dispatch.failed) throw new Error("Incomplete recovery dispatch");
+  });
+  await maintain("notification-retry", 20_000, options => retryFailedAdminAlerts(c, options));
+  await maintain("ready-mail", 20_000, options => deliverLocalPatchNotifications(c, undefined, options));
+  await maintain("ceiling-refund-sweep", 20_000, options => resumeKingdomCeilingRefunds(c, options));
+  await maintain("first-play-feedback", 20_000, async options => {
+    const earliestPlay = feedbackActivation(env(), c.email?.id);
+    if (!earliestPlay) return;
+    await sweepFirstPlayFeedback(c, {
+      ...options,
+      earliestPlay,
+      excludedEmails: [...purchaseTesters(), ...(c.adminEmails ?? [])],
+    });
+  });
+  await maintain("generation-health", 15_000, options => alertStalledGeneration(c, options));
+  await maintain("generation-capacity", 15_000, options => alertGenerationCapacity(c, options));
+  await maintain("payment-stuck-scan", 25_000, options => alertStuckPayPlusCharges(c, options));
+  await maintain("quality-batch-sweep", 90_000, options => sweepQualityBatches(c, options));
+  if (hardDeadline - Date.now() >= 30_000) await maintain("retention", 30_000, () => runRetentionIfDue(c));
+  await recovery;
+  return NextResponse.json({ ok: failures.length === 0, failed: failures.length }, { status: failures.length ? 503 : 200, headers: noStore });
+}
+
+/** Vercel Cron sends GET. Operators can invoke the same restricted route. */
+export async function GET(request: Request) {
+  return POST(request);
+}

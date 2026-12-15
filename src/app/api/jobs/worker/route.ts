@@ -1,0 +1,39 @@
+import { after, NextResponse } from "next/server";
+import { qaAccessDenied } from "@/lib/server/qa-access";
+import { getContainer } from "@/services/container";
+import { runScheduledGeneration } from "@/services/generation/queue";
+import { jobCronAuthorized } from "@/services/generation/worker-dispatch";
+
+export const runtime = "nodejs";
+export const maxDuration = 300;
+
+const SLICE_MS = 30_000;
+const WORK_DEADLINE_MS = 270_000;
+const noStore = { "Cache-Control": "no-store" };
+
+export async function POST(request: Request) {
+  const denied = await qaAccessDenied(request, true);
+  if (denied) return denied;
+  if (!jobCronAuthorized(request)) return NextResponse.json({ error: "forbidden" }, { status: 403, headers: noStore });
+  if (new URL(request.url).search) return NextResponse.json({ error: "unexpected-query" }, { status: 400, headers: noStore });
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body.gameId !== "string" || !/^[A-Za-z0-9_-]{1,160}$/.test(body.gameId)
+    || body.recovery !== undefined && body.recovery !== true)
+    return NextResponse.json({ error: "invalid-worker-input" }, { status: 400, headers: noStore });
+  const c = getContainer();
+  const gameId = body.gameId as string;
+  const recovery = body.recovery === true;
+  const deadline = Date.now() + WORK_DEADLINE_MS;
+  // Next.js registers this with the function lifetime, so 202 does not tear
+  // down the worker. A killed invocation is recovered by the existing lease.
+  after(async () => {
+    const remaining = Math.max(0, deadline - Date.now());
+    if (remaining < SLICE_MS) return;
+    try {
+      await runScheduledGeneration(c, gameId, SLICE_MS, remaining, recovery);
+    } catch {
+      console.error("[generation/worker] turn failed", { recovery });
+    }
+  });
+  return NextResponse.json({ accepted: true }, { status: 202, headers: noStore });
+}
