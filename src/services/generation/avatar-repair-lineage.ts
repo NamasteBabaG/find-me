@@ -1,5 +1,6 @@
 import type { Asset, Prisma } from "@prisma/client";
 import { z } from "zod";
+import { bindListBatches } from "../../infra/db/bind-list-batches";
 
 /** Durable deletion addresses for display-only avatar replacements. */
 export const AVATAR_REPAIR_LINEAGE_ACTION = "avatar:display-repair-assets/v1";
@@ -32,7 +33,8 @@ export async function avatarRepairLineageAssets(db: LineageDb, binding: Binding)
     ids.add(record.avatarId);
     if (record.previousAvatarId) ids.add(record.previousAvatarId);
   }
-  const assets = await db.asset.findMany({ where: { id: { in: [...ids] } } });
+  const assets: Asset[] = [];
+  for (const batch of bindListBatches(ids)) assets.push(...await db.asset.findMany({ where: { id: { in: batch } } }));
   demand(assets.length === ids.size && assets.every(asset => asset.ownerId === binding.ownerId
     && asset.type === "AVATAR" && asset.visibility === "GAME"));
   return assets;

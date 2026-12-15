@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { bindListBatches } from "../infra/db/bind-list-batches";
 
 export const adminAlertNotificationPrefix = (gameId: string) => `private/admin-alert-notification/${gameId}/`;
 const pendingAction = "admin-alert:notification-pending";
@@ -30,5 +31,5 @@ export async function purgeAdminAlertNotifications(tx: Pick<Prisma.TransactionCl
   // (and SQLite LIKE is case-insensitive). Only delete exact string-prefix keys.
   const candidates = await tx.fileBlob.findMany({ where: { key: { startsWith: prefix } }, select: { key: true } });
   const keys = candidates.filter(row => row.key.startsWith(prefix)).map(row => row.key);
-  if (keys.length) await tx.fileBlob.deleteMany({ where: { key: { in: keys } } });
+  for (const batch of bindListBatches(keys)) await tx.fileBlob.deleteMany({ where: { key: { in: batch } } });
 }

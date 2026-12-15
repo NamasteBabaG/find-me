@@ -3,6 +3,7 @@ import { deleteAdventureAlbum } from "../adventure-album.service";
 import type { Container } from "../container";
 import type { Actor } from "../audit.service";
 import { newId } from "../../lib/ids";
+import { bindListBatches } from "../../infra/db/bind-list-batches";
 import { LOCAL_PATCH_STYLE, localPatchPrivateInventory } from "./local-patch-world";
 import { LOCAL_PATCH_PROVIDER } from "./local-patch-hide";
 import { localPatchNotificationPrefix } from "../local-patch-notifications";
@@ -79,12 +80,14 @@ export async function deleteLocalPatchGame(c: Container, gameId: string, actor: 
         RETAINED_WINDOW_ACTION, RETAINED_WINDOW_ACTION + ':once', RETAINED_WINDOW_ACTION + ':alternate-once',
         KINGDOM_FALLBACK_RECOVERY_ACTION, ONE_HIDE_ACTION, ONE_HIDE_REVIEW_ACTION, OWNER_HIDE_SET] } }, data: { metaJson: null } });
     let sharedAssetsRetained = 0;
-    for (const asset of await tx.asset.findMany({ where: { id: { in: inventory.assetIds } } })) {
-      demand(asset.ownerId === game.ownerId && asset.provider === LOCAL_PATCH_PROVIDER && asset.providerRequestId === gameId
-        && ["TARGET_SPRITE", "REJECTED_PATCH"].includes(asset.type) && ["PRIVATE", "GAME"].includes(asset.visibility)
-        && asset.storagePath === `${asset.visibility.toLowerCase()}/${asset.id}.png`, "Private image ownership or purpose changed");
-      if (await sharedElsewhere(tx, asset, gameId, null)) { sharedAssetsRetained++; continue; }
-      keys.add(asset.storagePath); ids.add(asset.id);
+    for (const batch of bindListBatches(inventory.assetIds)) {
+      for (const asset of await tx.asset.findMany({ where: { id: { in: batch } } })) {
+        demand(asset.ownerId === game.ownerId && asset.provider === LOCAL_PATCH_PROVIDER && asset.providerRequestId === gameId
+          && ["TARGET_SPRITE", "REJECTED_PATCH"].includes(asset.type) && ["PRIVATE", "GAME"].includes(asset.visibility)
+          && asset.storagePath === `${asset.visibility.toLowerCase()}/${asset.id}.png`, "Private image ownership or purpose changed");
+        if (await sharedElsewhere(tx, asset, gameId, null)) { sharedAssetsRetained++; continue; }
+        keys.add(asset.storagePath); ids.add(asset.id);
+      }
     }
 
     const child = game.childProfile;
@@ -121,8 +124,13 @@ export async function deleteLocalPatchGame(c: Container, gameId: string, actor: 
         identityAssetId: null, avatarAssetId: null, originalPhotoAssetId: null, photoCropJson: null, deletedAt: now,
       } });
     }
-    const purged = await tx.fileBlob.deleteMany({ where: { key: { in: [...keys] } } });
-    await tx.asset.updateMany({ where: { id: { in: [...ids] } }, data: { status: "DELETED", deletedAt: now } });
+    let privateKeysPurged = 0;
+    for (const batch of bindListBatches(keys)) {
+      privateKeysPurged += (await tx.fileBlob.deleteMany({ where: { key: { in: batch } } })).count;
+    }
+    for (const batch of bindListBatches(ids)) {
+      await tx.asset.updateMany({ where: { id: { in: batch } }, data: { status: "DELETED", deletedAt: now } });
+    }
     await tx.targetVariantAsset.updateMany({ where: { targetInstance: { gameScene: { gameId } } }, data: {
       assetId: null, rejectedAssetIdsJson: null, judgeJson: null, usageJson: null, lastError: null,
     } });
@@ -132,7 +140,7 @@ export async function deleteLocalPatchGame(c: Container, gameId: string, actor: 
     await tx.shareLink.updateMany({ where: { gameId }, data: { active: false, revokedAt: now } });
     await tx.auditLog.create({ data: { id: newId("aud"), actorType: actor.type, actorId: "id" in actor ? actor.id : null,
       action: "local_patch.deleted", entityType: "Game", entityId: gameId,
-      metaJson: JSON.stringify({ privateKeysPurged: purged.count, assetsPurged: ids.size, sharedAssetsRetained, sharedChildPreserved: sharedChild, accountingRetained: true }) } });
+      metaJson: JSON.stringify({ privateKeysPurged, assetsPurged: ids.size, sharedAssetsRetained, sharedChildPreserved: sharedChild, accountingRetained: true }) } });
     return true;
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
 }

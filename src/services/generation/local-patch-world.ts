@@ -15,6 +15,7 @@ import { correctSourceFigureReturn, sourceFigureCandidate } from './source-figur
 import { isOneHideWaitStep, ONE_HIDE_STEP, readOneHideRecord, readOwnerHideSet, readOwnerReviewKey } from "./one-hide-owner-record";
 import { isOneHideAwaitingOwner, ONE_HIDE_AWAITING_OWNER, oneHideExhaustedStep } from "./one-hide-owner-hold";
 import { DbStorage } from "../../infra/storage/db";
+import { bindListBatches } from "../../infra/db/bind-list-batches";
 import { sourceBodyGapCandidate } from '../../domain/generation/source-body-gap';
 import { sourceHeadRecoveryPinOf, sourceHeadRecoveryCandidate } from './source-head-recovery';
 import { journeyHeadPinsOf, journeyHeadCandidate } from './journey-source-head-recovery';
@@ -1661,10 +1662,11 @@ export async function localPatchPrivateInventory(c: { db: Pick<Prisma.Transactio
     select: { id: true, storagePath: true },
   });
   for (const asset of written) assetIds.add(asset.id);
-  const named = assetIds.size
-    ? await c.db.asset.findMany({ where: { id: { in: [...assetIds] } }, select: { id: true, storagePath: true } })
-    : [];
-  const assets = [...new Map([...written, ...named].map(a => [a.id, a])).values()];
+  const assets = new Map(written.map(asset => [asset.id, asset.storagePath]));
+  for (const batch of bindListBatches([...assetIds].filter(id => !assets.has(id)))) {
+    const named = await c.db.asset.findMany({ where: { id: { in: batch } }, select: { id: true, storagePath: true } });
+    for (const asset of named) assets.set(asset.id, asset.storagePath);
+  }
 
   const worldId = boardWizardWorldId(gameId);
   const requestKeys: string[] = ["canonical-age:identity:1"];
@@ -1705,7 +1707,7 @@ export async function localPatchPrivateInventory(c: { db: Pick<Prisma.Transactio
   }
   return {
     assetIds: [...assetIds],
-    storagePaths: assets.map(a => a.storagePath),
+    storagePaths: [...assets.values()],
     retainedPurchaseKeys: retainedPurchaseKeysFor(worldId, requestKeys),
   };
 }
