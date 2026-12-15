@@ -35,8 +35,8 @@ afterAll(async () => {
   const absolute = path.resolve(scratch);
   if (path.dirname(absolute) === realpathSync(tmpdir()) && path.basename(absolute).startsWith("findme-world-purchase-")) rmSync(absolute, { recursive: true, force: true });
 });
-async function fixture(paid = true) {
-  const id = `purchase-${++sequence}`, ownerId = `${id}-owner`, childId = `${id}-child`, sourceId = `${id}-source`, profileId = `${id}-profile`, email = `${id}@example.invalid`;
+async function fixture(paid = true, domain = "example.invalid") {
+  const id = `purchase-${++sequence}`, ownerId = `${id}-owner`, childId = `${id}-child`, sourceId = `${id}-source`, profileId = `${id}-profile`, email = `${id}@${domain}`;
   await db.user.create({ data: { id: ownerId, email } });
   await db.familyChild.create({ data: { id: childId, ownerId, displayName: "Synthetic child" } });
   // A legitimately photo-purged historical adventure. No source image is read.
@@ -79,6 +79,25 @@ async function ordinaryTwoWorldDraft(f: Awaited<ReturnType<typeof fixture>>) {
     scenes: { create: boardsOfWorlds(["journey", "kingdom"]).map((sceneSlug, orderIndex) => ({ id: `${id}-${orderIndex}`, sceneSlug, sceneVersion: 1, orderIndex })) } } });
   return { gameId: id, email: f.email, currency: "ILS" as const, access: { userId: f.ownerId, draftToken: `${id}-cookie` }, legalVersion: LEGAL_VERSION };
 }
+
+/**
+ * A world purchase shows the account's own address in a field that cannot be edited, so a typo offer there has no
+ * answer: an account at xmail.com was refused as gmail.com on every press (R2 stopped, 2026-12-15). The guess is
+ * for an address being typed now, never for the signed-in parent's own account address.
+ */
+describe("typo check and the signed-in parent's own address", () => {
+  it("lets a parent whose account address the check doubts buy another world", async () => {
+    const f = await fixture(true, "xmail.com"), { result, checkoutInput } = await prepared(f);
+    expect(await startCheckout(f.c, checkoutInput)).toMatchObject({ ok: true });
+    expect(await db.order.count({ where: { gameId: result.gameId } })).toBe(1);
+  });
+  it("still doubts a different address the same signed-in parent types", async () => {
+    const f = await fixture(), { result, checkoutInput } = await prepared(f);
+    expect(await startCheckout(f.c, { ...checkoutInput, email: f.email.replace("@example.invalid", "@xmail.com") })).toMatchObject({ ok: false, code: "EMAIL_TYPO" });
+    expect(await db.order.count({ where: { gameId: result.gameId } })).toBe(0);
+    expect(f.checkout).not.toHaveBeenCalled();
+  });
+});
 
 describe("server-owned same-child world continuation", () => {
   it("two tabs create one unpaid game with the requested nine pinned boards and a separate frozen age", async () => {

@@ -42,6 +42,14 @@ function keptAsTyped(email: string, kept: string | undefined): boolean {
   return !!typed && kept?.trim().toLowerCase() === typed;
 }
 
+/** The submitted address is the signed-in user's own stored address (trimmed, any case). */
+async function isAccountEmail(c: Container, userId: string | null | undefined, email: string): Promise<boolean> {
+  const typed = email.trim().toLowerCase();
+  if (!userId || !typed) return false;
+  const account = await c.db.user.findUnique({ where: { id: userId }, select: { email: true } });
+  return account?.email.trim().toLowerCase() === typed;
+}
+
 export async function startCheckout(c: Container, input: { gameId: string; email: string; currency: Currency; access: CheckoutDraftAccess; legalVersion?: string; keptEmail?: string }): Promise<{ ok: true; checkoutUrl: string; userId: string } | FlowError> {
   if (!purchasingEnabled()) return purchasingClosed();
   // Open to named buyers only: the email that pays and receives the game must be one of them, whoever is signed in.
@@ -51,7 +59,10 @@ export async function startCheckout(c: Container, input: { gameId: string; email
   // It is a guess, so it never has the last word: a real xmail.com address was taken for gmail.com and the parent
   // could not pay (R1 stopped, 2026-12-15; yahoo.co.jp on 2026-12-14). Once the parent confirms the exact refused
   // address, it goes through as typed. Any other address is checked as usual.
-  const suggestion = keptAsTyped(input.email, input.keptEmail) ? null : emailTypoSuggestion(input.email.trim());
+  // The guess is for an address being typed now, never for the signed-in parent's own account address: it exists,
+  // it is theirs, and a world purchase shows it in a field that cannot be edited, so an offer there has no answer
+  // (an account at xmail.com refused on every press, R2 stopped, 2026-12-15). The account is read here, not from the form.
+  const suggestion = keptAsTyped(input.email, input.keptEmail) || await isAccountEmail(c, input.access?.userId, input.email) ? null : emailTypoSuggestion(input.email.trim());
   if (suggestion) return flowError("EMAIL_TYPO", "נראה שנפלה טעות בכתובת המייל.", { suggestion });
   // Server callers must resolve geography explicitly. Never infer money from
   // the child's game language, and fail before side effects on invalid input.

@@ -22,8 +22,8 @@ afterAll(async () => {
   if (path.dirname(absolute) === realpathSync(tmpdir()) && path.basename(absolute).startsWith("findme-checkout-photo-change-")) rmSync(absolute, { recursive: true, force: true });
 });
 
-async function draft(status: string, worlds: string[]) {
-  const id = `photo-change-${++sequence}`, userId = `${id}-owner`, profileId = `${id}-profile`, photoId = `${id}-photo`, email = `${id}@example.invalid`;
+async function draft(status: string, worlds: string[], domain = "example.invalid") {
+  const id = `photo-change-${++sequence}`, userId = `${id}-owner`, profileId = `${id}-profile`, photoId = `${id}-photo`, email = `${id}@${domain}`;
   await db.user.create({ data: { id: userId, email } });
   await db.asset.create({ data: { id: photoId, ownerId: userId, type: "ORIGINAL_PHOTO", visibility: "PRIVATE", mimeType: "image/png", storagePath: `private/synthetic-${photoId}.png` } });
   await db.childProfile.create({ data: { id: profileId, ownerId: userId, displayName: "Synthetic", ageYears: 8, originalPhotoAssetId: photoId } });
@@ -80,6 +80,19 @@ describe("checkout after a photo change", () => {
     const f = await draft("PACKAGE_SELECTED", ["journey"]);
     const typed = f.email.replace("@example.invalid", "@gmail.comb");
     expect(await startCheckout(f.c, { ...f.input, email: typed, keptEmail: "" })).toMatchObject({ ok: false, code: "EMAIL_TYPO", params: { suggestion: typed.replace(".comb", ".com") } });
+    expect(await db.order.count({ where: { gameId: f.id } })).toBe(0);
+  });
+
+  it("never doubts the signed-in parent's own account address", async () => {
+    const f = await draft("PACKAGE_SELECTED", ["journey"], "xmail.com");
+    expect(await startCheckout(f.c, { ...f.input, email: ` ${f.email.toUpperCase()} ` })).toMatchObject({ ok: true });
+    expect(await db.order.count({ where: { gameId: f.id } })).toBe(1);
+  });
+
+  it("still offers the fix first to a visitor who types gmail.comb", async () => {
+    const f = await draft("PACKAGE_SELECTED", ["journey"]);
+    const typed = f.email.replace("@example.invalid", "@gmail.comb");
+    expect(await startCheckout(f.c, { ...f.input, email: typed, access: { ...f.input.access, userId: null } })).toMatchObject({ ok: false, code: "EMAIL_TYPO", params: { suggestion: typed.replace(".comb", ".com") } });
     expect(await db.order.count({ where: { gameId: f.id } })).toBe(0);
   });
 
