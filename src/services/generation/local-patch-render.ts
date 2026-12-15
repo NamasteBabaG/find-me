@@ -844,7 +844,7 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
     },
   });
   if (bought.kind === "cancelled") return { ...stopped(bought.reason, 0, false), waitingForPurchase: true };
-  if (bought.kind === "unbounded") return heldForOperator(bought.reason);
+  if (bought.kind === "unbounded") return deps.requireSubmissionBinding ? heldForOperator(bought.reason) : stopped(bought.reason);
   if (bought.kind === "deferred") return bought.reserved ? heldForOperator(bought.reason)
     : { ...deferred(bought.reason), ...(input.requireRenderChargeBound ? { waitingForPurchase: true } : {}) };
   if (bought.kind !== "bought") {

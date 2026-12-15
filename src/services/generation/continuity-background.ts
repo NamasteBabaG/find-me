@@ -318,7 +318,7 @@ async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Reco
   if (!roomFor(ctx, CREATE_NEED_MS)) return waiting("too little of this request is left to create the response");
   // The claim before the create: of two workers only one sends it, and only once ever.
   if (!await writeEvent(ctx, round => round.claimAt === null ? { kind: "claim", at: Date.now() } : null, ctx.completePilotCover))
-    return waiting("this create was not claimed");
+    return waiting(ctx.completePilotCover ? "this create was not claimed" : "another worker claimed this create");
   let responseId: string;
   try { ({ responseId } = await transport.create(body)); }
   catch (error) {
