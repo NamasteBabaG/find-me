@@ -11,6 +11,8 @@ import { MOCK_PHOTO_VERDICTS, mockPhotoSafetyWith } from "@/infra/photo-safety/t
 import { applyTestSchema } from "@/lib/test-schema";
 import { attachPhoto, createDraft, replacePhotoForPaidGame, selectPackage, setChildName } from "../create-flow.service";
 import { faceRefusal, photoScreeningId } from "../photo-safety.service";
+import { deleteGame } from "../game.service";
+import { runRetention } from "../retention.service";
 import type { Container } from "../container";
 
 vi.mock("@/lib/env", () => ({ env: () => ({ APP_ENV: "qa" }) }));
@@ -251,7 +253,7 @@ describe("one paid screening per photo", () => {
 
   it("screens a photo whose earlier screening never finished", async () => {
     const f = await fixture(clear);
-    await db.auditLog.create({ data: { id: photoScreeningId(f.gameId, image, null), actorType: "SYSTEM", action: "photo_screening",
+    await db.auditLog.create({ data: { id: photoScreeningId(f.gameId, image, null, 7), actorType: "SYSTEM", action: "photo_screening",
       entityType: "Game", entityId: f.gameId, createdAt: new Date(Date.now() - 5 * 60_000) } });
     expect(await attachPhoto(f.c, f.gameId, input())).toEqual({ ok: true });
     expect(f.check).toHaveBeenCalledOnce();
@@ -274,6 +276,81 @@ describe("one paid screening per photo", () => {
     expect(rows).toHaveLength(2);
     const digest = createHash("sha256").update(image).digest("hex");
     for (const row of rows) expect(`${row.id} ${row.metaJson ?? ""}`).not.toMatch(new RegExp(`${digest}|data:image|base64`));
+  });
+});
+
+/**
+ * Codex, 15.12 (R3 stopped): a deleted game kept its screening result, with the face count and the adult estimate
+ * the provider read from the child's photo. Only the answer that saves a second payment is kept, and it goes with
+ * the game.
+ */
+describe("what the screening keeps, and for how long", () => {
+  const screenings = (gameId: string) => db.auditLog.findMany({ where: { entityId: gameId, action: { startsWith: "photo_screen" } } });
+
+  it.each<[PhotoSafetyVerdict, string]>([
+    [clear, "OK"],
+    [face({ apparentAdult: "yes" }), "ADULT_FACE"],
+    [face({ faceCount: 2, photoFaceCount: 2 }), "MULTIPLE_FACES"],
+    [{ kind: "blocked", category: "sexual" }, "PHOTO_NOT_ALLOWED"],
+  ])("keeps only the answer's code for %j", async (verdict, code) => {
+    const f = await fixture(verdict);
+    await attachPhoto(f.c, f.gameId, input());
+    const rows = await screenings(f.gameId);
+    expect(rows.map(row => row.metaJson ? JSON.parse(row.metaJson) : null).sort()).toEqual([null, { code }].sort());
+    for (const row of rows) expect(row.metaJson ?? "").not.toMatch(/faceCount|faceClear|apparentAdult|realPhoto|photoFaceCount|category|sexual|kind/);
+  });
+
+  it("removes the screening records when the game is deleted", async () => {
+    const f = await fixture(face({ apparentAdult: "yes" }));
+    expect(await attachPhoto(f.c, f.gameId, input())).toMatchObject({ code: "ADULT_FACE" });
+    expect(await screenings(f.gameId)).toHaveLength(2);
+    // A parent deleting their own game from the library.
+    const owner = await db.user.create({ data: { id: `${f.gameId}-owner`, email: `${f.gameId}@example.invalid` } });
+    const game = await db.game.update({ where: { id: f.gameId }, data: { ownerId: owner.id } });
+    if (game.childProfileId) await db.childProfile.update({ where: { id: game.childProfileId }, data: { ownerId: owner.id } });
+    expect(await deleteGame(f.c, f.gameId, { type: "USER", id: owner.id }, owner.id)).toBe(true);
+    expect(await screenings(f.gameId)).toHaveLength(0);
+  });
+
+  it("removes the screening records when retention closes an abandoned draft", async () => {
+    const f = await fixture(face({ apparentAdult: "yes" }));
+    expect(await attachPhoto(f.c, f.gameId, input())).toMatchObject({ code: "ADULT_FACE" });
+    await runRetention(f.c, new Date(Date.now() + 400 * 24 * 60 * 60_000));
+    expect((await db.game.findUniqueOrThrow({ where: { id: f.gameId } })).status).toBe("CANCELLED");
+    expect(await screenings(f.gameId)).toHaveLength(0);
+  });
+
+  it("discards an answer that comes back after the game was deleted", async () => {
+    const f = await fixture(clear);
+    f.check.mockImplementationOnce(async () => {
+      await db.game.update({ where: { id: f.gameId }, data: { status: "DELETED", deletedAt: new Date() } });
+      return face({ apparentAdult: "yes" });
+    });
+    expect(await attachPhoto(f.c, f.gameId, input())).toMatchObject({ ok: false });
+    expect(await screenings(f.gameId)).toHaveLength(0);
+    expect(f.put).not.toHaveBeenCalled();
+  });
+
+  it("does not pay again when saving a paid answer failed once", async () => {
+    const f = await fixture(face({ apparentAdult: "yes" }));
+    let failures = 1;
+    const auditLog = new Proxy(db.auditLog, { get(target, key) {
+      const value = Reflect.get(target, key, target);
+      if (key !== "create" || typeof value !== "function") return typeof value === "function" ? value.bind(target) : value;
+      return (args: { data: { id?: string } }) => {
+        if (args.data.id?.endsWith("_done") && failures-- > 0) return Promise.reject(Object.assign(Error("synthetic write failure"), { code: "P1001" }));
+        return value.call(target, args);
+      };
+    } });
+    const flaky = new Proxy(db, { get(target, key) {
+      if (key === "auditLog") return auditLog;
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    } });
+    const c = { ...f.c, db: flaky } as unknown as Container;
+    expect(await attachPhoto(c, f.gameId, input())).toMatchObject({ code: "ADULT_FACE" });
+    expect(await attachPhoto(c, f.gameId, input())).toMatchObject({ code: "ADULT_FACE" });
+    expect(f.check).toHaveBeenCalledOnce();
   });
 });
 
