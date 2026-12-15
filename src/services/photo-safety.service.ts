@@ -1,5 +1,5 @@
 import { alertRecipients } from "@/domain/team-notices";
-import { mockPhotoSafety, type PhotoFace } from "@/infra/photo-safety/types";
+import type { PhotoFace } from "@/infra/photo-safety/types";
 import type { CropBox } from "@/infra/generation/types";
 import { getDict } from "@/i18n";
 import { flowError, type FlowError, type FlowErrorCode } from "@/i18n/errors";
@@ -60,13 +60,14 @@ export function faceRefusal(face: PhotoFace, ageYears: number | null): SafetyCod
   if (!face.realPhoto) return "NOT_A_PHOTO";
   if (face.faceCount === 2) return "MULTIPLE_FACES";
   if (!face.faceClear) return "UNCLEAR_FACE";
-  // A drawing cannot be both this grown-up and an eight-year-old (game_x1b3g6estu9k3gt11nzz, 14.12).
+  // A clear adult verdict contradicts the requested child age.
   if (face.apparentAdult === "yes" && (ageYears ?? 0) < 18) return "ADULT_FACE";
   return null;
 }
 
 export async function checkUploadSafety(c: Container, gameId: string, buffer: Buffer, subject: UploadSubject): Promise<FlowError | null> {
-  const verdict = await (c.photoSafety ?? mockPhotoSafety).check(buffer, { crop: subject.crop }).catch(() => ({ kind: "content-unavailable" as const }));
+  if (!c.photoSafety) return null;
+  const verdict = await c.photoSafety.check(buffer, { crop: subject.crop }).catch(() => ({ kind: "content-unavailable" as const }));
   if (verdict.kind === "unreadable") return reject("UNREADABLE");
   if (verdict.kind === "blocked") {
     try {
