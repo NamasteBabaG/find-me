@@ -1,5 +1,7 @@
 import sharp, { type Metadata } from "sharp";
 import { hmacSign, newId, safeEqual } from "@/lib/ids";
+import { gameAssetId } from "@/domain/adventure/image-binding";
+import { parseGameConfig, type GameConfig } from "@/domain/game/config";
 import type { Container } from "./container";
 
 /** IDENTITY_SHEET is the child drawn in the worlds style: PRIVATE, a reference, never shipped to a player. */
@@ -133,6 +135,12 @@ export function withFreshAssetUrls<T>(c: Pick<Container, "secret">, config: T, t
 
 export type AssetViewer = { userId: string | null; isAdmin: boolean; signature: string | null; expires: string | null };
 
+export function publishedSpriteIn(config: GameConfig, assetId: string): boolean {
+  return config.scenes.some(scene => scene.targets.some(target =>
+    [target.sprite, target.spriteByVariant?.A, target.spriteByVariant?.B].some(sprite =>
+      sprite?.kind === "image" && gameAssetId(sprite.url) === assetId)));
+}
+
 /**
  * `cacheable` says whether the bytes may be stored, and it is a property of the
  * ASSET, not of the request.
@@ -149,6 +157,19 @@ export async function readAsset(c: Container, assetId: string, viewer: AssetView
   const signed = asset.visibility === "GAME" && verifyAssetSignature(c, assetId, viewer.signature, viewer.expires);
   const allowed = signed || viewer.isAdmin || (asset.ownerId !== null && asset.ownerId === viewer.userId);
   if (!allowed) return { error: 403 };
+  if (asset.type === "REJECTED_PATCH") return { error: 404 };
+  if (asset.type === "TARGET_SPRITE" && asset.provider === "local-patch") {
+    // The renderer retains candidates with GAME visibility before the game is
+    // published. Only a sprite in the live player config may use this route.
+    if (asset.visibility !== "GAME" || asset.status !== "READY" || asset.deletedAt || !asset.providerRequestId) return { error: 404 };
+    const game = await c.db.game.findUnique({ where: { id: asset.providerRequestId },
+      select: { ownerId: true, status: true, deletedAt: true, configJson: true } });
+    if (!game?.configJson || game.deletedAt || game.ownerId !== asset.ownerId || !["READY", "DELIVERED"].includes(game.status)) return { error: 404 };
+    try {
+      const config = parseGameConfig(game.configJson);
+      if (config.gameId !== asset.providerRequestId || !publishedSpriteIn(config, asset.id)) return { error: 404 };
+    } catch { return { error: 404 }; }
+  }
   const buffer = await c.storage.get(asset.storagePath);
   return { buffer, mimeType: asset.mimeType, cacheable: signed };
 }

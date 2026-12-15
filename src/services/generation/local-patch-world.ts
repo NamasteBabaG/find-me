@@ -12,7 +12,8 @@ import { LOCAL_PATCH_CEILING_CLOSED } from '../../domain/generation/kingdom-ceil
 import { keepLocalPatchPolling, localPatchMilestones, localPatchStallAfterClaim, LOCAL_PATCH_WORKER_ERRORS, NO_LOCAL_PATCH_STALL } from "../../domain/generation/local-patch-stall";
 import { applySourceCrownReturn } from "./source-crown-pixels";
 import { correctSourceFigureReturn, sourceFigureCandidate } from './source-figure-return';
-import { ONE_HIDE_STEP } from "./one-hide-owner-record";
+import { ONE_HIDE_STEP, readOneHideRecord, readOwnerHideSet, readOwnerReviewKey } from "./one-hide-owner-record";
+import { isOneHideAwaitingOwner, ONE_HIDE_AWAITING_OWNER, oneHideExhaustedStep } from "./one-hide-owner-hold";
 import { sourceBodyGapCandidate } from '../../domain/generation/source-body-gap';
 import { sourceHeadRecoveryPinOf, sourceHeadRecoveryCandidate } from './source-head-recovery';
 import { journeyHeadPinsOf, journeyHeadCandidate } from './journey-source-head-recovery';
@@ -159,7 +160,7 @@ export const LOCAL_PATCH_IMAGE_REPLACEMENT_WAIT = "local-patch:image-replacement
  * cannot change it. Nothing is deleted, approved or handed to the parent.
  */
 export const LOCAL_PATCH_RECOVERY_EXHAUSTED = "local-patch:recovery-exhausted";
-const PARKED_STEPS = [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_CEILING_CLOSED];
+const PARKED_STEPS = [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_CEILING_CLOSED, ONE_HIDE_AWAITING_OWNER];
 export const LOCAL_PATCH_CONTINUE_IN_SLICE = "local-patch-continue-in-slice/v1";
 /**
  * The hold the engine itself writes when a review answer's charge cannot be stated (`paid-operation.ts`):
@@ -352,6 +353,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const ahead = await c.db.generationJob.findUnique({ where: { id: `job_${gameId}` } });
   if (!ahead) return { ...empty, pending: false, claimed: false, paused: false };
   if (ahead.currentStep === ONE_HIDE_STEP) return { ...empty, pending: true, claimed: false, paused: false };
+  if (await isOneHideAwaitingOwner(c, gameId, ahead))
+    return { ...empty, pending: false, claimed: false, paused: false, attention: ahead.lastError ?? ahead.currentStep };
   let job = ahead;
   // Existing provider work is reconciled before a held job or sibling scheduling can
   // defer it beyond the background response's short retention. No new request here.
@@ -570,7 +573,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const parkExhausted = async (reason: string, rests?: readonly LocalPatchRest[]) => c.db.$transaction(async tx => {
     await fence(tx);
     await saveRestDiagnostics(tx, reason, rests);
-    await tx.generationJob.update({ where: { id: job.id }, data: { status: "FAILED", currentStep: LOCAL_PATCH_RECOVERY_EXHAUSTED, lastError: reason.slice(0, 500) } });
+    const currentStep = await oneHideExhaustedStep({ ...c, db: tx as Container["db"] }, gameId);
+    await tx.generationJob.update({ where: { id: job.id }, data: { status: "FAILED", currentStep, lastError: reason.slice(0, 500) } });
   });
   const yieldToContinue = async (options: LocalPatchRetry & { rests?: readonly LocalPatchRest[] } = {}) => {
     const attention = await c.db.$transaction(async tx => {
@@ -1575,6 +1579,10 @@ export function localPatchPainterDeps(_c: Container, contentVersion = 6, release
   const apiKey = e.OPENAI_API_KEY?.trim();
   if (e.GENERATION_PROVIDER !== "openai" || !apiKey) return null;
   const policy = release ? painterReleasePolicy(release, contentVersion) : localPatchImagePolicyForVersion(contentVersion);
+  // GPT Image edits expose the aggregate image-input token count after the
+  // request. The size/quality calculator provides output estimates only.
+  // https://developers.openai.com/api/docs/guides/images-vision#gpt-image-model-inputs
+  // Leave prepareBoundedRender unavailable until this provider can guarantee all billable tokens.
   return {
     apiKey,
     renderPolicySha256: localPatchRenderPolicySha256(policy),
@@ -1667,6 +1675,13 @@ export async function localPatchPrivateInventory(c: { db: Pick<Prisma.Transactio
   }
   const extraPlan = await readLocalPatchExtraAttemptPlan(c as Pick<Container, "db">, gameId);
   if (extraPlan) requestKeys.push(...extraPlan.selected.map(entry => entry.requestKey), ...extraPlan.reviewRequestKeys);
+  const [legacyOwnerRepair, ownerPlan] = await Promise.all([readOneHideRecord(c.db, gameId, "repair"), readOwnerHideSet(c.db, gameId)]);
+  for (const repair of [legacyOwnerRepair, ...(ownerPlan ?? [])]) {
+    if (repair?.choice.mode !== "repair") continue;
+    requestKeys.push(repair.choice.imageRequestKey);
+    const reviewKey = await readOwnerReviewKey(c.db, repair);
+    if (reviewKey) requestKeys.push(reviewKey);
+  }
   // These keys are frozen BEFORE a repair dispatch, so a crash before the
   // result-row write cannot orphan the private retained judge evidence.
   for (const audit of await c.db.auditLog.findMany({ where: { action: LOCAL_PATCH_PAID_REPAIR_ACTION, entityType: "Game", entityId: gameId }, select: { metaJson: true } })) {

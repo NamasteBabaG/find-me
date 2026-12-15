@@ -16,6 +16,7 @@ export const en = {
     "repair": "Run one targeted repair",
     "paidScope": "Includes one new drawing and one judgment for this hide. If recovery fails, the game returns to the same hold.",
     "cap": "Additional limit for this hide in US dollars",
+    "capMinimum": "Enter an amount of at least {minimum}.",
     "worldCommitted": "Committed (including reservations for charges with unknown outcomes)",
     "worldRoomNeeded": "Room needed for the selected repairs",
     "worldCurrentCeiling": "Current world ceiling",

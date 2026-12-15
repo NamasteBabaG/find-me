@@ -10,6 +10,22 @@ vi.mock("../../one-hide-owner-action", () => ({ authorizeOneHideOwnerRecovery: v
 beforeEach(() => vi.stubGlobal("React", React));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+it("requires at least forty cents in the form before allowing consent", () => {
+  const copy = getDict("he").adminOneHideRecovery;
+  render(<OwnerRecoveryChoices gameId="synthetic-game" copy={copy} budget={{ committedMicroUsd: 0, capMicroUsd: 4_000_000 }} hides={[
+    { hideId: "first-hide", candidates: [], canRepair: true },
+  ]} />);
+  fireEvent.click(screen.getByRole("radio", { name: copy.repair }));
+  const cap = screen.getByLabelText<HTMLInputElement>(copy.cap);
+  fireEvent.change(cap, { target: { value: "0.39" } });
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(cap.getAttribute("aria-invalid")).toBe("true");
+  expect(screen.getByText(tf(copy.capMinimum, { minimum: "$0.40" }))).toBeTruthy();
+  fireEvent.change(cap, { target: { value: "0.40" } });
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: copy.authorize }).disabled).toBe(false);
+});
+
 it("requires a complete choice for both hides and refreshes consent when the cap changes", () => {
   const copy = getDict("he").adminOneHideRecovery;
   const firstCandidate = "ast_lp_" + "a".repeat(24);
@@ -21,7 +37,8 @@ it("requires a complete choice for both hides and refreshes consent when the cap
   const first = within(screen.getByRole("group", { name: "first-hide" }));
   const second = within(screen.getByRole("group", { name: "second-hide" }));
   const submit = screen.getByRole<HTMLButtonElement>("button", { name: copy.authorize });
-  expect(first.getByRole("link", { name: tf(copy.preview, { number: 2 }) }).getAttribute("href")).toBe(`/api/assets/${secondCandidate}`);
+  expect(first.getByRole("link", { name: tf(copy.preview, { number: 2 }) }).getAttribute("href"))
+    .toBe(`/api/admin/games/synthetic-game/owner-recovery/candidates/first-hide/${secondCandidate}`);
 
   fireEvent.click(first.getByRole("radio", { name: copy.choose }));
   fireEvent.click(first.getByRole("radio", { name: tf(copy.candidate, { number: 2 }) }));

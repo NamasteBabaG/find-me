@@ -15,6 +15,9 @@ import type { SelfRepairDecision } from "../../../domain/scene/local-patch-self-
 import { SUBJECT_PAINTER_V2, subjectRenderDirectionV2 } from "../../../domain/generation/subject-painter";
 import { subjectPlanFor, subjectRenderDirection } from "../../../domain/generation/subject-policy";
 import { nativeDetailSubjectDirection } from "../native-detail-painter";
+import { CasWorldBudgetRepository, type AtomicWorldBudgetStore } from "../../../infra/db/world-budget-repository";
+import { boardWizardBudget } from "../board-wizard-budget";
+import type { WorldBudgetSnapshot } from "../world-budget";
 
 const BOARD = { width: 3072, height: 2048 };
 const board: LocalPatchBoard = {
@@ -101,6 +104,66 @@ async function attempt(deps: LocalPatchRenderDeps, over: Record<string, unknown>
 }
 
 describe("one paid attempt at one hide", () => {
+  it("refuses an owner render before reservation if the provider cannot bound the edit", async () => {
+    const w = world(), render = vi.fn(async () => ({ png: null, quarantined: null, rejected: "synthetic paid refusal",
+      evidence: evidence("synthetic-over-cap", 650_000), unknownReason: null }));
+    const { deps } = w.process({ render });
+    const result = await attempt(deps, { requireRenderChargeBound: true });
+    expect(render).not.toHaveBeenCalled();
+    expect(w.rows.size).toBe(0);
+    expect(result.stoppedReason).toMatch(/no provider-backed charge bound/);
+  });
+
+  it.each([
+    { name: "per-repair cap", ownerCap: 400_000, baseline: 3_300_000, admitted: false },
+    { name: "world ceiling", ownerCap: 700_000, baseline: 3_380_000, admitted: false },
+    { name: "room in both caps", ownerCap: 650_000, baseline: 3_350_000, admitted: true },
+  ])("checks a 650,000-micro-dollar image bound against $name before dispatch", async ({ ownerCap, baseline, admitted }) => {
+    const w = world(), worldId = "game-1:local-patch", requestKey = `${hide.id}:${hide.pose}:render:1`;
+    let saved: { revision: number; snapshot: WorldBudgetSnapshot } | null = null;
+    const budgetStore: AtomicWorldBudgetStore = {
+      read: async () => structuredClone(saved),
+      insertIfAbsent: async (_id, snapshot) => {
+        if (saved) return false;
+        saved = { revision: 0, snapshot: structuredClone(snapshot) };
+        return true;
+      },
+      compareAndSwap: async (_id, revision, snapshot) => {
+        if (saved?.revision !== revision) return false;
+        saved = { revision: revision + 1, snapshot: structuredClone(snapshot) };
+        return true;
+      },
+    };
+    const ledger = boardWizardBudget(new CasWorldBudgetRepository(budgetStore), 1, {}, undefined, undefined,
+      async () => ({ kind: "owner-repair", worldId, capMicroUsd: 4_000_000, authorizationSha256: "a".repeat(64),
+        countedUnknownRequestKeys: new Set(), requests: [{ requestKey, scope: "image", reservationCapMicroUsd: baseline + ownerCap }] }));
+    await ledger.importSettled(worldId, { scope: "image", operationFingerprint: "old", evidence: evidence("synthetic-baseline", baseline) });
+    const dispatch = vi.fn(async () => ({ png: null, quarantined: null, rejected: "synthetic paid refusal",
+      evidence: evidence("synthetic-within-bound", 650_000), unknownReason: null }));
+    const render = vi.fn(async () => { throw Error("Unbounded renderer must not run for owner repair"); });
+    const prepareBoundedRender = vi.fn(async () => ({ dispatch, usageCeiling: {
+      textInputTokens: 800, imageInputTokens: 2_000, imageOutputTokens: 21_000,
+    }, rateCard: { textInput: 5, imageInput: 8, imageOutput: 30 } }));
+    const { deps } = w.process({ ledger, render, prepareBoundedRender });
+    const result = attempt(deps, { requireRenderChargeBound: true });
+    if (!admitted) {
+      await expect(result).rejects.toMatchObject({ code: "cap_exceeded" });
+      expect(render).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(await ledger.readRequest(worldId, requestKey)).toBeNull();
+      return;
+    }
+    await expect(result).resolves.toMatchObject({ renderCents: 65 });
+    expect(prepareBoundedRender).toHaveBeenCalledWith(expect.objectContaining({ worldId, requestKey,
+      stylePng: expect.any(Buffer), identityPng: expect.any(Buffer), maskPng: expect.any(Buffer) }));
+    expect(render).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(await ledger.readRequest(worldId, requestKey)).toMatchObject({ reserveMicroUsd: 650_000, state: "settled" });
+    const replay = w.process({ ledger, render });
+    await expect(attempt(replay.deps, { requireRenderChargeBound: true })).resolves.toMatchObject({ renderCents: 65 });
+    expect(render).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
   it.each(["settled", "unknown"] as const)("replays a %s legacy request unchanged under the new profile, and buys only Sunburst on a new key", async state => {
     const b = localPatchBoardsForVersion(12).find(b => b.board === "newyork")!, h = b.hides[0]!, w = world(), bytes = await small();
     const digest = (v: Buffer) => createHash("sha256").update(v).digest("hex");

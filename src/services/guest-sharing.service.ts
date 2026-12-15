@@ -5,6 +5,7 @@ import { parseGameConfig, type GameConfig } from "@/domain/game/config";
 import { emptyGuestSnapshot, guestBoardStates, guestWorldConfig, GuestNicknameId, GuestSharingError, GuestSnapshotSchema,
   mergeGuestSnapshot, type GuestNickname, type GuestSnapshot } from "@/domain/guest-sharing";
 import type { Container } from "./container";
+import { publishedSpriteIn } from "./asset.service";
 
 type C = Pick<Container, "db" | "storage" | "secret" | "appUrl">;
 type Tx = Prisma.TransactionClient;
@@ -212,6 +213,8 @@ export async function guestMedia(c: C, input: { shareId: string; participantId: 
     const asset = await c.db.asset.findFirst({ where: { id: input.assetId, ownerId: share.ownerId, visibility: "GAME", status: "READY", deletedAt: null,
       type: { in: ["AVATAR", "TARGET_SPRITE", "THUMBNAIL", "BOARD_ART"] } } });
     if (!asset) throw unavailable();
+    if (asset.type === "TARGET_SPRITE" && asset.provider === "local-patch"
+      && (asset.providerRequestId !== game.id || !publishedSpriteIn(config, asset.id))) throw unavailable();
     return asset;
   };
   const asset = await read(), bytes = await c.storage.get(asset.storagePath), current = await read();

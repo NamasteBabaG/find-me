@@ -17,7 +17,7 @@ import { identityApprovedForDisplay } from "../board-wizard-identity-gate";
 import { publishGame } from "../../publish.service";
 import { ensurePlayerLink, resolvePlayToken } from "../../share-link.service";
 import { selectPackage } from "../../create-flow.service";
-import { verifyAssetSignature } from "../../asset.service";
+import { readAsset, verifyAssetSignature } from "../../asset.service";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import type { LocalPatchHideDeps } from "../local-patch-hide";
 import { bill, boardPng, paintedCrop, paintedOk, PASSING_ANSWER, reply, seedApprovedGame } from "./local-patch-fixtures";
@@ -104,6 +104,11 @@ describe("the full local-patch world becomes a playable product", () => {
         expect(game.status, `after ${i + 1} hides`).toBe("TARGETS_GENERATING");
         expect(game.configJson, "missing hides never publish an avatar fallback").toBeNull();
         expect(result.pending).toBe(true);
+        if (i === 0) {
+          const asset = await db.asset.findFirstOrThrow({ where: { provider: "local-patch", providerRequestId: gameId, type: "TARGET_SPRITE" } });
+          await expect(readAsset(c, asset.id, { userId: game.ownerId, isAdmin: false, signature: null, expires: null }))
+            .resolves.toEqual({ error: 404 });
+        }
       } else {
         expect(game.status).toBe("READY");
         expect(result.pending).toBe(false);
@@ -128,7 +133,13 @@ describe("the full local-patch world becomes a playable product", () => {
         expect(target.sprite).toMatchObject({ rect: expect.any(Object), hitRect: expect.any(Object), anchor: expect.any(Object) });
         expect(target.spriteByVariant?.A).toEqual(target.sprite);
         expect(target.spriteByVariant?.B).toEqual(target.sprite);
-        if (target.sprite.kind === "image") expect(target.sprite.url).toContain("ast_lp_");
+        if (target.sprite.kind === "image") {
+          expect(target.sprite.url).toContain("ast_lp_");
+          const signed = new URL(target.sprite.url, c.appUrl);
+          await expect(readAsset(c, signed.pathname.split("/").at(-1)!, { userId: null, isAdmin: false,
+            signature: signed.searchParams.get("s"), expires: signed.searchParams.get("e") }))
+            .resolves.toMatchObject({ buffer: expect.any(Buffer), mimeType: "image/png", cacheable: true });
+        }
         for (const slot of target.slots) expect(slot).toMatchObject({ flip: false, rotation: 0, layer: "front" });
       }
     }

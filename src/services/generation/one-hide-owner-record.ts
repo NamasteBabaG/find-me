@@ -8,6 +8,15 @@ export const ONE_HIDE_STEP = "local-patch:owner-one-hide";
 export const ONE_HIDE_HOLD = "local-patch:recovery-exhausted";
 export const ONE_HIDE_ACTION = "local-patch:owner-one-hide";
 export const OWNER_HIDE_SET = "owner-hide-set/v2";
+
+/** Written as part of the same transaction that starts the approved attempt. */
+export function ownerRepairCheckpoint(plan: OwnerHidePlan, row: { id: string; status: string; attempts: number; judgeJson: string | null }) {
+  if (plan.choice.mode !== "repair" || row.id !== plan.variantId || row.status !== "PENDING"
+    || row.attempts !== plan.attemptsBefore + 1) return false;
+  try {
+    return JSON.parse(row.judgeJson ?? "null")?.ownerOneHideRepair === oneHideDigest(plan);
+  } catch { return false; }
+}
 export const ownerHideSetKey = (gameId: string) => `aud_owner_hide_set_${gameId}`;
 export const oneHideKey = (gameId: string, mode: "saved" | "repair") => `aud_one_hide_${mode}_${gameId}`;
 export const oneHideDigest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");

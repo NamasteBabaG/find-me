@@ -34,7 +34,7 @@ export function OwnerRecoveryChoices({ gameId, hides, budget, copy }: {
       const length = choice.reason.trim().length;
       return candidates.includes(choice.assetId) && length >= 10 && length <= 500;
     }
-    return choice?.mode === "repair" && canRepair && parseOneHideCap(choice.cap) !== null;
+    return choice?.mode === "repair" && canRepair && (parseOneHideCap(choice.cap) ?? 0) >= SUNBURST_MIN_CAPACITY_MICRO_USD;
   });
   const hasSaved = hides.some(hide => choices[hide.hideId]?.mode === "saved");
   const repairCount = hides.filter(hide => choices[hide.hideId]?.mode === "repair").length;
@@ -52,6 +52,8 @@ export function OwnerRecoveryChoices({ gameId, hides, budget, copy }: {
         <input type="hidden" name="gameId" value={gameId} />
         {hides.map(({ hideId, candidates, canRepair }, index) => {
           const choice = choices[hideId] ?? emptyChoice;
+          const capTooLow = choice.cap !== "" && (parseOneHideCap(choice.cap) ?? 0) < SUNBURST_MIN_CAPACITY_MICRO_USD;
+          const capErrorId = `owner-repair-${index}-cap-error`;
           return (
             <fieldset key={hideId} className="fm-stack fm-stack--1">
               <legend><bdi>{hideId}</bdi></legend>
@@ -77,7 +79,7 @@ export function OwnerRecoveryChoices({ gameId, hides, budget, copy }: {
                       {fillTemplate(copy.candidate, { number: String(i + 1) })}
                     </label>
                   ) : null}
-                  <a href={`/api/assets/${encodeURIComponent(id)}`} target="_blank" rel="noreferrer"
+                  <a href={`/api/admin/games/${encodeURIComponent(gameId)}/owner-recovery/candidates/${encodeURIComponent(hideId)}/${encodeURIComponent(id)}`} target="_blank" rel="noreferrer"
                     style={{ ...adultTouch, display: "inline-flex", alignItems: "center" }}>
                     {fillTemplate(copy.preview, { number: String(i + 1) })}
                   </a>
@@ -94,8 +96,10 @@ export function OwnerRecoveryChoices({ gameId, hides, budget, copy }: {
                   <p>{copy.paidScope}</p>
                   <label>{copy.cap}
                     <input className="fm-input" name={`cap.${index}`} type="text" inputMode="decimal" dir="ltr" value={choice.cap}
+                      aria-invalid={capTooLow || undefined} aria-describedby={capTooLow ? capErrorId : undefined}
                       onChange={event => updateChoice(hideId, { cap: event.target.value })} required />
                   </label>
+                  {capTooLow ? <span id={capErrorId}>{fillTemplate(copy.capMinimum, { minimum: usd.format(SUNBURST_MIN_CAPACITY_MICRO_USD / 1_000_000) })}</span> : null}
                 </>
               ) : null}
             </fieldset>

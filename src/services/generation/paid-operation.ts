@@ -83,6 +83,8 @@ export type PurchaseInput = {
   /** Everything that decides what is being bought. A different one is a different purchase. */
   readonly operationFingerprint: string;
   readonly reserveMicroUsd: number;
+  /** Resolve a provider-backed reservation for a new dispatch. Returning null refuses the purchase. */
+  readonly prepareReservation?: () => Promise<number | null>;
   /**
    * How long this worker has, and what a dispatch needs of it.
    *
@@ -228,13 +230,17 @@ export async function purchaseOnce(
   // read above this line takes time, and a window checked before them is a
   // window that can close while they run. Nothing is reserved and nothing is
   // marked - the next tick starts exactly where this one did.
+  const reserveMicroUsd = input.prepareReservation ? await input.prepareReservation() : input.reserveMicroUsd;
+  if (reserveMicroUsd === null) {
+    return { kind: "unresolved", reason: `${requestKey} was not dispatched: no provider-backed charge bound for this image edit` };
+  }
   const window = input.dispatchWindow;
   if (window && window.deadlineAt - Date.now() < window.needMs) {
     return { kind: "deferred", reserved: false, reason: `${requestKey} was not dispatched: this request ends too soon to buy it and keep what it buys` };
   }
 
   const reserved = await deps.ledger.reserve(worldId, {
-    requestKey, scope: input.scope, operationFingerprint: input.operationFingerprint, reserveMicroUsd: input.reserveMicroUsd,
+    requestKey, scope: input.scope, operationFingerprint: input.operationFingerprint, reserveMicroUsd,
   });
   if (!reserved.acquired) return { kind: "in-progress", reason: `${requestKey} is held by another worker` };
 

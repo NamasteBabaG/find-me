@@ -1,4 +1,5 @@
 import { selfRepairProgress } from "../scene/local-patch-progress";
+import { LOCAL_PATCH_MAX_ATTEMPTS } from "../scene/local-patch-attempts";
 
 type ReviewedRow = { status: string; assetId: string | null; judgeJson: string | null };
 
@@ -28,6 +29,11 @@ export function ownerRepairableHide(row: { status: string; attempts: number; jud
   try {
     return selfRepairProgress(JSON.parse(row.judgeJson ?? "null")?.selfRepair, row.attempts).exhausted;
   } catch { return false; }
+}
+
+export function ownerRepairAttemptAllowed(attempt: number, usesSourceBodyBirth: boolean) {
+  // Budget authorization cannot extend the from-birth geometry contract.
+  return Number.isInteger(attempt) && attempt >= 2 && attempt <= (usesSourceBodyBirth ? LOCAL_PATCH_MAX_ATTEMPTS : 4);
 }
 
 export function parseOneHideCap(value: string): number | null {

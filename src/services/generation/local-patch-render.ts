@@ -12,7 +12,7 @@ import { assertWholeSourceContextPlan, WHOLE_SOURCE_CONTEXT_VERSION, type WholeS
 import { prepareWholeSourceContextPixels, extractWholeSourceContextShipping } from "./whole-source-context-pixels";
 import { wholeSourceContextPrompt } from "./whole-source-context-prompt";
 import { WHOLE_SOURCE_CONTEXT_IMAGE_RESERVE } from "./whole-source-context-pin";
-import { wholeSourceContextImagePolicy, type WholeSourceContextTransport } from "../../infra/generation/openai-local-patch";
+import { wholeSourceContextImagePolicy } from "../../infra/generation/openai-local-patch";
 import { sourceBodyMarkerSchema, sourceBodyDirections, sourceBodyOverlay, SOURCE_BODY_REPAIR_VERSION, type SourceBodyMarker } from '../../domain/scene/source-body-repair';
 import { sourceBodyMaskPng, applySourceBodyPixels } from './source-body-repair-compose';
 import { kingdomFallbackRecoveryFrom, kingdomGenerationWindowForHide, sourceBodyForHide, sourceBodyBirthForHide } from './source-placement-release';
@@ -21,7 +21,7 @@ import { protectRetainedWindowPaintAlpha, retainedWindowSourceEraseEdit } from '
 import { sourceBodyBirthMarkerSchema, type SourceBodyBirthMarker } from '../../domain/generation/detectives-operational-policy';
 import { nativeMaskTailMarkerSchema, nativeMaskTailDirections, nativeMaskTailEditRegion, type NativeMaskTailMarker } from "../../domain/generation/native-mask-tail";
 import { GUIDED_FRAME_RECOVERY_VERSION, guidedFrameGeometry, guidedFrameOverlay, guidedFrameDirections, parseGuidedFrameMarker, guidedFrameVersionMatches, type GuidedFrameMarker } from '../../domain/generation/guided-frame-recovery';
-import { PLACEMENT_GUIDE_V2_VERSION, placementGuideSchema, placementGuideDirections, placementGuideEditableRect, type PlacementGuide, type PlacementGuideVersion } from "../../domain/generation/placement-guide";
+import { PLACEMENT_GUIDE_V2_VERSION, placementGuideSchema, placementGuideDirections, placementGuideEditableRect, type PlacementGuide } from "../../domain/generation/placement-guide";
 import { localPatchPlacementGuidePixels, localPatchPlacementGuideV2Pixels } from "./local-patch-placement-guide";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
 import { isCollectionVersion } from "../../domain/scene/local-patch-versions";
@@ -41,7 +41,7 @@ import {
 import { judgeCharge } from "../../infra/generation/judge";
 import { LOCAL_PATCH_POSE_WORDING, LOCAL_PATCH_PROMPT_VERSION, LOCAL_PATCH_BOARD_DRAWN_PROMPT_VERSION, LOCAL_PATCH_FIVE_PROMPT_VERSION, LOCAL_PATCH_CANONICAL_PROMPT_VERSION, LOCAL_PATCH_AGE_PROMPT_VERSION, LOCAL_PATCH_IDENTITY_LOCK_PROMPT_VERSION, LOCAL_PATCH_INTEGRATED_PROMPT_VERSION, LOCAL_PATCH_REFERENCE_NEUTRAL_PROMPT_VERSION, LOCAL_PATCH_BOARD_PAINT_PROMPT_VERSION, localPatchPrompt, type LocalPatchRepairCheck, type LocalPatchPaintRecipe } from "./local-patch-prompt";
 import { purchaseOnce, type PurchaseLedger, type RetainedPurchaseStore } from "./paid-operation";
-import { LOCAL_PATCH_PORTRAIT_ONLY_REFERENCE_MODE, LOCAL_PATCH_PHOTO_REFERENCE_MODE, LOCAL_PATCH_IMAGE_POLICY, LOCAL_PATCH_LOW_IMAGE_POLICY, LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256, type LocalPatchPurchase, type LocalPatchReferenceMode } from "../../infra/generation/openai-local-patch";
+import { LOCAL_PATCH_PORTRAIT_ONLY_REFERENCE_MODE, LOCAL_PATCH_PHOTO_REFERENCE_MODE, LOCAL_PATCH_IMAGE_POLICY, LOCAL_PATCH_LOW_IMAGE_POLICY, LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256, type LocalPatchPurchase, type LocalPatchReferenceMode, type LocalPatchRenderInput } from "../../infra/generation/openai-local-patch";
 import type { BudgetJson } from "./world-budget";
 import { isLocalPatchAdvisoryVersion, isLocalPatchAgeVersion, isLocalPatchStrictVersion } from "../../domain/scene/local-patch-catalog";
 import type { LocalPatchRecoveryDirective } from "../../domain/scene/local-patch-recovery-directive";
@@ -77,6 +77,30 @@ import { fixedSourceFailureReceiptSchema, type FixedSourceFailureReceipt } from 
  * re-deriving is how those corrections reach answers already paid for, free.
  */
 
+type PreparedBoundedRender = {
+  /** Billable token ceilings guaranteed for the prepared size, quality and exact input images and prompt. */
+  readonly usageCeiling: {
+    readonly textInputTokens: number;
+    readonly imageInputTokens: number;
+    readonly imageOutputTokens: number;
+  };
+  /** The exact provider rate card, in micro-dollars per token, with no assumed cache discounts. */
+  readonly rateCard: { readonly textInput: number; readonly imageInput: number; readonly imageOutput: number };
+  /** One provider dispatch of the prepared request, with only its timeout left to select. */
+  readonly dispatch: (timeoutMs: number | null) => Promise<LocalPatchPurchase>;
+};
+
+function boundedRenderCharge({ usageCeiling, rateCard }: PreparedBoundedRender): number | null {
+  const charges = [
+    [usageCeiling.textInputTokens, rateCard.textInput],
+    [usageCeiling.imageInputTokens, rateCard.imageInput],
+    [usageCeiling.imageOutputTokens, rateCard.imageOutput],
+  ] as const;
+  if (charges.some(([tokens, rate]) => !Number.isSafeInteger(tokens) || tokens < 0 || !Number.isFinite(rate) || rate < 0)) return null;
+  const total = charges.reduce((sum, [tokens, rate]) => sum + Math.ceil(tokens * rate), 0);
+  return total > 0 && Number.isSafeInteger(total) ? total : null;
+}
+
 export type LocalPatchRenderDeps = {
   readonly ledger: PurchaseLedger;
   readonly store: RetainedPurchaseStore;
@@ -97,19 +121,9 @@ export type LocalPatchRenderDeps = {
    * not the same as failing. Throwing there would lose a picture that was paid
    * for, which is the mistake this whole route exists to stop making.
    */
-  readonly render: (input: {
-    readonly worldId: string; readonly requestKey: string; readonly prompt: string;
-    readonly stylePng: Buffer; readonly identityPng: Buffer; readonly maskPng: Buffer;
-    readonly placementGuidePng?: Buffer; readonly placementGuideVersion?: typeof GUIDED_FRAME_RECOVERY_VERSION | typeof SOURCE_BODY_REPAIR_VERSION | typeof WHOLE_SOURCE_CONTEXT_VERSION | PlacementGuideVersion;
-    readonly wholeSourceContext?: WholeSourceContextTransport;
-    readonly referenceMode?: LocalPatchReferenceMode;
-    readonly subjectPhotoPng?: Buffer;
-    readonly subjectQuality?: "low" | "medium" | "high";
-    readonly canonicalIdentityPng?: Buffer;
-    readonly boardPeoplePng?: Buffer;
-    /** What is left of the caller's request. An adapter that ignores it can outlive it. */
-    readonly timeoutMs?: number;
-  }) => Promise<LocalPatchPurchase>;
+  readonly render: (input: LocalPatchRenderInput) => Promise<LocalPatchPurchase>;
+  /** Free preflight. Present only for providers that can bind all charges to one prepared edit. */
+  readonly prepareBoundedRender?: (input: Omit<LocalPatchRenderInput, "timeoutMs">) => Promise<PreparedBoundedRender | null>;
   /** Overridable so a test can answer without a network. */
   readonly judge?: (request: LocalPatchJudgeRequest) => Promise<LocalPatchJudgeResult>;
 };
@@ -153,6 +167,8 @@ export type LocalPatchAttemptInput = {
   readonly ageYears?: number | null;
   /** Normal 1–2, final QA repair 3. A distinct key, never a reset of a paid attempt. */
   readonly attempt: number;
+  /** New owner-paid edits must have a provider-backed charge bound. Prior purchases can replay. */
+  readonly requireRenderChargeBound?: boolean;
   readonly repairChecks?: readonly LocalPatchRepairCheck[];
   /** Trusted caller validates the immutable extra-attempt grant first. */
   readonly recoveryDirective?: LocalPatchRecoveryDirective;
@@ -240,6 +256,7 @@ export type LocalPatchAttempt = {
    * provider. Whoever reads this has to stop asking and say so.
    */
   readonly needsOperator: boolean;
+  readonly waitingForPurchase?: boolean;
 };
 
 /** What to hold while a render or a judgement is in flight. */
@@ -716,13 +733,28 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
   // A started purchase keeps its exact v1 subject or pre-enrollment fingerprint.
   // Only a genuinely new key gets v2. Foreign fingerprints still stop at purchaseOnce.
   let subject: SubjectRenderDirection | undefined = input.subjectDirection;
+  const started = subject || input.requireRenderChargeBound ? await deps.ledger.readRequest(worldId, renderKey) : null;
   if (subject) {
-    const started = await deps.ledger.readRequest(worldId, renderKey);
     if (!started && sunburst && subject.quality !== "high") throw Error("LOCAL_PATCH: a new Sunburst purchase requires its declared HIGH subject policy");
     if (started) subject = directions.find(direction => started.operationFingerprint === fingerprintFor(promptWith(direction), direction));
   }
   const prompt = promptWith(subject);
   const renderFingerprint = fingerprintFor(prompt, subject);
+  const renderInput = { worldId, requestKey: renderKey, prompt, stylePng, identityPng: renderIdentityPng, maskPng,
+    ...(placementGuidePng ? { placementGuidePng, placementGuideVersion:input.placementGuide?input.placementGuide.version:input.wholeSourceContext?WHOLE_SOURCE_CONTEXT_VERSION:bodyGeometry?SOURCE_BODY_REPAIR_VERSION:GUIDED_FRAME_RECOVERY_VERSION } : {}),
+    ...(input.wholeSourceContext && painterNeighbors?.ok ? { wholeSourceContext: { plan: input.wholeSourceContext.plan, contract: painterNeighbors.contract, child: authoredMask } } : {}),
+    ...(input.boardPeoplePng ? { boardPeoplePng: input.boardPeoplePng } : {}),
+    ...(input.canonicalIdentityPng ? { canonicalIdentityPng: input.canonicalIdentityPng } : {}),
+    ...(subject ? { referenceMode: LOCAL_PATCH_PHOTO_REFERENCE_MODE, subjectPhotoPng: subject.photoPng, subjectQuality: subject.quality }
+      : input.referenceMode ? { referenceMode: input.referenceMode } : {}),
+  } satisfies LocalPatchRenderInput;
+  const ordinaryReserve = input.wholeSourceContext ? WHOLE_SOURCE_CONTEXT_IMAGE_RESERVE
+    : subject?.quality === "high" ? LOCAL_PATCH_SUNBURST_IMAGE_POLICY.reserveMicroUsd : LOCAL_PATCH_RESERVE.renderMicroUsd;
+  let boundedRender: PreparedBoundedRender | null | undefined;
+  const prepareReservation = input.requireRenderChargeBound ? async () => {
+    boundedRender = await deps.prepareBoundedRender?.(renderInput);
+    return boundedRender ? boundedRenderCharge(boundedRender) : null;
+  } : undefined;
 
   // The window goes INTO the purchase, not around it: a replay costs no time and
   // needs no check, and a dispatch is refused by the thing that reserves for it.
@@ -733,18 +765,14 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
   const bought = await purchaseOnce(deps, {
     ...(windowFor(LOCAL_PATCH_MIN_PROVIDER_MS.render) ? { dispatchWindow: windowFor(LOCAL_PATCH_MIN_PROVIDER_MS.render)! } : {}),
     worldId, requestKey: renderKey, scope: "image",
-    operationFingerprint: renderFingerprint, reserveMicroUsd: input.wholeSourceContext ? WHOLE_SOURCE_CONTEXT_IMAGE_RESERVE
-      : subject?.quality === "high" ? LOCAL_PATCH_SUNBURST_IMAGE_POLICY.reserveMicroUsd : LOCAL_PATCH_RESERVE.renderMicroUsd,
+    operationFingerprint: renderFingerprint,
+    reserveMicroUsd: (input.requireRenderChargeBound ? started?.reserveMicroUsd : undefined) ?? ordinaryReserve,
+    ...(prepareReservation ? { prepareReservation } : {}),
     buy: async ({ timeoutMs }) => {
       if(sourceHead?.join)throw Error('SOURCE_HEAD_JOIN: free replay cannot dispatch a painting');
-      const result = await deps.render({ worldId, requestKey: renderKey, prompt, stylePng, identityPng: renderIdentityPng, maskPng,
-        ...(placementGuidePng ? { placementGuidePng, placementGuideVersion:input.placementGuide?input.placementGuide.version:input.wholeSourceContext?WHOLE_SOURCE_CONTEXT_VERSION:bodyGeometry?SOURCE_BODY_REPAIR_VERSION:GUIDED_FRAME_RECOVERY_VERSION } : {}),
-        ...(input.wholeSourceContext && painterNeighbors?.ok ? { wholeSourceContext: { plan: input.wholeSourceContext.plan, contract: painterNeighbors.contract, child: authoredMask } } : {}),
-        ...(input.boardPeoplePng ? { boardPeoplePng: input.boardPeoplePng } : {}),
-        ...(input.canonicalIdentityPng ? { canonicalIdentityPng: input.canonicalIdentityPng } : {}),
-        ...(subject ? { referenceMode: LOCAL_PATCH_PHOTO_REFERENCE_MODE, subjectPhotoPng: subject.photoPng, subjectQuality: subject.quality }
-          : input.referenceMode ? { referenceMode: input.referenceMode } : {}),
-        ...(timeoutMs === null ? {} : { timeoutMs }) });
+      if (input.requireRenderChargeBound && !boundedRender) throw Error("Owner image requires a prepared, bounded dispatch");
+      const result = boundedRender ? await boundedRender.dispatch(timeoutMs)
+        : await deps.render({ ...renderInput, ...(timeoutMs === null ? {} : { timeoutMs }) });
       const kept = result.png ?? result.quarantined;
       const keep: RetainedRender = {
         version: RETAINED_RENDER_VERSION,
@@ -767,8 +795,10 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
         : { bytes, unknownReason: result.unknownReason ?? "the provider answered and its charge was never stated" };
     },
   });
-  if (bought.kind === "deferred") return bought.reserved ? heldForOperator(bought.reason) : deferred(bought.reason);
-  if (bought.kind !== "bought") return stopped(bought.reason);
+  if (bought.kind === "deferred") return bought.reserved ? heldForOperator(bought.reason)
+    : { ...deferred(bought.reason), ...(input.requireRenderChargeBound ? { waitingForPurchase: true } : {}) };
+  if (bought.kind !== "bought") return { ...stopped(bought.reason),
+    ...(input.requireRenderChargeBound && bought.kind === "in-progress" ? { waitingForPurchase: true } : {}) };
 
   const renderCents = bought.evidence.amountMicroUsd / 10_000;
   // Re-read from the retained envelope, never from what this process happens to

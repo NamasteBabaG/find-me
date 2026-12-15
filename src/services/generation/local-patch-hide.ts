@@ -5,9 +5,9 @@ import { nativeDetailSubjectDirection } from "./native-detail-painter";
 import { requireWholeSourceContextPurchase } from "./whole-source-context-repair";
 import { fenceWholeSourceContextPurchase } from "./whole-source-context-pin";
 import { sourceBodyBirthForHide } from "./source-placement-release";
-import { oneHideDigest, readOwnerHidePlan } from "./one-hide-owner-record";
+import { oneHideDigest, ownerRepairCheckpoint, readOwnerHidePlan } from "./one-hide-owner-record";
 import { localPatchEvidenceRecovery } from "./local-patch-review-recovery";
-import { ownerRepairableHide } from "../../domain/generation/one-hide-owner-recovery";
+import { ownerRepairableHide, ownerRepairAttemptAllowed } from "../../domain/generation/one-hide-owner-recovery";
 import { windowStoppedRows,recordWindowAttemptSource } from './repeat-window-stop';
 import { sourceBodyBirthMarkerFor, fenceSourceBodyBirthPurchase } from "./detectives-operational-policy";
 import { requireSourceBodyPurchase } from './source-body-repair';
@@ -136,9 +136,10 @@ export type LocalPatchHideOutcome = {
   readonly judgeCents: number;
   readonly costUnknown: boolean;
   readonly replayed: boolean;
+  readonly waitingForPurchase?: boolean;
 };
 
-export type LocalPatchHideDeps = Pick<LocalPatchRenderDeps, "render" | "judge" | "renderPolicySha256"> & {
+export type LocalPatchHideDeps = Pick<LocalPatchRenderDeps, "render" | "judge" | "renderPolicySha256" | "prepareBoundedRender"> & {
   /**
    * The board's own pinned art, by the path the placement declares. The default
    * reader resolves the tracked release and verifies its hashes. Injection is
@@ -354,8 +355,8 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   const sunburstHead=journeyRecovery?.sunburst??null;
   if(sunburstHead)demand(deps.sunburstHeadRender&&sunburstHead.imagePolicySha256===localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY),
     'JOURNEY_HEAD: the finite Sunburst head requires its explicit per-call painter');
-  const paint=sunburstHead?{renderPolicySha256:sunburstHead.imagePolicySha256,render:deps.sunburstHeadRender!}
-    :{renderPolicySha256:deps.renderPolicySha256,render:deps.render};
+  const paint: Pick<LocalPatchRenderDeps, "renderPolicySha256" | "render" | "prepareBoundedRender"> = sunburstHead
+    ? { renderPolicySha256: sunburstHead.imagePolicySha256, render: deps.sunburstHeadRender! } : deps;
   if(journeyRecovery)demand(input.finalRepair&&!headRecovery&&!input.guidedFrame&&!input.nativeMaskTail&&!input.sourceBodyRepair&&!input.wholeSourceContext
     &&!input.extraAttemptAuthorizationId&&scene.sceneVersion===13&&journeyRecovery.pin.hideId===hide.id,'Only the exact finite journey head may use this second key');
   if(headRecovery){
@@ -378,17 +379,21 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   }) : null;
   const ownerRepair = input.ownerOneHideRepair ? await readOwnerHidePlan(c.db, gameId, "repair", row.id) : null;
   const ownerBudget = ownerRepair && "budgetAuthorization" in ownerRepair ? ownerRepair.budgetAuthorization : undefined;
+  const birthPolicy = sourceBodyBirthForHide(placementContext, hide.id);
+  const ownerResume = !!ownerRepair && ownerRepairCheckpoint(ownerRepair, row);
   demand(ownerBudget?.authorizationSha256 === input.ownerBudgetAuthorizationSha256, "the painting must carry its exact owner submission budget");
   if (input.ownerOneHideRepair) demand(ownerRepair?.choice.mode === "repair" && scene.sceneVersion === 13
     && oneHideDigest(ownerRepair) === input.ownerOneHideRepair && ownerRepair.variantId === row.id && ownerRepair.hideId === hide.id
-    && row.status === "FAILED" && ownerRepair.initialRowSha256 === oneHideDigest({ ...row, targetInstance: { gameSceneId: scene.id, targetId: hide.targetId } })
-    && ownerRepair.attemptsBefore === row.attempts && ownerRepairableHide(row, !!localPatchEvidenceRecovery(row)?.exhausted) && deps.fence
-    && ownerRepair.choice.imageRequestKey === `${hide.id}:${hide.pose}:render:${row.attempts + 1}`
+    && ownerRepair.sceneId === scene.id && ownerRepair.targetId === row.targetInstanceId && deps.fence
+    && (ownerResume || ownerRepair.attemptsBefore === row.attempts && ownerRepairableHide(row, !!localPatchEvidenceRecovery(row)?.exhausted)
+      && ownerRepair.initialRowSha256 === oneHideDigest({ ...row, targetInstance: { gameSceneId: scene.id, targetId: hide.targetId } }))
+    && ownerRepairAttemptAllowed(ownerRepair.attemptsBefore + 1, !!birthPolicy)
+    && ownerRepair.choice.imageRequestKey === `${hide.id}:${hide.pose}:render:${ownerRepair.attemptsBefore + 1}`
     && !fallback && !bodyRepair && !headRecovery && !journeyRecovery && !wholeContext && !guidedFrame && !input.nativeMaskTail && !extra,
   "only the owner-authorized next painting is allowed");
   const attemptLimit = ownerRepair ? 4 : fallback?.authorizedAttempt ?? (journeyRecovery ? journeyRecovery.pin.authorizedAttempt : headRecovery || wholeContext || nativeMaskTail ? 4 : extra?.authorizedAttempt ?? (input.finalRepair ? LOCAL_PATCH_MAX_ATTEMPTS : LOCAL_PATCH_NORMAL_ATTEMPTS));
   const { attempt, exhausted } = bodyRepair ? {attempt:bodyRepair.selected.authorizedAttempt,exhausted:false} : nextLocalPatchAttempt(row, attemptLimit);
-  const birthPolicy=sourceBodyBirthForHide(placementContext,hide.id),bodyBirth=birthPolicy&&!journeyRecovery&&!exhausted?sourceBodyBirthMarkerFor(birthPolicy,row.id,hide.id,attempt):null;
+  const bodyBirth=birthPolicy&&!journeyRecovery&&!exhausted?sourceBodyBirthMarkerFor(birthPolicy,row.id,hide.id,attempt):null;
   if(bodyBirth)demand(!bodyRepair&&!guidedFrame&&!nativeMaskTail&&!extra&&scene.sceneVersion===13,'From-birth footprints keep normal finite image attempts');
   const original=journeyRecovery?JSON.parse(journeyRecovery.pin.previousJudgeJson):bodyRepair||headRecovery?JSON.parse(row.judgeJson??'{}'):{};
   let guidedHistory: Record<string, unknown>=journeyRecovery?{journeyHeadRecovery:journeyRecovery.marker,...(original.selfRepair?{selfRepair:original.selfRepair}:{}),...(original.guidedFrameRecovery?{guidedFrameRecovery:original.guidedFrameRecovery}:{})}:headRecovery?{sourceHeadRecovery:headRecovery.marker,...(headRecovery.join?{sourceHeadJoin:headRecovery.join}:{}),...(original.selfRepair?{selfRepair:original.selfRepair}:{}),...(original.guidedFrameRecovery?{guidedFrameRecovery:original.guidedFrameRecovery}:{})}:wholeContext?{wholeSourceContext:wholeContext.marker}:bodyBirth?{sourceBodyBirth:bodyBirth}:bodyRepair?{sourceBodyRepair:bodyRepair.marker,...(original.selfRepair?{selfRepair:original.selfRepair}:{}),...(original.guidedFrameRecovery?{guidedFrameRecovery:original.guidedFrameRecovery}:{}),...(original.nativeMaskTail?{nativeMaskTail:original.nativeMaskTail}:{})}:guidedFrame?{guidedFrameRecovery:guidedFrame,selfRepair:JSON.parse(row.judgeJson!).selfRepair,...(nativeMaskTail?{nativeMaskTail}:{})}:{};
@@ -522,7 +527,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
       ...((ownerRepair || adaptiveRecovery || journeyRecovery || headRecovery || wholeContext || guidedFrame || placementGuide || bodyRepair || bodyBirth) ? { judgeJson: JSON.stringify({ ...JSON.parse(row.judgeJson ?? "{}"), ...guidedHistory, ...(adaptiveRecovery ? { adaptiveRecovery } : {}) }) } : {}),
     } });
     demand(claimed.count === 1, "Painting row changed before its recipe could be pinned");
-    await recordWindowAttemptSource(tx,gameId,row,attempt);
+    if (!ownerResume) await recordWindowAttemptSource(tx,gameId,row,attempt);
   });
   const started = { ...base, attempts: attempt };
 
@@ -534,8 +539,10 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   const attemptResult = await renderLocalPatchHide({
     ledger: budget, store: new LocalPatchRetainedPurchaseStore(c, gameId, budget, input.deadlineAt),
     renderPolicySha256: paint.renderPolicySha256, render: paint.render, ...(deps.judge ? { judge: deps.judge } : {}),
+    ...(paint.prepareBoundedRender ? { prepareBoundedRender: paint.prepareBoundedRender } : {}),
   }, {
     worldId, board, hide, composedPng: artwork, contentVersion: scene.sceneVersion, placementContext,
+    requireRenderChargeBound: !!ownerRepair,
     ...(hide.returnRect ? { authoredSource: { sha256: definition.art.sha256 ?? "", width: definition.art.width, height: definition.art.height } } : {}),
     expectedPromptVersion: promptVersion,
     ...(paintRecipeForPinnedPrompt(promptVersion) ? { paintRecipe: paintRecipeForPinnedPrompt(promptVersion) } : {}),
@@ -572,6 +579,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     // reason - once a person has released it, the same attempt runs again.
     const reason = attemptResult.stoppedReason ?? "the purchase could not go ahead";
     if (attemptResult.needsOperator) return { ...started, ...money, state: "held", reason };
+    if (attemptResult.waitingForPurchase) return { ...started, ...money, state: "stopped", reason, waitingForPurchase: true };
     return stopped({ ...started, ...money }, reason);
   }
 

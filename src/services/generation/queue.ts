@@ -15,6 +15,7 @@ import { LEASE_MS as PIPELINE_LEASE_MS, RESUMABLE_STATUSES, runGenerationPipelin
 import { FIXED_WORLD_STYLE_PREFIX, isFixedWorldStyle } from "./fixed-world-stage-record";
 import { BOARD_WIZARD_STYLE, boardWizardEnabled, runBoardConditionedWizardSlice } from "./board-conditioned-wizard";
 import { ONE_HIDE_STEP } from "./one-hide-owner-record";
+import { isOneHideAwaitingOwner, ONE_HIDE_AWAITING_OWNER, qaOwnerRecoveryConfigured } from "./one-hide-owner-hold";
 import { ONE_HIDE_FINAL_HOLD, tickOneHideOwnerRecovery } from "./one-hide-owner-worker";
 import { LOCAL_PATCH_LEASE_MS, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_QUALITY_FAILED, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_RECOVERY_BUDGET_WAIT, LOCAL_PATCH_RECOVERY_BACKOFF_MS, LEAN_RECOVERY_BACKOFF_MS, LOCAL_PATCH_EVIDENCE_RETRY_WAIT, LOCAL_PATCH_STYLE, localPatchPainterForGame, runLocalPatchWorldSlice } from "./local-patch-world";
 import { generationWorkMode, REVIEW_EXISTING_WORK_MODE, type GenerationWorkMode } from '../../domain/generation/work-mode';
@@ -119,7 +120,7 @@ async function pendingGameWhere(c: Container, now: number, notIn: readonly strin
   // Fixed worlds use their qualified import. Persistently held worlds only
   // enter the separate recovery lane under their existing wake policies.
   return { status: { in: [...RESUMABLE_STATUSES] }, deletedAt: null, ...(notIn.length ? { id: { notIn: [...notIn] } } : {}),
-      jobs: { none: { currentStep: { in: [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_CEILING_CLOSED] } } },
+      jobs: { none: { currentStep: { in: [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_CEILING_CLOSED, ONE_HIDE_AWAITING_OWNER] } } },
       // A minute cron must not spend its turn nudging a healthy paid render
       // already held by another worker. Match the world claimant's strict
       // takeover boundary; queued/released jobs remain immediately runnable.
@@ -193,8 +194,9 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
   const job = before.jobs[0];
   const parked = job?.currentStep === LOCAL_PATCH_NEEDS_RELEASE || job?.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED;
   if (job) {
-    if (recovery && (job.currentStep === ONE_HIDE_STEP
-      || job.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && job.lastError === ONE_HIDE_FINAL_HOLD))
+    if (job.currentStep === ONE_HIDE_AWAITING_OWNER || recovery && (job.currentStep === ONE_HIDE_STEP
+      || job.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && job.lastError === ONE_HIDE_FINAL_HOLD
+      || await isOneHideAwaitingOwner(c, gameId, job)))
       return { gameId, status, pending: false };
     const leaseMs = before.styleVersion === LOCAL_PATCH_STYLE && before.status === "TARGETS_GENERATING"
       ? LOCAL_PATCH_LEASE_MS : PIPELINE_LEASE_MS;
@@ -293,10 +295,18 @@ export async function scheduledRecoveryGames(c: Container): Promise<{ games: str
     scheduledParkedGames(c), nextPropJoinRepair(c),
     nextBoundEnvelopeReconciliation(c), nextQaCompletionRecovery(c), nextWholeSourceContextWake(c),
   ]);
-  return {
-    games: [...new Set(candidates.flatMap(candidate => candidate.status === "fulfilled" && candidate.value ? candidate.value : []))],
-    discoveryFailed: candidates.filter(candidate => candidate.status === "rejected").length,
-  };
+  const games = [...new Set(candidates.flatMap(candidate => candidate.status === "fulfilled" && candidate.value ? candidate.value : []))];
+  const discoveryFailed = candidates.filter(candidate => candidate.status === "rejected").length;
+  if (!games.length || env().APP_ENV !== "qa") return { games, discoveryFailed };
+  const jobs = await c.db.generationJob.findMany({ where: { id: { in: games.map(id => `job_${id}`) } },
+    select: { gameId: true, status: true, currentStep: true } });
+  const byGame = new Map(jobs.map(job => [job.gameId, job]));
+  const checked = await Promise.allSettled(games.map(async id => {
+    const job = byGame.get(id);
+    return job && await isOneHideAwaitingOwner(c, id, job) ? null : id;
+  }));
+  return { games: checked.flatMap(result => result.status === "fulfilled" && result.value ? [result.value] : []),
+    discoveryFailed: discoveryFailed + checked.filter(result => result.status === "rejected").length };
 }
 
 /**
@@ -338,6 +348,12 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
     await costNotice(c, gameId, now + hardMs);
     const after = await c.db.game.findUnique({ where: { id: gameId }, select: { status: true } });
     return { gameId, status: after ? statusOf(after) : null, pending: result.pending, attention: result.attention };
+  }
+  if (gameId && control.scheduled !== "generation" && qaOwnerRecoveryConfigured(c)) {
+    const job = await c.db.generationJob.findUnique({ where: { id: `job_${gameId}` },
+      select: { status: true, currentStep: true, lastError: true, game: { select: { status: true } } } });
+    if (job && await isOneHideAwaitingOwner(c, gameId, job))
+      return { gameId, status: statusOf(job.game), pending: false, attention: job.lastError };
   }
   const crownRepair=await nextPublishedCrownRepair(c,gameId);
   if(crownRepair)return tickPublishedCrownRepair(c,crownRepair,now+hardMs);

@@ -19,6 +19,8 @@ import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wi
 import { JOURNEY_SUNBURST_TAIL_ACTION } from "../../../domain/generation/journey-sunburst-tail";
 import { QA_FIVE_COMPLETION_ACTION, qaFiveCompletionId } from "../../../domain/generation/qa-five-dollar-completion";
 import { QA_SUNBURST_TAIL_COMPLETION_ACTION, qaSunburstTailCompletionId } from "../../../domain/generation/qa-sunburst-tail-completion";
+import { ONE_HIDE_ACTION, ONE_HIDE_HOLD, ONE_HIDE_REVIEW_ACTION, ONE_HIDE_STEP, OWNER_HIDE_SET, oneHideDigest, oneHideKey, oneHideReviewId, ownerHideSetKey, readOwnerHidePlan } from "../one-hide-owner-record";
+import { purchaseOnce } from "../paid-operation";
 import { LOCAL_PATCH_TEST_BOARD, bill, boardPng, clearWorld, paintedCrop, paintedOk, reply, seedApprovedGame } from "./local-patch-fixtures";
 
 const fakes = vi.hoisted(() => ({ testers: [] as string[] }));
@@ -66,6 +68,44 @@ const run = (gameId: string, deps = worker()) => runLocalPatchHide(c, deps, { ga
 const remove = (gameId: string, userId: string) => deleteGame(c, gameId, { type: "USER", id: userId }, userId);
 
 describe("local-patch deletion through the owner/admin game action", () => {
+  it.each(["owner-one-hide/v1", OWNER_HIDE_SET] as const)("purges exact %s image and judge replies after a bought repair fails to publish", async version => {
+    const { gameId, userId } = await seed();
+    await run(gameId);
+    const target = await db.targetVariantAsset.findFirstOrThrow({ include: { targetInstance: true } });
+    const worldId = boardWizardWorldId(gameId), store = new PrismaRetainedPurchaseStore(db), ledger = boardWizardBudgetOf(c);
+    const imageRequestKey = `${HIDE.id}:${HIDE.pose}:render:4`;
+    const reviewKey = "synthetic-owner-review:exact-request";
+    const hash = "a".repeat(64);
+    const decision = { sceneId: target.targetInstance.gameSceneId, hideId: HIDE.id, variantId: target.id, targetId: target.targetInstanceId,
+      initialRowSha256: hash, attemptsBefore: 3, choice: { mode: "repair", imageRequestKey, extraCapMicroUsd: 400_000 } };
+    const shared = { version, gameId, jobId: `job_${gameId}`, operatorId: "synthetic-operator", ownerId: userId,
+      identityAssetId: `ast-sheet-${gameId}`, identitySha256: hash, authoritySha256: hash, siblingsSha256: hash,
+      createdAtMs: Date.now(), baselineMicroUsd: (await ledger.audit(worldId)).committedMicroUsd, worldCapMicroUsd: 4_000_000 };
+    const planId = version === OWNER_HIDE_SET ? ownerHideSetKey(gameId) : oneHideKey(gameId, "repair");
+    const reviewId = oneHideReviewId(gameId, version === OWNER_HIDE_SET ? target.id : undefined);
+    await db.auditLog.create({ data: { id: planId, actorType: "ADMIN", actorId: shared.operatorId, entityType: "Game", entityId: gameId,
+      action: version === OWNER_HIDE_SET ? OWNER_HIDE_SET : ONE_HIDE_ACTION,
+      metaJson: JSON.stringify(version === OWNER_HIDE_SET ? { ...shared, decisions: [decision] } : { ...shared, ...decision }) } });
+    const plan = await readOwnerHidePlan(db, gameId, "repair", target.id);
+    expect(plan).not.toBeNull();
+    await db.auditLog.create({ data: { id: reviewId, actorType: "SYSTEM", action: ONE_HIDE_REVIEW_ACTION, entityType: "Game", entityId: gameId,
+      metaJson: JSON.stringify({ plan: oneHideDigest(plan), key: reviewKey }) } });
+    await db.generationJob.update({ where: { id: shared.jobId }, data: { status: "RUNNING", currentStep: ONE_HIDE_STEP, lastError: OWNER_HIDE_SET } });
+    for (const [scope, requestKey] of [["image", imageRequestKey], ["judge", reviewKey]] as const) {
+      await purchaseOnce({ ledger, store }, { worldId, requestKey, scope, operationFingerprint: `synthetic-${scope}`,
+        reserveMicroUsd: 150_000, buy: async () => ({ bytes: Buffer.from(`synthetic ${scope} reply`), evidence: bill(`req-${scope}-owner-delete`) }) });
+      expect(await store.get(worldId, requestKey)).not.toBeNull();
+    }
+    await db.generationJob.update({ where: { id: shared.jobId }, data: { status: "FAILED", currentStep: ONE_HIDE_HOLD, lastError: "synthetic publish failure" } });
+    const before = await ledger.audit(worldId);
+
+    expect(await remove(gameId, userId)).toBe(true);
+    expect(await store.get(worldId, imageRequestKey)).toBeNull();
+    expect(await store.get(worldId, reviewKey)).toBeNull();
+    expect(await db.auditLog.findMany({ where: { id: { in: [planId, reviewId] } }, select: { metaJson: true } })).toEqual([{ metaJson: null }, { metaJson: null }]);
+    expect(await ledger.audit(worldId)).toEqual(before);
+  });
+
   it("redacts only the deleted game's repair and release evidence while preserving both ledgers and another game's evidence", async () => {
     const { gameId, userId } = await seed();
     await run(gameId);

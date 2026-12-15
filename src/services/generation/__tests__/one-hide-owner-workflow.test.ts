@@ -12,13 +12,14 @@ import type { Container } from "../../container";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import { sha256Bytes } from "../fixed-sprite";
 import { ONE_HIDE_HOLD, ONE_HIDE_STEP, OWNER_HIDE_SET, oneHideDigest, readOwnerHidePlan } from "../one-hide-owner-record";
-import { oneHideOwnerOptions, stageOneHideOwnerRecovery } from "../one-hide-owner-recovery";
+import { ONE_HIDE_AWAITING_OWNER, oneHideExhaustedStep } from "../one-hide-owner-hold";
+import { oneHideOwnerOptions, readOneHideOwnerCandidate, stageOneHideOwnerRecovery } from "../one-hide-owner-recovery";
 import { ONE_HIDE_FINAL_HOLD, tickOneHideOwnerRecovery } from "../one-hide-owner-worker";
 import { runScheduledGeneration, scheduledGenerationGames, scheduledRecoveryGames, tickGeneration } from "../queue";
 import { purchaseOnce } from "../paid-operation";
 import { PrismaRetainedPurchaseStore } from "../../../infra/db/prisma-retained-purchase-store";
 
-const mocks = vi.hoisted(() => ({ paint: vi.fn(), judge: vi.fn(), finish: vi.fn(), single: vi.fn(),
+const mocks = vi.hoisted(() => ({ paint: vi.fn(), judge: vi.fn(), finish: vi.fn(), single: vi.fn(), birth: vi.fn(),
   storageBytes: Buffer.from("synthetic-approved-path"), geometry: { rect: { x: .2, y: .2, w: .4, h: .4 },
     hitRect: { x: .3, y: .3, w: .1, h: .1 }, anchor: { x: .35, y: .31 } } }));
 vi.mock("../../../lib/env", async importOriginal => ({
@@ -36,8 +37,13 @@ vi.mock("../local-patch-publication-policy", async importOriginal => ({
 }));
 vi.mock("../source-placement-release", async importOriginal => {
   const actual = await importOriginal<typeof import("../source-placement-release")>();
-  return { ...actual, resolveLocalPatchBoardsForGame: async () => ({ boards: KINGDOM_DETECTIVE_PATCH_BOARDS }) };
+  return { ...actual, resolveLocalPatchBoardsForGame: async () => ({ boards: KINGDOM_DETECTIVE_PATCH_BOARDS }),
+    sourceBodyBirthForHide: mocks.birth };
 });
+vi.mock("../local-patch-world", async importOriginal => ({
+  ...await importOriginal<typeof import("../local-patch-world")>(),
+  localPatchPainterForGame: async () => ({ prepareBoundedRender: async () => null }),
+}));
 
 const owner = "recovery-operator", other = "other-admin", parent = "synthetic-parent", identity = "synthetic-identity";
 let directory: string, db: PrismaClient, c: Container;
@@ -135,6 +141,87 @@ async function addUnknownCharge(f: Awaited<ReturnType<typeof fixture>>, settledD
 }
 
 describe("admit and run a complete owner recovery plan", () => {
+  it("reads candidate bytes only for the configured operator with the exact game, hide and asset", async () => {
+    const f = await fixture("synthetic-candidate-access", "refused");
+    const anotherGame = await fixture("synthetic-candidate-access-other");
+    const input = { gameId: f.gameId, hideId: hide.id, assetId: f.chosen, operatorId: owner };
+    const get = vi.spyOn(c.storage, "get");
+    try {
+      for (const changes of [{ operatorId: other }, { operatorId: parent }, { hideId: secondHide.id },
+        { assetId: f.secondCandidate }, { gameId: anotherGame.gameId }]) {
+        expect(await readOneHideOwnerCandidate(c, { ...input, ...changes })).toBeNull();
+      }
+      expect(get).not.toHaveBeenCalled();
+      expect(await readOneHideOwnerCandidate(c, input)).toEqual({ bytes: mocks.storageBytes, mimeType: "image/png" });
+      expect(get).toHaveBeenCalledTimes(1);
+      get.mockResolvedValueOnce(Buffer.from("synthetic wrong bytes"));
+      expect(await readOneHideOwnerCandidate(c, input)).toBeNull();
+    } finally { get.mockRestore(); }
+  });
+
+  it("refuses a fourth from-birth picture before writing the audit and still offers the saved candidate", async () => {
+    const f = await fixture("synthetic-fourth-from-birth");
+    mocks.birth.mockImplementation((_context, hideId) => hideId === hide.id ? { normalImageAttemptLimit: 3 } : null);
+    try {
+      expect(await oneHideOwnerOptions(c, f.gameId, owner)).toMatchObject({
+        hides: [{ hideId: hide.id, canRepair: false, candidates: [f.chosen] }],
+      });
+      const auditCount = await ownerSubmissionCount(f.gameId);
+      await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, [repairDecision(hide.id)])).rejects.toThrow("repair-not-eligible");
+      expect(await ownerSubmissionCount(f.gameId)).toBe(auditCount);
+      expect(await db.generationJob.findUnique({ where: { id: `job_${f.gameId}` } })).toMatchObject({ status: "FAILED", attempts: 96 });
+    } finally { mocks.birth.mockReset(); }
+  });
+
+  it.each(["before reservation", "after reservation", "after retaining the answer", "after a settlement timeout", "unknown charge"])(
+    "resumes only the exact approved painting after interruption %s", async checkpoint => {
+      const f = await fixture(`synthetic-paint-resume-${checkpoint.replaceAll(" ", "-")}`);
+      await stageOneHideOwnerRecovery(c, f.gameId, owner, [repairDecision(hide.id)]);
+      const pin = await readOwnerHidePlan(db, f.gameId, "repair", f.rowId);
+      if (pin?.choice.mode !== "repair") throw Error("Expected synthetic repair plan");
+      const dispatch = vi.fn(async () => ({ bytes: Buffer.from("synthetic answer"), evidence: paid(`${f.gameId}-answer`, 60_000) }));
+      const key = pin.choice.imageRequestKey, store = new PrismaRetainedPurchaseStore(db);
+      const request = { requestKey: key, scope: "image" as const,
+        operationFingerprint: oneHideDigest("synthetic-frozen-recipe"), reserveMicroUsd: 150_000 };
+      await db.generationJob.update({ where: { id: `job_${f.gameId}` }, data: { status: "RUNNING", updatedAt: new Date(0) } });
+      await db.targetVariantAsset.update({ where: { id: f.rowId }, data: { status: "PENDING", attempts: 4,
+        judgeJson: JSON.stringify({ ...receipt("retry"), ownerOneHideRepair: oneHideDigest(pin) }) } });
+      if (checkpoint !== "before reservation") await f.ledger.reserve(f.worldId, request);
+      if (checkpoint === "unknown charge") await f.ledger.markUnknown(f.worldId, key, "Synthetic unknown charge");
+      if (checkpoint === "after retaining the answer" || checkpoint === "after a settlement timeout") {
+        const { retainedPayloadDigest, RETAINED_PURCHASE_VERSION } = await import("../paid-operation");
+        const bytes = Buffer.from("synthetic answer");
+        await store.put(f.worldId, key, { ...request, worldId: f.worldId, version: RETAINED_PURCHASE_VERSION, bytes,
+          payloadSha256: retainedPayloadDigest(bytes), evidence: paid(`${f.gameId}-answer`, 60_000), unknownReason: null });
+      }
+      if (checkpoint === "after a settlement timeout") {
+        mocks.paint.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("Synthetic settlement timeout", {
+          code: "P2028", clientVersion: "synthetic",
+        }));
+        await expect(f.turn()).resolves.toEqual({ pending: true });
+        await db.generationJob.update({ where: { id: `job_${f.gameId}` }, data: { updatedAt: new Date(0) } });
+      }
+      mocks.paint.mockImplementationOnce(async (_c, _deps, input) => {
+        expect(input.ownerOneHideRepair).toBe(oneHideDigest(pin));
+        const result = await purchaseOnce({ ledger: f.ledger, store }, { ...request, worldId: f.worldId, buy: dispatch });
+        if (result.kind !== "bought") throw Error("Resumed painting must settle from its original key");
+        await db.targetVariantAsset.update({ where: { id: f.rowId }, data: { status: "GENERATED",
+          judgeJson: JSON.stringify({ ownerOneHideRepair: input.ownerOneHideRepair, reviewState: "pending-board-review" }) } });
+        return { state: "generated" };
+      });
+      if (checkpoint === "unknown charge") {
+        await expect(f.turn()).resolves.toEqual({ pending: false, attention: ONE_HIDE_FINAL_HOLD });
+        expect(mocks.paint).not.toHaveBeenCalled();
+      } else {
+        await expect(f.turn()).resolves.toEqual({ pending: true });
+        if (checkpoint === "after reservation") expect(mocks.paint).not.toHaveBeenCalled();
+        else expect(await f.ledger.readRequest(f.worldId, key)).toMatchObject({ state: "settled" });
+      }
+      expect(dispatch).toHaveBeenCalledTimes(checkpoint === "before reservation" ? 1 : 0);
+      expect((await db.targetVariantAsset.findUniqueOrThrow({ where: { id: f.rowId } })).attempts).toBe(4);
+      mocks.paint.mockReset();
+    });
+
   it("admits one repair at five dollars with the entire earlier unknown reserve committed", async () => {
     const f = await fixture("synthetic-one-with-unknown");
     const prior = await addUnknownCharge(f, 265_333, 209_488);
@@ -222,7 +309,7 @@ describe("admit and run a complete owner recovery plan", () => {
     await db.generationJob.update({ where: { id: jobId }, data: { nextEligibleAt: new Date(Date.now() + 60_000),
       lastServedAt: fairnessTimestamp, noProgressClaims: 6, noProgressSince: fairnessTimestamp } });
     expect(await scheduledGenerationGames(c)).not.toContain(f.gameId);
-    expect((await scheduledRecoveryGames(c)).games).toContain(f.gameId);
+    expect((await scheduledRecoveryGames(c)).games).not.toContain(f.gameId);
     const selection = { mode: "saved" as const, assetId: f.chosen, reason };
     await expect(stageOneHideOwnerRecovery(c, f.gameId, other, selection)).rejects.toThrow("owner-required");
     await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, { ...selection, assetId: "unrelated" })).rejects.toThrow("candidate-not-in-inventory");
@@ -251,6 +338,31 @@ describe("admit and run a complete owner recovery plan", () => {
     expect(f.painter).not.toHaveBeenCalled();
     expect(mocks.paint).not.toHaveBeenCalled();
     expect(mocks.judge).not.toHaveBeenCalled();
+  });
+
+  it("keeps held owner jobs out of QA recovery while leaving unrelated exhausted jobs discoverable", async () => {
+    const f = await fixture("synthetic-owner-awaiting");
+    const otherHold = await fixture("synthetic-other-qa-hold");
+    await db.targetVariantAsset.update({ where: { id: otherHold.before[0]!.id }, data: { status: "PENDING" } });
+    const where = { id: "job_" + f.gameId };
+    const original = await db.generationJob.findUniqueOrThrow({ where });
+    await expect(runScheduledGeneration(c, f.gameId, 30_000, 270_000, true))
+      .resolves.toMatchObject({ pending: false });
+    expect(await db.generationJob.findUniqueOrThrow({ where })).toEqual(original);
+    expect((await scheduledRecoveryGames(c)).games).toContain(otherHold.gameId);
+
+    expect(await oneHideExhaustedStep(c, otherHold.gameId)).toBe(ONE_HIDE_HOLD);
+    const currentStep = await oneHideExhaustedStep(c, f.gameId);
+    expect(currentStep).toBe(ONE_HIDE_AWAITING_OWNER);
+    const marked = await db.generationJob.update({ where, data: { currentStep } });
+    expect(await scheduledGenerationGames(c)).not.toContain(f.gameId);
+    expect((await scheduledRecoveryGames(c)).games).not.toContain(f.gameId);
+    await expect(runScheduledGeneration(c, f.gameId, 30_000, 270_000, true))
+      .resolves.toMatchObject({ pending: false });
+    expect(await db.generationJob.findUniqueOrThrow({ where })).toEqual(marked);
+    await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, { mode: "saved", assetId: f.chosen, reason }))
+      .resolves.toBeUndefined();
+    expect(await scheduledGenerationGames(c)).toContain(f.gameId);
   });
 
   it("requires decisions for both failures before queuing and publishes both saved appearances at zero cost", async () => {
