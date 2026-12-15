@@ -6,7 +6,7 @@ import type { CropBox } from "@/infra/generation/types";
 import { getDict } from "@/i18n";
 import { flowError, type FlowError, type FlowErrorCode } from "@/i18n/errors";
 import { hashToken } from "@/lib/ids";
-import { audit, SYSTEM } from "./audit.service";
+import { audit, SYSTEM, type Actor } from "./audit.service";
 import type { Container } from "./container";
 import { escapeHtml } from "./email/html";
 
@@ -78,8 +78,8 @@ export function faceRefusal(face: PhotoFace, ageYears: number | null): SafetyCod
  * adult estimate read from the child's photo): the answer's code ("OK" or the refusal), and its time. The
  * id is a hash over the game, the photo digest, the circle and the age the answer depends on, so neither
  * the picture nor its digest is stored. Nothing reads the provider's fields after the answer is made.
- * The rows go when the game is deleted or its photo is purged (`purgePhotoScreening`), and an answer that
- * arrives for a game already deleted is not kept.
+ * The rows go when the game is deleted or its photo is purged (`purgePhotoTrail`), and the photo guard below
+ * keeps an answer that arrives after that from being written again.
  */
 const screeningAction = "photo_screening";
 const screenedAction = "photo_screened";
@@ -115,100 +115,215 @@ function readCode(metaJson: string | null): ScreeningCode | null {
 const isDuplicate = (error: unknown) => (error as { code?: string }).code === "P2002";
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-async function gameGone(c: Container, gameId: string): Promise<boolean> {
-  const game = await c.db.game.findUnique({ where: { id: gameId }, select: { deletedAt: true, status: true } });
-  return !game || !!game.deletedAt || game.status === "DELETED";
+/**
+ * The photo guard (Codex, 15.12, second review: answers that arrived after a deletion or a retention purge wrote
+ * the block category, an alert, the refusal code and even a new photo). One row per game holds an epoch and
+ * nothing from the photo. An upload reads the epoch before it starts; every write it makes after that, screening
+ * rows, block event, refusal, photo pointer, runs in a transaction that first takes the row (a write that changes
+ * nothing locks it) and goes ahead only while the epoch is the one it read and the game is not deleted. Deleting a
+ * game and purging its photo take the same row and move the epoch on: an upload already under way can no longer
+ * write anything, and one that starts later reads the new epoch, so a parent can still send a new photo.
+ * The row is never deleted: a fresh epoch 0 would let an old upload through.
+ */
+const guardAction = "photo_guard";
+const guardId = (gameId: string) => `aud_photo_guard_${gameId}`;
+const epochMeta = (epoch: number) => JSON.stringify({ epoch });
+
+function readEpoch(metaJson: string | null | undefined): number {
+  try {
+    const epoch = (JSON.parse(metaJson ?? "null") as { epoch?: unknown } | null)?.epoch;
+    return typeof epoch === "number" && Number.isInteger(epoch) ? epoch : 0;
+  } catch { return 0; }
 }
 
-/** Every screening record of a game, and the category of a blocked photo. Called when the game or its photo goes. */
-export async function purgePhotoScreening(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string): Promise<void> {
-  await db.auditLog.deleteMany({ where: { entityType: "Game", entityId: gameId, action: { in: [screeningAction, screenedAction] } } });
-  await db.auditLog.updateMany({ where: { entityType: "Game", entityId: gameId, action: "photo_blocked", metaJson: { not: null } }, data: { metaJson: null } });
+type GuardDb = Pick<Prisma.TransactionClient, "auditLog" | "game">;
+
+async function ensureGuard(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string): Promise<{ metaJson: string | null }> {
+  const row = await db.auditLog.findUnique({ where: { id: guardId(gameId) }, select: { metaJson: true } });
+  if (row) return row;
+  try {
+    return await db.auditLog.create({ data: { id: guardId(gameId), actorType: "SYSTEM", action: guardAction, entityType: "Game", entityId: gameId,
+      metaJson: epochMeta(0) }, select: { metaJson: true } });
+  } catch (error) {
+    if (!isDuplicate(error)) throw error;
+    return db.auditLog.findUniqueOrThrow({ where: { id: guardId(gameId) }, select: { metaJson: true } });
+  }
+}
+
+/** Read before an upload starts; every later write of that upload is checked against it. */
+export async function photoEpoch(c: Container, gameId: string): Promise<number> {
+  return readEpoch((await ensureGuard(c.db, gameId)).metaJson);
+}
+
+/** Inside a transaction: lock the guard, and say whether this upload may still write. Take it before the Game row. */
+export async function holdPhotoGuard(tx: GuardDb, gameId: string, epoch: number): Promise<boolean> {
+  const held = await tx.auditLog.updateMany({ where: { id: guardId(gameId), metaJson: epochMeta(epoch) }, data: { actorType: "SYSTEM" } });
+  if (held.count !== 1) return false;
+  const game = await tx.game.findUnique({ where: { id: gameId }, select: { deletedAt: true, status: true } });
+  return !!game && !game.deletedAt && game.status !== "DELETED";
+}
+
+/** The same question without a lock, to skip work (storing bytes, paying) whose write would be refused anyway. */
+export async function photoUploadOpen(c: Container, gameId: string, epoch: number): Promise<boolean> {
+  const [guard, game] = await Promise.all([
+    c.db.auditLog.findUnique({ where: { id: guardId(gameId) }, select: { metaJson: true } }),
+    c.db.game.findUnique({ where: { id: gameId }, select: { deletedAt: true, status: true } }),
+  ]);
+  return guard?.metaJson === epochMeta(epoch) && !!game && !game.deletedAt && game.status !== "DELETED";
+}
+
+/** Run `work` under the guard; null, with nothing written, when the upload may no longer write. */
+async function guarded<T>(c: Container, gameId: string, epoch: number, work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T | null> {
+  return c.db.$transaction(async tx => (await holdPhotoGuard(tx, gameId, epoch) ? work(tx) : null));
+}
+
+async function moveEpoch(tx: Prisma.TransactionClient, gameId: string): Promise<void> {
+  await tx.auditLog.updateMany({ where: { id: guardId(gameId) }, data: { actorType: "SYSTEM" } });
+  const row = await tx.auditLog.findUniqueOrThrow({ where: { id: guardId(gameId) }, select: { metaJson: true } });
+  await tx.auditLog.update({ where: { id: guardId(gameId) }, data: { metaJson: epochMeta(readEpoch(row.metaJson) + 1) } });
 }
 
 /**
- * Keep a paid answer, unless its game is gone. The game is read again after the write: a deletion that ran
- * meanwhile has either removed the row already or is seen here. A save that keeps failing leaves the claim,
- * so for `screeningStaleMs` the same photo waits instead of paying; after that one more screening may be paid.
+ * Turn away every upload already under way for this game. Taken before a deletion starts, for the owner or an
+ * administrator only: a stranger's call, which the deletion will refuse, changes nothing.
  */
-async function saveAnswer(c: Container, gameId: string, claimId: string, doneId: string, code: ScreeningCode): Promise<void> {
-  const drop = () => c.db.auditLog.deleteMany({ where: { id: { in: [claimId, doneId] } } });
-  if (await gameGone(c, gameId)) { await drop(); return; }
+export async function closePhotoUploads(c: Container, gameId: string, actor: Actor): Promise<void> {
+  await ensureGuard(c.db, gameId);
+  await c.db.$transaction(async tx => {
+    if (actor.type === "USER" && await tx.game.count({ where: { id: gameId, ownerId: actor.id } }) !== 1) return;
+    await moveEpoch(tx, gameId);
+  });
+}
+
+const refusalCodes = ["UNREADABLE", "NO_FACE", "MULTIPLE_FACES", "UNCLEAR_FACE", "ADULT_FACE", "NOT_A_PHOTO", "PHOTO_NOT_ALLOWED", "PHOTO_CHECK_UNAVAILABLE"];
+
+/**
+ * When the game is deleted or its photo purged: close the uploads under way, and take away what was read from
+ * the photo: the screening rows, the block category, the refusal code in the PHOTO_REJECTED moves and in
+ * `lastError`. The bare events stay. The paid-screening count stays: it holds nothing from the photo.
+ */
+export async function purgePhotoTrail(c: Container, gameId: string): Promise<void> {
+  await ensureGuard(c.db, gameId);
+  await c.db.$transaction(async tx => {
+    await moveEpoch(tx, gameId);
+    await tx.auditLog.deleteMany({ where: { entityType: "Game", entityId: gameId, action: { in: [screeningAction, screenedAction] } } });
+    await tx.auditLog.updateMany({ where: { entityType: "Game", entityId: gameId, metaJson: { not: null },
+      OR: [{ action: "photo_blocked" }, { action: { endsWith: "->PHOTO_REJECTED" } }] }, data: { metaJson: null } });
+    await tx.game.updateMany({ where: { id: gameId, OR: [{ lastError: { in: refusalCodes } }, ...refusalCodes.map(code => ({ lastError: { startsWith: `${code}:` } }))] },
+      data: { lastError: null } });
+  });
+}
+
+/**
+ * At most `paidPerDay` provider calls per game per UTC day, whatever the races, stale claims or failed saves:
+ * each call first takes one of that many fixed ids, which the database lets exist once.
+ */
+const paidAction = "photo_paid";
+const paidPerDay = 5;
+
+async function takePaidSlot(tx: Prisma.TransactionClient, gameId: string, now: Date): Promise<boolean> {
+  const day = now.toISOString().slice(0, 10);
+  const ids = Array.from({ length: paidPerDay }, (_, i) => `aud_photo_paid_${gameId}_${day}_${i + 1}`);
+  const taken = new Set((await tx.auditLog.findMany({ where: { id: { in: ids } }, select: { id: true } })).map(row => row.id));
+  const free = ids.find(id => !taken.has(id));
+  if (!free) return false;
+  await tx.auditLog.create({ data: { id: free, actorType: "SYSTEM", action: paidAction, entityType: "Game", entityId: gameId } });
+  return true;
+}
+
+type Step = { kind: "known"; code: ScreeningCode } | { kind: "wait" } | { kind: "capped" } | { kind: "screen" };
+
+/** Under the guard: reuse a known answer, wait for a screening under way, or claim this one and a paid slot. */
+function claimScreening(c: Container, gameId: string, epoch: number, claimId: string, doneId: string): Promise<Step | null> {
+  return guarded(c, gameId, epoch, async (tx): Promise<Step> => {
+    const done = await tx.auditLog.findUnique({ where: { id: doneId } });
+    const known = done && readCode(done.metaJson);
+    if (known && known !== "PHOTO_CHECK_UNAVAILABLE") return { kind: "known", code: known };
+    const claim = await tx.auditLog.findUnique({ where: { id: claimId } });
+    // An outage, or a record that cannot be read, judged nothing. A claim with no answer either is under way or died.
+    if (!done && claim && Date.now() - claim.createdAt.getTime() <= screeningStaleMs) return { kind: "wait" };
+    await tx.auditLog.deleteMany({ where: { id: { in: [doneId, claimId] } } });
+    if (!await takePaidSlot(tx, gameId, new Date())) return { kind: "capped" };
+    await tx.auditLog.create({ data: { id: claimId, actorType: "SYSTEM", action: screeningAction, entityType: "Game", entityId: gameId } });
+    return { kind: "screen" };
+  });
+}
+
+/**
+ * Keep a paid answer under the guard. A save that keeps failing leaves the claim, so the same photo waits for
+ * `screeningStaleMs` instead of paying; the daily cap bounds what a database refusing writes can cost.
+ */
+async function saveAnswer(c: Container, gameId: string, epoch: number, claimId: string, doneId: string, code: ScreeningCode): Promise<void> {
   for (let tries = 1; ; tries++) {
     try {
-      await c.db.auditLog.create({ data: { id: doneId, actorType: "SYSTEM", action: screenedAction, entityType: "Game", entityId: gameId,
-        metaJson: JSON.stringify({ code }) } });
-      break;
-    } catch (error) {
-      if (isDuplicate(error)) break;
+      const saved = await guarded(c, gameId, epoch, async tx => {
+        if (!await tx.auditLog.findUnique({ where: { id: doneId }, select: { id: true } })) {
+          await tx.auditLog.create({ data: { id: doneId, actorType: "SYSTEM", action: screenedAction, entityType: "Game", entityId: gameId,
+            metaJson: JSON.stringify({ code }) } });
+        }
+        return true;
+      });
+      // Turned away: the game or its photo went while the provider answered. Its claim holds nothing from the photo.
+      if (!saved) await c.db.auditLog.deleteMany({ where: { id: claimId } });
+      return;
+    } catch {
       if (tries >= saveTries) { console.error("[photo-safety] screening record unavailable"); return; }
       await pause(screeningPollMs * tries);
     }
   }
-  if (await gameGone(c, gameId)) await drop();
 }
 
 /** The answer for this photo, and the verdict when this request paid for it (and so owns its alerts). */
-async function sharedScreening(c: Container, gameId: string, buffer: Buffer, subject: UploadSubject): Promise<{ code: ScreeningCode; paid?: PhotoSafetyVerdict }> {
+async function sharedScreening(c: Container, gameId: string, buffer: Buffer, subject: UploadSubject, epoch: number): Promise<{ code: ScreeningCode; paid?: PhotoSafetyVerdict }> {
   const claimId = photoScreeningId(gameId, buffer, subject.crop, subject.ageYears);
   const doneId = screenedId(claimId);
   for (let attempt = 0; attempt < 3; attempt++) {
-    // Never pay to screen a photo for a game that is already gone.
-    if (await gameGone(c, gameId)) return { code: "PHOTO_CHECK_UNAVAILABLE" };
-    const done = await c.db.auditLog.findUnique({ where: { id: doneId } });
-    const known = done && readCode(done.metaJson);
-    if (known && known !== "PHOTO_CHECK_UNAVAILABLE") return { code: known };
-    if (done) {
-      // An outage, or a record that cannot be read: this photo was never judged. Clear exactly
-      // that answer and its claim, never a newer claim another request has just written.
-      await c.db.auditLog.deleteMany({ where: { id: doneId, createdAt: done.createdAt } });
-      await c.db.auditLog.deleteMany({ where: { id: claimId, createdAt: { lte: done.createdAt } } });
-    }
-    try {
-      await c.db.auditLog.create({ data: { id: claimId, actorType: "SYSTEM", action: screeningAction, entityType: "Game", entityId: gameId } });
-    } catch (error) {
-      if (!isDuplicate(error)) throw error;
+    const step = await claimScreening(c, gameId, epoch, claimId, doneId);
+    // The game or its photo is gone, or the day's paid screenings are spent: nothing is paid.
+    if (!step || step.kind === "capped") return { code: "PHOTO_CHECK_UNAVAILABLE" };
+    if (step.kind === "known") return { code: step.code };
+    if (step.kind === "wait") {
       const waited = await awaitAnswer(c, claimId, doneId);
       if (waited) return { code: waited };
       continue;
     }
     const verdict = await (c.photoSafety ?? mockPhotoSafety).check(buffer, { crop: subject.crop }).catch(() => ({ kind: "content-unavailable" as const }));
     const code = answerOf(verdict, subject.ageYears);
-    await saveAnswer(c, gameId, claimId, doneId, code);
+    await saveAnswer(c, gameId, epoch, claimId, doneId, code);
     return { code, paid: verdict };
   }
   // Every claim was taken and no answer came: answer as an outage rather than pay again.
   return { code: "PHOTO_CHECK_UNAVAILABLE" };
 }
 
-/** Wait for another request's screening. Null when its claim died or was cleared: the caller may claim again. */
+/** Wait for another request's screening. Null when its claim went stale or was cleared: the caller may claim again. */
 async function awaitAnswer(c: Container, claimId: string, doneId: string): Promise<ScreeningCode | null> {
   const until = Date.now() + screeningWaitMs;
   for (;;) {
     const done = await c.db.auditLog.findUnique({ where: { id: doneId } });
     if (done) return readCode(done.metaJson) ?? "PHOTO_CHECK_UNAVAILABLE";
     const claim = await c.db.auditLog.findUnique({ where: { id: claimId } });
-    if (!claim) return null;
-    if (Date.now() - claim.createdAt.getTime() > screeningStaleMs) {
-      await c.db.auditLog.deleteMany({ where: { id: claimId, createdAt: claim.createdAt } });
-      return null;
-    }
+    if (!claim || Date.now() - claim.createdAt.getTime() > screeningStaleMs) return null;
     if (Date.now() >= until) return "PHOTO_CHECK_UNAVAILABLE";
     await pause(screeningPollMs);
   }
 }
 
-export async function checkUploadSafety(c: Container, gameId: string, buffer: Buffer, subject: UploadSubject): Promise<FlowError | null> {
-  const { code, paid: verdict } = await sharedScreening(c, gameId, buffer, subject);
+export async function checkUploadSafety(c: Container, gameId: string, buffer: Buffer, subject: UploadSubject, epoch: number): Promise<FlowError | null> {
+  const { code, paid: verdict } = await sharedScreening(c, gameId, buffer, subject, epoch);
   // The request that paid for the verdict audits and alerts; a reused answer only answers.
   if (!verdict) return code === "OK" ? null : reject(code);
   if (verdict.kind === "unreadable") return reject("UNREADABLE");
   if (verdict.kind === "blocked") {
+    // The stored event keeps no category; the team's alert does, and goes only for a game still here.
+    let live: boolean;
     try {
-      await audit(c, SYSTEM, "photo_blocked", "Game", gameId, { category: verdict.category });
+      live = !!await guarded(c, gameId, epoch, async tx => { await audit(c, SYSTEM, "photo_blocked", "Game", gameId, undefined, tx); return true; });
     } catch {
       console.error("[photo-safety] block audit unavailable");
+      live = await photoUploadOpen(c, gameId, epoch).catch(() => true);
     }
+    if (!live) return reject("PHOTO_NOT_ALLOWED");
     // Image moderation cannot distinguish sexual/minors. A sexual flag on the
     // child-photo surface calls for triage without asserting age or contents.
     if (verdict.category === "sexual" || verdict.category === "sexual/minors") {

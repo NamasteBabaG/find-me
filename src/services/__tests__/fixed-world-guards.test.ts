@@ -41,13 +41,15 @@ function game(styleVersion = FIXED_WORLD_STYLE_VERSION, status = "MANUAL_REVIEW"
 function setup(row = game()) {
   const db = {
     $executeRaw: vi.fn().mockResolvedValue(0),
-    game: { findUnique: vi.fn().mockResolvedValue(row), findUniqueOrThrow: vi.fn().mockResolvedValue(row), findFirst: vi.fn().mockResolvedValue(row), findMany: vi.fn().mockResolvedValue([row]), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    game: { findUnique: vi.fn().mockResolvedValue(row), findUniqueOrThrow: vi.fn().mockResolvedValue(row), findFirst: vi.fn().mockResolvedValue(row), findMany: vi.fn().mockResolvedValue([row]), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), count: vi.fn().mockResolvedValue(1) },
     generationJob: { findUnique: vi.fn().mockResolvedValue({ id: "job_game", gameId: "game", status: "DONE", stepsJson: "{}" }), create: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     childProfile: { findUniqueOrThrow: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     targetInstance: { findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "target", gameSceneId: "scene", gameScene: { gameId: "game" } }), update: vi.fn() },
     targetVariantAsset: { updateMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]), aggregate: vi.fn().mockResolvedValue({ _sum: { costCents: 0 } }) },
     gameScene: { update: vi.fn() },
-    auditLog: { findMany: vi.fn().mockResolvedValue([]) },
+    // The photo guard deleteGame takes before any engine runs.
+    auditLog: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue({ metaJson: "{\"epoch\":0}" }),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ metaJson: "{\"epoch\":0}" }), updateMany: vi.fn().mockResolvedValue({ count: 1 }), update: vi.fn() },
     worldBudgetLedger: { findMany: vi.fn().mockResolvedValue([]) },
     fileBlob: { findMany: vi.fn().mockResolvedValue([]) },
     asset: { findUnique: vi.fn().mockResolvedValue({ id: "identity", status: "READY", width: 1024, height: 1024 }), findUniqueOrThrow: vi.fn(), findMany: vi.fn().mockResolvedValue([]), aggregate: vi.fn().mockResolvedValue({ _sum: { costCents: 0 } }) },

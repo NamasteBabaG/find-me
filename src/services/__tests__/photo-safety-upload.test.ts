@@ -12,6 +12,7 @@ import { applyTestSchema } from "@/lib/test-schema";
 import { attachPhoto, createDraft, replacePhotoForPaidGame, selectPackage, setChildName } from "../create-flow.service";
 import { faceRefusal, photoScreeningId } from "../photo-safety.service";
 import { deleteGame } from "../game.service";
+import { settlePendingPhoto, storePendingPhoto, sweepPendingPhotos } from "../asset.service";
 import { runRetention } from "../retention.service";
 import type { Container } from "../container";
 
@@ -40,7 +41,9 @@ afterAll(async () => {
 
 async function fixture(verdict: PhotoSafetyVerdict) {
   const storage = new DbStorage(db);
-  const put = vi.spyOn(storage, "put");
+  // The photo's bytes are written by a DbStorage bound to the step's transaction, so the class is watched.
+  const put = vi.spyOn(DbStorage.prototype, "put");
+  put.mockClear();
   const send = vi.fn(async () => ({ id: "fixture-mail" }));
   const track = vi.fn();
   const check = vi.fn(async () => verdict);
@@ -49,6 +52,35 @@ async function fixture(verdict: PhotoSafetyVerdict) {
   const { gameId } = await createDraft(c, null, "he");
   await setChildName(c, gameId, "Synthetic", 7);
   return { c, gameId, put, send, track, check };
+}
+
+/** A client whose audit writes fail when `fail` says so, inside transactions too. */
+function flaky<T extends object>(client: T, fail: (op: string, args: unknown) => boolean): T {
+  return new Proxy(client, { get(target, key) {
+    const value = Reflect.get(target, key, target);
+    if (key === "$transaction" && typeof value === "function") {
+      return (work: unknown, options: unknown) => typeof work === "function"
+        ? value.call(target, (tx: object) => (work as (tx: object) => unknown)(flaky(tx, fail)), options)
+        : value.call(target, work, options);
+    }
+    if (key === "auditLog") return new Proxy(value as object, { get(model, op) {
+      const method = Reflect.get(model, op, model);
+      if (typeof method !== "function") return method;
+      return (args: unknown) => fail(String(op), args)
+        ? Promise.reject(Object.assign(Error("synthetic write failure"), { code: "P1001" }))
+        : method.call(model, args);
+    } });
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+}
+const savesAnswer = (args: unknown) => String((args as { data?: { id?: string } }).data?.id ?? "").endsWith("_done");
+
+/** Give the draft an owner, who may delete it from the library. */
+async function own(f: Awaited<ReturnType<typeof fixture>>) {
+  const owner = await db.user.create({ data: { id: `${f.gameId}-owner`, email: `${f.gameId}@example.invalid` } });
+  const game = await db.game.update({ where: { id: f.gameId }, data: { ownerId: owner.id } });
+  if (game.childProfileId) await db.childProfile.update({ where: { id: game.childProfileId }, data: { ownerId: owner.id } });
+  return () => deleteGame(f.c, f.gameId, { type: "USER", id: owner.id }, owner.id);
 }
 
 describe("photo upload safety", () => {
@@ -84,8 +116,9 @@ describe("photo upload safety", () => {
     const f = await fixture({ kind: "blocked", category });
     expect(await attachPhoto(f.c, f.gameId, input())).toMatchObject({ code: "PHOTO_NOT_ALLOWED" });
     expect(f.put).not.toHaveBeenCalled();
+    // The stored event keeps no category (Keren, 15.12); the team's alert carries it.
     const blocked = await db.auditLog.findFirstOrThrow({ where: { action: "photo_blocked", entityId: f.gameId } });
-    expect(JSON.parse(blocked.metaJson!)).toEqual({ category });
+    expect(blocked.metaJson).toBeNull();
     const message = (f.send.mock.calls as unknown as [{ to: string; text: string; html: string }][])[0]?.[0]!;
     expect(message.to).toBe("team@example.invalid");
     const [gameId, at, reason] = message.text.split("\n");
@@ -96,10 +129,13 @@ describe("photo upload safety", () => {
   });
 
   it("alerts on the sixth recent content-check failure and suppresses another alert in the window", async () => {
+    // Two drafts: one game pays for at most five screenings a day.
     const f = await fixture(down);
+    const { gameId: second } = await createDraft(f.c, null, "he");
+    await setChildName(f.c, second, "Synthetic", 7);
     for (let i = 0; i < 5; i++) await attachPhoto(f.c, f.gameId, input());
     expect(f.send).not.toHaveBeenCalled();
-    for (let i = 0; i < 2; i++) await attachPhoto(f.c, f.gameId, input());
+    for (let i = 0; i < 2; i++) await attachPhoto(f.c, second, input());
     expect(f.send).toHaveBeenCalledTimes(1);
     expect(f.put).not.toHaveBeenCalled();
   });
@@ -305,10 +341,7 @@ describe("what the screening keeps, and for how long", () => {
     expect(await attachPhoto(f.c, f.gameId, input())).toMatchObject({ code: "ADULT_FACE" });
     expect(await screenings(f.gameId)).toHaveLength(2);
     // A parent deleting their own game from the library.
-    const owner = await db.user.create({ data: { id: `${f.gameId}-owner`, email: `${f.gameId}@example.invalid` } });
-    const game = await db.game.update({ where: { id: f.gameId }, data: { ownerId: owner.id } });
-    if (game.childProfileId) await db.childProfile.update({ where: { id: game.childProfileId }, data: { ownerId: owner.id } });
-    expect(await deleteGame(f.c, f.gameId, { type: "USER", id: owner.id }, owner.id)).toBe(true);
+    expect(await (await own(f))()).toBe(true);
     expect(await screenings(f.gameId)).toHaveLength(0);
   });
 
@@ -334,23 +367,151 @@ describe("what the screening keeps, and for how long", () => {
   it("does not pay again when saving a paid answer failed once", async () => {
     const f = await fixture(face({ apparentAdult: "yes" }));
     let failures = 1;
-    const auditLog = new Proxy(db.auditLog, { get(target, key) {
-      const value = Reflect.get(target, key, target);
-      if (key !== "create" || typeof value !== "function") return typeof value === "function" ? value.bind(target) : value;
-      return (args: { data: { id?: string } }) => {
-        if (args.data.id?.endsWith("_done") && failures-- > 0) return Promise.reject(Object.assign(Error("synthetic write failure"), { code: "P1001" }));
-        return value.call(target, args);
-      };
-    } });
-    const flaky = new Proxy(db, { get(target, key) {
-      if (key === "auditLog") return auditLog;
-      const value = Reflect.get(target, key, target);
-      return typeof value === "function" ? value.bind(target) : value;
-    } });
-    const c = { ...f.c, db: flaky } as unknown as Container;
+    const c = { ...f.c, db: flaky(db, (op, args) => op === "create" && savesAnswer(args) && failures-- > 0) } as unknown as Container;
     expect(await attachPhoto(c, f.gameId, input())).toMatchObject({ code: "ADULT_FACE" });
     expect(await attachPhoto(c, f.gameId, input())).toMatchObject({ code: "ADULT_FACE" });
     expect(f.check).toHaveBeenCalledOnce();
+  });
+});
+
+/**
+ * Codex, 15.12 (d302edb4 NO-GO): once a game is deleted or its photo purged, an answer still on its way wrote
+ * screening rows, a block category, an alert, a refusal code and even a new photo. Keren's rule: nothing about the
+ * photo is written again, under one guard that deletion and the retention purges take too; and at most five paid
+ * screenings a game a day, whatever the races.
+ */
+describe("nothing about the photo after its game is deleted or its photo purged", () => {
+  const later = () => new Date(Date.now() + 400 * 24 * 60 * 60_000);
+  const photoRows = (gameId: string) => db.auditLog.count({ where: { entityId: gameId, action: { in: ["photo_screening", "photo_screened", "photo_blocked"] } } });
+  const profileOf = async (gameId: string) => (await db.game.findUniqueOrThrow({ where: { id: gameId }, include: { childProfile: true } }));
+  const livePhotos = () => db.asset.count({ where: { type: "ORIGINAL_PHOTO", status: { not: "DELETED" } } });
+
+  it("sends no alert and keeps no block for a blocked answer that arrives after the game was deleted", async () => {
+    const f = await fixture(clear);
+    const remove = await own(f);
+    f.check.mockImplementationOnce(async () => { expect(await remove()).toBe(true); return { kind: "blocked", category: "sexual" }; });
+    expect(await attachPhoto(f.c, f.gameId, input())).toMatchObject({ ok: false });
+    expect(f.send).not.toHaveBeenCalled();
+    expect(await photoRows(f.gameId)).toBe(0);
+    expect(f.put).not.toHaveBeenCalled();
+  });
+
+  it.each(["the draft's own engine", "the legacy engine"])("clears the refusal code from the game and its trail on deletion by %s", async engine => {
+    const f = await fixture(face({ apparentAdult: "yes" }));
+    const remove = await own(f);
+    expect(await attachPhoto(f.c, f.gameId, input())).toMatchObject({ code: "ADULT_FACE" });
+    if (engine === "the legacy engine") await db.game.update({ where: { id: f.gameId }, data: { styleVersion: "collage-v1" } });
+    expect(await remove()).toBe(true);
+    expect((await profileOf(f.gameId)).lastError).toBeNull();
+    const trail = await db.auditLog.findMany({ where: { entityId: f.gameId } });
+    expect(trail.filter(row => /ADULT_FACE/.test(row.metaJson ?? "")).map(row => row.action)).toEqual([]);
+    // The bare events stay.
+    expect(trail.some(row => row.action.endsWith("->PHOTO_REJECTED"))).toBe(true);
+  });
+
+  it("stores and points at nothing when a paid game's new photo is approved after the game was deleted", async () => {
+    const f = await fixture(clear);
+    expect(await attachPhoto(f.c, f.gameId, input())).toEqual({ ok: true });
+    const remove = await own(f);
+    await db.game.update({ where: { id: f.gameId }, data: { styleVersion: "collage-v1", status: "NEEDS_NEW_PHOTO" } });
+    const before = await livePhotos();
+    f.check.mockImplementationOnce(async () => { expect(await remove()).toBe(true); return clear; });
+    expect(await replacePhotoForPaidGame(f.c, f.gameId, { ...input(), buffer: other })).toMatchObject({ ok: false });
+    expect(f.put).toHaveBeenCalledOnce();
+    const game = await profileOf(f.gameId);
+    expect(game.status).toBe("DELETED");
+    expect(game.childProfile?.originalPhotoAssetId ?? null).toBeNull();
+    expect(await livePhotos()).toBe(before - 1);
+    expect(await photoRows(f.gameId)).toBe(0);
+  });
+
+  it("keeps nothing from a check that finishes after retention closed the abandoned draft", async () => {
+    const f = await fixture(clear);
+    f.check.mockImplementationOnce(async () => { await runRetention(f.c, later()); return face({ apparentAdult: "yes" }); });
+    expect(await attachPhoto(f.c, f.gameId, input())).toMatchObject({ ok: false });
+    const game = await profileOf(f.gameId);
+    expect(game).toMatchObject({ status: "CANCELLED", lastError: null, childProfile: { originalPhotoAssetId: null } });
+    expect(await photoRows(f.gameId)).toBe(0);
+    expect(f.put).not.toHaveBeenCalled();
+  });
+
+  it("keeps nothing from a paid game's new photo checked while retention purged its photo", async () => {
+    const f = await fixture(clear);
+    expect(await attachPhoto(f.c, f.gameId, input())).toEqual({ ok: true });
+    await db.game.update({ where: { id: f.gameId }, data: { styleVersion: "collage-v1", status: "NEEDS_NEW_PHOTO" } });
+    f.check.mockImplementationOnce(async () => { await runRetention(f.c, later()); return clear; });
+    expect(await replacePhotoForPaidGame(f.c, f.gameId, { ...input(), buffer: other })).toMatchObject({ ok: false });
+    expect(await profileOf(f.gameId)).toMatchObject({ status: "NEEDS_NEW_PHOTO", childProfile: { originalPhotoAssetId: null } });
+    expect(f.put).toHaveBeenCalledOnce();
+    expect(await photoRows(f.gameId)).toBe(0);
+  });
+
+  it("purges again on the next run when purging a waiting game's photo failed", async () => {
+    const f = await fixture(clear);
+    expect(await attachPhoto(f.c, f.gameId, input())).toEqual({ ok: true });
+    await db.game.update({ where: { id: f.gameId }, data: { styleVersion: "collage-v1", status: "NEEDS_NEW_PHOTO" } });
+    let failures = 1;
+    const c = { ...f.c, db: flaky(db, (op, args) => op === "deleteMany" && JSON.stringify(args).includes("photo_screening") && failures-- > 0) } as unknown as Container;
+    await runRetention(c, later());
+    await runRetention(c, later());
+    expect(await photoRows(f.gameId)).toBe(0);
+    expect((await profileOf(f.gameId)).childProfile?.originalPhotoAssetId).toBeNull();
+  });
+
+  // Keren, 15.12: a process that dies between storing the bytes and cleaning up a refused step left a child's photo.
+  it.each(["a paid game's new photo", "a draft's photo"])("leaves no copy of %s when its step fails and nothing cleans up", async which => {
+    const f = await fixture(clear);
+    if (which === "a paid game's new photo") {
+      expect(await attachPhoto(f.c, f.gameId, input())).toEqual({ ok: true });
+      await db.game.update({ where: { id: f.gameId }, data: { styleVersion: "collage-v1", status: "NEEDS_NEW_PHOTO" } });
+    }
+    const [blobs, photos] = [await db.fileBlob.count(), await livePhotos()];
+    const pointer = (await profileOf(f.gameId)).childProfile?.originalPhotoAssetId ?? null;
+    const dies = (_: string, args: unknown) => /->(AVATAR_GENERATING|PHOTO_APPROVED)/.test(JSON.stringify(args));
+    // The cleanup after the failure never runs: as if the process had died there.
+    const storage = Object.assign(Object.create(f.c.storage), { delete: async () => { throw Error("synthetic: process gone") } });
+    const c = { ...f.c, db: flaky(db, (op, args) => op === "create" && dies(op, args)), storage } as unknown as Container;
+    const upload = which === "a paid game's new photo" ? replacePhotoForPaidGame(c, f.gameId, { ...input(), buffer: other }) : attachPhoto(c, f.gameId, input());
+    await upload.catch(() => undefined);
+    // A paid game's photo is written inside its step and went with it. A draft's is written before its step, under a
+    // note: retention deletes it once the upload is plainly dead.
+    if (which === "a draft's photo") {
+      expect(await db.fileBlob.count()).toBe(blobs + 1);
+      await runRetention(f.c, new Date(Date.now() + 10 * 60_000));
+      expect(await db.fileBlob.count()).toBe(blobs + 1);
+      await runRetention(f.c, new Date(Date.now() + 60 * 60_000));
+    }
+    expect(await db.fileBlob.count()).toBe(blobs);
+    expect(await livePhotos()).toBe(photos);
+    expect((await profileOf(f.gameId)).childProfile?.originalPhotoAssetId ?? null).toBe(pointer);
+  });
+
+  it("refuses the step of an upload whose photo retention already swept", async () => {
+    const f = await fixture(clear);
+    const asset = await storePendingPhoto(f.c, { ownerId: null, type: "ORIGINAL_PHOTO", visibility: "PRIVATE", buffer: image, mimeType: "image/png" });
+    expect(await sweepPendingPhotos(f.c, new Date(Date.now() + 60 * 60_000))).toBe(1);
+    expect(await db.asset.findUniqueOrThrow({ where: { id: asset.id } })).toMatchObject({ status: "DELETED" });
+    expect(await settlePendingPhoto(db, asset.id)).toBe(false);
+  });
+
+  it("pays for at most five screenings a game a day, whatever the photos", async () => {
+    const f = await fixture(face({ apparentAdult: "yes" }));
+    for (let i = 0; i < 5; i++) {
+      expect(await attachPhoto(f.c, f.gameId, { ...input(), crop: { x: i / 10, y: 0, w: 0.5, h: 0.5 } })).toMatchObject({ code: "ADULT_FACE" });
+    }
+    expect(await attachPhoto(f.c, f.gameId, { ...input(), crop: { x: 0.9, y: 0, w: 0.1, h: 0.5 } })).toMatchObject({ code: "PHOTO_CHECK_UNAVAILABLE" });
+    expect(f.check).toHaveBeenCalledTimes(5);
+  });
+
+  it("pays at most five times for one photo whose answers can never be saved", async () => {
+    const f = await fixture(face({ apparentAdult: "yes" }));
+    const c = { ...f.c, db: flaky(db, (op, args) => op === "create" && savesAnswer(args)) } as unknown as Container;
+    for (let i = 0; i < 6; i++) {
+      await attachPhoto(c, f.gameId, input());
+      // The claim of a request whose save failed goes stale.
+      await db.auditLog.updateMany({ where: { entityId: f.gameId, action: "photo_screening" }, data: { createdAt: new Date(Date.now() - 5 * 60_000) } });
+    }
+    expect(f.check).toHaveBeenCalledTimes(5);
   });
 });
 
