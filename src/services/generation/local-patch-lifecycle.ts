@@ -20,7 +20,9 @@ export function localPatchImageIsolation(c: Pick<Container, "databaseUrl">, para
   // The Game update is the common lock for both a private put and deletion.
   // Read Committed lets concurrent PostgreSQL puts wait on that row and then
   // observe the winning transaction, including a deletion, when they wake.
-  return parallel && /^postgres(?:ql)?:/.test(c.databaseUrl ?? "") ? Prisma.TransactionIsolationLevel.ReadCommitted
+  // Some test processes load the SQLite Prisma enum but use an independently
+  // generated PostgreSQL client. Only the checked PostgreSQL client gets it.
+  return parallel && /^postgres(?:ql)?:/.test(c.databaseUrl ?? "") ? "ReadCommitted" as Prisma.TransactionIsolationLevel
     : Prisma.TransactionIsolationLevel.Serializable;
 }
 
