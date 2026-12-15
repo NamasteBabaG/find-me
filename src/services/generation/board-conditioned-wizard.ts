@@ -135,7 +135,7 @@ export async function readBoardWizardBudgetAuthority(c: Container, worldId: stri
     ?? (env().APP_ENV === "qa" ? readBoardWizardBudgetExtension(c, worldId) : null);
 }
 function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}) { return boardWizardBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(c.db)), attempt, options,
-  worldId => readBoardWizardBudgetAuthority(c, worldId), (worldId, request) => oneHideReservationCap(c.db, worldId, request)); }
+  worldId => readBoardWizardBudgetAuthority(c, worldId), (worldId, request, snapshot) => oneHideReservationCap(c.db, worldId, request, snapshot)); }
 
 async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" | "local-patch" = "board-wizard", gameId?: string) {
   demand((engine === "local-patch" ? engineEnvironment() : boardWizardEnabled()) && c.storage.id === "db", "QA generation is not explicitly enabled with durable storage");

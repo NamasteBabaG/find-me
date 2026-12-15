@@ -6,20 +6,20 @@ import { worldPurchaseEn, worldSelectorEn, friendsEn } from "./world-features";
 
 export const en = {
   adminOneHideRecovery: {
-    "title": "Finish the one remaining hide",
-    "scope": "26 hides already passed. The remaining hide is",
+    "title": "Finish the remaining hides",
+    "scope": "Choose an action for each remaining hide, then submit the decisions together.",
     "choose": "Use a saved drawing for $0",
     "candidate": "Saved drawing {number}",
-    "preview": "Open drawing",
+    "preview": "Open saved drawing {number}",
     "reason": "Reason for approval based on the picture",
-    "confirmSaved": "I checked the child, hands, surrounding figures and joins in this drawing.",
-    "approve": "Approve this drawing for $0",
-    "repair": "Approve one targeted repair",
-    "paidScope": "Includes one new drawing and one judgment. If it fails, the game returns to the same hold.",
-    "cap": "Additional limit in US dollars",
-    "confirmRepair": "I authorize this repair and judgment up to the entered limit, within the original game budget.",
-    "authorize": "Authorize one repair",
-    "queued": "The selected action is queued for this game.",
+    "confirmSaved": "I checked the child, hands, surrounding figures and joins in each selected drawing.",
+    "repair": "Run one targeted repair",
+    "paidScope": "Includes one new drawing and one judgment for this hide. If recovery fails, the game returns to the same hold.",
+    "cap": "Additional limit for this hide in US dollars",
+    "confirmRepair": "I authorize each selected repair and judgment up to its entered limit, within the original game budget.",
+    "authorize": "Queue recovery",
+    "queueing": "Queuing recovery…",
+    "queued": "Recovery is queued for this game.",
     "blocked": "The action was refused. Check the current hold, saved drawings and remaining budget."
   },
   analyticsPrivacy: {

@@ -5,7 +5,9 @@ import { nativeDetailSubjectDirection } from "./native-detail-painter";
 import { requireWholeSourceContextPurchase } from "./whole-source-context-repair";
 import { fenceWholeSourceContextPurchase } from "./whole-source-context-pin";
 import { sourceBodyBirthForHide } from "./source-placement-release";
-import { oneHideDigest, readOneHideRecord } from "./one-hide-owner-record";
+import { oneHideDigest, readOwnerHidePlan } from "./one-hide-owner-record";
+import { localPatchEvidenceRecovery } from "./local-patch-review-recovery";
+import { ownerRepairableHide } from "../../domain/generation/one-hide-owner-recovery";
 import { windowStoppedRows,recordWindowAttemptSource } from './repeat-window-stop';
 import { sourceBodyBirthMarkerFor, fenceSourceBodyBirthPurchase } from "./detectives-operational-policy";
 import { requireSourceBodyPurchase } from './source-body-repair';
@@ -373,12 +375,14 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   const extra = input.extraAttemptAuthorizationId ? await requireLocalPatchExtraAttempt(c, {
     gameId, hideId: hide.id, rowId: row.id, authorizationId: input.extraAttemptAuthorizationId,
   }) : null;
-  const ownerRepair = input.ownerOneHideRepair ? await readOneHideRecord(c.db, gameId, "repair") : null;
+  const ownerRepair = input.ownerOneHideRepair ? await readOwnerHidePlan(c.db, gameId, "repair", row.id) : null;
   if (input.ownerOneHideRepair) demand(ownerRepair?.choice.mode === "repair" && scene.sceneVersion === 13
     && oneHideDigest(ownerRepair) === input.ownerOneHideRepair && ownerRepair.variantId === row.id && ownerRepair.hideId === hide.id
-    && row.status === "FAILED" && row.attempts === 3 && ownerRepair.attemptsBefore === row.attempts && deps.fence
+    && row.status === "FAILED" && ownerRepair.initialRowSha256 === oneHideDigest({ ...row, targetInstance: { gameSceneId: scene.id, targetId: hide.targetId } })
+    && ownerRepair.attemptsBefore === row.attempts && ownerRepairableHide(row, !!localPatchEvidenceRecovery(row)?.exhausted) && deps.fence
+    && ownerRepair.choice.imageRequestKey === `${hide.id}:${hide.pose}:render:${row.attempts + 1}`
     && !fallback && !bodyRepair && !headRecovery && !journeyRecovery && !wholeContext && !guidedFrame && !input.nativeMaskTail && !extra,
-  "only the owner-authorized fourth painting is allowed");
+  "only the owner-authorized next painting is allowed");
   const attemptLimit = ownerRepair ? 4 : fallback?.authorizedAttempt ?? (journeyRecovery ? journeyRecovery.pin.authorizedAttempt : headRecovery || wholeContext || nativeMaskTail ? 4 : extra?.authorizedAttempt ?? (input.finalRepair ? LOCAL_PATCH_MAX_ATTEMPTS : LOCAL_PATCH_NORMAL_ATTEMPTS));
   const { attempt, exhausted } = bodyRepair ? {attempt:bodyRepair.selected.authorizedAttempt,exhausted:false} : nextLocalPatchAttempt(row, attemptLimit);
   const birthPolicy=sourceBodyBirthForHide(placementContext,hide.id),bodyBirth=birthPolicy&&!journeyRecovery&&!exhausted?sourceBodyBirthMarkerFor(birthPolicy,row.id,hide.id,attempt):null;
@@ -403,7 +407,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   if (row.status === "GENERATED" || row.status === "APPROVED") {
     return { ...base, attempt: row.attempts, state: "already-generated", reason: null };
   }
-  if(attempt===3&&!exhausted&&(await windowStoppedRows(c.db,gameId,[row])).has(row.id))
+  if(!ownerRepair&&attempt===3&&!exhausted&&(await windowStoppedRows(c.db,gameId,[row])).has(row.id))
     return {...base,state:'gave-up',reason:'repeat-window-stop/v1: two distinct settled judgments locate the same window defect; unchanged third painting is not bought'};
   if (exhausted) {
     return { ...base, attempt: row.attempts, state: "gave-up", reason: row.lastError ?? `gave up after ${row.attempts} attempts` };

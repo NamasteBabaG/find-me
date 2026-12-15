@@ -54,12 +54,12 @@ export async function composeLocalPatchGame(c: Container, gameId: string): Promi
   return assembleLocalPatchGame(c, gameId);
 }
 
-type OwnerSavedAppearance = { variantId: string; assetId: string; rectJson: string; hitRectJson: string; headAnchorJson: string };
+export type OwnerSavedAppearance = { variantId: string; assetId: string; rectJson: string; hitRectJson: string; headAnchorJson: string };
 
 type SunburstTailPublication = { capMicroUsd: number; authorizationSha256: string; deadlineAt?: number; renewLease?: () => Promise<void> };
 
 async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail?: SunburstTailPublication,
-  ownerSaved?: OwnerSavedAppearance): Promise<GameConfig> {
+  ownerSaved?: readonly OwnerSavedAppearance[]): Promise<GameConfig> {
   demand(!await identityRevisionPending(c.db, gameId), "reference revision must finish before assembly");
   const partialRelease = await readLocalPatchPartialRelease(c, gameId);
   const game = await c.db.game.findUniqueOrThrow({ where: { id: gameId },
@@ -96,8 +96,9 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
     const verifySprite = async (hide: (typeof includedHides)[number]) => {
       const target = scene.targets.find(t => t.targetId === hide.targetId);
       const existing = target?.variants.find(v => v.variant === LOCAL_PATCH_VARIANT);
-      const row = existing && ownerSaved?.variantId === existing.id && existing.status === "FAILED"
-        ? { ...existing, ...ownerSaved, status: "APPROVED" } : existing;
+      const approved = existing && ownerSaved?.find(appearance => appearance.variantId === existing.id);
+      const row = existing && approved && existing.status === "FAILED"
+        ? { ...existing, ...approved, status: "APPROVED" } : existing;
       demand(target && row && ["GENERATED", "APPROVED"].includes(row.status) && row.provider === LOCAL_PATCH_PROVIDER && row.assetId,
         `${hide.id} does not have an approved painted appearance`);
       const asset = await c.db.asset.findUnique({ where: { id: row.assetId } });
@@ -191,7 +192,7 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
 
 /** Publish only an entirely verified world, atomically with the worker fence. */
 export async function finishLocalPatchGame(c: Container, gameId: string, fence: (tx: Prisma.TransactionClient) => Promise<void>,
-  options: { transactionTimeoutMs?: 30_000 | 120_000; sunburstTail?: SunburstTailPublication; ownerSaved?: OwnerSavedAppearance } = {}): Promise<void> {
+  options: { transactionTimeoutMs?: 30_000 | 120_000; sunburstTail?: SunburstTailPublication; ownerSaved?: readonly OwnerSavedAppearance[] } = {}): Promise<void> {
   const config = await assembleLocalPatchGame(c, gameId, options.sunburstTail, options.ownerSaved);
   if (options.ownerSaved) demand(config.scenes.length === 9 && config.scenes.every(scene => scene.targets.length === 3),
     "owner approval requires all 27 appearances");

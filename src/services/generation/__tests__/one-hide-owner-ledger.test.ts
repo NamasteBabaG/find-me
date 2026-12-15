@@ -7,8 +7,8 @@ import { applyTestSchema } from "../../../lib/test-schema";
 import { PrismaWorldBudgetStore } from "../../../infra/db/prisma-world-budget-store";
 import { CasWorldBudgetRepository } from "../../../infra/db/world-budget-repository";
 import { boardWizardBudget } from "../board-wizard-budget";
-import { ONE_HIDE_ACTION, ONE_HIDE_REVIEW_ACTION, oneHideDigest, oneHideKey, oneHideRecord, oneHideReservationCap,
-  oneHideReviewId, ownerFourthAttemptAuthorized, ownerSavedAppearanceAuthorized } from "../one-hide-owner-record";
+import { ONE_HIDE_ACTION, ONE_HIDE_HOLD, ONE_HIDE_REVIEW_ACTION, ONE_HIDE_STEP, OWNER_HIDE_SET, oneHideDigest, oneHideKey, oneHideRecord, oneHideReservationCap,
+  oneHideReviewId, ownerFourthAttemptAuthorized, ownerHideSetKey, ownerHideSetRecord, ownerSavedAppearanceAuthorized, readOwnerHideSet } from "../one-hide-owner-record";
 
 let db: PrismaClient, directory: string;
 const digest = "a".repeat(64), gameId = "synthetic-recovery-ledger", worldId = gameId + ":board-wizard";
@@ -70,5 +70,47 @@ describe("owner one-hide ledger", () => {
     for (const key of ["assetId", "imageSha256", "identitySha256", "geometrySha256", "hideId"] as const) {
       expect(await ownerSavedAppearanceAuthorized(db, { ...selected, [key]: "tampered" })).toBe(false);
     }
+  });
+
+  it("enforces two individual repair caps without treating one hide's unused allowance as the other's", async () => {
+    const gameId = "synthetic-two-repairs", worldId = gameId + ":board-wizard";
+    const budget = boardWizardBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(db)), 1, {}, undefined,
+      (world, request, snapshot) => oneHideReservationCap(db, world, request, snapshot));
+    const repairs = [{ hide: "first", cap: 400_000 }, { hide: "second", cap: 500_000 }];
+    const batch = ownerHideSetRecord.parse({ version: OWNER_HIDE_SET, gameId, jobId: "job_" + gameId,
+      operatorId: base.operatorId, ownerId: base.ownerId, identityAssetId: base.identityAssetId, identitySha256: digest,
+      authoritySha256: digest, siblingsSha256: digest, createdAtMs: base.createdAtMs,
+      baselineMicroUsd: 3_000_000, worldCapMicroUsd: 4_000_000,
+      decisions: repairs.map(({ hide, cap }) => ({ sceneId: `scene-${hide}`, hideId: hide, variantId: `row-${hide}`,
+        targetId: `target-${hide}`, initialRowSha256: digest, attemptsBefore: 3,
+        choice: { mode: "repair", imageRequestKey: `paint-${hide}`, extraCapMicroUsd: cap } })),
+    });
+    await budget.importSettled(worldId, { scope: "image", operationFingerprint: "earlier", evidence: paid("earlier", batch.baselineMicroUsd) });
+    await db.game.create({ data: { id: gameId, status: "TARGETS_GENERATING" } });
+    await db.generationJob.create({ data: { id: batch.jobId, gameId, status: "FAILED", currentStep: ONE_HIDE_HOLD } });
+    await db.auditLog.create({ data: { id: ownerHideSetKey(gameId), action: OWNER_HIDE_SET, actorType: "ADMIN",
+      actorId: batch.operatorId, entityType: "Game", entityId: gameId, metaJson: JSON.stringify(batch) } });
+    await expect(budget.reserve(worldId, reserve("paint-first", "image", 150_000))).rejects.toMatchObject({ code: "cap_exceeded" });
+    await db.generationJob.update({ where: { id: batch.jobId }, data: { status: "RUNNING", currentStep: ONE_HIDE_STEP, lastError: OWNER_HIDE_SET } });
+    for (const plan of (await readOwnerHideSet(db, gameId))!) {
+      if (plan.choice.mode !== "repair") throw Error("Expected a synthetic repair");
+      const key = plan.choice.imageRequestKey;
+      await budget.reserve(worldId, reserve(key, "image", 150_000));
+      await budget.settle(worldId, key, paid(key, 60_000));
+      await db.auditLog.create({ data: { id: oneHideReviewId(gameId, plan.variantId), action: ONE_HIDE_REVIEW_ACTION, actorType: "SYSTEM",
+        entityType: "Game", entityId: gameId, metaJson: JSON.stringify({ plan: oneHideDigest(plan), key: `judge-${plan.hideId}` }) } });
+    }
+    await expect(budget.reserve(worldId, reserve("judge-first", "judge", 340_001))).rejects.toMatchObject({ code: "cap_exceeded" });
+    await budget.reserve(worldId, reserve("judge-first", "judge", 340_000));
+    await budget.settle(worldId, "judge-first", paid("judge-first", 30_000));
+    await expect(budget.reserve(worldId, reserve("judge-second", "judge", 440_001))).rejects.toMatchObject({ code: "cap_exceeded" });
+    await expect(budget.reserve(worldId, reserve("unnamed-review", "judge", 1))).rejects.toMatchObject({ code: "cap_exceeded" });
+    await budget.reserve(worldId, reserve("judge-second", "judge", 440_000));
+    expect(await budget.audit(worldId)).toMatchObject({ capMicroUsd: 4_000_000, committedMicroUsd: 3_590_000,
+      pendingRequestKeys: ["judge-second"] });
+    await budget.settle(worldId, "judge-second", paid("judge-second", 40_000));
+    await db.generationJob.update({ where: { id: batch.jobId }, data: { status: "DONE", currentStep: null, lastError: null } });
+    await db.game.update({ where: { id: gameId }, data: { status: "READY", readyAt: new Date() } });
+    await expect(budget.reserve(worldId, reserve("later-published-review", "judge", 10_000))).resolves.toMatchObject({ acquired: true });
   });
 });

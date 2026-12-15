@@ -1,17 +1,27 @@
+import { selfRepairProgress } from "../scene/local-patch-progress";
+
 type ReviewedRow = { status: string; assetId: string | null; judgeJson: string | null };
 
-export function selectExhaustedHide<T extends ReviewedRow>(rows: readonly T[]): T | null {
+export function selectFailedHides<T extends ReviewedRow>(rows: readonly T[]): T[] | null {
   if (rows.length !== 27) return null;
   const failed = rows.filter(row => row.status === "FAILED");
-  if (failed.length !== 1) return null;
+  if (failed.length < 1 || failed.length > 2) return null;
   return rows.every(row => {
-    if (row === failed[0]) return true;
+    if (row.status === "FAILED") return true;
     if (row.status !== "GENERATED" || !row.assetId) return false;
     try {
       const receipt = JSON.parse(row.judgeJson ?? "null");
       return receipt?.reviewState === "board-review-complete" && receipt.qualityDisposition?.state === "acceptable";
     } catch { return false; }
-  }) ? failed[0]! : null;
+  }) ? failed : null;
+}
+
+export function ownerRepairableHide(row: { status: string; attempts: number; judgeJson: string | null }, evidenceExhausted: boolean) {
+  if (row.status !== "FAILED" || row.attempts < 1 || row.attempts > 3) return false;
+  if (row.attempts === 3 || evidenceExhausted) return true;
+  try {
+    return selfRepairProgress(JSON.parse(row.judgeJson ?? "null")?.selfRepair, row.attempts).exhausted;
+  } catch { return false; }
 }
 
 export function parseOneHideCap(value: string): number | null {

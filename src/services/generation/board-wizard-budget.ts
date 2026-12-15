@@ -1,7 +1,7 @@
 import { QA_PILOT_COMPLETION_CAP_MICRO_USD } from "../../domain/generation/qa-world-budget-policy";
 import { QA_KINGDOM_TAIL_CAP } from "../../domain/generation/qa-completion-capacity";
 import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from "../../domain/generation/sunburst-painter";
-import { auditWorldBudget, WorldBudget, WorldBudgetError, type WorldBudgetAudit, type WorldBudgetRepository, type WorldReservationInput, type WorldLinkInput, type WorldChargeEvidence, type WorldBudgetOptions, type WorldUnknownContinuationInput, type WorldAutomaticImageRecoveryInput, type WorldAutomaticReviewRecoveryInput, type WorldAutomaticReviewRecoveryV2Input, type WorldAutomaticReviewRecoveryV3Input, type WorldAutomaticReviewRecoveryV4Input, type WorldAutomaticReviewRecoveryV5Input } from "./world-budget";
+import { auditWorldBudget, WorldBudget, WorldBudgetError, type WorldBudgetAudit, type WorldBudgetRepository, type WorldBudgetSnapshot, type WorldReservationInput, type WorldLinkInput, type WorldChargeEvidence, type WorldBudgetOptions, type WorldUnknownContinuationInput, type WorldAutomaticImageRecoveryInput, type WorldAutomaticReviewRecoveryInput, type WorldAutomaticReviewRecoveryV2Input, type WorldAutomaticReviewRecoveryV3Input, type WorldAutomaticReviewRecoveryV4Input, type WorldAutomaticReviewRecoveryV5Input } from "./world-budget";
 
 export const BOARD_WIZARD_CAP_MICRO_USD = 4_000_000;
 /** A lean world's ceiling (local-patch-lean/v1): four dollars. A separately authenticated completion grant may authorize one existing source revision. The owner's, 19 October 2026: the
@@ -39,7 +39,7 @@ export type BoardWizardBudgetExtensionResolver = (worldId: string) => Promise<Bo
  * Actual settlements/imports are never discarded, including provider overruns. */
 export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1, options: WorldBudgetOptions = {},
   resolveExtension?: BoardWizardBudgetExtensionResolver, additionalReservationCap?:
-    (worldId: string, request: { scope: string; requestKey: string }) => Promise<number | null>) {
+    (worldId: string, request: { scope: string; requestKey: string }, snapshot: WorldBudgetSnapshot) => Promise<number | null>) {
   if (attempt !== 1 && attempt !== 2) throw new Error("Only two board attempts are authorized");
   const authorityFor = async (worldId: string) => {
     const extension = await resolveExtension?.(worldId);
@@ -80,7 +80,7 @@ export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1
       // Only a new reservation asks for capacity. A linked alias's charge is the canonical row's, counted once;
       // an unknown charge recorded as spent (`recordUnknown`) grants no dispatch and must be counted whatever the room.
       if (request.origin === "reserved" && request.state === "pending" && auditWorldBudget(tx.snapshot).committedMicroUsd + request.reserveMicroUsd > Math.min(await reservationCapFor(worldId, request),
-        await additionalReservationCap?.(worldId, request) ?? Infinity)) {
+        await additionalReservationCap?.(worldId, request, tx.snapshot) ?? Infinity)) {
         throw new WorldBudgetError("cap_exceeded", "Reservation exceeds the inclusive authorized QA world ceiling",
           { worldId, requestKey: request.requestKey, scope: request.scope, operationFingerprint: request.operationFingerprint,
             reserveMicroUsd: request.reserveMicroUsd });

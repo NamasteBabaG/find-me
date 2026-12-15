@@ -5,7 +5,7 @@ import { DbStorage } from "../../infra/storage/db";
 import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
 import { cropOf } from "../../domain/scene/local-patch-hides";
 import { NO_LOCAL_PATCH_STALL } from "../../domain/generation/local-patch-stall";
-import { selectExhaustedHide, oneHideRoom } from "../../domain/generation/one-hide-owner-recovery";
+import { selectFailedHides, oneHideRoom, ownerRepairableHide } from "../../domain/generation/one-hide-owner-recovery";
 import { SUNBURST_MIN_CAPACITY_MICRO_USD } from "../../domain/generation/sunburst-painter";
 import { paidOrderPermitsSpend } from "../../domain/spend-policy";
 import { boardWizardBudgetOf, boardWizardWorldId } from "./board-conditioned-wizard";
@@ -17,11 +17,13 @@ import { localPatchGeometry } from "./local-patch-geometry";
 import { readShippedBoardArt } from "./local-patch-hide";
 import { readLocalPatchPartialRelease } from "./local-patch-partial-release";
 import { localPatchPublicationGeometryHash } from "./local-patch-publication-policy";
+import { localPatchEvidenceRecovery } from "./local-patch-review-recovery";
 import { resolveLocalPatchBoardsForGame } from "./source-placement-release";
 import { sceneBySlug } from "../scene-catalog.service";
 import { singleLowReviewAuthorization } from "./single-low-policy";
 import { sameChargeEvidence } from "./world-budget";
-import { ONE_HIDE_ACTION, ONE_HIDE_HOLD, ONE_HIDE_STEP, oneHideDigest, oneHideKey, oneHideRecord, readOneHideRecord, type OneHideRecord } from "./one-hide-owner-record";
+import { ONE_HIDE_HOLD, ONE_HIDE_STEP, OWNER_HIDE_SET, oneHideDigest, ownerHideSetKey, ownerHideSetRecord,
+  readOneHideRecord, readOwnerHideSet, type OwnerHideDecisionRecord } from "./one-hide-owner-record";
 
 const transactionContainer = (c: Container, tx: Prisma.TransactionClient): Container =>
   ({ ...c, db: tx as Container["db"], storage: new DbStorage(tx) });
@@ -64,19 +66,21 @@ export async function oneHideState(c: Container, gameId: string) {
   return { game, job, rows, authoritySha256 };
 }
 
-export function oneHideSiblings(rows: Awaited<ReturnType<typeof oneHideState>>["rows"], rowId: string) {
-  return oneHideDigest(rows.filter(row => row.id !== rowId));
+export function oneHideSiblings(rows: Awaited<ReturnType<typeof oneHideState>>["rows"], selected: ReadonlySet<string>) {
+  return oneHideDigest(rows.filter(row => !selected.has(row.id)));
 }
 
-async function selectedHide(c: Container, state: Awaited<ReturnType<typeof oneHideState>>) {
-  const row = selectExhaustedHide(state.rows);
-  requireOneHide(row && row.provider === "local-patch" && row.attempts >= 1 && row.attempts <= 4
+async function selectedHides(c: Container, state: Awaited<ReturnType<typeof oneHideState>>) {
+  const rows = selectFailedHides(state.rows);
+  requireOneHide(rows && rows.every(row => row.provider === "local-patch" && row.attempts >= 1 && row.attempts <= 4)
     && state.job.status === "FAILED" && state.job.currentStep === ONE_HIDE_HOLD, "hold-changed");
-  const scene = state.game.scenes.find(s => s.id === row.targetInstance.gameSceneId);
   const placement = await resolveLocalPatchBoardsForGame(c.db, state.game.id, 13);
-  const board = placement.boards.find(b => b.board === scene?.sceneSlug), hide = board?.hides.find(h => h.targetId === row.targetInstance.targetId);
-  requireOneHide(scene && board && hide, "authored-placement-missing");
-  return { row, scene, board, hide };
+  return rows.map(row => {
+    const scene = state.game.scenes.find(s => s.id === row.targetInstance.gameSceneId);
+    const board = placement.boards.find(b => b.board === scene?.sceneSlug), hide = board?.hides.find(h => h.targetId === row.targetInstance.targetId);
+    requireOneHide(scene && board && hide, "authored-placement-missing");
+    return { row, scene, board, hide };
+  });
 }
 
 function candidateIds(row: { assetId: string | null; rejectedAssetIdsJson: string | null }) {
@@ -88,25 +92,40 @@ function candidateIds(row: { assetId: string | null; rejectedAssetIdsJson: strin
 export async function oneHideOwnerOptions(c: Container, gameId: string, operatorId: string) {
   if (!await isOneHideOperator(c, operatorId)) return null;
   try {
-    const state = await oneHideState(c, gameId), { row, hide } = await selectedHide(c, state);
-    const assets = await c.db.asset.findMany({ where: {
-      id: { in: candidateIds(row) }, ownerId: state.game.ownerId, provider: "local-patch", providerRequestId: gameId,
-      status: "READY", deletedAt: null, type: "TARGET_SPRITE", visibility: "GAME", costCents: { gt: 0 },
-    }, select: { id: true, createdAt: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
-    const worldId = boardWizardWorldId(gameId), audit = await boardWizardBudgetOf(c).audit(worldId);
-    if (audit.held || audit.reservedMicroUsd || audit.overCapMicroUsd) return null;
-    const canRepair = row.attempts === 3 && audit.remainingMicroUsd >= SUNBURST_MIN_CAPACITY_MICRO_USD
-      && !await readOneHideRecord(c.db, gameId, "repair") && !!await singleLowReviewAuthorization(c.db, gameId);
-    return { hideId: hide.id, candidates: assets.map(asset => asset.id), canRepair };
+    if (await readOwnerHideSet(c.db, gameId)) return null;
+    const state = await oneHideState(c, gameId), selected = await selectedHides(c, state);
+    const worldId = boardWizardWorldId(gameId), ledger = boardWizardBudgetOf(c), audit = await ledger.audit(worldId);
+    if (audit.held || audit.reservedMicroUsd || audit.overCapMicroUsd
+      || (await backgroundReviewWaiting(c.db, gameId, { inFlightOnly: true })).size) return null;
+    const repairEnabled = audit.remainingMicroUsd >= SUNBURST_MIN_CAPACITY_MICRO_USD && !await readOneHideRecord(c.db, gameId, "repair")
+      && (await singleLowReviewAuthorization(c.db, gameId))?.sceneVersion === 13;
+    const savedUsed = !!await readOneHideRecord(c.db, gameId, "saved");
+    const retained = new PrismaRetainedPurchaseStore(c.db);
+    const hides = await Promise.all(selected.map(async ({ row, hide }) => {
+      const assets = savedUsed ? [] : await c.db.asset.findMany({ where: {
+        id: { in: candidateIds(row) }, ownerId: state.game.ownerId, provider: "local-patch", providerRequestId: gameId,
+        status: "READY", deletedAt: null, type: "TARGET_SPRITE", visibility: "GAME", costCents: { gt: 0 }, mimeType: "image/png",
+      }, select: { id: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+      const nextKey = `${hide.id}:${hide.pose}:render:${row.attempts + 1}`;
+      const canRepair = repairEnabled && ownerRepairableHide(row, !!localPatchEvidenceRecovery(row)?.exhausted)
+        && !await ledger.readRequest(worldId, nextKey) && !await retained.get(worldId, nextKey);
+      return { hideId: hide.id, candidates: assets.map(asset => asset.id), canRepair };
+    }));
+    return hides.every(hide => hide.candidates.length || hide.canRepair) ? { hides } : null;
   } catch { return null; }
 }
 
 export type OneHideSelection = { mode: "saved"; assetId: string; reason: string } | { mode: "repair"; capMicroUsd: number };
+export type OneHideDecision = OneHideSelection & { hideId: string };
 
-export async function stageOneHideOwnerRecovery(c: Container, gameId: string, operatorId: string, selection: OneHideSelection) {
+export async function stageOneHideOwnerRecovery(c: Container, gameId: string, operatorId: string, submission: OneHideSelection | OneHideDecision[]) {
   requireOneHide(await isOneHideOperator(c, operatorId), "owner-required");
   const state = await oneHideState(c, gameId), { game, job, rows } = state;
-  const { row, scene, board, hide } = await selectedHide(c, state);
+  const selected = await selectedHides(c, state);
+  const decisions = Array.isArray(submission) ? submission : [{ ...submission, hideId: selected.length === 1 ? selected[0]!.hide.id : "" }];
+  const byHide = new Map(decisions.map(item => [item.hideId, item]));
+  requireOneHide(decisions.length === selected.length && byHide.size === selected.length && selected.every(({ hide }) => byHide.has(hide.id)),
+    "all-failed-hides-required");
   const worldId = boardWizardWorldId(gameId), ledger = boardWizardBudgetOf(c), audit = await ledger.audit(worldId);
   requireOneHide(game.ownerId && !audit.held && !audit.reservedMicroUsd && !audit.overCapMicroUsd
     && !(await backgroundReviewWaiting(c.db, gameId, { inFlightOnly: true })).size, "ledger-unresolved");
@@ -114,65 +133,79 @@ export async function stageOneHideOwnerRecovery(c: Container, gameId: string, op
   requireOneHide(identity?.ownerId === game.ownerId && identity.visibility === "PRIVATE" && identity.type === "IDENTITY_SHEET"
     && identity.status === "READY" && !identity.deletedAt, "identity-unavailable");
   const identitySha256 = sha256Bytes(await c.storage.get(identity.storagePath));
-  let choice: OneHideRecord["choice"];
-  if (selection.mode === "saved") {
-    requireOneHide(selection.reason.trim().length >= 10 && selection.reason.trim().length <= 500, "visual-reason-required");
-    requireOneHide(candidateIds(row).includes(selection.assetId), "candidate-not-in-inventory");
-    const asset = await c.db.asset.findUnique({ where: { id: selection.assetId } });
-    requireOneHide(asset?.ownerId === game.ownerId && asset.provider === "local-patch" && asset.providerRequestId === gameId
-      && asset.visibility === "GAME" && asset.type === "TARGET_SPRITE" && asset.status === "READY" && !asset.deletedAt
-      && asset.costCents > 0 && asset.mimeType === "image/png", "candidate-ineligible");
-    const bytes = await c.storage.get(asset.storagePath), imageSha256 = sha256Bytes(bytes);
-    requireOneHide(asset.id === `ast_lp_${oneHideDigest([gameId, hide.id, imageSha256]).slice(0, 24)}`, "candidate-bytes-changed");
-    const existing = await Promise.all(Array.from({ length: Math.min(row.attempts, 3) }, async (_, i) => {
-      const key = `${hide.id}:${hide.pose}:render:${i + 1}`, purchase = await ledger.readRequest(worldId, key);
-      if (!purchase || purchase.scope !== "image" || !["settled", "linked"].includes(purchase.state) || purchase.conflicts.length
-        || !("evidence" in purchase) || !purchase.evidence || purchase.evidence.amountMicroUsd <= 0) return false;
-      const retained = await new PrismaRetainedPurchaseStore(c.db).get(worldId, key);
-      return !!retained?.evidence && retained.scope === "image" && retained.operationFingerprint === purchase.operationFingerprint
-        && sameChargeEvidence(retained.evidence, purchase.evidence);
-    }));
-    requireOneHide(existing.some(Boolean), "no-settled-image-proof");
-    const definition = sceneBySlug(scene.sceneSlug, scene.sceneVersion), crop = cropOf(hide);
-    requireOneHide(asset.width === crop.width && asset.height === crop.height, "invalid-candidate-raster");
-    const boardPng = await readShippedBoardArt(board.art, definition.art.sha256 ?? "");
-    const measured = await localPatchGeometry({ hide, boardPng, patchPng: bytes, board: definition.art, contentVersion: 13 });
-    choice = { mode: "saved", assetId: asset.id, imageSha256, geometrySha256: localPatchPublicationGeometryHash({
-      rectJson: JSON.stringify(measured.geometry.rect), hitRectJson: JSON.stringify(measured.geometry.hitRect),
-      headAnchorJson: JSON.stringify(measured.geometry.anchor),
-    }), reason: selection.reason.trim() };
-  } else {
-    requireOneHide(row.attempts === 3, "normal-attempts-required");
-    const review = await singleLowReviewAuthorization(c.db, gameId);
-    requireOneHide(review?.sceneVersion === 13 && review.identitySha256 === identitySha256, "one-judgment-policy-required");
-    requireOneHide(Number.isSafeInteger(selection.capMicroUsd)
-      && oneHideRoom(audit, audit.committedMicroUsd, selection.capMicroUsd, SUNBURST_MIN_CAPACITY_MICRO_USD), "cap-too-low");
-    const imageRequestKey = `${hide.id}:${hide.pose}:render:${row.attempts + 1}`;
-    requireOneHide(!await ledger.readRequest(worldId, imageRequestKey)
-      && !await new PrismaRetainedPurchaseStore(c.db).get(worldId, imageRequestKey), "repair-already-purchased");
-    choice = { mode: "repair", extraCapMicroUsd: selection.capMicroUsd, imageRequestKey };
+  const repairCount = decisions.filter(item => item.mode === "repair").length;
+  requireOneHide(audit.remainingMicroUsd >= repairCount * SUNBURST_MIN_CAPACITY_MICRO_USD, "world-cap-unavailable");
+  const retainedStore = new PrismaRetainedPurchaseStore(c.db);
+  const pins: OwnerHideDecisionRecord[] = [];
+  for (const { row, scene, board, hide } of selected) {
+    const selection = byHide.get(hide.id)!;
+    let choice: OwnerHideDecisionRecord["choice"];
+    if (selection.mode === "saved") {
+      requireOneHide(selection.reason.trim().length >= 10 && selection.reason.trim().length <= 500, "visual-reason-required");
+      requireOneHide(candidateIds(row).includes(selection.assetId), "candidate-not-in-inventory");
+      const asset = await c.db.asset.findUnique({ where: { id: selection.assetId } });
+      requireOneHide(asset?.ownerId === game.ownerId && asset.provider === "local-patch" && asset.providerRequestId === gameId
+        && asset.visibility === "GAME" && asset.type === "TARGET_SPRITE" && asset.status === "READY" && !asset.deletedAt
+        && asset.costCents > 0 && asset.mimeType === "image/png", "candidate-ineligible");
+      const bytes = await c.storage.get(asset.storagePath), imageSha256 = sha256Bytes(bytes);
+      requireOneHide(asset.id === `ast_lp_${oneHideDigest([gameId, hide.id, imageSha256]).slice(0, 24)}`, "candidate-bytes-changed");
+      const existing = await Promise.all(Array.from({ length: Math.min(row.attempts, 3) }, async (_, i) => {
+        const key = `${hide.id}:${hide.pose}:render:${i + 1}`, purchase = await ledger.readRequest(worldId, key);
+        if (!purchase || purchase.scope !== "image" || !["settled", "linked"].includes(purchase.state) || purchase.conflicts.length
+          || !("evidence" in purchase) || !purchase.evidence || purchase.evidence.amountMicroUsd <= 0) return false;
+        const retained = await retainedStore.get(worldId, key);
+        return !!retained?.evidence && retained.scope === "image" && retained.operationFingerprint === purchase.operationFingerprint
+          && sameChargeEvidence(retained.evidence, purchase.evidence);
+      }));
+      requireOneHide(existing.some(Boolean), "no-settled-image-proof");
+      const definition = sceneBySlug(scene.sceneSlug, scene.sceneVersion), crop = cropOf(hide);
+      requireOneHide(asset.width === crop.width && asset.height === crop.height, "invalid-candidate-raster");
+      const boardPng = await readShippedBoardArt(board.art, definition.art.sha256 ?? "");
+      const measured = await localPatchGeometry({ hide, boardPng, patchPng: bytes, board: definition.art, contentVersion: 13 });
+      choice = { mode: "saved", assetId: asset.id, imageSha256, geometrySha256: localPatchPublicationGeometryHash({
+        rectJson: JSON.stringify(measured.geometry.rect), hitRectJson: JSON.stringify(measured.geometry.hitRect),
+        headAnchorJson: JSON.stringify(measured.geometry.anchor),
+      }), reason: selection.reason.trim() };
+    } else {
+      requireOneHide(ownerRepairableHide(row, !!localPatchEvidenceRecovery(row)?.exhausted), "repair-not-eligible");
+      const review = await singleLowReviewAuthorization(c.db, gameId);
+      requireOneHide(review?.sceneVersion === 13 && review.identitySha256 === identitySha256, "one-judgment-policy-required");
+      requireOneHide(Number.isSafeInteger(selection.capMicroUsd)
+        && oneHideRoom(audit, audit.committedMicroUsd, selection.capMicroUsd, SUNBURST_MIN_CAPACITY_MICRO_USD), "cap-too-low");
+      const imageRequestKey = `${hide.id}:${hide.pose}:render:${row.attempts + 1}`;
+      requireOneHide(!await ledger.readRequest(worldId, imageRequestKey)
+        && !await retainedStore.get(worldId, imageRequestKey), "repair-already-purchased");
+      choice = { mode: "repair", extraCapMicroUsd: selection.capMicroUsd, imageRequestKey };
+    }
+    pins.push({
+      sceneId: scene.id, hideId: hide.id, variantId: row.id, targetId: row.targetInstanceId,
+      initialRowSha256: oneHideDigest(row), attemptsBefore: row.attempts, choice,
+    });
   }
-  const pin = oneHideRecord.parse({
-    version: "owner-one-hide/v1", gameId, jobId: job.id, operatorId, ownerId: game.ownerId,
-    sceneId: scene.id, hideId: hide.id, variantId: row.id, targetId: row.targetInstanceId,
+  const selectedIds = new Set(pins.map(pin => pin.variantId));
+  const pin = ownerHideSetRecord.parse({
+    version: OWNER_HIDE_SET, gameId, jobId: job.id, operatorId, ownerId: game.ownerId,
     identityAssetId: identity.id, identitySha256, authoritySha256: state.authoritySha256,
-    initialRowSha256: oneHideDigest(row), siblingsSha256: oneHideSiblings(rows, row.id), attemptsBefore: row.attempts,
-    baselineMicroUsd: audit.committedMicroUsd, worldCapMicroUsd: audit.capMicroUsd, createdAtMs: Date.now(), choice,
+    siblingsSha256: oneHideSiblings(rows, selectedIds), decisions: pins,
+    baselineMicroUsd: audit.committedMicroUsd, worldCapMicroUsd: audit.capMicroUsd, createdAtMs: Date.now(),
   });
   await c.db.$transaction(async tx => {
     await fenceLocalPatchImages(tx, gameId);
     const scoped = transactionContainer(c, tx);
     const fresh = await oneHideState(scoped, gameId);
     const budget = await boardWizardBudgetOf(scoped).audit(worldId);
-    requireOneHide(fresh.authoritySha256 === pin.authoritySha256 && oneHideSiblings(fresh.rows, row.id) === pin.siblingsSha256
-      && oneHideDigest(fresh.rows.find(r => r.id === row.id)) === pin.initialRowSha256
-      && budget.committedMicroUsd === pin.baselineMicroUsd && budget.capMicroUsd === pin.worldCapMicroUsd && !budget.held,
+    requireOneHide(fresh.authoritySha256 === pin.authoritySha256 && oneHideSiblings(fresh.rows, selectedIds) === pin.siblingsSha256
+      && pins.every(item => oneHideDigest(fresh.rows.find(r => r.id === item.variantId) ?? null) === item.initialRowSha256)
+      && budget.committedMicroUsd === pin.baselineMicroUsd && budget.capMicroUsd === pin.worldCapMicroUsd && !budget.held && !budget.reservedMicroUsd,
     "state-changed");
     const queued = await tx.generationJob.updateMany({ where: { id: job.id, status: "FAILED", currentStep: ONE_HIDE_HOLD,
       attempts: job.attempts, updatedAt: job.updatedAt }, data: { ...NO_LOCAL_PATCH_STALL, nextEligibleAt: null,
-      status: "QUEUED", currentStep: ONE_HIDE_STEP, lastError: pin.choice.mode, attempts: { increment: 1 } } });
-    requireOneHide(queued.count === 1 && !await readOneHideRecord(tx, gameId, choice.mode), "already-queued");
-    await tx.auditLog.create({ data: { id: oneHideKey(gameId, choice.mode), action: ONE_HIDE_ACTION, actorType: "ADMIN", actorId: operatorId,
+      status: "QUEUED", currentStep: ONE_HIDE_STEP, lastError: OWNER_HIDE_SET, attempts: { increment: 1 } } });
+    requireOneHide(queued.count === 1 && !await readOwnerHideSet(tx, gameId), "already-queued");
+    for (const mode of new Set(pins.map(item => item.choice.mode))) {
+      requireOneHide(!await readOneHideRecord(tx, gameId, mode), "already-queued");
+    }
+    await tx.auditLog.create({ data: { id: ownerHideSetKey(gameId), action: OWNER_HIDE_SET, actorType: "ADMIN", actorId: operatorId,
       entityType: "Game", entityId: gameId, metaJson: JSON.stringify(pin) } });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
 }

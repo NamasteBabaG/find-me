@@ -13,11 +13,25 @@ import { authorizeOneHideOwnerRecovery } from "../one-hide-owner-action";
 
 const gameId = "synthetic-game";
 const destination = "/admin/orders/" + gameId;
+const assetId = "ast_lp_" + "a".repeat(24);
+const reason = "The full hand and the join are visible in the stored drawing.";
 function form(mode: string) {
   const data = new FormData();
   data.set("gameId", gameId);
   data.set("mode", mode);
   data.set("confirm", "yes");
+  return data;
+}
+function batch() {
+  const data = form("saved");
+  data.delete("mode");
+  data.append("hideId", "first-hide");
+  data.append("hideId", "second-hide");
+  data.set("mode.0", "saved");
+  data.set("assetId.0", assetId);
+  data.set("reason.0", reason);
+  data.set("mode.1", "repair");
+  data.set("cap.1", "0.65");
   return data;
 }
 beforeEach(() => {
@@ -26,7 +40,7 @@ beforeEach(() => {
   f.stage.mockReset().mockResolvedValue(undefined);
 });
 
-describe("owner one-hide authorization form", () => {
+describe("owner hide recovery authorization form", () => {
   it("uses the session operator and exact typed cap", async () => {
     const data = form("repair");
     data.set("operatorId", "form-untrusted");
@@ -37,11 +51,31 @@ describe("owner one-hide authorization form", () => {
 
   it("records the exact selected drawing and visual reason without a budget", async () => {
     const data = form("saved");
-    const assetId = "ast_lp_" + "a".repeat(24), reason = "The full hand and the join are visible in the stored drawing.";
     data.set("assetId", assetId);
     data.set("reason", reason);
     await expect(authorizeOneHideOwnerRecovery(data)).rejects.toThrow(destination + "?oneHide=queued");
     expect(f.stage).toHaveBeenCalledExactlyOnceWith({ synthetic: true }, gameId, "session-operator", { mode: "saved", assetId, reason });
+  });
+
+  it("stages both decisions in one call", async () => {
+    await expect(authorizeOneHideOwnerRecovery(batch())).rejects.toThrow(destination + "?oneHide=queued");
+    expect(f.stage).toHaveBeenCalledExactlyOnceWith({ synthetic: true }, gameId, "session-operator", [
+      { hideId: "first-hide", mode: "saved", assetId, reason },
+      { hideId: "second-hide", mode: "repair", capMicroUsd: 650_000 },
+    ]);
+  });
+
+  it.each(["partial", "duplicate hide", "duplicate field", "mixed with legacy fields"])("refuses a batch that is %s", async rule => {
+    const data = batch();
+    if (rule === "partial") data.delete("cap.1");
+    if (rule === "duplicate hide") {
+      data.set("hideId", "first-hide");
+      data.append("hideId", "first-hide");
+    }
+    if (rule === "duplicate field") data.append("assetId.0", "ast_lp_" + "b".repeat(24));
+    if (rule === "mixed with legacy fields") data.set("mode", "repair");
+    await expect(authorizeOneHideOwnerRecovery(data)).rejects.toThrow(destination + "?oneHide=blocked");
+    expect(f.stage).not.toHaveBeenCalled();
   });
 
   it.each(["http", "cross-site", "unconfirmed", "duplicate", "untyped", "non-admin"])("refuses %s without staging", async rule => {
