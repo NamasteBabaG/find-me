@@ -3,13 +3,13 @@ import { isEditableDraft } from "@/domain/order-state";
 import { alertRecipients } from "@/domain/team-notices";
 import type { Container } from "./container";
 import { retentionFailedEmail } from "./email/templates";
-import { deleteAsset } from "./asset.service";
+import { deleteAsset, sweepPendingPhotos } from "./asset.service";
 import { statusOf, transitionGame } from "./game-status";
 import { SYSTEM, audit } from "./audit.service";
 import { removeRenderEvidence } from "./generation/render-evidence";
 import { purgeSupportContent } from "./support.service";
 import { cleanupGuestSharing } from "./guest-sharing.service";
-import { purgePhotoScreening } from "./photo-safety.service";
+import { purgePhotoTrail } from "./photo-safety.service";
 
 /**
  * How long each kind of thing lives, and what happens when it has lived too long.
@@ -89,14 +89,14 @@ export async function runRetention(c: Container, now = new Date(), days: Retenti
     await attempt("abandoned-draft", game.id, async () => {
       const status = statusOf(game);
       if (!isEditableDraft(status)) return;
+      // First: an upload under way can no longer write, and what the screening read from the photo goes.
+      await purgePhotoTrail(c, game.id);
       if (game.childProfile) {
         await deleteAsset(c, game.childProfile.originalPhotoAssetId);
         await deleteAsset(c, game.childProfile.avatarAssetId);
         await deleteAsset(c, game.childProfile.identityAssetId);
         await c.db.childProfile.update({ where: { id: game.childProfile.id }, data: { originalPhotoAssetId: null, avatarAssetId: null, identityAssetId: null, photoCropJson: null } });
       }
-      // What the upload screening read from that photo goes with it.
-      await purgePhotoScreening(c.db, game.id);
       // A photo check that died part-way cannot be cancelled directly; it goes back to "uploaded" first, as a retry would.
       if (status === "PHOTO_VALIDATING") await transitionGame(c, game.id, "PHOTO_UPLOADED", SYSTEM, { reason: "abandoned during photo check" });
       await transitionGame(c, game.id, "CANCELLED", SYSTEM, { reason: "abandoned draft", after: `${days.abandonedDraft}d` });
@@ -115,13 +115,17 @@ export async function runRetention(c: Container, now = new Date(), days: Retenti
     const profile = game.childProfile;
     if (!profile?.originalPhotoAssetId) continue;
     const done = await attempt("unanswered-new-photo", game.id, async () => {
+      // First, while the photo pointer still marks this game for the next run: a purge that fails is tried again.
+      await purgePhotoTrail(c, game.id);
       await deleteAsset(c, profile.originalPhotoAssetId);
       await c.db.childProfile.update({ where: { id: profile.id }, data: { originalPhotoAssetId: null, photoCropJson: null } });
-      await purgePhotoScreening(c.db, game.id);
       await audit(c, SYSTEM, "retention:photo-purged", "Game", game.id, { reason: "no new photo came", after: `${days.unansweredNewPhoto}d` });
     });
     if (done) report.newPhotoPurged++;
   }
+
+  // 2b. A child's photo stored by an upload that died before the step that points at it: nothing else would find it.
+  await attempt("pending-photo", "sweep", () => sweepPendingPhotos(c, now));
 
   // 3. Rejected renders past their diagnostic life, and the ids that pointed at them. A render that could not be
   // deleted keeps its pointers, so the next run finds it again.

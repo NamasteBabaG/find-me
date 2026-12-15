@@ -56,12 +56,69 @@ function extFor(mime: string): string {
   return mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
 }
 
+const assetKey = (visibility: AssetVisibility, id: string, mimeType: string) => `${visibility.toLowerCase()}/${id}.${extFor(mimeType)}`;
+
+/**
+ * A child's photo stored before the step that points at it (Keren, 15.12: a process that died between storing the
+ * bytes and cleaning up a refused step left the photo behind, with nothing pointing at it and nothing to find it).
+ * A note naming the asset is written before the bytes; the step that points at the photo removes it in the same
+ * transaction. A note older than `pendingPhotoMs` belongs to an upload that died: retention deletes its photo.
+ * The note holds the asset id and its storage key, nothing from the picture.
+ */
+const pendingAction = "photo_upload_pending";
+export const pendingPhotoMs = 30 * 60_000;
+const pendingId = (assetId: string) => `aud_photo_pending_${assetId}`;
+type PhotoInput = Omit<Parameters<typeof storeAsset>[1], "id">;
+
+export async function storePendingPhoto(c: Container, input: PhotoInput): Promise<{ id: string }> {
+  const id = newId("ast");
+  await c.db.auditLog.create({ data: { id: pendingId(id), actorType: "SYSTEM", action: pendingAction, entityType: "Asset", entityId: id,
+    metaJson: JSON.stringify({ key: assetKey(input.visibility, id, input.mimeType) }) } });
+  return storeAsset(c, { ...input, id });
+}
+
+/** Inside the step that points at the photo. False when retention already took it: the step must not go ahead. */
+export async function settlePendingPhoto(tx: Pick<Container["db"], "auditLog">, assetId: string): Promise<boolean> {
+  return (await tx.auditLog.deleteMany({ where: { id: pendingId(assetId), action: pendingAction } })).count === 1;
+}
+const sweepingAction = "photo_upload_sweeping";
+
+/** A refused step: the photo goes, then its note. */
+export async function dropPendingPhoto(c: Container, assetId: string): Promise<void> {
+  await deleteAsset(c, assetId);
+  await c.db.auditLog.deleteMany({ where: { id: pendingId(assetId) } });
+}
+
+/**
+ * Retention: the photos of uploads that died before their step. A note is claimed (marked) before its photo is
+ * deleted, so a step still running is refused; a sweep that fails part-way keeps its marked note for the next run.
+ */
+export async function sweepPendingPhotos(c: Container, now: Date): Promise<number> {
+  const stale = await c.db.auditLog.findMany({ where: { OR: [{ action: sweepingAction },
+    { action: pendingAction, createdAt: { lt: new Date(+now - pendingPhotoMs) } }] } });
+  let swept = 0;
+  for (const note of stale) {
+    if (note.action === pendingAction
+      && (await c.db.auditLog.updateMany({ where: { id: note.id, action: pendingAction }, data: { action: sweepingAction } })).count !== 1) continue;
+    const asset = await c.db.asset.findUnique({ where: { id: note.entityId } });
+    if (asset) await deleteAsset(c, asset.id);
+    else {
+      // The bytes may have been written without their row.
+      const key = (JSON.parse(note.metaJson ?? "{}") as { key?: unknown }).key;
+      if (typeof key === "string" && key.startsWith("private/")) await c.storage.delete(key);
+    }
+    await c.db.auditLog.deleteMany({ where: { id: note.id } });
+    swept++;
+  }
+  return swept;
+}
+
 export async function storeAsset(
   c: Container,
-  input: { ownerId?: string | null; type: AssetType; visibility: AssetVisibility; buffer: Buffer; mimeType: string; width?: number; height?: number; provider?: string; providerRequestId?: string; costCents?: number },
+  input: { id?: string; ownerId?: string | null; type: AssetType; visibility: AssetVisibility; buffer: Buffer; mimeType: string; width?: number; height?: number; provider?: string; providerRequestId?: string; costCents?: number },
 ) {
-  const id = newId("ast");
-  const key = `${input.visibility.toLowerCase()}/${id}.${extFor(input.mimeType)}`;
+  const id = input.id ?? newId("ast");
+  const key = assetKey(input.visibility, id, input.mimeType);
   await c.storage.put(key, input.buffer, input.mimeType);
   return c.db.asset.create({
     data: {
