@@ -9,6 +9,7 @@ import { DETECTIVES_OPERATIONAL_RELEASE } from "../../../domain/generation/detec
 import { guidedFrameGeometry } from "../../../domain/generation/guided-frame-recovery";
 import { cropOf, maskForHide } from "../../../domain/scene/local-patch-hides";
 import { localPatchReturnRegion } from "../../../domain/scene/local-patch-return-region";
+import { PrismaRetainedPurchaseStore } from "../../../infra/db/prisma-retained-purchase-store";
 import { DbStorage } from "../../../infra/storage/db";
 import { fixedSourceFailureReceipt } from "../../../infra/generation/fixed-source-diagnostics";
 import { LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256 } from "../../../infra/generation/openai-local-patch";
@@ -115,6 +116,7 @@ async function claimFixture(respond?: (input: Parameters<LocalPatchHideDeps["ren
     const { boards } = await resolveLocalPatchBoardsForGame(observer!, gameId, 13);
     const board = boards.find(item => item.board === firstScene.sceneSlug)!;
     const paints: { worker: number; requestKey: string }[] = [];
+    const paintDigests = new Map<string, string>();
     const deps = (worker: number): LocalPatchHideDeps => ({ readBoardArt: readShippedBoardArt,
       renderPolicySha256: localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY), render: network, judge: network,
       prepareBoundedRender: async input => ({ usageCeiling: { textInputTokens: 0, imageInputTokens: 0, imageOutputTokens: 150_000 },
@@ -130,10 +132,11 @@ async function claimFixture(respond?: (input: Parameters<LocalPatchHideDeps["ren
             channels: 4, background: input.requestKey.endsWith(":render:3") ? "#b1382d" : "#203ca0" } }).png().toBuffer();
           const png = await sharp(input.stylePng).composite([{ input: figure, left: frame.left + Math.round(frame.width * .2),
             top: frame.top + Math.round(frame.height * .2) }]).png().toBuffer();
+          paintDigests.set(input.requestKey, sha256Bytes(png));
           return paintedOk(png, { ...bill(`${gameId}-${input.requestKey}`, 66_500), model: "gpt-image-2.6-sunburst" });
         } }),
     });
-    return { observer: observer!, workers, gameId, jobId, board, boards, source, container, network, paints, deps,
+    return { observer: observer!, workers, gameId, jobId, board, boards, source, container, network, paints, paintDigests, deps,
       close: async () => { vi.unstubAllGlobals(); await close(); } };
   } catch (error) {
     vi.unstubAllGlobals();
@@ -227,6 +230,70 @@ it.skipIf(!database)("holds after two account failures, takes the last independe
     expect(network).not.toHaveBeenCalled();
   } finally { clearTimeout(waveTimer); await close(); }
 }, 55_000);
+
+it.skipIf(!database)("retains the exact paid wave when its identity is switched, without publishing or rebuying the stale answers", async () => {
+  let arrived!: () => void;
+  let continueWave!: () => void;
+  const dispatched = new Promise<void>(resolve => { arrived = resolve; });
+  const sourceSwitched = new Promise<void>(resolve => { continueWave = resolve; });
+  const { observer, workers, gameId, jobId, source, container, network, paints, paintDigests, deps, close } = await claimFixture(async (_input, _source, index) => {
+    if (index === 2) arrived();
+    await sourceSwitched;
+    return undefined;
+  });
+  let wave: ReturnType<typeof runLocalPatchWorldSlice> | undefined;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const worldId = boardWizardWorldId(gameId), budget = boardWizardBudgetOf(source);
+    const job = await observer.generationJob.findUniqueOrThrow({ where: { id: jobId }, include: { game: { include: { childProfile: true } } } });
+    const child = job.game.childProfile!;
+    const replacement = await sharp({ create: { width: 384, height: 384, channels: 3, background: "#823112" } }).png().toBuffer();
+    const replacementId = `ast-synthetic-revised-${gameId}`, storagePath = `private/synthetic-revised-${gameId}.png`;
+    await source.storage.put(storagePath, replacement, "image/png");
+    await observer.asset.create({ data: { id: replacementId, ownerId: child.ownerId, type: "IDENTITY_SHEET", visibility: "PRIVATE", status: "READY",
+      storagePath, mimeType: "image/png", bytes: replacement.length } });
+    const run = (worker: number) => runLocalPatchWorldSlice(container(workers[worker]!), deps(worker), gameId, { hardDeadlineAt: Date.now() + 270_000 });
+    wave = run(0);
+    const stalled = new Promise<never>((_resolve, reject) => { timeout = setTimeout(() => reject(Error("The three mock draws did not start")), 45_000); });
+    await Promise.race([dispatched, stalled, wave.then(() => { throw Error("The slice stopped before the three mock draws started"); })]);
+    clearTimeout(timeout);
+    const readBills = () => Promise.all(paints.map(paint => budget.readRequest(worldId, paint.requestKey)));
+    expect((await readBills()).map(request => request?.state)).toEqual(["pending", "pending", "pending"]);
+    await observer.childProfile.update({ where: { id: child.id }, data: { identityAssetId: replacementId } });
+    continueWave();
+    const [result] = await Promise.allSettled([wave]);
+
+    const before = await readBills();
+    expect(before).toMatchObject(paints.map(({ requestKey }) => ({ requestKey, state: "settled",
+      evidence: { providerRequestId: `${gameId}-${requestKey}`, amountMicroUsd: 66_500 } })));
+    const retained = new PrismaRetainedPurchaseStore(observer);
+    const readRetained = () => Promise.all(paints.map(paint => retained.get(worldId, paint.requestKey)));
+    const replies = await readRetained();
+    replies.forEach((reply, index) => {
+      const charge = before[index];
+      expect(reply).toMatchObject({ evidence: charge?.state === "settled" && charge.evidence, scope: "image" });
+      const png = Buffer.from(JSON.parse(reply!.bytes.toString()).bytesBase64, "base64");
+      expect(sha256Bytes(png)).toBe(paintDigests.get(paints[index]!.requestKey));
+    });
+    const assertNoPublication = async () => {
+      const targets = await observer.targetInstance.findMany({ where: { gameScene: { gameId } }, include: { variants: true } });
+      expect(targets).toHaveLength(3);
+      expect(targets.every(target => !target.spriteAssetId && target.variants.every(variant => !variant.assetId))).toBe(true);
+      expect(await observer.asset.count({ where: { ownerId: child.ownerId, type: "TARGET_SPRITE" } })).toBe(0);
+      expect(await observer.auditLog.count({ where: { entityId: gameId, action: "local-patch:parallel-paint-result/v1" } })).toBe(0);
+    };
+    await assertNoPublication();
+    expect(result).toMatchObject({ status: "fulfilled", value: { claimed: true, paused: true, outcomes: [] } });
+    // The new source remains deliberately unapproved in this fixture.
+    await observer.generationJob.update({ where: { id: jobId }, data: { nextEligibleAt: null } });
+    await expect(run(1)).rejects.toThrow(/identity style approval|required.*identity/i);
+    expect(paints).toHaveLength(3);
+    expect(await readBills()).toEqual(before);
+    expect(await readRetained()).toEqual(replies);
+    await assertNoPublication();
+    expect(network).not.toHaveBeenCalled();
+  } finally { clearTimeout(timeout); continueWave(); await wave?.catch(() => {}); await close(); }
+}, 90_000);
 
 it.skipIf(!database).each(["missing-bound", "production"] as const)("refuses a pinned world before claiming or reserving: %s", async mode => {
   const { observer, workers, gameId, jobId, source, container, network, paints, deps, close } = await claimFixture();

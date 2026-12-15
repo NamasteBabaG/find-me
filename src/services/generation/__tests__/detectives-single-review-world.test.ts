@@ -168,7 +168,9 @@ const readArt: NonNullable<LocalPatchHideDeps["readBoardArt"]> = (art, sha) => {
 };
 beforeAll(async () => {
   directory = realpathSync(mkdtempSync(path.join(realpathSync(tmpdir()), "findme-detective-world-")));
-  db = new PrismaClient({ datasources: { db: { url: "file:" + path.join(directory, "test.db").replaceAll("\\", "/") } } });
+  const database = "file:" + path.join(directory, "test.db").replaceAll("\\", "/");
+  const pool = process.env.FINDME_RUN_PARALLEL_WORLD_MATRIX === "1" ? "?connection_limit=1&pool_timeout=10" : "";
+  db = new PrismaClient({ datasources: { db: { url: database + pool } } });
   await applyTestSchema(db);
   c = { db, storage: new DbStorage(db), appUrl: "http://localhost:3000", secret: "synthetic-detective-world", analytics: { track: vi.fn() }, adminEmails: [], backgroundReview: {},
     email: { id: "console", send: async () => ({ id: "synthetic-mail" }) }, emailFallbackTo: null } as unknown as Container;
