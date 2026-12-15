@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { alertRecipients } from "@/domain/team-notices";
 import { mockPhotoSafety, type PhotoFace, type PhotoSafetyVerdict } from "@/infra/photo-safety/types";
 import type { CropBox } from "@/infra/generation/types";
@@ -67,45 +68,96 @@ export function faceRefusal(face: PhotoFace, ageYears: number | null): SafetyCod
 }
 
 /**
- * One paid screening per photo, circle and game (Codex, 14.12: two identical uploads at once both paid).
+ * One paid screening per photo, circle, age and game (Codex, 14.12: two identical uploads at once both paid).
  * The first request writes a claim row under a fixed id. A request for the same photo that finds the
- * claim waits for that screening's verdict and reuses it, as does the same photo sent again later.
- * An outage answered nothing and paid for no face check, so it is not reused. A claim with no verdict
+ * claim waits for that screening's answer and reuses it, as does the same photo sent again later.
+ * An outage answered nothing and paid for no face check, so it is not reused. A claim with no answer
  * after `screeningStaleMs` belonged to a request that died, and may be taken over.
- * The rows carry the game id and the verdict only: the id is a hash over the game, the photo digest
- * and the circle, so neither the picture nor its digest is stored.
+ *
+ * What is kept is only what saves a second payment (Codex, 15.12: a deleted game kept the face count and
+ * adult estimate read from the child's photo): the answer's code ("OK" or the refusal), and its time. The
+ * id is a hash over the game, the photo digest, the circle and the age the answer depends on, so neither
+ * the picture nor its digest is stored. Nothing reads the provider's fields after the answer is made.
+ * The rows go when the game is deleted or its photo is purged (`purgePhotoScreening`), and an answer that
+ * arrives for a game already deleted is not kept.
  */
 const screeningAction = "photo_screening";
 const screenedAction = "photo_screened";
 const screeningWaitMs = 10_000;
 const screeningStaleMs = 60_000;
 const screeningPollMs = 100;
+const saveTries = 3;
 
-export function photoScreeningId(gameId: string, buffer: Buffer, crop: CropBox | null): string {
+type ScreeningCode = "OK" | SafetyCode;
+const screeningCodes = new Set<string>(["OK", "UNREADABLE", "NO_FACE", "MULTIPLE_FACES", "UNCLEAR_FACE", "ADULT_FACE", "NOT_A_PHOTO", "PHOTO_NOT_ALLOWED", "PHOTO_CHECK_UNAVAILABLE"]);
+
+export function photoScreeningId(gameId: string, buffer: Buffer, crop: CropBox | null, ageYears: number | null): string {
   const photo = createHash("sha256").update(buffer).digest("hex");
-  return `aud_photo_screen_${hashToken(JSON.stringify([gameId, photo, crop]))}`;
+  return `aud_photo_screen_${hashToken(JSON.stringify([gameId, photo, crop, ageYears]))}`;
 }
 const screenedId = (claimId: string) => `${claimId}_done`;
-const verdictKinds = new Set<PhotoSafetyVerdict["kind"]>(["unreadable", "blocked", "content-unavailable", "content-clear"]);
 
-function readVerdict(metaJson: string | null): PhotoSafetyVerdict | null {
+/** The provider's verdict reduced to the one thing the upload acts on. */
+function answerOf(verdict: PhotoSafetyVerdict, ageYears: number | null): ScreeningCode {
+  if (verdict.kind === "unreadable") return "UNREADABLE";
+  if (verdict.kind === "blocked") return "PHOTO_NOT_ALLOWED";
+  if (verdict.kind === "content-unavailable") return "PHOTO_CHECK_UNAVAILABLE";
+  return verdict.face ? faceRefusal(verdict.face, ageYears) ?? "OK" : "OK";
+}
+
+function readCode(metaJson: string | null): ScreeningCode | null {
   try {
-    const verdict = JSON.parse(metaJson ?? "null") as PhotoSafetyVerdict | null;
-    return verdict && verdictKinds.has(verdict.kind) ? verdict : null;
+    const code = (JSON.parse(metaJson ?? "null") as { code?: unknown } | null)?.code;
+    return typeof code === "string" && screeningCodes.has(code) ? code as ScreeningCode : null;
   } catch { return null; }
 }
 
 const isDuplicate = (error: unknown) => (error as { code?: string }).code === "P2002";
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-/** The verdict for this photo, and whether this request paid for it (and so owns its alerts). */
-async function sharedVerdict(c: Container, gameId: string, buffer: Buffer, crop: CropBox | null): Promise<{ verdict: PhotoSafetyVerdict; screened: boolean }> {
-  const claimId = photoScreeningId(gameId, buffer, crop);
+async function gameGone(c: Container, gameId: string): Promise<boolean> {
+  const game = await c.db.game.findUnique({ where: { id: gameId }, select: { deletedAt: true, status: true } });
+  return !game || !!game.deletedAt || game.status === "DELETED";
+}
+
+/** Every screening record of a game, and the category of a blocked photo. Called when the game or its photo goes. */
+export async function purgePhotoScreening(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string): Promise<void> {
+  await db.auditLog.deleteMany({ where: { entityType: "Game", entityId: gameId, action: { in: [screeningAction, screenedAction] } } });
+  await db.auditLog.updateMany({ where: { entityType: "Game", entityId: gameId, action: "photo_blocked", metaJson: { not: null } }, data: { metaJson: null } });
+}
+
+/**
+ * Keep a paid answer, unless its game is gone. The game is read again after the write: a deletion that ran
+ * meanwhile has either removed the row already or is seen here. A save that keeps failing leaves the claim,
+ * so for `screeningStaleMs` the same photo waits instead of paying; after that one more screening may be paid.
+ */
+async function saveAnswer(c: Container, gameId: string, claimId: string, doneId: string, code: ScreeningCode): Promise<void> {
+  const drop = () => c.db.auditLog.deleteMany({ where: { id: { in: [claimId, doneId] } } });
+  if (await gameGone(c, gameId)) { await drop(); return; }
+  for (let tries = 1; ; tries++) {
+    try {
+      await c.db.auditLog.create({ data: { id: doneId, actorType: "SYSTEM", action: screenedAction, entityType: "Game", entityId: gameId,
+        metaJson: JSON.stringify({ code }) } });
+      break;
+    } catch (error) {
+      if (isDuplicate(error)) break;
+      if (tries >= saveTries) { console.error("[photo-safety] screening record unavailable"); return; }
+      await pause(screeningPollMs * tries);
+    }
+  }
+  if (await gameGone(c, gameId)) await drop();
+}
+
+/** The answer for this photo, and the verdict when this request paid for it (and so owns its alerts). */
+async function sharedScreening(c: Container, gameId: string, buffer: Buffer, subject: UploadSubject): Promise<{ code: ScreeningCode; paid?: PhotoSafetyVerdict }> {
+  const claimId = photoScreeningId(gameId, buffer, subject.crop, subject.ageYears);
   const doneId = screenedId(claimId);
   for (let attempt = 0; attempt < 3; attempt++) {
+    // Never pay to screen a photo for a game that is already gone.
+    if (await gameGone(c, gameId)) return { code: "PHOTO_CHECK_UNAVAILABLE" };
     const done = await c.db.auditLog.findUnique({ where: { id: doneId } });
-    const known = done && readVerdict(done.metaJson);
-    if (known && known.kind !== "content-unavailable") return { verdict: known, screened: false };
+    const known = done && readCode(done.metaJson);
+    if (known && known !== "PHOTO_CHECK_UNAVAILABLE") return { code: known };
     if (done) {
       // An outage, or a record that cannot be read: this photo was never judged. Clear exactly
       // that answer and its claim, never a newer claim another request has just written.
@@ -116,46 +168,41 @@ async function sharedVerdict(c: Container, gameId: string, buffer: Buffer, crop:
       await c.db.auditLog.create({ data: { id: claimId, actorType: "SYSTEM", action: screeningAction, entityType: "Game", entityId: gameId } });
     } catch (error) {
       if (!isDuplicate(error)) throw error;
-      const waited = await awaitVerdict(c, claimId, doneId);
-      if (waited) return { verdict: waited, screened: false };
+      const waited = await awaitAnswer(c, claimId, doneId);
+      if (waited) return { code: waited };
       continue;
     }
-    const verdict = await (c.photoSafety ?? mockPhotoSafety).check(buffer, { crop }).catch(() => ({ kind: "content-unavailable" as const }));
-    try {
-      await c.db.auditLog.create({ data: { id: doneId, actorType: "SYSTEM", action: screenedAction, entityType: "Game", entityId: gameId,
-        metaJson: JSON.stringify(verdict) } });
-    } catch (error) {
-      if (!isDuplicate(error)) console.error("[photo-safety] screening record unavailable");
-    }
-    return { verdict, screened: true };
+    const verdict = await (c.photoSafety ?? mockPhotoSafety).check(buffer, { crop: subject.crop }).catch(() => ({ kind: "content-unavailable" as const }));
+    const code = answerOf(verdict, subject.ageYears);
+    await saveAnswer(c, gameId, claimId, doneId, code);
+    return { code, paid: verdict };
   }
-  // Every claim was taken and no verdict came: answer as an outage rather than pay again.
-  return { verdict: { kind: "content-unavailable" }, screened: false };
+  // Every claim was taken and no answer came: answer as an outage rather than pay again.
+  return { code: "PHOTO_CHECK_UNAVAILABLE" };
 }
 
 /** Wait for another request's screening. Null when its claim died or was cleared: the caller may claim again. */
-async function awaitVerdict(c: Container, claimId: string, doneId: string): Promise<PhotoSafetyVerdict | null> {
+async function awaitAnswer(c: Container, claimId: string, doneId: string): Promise<ScreeningCode | null> {
   const until = Date.now() + screeningWaitMs;
   for (;;) {
     const done = await c.db.auditLog.findUnique({ where: { id: doneId } });
-    if (done) return readVerdict(done.metaJson) ?? { kind: "content-unavailable" };
+    if (done) return readCode(done.metaJson) ?? "PHOTO_CHECK_UNAVAILABLE";
     const claim = await c.db.auditLog.findUnique({ where: { id: claimId } });
     if (!claim) return null;
     if (Date.now() - claim.createdAt.getTime() > screeningStaleMs) {
       await c.db.auditLog.deleteMany({ where: { id: claimId, createdAt: claim.createdAt } });
       return null;
     }
-    if (Date.now() >= until) return { kind: "content-unavailable" };
+    if (Date.now() >= until) return "PHOTO_CHECK_UNAVAILABLE";
     await pause(screeningPollMs);
   }
 }
 
 export async function checkUploadSafety(c: Container, gameId: string, buffer: Buffer, subject: UploadSubject): Promise<FlowError | null> {
-  const { verdict, screened } = await sharedVerdict(c, gameId, buffer, subject.crop);
+  const { code, paid: verdict } = await sharedScreening(c, gameId, buffer, subject);
+  // The request that paid for the verdict audits and alerts; a reused answer only answers.
+  if (!verdict) return code === "OK" ? null : reject(code);
   if (verdict.kind === "unreadable") return reject("UNREADABLE");
-  // The request that paid for the verdict audits and alerts; a reused verdict only answers.
-  if (verdict.kind === "blocked" && !screened) return reject("PHOTO_NOT_ALLOWED");
-  if (verdict.kind === "content-unavailable" && !screened) return reject("PHOTO_CHECK_UNAVAILABLE");
   if (verdict.kind === "blocked") {
     try {
       await audit(c, SYSTEM, "photo_blocked", "Game", gameId, { category: verdict.category });
@@ -176,10 +223,6 @@ export async function checkUploadSafety(c: Container, gameId: string, buffer: Bu
     catch { console.error("[photo-safety] content check unavailable"); }
     return reject("PHOTO_CHECK_UNAVAILABLE");
   }
-  if (!verdict.face) {
-    console.warn("[photo-safety] face check unavailable");
-    return null;
-  }
-  const refusal = faceRefusal(verdict.face, subject.ageYears);
-  return refusal ? reject(refusal) : null;
+  if (!verdict.face) console.warn("[photo-safety] face check unavailable");
+  return code === "OK" ? null : reject(code);
 }

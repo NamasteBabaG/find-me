@@ -21,6 +21,7 @@ import { deleteBoardWizardIdentityGame } from "./generation/board-wizard-identit
 import { LOCAL_PATCH_STYLE } from "./generation/local-patch-world";
 import { deleteLocalPatchGame } from "./generation/local-patch-deletion";
 import { avatarRepairLineageAssets, purgeAvatarRepairLineage } from "./generation/avatar-repair-lineage";
+import { purgePhotoScreening } from "./photo-safety.service";
 
 /** Library + owner actions. Everything here requires the owner's user id. */
 export async function listGamesForUser(c: Container, userId: string) {
@@ -106,7 +107,18 @@ function rejectedIds(json: string | null): string[] {
   }
 }
 
+/**
+ * Every engine's deletion, then the photo screening's records: nothing read from the child's photo outlives the
+ * game (Codex, 15.12). Purged whenever the game is gone, so a retry after a failed purge still clears them.
+ */
 export async function deleteGame(c: Container, gameId: string, actor: Actor, userId?: string): Promise<boolean> {
+  const deleted = await deleteGameByEngine(c, gameId, actor, userId);
+  const game = await c.db.game.findUnique({ where: { id: gameId }, select: { deletedAt: true, status: true } });
+  if (game && (game.deletedAt || game.status === "DELETED")) await purgePhotoScreening(c.db, gameId);
+  return deleted;
+}
+
+async function deleteGameByEngine(c: Container, gameId: string, actor: Actor, userId?: string): Promise<boolean> {
   // Revoke before any engine-specific deletion. Failing closed is intentional:
   // even if asset cleanup needs a retry, an old consent link stays disabled.
   await c.db.$executeRaw(Prisma.sql`UPDATE ${sqlTable("PassportShare", c.databaseUrl)} SET "revokedAt" = ${new Date()}
