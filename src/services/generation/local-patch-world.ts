@@ -12,6 +12,7 @@ import { LOCAL_PATCH_CEILING_CLOSED } from '../../domain/generation/kingdom-ceil
 import { keepLocalPatchPolling, localPatchMilestones, localPatchStallAfterClaim, LOCAL_PATCH_WORKER_ERRORS, NO_LOCAL_PATCH_STALL } from "../../domain/generation/local-patch-stall";
 import { applySourceCrownReturn } from "./source-crown-pixels";
 import { correctSourceFigureReturn, sourceFigureCandidate } from './source-figure-return';
+import { ONE_HIDE_STEP } from "./one-hide-owner-record";
 import { sourceBodyGapCandidate } from '../../domain/generation/source-body-gap';
 import { sourceHeadRecoveryPinOf, sourceHeadRecoveryCandidate } from './source-head-recovery';
 import { journeyHeadPinsOf, journeyHeadCandidate } from './journey-source-head-recovery';
@@ -350,6 +351,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     : options.hardDeadlineAt - LOCAL_PATCH_BOARD_REVIEW_MIN_MS - LOCAL_PATCH_PHASE_MARGIN_MS;
   const ahead = await c.db.generationJob.findUnique({ where: { id: `job_${gameId}` } });
   if (!ahead) return { ...empty, pending: false, claimed: false, paused: false };
+  if (ahead.currentStep === ONE_HIDE_STEP) return { ...empty, pending: true, claimed: false, paused: false };
   let job = ahead;
   // Existing provider work is reconciled before a held job or sibling scheduling can
   // defer it beyond the background response's short retention. No new request here.
@@ -436,6 +438,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   if (job.currentStep && PARKED_STEPS.includes(job.currentStep)) {
     return { ...empty, pending: false, claimed: false, paused: false, attention: job.lastError ?? job.currentStep };
   }
+  if (job.currentStep === ONE_HIDE_STEP) return { ...empty, pending: true, claimed: false, paused: false };
   const observeProgress = respectSchedule && automatic && workMode !== REVIEW_EXISTING_WORK_MODE;
   const eligibleAt = new Date(Date.now());
   if (respectSchedule && job.nextEligibleAt && job.nextEligibleAt > eligibleAt)
@@ -453,7 +456,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       // anything as unknown, so a fresh job whose step is null would have been
       // unclaimable and nothing would ever have been painted again.
       AND: [
-        { OR: [{ currentStep: null }, { currentStep: { notIn: PARKED_STEPS } }] },
+        { OR: [{ currentStep: null }, { currentStep: { notIn: [...PARKED_STEPS, ONE_HIDE_STEP] } }] },
         { OR: [{ status: { not: "RUNNING" } }, { updatedAt: { lt: new Date(Date.now() - LOCAL_PATCH_LEASE_MS) } }] },
         ...(respectSchedule ? [{ OR: [{ nextEligibleAt: null }, { nextEligibleAt: { lte: eligibleAt } }] }] : []),
       ] },

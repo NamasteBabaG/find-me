@@ -13,14 +13,18 @@ import { sha256Bytes } from "../fixed-sprite";
 import { ONE_HIDE_HOLD, ONE_HIDE_STEP, oneHideDigest, readOneHideRecord } from "../one-hide-owner-record";
 import { stageOneHideOwnerRecovery } from "../one-hide-owner-recovery";
 import { ONE_HIDE_FINAL_HOLD, tickOneHideOwnerRecovery } from "../one-hide-owner-worker";
+import { runScheduledGeneration, scheduledGenerationGames, scheduledRecoveryGames, tickGeneration } from "../queue";
 import { purchaseOnce } from "../paid-operation";
 import { PrismaRetainedPurchaseStore } from "../../../infra/db/prisma-retained-purchase-store";
 
 const mocks = vi.hoisted(() => ({ paint: vi.fn(), judge: vi.fn(), finish: vi.fn(), single: vi.fn(),
   storageBytes: Buffer.from("synthetic-approved-path"), geometry: { rect: { x: .2, y: .2, w: .4, h: .4 },
     hitRect: { x: .3, y: .3, w: .1, h: .1 }, anchor: { x: .35, y: .31 } } }));
-vi.mock("../../../lib/env", () => ({ env: () => ({ APP_ENV: "qa", GENERATION_RECOVERY_OWNER_EMAIL: "owner@example.invalid" }),
-  spendGuard: () => ({}), flag: () => false, adminEmails: () => [] }));
+vi.mock("../../../lib/env", async importOriginal => ({
+  ...await importOriginal<typeof import("../../../lib/env")>(),
+  env: () => ({ APP_ENV: "qa", GENERATION_RECOVERY_OWNER_EMAIL: "owner@example.invalid" }),
+  spendGuard: () => ({}), flag: () => false, adminEmails: () => [],
+}));
 vi.mock("../local-patch-hide", () => ({ runLocalPatchHide: mocks.paint, readShippedBoardArt: async () => mocks.storageBytes }));
 vi.mock("../local-patch-board-review", () => ({ reviewLocalPatchBoard: mocks.judge }));
 vi.mock("../local-patch-player", () => ({ finishLocalPatchGame: mocks.finish }));
@@ -66,7 +70,7 @@ async function fixture(gameId: string) {
   const now = new Date(), childId = "child-" + gameId;
   await db.childProfile.create({ data: { id: childId, ownerId: parent, ageYears: 6, displayName: "Synthetic", identityAssetId: identity } });
   await db.game.create({ data: { id: gameId, childProfileId: childId, ownerId: parent, packageTier: "ONE_WORLD", paidAt: now,
-    styleVersion: "local-patch-world-v1", status: "TARGETS_GENERATING", sceneCount: 9 } });
+    styleVersion: "local-patch-world-v1", status: "TARGETS_GENERATING", sceneCount: 9, searchLevel: "detectives" } });
   await db.order.create({ data: { id: "order-" + gameId, gameId, userId: parent, provider: "mock", packageTier: "ONE_WORLD",
     paymentStatus: "PAID", paidAt: now, amountAgorot: 3990 } });
   await db.generationJob.create({ data: { id: "job_" + gameId, gameId, status: "FAILED", currentStep: ONE_HIDE_HOLD, attempts: 96 } });
@@ -105,11 +109,23 @@ async function fixture(gameId: string) {
 describe("admit and run only one exhausted hide", () => {
   it("lets only the dedicated owner reuse a paid drawing and protects every other result", async () => {
     const f = await fixture("synthetic-free");
+    const jobId = "job_" + f.gameId, fairnessTimestamp = new Date(Date.now() - 10 * 60_000);
+    await db.generationJob.update({ where: { id: jobId }, data: { nextEligibleAt: new Date(Date.now() + 60_000),
+      lastServedAt: fairnessTimestamp, noProgressClaims: 6, noProgressSince: fairnessTimestamp } });
+    expect(await scheduledGenerationGames(c)).not.toContain(f.gameId);
+    expect((await scheduledRecoveryGames(c)).games).toContain(f.gameId);
     const selection = { mode: "saved" as const, assetId: f.chosen, reason: "The entire subject and its hands are intact." };
     await expect(stageOneHideOwnerRecovery(c, f.gameId, other, selection)).rejects.toThrow("owner-required");
     await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, { ...selection, assetId: "unrelated" })).rejects.toThrow("candidate-not-in-inventory");
     await stageOneHideOwnerRecovery(c, f.gameId, owner, selection);
-    expect(await db.generationJob.findUnique({ where: { id: "job_" + f.gameId } })).toMatchObject({ currentStep: ONE_HIDE_STEP });
+    const queued = await db.generationJob.findUniqueOrThrow({ where: { id: jobId } });
+    expect(queued).toMatchObject({ status: "QUEUED", currentStep: ONE_HIDE_STEP, nextEligibleAt: null,
+      lastServedAt: fairnessTimestamp, noProgressClaims: 0, noProgressSince: null });
+    expect(await scheduledGenerationGames(c)).toContain(f.gameId);
+    expect((await scheduledRecoveryGames(c)).games).not.toContain(f.gameId);
+    await expect(tickGeneration(c, f.gameId, 30_000)).resolves.toMatchObject({ pending: true });
+    await expect(runScheduledGeneration(c, f.gameId, 30_000, 270_000, true)).resolves.toMatchObject({ pending: false });
+    expect(await db.generationJob.findUnique({ where: { id: jobId } })).toEqual(queued);
     mocks.finish.mockImplementationOnce(async (_c, gameId: string, fence: (tx: Prisma.TransactionClient) => Promise<void>, options) => {
       expect(options.ownerSaved.assetId).toBe(f.chosen);
       await db.$transaction(async tx => {
@@ -118,7 +134,9 @@ describe("admit and run only one exhausted hide", () => {
         await tx.generationJob.update({ where: { id: "job_" + gameId }, data: { currentStep: null, status: "DONE" } });
       });
     });
-    await expect(f.turn()).resolves.toEqual({ pending: false });
+    await expect(runScheduledGeneration(c, f.gameId, 30_000, 270_000)).resolves.toMatchObject({ pending: false });
+    expect((await db.generationJob.findUniqueOrThrow({ where: { id: jobId } })).lastServedAt!.getTime())
+      .toBeGreaterThan(fairnessTimestamp.getTime());
     expect(await f.snapshot()).toEqual(f.before);
     expect((await f.ledger.audit(f.worldId)).committedMicroUsd).toBe(3_380_000);
     expect(f.painter).not.toHaveBeenCalled();
@@ -154,6 +172,9 @@ describe("admit and run only one exhausted hide", () => {
     });
     await expect(f.turn()).resolves.toEqual({ pending: false, attention: ONE_HIDE_FINAL_HOLD });
     await expect(f.turn()).resolves.toEqual({ pending: false });
+    expect(await scheduledGenerationGames(c)).not.toContain(f.gameId);
+    expect((await scheduledRecoveryGames(c)).games).not.toContain(f.gameId);
+    await expect(runScheduledGeneration(c, f.gameId, 30_000, 270_000, true)).resolves.toMatchObject({ pending: false });
     await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, { mode: "repair", capMicroUsd: 500_000 })).rejects.toThrow();
     expect(mocks.paint).toHaveBeenCalledTimes(1);
     expect(mocks.judge).toHaveBeenCalledTimes(1);

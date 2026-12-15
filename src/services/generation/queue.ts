@@ -184,7 +184,7 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
   const before = await c.db.game.findFirst({ where: { id: gameId, ...paidGameWhere }, select: {
     status: true, styleVersion: true, updatedAt: true, scenes: { select: { sceneVersion: true } },
     jobs: { where: { id: `job_${gameId}` }, select: {
-      id: true, status: true, currentStep: true, updatedAt: true, nextEligibleAt: true, lastServedAt: true, attempts: true,
+      id: true, status: true, currentStep: true, lastError: true, updatedAt: true, nextEligibleAt: true, lastServedAt: true, attempts: true,
     } },
   } });
   if (!before || !recovery && !RESUMABLE_STATUSES.includes(statusOf(before)))
@@ -193,6 +193,9 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
   const job = before.jobs[0];
   const parked = job?.currentStep === LOCAL_PATCH_NEEDS_RELEASE || job?.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED;
   if (job) {
+    if (recovery && (job.currentStep === ONE_HIDE_STEP
+      || job.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && job.lastError === ONE_HIDE_FINAL_HOLD))
+      return { gameId, status, pending: false };
     const leaseMs = before.styleVersion === LOCAL_PATCH_STYLE && before.status === "TARGETS_GENERATING"
       ? LOCAL_PATCH_LEASE_MS : PIPELINE_LEASE_MS;
     if (job.currentStep === LOCAL_PATCH_CEILING_CLOSED || !recovery && parked) return { gameId, status, pending: false };
@@ -223,7 +226,8 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
     if (recovery && parked && !await resumeScheduledHold(c, gameId)) return { gameId, status, pending: false };
     const elapsed = Date.now() - startedAt;
     try {
-      return await tickGeneration(c, gameId, Math.max(0, budgetMs - elapsed), Math.max(0, hardMs - elapsed), { scheduled: true });
+      return await tickGeneration(c, gameId, Math.max(0, budgetMs - elapsed), Math.max(0, hardMs - elapsed),
+        { scheduled: recovery ? "recovery" : "generation" });
     } catch (error) {
       if (!recovery && before.status === "TARGETS_GENERATING" && before.styleVersion === LOCAL_PATCH_STYLE
         && before.scenes.length === 9 && before.scenes.every(scene => selfRepairEnabled(scene.sceneVersion)))
@@ -278,7 +282,11 @@ export async function scheduledRecoveryGames(c: Container): Promise<{ games: str
   const held = c.db.game.findMany({ where: { ...paidGameWhere, styleVersion: LOCAL_PATCH_STYLE, OR: [
     { status: "MANUAL_REVIEW", jobs: { some: { status: "DONE", lastError: "board-wizard: unresolved-identity" } } },
     ...(env().APP_ENV === "qa" && c.storage.id === "db" ? [{ status: "TARGETS_GENERATING" as const, searchLevel: "detectives" as const,
-      jobs: { some: { status: "FAILED" as const, currentStep: { in: [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED] } } } }] : []),
+      jobs: { some: { status: "FAILED" as const, OR: [
+        { currentStep: LOCAL_PATCH_NEEDS_RELEASE },
+        { currentStep: LOCAL_PATCH_RECOVERY_EXHAUSTED,
+          OR: [{ lastError: null }, { lastError: { not: ONE_HIDE_FINAL_HOLD } }] },
+      ] } } }] : []),
   ] }, select: { id: true } });
   const candidates = await Promise.allSettled([
     held.then(rows => rows.map(row => row.id)), nextPublishedCrownRepair(c, null), nextIdentitySourceRevision(c, null),
@@ -296,7 +304,8 @@ export async function scheduledRecoveryGames(c: Container): Promise<{ games: str
  * concurrently: every step is idempotent and a finished hiding spot is skipped.
  */
 export async function tickGeneration(c: Container, gameId: string | null, budgetMs: number, hardMs = 270_000,
-  control: { readonly workMode?: GenerationWorkMode; readonly publicationOwnerId?: string; readonly exclude?: readonly string[]; readonly scheduled?: boolean } = {}): Promise<TickResult> {
+  control: { readonly workMode?: GenerationWorkMode; readonly publicationOwnerId?: string; readonly exclude?: readonly string[];
+    readonly scheduled?: "generation" | "recovery" } = {}): Promise<TickResult> {
   const now = Date.now();
   // kingdom-ceiling-refund/v1: a named tick also finishes this world's owed refund and notice (no-op for every other world).
   if (gameId && !control.scheduled) await advanceCeilingRefund(c, gameId).catch(() => console.error("[generation] ceiling refund unavailable"));
@@ -322,7 +331,7 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
     const painter = await localPatchPainterForGame(c, gameId, before.scenes[0]?.sceneVersion);
     if (!painter) return { gameId, status: statusOf(before), pending: false };
     const paused = await pauseLocalPatchForSpendGuard(c, gameId, LOCAL_PATCH_LEASE_MS,
-      [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED]);
+      [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED, ONE_HIDE_STEP]);
     if (paused) return { gameId, status: statusOf(before), pending: false, attention: paused };
     const result = await runLocalPatchWorldSlice(c, painter, gameId, { hardDeadlineAt: now + hardMs, respectSchedule: true, workMode,
       ...(control.publicationOwnerId === undefined ? {} : { publicationOwnerId: control.publicationOwnerId }) });
@@ -356,6 +365,7 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
   if (before.styleVersion === LOCAL_PATCH_STYLE) {
     const terminal = await c.db.generationJob.findUnique({ where: { id: `job_${id}` }, select: { currentStep: true, lastError: true } });
     if (terminal?.currentStep === ONE_HIDE_STEP) {
+      if (control.scheduled !== "generation") return { gameId: id, status: statusOf(before), pending: true };
       const result = await tickOneHideOwnerRecovery(c, id, now + hardMs, () => localPatchPainterForGame(c, id, before.scenes[0]?.sceneVersion));
       const after = await c.db.game.findUnique({ where: { id }, select: { status: true } });
       return { gameId: id, status: after ? statusOf(after) : null, ...result };
@@ -395,7 +405,8 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
     if (!painter) return { gameId: id, status: statusOf(before), pending: false };
     // An owner this deployment may not spend for parks the world, unclaimed (local-patch-spend-pause/v1).
     if (before.status === "TARGETS_GENERATING") {
-      const paused = await pauseLocalPatchForSpendGuard(c, id, LOCAL_PATCH_LEASE_MS, [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED]);
+      const paused = await pauseLocalPatchForSpendGuard(c, id, LOCAL_PATCH_LEASE_MS,
+        [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED, ONE_HIDE_STEP]);
       if (paused) return { gameId: id, status: statusOf(before), pending: false, attention: paused };
     }
     const result = await runLocalPatchWorldSlice(c, painter, id, { hardDeadlineAt: now + hardMs, respectSchedule: true });

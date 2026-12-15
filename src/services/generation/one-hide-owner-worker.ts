@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { oneHideRoom } from "../../domain/generation/one-hide-owner-recovery";
+import { PENDING_IMAGE_LEASE_MS } from "../../domain/generation/pending-image-lease";
 import { SUNBURST_MIN_CAPACITY_MICRO_USD } from "../../domain/generation/sunburst-painter";
 import { paidOrderPermitsSpend } from "../../domain/spend-policy";
 import { env } from "../../lib/env";
@@ -17,7 +18,6 @@ import { resolveLocalPatchBoardsForGame } from "./source-placement-release";
 import { isOneHideOperator, oneHideSiblings, oneHideState, requireOneHide } from "./one-hide-owner-recovery";
 import { ONE_HIDE_HOLD, ONE_HIDE_REVIEW_ACTION, ONE_HIDE_STEP, oneHideDigest, oneHideReviewId, readOneHideRecord } from "./one-hide-owner-record";
 
-const LEASE_MS = 6 * 60_000;
 export const ONE_HIDE_FINAL_HOLD = "Owner-authorized one-hide recovery stopped. The world is still held.";
 
 export async function tickOneHideOwnerRecovery(c: Container, gameId: string, hardDeadlineAt: number,
@@ -25,9 +25,8 @@ export async function tickOneHideOwnerRecovery(c: Container, gameId: string, har
   const jobId = `job_${gameId}`, job = await c.db.generationJob.findUnique({ where: { id: jobId } });
   if (!job || job.currentStep !== ONE_HIDE_STEP || !["QUEUED", "RUNNING"].includes(job.status)) return { pending: false };
   if (hardDeadlineAt - Date.now() < 45_000) return { pending: true };
-  if (job.status === "RUNNING" && Date.now() - job.updatedAt.getTime() < LEASE_MS) return { pending: true };
+  if (job.status === "RUNNING" && Date.now() - job.updatedAt.getTime() <= PENDING_IMAGE_LEASE_MS) return { pending: true };
   const mode = job.lastError;
-  requireOneHide(mode === "saved" || mode === "repair", "invalid-queued-mode");
   const claim = job.attempts + 1;
   const claimed = await c.db.generationJob.updateMany({ where: { id: job.id, status: job.status, currentStep: ONE_HIDE_STEP,
     attempts: job.attempts, updatedAt: job.updatedAt }, data: { status: "RUNNING", attempts: claim } });
@@ -38,6 +37,7 @@ export async function tickOneHideOwnerRecovery(c: Container, gameId: string, har
     return { pending: true };
   };
   try {
+    requireOneHide(mode === "saved" || mode === "repair", "invalid-queued-mode");
     const plan = await readOneHideRecord(c.db, gameId, mode);
     requireOneHide(plan && await isOneHideOperator(c, plan.operatorId), "owner-missing");
     requireOneHide(Date.now() - plan.createdAtMs < 60 * 60_000, "authorization-expired");

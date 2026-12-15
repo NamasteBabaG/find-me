@@ -4,6 +4,7 @@ import { env } from "../../lib/env";
 import { DbStorage } from "../../infra/storage/db";
 import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
 import { cropOf } from "../../domain/scene/local-patch-hides";
+import { NO_LOCAL_PATCH_STALL } from "../../domain/generation/local-patch-stall";
 import { selectExhaustedHide, oneHideRoom } from "../../domain/generation/one-hide-owner-recovery";
 import { SUNBURST_MIN_CAPACITY_MICRO_USD } from "../../domain/generation/sunburst-painter";
 import { paidOrderPermitsSpend } from "../../domain/spend-policy";
@@ -168,8 +169,8 @@ export async function stageOneHideOwnerRecovery(c: Container, gameId: string, op
       && budget.committedMicroUsd === pin.baselineMicroUsd && budget.capMicroUsd === pin.worldCapMicroUsd && !budget.held,
     "state-changed");
     const queued = await tx.generationJob.updateMany({ where: { id: job.id, status: "FAILED", currentStep: ONE_HIDE_HOLD,
-      attempts: job.attempts, updatedAt: job.updatedAt }, data: { status: "QUEUED", currentStep: ONE_HIDE_STEP,
-      lastError: pin.choice.mode, attempts: { increment: 1 } } });
+      attempts: job.attempts, updatedAt: job.updatedAt }, data: { ...NO_LOCAL_PATCH_STALL, nextEligibleAt: null,
+      status: "QUEUED", currentStep: ONE_HIDE_STEP, lastError: pin.choice.mode, attempts: { increment: 1 } } });
     requireOneHide(queued.count === 1 && !await readOneHideRecord(tx, gameId, choice.mode), "already-queued");
     await tx.auditLog.create({ data: { id: oneHideKey(gameId, choice.mode), action: ONE_HIDE_ACTION, actorType: "ADMIN", actorId: operatorId,
       entityType: "Game", entityId: gameId, metaJson: JSON.stringify(pin) } });
