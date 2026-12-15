@@ -14,7 +14,7 @@ const ACTIVE_STATUSES = ["PAID", "AVATAR_GENERATING", "TARGETS_GENERATING", "SCE
 export const GENERATION_ALERT_FRESH_MS = 24 * 60 * 60_000;
 type Claim = { state: "sending" | "pending" | "done"; leaseUntil: number; nextAttemptAt: number };
 type Candidate = { id: string; status: string; updatedAt: Date; paidAt: Date | null;
-  jobs: Array<{ status: string; currentStep: string | null; updatedAt: Date }>;
+  jobs: Array<{ status: string; currentStep: string | null; updatedAt: Date; noProgressSince?: Date | null; noProgressClaims?: number }>;
   /** Review P0-3: the last real progress of a local-patch world (its ledger or its pictures). Every claim refreshes
    * the job row, so a world that throws or only waits each minute never looked stale by `job.updatedAt`. */
   progressAt?: Date | null };
@@ -26,9 +26,12 @@ export function generationConcern(game: Candidate, now: number): string | null {
   const job = game.jobs[0];
   if (job?.currentStep === "local-patch:needs-release") return "Generation is held by an unresolved operation or accounting record.";
   if (job?.currentStep === "local-patch:recovery-budget-wait") return "Automatic generation is waiting for authorized service budget capacity.";
-  if (job?.currentStep === "local-patch:recovery-exhausted") return "Automatic recovery has no action left within policy; a service decision is required, not a parent approval.";
+  if (job?.currentStep === "local-patch:recovery-exhausted") {
+    if (job.noProgressClaims) return "Automatic generation recorded repeated turns without a new usable appearance or review decision.";
+    return "Automatic recovery has no action left within policy; a service decision is required, not a parent approval.";
+  }
   if (game.status === "MANUAL_REVIEW") return "Paid generation needs a service investigation; it is not a parent approval request.";
-  const lastActivity = game.progressAt ?? job?.updatedAt ?? game.paidAt ?? game.updatedAt;
+  const lastActivity = job?.noProgressSince ?? game.progressAt ?? job?.updatedAt ?? game.paidAt ?? game.updatedAt;
   return now - lastActivity.getTime() >= GENERATION_STALE_MS ? "Paid preparation has recorded no generation activity for at least 30 minutes." : null;
 }
 
@@ -122,9 +125,9 @@ export async function alertStalledGeneration(c: Container, options: { deadlineAt
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         select: { id: true, status: true, updatedAt: true, paidAt: true, deletedAt: true, styleVersion: true,
           orders: { select: { paymentStatus: true, paidAt: true, refundedAt: true } },
-          jobs: { select: { status: true, currentStep: true, updatedAt: true }, orderBy: { updatedAt: "desc" }, take: 1 } },
+          jobs: { select: { status: true, currentStep: true, updatedAt: true, noProgressSince: true, noProgressClaims: true }, orderBy: { updatedAt: "desc" }, take: 1 } },
       });
-      for (const game of rows) if (game.styleVersion === LOCAL_PATCH_WORLD_STYLE)
+      for (const game of rows) if (game.styleVersion === LOCAL_PATCH_WORLD_STYLE && !game.jobs[0]?.noProgressSince)
         (game as Candidate).progressAt = await localPatchProgressAt(c, game.id, game.paidAt);
       const concerns = rows.flatMap(game => {
         const reason = generationHealthConcern(game, passAt.getTime());

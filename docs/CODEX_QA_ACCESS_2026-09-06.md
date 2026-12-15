@@ -27,7 +27,7 @@
 
 ## Cron וחריגים
 
-- רק `GET/POST /api/jobs/tick` **ללא query** יכול לעבור עם `Authorization: Bearer <CRON_SECRET>` תקין.
+- `GET/POST /api/jobs/tick`,‏ `GET/POST /api/jobs/maintenance` ו־`POST /api/jobs/worker` יכולים לעבור **ללא query** עם `Authorization: Bearer <CRON_SECRET>` תקין. העובד מקבל מזהה משחק בגוף הבקשה ומוודא את זכאותו לפני יצירה.
 - אותו מפתח אינו מאפשר `/create`, `/api/dev/mock-pay`, webhook או tick עם `gameId`.
 - התשאול מדף ההמתנה משתמש בעוגיית QA ובבדיקת הבעלות הקיימת.
 - `/api/health` חסום גם הוא ב־QA. בדיקה חוזרת דורשת עוגיית כניסה; `vercel curl` עוקף רק הגנת Vercel, לא את שער האפליקציה.

@@ -1,3 +1,4 @@
+import { jobRecoveryEvidence } from "./job-recovery-evidence";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { env } from "../../lib/env";
@@ -88,7 +89,7 @@ export async function resumeBoundEnvelopeReconciliation(c:Container,gameId:strin
     if(changed.count!==1)return false;
     await tx.auditLog.create({data:{id,actorType:"SYSTEM",action:ACTION,entityType:"Game",entityId:gameId,
       metaJson:JSON.stringify({version:BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2,kind:"software-wake",rowId:row.id,
-        receiptSha256:hash(row.judgeJson),previousHoldSha256:hash(job),ledgerSha256:hash(ledger.snapshotJson),
+        receiptSha256:hash(row.judgeJson),previousHoldSha256:hash(jobRecoveryEvidence(job)),ledgerSha256:hash(ledger.snapshotJson),
         attemptsPreserved:true,capPreserved:true,providerCalls:0})}});
     return true;
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:30000});

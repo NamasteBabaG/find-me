@@ -112,10 +112,13 @@ export function qaTokenFromRequest(req: Request, c: QaAccessConfig): string | un
   return req.headers.get("cookie")?.split(";").map((v) => v.trim()).find((v) => v.startsWith(`${qaCookieName(c)}=`))?.slice(qaCookieName(c).length + 1);
 }
 
-/** A cron credential is NOT a universal bypass: only the scheduled tick, without a gameId. */
+/** Cron credentials admit only the internal schedule, maintenance and worker routes. */
 export async function qaCronAllowed(req: Request, c: QaAccessConfig): Promise<boolean> {
   const url = new URL(req.url);
-  if (url.pathname !== "/api/jobs/tick" || url.search || !["GET", "POST"].includes(req.method) || !c.cronSecret) return false;
+  const internalRoute = url.pathname === "/api/jobs/worker"
+    ? req.method === "POST"
+    : ["/api/jobs/tick", "/api/jobs/maintenance"].includes(url.pathname) && ["GET", "POST"].includes(req.method);
+  if (!internalRoute || url.search || !c.cronSecret) return false;
   const supplied = req.headers.get("authorization") ?? "";
   if (supplied.length > 512) return false;
   return sameSecret(`Bearer ${c.cronSecret}`, supplied, c.cronSecret);

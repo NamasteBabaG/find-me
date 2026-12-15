@@ -236,9 +236,14 @@ describe("Opus scene-quality questions through Message Batches", () => {
     const gameId = "batch-world-full", w = await world(gameId), seeded = (await w.budget.audit(w.worldId)).settledMicroUsd;
     const fake = new FakeBatches(opus()), request = sol(gameId), renders: string[] = [];
     const container = { ...c, visualReview: { request }, qualityBatch: fake } as Container;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const startedAt = Date.now();
     let ticks = 0, status = "";
     for (; ticks < 400; ticks++) {
-      const result = await runLocalPatchWorldSlice(container, painter(gameId, renders), gameId, { hardDeadlineAt: Date.now() + 270_000 });
+      // The real scheduler offers one turn per minute, including cooldowns.
+      vi.setSystemTime(startedAt + ticks * 60_000);
+      const result = await runLocalPatchWorldSlice(container, painter(gameId, renders), gameId,
+        { hardDeadlineAt: Date.now() + 270_000, respectSchedule: true });
       expect(result.attention).toBeNull();
       // The provider answers in its own time, between the worker's slices.
       if (ticks % 2) fake.end();
@@ -837,8 +842,11 @@ describe("Opus scene-quality questions through Message Batches", () => {
     const fake = new FakeBatches(opus()), request = sol(gameId), container = { ...c, visualReview: { request }, qualityBatch: fake } as Container;
     await review(container, gameId);
     await db.auditLog.updateMany({ where: { entityId: gameId, action: QUALITY_BATCH_ACTION, id: { endsWith: "_intent" } }, data: { metaJson: JSON.stringify({ kind: "intent" }) } });
-    await expect(runLocalPatchWorldSlice(container, painter(gameId), gameId, { hardDeadlineAt: Date.now() + 270_000 })).rejects.toThrow("cannot be read");
-    expect(await db.generationJob.findUniqueOrThrow({ where: { id: `job_${gameId}` } })).toMatchObject({ status: "FAILED", lastError: expect.stringContaining("cannot be read") });
+    await expect(runLocalPatchWorldSlice(container, painter(gameId), gameId,
+      { hardDeadlineAt: Date.now() + 270_000, respectSchedule: true })).rejects.toThrow("cannot be read");
+    expect(await db.generationJob.findUniqueOrThrow({ where: { id: `job_${gameId}` } })).toMatchObject({
+      status: "FAILED", lastError: expect.stringContaining("cannot be read"), noProgressClaims: 1, nextEligibleAt: expect.any(Date),
+    });
     expect(fake.creates).toBe(1); expect(request).not.toHaveBeenCalled();
   }, 300_000);
 

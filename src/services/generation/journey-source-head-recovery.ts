@@ -1,3 +1,4 @@
+import { jobRecoveryEvidence } from "./job-recovery-evidence";
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import sharp from 'sharp';
@@ -321,7 +322,7 @@ async function wallReplacementPlan(c: Container, gameId: string) {
     protectedRows: rows.filter(other => other.id !== row!.id).map(other => ({ id: other.id, sha256: rowHash(other) }))
       .sort((a, b) => a.id.localeCompare(b.id)),
     originalRequests: ledger!.snapshot.requests.map(request => ({ requestKey: request.requestKey, sha256: hash(request) })),
-    ledgerRevision: ledger!.revision, jobSha256: hash(job), committedMicroUsd: p!.budget.committedMicroUsd });
+    ledgerRevision: ledger!.revision, jobSha256: hash(jobRecoveryEvidence(job)), committedMicroUsd: p!.budget.committedMicroUsd });
 }
 
 /** A third-dispatch server failure can be left reserved while exactly one
@@ -387,7 +388,7 @@ async function wallProviderRetryPlan(c: Container, gameId: string) {
     previousRowSha256: rowHash({ ...row, status: 'FAILED' }), rejectedPayloadSha256: kept!.payloadSha256,
     failedOperationFingerprint: failed.operationFingerprint, unknownReasons: failed.unknownReasons,
     originalRequests: requests.map(request => ({ requestKey: request.requestKey, sha256: hash(request) })),
-    ledgerRevision: ledger.revision, jobSha256: hash(job), committedMicroUsd: p.budget.committedMicroUsd });
+    ledgerRevision: ledger.revision, jobSha256: hash(jobRecoveryEvidence(job)), committedMicroUsd: p.budget.committedMicroUsd });
 }
 
 export async function previewJourneyWallReplacement(c: Container, gameId: string, retry = false) {

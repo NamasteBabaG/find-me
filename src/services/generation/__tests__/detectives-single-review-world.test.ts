@@ -91,7 +91,7 @@ import { expectedAuthoredLocalPatchReturn, authoredLocalPatchRecoveryEvidenceMat
 import { NATIVE_SIZE_REPLAY_FAILURE, nativeSizeSelfRepairWork, needsSelfRepair, type SelfRepairDecision } from "../../../domain/scene/local-patch-self-repair";
 import { reviewLocalPatchBoard } from "../local-patch-board-review";
 import { advanceContinuityInBackground, backgroundPolicyOfIntent, backgroundReviewAnswered, backgroundRoundOfKey } from "../continuity-background";
-import { claimParkedWake, nextParkedWake } from "../local-patch-parked-wake";
+import { claimParkedWake, nextParkedWake, scheduledParkedGames } from "../local-patch-parked-wake";
 import { SINGLE_VISUAL_REVIEW_VERSION, SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../../domain/generation/single-visual-review";
 import { targetHeadReturnDecision,TARGET_HEAD_VISIBLE_VERSION } from "../../../domain/generation/target-head-return";
 import { targetGeometry } from "../../../game/engine/target-geometry";
@@ -384,10 +384,13 @@ it("wakes the exact operator-authorized MEDIUM hold and reserves one fresh Defau
   const job = await db.generationJob.update({ where: { id: firstHold.id }, data: { attempts: { increment: 1 } } });
   expect(await boundUnknownReviewRecoveryHold(db, gameId, job)).toBeNull();
   expect(await nextParkedWake(container)).toBeNull();
+  expect(await scheduledParkedGames(container)).not.toContain(gameId);
   const onCurrentHold = await planUnknownReviewRecovery(container, gameId);
   expect(onCurrentHold.planSha256).not.toBe(firstPlan.planSha256);
   await applyUnknownReviewRecovery(container, { ...input, expectedPlanSha256: onCurrentHold.planSha256 });
-  const firstWake = await nextParkedWake(container);
+  expect(await scheduledParkedGames(container)).toContain(gameId);
+  expect(await nextParkedWake(container, Date.now(), "synthetic-other-game")).toBeNull();
+  const firstWake = await nextParkedWake(container, Date.now(), gameId);
   expect(firstWake).toMatchObject({ gameId, jobId: job.id, attempt: 1, operatorPlanSha256: onCurrentHold.planSha256 });
   if (!firstWake) throw Error("Expected the original scheduled wake on the current hold");
   expect(await claimParkedWake(container, firstWake)).toBe(true);

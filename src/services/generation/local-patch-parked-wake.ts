@@ -42,9 +42,20 @@ const receiptPrefix = (holdSha256: string, operatorPlanSha256?: string) => opera
   ? `aud_wake_operator_${holdSha256.slice(0, 40)}_${operatorPlanSha256}_` : `aud_wake_${holdSha256.slice(0, 40)}_`;
 
 /** The parked world whose turn it is, or null. Reads only. */
-export async function nextParkedWake(c: Pick<Container, "db">, now = Date.now()): Promise<ParkedWake | null> {
+export async function nextParkedWake(c: Pick<Container, "db">, now = Date.now(), gameId?: string): Promise<ParkedWake | null> {
+  for await (const wake of eligibleParkedWakes(c, now, gameId)) return wake;
+  return null;
+}
+
+export async function scheduledParkedGames(c: Pick<Container, "db">, now = Date.now()): Promise<string[]> {
+  const games: string[] = [];
+  for await (const wake of eligibleParkedWakes(c, now)) games.push(wake.gameId);
+  return games;
+}
+
+async function* eligibleParkedWakes(c: Pick<Container, "db">, now: number, gameId?: string): AsyncGenerator<ParkedWake> {
   const jobs = await c.db.generationJob.findMany({
-    where: { status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE,
+    where: { ...(gameId ? { gameId } : {}), status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE,
       OR: [{ lastError: { startsWith: "self-repair:board:", contains: " its charge cannot be stated (" } },
         { lastError: { startsWith: `${LOCAL_PATCH_CONTINUE_IN_SLICE}: ` } }],
       game: { status: "TARGETS_GENERATING", deletedAt: null, styleVersion: LOCAL_PATCH_STYLE } },
@@ -54,15 +65,14 @@ export async function nextParkedWake(c: Pick<Container, "db">, now = Date.now())
     const ordinary = LOCAL_PATCH_INTERRUPTION_HOLD.test(job.lastError ?? "") || !!await boundLeanRecoveryHold(c.db, job.gameId, job).catch(() => null);
     const operator = ordinary ? null : await boundUnknownReviewRecoveryHold(c.db, job.gameId, job).catch(() => null);
     if (!ordinary && !operator) continue;
-    if (!await subjectUpgradeOf(c.db, job.gameId)) continue;
+    if (!await subjectUpgradeOf(c.db, job.gameId).catch(() => null)) continue;
     const holdSha256 = parkedHoldSha256(job);
     const turns = await c.db.auditLog.findMany({ where: { id: { startsWith: receiptPrefix(holdSha256, operator?.planSha256) }, action: LOCAL_PATCH_PARKED_WAKE_ACTION },
       select: { createdAt: true } });
     if (turns.length >= PARKED_WAKE_ATTEMPTS || turns.some(turn => now - turn.createdAt.getTime() < PARKED_WAKE_SPACING_MS)) continue;
-    return { gameId: job.gameId, jobId: job.id, holdSha256, attempt: turns.length + 1,
+    yield { gameId: job.gameId, jobId: job.id, holdSha256, attempt: turns.length + 1,
       ...(operator ? { operatorPlanSha256: operator.planSha256 } : {}) };
   }
-  return null;
 }
 
 /** Takes this turn, once: false when another tick already took it. */

@@ -62,7 +62,8 @@ interface AlertMeta { sentTo: string[]; failedTo: string[]; noticeId?: string }
 async function context(c: Container, input: AdminAlertInput) {
   const game = await c.db.game.findUniqueOrThrow({ where: { id: input.gameId }, include: {
     childProfile: true, owner: { select: { email: true } }, scenes: true, orders: true,
-    jobs: { select: { status: true, currentStep: true, updatedAt: true }, orderBy: { updatedAt: "desc" }, take: 1 },
+    jobs: { select: { status: true, currentStep: true, updatedAt: true, noProgressSince: true, noProgressClaims: true },
+      orderBy: { updatedAt: "desc" }, take: 1 },
   } });
   const failedSpots = await failedSpotsForAdmin(c, input.gameId);
   return { game, failedSpots };

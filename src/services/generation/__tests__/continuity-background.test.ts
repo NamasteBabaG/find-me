@@ -11,6 +11,7 @@ import type { Container } from "../../container";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import { askContinuityInBackground, advanceContinuityInBackground, backgroundReviewWaiting, permanentFailureOnImage, reconcileRefusedBackgroundRound } from "../continuity-background";
 import { WITHHELD_PROVIDER_ERROR_CODE } from "../../../domain/generation/background-provider-error";
+import { BACKGROUND_CANCEL_AFTER_MS } from "../../../domain/generation/background-review-round";
 import { WorldBudget } from "../world-budget";
 import { LocalPatchRetainedPurchaseStore } from "../local-patch-lifecycle";
 import { purchaseOnce, retainedPayloadDigest } from "../paid-operation";
@@ -247,6 +248,9 @@ describe("Sol continuity in the background: one create, polled by id, every char
     // Created and not yet answered: named, by its appearance's current pixels, whether or not a pass has read it.
     expect(await askContinuityInBackground(c, ask)).toMatchObject({ kind: "waiting" });
     expect(await backgroundReviewWaiting(db, ask.gameId)).toEqual(new Set([key]));
+    expect(await backgroundReviewWaiting(db, ask.gameId, { inFlightOnly: true, withinDeadlineAt: Date.now() })).toEqual(new Set([key]));
+    expect(await backgroundReviewWaiting(db, ask.gameId, { inFlightOnly: true,
+      withinDeadlineAt: Date.now() + BACKGROUND_CANCEL_AFTER_MS + 60_000 })).toEqual(new Set());
     // Answered: its review decides it now.
     expect(await askContinuityInBackground(c, ask)).toEqual({ kind: "proceed" });
     expect(await backgroundReviewWaiting(db, ask.gameId)).toEqual(new Set());

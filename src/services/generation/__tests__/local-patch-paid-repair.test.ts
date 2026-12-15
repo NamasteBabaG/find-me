@@ -20,7 +20,7 @@ import { GameConfigSchema } from "../../../domain/game/config";
 import { localPatchBoardsForVersion } from "../../../domain/scene/local-patch-catalog";
 import { cropOf, maskForHide } from "../../../domain/scene/local-patch-hides";
 import { sceneBySlug } from "../../scene-catalog.service";
-import { runLocalPatchWorldSlice, LOCAL_PATCH_STYLE, LOCAL_PATCH_QUALITY_FAILED, LOCAL_PATCH_RECOVERY_EXHAUSTED, localPatchPrivateInventory } from "../local-patch-world";
+import { runLocalPatchWorldSlice as runWorldSlice, LOCAL_PATCH_STYLE, LOCAL_PATCH_QUALITY_FAILED, LOCAL_PATCH_RECOVERY_EXHAUSTED, localPatchPrivateInventory } from "../local-patch-world";
 import { stageLocalPatchPaidRepair, readLocalPatchPaidRepair, runLocalPatchPaidRepair } from "../local-patch-paid-repair";
 import { recomputePaidPatchJoin } from "../local-patch-repair-compose";
 import * as repairComposer from "../local-patch-repair-compose";
@@ -186,8 +186,25 @@ function judge(gameId: string, siblingFails = false, failedCheck?: "ageAppropria
       model: "gpt-5.6-sol", finishReason: "stop", wireFault: null, costUnknown: false };
   });
 }
+const runLocalPatchWorldSlice: typeof runWorldSlice = (container, deps, gameId, options) =>
+  runWorldSlice(container, deps, gameId, { ...options, respectSchedule: true });
+
 async function tick(gameId: string, repairJudge: ReturnType<typeof judge>, container = c) {
   return runLocalPatchWorldSlice(container, noPaint, gameId, { repairJudge, hardDeadlineAt: Date.now() + 270_000 });
+}
+
+async function afterRetryWindow<T>(gameId: string, resume: () => Promise<T>): Promise<T> {
+  const { nextEligibleAt } = await db.generationJob.findUniqueOrThrow({
+    where: { id: `job_${gameId}` }, select: { nextEligibleAt: true },
+  });
+  if (!nextEligibleAt || nextEligibleAt.getTime() <= Date.now()) return resume();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(nextEligibleAt);
+    return await resume();
+  } finally {
+    vi.useRealTimers();
+  }
 }
 
 describe("v12 scoped automatic repair review", () => {
@@ -534,8 +551,8 @@ describe.each([8, 10, 11] as const)("v%s paid repairs through actual stage, real
     expect(diagnose).toHaveBeenCalledTimes(1);
     const spent = (await boardWizardBudgetOf(c).audit(boardWizardWorldId(s.gameId))).settledMicroUsd;
     const fresh = new PrismaClient({ datasources: { db: { url } } });
-    try { await runLocalPatchWorldSlice({ ...c, db: fresh, storage: new DbStorage(fresh) }, noPaint, s.gameId,
-      { maxHides: 1, diagnose: async () => { throw Error("Must replay the retained diagnosis"); } }); }
+    try { await afterRetryWindow(s.gameId, () => runLocalPatchWorldSlice({ ...c, db: fresh, storage: new DbStorage(fresh) }, noPaint, s.gameId,
+      { maxHides: 1, diagnose: async () => { throw Error("Must replay the retained diagnosis"); } })); }
     finally { await fresh.$disconnect(); }
     expect((await boardWizardBudgetOf(c).audit(boardWizardWorldId(s.gameId))).settledMicroUsd).toBe(spent);
     expect(JSON.parse((await db.targetVariantAsset.findUniqueOrThrow({ where: { id: `tva-${s.gameId}-${h.id}` } })).judgeJson!).selfRepair.phase).toBe("applying");
@@ -578,9 +595,9 @@ describe.each([8, 10, 11] as const)("v%s paid repairs through actual stage, real
       raw: JSON.stringify({ hides: request.hides.map(hide => ({ hideId: hide.hideId, evidenceIds: localPatchHideEvidenceIds(hide.hideId), verdict: goodVerdict() })) }),
       usage: { prompt_tokens: 1000, completion_tokens: 100 }, requestId: `req-${s.gameId}-recovery-review`, model: "gpt-5.6-sol", finishReason: "stop", wireFault: null, costUnknown: false }));
     const fresh = new PrismaClient({ datasources: { db: { url } } });
-    try { await runLocalPatchWorldSlice({ ...c, db: fresh, storage: new DbStorage(fresh) }, { ...noPaint,
+    try { await afterRetryWindow(s.gameId, () => runLocalPatchWorldSlice({ ...c, db: fresh, storage: new DbStorage(fresh) }, { ...noPaint,
       render: async () => { throw Error("The interrupted image must replay without a second purchase"); } }, s.gameId,
-      { maxHides: 1, diagnose, boardJudge }); } finally { await fresh.$disconnect(); }
+      { maxHides: 1, diagnose, boardJudge })); } finally { await fresh.$disconnect(); }
     const current = await db.targetVariantAsset.findUniqueOrThrow({ where: { id: `tva-${s.gameId}-${h.id}` } });
     expect(current).toMatchObject({ status: "GENERATED", attempts: 3 });
     expect(JSON.parse(current.judgeJson!).selfRepair.sourceKeys).toContain(`${h.id}:${h.pose}:self-repair:1`);
@@ -776,8 +793,15 @@ describe.each([8, 10, 11] as const)("v%s paid repairs through actual stage, real
     const persisted = (await readLocalPatchPaidRepair(c, s.gameId))!;
     expect(persisted.reviews[0]!.result?.state).toBe("pass"); expect(persisted.reviews[1]!.result).toBeNull();
     const fresh = new PrismaClient({ datasources: { db: { url } } });
-    try { expect(await tick(s.gameId, j, { ...c, db: fresh, storage: new DbStorage(fresh) })).toMatchObject({ pending: false, attention: null }); }
-    finally { await fresh.$disconnect(); }
+    try {
+      const freshContainer = { ...c, db: fresh, storage: new DbStorage(fresh) };
+      if (version >= 10) {
+        expect(await tick(s.gameId, j, freshContainer)).toMatchObject({ claimed: false, pending: true });
+        expect(j).toHaveBeenCalledTimes(1);
+      }
+      expect(await afterRetryWindow(s.gameId, () => tick(s.gameId, j, freshContainer)))
+        .toMatchObject({ pending: false, attention: null });
+    } finally { await fresh.$disconnect(); }
     expect(j).toHaveBeenCalledTimes(2);
     expect(await db.game.findUniqueOrThrow({ where: { id: s.gameId } })).toMatchObject({ status: "DELIVERED" });
     expect((await readLocalPatchPaidRepair(c, s.gameId))?.state).toBe("committed");

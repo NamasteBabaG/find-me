@@ -110,7 +110,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
   if (localPatchStep === LOCAL_PATCH_QUALITY_FAILED || localPatchStep === LOCAL_PATCH_CEILING_CLOSED) return;
   if (localPatch && game.status === "TARGETS_GENERATING") {
     const painter = await localPatchPainterForGame(c, gameId, game.scenes[0]?.sceneVersion);
-    if (painter) await runLocalPatchWorldSlice(c, painter, gameId, { hardDeadlineAt: options.hardDeadlineAt });
+    if (painter) await runLocalPatchWorldSlice(c, painter, gameId, { hardDeadlineAt: options.hardDeadlineAt, respectSchedule: true });
     return;
   }
   // This engine only borrows the identity stage. No local-patch game may ever
