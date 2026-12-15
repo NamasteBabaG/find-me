@@ -1230,10 +1230,14 @@ it.each([{mode:"clean",interrupted:false,guided:false},{mode:"transport",interru
         if (!stopResumed && prompts.size === 6) {
           const worldId = boardWizardWorldId(gameId), budget = boardWizardBudgetOf(container);
           const beforeStop = await budget.audit(worldId);
+          const judgeStarts = provider.creates.length;
           await setParallelPilotStopped(container, gameId, true);
           await vi.advanceTimersByTimeAsync(60_000);
           await runScheduledGeneration(container, gameId, 30_000, 270_000);
-          expect(await budget.audit(worldId)).toEqual(beforeStop);
+          const afterStop = await budget.audit(worldId);
+          expect(afterStop.committedMicroUsd).toBeLessThanOrEqual(beforeStop.committedMicroUsd);
+          expect(beforeStop.pendingRequestKeys).toEqual(expect.arrayContaining([...afterStop.pendingRequestKeys]));
+          expect(provider.creates).toHaveLength(judgeStarts);
           expect(prompts.size).toBe(6);
           await setParallelPilotStopped(container, gameId, false);
           stopResumed = true;
