@@ -3,6 +3,7 @@ import type { Container } from "../container";
 import { env, spendGuard } from "../../lib/env";
 import { engineLaunched } from "../../lib/engine-env";
 import { paidOrderPermitsSpend, spendAllowedFor } from "../../domain/spend-policy";
+import { ONE_HIDE_AWAITING_OWNER, ONE_HIDE_HOLD, ONE_HIDE_STEP } from "./one-hide-owner-record";
 
 /**
  * local-patch-spend-pause/v1 (18 October 2026). A QA deployment that does not permit a world's owner to
@@ -43,6 +44,7 @@ export async function localPatchOwnerMaySpend(c: Pick<Container, "db" | "storage
  */
 export async function pauseLocalPatchForSpendGuard(c: Pick<Container, "db" | "storage">, gameId: string,
   leaseMs: number, protectedSteps: readonly string[], eligibleStatuses: readonly SpendPauseStatus[] = ["TARGETS_GENERATING"]): Promise<string | null> {
+  const excludedSteps = [...new Set([...protectedSteps, ONE_HIDE_HOLD, ONE_HIDE_AWAITING_OWNER, ONE_HIDE_STEP])];
   const eligible = eligibleStatuses.filter(status => SPEND_PAUSE_STATUSES.includes(status));
   const select = { ownerId: true, status: true, styleVersion: true, deletedAt: true } as const;
   const game = await c.db.game.findUnique({ where: { id: gameId }, select });
@@ -58,7 +60,7 @@ export async function pauseLocalPatchForSpendGuard(c: Pick<Container, "db" | "st
       const job = await tx.generationJob.findUnique({ where: { id: jobId } });
       // A denied owner must not enter the pipeline even when another worker or a
       // protected hold owns the job. Leave both Game and Job completely untouched.
-      if (job && (job.gameId !== gameId || protectedSteps.includes(job.currentStep ?? "")
+      if (job && (job.gameId !== gameId || excludedSteps.includes(job.currentStep ?? "")
         || job.status === "RUNNING" && job.updatedAt >= leaseBoundary)) return true;
       // Game first, then Job, matching deletion. Unlike an imagery write, a pause
       // also compares the selected stage/owner/engine; READY is never a pause target.
@@ -71,7 +73,7 @@ export async function pauseLocalPatchForSpendGuard(c: Pick<Container, "db" | "st
         await tx.generationJob.create({ data: { id: jobId, gameId, status: "QUEUED", currentStep: LOCAL_PATCH_SPEND_PAUSED, lastError: REASON } });
       } else {
         const changed = await tx.generationJob.updateMany({ where: { id: jobId, gameId,
-          OR: [{ currentStep: null }, { currentStep: { notIn: [...protectedSteps] } }],
+          OR: [{ currentStep: null }, { currentStep: { notIn: excludedSteps } }],
           NOT: { status: "RUNNING", updatedAt: { gte: leaseBoundary } } },
         data: { status: "QUEUED", currentStep: LOCAL_PATCH_SPEND_PAUSED, lastError: REASON } });
         if (changed.count !== 1) throw new SpendPauseJobChanged(); // Roll back the Game fence too.

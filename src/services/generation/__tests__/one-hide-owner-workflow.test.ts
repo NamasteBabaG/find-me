@@ -10,6 +10,7 @@ import { parseGameConfig } from "../../../domain/game/config";
 import { cropOf, maskForHide, type LocalPatchHide } from "../../../domain/scene/local-patch-hides";
 import { KINGDOM_DETECTIVE_PATCH_BOARDS } from "../../../../content/detectives/kingdom/runtime-release";
 import { detectiveSourceBoard } from "../../../../content/detectives/kingdom/source-release";
+import { GET as getAsset } from "@/app/api/assets/[assetId]/route";
 import { readAsset } from "../../asset.service";
 import type { Container } from "../../container";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
@@ -24,7 +25,11 @@ import { purchaseOnce } from "../paid-operation";
 import { PrismaRetainedPurchaseStore } from "../../../infra/db/prisma-retained-purchase-store";
 
 const mocks = vi.hoisted(() => ({ paint: vi.fn(), judge: vi.fn(), finish: vi.fn(), single: vi.fn(), birth: vi.fn(),
+  routeContainer: vi.fn(), routeUser: vi.fn(),
   storageBytes: Buffer.from("synthetic-approved-path") }));
+vi.mock("@/services/container", () => ({ getContainer: mocks.routeContainer }));
+vi.mock("@/lib/server/qa-access", () => ({ qaAccessDenied: async () => null }));
+vi.mock("@/lib/server/session", () => ({ currentUser: mocks.routeUser, isAdminEmail: (email?: string) => email === "other@example.invalid" }));
 vi.mock("../../../lib/env", async importOriginal => ({
   ...await importOriginal<typeof import("../../../lib/env")>(),
   env: () => ({ APP_ENV: "qa", GENERATION_RECOVERY_OWNER_EMAIL: "owner@example.invalid" }),
@@ -180,6 +185,14 @@ async function addUnknownCharge(f: Awaited<ReturnType<typeof fixture>>, settledD
   return prior;
 }
 
+async function preparePlayerPublication(gameId: string) {
+  const avatarId = `${gameId}-avatar`;
+  await db.asset.create({ data: { id: avatarId, ownerId: parent, type: "AVATAR", visibility: "GAME", status: "READY",
+    storagePath: "synthetic-art", mimeType: "image/png" } });
+  await db.childProfile.update({ where: { id: `child-${gameId}` }, data: { avatarAssetId: avatarId } });
+  return { ...c, secret: "synthetic-only", appUrl: "https://synthetic.invalid" };
+}
+
 describe("admit and run a complete owner recovery plan", () => {
   it("publishes all 27 appearances with two stored candidates above the old ceiling and zero new spend", async () => {
     const f = await fixture("synthetic-two-stored-above-ceiling", "unreadable");
@@ -191,15 +204,11 @@ describe("admit and run a complete owner recovery plan", () => {
       { hideId: hide.id, mode: "saved" as const, assetId: f.chosen, reason },
       { hideId: secondHide.id, mode: "saved" as const, assetId: f.secondCandidate, reason },
     ];
-    const avatarId = `${f.gameId}-avatar`;
-    await db.asset.create({ data: { id: avatarId, ownerId: parent, type: "AVATAR", visibility: "GAME", status: "READY",
-      storagePath: "synthetic-art", mimeType: "image/png" } });
-    await db.childProfile.update({ where: { id: `child-${f.gameId}` }, data: { avatarAssetId: avatarId } });
+    const publicationContainer = await preparePlayerPublication(f.gameId);
     await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, decisions)).rejects.toThrow("world-cap-unavailable");
     expect(await ownerSubmissionCount(f.gameId)).toBe(0);
     await stageOneHideOwnerRecovery(c, f.gameId, owner, decisions, 5_000_000);
     const { finishLocalPatchGame } = await vi.importActual<typeof import("../local-patch-player")>("../local-patch-player");
-    const publicationContainer = { ...c, secret: "synthetic-only", appUrl: "https://synthetic.invalid" };
     mocks.finish.mockImplementationOnce(async (_container, gameId, fence, options) => {
       const key = options.ownerBudgetAuthorizationSha256;
       expect(await readOwnerHideBudgetGrant(db, snapshot, key, 4_000_000)).toMatchObject({ capMicroUsd: 5_000_000, requests: [] });
@@ -231,6 +240,59 @@ describe("admit and run a complete owner recovery plan", () => {
     expect(await db.worldBudgetLedger.findUniqueOrThrow({ where: ledgerWhere })).toEqual(ledgerBefore);
     expect(f.painter).not.toHaveBeenCalled();
     expect(mocks.judge).not.toHaveBeenCalled();
+  });
+
+  it.each(["current", "legacy"])("keeps the replaced R4 candidate private when publishing a %s plan", async version => {
+    const f = await fixture(`synthetic-replaced-candidate-${version}`);
+    const publicationContainer = await preparePlayerPublication(f.gameId);
+    const latestBytes = Buffer.from("synthetic replaced drawing");
+    const latestId = "ast_lp_" + oneHideDigest([f.gameId, hide.id, sha256Bytes(latestBytes)]).slice(0, 24);
+    const storagePath = `game/${latestId}.png`;
+    const raster = cropOf(hide);
+    await c.storage.put(storagePath, latestBytes, "image/png");
+    await db.asset.create({ data: { id: latestId, ownerId: parent, visibility: "GAME", type: "TARGET_SPRITE", provider: "local-patch",
+      providerRequestId: f.gameId, status: "READY", storagePath, mimeType: "image/png", costCents: 6,
+      width: raster.width, height: raster.height } });
+    const row = await db.targetVariantAsset.update({ where: { id: f.rowId }, data: {
+      assetId: latestId, rejectedAssetIdsJson: JSON.stringify([f.chosen]),
+    } });
+    await db.targetInstance.update({ where: { id: row.targetInstanceId }, data: { spriteAssetId: latestId } });
+    await stageOneHideOwnerRecovery(c, f.gameId, owner, { mode: "saved", assetId: f.chosen, reason });
+    const where = { id: ownerHideSetKey(f.gameId) };
+    const pinned = JSON.parse((await db.auditLog.findUniqueOrThrow({ where })).metaJson!);
+    expect(pinned.decisions[0].candidateAssetIds).toHaveLength(2);
+    expect(pinned.decisions[0].candidateAssetIds).toEqual(expect.arrayContaining([latestId, f.chosen]));
+    if (version === "legacy") {
+      delete pinned.decisions[0].candidateAssetIds;
+      await db.auditLog.update({ where, data: { metaJson: JSON.stringify(pinned) } });
+    }
+    const { finishLocalPatchGame } = await vi.importActual<typeof import("../local-patch-player")>("../local-patch-player");
+    mocks.finish.mockImplementationOnce((_c, gameId, fence, options) => finishLocalPatchGame(publicationContainer, gameId, fence, options));
+    const outcome = await f.turn();
+    await mocks.finish.mock.results[0]?.value;
+    expect(outcome).toEqual({ pending: false });
+    const game = await db.game.findUniqueOrThrow({ where: { id: f.gameId } });
+    expect(game.status).toBe("READY");
+    const sprite = parseGameConfig(game.configJson!).scenes.find(scene => scene.slug === selectedBoard.board)
+      ?.targets.find(target => target.id === hide.targetId)?.sprite;
+    expect(game.configJson).not.toContain(latestId);
+    if (sprite?.kind !== "image") throw Error("Expected the published drawing");
+    expect(new URL(sprite.url, publicationContainer.appUrl).pathname).toBe(`/api/assets/${f.chosen}`);
+
+    mocks.routeContainer.mockReturnValue(publicationContainer);
+    for (const viewer of [{ id: parent, email: "parent@example.invalid" }, { id: other, email: "other@example.invalid" }]) {
+      mocks.routeUser.mockResolvedValue(viewer);
+      const response = await getAsset(new Request(`${publicationContainer.appUrl}/api/assets/${latestId}`), {
+        params: Promise.resolve({ assetId: latestId }),
+      });
+      expect.soft(response.status, viewer.id).toBe(404);
+    }
+    mocks.routeUser.mockResolvedValue(null);
+    const published = await getAsset(new Request(new URL(sprite.url, publicationContainer.appUrl)), {
+      params: Promise.resolve({ assetId: f.chosen }),
+    });
+    expect(published.status).toBe(200);
+    expect(Buffer.from(await published.arrayBuffer())).toEqual(mocks.storageBytes);
   });
 
   it("refuses staging paid repair without an audit even with a bounded painter available", async () => {

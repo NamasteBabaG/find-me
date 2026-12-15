@@ -5,10 +5,15 @@ import { PrismaClient, type Prisma } from "@prisma/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyTestSchema } from "../../../lib/test-schema";
 import { DbStorage } from "../../../infra/storage/db";
+import { REVIEW_EXISTING_WORK_MODE } from "../../../domain/generation/work-mode";
 import type { Container } from "../../container";
+import * as notifications from "../../local-patch-notifications";
+import * as ceilingRefund from "../kingdom-ceiling-refund";
+import * as localPatchWorld from "../local-patch-world";
 import * as pipeline from "../pipeline";
-import { nextPendingGame, tickGeneration } from "../queue";
+import { nextPendingGame, scheduledGenerationGames, scheduledRecoveryGames, tickGeneration } from "../queue";
 import { LOCAL_PATCH_SPEND_PAUSED, LOCAL_PATCH_SPEND_PAUSE_RECHECK_MS, pauseLocalPatchForSpendGuard } from "../local-patch-spend-pause";
+import { ONE_HIDE_AWAITING_OWNER } from "../one-hide-owner-record";
 
 const fakes = vi.hoisted(() => ({ testers: [] as string[] }));
 vi.mock("../../../lib/env", () => ({
@@ -27,6 +32,7 @@ beforeAll(async () => {
   c = { db, storage: new DbStorage(db) } as unknown as Container;
 }, 60_000);
 beforeEach(async () => {
+  await db.order.deleteMany();
   await db.game.deleteMany();
   await db.user.deleteMany();
   fakes.testers = [];
@@ -53,6 +59,62 @@ const job = (gameId: string) => db.generationJob.findUniqueOrThrow({ where: { id
 const snapshot = async (gameId: string) => ({ game: await db.game.findUniqueOrThrow({ where: { id: gameId } }), job: await job(gameId) });
 const pauseIdentity = (container: Container, gameId: string) => pauseLocalPatchForSpendGuard(container, gameId,
   pipeline.LEASE_MS, PROTECTED_STEPS, IDENTITY_STATUSES);
+
+async function ownerHold() {
+  const world = await identity("TARGETS_GENERATING");
+  await db.order.create({ data: { id: `ord-${world.gameId}`, gameId: world.gameId, userId: world.ownerId,
+    amountAgorot: 3990, packageTier: "ONE_WORLD", paymentStatus: "PAID", paidAt: new Date(), provider: "mock" } });
+  await db.generationJob.update({ where: { id: `job_${world.gameId}` }, data: {
+    status: "FAILED", currentStep: ONE_HIDE_AWAITING_OWNER, lastError: "Synthetic owner decision required",
+  } });
+  return world;
+}
+
+describe("owner recovery spend-pause fences", () => {
+  it("leaves a review-existing owner hold untouched and undiscoverable after eleven minutes", async () => {
+    const { gameId, ownerId } = await ownerHold();
+    const before = await snapshot(gameId);
+    const painter = vi.spyOn(localPatchWorld, "localPatchPainterForGame").mockResolvedValue({ render: vi.fn(), renderPolicySha256: "synthetic-render-policy" });
+    const refund = vi.spyOn(ceilingRefund, "advanceCeilingRefund");
+    const notify = vi.spyOn(notifications, "deliverLocalPatchNotifications");
+    const result = await tickGeneration(c, gameId, 30_000, 270_000, { workMode: REVIEW_EXISTING_WORK_MODE, publicationOwnerId: ownerId });
+    expect.soft(result).toMatchObject({ gameId, pending: false, attention: before.job.lastError });
+    expect.soft(await snapshot(gameId)).toEqual(before);
+    expect.soft(painter).not.toHaveBeenCalled();
+    expect.soft(refund).not.toHaveBeenCalled();
+    expect.soft(notify).not.toHaveBeenCalled();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11 * 60_000);
+    expect.soft(await scheduledGenerationGames(c)).not.toContain(gameId);
+    expect.soft((await scheduledRecoveryGames(c)).games).not.toContain(gameId);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("protects the owner hold even when the pause caller supplies no protected steps", async () => {
+    const { gameId } = await ownerHold();
+    const before = await snapshot(gameId);
+    await pauseLocalPatchForSpendGuard(c, gameId, pipeline.LEASE_MS, []);
+    expect(await snapshot(gameId)).toEqual(before);
+  });
+
+  it("also protects the persisted owner marker when the transaction read saw an older job step", async () => {
+    const { gameId } = await ownerHold();
+    const before = await snapshot(gameId);
+    const olderJob = { ...before.job, status: "QUEUED", currentStep: "local-patch" };
+    const staleDb = new Proxy(db, { get(target, property, receiver) {
+      if (property !== "$transaction") return Reflect.get(target, property, receiver);
+      return <T>(work: (tx: Prisma.TransactionClient) => Promise<T>) => db.$transaction(tx => work(new Proxy(tx, {
+        get(target, property, receiver) {
+          if (property !== "generationJob") return Reflect.get(target, property, receiver);
+          return new Proxy(target.generationJob, { get(delegate, method, receiver) {
+            return method === "findUnique" ? async () => olderJob : Reflect.get(delegate, method, receiver);
+          } });
+        },
+      })));
+    } });
+    await pauseLocalPatchForSpendGuard({ ...c, db: staleDb }, gameId, pipeline.LEASE_MS, []);
+    expect(await snapshot(gameId)).toEqual(before);
+  });
+});
 
 describe("identity spend-pause scheduling", () => {
   it.each(IDENTITY_STATUSES)("gives a newer permitted identity a turn after an older ineligible %s identity", async status => {

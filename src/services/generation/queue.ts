@@ -43,6 +43,12 @@ async function costNotice(c: Container, gameId: string | null, hardDeadlineAt: n
     .catch(() => console.error("[generation] cost notice unavailable"));
 }
 
+async function runNamedTickMaintenance(c: Container, gameId: string, hardDeadlineAt: number) {
+  await advanceCeilingRefund(c, gameId).catch(() => console.error("[generation] ceiling refund unavailable"));
+  await deliverLocalPatchNotifications(c, gameId, { deadlineAt: Math.min(hardDeadlineAt, Date.now() + 20_000) })
+    .catch(() => console.error("[generation] ready mail unavailable"));
+}
+
 /**
  * Moving generation forward a slice at a time.
  *
@@ -317,11 +323,6 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
   control: { readonly workMode?: GenerationWorkMode; readonly publicationOwnerId?: string; readonly exclude?: readonly string[];
     readonly scheduled?: "generation" | "recovery" } = {}): Promise<TickResult> {
   const now = Date.now();
-  // kingdom-ceiling-refund/v1: a named tick also finishes this world's owed refund and notice (no-op for every other world).
-  if (gameId && !control.scheduled) await advanceCeilingRefund(c, gameId).catch(() => console.error("[generation] ceiling refund unavailable"));
-  // Review P1-7: a READY world's pending parent mail goes out on its own next tick, not only on a cron sweep.
-  if (gameId && !control.scheduled) await deliverLocalPatchNotifications(c, gameId, { deadlineAt: Math.min(now + hardMs, Date.now() + 20_000) })
-    .catch(() => console.error("[generation] ready mail unavailable"));
   const workMode = generationWorkMode(control.workMode);
   if (control.publicationOwnerId !== undefined && workMode !== REVIEW_EXISTING_WORK_MODE)
     throw Error('GENERATION_WORK_MODE: publication requires review-existing mode');
@@ -336,8 +337,12 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
       return { gameId, status: null, pending: false, attention: 'Only the owner can publish this reviewed QA game.' };
     if (!before || before.deletedAt || before.styleVersion !== LOCAL_PATCH_STYLE || before.status !== 'TARGETS_GENERATING')
       return { gameId, status: before ? statusOf(before) : null, pending: false };
-    const job = await c.db.generationJob.findUnique({ where: { id: `job_${gameId}` }, select: { currentStep: true } });
+    const job = await c.db.generationJob.findUnique({ where: { id: `job_${gameId}` },
+      select: { status: true, currentStep: true, lastError: true } });
     if (job?.currentStep === ONE_HIDE_STEP) return { gameId, status: statusOf(before), pending: true };
+    if (job && (job.currentStep === ONE_HIDE_AWAITING_OWNER || await isOneHideAwaitingOwner(c, gameId, job)))
+      return { gameId, status: statusOf(before), pending: false, attention: job.lastError };
+    if (!control.scheduled) await runNamedTickMaintenance(c, gameId, now + hardMs);
     const painter = await localPatchPainterForGame(c, gameId, before.scenes[0]?.sceneVersion);
     if (!painter) return { gameId, status: statusOf(before), pending: false };
     const paused = await pauseLocalPatchForSpendGuard(c, gameId, LOCAL_PATCH_LEASE_MS,
@@ -349,6 +354,8 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
     const after = await c.db.game.findUnique({ where: { id: gameId }, select: { status: true } });
     return { gameId, status: after ? statusOf(after) : null, pending: result.pending, attention: result.attention };
   }
+  // A named ordinary turn also handles this world's owed ceiling refund and delivery notice.
+  if (gameId && !control.scheduled) await runNamedTickMaintenance(c, gameId, now + hardMs);
   if (gameId && control.scheduled !== "generation" && qaOwnerRecoveryConfigured(c)) {
     const job = await c.db.generationJob.findUnique({ where: { id: `job_${gameId}` },
       select: { status: true, currentStep: true, lastError: true, game: { select: { status: true } } } });

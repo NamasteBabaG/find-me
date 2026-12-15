@@ -76,8 +76,16 @@ describe("local-patch deletion through the owner/admin game action", () => {
     const imageRequestKey = `${HIDE.id}:${HIDE.pose}:render:4`;
     const reviewKey = "synthetic-owner-review:exact-request";
     const hash = "a".repeat(64);
+    const detachedCandidate = "synthetic-detached-owner-candidate";
+    const candidateStoragePath = `game/${detachedCandidate}.png`;
+    if (version === OWNER_HIDE_SET) {
+      await c.storage.put(candidateStoragePath, Buffer.from("synthetic owner candidate"), "image/png");
+      await db.asset.create({ data: { id: detachedCandidate, ownerId: userId, type: "TARGET_SPRITE", visibility: "GAME", status: "READY",
+        provider: "local-patch", providerRequestId: gameId, storagePath: candidateStoragePath, mimeType: "image/png" } });
+    }
     const decision = { sceneId: target.targetInstance.gameSceneId, hideId: HIDE.id, variantId: target.id, targetId: target.targetInstanceId,
-      initialRowSha256: hash, attemptsBefore: 3, choice: { mode: "repair", imageRequestKey, extraCapMicroUsd: 400_000 } };
+      initialRowSha256: hash, attemptsBefore: 3, choice: { mode: "repair", imageRequestKey, extraCapMicroUsd: 400_000 },
+      ...(version === OWNER_HIDE_SET ? { candidateAssetIds: [detachedCandidate] } : {}) };
     const shared = { version, gameId, jobId: `job_${gameId}`, operatorId: "synthetic-operator", ownerId: userId,
       identityAssetId: `ast-sheet-${gameId}`, identitySha256: hash, authoritySha256: hash, siblingsSha256: hash,
       createdAtMs: Date.now(), baselineMicroUsd: (await ledger.audit(worldId)).committedMicroUsd, worldCapMicroUsd: 4_000_000 };
@@ -103,6 +111,10 @@ describe("local-patch deletion through the owner/admin game action", () => {
     expect(await store.get(worldId, imageRequestKey)).toBeNull();
     expect(await store.get(worldId, reviewKey)).toBeNull();
     expect(await db.auditLog.findMany({ where: { id: { in: [planId, reviewId] } }, select: { metaJson: true } })).toEqual([{ metaJson: null }, { metaJson: null }]);
+    if (version === OWNER_HIDE_SET) {
+      expect(await db.asset.findUnique({ where: { id: detachedCandidate } })).toMatchObject({ status: "DELETED" });
+      expect(await db.fileBlob.findUnique({ where: { key: candidateStoragePath } })).toBeNull();
+    }
     expect(await ledger.audit(worldId)).toEqual(before);
   });
 

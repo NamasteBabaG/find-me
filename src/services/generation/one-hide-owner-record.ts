@@ -39,6 +39,9 @@ const decision = z.object({
       reason: z.string().trim().min(10).max(500) }).strict(),
     z.object({ mode: z.literal("repair"), extraCapMicroUsd: amount.positive(), imageRequestKey: z.string() }).strict(),
   ]),
+  // Old v2 approvals precede the private inventory. An absent field keeps
+  // their serialized decision and existing purchase/review digests intact.
+  candidateAssetIds: z.array(z.string().min(1)).refine(ids => new Set(ids).size === ids.length).optional(),
 }).strict();
 export const oneHideRecord = z.object({
   version: z.literal("owner-one-hide/v1"),
@@ -55,7 +58,8 @@ const budgetAuthorization = z.object({ worldId: z.string(), baseCapMicroUsd: amo
 export const ownerHideSetRecord = ownerHideSetFields.extend({ budgetAuthorization: budgetAuthorization.optional() })
   .strict().refine(({ decisions }) => new Set(decisions.map(item => item.hideId)).size === decisions.length
     && new Set(decisions.map(item => item.variantId)).size === decisions.length
-    && decisions.every(item => item.choice.mode === "saved" || item.attemptsBefore <= 3), "Distinct, finite hide decisions are required");
+    && decisions.every(item => item.choice.mode === "saved" ? !item.candidateAssetIds || item.candidateAssetIds.includes(item.choice.assetId)
+      : item.attemptsBefore <= 3), "Distinct, finite hide decisions are required");
 export type OneHideRecord = z.infer<typeof oneHideRecord>;
 export type OwnerHideDecisionRecord = z.infer<typeof decision>;
 type OwnerHideSetRecord = z.infer<typeof ownerHideSetRecord>;

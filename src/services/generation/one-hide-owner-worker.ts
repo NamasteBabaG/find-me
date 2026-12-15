@@ -18,7 +18,7 @@ import { finishLocalPatchGame, type OwnerSavedAppearance } from "./local-patch-p
 import { hasLocalPatchPublicationPolicy, localPatchPublicationGeometryHash } from "./local-patch-publication-policy";
 import { sceneBySlug } from "../scene-catalog.service";
 import { resolveLocalPatchBoardsForGame, sourceBodyBirthForHide } from "./source-placement-release";
-import { isOneHideOperator, oneHideSiblings, oneHideState, requireOneHide } from "./one-hide-owner-recovery";
+import { isOneHideOperator, oneHideCandidateIds, oneHideSiblings, oneHideState, requireOneHide } from "./one-hide-owner-recovery";
 import { ONE_HIDE_HOLD, ONE_HIDE_REVIEW_ACTION, ONE_HIDE_STEP, OWNER_HIDE_SET, oneHideDigest, oneHideReviewId,
   ownerRepairCheckpoint, ownerRepairCost, readOneHideRecord, readOwnerHideSet, readOwnerReviewKey } from "./one-hide-owner-record";
 
@@ -61,6 +61,8 @@ export async function tickOneHideOwnerRecovery(c: Container, gameId: string, har
       const board = placements.boards.find(b => b.board === scene.sceneSlug), hide = board?.hides.find(h => h.id === plan.hideId);
       requireOneHide(board && hide && hide.targetId === row.targetInstance.targetId, "placement-changed");
       const unchanged = row.status === "FAILED" && oneHideDigest(row) === plan.initialRowSha256;
+      if (unchanged && plan.version === OWNER_HIDE_SET && plan.candidateAssetIds) requireOneHide(
+        oneHideDigest(oneHideCandidateIds(row)) === oneHideDigest(plan.candidateAssetIds), "candidate-inventory-changed");
       const painting = ownerRepairCheckpoint(plan, row);
       const receipt = unchanged ? null : JSON.parse(row.judgeJson ?? "null");
       if (plan.choice.mode === "repair") requireOneHide(
@@ -239,7 +241,12 @@ export async function tickOneHideOwnerRecovery(c: Container, gameId: string, har
           && asset.provider === "local-patch" && asset.providerRequestId === gameId && asset.visibility === "GAME" && asset.type === "TARGET_SPRITE"
           && blob && sha256Bytes(blob.data) === choice.imageSha256, "publication-pixels-changed");
         const { variantId, ...appearance } = approved;
-        await tx.targetVariantAsset.update({ where: { id: variantId }, data: { ...appearance, status: "APPROVED", lastError: null } });
+        const { plan, row } = selectedHide;
+        // Old queued approvals have no immutable candidate inventory. Keep
+        // their displaced picture on its original row before moving the pointer.
+        const displaced = (plan.version !== OWNER_HIDE_SET || !plan.candidateAssetIds) && row.assetId && row.assetId !== approved.assetId;
+        await tx.targetVariantAsset.update({ where: { id: variantId }, data: { ...appearance, status: "APPROVED", lastError: null,
+          ...(displaced ? { rejectedAssetIdsJson: JSON.stringify(oneHideCandidateIds(row)) } : {}) } });
         await tx.targetInstance.update({ where: { id: selectedHide.row.targetInstanceId }, data: {
           status: "APPROVED", spriteAssetId: appearance.assetId, spriteKind: "image",
         } });

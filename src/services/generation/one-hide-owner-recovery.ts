@@ -91,7 +91,7 @@ async function selectedHides(c: Container, state: Awaited<ReturnType<typeof oneH
   });
 }
 
-function candidateIds(row: { assetId: string | null; rejectedAssetIdsJson: string | null }) {
+export function oneHideCandidateIds(row: { assetId: string | null; rejectedAssetIdsJson: string | null }) {
   const rejected: unknown = JSON.parse(row.rejectedAssetIdsJson ?? "[]");
   requireOneHide(Array.isArray(rejected) && rejected.every(id => typeof id === "string"), "invalid-inventory");
   return [...new Set([...rejected as string[], ...(row.assetId ? [row.assetId] : [])])];
@@ -105,12 +105,14 @@ export async function isOneHideOwnerCandidateAsset(c: Container, gameId: string,
     c.db.generationJob.findUnique({ where: { id: `job_${gameId}` }, select: { status: true, currentStep: true } }),
   ]);
   const plans = [...(batch ?? []), ...[legacySaved, legacyRepair].filter(plan => plan !== null)];
-  if (plans.some(plan => plan.choice.mode === "saved" && plan.choice.assetId === assetId)) return true;
-  if (plans.length) {
+  if (plans.some(plan => plan.version === OWNER_HIDE_SET && plan.candidateAssetIds?.includes(assetId)
+    || plan.choice.mode === "saved" && plan.choice.assetId === assetId)) return true;
+  const legacyPlans = plans.filter(plan => plan.version !== OWNER_HIDE_SET || !plan.candidateAssetIds);
+  if (legacyPlans.length) {
     const plannedRows = await c.db.targetVariantAsset.findMany({ where: {
-      id: { in: plans.map(plan => plan.variantId) }, variant: "A", targetInstance: { gameScene: { gameId } },
+      id: { in: legacyPlans.map(plan => plan.variantId) }, variant: "A", targetInstance: { gameScene: { gameId } },
     }, select: { assetId: true, rejectedAssetIdsJson: true } });
-    if (plannedRows.some(row => candidateIds(row).includes(assetId))) return true;
+    if (plannedRows.some(row => oneHideCandidateIds(row).includes(assetId))) return true;
   }
   if (job?.status !== "FAILED" || !isOneHideWaitStep(job.currentStep)) return false;
   if (await hasQaRecoveryPrecedence(c, gameId)) return false;
@@ -120,7 +122,7 @@ export async function isOneHideOwnerCandidateAsset(c: Container, gameId: string,
     const failedRows = await c.db.targetVariantAsset.findMany({ where: {
       status: "FAILED", provider: "local-patch", variant: "A", targetInstance: { gameScene: { gameId, sceneVersion: 13 } },
     }, select: { assetId: true, rejectedAssetIdsJson: true } });
-    return failedRows.some(row => candidateIds(row).includes(assetId));
+    return failedRows.some(row => oneHideCandidateIds(row).includes(assetId));
   }
   // Older production holds lack the QA marker. Bind by their exact failed
   // inventory; losing payment or identity authority cannot expose its bytes.
@@ -133,7 +135,7 @@ export async function isOneHideOwnerCandidateAsset(c: Container, gameId: string,
     } }),
   ]);
   if (game?.styleVersion !== "local-patch-world-v1" || game.packageTier !== "ONE_WORLD" || !completeDetectiveInventory(game.scenes, rows)) return false;
-  return ownerFailedHides(rows)?.some(row => candidateIds(row).includes(assetId)) ?? false;
+  return ownerFailedHides(rows)?.some(row => oneHideCandidateIds(row).includes(assetId)) ?? false;
 }
 
 export async function readOneHideOwnerCandidate(c: Container, input: { gameId: string; hideId: string; assetId: string; operatorId: string }) {
@@ -141,7 +143,7 @@ export async function readOneHideOwnerCandidate(c: Container, input: { gameId: s
   const { gameId, hideId, assetId } = input;
   const state = await oneHideState(c, gameId);
   const selected = (await selectedHides(c, state)).find(item => item.hide.id === hideId);
-  if (!selected || !candidateIds(selected.row).includes(assetId)) return null;
+  if (!selected || !oneHideCandidateIds(selected.row).includes(assetId)) return null;
   const asset = await c.db.asset.findFirst({ where: {
     id: assetId, ownerId: state.game.ownerId, provider: "local-patch", providerRequestId: gameId,
     status: "READY", deletedAt: null, type: "TARGET_SPRITE", visibility: "GAME", costCents: { gt: 0 }, mimeType: "image/png",
@@ -190,7 +192,7 @@ export async function oneHideOwnerOptions(c: Container, gameId: string, operator
     const retained = new PrismaRetainedPurchaseStore(c.db);
     const hides = await Promise.all(selected.map(async ({ row, hide, repairAttemptAllowed }) => {
       const assets = savedUsed ? [] : await c.db.asset.findMany({ where: {
-        id: { in: candidateIds(row) }, ownerId: state.game.ownerId, provider: "local-patch", providerRequestId: gameId,
+        id: { in: oneHideCandidateIds(row) }, ownerId: state.game.ownerId, provider: "local-patch", providerRequestId: gameId,
         status: "READY", deletedAt: null, type: "TARGET_SPRITE", visibility: "GAME", costCents: { gt: 0 }, mimeType: "image/png",
       }, select: { id: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
       const nextKey = `${hide.id}:${hide.pose}:render:${row.attempts + 1}`;
@@ -237,10 +239,11 @@ export async function stageOneHideOwnerRecovery(c: Container, gameId: string, op
   let precedingRepairs = 0;
   for (const { row, scene, board, hide } of selected) {
     const selection = byHide.get(hide.id)!;
+    const candidateAssetIds = oneHideCandidateIds(row);
     let choice: OwnerHideDecisionRecord["choice"];
     if (selection.mode === "saved") {
       requireOneHide(selection.reason.trim().length >= 10 && selection.reason.trim().length <= 500, "visual-reason-required");
-      requireOneHide(candidateIds(row).includes(selection.assetId), "candidate-not-in-inventory");
+      requireOneHide(candidateAssetIds.includes(selection.assetId), "candidate-not-in-inventory");
       const asset = await c.db.asset.findUnique({ where: { id: selection.assetId } });
       requireOneHide(asset?.ownerId === game.ownerId && asset.provider === "local-patch" && asset.providerRequestId === gameId
         && asset.visibility === "GAME" && asset.type === "TARGET_SPRITE" && asset.status === "READY" && !asset.deletedAt
@@ -286,7 +289,7 @@ export async function stageOneHideOwnerRecovery(c: Container, gameId: string, op
     }
     pins.push({
       sceneId: scene.id, hideId: hide.id, variantId: row.id, targetId: row.targetInstanceId,
-      initialRowSha256: oneHideDigest(row), attemptsBefore: row.attempts, choice,
+      initialRowSha256: oneHideDigest(row), attemptsBefore: row.attempts, choice, candidateAssetIds,
     });
   }
   if (repairCount) requireOneHide(await supportsBoundedOwnerEdit(c, gameId), "image-charge-bound-unavailable");
