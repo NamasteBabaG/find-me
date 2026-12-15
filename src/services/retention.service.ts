@@ -9,6 +9,7 @@ import { SYSTEM, audit } from "./audit.service";
 import { removeRenderEvidence } from "./generation/render-evidence";
 import { purgeSupportContent } from "./support.service";
 import { cleanupGuestSharing } from "./guest-sharing.service";
+import { purgePhotoScreening } from "./photo-safety.service";
 
 /**
  * How long each kind of thing lives, and what happens when it has lived too long.
@@ -94,6 +95,8 @@ export async function runRetention(c: Container, now = new Date(), days: Retenti
         await deleteAsset(c, game.childProfile.identityAssetId);
         await c.db.childProfile.update({ where: { id: game.childProfile.id }, data: { originalPhotoAssetId: null, avatarAssetId: null, identityAssetId: null, photoCropJson: null } });
       }
+      // What the upload screening read from that photo goes with it.
+      await purgePhotoScreening(c.db, game.id);
       // A photo check that died part-way cannot be cancelled directly; it goes back to "uploaded" first, as a retry would.
       if (status === "PHOTO_VALIDATING") await transitionGame(c, game.id, "PHOTO_UPLOADED", SYSTEM, { reason: "abandoned during photo check" });
       await transitionGame(c, game.id, "CANCELLED", SYSTEM, { reason: "abandoned draft", after: `${days.abandonedDraft}d` });
@@ -114,6 +117,7 @@ export async function runRetention(c: Container, now = new Date(), days: Retenti
     const done = await attempt("unanswered-new-photo", game.id, async () => {
       await deleteAsset(c, profile.originalPhotoAssetId);
       await c.db.childProfile.update({ where: { id: profile.id }, data: { originalPhotoAssetId: null, photoCropJson: null } });
+      await purgePhotoScreening(c.db, game.id);
       await audit(c, SYSTEM, "retention:photo-purged", "Game", game.id, { reason: "no new photo came", after: `${days.unansweredNewPhoto}d` });
     });
     if (done) report.newPhotoPurged++;
