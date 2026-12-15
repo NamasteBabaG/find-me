@@ -49,7 +49,8 @@ function setup(row = game()) {
     gameScene: { update: vi.fn() },
     // The photo guard deleteGame takes before any engine runs.
     auditLog: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue({ metaJson: "{\"epoch\":0}" }),
-      findUniqueOrThrow: vi.fn().mockResolvedValue({ metaJson: "{\"epoch\":0}" }), updateMany: vi.fn().mockResolvedValue({ count: 1 }), update: vi.fn() },
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ metaJson: "{\"epoch\":0}" }), updateMany: vi.fn().mockResolvedValue({ count: 1 }), update: vi.fn(),
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     worldBudgetLedger: { findMany: vi.fn().mockResolvedValue([]) },
     fileBlob: { findMany: vi.fn().mockResolvedValue([]) },
     asset: { findUnique: vi.fn().mockResolvedValue({ id: "identity", status: "READY", width: 1024, height: 1024 }), findUniqueOrThrow: vi.fn(), findMany: vi.fn().mockResolvedValue([]), aggregate: vi.fn().mockResolvedValue({ _sum: { costCents: 0 } }) },

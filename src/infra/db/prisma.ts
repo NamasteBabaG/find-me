@@ -22,3 +22,22 @@ export const prisma: PrismaClient =
 globalForPrisma.__findmePrisma = prisma;
 
 export type Db = PrismaClient;
+
+/**
+ * The photo screening's own client (Keren, 15.12, round 4): the screening holds a transaction open while the
+ * provider answers, and production gives each instance one pooled connection. On PostgreSQL the screening gets a
+ * second client with one connection of its own, made on first use, so normal traffic never waits behind a provider
+ * call. A screening waits only for another screening on the same instance. SQLite (tests, development) has one
+ * writer anyway: the main client serves.
+ */
+const globalForScreening = globalThis as unknown as { __findmeScreeningPrisma?: PrismaClient };
+
+export function screeningPrisma(): PrismaClient {
+  if (!runtimeUrl || !/^postgres(ql)?:\/\//.test(runtimeUrl)) return prisma;
+  if (!globalForScreening.__findmeScreeningPrisma) {
+    const url = new URL(runtimeUrl);
+    url.searchParams.set("connection_limit", "1");
+    globalForScreening.__findmeScreeningPrisma = new PrismaClient({ datasources: { db: { url: url.toString() } }, log: ["error"] });
+  }
+  return globalForScreening.__findmeScreeningPrisma;
+}

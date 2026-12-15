@@ -20,8 +20,6 @@ export interface PhotoFace {
   realPhoto: boolean;
   /** The one face in the drawn region is unmistakably a grown-up. */
   apparentAdult: ApparentAdult;
-  /** Faces anywhere in the photo. A signal only: the region decides. */
-  photoFaceCount: 0 | 1 | 2;
 }
 
 export type PhotoSafetyVerdict =
@@ -35,18 +33,31 @@ export interface PhotoSafetyRequest {
   crop: CropBox | null;
 }
 
+/** An upload decoded and cut for the provider, in this process. What it holds is the provider's own business. */
+export interface PreparedPhoto { readonly kind: "prepared-photo" }
+
+/**
+ * Two steps, so the slow local one runs before anything waits on the database (Keren, 15.12: the screening holds
+ * its game's photo lock while the provider answers, so the time under it is kept short).
+ */
 export interface PhotoSafetyProvider {
-  check(buffer: Buffer, request?: PhotoSafetyRequest): Promise<PhotoSafetyVerdict>;
+  /** Decode the upload and cut the circle. Sends nothing; null when the file cannot be read. */
+  prepare(buffer: Buffer, request: PhotoSafetyRequest): Promise<PreparedPhoto | null>;
+  /**
+   * Moderation, then the face estimate. Starts no request at or after `notAfter` (epoch ms): the end of the UTC day
+   * whose paid slot this call used (Codex, 15.12: a call paused past midnight was paid from the day before).
+   */
+  check(photo: PreparedPhoto, options: { notAfter: number }): Promise<PhotoSafetyVerdict>;
 }
 
-const child: PhotoFace = { faceCount: 1, faceClear: true, realPhoto: true, apparentAdult: "no", photoFaceCount: 1 };
+const child: PhotoFace = { faceCount: 1, faceClear: true, realPhoto: true, apparentAdult: "no" };
 
 /** Verdicts a local or QA preview can force (`PHOTO_SAFETY_MOCK_VERDICT`), to see each refusal without a real photo. */
 export const MOCK_PHOTO_VERDICTS = {
   clear: { kind: "content-clear", face: child },
   adult: { kind: "content-clear", face: { ...child, apparentAdult: "yes" } },
-  multiple: { kind: "content-clear", face: { ...child, faceCount: 2, photoFaceCount: 2 } },
-  "no-face": { kind: "content-clear", face: { ...child, faceCount: 0, faceClear: false, photoFaceCount: 0 } },
+  multiple: { kind: "content-clear", face: { ...child, faceCount: 2 } },
+  "no-face": { kind: "content-clear", face: { ...child, faceCount: 0, faceClear: false } },
   unclear: { kind: "content-clear", face: { ...child, faceClear: false } },
   "not-photo": { kind: "content-clear", face: { ...child, realPhoto: false } },
   blocked: { kind: "blocked", category: "violence/graphic" },
@@ -57,6 +68,9 @@ export type MockPhotoVerdict = keyof typeof MOCK_PHOTO_VERDICTS;
 
 /** Local/QA never send uploaded images to an external provider. */
 export function mockPhotoSafetyWith(verdict: MockPhotoVerdict): PhotoSafetyProvider {
-  return { async check() { return MOCK_PHOTO_VERDICTS[verdict]; } };
+  return {
+    async prepare() { return { kind: "prepared-photo" }; },
+    async check() { return MOCK_PHOTO_VERDICTS[verdict]; },
+  };
 }
 export const mockPhotoSafety: PhotoSafetyProvider = mockPhotoSafetyWith("clear");

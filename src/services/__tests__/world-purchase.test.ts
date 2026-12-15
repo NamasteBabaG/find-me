@@ -5,6 +5,7 @@ import { PrismaClient } from "@prisma/client";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { applyTestSchema } from "@/lib/test-schema";
+import { mockPhotoSafety } from "@/infra/photo-safety/types";
 import { DbStorage } from "@/infra/storage/db";
 import { MockPaymentProvider } from "@/infra/payment/mock";
 import type { Container } from "../container";
@@ -299,12 +300,12 @@ describe("server-owned same-child world continuation", () => {
     expect(f.checkout).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ orderId, idempotencyKey: orderId, amountAgorot: 3990 }));
   });
 
-  it("a claimed photo edit blocks checkout until storage completes, then payment uses the new approved photo", async () => {
+  it("a claimed photo edit blocks checkout until its check and storage complete, then payment uses the new approved photo", async () => {
     const f = await fixture(), { result, checkoutInput } = await prepared(f);
     let release!: () => void, started!: () => void;
     const blocked = new Promise<void>(resolve => { release = resolve; }), arrived = new Promise<void>(resolve => { started = resolve; });
-    const storage = new DbStorage(db), put = storage.put.bind(storage);
-    const delayed = { ...f.c, storage: { id: "db" as const, put: async (...args: Parameters<typeof put>) => { started(); await blocked; return put(...args); }, delete: storage.delete.bind(storage), get: storage.get.bind(storage), exists: storage.exists.bind(storage) } } as Container;
+    // Held before the screening takes any lock: the photo's bytes are written inside the screening's own step.
+    const delayed = { ...f.c, photoSafety: { ...mockPhotoSafety, prepare: async (...args: Parameters<typeof mockPhotoSafety.prepare>) => { started(); await blocked; return mockPhotoSafety.prepare(...args); } } } as Container;
     const photoChange = attachPhoto(delayed, result.gameId, { buffer: photo, mimeType: "image/png", crop: null });
     await arrived;
     try {
@@ -452,8 +453,8 @@ describe("server-owned same-child world continuation", () => {
     const f = await fixture(), { result, checkoutInput } = await prepared(f);
     let release!: () => void, started!: () => void;
     const blocked = new Promise<void>(resolve => { release = resolve; }), arrived = new Promise<void>(resolve => { started = resolve; });
-    const storage = new DbStorage(db), put = storage.put.bind(storage);
-    const delayed = { ...f.c, storage: { id: "db" as const, put: async (...args: Parameters<typeof put>) => { started(); await blocked; return put(...args); }, delete: storage.delete.bind(storage), get: storage.get.bind(storage), exists: storage.exists.bind(storage) } } as Container;
+    // Held before the screening takes any lock: the photo's bytes are written inside the screening's own step.
+    const delayed = { ...f.c, photoSafety: { ...mockPhotoSafety, prepare: async (...args: Parameters<typeof mockPhotoSafety.prepare>) => { started(); await blocked; return mockPhotoSafety.prepare(...args); } } } as Container;
     const stale = attachPhoto(delayed, result.gameId, { buffer: photo, mimeType: "image/png", crop: null });
     await arrived;
     let latestPhoto: string | null = null;

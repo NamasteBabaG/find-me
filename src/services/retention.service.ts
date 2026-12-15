@@ -9,7 +9,7 @@ import { SYSTEM, audit } from "./audit.service";
 import { removeRenderEvidence } from "./generation/render-evidence";
 import { purgeSupportContent } from "./support.service";
 import { cleanupGuestSharing } from "./guest-sharing.service";
-import { purgePhotoTrail } from "./photo-safety.service";
+import { moveEpochAndClear, underPhotoGuard, withinStep } from "./photo-safety.service";
 
 /**
  * How long each kind of thing lives, and what happens when it has lived too long.
@@ -80,50 +80,66 @@ export async function runRetention(c: Container, now = new Date(), days: Retenti
   };
 
   // 1. Abandoned drafts: editable, untouched, never paid. The photo goes and the draft closes.
+  // Each in one step under the game's photo guard, which waits for a screening under way, and on the game as it is
+  // then, not as the list found it (Codex, 15.12: a draft paid for after the list was read lost its photo).
   const drafts = await c.db.game.findMany({
     where: { deletedAt: null, updatedAt: { lt: daysAgo(now, days.abandonedDraft) }, orders: { none: { paymentStatus: "PAID" } } },
-    include: { childProfile: true },
+    select: { id: true, status: true },
   });
-  for (const game of drafts) {
+  for (const listed of drafts) {
     let purged = false;
-    await attempt("abandoned-draft", game.id, async () => {
+    await attempt("abandoned-draft", listed.id, async () => {
+      // A paid or delivered game is not a draft: it is left alone without taking its lock.
+      if (!isEditableDraft(statusOf(listed))) return;
+      await underPhotoGuard(c, listed.id, async (tx, guard) => {
+      const game = await tx.game.findUnique({ where: { id: listed.id }, include: { childProfile: true } });
+      if (!game || game.deletedAt || game.updatedAt >= daysAgo(now, days.abandonedDraft)) return;
       const status = statusOf(game);
-      if (!isEditableDraft(status)) return;
-      // First: an upload under way can no longer write, and what the screening read from the photo goes.
-      await purgePhotoTrail(c, game.id);
+      if (!isEditableDraft(status) || await tx.order.count({ where: { gameId: game.id, paymentStatus: "PAID" } })) return;
+      // The Game row, after the guard: from here nothing else changes this draft until the step ends.
+      if ((await tx.game.updateMany({ where: { id: game.id, status: game.status, updatedAt: game.updatedAt, deletedAt: null }, data: { updatedAt: game.updatedAt } })).count !== 1) return;
+      // An upload under way can no longer write, and what the screening read from the photo goes.
+      await moveEpochAndClear(tx, game.id, guard);
+      const step = withinStep(c, tx);
       if (game.childProfile) {
-        await deleteAsset(c, game.childProfile.originalPhotoAssetId);
-        await deleteAsset(c, game.childProfile.avatarAssetId);
-        await deleteAsset(c, game.childProfile.identityAssetId);
-        await c.db.childProfile.update({ where: { id: game.childProfile.id }, data: { originalPhotoAssetId: null, avatarAssetId: null, identityAssetId: null, photoCropJson: null } });
+        const profile = game.childProfile;
+        await tx.childProfile.update({ where: { id: profile.id }, data: { originalPhotoAssetId: null, avatarAssetId: null, identityAssetId: null, photoCropJson: null } });
+        for (const asset of [profile.originalPhotoAssetId, profile.avatarAssetId, profile.identityAssetId]) await deleteAsset(step, asset);
       }
       // A photo check that died part-way cannot be cancelled directly; it goes back to "uploaded" first, as a retry would.
-      if (status === "PHOTO_VALIDATING") await transitionGame(c, game.id, "PHOTO_UPLOADED", SYSTEM, { reason: "abandoned during photo check" });
-      await transitionGame(c, game.id, "CANCELLED", SYSTEM, { reason: "abandoned draft", after: `${days.abandonedDraft}d` });
-      await audit(c, SYSTEM, "retention:draft-purged", "Game", game.id);
+      if (status === "PHOTO_VALIDATING") await transitionGame(c, game.id, "PHOTO_UPLOADED", SYSTEM, { reason: "abandoned during photo check" }, tx);
+      await transitionGame(c, game.id, "CANCELLED", SYSTEM, { reason: "abandoned draft", after: `${days.abandonedDraft}d` }, tx);
+      await audit(c, SYSTEM, "retention:draft-purged", "Game", game.id, undefined, tx);
       purged = true;
+      });
     });
     if (purged) report.draftsPurged++;
   }
 
   // 2. A new photo was asked for and never came. The one on file was not usable; it goes. The game stays where a person can see it.
+  // One step under the photo guard: the pointer goes with the epoch, so a new photo that comes after it stands
+  // (Codex, 15.12: a reset after the epoch moved took a new replacement's pointer).
   const waiting = await c.db.game.findMany({
     where: { status: "NEEDS_NEW_PHOTO", deletedAt: null, updatedAt: { lt: daysAgo(now, days.unansweredNewPhoto) } },
-    include: { childProfile: true },
+    select: { id: true, childProfile: { select: { originalPhotoAssetId: true } } },
   });
-  for (const game of waiting) {
-    const profile = game.childProfile;
-    if (!profile?.originalPhotoAssetId) continue;
-    const done = await attempt("unanswered-new-photo", game.id, async () => {
-      // First, while the photo pointer still marks this game for the next run: a purge that fails is tried again.
-      await purgePhotoTrail(c, game.id);
-      await deleteAsset(c, profile.originalPhotoAssetId);
-      await c.db.childProfile.update({ where: { id: profile.id }, data: { originalPhotoAssetId: null, photoCropJson: null } });
-      await audit(c, SYSTEM, "retention:photo-purged", "Game", game.id, { reason: "no new photo came", after: `${days.unansweredNewPhoto}d` });
-    });
-    if (done) report.newPhotoPurged++;
+  for (const listed of waiting) {
+    if (!listed.childProfile?.originalPhotoAssetId) continue;
+    let purged = false;
+    const done = await attempt("unanswered-new-photo", listed.id, () => underPhotoGuard(c, listed.id, async (tx, guard) => {
+      const game = await tx.game.findUnique({ where: { id: listed.id }, include: { childProfile: true } });
+      const photo = game?.childProfile?.originalPhotoAssetId;
+      if (!game || !photo || game.status !== "NEEDS_NEW_PHOTO" || game.deletedAt || game.updatedAt >= daysAgo(now, days.unansweredNewPhoto)) return;
+      if ((await tx.game.updateMany({ where: { id: game.id, status: "NEEDS_NEW_PHOTO", updatedAt: game.updatedAt, deletedAt: null }, data: { updatedAt: game.updatedAt } })).count !== 1) return;
+      await moveEpochAndClear(tx, game.id, guard);
+      // A purge that fails undoes the whole step: the pointer still marks this game for the next run.
+      await tx.childProfile.updateMany({ where: { id: game.childProfile!.id, originalPhotoAssetId: photo }, data: { originalPhotoAssetId: null, photoCropJson: null } });
+      await deleteAsset(withinStep(c, tx), photo);
+      await audit(c, SYSTEM, "retention:photo-purged", "Game", game.id, { reason: "no new photo came", after: `${days.unansweredNewPhoto}d` }, tx);
+      purged = true;
+    }));
+    if (done && purged) report.newPhotoPurged++;
   }
-
   // 2b. A child's photo stored by an upload that died before the step that points at it: nothing else would find it.
   await attempt("pending-photo", "sweep", () => sweepPendingPhotos(c, now));
 
@@ -193,6 +209,8 @@ async function alertRetentionFailures(c: Container, now: Date, failed: Retention
 
 /** The cron ticks every five minutes; the policy needs to run about once an hour. */
 export async function runRetentionIfDue(c: Container, now = new Date()): Promise<RetentionReport | null> {
+  // Every tick, not once an hour: a dead upload's photo goes at most a tick after its note expires (Codex, 15.12).
+  await sweepPendingPhotos(c, now).catch(error => console.error("[retention] pending photo sweep failed", { error: errorKind(error) }));
   const recent = await c.db.auditLog.findFirst({ where: { action: "retention:run", createdAt: { gt: new Date(now.getTime() - 60 * 60 * 1000) } }, select: { id: true } });
   if (recent) return null;
   return runRetention(c, now);

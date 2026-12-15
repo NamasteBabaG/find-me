@@ -6,7 +6,7 @@ import { WORLD_COST_RULE, type WorldCostRule } from "./generation/world-cost-rul
 import { adminEmails, env, flag } from "@/lib/env";
 import { businessProfile } from "@/lib/business-profile";
 import { engineEnvironment, engineLaunched } from "@/lib/engine-env";
-import { prisma, type Db } from "@/infra/db/prisma";
+import { prisma, screeningPrisma, type Db } from "@/infra/db/prisma";
 import type { StorageProvider } from "@/infra/storage/types";
 import { LocalDiskStorage } from "@/infra/storage/local";
 import type { PaymentProvider } from "@/infra/payment/types";
@@ -55,6 +55,8 @@ export interface Container {
   faces: FaceDetector;
   email: EmailProvider;
   photoSafety?: PhotoSafetyProvider;
+  /** The photo screening's own connection, made on first use (screeningPrisma). Absent: the screening uses db. */
+  screeningDb?: () => Db;
   analytics: AnalyticsSink;
   jobs: JobRunner;
   appUrl: string;
@@ -164,6 +166,7 @@ function build(): Container {
     judge: e.GENERATION_PROVIDER === "openai" && e.OPENAI_API_KEY ? new OpenAiPatchJudge(e.OPENAI_API_KEY, { model: e.JUDGE_MODEL, policy: e.JUDGE_POLICY }) : new NoPatchJudge(),
     photoSafety: e.APP_ENV === "production" && e.PAYMENT_PROVIDER === "payplus" && e.PAYPLUS_ENVIRONMENT === "live"
       ? new OpenAiPhotoSafety(e.OPENAI_API_KEY ?? "") : mockPhotoSafetyWith(e.PHOTO_SAFETY_MOCK_VERDICT ?? "clear"),
+    screeningDb: screeningPrisma,
     faces: new NoopFaceDetector(),
     email,
     analytics,
