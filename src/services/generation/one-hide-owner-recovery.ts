@@ -99,8 +99,18 @@ export function oneHideCandidateIds(row: { assetId: string | null; rejectedAsset
 
 /** Protected before submission by the eligible failed inventory, and afterward
  * by its exact owner-plan decisions even if the row's status has advanced. */
-export async function isOneHideOwnerCandidateAsset(c: Container, gameId: string, assetId: string) {
-  // Keep diagnostic asset reads within the same connection allowance as player assets.
+export async function isOneHideOwnerCandidateAsset(c: Container, gameId: string, assetId: string): Promise<boolean> {
+  // A submit writes the plan and advances the job together. Read both sides
+  // of the transition from one snapshot, including the failed inventory.
+  // The PostgreSQL asset route already supplies a repeatable-read transaction.
+  if (typeof c.db.$transaction !== "function") return classifyOwnerCandidate(c, gameId, assetId);
+  return c.db.$transaction(tx => {
+    const scoped = c.storage.id === "db" ? transactionContainer(c, tx) : { ...c, db: tx as Container["db"] };
+    return classifyOwnerCandidate(scoped, gameId, assetId);
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+}
+
+async function classifyOwnerCandidate(c: Container, gameId: string, assetId: string) {
   const batch = await readOwnerHideSet(c.db, gameId);
   const legacySaved = await readOneHideRecord(c.db, gameId, "saved");
   const legacyRepair = await readOneHideRecord(c.db, gameId, "repair");

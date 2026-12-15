@@ -242,6 +242,41 @@ describe("admit and run a complete owner recovery plan", () => {
     expect(mocks.judge).not.toHaveBeenCalled();
   });
 
+  it("keeps a candidate private when another admin's GET overlaps the owner submission", async () => {
+    const f = await fixture("synthetic-candidate-submission-race");
+    const appUrl = "https://synthetic.invalid";
+    const request = () => getAsset(new Request(`${appUrl}/api/assets/${f.chosen}`), {
+      params: Promise.resolve({ assetId: f.chosen }),
+    });
+    mocks.routeContainer.mockReturnValue({ ...c, appUrl });
+    mocks.routeUser.mockResolvedValue({ id: other, email: "other@example.invalid" });
+    expect((await request()).status).toBe(404);
+
+    let writer: Promise<void> | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const reader = db.$extends({ query: { auditLog: { async findUnique({ args, query }) {
+      const value = await query(args);
+      if (args.where.id === ownerHideSetKey(f.gameId) && !value && !writer) {
+        writer = stageOneHideOwnerRecovery(c, f.gameId, owner, { mode: "saved", assetId: f.chosen, reason });
+        // A SQLite read transaction can hold the writer at commit. Allow the
+        // GET to finish in that case, while exposing a split read on the old code.
+        await Promise.race([writer, new Promise<void>(resolve => { timeout = setTimeout(resolve, 1_000); })]);
+      }
+      return value;
+    } } } });
+    mocks.routeContainer.mockReturnValue({ ...c, db: reader, appUrl });
+    try {
+      expect.soft((await request()).status).toBe(404);
+      expect(writer).toBeDefined();
+      await writer;
+      expect(await db.generationJob.findUnique({ where: { id: `job_${f.gameId}` } })).toMatchObject({ currentStep: ONE_HIDE_STEP });
+      expect((await request()).status).toBe(404);
+    } finally {
+      clearTimeout(timeout);
+      await writer;
+    }
+  });
+
   it.each(["current", "legacy"])("keeps the replaced R4 candidate private when publishing a %s plan", async version => {
     const f = await fixture(`synthetic-replaced-candidate-${version}`);
     const publicationContainer = await preparePlayerPublication(f.gameId);
