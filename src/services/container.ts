@@ -36,6 +36,7 @@ import type { BackgroundReviewTransport, QualityBatchTransport } from "@/infra/g
 import { AnthropicMessageBatches } from "@/infra/generation/anthropic-message-batches";
 import { OpenAiBackgroundReviews } from "@/infra/generation/openai-background-review";
 import { mockPhotoSafetyWith, type PhotoSafetyProvider } from "@/infra/photo-safety/types";
+import { OpenAiPhotoSafety } from "@/infra/photo-safety/openai";
 
 /**
  * Composition root. Every provider is chosen here, by env, exactly once.
@@ -161,7 +162,8 @@ function build(): Container {
     // Whoever draws also judges: an account that can paint a child can look at
     // one, and a deployment on mocks should not be sending every spot to review.
     judge: e.GENERATION_PROVIDER === "openai" && e.OPENAI_API_KEY ? new OpenAiPatchJudge(e.OPENAI_API_KEY, { model: e.JUDGE_MODEL, policy: e.JUDGE_POLICY }) : new NoPatchJudge(),
-    ...(e.APP_ENV === "production" ? {} : { photoSafety: mockPhotoSafetyWith(e.PHOTO_SAFETY_MOCK_VERDICT ?? "clear") }),
+    photoSafety: e.APP_ENV === "production" && e.PAYMENT_PROVIDER === "payplus" && e.PAYPLUS_ENVIRONMENT === "live"
+      ? new OpenAiPhotoSafety(e.OPENAI_API_KEY ?? "") : mockPhotoSafetyWith(e.PHOTO_SAFETY_MOCK_VERDICT ?? "clear"),
     faces: new NoopFaceDetector(),
     email,
     analytics,

@@ -76,19 +76,6 @@ describe("photo upload safety", () => {
     expect(await db.game.findUnique({ where: { id: f.gameId } })).toMatchObject({ status: "PHOTO_APPROVED" });
   });
 
-  it("validates and stores a private photo without screening when no provider is configured", async () => {
-    const f = await fixture(down);
-    const { photoSafety: _screening, ...container } = f.c;
-    expect(await attachPhoto(container, f.gameId, { ...input(), buffer: Buffer.from("invalid") })).toMatchObject({ code: "UNREADABLE" });
-    expect(f.put).not.toHaveBeenCalled();
-
-    expect(await attachPhoto(container, f.gameId, input())).toEqual({ ok: true });
-    expect(f.put).toHaveBeenCalledOnce();
-    expect(f.check).not.toHaveBeenCalled();
-    expect(f.send).not.toHaveBeenCalled();
-    expect(await db.game.findUnique({ where: { id: f.gameId } })).toMatchObject({ status: "PHOTO_APPROVED" });
-  });
-
   it.each(["sexual/minors", "sexual"] as const)("alerts for %s with category data only", async category => {
     const f = await fixture({ kind: "blocked", category });
     expect(await attachPhoto(f.c, f.gameId, input())).toMatchObject({ code: "PHOTO_NOT_ALLOWED" });
