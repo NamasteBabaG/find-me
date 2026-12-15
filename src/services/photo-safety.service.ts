@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { alertRecipients } from "@/domain/team-notices";
-import { mockPhotoSafety, type PhotoFace } from "@/infra/photo-safety/types";
+import { mockPhotoSafety, type PhotoFace, type PhotoSafetyVerdict } from "@/infra/photo-safety/types";
 import type { CropBox } from "@/infra/generation/types";
 import { getDict } from "@/i18n";
 import { flowError, type FlowError, type FlowErrorCode } from "@/i18n/errors";
@@ -65,9 +66,96 @@ export function faceRefusal(face: PhotoFace, ageYears: number | null): SafetyCod
   return null;
 }
 
+/**
+ * One paid screening per photo, circle and game (Codex, 14.12: two identical uploads at once both paid).
+ * The first request writes a claim row under a fixed id. A request for the same photo that finds the
+ * claim waits for that screening's verdict and reuses it, as does the same photo sent again later.
+ * An outage answered nothing and paid for no face check, so it is not reused. A claim with no verdict
+ * after `screeningStaleMs` belonged to a request that died, and may be taken over.
+ * The rows carry the game id and the verdict only: the id is a hash over the game, the photo digest
+ * and the circle, so neither the picture nor its digest is stored.
+ */
+const screeningAction = "photo_screening";
+const screenedAction = "photo_screened";
+const screeningWaitMs = 10_000;
+const screeningStaleMs = 60_000;
+const screeningPollMs = 100;
+
+export function photoScreeningId(gameId: string, buffer: Buffer, crop: CropBox | null): string {
+  const photo = createHash("sha256").update(buffer).digest("hex");
+  return `aud_photo_screen_${hashToken(JSON.stringify([gameId, photo, crop]))}`;
+}
+const screenedId = (claimId: string) => `${claimId}_done`;
+const verdictKinds = new Set<PhotoSafetyVerdict["kind"]>(["unreadable", "blocked", "content-unavailable", "content-clear"]);
+
+function readVerdict(metaJson: string | null): PhotoSafetyVerdict | null {
+  try {
+    const verdict = JSON.parse(metaJson ?? "null") as PhotoSafetyVerdict | null;
+    return verdict && verdictKinds.has(verdict.kind) ? verdict : null;
+  } catch { return null; }
+}
+
+const isDuplicate = (error: unknown) => (error as { code?: string }).code === "P2002";
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+/** The verdict for this photo, and whether this request paid for it (and so owns its alerts). */
+async function sharedVerdict(c: Container, gameId: string, buffer: Buffer, crop: CropBox | null): Promise<{ verdict: PhotoSafetyVerdict; screened: boolean }> {
+  const claimId = photoScreeningId(gameId, buffer, crop);
+  const doneId = screenedId(claimId);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const done = await c.db.auditLog.findUnique({ where: { id: doneId } });
+    const known = done && readVerdict(done.metaJson);
+    if (known && known.kind !== "content-unavailable") return { verdict: known, screened: false };
+    if (done) {
+      // An outage, or a record that cannot be read: this photo was never judged. Clear exactly
+      // that answer and its claim, never a newer claim another request has just written.
+      await c.db.auditLog.deleteMany({ where: { id: doneId, createdAt: done.createdAt } });
+      await c.db.auditLog.deleteMany({ where: { id: claimId, createdAt: { lte: done.createdAt } } });
+    }
+    try {
+      await c.db.auditLog.create({ data: { id: claimId, actorType: "SYSTEM", action: screeningAction, entityType: "Game", entityId: gameId } });
+    } catch (error) {
+      if (!isDuplicate(error)) throw error;
+      const waited = await awaitVerdict(c, claimId, doneId);
+      if (waited) return { verdict: waited, screened: false };
+      continue;
+    }
+    const verdict = await (c.photoSafety ?? mockPhotoSafety).check(buffer, { crop }).catch(() => ({ kind: "content-unavailable" as const }));
+    try {
+      await c.db.auditLog.create({ data: { id: doneId, actorType: "SYSTEM", action: screenedAction, entityType: "Game", entityId: gameId,
+        metaJson: JSON.stringify(verdict) } });
+    } catch (error) {
+      if (!isDuplicate(error)) console.error("[photo-safety] screening record unavailable");
+    }
+    return { verdict, screened: true };
+  }
+  // Every claim was taken and no verdict came: answer as an outage rather than pay again.
+  return { verdict: { kind: "content-unavailable" }, screened: false };
+}
+
+/** Wait for another request's screening. Null when its claim died or was cleared: the caller may claim again. */
+async function awaitVerdict(c: Container, claimId: string, doneId: string): Promise<PhotoSafetyVerdict | null> {
+  const until = Date.now() + screeningWaitMs;
+  for (;;) {
+    const done = await c.db.auditLog.findUnique({ where: { id: doneId } });
+    if (done) return readVerdict(done.metaJson) ?? { kind: "content-unavailable" };
+    const claim = await c.db.auditLog.findUnique({ where: { id: claimId } });
+    if (!claim) return null;
+    if (Date.now() - claim.createdAt.getTime() > screeningStaleMs) {
+      await c.db.auditLog.deleteMany({ where: { id: claimId, createdAt: claim.createdAt } });
+      return null;
+    }
+    if (Date.now() >= until) return { kind: "content-unavailable" };
+    await pause(screeningPollMs);
+  }
+}
+
 export async function checkUploadSafety(c: Container, gameId: string, buffer: Buffer, subject: UploadSubject): Promise<FlowError | null> {
-  const verdict = await (c.photoSafety ?? mockPhotoSafety).check(buffer, { crop: subject.crop }).catch(() => ({ kind: "content-unavailable" as const }));
+  const { verdict, screened } = await sharedVerdict(c, gameId, buffer, subject.crop);
   if (verdict.kind === "unreadable") return reject("UNREADABLE");
+  // The request that paid for the verdict audits and alerts; a reused verdict only answers.
+  if (verdict.kind === "blocked" && !screened) return reject("PHOTO_NOT_ALLOWED");
+  if (verdict.kind === "content-unavailable" && !screened) return reject("PHOTO_CHECK_UNAVAILABLE");
   if (verdict.kind === "blocked") {
     try {
       await audit(c, SYSTEM, "photo_blocked", "Game", gameId, { category: verdict.category });

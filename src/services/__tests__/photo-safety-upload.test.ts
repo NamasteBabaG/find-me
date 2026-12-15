@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,12 +10,12 @@ import type { MockPhotoVerdict, PhotoFace, PhotoSafetyVerdict } from "@/infra/ph
 import { MOCK_PHOTO_VERDICTS, mockPhotoSafetyWith } from "@/infra/photo-safety/types";
 import { applyTestSchema } from "@/lib/test-schema";
 import { attachPhoto, createDraft, replacePhotoForPaidGame, selectPackage, setChildName } from "../create-flow.service";
-import { faceRefusal } from "../photo-safety.service";
+import { faceRefusal, photoScreeningId } from "../photo-safety.service";
 import type { Container } from "../container";
 
 vi.mock("@/lib/env", () => ({ env: () => ({ APP_ENV: "qa" }) }));
 
-let db: PrismaClient, scratch: string, image: Buffer;
+let db: PrismaClient, scratch: string, image: Buffer, other: Buffer;
 const input = () => ({ buffer: image, mimeType: "image/png", crop: null });
 const clear: PhotoSafetyVerdict = { kind: "content-clear", face: { faceCount: 1, realPhoto: true, faceClear: true, apparentAdult: "no", photoFaceCount: 1 } };
 const down: PhotoSafetyVerdict = { kind: "content-unavailable" };
@@ -26,6 +27,7 @@ beforeAll(async () => {
   db = new PrismaClient({ datasources: { db: { url: `file:${path.join(scratch, "test.db").replace(/\\/g, "/")}` } } });
   await applyTestSchema(db);
   image = await sharp({ create: { width: 400, height: 420, channels: 3, background: "#446688" } }).png().toBuffer();
+  other = await sharp({ create: { width: 400, height: 420, channels: 3, background: "#886644" } }).png().toBuffer();
 });
 beforeEach(async () => { await db.auditLog.deleteMany(); });
 afterAll(async () => {
@@ -113,7 +115,7 @@ describe("photo upload safety", () => {
     const first = attachPhoto(f.c, f.gameId, input());
     await checking;
     try {
-      expect(await attachPhoto(f.c, f.gameId, input())).toEqual({ ok: true });
+      expect(await attachPhoto(f.c, f.gameId, { ...input(), buffer: other })).toEqual({ ok: true });
       expect(f.put).toHaveBeenCalledOnce();
     } finally { release(); }
     expect(await first).toMatchObject({ code: "DRAFT_LOCKED" });
@@ -127,7 +129,7 @@ describe("photo upload safety", () => {
     expect(await attachPhoto(f.c, f.gameId, input())).toEqual({ ok: true });
     await db.game.update({ where: { id: f.gameId }, data: { styleVersion: "collage-v1", status: "NEEDS_NEW_PHOTO" } });
     f.check.mockResolvedValueOnce({ kind: "blocked", category: "violence/graphic" });
-    expect(await replacePhotoForPaidGame(f.c, f.gameId, input())).toMatchObject({ code: "PHOTO_NOT_ALLOWED" });
+    expect(await replacePhotoForPaidGame(f.c, f.gameId, { ...input(), buffer: other })).toMatchObject({ code: "PHOTO_NOT_ALLOWED" });
     expect(f.put).toHaveBeenCalledOnce();
     expect(await db.game.findUnique({ where: { id: f.gameId }, include: { childProfile: true } }))
       .toMatchObject({ status: "NEEDS_NEW_PHOTO", childProfile: { originalPhotoAssetId: expect.any(String) } });
@@ -198,6 +200,80 @@ describe("the region the game will draw", () => {
     expect(await replacePhotoForPaidGame(f.c, f.gameId, { ...input(), crop: circle })).toMatchObject({ code: "ADULT_FACE" });
     expect(f.check).toHaveBeenLastCalledWith(image, { crop: circle });
     expect(f.put).toHaveBeenCalledOnce();
+  });
+});
+
+describe("one paid screening per photo", () => {
+  // Codex, 14.12: two identical uploads at once both paid for the screening, though only one could be stored.
+  it("screens two identical uploads at once only once, and the newer one wins", async () => {
+    const f = await fixture(clear);
+    let started!: () => void, release!: () => void;
+    const checking = new Promise<void>(resolve => { started = resolve; });
+    const canFinish = new Promise<void>(resolve => { release = resolve; });
+    f.check.mockImplementationOnce(async () => { started(); await canFinish; return clear; });
+    const first = attachPhoto(f.c, f.gameId, input());
+    await checking;
+    const second = attachPhoto(f.c, f.gameId, input());
+    await new Promise(resolve => setTimeout(resolve, 200));
+    release();
+    expect(await second).toEqual({ ok: true });
+    expect(await first).toMatchObject({ code: "DRAFT_LOCKED" });
+    expect(f.check).toHaveBeenCalledOnce();
+    // The older request may still write its copy before the draft fence turns it away; swapDraftPhoto removes it.
+    expect(await db.game.findUnique({ where: { id: f.gameId }, include: { childProfile: true } }))
+      .toMatchObject({ status: "PHOTO_APPROVED", lastError: null, childProfile: { originalPhotoAssetId: expect.any(String) } });
+  });
+
+  it("refuses the same photo sent again without paying again", async () => {
+    const f = await fixture(face({ apparentAdult: "yes" }));
+    expect(await attachPhoto(f.c, f.gameId, input())).toMatchObject({ code: "ADULT_FACE" });
+    expect(await attachPhoto(f.c, f.gameId, input())).toMatchObject({ code: "ADULT_FACE" });
+    expect(f.check).toHaveBeenCalledOnce();
+    expect(f.put).not.toHaveBeenCalled();
+  });
+
+  it("alerts once for a blocked photo sent twice", async () => {
+    const f = await fixture({ kind: "blocked", category: "sexual" });
+    expect(await attachPhoto(f.c, f.gameId, input())).toMatchObject({ code: "PHOTO_NOT_ALLOWED" });
+    expect(await attachPhoto(f.c, f.gameId, input())).toMatchObject({ code: "PHOTO_NOT_ALLOWED" });
+    expect(f.check).toHaveBeenCalledOnce();
+    expect(f.send).toHaveBeenCalledOnce();
+    expect(await db.auditLog.count({ where: { action: "photo_blocked", entityId: f.gameId } })).toBe(1);
+  });
+
+  it("screens again after a content-check outage, which answered nothing", async () => {
+    const f = await fixture(clear);
+    f.check.mockResolvedValueOnce(down);
+    expect(await attachPhoto(f.c, f.gameId, input())).toMatchObject({ code: "PHOTO_CHECK_UNAVAILABLE" });
+    expect(await attachPhoto(f.c, f.gameId, input())).toEqual({ ok: true });
+    expect(f.check).toHaveBeenCalledTimes(2);
+  });
+
+  it("screens a photo whose earlier screening never finished", async () => {
+    const f = await fixture(clear);
+    await db.auditLog.create({ data: { id: photoScreeningId(f.gameId, image, null), actorType: "SYSTEM", action: "photo_screening",
+      entityType: "Game", entityId: f.gameId, createdAt: new Date(Date.now() - 5 * 60_000) } });
+    expect(await attachPhoto(f.c, f.gameId, input())).toEqual({ ok: true });
+    expect(f.check).toHaveBeenCalledOnce();
+  });
+
+  it("screens the same photo again for another circle or another game", async () => {
+    const f = await fixture(clear);
+    const g = await fixture(clear);
+    expect(await attachPhoto(f.c, f.gameId, input())).toEqual({ ok: true });
+    expect(await attachPhoto(f.c, f.gameId, { ...input(), crop: { x: 0, y: 0, w: 0.5, h: 0.5 } })).toEqual({ ok: true });
+    expect(await attachPhoto(g.c, g.gameId, input())).toEqual({ ok: true });
+    expect(f.check).toHaveBeenCalledTimes(2);
+    expect(g.check).toHaveBeenCalledOnce();
+  });
+
+  it("keeps no picture and no photo hash in the screening record", async () => {
+    const f = await fixture(clear);
+    expect(await attachPhoto(f.c, f.gameId, input())).toEqual({ ok: true });
+    const rows = await db.auditLog.findMany({ where: { entityId: f.gameId, action: { startsWith: "photo_screen" } } });
+    expect(rows).toHaveLength(2);
+    const digest = createHash("sha256").update(image).digest("hex");
+    for (const row of rows) expect(`${row.id} ${row.metaJson ?? ""}`).not.toMatch(new RegExp(`${digest}|data:image|base64`));
   });
 });
 
