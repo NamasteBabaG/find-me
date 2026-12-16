@@ -1,4 +1,4 @@
-import type { Currency } from "./package";
+import { isCurrency, type Currency } from "./package";
 
 /**
  * The owner's business numbers, as the private Guy Systems dashboard reads them from GET /api/internal/stats.
@@ -17,12 +17,63 @@ export interface BusinessStats {
   games: { created: number; ready: number; generatingNow: number; inQa: number; needsPhoto: number; failed: number };
   jobs: { queued: number; running: number; failedLast24h: number };
   plays: { sessionsLast7Days: number; sessionsToday: number };
+  /** The same numbers per window: today from Israel midnight, the others rolling back from `generatedAt`. */
+  periods: Record<StatsPeriod, PeriodStats>;
+  /** The last DAILY_DAYS Israel calendar days, oldest first and today last, days without sales included as zeros. */
+  daily: DailyStats[];
 }
 
 export interface CurrencyTotals {
   paidOrders: number;
   revenueAgorot: number;
   refundedAgorot: number;
+}
+
+/** An amount per currency, in minor units (agorot or cents). */
+export type Money = Record<Currency, number>;
+
+export const STATS_PERIODS = ["today", "last7Days", "last30Days"] as const;
+export type StatsPeriod = (typeof STATS_PERIODS)[number];
+
+export interface PeriodStats {
+  /** PAID orders whose payment time falls in the window (as `orders.paidToday`). */
+  paidOrders: number;
+  /** Those orders' amounts (as `currencyTotals.*.revenueAgorot`). */
+  revenue: Money;
+  /** REFUNDED orders' amounts, by refund time; an order with no recorded refund time falls back to its payment time. */
+  refunded: Money;
+  /** Games as `games.created`, by creation time. */
+  gamesCreated: number;
+  /** Play sessions as `plays.*`, by start time. */
+  playSessions: number;
+}
+
+export interface DailyStats {
+  /** An Israel calendar date, YYYY-MM-DD. */
+  date: string;
+  paidOrders: number;
+  revenue: Money;
+}
+
+export const DAILY_DAYS = 30;
+
+/** A paid order as the daily series reads it: when it was paid and how much, nothing else. */
+export interface PaidOrderPoint {
+  paidAt: Date | null;
+  amountAgorot: number;
+  currency: string;
+}
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+export const noMoney = (): Money => ({ ILS: 0, USD: 0 });
+
+/** Sums amounts per currency, dropping any currency the shop does not sell in. */
+export function moneyByCurrency(rows: Array<{ currency: string; amount: number | null }>): Money {
+  const money = noMoney();
+  for (const row of rows) if (isCurrency(row.currency)) money[row.currency] += row.amount ?? 0;
+  return money;
 }
 
 export const STATS_TIME_ZONE = "Asia/Jerusalem";
@@ -51,4 +102,68 @@ export function israelDayStart(now: Date): Date {
   const guess = midnightWall - (wall - t);
   const offset = jerusalemWallClockAsUtc(guess) - guess;
   return new Date(midnightWall - offset);
+}
+
+/** The Israel calendar date (YYYY-MM-DD) at `at`, summer or winter. */
+export function israelDate(at: Date): string {
+  return new Date(jerusalemWallClockAsUtc(at.getTime())).toISOString().slice(0, 10);
+}
+
+/** A YYYY-MM-DD date moved by whole calendar days (no clock involved, so no daylight saving). */
+function shiftDate(date: string, days: number): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year!, month! - 1, day! + days)).toISOString().slice(0, 10);
+}
+
+export interface StatsWindows {
+  /** Israel midnight today, as `dayStartedAt`. */
+  dayStart: Date;
+  /** Where each period begins: today at Israel midnight, the others 7 and 30 days of 24 hours before `now`. */
+  starts: Record<StatsPeriod, Date>;
+  /** The Israel dates of the daily series, oldest first, today last. */
+  days: string[];
+  /** The earliest instant any period or day reaches back to: the paid orders the series has to read. */
+  since: Date;
+}
+
+export function statsWindows(now: Date): StatsWindows {
+  const dayStart = israelDayStart(now);
+  const today = israelDate(now);
+  const days = Array.from({ length: DAILY_DAYS }, (_, i) => shiftDate(today, i - (DAILY_DAYS - 1)));
+  // Noon of the oldest day, whatever clock changes lie between, then back to its own midnight.
+  const oldestDayStart = israelDayStart(new Date(dayStart.getTime() - (DAILY_DAYS - 1) * DAY_MS + 12 * HOUR_MS));
+  const starts: Record<StatsPeriod, Date> = {
+    today: dayStart,
+    last7Days: new Date(now.getTime() - 7 * DAY_MS),
+    last30Days: new Date(now.getTime() - 30 * DAY_MS),
+  };
+  const since = new Date(Math.min(oldestDayStart.getTime(), starts.last30Days.getTime()));
+  return { dayStart, starts, days, since };
+}
+
+/**
+ * Paid orders per period and per Israel day, from the payment time and amount of each PAID order since
+ * `windows.since`. An order without a payment time is left out; one in a currency the shop does not sell in is
+ * counted but adds no revenue (as `orders.paidToday` and `currencyTotals`).
+ */
+export function paidOrderSeries(points: PaidOrderPoint[], windows: StatsWindows): {
+  periods: Record<StatsPeriod, { paidOrders: number; revenue: Money }>;
+  daily: DailyStats[];
+} {
+  const periods = Object.fromEntries(STATS_PERIODS.map(period => [period, { paidOrders: 0, revenue: noMoney() }])) as
+    Record<StatsPeriod, { paidOrders: number; revenue: Money }>;
+  const daily = windows.days.map(date => ({ date, paidOrders: 0, revenue: noMoney() }));
+  const dayIndex = new Map(windows.days.map((date, i) => [date, i]));
+  for (const point of points) {
+    if (!point.paidAt) continue;
+    const currency = isCurrency(point.currency) ? point.currency : null;
+    const tally = (into: { paidOrders: number; revenue: Money }) => {
+      into.paidOrders += 1;
+      if (currency) into.revenue[currency] += point.amountAgorot;
+    };
+    for (const period of STATS_PERIODS) if (point.paidAt.getTime() >= windows.starts[period].getTime()) tally(periods[period]);
+    const day = dayIndex.get(israelDate(point.paidAt));
+    if (day !== undefined) tally(daily[day]!);
+  }
+  return { periods, daily };
 }
