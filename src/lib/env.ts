@@ -121,6 +121,9 @@ const EnvSchema = z.object({
   ANTHROPIC_API_KEY: z.string().optional(),
   /** Vercel sets this and sends it as a bearer token on scheduled invocations. */
   CRON_SECRET: z.string().optional(),
+  /** Bearer token of the owner's Guy Systems dashboard for GET /api/internal/stats (aggregate counts only). Unset or
+   * shorter than 32 characters: the endpoint answers 404, as if it did not exist. */
+  GUY_SYSTEMS_STATS_TOKEN: z.string().optional(),
   /** Image model for the character sheet and the slot patches. */
   GENERATION_MODEL: z.string().prefault("gpt-image-2"),
   GENERATION_QUALITY: z.enum(["low", "medium", "high"]).prefault("medium"),

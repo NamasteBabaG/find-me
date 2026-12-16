@@ -42,6 +42,7 @@ export const normaliseEnvValue = (value: string) => value.replace(/^﻿/, "").tr
 export const OPAQUE_ENV_KEYS: ReadonlySet<string> = new Set([
   "SESSION_SECRET",
   "CRON_SECRET",
+  "GUY_SYSTEMS_STATS_TOKEN",
   "PAYPLUS_API_KEY",
   "PAYPLUS_SECRET_KEY",
   "OPENAI_API_KEY",
