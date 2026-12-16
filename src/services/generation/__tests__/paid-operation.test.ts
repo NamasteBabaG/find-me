@@ -517,6 +517,22 @@ describe("one purchase that survives being interrupted", () => {
     } finally { spy.mockRestore(); }
   });
 
+  it("computes the provider timeout after asynchronous dispatch permission", async () => {
+    const w = world(), p = w.process();
+    const clock = { now: 4_000_000 };
+    const time = vi.spyOn(Date, "now").mockImplementation(() => clock.now);
+    try {
+      let given: number | null = null;
+      const result = await purchaseOnce(p.deps, { ...request(),
+        dispatchWindow: { deadlineAt: clock.now + 265_000, needMs: 265_000, retainMs: 25_000 },
+        authorizeDispatch: async () => { clock.now += 40_000; return null; },
+        buy: async ({ timeoutMs }) => { given = timeoutMs; return { bytes: Buffer.from("synthetic"), evidence: evidence("req-1") }; },
+      });
+      expect(result.kind).toBe("bought");
+      expect(given).toBe(200_000);
+    } finally { time.mockRestore(); }
+  });
+
   it("treats a render and a judgement as the same kind of purchase", async () => {
     // The scripts budgeted the first and forgot the second, and a ledger that
     // reads 29.60c for a round that cost 38.85c is not a ceiling.

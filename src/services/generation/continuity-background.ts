@@ -23,6 +23,7 @@ import { KINGDOM_GENERATION_V2, kingdomGenerationReleaseOf, kingdomV6RecoveryOf 
 import { KINGDOM_RATE_LIMIT_STATUS, kingdomRateLimitDecision } from '../../domain/generation/kingdom-rate-limit';
 import { kingdomDefaultTail } from './kingdom-default-tail';
 import { allowNewParallelPurchase, withParallelAdmissionLock } from "./parallel-hide-purchase-budget";
+import { isolatedParallelPilotDatabase, qaParallelPilotEnrolled } from "./parallel-hide-release";
 
 /**
  * A new Sol continuity question of an enrolled world, asked once as an OpenAI
@@ -316,9 +317,10 @@ async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Reco
   const reserved = await budget.readRequest(ctx.worldId, ctx.requestKey);
   if (reserved?.state !== "pending") return held(`${ctx.requestKey} is ${reserved?.state ?? "missing"}, not this round's reservation`);
   if (!roomFor(ctx, CREATE_NEED_MS)) return waiting("too little of this request is left to create the response");
+  const pilot = ctx.completePilotCover || (isolatedParallelPilotDatabase() && await qaParallelPilotEnrolled(ctx.c.db, ctx.gameId));
   // The claim before the create: of two workers only one sends it, and only once ever.
-  if (!await writeEvent(ctx, round => round.claimAt === null ? { kind: "claim", at: Date.now() } : null, ctx.completePilotCover))
-    return waiting(ctx.completePilotCover ? "this create was not claimed" : "another worker claimed this create");
+  if (!await writeEvent(ctx, round => round.claimAt === null ? { kind: "claim", at: Date.now() } : null, pilot))
+    return waiting(pilot ? "this create was not claimed" : "another worker claimed this create");
   let responseId: string;
   try { ({ responseId } = await transport.create(body)); }
   catch (error) {

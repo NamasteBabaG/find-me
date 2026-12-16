@@ -21,6 +21,8 @@ import { LOCAL_PATCH_LEASE_MS, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_QUALITY_FA
 import { generationWorkMode, REVIEW_EXISTING_WORK_MODE, type GenerationWorkMode } from '../../domain/generation/work-mode';
 import { LOCAL_PATCH_EVIDENCE_RETRY_BACKOFF_MS } from "./local-patch-review-recovery";
 import { LOCAL_PATCH_SPEND_PAUSED, LOCAL_PATCH_SPEND_PAUSE_RECHECK_MS, pauseLocalPatchForSpendGuard } from "./local-patch-spend-pause";
+import { isolatedParallelPilotDatabase, parallelEmpiricalBoundAccepted, qaParallelPilotEnrolled } from "./parallel-hide-release";
+import { parallelPilotStopped } from "./parallel-hide-purchase-budget";
 import { claimParkedWake, nextParkedWake, scheduledParkedGames } from "./local-patch-parked-wake";
 import { selfRepairEnabled } from "../../domain/scene/local-patch-self-repair";
 import { transitionGame } from "../game-status";
@@ -186,6 +188,9 @@ export async function scheduledGenerationGames(c: Container): Promise<string[]> 
 /** Recheck the paid world and its retry window after dispatch. The engine still owns the provider lease. */
 export async function runScheduledGeneration(c: Container, gameId: string, budgetMs: number, hardMs: number,
   recovery = false): Promise<TickResult> {
+  const pilot = isolatedParallelPilotDatabase();
+  if (pilot && (env().LOCAL_PATCH_PARALLEL_PILOT_GAME_ID !== gameId || !await qaParallelPilotEnrolled(c.db, gameId)))
+    return { gameId, status: null, pending: false };
   const servedAt = new Date();
   const startedAt = servedAt.getTime();
   const before = await c.db.game.findFirst({ where: { id: gameId, ...paidGameWhere }, select: {
@@ -199,6 +204,7 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
   const status = statusOf(before);
   const job = before.jobs[0];
   const parked = job?.currentStep === LOCAL_PATCH_NEEDS_RELEASE || isOneHideWaitStep(job?.currentStep);
+  const pilotSettlement = pilot && status === "TARGETS_GENERATING" && (!parallelEmpiricalBoundAccepted() || await parallelPilotStopped(c, gameId));
   if (job) {
     if (recovery && (job.currentStep === ONE_HIDE_STEP
       || job.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && job.lastError === ONE_HIDE_FINAL_HOLD
@@ -206,7 +212,7 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
       return { gameId, status, pending: false };
     const leaseMs = before.styleVersion === LOCAL_PATCH_STYLE && before.status === "TARGETS_GENERATING"
       ? LOCAL_PATCH_LEASE_MS : PIPELINE_LEASE_MS;
-    if (job.currentStep === LOCAL_PATCH_CEILING_CLOSED || !recovery && parked) return { gameId, status, pending: false };
+    if (job.currentStep === LOCAL_PATCH_CEILING_CLOSED || !recovery && parked && !pilotSettlement) return { gameId, status, pending: false };
     if ((job.nextEligibleAt?.getTime() ?? 0) > startedAt || job.status === "RUNNING" && job.updatedAt.getTime() >= startedAt - leaseMs)
       return { gameId, status, pending: true };
     // Scheduling records the turn without refreshing the engine's lease.
@@ -231,7 +237,7 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
     if (!created) return { gameId, status, pending: true };
   }
   return runWithWorldProviderScope(gameId, async () => {
-    if (recovery && parked && !await resumeScheduledHold(c, gameId)) return { gameId, status, pending: false };
+    if (recovery && parked && !pilotSettlement && !await resumeScheduledHold(c, gameId)) return { gameId, status, pending: false };
     const elapsed = Date.now() - startedAt;
     try {
       return await tickGeneration(c, gameId, Math.max(0, budgetMs - elapsed), Math.max(0, hardMs - elapsed),
@@ -324,6 +330,13 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
     readonly scheduled?: "generation" | "recovery" } = {}): Promise<TickResult> {
   const now = Date.now();
   const workMode = generationWorkMode(control.workMode);
+  const pilot = isolatedParallelPilotDatabase();
+  if (pilot) {
+    const enrolledId = env().LOCAL_PATCH_PARALLEL_PILOT_GAME_ID;
+    if (!enrolledId || gameId && gameId !== enrolledId || control.exclude?.includes(enrolledId)
+      || !await qaParallelPilotEnrolled(c.db, enrolledId)) return { gameId, status: null, pending: false };
+    gameId = enrolledId;
+  }
   if (control.publicationOwnerId !== undefined && workMode !== REVIEW_EXISTING_WORK_MODE)
     throw Error('GENERATION_WORK_MODE: publication requires review-existing mode');
   if (workMode === REVIEW_EXISTING_WORK_MODE) {
@@ -427,7 +440,7 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
     const painter = await localPatchPainterForGame(c, id, before.scenes[0]?.sceneVersion);
     if (!painter) return { gameId: id, status: statusOf(before), pending: false };
     // An owner this deployment may not spend for parks the world, unclaimed (local-patch-spend-pause/v1).
-    if (before.status === "TARGETS_GENERATING") {
+    if (before.status === "TARGETS_GENERATING" && (!pilot || parallelEmpiricalBoundAccepted() && !await parallelPilotStopped(c, id))) {
       const paused = await pauseLocalPatchForSpendGuard(c, id, LOCAL_PATCH_LEASE_MS,
         [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED, ONE_HIDE_STEP]);
       if (paused) return { gameId: id, status: statusOf(before), pending: false, attention: paused };

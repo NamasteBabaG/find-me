@@ -74,6 +74,17 @@ export function costCentsFrom(model: string, usage: Usage | undefined): number {
   return Math.round(usd * 100 * 1000) / 1000;
 }
 
+/** The pilot reconciles a metered identity without rounding or guessing missing token types. */
+export function meteredGptImage2MicroUsd(usage: Readonly<Record<string, number>> | null): number | null {
+  if (!usage) return null;
+  const { inputTokens: input, textInputTokens: text, imageInputTokens: image, outputTokens: output } = usage;
+  const whole = (value: number | undefined): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  if (!whole(input) || !whole(text) || !whole(image) || !whole(output) || input !== text + image) return null;
+  const rate = RATES["gpt-image-2"]!;
+  const amount = text * rate.textIn + image * rate.imageIn + output * rate.imageOut;
+  return Number.isSafeInteger(amount) ? amount : null;
+}
+
 function flatUsage(usage: Usage | undefined): Record<string, number> | undefined {
   if (!usage) return undefined;
   const out: Record<string, number> = {};

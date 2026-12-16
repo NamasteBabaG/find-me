@@ -11,9 +11,9 @@ import type { Container } from "../container";
 import { GenerationPaused } from "./board-conditioned-wizard";
 import { boardWizardBudget } from "./board-wizard-budget";
 import { dailyGenerationSpend } from "./daily-generation-spend";
-import type { PurchaseLedger, RetainedPurchase } from "./paid-operation";
+import { retainedPayloadDigest, type PurchaseLedger, type RetainedPurchase } from "./paid-operation";
 import { WorldBudgetError, sameChargeEvidence, type WorldBudgetSnapshot, type WorldReservationInput } from "./world-budget";
-import { hasParallelHides, parallelPilotMatches } from "./parallel-hide-release";
+import { hasParallelHides, isolatedParallelPilotDatabase, parallelEmpiricalBoundAccepted, parallelPilotMatches, qaParallelPilotEnrolled } from "./parallel-hide-release";
 import type { LocalPatchSubmission } from "../../infra/generation/openai-local-patch";
 import { repeatedParallelHideFailure, type ParallelHideFailure } from "../../domain/generation/parallel-hide-wave";
 import { ParallelHideSourceChanged } from "./parallel-hide-inputs";
@@ -22,6 +22,7 @@ import { sameLocalPatchSubmission } from "../../infra/generation/bounded-local-p
 import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
 import { PENDING_IMAGE_LEASE_MS } from "../../domain/generation/pending-image-lease";
 import { fixedSourceFailureReceiptSchema, fixedSourceRateLimitBackoffMs } from "../../infra/generation/fixed-source-diagnostics";
+import { LocalPatchDeleted } from "./local-patch-lifecycle";
 
 const action = "local-patch:parallel-paint-reservation/v1";
 const assessmentAction = "local-patch:parallel-assessment-reservation/v1";
@@ -29,12 +30,17 @@ const lockId = "parallel-paint-admission-lock-v1";
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const markerId = (variantId: string, attempt: number) => `parallel-paint-${digest([variantId, attempt])}`;
 const wireAction = "local-patch:parallel-paint-dispatch/v1";
+const chargeAction = "local-patch:parallel-charge-reservation/v1";
 const controlAction = "local-patch:parallel-paint-control/v1";
 const controlId = (gameId: string) => `parallel-control-${digest(gameId)}`;
 const dispatchId = (gameId: string, requestKey: string) => `parallel-send-${digest([gameId, requestKey])}`;
+const chargeId = (gameId: string, requestKey: string) => `parallel-charge-${digest([gameId, requestKey])}`;
+export const PILOT_IDENTITY_RESERVE_MICRO_USD = 500_000;
 
 const controlSchema = z.object({
   stopped: z.boolean(), notBefore: z.number().int().nonnegative(),
+  holdReason: z.enum(["operator", "world-ceiling", "daily-ceiling", "accounting"]).optional(),
+  overrun: z.object({ requestKey: z.string(), amountMicroUsd: z.number().int(), reserveMicroUsd: z.number().int() }).optional(),
   failures: z.array(z.object({ requestKey: z.string().min(1), identitySha256: z.string().regex(/^[0-9a-f]{64}$/),
     failure: z.enum(["subject", "head", "provider"]) })),
 });
@@ -60,16 +66,27 @@ async function savePaintControl(tx: AuditDb, gameId: string, control: PaintContr
   } });
 }
 
-export async function setParallelPilotStopped(c: Pick<Container, "db">, gameId: string, stopped: boolean) {
-  return withParallelAdmissionLock(c.db, async tx => savePaintControl(tx, gameId, { ...await readPaintControl(tx, gameId), stopped }));
+export async function setParallelPilotStopped(c: Pick<Container, "db">, gameId: string, stopped: boolean,
+  reason: PaintControl["holdReason"] = "operator") {
+  return withParallelAdmissionLock(c.db, async tx => {
+    const control = await readPaintControl(tx, gameId);
+    await savePaintControl(tx, gameId, { ...control, stopped, holdReason: stopped ? reason : undefined });
+  });
 }
 
 export async function parallelPilotStopped(c: Pick<Container, "db">, gameId: string) {
-  return (await readPaintControl(c.db, gameId)).stopped;
+  const control = await readPaintControl(c.db, gameId);
+  return control.stopped || !!control.overrun;
+}
+
+export async function parallelPilotControl(c: Pick<Container, "db">, gameId: string) {
+  return readPaintControl(c.db, gameId);
 }
 
 export async function allowNewParallelPurchase(db: AuditDb, gameId: string) {
-  return parallelPilotMatches(gameId) && env().GENERATION_ENABLED !== "off" && !(await readPaintControl(db, gameId)).stopped;
+  if (!parallelPilotMatches(gameId) || env().GENERATION_ENABLED === "off") return false;
+  const control = await readPaintControl(db, gameId);
+  return !control.stopped && !control.overrun;
 }
 
 type PaintIncident = Pick<ParallelHidePurchaseBinding, "gameId" | "requestKey" | "identitySha256">;
@@ -128,8 +145,11 @@ export async function retainParallelPaintSignal(c: Pick<Container, "db">, bindin
 }
 
 export async function claimParallelPaintDispatch(c: Pick<Container, "db">, binding: ParallelHidePurchaseBinding,
-  submission: LocalPatchSubmission, fence: (tx: Prisma.TransactionClient) => Promise<void>, canSend = true) {
-  return withParallelAdmissionLock(c.db, async tx => {
+  submission: LocalPatchSubmission, fence: (tx: Prisma.TransactionClient) => Promise<void>, dispatchBy: number | null = null) {
+  const deadlineReason = "The worker reached its deadline before sending";
+  const expired = () => dispatchBy !== null && Date.now() >= dispatchBy;
+  const id = dispatchId(binding.gameId, binding.requestKey);
+  const stopped = await withParallelAdmissionLock(c.db, async tx => {
     const { gameId, requestKey } = binding;
     const marker = await tx.auditLog.findUnique({ where: { id: markerId(binding.variantId, binding.attempt) } });
     const { operationFingerprint } = submissionSchema.parse(submission);
@@ -137,18 +157,27 @@ export async function claimParallelPaintDispatch(c: Pick<Container, "db">, bindi
       || submission.worldId !== `${gameId}:board-wizard` || submission.requestKey !== requestKey)
       throw new WorldBudgetError("world_held", "Cannot dispatch without the matching pilot reservation");
     const control = await readPaintControl(tx, gameId);
-    let reason = control.stopped || !parallelPilotMatches(gameId) || env().GENERATION_ENABLED === "off" ? "Parallel painting was stopped before sending"
-      : !canSend ? "The worker reached its deadline before sending" : paintBlock(control, binding.identitySha256)?.message ?? null;
+    let reason = control.stopped || control.overrun || !parallelPilotMatches(gameId) || env().GENERATION_ENABLED === "off" ? "Parallel painting was stopped before sending"
+      : expired() ? deadlineReason : paintBlock(control, binding.identitySha256)?.message ?? null;
     if (!reason) try { await fence(tx); }
     catch (error) {
       if (!(error instanceof ParallelHideSourceChanged)) throw error;
       reason = error.message;
     }
-    const id = dispatchId(gameId, requestKey);
+    if (!reason && expired()) reason = deadlineReason;
     await tx.auditLog.create({ data: { id, action: wireAction, actorType: "SYSTEM", entityType: "Game", entityId: gameId,
       metaJson: JSON.stringify({ submission, reason }) } });
-    return reason === null ? null : { reason, evidence: cancellation(id, submission) };
+    return reason;
   });
+  if (stopped) return { reason: stopped, evidence: cancellation(id, submission) };
+  return { cancelBeforeSend: async () => {
+    // Only the worker that created the unique permission can certify that it
+    // has not called buy(), even if commit itself used the last of the window.
+    const changed = await c.db.auditLog.updateMany({ where: { id, metaJson: JSON.stringify({ submission, reason: null }) },
+      data: { metaJson: JSON.stringify({ submission, reason: deadlineReason }) } });
+    if (changed.count !== 1) throw new WorldBudgetError("world_held", "Pilot send permission changed before cancellation");
+    return { reason: deadlineReason, evidence: cancellation(id, submission) };
+  } };
 }
 
 function refuseOverrun(amountMicroUsd: number, reserveMicroUsd: number) {
@@ -253,7 +282,7 @@ async function reserveParallelPurchase(c: Pick<Container, "db">, gameId: string,
     await options.paint?.check(tx, !!existing);
     if (existing) return local.reserve(worldId, input);
     const control = await readPaintControl(tx, gameId);
-    if (control.stopped) throw new WorldBudgetError("world_held", "The pilot is stopped by its operator");
+    if (control.stopped || control.overrun) throw new WorldBudgetError("world_held", "The pilot is stopped");
     const stopped = options.paint && paintBlock(control, options.paint.identitySha256);
     if (stopped) throw stopped;
     const cover = await reviewCoverage(tx, gameId, dailyCeiling > 0, options.assessment);
@@ -266,10 +295,15 @@ async function reserveParallelPurchase(c: Pick<Container, "db">, gameId: string,
     if (dailyCeiling > 0) {
       const daily = await dailyGenerationSpend(tx);
       const projected = daily.ledgerMicroUsd + (daily.legacyAssetCents + daily.legacySpotCents) * 10_000 + cover.daily + newCommitment;
-      if (!Number.isSafeInteger(projected) || projected > dailyCeiling) throw new GenerationPaused("daily-ceiling");
+      if (!Number.isSafeInteger(projected) || projected > dailyCeiling) {
+        if (isolatedParallelPilotDatabase()) throw new WorldBudgetError("cap_exceeded", "The pilot daily ceiling cannot admit this purchase", terms);
+        throw new GenerationPaused("daily-ceiling");
+      }
     }
     const reservation = await local.reserve(worldId, input);
     await options.paint?.record(tx);
+    if (!options.paint) await tx.auditLog.create({ data: { id: chargeId(gameId, input.requestKey), action: chargeAction,
+      actorType: "SYSTEM", entityType: "Game", entityId: gameId, metaJson: chargeTerms(worldId, input) } });
     if (cover.transferable && input.scope === "judge") {
       const { variantId, attempts, imageSha256 } = cover.transferable;
       await tx.auditLog.create({ data: { id: `parallel-assessment-${createHash("sha256").update(JSON.stringify([worldId, input.requestKey])).digest("hex")}`,
@@ -286,18 +320,51 @@ export async function reserveParallelBoardWizardPurchase(c: Pick<Container, "db"
   assessment?: ParallelAssessmentBinding) {
   if (!worldId.endsWith(":board-wizard")) return null;
   const gameId = worldId.slice(0, -":board-wizard".length);
-  if (!parallelPilotMatches(gameId) || !await hasParallelHides(c.db, gameId)) return null;
+  if (!parallelPilotMatches(gameId) || !await hasParallelHides(c.db, gameId)) {
+    if (isolatedParallelPilotDatabase()) throw new GenerationPaused("kill-switch");
+    return null;
+  }
   if (input.scope === "image") throw new WorldBudgetError("invalid_input", "Pilot images require the exact bounded paint adapter");
-  if (input.scope === "identity" && env().LOCAL_PATCH_PARALLEL_PILOT_GAME_ID === gameId)
-    throw new WorldBudgetError("invalid_input", "Pilot identity generation requires an enforceable per-call image bound");
+  if (input.scope === "identity" && env().LOCAL_PATCH_PARALLEL_PILOT_GAME_ID === gameId
+    && (!parallelEmpiricalBoundAccepted() || input.reserveMicroUsd !== PILOT_IDENTITY_RESERVE_MICRO_USD))
+    throw new WorldBudgetError("invalid_input", "Pilot identity generation requires the accepted empirical reservation");
   return reserveParallelPurchase(c, gameId, input, { assessment });
+}
+
+function chargeTerms(worldId: string, input: WorldReservationInput) {
+  return JSON.stringify([worldId, input.requestKey, input.scope, input.operationFingerprint, input.reserveMicroUsd]);
+}
+
+/** Commit the stop under the admission lock before recording the known bill.
+ * There is no provider invocation under this lock. Its stop survives a lost
+ * settlement write, a disabled gate and a worker takeover. */
+export async function stopForParallelOverrun(c: Pick<Container, "db">, worldId: string, requestKey: string,
+  evidence: WorldChargeEvidence, validatedPaint = false): Promise<boolean> {
+  if (!worldId.endsWith(":board-wizard")) return false;
+  const gameId = worldId.slice(0, -":board-wizard".length);
+  if (!validatedPaint && (!isolatedParallelPilotDatabase() || !await qaParallelPilotEnrolled(c.db, gameId))) return false;
+  const booked = await boardWizardBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(c.db))).readRequest(worldId, requestKey);
+  if (!booked || evidence.amountMicroUsd <= booked.reserveMicroUsd) return false;
+  if (!validatedPaint) {
+    const record = await c.db.auditLog.findUnique({ where: { id: chargeId(gameId, requestKey) } });
+    if (record?.action !== chargeAction || record.actorType !== "SYSTEM" || record.entityId !== gameId
+      || record.metaJson !== chargeTerms(worldId, booked)) return false;
+  }
+  return withParallelAdmissionLock(c.db, async tx => {
+    const control = await readPaintControl(tx, gameId);
+    if (control.overrun) return false;
+    await savePaintControl(tx, gameId, { ...control, stopped: true,
+      overrun: { requestKey, amountMicroUsd: evidence.amountMicroUsd, reserveMicroUsd: booked.reserveMicroUsd } });
+    return true;
+  });
 }
 
 /** Each bounded image dispatch gets one durable ticket. The lock is a short
  * database write shared by admitted worlds, including across separate workers.
  * No provider call runs inside the transaction or before its commit. */
 export function parallelHidePurchaseLedger(c: Pick<Container, "db">, budget: PurchaseLedger,
-  binding: ParallelHidePurchaseBinding): PurchaseLedger & { settleDeleted(value: RetainedPurchase): Promise<unknown> } {
+  binding: ParallelHidePurchaseBinding): PurchaseLedger & { settleDeleted(value: RetainedPurchase): Promise<unknown>;
+    settleRetained(value: RetainedPurchase & { evidence: WorldChargeEvidence }): Promise<unknown> } {
   const { gameId, variantId, hideId, targetId, pose, attempt, requestKey, identitySha256, beforeReserve } = binding;
   if (!gameId || !variantId || !hideId || !targetId || !pose || requestKey !== `${hideId}:${pose}:render:${attempt}`
     || !Number.isInteger(attempt) || attempt < 1 || !/^[0-9a-f]{64}$/.test(identitySha256))
@@ -314,6 +381,17 @@ export function parallelHidePurchaseLedger(c: Pick<Container, "db">, budget: Pur
   };
 
   return {
+    async settleRetained(value) {
+      requireAddress(value.worldId, value.requestKey);
+      try { return await this.settle(worldId, requestKey, value.evidence); }
+      catch (error) {
+        if (!(error instanceof WorldBudgetError) || error.code !== "invalid_input") throw error;
+        const game = await c.db.game.findUnique({ where: { id: gameId }, select: { status: true, deletedAt: true } });
+        if (!game || (!game.deletedAt && game.status !== "DELETED")) throw error;
+        await this.settleDeleted(value);
+        throw new LocalPatchDeleted();
+      }
+    },
     async settleDeleted(value) {
       requireAddress(value.worldId, value.requestKey);
       if (value.evidence?.costBasis === "verified-not-dispatched") return this.settle(worldId, requestKey, value.evidence);
@@ -322,11 +400,13 @@ export function parallelHidePurchaseLedger(c: Pick<Container, "db">, budget: Pur
       const payload = JSON.parse(value.bytes.toString()) as RetainedEdit;
       if (!game || (!game.deletedAt && game.status !== "DELETED") || !dispatch || dispatch.reason !== null
         || value.scope !== "image" || value.operationFingerprint !== dispatch.submission.operationFingerprint
+        || value.payloadSha256 !== retainedPayloadDigest(value.bytes)
         || payload.unboundCharge || !sameLocalPatchSubmission(dispatch.submission, payload.submission) || !value.evidence)
         throw new WorldBudgetError("invalid_input", "A deleted game's pilot bill is missing its exact dispatch proof");
       await verifyMarker(c.db, value.operationFingerprint);
       // Deletion won the Game lock. Record the known bill without recreating
       // the photo-bearing envelope.
+      await stopForParallelOverrun(c, worldId, requestKey, value.evidence, true);
       const result = await budget.settle(worldId, requestKey, value.evidence);
       return result;
     },
@@ -381,6 +461,7 @@ export function parallelHidePurchaseLedger(c: Pick<Container, "db">, budget: Pur
       }
       // purchaseOnce has already retained the complete reply. Preserve the
       // actual bill before withholding the paid image from publication.
+      await stopForParallelOverrun(c, world, key, evidence, true);
       const result = await budget.settle(world, key, evidence);
       refuseOverrun(evidence.amountMicroUsd, reservation.reserveMicroUsd);
       return result;
@@ -408,6 +489,7 @@ export async function parallelPaintRequestKeys(db: AuditDb, gameId: string) {
 /** Settle previously booked pilot edits even while new pilot admissions are disabled. */
 export async function reconcileParallelPaintPurchases(c: Pick<Container, "db">, gameId: string,
   takeover?: { readonly claim: number; readonly fence: (tx: Prisma.TransactionClient) => Promise<void> }) {
+  if (!await qaParallelPilotEnrolled(c.db, gameId)) return false;
   const bindings = await parallelPurchaseInventory(c.db, gameId);
   if (!bindings.length) return false;
   const budget = boardWizardBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(c.db)));
@@ -459,7 +541,7 @@ export async function reconcileParallelPaintPurchases(c: Pick<Container, "db">, 
     }
     const payload = JSON.parse(kept.bytes.toString()) as RetainedEdit;
     if (!payload.unboundCharge && sameLocalPatchSubmission(dispatch.submission, payload.submission)) {
-      await guarded.settle(worldId, key, kept.evidence);
+      await guarded.settleRetained({ ...kept, evidence: kept.evidence });
       if (payload.chargeBoundViolation) throw new WorldBudgetError("world_held", "Parallel paint provider exceeded a certified token limit");
     }
   }

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { expect, it, vi } from "vitest";
-import { createBoundedSunburstEditAdapter, type CertifiedEditTransport } from "../bounded-local-patch-edit";
+import { createBoundedSunburstEditAdapter, createEmpiricalSunburstEditAdapter, type CertifiedEditTransport } from "../bounded-local-patch-edit";
 import { LOCAL_PATCH_PHOTO_REFERENCE_MODE } from "../openai-local-patch";
 
 const digest = (png: Buffer) => createHash("sha256").update(png).digest("hex");
@@ -73,4 +73,25 @@ it("reconciles the exact list-price usage and flags a broken token limit", async
   const prepared = await createBoundedSunburstEditAdapter({ send, certify: spec => ({ wireFingerprint: spec.wireFingerprint,
     textInputTokens: 7, imageInputTokens: [10, 20, 30], maskTokens: 13, outputTokens: 100 }) })(input);
   expect(await prepared!.dispatch(null)).toMatchObject({ evidence: { amountMicroUsd: 3104 }, chargeBoundViolation: true });
+});
+
+it.each([[2000, false], [6000, true]])("prices the exact empirical edit and flags %i real output tokens", async (output_tokens, exceeded) => {
+  const input = await request("a"), originalStyle = digest(input.stylePng), rendered = await png(768, 1152);
+  const send = vi.fn<typeof fetch>(async (_url, init) => {
+    const form = init?.body as FormData;
+    expect(form.get("model")).toBe("gpt-image-2.6-sunburst");
+    expect(form.get("quality")).toBe("high");
+    expect(digest(Buffer.from(await (form.getAll("image[]")[0] as File).arrayBuffer()))).toBe(originalStyle);
+    return Response.json({ model: "gpt-image-2.6-sunburst", data: [{ b64_json: rendered.toString("base64") }],
+      usage: { input_tokens: 16, input_tokens_details: { text_tokens: 8, image_tokens: 8 }, output_tokens },
+    }, { headers: { "x-request-id": "req_synthetic_empirical" } });
+  });
+  const prepared = await createEmpiricalSunburstEditAdapter("synthetic-unused-key", send)(input);
+  expect(prepared).toMatchObject({ empiricalReserveMicroUsd: 150_000 });
+  expect(send).not.toHaveBeenCalled();
+  input.stylePng.fill(0);
+  const reply = await prepared!.dispatch(2500);
+  expect(reply).toMatchObject({ submission: prepared!.submission, evidence: { amountMicroUsd: 104 + 30 * output_tokens }, chargeBoundViolation: exceeded });
+  await expect(prepared!.dispatch(2500)).rejects.toThrow("already dispatched");
+  expect(send).toHaveBeenCalledTimes(1);
 });

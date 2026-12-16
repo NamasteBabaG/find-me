@@ -52,7 +52,8 @@ export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1
   resolveExtension?: BoardWizardBudgetExtensionResolver, additionalReservationCap?:
     (worldId: string, request: { scope: string; requestKey: string }, snapshot: WorldBudgetSnapshot) => Promise<number | null>,
   resolveOwnerRepair?: OwnerRepairBudgetResolver,
-  reserveInPilot?: (worldId: string, input: WorldReservationInput) => Promise<WorldReserveResult | null>) {
+  reserveInPilot?: (worldId: string, input: WorldReservationInput) => Promise<WorldReserveResult | null>,
+  beforePilotSettle?: (worldId: string, requestKey: string, evidence: WorldChargeEvidence) => Promise<void>) {
   if (attempt !== 1 && attempt !== 2) throw new Error("Only two board attempts are authorized");
   const authorityFor = async (worldId: string) => {
     const extension = await resolveExtension?.(worldId);
@@ -129,7 +130,10 @@ export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1
       return await reserveInPilot?.(worldId, terms) ?? super.reserve(worldId, terms);
     }
     override readRequest(worldId: string, requestKey: string) { return super.readRequest(worldId, key(requestKey)); }
-    override settle(worldId: string, requestKey: string, evidence: WorldChargeEvidence, options?: { onlyPending?: boolean }) { return super.settle(worldId, key(requestKey), evidence, options); }
+    override async settle(worldId: string, requestKey: string, evidence: WorldChargeEvidence, options?: { onlyPending?: boolean }) {
+      if (beforePilotSettle) await beforePilotSettle(worldId, key(requestKey), evidence);
+      return super.settle(worldId, key(requestKey), evidence, options);
+    }
     override link(worldId: string, input: WorldLinkInput) { return super.link(worldId, { ...input, requestKey: key(input.requestKey), canonicalRequestKey: key(input.canonicalRequestKey) }); }
     override markUnknown(worldId: string, requestKey: string, reason: string, options?: { onlyPending?: boolean }) { return super.markUnknown(worldId, key(requestKey), reason, options); }
     override recordUnknown(worldId: string, input: WorldReservationInput & { reason: string }) { return super.recordUnknown(worldId, { ...input, requestKey: key(input.requestKey) }); }

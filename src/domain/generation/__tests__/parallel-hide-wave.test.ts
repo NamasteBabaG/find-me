@@ -16,7 +16,7 @@ it("waits for all three answers and chooses the same diversity repair in either 
     for (const hideId of delivery) {
       arrived.set(hideId, hideId === "c" ? other : same);
       for (;;) {
-        const next = nextParallelDiversityDecision(ordered, id => decided.has(id) ? "decided" : arrived.has(id) ? "answered" : "waiting");
+        const next = nextParallelDiversityDecision([ordered], id => decided.has(id) ? "decided" : arrived.has(id) ? "answered" : "waiting");
         if (!next) break;
         expect(arrived.size).toBe(3);
         const candidate = { hideId: next, appearance: arrived.get(next)! };
@@ -29,6 +29,30 @@ it("waits for all three answers and chooses the same diversity repair in either 
   };
   expect(play(ordered)).toEqual({ repair: ["b"], decided: ordered });
   expect(play([...ordered].reverse())).toEqual(play(ordered));
+});
+
+it("awards the ninth matching appearance to the earlier board when the two boards answer in either order", () => {
+  const orders = [["a-1", "a-2", "a-3"], ["b-1", "b-2", "b-3"]];
+  const same: SubjectAppearance = { head: "frontal", expression: "neutral", engagement: "acting", portraitCopy: false };
+  const other: SubjectAppearance = { ...same, portraitCopy: true };
+  const play = (delivery: string[]) => {
+    const accepted = Array.from({ length: 8 }, (_, index) => ({ hideId: `existing-${index}`, appearance: same }));
+    const arrived = new Set<string>(), decided = new Set<string>(), repairs: string[] = [];
+    for (const hideId of delivery) {
+      arrived.add(hideId);
+      for (;;) {
+        const next = nextParallelDiversityDecision(orders, id => decided.has(id) ? "decided" : arrived.has(id) ? "answered" : "waiting");
+        if (!next) break;
+        const candidate = { hideId: next, appearance: next.endsWith("-1") ? same : other };
+        if (subjectCollectionRefusal(candidate, accepted, 27)) repairs.push(next);
+        else accepted.push(candidate);
+        decided.add(next);
+      }
+    }
+    return { repairs, decided: [...decided] };
+  };
+  expect(play(orders.flat())).toEqual({ repairs: ["b-1"], decided: orders.flat() });
+  expect(play(orders.flat().reverse())).toEqual(play(orders.flat()));
 });
 
 it("fills the configured capacity from complete boards before using another board", () => {

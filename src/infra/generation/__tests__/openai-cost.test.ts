@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { costCentsFrom } from "../openai";
+import { costCentsFrom, meteredGptImage2MicroUsd } from "../openai";
 
 /**
  * The cost of a call, from the usage the API returns, at the rates the code
@@ -35,5 +35,13 @@ describe("costCentsFrom", () => {
 
   it("is zero, not a guess, when there is no usage at all", () => {
     expect(costCentsFrom("gpt-image-2", undefined)).toBe(0);
+  });
+
+  it("preserves a one-microdollar pilot identity overrun hidden by the legacy rounded quote", () => {
+    const usage = { inputTokens: 12, textInputTokens: 5, imageInputTokens: 7, outputTokens: 16_664 };
+    expect(costCentsFrom("gpt-image-2", { input_tokens: 12, output_tokens: 16_664,
+      input_tokens_details: { text_tokens: 5, image_tokens: 7 } })).toBe(50);
+    expect(meteredGptImage2MicroUsd(usage)).toBe(500_001);
+    expect(meteredGptImage2MicroUsd({ ...usage, inputTokens: 13 })).toBeNull();
   });
 });

@@ -600,7 +600,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     renderPolicySha256: paint.renderPolicySha256, render: paint.render, ...(deps.judge ? { judge: deps.judge } : {}),
     ...(paint.prepareBoundedRender ? { prepareBoundedRender: paint.prepareBoundedRender } : {}),
     ...(parallel && purchaseBinding ? { requireSubmissionBinding: true,
-      authorizeDispatch: (submission, canSend) => claimParallelPaintDispatch(c, purchaseBinding, submission, parallel.fence, canSend),
+      authorizeDispatch: (submission, dispatchBy) => claimParallelPaintDispatch(c, purchaseBinding, submission, parallel.fence, dispatchBy),
       afterRetain: value => retainParallelPaintSignal(c, purchaseBinding, value),
       verifySubmission: async submission => {
         const dispatch = await readParallelPaintDispatch(c.db, gameId, requestKey);

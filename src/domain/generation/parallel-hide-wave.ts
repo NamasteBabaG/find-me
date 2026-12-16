@@ -1,10 +1,14 @@
 export type ParallelHideFailure = "subject" | "head" | "provider";
 
-/** Consume a complete board's answers in its authored order. */
-export function nextParallelDiversityDecision(order: readonly string[],
+/** An earlier unfinished board owns the next diversity decision for the world. */
+export function nextParallelDiversityDecision(boards: readonly (readonly string[])[],
   stateOf: (hideId: string) => "waiting" | "answered" | "decided") {
-  const states = order.map(stateOf);
-  return states.includes("waiting") ? undefined : order[states.indexOf("answered")];
+  for (const board of boards) {
+    const states = board.map(stateOf);
+    if (states.includes("waiting")) return undefined;
+    const next = board[states.indexOf("answered")];
+    if (next) return next;
+  }
 }
 
 export function repeatedParallelHideFailure(failures: Iterable<ParallelHideFailure | undefined>) {

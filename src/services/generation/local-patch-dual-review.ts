@@ -1313,18 +1313,29 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
   const paint = JSON.parse(entry.row.judgeJson ?? "null")?.parallelPaint;
   if (paint?.attempt === entry.row.attempts && paint?.hideId === hideId && paint?.identitySha256 === binding.identitySha256
     && !prepared.extraPlan) {
-    const answers = await backgroundReviewAnswered(c.db, prepared.game.id, binding.identitySha256);
-    const next = nextParallelDiversityDecision(prepared.board.hides.map(hide => hide.id), id => {
-      const hide = prepared.board.hides.find(item => item.id === id)!;
-      const row = prepared.scene.targets.find(target => target.targetId === hide.targetId)?.variants.find(row => row.variant === "A");
+    const [answers, scenes] = await Promise.all([
+      backgroundReviewAnswered(c.db, prepared.game.id, binding.identitySha256),
+      c.db.gameScene.findMany({ where: { gameId: prepared.game.id }, orderBy: [{ orderIndex: "asc" }, { id: "asc" }], select: {
+        sceneSlug: true, targets: { select: { targetId: true, variants: { where: { variant: "A" },
+          select: { id: true, status: true, judgeJson: true } } } },
+      } }),
+    ]);
+    const orders = scenes.map(scene => prepared.placementContext.boards.find(board => board.board === scene.sceneSlug)?.hides.map(hide => {
+      const row = scene.targets.find(target => target.targetId === hide.targetId)?.variants[0];
+      return { hide, row };
+    }));
+    const appearances = new Map(orders.flatMap(order => order?.map(({ hide, row }) => [hide.id, row] as const) ?? []));
+    const next = orders.every(order => order !== undefined) ? nextParallelDiversityDecision(orders.map(order => order!.map(({ hide }) => hide.id)), id => {
+      const row = appearances.get(id);
       if (!row) return "waiting";
-      const prior = JSON.parse(row.judgeJson ?? "null");
-      if (id !== hideId && (row.status === "FAILED" || prior?.reviewState === "board-review-complete")) return "decided";
+      let prior: { reviewState?: string; judgedSha256?: string } | null = null;
+      try { prior = JSON.parse(row.judgeJson ?? "null"); } catch { /* A malformed row cannot prove its assessment is finished. */ }
+      if (id !== hideId && (row.status === "FAILED" || row.status === "APPROVED" || prior?.reviewState === "board-review-complete")) return "decided";
       if (row.status !== "GENERATED") return "waiting";
       return id === hideId || answers.has(`${row.id}:${prior?.judgedSha256}`) ? "answered" : "waiting";
-    });
+    }) : undefined;
     if (next !== hideId) return { kind: "waiting", outcome: { state: "pending", replayed: true, costCents: 0,
-      reason: "Waiting for the board's retained answers in authored order" } };
+      reason: "Waiting for the world's retained answers in authored board and hide order" } };
   }
   const wire = JSON.parse(bought.bytes.toString()) as LocalPatchJudgeResult;
   if (binding.authoredReturn && JSON.parse(bought.bytes.toString()).authoredReviewBinding !== authoredLocalPatchReviewBinding(binding))

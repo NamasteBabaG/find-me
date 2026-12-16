@@ -1,11 +1,8 @@
 import { readFileSync } from "node:fs";
 import { PrismaClient } from "@prisma/client";
-import { boardWizardBudget } from "../src/services/generation/board-wizard-budget";
-import { PrismaWorldBudgetStore } from "../src/infra/db/prisma-world-budget-store";
-import { CasWorldBudgetRepository } from "../src/infra/db/world-budget-repository";
-import { dailyGenerationSpend } from "../src/services/generation/daily-generation-spend";
 import { hasParallelHides, pinParallelHides } from "../src/services/generation/parallel-hide-release";
-import { parallelPilotStopped, setParallelPilotStopped, withParallelAdmissionLock } from "../src/services/generation/parallel-hide-purchase-budget";
+import { setParallelPilotStopped, withParallelAdmissionLock } from "../src/services/generation/parallel-hide-purchase-budget";
+import { readParallelPilotStatus } from "../src/services/generation/parallel-hide-status";
 
 async function main() {
   const [command, gameId, extra] = process.argv.slice(2);
@@ -43,15 +40,7 @@ async function main() {
       if (!enrolled) throw Error("The named game is not enrolled");
       await setParallelPilotStopped({ db }, gameId, true);
     }
-    const world = `${gameId}:board-wizard`, budget = boardWizardBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(db)));
-    const [game, job, audit, daily, stopped, pinned] = await Promise.all([
-      db.game.findUniqueOrThrow({ where: { id: gameId }, select: { status: true } }),
-      db.generationJob.findUnique({ where: { id: `job_${gameId}` }, select: { status: true, attempts: true, currentStep: true, nextEligibleAt: true } }),
-      budget.audit(world), dailyGenerationSpend(db), parallelPilotStopped({ db }, gameId), hasParallelHides(db, gameId),
-    ]);
-    console.log(JSON.stringify({ gameId, game: game.status, job, pinned, stopped, worldCapMicroUsd: audit.capMicroUsd,
-      committedMicroUsd: audit.committedMicroUsd, dailyLedgerMicroUsd: daily.ledgerMicroUsd,
-      pending: audit.pendingRequestKeys.length, unknown: audit.unknownRequestKeys.length, overruns: audit.overrunRequestKeys.length }));
+    console.log(JSON.stringify(await readParallelPilotStatus({ db }, gameId)));
   } finally { await db.$disconnect(); }
 }
 

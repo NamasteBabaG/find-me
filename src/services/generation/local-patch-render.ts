@@ -80,6 +80,9 @@ import { fixedSourceFailureReceiptSchema, type FixedSourceFailureReceipt } from 
 
 type PreparedBoundedRender = {
   readonly submission?: LocalPatchSubmission;
+  /** One provider dispatch of the prepared request, with only its timeout left to select. */
+  readonly dispatch: (timeoutMs: number | null, dispatchBy?: number | null) => Promise<LocalPatchPurchase>;
+} & ({ readonly empiricalReserveMicroUsd: number } | {
   /** Billable token ceilings guaranteed for the prepared size, quality and exact input images and prompt. */
   readonly usageCeiling: {
     readonly textInputTokens: number;
@@ -88,11 +91,12 @@ type PreparedBoundedRender = {
   };
   /** The exact provider rate card, in micro-dollars per token, with no assumed cache discounts. */
   readonly rateCard: { readonly textInput: number; readonly imageInput: number; readonly imageOutput: number };
-  /** One provider dispatch of the prepared request, with only its timeout left to select. */
-  readonly dispatch: (timeoutMs: number | null) => Promise<LocalPatchPurchase>;
-};
+});
 
-function boundedRenderCharge({ usageCeiling, rateCard }: PreparedBoundedRender): number | null {
+function boundedRenderCharge(prepared: PreparedBoundedRender): number | null {
+  if ("empiricalReserveMicroUsd" in prepared) return Number.isSafeInteger(prepared.empiricalReserveMicroUsd)
+    && prepared.empiricalReserveMicroUsd > 0 ? prepared.empiricalReserveMicroUsd : null;
+  const { usageCeiling, rateCard } = prepared;
   const charges = [
     [usageCeiling.textInputTokens, rateCard.textInput],
     [usageCeiling.imageInputTokens, rateCard.imageInput],
@@ -131,7 +135,7 @@ export type LocalPatchRenderDeps = {
   readonly requireSubmissionBinding?: boolean;
   readonly verifySubmission?: (submission: LocalPatchSubmission) => Promise<boolean>;
   readonly afterRetain?: (value: RetainedPurchase) => Promise<void>;
-  readonly authorizeDispatch?: (submission: LocalPatchSubmission, canSend: boolean) => ReturnType<NonNullable<PurchaseInput["authorizeDispatch"]>>;
+  readonly authorizeDispatch?: (submission: LocalPatchSubmission, dispatchBy: number | null) => ReturnType<NonNullable<PurchaseInput["authorizeDispatch"]>>;
   /** Overridable so a test can answer without a network. */
   readonly judge?: (request: LocalPatchJudgeRequest) => Promise<LocalPatchJudgeResult>;
 };
@@ -776,6 +780,7 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
   const prepareReservation = input.requireRenderChargeBound ? async () => {
     boundedRender = await deps.prepareBoundedRender?.({ ...renderInput, operationFingerprint: renderFingerprint });
     if (deps.requireSubmissionBinding && !isBoundSubmission(boundedRender?.submission)) return null;
+    if (boundedRender && "empiricalReserveMicroUsd" in boundedRender && !deps.requireSubmissionBinding) return null;
     return boundedRender ? boundedRenderCharge(boundedRender) : null;
   } : undefined;
 
@@ -792,9 +797,9 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
     reserveMicroUsd: (input.requireRenderChargeBound ? started?.reserveMicroUsd : undefined) ?? ordinaryReserve,
     ...(prepareReservation ? { prepareReservation } : {}),
     ...(deps.afterRetain ? { afterRetain: deps.afterRetain } : {}),
-    ...(deps.authorizeDispatch ? { authorizeDispatch: (canSend: boolean) => {
+    ...(deps.authorizeDispatch ? { authorizeDispatch: (dispatchBy: number | null) => {
       if (!boundedRender?.submission) throw Error("Parallel paint has no prepared submission");
-      return deps.authorizeDispatch!(boundedRender.submission, canSend);
+      return deps.authorizeDispatch!(boundedRender.submission, dispatchBy);
     } } : {}),
     ...(input.requireRenderChargeBound ? { verifyRetainedBill: async (bytes: Buffer) => {
       let kept: RetainedRender;
@@ -805,10 +810,10 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
         && (kept.failureReceipt === undefined || !!readBoundedFailure(kept.failureReceipt, kept.submission))
         && (!deps.verifySubmission || !!kept.submission && await deps.verifySubmission(kept.submission));
     } } : {}),
-    buy: async ({ timeoutMs }) => {
+    buy: async ({ timeoutMs, dispatchBy }) => {
       if(sourceHead?.join)throw Error('SOURCE_HEAD_JOIN: free replay cannot dispatch a painting');
       if (input.requireRenderChargeBound && !boundedRender) throw Error("Owner image requires a prepared, bounded dispatch");
-      const result = boundedRender ? await boundedRender.dispatch(timeoutMs)
+      const result = boundedRender ? await boundedRender.dispatch(timeoutMs, dispatchBy)
         : await deps.render({ ...renderInput, ...(timeoutMs === null ? {} : { timeoutMs }) });
       const failureReceipt = result.failureReceipt === undefined ? undefined : input.requireRenderChargeBound
         ? readBoundedFailure(result.failureReceipt, result.submission) : fixedSourceFailureReceiptSchema.parse(result.failureReceipt);

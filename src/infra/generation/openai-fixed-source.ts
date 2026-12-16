@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { z } from "zod";
 import { WorldBudget, WorldBudgetError, type WorldBudgetAudit, type WorldChargeEvidence } from "../../domain/generation/world-budget";
+import { DispatchWindowElapsed } from "../../domain/generation/retained-purchase";
 import { fixedSourceFailureReceipt, isSafeFixedSourceRequestId, type FixedSourceFailureReceipt, type FixedSourceFailureSink } from "./fixed-source-diagnostics";
 
 const ENDPOINT = "https://api.openai.com/v1/images/edits";
@@ -319,9 +320,14 @@ export class BudgetedOpenAiFixedSourceProvider {
   }
 
   async generate(input: FixedSourceRequest): Promise<FixedSourceResult> {
+    const prepared = await prepareFixedSource(input, this.policy);
+    return this.generatePrepared(input, prepared);
+  }
+
+  async generatePrepared(input: Pick<FixedSourceRequest, "worldId" | "requestKey" | "expectedFingerprint">,
+    prepared: Awaited<ReturnType<typeof prepareFixedSource>>, dispatchBy: number | null = null): Promise<FixedSourceResult> {
     const { worldId, requestKey, expectedFingerprint } = input;
     if (!safeMetadata(worldId) || !safeMetadata(requestKey) || worldId.length > 500 || requestKey.length > 500) fail("invalid_input", "Nonsecret world and request IDs are required");
-    const prepared = await prepareFixedSource(input, this.policy);
     if (prepared.fingerprint !== expectedFingerprint) fail("invalid_input", "Frozen source inputs changed");
     const form = new FormData();
     for (const [key, value] of Object.entries(prepared.capture.settings)) if (key !== "version") form.append(key, String(value));
@@ -368,10 +374,12 @@ export class BudgetedOpenAiFixedSourceProvider {
       catch { return diagnosticFailure("ledger_unavailable", "Request outcome unresolved; keep its reservation and reconcile the ledger before continuing", category, "unknown", established); }
       return diagnosticFailure("cost_unknown", "Request billing is unknown; reservation retained and no retry dispatched", category, "unknown", established);
     };
+    const actualTimeout = dispatchBy === null ? this.policy.timeoutMs : Math.min(this.policy.timeoutMs, dispatchBy - Date.now());
+    if (actualTimeout <= 0) throw new DispatchWindowElapsed("The edit reached its deadline before HTTP");
     try {
       response = await this.fetchOnce(ENDPOINT, {
         method: "POST", redirect: "error", headers: { Authorization: `Bearer ${this.apiKey}` },
-        body: form, signal: AbortSignal.timeout(this.policy.timeoutMs),
+        body: form, signal: AbortSignal.timeout(actualTimeout),
       });
     } catch (error) {
       transport = error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name) ? "timeout"

@@ -10,15 +10,19 @@ import { boardWizardBudget } from "../board-wizard-budget";
 import { boardWizardBudgetOf } from "../board-conditioned-wizard";
 import { dailyGenerationSpend } from "../daily-generation-spend";
 import { purchaseOnce } from "../paid-operation";
-import { parallelHidePurchaseLedger, claimParallelPaintDispatch, reconcileParallelPaintPurchases,
+import { parallelHidePurchaseLedger, claimParallelPaintDispatch, parallelPilotControl, reconcileParallelPaintPurchases,
   recordParallelPaintIncident } from "../parallel-hide-purchase-budget";
 import { ParallelHideSourceChanged } from "../parallel-hide-inputs";
 import { pinParallelHides } from "../parallel-hide-release";
+import { DbStorage } from "../../../infra/storage/db";
+import { deleteLocalPatchGame } from "../local-patch-deletion";
 import type { Container } from "../../container";
 
-const settings = vi.hoisted(() => ({ dailyCents: 0, gate: "on" }));
+const settings = vi.hoisted(() => ({ dailyCents: 0, gate: "on", isolatedGame: undefined as string | undefined }));
 vi.mock("../../../lib/env", async importOriginal => ({ ...await importOriginal<typeof import("../../../lib/env")>(),
-  env: () => ({ APP_ENV: "qa", LOCAL_PATCH_PARALLEL_HIDES: settings.gate, GENERATION_DAILY_CENTS: settings.dailyCents }),
+  env: () => ({ APP_ENV: "qa", LOCAL_PATCH_PARALLEL_HIDES: settings.gate, GENERATION_DAILY_CENTS: settings.dailyCents,
+    ...(settings.isolatedGame ? { DATABASE_URL: "postgresql://synthetic_parallel_budget@127.0.0.1:56637/synthetic_parallel_budget?schema=qa_parallel_pilot",
+      LOCAL_PATCH_PARALLEL_PILOT_GAME_ID: settings.isolatedGame, LOCAL_PATCH_PARALLEL_EMPIRICAL_BOUND: "accepted" } : {}) }),
 }));
 
 // The isolated PostgreSQL Prisma client from the R5 load suite can be reused.
@@ -75,7 +79,7 @@ const submitted = (binding: Binding) => ({ worldId: `${binding.gameId}:board-wiz
   operationFingerprint: paintTerms(binding).operationFingerprint, wireFingerprint: "f".repeat(64) });
 const editBytes = (binding: Binding, contents: string) => Buffer.from(JSON.stringify({ submission: submitted(binding), contents }));
 const permit = (c: Pick<Container, "db">, binding: Binding) =>
-  (canSend: boolean) => claimParallelPaintDispatch(c, binding, submitted(binding), async () => {}, canSend);
+  (dispatchBy: number | null) => claimParallelPaintDispatch(c, binding, submitted(binding), async () => {}, dispatchBy);
 
 it.skipIf(!database)("requires the retained exact submission before settling and reconciles it with admissions off", async () => {
   const pg = postgres(), fixture = await world(pg.setup, 1);
@@ -85,8 +89,9 @@ it.skipIf(!database)("requires the retained exact submission before settling and
     model: "synthetic", amountMicroUsd: 62_000, costBasis: "provider-billed" as const, rawUsage: { synthetic: true } };
   const store = new PrismaRetainedPurchaseStore(pg.setup);
   try {
+    await pinParallelHides(pg.setup, fixture.gameId);
     await ledger.reserve(fixture.worldId, terms);
-    await permit(c, binding)(true);
+    await permit(c, binding)(null);
     await expect(ledger.settle(fixture.worldId, terms.requestKey, evidence)).rejects.toMatchObject({ code: "invalid_input" });
     expect(await budget(pg.setup).readRequest(fixture.worldId, terms.requestKey)).toMatchObject({ state: "pending" });
     const bytes = editBytes(binding, "bound response");
@@ -120,13 +125,68 @@ it.skipIf(!database)("records a proven pre-send cancellation across worker lifet
   } finally { await fixture.end(); await pg.close(); }
 });
 
+it.skipIf(!database).each(["while authorizing", "after permission commits"] as const)(
+  "records zero charge when the absolute dispatch deadline expires %s", async when => {
+    const pg = postgres(), fixture = await world(pg.setup, 1), binding = fixture.bindings[0]!;
+    const c = pg.container(pg.setup), ledger = parallelHidePurchaseLedger(c, budget(pg.setup), binding);
+    const buy = vi.fn(async () => { throw Error("No dispatch is permitted after the deadline"); });
+    const clock = { now: Date.now() };
+    const time = vi.spyOn(Date, "now").mockImplementation(() => clock.now);
+    try {
+      await expect(purchaseOnce({ ledger, store: new PrismaRetainedPurchaseStore(pg.setup) }, {
+        ...paintTerms(binding), worldId: fixture.worldId, buy,
+        dispatchWindow: { deadlineAt: clock.now + 10_000, needMs: 10_000, retainMs: 2_000 },
+        authorizeDispatch: async dispatchBy => {
+          const result = await claimParallelPaintDispatch(c, binding, submitted(binding), async () => {
+            if (when === "while authorizing") clock.now += 8_001;
+          }, dispatchBy);
+          if (when === "after permission commits") clock.now += 8_001;
+          return result;
+        },
+      })).resolves.toMatchObject({ kind: "cancelled" });
+      expect(buy).not.toHaveBeenCalled();
+      expect(await budget(pg.setup).readRequest(fixture.worldId, binding.requestKey)).toMatchObject({
+        state: "settled", evidence: { costBasis: "verified-not-dispatched", amountMicroUsd: 0 },
+      });
+    } finally { time.mockRestore(); await fixture.end(); await pg.close(); }
+  }, 25_000,
+);
+
+it.skipIf(!database)("settles the bound bill when actual deletion wins after retain and before settlement", async () => {
+  const pg = postgres(), fixture = await world(pg.setup, 1), binding = fixture.bindings[0]!;
+  const c = { ...pg.container(pg.setup), storage: new DbStorage(pg.setup) } as unknown as Container;
+  const ownerId = `${fixture.gameId}-owner`;
+  await pg.setup.game.update({ where: { id: fixture.gameId }, data: { styleVersion: "local-patch-world-v1" } });
+  const ledger = parallelHidePurchaseLedger(c, budget(pg.setup), binding);
+  const store = new PrismaRetainedPurchaseStore(pg.setup), request = paintTerms(binding);
+  const evidence = { providerNamespace: "synthetic", providerRequestId: fixture.gameId,
+    usageId: "synthetic-deleted-reply", model: "synthetic", amountMicroUsd: 62_000,
+    costBasis: "provider-billed" as const, rawUsage: { synthetic: true } };
+  try {
+    await purchaseOnce({ ledger, store }, { worldId: fixture.worldId, ...request,
+      authorizeDispatch: permit(c, binding),
+      buy: async () => ({ bytes: editBytes(binding, "synthetic bound reply"), evidence }),
+      afterRetain: async () => {
+        expect(await store.get(fixture.worldId, request.requestKey)).not.toBeNull();
+        const db = pg.clients[1]!;
+        expect(await deleteLocalPatchGame({ ...c, db, storage: new DbStorage(db) }, fixture.gameId,
+          { type: "USER", id: ownerId }, ownerId)).toBe(true);
+        expect(await store.get(fixture.worldId, request.requestKey)).toBeNull();
+      },
+    }).catch(error => { if (error?.constructor?.name !== "LocalPatchDeleted") throw error; });
+    expect(await budget(pg.setup).readRequest(fixture.worldId, request.requestKey)).toMatchObject({ state: "settled", evidence });
+    expect(await store.get(fixture.worldId, request.requestKey)).toBeNull();
+  } finally { await pg.close(); }
+});
+
 it.skipIf(!database)("a takeover releases only the booking that never obtained permission to send", async () => {
   const pg = postgres(), fixture = await world(pg.setup, 2);
   const [unsent, ambiguous] = fixture.bindings, c = pg.container(pg.setup);
   try {
+    await pinParallelHides(pg.setup, fixture.gameId);
     for (const binding of [unsent!, ambiguous!])
       await parallelHidePurchaseLedger(c, budget(pg.setup), binding).reserve(fixture.worldId, paintTerms(binding));
-    await permit(c, ambiguous!)(true);
+    await permit(c, ambiguous!)(null);
     await pg.setup.auditLog.updateMany({ where: { action: "local-patch:parallel-paint-dispatch/v1", entityId: fixture.gameId },
       data: { createdAt: new Date(Date.now() - 7 * 60_000) } });
     await expect(reconcileParallelPaintPurchases(pg.container(pg.clients[1]!), fixture.gameId, { claim: 2,
@@ -137,7 +197,7 @@ it.skipIf(!database)("a takeover releases only the booking that never obtained p
     expect(await budget(pg.setup).readRequest(fixture.worldId, ambiguous!.requestKey)).toMatchObject({
       state: "unknown", reserveMicroUsd: 150_000,
     });
-    await expect(permit(c, unsent!)(true)).rejects.toBeDefined();
+    await expect(permit(c, unsent!)(null)).rejects.toBeDefined();
   } finally { await fixture.end(); await pg.close(); }
 });
 
@@ -333,3 +393,27 @@ it.skipIf(!database)("keeps a provider overrun bill and bytes, and withholds the
     expect(buy).toHaveBeenCalledTimes(1);
   } finally { await fixture.end(); await pg.close(); }
 }, 25_000);
+
+it.skipIf(!database).each([{ scope: "identity" as const, reserveMicroUsd: 500_000 }, { scope: "judge" as const, reserveMicroUsd: 90_000 }])(
+  "parks the pilot and retains the bill when a booked $scope exceeds its empirical reservation", async ({ scope, reserveMicroUsd }) => {
+    const pg = postgres(), fixture = await world(pg.setup, 1);
+    settings.isolatedGame = fixture.gameId;
+    const c = pg.container(pg.setup) as unknown as Container;
+    const ledger = boardWizardBudgetOf(c);
+    const requestKey = `synthetic-overrun-${scope}`, amountMicroUsd = reserveMicroUsd + 1;
+    try {
+      await pinParallelHides(pg.setup, fixture.gameId);
+      const receipt = { providerNamespace: "synthetic", providerRequestId: fixture.gameId,
+        usageId: requestKey, model: "synthetic", amountMicroUsd, costBasis: "provider-billed" as const, rawUsage: { synthetic: true } };
+      expect(await ledger.reserve(fixture.worldId, { requestKey, scope, operationFingerprint: requestKey, reserveMicroUsd }))
+        .toMatchObject({ acquired: true });
+      await ledger.settle(fixture.worldId, requestKey, receipt);
+      expect(await parallelPilotControl(c, fixture.gameId)).toMatchObject({ stopped: true, overrun: { requestKey, amountMicroUsd, reserveMicroUsd } });
+      const paint = fixture.bindings[0]!;
+      await expect(parallelHidePurchaseLedger(c, budget(pg.setup), paint).reserve(fixture.worldId, paintTerms(paint)))
+        .rejects.toMatchObject({ code: "world_held" });
+      settings.gate = "off";
+      expect(await ledger.readRequest(fixture.worldId, requestKey)).toMatchObject({ state: "settled", evidence: receipt });
+    } finally { settings.isolatedGame = undefined; settings.gate = "on"; await fixture.end(); await pg.close(); }
+  }, 25_000,
+);

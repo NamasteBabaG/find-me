@@ -21,7 +21,8 @@ import { DUAL_VISUAL_REVIEW_V3, pinVisualReviewRelease } from "../visual-review-
 import { pinWorldCostRule, WORLD_COST_RULE, WORLD_COST_RULE_CEILING_MICRO_USD } from "../world-cost-rule";
 
 const policy = vi.hoisted(() => ({ kind: "from-birth" as string, version: 12 }));
-vi.mock("../../../lib/env", () => ({ env: () => ({ APP_ENV: "qa", STORAGE_PROVIDER: "db", LOCAL_PATCH_PROMPT_RELEASE: "v19" }) }));
+vi.mock("../../../lib/env", () => ({ env: () => ({ APP_ENV: "qa", STORAGE_PROVIDER: "db", LOCAL_PATCH_PROMPT_RELEASE: "v19",
+  LOCAL_PATCH_PARALLEL_HIDES: "off" }) }));
 // Authority/source hash verification has whole-world regressions of its own.
 // These tests keep a qualified authority while exercising real DB/CAS/receipts.
 vi.mock("../single-low-policy", () => ({ singleLowReviewAuthorization: async () => policy.kind === "none" ? null : ({
@@ -176,8 +177,9 @@ describe("pending image ownership and conservative automatic continuation", () =
     expect(buy).not.toHaveBeenCalled();
     expect(await f.budget.audit(f.worldId)).toMatchObject({ settledMicroUsd: 1000, reservedMicroUsd: 0 });
   });
-  it("settles an authentic answer retained after closure and resumes only its exact accounting hold", async () => {
-    const f = await seed("late-after-closure");
+  it.each(["null", "legacy broken metadata"])("settles a late retained answer with admissions off and judgeJson=%s", async judgeJson => {
+    const f = await seed(`late-after-closure-${judgeJson === "null" ? "null" : "broken"}`, 1, 13);
+    await db.targetVariantAsset.update({ where: { id: `row-${f.id}-0` }, data: { judgeJson } });
     vi.useFakeTimers({ toFake: ["Date"] }); const start = Date.now();
     await reconcilePendingLocalPatchImages(c, f.id, 2, await f.claim(2));
     vi.setSystemTime(start + PENDING_IMAGE_LEASE_MS + 1);

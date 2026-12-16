@@ -58,9 +58,10 @@ import { SUNBURST_REVIEW_COVERAGE_MICRO_USD } from "../../domain/generation/sunb
 import { fenceLocalPatchImages } from "./local-patch-lifecycle";
 import { parallelHideReviewFailure, parallelHideWave, repeatedParallelHideFailure, runParallelHideWave, type ParallelHideFailure } from "../../domain/generation/parallel-hide-wave";
 import { fixedSourceRateLimitBackoffMs } from "../../infra/generation/fixed-source-diagnostics";
-import { parallelHidesEnabledForGame } from "./parallel-hide-release";
+import { isolatedParallelPilotDatabase, parallelEmpiricalBoundAccepted, parallelHidesEnabledForGame, qaParallelPilotEnrolled } from "./parallel-hide-release";
+import { createEmpiricalSunburstEditAdapter } from "../../infra/generation/bounded-local-patch-edit";
 import { ParallelHideSourceChanged, pinParallelHideInputs } from "./parallel-hide-inputs";
-import { ParallelPaintBackoff, parallelPaintRequestKeys, parallelPilotStopped, reconcileParallelPaintPurchases, recordParallelPaintIncident,
+import { ParallelPaintBackoff, parallelPaintRequestKeys, parallelPilotControl, parallelPilotStopped, reconcileParallelPaintPurchases, recordParallelPaintIncident,
   setParallelPilotStopped } from "./parallel-hide-purchase-budget";
 import { sendAdminAlert } from "../admin-alert.service";
 import { env } from "../../lib/env";
@@ -314,32 +315,22 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // A refund or an operator stop is a dispatch barrier. Never resurrect a
   // stopped game by ticking it directly.
   if (game.status !== "TARGETS_GENERATING") return { ...empty, pending: false, claimed: false, paused: false };
-  const alertPilotHold = async (reason: string, claimFence?: (tx: Prisma.TransactionClient) => Promise<void>) => {
-    await setParallelPilotStopped(c, gameId, true);
+  if (isolatedParallelPilotDatabase() && (env().LOCAL_PATCH_PARALLEL_PILOT_GAME_ID !== gameId
+    || !await qaParallelPilotEnrolled(c.db, gameId))) return { ...empty, pending: false, claimed: false, paused: true };
+  const alertPilotHold = async (reason: string, claimFence: (tx: Prisma.TransactionClient) => Promise<void>,
+    hold: "accounting" | "daily-ceiling" | "world-ceiling" = "accounting") => {
+    await setParallelPilotStopped(c, gameId, true, hold);
     const data = { status: "FAILED" as const, currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: reason.slice(0, 500) };
-    if (claimFence) await c.db.$transaction(async tx => {
+    await c.db.$transaction(async tx => {
       await claimFence(tx);
       await tx.generationJob.updateMany({ where: { id: `job_${gameId}` }, data });
     });
-    else await c.db.generationJob.updateMany({ where: { id: `job_${gameId}`, status: { not: "RUNNING" } }, data });
     await sendAdminAlert(c, { gameId, kind: "ceiling-held", problems: [reason] }, { deadlineAt: options.hardDeadlineAt })
       .catch(() => console.warn("[local-patch] pilot hold alert unavailable"));
   };
   const parallelShape = game.scenes.length === 9 && game.scenes.every(scene => scene.sceneVersion === 13);
-  const parallelPaints = parallelShape && await parallelHidesEnabledForGame(c.db, gameId, 13) ? env().LOCAL_PATCH_PARALLEL_PAINTS ?? 1 : 0;
-  if (parallelShape) {
-    let booked: boolean;
-    try { booked = await reconcileParallelPaintPurchases(c, gameId); }
-    catch (error) {
-      if (!(error instanceof WorldBudgetError) || error.code !== "world_held") throw error;
-      await alertPilotHold(error.message);
-      return { ...empty, pending: false, claimed: false, paused: true, attention: error.message };
-    }
-    if (booked && !parallelPaints || parallelPaints && await parallelPilotStopped(c, gameId)) {
-      if (booked) await advanceContinuityInBackground(c, gameId, { deadlineAt: options.hardDeadlineAt });
-      return { ...empty, pending: false, claimed: false, paused: true, attention: "Pilot admissions are stopped; booked edits keep their own settlement" };
-    }
-  }
+  const parallelPaints = parallelShape && (!isolatedParallelPilotDatabase() || parallelEmpiricalBoundAccepted())
+    && await parallelHidesEnabledForGame(c.db, gameId, 13) ? env().LOCAL_PATCH_PARALLEL_PAINTS ?? 1 : 0;
   if (await identityRevisionPending(c.db, gameId)) return { ...empty, pending: false, claimed: false, paused: true,
     attention: "The rejected reference is undergoing a bound source revision; no board is bought or published" };
   const advisory = game.scenes.length > 0 && game.scenes.every(scene => isLocalPatchAdvisoryVersion(scene.sceneVersion));
@@ -417,14 +408,17 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   if (options.hardDeadlineAt !== undefined && options.hardDeadlineAt - Date.now() < minHideMs) {
     return { ...empty, pending: true, claimed: false, paused: false };
   }
+  const enrolledPilot = !publicationOnly && parallelShape && (parallelPaints > 0 || isolatedParallelPilotDatabase())
+    && await qaParallelPilotEnrolled(c.db, gameId);
+  const settlePilotOnly = enrolledPilot && (!parallelPaints || await parallelPilotStopped(c, gameId));
 
   // local-patch-continue-in-slice/v1: a world the engine parked on one of its own interruptions that is now admitted.
-  if (!finalizingTail && automatic && job.currentStep === LOCAL_PATCH_NEEDS_RELEASE && await subjectUpgradeOf(c.db, gameId)) {
+  if (!enrolledPilot && !finalizingTail && automatic && job.currentStep === LOCAL_PATCH_NEEDS_RELEASE && await subjectUpgradeOf(c.db, gameId)) {
     await resumeParkedInterruption(c, gameId, job, { readBoardArt: deps.readBoardArt },
       (options.hardDeadlineAt ?? Date.now() + 270_000) - LOCAL_PATCH_PHASE_MARGIN_MS);
     job = await c.db.generationJob.findUniqueOrThrow({ where: { id: job.id } });
   }
-  if (!finalizingTail && automatic && job.currentStep === LOCAL_PATCH_NEEDS_RELEASE) {
+  if (!enrolledPilot && !finalizingTail && automatic && job.currentStep === LOCAL_PATCH_NEEDS_RELEASE) {
     await recoverLocalPatchImageInterruptions(c, gameId);
     const budget = boardWizardBudgetOf(c), worldId = boardWizardWorldId(gameId);
     const audit = await budget.audit(worldId);
@@ -479,7 +473,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     job = await c.db.generationJob.findUniqueOrThrow({ where: { id: job.id } });
   // A job parked for a person is not a job to take. Every OTHER failure stays
   // claimable, because those do get better by trying again.
-  if (job.currentStep && PARKED_STEPS.includes(job.currentStep)) {
+  if (job.currentStep && PARKED_STEPS.includes(job.currentStep) && (!settlePilotOnly || parallelPaints > 0)) {
     return { ...empty, pending: false, claimed: false, paused: false, attention: job.lastError ?? job.currentStep };
   }
   if (job.currentStep === ONE_HIDE_STEP) return { ...empty, pending: true, claimed: false, paused: false };
@@ -500,7 +494,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       // anything as unknown, so a fresh job whose step is null would have been
       // unclaimable and nothing would ever have been painted again.
       AND: [
-        { OR: [{ currentStep: null }, { currentStep: { notIn: [...PARKED_STEPS, ONE_HIDE_STEP] } }] },
+        { OR: [{ currentStep: null }, { currentStep: { notIn: settlePilotOnly ? [ONE_HIDE_STEP] : [...PARKED_STEPS, ONE_HIDE_STEP] } }] },
         { OR: [{ status: { not: "RUNNING" } }, { updatedAt: { lt: new Date(Date.now() - LOCAL_PATCH_LEASE_MS) } }] },
         ...(respectSchedule ? [{ OR: [{ nextEligibleAt: null }, { nextEligibleAt: { lte: eligibleAt } }] }] : []),
       ] },
@@ -566,6 +560,32 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     });
     if (held.count !== 1 || live.count !== 1) throw new Error("LOCAL_PATCH_WORLD: this claim is no longer ours; a stale worker may not write child imagery");
   };
+  const parkPilotOverrun = async () => {
+    const overrun = enrolledPilot && (await parallelPilotControl(c, gameId)).overrun;
+    if (!overrun) return null;
+    const attention = `Pilot charge exceeded its empirical reservation for ${overrun.requestKey}`;
+    await alertPilotHold(attention, fence);
+    return attention;
+  };
+  if (enrolledPilot) {
+    try { await reconcileParallelPaintPurchases(c, gameId, { claim, fence }); }
+    catch (error) {
+      if (!(error instanceof WorldBudgetError) || error.code !== "world_held") throw error;
+      await alertPilotHold(error.message, fence);
+      return { ...empty, pending: false, claimed: true, paused: true, attention: error.message };
+    }
+    if (settlePilotOnly) {
+      await advanceContinuityInBackground(c, gameId, { deadlineAt: options.hardDeadlineAt });
+      const attention = await parkPilotOverrun();
+      if (attention) return { ...empty, pending: false, claimed: true, paused: true, attention };
+      await c.db.$transaction(async tx => {
+        await fence(tx);
+        await tx.generationJob.update({ where: { id: job.id }, data: { status: job.status === "RUNNING" ? "QUEUED" : job.status,
+          currentStep: job.currentStep, lastError: job.lastError, nextEligibleAt: job.nextEligibleAt } });
+      });
+      return { ...empty, pending: false, claimed: true, paused: true, attention: "Pilot admissions are stopped; booked edits keep their own settlement" };
+    }
+  }
   if (finalizingTail) {
     // Renewal uses the same attempt token and fence as the terminal write.
     // Host limits may exceed the lease, so renew between board reads without
@@ -670,8 +690,9 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     // for reconciliation; nothing paid or pending is released. Free work was already read: a settled answer waiting
     // yields before this point, and a pending reservation waits above.
     if (parallelPaints) {
-      await alertPilotHold(reason, fence);
-      return { parked: reason };
+      const hold = `${error.message}. ${reason}`;
+      await alertPilotHold(hold, fence, error.message.includes("daily ceiling") ? "daily-ceiling" : "world-ceiling");
+      return { parked: hold };
     }
     const closed = await closeKingdomWorldAtCeiling(c, gameId, job.id, reason, fence);
     if (closed) return { parked: closed.reason };
@@ -712,12 +733,6 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // local-patch-lean/v1: a lean world enrolls itself in the subject policy before anything is painted, and
   // never paints without it: a refusal parks the world with its reason, having bought nothing.
   if (automatic) {
-    if (parallelPaints) try { await reconcileParallelPaintPurchases(c, gameId, { claim, fence }); }
-    catch (error) {
-      if (!(error instanceof WorldBudgetError) || error.code !== "world_held") throw error;
-      await alertPilotHold(error.message, fence);
-      return { ...empty, pending: false, claimed: true, paused: true, attention: error.message };
-    }
     let enrollment: Awaited<ReturnType<typeof enrollLeanWorld>>;
     try { enrollment = await enrollLeanWorld(c, gameId, fence); }
     catch (error) {
@@ -906,7 +921,9 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const bodyPainting=(row:typeof rows[number]|undefined)=>!!row&&!!bodyPin&&sourceBodyPurchaseCandidate(bodyPin,row);
   const bodyExhausted=(row:typeof rows[number]|undefined)=>!!row&&row.status==='FAILED'&&!!sourceBodyMarker(row)&&row.attempts===sourceBodyMarker(row)!.authorizedAttempt;
   const nativeTailRows = new Set<string>();
-  if (guideCapacity) for (const row of rows) if (nativeMaskTailCandidate(row) && await detectivesNativeMaskTail(c, gameId, row.id)) nativeTailRows.add(row.id);
+  // The separately authenticated allowance carries geometry permission only.
+  // The pilot still reserves and prices the fourth edit against its own $4.
+  if (guideCapacity || parallelPaints) for (const row of rows) if (nativeMaskTailCandidate(row) && await detectivesNativeMaskTail(c, gameId, row.id)) nativeTailRows.add(row.id);
   const nativeFourthPainting = (row: typeof rows[number] | undefined) => !!row && nativeTailRows.has(row.id) && nativeMaskTailCandidate(row);
   const guidedThirdPainting = (row: Parameters<typeof guidedFrameCandidate>[0] | undefined) => !!row && !!guideGrant
     && guideCapacity && !sourceBodyBirthMarker(row) && guidedFrameCandidate(row);
@@ -1215,7 +1232,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const repairCheckpoints = new Map(rows.map(row => [row.id, JSON.stringify(selfRepairOf(row) ?? null)]));
   const automaticWork = automatic && !extraPlan && !journeyPins.length ? work.filter(item => {
     const row = stateOf(item.sceneId, item.hide.targetId);
-    if (fallbackRow(row)) return false;
+    if (fallbackRow(row) || parallelPaints && nativeFourthPainting(row)) return false;
     if(row&&windowStops.has(row.id))return false;
     if (kingdomRelease && kingdomPlacement && kingdomGenerationWindowForHide(kingdomPlacement, item.hide.id)?.authority.sourceErase) return false;
     return needsSelfRepair(row) && !legacyReviewOwed(row) && !headPainting(row) && !headExhausted(row) && !contextPainting(row) && !contextExhausted(row) && !sourceBodyBirthMarker(row!) && !bodyPainting(row) && !bodyExhausted(row) && !(row && (guidedFrameExhausted(row) && !completionRepair(row) && !mechanicalRepair(row) || nativeMaskTailExhausted(row))) && !leanThirdPainting(row) && !guidedThirdPainting(row) && !(hasLocalPatchCapability(game.scenes.find(scene => scene.id === item.sceneId)?.sceneVersion, "integratedQuality")
@@ -1240,10 +1257,12 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   }) : (progress
     // Every unsettled appearance is a candidate; the progress order, not the tier, decides who goes first.
     ? work.filter(item => headPainting(stateOf(item.sceneId,item.hide.targetId)) || contextPainting(stateOf(item.sceneId,item.hide.targetId)) || bodyPainting(stateOf(item.sceneId,item.hide.targetId)) || nativeFourthPainting(stateOf(item.sceneId, item.hide.targetId)) || guidedThirdPainting(stateOf(item.sceneId, item.hide.targetId)) || !settledHide(stateOf(item.sceneId, item.hide.targetId)))
-    : plan.indices.map(index => work[index]!)).filter(item => {
+    : parallelPaints ? work.filter((item, index) => nativeFourthPainting(stateOf(item.sceneId, item.hide.targetId)) || plan.indices.includes(index))
+      : plan.indices.map(index => work[index]!)).filter(item => {
     if (automaticWork.includes(item)) return false;
     const candidate = stateOf(item.sceneId, item.hide.targetId);
     if (fallback && candidate && fallbackRow(candidate)) return kingdomFallbackPainting(fallback, candidate);
+    if (parallelPaints && nativeFourthPainting(candidate)) return true;
     if(candidate&&windowStops.has(candidate.id))return false;
     if (legacyReviewOwed(candidate)) return false;
     if(headPainting(candidate))return true;
@@ -1597,6 +1616,10 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     onRecovered: hideId => { if (heldImage === hideId) heldImageRecovered = true; },
   });
   const currentBudget = await boardWizardBudgetOf(c).audit(boardWizardWorldId(gameId));
+  if (currentBudget.overrunRequestKeys.length) {
+    const overrun = await parkPilotOverrun();
+    if (overrun) return { ...empty, pending: false, claimed: true, paused: true, attention: overrun, outcomes, blocked };
+  }
   const held = currentBudget.held;
   // Held only by interruptions the automatic continuation admits: queued for the next slice, never parked.
   if (held && !attention && await continuable()) return { ...await yieldToContinue(), outcomes, blocked };
@@ -1738,10 +1761,6 @@ export function localPatchPainterDeps(_c: Container, contentVersion = 6, release
   const apiKey = e.OPENAI_API_KEY?.trim();
   if (e.GENERATION_PROVIDER !== "openai" || !apiKey) return null;
   const policy = release ? painterReleasePolicy(release, contentVersion) : localPatchImagePolicyForVersion(contentVersion);
-  // GPT Image edits expose the aggregate image-input token count after the
-  // request. The size/quality calculator provides output estimates only.
-  // https://developers.openai.com/api/docs/guides/images-vision#gpt-image-model-inputs
-  // Leave prepareBoundedRender unavailable until this provider can guarantee all billable tokens.
   return {
     apiKey,
     renderPolicySha256: localPatchRenderPolicySha256(policy),
@@ -1764,11 +1783,15 @@ export function localPatchPainterDeps(_c: Container, contentVersion = 6, release
  * the deployment's current setting. Every paid painting of the game, repairs
  * included, is bought through what this returns. */
 export async function localPatchPainterForGame(c: Container, gameId: string, contentVersion: number | undefined): Promise<LocalPatchHideDeps | null> {
-  const deps = localPatchPainterDeps(c, contentVersion, await localPatchPainterRelease(c.db, gameId));
+  const release = await localPatchPainterRelease(c.db, gameId);
+  const deps = localPatchPainterDeps(c, contentVersion, release);
+  const prepareBoundedRender = deps?.apiKey && release === LOCAL_PATCH_SUNBURST_PAINTER
+    && parallelEmpiricalBoundAccepted() && await parallelHidesEnabledForGame(c.db, gameId, contentVersion)
+    ? createEmpiricalSunburstEditAdapter(deps.apiKey) : undefined;
   // Merely constructing this adapter buys nothing. Only the verified finite
   // journey head pin in runLocalPatchHide can select it for the Paris request.
   const head = deps && contentVersion === 13 ? localPatchPainterDeps(c, 13, LOCAL_PATCH_SUNBURST_PAINTER) : null;
-  return deps && head ? { ...deps, sunburstHeadRender: head.render } : deps;
+  return deps && head ? { ...deps, sunburstHeadRender: head.render, ...(prepareBoundedRender ? { prepareBoundedRender } : {}) } : deps;
 }
 
 /**

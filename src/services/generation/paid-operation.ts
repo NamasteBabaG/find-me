@@ -1,4 +1,4 @@
-import { RETAINED_PURCHASE_VERSION, RetainedPurchaseRefused, retainedPayloadDigest, type RetainedPurchase, type RetainedPurchaseStore } from "../../domain/generation/retained-purchase";
+import { DispatchWindowElapsed, RETAINED_PURCHASE_VERSION, RetainedPurchaseRefused, retainedPayloadDigest, type RetainedPurchase, type RetainedPurchaseStore } from "../../domain/generation/retained-purchase";
 export { RETAINED_PURCHASE_VERSION, RetainedPurchaseRefused, retainedPayloadDigest, type RetainedPurchase, type RetainedPurchaseStore } from "../../domain/generation/retained-purchase";
 import { WorldBudgetError, canonicalChargeEvidence, sameChargeEvidence } from "./world-budget";
 import type { WorldBudgetRequest, WorldChargeEvidence, WorldBudgetScope } from "./world-budget";
@@ -41,8 +41,12 @@ export interface PurchaseLedger {
     requestKey: string; scope: WorldBudgetScope; operationFingerprint: string; reserveMicroUsd: number;
   }): Promise<{ acquired: boolean }>;
   settle(worldId: string, requestKey: string, evidence: WorldChargeEvidence): Promise<unknown>;
+  settleRetained?(retained: RetainedPurchase & { evidence: WorldChargeEvidence }): Promise<unknown>;
   markUnknown(worldId: string, requestKey: string, reason: string): Promise<unknown>;
 }
+
+export type DispatchCancellation = { evidence: WorldChargeEvidence; reason: string };
+type DispatchPermission = { cancelBeforeSend: () => Promise<DispatchCancellation> };
 
 export type PurchaseOutcome =
   /** Bought now, or recovered without paying again. */
@@ -88,7 +92,7 @@ export type PurchaseInput = {
   /** Resolve a provider-backed reservation for a new dispatch. Returning null refuses the purchase. */
   readonly prepareReservation?: () => Promise<number | null>;
   readonly verifyRetainedBill?: (bytes: Buffer) => boolean | Promise<boolean>;
-  readonly authorizeDispatch?: (canSend: boolean) => Promise<{ evidence: WorldChargeEvidence; reason: string } | null>;
+  readonly authorizeDispatch?: (dispatchBy: number | null) => Promise<DispatchCancellation | DispatchPermission | null>;
   readonly afterRetain?: (retained: RetainedPurchase) => Promise<void>;
   /**
    * How long this worker has, and what a dispatch needs of it.
@@ -117,7 +121,7 @@ export type PurchaseInput = {
    * an answer whose usage is missing or whose model has no rate is a charge that
    * happened and cannot be described, not a free one.
    */
-  readonly buy: (context: { readonly timeoutMs: number | null }) => Promise<{ bytes: Buffer; evidence: WorldChargeEvidence } | { bytes: Buffer; unknownReason: string }>;
+  readonly buy: (context: { readonly timeoutMs: number | null; readonly dispatchBy: number | null }) => Promise<{ bytes: Buffer; evidence: WorldChargeEvidence } | { bytes: Buffer; unknownReason: string }>;
 };
 
 const settledStates = new Set(["settled", "linked"]);
@@ -257,25 +261,28 @@ export async function purchaseOnce(
   // And again at the dispatch itself. The reservation is a durable write and it
   // can be slow; what the provider gets is what is ACTUALLY left, so the answer
   // and the writing down of it both happen inside the request that paid for it.
-  let timeoutMs: number | null = null;
-  if (window) {
-    timeoutMs = window.deadlineAt - Date.now() - window.retainMs;
-    if (timeoutMs <= 0 && !input.authorizeDispatch) {
-      return { kind: "deferred", reserved: true,
-        reason: `${requestKey} was reserved and NOT dispatched: the ledger itself outlasted the window, so no charge happened and the reservation needs releasing by hand` };
-    }
+  const dispatchBy = window ? window.deadlineAt - window.retainMs : null;
+  const permission = await input.authorizeDispatch?.(dispatchBy);
+  const timeoutMs = dispatchBy === null ? null : dispatchBy - Date.now();
+  let cancelled = permission && "evidence" in permission ? permission : null;
+  if (!cancelled && timeoutMs !== null && timeoutMs <= 0) {
+    if (permission && "cancelBeforeSend" in permission) cancelled = await permission.cancelBeforeSend();
+    else return { kind: "deferred", reserved: true,
+      reason: `${requestKey} was reserved and NOT dispatched: the ledger itself outlasted the window, so no charge happened and the reservation needs releasing by hand` };
   }
-
-  const cancelled = await input.authorizeDispatch?.(timeoutMs === null || timeoutMs > 0);
-  if (timeoutMs !== null && timeoutMs <= 0 && !cancelled) throw Error("Purchase dispatch authorized outside its time window");
   let bought: Awaited<ReturnType<PurchaseInput["buy"]>>;
   try {
-    bought = cancelled ? { bytes: Buffer.from(cancelled.reason), evidence: cancelled.evidence } : await input.buy({ timeoutMs });
+    bought = cancelled ? { bytes: Buffer.from(cancelled.reason), evidence: cancelled.evidence } : await input.buy({ timeoutMs, dispatchBy });
   } catch (error) {
-    // Dispatched and lost by this worker, which DOES know its own call failed.
-    const reason = `${requestKey} failed after dispatch: ${error instanceof Error ? error.message : String(error)}`;
-    await deps.ledger.markUnknown(worldId, requestKey, reason);
-    return { kind: "unresolved", reason };
+    if (error instanceof DispatchWindowElapsed && permission && "cancelBeforeSend" in permission) {
+      const noSend = await permission.cancelBeforeSend();
+      bought = { bytes: Buffer.from(noSend.reason), evidence: noSend.evidence };
+    } else {
+      // Dispatched and lost by this worker, which DOES know its own call failed.
+      const reason = `${requestKey} failed after dispatch: ${error instanceof Error ? error.message : String(error)}`;
+      await deps.ledger.markUnknown(worldId, requestKey, reason);
+      return { kind: "unresolved", reason };
+    }
   }
 
   // Bytes, bill and the identity of the operation, together, BEFORE the ledger
@@ -363,7 +370,8 @@ async function settleFromRetained(
   retained: RetainedPurchase & { evidence: WorldChargeEvidence }, replayed = true,
 ): Promise<PurchaseOutcome> {
   try {
-    await deps.ledger.settle(worldId, requestKey, retained.evidence);
+    if (deps.ledger.settleRetained) await deps.ledger.settleRetained(retained);
+    else await deps.ledger.settle(worldId, requestKey, retained.evidence);
   } catch (error) {
     if (error instanceof WorldBudgetError && error.code === "invalid_input") {
       const reason = `${requestKey}: the provider's bill cannot be recorded (${error.message}); the result is retained and the charge is unknown`;

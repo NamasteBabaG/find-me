@@ -4,6 +4,7 @@ import type { Container } from "../container";
 import type { Actor } from "../audit.service";
 import { purgeAdminAlertNotifications } from "../admin-alert-deletion";
 import { deleteAdventureAlbum } from "../adventure-album.service";
+import { meteredGptImage2MicroUsd } from "../../infra/generation/openai";
 import type { CharacterOutput } from "../../infra/generation/types";
 import { env } from "../../lib/env";
 import { engineEnvironment } from "../../lib/engine-env";
@@ -16,6 +17,9 @@ import type { BudgetJson } from "./world-budget";
 import type { IdentityProvenance } from "./board-wizard-identity-gate";
 import { LOCAL_PATCH_STYLE } from "./local-patch-world";
 import { avatarRepairLineageAssets, purgeAvatarRepairLineage } from "./avatar-repair-lineage";
+import { isolatedParallelPilotDatabase } from "./parallel-hide-release";
+import { stopForParallelOverrun } from "./parallel-hide-purchase-budget";
+import { sendAdminAlert } from "../admin-alert.service";
 
 export interface BoardWizardIdentityClaim {
   gameId: string; jobId: string; jobAttempt: number; styleVersion: string;
@@ -50,7 +54,7 @@ export async function withBoardWizardIdentityClaim<T>(c: Container, claim: Board
 }
 
 /** A classified stop is consumed by the QA branch; never put it back into the legacy retry queue. */
-export async function holdBoardWizardIdentity(c: Container, claim: BoardWizardIdentityClaim, reason: "unresolved-identity" | "identity-enrollment-failed" | "identity-style-review-required") {
+export async function holdBoardWizardIdentity(c: Container, claim: BoardWizardIdentityClaim, reason: "unresolved-identity" | "identity-enrollment-failed" | "identity-style-review-required" | "pilot-charge-overrun") {
   try {
     await c.db.$transaction(async tx => {
       // References may have been atomically published already. Deletion, owner
@@ -60,7 +64,7 @@ export async function holdBoardWizardIdentity(c: Container, claim: BoardWizardId
       const job = await tx.generationJob.findUnique({ where: { id: claim.jobId } });
       demand(game.count === 1 && job && job.attempts === claim.jobAttempt && job.status === "RUNNING");
       const changed = await tx.generationJob.updateMany({ where: { id: claim.jobId, attempts: claim.jobAttempt, status: "RUNNING" }, data: {
-        status: "DONE", currentStep: null, lastError: `board-wizard: ${reason}`,
+        status: reason === "pilot-charge-overrun" ? "FAILED" : "DONE", currentStep: null, lastError: `board-wizard: ${reason}`,
         stepsJson: JSON.stringify({ ...JSON.parse(job.stepsJson), boardWizardIdentity: { version: "board-wizard-identity-lifecycle/v1", state: "held", reason } }),
       } });
       demand(changed.count === 1);
@@ -97,17 +101,28 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
     const providerRequestId = /^req[-_][A-Za-z0-9_-]{1,160}$/.test(character.providerRequestId ?? "") && !character.providerRequestId?.includes("sk-") ? character.providerRequestId : null;
     const usage = character.usage && Object.keys(character.usage).length > 0 && Object.keys(character.usage).length <= 30
       && Object.entries(character.usage).every(([key, value]) => usageKeys.has(key) && Number.isSafeInteger(value) && value >= 0) ? character.usage : null;
+    const pilot = isolatedParallelPilotDatabase();
+    const amountMicroUsd = pilot ? meteredGptImage2MicroUsd(usage) : Math.ceil(character.costCents * 10_000);
     const known = !character.costUnknown && Number.isFinite(character.costCents) && character.costCents > 0
-      && character.model === "gpt-image-2" && providerRequestId && usage;
+      && character.model === "gpt-image-2" && providerRequestId && usage && amountMicroUsd !== null && amountMicroUsd > 0;
     // Billing-only receipt intentionally survives deletion/lost publication.
     // Unknown is explicit; a returned zero quote is never a free-call claim.
     await c.db.auditLog.create({ data: { id: newId("aud"), actorType: "SYSTEM", action: "board-wizard:identity-response", entityType: "Game", entityId: claim.gameId,
       metaJson: JSON.stringify({ providerRequestId, modelMatches: character.model === "gpt-image-2", costUnknown: !known,
         quotedCostCents: Number.isFinite(character.costCents) && character.costCents >= 0 ? character.costCents : null, usage }) } });
-    if (known) await budget.settle(scope(claim.gameId), requestKey, { providerNamespace: "openai:find-me-existing",
-      providerRequestId: character.providerRequestId!, usageId: boardConditioningHash(character.usage), rawUsage: character.usage as BudgetJson,
-      model: character.model, amountMicroUsd: Math.ceil(character.costCents * 10_000), costBasis: "conservative-upper-estimate" });
-    else await budget.markUnknown(scope(claim.gameId), requestKey, "Identity response lacks trustworthy request-level billing evidence");
+    if (known) {
+      const evidence = { providerNamespace: "openai:find-me-existing", providerRequestId: character.providerRequestId!,
+        usageId: boardConditioningHash(character.usage), rawUsage: character.usage as BudgetJson, model: character.model,
+        amountMicroUsd, costBasis: "conservative-upper-estimate" as const };
+      if (pilot) await stopForParallelOverrun(c, scope(claim.gameId), requestKey, evidence);
+      const settled = await budget.settle(scope(claim.gameId), requestKey, evidence);
+      if (pilot && evidence.amountMicroUsd > settled.request.reserveMicroUsd) {
+        await holdBoardWizardIdentity(c, claim, "pilot-charge-overrun");
+        await sendAdminAlert(c, { gameId: claim.gameId, kind: "ceiling-held", problems: ["Pilot identity exceeded its empirical reservation"] })
+          .catch(() => console.warn("[board-identity] pilot hold alert unavailable"));
+        return false;
+      }
+    } else await budget.markUnknown(scope(claim.gameId), requestKey, "Identity response lacks trustworthy request-level billing evidence");
 
     await c.db.$transaction(async tx => {
       await fenceBoardWizardIdentityClaim(tx, claim);

@@ -6,11 +6,13 @@ import sharp from "sharp";
 import { expect, it, vi } from "vitest";
 import { DETECTIVE_PATCH_BOARDS } from "../../../../content/detectives/runtime-release";
 import { DETECTIVES_OPERATIONAL_RELEASE } from "../../../domain/generation/detectives-operational-policy";
-import { guidedFrameGeometry } from "../../../domain/generation/guided-frame-recovery";
+import { GUIDED_FRAME_RECOVERY_VERSION, guidedFrameGeometry } from "../../../domain/generation/guided-frame-recovery";
+import { nativeMaskTailCandidate, NATIVE_MASK_TAIL_VERSION } from "../../../domain/generation/native-mask-tail";
 import { cropOf, maskForHide } from "../../../domain/scene/local-patch-hides";
 import { localPatchReturnRegion } from "../../../domain/scene/local-patch-return-region";
 import { PrismaRetainedPurchaseStore } from "../../../infra/db/prisma-retained-purchase-store";
 import { DbStorage } from "../../../infra/storage/db";
+import { createEmpiricalSunburstEditAdapter } from "../../../infra/generation/bounded-local-patch-edit";
 import { fixedSourceFailureReceipt } from "../../../infra/generation/fixed-source-diagnostics";
 import { LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256 } from "../../../infra/generation/openai-local-patch";
 import type { BackgroundReviewTransport } from "../../../infra/generation/types";
@@ -22,13 +24,16 @@ import { pinDetectivesOperationalPolicy } from "../detectives-operational-policy
 import { sha256Bytes } from "../fixed-sprite";
 import { pinIdentitySourceRelease } from "../identity-source-release";
 import { LOCAL_PATCH_LEAN_RELEASE, pinLeanRelease } from "../lean-release";
+import { enrollLeanWorld } from "../lean-enrollment";
 import { readShippedBoardArt, type LocalPatchHideDeps } from "../local-patch-hide";
+import { LOCAL_PATCH_FIXED_SCENERY_PROMPT_VERSION } from "../local-patch-prompt";
 import { LOCAL_PATCH_STYLE, runLocalPatchWorldSlice } from "../local-patch-world";
 import { LOCAL_PATCH_SUNBURST_PAINTER, pinLocalPatchPainter } from "../painter-release";
 import { pinParallelHides } from "../parallel-hide-release";
 import { pinLocalPatchSourceFamily, resolveLocalPatchBoardsForGame } from "../source-placement-release";
 import { DUAL_VISUAL_REVIEW_V3, pinVisualReviewRelease } from "../visual-review-release";
 import { bill, paintedOk, seedApprovedGame } from "./local-patch-fixtures";
+import * as completion from "../detectives-completion-budget";
 
 const fixtureEnv = vi.hoisted(() => ({ owners: [] as string[], appEnv: "qa" as "qa" | "production", parallelGate: "on" }));
 vi.mock("../../../lib/env", () => ({ env: () => ({
@@ -98,7 +103,7 @@ async function seed(c: Container, gameId: string) {
 }
 
 async function claimFixture(respond?: (input: Parameters<LocalPatchHideDeps["render"]>[0], source: Container,
-  index: number) => Promise<Awaited<ReturnType<LocalPatchHideDeps["render"]>> | undefined>) {
+  index: number) => Promise<Awaited<ReturnType<LocalPatchHideDeps["render"]>> | undefined>, boardSlug?: string) {
   const { clients, databaseUrl, close } = postgres();
   const [observer, ...workers] = clients;
   const gameId = `game_synthetic_parallel_claim_${randomUUID()}`;
@@ -116,7 +121,7 @@ async function claimFixture(respond?: (input: Parameters<LocalPatchHideDeps["ren
     await seed(source, gameId);
     const firstScene = await observer!.gameScene.findFirstOrThrow({ where: { gameId }, orderBy: { orderIndex: "asc" } });
     const { boards } = await resolveLocalPatchBoardsForGame(observer!, gameId, 13);
-    const board = boards.find(item => item.board === firstScene.sceneSlug)!;
+    const board = boards.find(item => item.board === (boardSlug ?? firstScene.sceneSlug))!;
     const paints: { worker: number; requestKey: string }[] = [];
     const paintDigests = new Map<string, string>();
     const deps = (worker: number): LocalPatchHideDeps => ({ readBoardArt: readShippedBoardArt,
@@ -321,18 +326,95 @@ it.skipIf(!database)("uses the serial path without looking up the pilot pin when
   const { workers, gameId, container, paints, deps, close } = await claimFixture();
   try {
     fixtureEnv.parallelGate = "off";
-    const markerRead = vi.fn();
-    const db = workers[0]!.$extends({ query: { auditLog: { async findUnique({ args, query }) {
-      if (args.where.id === `aud_parallel_hides_${gameId}`) markerRead();
-      return query(args);
-    } } } }) as unknown as PrismaClient;
+    const markerRead = vi.fn(), purchaseRead = vi.fn();
+    const db = workers[0]!.$extends({ query: { auditLog: {
+      async findUnique({ args, query }) {
+        if (args.where.id === `aud_parallel_hides_${gameId}`) markerRead();
+        return query(args);
+      },
+      async findMany({ args, query }) {
+        if (args.where?.action === "local-patch:parallel-paint-reservation/v1") purchaseRead();
+        return query(args);
+      },
+    } } }) as unknown as PrismaClient;
     const result = await runLocalPatchWorldSlice(container(db), { ...deps(0), prepareBoundedRender: undefined }, gameId,
       { hardDeadlineAt: Date.now() + 30_000 });
     expect(result).toMatchObject({ claimed: false, paused: false });
     expect(markerRead).not.toHaveBeenCalled();
+    expect(purchaseRead).not.toHaveBeenCalled();
     expect(paints).toEqual([]);
   } finally { fixtureEnv.parallelGate = "on"; await close(); }
 }, 90_000);
+
+it.skipIf(!database)("dispatches a scoped v13 fourth paint only through the bounded adapter", async () => {
+  const fixture = await claimFixture(undefined, "paris");
+  const { observer: db, workers, gameId, board, boards, container, network, deps, close } = fixture;
+  const hide = board.hides.find(item => item.targetId === "hide-2")!;
+  const rowId = `native4-${gameId}`, priorId = `${rowId}-old`;
+  const proof = { version: NATIVE_MASK_TAIL_VERSION, authorizationSha256: "a".repeat(64), previousAuthorizationSha256: "b".repeat(64),
+    rowId, sourceRowSha256: "c".repeat(64), retainedRenderSha256: "d".repeat(64), originalAttempts: 3 as const, authorizedAttempt: 4 as const };
+  const authorityCheck = vi.spyOn(completion, "detectivesNativeMaskTail").mockImplementation(async (_c, id, variant) =>
+    id === gameId && variant === rowId ? { selected: { rowId } } as Awaited<ReturnType<typeof completion.detectivesNativeMaskTail>> : null);
+  const rendererAuthorization = vi.spyOn(completion, "requireDetectivesNativeMaskTail").mockImplementation(async (_c, id, variant) => {
+    expect([id, variant]).toEqual([gameId, rowId]);
+    return proof;
+  });
+  const wallClock = Date.now.bind(Date);
+  let elapsed = 0;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => wallClock() + elapsed);
+  const send = vi.fn<typeof fetch>(async (_url, init) => {
+    const form = init?.body as FormData;
+    expect(form.get("model")).toBe("gpt-image-2.6-sunburst");
+    expect(form.get("quality")).toBe("high");
+    expect(form.get("prompt")).toContain("NATIVE EDIT MASK");
+    const style = Buffer.from(await (form.getAll("image[]")[0] as File).arrayBuffer());
+    const frame = maskForHide(hide);
+    const figure = await sharp({ create: { width: Math.round(frame.width * .6), height: Math.round(frame.height * .8),
+      channels: 4, background: "#203ca0" } }).png().toBuffer();
+    const png = await sharp(style).composite([{ input: figure, left: frame.left + Math.round(frame.width * .2),
+      top: frame.top + Math.round(frame.height * .2) }]).resize(768, 1152).png().toBuffer();
+    elapsed = 255_000; // Keep the review for a later slice. This fixture authorizes just the painting.
+    return Response.json({ data: [{ b64_json: png.toString("base64") }], usage: { input_tokens: 16, output_tokens: 2213,
+      input_tokens_details: { text_tokens: 8, image_tokens: 8 } } }, { headers: { "x-request-id": `req_synthetic_native_${gameId}` } });
+  });
+  try {
+    expect(await enrollLeanWorld(container(db), gameId, async () => {})).toMatchObject({ state: "enrolled" });
+    const scenes = await db.gameScene.findMany({ where: { gameId } });
+    const targets = scenes.flatMap(scene => boards.find(item => item.board === scene.sceneSlug)!.hides.map(candidate => ({
+      id: `${gameId}-${candidate.id}`, targetId: candidate.targetId, gameSceneId: scene.id, targetType: "child", slotAId: candidate.id, slotBId: candidate.id,
+    })));
+    const selectedTarget = `${gameId}-${hide.id}`;
+    const prior = await db.game.findUniqueOrThrow({ where: { id: gameId }, select: { ownerId: true } });
+    await db.asset.create({ data: { id: priorId, ownerId: prior.ownerId!, type: "REJECTED_PATCH", visibility: "PRIVATE",
+      status: "READY", storagePath: `private/${priorId}.png`, mimeType: "image/png" } });
+    await db.$transaction([
+      db.targetInstance.createMany({ data: targets }),
+      db.targetVariantAsset.createMany({ data: targets.map(target => target.id === selectedTarget ? {
+        id: rowId, targetInstanceId: target.id, variant: "A", slotId: target.slotAId, attempts: 3, status: "FAILED", assetId: priorId,
+        provider: "local-patch", promptVersion: LOCAL_PATCH_FIXED_SCENERY_PROMPT_VERSION,
+        lastError: "quality-seam: measured boundary rewrite", judgeJson: JSON.stringify({
+          guidedFrameRecovery: { version: GUIDED_FRAME_RECOVERY_VERSION, authorizationSha256: proof.previousAuthorizationSha256,
+            sourceAssetId: priorId, sourceImageSha256: "c".repeat(64), sourceReviewRequestKey: "synthetic-settled-third", originalAttempts: 2, repairCyclesPreserved: 3 },
+          renderFault: "quality-seam: measured boundary rewrite", compositionPermission: "refused",
+          seam: { verdict: "background-rewritten", borderMeanDiff: 25, shift: { dx: 0, dy: 0 } },
+        }),
+      } : { id: `patch-${target.id}`, targetInstanceId: target.id, variant: "A", slotId: target.slotAId, attempts: 1, status: "APPROVED" }) }),
+    ]);
+    const worker = container(workers[0]!);
+    expect(nativeMaskTailCandidate(await db.targetVariantAsset.findUniqueOrThrow({ where: { id: rowId } }))).toBe(true);
+    const actualAdapter = createEmpiricalSunburstEditAdapter("synthetic-transport-only", send);
+    const result = await runLocalPatchWorldSlice(worker, { ...deps(0), prepareBoundedRender: actualAdapter }, gameId,
+      { hardDeadlineAt: Date.now() + 270_000 });
+    const requestKey = `${hide.id}:${hide.pose}:render:4`;
+    expect(authorityCheck, JSON.stringify(result)).toHaveBeenCalled();
+    expect(rendererAuthorization, JSON.stringify(result)).toHaveBeenCalledTimes(1);
+    expect(send, JSON.stringify(result)).toHaveBeenCalledTimes(1);
+    expect(network).not.toHaveBeenCalled();
+    expect(await boardWizardBudgetOf(worker).readRequest(boardWizardWorldId(gameId), requestKey)).toMatchObject({ state: "settled", reserveMicroUsd: 150_000,
+      evidence: { providerRequestId: `req_synthetic_native_${gameId}` } });
+    expect(await db.targetVariantAsset.findUniqueOrThrow({ where: { id: rowId } })).toMatchObject({ attempts: 4, status: "GENERATED" });
+  } finally { clock.mockRestore(); authorityCheck.mockRestore(); rendererAuthorization.mockRestore(); await close(); }
+}, 120_000);
 
 it.skipIf(!database)("a recovery slice prioritizes the selected repair and preserves its two siblings in PostgreSQL", async () => {
   const { observer, workers, gameId, jobId, board, boards, container, network, paints, deps, close } = await claimFixture();

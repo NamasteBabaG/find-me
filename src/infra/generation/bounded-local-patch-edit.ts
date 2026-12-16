@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { z } from "zod";
 import {
-  LOCAL_PATCH_PHOTO_REFERENCE_MODE, LOCAL_PATCH_SUNBURST_IMAGE_POLICY, prepareLocalPatchEdit,
+  LOCAL_PATCH_PHOTO_REFERENCE_MODE, LOCAL_PATCH_SUNBURST_IMAGE_POLICY, prepareLocalPatchEdit, sendPreparedLocalPatch,
   type LocalPatchPurchase, type LocalPatchRenderInput, type LocalPatchSubmission,
 } from "./openai-local-patch";
+import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from "../../domain/generation/sunburst-painter";
 
 type Edit = Awaited<ReturnType<typeof prepareLocalPatchEdit>>["prepared"];
 type Raster = { readonly sha256: string; readonly width: number; readonly height: number; readonly byteLength: number };
@@ -88,5 +89,26 @@ export function createBoundedSunburstEditAdapter(transport: CertifiedEditTranspo
         chargeBoundViolation: text_tokens > usageCeiling.textInputTokens || image_tokens > usageCeiling.imageInputTokens
           || usage.data.output_tokens > usageCeiling.imageOutputTokens };
     } });
+  };
+}
+
+/** QA's accepted empirical profile reserves $0.15 for the frozen Sunburst
+ * edit and compares the actual metered bill. It is not a provider price cap. */
+export function createEmpiricalSunburstEditAdapter(apiKey: string, fetchOnce?: typeof fetch) {
+  return async (input: Omit<LocalPatchRenderInput, "timeoutMs"> & { readonly operationFingerprint: string }) => {
+    if (input.referenceMode !== LOCAL_PATCH_PHOTO_REFERENCE_MODE || input.subjectQuality !== "high" || input.wholeSourceContext)
+      return null;
+    const { worldId, requestKey, operationFingerprint } = input;
+    const { prepared, policy } = await prepareLocalPatchEdit(input, { ...LOCAL_PATCH_SUNBURST_IMAGE_POLICY, captureRetryAfter: true });
+    const submission = Object.freeze({ worldId, requestKey, operationFingerprint, wireFingerprint: prepared.fingerprint });
+    let dispatched = false;
+    return Object.freeze({ submission, empiricalReserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD,
+      dispatch: async (timeoutMs: number | null, dispatchBy: number | null = null) => {
+        if (dispatched) throw Error("Empirical local patch edit already dispatched");
+        dispatched = true;
+        const answer = await sendPreparedLocalPatch(apiKey, submission, prepared, policy, timeoutMs, dispatchBy, fetchOnce);
+        return { ...answer, submission, chargeBoundViolation: !!answer.evidence && answer.evidence.amountMicroUsd > SUNBURST_IMAGE_RESERVE_MICRO_USD };
+      },
+    });
   };
 }

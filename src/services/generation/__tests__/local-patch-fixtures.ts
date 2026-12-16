@@ -87,6 +87,8 @@ export type SeedOptions = {
   readonly gameId?: string;
   /** Leave the identity unapproved, to prove nothing is bought without one. */
   readonly approved?: boolean;
+  /** Seed only the photo so the worker must buy and review the identity. */
+  readonly withoutIdentity?: boolean;
   readonly styleVersion?: string;
   readonly status?: string;
   /** Scene slugs, in order. Defaults to the one board these tests paint. */
@@ -98,17 +100,20 @@ export async function seedApprovedGame(c: Container, db: PrismaClient, options: 
   const gameId = options.gameId ?? "game-local-patch";
   const userId = `usr-${gameId}`;
   const email = `${gameId}@example.com`;
-  const photo = Buffer.from(`the uploaded photograph of ${gameId}`);
   const sheet = await identitySheet();
+  const photo = options.withoutIdentity ? sheet : Buffer.from(`the uploaded photograph of ${gameId}`);
+  const photoType = options.withoutIdentity ? "image/png" : "image/jpeg";
   const scenes = options.scenes ?? [{ slug: "sydney", version: 5 }];
 
   await db.user.create({ data: { id: userId, email } });
-  await c.storage.put(`private/photo-${gameId}.jpg`, photo, "image/jpeg");
-  await c.storage.put(`private/sheet-${gameId}.png`, sheet, "image/png");
-  await db.asset.create({ data: { id: `ast-photo-${gameId}`, ownerId: userId, type: "ORIGINAL_PHOTO", visibility: "PRIVATE", storagePath: `private/photo-${gameId}.jpg`, mimeType: "image/jpeg", bytes: photo.length } });
-  await db.asset.create({ data: { id: `ast-sheet-${gameId}`, ownerId: userId, type: "IDENTITY_SHEET", visibility: "PRIVATE", storagePath: `private/sheet-${gameId}.png`, mimeType: "image/png", bytes: sheet.length } });
+  await c.storage.put(`private/photo-${gameId}.jpg`, photo, photoType);
+  await db.asset.create({ data: { id: `ast-photo-${gameId}`, ownerId: userId, type: "ORIGINAL_PHOTO", visibility: "PRIVATE", storagePath: `private/photo-${gameId}.jpg`, mimeType: photoType, bytes: photo.length } });
+  if (!options.withoutIdentity) {
+    await c.storage.put(`private/sheet-${gameId}.png`, sheet, "image/png");
+    await db.asset.create({ data: { id: `ast-sheet-${gameId}`, ownerId: userId, type: "IDENTITY_SHEET", visibility: "PRIVATE", storagePath: `private/sheet-${gameId}.png`, mimeType: "image/png", bytes: sheet.length } });
+  }
   await db.childProfile.create({ data: { id: `chl-${gameId}`, ownerId: userId, displayName: "Yuval", ageYears: 8,
-    originalPhotoAssetId: `ast-photo-${gameId}`, identityAssetId: `ast-sheet-${gameId}` } });
+    originalPhotoAssetId: `ast-photo-${gameId}`, identityAssetId: options.withoutIdentity ? null : `ast-sheet-${gameId}` } });
   await db.game.create({ data: { id: gameId, ownerId: userId, childProfileId: `chl-${gameId}`, packageTier: "ONE_WORLD",
     status: options.status ?? "PAID", sceneCount: scenes.length, ...(options.styleVersion ? { styleVersion: options.styleVersion } : {}) } });
   for (const [index, scene] of scenes.entries()) {
@@ -116,7 +121,7 @@ export async function seedApprovedGame(c: Container, db: PrismaClient, options: 
   }
   if (options.withJob) await db.generationJob.create({ data: { id: `job_${gameId}`, gameId, status: "QUEUED" } });
 
-  if (options.approved === false) return { gameId, userId, email, sheet };
+  if (options.approved === false || options.withoutIdentity) return { gameId, userId, email, sheet };
 
   const { sha256: catalogSha256 } = await readBoardConditionedCatalog();
   const provenance = {

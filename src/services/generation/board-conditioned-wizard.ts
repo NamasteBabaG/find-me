@@ -46,8 +46,8 @@ import { readKingdomGenerationBudget } from './kingdom-generation-release';
 import { readWorldCostRuleBudget } from "./world-cost-rule";
 import { recoverBoardOccludedUpperBody, type BoardUpperBodyRecoveryRequest } from "./board-upper-body-recovery";
 import { prepareBoardUpperBodyRecoveryPlayerBoard, bindBoardUpperBodyRecoveryPlayerGame } from "./board-conditioned-player";
-import { reserveParallelBoardWizardPurchase, type ParallelAssessmentBinding } from "./parallel-hide-purchase-budget";
-import { hasParallelHides, parallelPilotMatches } from "./parallel-hide-release";
+import { PILOT_IDENTITY_RESERVE_MICRO_USD, reserveParallelBoardWizardPurchase, stopForParallelOverrun, type ParallelAssessmentBinding } from "./parallel-hide-purchase-budget";
+import { hasParallelHides, isolatedParallelPilotDatabase, parallelPilotMatches } from "./parallel-hide-release";
 
 /** Distinct from the admin probe and legacy fixed import: never published automatically. */
 export const BOARD_WIZARD_STYLE = "fixed-sprite-board-wizard-v1";
@@ -126,6 +126,7 @@ const assetPath = (id: string) => `private/board-wizard/${id}.png`;
  * bound recovery grants raise a lean pin; ordinary defaults never do. */
 export async function readBoardWizardBudgetAuthority(c: Container, worldId: string) {
   if (worldId.endsWith(":board-wizard")) {
+    if (isolatedParallelPilotDatabase()) return null;
     const gameId = worldId.slice(0, -":board-wizard".length);
     if (parallelPilotMatches(gameId) && await hasParallelHides(c.db, gameId)) return null;
   }
@@ -145,7 +146,8 @@ function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, o
   return boardWizardBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(c.db)), attempt, options,
     worldId => readBoardWizardBudgetAuthority(c, worldId), (worldId, request, snapshot) => oneHideReservationCap(c.db, worldId, request, snapshot),
     ownerBudgetAuthorizationSha256 === undefined ? undefined : (snapshot, baseCap) => readOwnerHideBudgetGrant(c.db, snapshot, ownerBudgetAuthorizationSha256, baseCap),
-    (worldId, reservation) => reserveParallelBoardWizardPurchase(c, worldId, reservation, parallelAssessment));
+    (worldId, reservation) => reserveParallelBoardWizardPurchase(c, worldId, reservation, parallelAssessment),
+    isolatedParallelPilotDatabase() ? async (worldId, key, evidence) => { await stopForParallelOverrun(c, worldId, key, evidence); } : undefined);
 }
 
 async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" | "local-patch" = "board-wizard", gameId?: string) {
@@ -207,7 +209,7 @@ export async function reserveBoardWizardIdentity(c: Container, gameId: string, f
     const scenes = await c.db.gameScene.findMany({ where: { gameId }, select: { sceneVersion: true } });
     if (scenes.length !== 9 || scenes.some(s => !localPatchFamilyForVersion(s.sceneVersion)?.capabilities.refreshedIdentity)) throw Error("Additional identity attempts require the refreshed collection");
   }
-  const result = await budgetOf(c).reserve(scope(gameId), { requestKey: `wizard:identity:${attempt}`, scope: "identity", operationFingerprint: boardConditioningHash(fingerprintInput), reserveMicroUsd: 500_000 });
+  const result = await budgetOf(c).reserve(scope(gameId), { requestKey: `wizard:identity:${attempt}`, scope: "identity", operationFingerprint: boardConditioningHash(fingerprintInput), reserveMicroUsd: PILOT_IDENTITY_RESERVE_MICRO_USD });
   demand(result.acquired, "Identity dispatch is already reserved or paid; recover its retained output instead of buying again");
 }
 

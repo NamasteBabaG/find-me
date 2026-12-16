@@ -72,6 +72,7 @@ const EnvSchema = z.object({
    * v19 and dual-high-v3, and a draft is refused rather than painted otherwise. */
   LOCAL_PATCH_PAINTER: z.enum(["by-version", "low-v1", "sunburst-v1"]).prefault("by-version"),
   LOCAL_PATCH_PARALLEL_HIDES: z.enum(["off", "on"]).prefault("off"),
+  LOCAL_PATCH_PARALLEL_EMPIRICAL_BOUND: z.enum(["off", "accepted"]).prefault("off"),
   LOCAL_PATCH_PARALLEL_PAINTS: z.coerce.number().int().min(1).max(27).prefault(1),
   LOCAL_PATCH_PARALLEL_PILOT_GAME_ID: z.string().regex(/^game_[a-z0-9]{20}$/).optional(),
   /** How NEW local-patch drafts have their Opus quality questions delivered, pinned
