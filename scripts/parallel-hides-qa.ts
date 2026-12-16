@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { PrismaClient } from "@prisma/client";
 import { hasParallelHides, pinParallelHides } from "../src/services/generation/parallel-hide-release";
 import { setParallelPilotStopped, withParallelAdmissionLock } from "../src/services/generation/parallel-hide-purchase-budget";
 import { readParallelPilotStatus } from "../src/services/generation/parallel-hide-status";
 
-async function main() {
-  const [command, gameId, extra] = process.argv.slice(2);
-  if (!["enroll", "status", "stop"].includes(command ?? "") || !gameId || !/^game_[a-z0-9]{20}$/.test(gameId) || extra)
-    throw Error("Usage: parallel-hides-qa <enroll|status|stop> <game id>");
+export async function runParallelHidesQa(args: string[]) {
+  const [command, gameId, extra] = args;
+  if (!["enroll", "status", "stop", "resume"].includes(command ?? "") || !gameId || !/^game_[a-z0-9]{20}$/.test(gameId) || extra)
+    throw Error("Usage: parallel-hides-qa <enroll|status|stop|resume> <game id>");
   const project = JSON.parse(readFileSync(".vercel/project.json", "utf8"));
   const url = new URL(process.env.DATABASE_URL ?? "");
   if (project.projectName !== "find-me-qa" || process.env.APP_ENV !== "qa" || process.env.PAYMENT_PROVIDER !== "mock"
@@ -36,12 +38,17 @@ async function main() {
         await pinParallelHides(tx, gameId);
       });
     }
-    if (command === "stop") {
+    if (command === "stop" || command === "resume") {
       if (!enrolled) throw Error("The named game is not enrolled");
-      await setParallelPilotStopped({ db }, gameId, true);
+      await setParallelPilotStopped({ db }, gameId, command === "stop");
     }
-    console.log(JSON.stringify(await readParallelPilotStatus({ db }, gameId)));
+    return await readParallelPilotStatus({ db }, gameId);
   } finally { await db.$disconnect(); }
 }
 
-main().catch(() => { console.error("The QA command failed. Check the isolated project, game ID and stage."); process.exitCode = 1; });
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  void runParallelHidesQa(process.argv.slice(2)).then(status => console.log(JSON.stringify(status))).catch(() => {
+    console.error("The QA command failed. Check the isolated project, game ID and stage.");
+    process.exitCode = 1;
+  });
+}

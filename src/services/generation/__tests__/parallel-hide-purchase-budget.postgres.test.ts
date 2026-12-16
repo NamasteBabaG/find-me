@@ -15,6 +15,7 @@ import { parallelHidePurchaseLedger, claimParallelPaintDispatch, parallelPilotCo
   parallelPilotIdentityDispatch, recordParallelPaintIncident, setParallelPilotStopped } from "../parallel-hide-purchase-budget";
 import { ParallelHideSourceChanged } from "../parallel-hide-inputs";
 import { pinParallelHides } from "../parallel-hide-release";
+import { readParallelPilotStatus } from "../parallel-hide-status";
 import { DbStorage } from "../../../infra/storage/db";
 import { deleteLocalPatchGame } from "../local-patch-deletion";
 import type { Container } from "../../container";
@@ -81,6 +82,35 @@ const submitted = (binding: Binding) => ({ worldId: `${binding.gameId}:board-wiz
 const editBytes = (binding: Binding, contents: string) => Buffer.from(JSON.stringify({ submission: submitted(binding), contents }));
 const permit = (c: Pick<Container, "db">, binding: Binding) =>
   (dispatchBy: number | null) => claimParallelPaintDispatch(c, binding, submitted(binding), async () => {}, dispatchBy);
+
+it.skipIf(!database).each(["pending", "unknown", "overrun"] as const)("refuses to resume while the ledger has a %s charge", async state => {
+  const pg = postgres(), f = await world(pg.setup, 1), c = pg.container(pg.clients[1]!);
+  const ledger = budget(pg.setup), terms = paintTerms(f.bindings[0]!);
+  try {
+    await pinParallelHides(pg.setup, f.gameId);
+    await ledger.reserve(f.worldId, terms);
+    if (state === "unknown") await ledger.markUnknown(f.worldId, terms.requestKey, "Synthetic missing result");
+    if (state === "overrun") await ledger.settle(f.worldId, terms.requestKey, {
+      providerNamespace: "synthetic", providerRequestId: f.gameId, usageId: "synthetic-resume-overrun",
+      model: "synthetic", amountMicroUsd: terms.reserveMicroUsd + 1, costBasis: "provider-billed", rawUsage: { synthetic: true },
+    });
+    await setParallelPilotStopped(c, f.gameId, true);
+    const status = await readParallelPilotStatus(c, f.gameId);
+    expect(status).toMatchObject({ stopped: true, [state === "overrun" ? "overruns" : state]: 1 });
+
+    await expect(setParallelPilotStopped(c, f.gameId, false)).rejects.toThrow("unresolved");
+    expect(await readParallelPilotStatus(c, f.gameId)).toEqual(status);
+
+    if (state === "pending") {
+      await ledger.settle(f.worldId, terms.requestKey, { providerNamespace: "synthetic", providerRequestId: f.gameId,
+        usageId: "synthetic-resume-settled", model: "synthetic", amountMicroUsd: 65_000, costBasis: "provider-billed", rawUsage: { synthetic: true } });
+      await setParallelPilotStopped(c, f.gameId, false);
+      expect(await readParallelPilotStatus(c, f.gameId)).toMatchObject({
+        stopped: false, holdReason: null, committedMicroUsd: 65_000, pending: 0, unknown: 0, overruns: 0,
+      });
+    }
+  } finally { await f.end(); await pg.close(); }
+});
 
 it.skipIf(!database)("requires the retained exact submission before settling and reconciles it with admissions off", async () => {
   const pg = postgres(), fixture = await world(pg.setup, 1);

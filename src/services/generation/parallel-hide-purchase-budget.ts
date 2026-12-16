@@ -73,6 +73,13 @@ export async function setParallelPilotStopped(c: Pick<Container, "db">, gameId: 
   reason: PaintControl["holdReason"] = "operator") {
   return withParallelAdmissionLock(c.db, async tx => {
     const control = await readPaintControl(tx, gameId);
+    if (!stopped) {
+      if (!await hasParallelHides(tx, gameId)) throw new WorldBudgetError("world_held", "The named game is not enrolled");
+      const budget = boardWizardBudget(new CasWorldBudgetRepository(PrismaWorldBudgetStore.forReadOnlyTransaction(tx)));
+      const audit = await budget.audit(`${gameId}:board-wizard`);
+      if (control.overrun || audit.held || audit.pendingRequestKeys.length || audit.unknownRequestKeys.length)
+        throw new WorldBudgetError("world_held", "Cannot resume with unresolved pilot charges");
+    }
     await savePaintControl(tx, gameId, { ...control, stopped, holdReason: stopped ? reason : undefined });
   });
 }
