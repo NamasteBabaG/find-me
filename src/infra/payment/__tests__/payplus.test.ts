@@ -37,6 +37,16 @@ const transactionView = (...transactions: unknown[]) => ({ results: { status: "s
 const lookup = { orderId: "ord_1", amountAgorot: 2990, currency: "ILS" };
 
 describe("PayPlus adapter", () => {
+  it.each([
+    undefined, "/api/assets/game_1", "/private/thumb.webp", "/scenes/newyork/thumb.webp?signature=invalid",
+    "https://external.invalid/scenes/newyork/thumb.webp", "/scenes/newyork/../../private/thumb.webp", "/scenes/newyork/base.webp",
+  ])("keeps the 200-character cap and omits a missing or unsafe catalog thumbnail (%s)", async catalogThumbnailPath => {
+    const { payplus, calls } = provider(() => linkAnswer);
+    await payplus.createCheckout({ ...checkout, description: "x".repeat(201), catalogThumbnailPath });
+    expect(calls[0]!.body.items).toStrictEqual([{ name: "x".repeat(200), quantity: 1, price: 29.9, vat_type: 2 }]);
+    expect(calls[0]!.body.hide_payments_field).toBe(true);
+  });
+
   it("creates a hosted page with the documented fields, in major units, and returns the link as given", async () => {
     const { payplus, calls } = provider(() => linkAnswer);
     expect(await payplus.createCheckout(checkout)).toEqual({ checkoutUrl: "https://paymentsdev.payplus.co.il/page-req-1", providerPaymentId: "page-req-1" });

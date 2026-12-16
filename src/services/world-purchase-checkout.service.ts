@@ -4,6 +4,7 @@ import { creationDraftHref } from "@/domain/creation-draft";
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { worldsOwned } from "./world-catalog.service";
+import { findScene } from "../../content/scenes";
 import { boardSlugs } from "@/domain/world";
 import { worldPurchaseState } from "@/domain/world-purchase";
 import { newId } from "@/lib/ids";
@@ -11,7 +12,7 @@ import { flowError, type FlowError } from "@/i18n/errors";
 import { LEGAL_VERSION } from "@/domain/legal";
 import type { Container } from "./container";
 import { transitionGame } from "./game-status";
-import type { Currency, Locale } from "@/i18n/config";
+import { getDict, pick, type Currency, type Locale } from "@/i18n";
 import { boardsFor, isPackageTier, priceFor } from "@/domain/package";
 import { currentPrices } from "@/lib/pricing";
 import { childHasPaidWorld } from "./child-pricing.service";
@@ -176,7 +177,9 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
         action: "checkout:terms-accepted", entityType: "Order", entityId: order.id,
         metaJson: JSON.stringify({ version: input.legalVersion, locale: input.locale, gameId: input.gameId, amountAgorot: order.amountAgorot, currency: order.currency }) } });
       await transitionGame(c, input.gameId, "CHECKOUT_PENDING", { type: "USER", id: input.userId }, { orderId: order.id }, tx);
-      return { state: "claimed" as const, order, familyChildId: game.familyChildId };
+      const world = c.payment.id === "payplus" && game.packageTier === "ONE_WORLD"
+        ? worldsOwned(game.scenes.map(scene => scene.sceneSlug))[0] : undefined;
+      return { state: "claimed" as const, order, familyChildId: game.familyChildId, world };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 });
   } catch (error) {
     if (error instanceof DraftCheckoutInProgress) return checkoutInProgress();
@@ -194,8 +197,14 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
   if (stillApplicable === undefined) return checkoutStatusUnavailable();
   if (!stillApplicable) return flowError("DRAFT_LOCKED", "ההזמנה השתנתה לפני פתיחת התשלום.");
   try {
+    // Use the first board in the claimed world's public catalog, never the game's versioned or personalized art.
+    const { world } = claimed;
+    const cover = world && boardSlugs(world)[0];
+    const thumb = cover && findScene(cover)?.art.thumbnail;
+    const description = world ? `${getDict(input.locale).common.brand} — ${pick(world.name, input.locale)}` : input.description;
     const session = await c.payment.createCheckout({ orderId: claimed.order.id, idempotencyKey: claimed.order.id,
-      amountAgorot: claimed.order.amountAgorot, currency: claimed.order.currency, description: input.description, customerEmail: input.email, locale: input.locale,
+      amountAgorot: claimed.order.amountAgorot, currency: claimed.order.currency, description, customerEmail: input.email, locale: input.locale,
+      ...(thumb?.startsWith(`/scenes/${cover}/`) ? { catalogThumbnailPath: thumb } : {}),
       successUrl: `${c.appUrl}/creating/${input.gameId}`, cancelUrl: requireWorldIntent ? `${c.appUrl}/checkout?game=${encodeURIComponent(input.gameId)}&cancelled=1` : `${c.appUrl}${creationDraftHref("checkout", input.gameId)}&cancelled=1` });
     const saved = await c.db.order.updateMany({ where: { id: claimed.order.id, checkoutKey: key, paymentStatus: "PENDING", checkoutUrl: null, checkoutClaimUntil: leaseUntil,
       game: { ownerId: input.userId, deletedAt: null, status: "CHECKOUT_PENDING" } }, data: { checkoutUrl: session.checkoutUrl, providerPaymentId: session.providerPaymentId ?? null, checkoutClaimUntil: null } }).catch(() => null);

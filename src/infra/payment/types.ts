@@ -5,6 +5,8 @@ export interface CheckoutRequest {
   amountAgorot: number;
   currency: string;
   description: string;
+  /** Static site-relative catalog art only. Never an asset URL or a rendered game image. */
+  catalogThumbnailPath?: string;
   customerEmail: string;
   successUrl: string;
   cancelUrl: string;

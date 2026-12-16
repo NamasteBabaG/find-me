@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -7,6 +8,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { applyTestSchema } from "../../lib/test-schema";
 import { PayPlusProvider } from "../../infra/payment/payplus";
 import { boardsFor } from "../../domain/package";
+import * as catalog from "../../../content/scenes";
+import { boardsOfWorlds } from "../world-catalog.service";
 import { handlePaymentWebhook, startCheckout } from "../order.service";
 import { checkPayPlusCharge, holdForPayPlusDashboardRefund, payPlusDashboardRefundHeld, recordPayPlusDashboardRefund } from "../payment-charge-reconciliation.service";
 import { closeUnissuedPayPlusCheckout } from "../checkout-close.service";
@@ -34,12 +37,15 @@ afterAll(async () => {
   if (scratch && path.dirname(scratch) === tmpdir() && path.basename(scratch).startsWith("findme-payplus-path-")) await rm(scratch, { recursive: true, force: true });
 });
 
-async function draft(id: string) {
+async function draft(id: string, selection?: { world: string; locale: "he" | "en" }) {
   const photoId = `${id}-photo`, childId = `${id}-profile`;
+  // Store the selected boards out of route order. The cover follows the catalog.
+  const slugs = selection ? boardsOfWorlds([selection.world]).reverse()
+    : Array.from({ length: boardsFor("ONE_WORLD") }, (_, i) => `synthetic-${i}`);
   await db.asset.create({ data: { id: photoId, ownerId: "parent", type: "ORIGINAL_PHOTO", visibility: "PRIVATE", mimeType: "image/png", storagePath: `private/${photoId}.png`, bytes: 1, width: 1, height: 1 } });
   await db.childProfile.create({ data: { id: childId, ownerId: "parent", displayName: "Synthetic", ageYears: 7, originalPhotoAssetId: photoId } });
   return db.game.create({ data: { id, ownerId: "parent", childProfileId: childId, packageTier: "ONE_WORLD", status: "PACKAGE_SELECTED", draftToken: `cookie-${id}`,
-    scenes: { create: Array.from({ length: boardsFor("ONE_WORLD") }, (_, orderIndex) => ({ id: `${id}-scene-${orderIndex}`, sceneSlug: `synthetic-${orderIndex}`, sceneVersion: 1, orderIndex })) } } });
+    locale: selection?.locale, scenes: { create: slugs.map((sceneSlug, orderIndex) => ({ id: `${id}-scene-${orderIndex}`, sceneSlug, sceneVersion: 1, orderIndex })) } } });
 }
 
 function payplus(refundAnswer: (body: Record<string, unknown>) => { status: number; json: unknown }) {
@@ -62,6 +68,43 @@ const callback = (orderId: string, type: "Charge" | "Refund", uid: string, amoun
   data: { card_information: { four_digits: "9844", card_holder_name: "Synthetic Parent" } } });
 
 describe("the PayPlus money path, end to end through the services", () => {
+  it.each([
+    { locale: "he", world: "journey", currency: "ILS", amount: 39.9, name: "איפה אני? — מסביב לעולם", thumb: "/scenes/newyork/refresh-20260907/thumb.webp" },
+    { locale: "en", world: "kingdom", currency: "USD", amount: 14.9, name: "Find Me Worlds — The Enchanted Kingdom", thumb: "/scenes/castlegate/refresh-20260907/thumb.webp" },
+    { locale: "he", world: "kingdom", currency: "USD", amount: 14.9, name: "איפה אני? — ממלכת הקסם", thumb: null },
+    { locale: "en", world: "journey", currency: "ILS", amount: 39.9, name: "Find Me Worlds — Around the World", thumb: null },
+  ] as const)("sends the exact generateLink body for $world in $locale", async ({ locale, world, currency, amount, name, thumb }) => {
+    const game = await draft(`page-${world}-${locale}`, { world, locale });
+    const buyer = await db.user.findUniqueOrThrow({ where: { id: game.ownerId! } });
+    const { c, calls } = payplus(() => { throw Error("Unexpected payment call"); });
+    const findScene = catalog.findScene;
+    const missing = !thumb && vi.spyOn(catalog, "findScene").mockImplementation((slug, version) => {
+      const scene = findScene(slug, version);
+      return scene && { ...scene, art: { ...scene.art, thumbnail: "" } };
+    });
+    try {
+      expect(await startCheckout(c, { gameId: game.id, email: buyer.email, currency,
+        access: { userId: buyer.id, draftToken: game.draftToken } })).toMatchObject({ ok: true });
+    } finally {
+      if (missing) missing.mockRestore();
+    }
+    const order = await db.order.findFirstOrThrow({ where: { gameId: game.id } });
+    if (thumb) expect(existsSync(path.join("public", thumb))).toBe(true);
+    const redirect = (target: string) => `https://shop.example/api/payments/return/${Buffer.from(target).toString("base64url")}`;
+    // Only the item name, optional image and hide flag differ from b3a6c504.
+    expect(calls).toStrictEqual([{ endpoint: "PaymentPages/generateLink", body: {
+      payment_page_uid: "synthetic-page", amount, currency_code: currency, charge_method: 1,
+      sendEmailApproval: false, sendEmailFailure: false, more_info: order.id,
+      customer: { customer_name: buyer.email, email: buyer.email },
+      items: [{ name, ...(thumb ? { image_url: `https://shop.example${thumb}` } : {}), quantity: 1, price: amount, vat_type: 2 }],
+      hide_payments_field: true,
+      refURL_success: redirect(`/creating/${game.id}`),
+      refURL_failure: redirect(`/checkout?draft=${game.id}&declined=1`),
+      refURL_cancel: redirect(`/checkout?draft=${game.id}&cancelled=1`),
+      refURL_callback: "https://shop.example/api/webhooks/payment", send_failure_callback: false, language_code: locale,
+    } }]);
+  });
+
   it("charges once, queues one game, survives a replay, and refunds once from the refund answer", async () => {
     const game = await draft("path-full");
     const { c, calls } = payplus(body => ({ status: 200, json: { results: { status: "success", code: 0 },

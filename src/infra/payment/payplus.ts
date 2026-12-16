@@ -183,6 +183,11 @@ export class PayPlusProvider implements PaymentProvider {
   async createCheckout(req: CheckoutRequest): Promise<CheckoutSession> {
     if (!Number.isSafeInteger(req.amountAgorot) || req.amountAgorot <= 0) throw new Error("PayPlus checkout requires a positive integer minor-unit price");
     const currency = req.currency.toUpperCase(), amount = toMajor(req.amountAgorot);
+    // The callback's HTTPS origin comes from APP_URL. Accept only static catalog
+    // thumbnails, never absolute URLs, asset routes, queries or signed paths.
+    const thumb = req.catalogThumbnailPath;
+    const imageUrl = thumb && /^\/scenes\/[a-z0-9-]+\/(?:[a-z0-9-]+\/)*thumb\.(?:webp|png|jpe?g)$/.test(thumb)
+      ? new URL(this.options.callbackUrl).origin + thumb : undefined;
     // A declined card returns to the same checkout page, marked declined rather than cancelled.
     const failureUrl = req.cancelUrl.replace(/([?&])cancelled=1\b/, (_match, separator: string) => `${separator}declined=1`);
     const { http, answer } = await this.post("PaymentPages/generateLink", {
@@ -194,7 +199,9 @@ export class PayPlusProvider implements PaymentProvider {
       // Our order id is the reference every callback carries back.
       more_info: req.orderId,
       customer: { customer_name: req.customerEmail, email: req.customerEmail },
-      items: [{ name: req.description.slice(0, 200), quantity: 1, price: amount, ...vatOf(this.options.vat ?? "exempt", currency) }],
+      items: [{ name: req.description.slice(0, 200), ...(imageUrl ? { image_url: imageUrl } : {}),
+        quantity: 1, price: amount, ...vatOf(this.options.vat ?? "exempt", currency) }],
+      hide_payments_field: true,
       // payment-return-url/v1: PayPlus attaches the buyer's ID, contact and card details to these browser returns, so
       // each one goes through a route that drops them and answers 303 with the clean page.
       refURL_success: paymentReturnUrl(req.successUrl), refURL_failure: paymentReturnUrl(failureUrl),

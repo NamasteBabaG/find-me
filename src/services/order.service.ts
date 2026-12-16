@@ -5,7 +5,7 @@ import { Prisma, type Order } from "@prisma/client";
 import { boardsFor, PACKAGES, isPackageTier, isCurrency, priceFor } from "@/domain/package";
 import { emailTypoSuggestion } from "@/domain/email-typo";
 import { currentPrices } from "@/lib/pricing";
-import { type Currency, pick, type Locale } from "@/i18n/config";
+import { type Currency, getDict, pick, tf, type Locale } from "@/i18n";
 import { flowError, type FlowError } from "@/i18n/errors";
 import type { Container } from "./container";
 import { spendAllowedFor } from "@/domain/spend-policy";
@@ -182,8 +182,8 @@ export async function startCheckout(c: Container, input: { gameId: string; email
   const pkg = PACKAGES[game.packageTier];
   const currency = input.currency;
   const amount = priceFor(pkg.tier, currency, continuation, currentPrices().table); // server-verified child's price, at today's prices
-  const product = c.payment.id !== "mock" ? pick({ en: "Find Me", he: "איפה אני?" }, locale)
-    : pick({ en: `Where's ${game.childProfile.displayName}?`, he: `איפה ${game.childProfile.displayName}?` }, locale);
+  const t = getDict(locale);
+  const product = c.payment.id === "mock" ? tf(t.game.map.title, { name: game.childProfile.displayName }) : t.common.brand;
   const description = `${product} — ${pick(pkg.name, locale)}`;
   if (game.familyChildId && await c.db.childWorldPurchase.findUnique({ where: { activeGameId: game.id } })) {
     return startWorldPurchaseCheckout(c, { gameId: game.id, userId: user.id, email: user.email, currency, amount, locale,
