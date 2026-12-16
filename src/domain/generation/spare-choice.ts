@@ -17,6 +17,19 @@ export function spareFailure(row: { id: string; status: string; attempts: number
   if (!fact || fact.renderRequestKey !== [hideId, pose, "render", row.attempts].join(":")) return null;
   const j = JSON.parse(row.judgeJson!), proof = j.boardReview.dual;
   const head = proof.quality.headEvidence;
+  // A re-read appends the prior judgment of these pixels. The only history
+  // allowed is the parallel worker carrying render 1 across to render 2.
+  if (j.reviewHistory !== undefined) {
+    if (!Array.isArray(j.reviewHistory) || j.reviewHistory.length > 1) return null;
+    if (j.reviewHistory.length) {
+      const prior = j.reviewHistory[0], older = prior?.boardReview?.dual;
+      const firstKey = [hideId, pose, "render", 1].join(":");
+      if (row.attempts !== 2 || prior?.supersededBy !== fact.renderRequestKey
+        || prior.paint?.requestKey !== firstKey || older?.quality?.headEvidence?.sourceRequestKey !== firstKey
+        || !/^[a-f0-9]{64}$/.test(older.imageSha256) || older.imageSha256 === fact.imageSha256
+        || older.quality.headEvidence.shippingSha256 !== older.imageSha256) return null;
+    }
+  }
   if (head.gameId !== gameId || head.hideId !== hideId || head.identitySha256 !== proof.identitySha256
     || head.geometrySha256 !== proof.geometrySha256 || j.hide !== hideId || proof.hideId !== hideId
     || proof.sceneVersion !== 13 || j.authoredReturn.hideId !== hideId

@@ -21,20 +21,33 @@ function fact(attempt:1|2){const j=serialize(receipt(attempt)),located=locatedWi
     previousReceiptSha256:attempt===2?hash(serialize(receipt(1))):null,...located});}
 const row=()=>({id:'synthetic-row',status:'FAILED',attempts:2,judgeJson:serialize(receipt(2))});
 describe('two conclusive paid attempts stop only the unchanged next painting',()=>{
-  it('counts only a proven placement fault on the exact game, hide and original render for a spare',()=>{
-    const j=receipt(2),p=j.boardReview.dual;
+  it.each([1,2] as const)('counts only the original review of render %i for a spare',attempt=>{
+    const j=receipt(attempt),p=j.boardReview.dual;
     Object.assign(j.qualityDisposition,{faults:["childComplete","pictureWhole"]});
     Object.assign(j.authoredReturn,{hideId:j.hide});
     Object.assign(p,{hideId:j.hide,sceneVersion:13,identitySha256:sha(7),geometrySha256:sha(6)});
-    p.quality.headEvidence.sourceRequestKey=j.hide+':standing:render:2';
-    const check=(changes:object={},game='synthetic-game')=>spareFailure({...row(),judgeJson:JSON.stringify({...j,...changes})},game,j.hide,'standing');
-    expect(check()).toMatchObject({attempt:2,kind:'crown'});
+    p.quality.headEvidence.sourceRequestKey=j.hide+':standing:render:'+attempt;
+    const check=(changes:object={},game='synthetic-game')=>spareFailure({...row(),attempts:attempt,judgeJson:JSON.stringify({...j,...changes})},game,j.hide,'standing');
+    expect(check()).toMatchObject({attempt,kind:'crown'});
+    const prior = receipt(attempt).boardReview;
+    prior.dual.quality.requestKey = 'earlier-reading';
+    expect(check({reviewHistory:[{boardReview:prior}]})).toBeNull();
+    expect(check({reviewHistory:[{}]})).toBeNull();
+    if (attempt === 2) {
+      const older = receipt(1).boardReview;
+      older.dual.quality.headEvidence.sourceRequestKey = j.hide+':standing:render:1';
+      const history = [{boardReview:older,paint:{requestKey:older.dual.quality.headEvidence.sourceRequestKey},
+        supersededBy:p.quality.headEvidence.sourceRequestKey}];
+      expect(check({reviewHistory:history})).toMatchObject({attempt,kind:'crown'});
+      older.dual.imageSha256 = j.judgedSha256;
+      expect(check({reviewHistory:history})).toBeNull();
+    }
     expect(check({},'another-game')).toBeNull();
     for (const changes of [{wireFault:'network'},{selfRepair:{}},{evidenceAttempts:[{}]},{propJoinCorrection:{}},
       {crownTab:{}},{sourceFigureReturn:{}},{retainedNormalHead:{}},{sourceBodyGapFill:{}},
       {verdict:{...j.verdict,photoLikeness:'fail'}},{hide:'other'},
       {qualityDisposition:{state:"retry",faults:["childComplete","ageAppropriate"]}}]) expect(check(changes)).toBeNull();
-    p.quality.headEvidence.sourceRequestKey=j.hide+':standing:render:1';
+    p.quality.headEvidence.sourceRequestKey=j.hide+':standing:render:'+(3-attempt);
     expect(check()).toBeNull();
   });
   it('requires settled matching charge evidence independently for paintings and judgments',()=>{
