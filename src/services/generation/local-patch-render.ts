@@ -40,9 +40,10 @@ import {
 } from "./local-patch-judge";
 import { judgeCharge } from "../../infra/generation/judge";
 import { LOCAL_PATCH_POSE_WORDING, LOCAL_PATCH_PROMPT_VERSION, LOCAL_PATCH_BOARD_DRAWN_PROMPT_VERSION, LOCAL_PATCH_FIVE_PROMPT_VERSION, LOCAL_PATCH_CANONICAL_PROMPT_VERSION, LOCAL_PATCH_AGE_PROMPT_VERSION, LOCAL_PATCH_IDENTITY_LOCK_PROMPT_VERSION, LOCAL_PATCH_INTEGRATED_PROMPT_VERSION, LOCAL_PATCH_REFERENCE_NEUTRAL_PROMPT_VERSION, LOCAL_PATCH_BOARD_PAINT_PROMPT_VERSION, localPatchPrompt, type LocalPatchRepairCheck, type LocalPatchPaintRecipe } from "./local-patch-prompt";
-import { purchaseOnce, type PurchaseLedger, type RetainedPurchaseStore } from "./paid-operation";
-import { LOCAL_PATCH_PORTRAIT_ONLY_REFERENCE_MODE, LOCAL_PATCH_PHOTO_REFERENCE_MODE, LOCAL_PATCH_IMAGE_POLICY, LOCAL_PATCH_LOW_IMAGE_POLICY, LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256, type LocalPatchPurchase, type LocalPatchReferenceMode, type LocalPatchRenderInput } from "../../infra/generation/openai-local-patch";
-import type { BudgetJson } from "./world-budget";
+import { purchaseOnce, type PurchaseInput, type PurchaseLedger, type RetainedPurchaseStore, type RetainedPurchase } from "./paid-operation";
+import { LOCAL_PATCH_PORTRAIT_ONLY_REFERENCE_MODE, LOCAL_PATCH_PHOTO_REFERENCE_MODE, LOCAL_PATCH_IMAGE_POLICY, LOCAL_PATCH_LOW_IMAGE_POLICY, LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256, type LocalPatchPurchase, type LocalPatchReferenceMode, type LocalPatchRenderInput, type LocalPatchSubmission } from "../../infra/generation/openai-local-patch";
+import { sameLocalPatchSubmission } from "../../infra/generation/bounded-local-patch-edit";
+import type { BudgetJson, WorldChargeEvidence } from "./world-budget";
 import { isLocalPatchAdvisoryVersion, isLocalPatchAgeVersion, isLocalPatchStrictVersion } from "../../domain/scene/local-patch-catalog";
 import type { LocalPatchRecoveryDirective } from "../../domain/scene/local-patch-recovery-directive";
 import { adaptiveRecoveryPrompt, type AdaptiveRecoveryPlan } from "./local-patch-adaptive-recovery";
@@ -78,6 +79,10 @@ import { fixedSourceFailureReceiptSchema, type FixedSourceFailureReceipt } from 
  */
 
 type PreparedBoundedRender = {
+  readonly submission?: LocalPatchSubmission;
+  /** One provider dispatch of the prepared request, with only its timeout left to select. */
+  readonly dispatch: (timeoutMs: number | null, dispatchBy?: number | null) => Promise<LocalPatchPurchase>;
+} & ({ readonly empiricalReserveMicroUsd: number } | {
   /** Billable token ceilings guaranteed for the prepared size, quality and exact input images and prompt. */
   readonly usageCeiling: {
     readonly textInputTokens: number;
@@ -86,11 +91,12 @@ type PreparedBoundedRender = {
   };
   /** The exact provider rate card, in micro-dollars per token, with no assumed cache discounts. */
   readonly rateCard: { readonly textInput: number; readonly imageInput: number; readonly imageOutput: number };
-  /** One provider dispatch of the prepared request, with only its timeout left to select. */
-  readonly dispatch: (timeoutMs: number | null) => Promise<LocalPatchPurchase>;
-};
+});
 
-function boundedRenderCharge({ usageCeiling, rateCard }: PreparedBoundedRender): number | null {
+function boundedRenderCharge(prepared: PreparedBoundedRender): number | null {
+  if ("empiricalReserveMicroUsd" in prepared) return Number.isSafeInteger(prepared.empiricalReserveMicroUsd)
+    && prepared.empiricalReserveMicroUsd > 0 ? prepared.empiricalReserveMicroUsd : null;
+  const { usageCeiling, rateCard } = prepared;
   const charges = [
     [usageCeiling.textInputTokens, rateCard.textInput],
     [usageCeiling.imageInputTokens, rateCard.imageInput],
@@ -123,7 +129,13 @@ export type LocalPatchRenderDeps = {
    */
   readonly render: (input: LocalPatchRenderInput) => Promise<LocalPatchPurchase>;
   /** Free preflight. Present only for providers that can bind all charges to one prepared edit. */
-  readonly prepareBoundedRender?: (input: Omit<LocalPatchRenderInput, "timeoutMs">) => Promise<PreparedBoundedRender | null>;
+  readonly prepareBoundedRender?: (input: Omit<LocalPatchRenderInput, "timeoutMs"> & {
+    readonly operationFingerprint: string;
+  }) => Promise<PreparedBoundedRender | null>;
+  readonly requireSubmissionBinding?: boolean;
+  readonly verifySubmission?: (submission: LocalPatchSubmission) => Promise<boolean>;
+  readonly afterRetain?: (value: RetainedPurchase) => Promise<void>;
+  readonly authorizeDispatch?: (submission: LocalPatchSubmission, dispatchBy: number | null) => ReturnType<NonNullable<PurchaseInput["authorizeDispatch"]>>;
   /** Overridable so a test can answer without a network. */
   readonly judge?: (request: LocalPatchJudgeRequest) => Promise<LocalPatchJudgeResult>;
 };
@@ -257,6 +269,7 @@ export type LocalPatchAttempt = {
    */
   readonly needsOperator: boolean;
   readonly waitingForPurchase?: boolean;
+  readonly failureReceipt?: FixedSourceFailureReceipt;
 };
 
 /** What to hold while a render or a judgement is in flight. */
@@ -345,6 +358,11 @@ export const RETAINED_RENDER_VERSION = "local-patch-render/v1";
 
 type RetainedRender = {
   readonly failureReceipt?: FixedSourceFailureReceipt;
+  readonly submission?: LocalPatchSubmission;
+  readonly chargeBoundViolation?: boolean;
+  readonly providerAnsweredAt?: number;
+  readonly unboundCharge?: { readonly evidence: WorldChargeEvidence | null; readonly failureReceipt?: FixedSourceFailureReceipt;
+    readonly submission?: LocalPatchSubmission; readonly imageSha256?: string };
   readonly version: typeof RETAINED_RENDER_VERSION;
   /** Base64 of what came back, whether it may be drawn or not. */
   readonly bytesBase64: string | null;
@@ -740,6 +758,14 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
   }
   const prompt = promptWith(subject);
   const renderFingerprint = fingerprintFor(prompt, subject);
+  const isBoundSubmission = (submission: LocalPatchSubmission | undefined) =>
+    submission?.worldId === worldId && submission.requestKey === renderKey && submission.operationFingerprint === renderFingerprint
+    && /^[0-9a-f]{64}$/.test(submission.wireFingerprint);
+  const readBoundedFailure = (value: unknown, submission?: LocalPatchSubmission) => {
+    const receipt = fixedSourceFailureReceiptSchema.safeParse(value).data;
+    return receipt?.worldId === worldId && receipt.requestKey === renderKey
+      && receipt.fingerprint === (isBoundSubmission(submission) ? submission!.wireFingerprint : renderFingerprint) ? receipt : undefined;
+  };
   const renderInput = { worldId, requestKey: renderKey, prompt, stylePng, identityPng: renderIdentityPng, maskPng,
     ...(placementGuidePng ? { placementGuidePng, placementGuideVersion:input.placementGuide?input.placementGuide.version:input.wholeSourceContext?WHOLE_SOURCE_CONTEXT_VERSION:bodyGeometry?SOURCE_BODY_REPAIR_VERSION:GUIDED_FRAME_RECOVERY_VERSION } : {}),
     ...(input.wholeSourceContext && painterNeighbors?.ok ? { wholeSourceContext: { plan: input.wholeSourceContext.plan, contract: painterNeighbors.contract, child: authoredMask } } : {}),
@@ -752,7 +778,9 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
     : subject?.quality === "high" ? LOCAL_PATCH_SUNBURST_IMAGE_POLICY.reserveMicroUsd : LOCAL_PATCH_RESERVE.renderMicroUsd;
   let boundedRender: PreparedBoundedRender | null | undefined;
   const prepareReservation = input.requireRenderChargeBound ? async () => {
-    boundedRender = await deps.prepareBoundedRender?.(renderInput);
+    boundedRender = await deps.prepareBoundedRender?.({ ...renderInput, operationFingerprint: renderFingerprint });
+    if (deps.requireSubmissionBinding && !isBoundSubmission(boundedRender?.submission)) return null;
+    if (boundedRender && "empiricalReserveMicroUsd" in boundedRender && !deps.requireSubmissionBinding) return null;
     return boundedRender ? boundedRenderCharge(boundedRender) : null;
   } : undefined;
 
@@ -768,18 +796,43 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
     operationFingerprint: renderFingerprint,
     reserveMicroUsd: (input.requireRenderChargeBound ? started?.reserveMicroUsd : undefined) ?? ordinaryReserve,
     ...(prepareReservation ? { prepareReservation } : {}),
-    buy: async ({ timeoutMs }) => {
+    ...(deps.afterRetain ? { afterRetain: deps.afterRetain } : {}),
+    ...(deps.authorizeDispatch ? { authorizeDispatch: (dispatchBy: number | null) => {
+      if (!boundedRender?.submission) throw Error("Parallel paint has no prepared submission");
+      return deps.authorizeDispatch!(boundedRender.submission, dispatchBy);
+    } } : {}),
+    ...(input.requireRenderChargeBound ? { verifyRetainedBill: async (bytes: Buffer) => {
+      let kept: RetainedRender;
+      try {
+        kept = JSON.parse(bytes.toString()) as RetainedRender;
+      } catch { return false; }
+      return !kept.unboundCharge && (!deps.requireSubmissionBinding || isBoundSubmission(kept.submission))
+        && (kept.failureReceipt === undefined || !!readBoundedFailure(kept.failureReceipt, kept.submission))
+        && (!deps.verifySubmission || !!kept.submission && await deps.verifySubmission(kept.submission));
+    } } : {}),
+    buy: async ({ timeoutMs, dispatchBy }) => {
       if(sourceHead?.join)throw Error('SOURCE_HEAD_JOIN: free replay cannot dispatch a painting');
       if (input.requireRenderChargeBound && !boundedRender) throw Error("Owner image requires a prepared, bounded dispatch");
-      const result = boundedRender ? await boundedRender.dispatch(timeoutMs)
+      const result = boundedRender ? await boundedRender.dispatch(timeoutMs, dispatchBy)
         : await deps.render({ ...renderInput, ...(timeoutMs === null ? {} : { timeoutMs }) });
-      const kept = result.png ?? result.quarantined;
+      const failureReceipt = result.failureReceipt === undefined ? undefined : input.requireRenderChargeBound
+        ? readBoundedFailure(result.failureReceipt, result.submission) : fixedSourceFailureReceiptSchema.parse(result.failureReceipt);
+      const foreignReceipt = result.failureReceipt !== undefined && failureReceipt === undefined
+        || !!boundedRender?.submission && !sameLocalPatchSubmission(boundedRender.submission, result.submission);
+      const returned = result.png ?? result.quarantined;
       const keep: RetainedRender = {
         version: RETAINED_RENDER_VERSION,
-        bytesBase64: kept ? kept.toString("base64") : null,
-        rejected: result.rejected,
+        bytesBase64: !foreignReceipt && returned ? returned.toString("base64") : null,
+        rejected: foreignReceipt ? "Bounded painter returned a reply for a different submission" : result.rejected,
+        ...(foreignReceipt ? { unboundCharge: { evidence: result.evidence,
+          ...(result.failureReceipt ? { failureReceipt: result.failureReceipt } : {}),
+          ...(result.submission ? { submission: result.submission } : {}),
+          ...(returned ? { imageSha256: sha(returned) } : {}),
+        } } : result.submission ? { submission: result.submission } : {}),
+        ...(result.chargeBoundViolation ? { chargeBoundViolation: true } : {}),
+        ...(deps.requireSubmissionBinding && failureReceipt ? { providerAnsweredAt: Date.now() } : {}),
         ...(input.wholeSourceContext ? { wholeSourceContext: { marker: input.wholeSourceContext.marker, plan: input.wholeSourceContext.plan } } : {}),
-        ...(result.failureReceipt ? { failureReceipt: fixedSourceFailureReceiptSchema.parse(result.failureReceipt) } : {}),
+        ...(failureReceipt ? { failureReceipt } : {}),
         ...(input.sourceBodyRepair?{sourceBodyRepair:input.sourceBodyRepair}:{}),
         ...(input.sourceBodyBirth?{sourceBodyBirth:input.sourceBodyBirth}:{}),
         ...(sourceHead?{sourceHeadRecovery:sourceHead.marker}:{}),
@@ -787,6 +840,7 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
         ...(authoredReturn?.sourcePlacement ? { authoredReturn, ...(input.authoredDiagnosis ? { authoredDiagnosis: input.authoredDiagnosis } : {}) } : {}),
       };
       const bytes = Buffer.from(JSON.stringify(keep));
+      if (foreignReceipt) return { bytes, unknownReason: keep.rejected! };
       // A rejected picture is still a charge. Settling the bill the provider
       // priced is not approval of the image; refusing to settle it because the
       // image was refused is how a known amount became an unknown one.
@@ -795,10 +849,22 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
         : { bytes, unknownReason: result.unknownReason ?? "the provider answered and its charge was never stated" };
     },
   });
+  if (bought.kind === "cancelled") return { ...stopped(bought.reason, 0, false), waitingForPurchase: true };
+  if (bought.kind === "unbounded") return deps.requireSubmissionBinding ? heldForOperator(bought.reason) : stopped(bought.reason);
   if (bought.kind === "deferred") return bought.reserved ? heldForOperator(bought.reason)
     : { ...deferred(bought.reason), ...(input.requireRenderChargeBound ? { waitingForPurchase: true } : {}) };
-  if (bought.kind !== "bought") return { ...stopped(bought.reason),
-    ...(input.requireRenderChargeBound && bought.kind === "in-progress" ? { waitingForPurchase: true } : {}) };
+  if (bought.kind !== "bought") {
+    let failureReceipt: FixedSourceFailureReceipt | undefined;
+    if (input.requireRenderChargeBound && "bytes" in bought && bought.bytes) {
+      try {
+        const kept = JSON.parse(bought.bytes.toString()) as RetainedRender;
+        failureReceipt = readBoundedFailure(kept.failureReceipt, kept.submission);
+      }
+      catch { /* An unreadable envelope remains held. */ }
+    }
+    return { ...stopped(bought.reason), ...(failureReceipt ? { failureReceipt } : {}),
+      ...(input.requireRenderChargeBound && bought.kind === "in-progress" ? { waitingForPurchase: true } : {}) };
+  }
 
   const renderCents = bought.evidence.amountMicroUsd / 10_000;
   // Re-read from the retained envelope, never from what this process happens to
@@ -806,8 +872,13 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
   let painted: RetainedRender;
   try { painted = JSON.parse(bought.bytes.toString()) as RetainedRender; }
   catch { return refusedRender(`${renderKey}: the retained render cannot be read`, renderCents); }
+  if (painted.chargeBoundViolation) return heldForOperator("Parallel paint provider exceeded a certified token limit", renderCents);
+  const failureReceipt = input.requireRenderChargeBound ? readBoundedFailure(painted.failureReceipt, painted.submission) : undefined;
+  if (input.requireRenderChargeBound && painted.failureReceipt !== undefined && !failureReceipt)
+    return refusedRender(`${renderKey}: retained failure receipt names a different request`, renderCents);
   if (painted.rejected !== null || !painted.bytesBase64) {
-    return refusedRender(painted.rejected ?? `${renderKey}: nothing usable was retained`, renderCents);
+    return { ...refusedRender(painted.rejected ?? `${renderKey}: nothing usable was retained`, renderCents),
+      ...(failureReceipt ? { failureReceipt } : {}) };
   }
   if (input.wholeSourceContext && JSON.stringify(painted.wholeSourceContext) !== JSON.stringify({ marker: input.wholeSourceContext.marker, plan: input.wholeSourceContext.plan }))
     throw Error("WHOLE_SOURCE_CONTEXT: retained native mapping changed");

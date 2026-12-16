@@ -15,6 +15,7 @@ import {
 } from "./openai-fixed-source";
 import { auditWorldBudget, type WorldBudgetAudit, type WorldChargeEvidence } from "../../domain/generation/world-budget";
 import type { FixedSourceFailureReceipt } from "./fixed-source-diagnostics";
+import { DispatchWindowElapsed } from "../../domain/generation/retained-purchase";
 
 /**
  * Buying one local patch: the painter this engine has been missing.
@@ -191,6 +192,8 @@ class CapturedCharge implements FixedSourceLedger {
  */
 export type LocalPatchPurchase = {
   readonly failureReceipt?: FixedSourceFailureReceipt;
+  readonly submission?: LocalPatchSubmission;
+  readonly chargeBoundViolation?: boolean;
   /** The picture, when there is a usable one. */
   readonly png: Buffer | null;
   /** Why there is no usable picture. Null when `png` is the picture. */
@@ -205,6 +208,13 @@ export type LocalPatchPurchase = {
   readonly unknownReason: string | null;
 };
 
+export type LocalPatchSubmission = {
+  readonly worldId: string;
+  readonly requestKey: string;
+  readonly operationFingerprint: string;
+  readonly wireFingerprint: string;
+};
+
 /**
  * One patch, one HTTP request, ever.
  *
@@ -213,10 +223,7 @@ export type LocalPatchPurchase = {
  * a throw into an unknown charge with the reservation retained, which is the
  * correct reading of "we dispatched and cannot say what came back".
  */
-export async function buyLocalPatch(apiKey: string, input: LocalPatchRenderInput, options: {
-  readonly policy?: FixedSourcePolicy;
-  readonly fetchOnce?: typeof fetch;
-} = {}): Promise<LocalPatchPurchase> {
+export async function prepareLocalPatchEdit(input: LocalPatchRenderInput, chosen: FixedSourcePolicy) {
   if (input.wholeSourceContext) {
     const owned = structuredClone(input.wholeSourceContext);
     assertWholeSourceContextPlan(owned.plan, owned.contract, owned.child);
@@ -224,7 +231,6 @@ export async function buyLocalPatch(apiKey: string, input: LocalPatchRenderInput
       maskPng: Buffer.from(input.maskPng), ...(input.subjectPhotoPng ? { subjectPhotoPng: Buffer.from(input.subjectPhotoPng) } : {}),
       ...(input.placementGuidePng ? { placementGuidePng: Buffer.from(input.placementGuidePng) } : {}) };
   }
-  const chosen = options.policy ?? LOCAL_PATCH_IMAGE_POLICY;
   if (input.wholeSourceContext) {
     const expected = wholeSourceContextImagePolicy(input.subjectQuality === "low" ? LOCAL_PATCH_LOW_IMAGE_POLICY : LOCAL_PATCH_IMAGE_POLICY);
     if (localPatchRenderPolicySha256(chosen) !== localPatchRenderPolicySha256(expected) || chosen.reserveMicroUsd !== expected.reserveMicroUsd
@@ -286,15 +292,38 @@ export async function buyLocalPatch(apiKey: string, input: LocalPatchRenderInput
       : input.boardPeoplePng ? { referencePngs: [input.boardPeoplePng, ...(canonical ? [canonical] : [])] } : {}),
   };
   const prepared = await prepareFixedSource(request, policy);
+  return { request, prepared, policy };
+}
+
+export async function buyLocalPatch(apiKey: string, input: LocalPatchRenderInput, options: {
+  readonly policy?: FixedSourcePolicy;
+  readonly fetchOnce?: typeof fetch;
+} = {}): Promise<LocalPatchPurchase> {
+  const { request, prepared, policy } = await prepareLocalPatchEdit(input, options.policy ?? LOCAL_PATCH_IMAGE_POLICY);
+  return captureLocalPatchAnswer(apiKey, input.requestKey, policy, options.fetchOnce,
+    provider => provider.generate({ ...request, worldId: input.worldId, requestKey: input.requestKey, expectedFingerprint: prepared.fingerprint }));
+}
+
+export function sendPreparedLocalPatch(apiKey: string, submission: LocalPatchSubmission,
+  edit: Awaited<ReturnType<typeof prepareLocalPatchEdit>>["prepared"], policy: FixedSourcePolicy,
+  timeoutMs: number | null, dispatchBy: number | null, fetchOnce?: typeof fetch) {
+  const timed = timeoutMs === null ? policy : { ...policy, timeoutMs: Math.max(1, Math.min(policy.timeoutMs, timeoutMs)) };
+  return captureLocalPatchAnswer(apiKey, submission.requestKey, timed, fetchOnce,
+    provider => provider.generatePrepared({ ...submission, expectedFingerprint: submission.wireFingerprint }, edit, dispatchBy));
+}
+
+async function captureLocalPatchAnswer(apiKey: string, requestKey: string, policy: FixedSourcePolicy,
+  fetchOnce: typeof fetch | undefined, send: (provider: BudgetedOpenAiFixedSourceProvider) => ReturnType<BudgetedOpenAiFixedSourceProvider["generate"]>) {
   const charge = new CapturedCharge();
-  const provider = new BudgetedOpenAiFixedSourceProvider(apiKey, charge, policy, options.fetchOnce);
+  const provider = new BudgetedOpenAiFixedSourceProvider(apiKey, charge, policy, fetchOnce);
 
   let answer;
   try {
-    answer = await provider.generate({ ...request, worldId: input.worldId, requestKey: input.requestKey, expectedFingerprint: prepared.fingerprint });
+    answer = await send(provider);
   } catch (error) {
+    if (error instanceof DispatchWindowElapsed) throw error;
     const why = error instanceof FixedSourceError ? `${error.code}: ${error.message}` : error instanceof Error ? error.message : String(error);
-    const rejected = `${input.requestKey} was dispatched and no usable image came back (${why})`;
+    const rejected = `${requestKey} was dispatched and no usable image came back (${why})`;
     // What the transport had already established survives the refusal. A bill
     // it computed cleanly is still that bill, and bytes it had already bounded
     // and decoded are still worth keeping - the image is refused either way.
@@ -328,7 +357,7 @@ export async function buyLocalPatch(apiKey: string, input: LocalPatchRenderInput
     };
   }
   if (answer.kind !== "generated") {
-    throw new Error(`LOCAL_PATCH_PAINTER: ${input.requestKey} was already recorded by the transport (${answer.requestState}); reconcile rather than re-buying`);
+    throw new Error(`LOCAL_PATCH_PAINTER: ${requestKey} was already recorded by the transport (${answer.requestState}); reconcile rather than re-buying`);
   }
   // Handed back at the size it came, not the size it will be used at: these are
   // the bytes that were paid for, and they are what gets retained. Fitting them

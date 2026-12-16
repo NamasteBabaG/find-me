@@ -101,7 +101,7 @@ async function context(c: Container, gameId: string, rowId: string, publication:
   const grant = await readQaCompletionCapacity(c, gameId + ':board-wizard');
   if (manifest===RETAINED_KINGDOM_TAIL_MANIFEST_SHA256 && (child.ageYears!==8 || grant?.capMicroUsd!==QA_KINGDOM_TAIL_CAP)) return null;
   const budget = await boardWizardBudgetOf(c).audit(gameId + ':board-wizard');
-  const validCap = prospective ? !grant && budget.capMicroUsd === generation?.worldCapMicroUsd
+  const validCap = prospective ? !grant && budget.capMicroUsd === policy.worldCapMicroUsd
     : grant ? budget.capMicroUsd === grant.capMicroUsd
     : child.ageYears === 8 ? budget.capMicroUsd === policy.worldCapMicroUsd
     : await originalOrFiveDollarCap(c, gameId, budget.capMicroUsd);

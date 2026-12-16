@@ -36,6 +36,8 @@ import { boardWizardBudget } from "./board-wizard-budget";
 import { CasWorldBudgetRepository } from "../../infra/db/world-budget-repository";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { LOCAL_PATCH_STYLE, LOCAL_PATCH_QUALITY_FAILED, localPatchPainterForGame, runLocalPatchWorldSlice } from "./local-patch-world";
+import { isolatedParallelPilotDatabase, parallelEmpiricalBoundAccepted, parallelHidesEnabledForGame, qaParallelPilotEnrolled } from "./parallel-hide-release";
+import { parallelPilotStopped } from "./parallel-hide-purchase-budget";
 import { LOCAL_PATCH_CEILING_CLOSED } from "../../domain/generation/kingdom-ceiling";
 import { finishLocalPatchIdentity, preflightLocalPatchIdentity, requireLocalPatchIdentityTime, LocalPatchIdentityDeferred, type LocalPatchIdentityPreflightProof } from "./local-patch-identity";
 import { worldForBoard } from "../world-catalog.service";
@@ -100,6 +102,19 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
   }
   const game = await c.db.game.findUnique({ where: { id: gameId }, include: { childProfile: true, scenes: { include: { targets: true }, orderBy: { orderIndex: "asc" } } } });
   if (!game || !game.childProfile) return;
+  const isolatedPilot = isolatedParallelPilotDatabase();
+  if (isolatedPilot) {
+    if (gameId !== env().LOCAL_PATCH_PARALLEL_PILOT_GAME_ID || game.styleVersion !== LOCAL_PATCH_STYLE
+      || !await qaParallelPilotEnrolled(c.db, gameId)) return;
+    if (game.status !== "TARGETS_GENERATING" && (!parallelEmpiricalBoundAccepted()
+      || !await parallelHidesEnabledForGame(c.db, gameId, game.scenes[0]?.sceneVersion)
+      || await parallelPilotStopped(c, gameId))) return;
+    if (game.status !== "TARGETS_GENERATING") {
+      const paid = await c.db.order.findFirst({ where: { gameId, userId: game.ownerId ?? "", provider: "mock", paymentStatus: "PAID",
+        paidAt: { not: null }, refundedAt: null }, select: { id: true } });
+      if (!paid) return;
+    }
+  }
   const mockWizard = game.styleVersion === QA_WIZARD_MOCK_STYLE;
   if (mockWizard !== (env().QA_WIZARD_MOCK === "on") || (mockWizard && c.avatars.id !== "mock")) return;
   const localPatch = game.styleVersion === LOCAL_PATCH_STYLE;
@@ -260,8 +275,8 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
             photoSha256: sha256Bytes(photo), crop, ageYears: child.ageYears, style: qaStyleContract });
           const persisted = await generateBoardWizardIdentity(c, qaIdentityClaim, {
             reserve: () => reserveBoardWizardIdentity(c, gameId, { childId: child.id, name: child.displayName, provenance, model: "gpt-image-2", attempts: 1 }),
-            generate: async () => {
-              const character = await c.avatars.createCharacter!(request);
+            generate: async identityDispatch => {
+              const character = await c.avatars.createCharacter!(identityDispatch ? { ...request, identityDispatch } : request);
               if (!isLocalPatchAdvisoryVersion(contentVersion)) return character;
               return { ...character, avatarPng: await avatarDisplayFromSheet(character.sheetPng, character.sheetWidth), avatarWidth: 512, avatarHeight: 512 };
             },

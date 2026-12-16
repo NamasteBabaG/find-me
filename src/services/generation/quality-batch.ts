@@ -163,7 +163,7 @@ async function readRound(ctx: Context, roundId: string): Promise<QualityBatchRou
 
 /** The reservation a create needs. A missing one proves no create was ever made for this round. */
 async function ensureReserved(ctx: Context, intent: QualityBatchIntent): Promise<QualityBatchGate | null> {
-  const budget = boardWizardBudgetOf(ctx.c), held = await budget.readRequest(intent.worldId, intent.batchKey);
+  const budget = boardWizardBudgetOf(ctx.c, 1, {}, undefined, intent), held = await budget.readRequest(intent.worldId, intent.batchKey);
   if (!held) {
     // In deletion's inventory before anything can be reserved, sent or kept under the key:
     // a reservation always has its entry, whatever stopped a worker before this point.

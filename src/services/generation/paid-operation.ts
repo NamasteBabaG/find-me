@@ -1,4 +1,4 @@
-import { RETAINED_PURCHASE_VERSION, RetainedPurchaseRefused, retainedPayloadDigest, type RetainedPurchase, type RetainedPurchaseStore } from "../../domain/generation/retained-purchase";
+import { DispatchWindowElapsed, RETAINED_PURCHASE_VERSION, RetainedPurchaseRefused, retainedPayloadDigest, type RetainedPurchase, type RetainedPurchaseStore } from "../../domain/generation/retained-purchase";
 export { RETAINED_PURCHASE_VERSION, RetainedPurchaseRefused, retainedPayloadDigest, type RetainedPurchase, type RetainedPurchaseStore } from "../../domain/generation/retained-purchase";
 import { WorldBudgetError, canonicalChargeEvidence, sameChargeEvidence } from "./world-budget";
 import type { WorldBudgetRequest, WorldChargeEvidence, WorldBudgetScope } from "./world-budget";
@@ -41,12 +41,18 @@ export interface PurchaseLedger {
     requestKey: string; scope: WorldBudgetScope; operationFingerprint: string; reserveMicroUsd: number;
   }): Promise<{ acquired: boolean }>;
   settle(worldId: string, requestKey: string, evidence: WorldChargeEvidence): Promise<unknown>;
+  settleRetained?(retained: RetainedPurchase & { evidence: WorldChargeEvidence }): Promise<unknown>;
   markUnknown(worldId: string, requestKey: string, reason: string): Promise<unknown>;
 }
+
+export type DispatchCancellation = { evidence: WorldChargeEvidence; reason: string };
+type DispatchPermission = { cancelBeforeSend: () => Promise<DispatchCancellation> };
 
 export type PurchaseOutcome =
   /** Bought now, or recovered without paying again. */
   | { kind: "bought"; bytes: Buffer; evidence: WorldChargeEvidence; replayed: boolean; settledFromRetained: boolean }
+  | { kind: "cancelled"; reason: string }
+  | { kind: "unbounded"; reason: string }
   /**
    * Somebody else holds this reservation and has not come back yet. Nothing is
    * dispatched and NOTHING IS MARKED: a healthy worker still waiting on a
@@ -85,6 +91,9 @@ export type PurchaseInput = {
   readonly reserveMicroUsd: number;
   /** Resolve a provider-backed reservation for a new dispatch. Returning null refuses the purchase. */
   readonly prepareReservation?: () => Promise<number | null>;
+  readonly verifyRetainedBill?: (bytes: Buffer) => boolean | Promise<boolean>;
+  readonly authorizeDispatch?: (dispatchBy: number | null) => Promise<DispatchCancellation | DispatchPermission | null>;
+  readonly afterRetain?: (retained: RetainedPurchase) => Promise<void>;
   /**
    * How long this worker has, and what a dispatch needs of it.
    *
@@ -112,7 +121,7 @@ export type PurchaseInput = {
    * an answer whose usage is missing or whose model has no rate is a charge that
    * happened and cannot be described, not a free one.
    */
-  readonly buy: (context: { readonly timeoutMs: number | null }) => Promise<{ bytes: Buffer; evidence: WorldChargeEvidence } | { bytes: Buffer; unknownReason: string }>;
+  readonly buy: (context: { readonly timeoutMs: number | null; readonly dispatchBy: number | null }) => Promise<{ bytes: Buffer; evidence: WorldChargeEvidence } | { bytes: Buffer; unknownReason: string }>;
 };
 
 const settledStates = new Set(["settled", "linked"]);
@@ -168,6 +177,11 @@ export async function purchaseOnce(
     if (!existing) {
       return { kind: "unresolved", reason: `${requestKey}: a paid result is retained without its ledger reservation; reconcile it before any new purchase`, bytes: retained.bytes };
     }
+    if (retained.evidence && retained.evidence.costBasis !== "verified-not-dispatched" && input.verifyRetainedBill && !await input.verifyRetainedBill(retained.bytes)) {
+      const reason = `${requestKey}: the retained bill is missing the submission binding`;
+      if (existing.state === "pending") await deps.ledger.markUnknown(worldId, requestKey, reason);
+      return { kind: "unresolved", reason, bytes: retained.bytes };
+    }
   }
 
   if (existing && settledStates.has(existing.state)) {
@@ -188,7 +202,7 @@ export async function purchaseOnce(
     if (!sameChargeEvidence(kept, bill)) {
       return { kind: "unresolved", reason: `${requestKey}: the retained result carries a different bill than the settled charge (${kept.providerRequestId} / ${kept.amountMicroUsd}µ vs ${bill.providerRequestId} / ${bill.amountMicroUsd}µ)`, bytes: retained.bytes };
     }
-    return { kind: "bought", bytes: retained.bytes, evidence: kept, replayed: true, settledFromRetained: false };
+    return purchaseAnswer(retained.bytes, kept, true, false);
   }
 
   if (existing) {
@@ -232,7 +246,7 @@ export async function purchaseOnce(
   // marked - the next tick starts exactly where this one did.
   const reserveMicroUsd = input.prepareReservation ? await input.prepareReservation() : input.reserveMicroUsd;
   if (reserveMicroUsd === null) {
-    return { kind: "unresolved", reason: `${requestKey} was not dispatched: no provider-backed charge bound for this image edit` };
+    return { kind: "unbounded", reason: `${requestKey} was not dispatched: no provider-backed charge bound for this image edit` };
   }
   const window = input.dispatchWindow;
   if (window && window.deadlineAt - Date.now() < window.needMs) {
@@ -247,23 +261,28 @@ export async function purchaseOnce(
   // And again at the dispatch itself. The reservation is a durable write and it
   // can be slow; what the provider gets is what is ACTUALLY left, so the answer
   // and the writing down of it both happen inside the request that paid for it.
-  let timeoutMs: number | null = null;
-  if (window) {
-    timeoutMs = window.deadlineAt - Date.now() - window.retainMs;
-    if (timeoutMs <= 0) {
-      return { kind: "deferred", reserved: true,
-        reason: `${requestKey} was reserved and NOT dispatched: the ledger itself outlasted the window, so no charge happened and the reservation needs releasing by hand` };
-    }
+  const dispatchBy = window ? window.deadlineAt - window.retainMs : null;
+  const permission = await input.authorizeDispatch?.(dispatchBy);
+  const timeoutMs = dispatchBy === null ? null : dispatchBy - Date.now();
+  let cancelled = permission && "evidence" in permission ? permission : null;
+  if (!cancelled && timeoutMs !== null && timeoutMs <= 0) {
+    if (permission && "cancelBeforeSend" in permission) cancelled = await permission.cancelBeforeSend();
+    else return { kind: "deferred", reserved: true,
+      reason: `${requestKey} was reserved and NOT dispatched: the ledger itself outlasted the window, so no charge happened and the reservation needs releasing by hand` };
   }
-
   let bought: Awaited<ReturnType<PurchaseInput["buy"]>>;
   try {
-    bought = await input.buy({ timeoutMs });
+    bought = cancelled ? { bytes: Buffer.from(cancelled.reason), evidence: cancelled.evidence } : await input.buy({ timeoutMs, dispatchBy });
   } catch (error) {
-    // Dispatched and lost by this worker, which DOES know its own call failed.
-    const reason = `${requestKey} failed after dispatch: ${error instanceof Error ? error.message : String(error)}`;
-    await deps.ledger.markUnknown(worldId, requestKey, reason);
-    return { kind: "unresolved", reason };
+    if (error instanceof DispatchWindowElapsed && permission && "cancelBeforeSend" in permission) {
+      const noSend = await permission.cancelBeforeSend();
+      bought = { bytes: Buffer.from(noSend.reason), evidence: noSend.evidence };
+    } else {
+      // Dispatched and lost by this worker, which DOES know its own call failed.
+      const reason = `${requestKey} failed after dispatch: ${error instanceof Error ? error.message : String(error)}`;
+      await deps.ledger.markUnknown(worldId, requestKey, reason);
+      return { kind: "unresolved", reason };
+    }
   }
 
   // Bytes, bill and the identity of the operation, together, BEFORE the ledger
@@ -279,8 +298,9 @@ export async function purchaseOnce(
   const unpriceable = async (why: string): Promise<PurchaseOutcome> => {
     // An amount nobody can support recorded as an invoice reads as free, so
     // nothing is settled - but the bytes were bought and are kept regardless.
+    const record = { ...base, evidence: null, unknownReason: why };
     try {
-      await deps.store.put(worldId, requestKey, { ...base, evidence: null, unknownReason: why });
+      await deps.store.put(worldId, requestKey, record);
     } catch (error) {
       if (!(error instanceof RetainedPurchaseRefused) || !error.permanent) throw error;
       // Dropping the bill cannot repair an invalid address or an oversized
@@ -290,6 +310,7 @@ export async function purchaseOnce(
       await deps.ledger.markUnknown(worldId, requestKey, reason);
       return { kind: "unresolved", reason, bytes: bought.bytes };
     }
+    await input.afterRetain?.(record);
     const reason = `${requestKey}: the provider answered and its charge cannot be stated (${why}); the result is kept and the charge is unknown`;
     await deps.ledger.markUnknown(worldId, requestKey, reason);
     return { kind: "unresolved", reason, bytes: bought.bytes };
@@ -330,6 +351,7 @@ export async function purchaseOnce(
     if (!(error instanceof RetainedPurchaseRefused) || !error.permanent) throw error;
     return unpriceable(`the bill was refused by the store that has to keep it (${error.message})`);
   }
+  await input.afterRetain?.(record);
   return settleFromRetained(deps, worldId, requestKey, record, false);
 }
 
@@ -348,7 +370,8 @@ async function settleFromRetained(
   retained: RetainedPurchase & { evidence: WorldChargeEvidence }, replayed = true,
 ): Promise<PurchaseOutcome> {
   try {
-    await deps.ledger.settle(worldId, requestKey, retained.evidence);
+    if (deps.ledger.settleRetained) await deps.ledger.settleRetained(retained);
+    else await deps.ledger.settle(worldId, requestKey, retained.evidence);
   } catch (error) {
     if (error instanceof WorldBudgetError && error.code === "invalid_input") {
       const reason = `${requestKey}: the provider's bill cannot be recorded (${error.message}); the result is retained and the charge is unknown`;
@@ -357,7 +380,12 @@ async function settleFromRetained(
     }
     throw error;
   }
-  return { kind: "bought", bytes: retained.bytes, evidence: retained.evidence, replayed, settledFromRetained: replayed };
+  return purchaseAnswer(retained.bytes, retained.evidence, replayed, replayed);
+}
+
+function purchaseAnswer(bytes: Buffer, evidence: WorldChargeEvidence, replayed: boolean, settledFromRetained: boolean): PurchaseOutcome {
+  return evidence.costBasis === "verified-not-dispatched" ? { kind: "cancelled", reason: bytes.toString() }
+    : { kind: "bought", bytes, evidence, replayed, settledFromRetained };
 }
 
 /**

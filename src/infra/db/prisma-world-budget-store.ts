@@ -1,8 +1,8 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import {
-  auditWorldBudget, WorldBudgetError, WORLD_BUDGET_SCOPES, validateUnknownContinuationApproval, validateWorldUnknownContinuationApprovals,
-  type BudgetJson, type WorldBudgetSnapshot, type WorldContinuationRecord,
+  auditWorldBudget, sameChargeEvidence, WorldBudgetError, WORLD_BUDGET_SCOPES, validateUnknownContinuationApproval, validateWorldUnknownContinuationApprovals,
+  type BudgetJson, type WorldBudgetRequest, type WorldBudgetSnapshot, type WorldChargeEvidence, type WorldContinuationRecord,
 } from "../../domain/generation/world-budget";
 import type { AtomicWorldBudgetStore, VersionedWorldBudgetSnapshot } from "./world-budget-repository";
 
@@ -26,7 +26,7 @@ const evidenceSchema = z.object({
   providerNamespace: nonempty, providerRequestId: nonempty, usageId: nonempty,
   rawUsage: z.record(z.string(), jsonValue).refine(value => Object.keys(value).length > 0),
   model: nonempty, amountMicroUsd: money,
-  costBasis: z.enum(["provider-billed", "conservative-upper-estimate"]),
+  costBasis: z.enum(["provider-billed", "conservative-upper-estimate", "verified-not-dispatched"]),
 }).strict();
 const base = {
   requestKey: nonempty, scope: z.enum(WORLD_BUDGET_SCOPES), operationFingerprint: nonempty,
@@ -192,6 +192,73 @@ export class PrismaWorldBudgetStore extends WorldBudgetStorageAccess {
       read: id => access.read(id),
       insertIfAbsent: async () => fail("invalid_ledger", "Read-only transaction cannot create a ledger"),
       compareAndSwap: async () => fail("invalid_ledger", "Read-only transaction cannot change a ledger"),
+    };
+  }
+
+  /** Only append this reservation under the caller's transaction. The
+   * caller must await its outer commit before using the dispatch permission. */
+  static forReservationTransaction(tx: Prisma.TransactionClient, terms: {
+    worldId: string; requestKey: string; operationFingerprint: string; reserveMicroUsd: number; scope: WorldBudgetRequest["scope"];
+  }): AtomicWorldBudgetStore {
+    const access = new WorldBudgetStorageAccess(tx);
+    const requireWorld = (id: string) => {
+      if (id !== terms.worldId) fail("invalid_ledger", "Wrong reservation world");
+    };
+    const append = (id: string, previous: WorldBudgetSnapshot, incoming: WorldBudgetSnapshot) => {
+      requireWorld(id);
+      const next = checkedSnapshot(id, incoming), request = next.requests.at(-1);
+      if (next.requests.length !== previous.requests.length + 1
+        || JSON.stringify(next.requests.slice(0, -1)) !== JSON.stringify(previous.requests)
+        || JSON.stringify(next.unknownContinuationApprovals ?? []) !== JSON.stringify(previous.unknownContinuationApprovals ?? [])
+        || !request || request.state !== "pending" || request.origin !== "reserved" || request.scope !== terms.scope
+        || request.requestKey !== terms.requestKey || request.operationFingerprint !== terms.operationFingerprint
+        || request.reserveMicroUsd !== terms.reserveMicroUsd || request.unknownReasons.length || request.conflicts.length)
+        fail("invalid_ledger", "Reservation transaction may only append its exact pending request");
+      return next;
+    };
+    return {
+      read: async id => { requireWorld(id); return access.read(id); },
+      insertIfAbsent: (id, next) => access.insertIfAbsent(id, append(id, { worldId: id, requests: [] }, next)),
+      compareAndSwap: async (id, revision, next) => {
+        requireWorld(id);
+        const old = await access.read(id);
+        if (!old || old.revision !== revision) return false;
+        return access.compareAndSwap(id, revision, append(id, old.snapshot, next));
+      },
+    };
+  }
+
+  /** Keep the no-send proof and the exact zero settlement in the same transaction. */
+  static forIdentityCancellationTransaction(tx: Prisma.TransactionClient, terms: {
+    worldId: string; requestKey: string; scope: "identity" | "judge"; operationFingerprint: string;
+  }, proof: WorldChargeEvidence): AtomicWorldBudgetStore {
+    const access = new WorldBudgetStorageAccess(tx);
+    const read = (id: string) => {
+      if (id !== terms.worldId) fail("invalid_ledger", "Wrong cancellation world");
+      return access.read(id);
+    };
+    return {
+      read,
+      insertIfAbsent: async () => fail("invalid_ledger", "Cancellation requires an existing ledger"),
+      compareAndSwap: async (id, revision, incoming) => {
+        const old = await read(id);
+        if (!old || old.revision !== revision) return false;
+        const next = checkedSnapshot(id, incoming);
+        const before = old.snapshot.requests.find(item => item.requestKey === terms.requestKey);
+        const after = next.requests.find(item => item.requestKey === terms.requestKey);
+        const siblings = (snapshot: WorldBudgetSnapshot) => snapshot.requests.filter(item => item.requestKey !== terms.requestKey);
+        if (before?.state !== "pending" || before.scope !== terms.scope || before.operationFingerprint !== terms.operationFingerprint
+          || before.origin !== "reserved" || before.unknownReasons.length || before.conflicts.length || after?.state !== "settled"
+          || proof.costBasis !== "verified-not-dispatched" || proof.providerNamespace !== "internal:parallel-identity"
+          || !sameChargeEvidence(after.evidence, proof)
+          || JSON.stringify(siblings(next)) !== JSON.stringify(siblings(old.snapshot))
+          || JSON.stringify(next.unknownContinuationApprovals) !== JSON.stringify(old.snapshot.unknownContinuationApprovals))
+          fail("invalid_ledger", "Only the exact pending identity reservation may settle with a no-send proof");
+        const { evidence: _proof, ...request } = after;
+        if (JSON.stringify(request) !== JSON.stringify({ ...before, state: "settled" }))
+          fail("invalid_ledger", "Identity cancellation changed its reservation");
+        return access.compareAndSwap(id, revision, next);
+      },
     };
   }
 

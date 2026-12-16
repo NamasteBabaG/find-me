@@ -1,7 +1,7 @@
 import { QA_PILOT_COMPLETION_CAP_MICRO_USD } from "../../domain/generation/qa-world-budget-policy";
 import { QA_KINGDOM_TAIL_CAP } from "../../domain/generation/qa-completion-capacity";
 import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from "../../domain/generation/sunburst-painter";
-import { auditWorldBudget, WorldBudget, WorldBudgetError, type WorldBudgetAudit, type WorldBudgetRepository, type WorldBudgetSnapshot, type WorldReservationInput, type WorldLinkInput, type WorldChargeEvidence, type WorldBudgetOptions, type WorldUnknownContinuationInput, type WorldAutomaticImageRecoveryInput, type WorldAutomaticReviewRecoveryInput, type WorldAutomaticReviewRecoveryV2Input, type WorldAutomaticReviewRecoveryV3Input, type WorldAutomaticReviewRecoveryV4Input, type WorldAutomaticReviewRecoveryV5Input } from "./world-budget";
+import { auditWorldBudget, WorldBudget, WorldBudgetError, type WorldBudgetAudit, type WorldBudgetRepository, type WorldBudgetSnapshot, type WorldReservationInput, type WorldReserveResult, type WorldLinkInput, type WorldChargeEvidence, type WorldBudgetOptions, type WorldUnknownContinuationInput, type WorldAutomaticImageRecoveryInput, type WorldAutomaticReviewRecoveryInput, type WorldAutomaticReviewRecoveryV2Input, type WorldAutomaticReviewRecoveryV3Input, type WorldAutomaticReviewRecoveryV4Input, type WorldAutomaticReviewRecoveryV5Input } from "./world-budget";
 
 export const BOARD_WIZARD_CAP_MICRO_USD = 4_000_000;
 /** A lean world's ceiling (local-patch-lean/v1): four dollars. A separately authenticated completion grant may authorize one existing source revision. The owner's, 19 October 2026: the
@@ -51,7 +51,9 @@ const ledgerCap = (cap: BoardWizardOwnerRepairBudgetGrant["capMicroUsd"]) => cap
 export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1, options: WorldBudgetOptions = {},
   resolveExtension?: BoardWizardBudgetExtensionResolver, additionalReservationCap?:
     (worldId: string, request: { scope: string; requestKey: string }, snapshot: WorldBudgetSnapshot) => Promise<number | null>,
-  resolveOwnerRepair?: OwnerRepairBudgetResolver) {
+  resolveOwnerRepair?: OwnerRepairBudgetResolver,
+  reserveInPilot?: (worldId: string, input: WorldReservationInput) => Promise<WorldReserveResult | null>,
+  beforePilotSettle?: (worldId: string, requestKey: string, evidence: WorldChargeEvidence) => Promise<void>) {
   if (attempt !== 1 && attempt !== 2) throw new Error("Only two board attempts are authorized");
   const authorityFor = async (worldId: string) => {
     const extension = await resolveExtension?.(worldId);
@@ -123,9 +125,15 @@ export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1
       const audit = await super.audit(worldId), capMicroUsd = await capFor(worldId);
       return applyBoardWizardBudgetCap(audit, capMicroUsd);
     }
-    override reserve(worldId: string, input: WorldReservationInput) { return super.reserve(worldId, { ...input, requestKey: key(input.requestKey) }); }
+    override async reserve(worldId: string, input: WorldReservationInput) {
+      const terms = { ...input, requestKey: key(input.requestKey) };
+      return await reserveInPilot?.(worldId, terms) ?? super.reserve(worldId, terms);
+    }
     override readRequest(worldId: string, requestKey: string) { return super.readRequest(worldId, key(requestKey)); }
-    override settle(worldId: string, requestKey: string, evidence: WorldChargeEvidence, options?: { onlyPending?: boolean }) { return super.settle(worldId, key(requestKey), evidence, options); }
+    override async settle(worldId: string, requestKey: string, evidence: WorldChargeEvidence, options?: { onlyPending?: boolean }) {
+      if (beforePilotSettle) await beforePilotSettle(worldId, key(requestKey), evidence);
+      return super.settle(worldId, key(requestKey), evidence, options);
+    }
     override link(worldId: string, input: WorldLinkInput) { return super.link(worldId, { ...input, requestKey: key(input.requestKey), canonicalRequestKey: key(input.canonicalRequestKey) }); }
     override markUnknown(worldId: string, requestKey: string, reason: string, options?: { onlyPending?: boolean }) { return super.markUnknown(worldId, key(requestKey), reason, options); }
     override recordUnknown(worldId: string, input: WorldReservationInput & { reason: string }) { return super.recordUnknown(worldId, { ...input, requestKey: key(input.requestKey) }); }

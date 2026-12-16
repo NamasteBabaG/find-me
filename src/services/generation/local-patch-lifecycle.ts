@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
-import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
+import { PrismaRetainedPurchaseStore, RetainedPurchaseError } from "../../infra/db/prisma-retained-purchase-store";
 import type { PurchaseLedger, RetainedPurchase, RetainedPurchaseStore } from "./paid-operation";
 
 export class LocalPatchDeleted extends Error {
@@ -16,12 +16,23 @@ export async function fenceLocalPatchImages(tx: Prisma.TransactionClient, gameId
   if (live.count !== 1) throw new LocalPatchDeleted();
 }
 
+export function localPatchImageIsolation(c: Pick<Container, "databaseUrl">, parallel: boolean) {
+  // The Game update is the common lock for both a private put and deletion.
+  // Read Committed lets concurrent PostgreSQL puts wait on that row and then
+  // observe the winning transaction, including a deletion, when they wake.
+  // Some test processes load the SQLite Prisma enum but use an independently
+  // generated PostgreSQL client. Only the checked PostgreSQL client gets it.
+  return parallel && /^postgres(?:ql)?:/.test(c.databaseUrl ?? "") ? "ReadCommitted" as Prisma.TransactionIsolationLevel
+    : Prisma.TransactionIsolationLevel.Serializable;
+}
+
 /** A deleted child's bytes are deliberately not retained. A late reply still
  * records its actual bill (or unknown charge) before stopping the pipeline; it
  * must not save a new envelope or start the subsequent judge purchase. */
 export class LocalPatchRetainedPurchaseStore implements RetainedPurchaseStore {
   constructor(private readonly c: Container, private readonly gameId: string,
-    private readonly ledger: Pick<PurchaseLedger, "settle" | "markUnknown">, private readonly retentionDeadlineAt?: number) {}
+    private readonly ledger: Pick<PurchaseLedger, "settle" | "markUnknown">, private readonly retentionDeadlineAt?: number,
+    private readonly settleDeletedPilot?: (value: RetainedPurchase) => Promise<unknown>) {}
 
   get(worldId: string, requestKey: string) {
     this.checkWorld(worldId);
@@ -44,18 +55,20 @@ export class LocalPatchRetainedPurchaseStore implements RetainedPurchaseStore {
           await this.c.db.$transaction(async tx => {
             await fenceLocalPatchImages(tx, this.gameId);
             await new PrismaRetainedPurchaseStore(tx).put(worldId, requestKey, value);
-          }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait, timeout: Math.min(20_000, remaining - maxWait - 1_000) });
+          }, { isolationLevel: localPatchImageIsolation(this.c, !!this.settleDeletedPilot), maxWait,
+            timeout: Math.min(20_000, remaining - maxWait - 1_000) });
           break;
         } catch (error) {
-          const transient = error instanceof Prisma.PrismaClientKnownRequestError
-            && ["P2028", "P2024", "P2034"].includes(error.code);
+          const transient = error instanceof Prisma.PrismaClientKnownRequestError && ["P2028", "P2024", "P2034"].includes(error.code)
+            || !!this.settleDeletedPilot && error instanceof RetainedPurchaseError && error.code === "storage-unavailable";
           if (!transient || attempt >= 2) throw error;
           previous = error;
         }
       }
     } catch (error) {
       if (!(error instanceof LocalPatchDeleted)) throw error;
-      if (value.evidence) await this.ledger.settle(worldId, requestKey, value.evidence);
+      if (value.evidence && this.settleDeletedPilot) await this.settleDeletedPilot(value);
+      else if (value.evidence) await this.ledger.settle(worldId, requestKey, value.evidence);
       else await this.ledger.markUnknown(worldId, requestKey, value.unknownReason ?? "deleted game received an unpriceable reply");
       throw error;
     }

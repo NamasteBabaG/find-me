@@ -95,7 +95,7 @@ const evidenceSchema = z.object({
   providerNamespace: text, providerRequestId: text, usageId: text,
   rawUsage: z.record(z.string(), json), model: text,
   amountMicroUsd: z.number().int().nonnegative(),
-  costBasis: z.enum(["provider-billed", "conservative-upper-estimate"]),
+  costBasis: z.enum(["provider-billed", "conservative-upper-estimate", "verified-not-dispatched"]),
 }).strict();
 
 const envelopeSchema = z.object({

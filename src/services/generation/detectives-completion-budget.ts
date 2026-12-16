@@ -33,6 +33,7 @@ import { identityGateReceiptOf, identityReceiptReadyForPublication, requireBoard
 import { parkedHoldSha256 } from "./lean-review-recovery-pin";
 import { identityRevisionPending } from "./identity-source-revision-state";
 import { backgroundReviewWaiting } from "./continuity-background";
+import { isIsolatedParallelPilotWorld } from "./parallel-hide-release";
 import { isGameStatus, isPlayable } from "../../domain/order-state";
 import { detectiveBudgetBindingSchema, detectiveBudgetReceiptBodySchema, detectiveBudgetReceiptSchema,
   detectiveBudgetIdSchema, detectiveBudgetHashSchema, detectivesCompletionId, detectivesCompletionResumeId,
@@ -48,6 +49,7 @@ const transactionContainer = (c: Container, tx: Prisma.TransactionClient): Conta
 
 async function current(c: Container, gameId: string) {
   demand(env().APP_ENV === "qa" && c.storage.id === "db", "QA database storage required");
+  demand(!await isIsolatedParallelPilotWorld(c.db, gameId), "The fixed four-dollar pilot cannot receive completion capacity");
   const family = await sourcePlacementReleaseOf(c.db, gameId);
   demand(family?.baseSceneVersion === 13 && family.familyId === "journey-detectives/v1" && family.coverage.length === 27
     && await leanReleaseOf(c.db, gameId), "Exact original Detective and lean pins required");

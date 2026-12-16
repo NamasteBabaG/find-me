@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { auditWorldBudget, type WorldBudgetRequest, type WorldBudgetSnapshot } from "../../domain/generation/world-budget";
-import type { BoardWizardOwnerRepairBudgetGrant } from "./board-wizard-budget";
+import { BOARD_WIZARD_CAP_MICRO_USD, type BoardWizardOwnerRepairBudgetGrant } from "./board-wizard-budget";
+import { isIsolatedParallelPilotWorld } from "./parallel-hide-release";
 
 export const ONE_HIDE_STEP = "local-patch:owner-one-hide";
 export const ONE_HIDE_HOLD = "local-patch:recovery-exhausted";
@@ -175,7 +176,8 @@ export async function readOwnerHideBudgetGrant(db: RecoveryBudgetReader, snapsho
   if (!batch || !plan || !authorization || authorization.authorizationSha256 !== authorizationSha256 || authorization.worldId !== worldId
     || authorization.baseCapMicroUsd !== baseCapMicroUsd) throw Error("ONE_HIDE: invalid budget authority");
   const cap = plan.worldCapMicroUsd;
-  if (cap !== baseCapMicroUsd && !((cap === 5_000_000 || cap === 6_000_000) && cap > baseCapMicroUsd))
+  if ((cap !== BOARD_WIZARD_CAP_MICRO_USD && await isIsolatedParallelPilotWorld(db, gameId))
+    || (cap !== baseCapMicroUsd && !((cap === 5_000_000 || cap === 6_000_000) && cap > baseCapMicroUsd)))
     throw Error("ONE_HIDE: invalid budget ceiling");
   const game = await db.game.findUnique({ where: { id: gameId }, select: { deletedAt: true, readyAt: true, status: true } });
   if (!game || game.deletedAt || game.readyAt || game.status !== "TARGETS_GENERATING" || !await ownerHideWorkerActive(db, plan))

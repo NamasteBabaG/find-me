@@ -22,6 +22,8 @@ import { kingdomFlexCreateAllowed, kingdomFlexOverloaded } from '../../domain/ge
 import { KINGDOM_GENERATION_V2, kingdomGenerationReleaseOf, kingdomV6RecoveryOf } from './kingdom-generation-release';
 import { KINGDOM_RATE_LIMIT_STATUS, kingdomRateLimitDecision } from '../../domain/generation/kingdom-rate-limit';
 import { kingdomDefaultTail } from './kingdom-default-tail';
+import { allowNewParallelPurchase, withParallelAdmissionLock } from "./parallel-hide-purchase-budget";
+import { isolatedParallelPilotDatabase, qaParallelPilotEnrolled } from "./parallel-hide-release";
 
 /**
  * A new Sol continuity question of an enrolled world, asked once as an OpenAI
@@ -53,6 +55,7 @@ export type BackgroundAsk = {
   readonly gameId: string; readonly worldId: string; readonly requestKey: string; readonly question: PreparedVisualReview;
   readonly reserveMicroUsd: number; readonly binding: BackgroundReviewBinding; readonly fence: Fence; readonly deadlineAt?: number;
   readonly ownerBudgetAuthorizationSha256?: string;
+  readonly completePilotCover?: true;
 };
 type Ctx = Omit<BackgroundAsk, "question"> & {
   readonly question: Pick<PreparedVisualReview, "policy" | "fingerprint">;
@@ -115,10 +118,12 @@ export async function backgroundReviewWaiting(db: Pick<Prisma.TransactionClient,
 
 /** Every appearance (`variantId:imageSha256`) with a round the provider answered, and those rounds' request keys,
  * read from the record alone (local-patch-settled-answer-first/v1). Settlement is the ledger's to state. */
-export async function backgroundReviewAnswered(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string): Promise<Map<string, string[]>> {
+export async function backgroundReviewAnswered(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string,
+  identitySha256?: string): Promise<Map<string, string[]>> {
   const answered = new Map<string, string[]>();
   for (const { round } of await recordedRounds(db, gameId)) {
     if (round.terminal?.kind !== "outcome" || providerEndedFailed(round)) continue;
+    if (identitySha256 !== undefined && round.intent.binding.identitySha256 !== identitySha256) continue;
     const key = `${round.intent.binding.variantId}:${round.intent.binding.imageSha256}`;
     answered.set(key, [...(answered.get(key) ?? []), round.intent.requestKey]);
   }
@@ -196,10 +201,12 @@ export async function backgroundRoundTerminal(db: Pick<Prisma.TransactionClient,
 }
 
 /** Written once, from the round as it stands inside the write (its intent row locked first). A loser gets nothing. */
-async function writeEvent(ctx: Ctx, build: (round: BackgroundReviewRound) => BackgroundReviewEvent | null): Promise<boolean> {
+async function writeEvent(ctx: Ctx, build: (round: BackgroundReviewRound) => BackgroundReviewEvent | null,
+  pilotCreate = false): Promise<boolean> {
   const built: { name: string | null } = { name: null };
   try {
-    await ctx.c.db.$transaction(async tx => {
+    const write = async (tx: Prisma.TransactionClient) => {
+      if (pilotCreate && !await allowNewParallelPurchase(tx, ctx.gameId)) return;
       await tx.auditLog.updateMany({ where: { id: eventId(ctx.roundId, "intent"), actorType: "SYSTEM" }, data: { actorType: "SYSTEM" } });
       await fenceLocalPatchImages(tx, ctx.gameId); await ctx.fence(tx);
       const event = build(backgroundRoundOf(await readEvents(tx, ctx.gameId, ctx.roundId)));
@@ -207,7 +214,9 @@ async function writeEvent(ctx: Ctx, build: (round: BackgroundReviewRound) => Bac
       const name = built.name = backgroundEventName(event);
       await tx.auditLog.create({ data: { id: eventId(ctx.roundId, name), actorType: "SYSTEM", action: SOL_BACKGROUND_ACTION,
         entityType: "Game", entityId: ctx.gameId, metaJson: JSON.stringify(event) } });
-    });
+    };
+    if (pilotCreate) await withParallelAdmissionLock(ctx.c.db, write);
+    else await ctx.c.db.$transaction(write);
     return built.name !== null;
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" && built.name) return false;
@@ -293,7 +302,8 @@ const OPENAI_BACKGROUND_NAMESPACE = "openai:find-me-existing";
 
 async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Record<string, unknown>): Promise<BackgroundGate | null> {
   if (!roomFor(ctx, CREATE_NEED_MS)) return waiting("too little of this request is left to create the response");
-  const budget = boardWizardBudgetOf(ctx.c, 1, {}, ctx.ownerBudgetAuthorizationSha256);
+  const budget = boardWizardBudgetOf(ctx.c, 1, {}, ctx.ownerBudgetAuthorizationSha256,
+    { ...ctx.binding, ...(ctx.completePilotCover ? { completeRoles: true } : {}) });
   if (ctx.ownerBudgetAuthorizationSha256 !== undefined && (await budget.audit(ctx.worldId)).held)
     return held("the owner repair ledger is held; nothing was sent");
   // In deletion's inventory before anything is reserved or sent under the key.
@@ -307,8 +317,10 @@ async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Reco
   const reserved = await budget.readRequest(ctx.worldId, ctx.requestKey);
   if (reserved?.state !== "pending") return held(`${ctx.requestKey} is ${reserved?.state ?? "missing"}, not this round's reservation`);
   if (!roomFor(ctx, CREATE_NEED_MS)) return waiting("too little of this request is left to create the response");
+  const pilot = ctx.completePilotCover || (isolatedParallelPilotDatabase() && await qaParallelPilotEnrolled(ctx.c.db, ctx.gameId));
   // The claim before the create: of two workers only one sends it, and only once ever.
-  if (!await writeEvent(ctx, round => round.claimAt === null ? { kind: "claim", at: Date.now() } : null)) return waiting("another worker claimed this create");
+  if (!await writeEvent(ctx, round => round.claimAt === null ? { kind: "claim", at: Date.now() } : null, pilot))
+    return waiting(pilot ? "this create was not claimed" : "another worker claimed this create");
   let responseId: string;
   try { ({ responseId } = await transport.create(body)); }
   catch (error) {

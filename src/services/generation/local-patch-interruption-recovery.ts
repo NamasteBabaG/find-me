@@ -12,6 +12,7 @@ import type { Prisma } from "@prisma/client";
 import { interruptedLocalPatchImageRequest } from "../../domain/scene/local-patch-image-request";
 import { KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT, KINGDOM_IMAGE_INTERRUPTION_POLICY, kingdomImageInterruptionBackoffMs } from "../../domain/generation/kingdom-image-interruption";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
+import { qaParallelPilotEnrolled } from "./parallel-hide-release";
 
 export const IMAGE_INTERRUPTION_POLICY = "local-patch-image-interruption/v1" as const;
 const hash = (value: unknown) => sha256Bytes(Buffer.from(JSON.stringify(value)));
@@ -64,6 +65,9 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
     || !game.orders.some(o => o.userId === game.ownerId && o.paymentStatus === "PAID" && o.paidAt && !o.refundedAt)
     || game.orders.some(o => o.refundedAt || o.paymentStatus === "REFUNDED")) return 0;
   if (game.scenes[0]!.sceneVersion === 13 && !await detectiveAutomaticRecoveryQualified(c.db, gameId)) return 0;
+  // An enrolled world's own worker authenticates its purchases by their
+  // reservation and dispatch records, even after admissions are switched off.
+  if (game.scenes[0]!.sceneVersion === 13 && await qaParallelPilotEnrolled(c.db, gameId)) return 0;
   const worldId = boardWizardWorldId(gameId), budget = boardWizardBudgetOf(c), audit = await budget.audit(worldId);
   if (audit.overCapMicroUsd || audit.conflictRequestKeys.length || audit.overrunRequestKeys.length) return 0;
   const store = new LocalPatchRetainedPurchaseStore(c, gameId, budget);
@@ -80,7 +84,11 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
     if (!scene || !hide || scene.sceneVersion !== (authored.sceneVersion ?? 12)) continue;
     const row = await c.db.targetVariantAsset.findFirst({ where: { variant: "A", targetInstance: { gameSceneId: scene.id, targetId: hide.targetId } } });
     if (!row || row.attempts !== authored.attempt || row.assetId || row.provider !== "local-patch") continue;
-    const priorReceipt = JSON.parse(row.judgeJson ?? "{}");
+    let priorReceipt: { imageInterruption?: { requestKey?: string; recoveryId?: string }; renderFault?: unknown } = {};
+    try {
+      const parsed = JSON.parse(row.judgeJson ?? "null");
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) priorReceipt = parsed;
+    } catch { /* Legacy pending rows can have no usable metadata. */ }
     const unfinishedTransition = row.status === "FAILED" && row.lastError?.startsWith("image-interruption:")
       && priorReceipt.imageInterruption?.requestKey === requestKey && !priorReceipt.renderFault;
     if (row.status !== "PENDING" && !unfinishedTransition) continue;
@@ -122,7 +130,7 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
       variantId: row.id, requestKey, operationFingerprint: request.operationFingerprint, unknownReasons: request.unknownReasons, diagnostic };
     const proofHash = hash(proof), approvalId = `auto-image-${proofHash}`;
     const prior = await budget.readContinuationApproval(worldId, requestKey);
-    if (unfinishedTransition && (prior?.version !== "world-automatic-image-recovery/v1" || prior.approvalId !== priorReceipt.imageInterruption.recoveryId)) continue;
+    if (unfinishedTransition && (prior?.version !== "world-automatic-image-recovery/v1" || prior.approvalId !== priorReceipt.imageInterruption?.recoveryId)) continue;
     const authorizedAt = prior?.version === "world-automatic-image-recovery/v1" ? prior.authorizedAt : row.updatedAt.toISOString();
     if (kingdom && !prior) {
       // kingdom-image-interruption/v1: from the third interruption on, the replacement waits out its backoff.

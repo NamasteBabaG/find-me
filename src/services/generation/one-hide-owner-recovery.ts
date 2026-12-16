@@ -25,6 +25,7 @@ import { sceneBySlug } from "../scene-catalog.service";
 import { singleLowReviewAuthorization } from "./single-low-policy";
 import { auditWorldBudget, sameChargeEvidence } from "./world-budget";
 import { hasQaRecoveryPrecedence, ownerFailedHides } from "./one-hide-owner-hold";
+import { isIsolatedParallelPilotWorld } from "./parallel-hide-release";
 import { isOneHideWaitStep, ONE_HIDE_AWAITING_OWNER, ONE_HIDE_STEP, OWNER_HIDE_SET, oneHideDigest, ownerHideSetKey, ownerHideSetRecord,
   ownerHideBudgetAuthorization, ownerHideLedgerSha256, readOneHideRecord, readOwnerHideSet, type OwnerHideDecisionRecord } from "./one-hide-owner-record";
 
@@ -191,7 +192,9 @@ export async function oneHideOwnerOptions(c: Container, gameId: string, operator
     if (await readOwnerHideSet(c.db, gameId)) return null;
     const state = await oneHideState(c, gameId), selected = await selectedHides(c, state);
     const worldId = boardWizardWorldId(gameId), ledger = boardWizardBudgetOf(c), audit = await ownerRecoveryBudget(c, gameId);
-    const maxCap = Math.max(audit.capMicroUsd, ...ONE_HIDE_WORLD_CEILINGS);
+    const pilot = await isIsolatedParallelPilotWorld(c.db, gameId);
+    if (pilot && audit.committedMicroUsd > audit.capMicroUsd) return null;
+    const maxCap = pilot ? audit.capMicroUsd : Math.max(audit.capMicroUsd, ...ONE_HIDE_WORLD_CEILINGS);
     const repairEnabled = ONE_HIDE_NEW_PAID_REPAIRS && audit.committedMicroUsd + SUNBURST_MIN_CAPACITY_MICRO_USD <= maxCap
       && !await readOneHideRecord(c.db, gameId, "repair")
       && (await singleLowReviewAuthorization(c.db, gameId))?.sceneVersion === 13
@@ -233,7 +236,7 @@ export async function stageOneHideOwnerRecovery(c: Container, gameId: string, op
   requireOneHide(repairCount === 0 || ONE_HIDE_NEW_PAID_REPAIRS, "paid-repairs-disabled");
   const needed = audit.committedMicroUsd + repairCount * SUNBURST_MIN_CAPACITY_MICRO_USD;
   if (worldCeilingMicroUsd !== undefined) {
-    requireOneHide(isOneHideWorldCeiling(worldCeilingMicroUsd) && needed > audit.capMicroUsd,
+    requireOneHide(isOneHideWorldCeiling(worldCeilingMicroUsd) && needed > audit.capMicroUsd && !await isIsolatedParallelPilotWorld(c.db, gameId),
       "world-cap-unavailable");
   }
   const worldCapMicroUsd = worldCeilingMicroUsd ?? audit.capMicroUsd;
@@ -316,6 +319,8 @@ export async function stageOneHideOwnerRecovery(c: Container, gameId: string, op
     const scoped = transactionContainer(c, tx);
     const fresh = await oneHideState(scoped, gameId);
     requireOneHide(!await hasQaRecoveryPrecedence(scoped, gameId), "other-recovery-active");
+    if (worldCeilingMicroUsd !== undefined)
+      requireOneHide(!await isIsolatedParallelPilotWorld(tx, gameId), "world-cap-unavailable");
     const budget = await ownerRecoveryBudget(scoped, gameId);
     requireOneHide(fresh.authoritySha256 === pin.authoritySha256 && oneHideSiblings(fresh.rows, selectedIds) === pin.siblingsSha256
       && pins.every(item => oneHideDigest(fresh.rows.find(r => r.id === item.variantId) ?? null) === item.initialRowSha256)

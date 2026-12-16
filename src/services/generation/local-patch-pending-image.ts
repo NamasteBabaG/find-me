@@ -15,6 +15,7 @@ import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease } from "./painter-release";
 import { detectiveSelectionWorld } from "./source-family-scope";
 import { worldCeilingMicroUsdOf } from "./world-cost-rule";
+import { qaParallelPilotEnrolled } from "./parallel-hide-release";
 
 const observationId = (gameId: string, key: string) => "aud_pending_image_" + hash([gameId, key]);
 const closureId = (gameId: string, key: string) => "aud_abandoned_image_" + hash([gameId, key]);
@@ -57,6 +58,7 @@ export async function reconcilePendingLocalPatchImages(c: Container, gameId: str
   if (!engineEnvironment() || c.storage.id !== "db") return 0;
   const authority = await singleLowReviewAuthorization(c.db, gameId);
   if (authority?.kind !== "from-birth") return 0;
+  if (authority.sceneVersion === 13 && await qaParallelPilotEnrolled(c.db, gameId)) return 0;
   const game = await c.db.game.findUnique({ where: { id: gameId }, include: { scenes: true, orders: true } });
   if (!game || game.status !== "TARGETS_GENERATING" || game.styleVersion !== "local-patch-world-v1"
     || game.deletedAt || game.configJson || !game.ownerId || game.scenes.length !== 9
