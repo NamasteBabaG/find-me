@@ -38,6 +38,7 @@ import { LOCAL_PATCH_SUNBURST_PAINTER, pinLocalPatchPainter } from "./generation
 import { pinQualityChannel } from "./generation/quality-channel";
 import { pinLeanRelease, LOCAL_PATCH_LEAN_RELEASE } from "./generation/lean-release";
 import { pinIdentitySourceRelease } from "./generation/identity-source-release";
+import { paidPhotoRestartPlan, paidPhotoRestartSteps } from "./generation/paid-photo-restart";
 import { localPatchSourceSelectionAllowed, pinLocalPatchSourceFamily } from "./generation/source-placement-release";
 import { detectiveRelease, isSearchLevel, storedSearchLevel, type SearchLevel } from "@/domain/search-level";
 import { DETECTIVE_RELEASES } from "../../content/worlds/detective-releases";
@@ -474,7 +475,8 @@ export async function selectPackage(c: Container, gameId: string, tierRaw: strin
 export async function replacePhotoForPaidGame(c: Container, gameId: string, input: { buffer: Buffer; mimeType: string; crop: CropBox | null }): Promise<FlowResult> {
   const game = await c.db.game.findUnique({ where: { id: gameId }, include: { childProfile: true } });
   if (!game || !game.childProfile) return flowError("DRAFT_NOT_FOUND", "המשחק לא נמצא.");
-  if (game.styleVersion === "local-patch-world-v1" || isFixedWorldStyle(game.styleVersion)) return flowError("DRAFT_LOCKED", "החלפת מקור מחייבת מסלול התאוששות מתאים.");
+  if (isFixedWorldStyle(game.styleVersion)) return flowError("DRAFT_LOCKED", "החלפת מקור מחייבת מסלול התאוששות מתאים.");
+  const localPatch = game.styleVersion === LOCAL_PATCH_STYLE;
   if (statusOf(game) !== "NEEDS_NEW_PHOTO") return flowError("DRAFT_LOCKED", "המשחק לא מחכה לתמונה חדשה.");
   const notWaiting = () => flowError("DRAFT_LOCKED", "המשחק לא מחכה לתמונה חדשה.");
   // Read before the check: a deletion or purge after this point turns away every write this upload makes.
@@ -500,15 +502,26 @@ export async function replacePhotoForPaidGame(c: Container, gameId: string, inpu
       return safetyRefusal("UNREADABLE");
     }
     result = await screenUpload(c, { gameId, epoch, ageYears: child.ageYears, photo,
-      ready: async tx => await tx.game.count({ where: { id: gameId, status: "NEEDS_NEW_PHOTO", deletedAt: null } }) === 1,
+      ready: async tx => localPatch ? (await paidPhotoRestartPlan(c, tx, game)) !== null
+        : await tx.game.count({ where: { id: gameId, status: "NEEDS_NEW_PHOTO", deletedAt: null } }) === 1,
       refuse: noted,
       // Put the new photo in place, then drop what it replaced, in one step: nothing is thrown away until the
       // profile points at the replacement, and a refused or failed step leaves no copy of the new one.
       accept: async tx => {
         // Lock order: the Game row before the ChildProfile, as a deletion takes them (Codex, 15.12).
-        const locked = await tx.game.updateMany({ where: { id: gameId, status: "NEEDS_NEW_PHOTO", deletedAt: null }, data: { lastError: null } });
+        const locked = await tx.game.updateMany({ where: { id: gameId, ownerId: game.ownerId, childProfileId: child.id,
+          status: "NEEDS_NEW_PHOTO", deletedAt: null }, data: { lastError: null } });
         if (locked.count !== 1) throw new ScreeningClosed();
+        const restart = localPatch ? await paidPhotoRestartPlan(c, tx, game) : null;
+        if (localPatch && !restart) throw new ScreeningClosed();
         const asset = await storeInStep(c, tx, record, note);
+        if (restart) {
+          const changedJob = await tx.generationJob.updateMany({ where: { id: restart.job.id, gameId, status: restart.job.status,
+            attempts: restart.job.attempts, stepsJson: restart.job.stepsJson, updatedAt: restart.job.updatedAt },
+          data: { status: "QUEUED", currentStep: null, nextEligibleAt: null, lastError: null, attempts: { increment: 1 },
+            stepsJson: paidPhotoRestartSteps(restart.job.stepsJson, asset.id, restart.firstAttempt) } });
+          if (changedJob.count !== 1) throw new ScreeningClosed();
+        }
         const changed = await tx.childProfile.updateMany({
           where: { id: child.id, deletedAt: null, originalPhotoAssetId: child.originalPhotoAssetId, avatarAssetId: child.avatarAssetId, identityAssetId: child.identityAssetId },
           data: { originalPhotoAssetId: asset.id, avatarAssetId: null, identityAssetId: null, photoCropJson: input.crop ? JSON.stringify(input.crop) : null },
@@ -517,7 +530,10 @@ export async function replacePhotoForPaidGame(c: Container, gameId: string, inpu
         // Back to drawing. AVATAR_GENERATING is resumable, so the next tick — the
         // creating page's or the cron's — picks the game up where it left off.
         await transitionGame(c, gameId, "AVATAR_GENERATING", SYSTEM, { reason: "new photo" }, tx);
-        if (inDatabase(c)) for (const old of previous) await deleteAsset(withinStep(c, tx), old);
+        if (inDatabase(c)) for (const old of localPatch ? [child.originalPhotoAssetId] : previous) {
+          if (old && (!localPatch || !await tx.childProfile.count({ where: { originalPhotoAssetId: old } })))
+            await deleteAsset(withinStep(c, tx), old);
+        }
       } });
   } catch (error) {
     await abandonPhoto(c, note);

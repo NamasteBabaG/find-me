@@ -1,3 +1,4 @@
+import { firstIdentityAttempt } from "./paid-photo-restart";
 import { localPatchFamilyForVersion } from "../../domain/scene/local-patch-family";
 import { DETECTIVES_SCENE_VERSION, isRefreshedCollectionVersion } from "../../domain/scene/local-patch-versions";
 import { dailyGenerationSpend } from "./daily-generation-spend";
@@ -235,6 +236,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       // or dispatching providers. Later preflights revalidate without retaining.
       identityArtCache?.clear(); identityArtCache = undefined;
     }
+    const initialIdentityAttempt = localPatch ? firstIdentityAttempt(steps, child.originalPhotoAssetId ?? "") : 1;
     const avatarValid = child.avatarAssetId ? (await c.db.asset.findUnique({ where: { id: child.avatarAssetId } }))?.status === "READY" : false;
     if (!avatarValid) {
       if (status !== "AVATAR_GENERATING") await transitionGame(c, gameId, "AVATAR_GENERATING", SYSTEM);
@@ -259,7 +261,8 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
           const provenance = identityProvenanceSchema.parse({ promptVersion: qaCharacterPromptVersion(qaStyleContract!.version), quality: "medium", photoAssetId: original.id,
             photoSha256: sha256Bytes(photo), crop, ageYears: child.ageYears, style: qaStyleContract });
           const persisted = await generateBoardWizardIdentity(c, qaIdentityClaim, {
-            reserve: () => reserveBoardWizardIdentity(c, gameId, { childId: child.id, name: child.displayName, provenance, model: "gpt-image-2", attempts: 1 }),
+            attempt: initialIdentityAttempt,
+            reserve: () => reserveBoardWizardIdentity(c, gameId, { childId: child.id, name: child.displayName, provenance, model: "gpt-image-2", attempts: 1 }, initialIdentityAttempt),
             generate: async () => {
               const character = await c.avatars.createCharacter!(request);
               if (!isLocalPatchAdvisoryVersion(contentVersion)) return character;
@@ -340,7 +343,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       if (localPatch && (contentVersion === 9 || contentVersion === 10 || isRefreshedCollectionVersion(contentVersion) || contentVersion === DETECTIVES_SCENE_VERSION)) {
         const { selectBestIdentity } = await import("./identity-best-of-two");
         const selected = await selectBestIdentity(c, publicationClaim, { atlas: identityStyle.png, contentVersion,
-          deadlineAt: options.hardDeadlineAt, preflight: preflightIdentity });
+          deadlineAt: options.hardDeadlineAt, preflight: preflightIdentity, initialIdentityAttempt });
         if (selected) await finishLocalPatchIdentity(c, selected, identityStyle.catalogSha256);
         return;
       }

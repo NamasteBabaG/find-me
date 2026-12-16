@@ -58,9 +58,10 @@ async function saveCheckpoint(tx: Prisma.TransactionClient, jobId: string, value
  * actual identity/age pass and diagnoses failed candidates before another
  * budgeted attempt. The first candidate remains retained across worker slices. */
 export async function selectBestIdentity(c: Container, initialClaim: BoardWizardIdentityClaim, input: {
-  atlas: Buffer; contentVersion: 9 | 10 | 11 | 12 | 13; deadlineAt?: number; preflight(): Promise<void>;
+  atlas: Buffer; contentVersion: 9 | 10 | 11 | 12 | 13; deadlineAt?: number; initialIdentityAttempt?: number; preflight(): Promise<void>;
 }): Promise<BoardWizardIdentityClaim | null> {
   const budget = boardWizardBudgetOf(c), worldId = boardWizardWorldId(initialClaim.gameId);
+  const firstAttempt = input.initialIdentityAttempt ?? 1;
   let claim = initialClaim;
   demand(claim.identityAssetId && claim.avatarAssetId && claim.ageYears && c.avatars.createCharacter, "Complete candidate/provider required");
   const job = await c.db.generationJob.findUniqueOrThrow({ where: { id: claim.jobId } });
@@ -128,7 +129,7 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
         await input.preflight(); requireLocalPatchIdentityTime(input.deadlineAt, 175_000);
         const evidence = { checks: first.checks, reason: first.reason, ...(checkpoint.recovery ? { diagnosis: checkpoint.recovery.diagnosis, attempt: checkpoint.recovery.nextAttempt } : {}) };
         const feedback = checkpoint.feedback === IDENTITY_FEEDBACK_ORDER ? identityRepairFeedback(evidence) : JSON.stringify(evidence);
-        const attempt = checkpoint.recovery?.nextAttempt ?? 2;
+        const attempt = checkpoint.recovery?.nextAttempt ?? firstAttempt + 1;
         const provenance = identityProvenanceSchema.parse({ ...first.provenance,
           repair: { policy: IDENTITY_SELECTION_POLICY, feedbackSha256: boardConditioningHash(feedback) } });
         const ok = await generateBoardWizardIdentity(c, claim, { attempt, provenance,
@@ -167,7 +168,7 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
   if (!winner && localPatchFamilyForVersion(input.contentVersion)?.capabilities.refreshedIdentity && second && checkpoint.second) {
     const diagnosis = diagnoseIdentityFailures(first, second, claim.ageYears!);
     checkpoint = { policy: IDENTITY_SELECTION_POLICY, first: checkpoint.first, ...(checkpoint.feedback ? { feedback: checkpoint.feedback } : {}),
-      recovery: { nextAttempt: (checkpoint.recovery?.nextAttempt ?? 2) + 1, current: checkpoint.second, diagnosis,
+      recovery: { nextAttempt: (checkpoint.recovery?.nextAttempt ?? firstAttempt + 1) + 1, current: checkpoint.second, diagnosis,
         failedIdentityIds: [...(checkpoint.recovery?.failedIdentityIds ?? []), checkpoint.first.identityAssetId, checkpoint.second.identityAssetId] } };
     await withBoardWizardIdentityClaim(c, claim, tx => saveCheckpoint(tx, claim.jobId, checkpoint));
     throw new LocalPatchIdentityDeferred();

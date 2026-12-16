@@ -11,6 +11,11 @@ import { MOCK_PHOTO_VERDICTS, mockPhotoSafetyWith } from "@/infra/photo-safety/t
 import { applyTestSchema } from "@/lib/test-schema";
 import { attachPhoto, createDraft, replacePhotoForPaidGame, selectPackage, setChildName } from "../create-flow.service";
 import { faceRefusal } from "../photo-safety.service";
+import { firstIdentityAttempt } from "../generation/paid-photo-restart";
+import { boardWizardBudgetOf, boardWizardWorldId } from "../generation/board-conditioned-wizard";
+import { DETECTIVES_SCENE_VERSION } from "@/domain/scene/local-patch-versions";
+import { boardsOfWorlds } from "../world-catalog.service";
+
 import { deleteGame } from "../game.service";
 import * as assets from "../asset.service";
 import { runRetention, runRetentionIfDue } from "../retention.service";
@@ -125,6 +130,71 @@ async function waitingForNewPhoto(f: Fixture) {
   await db.game.update({ where: { id: f.gameId }, data: { styleVersion: "collage-v1", status: "NEEDS_NEW_PHOTO" } });
   return (await profileOf(f.gameId)).childProfile!.originalPhotoAssetId!;
 }
+
+describe("replace a paid Detective source before painting hides", () => {
+  async function paidDetectiveFixture() {
+    const f = await fixture(clear);
+    await own(f);
+    const oldPhoto = await waitingForNewPhoto(f);
+    const { ownerId } = await db.game.update({ where: { id: f.gameId }, data: {
+      status: "NEEDS_NEW_PHOTO", styleVersion: "local-patch-world-v1", searchLevel: "detectives", paidAt: new Date(), sceneCount: 9,
+    } });
+    const boardIds = boardsOfWorlds(["kingdom"]);
+    await db.gameScene.createMany({ data: boardIds.map((sceneSlug, orderIndex) => ({
+      id: `${f.gameId}:${sceneSlug}`, sceneSlug, orderIndex, sceneVersion: DETECTIVES_SCENE_VERSION, gameId: f.gameId,
+    })) });
+    await db.order.create({ data: { id: `order_${f.gameId}`, gameId: f.gameId, userId: ownerId!, paidAt: new Date(),
+      provider: "payplus", providerPaymentId: "synthetic-paid-provider-id", paymentStatus: "PAID", amountAgorot: 2900, packageTier: "ONE_WORLD",
+      events: { create: { id: `event_${f.gameId}`, provider: "payplus", providerEventId: `paid_${f.gameId}`, kind: "PAID", payloadJson: "{}" } },
+    } });
+    await db.generationJob.create({ data: { id: `job_${f.gameId}`, gameId: f.gameId, attempts: 17,
+      stepsJson: JSON.stringify({ avatar: { status: "running" }, identityBestOfTwo: { first: "previous-sheet" }, other: "keep" }),
+    } });
+    const budget = boardWizardBudgetOf(f.c), worldId = boardWizardWorldId(f.gameId);
+    for (const attempt of [1, 13]) {
+      const key = `wizard:identity:${attempt}`;
+      await budget.reserve(worldId, { requestKey: key, scope: "identity", operationFingerprint: `source-${attempt}`, reserveMicroUsd: 500_000 });
+      await budget.settle(worldId, key, { providerNamespace: "test", providerRequestId: `fixture-request-${attempt}`, usageId: `usage-${attempt}`,
+        rawUsage: { total_tokens: 1 }, model: "simulated-image", amountMicroUsd: 82_000, costBasis: "provider-billed" });
+    }
+    return { ...f, oldPhoto, budget, worldId };
+  }
+
+  it("resumes the one paid order with a new private photo and a fresh identity attempt", async () => {
+    const f = await paidDetectiveFixture();
+    const ledgerBefore = await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId: f.worldId } });
+    expect(await replacePhotoForPaidGame(f.c, f.gameId, { ...input(), buffer: other })).toEqual({ ok: true });
+    const game = await profileOf(f.gameId);
+    const photoId = game.childProfile?.originalPhotoAssetId;
+    expect(game.status).toBe("AVATAR_GENERATING");
+    expect(photoId).toBeTruthy();
+    expect(photoId).not.toBe(f.oldPhoto);
+    const job = await db.generationJob.findUniqueOrThrow({ where: { id: `job_${f.gameId}` } });
+    const steps = JSON.parse(job.stepsJson);
+    expect(job).toMatchObject({ status: "QUEUED", attempts: 18 });
+    expect(steps.other).toBe("keep");
+    expect(steps.identityBestOfTwo).toBeUndefined();
+    expect(firstIdentityAttempt(steps, photoId!)).toBe(14);
+    expect(() => firstIdentityAttempt(steps, f.oldPhoto)).toThrow("original photograph");
+    expect(await db.worldBudgetLedger.findUnique({ where: { worldId: f.worldId } })).toEqual(ledgerBefore);
+    expect(await db.order.findMany({ where: { gameId: f.gameId }, select: { paymentStatus: true, amountAgorot: true } }))
+      .toEqual([{ paymentStatus: "PAID", amountAgorot: 2900 }]);
+    expect(await db.asset.findUniqueOrThrow({ where: { id: photoId! } })).toMatchObject({ visibility: "PRIVATE", type: "ORIGINAL_PHOTO" });
+    expect(await db.asset.findUniqueOrThrow({ where: { id: f.oldPhoto } })).toMatchObject({ status: "DELETED" });
+    expect(await replacePhotoForPaidGame(f.c, f.gameId, input())).toMatchObject({ code: "DRAFT_LOCKED" });
+  });
+
+  it("keeps the current source and the exact bill while an old request is unresolved", async () => {
+    const f = await paidDetectiveFixture();
+    await f.budget.reserve(f.worldId, { requestKey: "wizard:identity:14", scope: "identity", operationFingerprint: "pending-source", reserveMicroUsd: 500_000 });
+    const ledgerBefore = await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId: f.worldId } });
+    const callsBefore = f.check.mock.calls.length;
+    expect(await replacePhotoForPaidGame(f.c, f.gameId, { ...input(), buffer: other })).toMatchObject({ code: "DRAFT_LOCKED" });
+    expect(f.check).toHaveBeenCalledTimes(callsBefore);
+    expect(await profileOf(f.gameId)).toMatchObject({ status: "NEEDS_NEW_PHOTO", childProfile: { originalPhotoAssetId: f.oldPhoto } });
+    expect(await db.worldBudgetLedger.findUnique({ where: { worldId: f.worldId } })).toEqual(ledgerBefore);
+  });
+});
 
 describe("photo upload safety", () => {
   const invalid: [PhotoSafetyVerdict, string][] = [
