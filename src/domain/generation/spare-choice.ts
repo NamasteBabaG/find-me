@@ -22,6 +22,7 @@ export function spareFailure(row: { id: string; status: string; attempts: number
     || proof.sceneVersion !== 13 || j.authoredReturn.hideId !== hideId
     || j.selfRepair || j.recoveryComposition || j.propJoinCorrection || j.sourceBodyGapFill || j.crownReturn
     || j.headPixelCorrection || j.retainedWindow || j.recomposition || j.evidenceAttempts?.length
+    || j.crownTab || j.retainedNormalHead || j.sourceFigureReturn || j.authoredRecovery || j.paidRepair
     || !Array.isArray(j.qualityDisposition.faults) || !j.qualityDisposition.faults.length
     || j.qualityDisposition.faults.some((key: string) => !placementChecks.has(key))
     || Object.entries(j.verdict).some(([key, value]) => value === "fail" &&
@@ -37,7 +38,12 @@ export function canChooseSpare(a: SpareFailure, b: SpareFailure, bills: readonly
     || a.imageSha256 === b.imageSha256 || a.receiptSha256 === b.receiptSha256
     || a.renderRequestKey === b.renderRequestKey || a.reviewRequestKey === b.reviewRequestKey
     || bills.some(r => r.requestKey.startsWith(a.hideId + ":") && /:(render:([3-9]|\d{2,})|self-repair:\d+)$/.test(r.requestKey))) return false;
-  return [a,b].every(f =>
-    windowFailureChargeSettled(bills.find(x => x.requestKey === f.renderRequestKey), f.renderRequestKey, f.renderFingerprint, "image")
-    && windowFailureChargeSettled(bills.find(x => x.requestKey === f.reviewRequestKey), f.reviewRequestKey, f.reviewFingerprint, "judge"));
+  const paid = (key: string, fingerprint: string, scope: "image" | "judge") => {
+    const bill = bills.find(x => x.requestKey === key);
+    const evidence = bill?.evidence as { costBasis?: unknown; amountMicroUsd?: number } | undefined;
+    return windowFailureChargeSettled(bill, key, fingerprint, scope) && evidence?.costBasis !== "verified-not-dispatched"
+      && Number.isSafeInteger(evidence?.amountMicroUsd) && (evidence?.amountMicroUsd ?? 0) > 0;
+  };
+  return [a,b].every(f => paid(f.renderRequestKey, f.renderFingerprint, "image")
+    && paid(f.reviewRequestKey, f.reviewFingerprint, "judge"));
 }

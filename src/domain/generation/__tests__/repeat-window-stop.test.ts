@@ -31,6 +31,7 @@ describe('two conclusive paid attempts stop only the unchanged next painting',()
     expect(check()).toMatchObject({attempt:2,kind:'crown'});
     expect(check({},'another-game')).toBeNull();
     for (const changes of [{wireFault:'network'},{selfRepair:{}},{evidenceAttempts:[{}]},{propJoinCorrection:{}},
+      {crownTab:{}},{sourceFigureReturn:{}},{retainedNormalHead:{}},{sourceBodyGapFill:{}},
       {verdict:{...j.verdict,photoLikeness:'fail'}},{hide:'other'},
       {qualityDisposition:{state:"retry",faults:["childComplete","ageAppropriate"]}}]) expect(check(changes)).toBeNull();
     p.quality.headEvidence.sourceRequestKey=j.hide+':standing:render:1';

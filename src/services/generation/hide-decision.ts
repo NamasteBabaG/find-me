@@ -27,10 +27,11 @@ export function decisionSpot(context: TrustedSourcePlacementContext, hide: Local
 export function reviewKind(prior: Record<string, unknown>, technical: boolean): Decision["kind"] {
   if (technical) return "technical-fault";
   if (prior.boardReview) return "re-review";
+  if (prior.sourceBodyGapFill || prior.crownTab || prior.retainedNormalHead || prior.sourceFigureReturn
+    || prior.retainedWindow || prior.propJoinCorrection || prior.headPixelCorrection || prior.crownReturn) return "composite-repair";
   const repair = (prior.selfRepair as {decision?: {action?:unknown}} | undefined)?.decision?.action;
   if (repair === "redraw-with-new-placement" || repair === "restyle-retained") return "new-paint";
-  if (prior.recoveryComposition || prior.retainedWindow || prior.propJoinCorrection || prior.headPixelCorrection
-    || prior.crownReturn || prior.sourceFigureReturn || prior.paidRepair || prior.recomposition) return "composite-repair";
+  if (prior.recoveryComposition || prior.paidRepair || prior.recomposition) return "composite-repair";
   return "new-paint";
 }
 

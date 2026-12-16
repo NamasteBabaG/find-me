@@ -27,5 +27,6 @@ describe("the ordinary third attempt can change placement only once", () => {
       expect(canChooseSpare(first, { ...second, [field]: sha(8) }, bills), field).toBe(false);
     for (const index of [0,1,2,3]) for (const change of [{ state:"unknown" }, { state:"pending" }, {conflicts:[{}]}, {evidence:undefined}])
       expect(canChooseSpare(first, second, bills.map((b, i) => i === index ? { ...b, ...change } : b))).toBe(false);
+    expect(canChooseSpare(first,second,bills.map(b=>({...b,evidence:{costBasis:"verified-not-dispatched",amountMicroUsd:0}})))).toBe(false);
   });
 });
