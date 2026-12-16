@@ -1,23 +1,32 @@
-# פיילוט QA של משחק אחד, עד שישה ציורים במקביל
+# פיילוט QA של משחק אחד, ברוחב קבוע של שלושה ציורים
 
 **עצור לפני תשלום.** הפיילוט מיועד למשחק אחד עם תקרת הרשאה של $4.00 לכל המשחק ו־$4.00 ליום. מותר לניסוי להיעצר לפני 27 הופעות. המימוש שומר $0.15 לעריכת Sunburst, ‏$0.50 ליצירת הייחוס ואת השריונים הקיימים לשיפוט. זהו שריון אמפירי מנתוני ייצור. מחיר הספק נקבע אחרי המענה והסכום שחויב עלול לחרוג מהשריון. חריגה עוצרת שליחות חדשות ומשאירה את החיוב האמיתי לבירור. הפקודות כאן מיועדות להרצה רק לאחר החלטת גיא וסקירה חוזרת.
 
 ## הכנה ובדיקה
 
-1. גיא מאשר במפורש את השריון האמפירי ואת הסיכון של חיוב מעל לשריון, ומחליט אם להפעיל את הניסוי עם שישה ציורים. הסוקר מאמת את ה־SHA, את הרצת PostgreSQL המלאה עם תקרה יומית ואת עצירת המפעיל. גם אחרי אישור הפיילוט, נשמרת האפשרות לעצור מוקדם בתקרת $4.00.
-2. קרן מקשרת עותק עבודה של הקומיט שעבר סקירה לפרויקט `find-me-qa`. היא בודקת את ה־SHA והעץ הנקי ואת שם הפרויקט לפני כל שינוי. הסביבה ששמה `production` בפקודות הבאות היא סביבת ברירת המחדל של פרויקט **QA**. את `<QA_SCOPE>` ואת `<REVIEWED_SHA>` מחליפים בערכים מאומתים.
+1. גיא אישר את השריון האמפירי ואת תקרת ההרשאה של $4.00. הסוקר מאמת את ה־SHA, את הרצת PostgreSQL ברוחב 3 עם תקרה יומית ואת עצירת שני נתיבי הזהות. מתחילים ומסיימים את אותו משחק עם `LOCAL_PATCH_PARALLEL_PAINTS=3`. השינוי הבא ברוחב יהיה בניסוי נפרד.
+2. גיא מוסר לקרן את מזהה `prj_…` ואת ה־scope מתוך Settings של פרויקט Vercel ששמו `find-me-qa`. קרן מקשרת עותק נקי של ה־SHA הסקור ובודקת שהקישור תואם למזהה ולשם. הסביבה ששמה `production` בפקודות היא הסביבה הפעילה של פרויקט **QA**. לפני כל מיגרציה, שינוי סוד, `enroll` או `stop`, מבצע הפעולה מריץ את בדיקת Vercel ומוודא גם שפרויקט Supabase הוא `vvqjmaubdjndmjvcfxve`. כל חוסר התאמה עוצר את הפעולה. `pazdlpginuhnobeedzyn` הוא פרויקט הייצור ומחוץ להיקף.
 
    ```powershell
    git rev-parse HEAD
    git status --porcelain
-   git log -1 --format=%H
-   npx vercel link --project find-me-qa --scope <QA_SCOPE>
-   npx vercel project inspect find-me-qa --scope <QA_SCOPE>
+   $qaVercelProjectId = '<QA_VERCEL_PROJECT_ID>'
+   $qaScope = '<QA_SCOPE>'
+   npx vercel link --project find-me-qa --scope $qaScope
+   function Assert-ParallelPilotVercel {
+     $qaLink = Get-Content -LiteralPath '.vercel/project.json' -Raw | ConvertFrom-Json
+     if ($qaVercelProjectId -notmatch '^prj_' -or $qaLink.projectName -cne 'find-me-qa' -or $qaLink.projectId -cne $qaVercelProjectId) {
+       throw 'Verify the linked find-me-qa project ID'
+     }
+     npx vercel project inspect --non-interactive --scope $qaScope | Out-Host
+     if ($LASTEXITCODE -ne 0) { throw 'QA project inspection failed' }
+   }
+   Assert-ParallelPilotVercel
    ```
 
-3. גיא מאשר את מזהה פרויקט Supabase הישן שבו נמצאות סכמות ה־QA. המזהה שנרשם בהקמת `qa` הוא `vvqjmaubdjndmjvcfxve`. קרן מאמתת ב־MCP באמצעות `list_projects` ו־`list_tables` עבור `qa` ועבור `qa_parallel_pilot`, לפני שינוי. [תיעוד המיגרציה של QA](passport/CODEX_CLAUDE_FIXES_20260917.md#qa-schema-receipt)
+3. גיא מאשר את ה־DDL ואת החשבון המוגבל. קרן מאמתת ב־MCP באמצעות `list_projects` ובאמצעות `list_tables` עם `project_id=vvqjmaubdjndmjvcfxve` עבור `qa` ועבור `qa_parallel_pilot`. היא מריצה שוב את בדיקת שני היעדים לפני המיגרציה. [תיעוד המיגרציה של QA](passport/CODEX_CLAUDE_FIXES_20260917.md#qa-schema-receipt)
 
-   קרן מכינה את ה־DDL מהקומיט הסקור עם ה־CLI שבגרסת Prisma של המאגר. הפקודות מייצרות קבצים מקומיים מעותק עם התקנת חבילות עצמאית. את ה־SQL עוטפים בטרנזקציה שמתחילה ב־`CREATE SCHEMA qa_parallel_pilot` וב־`SET LOCAL search_path TO qa_parallel_pilot`. קרן בודקת שכל ה־DDL מוגבל לסכמה הזו. גיא מאשר חשבון חיבור ייעודי ומוגבל היקף. המיגרציה נותנת לחשבון הזה `USAGE` על הסכמה והרשאות `SELECT, INSERT, UPDATE, DELETE` על הטבלאות בה. הסכמה נשארת מחוץ לסכמות החשופות ב־Data API. לאחר אישור גיא, קרן יכולה להריץ `apply_migration` דרך MCP עם מזהה הפרויקט המאומת, `name=qa_parallel_pilot` וה־SQL הסקור. היא מריצה שוב `list_tables` לסכמה החדשה.
+   קרן מכינה את ה־DDL מהקומיט הסקור עם ה־CLI שבגרסת Prisma של המאגר. הפקודות מייצרות קבצים מקומיים מעותק עם התקנת חבילות עצמאית. את ה־SQL עוטפים בטרנזקציה שמתחילה ב־`CREATE SCHEMA qa_parallel_pilot` וב־`SET LOCAL search_path TO qa_parallel_pilot`. קרן בודקת שכל ה־DDL מוגבל לסכמה הזו. המיגרציה נותנת לחשבון המוגבל `USAGE` על הסכמה והרשאות `SELECT, INSERT, UPDATE, DELETE` על הטבלאות בה. הסכמה נשארת מחוץ לסכמות החשופות ב־Data API. לאחר אישור גיא ובדיקת היעדים, קרן מריצה `apply_migration` עם `project_id=vvqjmaubdjndmjvcfxve`, ‏`name=qa_parallel_pilot` וה־SQL הסקור. היא מריצה שוב `list_tables` לסכמה החדשה.
 
    ```powershell
    New-Item -ItemType Directory -Force work | Out-Null
@@ -26,7 +35,7 @@
    npx prisma migrate diff --from-empty --to-schema-datamodel $pilotSchema --script --output work/qa-parallel-pilot.ddl.sql
    ```
 
-4. גיא יוצר מפתח OpenAI ייעודי לפרויקט ספק נפרד של הפיילוט, עם הרשאות לעריכת תמונות ולסקירות שהעובד משתמש בהן. הוא שומר את המפתח ב־`OPENAI_API_KEY` בממשק הסודות של `find-me-qa` ומוודא שקיימת שם גם הגדרת `ANTHROPIC_API_KEY` שה־factory של הסקירות דורש כדי להיבנות. גיא או קרן, לפי ההרשאה בפרויקט, מגדירים את `DATABASE_URL` ל־transaction pooler של פרויקט ה־QA הישן עם `schema=qa_parallel_pilot&pgbouncer=true&connection_limit=1&pool_timeout=10`. גיא נותן לקרן גישה לכספת עם פרטי החיבור הייעודיים כדי שתוכל לעצור את הפיילוט בעצמה. גיא מגדיר ב־`QA_TESTER_EMAILS` מורשה בדיקה אחד. קרן מוודאת שהסכמה והטיוטה המיועדת ריקות מעבודות אחרות.
+4. אחרי אישור הסוקר ל־B, גיא מאמת את שני היעדים לפני כל שינוי סוד. הוא שומר את המפתח הייעודי שכבר נוצר ב־`OPENAI_API_KEY` של `find-me-qa`, מאמת את הגדרת `ANTHROPIC_API_KEY` ומגדיר ב־`QA_TESTER_EMAILS` מורשה בדיקה אחד. גיא או קרן, לפי ההרשאה בפרויקט, מגדירים את `DATABASE_URL` ל־Shared Pooler במצב transaction של פרויקט QA עם `schema=qa_parallel_pilot&pgbouncer=true&connection_limit=1&pool_timeout=10`. לפני השמירה משווים ל־Connect של הפרויקט המאומת את המארח, פורט 6543 והמשתמש `<QA_PILOT_ROLE>.vvqjmaubdjndmjvcfxve`. גיא נותן לקרן גישה לכספת, מוסר לה את שם החשבון המוגבל ואת מארח ה־pooler, ומאשר שהסכמה ריקה מעבודות אחרות. תקציב הספק המוגדר הוא $10. העובד אוכף בנפרד את תקרות ההרשאה של $4.00. [חיבור ל־PostgreSQL ב־Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres)
 
 ## פריסה והרשמה
 
@@ -54,20 +63,21 @@
    | `LOCAL_PATCH_QUALITY_CHANNEL` | `sync` |
    | `LOCAL_PATCH_PARALLEL_HIDES` | `off` להכנת הטיוטה, `on` להפעלה |
    | `LOCAL_PATCH_PARALLEL_EMPIRICAL_BOUND` | `off` עד אישור גיא, `accepted` רק עבור ההפעלה שאושרה |
-   | `LOCAL_PATCH_PARALLEL_PAINTS` | `6` |
-   | `LOCAL_PATCH_PARALLEL_PILOT_GAME_ID` | המזהה המדויק של הטיוטה היחידה |
+   | `LOCAL_PATCH_PARALLEL_PAINTS` | `3` לכל אורך המשחק |
+   | `LOCAL_PATCH_PARALLEL_PILOT_GAME_ID` | לא מוגדר בפריסה הראשונה. נקבע אחרי יצירת הטיוטה היחידה |
 
    תקרת המשחק מקודדת כ־4,000,000 מיקרו־דולר. אין הקצאות השלמה, הארכת תקציב או העלאה ידנית של היתרה. גיא מגדיר מראש הרשאת QA אחת במסגרת הרשאות הבדיקה הקיימות ושומר את הפרטים בממשק הסודות.
 
-2. קרן פורסת מהקומיט המקומי דרך CLI. היא בודקת את הפריסה המבודדת ואת הגנת הגישה לפני קידום לדומיין QA.
+2. קרן מריצה `npx vercel env ls production --scope $qaScope` ומוודאת ש־`LOCAL_PATCH_PARALLEL_PILOT_GAME_ID` חסר. היא מסירה הגדרה ישנה בממשק QA אם נמצאה. בפריסה הראשונה הדגלים והיצירה כבויים. קרן פורסת מהקומיט המקומי דרך CLI, בודקת את הגנת הגישה לפני קידום לדומיין QA ומוודאת שהתור שקט.
 
    ```powershell
-   npx vercel deploy --prod --skip-domain --archive=tgz --scope <QA_SCOPE>
-   npx vercel inspect <QA_DEPLOYMENT> --scope <QA_SCOPE>
-   npx vercel promote <QA_DEPLOYMENT> --scope <QA_SCOPE>
+   npx vercel deploy --prod --skip-domain --archive=tgz --scope $qaScope
+   $qaDeployment = '<QA_DEPLOYMENT>'
+   npx vercel inspect $qaDeployment --scope $qaScope
+   npx vercel promote $qaDeployment --scope $qaScope
    ```
 
-3. קרן פותחת באשף QA טיוטת Detective ועוצרת לפני העלאת תמונה. היא רושמת את מזהה המשחק ומגדירה אותו ב־`LOCAL_PATCH_PARALLEL_PILOT_GAME_ID`. את הפקודות מריצים מחלון PowerShell ייעודי בעותק המקושר ל־QA עם התקנת חבילות עצמאית. קרן טוענת פעם אחת את חיבור ה־QA מהכספת באמצעות קלט מוסתר. Vercel מאפשר להשתמש ב־Secrets בפריסה, ולכן הפקודה המקומית מקבלת את החיבור מהכספת בזיכרון. את החלון משאירים זמין לעצירה. `enroll` מסרב לטיוטה שכבר יש לה תמונה, הזמנה, עבודה או רישומי חיוב. [תיעוד Config ו־Secret של Vercel](https://vercel.com/changelog/environment-variables-now-use-config-and-secret-types)
+3. קרן פותחת באשף QA טיוטת Detective ועוצרת לפני העלאת תמונה. היא רושמת את מזהה המשחק ומוסיפה אותו ל־Vercel בעזרת `npx vercel env add LOCAL_PATCH_PARALLEL_PILOT_GAME_ID production --value <GAME_ID> --type config --yes --scope $qaScope`. את הפקודות המקומיות מריצים מחלון PowerShell ייעודי בעותק המקושר ל־QA עם התקנת חבילות עצמאית. קרן טוענת את חיבור ה־QA מהכספת באמצעות קלט מוסתר ומשאירה את החלון זמין לעצירה. לפני `enroll` ו־`stop` הפקודה בודקת את קישור Vercel ואת חשבון החיבור בפרויקט Supabase, בלי להדפיס את פרטי החיבור. `enroll` מסרב לטיוטה שכבר יש לה תמונה, הזמנה, עבודה או רישומי חיוב. [תיעוד Config ו־Secret של Vercel](https://vercel.com/changelog/environment-variables-now-use-config-and-secret-types)
 
    ```powershell
    $env:APP_ENV = 'qa'
@@ -76,10 +86,22 @@
    $env:GENERATION_ENABLED = 'off'
    $env:GENERATION_DAILY_CENTS = '400'
    $env:LOCAL_PATCH_PARALLEL_PILOT_GAME_ID = '<GAME_ID>'
+   $qaPoolerHost = '<QA_TRANSACTION_POOLER_HOST>'
+   $qaPilotRole = '<QA_PILOT_ROLE>'
+   $qaSupabaseRef = 'vvqjmaubdjndmjvcfxve'
    $pilotConnection = Read-Host 'QA pilot database connection' -AsSecureString
    function Invoke-ParallelPilotQa {
      param([ValidateSet('prepare', 'enroll', 'status', 'stop')][string]$Command)
-     $env:DATABASE_URL = [System.Net.NetworkCredential]::new('', $pilotConnection).Password
+     Assert-ParallelPilotVercel
+     $qaSecret = [System.Net.NetworkCredential]::new('', $pilotConnection).Password
+     $qaUri = $null
+     if (-not [Uri]::TryCreate($qaSecret, [UriKind]::Absolute, [ref]$qaUri)) { throw 'Invalid QA database connection' }
+     $qaUser = [Uri]::UnescapeDataString(($qaUri.UserInfo -split ':', 2)[0])
+     if ($qaUri.Scheme -notin @('postgres', 'postgresql') -or $qaUri.Host -cne $qaPoolerHost -or $qaUri.Port -ne 6543 -or
+         $qaUser -cne "$qaPilotRole.$qaSupabaseRef" -or $qaUri.Query.TrimStart('?').Split('&') -cnotcontains 'schema=qa_parallel_pilot') {
+       throw 'Verify the QA pilot pooler, project, role and schema'
+     }
+     $env:DATABASE_URL = $qaSecret
      try {
        if ($Command -eq 'prepare') { node scripts/prisma-generate.mjs }
        else { npx tsx scripts/parallel-hides-qa.ts $Command $env:LOCAL_PATCH_PARALLEL_PILOT_GAME_ID }
@@ -91,12 +113,12 @@
    Invoke-ParallelPilotQa status
    ```
 
-4. לאחר אישור הסוקר והחלטת גיא, קרן מריצה באותו פרויקט את שלוש פקודות ההפעלה ופורסת שוב את אותו SHA לפי שלב 2. היא מוודאת שהמשחק היחיד רשום, מעלה תמונת פנים סינתטית מקומית המתאימה לפילטר, בוחרת חבילת עולם אחד ומשלימה תשלום מדומה באשף QA. העובד יוצר ובודק את הייחוס בעצמו מהתמונה הסינתטית.
+4. קרן מוודאת שהרישום מופיע ב־`status`, שפקודת העצירה זמינה וש־`LOCAL_PATCH_PARALLEL_PAINTS=3`. היא מריצה באותו פרויקט את שלוש פקודות ההפעלה ופורסת שוב את אותו SHA עם מזהה הטיוטה. לאחר בדיקת הגנת הגישה היא מעלה תמונת פנים סינתטית מקומית המתאימה לפילטר, בוחרת חבילת עולם אחד ומשלימה תשלום מדומה באשף QA. העובד יוצר ובודק את הייחוס בעצמו מהתמונה הסינתטית.
 
    ```powershell
-   npx vercel env update LOCAL_PATCH_PARALLEL_EMPIRICAL_BOUND production --value accepted --yes --scope <QA_SCOPE>
-   npx vercel env update LOCAL_PATCH_PARALLEL_HIDES production --value on --yes --scope <QA_SCOPE>
-   npx vercel env update GENERATION_ENABLED production --value on --yes --scope <QA_SCOPE>
+   npx vercel env update LOCAL_PATCH_PARALLEL_EMPIRICAL_BOUND production --value accepted --yes --scope $qaScope
+   npx vercel env update LOCAL_PATCH_PARALLEL_HIDES production --value on --yes --scope $qaScope
+   npx vercel env update GENERATION_ENABLED production --value on --yes --scope $qaScope
    ```
 
 ## מעקב ועצירה
@@ -107,14 +129,19 @@
 Invoke-ParallelPilotQa status
 ```
 
-קרן מפעילה את פקודת העצירה מיד כשיש חיוב בלתי מוסבר, מיצוי תקציב או בקשת עצירה. הרשומה נכתבת תחת נעילת ההקצאה ונבדקת גם לפני שליחה. בקשות שכבר יצאו יכולות להתחשבן. שריון שמצבו עדיין לא נודע נשאר פתוח לבירור. לאחר שהפקודה מציגה `stopped: true`, קרן מכבה את שני הדגלים ואת `GENERATION_ENABLED` ופורסת את הגרסה הכבויה ל־QA לפי שלב 2.
+קרן מפעילה את פקודת העצירה מיד כשיש חיוב בלתי מוסבר, מיצוי תקציב או בקשת עצירה. הרשומה נכתבת תחת נעילת ההקצאה ונבדקת גם לפני שליחה. היא מוודאת `stopped: true` ומשאירה את אותה פריסה פעילה לפיוס של בקשות שכבר יצאו. קרן מחכה ש־`pending` ירד לאפס, וגיא בודק כל חיוב `unknown` לפני מחיקה או החזרה לתצורת QA הרגילה. אחרי הפיוס קרן מכבה את שני הדגלים ואת `GENERATION_ENABLED` ופורסת שוב ל־QA.
 
 ```powershell
 Invoke-ParallelPilotQa stop
 Invoke-ParallelPilotQa status
-npx vercel env update LOCAL_PATCH_PARALLEL_HIDES production --value off --yes --scope <QA_SCOPE>
-npx vercel env update LOCAL_PATCH_PARALLEL_EMPIRICAL_BOUND production --value off --yes --scope <QA_SCOPE>
-npx vercel env update GENERATION_ENABLED production --value off --yes --scope <QA_SCOPE>
+```
+
+אחרי שכל החיובים התפייסו מריצים את פקודות הכיבוי.
+
+```powershell
+npx vercel env update LOCAL_PATCH_PARALLEL_HIDES production --value off --yes --scope $qaScope
+npx vercel env update LOCAL_PATCH_PARALLEL_EMPIRICAL_BOUND production --value off --yes --scope $qaScope
+npx vercel env update GENERATION_ENABLED production --value off --yes --scope $qaScope
 ```
 
 הפקודות מבוססות על [Vercel deployment CLI](https://vercel.com/docs/cli/deploy), [Vercel environment CLI](https://vercel.com/docs/cli/env) ו־[Supabase MCP](https://supabase.com/docs/guides/ai-tools/mcp).
