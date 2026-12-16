@@ -160,6 +160,13 @@ import { readParallelPilotStatus } from "../parallel-hide-status";
 import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
 import { OpenAiIdentityStyleReviewer } from "../../../infra/generation/identity-style-reviewer";
 import type { CharacterInput } from "../../../infra/generation/types";
+import { MockPaymentProvider } from "../../../infra/payment/mock";
+import { LEGAL_VERSION } from "../../../domain/legal";
+import * as ids from "../../../lib/ids";
+import { getContainer } from "../../container";
+import { attachPhoto, createDraft, selectPackage, selectWorlds } from "../../create-flow.service";
+import { chooseDraftChild } from "../../family.service";
+import { handlePaymentWebhook, startCheckout } from "../../order.service";
 
 /** Actual public Detective sources plus synthetic identity/paint/review transport.
  * This exercises the complete ledger/publication/player path; it proves no
@@ -181,6 +188,7 @@ const identityOverrun = process.env.FINDME_PG_PARALLEL_EMPIRICAL_CASE === "ident
 const stopIdentity = process.env.FINDME_PG_PARALLEL_EMPIRICAL_CASE === "stop-identity";
 const stopIdentityReview = process.env.FINDME_PG_PARALLEL_EMPIRICAL_CASE === "stop-identity-review";
 const stopWave = process.env.FINDME_PG_PARALLEL_EMPIRICAL_CASE === "stop-wave";
+const checkoutPin = process.env.FINDME_PG_PARALLEL_EMPIRICAL_CASE === "checkout-pin";
 const empiricalWidth = 3;
 let pgEmpiricalDatasource: string | undefined;
 let newPgClient: (() => PrismaClient) | undefined;
@@ -221,13 +229,13 @@ afterAll(async () => {
   if (path.dirname(directory) === realpathSync(tmpdir()) && path.basename(directory).startsWith("findme-detective-world-")) rmSync(directory, { recursive: true });
 });
 
-async function newDetectiveWorld(gameId: string, ageYears=8, born=false, explorer=false, kingdom=false, windows=false, sunburst=false, costRule=false, freshPilot=false) {
+async function newDetectiveWorld(gameId: string, ageYears=8, born=false, explorer=false, kingdom=false, windows=false, sunburst=false, costRule=false) {
   const version = explorer ? 12 : 13, level = explorer ? "explorers" : "detectives";
   const journey = new Set(boardsOfWorlds(["journey"]));
   const kingdomBoards=new Set(boardsOfWorlds(["kingdom"]));
   const boards = kingdom ? explorer ? localPatchBoardsForVersion(12).filter(board=>kingdomBoards.has(board.board)) : KINGDOM_DETECTIVE_PATCH_BOARDS
     : explorer ? localPatchBoardsForVersion(12).filter(board => journey.has(board.board)) : DETECTIVE_PATCH_BOARDS;
-  const seeded = await seedApprovedGame(c, db, { gameId, approved: false, styleVersion: "local-patch-world-v1", status: "DRAFT", withJob: false, withoutIdentity: freshPilot,
+  const seeded = await seedApprovedGame(c, db, { gameId, approved: false, styleVersion: "local-patch-world-v1", status: "DRAFT", withJob: false,
     scenes: boards.map(board => ({ slug: board.board, version })) });
   await db.game.update({ where: { id: gameId }, data: { searchLevel: level } });
   await db.childProfile.update({where:{id:"chl-"+gameId},data:{ageYears}});
@@ -250,14 +258,12 @@ async function newDetectiveWorld(gameId: string, ageYears=8, born=false, explore
     if(born && explorer) await pinExplorersOperationalPolicy(tx,gameId,EXPLORERS_OPERATIONAL_RELEASE,c.storage.id);
     else if(born && !kingdom && !windows)await pinDetectivesOperationalPolicy(tx,gameId,DETECTIVES_OPERATIONAL_RELEASE,c.storage.id);
     if(costRule)await pinWorldCostRule(tx,gameId,WORLD_COST_RULE);
-    if (freshPilot) await pinParallelHides(tx, gameId);
   });
   if(kingdom||windows) await db.childProfile.update({where:{id:profile.id},data:{identityAssetId:profile.identityAssetId,avatarAssetId:profile.avatarAssetId}});
   if(born)await db.childProfile.update({where:{id:"chl-"+gameId},data:{originalPhotoAssetId:"ast-photo-"+gameId}});
-  await db.game.update({ where: { id: gameId }, data: freshPilot ? { status: "PAID", paidAt: new Date() } : { status: "TARGETS_GENERATING" } });
+  await db.game.update({ where: { id: gameId }, data: { status: "TARGETS_GENERATING" } });
   await db.generationJob.create({ data: { id: "job_" + gameId, gameId, status: "QUEUED" } });
   await db.order.create({ data: { id: "order-" + gameId, gameId, userId: seeded.userId, provider: "mock", packageTier: "ONE_WORLD", amountAgorot: 3900, paymentStatus: "PAID", paidAt: new Date() } });
-  if (freshPilot) return seeded;
   const avatar = await sharp(seeded.sheet).resize(256, 256).png().toBuffer(), avatarId = "avatar-" + gameId;
   await c.storage.put("game/" + avatarId + ".png", avatar, "image/png");
   await db.asset.create({ data: { id: avatarId, ownerId: seeded.userId, type: "AVATAR", visibility: "GAME", status: "READY", storagePath: "game/" + avatarId + ".png", mimeType: "image/png", bytes: avatar.length, width: 256, height: 256, provider: "openai" } });
@@ -972,9 +978,9 @@ it.each(["newyork-detectives-hide-1", "giza-detectives-hide-2"])("Sunburst refus
   expect(rows).toHaveLength(1); expect(rows[0]).toMatchObject({ attempts: 0, status: "PENDING" });
 });
 
-it.skipIf(!pgEmpirical)("runs a fresh empirical worker at width three via the QA gate, daily ceiling and PgBouncer", async () => {
+it.skipIf(!pgEmpirical)("runs a fresh empirical worker from checkout at width three via the QA gate, daily ceiling and PgBouncer", async () => {
   const gameId = `game_${randomUUID().replaceAll("-", "").slice(0, 20)}`;
-  const seeded = (await newDetectiveWorld(gameId, 7, true, false, false, false, true, false, true))!;
+  const email = `${gameId}@example.invalid`;
   const environment = {
     NODE_ENV: "test", APP_ENV: "qa", APP_URL: "http://localhost:3000", DATABASE_URL: pgEmpiricalDatasource!,
     ENGINE_RELEASE: "off", PAYMENT_PROVIDER: "mock", QA_WIZARD_MOCK: "off", STORAGE_PROVIDER: "db", EMAIL_PROVIDER: "console",
@@ -983,13 +989,16 @@ it.skipIf(!pgEmpirical)("runs a fresh empirical worker at width three via the QA
     LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_QUALITY_CHANNEL: "sync",
     SEARCH_LEVEL_CHOICE: "on", LOCAL_PATCH_PARALLEL_HIDES: "on", LOCAL_PATCH_PARALLEL_EMPIRICAL_BOUND: "accepted",
     LOCAL_PATCH_PARALLEL_PAINTS: String(empiricalWidth), LOCAL_PATCH_PARALLEL_PILOT_GAME_ID: gameId,
-    QA_TESTER_EMAILS: seeded.email, OPENAI_API_KEY: "synthetic-test-transport-only", KINGDOM_GENERATION_RELEASE: "v1",
+    QA_TESTER_EMAILS: email, OPENAI_API_KEY: "synthetic-test-transport-only", ANTHROPIC_API_KEY: "synthetic-test-transport-only",
+    KINGDOM_GENERATION_RELEASE: "v1", DETECTIVES_WINDOW_RELEASE: "off",
   };
   for (const [key, value] of Object.entries(environment)) vi.stubEnv(key, value);
   fixture.realEnv = true;
   expect(env()).toMatchObject({ APP_ENV: "qa", GENERATION_DAILY_CENTS: 400, LOCAL_PATCH_PARALLEL_PAINTS: empiricalWidth });
-  expect(await db.childProfile.findUnique({ where: { id: `chl-${gameId}` } })).toMatchObject({ identityAssetId: null, avatarAssetId: null });
-  expect(await db.worldBudgetLedger.findUnique({ where: { worldId: boardWizardWorldId(gameId) } })).toBeNull();
+  const app = getContainer();
+  expect(app.worldCostRule).toBe(WORLD_COST_RULE);
+  const owner = await db.user.create({ data: { id: ids.newId("usr"), email }, select: { id: true } });
+  const sheet = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#71869a" } }).png().toBuffer();
   const provider = controlledSol(false, false, undefined, true, true);
   if (judgeOverrun) {
     const retrieve = provider.fake.retrieve;
@@ -1001,16 +1010,44 @@ it.skipIf(!pgEmpirical)("runs a fresh empirical worker at width three via the QA
   }
   const worldId = boardWizardWorldId(gameId);
   const realIdentity = new OpenAiAvatarProvider("synthetic-test-transport-only");
-  const createCharacter = vi.fn(async (input: CharacterInput) => {
+  const generateIdentity = realIdentity.createCharacter.bind(realIdentity);
+  const createCharacter = vi.spyOn(realIdentity, "createCharacter").mockImplementation(async (input: CharacterInput) => {
     expect(await budget.readRequest(worldId, "wizard:identity:1"))
       .toMatchObject({ state: "pending", reserveMicroUsd: 500_000 });
     if (stopIdentity) await setParallelPilotStopped(container, gameId, true);
-    return realIdentity.createCharacter(input);
+    return generateIdentity(input);
   });
-  const container = { ...c, avatars: { id: "openai", createCharacter }, backgroundReview: provider.fake,
+  const container: Container = { ...app, ...c, avatars: realIdentity, backgroundReview: provider.fake,
     ...(judgeOverrun || identityOverrun ? { alertEmails: ["pilot-alert@example.invalid"] } : {}),
-    visualReview: { request: vi.fn(async () => { throw Error("Synthetic pilot must use the background judge"); }) } } as unknown as Container;
+    visualReview: { request: vi.fn(async () => { throw Error("Synthetic pilot must use the background judge"); }) } };
   const budget = boardWizardBudgetOf(container);
+  const newId = ids.newId;
+  const predeterminedDraft = vi.spyOn(ids, "newId").mockImplementation(prefix => prefix === "game" ? gameId : newId(prefix));
+  const draft = await createDraft(container, owner.id, "he", { askSearchLevel: true, searchLevel: "detectives" })
+    .finally(() => predeterminedDraft.mockRestore());
+  expect(draft.gameId).toBe(gameId);
+  expect(await worldCostRuleOf(db, gameId)).toMatchObject({ ceilingMicroUsd: 6_000_000 });
+  await pinParallelHides(db, gameId);
+  expect(await chooseDraftChild(db, { gameId, actorId: owner.id, draftToken: draft.draftToken,
+    familyChildId: null, name: "Synthetic", ageYears: 7, searchLevel: "detectives" })).toEqual({ ok: true });
+  expect(await attachPhoto(container, gameId, { buffer: sheet, mimeType: "image/png", crop: null })).toEqual({ ok: true });
+  expect(await selectPackage(container, gameId, "ONE_WORLD")).toEqual({ ok: true });
+  expect(await selectWorlds(container, gameId, ["journey"])).toEqual({ ok: true });
+  expect(await startCheckout(container, { gameId, email, currency: "ILS",
+    access: { userId: owner.id, draftToken: draft.draftToken }, legalVersion: LEGAL_VERSION })).toMatchObject({ ok: true });
+  const pendingOrder = await db.order.findFirstOrThrow({ where: { gameId } });
+  expect(pendingOrder).toMatchObject({ provider: "mock", paymentStatus: "PENDING" });
+  expect(await sourcePlacementReleaseOf(db, gameId)).toMatchObject({ worldSlug: "journey", baseSceneVersion: 13 });
+  expect(await detectivesOperationalPolicyOf(db, gameId)).toMatchObject({ gameId, worldCapMicroUsd: 4_000_000 });
+  const body = JSON.stringify({ eventId: `synthetic-paid-${gameId}`, orderId: pendingOrder.id, kind: "PAID",
+    amountAgorot: pendingOrder.amountAgorot, currency: pendingOrder.currency });
+  expect(container.payment).toBeInstanceOf(MockPaymentProvider);
+  expect(await handlePaymentWebhook(container, body, { "x-mock-signature": (container.payment as MockPaymentProvider).sign(body) }))
+    .toEqual({ status: 200, body: "ok" });
+  expect(await db.game.findUniqueOrThrow({ where: { id: gameId }, include: { childProfile: true } })).toMatchObject({
+    status: "PAID", childProfile: { identityAssetId: null, avatarAssetId: null },
+  });
+  expect(await db.worldBudgetLedger.findUnique({ where: { worldId } })).toBeNull();
   let stoppedReviewKey: string | undefined;
   if (stopIdentityReview) {
     const realReview = OpenAiIdentityStyleReviewer.prototype.review;
@@ -1035,7 +1072,8 @@ it.skipIf(!pgEmpirical)("runs a fresh empirical worker at width three via the QA
   const transport = vi.fn<typeof fetch>(async (url, init) => {
     const endpoint = String(url);
     if (endpoint.endsWith("/chat/completions")) return Response.json({ model: "gpt-6.1-sol",
-      usage: { prompt_tokens: 1500, completion_tokens: 150 }, choices: [{ finish_reason: "stop",
+      usage: checkoutPin ? { prompt_tokens: 8900, prompt_tokens_details: { cached_tokens: 102 }, completion_tokens: 1622 }
+        : { prompt_tokens: 1500, completion_tokens: 150 }, choices: [{ finish_reason: "stop",
         message: { content: JSON.stringify({ checks, reason: "Synthetic contract pass" }) } }],
     }, { headers: { "x-request-id": "req_synthetic_identity_gate_" + gameId } });
     if (!endpoint.endsWith("/images/edits")) throw Error("Unexpected synthetic transport call");
@@ -1043,9 +1081,10 @@ it.skipIf(!pgEmpirical)("runs a fresh empirical worker at width three via the QA
     if (form.get("model") === "gpt-image-2") {
       expect(form.get("quality")).toBe("medium");
       expect(init?.redirect).toBe("error");
-      return Response.json({ data: [{ b64_json: seeded.sheet.toString("base64") }], usage: identityOverrun
+      return Response.json({ data: [{ b64_json: sheet.toString("base64") }], usage: identityOverrun
         ? { input_tokens: 12, input_tokens_details: { text_tokens: 5, image_tokens: 7 }, output_tokens: 16_664 }
-        : { input_tokens: 960, input_tokens_details: { text_tokens: 200, image_tokens: 760 }, output_tokens: 2520 },
+        : checkoutPin ? { input_tokens: 1084, input_tokens_details: { text_tokens: 232, image_tokens: 852 }, output_tokens: 2420 }
+          : { input_tokens: 960, input_tokens_details: { text_tokens: 200, image_tokens: 760 }, output_tokens: 2520 },
       }, { headers: { "x-request-id": `req_synthetic_identity_${gameId}` } });
     }
     const label = "AUTHORITATIVE PLACEMENT DATA: ";
@@ -1069,6 +1108,8 @@ it.skipIf(!pgEmpirical)("runs a fresh empirical worker at width three via the QA
           expect(new Set((await budget.audit(worldId)).pendingRequestKeys)).toEqual(new Set(submitted));
           await setParallelPilotStopped(container, gameId, true);
         }
+        // Leave this wave settled before the slice that tries the review pin.
+        if (checkoutPin) await vi.advanceTimersByTimeAsync(100_000);
         releaseWave();
       }
       await firstWave;
@@ -1079,8 +1120,13 @@ it.skipIf(!pgEmpirical)("runs a fresh empirical worker at width three via the QA
       const drawn = await sharp(style).composite([{ input: figure, left: target.left + Math.round(target.width * .2),
         top: target.top + Math.round(target.height * .2) }]).png().toBuffer();
       const png = await sharp(drawn).resize(768, 1152).png().toBuffer();
+      const firstWaveUsage = checkoutPin ? ({
+        "newyork-detectives-hide-1": { input_tokens: 492, input_tokens_details: { text_tokens: 180, image_tokens: 312 }, output_tokens: 2080 },
+        "newyork-detectives-hide-3": { input_tokens: 483, input_tokens_details: { text_tokens: 181, image_tokens: 302 }, output_tokens: 2071 },
+        "newyork-detectives-hide-2": { input_tokens: 483, input_tokens_details: { text_tokens: 181, image_tokens: 302 }, output_tokens: 2086 },
+      } as Record<string, unknown>)[hide.id] : null;
       return Response.json({ model: "gpt-image-2.6-sunburst", data: [{ b64_json: png.toString("base64") }],
-        usage: { input_tokens: 16, input_tokens_details: { text_tokens: 8, image_tokens: 8 }, output_tokens: capEmpirical ? 4800 : 2213 },
+        usage: firstWaveUsage ?? { input_tokens: 16, input_tokens_details: { text_tokens: 8, image_tokens: 8 }, output_tokens: capEmpirical ? 4800 : 2213 },
       }, { headers: { "x-request-id": `req_synthetic_${gameId}_${hide.id}` } });
     } finally { active--; }
   });
@@ -1125,6 +1171,43 @@ it.skipIf(!pgEmpirical)("runs a fresh empirical worker at width three via the QA
     }
     expect(transport).toHaveBeenCalledTimes(2);
     expect(first.status).toBe("TARGETS_GENERATING");
+    if (checkoutPin) {
+      await vi.advanceTimersByTimeAsync(60_000);
+      await runScheduledGeneration(container, gameId, 30_000, 270_000);
+      expect(peak).toBe(3);
+      expect(paint.size).toBe(3);
+      expect(provider.creates).toHaveLength(0);
+      expect(await singleMediumReviewPolicyOf(db, gameId)).toBeNull();
+      const firstWave = await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId } });
+      expect(firstWave.revision).toBe(9);
+      const paidKeys = (JSON.parse(firstWave.snapshotJson) as {
+        requests: { requestKey: string }[];
+      }).requests.map(request => request.requestKey);
+      expect(paidKeys).toHaveLength(5);
+      const bills = await Promise.all(paidKeys.map(key => budget.readRequest(worldId, key)));
+      bills.forEach(request => expect(request).toMatchObject({ state: "settled" }));
+      expect(await budget.audit(worldId)).toMatchObject({ capMicroUsd: 4_000_000, committedMicroUsd: 315_950,
+        overCapMicroUsd: 0, conflictRequestKeys: [], overrunRequestKeys: [], held: false, pendingRequestKeys: [], unknownRequestKeys: [] });
+      expect(await db.targetVariantAsset.count({ where: { status: "GENERATED", targetInstance: { gameScene: { gameId } } } })).toBe(3);
+
+      // Resume the same ledger and paid renders from the QA job's checkpoint.
+      await setParallelPilotStopped(container, gameId, true);
+      await db.generationJob.update({ where: { id: `job_${gameId}` }, data: { status: "FAILED", currentStep: "local-patch",
+        attempts: 6, lastError: "SINGLE_MEDIUM: original four-dollar ledger must remain intact" } });
+      await vi.advanceTimersByTimeAsync(60_000);
+      await runScheduledGeneration(container, gameId, 30_000, 270_000);
+      expect(transport).toHaveBeenCalledTimes(5);
+      expect(await singleMediumReviewPolicyOf(db, gameId)).toBeNull();
+
+      await setParallelPilotStopped(container, gameId, false);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await runScheduledGeneration(container, gameId, 30_000, 270_000);
+      expect(await singleMediumReviewPolicyOf(db, gameId)).toMatchObject({ worldCapMicroUsd: 4_000_000 });
+      expect(provider.creates.length).toBeGreaterThan(0);
+      expect(await Promise.all(paidKeys.map(key => budget.readRequest(worldId, key)))).toEqual(bills);
+      expect(await worldCostRuleOf(db, gameId)).toMatchObject({ ceilingMicroUsd: 6_000_000 });
+      return;
+    }
     let status = await readParallelPilotStatus(container, gameId), ticks = 0;
     while (status.game === "TARGETS_GENERATING" && !status.stopped && ticks++ < 90) {
       await vi.advanceTimersByTimeAsync(60_000);
@@ -1160,7 +1243,7 @@ it.skipIf(!pgEmpirical)("runs a fresh empirical worker at width three via the QA
       const before = submitted.length;
       await runScheduledGeneration(container, gameId, 30_000, 270_000);
       expect(submitted).toHaveLength(before);
-      expect(await deleteLocalPatchGame(container, gameId, { type: "USER", id: seeded.userId }, seeded.userId)).toBe(true);
+      expect(await deleteLocalPatchGame(container, gameId, { type: "USER", id: owner.id }, owner.id)).toBe(true);
       expect(await readParallelPilotStatus(container, gameId)).toMatchObject({ game: "DELETED", committedMicroUsd: status.committedMicroUsd, pending: 0 });
     } else {
       expect(status).toMatchObject({ pending: 0, unknown: 0, overruns: 0, pinned: true });

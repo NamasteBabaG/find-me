@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { engineEnvironment } from "../../lib/engine-env";
 import { leanReleaseAuditId, leanReleaseOf } from "./lean-release";
-import type { BoardWizardBudgetCeiling } from "./board-wizard-budget";
+import { BOARD_WIZARD_CAP_MICRO_USD, type BoardWizardBudgetCeiling } from "./board-wizard-budget";
 import { kingdomCostPolicyOf } from "./kingdom-generation-release";
+import { isolatedParallelPilotDatabase, qaParallelPilotEnrolled } from "./parallel-hide-release";
 
 /**
  * world-cost-rule/v1 (Guy, 2026-11-20): the money rule of kingdom-generation/v7, for every NEW operational world that
@@ -73,9 +74,12 @@ export async function worldCostPolicyOf(db: Reader, gameId: string) {
     targetMicroUsd: rule.targetMicroUsd, ceilingOutcome: rule.ceilingOutcome } : null;
 }
 
-/** The pinned hard ceiling ($7 for kingdom v6, $6 for kingdom v7 and this rule), or null: four dollars by default. */
+/** The hard ceiling used by ledger integrity checks. The isolated QA pilot
+ * applies its four-dollar ledger cap after authenticating the commercial pin. */
 export async function worldCeilingMicroUsdOf(db: Reader, gameId: string): Promise<number | null> {
-  return (await worldCostPolicyOf(db, gameId))?.ceilingMicroUsd ?? null;
+  const commercial = await worldCostPolicyOf(db, gameId);
+  if (isolatedParallelPilotDatabase() && await qaParallelPilotEnrolled(db, gameId)) return BOARD_WIZARD_CAP_MICRO_USD;
+  return commercial?.ceilingMicroUsd ?? null;
 }
 
 /** The world's ceiling from its own pin: six dollars, never a grant, read where the pin can be made (QA or the launched engine). */
