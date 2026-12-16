@@ -318,6 +318,7 @@ the normal admin refund flow. Do not submit a second payment to recover a missin
 
 ## Open questions for PayPlus (ask before live)
 
+- Hiding the installments field is deferred until it has been tested on a real shekel (ILS) payment page.
 - Callback retry policy: how often and for how long an unacknowledged callback is retried (undocumented).
 - The exact `transaction_type` value of a refund callback, and whether dashboard refunds keep `more_info`.
 - Whether the Isracard terminal and the payment page take USD, or a separate page is needed. As an עוסק פטור, USD items

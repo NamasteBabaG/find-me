@@ -44,7 +44,6 @@ describe("PayPlus adapter", () => {
     const { payplus, calls } = provider(() => linkAnswer);
     await payplus.createCheckout({ ...checkout, description: "x".repeat(201), catalogThumbnailPath });
     expect(calls[0]!.body.items).toStrictEqual([{ name: "x".repeat(200), quantity: 1, price: 29.9, vat_type: 2 }]);
-    expect(calls[0]!.body.hide_payments_field).toBe(true);
   });
 
   it("creates a hosted page with the documented fields, in major units, and returns the link as given", async () => {

@@ -91,13 +91,12 @@ describe("the PayPlus money path, end to end through the services", () => {
     const order = await db.order.findFirstOrThrow({ where: { gameId: game.id } });
     if (thumb) expect(existsSync(path.join("public", thumb))).toBe(true);
     const redirect = (target: string) => `https://shop.example/api/payments/return/${Buffer.from(target).toString("base64url")}`;
-    // Only the item name, optional image and hide flag differ from b3a6c504.
+    // Only the item name and optional image differ from b3a6c504.
     expect(calls).toStrictEqual([{ endpoint: "PaymentPages/generateLink", body: {
       payment_page_uid: "synthetic-page", amount, currency_code: currency, charge_method: 1,
       sendEmailApproval: false, sendEmailFailure: false, more_info: order.id,
       customer: { customer_name: buyer.email, email: buyer.email },
       items: [{ name, ...(thumb ? { image_url: `https://shop.example${thumb}` } : {}), quantity: 1, price: amount, vat_type: 2 }],
-      hide_payments_field: true,
       refURL_success: redirect(`/creating/${game.id}`),
       refURL_failure: redirect(`/checkout?draft=${game.id}&declined=1`),
       refURL_cancel: redirect(`/checkout?draft=${game.id}&cancelled=1`),

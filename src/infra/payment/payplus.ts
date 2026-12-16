@@ -201,7 +201,6 @@ export class PayPlusProvider implements PaymentProvider {
       customer: { customer_name: req.customerEmail, email: req.customerEmail },
       items: [{ name: req.description.slice(0, 200), ...(imageUrl ? { image_url: imageUrl } : {}),
         quantity: 1, price: amount, ...vatOf(this.options.vat ?? "exempt", currency) }],
-      hide_payments_field: true,
       // payment-return-url/v1: PayPlus attaches the buyer's ID, contact and card details to these browser returns, so
       // each one goes through a route that drops them and answers 303 with the clean page.
       refURL_success: paymentReturnUrl(req.successUrl), refURL_failure: paymentReturnUrl(failureUrl),
