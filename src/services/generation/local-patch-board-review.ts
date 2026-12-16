@@ -1,4 +1,6 @@
 import { decisionSpot, recordHideDecision, reviewKind } from "./hide-decision";
+import { chooseAfterReview } from "./spare-choice";
+import { selectedSpare } from "./source-placement-release";
 import { publishedCrownRepairOf } from "./published-crown-repair";
 import { recordWindowFailure } from './repeat-window-stop';
 import { headPixelExtendedReturn } from '../../domain/generation/head-pixel-correction';
@@ -354,7 +356,7 @@ export async function prepareLocalPatchBoardReview(c: Container, input: { gameId
       return { hideId: e.hide.id, beforePng, afterPng, ...(closeupPng && afterEvidencePng ? { closeupPng, afterEvidencePng } : {}),
         ...(options.playerReview ? { boundaryComparisons: await prepareBoundaryComparisons(beforePng, afterPng, returnedWindow), returnedWindow }
           : hasLocalPatchCapability(scene.sceneVersion, "integratedQuality") ? { neighborComparisons: await prepareNeighborComparisons(beforePng, afterPng) } : {}),
-        expectation: { ageYears: child.ageYears, support: isKingdomAlternate(placementContext, e.hide.id)
+        expectation: { ageYears: child.ageYears, support: isKingdomAlternate(placementContext, e.hide.id) || selectedSpare(placementContext, e.hide.id)
           ? e.hide.placement!.support : `${e.hide.pose} on ${board.ground}` } };
     })),
   };
@@ -619,6 +621,9 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
         rejectedAssetIdsJson: JSON.stringify([...new Set([...retainedIds, e.asset.id])]),
       } : reviewOnly || evidenceOnly || retainedOnly ? { status: "GENERATED", lastError: null } : {}) } });
       if(rejected)await recordWindowFailure(tx,game.id,{id:e.row.id,status:'FAILED',attempts:current.attempts,judgeJson});
+      if (rejected && prepared.placementContext.spare && !prepared.placementContext.spare.choice && !technical && !prior.boardReview)
+        await chooseAfterReview(tx, game.id, prepared.placementContext.spare.release,
+          { id:current.id, status:"FAILED", attempts:current.attempts, judgeJson }, e.hide);
       if (rejected) await tx.targetInstance.update({ where: { id: e.row.targetInstanceId }, data: { status: "FAILED" } });
       else if (reviewOnly || evidenceOnly || retainedOnly) await tx.targetInstance.update({ where: { id: e.row.targetInstanceId }, data: { status: "GENERATED" } });
       if (!rejected) await recordLocalPatchPublicationPolicy(tx, { gameId: game.id, sceneVersion: scene.sceneVersion, hideId: e.hide.id,

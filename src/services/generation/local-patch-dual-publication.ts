@@ -3,6 +3,7 @@ import { RETAINED_WINDOW_VERSION } from '../../domain/generation/retained-window
 import { singleReviewHeadEvidenceMatches } from "./single-review-head-evidence";
 import { TARGET_HEAD_VISIBLE_VERSION } from "../../domain/generation/target-head-return";
 import { singleMediumReviewPolicyOf } from "./single-medium-policy";
+import { spareRelease } from "../../../content/detectives/spare-release";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, isSingleVisualReviewVersion, singleVisualReviewEffort, readSingleVisualReviewVersion, readSingleVisualReview } from "../../domain/generation/single-visual-review";
 import { isSingleReviewPolicy } from "../../domain/generation/visual-review-policy";
 import { nativeMaskTailPublicationAuthorized } from "./detectives-completion-budget";
@@ -114,8 +115,17 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
 export async function allowedDualSubject(db: Prisma.TransactionClient, worldId: string, upgrade: SubjectUpgradeReceipt, proof: DualReviewProof,
   input: LocalPatchPublicationBinding, lean = false, single = false): Promise<boolean> {
   const { KINGDOM_FALLBACK_PLACEMENT_SHA256 } = await import('../../../content/detectives/kingdom/fallback-placement-v1');
-  const placement = proof.authoredReturn?.sourcePlacement?.manifestSha256 === KINGDOM_FALLBACK_PLACEMENT_SHA256
+  const release = spareRelease();
+  const isSpare = !!release && proof.authoredReturn?.sourcePlacement?.manifestSha256 === release.sha256;
+  const placement = isSpare || proof.authoredReturn?.sourcePlacement?.manifestSha256 === KINGDOM_FALLBACK_PLACEMENT_SHA256
     ? await (await import('./source-placement-release')).resolveLocalPatchBoardsForGame(db, input.gameId, input.sceneVersion) : undefined;
+  if (isSpare) {
+    const choice = placement?.spare?.choice;
+    if (!choice || choice.second.rowId !== input.variantId || choice.second.hideId !== input.hideId
+      || choice.second.identitySha256 !== input.identitySha256 || input.attempts !== 3
+      || proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || JSON.parse(input.judgeJson!).spareChoiceSha256 !== choice.choiceSha256
+      || [choice.first, choice.second].some(f => f.imageSha256 === input.imageSha256 || f.reviewRequestKey === proof.quality.requestKey)) return false;
+  }
   const subject = proof.subject, plan = subjectPlanOfHide(input.hideId, input.sceneVersion, placement);
   const crown=JSON.parse(input.judgeJson??"null")?.crownReturn;
   if(subject?.recompositionAnchor&&crown===undefined)return false;

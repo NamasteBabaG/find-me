@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import type { LocalPatchHide } from "../../domain/scene/local-patch-hides";
 import { INTEGRATED_REQUIRED_CHECKS } from "./local-patch-judge";
-import { isKingdomAlternate, type TrustedSourcePlacementContext } from "./source-placement-release";
+import { isKingdomAlternate, selectedSpare, type TrustedSourcePlacementContext } from "./source-placement-release";
 
 export const HIDE_DECISION = "local-patch:hide-decision/v1";
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -20,12 +20,15 @@ type Decision = {
 
 export function decisionSpot(context: TrustedSourcePlacementContext, hide: LocalPatchHide) {
   return { gameId: context.gameId, hideId: hide.id, sceneVersion: context.sceneVersion, geometry: hide,
-    placementId: isKingdomAlternate(context, hide.id) ? "kingdom-fallback-v1" : "primary" };
+    placementId: selectedSpare(context, hide.id)?.release.profile.placementId ??
+      (isKingdomAlternate(context, hide.id) ? "kingdom-fallback-v1" : "primary") };
 }
 
 export function reviewKind(prior: Record<string, unknown>, technical: boolean): Decision["kind"] {
   if (technical) return "technical-fault";
   if (prior.boardReview) return "re-review";
+  const repair = (prior.selfRepair as {decision?: {action?:unknown}} | undefined)?.decision?.action;
+  if (repair === "redraw-with-new-placement" || repair === "restyle-retained") return "new-paint";
   if (prior.recoveryComposition || prior.retainedWindow || prior.propJoinCorrection || prior.headPixelCorrection
     || prior.crownReturn || prior.sourceFigureReturn || prior.paidRepair || prior.recomposition) return "composite-repair";
   return "new-paint";

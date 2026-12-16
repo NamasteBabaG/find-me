@@ -1,5 +1,9 @@
 import { detectiveSourceScopeOf, detectiveSelectionWorld, detectiveFamilyV2Of, DETECTIVE_FAMILY_V2, type DetectiveFamilyV2Pin } from "./source-family-scope";
 import { detectivePlacementFamily } from "../../../content/detectives/family-releases";
+import { detectiveFamilyForBoard } from "../../../content/detectives/families";
+import { spareRelease } from "../../../content/detectives/spare-release";
+import { spareAdventure, sparePlacement, type SpareRelease } from "../../domain/scene/spare-placement";
+import { readSpareChoice, type SpareChoice } from "./spare-choice";
 import { createHash } from "node:crypto";
 import { detectivesOperationalPolicyOf } from "./detectives-operational-policy";
 import type { DetectivesOperationalReceipt } from "../../domain/generation/detectives-operational-policy";
@@ -213,6 +217,7 @@ export type TrustedSourcePlacementContext = {
   readonly gameId: string; readonly sceneVersion: number;
   readonly boards: readonly LocalPatchBoard[];
   readonly release: SourcePlacementReleasePin | null;
+  readonly spare?: { readonly release: SpareRelease; readonly choice: SpareChoice | null };
   readonly manifestSha256: string | null;
 };
 type ContextProof = { digest: string; contracts: Map<string, SourcePlacementHideContract>; bodies: Map<string, SourceBodyGeometry>; birthPin: DetectivesOperationalReceipt|null; windows:JourneyWindowPin|null; kingdomGeneration:string|null; kingdomReview: KingdomReviewEvidence | null; neighborReviewHide: string | null;
@@ -322,8 +327,25 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
     boards = freeze(boards.map(item => item === parent ? board : item));
     contracts.set(kingdomAlternate.hideId, freeze(contract));
   }
+  let spare: TrustedSourcePlacementContext["spare"];
+  if (release?.version === DETECTIVE_FAMILY_V2 && release.sparePlacementSha256) {
+    const registered = spareRelease();
+    if (!registered || registered.sha256 !== release.sparePlacementSha256 || release.worldSlug !== "journey")
+      throw Error("SPARE: unknown placement release");
+    const choice = await readSpareChoice(db, gameId, registered);
+    spare = freeze({ release: registered, choice });
+    if (choice) {
+      const { boardId, hideId } = registered.profile;
+      const parent = boards.find(b => b.board === boardId);
+      const { board, contract } = sparePlacement(parent!, contracts.get(hideId)!, registered);
+      spareAdventure(detectiveFamilyForBoard(boardId).adventure, registered);
+      boards = freeze(boards.map(b => b === parent ? board : b));
+      contracts.set(hideId, freeze(contract));
+      bodies.delete(hideId);
+    }
+  }
   const context: TrustedSourcePlacementContext = Object.freeze({ [contextBrand]: true as const, gameId, sceneVersion,
-    boards, release: release ? freeze(release) : null, manifestSha256: release?.manifestSha256 ?? null });
+    ...(spare ? { spare } : {}), boards, release: release ? freeze(release) : null, manifestSha256: release?.manifestSha256 ?? null });
   const kingdomGeneration = kingdomPin?.windowsSha256 ?? null;
   const neighborReview = kingdomPin && await (await import('./kingdom-neighbor-review')).kingdomNeighborReviewOf(db, gameId);
   trustedContexts.set(context, { digest: contextDigest(context), contracts, bodies, birthPin:birthPin?freeze(birthPin):null, windows, kingdomGeneration,
@@ -354,7 +376,11 @@ export async function resolveLocalPatchBoardForGame(db: Reader, gameId: string, 
 }
 
 export function sourceBodyForHide(context:TrustedSourcePlacementContext,hideId:string){assertTrustedSourcePlacementContext(context);return trustedContexts.get(context)!.bodies.get(hideId)??null;}
+export function selectedSpare(context: TrustedSourcePlacementContext, hideId: string) {
+  return context.spare?.choice && context.spare.release.profile.hideId === hideId ? context.spare : null;
+}
 export function sourcePlacementManifestForHide(context:TrustedSourcePlacementContext,hideId:string){assertTrustedSourcePlacementContext(context);const pin=trustedContexts.get(context)!.windows;
+ if (selectedSpare(context,hideId)) return context.spare!.release.sha256;
  if (isKingdomAlternate(context, hideId)) return KINGDOM_FALLBACK_PLACEMENT_SHA256;
  return sourceBodyForHide(context,hideId)?pin?.bodyManifestSha256??SOURCE_BODY_REPAIR_MANIFEST_SHA256
    :pin&&JOURNEY_WINDOW_MANIFEST.entries.some(e=>e.hideId===hideId)?pin.manifestSha256:context.manifestSha256;}

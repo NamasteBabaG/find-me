@@ -170,6 +170,7 @@ export async function runLocalPatchSelfRepair(c: Container, input: { gameId: str
     && game.orders.some(o => o.userId === game.ownerId && o.paymentStatus === "PAID" && o.paidAt && !o.refundedAt)
     && !game.orders.some(o => o.paymentStatus === "REFUNDED" || o.refundedAt), "A live paid complete collection and approved identity are required");
   const placementContext = await resolveLocalPatchBoardsForGame(c.db, gameId, scene.sceneVersion);
+  demand(placementContext.spare?.choice?.second.hideId !== hide.id, "A spare is limited to the third ordinary paint");
   assertAuthoredLocalPatchPlacement(board, hide, scene.sceneVersion, placementContext);
   const target = await c.db.targetInstance.findUniqueOrThrow({ where: { gameSceneId_targetId: { gameSceneId: scene.id, targetId: hide.targetId } } });
   const row = await c.db.targetVariantAsset.findUniqueOrThrow({ where: { targetInstanceId_variant: { targetInstanceId: target.id, variant: "A" } } });

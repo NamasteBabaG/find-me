@@ -1134,6 +1134,12 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     || lowContinued > 0 || receipt.boardReview?.dual?.single === SINGLE_VISUAL_REVIEW_VERSION
       && receipt.boardReview.dual.imageSha256 === binding.imageSha256;
   const singleVersion = authority?.kind === 'from-birth' && !hasLow ? SINGLE_MEDIUM_VISUAL_REVIEW_VERSION : SINGLE_VISUAL_REVIEW_VERSION;
+  const spare = prepared.placementContext.spare?.choice;
+  if (spare && spare.second.hideId === hideId && (singleVersion !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
+    || entry.row.attempts !== 3 || entry.row.id !== spare.second.rowId || binding.identitySha256 !== spare.second.identitySha256
+    || [spare.first.imageSha256, spare.second.imageSha256].includes(binding.imageSha256)
+    || JSON.parse(entry.row.judgeJson!).spareChoiceSha256 !== spare.choiceSha256))
+    throw Error("SPARE: fresh bound MEDIUM review required");
   const continued = singleVersion === SINGLE_VISUAL_REVIEW_VERSION ? lowContinued
     : (Array.isArray(receipt.evidenceAttempts) ? receipt.evidenceAttempts : []).filter((v: {single?:unknown;imageSha256?:unknown}) => v.single === singleVersion && v.imageSha256 === binding.imageSha256).length;
   const attempt = continued + 1;

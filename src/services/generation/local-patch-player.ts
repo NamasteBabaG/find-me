@@ -9,7 +9,9 @@ import { Prisma } from "@prisma/client";
 import { GameConfigSchema, SpriteRefSchema, type GameConfig, type PlayWorld } from "../../domain/game/config";
 import { composeGame, composeScene, composeWorld } from "../../domain/game/compose";
 import { isLocalPatchAdvisoryVersion } from "../../domain/scene/local-patch-catalog";
-import { isKingdomAlternate, resolveLocalPatchBoardsForGame } from "./source-placement-release";
+import { isKingdomAlternate, resolveLocalPatchBoardsForGame, selectedSpare } from "./source-placement-release";
+import { spareAdventure, spareSlot } from "../../domain/scene/spare-placement";
+import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../domain/generation/single-visual-review";
 import { newId } from "../../lib/ids";
 import type { Container } from "../container";
 import { signedAssetUrl } from "../asset.service";
@@ -117,6 +119,13 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
             && item.assetId === asset.id && item.imageSha256 === imageSha256 && item.attempts === row.attempts
             && item.geometrySha256 === localPatchPublicationGeometryHash(row));
           const geometrySha256 = localPatchPublicationGeometryHash(row);
+          const spare = selectedSpare(placements,hide.id)?.choice;
+          if (spare) {
+            const evidence = JSON.parse(row.judgeJson ?? "null");
+            demand(row.status === "GENERATED" && !humanSubset && row.attempts === 3 && row.id === spare.second.rowId
+              && evidence?.spareChoiceSha256 === spare.choiceSha256 && evidence.boardReview?.dual?.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION,
+              "Spare requires its own third image and verified MEDIUM decision");
+          }
           const accepted = row.status === "APPROVED" ? scene.sceneVersion === 13 && await ownerSavedAppearanceAuthorized(c.db, { ...binding, geometrySha256 })
             : row.status === "GENERATED" && (humanSubset || await hasLocalPatchPublicationPolicy(c, { ...binding, sceneVersion: scene.sceneVersion, geometrySha256 }));
           demand(accepted,
@@ -163,9 +172,13 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
     // overlays and sprite flips must not repaint or move the judged picture.
     composed.art = { ...composed.art, foreground: undefined };
     for (const target of composed.targets) {
-      const alternate = includedHides.find(hide => hide.targetId === target.id && isKingdomAlternate(placements, hide.id));
+      const alternate = includedHides.find(hide => hide.targetId === target.id &&
+        (isKingdomAlternate(placements, hide.id) || selectedSpare(placements, hide.id)));
+      const replacement = alternate && selectedSpare(placements,alternate.id);
+      const authored = replacement && spareSlot(replacement.release.profile);
       for (const slot of target.slots) {
         slot.flip = false; slot.rotation = 0; slot.layer = "front";
+        if (authored) Object.assign(slot, { x:authored.x, y:authored.y, scale:authored.scale, hintZone:authored.hintZone });
         if (alternate?.hint) slot.hintText = alternate.hint[locale];
       }
     }
@@ -185,7 +198,8 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
   const catalog = version === 13 ? detectiveFamilyForBoard(game.scenes[0]!.sceneSlug).adventure
     : version === INTEGRATED_COLLECTION_VERSION ? INTEGRATED_WIZARD_CATALOG
       : version === REFRESHED_COLLECTION_VERSION ? REFRESHED_WIZARD_CATALOG : WIZARD_ADVENTURE_CATALOG;
-  return attachAdventureBook(config, isKingdomAlternate(placements, KINGDOM_FALLBACK_PLACEMENT.hideId) ? kingdomFallbackAdventure(catalog) : catalog,
+  return attachAdventureBook(config, placements.spare?.choice ? spareAdventure(catalog,placements.spare.release)
+    : isKingdomAlternate(placements, KINGDOM_FALLBACK_PLACEMENT.hideId) ? kingdomFallbackAdventure(catalog) : catalog,
     scenes.map(scene => scene.slug), partialRelease?.version === 2 ? { verifiedSubset: Object.fromEntries(scenes.filter(scene => scene.targets.length === 2)
       .map(scene => [scene.slug, scene.targets.map(target => target.id)])) } : {});
 }

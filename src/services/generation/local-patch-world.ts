@@ -1,5 +1,7 @@
 import { readWholeSourceContextPin, wholeSourceContextCandidate } from "./whole-source-context-pin";
 import { windowStoppedRows } from './repeat-window-stop';
+import { readSpareChoice } from './spare-choice';
+import { spareRelease } from '../../../content/detectives/spare-release';
 import { generationWorkMode, REVIEW_EXISTING_WORK_MODE, type GenerationWorkMode } from '../../domain/generation/work-mode';
 import { QA_SUNBURST_TAIL_CAP } from '../../domain/generation/qa-sunburst-tail-completion';
 import { boardConditioningHash } from "./board-conditioned-source";
@@ -374,6 +376,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     .map(version => resolveLocalPatchBoardsForGame(c.db, gameId, version)));
   const kingdomPlacement = placementContexts.find(context => context.release?.baseSceneVersion === 13 && context.release.worldSlug === 'kingdom');
   const fallback = kingdomPlacement ? kingdomFallbackRecoveryFrom(kingdomPlacement) : null;
+  const spare = placementContexts.find(context => context.spare)?.spare;
+  const spareRow = (row: { id:string } | undefined) => !!row && spare?.choice?.second.rowId === row.id;
   const boardFor = (slug: string, version: number) => placementContexts.find(context => context.sceneVersion === version)
     ?.boards.find(board => board.board === slug) ?? null;
   // local-patch-slice-pacing/v1: the provider passes below name each question whose answer the provider has just
@@ -924,7 +928,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // The separately authenticated allowance carries geometry permission only.
   // The pilot still reserves and prices the fourth edit against its own $4.
   if (guideCapacity || parallelPaints) for (const row of rows) if (nativeMaskTailCandidate(row) && await detectivesNativeMaskTail(c, gameId, row.id)) nativeTailRows.add(row.id);
-  const nativeFourthPainting = (row: typeof rows[number] | undefined) => !!row && nativeTailRows.has(row.id) && nativeMaskTailCandidate(row);
+  const nativeFourthPainting = (row: typeof rows[number] | undefined) => !!row && !spareRow(row) && nativeTailRows.has(row.id) && nativeMaskTailCandidate(row);
   const guidedThirdPainting = (row: Parameters<typeof guidedFrameCandidate>[0] | undefined) => !!row && !!guideGrant
     && guideCapacity && !sourceBodyBirthMarker(row) && guidedFrameCandidate(row);
   const readyReviewOwed = (row: { status: string; judgeJson: string | null }) => localPatchReadyReviewOwed(row,
@@ -1008,9 +1012,13 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     if (dual && await recordSingleTransportFaults(c, gameId, rows, fence)) await reload();
     // Fix one authenticated source-mask background gap for free, then yield:
     // the new shipping still owes its own ordinary assessment.
-    if (dual && rows.some(sourceBodyGapCandidate)) {
+    // Once a replacement is committed, no free correction may rewrite
+    // the superseded primary receipt while the third paint awaits capacity.
+    if (spare && !spare.choice && await readSpareChoice(c.db,gameId,spare.release)) return yieldToContinue();
+    const correctable = spare?.choice ? rows.filter(r => !spareRow(r)) : rows;
+    if (dual && correctable.some(sourceBodyGapCandidate)) {
       if (!reviewFits()) return yieldToContinue();
-      try { if (await correctSourceBodyGap(c, gameId, rows, fence, deps.readBoardArt)) return yieldToContinue(); }
+      try { if (await correctSourceBodyGap(c, gameId, correctable, fence, deps.readBoardArt)) return yieldToContinue(); }
       catch (error) {
         await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: 'RUNNING' },
           data: { status: 'FAILED', lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
@@ -1019,9 +1027,9 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     }
     // A source-qualified whole-figure return is free and finite. Yield before
     // an ordinary question about its new shipping, or any sibling purchase.
-    if (dual && rows.some(sourceFigureCandidate)) {
+    if (dual && correctable.some(sourceFigureCandidate)) {
       if (!reviewFits()) return yieldToContinue();
-      try { if (await correctSourceFigureReturn(c, gameId, rows, fence, deps.readBoardArt)) return yieldToContinue(); }
+      try { if (await correctSourceFigureReturn(c, gameId, correctable, fence, deps.readBoardArt)) return yieldToContinue(); }
       catch (error) {
         await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: 'RUNNING' },
           data: { status: 'FAILED', lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
@@ -1032,14 +1040,14 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     // and before any new diagnosis, painting or review. Yield after the write:
     // remaining free corrections get their turn first, and the changed shipping
     // later needs a fresh ordinary MEDIUM with its full unchanged time window.
-    if (dual && rows.some(headPixelCorrectionCandidate)) {
+    if (dual && correctable.some(headPixelCorrectionCandidate)) {
       if (!reviewFits()) {
         await c.db.$transaction(async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id },
           data: { status: "QUEUED", currentStep: "local-patch", lastError: null } }); });
         return { ...empty, claimed: true, pending: true, paused: false };
       }
       let corrected;
-      try { corrected = await correctHeadPixels(c, gameId, rows, fence, deps.readBoardArt); }
+      try { corrected = await correctHeadPixels(c, gameId, correctable, fence, deps.readBoardArt); }
       catch (error) {
         await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: "RUNNING" },
           data: { status: "FAILED", lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
@@ -1053,10 +1061,10 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     }
     // crown-tab/v1: the same one free correction per slice for a paid crown drawn above its authored
     // window, before any new painting replaces it; the tabbed shipping needs a fresh ordinary MEDIUM.
-    if (dual && rows.some(crownTabCandidate)) {
+    if (dual && correctable.some(crownTabCandidate)) {
       if (!reviewFits()) return yieldToContinue();
       let tabbed;
-      try { tabbed = await correctCrownTabs(c, gameId, rows, fence, deps.readBoardArt); }
+      try { tabbed = await correctCrownTabs(c, gameId, correctable, fence, deps.readBoardArt); }
       catch (error) {
         await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: "RUNNING" },
           data: { status: "FAILED", lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
@@ -1195,7 +1203,11 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   }
 
   const allowRepair = localPatchFinalRepairAllowed(env().APP_ENV, strict);
+  // A second refusal can commit during this very slice. Reload the board,
+  // masks and immutable work items before admitting any third purchase.
+  if (spare && !spare.choice && await readSpareChoice(c.db,gameId,spare.release)) return yieldToContinue();
   const windowStops=await windowStoppedRows(c.db,gameId,rows);
+  if (spare?.choice) windowStops.delete(spare.choice.second.rowId);
   const attemptLimit = allowRepair ? LOCAL_PATCH_MAX_ATTEMPTS : LOCAL_PATCH_NORMAL_ATTEMPTS;
   const extraRows = new Set(extraPlan?.selected.map(entry => entry.rowId));
   if (extraPlan && extraPlan.others.some(entry => rows.find(row => row.id === entry.rowId)?.status === "FAILED")) {
@@ -1232,7 +1244,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const repairCheckpoints = new Map(rows.map(row => [row.id, JSON.stringify(selfRepairOf(row) ?? null)]));
   const automaticWork = automatic && !extraPlan && !journeyPins.length ? work.filter(item => {
     const row = stateOf(item.sceneId, item.hide.targetId);
-    if (fallbackRow(row) || parallelPaints && nativeFourthPainting(row)) return false;
+    if (spareRow(row) || fallbackRow(row) || parallelPaints && nativeFourthPainting(row)) return false;
     if(row&&windowStops.has(row.id))return false;
     if (kingdomRelease && kingdomPlacement && kingdomGenerationWindowForHide(kingdomPlacement, item.hide.id)?.authority.sourceErase) return false;
     return needsSelfRepair(row) && !legacyReviewOwed(row) && !headPainting(row) && !headExhausted(row) && !contextPainting(row) && !contextExhausted(row) && !sourceBodyBirthMarker(row!) && !bodyPainting(row) && !bodyExhausted(row) && !(row && (guidedFrameExhausted(row) && !completionRepair(row) && !mechanicalRepair(row) || nativeMaskTailExhausted(row))) && !leanThirdPainting(row) && !guidedThirdPainting(row) && !(hasLocalPatchCapability(game.scenes.find(scene => scene.id === item.sceneId)?.sceneVersion, "integratedQuality")
@@ -1261,6 +1273,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       : plan.indices.map(index => work[index]!)).filter(item => {
     if (automaticWork.includes(item)) return false;
     const candidate = stateOf(item.sceneId, item.hide.targetId);
+    if (candidate && spareRow(candidate)) return candidate.status === "FAILED" && candidate.attempts === 2
+      || candidate.status === "PENDING" && candidate.attempts === 3;
     if (fallback && candidate && fallbackRow(candidate)) return kingdomFallbackPainting(fallback, candidate);
     if (parallelPaints && nativeFourthPainting(candidate)) return true;
     if(candidate&&windowStops.has(candidate.id))return false;
@@ -1312,7 +1326,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       return { item, kind: "render" as const, order: order(item), inFlight: row?.status === "PENDING", served: row?.attempts ?? 0, exhausted: false }; }),
   ]) : null;
   const entries = ordered ?? todo.map(item => ({ item, kind: "render" as const }));
-  const repairOptions = (row: typeof rows[number] | undefined) => ({
+  const repairOptions = (row: typeof rows[number] | undefined) => spareRow(row) ? { finalRepair:true } : ({
     ...(headPainting(row) ? { sourceHeadRecovery: true } : {}),
     ...(journeyPainting(row) ? { journeyHeadRecovery: true } : {}),
     ...(guidedThirdPainting(row) ? { guidedFrame: true } : {}),
@@ -1330,7 +1344,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     // whenever its refusal was decided; only a tab refused here leaves the ordinary repair or painting.
     const tabbedInstead = async (item: (typeof work)[number]) => {
       const row = stateOf(item.sceneId, item.hide.targetId);
-      if (!row || !crownTabCandidate(row) || !await correctCrownTabs(c, gameId, [row], fence, deps.readBoardArt)) return false;
+      if (!row || spareRow(row) || !crownTabCandidate(row) || !await correctCrownTabs(c, gameId, [row], fence, deps.readBoardArt)) return false;
       game.scenes.find(scene => scene.id === item.sceneId)!.generationStatus = "NEEDS_REGENERATION";
       return true;
     };
@@ -1364,7 +1378,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       }
       const eligible = entries.flatMap(({ item, kind }) => {
         const row = stateOf(item.sceneId, item.hide.targetId);
-        if (row && crownTabCandidate(row)) return [];
+        if (row && !spareRow(row) && crownTabCandidate(row)) return [];
         const failedWave = row ? failedRows.get(row.id) : undefined;
         if (failedWave !== undefined && unassessedWaves.has(failedWave)) return [];
         // The parallel release only purchases via its per-hide bounded painter.
@@ -1712,7 +1726,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         // a normal-phase gave-up there must not park them before that pass.
         noRoute: automatic && (gaveUp.has(item.hide.id) || !!neighborReview && neighborReview.rowId === row?.id && row.status === 'FAILED'
           || !!fallback && !!row && fallbackRow(row) && row.status === 'FAILED' && !kingdomFallbackPainting(fallback, row)),
-        repairSpent: !legacyReviewOwed(row) && (journeyExhausted(row) || headExhausted(row) || contextExhausted(row) || progress && !!row && !journeyPainting(row) && !headPainting(row) && !contextPainting(row) && !bodyPainting(row) && !nativeFourthPainting(row) && (bodyExhausted(row) || !!sourceBodyBirthMarker(row) && row.attempts>=LOCAL_PATCH_MAX_ATTEMPTS || guidedFrameExhausted(row) && !completionRepair(row) && !mechanicalRepair(row) || nativeMaskTailExhausted(row) || needsSelfRepair(row) && selfRepairProgress(selfRepairOf(row), row.attempts).exhausted && !mechanicalRepair(row))) });
+        repairSpent: !legacyReviewOwed(row) && (spareRow(row) && row!.attempts >= 3 || journeyExhausted(row) || headExhausted(row) || contextExhausted(row) || progress && !!row && !journeyPainting(row) && !headPainting(row) && !contextPainting(row) && !bodyPainting(row) && !nativeFourthPainting(row) && (bodyExhausted(row) || !!sourceBodyBirthMarker(row) && row.attempts>=LOCAL_PATCH_MAX_ATTEMPTS || guidedFrameExhausted(row) && !completionRepair(row) && !mechanicalRepair(row) || nativeMaskTailExhausted(row) || needsSelfRepair(row) && selfRepairProgress(selfRepairOf(row), row.attempts).exhausted && !mechanicalRepair(row))) });
     });
     const rest = pendingReviews ? null : localPatchRestDecision(rests);
     if (rest?.action === "wait") {
@@ -1846,6 +1860,8 @@ export async function localPatchPrivateInventory(c: { db: Pick<Prisma.Transactio
 
   const worldId = boardWizardWorldId(gameId);
   const requestKeys: string[] = ["canonical-age:identity:1", ...await parallelPaintRequestKeys(c.db, gameId)];
+  const alternate = spareRelease()?.profile;
+  if (alternate) requestKeys.push([alternate.hideId,alternate.replacement.pose,"render",3].join(":"));
   for (const board of ALL_LOCAL_PATCH_BOARDS) {
     for (const hide of board.hides) {
       for (let attempt = 1; attempt <= LOCAL_PATCH_MAX_ATTEMPTS; attempt++) {

@@ -1,4 +1,7 @@
 import { decisionSpot, recordHideDecision } from "./hide-decision";
+import { selectedSpare } from "./source-placement-release";
+import { sourcePlacementSha256 } from "../../domain/scene/source-placement-release";
+import { readSpareChoice, rememberFirstRefusal } from "./spare-choice";
 import { nativeDetailRepairOf } from "./native-detail-evidence";
 import { sunburstRequiredPaintCapacity } from "./sunburst-review-capacity";
 import { LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256 } from "../../infra/generation/openai-local-patch";
@@ -351,6 +354,8 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     });
   }
   const fallback = isKingdomAlternate(placementContext, hide.id) ? kingdomFallbackRecoveryFrom(placementContext) : null;
+  const enrollment = placementContext.spare?.release.profile.hideId === hide.id ? placementContext.spare : undefined;
+  const spare = selectedSpare(placementContext,hide.id)?.choice;
   if (fallback) demand(kingdomFallbackPainting(fallback, row) && deps.fence && !input.extraAttemptAuthorizationId
     && !input.guidedFrame && !input.nativeMaskTail && !input.sourceHeadRecovery && !input.journeyHeadRecovery
     && !input.sourceBodyRepair && !input.wholeSourceContext
@@ -435,12 +440,13 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   const original=journeyRecovery?JSON.parse(journeyRecovery.pin.previousJudgeJson):bodyRepair||headRecovery?JSON.parse(row.judgeJson??'{}'):{};
   let guidedHistory: Record<string, unknown>=journeyRecovery?{journeyHeadRecovery:journeyRecovery.marker,...(original.selfRepair?{selfRepair:original.selfRepair}:{}),...(original.guidedFrameRecovery?{guidedFrameRecovery:original.guidedFrameRecovery}:{})}:headRecovery?{sourceHeadRecovery:headRecovery.marker,...(headRecovery.join?{sourceHeadJoin:headRecovery.join}:{}),...(original.selfRepair?{selfRepair:original.selfRepair}:{}),...(original.guidedFrameRecovery?{guidedFrameRecovery:original.guidedFrameRecovery}:{})}:wholeContext?{wholeSourceContext:wholeContext.marker}:bodyBirth?{sourceBodyBirth:bodyBirth}:bodyRepair?{sourceBodyRepair:bodyRepair.marker,...(original.selfRepair?{selfRepair:original.selfRepair}:{}),...(original.guidedFrameRecovery?{guidedFrameRecovery:original.guidedFrameRecovery}:{}),...(original.nativeMaskTail?{nativeMaskTail:original.nativeMaskTail}:{})}:guidedFrame?{guidedFrameRecovery:guidedFrame,selfRepair:JSON.parse(row.judgeJson!).selfRepair,...(nativeMaskTail?{nativeMaskTail}:{})}:{};
   if (fallback) guidedHistory.kingdomFallback = fallback.previousJudgeSha256;
+  if (spare) guidedHistory.spareChoiceSha256 = spare.choiceSha256;
   if (ownerRepair) guidedHistory.ownerOneHideRepair = oneHideDigest(ownerRepair);
   // judgeJson is intentionally kept while PENDING: clearing lastError must not
   // change the prompt/fingerprint when attempt 2/3 resumes after an interruption.
   // v8 corrects its own located defect on the very next attempt. The old paid
   // recipes still add repair instructions only on their final repair pass.
-  const repairChecks = fallback ? undefined : input.repairChecks ?? (isLocalPatchStrictVersion(scene.sceneVersion)
+  const repairChecks = fallback || spare ? undefined : input.repairChecks ?? (isLocalPatchStrictVersion(scene.sceneVersion)
     ? attempt > 1 ? localPatchRepairChecks(row.judgeJson, scene.sceneVersion, { hideId: hide.id }) : undefined
     : input.finalRepair ? localPatchRepairChecks(row.judgeJson) : undefined);
   const base = {
@@ -452,7 +458,16 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   if (row.status === "GENERATED" || row.status === "APPROVED") {
     return { ...base, attempt: row.attempts, state: "already-generated", reason: null };
   }
-  if(!ownerRepair&&attempt===3&&!exhausted&&(await windowStoppedRows(c.db,gameId,[row])).has(row.id))
+  if (spare && !exhausted) {
+    const previous = JSON.parse(row.judgeJson ?? "{}");
+    demand(deps.fence && input.finalRepair && attempt === 3 && spare.second.rowId === row.id
+      && spare.requestKey === [hide.id,hide.pose,"render",attempt].join(":") && spare.second.identitySha256 === sheetSha256
+      && !extra && !ownerRepair && !guidedFrame && !nativeMaskTail && !headRecovery && !journeyRecovery && !bodyRepair && !wholeContext
+      && (row.attempts === 2 && row.status === "FAILED" && spare.second.receiptSha256 === sourcePlacementSha256(row.judgeJson)
+        || row.attempts === 3 && row.status === "PENDING" && previous.spareChoiceSha256 === spare.choiceSha256),
+    "Spare requires the original refusal pair or the exact pending third paint");
+  }
+  if(!spare&&!ownerRepair&&attempt===3&&!exhausted&&(await windowStoppedRows(c.db,gameId,[row])).has(row.id))
     return {...base,state:'gave-up',reason:'repeat-window-stop/v1: two distinct settled judgments locate the same window defect; unchanged third painting is not bought'};
   if (exhausted) {
     return { ...base, attempt: row.attempts, state: "gave-up", reason: row.lastError ?? `gave up after ${row.attempts} attempts` };
@@ -509,7 +524,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   let placementGuide: PlacementGuide | null = null;
   const priorGuide = placementGuideOf(row.judgeJson);
   if ((scene.sceneVersion === 12 || scene.sceneVersion === 13) && !journeyRecovery && !headRecovery && !wholeContext && !bodyRepair && !bodyBirth && !nativeMaskTail && !extra
-    && (attempt <= LOCAL_PATCH_NORMAL_ATTEMPTS || !!guidedFrame || !!fallback)) {
+    && (attempt <= LOCAL_PATCH_NORMAL_ATTEMPTS || !!guidedFrame || !!fallback || !!spare)) {
     const authority = await singleLowReviewAuthorization(c.db, gameId);
     if (authority?.kind === "from-birth") {
       const returned = expectedGuidedLocalPatchReturn(board, hide, scene.sceneVersion, placementContext);
@@ -527,6 +542,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   }
   if (priorGuide?.attempt === attempt) demand(placementGuide, "Persisted placement guide cannot be removed from a started painting");
   if (placementGuide) guidedHistory = { ...guidedHistory, placementGuide };
+  if (spare) demand(placementGuide, "Spare requires a fresh guide bound to the alternate mask");
   const requestKey = `${hide.id}:${hide.pose}:render:${attempt}`;
   const binding = parallel ? { wave: previousPaint?.attempt === attempt && previousPaint.identitySha256 === sheetSha256
     && previousPaint.hideId === hide.id && previousPaint.variantId === row.id && previousPaint.requestKey === requestKey
@@ -580,13 +596,16 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
       ...((binding || ownerRepair || adaptiveRecovery || journeyRecovery || headRecovery || wholeContext || guidedFrame || placementGuide || bodyRepair || bodyBirth) ? { judgeJson: JSON.stringify({ ...JSON.parse(row.judgeJson ?? "{}"), ...guidedHistory, ...(adaptiveRecovery ? { adaptiveRecovery } : {}) }) } : {}),
     } });
     demand(claimed.count === 1, "Painting row changed before its recipe could be pinned");
+    if (enrollment && attempt === 2) await rememberFirstRefusal(tx,gameId,enrollment.release,row,hide);
+    if (enrollment && attempt === 3) demand((await readSpareChoice(tx,gameId,enrollment.release))?.choiceSha256
+      === spare?.choiceSha256, "Placement changed since this slice resolved its boards");
     if (!ownerResume) await recordWindowAttemptSource(tx,gameId,row,attempt);
   });
   const started = { ...base, attempts: attempt };
 
   const identityReferences = parallel?.identityReferences() ?? await prepareLocalPatchIdentityReferences(sheet, scene.sceneVersion);
   // An enrolled world's subject plan for this appearance; absent for every other world.
-  const subjectDirection = nativeDetailSubjectDirection(await subjectDirectionFor(c, gameId, hide.id, scene.sceneVersion, fallback ? null : row.judgeJson,
+  const subjectDirection = nativeDetailSubjectDirection(await subjectDirectionFor(c, gameId, hide.id, scene.sceneVersion, fallback || spare ? null : row.judgeJson,
     { basePolicySha256: paint.renderPolicySha256, attemptNumber: attempt, placement: placementContext }));
   const nativeDetailRepair=!journeyRecovery&&repairChecks?.includes('styleMatch') ? nativeDetailRepairOf(row.judgeJson,hide.id,scene.sceneVersion) : undefined;
   const purchaseBinding = parallel ? {

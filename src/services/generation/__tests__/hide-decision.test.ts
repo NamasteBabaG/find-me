@@ -23,6 +23,7 @@ describe("hide decision receipts", () => {
   it("keeps a re-read, a repaired image and transport failure separate", () => {
     expect(reviewKind({}, false)).toBe("new-paint");
     expect(reviewKind({ propJoinCorrection: {} }, false)).toBe("composite-repair");
+    expect(reviewKind({ recoveryComposition:{}, selfRepair:{decision:{action:"redraw-with-new-placement"}} },false)).toBe("new-paint");
     expect(reviewKind({ boardReview: {} }, false)).toBe("re-review");
     expect(reviewKind({ boardReview: {} }, true)).toBe("technical-fault");
   });

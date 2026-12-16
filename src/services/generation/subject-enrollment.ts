@@ -81,6 +81,11 @@ export const subjectPlanSha256 = (plan: SubjectPlan) => sha(subjectPlanCanonical
 
 /** The subject plan of one v12 hide, by its authored id; null for any other id. */
 export function subjectPlanOfHide(hideId: string, sceneVersion = 12, placement?: TrustedSourcePlacementContext): SubjectPlan | null {
+  if (placement?.spare?.choice?.second.hideId === hideId) {
+    const profile = placement.spare.release.profile;
+    const board = placement.boards.find(item => item.board === profile.boardId)!;
+    return { ...subjectPlanFor(board, hideId), action: profile.replacement.placement.support };
+  }
   if (placement && isKingdomAlternate(placement, hideId)) {
     const board = placement.boards.find(item => item.board === KINGDOM_FALLBACK_PLACEMENT.boardId)!;
     return { ...subjectPlanFor(board, hideId), action: KINGDOM_FALLBACK_PLACEMENT.fallback.placement.support };
