@@ -15,7 +15,7 @@ import type { Currency, Locale } from "@/i18n/config";
 import { boardsFor, isPackageTier, priceFor } from "@/domain/package";
 import { currentPrices } from "@/lib/pricing";
 import { childHasPaidWorld } from "./child-pricing.service";
-import { outstandingCheckout, DraftCheckoutInProgress } from "./draft-checkout-lock";
+import { outstandingCheckout, hasOutstandingCheckout, DraftCheckoutInProgress } from "./draft-checkout-lock";
 import { checkoutCloseReceiptId, closeReceiptState } from "./checkout-close.service";
 import { payPlusDashboardRefundHeld } from "./payment-charge-reconciliation.service";
 import { storedSearchLevel } from "@/domain/search-level";
@@ -61,6 +61,13 @@ type CheckoutClaimInput = {
   resumeOrderId?: string;
 };
 type CheckoutClaimResult = { ok: true; checkoutUrl: string; userId: string } | FlowError;
+
+export const checkoutOpenFailed = () => flowError("CHECKOUT_OPEN_FAILED", "לא הצלחנו לפתוח את התשלום. אפשר לנסות שוב.");
+const checkoutInProgress = () => flowError("CHECKOUT_IN_PROGRESS", "כבר יש תשלום פתוח להזמנה.");
+
+export async function checkoutClaimConflict(c: Container, gameId: string): Promise<FlowError> {
+  return await hasOutstandingCheckout(c.db, gameId).catch(() => false) ? checkoutInProgress() : checkoutOpenFailed();
+}
 
 /** The explicit world handoff also requires its server-owned continuation intent. */
 export function startWorldPurchaseCheckout(c: Container, input: CheckoutClaimInput): Promise<CheckoutClaimResult> {
@@ -167,12 +174,13 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
       return { state: "claimed" as const, order, familyChildId: game.familyChildId };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 });
   } catch (error) {
-    if (error instanceof DraftCheckoutInProgress || error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034", "P1008"].includes(error.code)) return flowError("CHECKOUT_IN_PROGRESS", "התשלום נפתח בלשונית אחרת.");
+    if (error instanceof DraftCheckoutInProgress) return checkoutInProgress();
+    if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034", "P1008"].includes(error.code)) return checkoutClaimConflict(c, input.gameId);
     throw error;
   }
   if (claimed.state === "ready") return { ok: true, checkoutUrl: claimed.order.checkoutUrl!, userId: input.userId };
   if (claimed.state === "resume-lost") return flowError("SEARCH_LEVEL_UNAVAILABLE", "התשלום הקודם נסגר, ומסלול הבלשים כבר לא פתוח בעולם הזה.");
-  if (claimed.state === "busy") return flowError("CHECKOUT_IN_PROGRESS", "התשלום נפתח בלשונית אחרת.");
+  if (claimed.state === "busy") return checkoutClaimConflict(c, input.gameId);
   if (claimed.state === "unsupported") return flowError("SERVICE_UNAVAILABLE", "ספק התשלום עדיין אינו תומך ברכישה בטוחה.");
   if (claimed.state !== "claimed") return flowError("DRAFT_LOCKED", "ההזמנה השתנתה. פתחו שוב את העולם.");
   try {
@@ -191,6 +199,6 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
   } catch {
     // Retain the same order/key after an unknown provider result; a supported
     // adapter retries it after the lease, never purchases a new session.
-    return flowError("CHECKOUT_IN_PROGRESS", "ממתינים לפתיחת התשלום. אפשר לנסות שוב בעוד רגע.");
+    return checkoutOpenFailed();
   }
 }

@@ -14,7 +14,7 @@ const environment: Record<string, string> = {
   QA_AUTO_APPROVE: "false", QA_DELIVER_WITH_PROBLEMS: "false", QA_BOARD_CONDITIONED_WIZARD: "false", LOCAL_PATCH_PLAYER_REVIEW: "off", ADMIN_EMAILS: "",
 };
 const qualificationEnvironment: Record<string, string> = {
-  ...environment, APP_URL: "https://findmeworlds.com", PURCHASING_ENABLED: "testers", PAYMENT_PROVIDER: "payplus",
+  ...environment, APP_URL: "https://findmeworlds.com", PURCHASING_ENABLED: "testers", PAYMENT_PROVIDER: "payplus", PAYMENT_RETURN_CONFIRM: "observe",
   PAYPLUS_ENVIRONMENT: "live", PAYPLUS_VAT: "exempt", ENGINE_RELEASE: "launch-v1", GENERATION_ENABLED: "on",
   GENERATION_PROVIDER: "openai", GENERATION_MODEL: "gpt-image-2", GENERATION_QUALITY: "medium", SEARCH_LEVEL_CHOICE: "on",
   EMAIL_PROVIDER: "resend", LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3",
@@ -260,7 +260,7 @@ describe("named-buyer PayPlus production qualification", () => {
   });
 
   it.each([
-    ["PURCHASING_ENABLED", "on"], ["PAYPLUS_ENVIRONMENT", "sandbox"], ["PAYPLUS_VAT", "included"], ["ENGINE_RELEASE", "off"],
+    ["PURCHASING_ENABLED", "on"], ["PAYMENT_RETURN_CONFIRM", "on"], ["PAYPLUS_ENVIRONMENT", "sandbox"], ["PAYPLUS_VAT", "included"], ["ENGINE_RELEASE", "off"],
     ["LOCAL_PATCH_PAINTER", "by-version"], ["LOCAL_PATCH_PLAYER_REVIEW", "off"], ["KINGDOM_GENERATION_RELEASE", "v6"], ["QA_WIZARD_MOCK", "on"],
     ["GENERATION_DAILY_CENTS", "0"], ["GENERATION_DAILY_CENTS", "6&whoami"], ["APP_URL", "https://qa.findmeworlds.com"],
   ])("refuses %s=%s before staging", (key, value) => {
@@ -360,7 +360,7 @@ describe("public PayPlus production launch", () => {
     expect(result.ok, result.error).toBe(true);
     const deploy = result.calls.find(call => call.command === "vercel")!;
     expect(deploy.args).toContain("--skip-domain");
-    for (const setting of ["PURCHASING_ENABLED=on", "GENERATION_DAILY_CENTS=15000", "LAUNCH_PRICE_UNTIL=" + priceUntil]) {
+    for (const setting of ["PURCHASING_ENABLED=on", "PAYMENT_RETURN_CONFIRM=observe", "GENERATION_DAILY_CENTS=15000", "LAUNCH_PRICE_UNTIL=" + priceUntil]) {
       expect(deploy.args).toContain(setting);
     }
     expect(result.printed).toEqual([expect.objectContaining({ profile, purchasing: "on", launchPriceUntil: priceUntil })]);

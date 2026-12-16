@@ -22,7 +22,7 @@ import { WEBHOOK, audit, type Actor } from "./audit.service";
 import { recordConfirmedOrderRefund, runManualRefund } from "./payment-refund.service";
 import { bindCheckoutFamilyChild, reconcilePaidFamilyChildren, UNVERIFIED_ADOPTION_ACTION } from "./family.service";
 import { childHasPaidWorld } from "./child-pricing.service";
-import { claimChildWorldForCheckout, startOrdinaryCheckout, startWorldPurchaseCheckout } from "./world-purchase-checkout.service";
+import { checkoutClaimConflict, checkoutOpenFailed, claimChildWorldForCheckout, startOrdinaryCheckout, startWorldPurchaseCheckout } from "./world-purchase-checkout.service";
 import { DraftCheckoutInProgress, outstandingCheckoutOrder } from "./draft-checkout-lock";
 import { boardSlugs } from "@/domain/world";
 import { checkoutCloseReceiptId, closeReceiptState } from "./checkout-close.service";
@@ -73,7 +73,7 @@ export async function startCheckout(c: Container, input: { gameId: string; email
   if (!game || !game.childProfile || game.deletedAt || !input.access || !draftBelongsTo(game, input.access.draftToken, input.access.userId)) return flowError("DRAFT_NOT_FOUND", "הטיוטה לא נמצאה.");
   if (game.status === "PHOTO_APPROVED" && game.familyChildId && await c.db.childWorldPurchase.findUnique({ where: { activeGameId: game.id } })) {
     const selected = await selectPackage(c, game.id, "ONE_WORLD");
-    if (!selected.ok) return selected;
+    if (!selected.ok) return selected.code === "CHECKOUT_IN_PROGRESS" ? checkoutClaimConflict(c, game.id) : selected;
     game = await loadDraft(c, input.gameId);
     if (!game?.childProfile) return flowError("DRAFT_NOT_FOUND", "הטיוטה לא נמצאה.");
   } else if (game.status === "PHOTO_APPROVED" && game.packageTier && isPackageTier(game.packageTier) && game.scenes.length === boardsFor(game.packageTier)) {
@@ -82,7 +82,7 @@ export async function startCheckout(c: Container, input: { gameId: string; email
     // (selectPackage re-checks it) instead of answering "finish the previous steps" in a loop
     // (two stuck Detectives drafts, a parent on a Galaxy S26, 2026-12-14).
     const selected = await selectPackage(c, game.id, game.packageTier);
-    if (!selected.ok) return selected;
+    if (!selected.ok) return selected.code === "CHECKOUT_IN_PROGRESS" ? checkoutClaimConflict(c, game.id) : selected;
     game = await loadDraft(c, input.gameId);
     if (!game?.childProfile) return flowError("DRAFT_NOT_FOUND", "הטיוטה לא נמצאה.");
   }
@@ -122,7 +122,8 @@ export async function startCheckout(c: Container, input: { gameId: string; email
   let user;
   try {
     user = await ensureUser(c, input.email);
-  } catch {
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P1008") return checkoutOpenFailed();
     return flowError("INVALID_EMAIL", "כתובת המייל לא נראית תקינה.");
   }
 
@@ -172,7 +173,8 @@ export async function startCheckout(c: Container, input: { gameId: string; email
       await tx.user.update({ where: { id: user.id }, data: { locale } });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 });
   } catch (error) {
-    if (error instanceof DraftCheckoutInProgress || error instanceof Prisma.PrismaClientKnownRequestError && ["P2034", "P1008"].includes(error.code)) return flowError("CHECKOUT_IN_PROGRESS", "צריך לסיים את התשלום הקיים לפני פתיחת עולם נוסף.");
+    if (error instanceof DraftCheckoutInProgress) return flowError("CHECKOUT_IN_PROGRESS", "צריך לסיים את התשלום הקיים לפני פתיחת עולם נוסף.");
+    if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2034", "P1008"].includes(error.code)) return checkoutClaimConflict(c, input.gameId);
     if (error instanceof CheckoutDraftConflict) return flowError("DRAFT_LOCKED", "הטיוטה או התמונה השתנו. פתחו שוב את הטיוטה לפני התשלום.");
     throw error;
   }

@@ -36,6 +36,20 @@ export type CheckoutChargeQuery = Pick<CheckoutRequest, "orderId" | "amountAgoro
 /** A provider lookup can corroborate a signed callback or inform checkout status. */
 export type CheckoutChargeEvidence = "matching-charge" | "unconfirmed" | "review" | "unavailable";
 
+/** Sanitized telemetry for a checkout return. No transaction references or payload values leave the adapter. */
+export type CheckoutReturnObservation = {
+  source: "ipn" | "view";
+  shape: {
+    transactionCount: number | null;
+    relatedTransactionsPresent: boolean;
+    relatedTransactionsCount: number | null;
+    refundRows: number;
+    cancellationRows: number;
+    originalReferencePresent: boolean;
+  } | null;
+  decision: CheckoutChargeEvidence | "reversed-charge";
+};
+
 export interface PaymentWebhookEvent {
   providerEventId: string;
   orderId: string;
@@ -76,6 +90,8 @@ export interface PaymentProvider {
   closeCheckout?(req: CloseCheckoutRequest): Promise<CloseCheckoutResult>;
   /** Optional, read-only lookup for a missing callback. It grants no payment or generation authority. */
   lookupCheckoutCharge?(query: CheckoutChargeQuery): Promise<CheckoutChargeEvidence>;
+  /** At most one read for diagnostics. Its result has no payment authority. */
+  observeCheckoutReturn?(query: CheckoutChargeQuery & { checkoutSessionId?: string }): Promise<CheckoutReturnObservation>;
   /** Positively verifies a provider-side void of the order's full charge. Never sends a refund. */
   confirmCheckoutCancellation?(query: CheckoutChargeQuery): Promise<boolean>;
   /**

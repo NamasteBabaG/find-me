@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/i18n/client";
 import { en } from "@/i18n/dictionaries/en";
+import { he } from "@/i18n/dictionaries/he";
 
 const actions = vi.hoisted(() => ({ checkoutAction: vi.fn() }));
 vi.mock("../../create/actions", () => actions);
@@ -11,6 +12,68 @@ import { CheckoutForm } from "../CheckoutForm";
 
 beforeEach(() => { vi.stubGlobal("React", React); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+
+describe.each([{ locale: "he", dict: he }, { locale: "en", dict: en }] as const)("checkout feedback in $locale", ({ locale, dict }) => {
+  async function submit(code: string, value = "parent@example.invalid", accept = true) {
+    actions.checkoutAction.mockResolvedValue({ ok: false, code });
+    const view = render(<I18nProvider locale={locale} dict={dict}><CheckoutForm defaultEmail="" priceLabel="$10" outcome={null} /></I18nProvider>);
+    const email = view.getByRole("textbox") as HTMLInputElement;
+    const terms = view.getByRole("checkbox") as HTMLInputElement;
+    fireEvent.change(email, { target: { value } });
+    if (accept) fireEvent.click(terms);
+    const button = view.getByRole("button");
+    button.focus();
+    await act(async () => { fireEvent.click(button); });
+    return { view, email, terms, button };
+  }
+
+  it("announces the existing payment as form status and preserves the inputs", async () => {
+    const { view, email, terms, button } = await submit("CHECKOUT_IN_PROGRESS");
+    const status = view.getByRole("status");
+    expect(status.textContent).toMatch(locale === "he"
+      ? /ההזמנה נשמרה.*מסך ההכנה יתעדכן.*אם התשלום כבר בוצע, אין צורך לשלם שוב/
+      : /Your order is saved.*preparation page will update.*If the payment has already been made, there’s no need to pay again/);
+    expect(status.closest(".fm-field")).toBeNull();
+    expect(email.hasAttribute("aria-invalid")).toBe(false);
+    expect(email.getAttribute("aria-describedby")).toBe("email-hint");
+    expect(terms.hasAttribute("aria-invalid")).toBe(false);
+    expect(email.value).toBe("parent@example.invalid");
+    expect(terms.checked).toBe(true);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("offers a retry when checkout could not open, without claiming that an order was saved", async () => {
+    const { view, email, button } = await submit("CHECKOUT_OPEN_FAILED");
+    expect(view.getByRole("alert").textContent).toBe(locale === "he"
+      ? "לא הצלחנו לפתוח את התשלום. אפשר לנסות שוב."
+      : "We couldn’t open the payment page. You can try again.");
+    expect(view.getByRole("status").textContent).toBe("");
+    expect(email.hasAttribute("aria-invalid")).toBe(false);
+    expect(button).toHaveProperty("disabled", false);
+  });
+
+  it.each(["TOO_MANY_REQUESTS", "SERVICE_UNAVAILABLE", "PURCHASING_CLOSED"] as const)("keeps %s at form level", async code => {
+    const { view, email } = await submit(code);
+    const alert = view.getByRole("alert");
+    expect(alert.textContent).toBe(dict.errors[code]);
+    expect(alert.closest(".fm-field")).toBeNull();
+    expect(email.hasAttribute("aria-invalid")).toBe(false);
+  });
+
+  it.each(["INVALID_EMAIL", "TERMS_REQUIRED"] as const)("focuses and describes the field for %s until it changes", async code => {
+    const invalidEmail = code === "INVALID_EMAIL";
+    const { view, email, terms } = await submit(code, invalidEmail ? "invalid" : undefined, invalidEmail);
+    const [invalid, valid] = invalidEmail ? [email, terms] : [terms, email];
+    const alert = view.getByRole("alert");
+    expect(invalid.getAttribute("aria-invalid")).toBe("true");
+    expect(invalid.getAttribute("aria-describedby")?.split(" ")).toContain(alert.id);
+    expect(valid.hasAttribute("aria-invalid")).toBe(false);
+    expect(document.activeElement).toBe(invalid);
+    if (invalidEmail) fireEvent.change(email, { target: { value: "fixed@example.invalid" } });
+    else fireEvent.click(terms);
+    expect(invalid.hasAttribute("aria-invalid")).toBe(false);
+  });
+});
 
 /**
  * React resets an uncontrolled form once its action returns. The checkout used to answer a missing tick by also
@@ -46,7 +109,9 @@ describe("checkout form keeps what the parent typed", () => {
     const view = render(<I18nProvider locale="en" dict={en}><CheckoutForm defaultEmail="" priceLabel="$10" outcome={null} draftGameId="game_synthetic" /></I18nProvider>);
     fireEvent.change(view.getByLabelText(en.create.checkout.emailLabel), { target: { value: "parent@gmail.comb" } });
     await act(async () => { fireEvent.submit(view.container.querySelector("form")!); });
-    await waitFor(() => expect(view.container.querySelector("#email-error")?.textContent).toContain("parent@gmail.com"));
+    await waitFor(() => expect(view.container.querySelector("#email-typo")?.textContent).toContain("parent@gmail.com"));
+    expect(view.getByRole("textbox").hasAttribute("aria-invalid")).toBe(false);
+    expect(view.getByRole("textbox").getAttribute("aria-describedby")).toBe("email-hint email-typo");
     fireEvent.click(view.getByRole("button", { name: "Use parent@gmail.com" }));
     expect((view.getByLabelText(en.create.checkout.emailLabel) as HTMLInputElement).value).toBe("parent@gmail.com");
     expect(view.queryByRole("button", { name: "Use parent@gmail.com" })).toBeNull();

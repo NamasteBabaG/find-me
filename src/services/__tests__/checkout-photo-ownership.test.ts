@@ -1,7 +1,7 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyTestSchema } from "../../lib/test-schema";
@@ -175,10 +175,23 @@ describe("checkout adopts only its proven draft's private child photo", () => {
     expect((await handlePaymentWebhook(f.c, body, { "x-mock-signature": f.payment.sign(body) })).status).toBe(200);
     expect((await db.game.findUniqueOrThrow({ where: { id: f.game.id } })).status).toBe("PAID");
   });
+  it.each(["checkout preparation", "order insert", "restored package"])("reports a retryable opening failure on P1008 before the %s completes", async stage => {
+    const f = await fixture();
+    if (stage === "restored package") await db.game.update({ where: { id: f.game.id }, data: { status: "PHOTO_APPROVED" } });
+    const timeout = new Prisma.PrismaClientKnownRequestError("synthetic checkout timeout", { code: "P1008", clientVersion: "synthetic" });
+    const timedOut = stage === "order insert" ? db.$extends({ query: { order: { create: async () => { throw timeout; } } } }) as unknown as PrismaClient : db;
+    const transaction = stage !== "order insert" ? vi.spyOn(db, "$transaction").mockRejectedValueOnce(timeout) : undefined;
+    try {
+      expect(await startCheckout({ ...f.c, db: timedOut }, f.input)).toMatchObject({ ok: false, code: "CHECKOUT_OPEN_FAILED" });
+      expect(await db.order.count({ where: { gameId: f.game.id } })).toBe(0);
+      expect(f.pay).not.toHaveBeenCalled();
+    } finally { transaction?.mockRestore(); }
+  });
+
   it("a first-purchase lost provider acknowledgement never opens another order or unlocks photo edits", async () => {
     const f = await fixture(), create = MockPaymentProvider.prototype.createCheckout.bind(f.payment);
     f.pay.mockImplementationOnce(async request => { await create(request); throw Error("accepted response lost"); });
-    expect(await startCheckout(f.c, f.input)).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });
+    expect(await startCheckout(f.c, f.input)).toMatchObject({ ok: false, code: "CHECKOUT_OPEN_FAILED" });
     const order = await db.order.findFirstOrThrow({ where: { gameId: f.game.id } });
     expect(await attachPhoto(f.c, f.game.id, { buffer: photo, mimeType: "image/png", crop: null })).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });
     expect(await startCheckout(f.c, f.input)).toMatchObject({ ok: false, code: "CHECKOUT_IN_PROGRESS" });

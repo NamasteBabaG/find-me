@@ -23,6 +23,33 @@ lost answer never sends a second refund.
 Base URLs: sandbox `https://restapidev.payplus.co.il/api/v1.0/`, live `https://restapi.payplus.co.il/api/v1.0/`.
 Authentication: the `api-key` and `secret-key` headers on every call.
 
+## FM-17a: checkout return observations
+
+The preparation screen reads game status while the signed callback settles payment. The PayPlus release profiles
+set `PAYMENT_RETURN_CONFIRM=observe`. The default and any unrecognized value select `off`.
+In `observe`, after answering the authenticated return check, the server can make one read for a recent checkout:
+`PaymentPages/ipn` with the saved page reference and related transactions requested, or `Transactions/View` with
+the order reference when the callback has already replaced the page reference. The screen requests this once per
+visit. Each server instance also limits reads to one per order over 30 minutes without writing to the database.
+The read has a four-second timeout and no retry or fallback. The `[payment:return-observe]` log contains the order
+and game IDs, endpoint, counts and presence flags, and a simulated decision. Payment, refunds, holds, alerts
+and generation use the existing paths. Diagnostic results and failures have no effect on the screen or the callback.
+
+## FM-17b: evidence needed before settlement changes
+
+The parked branch is `148b043e`. Mocks cover a matching charge, a refund and a cancellation. The live terminal's
+IPN and View shapes and reversal coverage still need evidence. Use separate recent test orders for a single charge,
+a refund and a cancellation, and capture the first preparation-page observation after each action is visible in the
+terminal. Check whether related rows are present and whether they expose the original charge reference.
+The independent review left six P1 findings open:
+
+1. Callback-session corroboration and stuck-order View checks discard reversal evidence. Signed Cancel and Void callback shapes are unverified.
+2. A hold created after the worker's first check can still let it claim work and start painting.
+3. Order-level alert deduplication can suppress a later hold. A failure after recording a hold but before sending its alert leaves no durable notification to retry.
+4. Releasing a hold does not replay a signed charge acknowledged while held. The order can stay pending without another PayPlus delivery.
+5. A refund event saved by the base release can be deduplicated before a hold is created. A replay needs to distinguish legacy evidence from a hold an operator already cleared.
+6. An explicit empty related list may omit a real refund. Validate coverage on the terminal and define how settlement handles missing reversal evidence.
+
 ## Money rules that follow from the docs
 
 - **No idempotency key.** Neither `generateLink` nor `RefundByTransactionUID` takes one.

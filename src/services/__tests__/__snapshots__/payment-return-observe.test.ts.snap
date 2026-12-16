@@ -1,0 +1,236 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`database parity with 0fdaafb2 > 'charge-only' 1`] = `
+{
+  "amountAgorot": 3990,
+  "auditActions": [
+    "status:CHECKOUT_PENDING->PAID",
+    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
+  ],
+  "currency": "ILS",
+  "eventKinds": [
+    "PAID",
+  ],
+  "game": "PAID",
+  "gamePaid": true,
+  "jobCount": 0,
+  "order": "PAID",
+  "paid": true,
+  "providerReference": "game-transaction",
+  "queued": true,
+  "refunded": false,
+}
+`;
+
+exports[`database parity with 0fdaafb2 > 'generation-ceiling-refund' 1`] = `
+{
+  "amountAgorot": 3990,
+  "auditActions": [
+    "local-patch:ceiling-notice: sent",
+    "local-patch:ceiling-refund: confirmed",
+    "status:AVATAR_GENERATING->GENERATION_FAILED",
+    "status:CHECKOUT_PENDING->PAID",
+    "status:GENERATION_FAILED->REFUNDED",
+    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
+    "status:PAID->AVATAR_GENERATING",
+  ],
+  "currency": "ILS",
+  "eventKinds": [
+    "PAID",
+  ],
+  "game": "REFUNDED",
+  "gamePaid": true,
+  "jobCount": 0,
+  "order": "REFUNDED",
+  "paid": true,
+  "providerReference": "game-transaction",
+  "queued": false,
+  "refunded": true,
+}
+`;
+
+exports[`database parity with 0fdaafb2 > 'manual-refund' 1`] = `
+{
+  "amountAgorot": 3990,
+  "auditActions": [
+    "payment:manual-refund: confirmed",
+    "status:CHECKOUT_PENDING->PAID",
+    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
+    "status:PAID->REFUNDED",
+  ],
+  "currency": "ILS",
+  "eventKinds": [
+    "PAID",
+  ],
+  "game": "REFUNDED",
+  "gamePaid": true,
+  "jobCount": 0,
+  "order": "REFUNDED",
+  "paid": true,
+  "providerReference": "game-transaction",
+  "queued": false,
+  "refunded": true,
+}
+`;
+
+exports[`database parity with 0fdaafb2 > 'manual-refused' 1`] = `
+{
+  "amountAgorot": 3990,
+  "auditActions": [
+    "payment:manual-refund: refused",
+    "status:CHECKOUT_PENDING->PAID",
+    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
+  ],
+  "currency": "ILS",
+  "eventKinds": [
+    "PAID",
+  ],
+  "game": "PAID",
+  "gamePaid": true,
+  "jobCount": 0,
+  "order": "PAID",
+  "paid": true,
+  "providerReference": "game-transaction",
+  "queued": true,
+  "refunded": false,
+}
+`;
+
+exports[`database parity with 0fdaafb2 > 'manual-unknown' 1`] = `
+{
+  "amountAgorot": 3990,
+  "auditActions": [
+    "payment:manual-refund: sending",
+    "status:CHECKOUT_PENDING->PAID",
+    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
+  ],
+  "currency": "ILS",
+  "eventKinds": [
+    "PAID",
+  ],
+  "game": "PAID",
+  "gamePaid": true,
+  "jobCount": 0,
+  "order": "PAID",
+  "paid": true,
+  "providerReference": "game-transaction",
+  "queued": true,
+  "refunded": false,
+}
+`;
+
+exports[`database parity with 0fdaafb2 > 'matching-refund-callback' 1`] = `
+{
+  "amountAgorot": 3990,
+  "auditActions": [
+    "status:CHECKOUT_PENDING->PAID",
+    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
+    "status:PAID->REFUNDED",
+  ],
+  "currency": "ILS",
+  "eventKinds": [
+    "PAID",
+    "REFUNDED",
+  ],
+  "game": "REFUNDED",
+  "gamePaid": true,
+  "jobCount": 0,
+  "order": "REFUNDED",
+  "paid": true,
+  "providerReference": "game-transaction",
+  "queued": false,
+  "refunded": true,
+}
+`;
+
+exports[`database parity with 0fdaafb2 > 'partial-refund-callback' 1`] = `
+{
+  "amountAgorot": 3990,
+  "auditActions": [
+    "payment:partial-refund",
+    "status:CHECKOUT_PENDING->PAID",
+    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
+  ],
+  "currency": "ILS",
+  "eventKinds": [
+    "PAID",
+    "REFUNDED",
+  ],
+  "game": "PAID",
+  "gamePaid": true,
+  "jobCount": 0,
+  "order": "PAID",
+  "paid": true,
+  "providerReference": "game-transaction",
+  "queued": true,
+  "refunded": false,
+}
+`;
+
+exports[`database parity with 0fdaafb2 > 'record-dashboard-void' 1`] = `
+{
+  "amountAgorot": 3990,
+  "auditActions": [
+    "checkout:close: payplus_dashboard_refund_hold",
+    "payment:dashboard-refund-recorded",
+    "status:CHECKOUT_PENDING->REFUNDED",
+    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
+  ],
+  "currency": "ILS",
+  "eventKinds": [],
+  "game": "REFUNDED",
+  "gamePaid": false,
+  "jobCount": 0,
+  "order": "REFUNDED",
+  "paid": true,
+  "providerReference": "game-page",
+  "queued": false,
+  "refunded": true,
+}
+`;
+
+exports[`database parity with 0fdaafb2 > 'refund-callback-without-order' 1`] = `
+{
+  "amountAgorot": 3990,
+  "auditActions": [
+    "status:CHECKOUT_PENDING->PAID",
+    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
+  ],
+  "currency": "ILS",
+  "eventKinds": [
+    "PAID",
+  ],
+  "game": "PAID",
+  "gamePaid": true,
+  "jobCount": 0,
+  "order": "PAID",
+  "paid": true,
+  "providerReference": "game-transaction",
+  "queued": true,
+  "refunded": false,
+}
+`;
+
+exports[`database parity with 0fdaafb2 > 'standalone-refund-callback' 1`] = `
+{
+  "amountAgorot": 3990,
+  "auditActions": [
+    "payment:other-sale-refund",
+    "status:CHECKOUT_PENDING->PAID",
+    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
+  ],
+  "currency": "ILS",
+  "eventKinds": [
+    "PAID",
+    "REFUNDED",
+  ],
+  "game": "PAID",
+  "gamePaid": true,
+  "jobCount": 0,
+  "order": "PAID",
+  "paid": true,
+  "providerReference": "game-transaction",
+  "queued": true,
+  "refunded": false,
+}
+`;

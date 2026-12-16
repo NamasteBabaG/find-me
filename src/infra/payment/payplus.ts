@@ -1,13 +1,12 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { paymentReturnUrl } from "@/lib/payment-return-url";
-import type { CheckoutChargeEvidence, CheckoutChargeQuery, CheckoutRequest, CheckoutSession, PaymentProvider, PaymentWebhookEvent, WebhookParseResult } from "./types";
+import type { CheckoutChargeEvidence, CheckoutChargeQuery, CheckoutRequest, CheckoutReturnObservation, CheckoutSession, PaymentProvider, PaymentWebhookEvent, WebhookParseResult } from "./types";
 
 /**
  * PayPlus adapter (Guy, 2026-11-30: PayPlus as the gateway; the acquirer is a setting of the terminal, not of this
  * code). Built from PayPlus's documentation
  * (docs.payplus.co.il, read 2026-11-30) and its official WooCommerce plugin where the docs are silent; sources and open
- * questions in docs/PAYPLUS_ADAPTER.md. All PayPlus-specific parsing stays here; the rest of the system only ever sees
- * PaymentWebhookEvent.
+ * questions in docs/PAYPLUS_ADAPTER.md. PayPlus-specific parsing stays here, and the service receives normalized evidence.
  *
  * Contract facts this adapter is built on:
  * - JSON POSTs to https://restapi.payplus.co.il/api/v1.0/ (live) or https://restapidev.payplus.co.il/api/v1.0/
@@ -76,6 +75,74 @@ const sameSecret = (expected: string, received: string) => {
 };
 const record = (value: unknown) => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 
+type ObservedCheckout = CheckoutChargeQuery & { checkoutSessionId?: string };
+const textField = (value: unknown) => typeof value === "string" ? value.trim() : "";
+function isCharge(row: Record<string, unknown>): boolean {
+  const types = [row.type, row.transaction_type].filter(type => type != null);
+  return types.length > 0 && types.every(type => textField(type).toLowerCase() === "charge");
+}
+
+function reversalKind(row: Record<string, unknown>): "refund" | "cancel" | null {
+  if (row.transaction_is_cancelled === true) return "cancel";
+  if (row.status_code !== APPROVED) return null;
+  const types = [row.type, row.transaction_type].map(type => textField(type).toLowerCase());
+  if (types.includes("refund")) return "refund";
+  return types.some(type => ["cancel", "cancellation", "void"].includes(type)) ? "cancel" : null;
+}
+
+function chargeDecision(charge: Record<string, unknown>, query: ObservedCheckout): CheckoutChargeEvidence {
+  if (!isCharge(charge) || !textField(charge.transaction_uid) || charge.more_info !== query.orderId
+    || toMinor(charge.amount) !== query.amountAgorot || (charge.currency ?? charge.currency_code) !== query.currency
+    || (charge.currency_code != null && charge.currency_code !== query.currency)
+    || (query.checkoutSessionId && charge.payment_request_uid != null && charge.payment_request_uid !== query.checkoutSessionId)
+    || (query.checkoutSessionId ? charge.transaction_is_cancelled != null && charge.transaction_is_cancelled !== false
+      : charge.transaction_is_cancelled !== false)) return "review";
+  if (charge.status_code !== APPROVED) return typeof charge.status_code === "string" && /^\d{3}$/.test(charge.status_code) ? "unconfirmed" : "review";
+  return charge.status == null || charge.status === "approved" ? "matching-charge" : "review";
+}
+
+function repeatsCharge(row: Record<string, unknown>, charge: Record<string, unknown>, query: ObservedCheckout): boolean {
+  return isCharge(row) && textField(row.transaction_uid) === textField(charge.transaction_uid)
+    && row.status_code === APPROVED && (row.status == null || row.status === "approved")
+    && (row.amount == null || toMinor(row.amount) === query.amountAgorot)
+    && (row.currency == null || row.currency === query.currency) && (row.currency_code == null || row.currency_code === query.currency)
+    && (row.more_info == null || row.more_info === query.orderId)
+    && (row.payment_request_uid == null || row.payment_request_uid === query.checkoutSessionId)
+    && (row.transaction_is_cancelled == null || row.transaction_is_cancelled === false);
+}
+
+/** Interpret a simulated decision and retain only counts and booleans, even for an unexpected response. */
+function describeReturn(answer: Answer, query: ObservedCheckout, source: CheckoutReturnObservation["source"], available: boolean): CheckoutReturnObservation {
+  const data = answer.data;
+  const ipnCharge = source === "ipn" ? record(data) : null;
+  const primaryRows = ipnCharge ? [ipnCharge]
+    : Array.isArray(data) ? data.map(row => source === "ipn" ? record(row) : record(record(row)?.transaction)) : null;
+  const rows = (primaryRows ?? []).filter(row => row !== null);
+  const relatedLists = rows.filter(row => Object.hasOwn(row, "related_transactions")).map(row => row.related_transactions);
+  const related = relatedLists.length > 0 && relatedLists.every(Array.isArray) ? relatedLists.flat().map(record) : null;
+  const allRows = [...rows, ...(related ?? [])].filter(row => row !== null);
+  const reversals = allRows.map(reversalKind);
+  const shape = {
+    transactionCount: primaryRows?.length ?? (data == null ? 0 : null),
+    relatedTransactionsPresent: relatedLists.length > 0,
+    relatedTransactionsCount: related?.length ?? null,
+    refundRows: reversals.filter(kind => kind === "refund").length,
+    cancellationRows: reversals.filter(kind => kind === "cancel").length,
+    originalReferencePresent: allRows.some(row => !!textField(row.original_transaction_uid)),
+  };
+  const charge = rows[0];
+  let decision: CheckoutReturnObservation["decision"] = "review";
+  if (!available || (source === "view" && !Array.isArray(data))) decision = "unavailable";
+  else if (shape.refundRows || shape.cancellationRows) decision = "reversed-charge";
+  else if (shape.transactionCount === 0) decision = "unconfirmed";
+  else if (shape.transactionCount === 1 && charge && (source === "view" || ipnCharge)) {
+    decision = chargeDecision(charge, query);
+    if (decision === "matching-charge" && source === "ipn"
+      && !related?.every(row => row && repeatsCharge(row, charge, query))) decision = "review";
+  }
+  return { source, shape, decision };
+}
+
 export class PayPlusProvider implements PaymentProvider {
   readonly id = "payplus" as const;
   /** Hosted page only: a page is payable only through the link the order stored (see the contract facts above). */
@@ -97,12 +164,13 @@ export class PayPlusProvider implements PaymentProvider {
   }
 
   /** POST one documented endpoint. A transport failure, timeout or non-JSON body is an unknown outcome. */
-  private async post(endpoint: "PaymentPages/generateLink" | "Transactions/RefundByTransactionUID" | "Transactions/View", body: Record<string, unknown>): Promise<{ http: number; answer: Answer }> {
+  private async post(endpoint: "PaymentPages/generateLink" | "Transactions/RefundByTransactionUID" | "Transactions/View" | "PaymentPages/ipn",
+    body: Record<string, unknown>, timeoutMs = this.timeoutMs): Promise<{ http: number; answer: Answer }> {
     let response: Response;
     try {
       response = await this.fetcher(`${this.base}/${endpoint}`, { method: "POST",
         headers: { "content-type": "application/json", accept: "application/json", "api-key": this.options.apiKey, "secret-key": this.options.secretKey },
-        body: JSON.stringify(body), redirect: "error", cache: "no-store", signal: AbortSignal.timeout(this.timeoutMs) });
+        body: JSON.stringify(body), redirect: "error", cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
     } catch (error) {
       throw new PayPlusUnknownOutcome(endpoint, error instanceof Error && error.name === "TimeoutError" ? "timeout" : "transport");
     }
@@ -206,6 +274,20 @@ export class PayPlusProvider implements PaymentProvider {
 
   async lookupCheckoutCharge(query: CheckoutChargeQuery): Promise<CheckoutChargeEvidence> {
     return (await this.viewOrderCharge(query)).evidence;
+  }
+
+  async observeCheckoutReturn(query: ObservedCheckout): Promise<CheckoutReturnObservation> {
+    const source = query.checkoutSessionId ? "ipn" : "view";
+    const timeoutMs = Math.min(this.timeoutMs, 4_000);
+    try {
+      const { http, answer } = query.checkoutSessionId
+        ? await this.post("PaymentPages/ipn", { payment_request_uid: query.checkoutSessionId, related_transaction: true }, timeoutMs)
+        : await this.post("Transactions/View", { more_info: query.orderId }, timeoutMs);
+      return describeReturn(answer, query, source, http >= 200 && http < 300 && answer.results?.status === "success" && answer.results.code === 0);
+    } catch (error) {
+      if (error instanceof PayPlusUnknownOutcome) return { source, shape: null, decision: "unavailable" };
+      throw error;
+    }
   }
 
   async confirmCheckoutCancellation(query: CheckoutChargeQuery): Promise<boolean> {

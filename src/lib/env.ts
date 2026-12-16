@@ -28,6 +28,8 @@ const EnvSchema = z.object({
   SESSION_SECRET: z.string().min(16).prefault(DEV_SESSION_SECRET),
 
   PAYMENT_PROVIDER: z.enum(["mock", "payplus"]).prefault("mock"),
+  /** PayPlus return diagnostics. Unknown values disable the lookup. */
+  PAYMENT_RETURN_CONFIRM: z.enum(["off", "observe"]).catch("off"),
   /** Production creation and checkout stay closed until explicitly launched. QA/dev retain their existing flow.
    * "testers": production is open only to PURCHASE_TESTER_EMAILS (signed in, and as the checkout email): the first
    * real-card charges and refunds before launch. */

@@ -24,6 +24,7 @@ export type FlowErrorCode =
   | "EMAIL_TYPO"
   | "SCENES_INCOMPLETE"
   | "CHECKOUT_IN_PROGRESS"
+  | "CHECKOUT_OPEN_FAILED"
   | "TOO_LARGE"
   | "BAD_TYPE"
   | "TOO_SMALL"

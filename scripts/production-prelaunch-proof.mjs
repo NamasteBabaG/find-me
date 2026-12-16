@@ -19,7 +19,7 @@ export const PAYPLUS_PUBLIC_VERSION = "findme-production-payplus-public/v1";
 export const QUALIFICATION_ORIGIN = "https://findmeworlds.com";
 export const QUALIFICATION_ENVIRONMENT = Object.freeze({
   APP_ENV: "production", APP_URL: QUALIFICATION_ORIGIN, PURCHASING_ENABLED: "testers",
-  PAYMENT_PROVIDER: "payplus", PAYPLUS_ENVIRONMENT: "live", PAYPLUS_VAT: "exempt",
+  PAYMENT_PROVIDER: "payplus", PAYMENT_RETURN_CONFIRM: "observe", PAYPLUS_ENVIRONMENT: "live", PAYPLUS_VAT: "exempt",
   ENGINE_RELEASE: "launch-v1", GENERATION_ENABLED: "on", GENERATION_PROVIDER: "openai",
   GENERATION_MODEL: "gpt-image-2", GENERATION_QUALITY: "medium", SEARCH_LEVEL_CHOICE: "on",
   LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3",

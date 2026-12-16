@@ -460,7 +460,7 @@ export const en = {
       rejected: "The webhook was rejected: {body}",
     },
     creating: {
-      title: "Preparing {name}'s adventure",
+      title: "We’re starting to make {name}’s world",
       timeTitle: "Ready in one to two hours",
       lead: "You can close this page. We'll email you when it's ready.",
       // Pilot QA (2026-11-23): where nothing advances a world but this page, the page says so.
@@ -497,19 +497,11 @@ export const en = {
       resendSimulated: "On this environment email is only logged, not delivered.",
       resendWait: "You can request another email in a minute.",
       resendError: "The email was not sent on this attempt. Your game is available here; you can try sending again.",
-      // payment-return/v1 (Guy, 2026-12-08): the first seconds back from the payment page are a welcome, not a worry.
-      confirmingPayment: "Confirming your payment…",
-      confirmingPaymentLead: "Welcome back. We’re waiting for confirmation from the payment processor. Once it arrives, we’ll start making {name}’s world.",
-      paymentChargeSeen: "The payment processor found your charge. We’re waiting for the site to register it. There’s no need to pay again.",
-      waitingPayment: "Still waiting for payment confirmation…",
-      waitingPaymentLead: "The payment is being checked with the card processor. Keep this page open; it updates by itself.",
       confirmingArt: "A small drawing of a world being sketched, with a pair of eyes peeking out from behind a tree",
       paymentFailed: "The payment didn't go through.",
       backToCheckout: "Back to payment",
-      // payment-stuck/v1 (Keren, 2026-12-08): shown once the payment has been unconfirmed for 15 minutes.
-      paymentCheck: "If you've already paid, there's no need to pay again. We're checking the payment with the card processor, which can take a little while.",
-      paymentCheckAsk: "Questions?",
-      paymentCheckWrite: "Write to us.",
+      paymentCheck: "If the payment has already been made, there’s no need to pay again. This page will update when your payment is confirmed.",
+      paymentCheckWrite: "Get help with this order",
       failed: "Creation failed. Open the game in your family area to check its status. You don't need a new order.",
       adminLink: "Open in admin",
       qa: "The team is reviewing the game.",
@@ -883,7 +875,8 @@ export const en = {
     },
   },
   errors: {
-    CHECKOUT_IN_PROGRESS: "An earlier payment is still open. Finish it or close it before starting another payment.",
+    CHECKOUT_IN_PROGRESS: "Your order is saved. The preparation page will update when your payment is confirmed. If the payment has already been made, there’s no need to pay again.",
+    CHECKOUT_OPEN_FAILED: "We couldn’t open the payment page. You can try again.",
     DRAFT_LOCKED: "These game details cannot be edited at this stage. Return to the family area to check its status.",
     DRAFT_NOT_FOUND: "We couldn’t find this game. If you have already paid, check your family area before creating a new game.",
     NAME_TOO_SHORT: "Please enter at least two letters.",

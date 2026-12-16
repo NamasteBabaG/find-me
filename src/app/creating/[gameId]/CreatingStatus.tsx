@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PaymentWaitArt } from "./PaymentWaitArt";
 import Link from "next/link";
 import { LinkButton } from "@/ui/Button";
 import { Notice } from "@/ui/primitives";
 import { useI18n } from "@/i18n/client";
 import { CREATION_MILESTONES, type CreationMilestone, type CreationState, type MilestoneState } from "@/domain/creation-progress";
+import { isAfterPayment, isGameStatus } from "@/domain/order-state";
 import { startSerialPoll } from "@/lib/serial-poll";
 import { Icon } from "@/ui/Icon";
 
@@ -49,8 +50,6 @@ interface Status {
 const QUIET_FAILURES = 3;
 /** After this the wait screen offers help with the existing checkout. */
 const CONFIRMING_MS = 45_000;
-/** The server bounds its own provider reads per order; the page stops asking after as many. */
-const RETURN_CHECKS = 12;
 
 /**
  * The wait, as a small game of its own.
@@ -75,23 +74,19 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
   const [signedOut, setSignedOut] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [resend, setResend] = useState<"idle" | "busy" | "sent" | "simulated" | "wait" | "error">("idle");
-  /** payment-return/v1: the first seconds back from the payment page read as a welcome, not as a delay. */
   const [slowPayment, setSlowPayment] = useState(false);
-  const [chargeSeen, setChargeSeen] = useState(false);
+  const observationRequestedFor = useRef<string | null>(null);
   const pendingPayment = s?.status === "CHECKOUT_PENDING";
   useEffect(() => {
     if (!pendingPayment) return;
+    setSlowPayment(false);
     const timer = setTimeout(() => setSlowPayment(true), CONFIRMING_MS);
     return () => clearTimeout(timer);
-  }, [pendingPayment]);
+  }, [gameId, pendingPayment]);
 
   useEffect(() => {
     let alive = true;
     let working = false;
-    // A confirmed provider lookup updates the wait screen. Order status comes from the signed callback.
-    let checking = false, checks = 0, chargeFound = false;
-    let readNow = () => {};
-    setChargeSeen(false);
     const polling = startSerialPoll({
       poll: async (signal) => {
         const res = await fetch(`/api/games/${gameId}/status`, { cache: "no-store", signal });
@@ -123,27 +118,16 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
             .catch(() => { /* The next status read is the source of truth. */ })
             .finally(() => { working = false; });
         }
-        if (status.status === "CHECKOUT_PENDING" && !checking && !chargeFound && checks < RETURN_CHECKS) {
-          checking = true;
-          checks += 1;
-          void fetch(`/api/games/${gameId}/payment-check`, { method: "POST", cache: "no-store" })
-            .then(async (res) => (res.ok ? ((await res.json()) as { result?: string }).result : undefined))
-            .then((result) => {
-              if (!alive) return;
-              if (result === "charge-seen") {
-                chargeFound = true;
-                setChargeSeen(true);
-              }
-              if (result === "paid") readNow();
-            })
-            .catch(() => { /* The status read stays the source of truth. */ })
-            .finally(() => { checking = false; });
+        if (observationRequestedFor.current !== gameId && (status.status === "CHECKOUT_PENDING"
+          || (isGameStatus(status.status) && isAfterPayment(status.status)))) {
+          observationRequestedFor.current = gameId;
+          void fetch(`/api/games/${gameId}/payment-check`, { method: "POST", cache: "no-store", keepalive: true })
+            .catch(() => { /* Status and help never depend on this diagnostic. */ });
         }
         return !status.done && !status.failed;
       },
       onError: () => { if (alive) setFailures((n) => n + 1); },
     });
-    readNow = () => void polling.refresh();
     // A phone that went to sleep, a tab that was switched away from: the moment
     // it is looked at again the page catches up instead of waiting out the interval.
     const onVisible = () => {
@@ -166,11 +150,27 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
   ) : offline ? (
     <Notice kind="warn">
       {tf(cr.reconnecting, { time: updatedAt ? updatedAt.toLocaleTimeString(locale === "he" ? "he-IL" : "en-GB", { hour: "2-digit", minute: "2-digit" }) : "—" })}{" "}
-      <Link href="/library">{cr.backToLibrary}</Link>
+      <LinkButton href="/library" variant="ghost" size="sm">{cr.backToLibrary}</LinkButton>
     </Notice>
   ) : null;
 
-  if (!s) return <div className="fm-stack fm-stack--3"><h1 className="create__title">{tf(cr.title, { name: childName })}</h1>{offline ? reconnecting : <div className="fm-skeleton" style={{ height: "var(--space-16)" }} aria-busy />}</div>;
+  const showPaymentHelp = pendingPayment && (slowPayment || s?.paymentCheck);
+  const paymentHelp = (
+    <div key="payment-help" role="status" className={showPaymentHelp ? "fm-notice fm-notice--info" : "visually-hidden"}>
+      {showPaymentHelp ? <>
+        {cr.paymentCheck}{" "}
+        <LinkButton href={`/support?order=${encodeURIComponent(gameId)}`} variant="ghost" size="sm">{cr.paymentCheckWrite}</LinkButton>
+      </> : null}
+    </div>
+  );
+
+  if (!s) return (
+    <div className="fm-stack fm-stack--3">
+      <h1 className="create__title">{tf(cr.title, { name: childName })}</h1>
+      {offline ? reconnecting : <div className="fm-skeleton" style={{ height: "var(--space-16)" }} aria-busy />}
+      {paymentHelp}
+    </div>
+  );
 
   const labels: Record<CreationMilestone, string> = {
     photo: cr.milestones.photo,
@@ -187,7 +187,7 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
     <ol className="cp__steps">
       <li className={`cp__step cp__step--${payment}`} aria-current={payment === "active" ? "step" : undefined}>
         <span className="cp__dot" aria-hidden>{payment === "done" ? <Icon name="check" strokeWidth={3} /> : <span className="fm-spinner" />}</span>
-        <span className="cp__label">{payment === "done" ? cr.paymentStepDone : cr.paymentStep}</span>
+        <span className="cp__label" aria-live="polite">{payment === "done" ? cr.paymentStepDone : cr.paymentStep}</span>
       </li>
       {CREATION_MILESTONES.map((m, i) => {
         // Before payment no creation step has begun, whatever the server derived.
@@ -207,33 +207,10 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
     </ol>
   );
 
-  if (s.status === "CHECKOUT_PENDING") {
-    return (
-      <div className="fm-stack fm-stack--3 cp">
-        <div className="create__head">
-          <h1 className="create__title">{tf(cr.title, { name: childName })}</h1>
-          <p className="fm-lead">{slowPayment ? cr.waitingPaymentLead : tf(cr.confirmingPaymentLead, { name: childName })}</p>
-        </div>
-        {reconnecting}
-        <section className="fm-card cp__card pw" aria-live="polite">
-          <div className="pw__stage"><PaymentWaitArt label={cr.confirmingArt} /></div>
-          <h2 className="cp__title">{slowPayment ? cr.waitingPayment : cr.confirmingPayment}</h2>
-          <span className="pw__dots" aria-hidden><span /><span /><span /></span>
-        </section>
-        {steps("active")}
-        {chargeSeen || slowPayment || s.paymentCheck ? (
-          <Notice kind="info">
-            {chargeSeen ? cr.paymentChargeSeen : cr.paymentCheck} {cr.paymentCheckAsk} <Link href={`/support?order=${encodeURIComponent(gameId)}`}>{cr.paymentCheckWrite}</Link>
-          </Notice>
-        ) : null}
-      </div>
-    );
-  }
-
   if (s.status === "PACKAGE_SELECTED" || s.status === "PAYMENT_FAILED") {
     return (
       <div className="fm-stack fm-stack--3">
-        <h1 className="create__title">{s.status === "PAYMENT_FAILED" ? cr.paymentFailed : cr.waitingPayment}</h1>
+        <h1 className="create__title">{s.status === "PAYMENT_FAILED" ? cr.paymentFailed : tf(cr.title, { name: childName })}</h1>
         <LinkButton href="/checkout" variant="secondary">{cr.backToCheckout}</LinkButton>
       </div>
     );
@@ -328,7 +305,7 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
       {/* How long, and whether the page may close (Guy, 14.12: "זה מידע קריטי"). The card promises the page may
           close only while something other than this page moves the world; while a new photo is needed or the
           preparation is held, the parent has something else to read first, so the card steps aside. */}
-      {s.state === "held" || s.state === "needs_new_photo" ? null : (
+      {pendingPayment || s.state === "held" || s.state === "needs_new_photo" ? null : (
         <section className="cp-time" aria-labelledby="cp-time-title">
           <span className="cp-time__icon" aria-hidden><Icon name="hourglass" /></span>
           <h2 id="cp-time-title" className="cp-time__title">{cr.timeTitle}</h2>
@@ -346,31 +323,37 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
       ) : null}
       {s.state === "retrying" ? <Notice kind="info">{cr.retrying}</Notice> : null}
 
-      <section className="fm-card cp__card" aria-live="polite">
-        <div className={`cp__stage${s.avatarUrl ? " cp__stage--met" : ""}`}>
-          {s.avatarUrl ? (
-            // The portrait is a square painting: the round frame clips it and the picture sits a little zoomed in,
-            // so the edges of its painted square never show inside the circle (Guy, 2026-11-17). Display only.
-            <span className="cp__portrait">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={s.avatarUrl} alt="" className="cp__avatar" width={160} height={160} />
-            </span>
-          ) : (
-            <span className="cp__pencil" aria-hidden>
-              <Icon name="pencil" />
-            </span>
-          )}
-        </div>
-        <h2 className="cp__title">{s.state === "held" ? cr.heldTitle : s.avatarUrl ? tf(cr.meet, { name: childName }) : tf(cr.drawing, { name: childName })}</h2>
-        <p className="cp__lead">{s.state === "held" ? tf(cr.heldLead, { done: s.spotsDone, total: s.spotsTotal }) : s.place ? tf(cr.nowIn, { name: childName, place: s.place.name }) : s.avatarUrl ? cr.meetLead : cr.drawingLead}</p>
+      <section className="fm-card cp__card" aria-live={pendingPayment ? undefined : "polite"}>
+        {pendingPayment ? (
+          <div className="pw__stage"><PaymentWaitArt label={cr.confirmingArt} /></div>
+        ) : (
+          <>
+            <div className={`cp__stage${s.avatarUrl ? " cp__stage--met" : ""}`}>
+              {s.avatarUrl ? (
+                // The round frame clips the square portrait. The zoom keeps the painted edges outside the circle.
+                <span className="cp__portrait">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={s.avatarUrl} alt="" className="cp__avatar" width={160} height={160} />
+                </span>
+              ) : (
+                <span className="cp__pencil" aria-hidden>
+                  <Icon name="pencil" />
+                </span>
+              )}
+            </div>
+            <h2 className="cp__title">{s.state === "held" ? cr.heldTitle : s.avatarUrl ? tf(cr.meet, { name: childName }) : tf(cr.drawing, { name: childName })}</h2>
+            <p className="cp__lead">{s.state === "held" ? tf(cr.heldLead, { done: s.spotsDone, total: s.spotsTotal }) : s.place ? tf(cr.nowIn, { name: childName, place: s.place.name }) : s.avatarUrl ? cr.meetLead : cr.drawingLead}</p>
 
-        <div className="cp__bar" role="progressbar" aria-label={cr.progressAria} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-valuetext={s.state === "held" ? tf(cr.heldPercent, { percent }) : undefined}>
-          <div className="cp__fill" style={{ width: `${percent}%` }} />
-        </div>
-        <p className="cp__percent">{tf(s.state === "held" ? cr.heldPercent : cr.percent, { percent })}</p>
+            <div className="cp__bar" role="progressbar" aria-label={cr.progressAria} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-valuetext={s.state === "held" ? tf(cr.heldPercent, { percent }) : undefined}>
+              <div className="cp__fill" style={{ width: `${percent}%` }} />
+            </div>
+            <p className="cp__percent">{tf(s.state === "held" ? cr.heldPercent : cr.percent, { percent })}</p>
+          </>
+        )}
       </section>
 
-      {steps("done")}
+      {steps(pendingPayment ? "active" : "done")}
+      {paymentHelp}
 
       {s.state === "held" ? (
         <Notice kind="warn">{cr.heldAction} {isAdmin ? <Link href={`/admin/orders/${gameId}`}>{cr.qaAdmin}</Link> : <Link href="/library">{cr.backToLibrary}</Link>}</Notice>

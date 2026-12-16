@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Container } from "./container";
 import { isAfterPayment, isGameStatus } from "@/domain/order-state";
+import { rateLimit } from "@/lib/server/rate-limit";
 import { canCheckPayPlusCharge, checkPayPlusCharge, payPlusDashboardRefundHeld } from "./payment-charge-reconciliation.service";
 
 /** Bounded provider reads help a returning parent while the signed payment callback is in flight. */
@@ -70,4 +71,22 @@ export async function checkReturnedPayment(c: Container, gameId: string, opts: {
     return current && !current.deletedAt && isGameStatus(current.status) && isAfterPayment(current.status) ? "paid" : "not-pending";
   }
   return evidence === "unavailable" ? "unavailable" : "pending";
+}
+
+/** Observe a recent checkout without persisting a marker, locking rows, or handing evidence to settlement. */
+export async function observeReturnedPayment(c: Container, gameId: string): Promise<void> {
+  if (c.payment.id !== "payplus" || !c.payment.observeCheckoutReturn) return;
+  const order = await c.db.order.findFirst({
+    where: { gameId, game: { deletedAt: null }, provider: "payplus", checkoutUrl: { not: null },
+      providerPaymentId: { not: null }, paymentStatus: { in: ["PENDING", "FAILED", "PAID", "REFUNDED"] },
+      createdAt: { gte: new Date(Date.now() - RETURN_WINDOW_MS) } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, amountAgorot: true, currency: true, paidAt: true, providerPaymentId: true },
+  });
+  if (!order || !rateLimit(`payment-return-observe:${order.id}`, 1, RETURN_WINDOW_MS).ok) return;
+  // The webhook replaces the page identifier with the charge identifier. Use View if that already happened.
+  const observation = await c.payment.observeCheckoutReturn({ orderId: order.id, amountAgorot: order.amountAgorot,
+    currency: order.currency, checkoutSessionId: order.paidAt ? undefined : order.providerPaymentId ?? undefined });
+  console.info("[payment:return-observe]", { orderId: order.id, gameId,
+    source: observation.source, shape: observation.shape, decision: observation.decision });
 }

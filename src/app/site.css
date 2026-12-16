@@ -789,16 +789,13 @@
 .psp .fm-btn--lg { min-height: var(--control-h); font-size: var(--fs-200); }
 .psp .fm-hint, .psp .fm-small { font-size: var(--fs-50); line-height: var(--lh-50); }
 
-/* payment-return/v1 (Guy, 2026-12-08): back from the payment page, a small world draws itself while the payment is
-   confirmed. Stroke offsets and transforms only; every part rests drawn and still under reduced motion. */
-.pw { align-items: center; text-align: center; gap: var(--space-3); padding-block: var(--space-6) var(--space-8); }
-.pw .create__head { align-items: center; max-width: 52ch; margin-inline: auto; }
-.pw__stage { width: min(100%, 440px); margin-inline: auto; border-radius: var(--radius-4); overflow: hidden; background: var(--white); box-shadow: var(--hairline-out), var(--shadow-2); }
+/* The illustrated world is fully drawn before its brief entrance movement. */
+.pw__stage { width: min(100%, calc(var(--container-narrow) / 2)); margin-inline: auto; border-radius: var(--radius-4); overflow: hidden; background: var(--white); box-shadow: var(--hairline-out), var(--shadow-2); }
 .pw-art { display: block; width: 100%; height: auto; }
 .pw-sky { fill: var(--band-sky); }
 .pw-sun circle { fill: var(--sun); }
-.pw-sun { transform-box: fill-box; transform-origin: center; animation: pw-sun 4.8s var(--ease-in-out) infinite; }
-.pw-cloud { fill: var(--white); animation: pw-cloud 9s var(--ease-in-out) infinite alternate; }
+.pw-sun { transform-box: fill-box; transform-origin: center; }
+.pw-cloud { fill: var(--white); }
 .pw-hill--far { fill: var(--leaf-soft); }
 .pw-hill--near { fill: var(--lime-soft); }
 .pw-house rect:first-child { fill: var(--white); }
@@ -806,40 +803,15 @@
 .pw-door { fill: var(--coral-soft); }
 .pw-trunk { fill: var(--sand); }
 .pw-crown { fill: var(--leaf); }
-.pw-eye-white { fill: var(--white); stroke: var(--ink); stroke-width: 2; }
+.pw-eye-white { fill: var(--white); stroke: var(--ink); }
 .pw-pupil { fill: var(--ink); }
-.pw-pencil-body { fill: var(--sun); stroke: var(--ink); stroke-width: 1.5; }
+.pw-pencil-body { fill: var(--sun); stroke: var(--ink); }
 .pw-pencil-tip { fill: var(--ink); }
-.pw-pencil-end { fill: var(--coral); stroke: var(--ink); stroke-width: 1.5; }
-.pw-draw { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1;
-  animation: pw-draw 900ms var(--ease-out) var(--d, 0s) forwards; }
-.pw-fill { opacity: 0; animation: pw-fill var(--dur-3) var(--ease-out) var(--d, 0s) forwards; }
-.pw-trail { fill: none; stroke: var(--ink-3); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 2 7; opacity: 0;
-  animation: pw-fill var(--dur-3) var(--ease-out) 2.4s forwards, pw-walk 1.4s linear 2.4s infinite; }
-.pw-peek { animation: pw-peek 5s var(--ease-in-out) 2.6s infinite; }
-.pw-peek .pw-pupil { animation: pw-look 5s var(--ease-in-out) 2.6s infinite; }
-.pw-pencil { transform-box: fill-box; transform-origin: 0% 100%; opacity: 0; animation: pw-fill var(--dur-2) var(--ease-out) 0.2s forwards, pw-scribble 1.6s var(--ease-in-out) infinite; }
-.pw__lead { color: var(--ink-2); font-size: var(--fs-300); line-height: var(--lh-300); }
-.pw__dots { display: inline-flex; gap: var(--space-0-5); justify-content: center; }
-.pw__dots span { width: var(--space-1); height: var(--space-1); border-radius: var(--radius-pill); background: var(--sun-deep); animation: pw-dot 1.2s var(--ease-in-out) infinite; }
-.pw__dots span:nth-child(2) { animation-delay: 0.15s; }
-.pw__dots span:nth-child(3) { animation-delay: 0.3s; }
-.pw .fm-btn { align-self: center; }
-@keyframes pw-draw { to { stroke-dashoffset: 0; } }
-@keyframes pw-fill { to { opacity: 1; } }
-@keyframes pw-walk { to { stroke-dashoffset: -18; } }
-@keyframes pw-sun { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
-@keyframes pw-cloud { from { transform: translateX(0); } to { transform: translateX(24px); } }
-@keyframes pw-peek { 0%, 18%, 62%, 100% { transform: translateX(0); } 28%, 52% { transform: translateX(36px); } }
-@keyframes pw-look { 0%, 30% { transform: translateX(0); } 38%, 44% { transform: translateX(-1.4px); } 48%, 100% { transform: translateX(0); } }
-@keyframes pw-scribble { 0%, 100% { transform: translate(0, 0) rotate(0); } 25% { transform: translate(-6px, 3px) rotate(-6deg); } 50% { transform: translate(-12px, 0) rotate(0); } 75% { transform: translate(-6px, -3px) rotate(6deg); } }
-@keyframes pw-dot { 0%, 100% { transform: translateY(0); opacity: 0.4; } 50% { transform: translateY(-4px); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) {
-  .pw-draw { animation: none; stroke-dashoffset: 0; }
-  .pw-fill, .pw-trail, .pw-pencil { animation: none; opacity: 1; }
-  .pw-sun, .pw-cloud, .pw-peek .pw-pupil, .pw__dots span { animation: none; }
-  .pw-peek { animation: none; transform: translateX(36px); }
-}
+.pw-pencil-end { fill: var(--coral); stroke: var(--ink); }
+.pw-draw { fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; }
+.pw-trail { fill: none; stroke: var(--ink-3); stroke-linecap: round; }
+.pw-peek { transform: translateX(var(--space-5)); }
+.pw-pencil { transform-box: fill-box; transform-origin: bottom left; }
 
 /* Creating: one portrait, with progress underneath. */
 /* How long it takes, and that the page may close (Guy, 14.12: "critical information"). The same calm card as the
@@ -907,7 +879,7 @@
   .cp__open:hover, .cp__open:focus-visible, .cp__open:active { animation-play-state: paused; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cp__stage::before, .cp__pencil, .cp__portrait { animation: none; }
+  .cp__stage::before, .cp__pencil, .cp__portrait, .cp__step .fm-spinner { animation: none; }
   .cp__fill { transition: none; }
 }
 @media (max-width: 720px) {

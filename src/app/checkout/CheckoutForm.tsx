@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useTransition, type FormEvent } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/ui/Button";
 import { Notice } from "@/ui/primitives";
 import { useI18n } from "@/i18n/client";
@@ -27,11 +27,13 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
   const [accepted, setAccepted] = useState(false);
   const [, startTransition] = useTransition();
   // The address each press sent, and one the parent confirmed as typed after the typo check doubted it.
-  const [submitted, setSubmitted] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState<{ email: string; accepted: boolean } | null>(null);
   const [kept, setKept] = useState<string | null>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
+  const termsInput = useRef<HTMLInputElement>(null);
   const keptNow = kept !== null && kept.trim().toLowerCase() === email.trim().toLowerCase() ? kept : null;
   const send = (data: FormData) => {
-    setSubmitted(String(data.get("email") ?? ""));
+    setSubmitted({ email: String(data.get("email") ?? ""), accepted: data.get("legalAccepted") === "1" });
     startTransition(() => action(data));
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -40,16 +42,22 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
   };
   // The browser's own bubbles speak the browser's language (pilot QA: English on a Hebrew page), so the form
   // asks the server, which answers in the page's language, beside the field it is about.
-  const failed = state && !state.ok ? state : null;
-  const termsError = failed?.code === "TERMS_REQUIRED" ? errorText(t, failed) : null;
-  const emailError = failed && !termsError ? errorText(t, failed) : null;
+  const failed = !pending && state && !state.ok ? state : null;
+  const termsError = failed?.code === "TERMS_REQUIRED" && accepted === submitted?.accepted ? errorText(t, failed) : null;
+  const emailError = failed?.code === "INVALID_EMAIL" && email === submitted?.email ? errorText(t, failed) : null;
+  const emailTypo = failed?.code === "EMAIL_TYPO" && email === submitted?.email ? errorText(t, failed) : null;
+  const formError = failed && failed.code !== "TERMS_REQUIRED" && failed.code !== "INVALID_EMAIL" && failed.code !== "EMAIL_TYPO" ? failed : null;
+  const inProgress = formError?.code === "CHECKOUT_IN_PROGRESS";
+  useEffect(() => {
+    if (emailError) emailInput.current?.focus();
+    if (termsError) termsInput.current?.focus();
+  }, [state, emailError, termsError]);
   // A plainly mistyped provider ("gmail.comb") is stopped before payment with the address we think was meant.
   // Shown only while the field still holds the address that was refused; one tap puts the suggestion in.
-  const suggestion = failed?.code === "EMAIL_TYPO" && typeof failed.params?.suggestion === "string" && failed.params.suggestion !== email ? failed.params.suggestion : null;
+  const suggestion = emailTypo && typeof failed?.params?.suggestion === "string" && failed.params.suggestion !== email ? failed.params.suggestion : null;
   // The check is only a guess (a real xmail.com address was taken for gmail.com, 2026-12-15), so it never blocks:
   // beside the offer, the parent can keep the refused address. That exact address then goes back with every press
   // until the field changes, and the server skips the guess for it alone.
-  const keepable = suggestion !== null && !lockedEmail && submitted === email;
   const keep = (form: HTMLFormElement | null) => {
     if (!form) return;
     const data = new FormData(form);
@@ -66,20 +74,19 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
         <label htmlFor="email" className="fm-label">
           {ck.emailLabel}
         </label>
-        <input id="email" name="email" type="email" className="fm-input" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" required autoComplete="email" dir="ltr" readOnly={lockedEmail}
-          aria-describedby={emailError ? "email-hint email-error" : "email-hint"} aria-invalid={emailError ? true : undefined} />
+        <input id="email" name="email" type="email" className="fm-input" ref={emailInput} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" required autoComplete="email" dir="ltr" readOnly={lockedEmail}
+          aria-describedby={emailError ? "email-hint email-error" : emailTypo ? "email-hint email-typo" : "email-hint"} aria-invalid={emailError ? true : undefined} />
         <p id="email-hint" className="fm-hint">{ck.emailHint}</p>
         {emailError ? <p id="email-error" className="fm-error" role="alert">{emailError}</p> : null}
+        {emailTypo ? <p id="email-typo" className="fm-hint" role="alert">{emailTypo}</p> : null}
         {suggestion && !lockedEmail ? (
           <div className="fm-row">
             <Button type="button" variant="secondary" onClick={() => setEmail(suggestion)}>
               <bdi dir="ltr">{tf(ck.useSuggestion, { suggestion })}</bdi>
             </Button>
-            {keepable ? (
-              <Button type="button" variant="ghost" disabled={pending} onClick={(event) => keep(event.currentTarget.form)}>
-                {ck.keepTyped}
-              </Button>
-            ) : null}
+            <Button type="button" variant="ghost" disabled={pending} onClick={(event) => keep(event.currentTarget.form)}>
+              {ck.keepTyped}
+            </Button>
           </div>
         ) : null}
         {keptNow ? <input type="hidden" name="keptEmail" value={keptNow} /> : null}
@@ -87,7 +94,7 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
       <input type="hidden" name="legalVersion" value={LEGAL_VERSION} />
       {/* The same tick as the photo consent: the product's sun box, not the browser's blue square. */}
       <label className="uploader__consent service-acceptance">
-        <input type="checkbox" name="legalAccepted" value="1" required checked={accepted} onChange={(event) => setAccepted(event.target.checked)} aria-invalid={termsError ? true : undefined} aria-describedby={termsError ? "terms-error" : undefined} />
+        <input type="checkbox" name="legalAccepted" value="1" ref={termsInput} required checked={accepted} onChange={(event) => setAccepted(event.target.checked)} aria-invalid={termsError ? true : undefined} aria-describedby={termsError ? "terms-error" : undefined} />
         <span className="uploader__tick" aria-hidden><Icon name="check" strokeWidth={3} /></span>
         <span>{legal.acceptance}</span>
       </label>
@@ -99,6 +106,10 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
         <li><Link href="/privacy">{legal.privacy}</Link></li>
         <li><Link href="/support">{legal.support}</Link></li>
       </ul>
+      <div role="status" className={inProgress ? "fm-notice fm-notice--info" : "visually-hidden"}>
+        {inProgress ? errorText(t, formError) : null}
+      </div>
+      {formError && !inProgress ? <Notice kind="danger">{errorText(t, formError)}</Notice> : null}
       <Button type="submit" size="lg" block loading={pending} className="summary__pay">
         {pending ? ck.openingPayment : tf(ck.pay, { price: priceLabel })}
       </Button>
