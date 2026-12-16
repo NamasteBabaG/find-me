@@ -116,13 +116,14 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
             .catch(() => { /* The next status read is the source of truth. */ })
             .finally(() => { working = false; });
         }
-        if (observationRequestedFor.current !== gameId && (status.status === "CHECKOUT_PENDING"
-          || (isGameStatus(status.status) && isAfterPayment(status.status)))) {
+        const keepPolling = !status.done && !status.failed;
+        if (keepPolling && status.state !== "held" && observationRequestedFor.current !== gameId
+          && (status.status === "CHECKOUT_PENDING" || (isGameStatus(status.status) && isAfterPayment(status.status)))) {
           observationRequestedFor.current = gameId;
           void fetch(`/api/games/${gameId}/payment-check`, { method: "POST", cache: "no-store", keepalive: true })
             .catch(() => { /* Status and help never depend on this diagnostic. */ });
         }
-        return !status.done && !status.failed;
+        return keepPolling;
       },
       onError: () => { if (alive) setFailures((n) => n + 1); },
     });
