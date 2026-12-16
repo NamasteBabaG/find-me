@@ -1,3 +1,4 @@
+import { decisionSpot, recordHideDecision } from "./hide-decision";
 import { nativeDetailRepairOf } from "./native-detail-evidence";
 import { sunburstRequiredPaintCapacity } from "./sunburst-review-capacity";
 import { LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256 } from "../../infra/generation/openai-local-patch";
@@ -639,7 +640,18 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     costUnknown: attemptResult.costUnknown, replayed: attemptResult.replayed,
     ...(attemptResult.failureReceipt ? { failureReceipt: attemptResult.failureReceipt } : {}),
   };
-  const recordParallelResult = async (tx: Prisma.TransactionClient, assetId: string | null) => {
+  const recordResult = async (tx: Prisma.TransactionClient, assetId: string | null) => {
+    const pending = attemptResult.accepted && isLocalPatchAdvisoryVersion(scene.sceneVersion);
+    const seam = attemptResult.renderFault?.startsWith("quality-seam:");
+    const technical = !!attemptResult.wireFault || !!attemptResult.renderFault && !seam;
+    const judgeKey = `${hide.id}:${hide.pose}:judge:${attempt}`;
+    await recordHideDecision(tx, { ...decisionSpot(placementContext, hide), attempt, imageId: assetId, requestKey,
+      phase: "paint", kind: technical ? "technical-fault" : headRecovery?.join ? "composite-repair" : "new-paint",
+      decision: pending ? "pending-review" : attemptResult.accepted ? "acceptable" : technical ? "unresolved" : "rejected",
+      reasons: attemptResult.accepted ? [] : [seam ? "seam" : attemptResult.wireFault ? "wire" : technical ? "render" : "visual"],
+      charges: money.costUnknown ? null : [
+        ...(!headRecovery?.join ? [{ requestKey, costMicroUsd: Math.round(money.renderCents * 10_000) }] : []),
+        ...(money.judgeCents ? [{ requestKey: judgeKey, costMicroUsd: Math.round(money.judgeCents * 10_000) }] : [])] });
     if (!binding) return;
     const current = await tx.targetVariantAsset.findUniqueOrThrow({ where: { id: row.id },
       select: { targetInstanceId: true, status: true, attempts: true, judgeJson: true } });
@@ -687,7 +699,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     if (extra) await fenceLocalPatchExtraAttempt(tx, {
         gameId, hideId: hide.id, rowId: row.id, authorizationId: input.extraAttemptAuthorizationId!,
       });
-      await recordParallelResult(tx, rejected?.id ?? null);
+      await recordResult(tx, rejected?.id ?? null);
       await tx.targetVariantAsset.update({ where: { id: row.id }, data: {
       status: "FAILED", lastError: reason.slice(0, 500),
       costCents: Math.round(row.costCents + money.renderCents + attemptResult.judgeCents),
@@ -751,7 +763,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
       ...(attemptResult.sourceHeadComposition?{sourceHeadComposition:attemptResult.sourceHeadComposition}:{}),
       ...(attemptResult.journeyHeadComposition?{journeyHeadComposition:attemptResult.journeyHeadComposition}:{}),
       geometryBasis: measured.basis, measuredFraction: Number(measured.measuredFraction.toFixed(4)), hide: hide.id, pose: hide.pose });
-    await recordParallelResult(tx, assetId);
+    await recordResult(tx, assetId);
     await tx.targetVariantAsset.update({ where: { id: row.id }, data: {
       assetId,
       ...geometry,

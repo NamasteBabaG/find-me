@@ -1,3 +1,4 @@
+import { decisionSpot, recordHideDecision } from "./hide-decision";
 import { nativeDetailRepairOf } from "./native-detail-evidence";
 import { sunburstRequiredPaintCapacity } from "./sunburst-review-capacity";
 import { WorldBudgetError } from "./world-budget";
@@ -293,8 +294,23 @@ export async function runLocalPatchSelfRepair(c: Container, input: { gameId: str
       demand(live && JSON.stringify(live) === JSON.stringify(guidedContextTransition), "Guided completion context changed");
     }
   };
+  const recordCycle = (tx: Prisma.TransactionClient, phase: "diagnosis" | "repair",
+    decision: "applying" | "rejected" | "pending-review", cents: number, imageId: string | null) => {
+    const key = phase === "diagnosis" ? `self-repair:${hide.id}:diagnosis:${active.cycle}`
+      : `${hide.id}:${hide.pose}:self-repair:${active.cycle}`;
+    const retained = phase === "repair" && active.decision?.action === "recompose-retained";
+    return recordHideDecision(tx, { ...decisionSpot(placementContext, hide), attempt: row.attempts,
+      phase, cycle: active.cycle, decision, imageId, requestKey: retained ? active.decision!.sourceKey : key,
+      kind: decision === "rejected" && (phase === "diagnosis" || !imageId && !retained && cents > 0)
+        ? "technical-fault" : phase === "repair" && !retained ? "new-paint" : "composite-repair",
+      reasons: decision === "rejected" ? [phase === "diagnosis" ? "diagnosis" : "composition"] : [],
+      charges: cents ? [{requestKey: key, costMicroUsd: Math.round(cents * 10_000)}] : [] });
+  };
   const save = async (changes: Partial<State>, costCents = 0) => c.db.$transaction(async tx => {
     await fenced(tx);
+    if (changes.phase === "rejected" || changes.phase === "applying")
+      await recordCycle(tx, active.phase === "diagnosing" ? "diagnosis" : "repair", changes.phase, costCents,
+        active.phase === "diagnosing" ? row.assetId : null);
     if (guidedContextTransition) await tx.auditLog.create({ data: {
       id: "aud_qa_guided_ctx_" + hash([gameId, row.id, row.judgeJson, contextSha256]).slice(0, 32), actorType: "SYSTEM",
       action: "local-patch:qa-guided-repair-context", entityType: "Game", entityId: gameId,
@@ -559,6 +575,7 @@ export async function runLocalPatchSelfRepair(c: Container, input: { gameId: str
     const blob = await tx.fileBlob.upsert({ where: { key }, update: {}, create: { key, data: new Uint8Array(joined.candidatePng), contentType: "image/png" } });
     demand(sha256Bytes(Buffer.from(blob.data)) === joined.candidateSha256, "Candidate bytes changed");
     const rejected: string[] = JSON.parse(row.rejectedAssetIdsJson ?? "[]");
+    await recordCycle(tx, "repair", "pending-review", additionalImageCost(), assetId);
     const receipt = { ...previous, verdict: null, wireFault: null, boardReview: undefined, qualityDisposition: undefined,
       reviewState: "pending-board-review", compositionVersion: authoredRecovery ? AUTHORED_RECOVERY_COMPOSITION_VERSION : SELF_REPAIR_COMPOSITION_VERSION,
       headSourceVersion: authoredRecovery ? undefined : LEGACY_PAID_JOIN_HEAD_VERSION, legacyHeadRecovery: undefined,

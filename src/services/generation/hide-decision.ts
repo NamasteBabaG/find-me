@@ -1,0 +1,52 @@
+import type { Prisma } from "@prisma/client";
+import { createHash } from "node:crypto";
+import type { LocalPatchHide } from "../../domain/scene/local-patch-hides";
+import { INTEGRATED_REQUIRED_CHECKS } from "./local-patch-judge";
+import { isKingdomAlternate, type TrustedSourcePlacementContext } from "./source-placement-release";
+
+export const HIDE_DECISION = "local-patch:hide-decision/v1";
+const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const codes = new Set<string>([...INTEGRATED_REQUIRED_CHECKS, "seam", "wire", "unresolved", "render",
+  "diagnosis", "composition", "provider", "unreadable", "unknown-charge", "visual"]);
+type Charge = { requestKey: string; costMicroUsd: number };
+type Decision = {
+  gameId: string; hideId: string; sceneVersion: number; geometry: unknown; placementId: string;
+  attempt: number; imageId: string | null; requestKey: string; cycle?: number;
+  phase: "paint" | "review" | "diagnosis" | "repair";
+  kind: "new-paint" | "composite-repair" | "re-review" | "technical-fault";
+  decision: "acceptable" | "retry" | "unresolved" | "pending-review" | "applying" | "rejected";
+  reasons?: readonly string[]; charges: readonly Charge[] | null;
+};
+
+export function decisionSpot(context: TrustedSourcePlacementContext, hide: LocalPatchHide) {
+  return { gameId: context.gameId, hideId: hide.id, sceneVersion: context.sceneVersion, geometry: hide,
+    placementId: isKingdomAlternate(context, hide.id) ? "kingdom-fallback-v1" : "primary" };
+}
+
+export function reviewKind(prior: Record<string, unknown>, technical: boolean): Decision["kind"] {
+  if (technical) return "technical-fault";
+  if (prior.boardReview) return "re-review";
+  if (prior.recoveryComposition || prior.retainedWindow || prior.propJoinCorrection || prior.headPixelCorrection
+    || prior.crownReturn || prior.sourceFigureReturn || prior.paidRepair || prior.recomposition) return "composite-repair";
+  return "new-paint";
+}
+
+// Only generated identifiers and enumerated codes cross the audit boundary. A
+// single MEDIUM purchase can supply all three roles. Sum historical costs by
+// distinct (world, requestKey), never by event: a reread can cite that same bill.
+export function hideDecision(input: Decision) {
+  const charges = input.charges === null ? null : Array.from(new Map(input.charges.map(
+    ({ requestKey, costMicroUsd }) => [requestKey, { requestKey, costMicroUsd }])).values());
+  return { version: HIDE_DECISION, hideId: input.hideId, placementId: input.placementId,
+    sceneVersion: input.sceneVersion, geometryVersion: digest([input.sceneVersion, input.geometry]),
+    attempt: input.attempt, cycle: input.cycle ?? null, requestKey: input.requestKey, imageId: input.imageId,
+    phase: input.phase, kind: input.kind, decision: input.decision,
+    reasons: [...new Set((input.reasons ?? []).filter(code => codes.has(code)))],
+    charges, settledMicroUsd: charges?.reduce((total, charge) => total + charge.costMicroUsd, 0) ?? null };
+}
+
+export async function recordHideDecision(tx: Pick<Prisma.TransactionClient, "auditLog">, input: Decision) {
+  const receipt = hideDecision(input), id = "aud_hide_" + digest([input.gameId, receipt]);
+  await tx.auditLog.upsert({ where: { id }, update: {}, create: { id, actorType: "SYSTEM", action: HIDE_DECISION,
+    entityType: "Game", entityId: input.gameId, metaJson: JSON.stringify(receipt) } });
+}

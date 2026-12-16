@@ -1,3 +1,4 @@
+import { decisionSpot, recordHideDecision, reviewKind } from "./hide-decision";
 import { publishedCrownRepairOf } from "./published-crown-repair";
 import { recordWindowFailure } from './repeat-window-stop';
 import { headPixelExtendedReturn } from '../../domain/generation/head-pixel-correction';
@@ -597,6 +598,16 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
             : bought.evidence.amountMicroUsd },
       });
       const rejected = disposition.state !== "acceptable";
+      const proof = evaluated?.proof;
+      const technical = !!keep.wireFault || !verdicts[e.hide.id] || disposition.state === "unresolved";
+      await recordHideDecision(tx, { ...decisionSpot(prepared.placementContext, e.hide), attempt: current.attempts,
+        phase: "review", imageId: e.asset.id, requestKey: proof?.quality.requestKey ?? requestKey,
+        kind: reviewKind(prior, technical), cycle: Number.isSafeInteger(prior.selfRepair?.cycle) ? prior.selfRepair.cycle : undefined,
+        decision: technical ? "unresolved" : disposition.state,
+        reasons: technical ? [keep.wireFault ? "wire" : "unreadable"] : rejected
+          ? [...disposition.faults, ...(verdicts[e.hide.id]?.faults ?? []).map(fault => fault.check)] : [],
+        charges: proof ? [proof.quality, proof.continuity, proof.subject].flatMap(stage => stage ? [stage] : [])
+          : [{ requestKey, costMicroUsd: bought.evidence.amountMicroUsd }] });
       const retainedIds: unknown = JSON.parse(current.rejectedAssetIdsJson ?? "[]");
       demand(Array.isArray(retainedIds) && retainedIds.every(id => typeof id === "string"), "Rejected image inventory is malformed");
       // Codes and JSON paths only: the reviewer's text is private evidence.
