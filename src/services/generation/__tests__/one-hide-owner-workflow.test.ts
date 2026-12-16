@@ -16,23 +16,24 @@ import type { Container } from "../../container";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import { sha256Bytes } from "../fixed-sprite";
 import { ONE_HIDE_ACTION, ONE_HIDE_HOLD, ONE_HIDE_STEP, OWNER_HIDE_SET, oneHideDigest, oneHideKey, ownerHideSetKey,
-  readOwnerHideBudgetGrant, readOwnerHidePlan } from "../one-hide-owner-record";
+  readOwnerHideBudgetGrant, readOwnerHidePlan, readOwnerHideSet } from "../one-hide-owner-record";
 import { ONE_HIDE_AWAITING_OWNER, oneHideExhaustedStep } from "../one-hide-owner-hold";
 import { oneHideOwnerOptions, oneHideSiblings, oneHideState, readOneHideOwnerCandidate, stageOneHideOwnerRecovery } from "../one-hide-owner-recovery";
 import { ONE_HIDE_FINAL_HOLD, tickOneHideOwnerRecovery } from "../one-hide-owner-worker";
 import { runScheduledGeneration, scheduledGenerationGames, scheduledRecoveryGames, tickGeneration } from "../queue";
 import { purchaseOnce } from "../paid-operation";
 import { PrismaRetainedPurchaseStore } from "../../../infra/db/prisma-retained-purchase-store";
+import { pinParallelHides } from "../parallel-hide-release";
 
 const mocks = vi.hoisted(() => ({ paint: vi.fn(), judge: vi.fn(), finish: vi.fn(), single: vi.fn(), birth: vi.fn(),
-  routeContainer: vi.fn(), routeUser: vi.fn(),
+  routeContainer: vi.fn(), routeUser: vi.fn(), pilotDatasource: undefined as string | undefined,
   storageBytes: Buffer.from("synthetic-approved-path") }));
 vi.mock("@/services/container", () => ({ getContainer: mocks.routeContainer }));
 vi.mock("@/lib/server/qa-access", () => ({ qaAccessDenied: async () => null }));
 vi.mock("@/lib/server/session", () => ({ currentUser: mocks.routeUser, isAdminEmail: (email?: string) => email === "other@example.invalid" }));
 vi.mock("../../../lib/env", async importOriginal => ({
   ...await importOriginal<typeof import("../../../lib/env")>(),
-  env: () => ({ APP_ENV: "qa", GENERATION_RECOVERY_OWNER_EMAIL: "owner@example.invalid" }),
+  env: () => ({ APP_ENV: "qa", GENERATION_RECOVERY_OWNER_EMAIL: "owner@example.invalid", DATABASE_URL: mocks.pilotDatasource }),
   spendGuard: () => ({}), flag: () => false, adminEmails: () => [],
 }));
 vi.mock("../local-patch-hide", async importOriginal => ({
@@ -194,6 +195,45 @@ async function preparePlayerPublication(gameId: string) {
 }
 
 describe("admit and run a complete owner recovery plan", () => {
+  it("refuses a six-dollar saved-only authorization for an enrolled four-dollar pilot", async () => {
+    const f = await fixture("synthetic-pilot-owner-ceiling", "unreadable");
+    await addUnknownCharge(f, 636_508, 150_000);
+    await pinParallelHides(db, f.gameId);
+    const auditCount = await ownerSubmissionCount(f.gameId);
+    mocks.pilotDatasource = "postgresql://127.0.0.1/fixture?schema=qa_parallel_pilot";
+    try {
+      const decisions = [
+        { hideId: hide.id, mode: "saved" as const, assetId: f.chosen, reason },
+        { hideId: secondHide.id, mode: "saved" as const, assetId: f.secondCandidate, reason },
+      ];
+      await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, decisions, 6_000_000)).rejects.toThrow("world-cap-unavailable");
+      expect(await ownerSubmissionCount(f.gameId)).toBe(auditCount);
+      expect(await oneHideOwnerOptions(c, f.gameId, owner)).toBeNull();
+    } finally { mocks.pilotDatasource = undefined; }
+  });
+
+  it("refuses to apply an existing wider owner recovery authorization inside the pilot", async () => {
+    const f = await fixture("synthetic-pilot-owner-old-grant", "unreadable");
+    await addUnknownCharge(f, 636_508, 150_000);
+    await stageOneHideOwnerRecovery(c, f.gameId, owner, [
+      { hideId: hide.id, mode: "saved", assetId: f.chosen, reason },
+      { hideId: secondHide.id, mode: "saved", assetId: f.secondCandidate, reason },
+    ], 6_000_000);
+    await db.generationJob.update({ where: { id: `job_${f.gameId}` }, data: { status: "RUNNING" } });
+    const plans = await readOwnerHideSet(db, f.gameId);
+    const authorization = plans?.[0]?.budgetAuthorization?.authorizationSha256;
+    if (!authorization) throw Error("Expected an existing synthetic authorization");
+    const ledger = await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId: f.worldId } });
+    const snapshot = JSON.parse(ledger.snapshotJson);
+    expect(await readOwnerHideBudgetGrant(db, snapshot, authorization, 4_000_000)).toMatchObject({ capMicroUsd: 6_000_000, requests: [] });
+
+    await pinParallelHides(db, f.gameId);
+    mocks.pilotDatasource = "postgresql://127.0.0.1/fixture?schema=qa_parallel_pilot";
+    try {
+      await expect(readOwnerHideBudgetGrant(db, snapshot, authorization, 4_000_000)).rejects.toThrow("invalid budget ceiling");
+    } finally { mocks.pilotDatasource = undefined; }
+  });
+
   it("publishes all 27 appearances with two stored candidates above the old ceiling and zero new spend", async () => {
     const f = await fixture("synthetic-two-stored-above-ceiling", "unreadable");
     await addUnknownCharge(f, 636_508, 150_000);

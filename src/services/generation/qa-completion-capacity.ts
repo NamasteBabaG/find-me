@@ -32,6 +32,7 @@ import { visibleHeadPolicyRecoveryCandidate } from "../../domain/generation/visi
 import { retainedNormalHeadRecoveryCandidate } from "../../domain/generation/retained-normal-head";
 import { localPatchVarietyExhaustedUndecided } from "./local-patch-dual-evidence";
 import { isOneHideWaitStep } from "./one-hide-owner-record";
+import { isIsolatedParallelPilotWorld } from "./parallel-hide-release";
 
 const ACTION = "generation:qa-medium-completion-capacity";
 const TAIL_ACTION = "generation:qa-kingdom-tail-capacity";
@@ -43,6 +44,7 @@ const qualified = (c: Container) => env().APP_ENV === "qa" && c.storage?.id === 
  * The grant is withdrawn by refund, deletion, ownership or canonical changes. */
 async function stateOf(c: Container, gameId: string) {
   demand(qualified(c) && /^[A-Za-z0-9_-]{1,160}$/.test(gameId), "Qualified QA world required");
+  demand(!await isIsolatedParallelPilotWorld(c.db, gameId), "The fixed four-dollar pilot cannot receive completion capacity");
   const [game,pin,enrollment]=await Promise.all([
     c.db.game.findUnique({where:{id:gameId},include:{childProfile:true,orders:true,scenes:{orderBy:{orderIndex:"asc"}}}}),
     singleMediumReviewPolicyOf(c.db,gameId),subjectUpgradeOf(c.db,gameId),
@@ -112,7 +114,7 @@ async function verifyTailReceipt(db: ReceiptDb, gameId: string, previous: QaComp
 }
 
 export async function readQaKingdomTailReceipt(db: ReceiptDb, gameId: string) {
-  if (env().APP_ENV !== "qa") return null;
+  if (env().APP_ENV !== "qa" || await isIsolatedParallelPilotWorld(db, gameId)) return null;
   const previous = await receiptOf(db, gameId);
   return previous?.version === QA_KINGDOM_COMPLETION_CAPACITY ? verifyTailReceipt(db, gameId, previous) : null;
 }
@@ -124,7 +126,9 @@ async function effectiveReceipt(db: ReceiptDb, gameId: string) {
 
 export async function readQaCompletionCapacity(c: Container, worldId: string): Promise<BoardWizardBudgetGrant|null> {
   if(!qualified(c)||!/^[A-Za-z0-9_-]{1,160}:board-wizard$/.test(worldId))return null;
-  const gameId=worldId.slice(0,-":board-wizard".length),receipt=await effectiveReceipt(c.db,gameId);if(!receipt)return null;
+  const gameId=worldId.slice(0,-":board-wizard".length);
+  if (await isIsolatedParallelPilotWorld(c.db, gameId)) return null;
+  const receipt=await effectiveReceipt(c.db,gameId);if(!receipt)return null;
   let live;try{live=await stateOf(c,gameId);}catch{return null;}
   return JSON.stringify(live.state)===JSON.stringify(receipt.state)
     && (receipt.version === QA_COMPLETION_CAPACITY || live.kingdomAgeEight)
@@ -136,7 +140,7 @@ export async function readQaCompletionCapacity(c: Container, worldId: string): P
 /** Owner-admin visibility only: a recorded grant must not silently disappear
  * from the order page when its immutable source binding no longer matches. */
 export async function qaCompletionCapacityStatus(c: Container, gameId: string) {
-  if(!qualified(c)||!/^[A-Za-z0-9_-]{1,160}$/.test(gameId))return null;
+  if(!qualified(c)||!/^[A-Za-z0-9_-]{1,160}$/.test(gameId)||await isIsolatedParallelPilotWorld(c.db,gameId))return null;
   const receipt=await effectiveReceipt(c.db,gameId);if(!receipt)return null;
   return {ownerId:receipt.state.ownerId,capMicroUsd:receipt.capMicroUsd,
     status:await readQaCompletionCapacity(c,receipt.state.worldId)?"active" as const:"withdrawn" as const};

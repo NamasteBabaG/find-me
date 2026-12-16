@@ -15,7 +15,7 @@ import { KINGDOM_DETECTIVE_PATCH_BOARDS } from "../../../../content/detectives/k
 import { KINGDOM_GENERATION_WINDOWS, KINGDOM_GENERATION_WINDOWS_V2_SHA256 } from '../../../../content/detectives/retained-window-v1';
 import { retainedWindowRegion } from '../../../domain/generation/retained-window';
 import { KINGDOM_COMPACT_REVIEW, KINGDOM_FLEX_OVERLOAD_COOLDOWN_MS, KINGDOM_PLAYABILITY_REVIEW, KINGDOM_GAMEPLAY_NEIGHBOR_REVIEW } from '../../../domain/generation/kingdom-generation';
-import { kingdomGenerationReleaseOf, kingdomV6RecoveryOf } from '../kingdom-generation-release';
+import { kingdomCeilingMicroUsdOf, kingdomGenerationReleaseOf, kingdomV6RecoveryOf, readKingdomGenerationBudget } from '../kingdom-generation-release';
 import { resumeKingdomCeilingRefunds } from '../kingdom-ceiling-refund';
 import { resumeKingdomNeighborReview, kingdomNeighborReviewOf } from '../kingdom-neighbor-review';
 import { pinDetectiveSourceScope, sealDetectiveSourceFamily } from "../source-family-scope";
@@ -46,7 +46,7 @@ import { BOUND_SOURCE_CONTRACT_READER } from '../../../domain/generation/bound-s
 import { REVIEW_EXISTING_WORK_MODE } from '../../../domain/generation/work-mode';
 import { authenticateBoundSourceNeighborReading } from '../bound-source-neighbor-reading';
 import { correctSourceFigureReturn, sourceFigurePublicationMatches } from '../source-figure-return';
-import { restoreRetainedWindow, restoreRetainedWindowNeighborAlternate, retainedWindowEvidenceMatches } from '../retained-window-recovery';
+import { prepareKingdomWindow, restoreRetainedWindow, restoreRetainedWindowNeighborAlternate, retainedWindowEvidenceMatches } from '../retained-window-recovery';
 import { RETAINED_WINDOW_ACTION, RETAINED_WINDOW_VERSION } from '../../../domain/generation/retained-window';
 import { SOURCE_FIGURE_ACTION, SOURCE_FIGURE_RETURN_VERSION, sourceFigureAuditId, sourceFigureHash } from '../../../domain/generation/source-figure-return';
 import { KINGDOM_FIGURE_RETURNS } from '../../../../content/detectives/kingdom/figure-return-v1';
@@ -54,7 +54,7 @@ import { PLACEMENT_GUIDE_VERSION, PLACEMENT_GUIDE_V2_VERSION, placementGuideEdit
 import { PENDING_IMAGE_LEASE_MS } from "../../../domain/generation/pending-image-lease";
 import { visualReviewInputBound } from "../../../domain/generation/visual-review-input-bound";
 import { ensureSingleMediumReviewPolicy, singleMediumReviewPolicyOf } from "../single-medium-policy";
-import { WORLD_COST_RULE, pinWorldCostRule, worldCostRuleOf, worldCostPolicyOf } from "../world-cost-rule";
+import { WORLD_COST_RULE, pinWorldCostRule, readWorldCostRuleBudget, worldCostRuleOf, worldCostPolicyOf } from "../world-cost-rule";
 import { planQaCompletionCapacity,authorizeQaCompletionCapacity,readQaCompletionCapacity,qaCompletionCapacityStatus,
   planQaCompletionRecovery,resumeQaCompletionRecovery,nextQaCompletionRecovery } from "../qa-completion-capacity";
 import { qaCompletionCapacityId,QA_COMPLETION_CAP,QA_KINGDOM_COMPLETION_CAP,QA_KINGDOM_COMPLETION_CONFIRMATION,
@@ -171,10 +171,11 @@ import { handlePaymentWebhook, startCheckout } from "../../order.service";
 /** Actual public Detective sources plus synthetic identity/paint/review transport.
  * This exercises the complete ledger/publication/player path; it proves no
  * likeness, crowd anatomy, provider latency or two-hour live-delivery target. */
-const fixture = vi.hoisted(() => ({ testers: [] as string[], kingdomRelease: 'v1', parallelPaints: 1, realEnv: false }));
+const fixture = vi.hoisted(() => ({ testers: [] as string[], kingdomRelease: 'v1', parallelPaints: 1, realEnv: false, pilotDatasource: undefined as string | undefined }));
 vi.mock("../../../lib/env", async importOriginal => { const current = await importOriginal<typeof import("../../../lib/env")>(); return { env: () => fixture.realEnv ? current.env() : ({ APP_ENV: "qa", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: 0, LOCAL_PATCH_PLAYER_REVIEW: "on",
   GENERATION_PROVIDER: "openai", GENERATION_MODEL: "gpt-image-2", GENERATION_QUALITY: "medium", LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1",
-  KINGDOM_GENERATION_RELEASE: fixture.kingdomRelease, LOCAL_PATCH_PARALLEL_HIDES: "on", LOCAL_PATCH_PARALLEL_PAINTS: fixture.parallelPaints }),
+  KINGDOM_GENERATION_RELEASE: fixture.kingdomRelease, LOCAL_PATCH_PARALLEL_HIDES: "on", LOCAL_PATCH_PARALLEL_PAINTS: fixture.parallelPaints,
+  DATABASE_URL: fixture.pilotDatasource }),
   spendGuard: () => fixture.realEnv ? current.spendGuard() : ({ appEnv: "qa", realGeneration: true, testers: fixture.testers }),
   flag: (...args: Parameters<typeof current.flag>) => fixture.realEnv ? current.flag(...args) : false, adminEmails: () => [] }; });
 let directory: string, db: PrismaClient, c: Container;
@@ -223,7 +224,7 @@ beforeAll(async () => {
     email: { id: "console", send: async () => ({ id: "synthetic-mail" }) }, emailFallbackTo: null } as unknown as Container;
   vi.stubGlobal("fetch", vi.fn(async () => { throw Error("Real provider calls forbidden in Detective integration"); }));
 }, 180_000);
-afterEach(()=>{fixture.kingdomRelease='v1';fixture.parallelPaints=1;if(fixture.realEnv)vi.unstubAllEnvs();fixture.realEnv=false;vi.useRealTimers();vi.restoreAllMocks();});
+afterEach(()=>{fixture.kingdomRelease='v1';fixture.parallelPaints=1;fixture.pilotDatasource=undefined;if(fixture.realEnv)vi.unstubAllEnvs();fixture.realEnv=false;vi.useRealTimers();vi.restoreAllMocks();});
 afterAll(async () => {
   sourceBytes.clear(); vi.useRealTimers(); vi.unstubAllGlobals(); await db.$disconnect();
   if (path.dirname(directory) === realpathSync(tmpdir()) && path.basename(directory).startsWith("findme-detective-world-")) rmSync(directory, { recursive: true });
@@ -1206,6 +1207,8 @@ it.skipIf(!pgEmpirical)("runs a fresh empirical worker from checkout at width th
       expect(provider.creates.length).toBeGreaterThan(0);
       expect(await Promise.all(paidKeys.map(key => budget.readRequest(worldId, key)))).toEqual(bills);
       expect(await worldCostRuleOf(db, gameId)).toMatchObject({ ceilingMicroUsd: 6_000_000 });
+      expect(await worldCostPolicyOf(db, gameId)).toMatchObject({ ceilingMicroUsd: 4_000_000, alertAboveMicroUsd: 4_000_000, ceilingOutcome: "hold" });
+      expect(await readWorldCostRuleBudget(container, worldId)).toBeNull();
       return;
     }
     let status = await readParallelPilotStatus(container, gameId), ticks = 0;
@@ -4470,6 +4473,61 @@ it("world-cost-rule/v1: a fresh Explorer Journey with the six-dollar rule comple
   expect(await db.auditLog.count({where:{entityId:gameId,actorType:"ADMIN"}})).toBe(0);
   expect(request).not.toHaveBeenCalled(); expect(diagnose).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled();
 },1500000);
+
+it("uses the isolated pilot ceiling for cost decisions while authenticating the six-dollar draft receipt", async () => {
+  const gameId = "game_synthetic_pilot_cost_rule", worldId = boardWizardWorldId(gameId);
+  await newDetectiveWorld(gameId, 8, true, false, false, false, true, true);
+  await pinParallelHides(db, gameId);
+  expect(await worldCostPolicyOf(db, gameId)).toMatchObject({ ceilingMicroUsd: 6_000_000 });
+  fixture.pilotDatasource = "postgresql://127.0.0.1/fixture?schema=qa_parallel_pilot";
+  expect(await worldCostRuleOf(db, gameId)).toMatchObject({ ceilingMicroUsd: 6_000_000 });
+  expect(await worldCostPolicyOf(db, gameId)).toMatchObject({ ceilingMicroUsd: 4_000_000, alertAboveMicroUsd: 4_000_000, ceilingOutcome: "hold" });
+  expect(await readWorldCostRuleBudget(c, worldId)).toBeNull();
+  expect(await boardWizardBudgetOf(c).audit(worldId)).toMatchObject({ capMicroUsd: 4_000_000 });
+  await expect((await import("../detectives-completion-budget")).planDetectivesCompletionBudget(c, gameId)).rejects.toThrow("fixed four-dollar pilot");
+  await expect((await import("../qa-completion-capacity")).planQaCompletionCapacity(c, gameId)).rejects.toThrow("fixed four-dollar pilot");
+  const rule = await db.auditLog.findFirstOrThrow({ where: { entityId: gameId, action: "generation:world-cost-rule/v1" } });
+  await db.auditLog.update({ where: { id: rule.id }, data: { metaJson: "{}" } });
+  await expect(worldCostPolicyOf(db, gameId)).rejects.toThrow("WORLD_COST_RULE");
+});
+
+it("restores a retained Kingdom window against the pilot review cap, with a six-dollar checkout pin", async () => {
+  const gameId = "game_synthetic_pilot_kingdom_window";
+  fixture.kingdomRelease = "v7";
+  await newDetectiveWorld(gameId, 8, true, false, true, false, true);
+  await db.game.update({ where: { id: gameId }, data: { paidAt: new Date() } });
+  const placement = await resolveLocalPatchBoardsForGame(db, gameId, 13);
+  const board = placement.boards.find(entry => entry.board === "icepalace")!;
+  const hide = board.hides.find(entry => entry.id === "icepalace-detectives-hide-1")!;
+  const render = vi.fn<LocalPatchHideDeps["render"]>(async ({ stylePng, requestKey }) => {
+    const mask = maskForHide(hide), top = mask.top + Math.round(mask.height * 0.2);
+    const figure = await sharp({ create: { width: Math.round(mask.width * 0.6), height: 568 - top,
+      channels: 4, background: "#1e3ca0" } }).png().toBuffer();
+    return paintedOk(await sharp(stylePng).composite([{ input: figure, left: mask.left + Math.round(mask.width * 0.2), top }]).png().toBuffer(),
+      bill(requestKey, 50_000));
+  });
+  const purchase = await runLocalPatchHide(c, {
+    render, readBoardArt: readArt, renderPolicySha256: localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY),
+    judge: async () => { throw Error("No review dispatch is needed for the window restoration"); },
+  }, { gameId, board, hide });
+  expect(purchase.state, purchase.reason ?? "").toBe("generated");
+  const row = await db.targetVariantAsset.findFirstOrThrow({ where: { targetInstance: { gameScene: { gameId } } } });
+  await db.generationJob.update({ where: { id: `job_${gameId}` }, data: { status: "RUNNING" } });
+  await pinParallelHides(db, gameId);
+  fixture.pilotDatasource = "postgresql://127.0.0.1/fixture?schema=qa_parallel_pilot";
+  const worldId = boardWizardWorldId(gameId);
+  const billsBefore = await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId } });
+  const refusals: string[] = [];
+  expect(await prepareKingdomWindow(c, gameId, hide.id, row, async () => {}, readArt, reason => refusals.push(reason)), refusals.join(", ")).toBe(true);
+  expect(await singleMediumReviewPolicyOf(db, gameId)).toMatchObject({ worldCapMicroUsd: 4_000_000 });
+  expect(await kingdomGenerationReleaseOf(db, gameId)).toMatchObject({ worldCapMicroUsd: 6_000_000 });
+  expect(await kingdomCeilingMicroUsdOf(db, gameId)).toBe(4_000_000);
+  expect(await readKingdomGenerationBudget(db, worldId)).toBeNull();
+  expect(await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId } })).toMatchObject({
+    snapshotJson: billsBefore.snapshotJson, revision: billsBefore.revision + 1,
+  });
+  expect(render).toHaveBeenCalledTimes(1);
+});
 
 it("world-cost-rule/v1: a fresh Journey Detective world is told above five dollars and keeps going; at six it stops and is held, with no refund and no parent mail", async () => {
   const gameId = "journey-cost-rule-ceiling-synthetic";

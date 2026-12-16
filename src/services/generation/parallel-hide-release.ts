@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { env } from "../../lib/env";
 
-const parallelHideRelease = "local-patch-parallel-hides/v1";
+export const PARALLEL_HIDES_RELEASE = "local-patch-parallel-hides/v1";
 const keyOf = (gameId: string) => `aud_parallel_hides_${gameId}`;
 
 export const parallelHideAdmissionsEnabled = () => env().LOCAL_PATCH_PARALLEL_HIDES === "on";
@@ -30,17 +30,21 @@ export async function qaParallelPilotEnrolled(db: Pick<Prisma.TransactionClient,
   return env().APP_ENV === "qa" && await hasParallelHides(db, gameId);
 }
 
+export async function isIsolatedParallelPilotWorld(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string) {
+  return isolatedParallelPilotDatabase() && await hasParallelHides(db, gameId);
+}
+
 export async function pinParallelHides(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string) {
   await db.auditLog.create({ data: {
-    id: keyOf(gameId), action: parallelHideRelease, actorType: "SYSTEM", entityType: "Game", entityId: gameId,
-    metaJson: JSON.stringify({ version: parallelHideRelease, gameId }),
+    id: keyOf(gameId), action: PARALLEL_HIDES_RELEASE, actorType: "SYSTEM", entityType: "Game", entityId: gameId,
+    metaJson: JSON.stringify({ version: PARALLEL_HIDES_RELEASE, gameId }),
   } });
 }
 
 export async function hasParallelHides(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string) {
   const row = await db.auditLog.findUnique({ where: { id: keyOf(gameId) } });
   if (!row) return false;
-  if (row.action !== parallelHideRelease || row.actorType !== "SYSTEM" || row.entityType !== "Game" || row.entityId !== gameId
-    || row.metaJson !== JSON.stringify({ version: parallelHideRelease, gameId })) throw Error("LOCAL_PATCH_PARALLEL: invalid world release");
+  if (row.action !== PARALLEL_HIDES_RELEASE || row.actorType !== "SYSTEM" || row.entityType !== "Game" || row.entityId !== gameId
+    || row.metaJson !== JSON.stringify({ version: PARALLEL_HIDES_RELEASE, gameId })) throw Error("LOCAL_PATCH_PARALLEL: invalid world release");
   return true;
 }

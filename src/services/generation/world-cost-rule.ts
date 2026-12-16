@@ -4,7 +4,7 @@ import { engineEnvironment } from "../../lib/engine-env";
 import { leanReleaseAuditId, leanReleaseOf } from "./lean-release";
 import { BOARD_WIZARD_CAP_MICRO_USD, type BoardWizardBudgetCeiling } from "./board-wizard-budget";
 import { kingdomCostPolicyOf } from "./kingdom-generation-release";
-import { isolatedParallelPilotDatabase, qaParallelPilotEnrolled } from "./parallel-hide-release";
+import { isIsolatedParallelPilotWorld, PARALLEL_HIDES_RELEASE } from "./parallel-hide-release";
 
 /**
  * world-cost-rule/v1 (Guy, 2026-11-20): the money rule of kingdom-generation/v7, for every NEW operational world that
@@ -67,19 +67,25 @@ export async function worldCostRuleOf(db: Reader, gameId: string): Promise<World
  * refund at $7, v7 hold at $6, null for every older pin, which keeps its historical park), otherwise this rule ($6 hold).
  * Null for every world with neither.
  */
-export async function worldCostPolicyOf(db: Reader, gameId: string) {
+async function pinnedWorldCostPolicyOf(db: Reader, gameId: string) {
   if (await db.auditLog.findUnique({ where: { id: "aud_kingdom_generation_" + gameId } })) return kingdomCostPolicyOf(db, gameId);
   const rule = await worldCostRuleOf(db, gameId);
   return rule ? { version: rule.version, ceilingMicroUsd: rule.ceilingMicroUsd, alertAboveMicroUsd: rule.alertAboveMicroUsd,
     targetMicroUsd: rule.targetMicroUsd, ceilingOutcome: rule.ceilingOutcome } : null;
 }
 
-/** The hard ceiling used by ledger integrity checks. The isolated QA pilot
- * applies its four-dollar ledger cap after authenticating the commercial pin. */
+/** Effective cost thresholds for notices, ceiling outcomes and ledger checks. */
+export async function worldCostPolicyOf(db: Reader, gameId: string) {
+  const pinned = await pinnedWorldCostPolicyOf(db, gameId);
+  if (await isIsolatedParallelPilotWorld(db, gameId)) return {
+    version: PARALLEL_HIDES_RELEASE, ceilingMicroUsd: BOARD_WIZARD_CAP_MICRO_USD, alertAboveMicroUsd: BOARD_WIZARD_CAP_MICRO_USD,
+    targetMicroUsd: BOARD_WIZARD_CAP_MICRO_USD, ceilingOutcome: "hold" as const,
+  };
+  return pinned;
+}
+
 export async function worldCeilingMicroUsdOf(db: Reader, gameId: string): Promise<number | null> {
-  const commercial = await worldCostPolicyOf(db, gameId);
-  if (isolatedParallelPilotDatabase() && await qaParallelPilotEnrolled(db, gameId)) return BOARD_WIZARD_CAP_MICRO_USD;
-  return commercial?.ceilingMicroUsd ?? null;
+  return (await worldCostPolicyOf(db, gameId))?.ceilingMicroUsd ?? null;
 }
 
 /** The world's ceiling from its own pin: six dollars, never a grant, read where the pin can be made (QA or the launched engine). */
@@ -89,6 +95,7 @@ export async function readWorldCostRuleBudget(c: { db: Reader }, worldId: string
   const gameId = worldId.slice(0, -suffix.length);
   const rule = await worldCostRuleOf(c.db, gameId);
   // A Kingdom pin decides its own world (read before this, in readBoardWizardBudgetAuthority); never both.
-  if (!rule || await c.db.auditLog.findUnique({ where: { id: "aud_kingdom_generation_" + gameId } })) return null;
+  if (!rule || await isIsolatedParallelPilotWorld(c.db, gameId)
+    || await c.db.auditLog.findUnique({ where: { id: "aud_kingdom_generation_" + gameId } })) return null;
   return { worldId, capMicroUsd: WORLD_COST_RULE_CEILING_MICRO_USD, authorizationSha256: sha(JSON.stringify(rule)) };
 }

@@ -8,7 +8,8 @@ import { env } from '../../lib/env';
 import { engineEnvironment, engineLaunched } from '../../lib/engine-env';
 import { KINGDOM_COMPACT_REVIEW, KINGDOM_FLEX_OVERLOAD_COOLDOWN_MS, KINGDOM_PLAYABILITY_REVIEW, KINGDOM_GAMEPLAY_NEIGHBOR_REVIEW } from '../../domain/generation/kingdom-generation';
 import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease } from './painter-release';
-import type { BoardWizardBudgetCeiling } from './board-wizard-budget';
+import { BOARD_WIZARD_CAP_MICRO_USD, type BoardWizardBudgetCeiling } from './board-wizard-budget';
+import { isIsolatedParallelPilotWorld } from './parallel-hide-release';
 
 export const KINGDOM_GENERATION_RELEASE = 'kingdom-generation/v1';
 export const KINGDOM_GENERATION_V2 = 'kingdom-generation/v2';
@@ -125,9 +126,11 @@ export async function kingdomCostPolicyOf(db: Reader, gameId: string) {
     ceilingOutcome: outcome };
 }
 
-/** The pinned hard ceiling of a v6 or v7 world, or null for every older pin. */
+/** Effective ceiling of a Kingdom world with a cost policy or a pilot enrollment. */
 export async function kingdomCeilingMicroUsdOf(db: Reader, gameId: string): Promise<number | null> {
-  return (await kingdomCostPolicyOf(db, gameId))?.ceilingMicroUsd ?? null;
+  const policy = await kingdomCostPolicyOf(db, gameId);
+  if (await isIsolatedParallelPilotWorld(db, gameId)) return BOARD_WIZARD_CAP_MICRO_USD;
+  return policy?.ceilingMicroUsd ?? null;
 }
 
 /** Checkout calls this only within its new family seal, before the order or any paid work. */
@@ -160,6 +163,8 @@ export async function kingdomGenerationReleaseOf(db: Reader, gameId: string) {
 export async function readKingdomGenerationBudget(db: Reader, worldId: string): Promise<BoardWizardBudgetCeiling | null> {
   const suffix = ':board-wizard';
   if (!engineEnvironment() || !worldId.endsWith(suffix)) return null;
-  const pin = await kingdomGenerationReleaseOf(db, worldId.slice(0, -suffix.length));
+  const gameId = worldId.slice(0, -suffix.length);
+  const pin = await kingdomGenerationReleaseOf(db, gameId);
+  if (await isIsolatedParallelPilotWorld(db, gameId)) return null;
   return pin ? { worldId, capMicroUsd: pin.worldCapMicroUsd, authorizationSha256: sourcePlacementSha256(pin) } : null;
 }
