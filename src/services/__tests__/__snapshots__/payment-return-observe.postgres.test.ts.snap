@@ -1,0 +1,59 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`payment return and a signed PayPlus webhook on PostgreSQL > returns the base webhook result and state while same- and different-order marker INSERTs contend 1`] = `
+{
+  "database": {
+    "AdventureAlbumProgress": [],
+    "Asset": [],
+    "AuditLog": [
+      "{"id":"aud_synthetic_1","actorType":"WEBHOOK","actorId":null,"action":"payment:checkout-session-confirmed-by-provider","entityType":"Order","entityId":"pg-order-first","metaJson":"{\\"providerEventId\\":\\"payplus:charge:pg-charge-first\\",\\"callbackSessionFingerprint\\":\\"c345184e7f900edd\\",\\"storedSessionFingerprint\\":\\"ba3eec665495e6c7\\",\\"providerEvidence\\":\\"matching-charge\\",\\"transactionKeys\\":[\\"amount\\",\\"currency\\",\\"more_info\\",\\"payment_request_uid\\",\\"status_code\\",\\"uid\\"]}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_2","actorType":"WEBHOOK","actorId":null,"action":"status:CHECKOUT_PENDING->PAID","entityType":"Game","entityId":"pg-game-first","metaJson":"{\\"orderId\\":\\"pg-order-first\\"}","createdAt":"<timestamp>"}",
+    ],
+    "ChildProfile": [],
+    "ChildWorldPurchase": [],
+    "FamilyChild": [],
+    "FeedbackResponse": [],
+    "FileBlob": [],
+    "Game": [
+      "{"id":"pg-game-first","ownerId":"pg-parent","childProfileId":null,"familyChildId":null,"packageTier":"ONE_WORLD","title":null,"status":"PAID","sceneCount":0,"styleVersion":"collage-v1","searchLevel":null,"locale":"en","draftToken":null,"giftJson":null,"configJson":null,"lastError":null,"createdAt":"<timestamp>","updatedAt":"<timestamp>","paidAt":"<timestamp>","readyAt":null,"deliveredAt":null,"deletedAt":null}",
+      "{"id":"pg-game-fourth","ownerId":"pg-parent","childProfileId":null,"familyChildId":null,"packageTier":"ONE_WORLD","title":null,"status":"CHECKOUT_PENDING","sceneCount":0,"styleVersion":"collage-v1","searchLevel":null,"locale":"en","draftToken":null,"giftJson":null,"configJson":null,"lastError":null,"createdAt":"<timestamp>","updatedAt":"<timestamp>","paidAt":null,"readyAt":null,"deliveredAt":null,"deletedAt":null}",
+      "{"id":"pg-game-second","ownerId":"pg-parent","childProfileId":null,"familyChildId":null,"packageTier":"ONE_WORLD","title":null,"status":"CHECKOUT_PENDING","sceneCount":0,"styleVersion":"collage-v1","searchLevel":null,"locale":"en","draftToken":null,"giftJson":null,"configJson":null,"lastError":null,"createdAt":"<timestamp>","updatedAt":"<timestamp>","paidAt":null,"readyAt":null,"deliveredAt":null,"deletedAt":null}",
+      "{"id":"pg-game-third","ownerId":"pg-parent","childProfileId":null,"familyChildId":null,"packageTier":"ONE_WORLD","title":null,"status":"CHECKOUT_PENDING","sceneCount":0,"styleVersion":"collage-v1","searchLevel":null,"locale":"en","draftToken":null,"giftJson":null,"configJson":null,"lastError":null,"createdAt":"<timestamp>","updatedAt":"<timestamp>","paidAt":null,"readyAt":null,"deliveredAt":null,"deletedAt":null}",
+    ],
+    "GameScene": [],
+    "GenerationJob": [],
+    "GuestParticipant": [],
+    "GuestShare": [],
+    "MagicLinkToken": [],
+    "Order": [
+      "{"id":"pg-order-first","userId":"pg-parent","gameId":"pg-game-first","amountAgorot":3990,"currency":"ILS","packageTier":"ONE_WORLD","paymentStatus":"PAID","provider":"payplus","providerPaymentId":"pg-charge-first","checkoutUrl":"https://payment.invalid/pg-page-first","checkoutKey":null,"checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":"<timestamp>","refundedAt":null}",
+      "{"id":"pg-order-fourth","userId":"pg-parent","gameId":"pg-game-fourth","amountAgorot":3990,"currency":"ILS","packageTier":"ONE_WORLD","paymentStatus":"PENDING","provider":"payplus","providerPaymentId":"pg-page-fourth","checkoutUrl":"https://payment.invalid/pg-page-fourth","checkoutKey":null,"checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":null,"refundedAt":null}",
+      "{"id":"pg-order-second","userId":"pg-parent","gameId":"pg-game-second","amountAgorot":3990,"currency":"ILS","packageTier":"ONE_WORLD","paymentStatus":"PENDING","provider":"payplus","providerPaymentId":"pg-page-second","checkoutUrl":"https://payment.invalid/pg-page-second","checkoutKey":null,"checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":null,"refundedAt":null}",
+      "{"id":"pg-order-third","userId":"pg-parent","gameId":"pg-game-third","amountAgorot":3990,"currency":"ILS","packageTier":"ONE_WORLD","paymentStatus":"PENDING","provider":"payplus","providerPaymentId":"pg-page-third","checkoutUrl":"https://payment.invalid/pg-page-third","checkoutKey":null,"checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":null,"refundedAt":null}",
+    ],
+    "PassportPagePreference": [],
+    "PassportShare": [],
+    "PaymentEvent": [
+      "{"id":"pev_synthetic_1","orderId":"pg-order-first","provider":"payplus","providerEventId":"payplus:charge:pg-charge-first","kind":"PAID","payloadJson":"{\\"transaction_type\\":\\"charge\\",\\"uid\\":\\"pg-charge-first\\",\\"status_code\\":\\"000\\",\\"more_info\\":\\"pg-order-first\\",\\"transactionKeys\\":[\\"amount\\",\\"currency\\",\\"more_info\\",\\"payment_request_uid\\",\\"status_code\\",\\"uid\\"]}","receivedAt":"<timestamp>"}",
+    ],
+    "PlaySession": [],
+    "ProgressEvent": [],
+    "SceneOverride": [],
+    "Session": [],
+    "ShareLink": [],
+    "TargetInstance": [],
+    "TargetVariantAsset": [],
+    "User": [
+      "{"id":"pg-parent","email":"pg-parent@example.invalid","locale":"he","createdAt":"<timestamp>","lastLoginAt":null,"feedbackOptOutAt":null}",
+    ],
+    "WorldBudgetLedger": [],
+  },
+  "outcome": {
+    "body": "ok",
+    "status": 200,
+  },
+  "queued": [
+    "pg-game-first",
+  ],
+}
+`;

@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { POST as paymentCheck } from "@/app/api/games/[gameId]/payment-check/route";
 import { POST as checkoutReturn } from "@/app/api/payments/return/[target]/route";
 import { POST as webhook } from "@/app/api/webhooks/payment/route";
 import { boardsFor } from "@/domain/package";
@@ -18,8 +17,9 @@ import { scheduledGenerationGames } from "../generation/queue";
 import { startCheckout } from "../order.service";
 import { holdForPayPlusDashboardRefund, recordPayPlusDashboardRefund } from "../payment-charge-reconciliation.service";
 import { runManualRefund } from "../payment-refund.service";
-import { returnCheckMarkerId } from "../payment-return-check.service";
+import { checkReturnedPayment, returnCheckMarkerId } from "../payment-return-check.service";
 import type { Container } from "../container";
+import { canonicalDatabase, readDatabaseRows, type DatabaseState, type DbRow } from "./payment-return-db-state";
 
 // Record snapshots with this flag on 0fdaafb2's source, including a real invocation of its return-check route.
 const baseline = process.env.FINDME_FM17A_BASELINE === "1";
@@ -57,7 +57,9 @@ vi.mock("../admin-alert.service", () => ({ sendAdminAlert: fixture.notify }));
 const secret = "synthetic-payplus-observation";
 const adult = { type: "ADMIN", id: "synthetic-operator" } as const;
 const ok = (data: unknown) => Response.json({ results: { status: "success", code: 0 }, data });
+const observationMarkerId = (orderId: string) => `aud_payplus_return_observe_${orderId}`;
 let db: PrismaClient, scratch: string, databaseUrl: string, databaseNumber = 0;
+let paymentCheck: typeof import("@/app/api/games/[gameId]/payment-check/route")["POST"];
 const sqliteUrl = (file: string) => `file:${file.replaceAll("\\", "/")}`;
 beforeAll(async () => {
   scratch = await mkdtemp(path.join(tmpdir(), "findme-fm17a-"));
@@ -75,6 +77,9 @@ async function useFreshDatabase() {
   databaseUrl = sqliteUrl(file);
   db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
   fixture.ids.clear();
+  // Each database uses the same synthetic IDs. Give it its own instance-local limiter as well.
+  vi.resetModules();
+  paymentCheck = (await import("@/app/api/games/[gameId]/payment-check/route")).POST;
 }
 
 beforeEach(async () => {
@@ -163,71 +168,11 @@ async function drainObservation() {
   await Promise.all(fixture.afterResponse.splice(0).map(work => work()));
 }
 
-type DbRow = Record<string, unknown>;
-type DatabaseState = Record<string, DbRow[]> & { AuditLog: DbRow[]; Order: DbRow[] };
-
-const encodeRow = (row: DbRow) => JSON.stringify(row, (_key, value: unknown) =>
-  typeof value === "bigint" ? { bigint: value.toString() } : value);
-
 async function readDatabase(): Promise<DatabaseState> {
   const tables = await db.$queryRaw<{ name: string }[]>`
     SELECT name FROM main.sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*' ORDER BY name
   `;
-  const entries = await Promise.all(tables.map(async ({ name }) => {
-    const identifier = `"${name.replaceAll('"', '""')}"`;
-    const rows = await db.$queryRawUnsafe<DbRow[]>(`SELECT * FROM main.${identifier}`);
-    return [name, rows.sort((a, b) => encodeRow(a).localeCompare(encodeRow(b)))] as const;
-  }));
-  const tablesByName = Object.fromEntries(entries);
-  const { AuditLog, Order } = tablesByName;
-  if (!AuditLog || !Order) throw new Error("The parity database is missing its payment tables");
-  return { ...tablesByName, AuditLog, Order };
-}
-
-/** The clocks differ between independent runs. Keep every column, preserving whether a timestamp is absent. */
-const varyingDates: Partial<Record<string, readonly string[]>> = {
-  User: ["createdAt"],
-  Asset: ["createdAt"],
-  ChildProfile: ["createdAt"],
-  FamilyChild: ["createdAt"],
-  Game: ["createdAt", "updatedAt", "paidAt"],
-  Order: ["createdAt", "paidAt", "refundedAt"],
-  PaymentEvent: ["receivedAt"],
-  AuditLog: ["createdAt"],
-};
-
-function normalizeAuditClock(row: DbRow) {
-  const { metaJson } = row;
-  if (typeof metaJson !== "string") return;
-  if (row.action === "payment:manual-refund") {
-    const receipt = JSON.parse(metaJson);
-    if (typeof receipt.attemptAt === "string") receipt.attemptAt = "<timestamp>";
-    if (typeof receipt.attempt?.attemptAt === "string") receipt.attempt.attemptAt = "<timestamp>";
-    if (typeof receipt.priorReceipt === "string") {
-      const prior = JSON.parse(receipt.priorReceipt);
-      if (typeof prior.attemptAt === "string") prior.attemptAt = "<timestamp>";
-      receipt.priorReceipt = JSON.stringify(prior);
-    }
-    row.metaJson = JSON.stringify(receipt);
-  }
-  if (row.action === "local-patch:ceiling-refund") {
-    const receipt = JSON.parse(metaJson);
-    if (typeof receipt.attemptStartedAt === "number" && receipt.attemptStartedAt > 0) receipt.attemptStartedAt = "<timestamp>";
-    if (typeof receipt.decidedAt === "number") receipt.decidedAt = "<timestamp>";
-    row.metaJson = JSON.stringify(receipt);
-  }
-}
-
-function canonicalDatabase(state: DatabaseState) {
-  return Object.fromEntries(Object.entries(state).map(([table, rows]) => [table, rows.map(row => {
-    const normalized = { ...row };
-    for (const column of varyingDates[table] ?? []) {
-      if (normalized[column] instanceof Date) normalized[column] = "<timestamp>";
-    }
-    if (table === "AuditLog") normalizeAuditClock(normalized);
-    // Compact, one line per row. Every cell is still in the snapshot, including JSON and nulls.
-    return encodeRow(normalized);
-  }).sort()]));
+  return readDatabaseRows(db, "main", tables.map(table => table.name));
 }
 
 const paths = [
@@ -275,7 +220,8 @@ async function checkPath({ path: refundPath, observation }: typeof paths[number]
     : mode === "observe" ? ["PaymentPages/generateLink", "PaymentPages/ipn"] : ["PaymentPages/generateLink"]);
   const after = await readDatabase();
   if (mode !== "off") {
-    marker = after.AuditLog.find(row => row.id === returnCheckMarkerId(f.orderId));
+    const markerId = mode === "base" ? returnCheckMarkerId(f.orderId) : observationMarkerId(f.orderId);
+    marker = after.AuditLog.find(row => row.id === markerId);
     expect(marker).toBeDefined();
     const lastAt = mode === "base" ? JSON.parse(String(marker?.metaJson)).lastAt as number : null;
     if (lastAt !== null) {
@@ -283,7 +229,7 @@ async function checkPath({ path: refundPath, observation }: typeof paths[number]
       expect(lastAt).toBeLessThanOrEqual(Date.now());
     }
     expect(marker).toEqual({
-      id: returnCheckMarkerId(f.orderId), actorType: "SYSTEM", actorId: null,
+      id: markerId, actorType: "SYSTEM", actorId: null,
       action: mode === "base" ? "payment:return-view" : "payment:return-observe", entityType: "Order",
       entityId: f.orderId, createdAt: expect.any(Date),
       metaJson: mode === "base" ? JSON.stringify({
@@ -345,7 +291,6 @@ describe.skipIf(baseline)("the observation endpoint", () => {
       expect(answers.map(answer => answer.status)).toEqual([204, 204]);
       await drainObservation();
       expect(f.requests).toEqual(["PaymentPages/generateLink", "PaymentPages/ipn"]);
-      await db.auditLog.update({ where: { id: returnCheckMarkerId(f.orderId) }, data: { createdAt: new Date(Date.now() - 61_000) } });
       vi.resetModules();
       const { POST: restartedPost } = await import("@/app/api/games/[gameId]/payment-check/route");
       expect((await f.check(restartedPost, second)).status).toBe(204);
@@ -354,36 +299,63 @@ describe.skipIf(baseline)("the observation endpoint", () => {
     } finally { await secondDb.$disconnect(); }
   });
 
-  it("enforces a shared ceiling of three calls in the last minute across different orders", async () => {
-    const attempts = [];
-    for (let i = 0; i < 4; i++) attempts.push(await checkout(`budget-${i}`));
-    for (const f of attempts.slice(0, 2)) {
+  it("allows one observation for each of four orders in the same minute", async () => {
+    for (let i = 0; i < 4; i++) {
+      const f = await checkout(`distinct-${i}`);
       expect((await f.check()).status).toBe(204);
       await drainObservation();
+      expect(f.requests).toEqual(["PaymentPages/generateLink", "PaymentPages/ipn"]);
     }
-    await Promise.all(attempts.slice(2).map(f => f.check()));
-    await drainObservation();
-    expect(attempts.flatMap(f => f.requests).filter(endpoint => endpoint === "PaymentPages/ipn")).toHaveLength(3);
-    const waiting = attempts.find(f => !f.requests.includes("PaymentPages/ipn"))!;
-    expect(await db.auditLog.findUnique({ where: { id: returnCheckMarkerId(waiting.orderId) } })).toBeNull();
-    await db.auditLog.update({ where: { id: returnCheckMarkerId(attempts[0]!.orderId) }, data: { createdAt: new Date(Date.now() - 61_000) } });
-    expect((await waiting.check()).status).toBe(204);
-    await drainObservation();
-    expect(waiting.requests).toEqual(["PaymentPages/generateLink", "PaymentPages/ipn"]);
+    expect(await db.auditLog.count({ where: { action: "payment:return-observe" } })).toBe(4);
   });
 
-  it("skips an order with a legacy View marker", async () => {
+  it("filters a repeat on the same instance before attempting another marker insert", async () => {
+    const f = await checkout("local-filter");
+    const inserts = vi.fn();
+    const instrumented = db.$extends({ query: { auditLog: { create: ({ args, query }) => {
+      inserts(args.data.id);
+      return query(args);
+    } } } }) as unknown as PrismaClient;
+    const instance = { ...f.c, db: instrumented };
+    expect((await f.check(paymentCheck, instance)).status).toBe(204);
+    await drainObservation();
+    expect((await f.check(paymentCheck, instance)).status).toBe(204);
+    await drainObservation();
+    expect(inserts.mock.calls).toEqual([[observationMarkerId(f.orderId)]]);
+    expect(f.requests).toEqual(["PaymentPages/generateLink", "PaymentPages/ipn"]);
+  });
+
+  it("records an observation when the base View reader has already written its own marker", async () => {
     const f = await checkout("existing-view-marker");
-    await db.auditLog.create({ data: { id: returnCheckMarkerId(f.orderId), actorType: "SYSTEM",
+    const legacy = await db.auditLog.create({ data: { id: returnCheckMarkerId(f.orderId), actorType: "SYSTEM",
       action: "payment:return-view", entityType: "Order", entityId: f.orderId, metaJson: '{"version":"payment-return/v1","checks":1}' } });
     expect((await f.check()).status).toBe(204);
     await drainObservation();
-    expect(f.requests).toEqual(["PaymentPages/generateLink"]);
+    expect(f.requests).toEqual(["PaymentPages/generateLink", "PaymentPages/ipn"]);
+    expect(await db.auditLog.findUnique({ where: { id: legacy.id } })).toEqual(legacy);
+  });
+
+  it("lets the base rollback reader check PayPlus exactly as it did without an observation marker", async () => {
+    const now = Date.now();
+    const control = await checkout("rollback");
+    expect(await checkReturnedPayment(control.c, control.gameId, { now })).toBe("charge-seen");
+    expect(control.requests).toEqual(["PaymentPages/generateLink", "Transactions/View"]);
+    const expected = canonicalDatabase(await readDatabase());
+
+    await useFreshDatabase();
+    const observed = await checkout("rollback");
+    expect((await observed.check()).status).toBe(204);
+    await drainObservation();
+    expect(observed.requests).toEqual(["PaymentPages/generateLink", "PaymentPages/ipn"]);
+    const marker = await db.auditLog.findFirstOrThrow({ where: { action: "payment:return-observe", entityId: observed.orderId } });
+    expect(await checkReturnedPayment(observed.c, observed.gameId, { now })).toBe("charge-seen");
+    expect(observed.requests).toEqual(["PaymentPages/generateLink", "PaymentPages/ipn", "Transactions/View"]);
+    expect(canonicalDatabase(withoutMarker(await readDatabase(), marker))).toEqual(expected);
   });
 
   it("skips PayPlus when the database cannot claim its observation marker", async () => {
     const f = await checkout("marker-unavailable");
-    const failClaim = vi.spyOn(db, "$transaction").mockRejectedValueOnce(new Error("Synthetic database failure"));
+    const failClaim = vi.spyOn(db.auditLog, "create").mockRejectedValueOnce(new Error("Synthetic database failure"));
     try {
       expect((await f.check()).status).toBe(204);
       await drainObservation();

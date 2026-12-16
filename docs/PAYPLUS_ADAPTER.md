@@ -30,12 +30,19 @@ set `PAYMENT_RETURN_CONFIRM=observe`. The default and any unrecognized value sel
 In `observe`, after answering the authenticated return check, the server can make one read for a recent checkout:
 `PaymentPages/ipn` with the saved page reference and related transactions requested, or `Transactions/View` with
 the order reference when the callback has already replaced the page reference. The screen requests this once per
-visit. Before calling PayPlus, a serializable database transaction reserves one AuditLog row per order using the
-base View check's key. It admits at most three observations in a rolling minute across all instances. A legacy
-marker, failed claim or exhausted budget skips the call. A committed marker remains after a timeout or restart.
+visit. An instance-local filter skips repeated attempts before the database write. A single unique AuditLog insert
+admits at most one observation per order across all instances. It uses an observer-specific key and action, so the
+base View reader can still check a pending order after rollback. A failed insert skips the call. A committed marker
+remains after a timeout or restart. Checkout already calls PayPlus to open the payment page, so observation adds at
+most one call per order above the traffic bounded by checkout.
+
 The read has a four-second timeout and no retry or fallback. The `[payment:return-observe]` log contains the order
-and game IDs, endpoint, counts and presence flags, and a simulated decision. Payment, refunds, holds, alerts
-and generation use the existing paths. Diagnostic results and failures have no effect on the screen or the callback.
+and game IDs, endpoint, counts and presence flags, and a simulated decision. Payment, refunds, holds, alerts and
+generation use the existing paths. Diagnostic results and failures have no effect on the screen or the callback.
+
+Known checkout behavior from the base release: when the Detectives path is no longer offered, resuming an existing
+payment checks for an open order. A database outage recognized during that lookup yields the generic
+`SERVICE_UNAVAILABLE` response.
 
 ## FM-17b: evidence needed before settlement changes
 

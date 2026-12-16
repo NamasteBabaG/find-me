@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { Container } from "./container";
 import { isAfterPayment, isGameStatus } from "@/domain/order-state";
+import { rateLimit } from "@/lib/server/rate-limit";
 import { canCheckPayPlusCharge, checkPayPlusCharge, payPlusDashboardRefundHeld } from "./payment-charge-reconciliation.service";
 
 /** Bounded provider reads help a returning parent while the signed payment callback is in flight. */
@@ -11,7 +12,6 @@ export const RETURN_WINDOW_MS = 30 * 60_000;
 const VERSION = "payment-return/v1";
 const ACTION = "payment:return-view";
 const OBSERVE_ACTION = "payment:return-observe";
-const OBSERVE_CALLS_PER_MINUTE = 3;
 
 export type ReturnCheck = "paid" | "charge-seen" | "pending" | "not-pending" | "unavailable";
 
@@ -75,27 +75,6 @@ export async function checkReturnedPayment(c: Container, gameId: string, opts: {
   return evidence === "unavailable" ? "unavailable" : "pending";
 }
 
-/** Reserve both limits in the database before calling PayPlus. A failed or uncertain claim is never used. */
-async function claimObservation(c: Container, orderId: string): Promise<boolean> {
-  try {
-    await c.db.$transaction(async tx => {
-      // Reuse the base return-check key. A prior View check or another observer owns the order permanently.
-      const marker = await tx.auditLog.create({ data: {
-        id: returnCheckMarkerId(orderId), actorType: "SYSTEM", action: OBSERVE_ACTION, entityType: "Order", entityId: orderId,
-      }, select: { createdAt: true } });
-      // Use the database's clock across instances. Serializable isolation makes concurrent inserts and this count
-      // atomic, including for different orders. Over budget, roll back the new marker so a later visit can try again.
-      const count = await tx.auditLog.count({ where: {
-        entityType: "Order", action: OBSERVE_ACTION, createdAt: { gt: new Date(marker.createdAt.getTime() - 60_000) },
-      } });
-      if (count > OBSERVE_CALLS_PER_MINUTE) throw new Error("Payment observation budget exhausted");
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 1_000, timeout: 2_000 });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Observe a recent checkout. Only a committed AuditLog marker survives the call. */
 export async function observeReturnedPayment(c: Container, gameId: string): Promise<void> {
   if (c.payment.id !== "payplus" || !c.payment.observeCheckoutReturn) return;
@@ -106,7 +85,15 @@ export async function observeReturnedPayment(c: Container, gameId: string): Prom
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { id: true, amountAgorot: true, currency: true, paidAt: true, providerPaymentId: true },
   });
-  if (!order || !await claimObservation(c, order.id)) return;
+  if (!order || !rateLimit(`${OBSERVE_ACTION}:${order.id}`, 1, RETURN_WINDOW_MS).ok) return;
+  // The distinct key leaves the base View reader free to check this order after a rollback.
+  try {
+    await c.db.auditLog.create({ data: { id: `aud_payplus_return_observe_${order.id}`,
+      actorType: "SYSTEM", action: OBSERVE_ACTION, entityType: "Order", entityId: order.id }, select: { id: true } });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return;
+    throw error; // The background task handles infrastructure failure. Never call PayPlus without a committed marker.
+  }
   // The webhook replaces the page identifier with the charge identifier. Use View if that already happened.
   const observation = await c.payment.observeCheckoutReturn({ orderId: order.id, amountAgorot: order.amountAgorot,
     currency: order.currency, checkoutSessionId: order.paidAt ? undefined : order.providerPaymentId ?? undefined });
