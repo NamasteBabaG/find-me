@@ -26,11 +26,11 @@
    npx prisma migrate diff --from-empty --to-schema-datamodel $pilotSchema --script --output work/qa-parallel-pilot.ddl.sql
    ```
 
-4. גיא יוצר מפתח OpenAI ייעודי לפרויקט ספק נפרד של הפיילוט, עם הרשאות לעריכת תמונות ולסקירות שהעובד משתמש בהן. הוא שומר את המפתח ב־`OPENAI_API_KEY` בממשק הסודות של `find-me-qa` ומוודא שקיימת שם גם הגדרת `ANTHROPIC_API_KEY` שה־factory של הסקירות דורש כדי להיבנות. גיא או קרן, לפי ההרשאה בפרויקט, מגדירים את `DATABASE_URL` ל־transaction pooler של פרויקט ה־QA הישן עם `schema=qa_parallel_pilot&pgbouncer=true&connection_limit=1&pool_timeout=10`. גיא מגדיר ב־`QA_TESTER_EMAILS` מורשה בדיקה אחד. קרן מוודאת שהסכמה והטיוטה המיועדת ריקות מעבודות אחרות. חתימות, מפתחות ופרטי החיבור נשארים בממשק הסודות.
+4. גיא יוצר מפתח OpenAI ייעודי לפרויקט ספק נפרד של הפיילוט, עם הרשאות לעריכת תמונות ולסקירות שהעובד משתמש בהן. הוא שומר את המפתח ב־`OPENAI_API_KEY` בממשק הסודות של `find-me-qa` ומוודא שקיימת שם גם הגדרת `ANTHROPIC_API_KEY` שה־factory של הסקירות דורש כדי להיבנות. גיא או קרן, לפי ההרשאה בפרויקט, מגדירים את `DATABASE_URL` ל־transaction pooler של פרויקט ה־QA הישן עם `schema=qa_parallel_pilot&pgbouncer=true&connection_limit=1&pool_timeout=10`. גיא נותן לקרן גישה לכספת עם פרטי החיבור הייעודיים כדי שתוכל לעצור את הפיילוט בעצמה. גיא מגדיר ב־`QA_TESTER_EMAILS` מורשה בדיקה אחד. קרן מוודאת שהסכמה והטיוטה המיועדת ריקות מעבודות אחרות.
 
 ## פריסה והרשמה
 
-1. קרן מגדירה בפרויקט QA את הערכים הבאים. לכל ערך קיים היא מריצה `npx vercel env update <KEY> production --value <VALUE> --yes --scope <QA_SCOPE>`. לערך חדש היא משתמשת ב־`npx vercel env add <KEY> production --value <VALUE> --yes --scope <QA_SCOPE>`.
+1. קרן מגדירה בפרויקט QA את הערכים הבאים. לכל ערך קיים היא מריצה `npx vercel env update <KEY> production --value <VALUE> --yes --scope <QA_SCOPE>`. לשדות החדשים בטבלה היא משתמשת ב־`npx vercel env add <KEY> production --value <VALUE> --type config --yes --scope <QA_SCOPE>`.
 
    | משתנה | ערך |
    | --- | --- |
@@ -67,11 +67,28 @@
    npx vercel promote <QA_DEPLOYMENT> --scope <QA_SCOPE>
    ```
 
-3. קרן פותחת באשף QA טיוטת Detective ועוצרת לפני העלאת תמונה. היא רושמת את מזהה המשחק ומגדירה אותו ב־`LOCAL_PATCH_PARALLEL_PILOT_GAME_ID`. מהעותק המקושר ל־QA, עם לקוח Prisma ל־PostgreSQL שהותקן באופן עצמאי, היא מריצה את ההרשמה ואת בדיקת המצב. `enroll` מסרב לטיוטה שכבר יש לה תמונה, הזמנה, עבודה או רישומי חיוב.
+3. קרן פותחת באשף QA טיוטת Detective ועוצרת לפני העלאת תמונה. היא רושמת את מזהה המשחק ומגדירה אותו ב־`LOCAL_PATCH_PARALLEL_PILOT_GAME_ID`. את הפקודות מריצים מחלון PowerShell ייעודי בעותק המקושר ל־QA עם התקנת חבילות עצמאית. קרן טוענת פעם אחת את חיבור ה־QA מהכספת באמצעות קלט מוסתר. Vercel מאפשר להשתמש ב־Secrets בפריסה, ולכן הפקודה המקומית מקבלת את החיבור מהכספת בזיכרון. את החלון משאירים זמין לעצירה. `enroll` מסרב לטיוטה שכבר יש לה תמונה, הזמנה, עבודה או רישומי חיוב. [תיעוד Config ו־Secret של Vercel](https://vercel.com/changelog/environment-variables-now-use-config-and-secret-types)
 
    ```powershell
-   npx vercel env run -e production -- npx tsx scripts/parallel-hides-qa.ts enroll <GAME_ID>
-   npx vercel env run -e production -- npx tsx scripts/parallel-hides-qa.ts status <GAME_ID>
+   $env:APP_ENV = 'qa'
+   $env:PAYMENT_PROVIDER = 'mock'
+   $env:GENERATION_PROVIDER = 'mock'
+   $env:GENERATION_ENABLED = 'off'
+   $env:GENERATION_DAILY_CENTS = '400'
+   $env:LOCAL_PATCH_PARALLEL_PILOT_GAME_ID = '<GAME_ID>'
+   $pilotConnection = Read-Host 'QA pilot database connection' -AsSecureString
+   function Invoke-ParallelPilotQa {
+     param([ValidateSet('prepare', 'enroll', 'status', 'stop')][string]$Command)
+     $env:DATABASE_URL = [System.Net.NetworkCredential]::new('', $pilotConnection).Password
+     try {
+       if ($Command -eq 'prepare') { node scripts/prisma-generate.mjs }
+       else { npx tsx scripts/parallel-hides-qa.ts $Command $env:LOCAL_PATCH_PARALLEL_PILOT_GAME_ID }
+       if ($LASTEXITCODE -ne 0) { throw 'QA pilot command failed' }
+     } finally { Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue }
+   }
+   Invoke-ParallelPilotQa prepare
+   Invoke-ParallelPilotQa enroll
+   Invoke-ParallelPilotQa status
    ```
 
 4. לאחר אישור הסוקר והחלטת גיא, קרן מריצה באותו פרויקט את שלוש פקודות ההפעלה ופורסת שוב את אותו SHA לפי שלב 2. היא מוודאת שהמשחק היחיד רשום, מעלה תמונת פנים סינתטית מקומית המתאימה לפילטר, בוחרת חבילת עולם אחד ומשלימה תשלום מדומה באשף QA. העובד יוצר ובודק את הייחוס בעצמו מהתמונה הסינתטית.
@@ -87,14 +104,14 @@
 קרן עוקבת לפי מזהה המשחק בלבד בעמוד מנהל QA ומריצה את `status` בין גלים. הפקודה מציגה את התקרה, החיוב, השארית ושריונים במצב `pending` או `unknown`. `holdReason` מציג עצירה בתקרה, עצירת מפעיל או חריגת ספק. `overrun` מציג מפתח בקשה, שריון והחיוב שהתקבל. הצלחה היא `READY` עם 27 הופעות. עצירה נקייה לפני `READY` בתקרה היא תוצאה מותרת. קרן יכולה למחוק את משחק הבדיקה מן הממשק לאחר התחשבנות. במקרה של חיוב לא ידוע או חריגה, גיא בודק את קבלת הספק לפני כל החלטה על חידוש ההרצה.
 
 ```powershell
-npx vercel env run -e production -- npx tsx scripts/parallel-hides-qa.ts status <GAME_ID>
+Invoke-ParallelPilotQa status
 ```
 
 קרן מפעילה את פקודת העצירה מיד כשיש חיוב בלתי מוסבר, מיצוי תקציב או בקשת עצירה. הרשומה נכתבת תחת נעילת ההקצאה ונבדקת גם לפני שליחה. בקשות שכבר יצאו יכולות להתחשבן. שריון שמצבו עדיין לא נודע נשאר פתוח לבירור. לאחר שהפקודה מציגה `stopped: true`, קרן מכבה את שני הדגלים ואת `GENERATION_ENABLED` ופורסת את הגרסה הכבויה ל־QA לפי שלב 2.
 
 ```powershell
-npx vercel env run -e production -- npx tsx scripts/parallel-hides-qa.ts stop <GAME_ID>
-npx vercel env run -e production -- npx tsx scripts/parallel-hides-qa.ts status <GAME_ID>
+Invoke-ParallelPilotQa stop
+Invoke-ParallelPilotQa status
 npx vercel env update LOCAL_PATCH_PARALLEL_HIDES production --value off --yes --scope <QA_SCOPE>
 npx vercel env update LOCAL_PATCH_PARALLEL_EMPIRICAL_BOUND production --value off --yes --scope <QA_SCOPE>
 npx vercel env update GENERATION_ENABLED production --value off --yes --scope <QA_SCOPE>
