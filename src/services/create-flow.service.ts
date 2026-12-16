@@ -479,6 +479,8 @@ export async function replacePhotoForPaidGame(c: Container, gameId: string, inpu
   const localPatch = game.styleVersion === LOCAL_PATCH_STYLE;
   if (statusOf(game) !== "NEEDS_NEW_PHOTO") return flowError("DRAFT_LOCKED", "המשחק לא מחכה לתמונה חדשה.");
   const notWaiting = () => flowError("DRAFT_LOCKED", "המשחק לא מחכה לתמונה חדשה.");
+  // A historical needs-photo URL must never decode or change an ineligible paid source.
+  if (localPatch && (game.searchLevel !== "detectives" || !await paidPhotoRestartPlan(c, c.db, game))) return notWaiting();
   // Read before the check: a deletion or purge after this point turns away every write this upload makes.
   const epoch = await photoEpoch(c, gameId);
   const check = await checkPhoto(input.buffer, input.mimeType);
