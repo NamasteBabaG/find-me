@@ -211,6 +211,7 @@ export async function reserveBoardWizardIdentity(c: Container, gameId: string, f
   }
   const result = await budgetOf(c).reserve(scope(gameId), { requestKey: `wizard:identity:${attempt}`, scope: "identity", operationFingerprint: boardConditioningHash(fingerprintInput), reserveMicroUsd: PILOT_IDENTITY_RESERVE_MICRO_USD });
   demand(result.acquired, "Identity dispatch is already reserved or paid; recover its retained output instead of buying again");
+  return result.request.operationFingerprint;
 }
 
 /** Called only after the ordinary wizard has created this upload's illustrated identity.

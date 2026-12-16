@@ -7,6 +7,7 @@ import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store
 import { CasWorldBudgetRepository } from "../../infra/db/world-budget-repository";
 import { SUNBURST_REVIEW_COVERAGE_MICRO_USD } from "../../domain/generation/sunburst-painter";
 import { localPatchReadyReviewOwed } from "../../domain/scene/local-patch-progress";
+import { PilotIdentitySendCancelled } from "../../domain/generation/retained-purchase";
 import type { Container } from "../container";
 import { GenerationPaused } from "./board-conditioned-wizard";
 import { boardWizardBudget } from "./board-wizard-budget";
@@ -15,6 +16,7 @@ import { retainedPayloadDigest, type PurchaseLedger, type RetainedPurchase } fro
 import { WorldBudgetError, sameChargeEvidence, type WorldBudgetSnapshot, type WorldReservationInput } from "./world-budget";
 import { hasParallelHides, isolatedParallelPilotDatabase, parallelEmpiricalBoundAccepted, parallelPilotMatches, qaParallelPilotEnrolled } from "./parallel-hide-release";
 import type { LocalPatchSubmission } from "../../infra/generation/openai-local-patch";
+import type { IdentityHttpDispatch } from "../../infra/generation/types";
 import { repeatedParallelHideFailure, type ParallelHideFailure } from "../../domain/generation/parallel-hide-wave";
 import { ParallelHideSourceChanged } from "./parallel-hide-inputs";
 import type { WorldChargeEvidence } from "./world-budget";
@@ -31,6 +33,7 @@ const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(va
 const markerId = (variantId: string, attempt: number) => `parallel-paint-${digest([variantId, attempt])}`;
 const wireAction = "local-patch:parallel-paint-dispatch/v1";
 const chargeAction = "local-patch:parallel-charge-reservation/v1";
+const identitySendAction = "local-patch:parallel-identity-dispatch/v1";
 const controlAction = "local-patch:parallel-paint-control/v1";
 const controlId = (gameId: string) => `parallel-control-${digest(gameId)}`;
 const dispatchId = (gameId: string, requestKey: string) => `parallel-send-${digest([gameId, requestKey])}`;
@@ -333,6 +336,66 @@ export async function reserveParallelBoardWizardPurchase(c: Pick<Container, "db"
 
 function chargeTerms(worldId: string, input: WorldReservationInput) {
   return JSON.stringify([worldId, input.requestKey, input.scope, input.operationFingerprint, input.reserveMicroUsd]);
+}
+
+/** The ticket commits before any HTTP can start. The final check and invocation
+ * share the operator's lock; the provider response is awaited outside it. */
+export function parallelPilotIdentityDispatch(c: Pick<Container, "db">, gameId: string, purchase: {
+  requestKey: string; scope: "identity" | "judge"; operationFingerprint: string;
+}, fence: (tx: Prisma.TransactionClient) => Promise<void>): IdentityHttpDispatch {
+  const { requestKey } = purchase;
+  const worldId = `${gameId}:board-wizard`;
+  const id = `parallel-identity-send-${digest([worldId, requestKey])}`;
+  const address = { worldId, ...purchase };
+  return async (dispatchBy, start) => {
+    const ticket = await withParallelAdmissionLock(c.db, async tx => {
+      const budget = boardWizardBudget(new CasWorldBudgetRepository(PrismaWorldBudgetStore.forReadOnlyTransaction(tx)));
+      const booked = await budget.readRequest(worldId, requestKey);
+      const marker = await tx.auditLog.findUnique({ where: { id: chargeId(gameId, requestKey) } });
+      if (booked?.state !== "pending" || booked.scope !== purchase.scope || booked.operationFingerprint !== purchase.operationFingerprint
+        || booked.origin !== "reserved" || booked.conflicts.length || booked.unknownReasons.length
+        || marker?.action !== chargeAction || marker.actorType !== "SYSTEM" || marker.actorId !== null
+        || marker.entityType !== "Game" || marker.entityId !== gameId || marker.metaJson !== chargeTerms(worldId, booked))
+        throw new WorldBudgetError("world_held", "Identity send requires its exact pending pilot reservation");
+      const terms = { ...address, reserveMicroUsd: booked.reserveMicroUsd };
+      await tx.auditLog.create({ data: { id, action: identitySendAction, actorType: "SYSTEM", entityType: "Game", entityId: gameId,
+        metaJson: JSON.stringify({ ...terms, cancelled: null }) } });
+      return terms;
+    });
+    const outcome = await withParallelAdmissionLock(c.db, async tx => {
+      const open = JSON.stringify({ ...ticket, cancelled: null });
+      let reason = !parallelEmpiricalBoundAccepted() || env().LOCAL_PATCH_PARALLEL_PILOT_GAME_ID !== gameId
+        || !await qaParallelPilotEnrolled(tx, gameId) || !await allowNewParallelPurchase(tx, gameId)
+        ? "The pilot stopped before sending the identity request" : null;
+      if (!reason) {
+        const current = await tx.auditLog.findUnique({ where: { id } });
+        if (current?.action !== identitySendAction || current.actorType !== "SYSTEM" || current.actorId !== null
+          || current.entityType !== "Game" || current.entityId !== gameId || current.metaJson !== open)
+          throw new WorldBudgetError("world_held", "Identity send ticket changed before dispatch");
+        await fence(tx);
+      }
+      if (!reason && Date.now() >= dispatchBy) reason = "The identity dispatch window expired before sending";
+      if (reason) {
+        // A committed cancellation and its zero bill either both exist or neither does.
+        const changed = await tx.auditLog.updateMany({ where: { id, action: identitySendAction, actorType: "SYSTEM", actorId: null,
+          entityType: "Game", entityId: gameId, metaJson: open }, data: { metaJson: JSON.stringify({ ...ticket, cancelled: reason }) } });
+        if (changed.count !== 1) throw new WorldBudgetError("world_held", "Identity send ticket changed before cancellation");
+        const proof: WorldChargeEvidence = { providerNamespace: "internal:parallel-identity", providerRequestId: id, usageId: id,
+          model: "identity-send-cancellation", amountMicroUsd: 0, costBasis: "verified-not-dispatched", rawUsage: { ...ticket, reason } };
+        const budget = boardWizardBudget(new CasWorldBudgetRepository(PrismaWorldBudgetStore.forIdentityCancellationTransaction(tx, address, proof)));
+        const result = await budget.settle(worldId, requestKey, proof, { onlyPending: true });
+        if (result.request.state !== "settled" || !sameChargeEvidence(result.request.evidence, proof))
+          throw new WorldBudgetError("world_held", "Identity reservation changed before cancellation");
+        return { cancelled: reason };
+      }
+      const response = start();
+      // This may reject before the DB commit returns. The returned promise still carries the failure.
+      void response.catch(() => {});
+      return { response };
+    });
+    if (outcome.cancelled !== undefined) throw new PilotIdentitySendCancelled(outcome.cancelled);
+    return outcome.response;
+  };
 }
 
 /** Commit the stop under the admission lock before recording the known bill.

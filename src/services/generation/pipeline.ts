@@ -275,8 +275,8 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
             photoSha256: sha256Bytes(photo), crop, ageYears: child.ageYears, style: qaStyleContract });
           const persisted = await generateBoardWizardIdentity(c, qaIdentityClaim, {
             reserve: () => reserveBoardWizardIdentity(c, gameId, { childId: child.id, name: child.displayName, provenance, model: "gpt-image-2", attempts: 1 }),
-            generate: async () => {
-              const character = await c.avatars.createCharacter!(request);
+            generate: async identityDispatch => {
+              const character = await c.avatars.createCharacter!(identityDispatch ? { ...request, identityDispatch } : request);
               if (!isLocalPatchAdvisoryVersion(contentVersion)) return character;
               return { ...character, avatarPng: await avatarDisplayFromSheet(character.sheetPng, character.sheetWidth), avatarWidth: 512, avatarHeight: 512 };
             },

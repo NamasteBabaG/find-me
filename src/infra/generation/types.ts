@@ -32,6 +32,9 @@ export interface QaCharacterStyleContract {
   catalogSha256: string;
   atlasSha256: string;
 }
+/** The isolated pilot's one-use permission at the prepared HTTP request. */
+export type IdentityHttpDispatch = (dispatchBy: number, start: () => Promise<Response>) => Promise<Response>;
+
 export interface CharacterInput extends AvatarInput {
   /** One bounded likeness repair; prior judge text is evidence, not instructions. */
   identityRepair?: { reason: string };
@@ -39,6 +42,7 @@ export interface CharacterInput extends AvatarInput {
   qaStyleContract?: QaCharacterStyleContract;
   /** A queue deadline, excluding the time needed to retain the identity. */
   deadlineAt?: number;
+  identityDispatch?: IdentityHttpDispatch;
 }
 
 export interface AvatarOutput {

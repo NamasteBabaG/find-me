@@ -157,6 +157,9 @@ import * as localPatchWorldModule from "../local-patch-world";
 import { runScheduledGeneration } from "../queue";
 import { env } from "../../../lib/env";
 import { readParallelPilotStatus } from "../parallel-hide-status";
+import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
+import { OpenAiIdentityStyleReviewer } from "../../../infra/generation/identity-style-reviewer";
+import type { CharacterInput } from "../../../infra/generation/types";
 
 /** Actual public Detective sources plus synthetic identity/paint/review transport.
  * This exercises the complete ledger/publication/player path; it proves no
@@ -175,6 +178,10 @@ const pgEmpirical = process.env.FINDME_PG_PARALLEL_EMPIRICAL_URL;
 const capEmpirical = process.env.FINDME_PG_PARALLEL_EMPIRICAL_CASE === "cap";
 const judgeOverrun = process.env.FINDME_PG_PARALLEL_EMPIRICAL_CASE === "judge-overrun";
 const identityOverrun = process.env.FINDME_PG_PARALLEL_EMPIRICAL_CASE === "identity-overrun";
+const stopIdentity = process.env.FINDME_PG_PARALLEL_EMPIRICAL_CASE === "stop-identity";
+const stopIdentityReview = process.env.FINDME_PG_PARALLEL_EMPIRICAL_CASE === "stop-identity-review";
+const stopWave = process.env.FINDME_PG_PARALLEL_EMPIRICAL_CASE === "stop-wave";
+const empiricalWidth = 3;
 let pgEmpiricalDatasource: string | undefined;
 let newPgClient: (() => PrismaClient) | undefined;
 const readArt: NonNullable<LocalPatchHideDeps["readBoardArt"]> = (art, sha) => {
@@ -188,7 +195,7 @@ beforeAll(async () => {
   if (pgPilot || pgEmpirical) {
     const url = new URL(pgEmpirical ?? pgPilot!);
     const runtime = process.env.FINDME_PG_ASSET_LOAD_CLIENT;
-    const expectedDb = pgEmpirical ? (capEmpirical || judgeOverrun || identityOverrun ? "synthetic_parallel_round3_cap" : "synthetic_parallel_round3")
+    const expectedDb = pgEmpirical ? (capEmpirical || judgeOverrun || identityOverrun || stopIdentityReview || stopWave ? "synthetic_parallel_round3_cap" : "synthetic_parallel_round3")
       : "synthetic_parallel_claim";
     if (url.protocol !== "postgresql:" || url.hostname !== "127.0.0.1" || url.username !== expectedDb
       || url.pathname !== `/${expectedDb}` || url.search || url.hash || !runtime || !path.isAbsolute(runtime)
@@ -965,7 +972,7 @@ it.each(["newyork-detectives-hide-1", "giza-detectives-hide-2"])("Sunburst refus
   expect(rows).toHaveLength(1); expect(rows[0]).toMatchObject({ attempts: 0, status: "PENDING" });
 });
 
-it.skipIf(!pgEmpirical)("runs a fresh empirical worker via the QA gate, daily ceiling and PgBouncer", async () => {
+it.skipIf(!pgEmpirical)("runs a fresh empirical worker at width three via the QA gate, daily ceiling and PgBouncer", async () => {
   const gameId = `game_${randomUUID().replaceAll("-", "").slice(0, 20)}`;
   const seeded = (await newDetectiveWorld(gameId, 7, true, false, false, false, true, false, true))!;
   const environment = {
@@ -975,12 +982,12 @@ it.skipIf(!pgEmpirical)("runs a fresh empirical worker via the QA gate, daily ce
     GENERATION_DAILY_CENTS: "400", LOCAL_PATCH_PAINTER: "sunburst-v1", LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3",
     LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_QUALITY_CHANNEL: "sync",
     SEARCH_LEVEL_CHOICE: "on", LOCAL_PATCH_PARALLEL_HIDES: "on", LOCAL_PATCH_PARALLEL_EMPIRICAL_BOUND: "accepted",
-    LOCAL_PATCH_PARALLEL_PAINTS: "6", LOCAL_PATCH_PARALLEL_PILOT_GAME_ID: gameId,
+    LOCAL_PATCH_PARALLEL_PAINTS: String(empiricalWidth), LOCAL_PATCH_PARALLEL_PILOT_GAME_ID: gameId,
     QA_TESTER_EMAILS: seeded.email, OPENAI_API_KEY: "synthetic-test-transport-only", KINGDOM_GENERATION_RELEASE: "v1",
   };
   for (const [key, value] of Object.entries(environment)) vi.stubEnv(key, value);
   fixture.realEnv = true;
-  expect(env()).toMatchObject({ APP_ENV: "qa", GENERATION_DAILY_CENTS: 400, LOCAL_PATCH_PARALLEL_PAINTS: 6 });
+  expect(env()).toMatchObject({ APP_ENV: "qa", GENERATION_DAILY_CENTS: 400, LOCAL_PATCH_PARALLEL_PAINTS: empiricalWidth });
   expect(await db.childProfile.findUnique({ where: { id: `chl-${gameId}` } })).toMatchObject({ identityAssetId: null, avatarAssetId: null });
   expect(await db.worldBudgetLedger.findUnique({ where: { worldId: boardWizardWorldId(gameId) } })).toBeNull();
   const provider = controlledSol(false, false, undefined, true, true);
@@ -993,17 +1000,29 @@ it.skipIf(!pgEmpirical)("runs a fresh empirical worker via the QA gate, daily ce
     };
   }
   const worldId = boardWizardWorldId(gameId);
-  const createCharacter = vi.fn(async () => {
-    expect(await boardWizardBudgetOf(container).readRequest(worldId, "wizard:identity:1"))
+  const realIdentity = new OpenAiAvatarProvider("synthetic-test-transport-only");
+  const createCharacter = vi.fn(async (input: CharacterInput) => {
+    expect(await budget.readRequest(worldId, "wizard:identity:1"))
       .toMatchObject({ state: "pending", reserveMicroUsd: 500_000 });
-    return { sheetPng: seeded.sheet, sheetWidth: 1024, sheetHeight: 1024, avatarPng: seeded.sheet, avatarWidth: 1024, avatarHeight: 1024,
-      model: "gpt-image-2", providerRequestId: "req_synthetic_identity_" + gameId, costCents: identityOverrun ? 50 : 8.268,
-      usage: identityOverrun ? { inputTokens: 12, textInputTokens: 5, imageInputTokens: 7, outputTokens: 16_664 }
-        : { inputTokens: 960, textInputTokens: 200, imageInputTokens: 760, outputTokens: 2520 }, attempts: 1, durationMs: 1 };
+    if (stopIdentity) await setParallelPilotStopped(container, gameId, true);
+    return realIdentity.createCharacter(input);
   });
   const container = { ...c, avatars: { id: "openai", createCharacter }, backgroundReview: provider.fake,
     ...(judgeOverrun || identityOverrun ? { alertEmails: ["pilot-alert@example.invalid"] } : {}),
     visualReview: { request: vi.fn(async () => { throw Error("Synthetic pilot must use the background judge"); }) } } as unknown as Container;
+  const budget = boardWizardBudgetOf(container);
+  let stoppedReviewKey: string | undefined;
+  if (stopIdentityReview) {
+    const realReview = OpenAiIdentityStyleReviewer.prototype.review;
+    vi.spyOn(OpenAiIdentityStyleReviewer.prototype, "review").mockImplementation(async function (this: OpenAiIdentityStyleReviewer, input) {
+      const audit = await budget.audit(worldId);
+      stoppedReviewKey = audit.pendingRequestKeys.find(key => key.startsWith("wizard:identity-style:"));
+      expect(stoppedReviewKey).toBeDefined();
+      expect(await budget.readRequest(worldId, stoppedReviewKey!)).toMatchObject({ state: "pending", reserveMicroUsd: 400_000 });
+      await setParallelPilotStopped(container, gameId, true);
+      return realReview.call(this, input);
+    });
+  }
   const paint = new Set<string>();
   const submitted: string[] = [];
   const context = await resolveLocalPatchBoardsForGame(db, gameId, 13);
@@ -1021,6 +1040,14 @@ it.skipIf(!pgEmpirical)("runs a fresh empirical worker via the QA gate, daily ce
     }, { headers: { "x-request-id": "req_synthetic_identity_gate_" + gameId } });
     if (!endpoint.endsWith("/images/edits")) throw Error("Unexpected synthetic transport call");
     const form = init?.body as FormData;
+    if (form.get("model") === "gpt-image-2") {
+      expect(form.get("quality")).toBe("medium");
+      expect(init?.redirect).toBe("error");
+      return Response.json({ data: [{ b64_json: seeded.sheet.toString("base64") }], usage: identityOverrun
+        ? { input_tokens: 12, input_tokens_details: { text_tokens: 5, image_tokens: 7 }, output_tokens: 16_664 }
+        : { input_tokens: 960, input_tokens_details: { text_tokens: 200, image_tokens: 760 }, output_tokens: 2520 },
+      }, { headers: { "x-request-id": `req_synthetic_identity_${gameId}` } });
+    }
     const label = "AUTHORITATIVE PLACEMENT DATA: ";
     const authored = String(form.get("prompt")).split("\n").find(line => line.startsWith(label));
     const placement = JSON.parse(authored!.slice(label.length, -1));
@@ -1036,7 +1063,14 @@ it.skipIf(!pgEmpirical)("runs a fresh empirical worker via the QA gate, daily ce
     peak = Math.max(++active, peak);
     try {
       if (paint.size === 1) fallback = setTimeout(releaseWave, 15_000);
-      if (paint.size === 6) { clearTimeout(fallback); releaseWave(); }
+      if (paint.size === empiricalWidth) {
+        clearTimeout(fallback);
+        if (stopWave) {
+          expect(new Set((await budget.audit(worldId)).pendingRequestKeys)).toEqual(new Set(submitted));
+          await setParallelPilotStopped(container, gameId, true);
+        }
+        releaseWave();
+      }
       await firstWave;
       const style = Buffer.from(await (form.getAll("image[]")[0] as File).arrayBuffer());
       const crop = cropOf(hide), mask = maskForHide(hide);
@@ -1063,6 +1097,21 @@ it.skipIf(!pgEmpirical)("runs a fresh empirical worker via the QA gate, daily ce
     expect(transport).not.toHaveBeenCalled();
     const first = await runScheduledGeneration(container, gameId, 30_000, 290_000);
     expect(createCharacter).toHaveBeenCalledTimes(1);
+    if (stopIdentity || stopIdentityReview) {
+      expect(transport).toHaveBeenCalledTimes(stopIdentity ? 0 : 1);
+      expect(paint.size).toBe(0);
+      expect(provider.creates).toHaveLength(0);
+      const key = stopIdentity ? "wizard:identity:1" : stoppedReviewKey!;
+      expect(await budget.readRequest(worldId, key)).toMatchObject({ state: "settled",
+        evidence: { amountMicroUsd: 0, costBasis: "verified-not-dispatched" } });
+      const status = await readParallelPilotStatus(container, gameId);
+      expect(status).toMatchObject({ game: "MANUAL_REVIEW", pinned: true, stopped: true, holdReason: "operator", pending: 0, unknown: 0,
+        job: { status: "FAILED" },
+        committedMicroUsd: stopIdentity ? 0 : 82_680 });
+      await runScheduledGeneration(container, gameId, 30_000, 270_000);
+      expect(transport).toHaveBeenCalledTimes(stopIdentity ? 0 : 1);
+      return;
+    }
     if (identityOverrun) {
       const status = await readParallelPilotStatus(container, gameId);
       expect(status).toMatchObject({ game: "MANUAL_REVIEW", stopped: true, holdReason: "provider-overrun", pending: 0, unknown: 0,
@@ -1070,11 +1119,11 @@ it.skipIf(!pgEmpirical)("runs a fresh empirical worker via the QA gate, daily ce
       expect(await db.auditLog.count({ where: { entityId: gameId, action: "admin-alert:ceiling-held" } })).toBe(1);
       await runScheduledGeneration(container, gameId, 30_000, 270_000);
       expect(createCharacter).toHaveBeenCalledTimes(1);
-      expect(transport).not.toHaveBeenCalled();
+      expect(transport).toHaveBeenCalledTimes(1);
       expect(provider.creates).toHaveLength(0);
       return;
     }
-    expect(transport).toHaveBeenCalledTimes(1);
+    expect(transport).toHaveBeenCalledTimes(2);
     expect(first.status).toBe("TARGETS_GENERATING");
     let status = await readParallelPilotStatus(container, gameId), ticks = 0;
     while (status.game === "TARGETS_GENERATING" && !status.stopped && ticks++ < 90) {
@@ -1084,8 +1133,18 @@ it.skipIf(!pgEmpirical)("runs a fresh empirical worker via the QA gate, daily ce
       expect(status.committedMicroUsd).toBeLessThanOrEqual(4_000_000);
       expect(status.dailyRecordedMicroUsd).toBeLessThanOrEqual(4_000_000);
     }
-    expect(peak, JSON.stringify(status)).toBe(6);
-    if (judgeOverrun) {
+    expect(peak, JSON.stringify(status)).toBe(empiricalWidth);
+    if (stopWave) {
+      expect(status).toMatchObject({ pinned: true, stopped: true, holdReason: "operator", pending: 0, unknown: 0 });
+      expect(paint.size).toBe(empiricalWidth);
+      for (const key of submitted) expect(await budget.readRequest(worldId, key)).toMatchObject({ state: "settled",
+        evidence: { costBasis: "conservative-upper-estimate", amountMicroUsd: 66_494 } });
+      const calls = transport.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      await runScheduledGeneration(container, gameId, 30_000, 270_000);
+      expect(transport).toHaveBeenCalledTimes(calls);
+      expect(provider.creates).toHaveLength(0);
+    } else if (judgeOverrun) {
       expect(status).toMatchObject({ pinned: true, stopped: true, holdReason: "provider-overrun", unknown: 0, overruns: 1,
         job: { status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE } });
       expect(status.overrun?.amountMicroUsd).toBeGreaterThan(status.overrun!.reserveMicroUsd);

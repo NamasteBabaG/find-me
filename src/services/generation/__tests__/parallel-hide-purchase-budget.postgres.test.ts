@@ -10,8 +10,9 @@ import { boardWizardBudget } from "../board-wizard-budget";
 import { boardWizardBudgetOf } from "../board-conditioned-wizard";
 import { dailyGenerationSpend } from "../daily-generation-spend";
 import { purchaseOnce } from "../paid-operation";
+import { PilotIdentitySendCancelled } from "../../../domain/generation/retained-purchase";
 import { parallelHidePurchaseLedger, claimParallelPaintDispatch, parallelPilotControl, reconcileParallelPaintPurchases,
-  recordParallelPaintIncident } from "../parallel-hide-purchase-budget";
+  parallelPilotIdentityDispatch, recordParallelPaintIncident, setParallelPilotStopped } from "../parallel-hide-purchase-budget";
 import { ParallelHideSourceChanged } from "../parallel-hide-inputs";
 import { pinParallelHides } from "../parallel-hide-release";
 import { DbStorage } from "../../../infra/storage/db";
@@ -298,6 +299,68 @@ it.skipIf(!database)("counts global daily admission on concurrent worlds before 
     for (const fixture of fixtures) await fixture.end();
     await pg.close();
   }
+}, 25_000);
+
+it.skipIf(!database)("lets stop win after a durable identity ticket and before HTTP, without reusing the ticket", async () => {
+  const pg = postgres(), fixture = await world(pg.setup, 0);
+  settings.isolatedGame = fixture.gameId;
+  const operator = pg.container(pg.clients[2]!);
+  const ledger = boardWizardBudgetOf(pg.container(pg.setup) as Container);
+  const terms = { requestKey: "wizard:identity:1", scope: "identity" as const,
+    operationFingerprint: "a".repeat(64), reserveMicroUsd: 500_000 };
+  const send = vi.fn(async () => new Response(null));
+  let locks = 0;
+  const worker = pg.clients[1]!.$extends({ query: { auditLog: { async upsert({ args, query }) {
+    if (args.where.id === "parallel-paint-admission-lock-v1" && ++locks === 2) {
+      expect(await operator.db.auditLog.count({ where: { entityId: fixture.gameId, action: "local-patch:parallel-identity-dispatch/v1" } })).toBe(1);
+      expect(await ledger.readRequest(fixture.worldId, terms.requestKey)).toMatchObject({ state: "pending" });
+      await setParallelPilotStopped(operator, fixture.gameId, true);
+    }
+    return query(args);
+  } } } }) as unknown as PrismaClient;
+  const dispatch = parallelPilotIdentityDispatch(pg.container(worker), fixture.gameId, terms, async () => {});
+  try {
+    await pinParallelHides(pg.setup, fixture.gameId);
+    await ledger.reserve(fixture.worldId, terms);
+    await expect(dispatch(Date.now() + 20_000, send)).rejects.toBeInstanceOf(PilotIdentitySendCancelled);
+    await expect(dispatch(Date.now() + 20_000, send)).rejects.toMatchObject({ code: "world_held" });
+    expect(send).not.toHaveBeenCalled();
+    expect(await ledger.readRequest(fixture.worldId, terms.requestKey)).toMatchObject({
+      state: "settled", evidence: { amountMicroUsd: 0, costBasis: "verified-not-dispatched", rawUsage: { ...terms, worldId: fixture.worldId } },
+    });
+  } finally { settings.isolatedGame = undefined; await fixture.end(); await pg.close(); }
+}, 25_000);
+
+it.skipIf(!database)("does not wait for identity HTTP under the lock or release a charge after HTTP started", async () => {
+  const pg = postgres(), fixture = await world(pg.setup, 0);
+  settings.isolatedGame = fixture.gameId;
+  const c = pg.container(pg.setup);
+  const ledger = boardWizardBudgetOf(c as Container);
+  const terms = { requestKey: "wizard:identity-style:1:synthetic-asset", scope: "judge" as const,
+    operationFingerprint: "d".repeat(64), reserveMicroUsd: 400_000 };
+  let announce!: () => void;
+  const started = new Promise<void>(resolve => { announce = resolve; });
+  let rejectWire!: (reason: Error) => void;
+  const answer = new Promise<Response>((_resolve, reject) => { rejectWire = reject; });
+  const send = vi.fn(() => { announce(); return answer; });
+  const wireError = Error("Synthetic unanswered HTTP");
+  try {
+    await pinParallelHides(pg.setup, fixture.gameId);
+    await ledger.reserve(fixture.worldId, terms);
+    const dispatch = parallelPilotIdentityDispatch(pg.container(pg.clients[1]!), fixture.gameId, terms, async () => {});
+    await expect(parallelPilotIdentityDispatch(c, fixture.gameId, { ...terms, operationFingerprint: "e".repeat(64) },
+      async () => {})(Date.now() + 20_000, send)).rejects.toMatchObject({ code: "world_held" });
+    const running = dispatch(Date.now() + 20_000, send);
+    const failed = expect(running).rejects.toBe(wireError);
+    await started;
+    await setParallelPilotStopped(pg.container(pg.clients[2]!), fixture.gameId, true);
+    await expect(dispatch(Date.now() + 20_000, send)).rejects.toMatchObject({ code: "P2002" });
+    rejectWire(wireError);
+    await failed;
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await ledger.readRequest(fixture.worldId, terms.requestKey)).toMatchObject({ state: "pending", reserveMicroUsd: 400_000 });
+    await ledger.markUnknown(fixture.worldId, terms.requestKey, "Synthetic response lost after starting HTTP");
+  } finally { settings.isolatedGame = undefined; await fixture.end(); await pg.close(); }
 }, 25_000);
 
 it.skipIf(!database).each([{ prior: 3_200_000, admit: true }, { prior: 3_200_001, admit: false }])(

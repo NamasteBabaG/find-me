@@ -265,7 +265,8 @@ function evidence(value: WorldChargeEvidence) {
   nonempty(value.providerNamespace, "providerNamespace"); nonempty(value.providerRequestId, "providerRequestId");
   nonempty(value.usageId, "usageId"); nonempty(value.model, "model"); money(value.amountMicroUsd, "amountMicroUsd");
   if (value.costBasis === "verified-not-dispatched") {
-    if (value.amountMicroUsd !== 0 || value.providerNamespace !== "internal:parallel-paint") fail("invalid_input", "Invalid pre-dispatch cancellation");
+    if (value.amountMicroUsd !== 0 || !["internal:parallel-paint", "internal:parallel-identity"].includes(value.providerNamespace))
+      fail("invalid_input", "Invalid pre-dispatch cancellation");
   } else if (value.costBasis !== "provider-billed" && value.costBasis !== "conservative-upper-estimate") fail("invalid_input", "An explicit cost basis is required");
   if (value.rawUsage === null || typeof value.rawUsage !== "object" || Array.isArray(value.rawUsage) || Object.keys(value.rawUsage).length === 0) fail("invalid_input", "Nonempty raw usage evidence is required to settle; otherwise mark unknown");
   json(value.rawUsage);

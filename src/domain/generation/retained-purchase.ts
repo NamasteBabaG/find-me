@@ -6,6 +6,9 @@ export const RETAINED_PURCHASE_VERSION = "retained-purchase/v1";
 /** The transport proved that its last pre-send check expired before HTTP. */
 export class DispatchWindowElapsed extends Error {}
 
+/** The pilot persisted a zero settlement and its pre-HTTP cancellation together. */
+export class PilotIdentitySendCancelled extends Error {}
+
 /**
  * What a retained purchase keeps. Enough to prove, later and by itself, which
  * operation it belongs to - not just what came back.

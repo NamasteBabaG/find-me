@@ -1,4 +1,5 @@
 import { localPatchFamilyForVersion } from "../../domain/scene/local-patch-family";
+import { PilotIdentitySendCancelled } from "../../domain/generation/retained-purchase";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import type { Container } from "../container";
@@ -16,6 +17,8 @@ import { LocalPatchIdentityDeferred, requireLocalPatchIdentityTime } from "./loc
 import { boardConditioningHash } from "./board-conditioned-source";
 import { activateLocalPatchEmergencyBudget, deferLocalPatchIdentityAtAuthorizedCap } from "./local-patch-budget-recovery";
 import { WorldBudgetError, type WorldReservationInput } from "./world-budget";
+import { isolatedParallelPilotDatabase } from "./parallel-hide-release";
+import { parallelPilotIdentityDispatch } from "./parallel-hide-purchase-budget";
 
 /** v16 identity feedback: the repair strategy, then the check codes, then the
  * reviewers' evidence, sized for the provider's 1,200-character feedback window.
@@ -97,10 +100,16 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
       beforeDispatch: async () => { await input.preflight(); requireLocalPatchIdentityTime(input.deadlineAt, provenance.style.version === "board-matched-identity/v6" ? 205_000 : 115_000);
         await withBoardWizardIdentityClaim(c, claim, async () => undefined); },
       write: work => withBoardWizardIdentityClaim(c, claim, work),
+      ...(isolatedParallelPilotDatabase() ? { identityDispatch: (requestKey, operationFingerprint) => parallelPilotIdentityDispatch(c, claim.gameId,
+        { requestKey, scope: "judge", operationFingerprint }, tx => fenceBoardWizardIdentityClaim(tx, claim)) } : {}),
     }, { gameId: claim.gameId, identityAssetId: ids.identityAssetId, sheet: compare ? await readAssetBuffer(c, ids.identityAssetId) : firstSheet,
       photo, atlas: input.atlas, provenance, contentVersion: input.contentVersion, deadlineAt: input.deadlineAt,
       ...(compare ? { compareWith: { identityAssetId: checkpoint.first.identityAssetId, sheet: firstSheet } } : {}) });
     } catch (error) {
+      if (error instanceof PilotIdentitySendCancelled) {
+        await holdBoardWizardIdentity(c, claim, "pilot-send-cancelled");
+        return null;
+      }
       if (await deferReservation(error, { requestKey: `wizard:identity-style:${compare ? 2 : 1}:${ids.identityAssetId}`, scope: "judge", reserveMicroUsd: identityReviewReserveMicroUsd(provenance, input.contentVersion) })) return null;
       throw error;
     }
@@ -135,10 +144,11 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
           deferReservation: error => deferReservation(error, { requestKey: `wizard:identity:${attempt}`, scope: "identity", reserveMicroUsd: 500_000 }),
           reserve: () => reserveBoardWizardIdentity(c, claim.gameId, { policy: IDENTITY_SELECTION_POLICY,
             firstIdentityAssetId: checkpoint.first.identityAssetId, provenance, model: "gpt-image-2", attempts: 1 }, attempt),
-          generate: async () => {
+          generate: async identityDispatch => {
             const character = await c.avatars.createCharacter!({ originalPhoto: photo, mimeType: "image/png",
               crop: provenance.crop as CropBox | null, childName: claim.childName, ageYears: claim.ageYears,
               styleRef: input.atlas, qaStyleContract: provenance.style, identityRepair: { reason: feedback },
+              ...(identityDispatch ? { identityDispatch } : {}),
               ...(input.deadlineAt === undefined ? {} : { deadlineAt: input.deadlineAt - 25_000 }) });
             return { ...character, avatarPng: await avatarDisplayFromSheet(character.sheetPng, character.sheetWidth), avatarWidth: 512, avatarHeight: 512 };
           },

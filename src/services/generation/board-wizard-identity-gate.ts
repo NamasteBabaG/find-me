@@ -22,10 +22,11 @@ import { isTheModelWeAsked } from "./local-patch-judge";
 import { LEGACY_QA_CHARACTER_PROMPT_VERSION, QA_CHARACTER_PROMPT_VERSION, qaCharacterPromptVersion } from "../../infra/generation/character-prompt";
 import { OpenAiIdentityStyleReviewer, type IdentityStyleReviewer } from "../../infra/generation/identity-style-reviewer";
 import { prepareCharacterPhoto } from "../../infra/generation/openai";
-import type { CropBox } from "../../infra/generation/types";
+import type { CropBox, IdentityHttpDispatch } from "../../infra/generation/types";
 import { boardConditioningHash } from "./board-conditioned-source";
 import { sha256Bytes } from "./fixed-sprite";
 import type { WorldBudget, BudgetJson } from "./world-budget";
+import { PilotIdentitySendCancelled } from "../../domain/generation/retained-purchase";
 
 export const LEGACY_IDENTITY_GATE_VERSION = "board-wizard-identity-style-sol-high/v1";
 export const IDENTITY_GATE_VERSION = "board-wizard-identity-style-sol-high/v2";
@@ -188,6 +189,7 @@ export async function reviewBoardWizardIdentity(deps: {
   beforeDispatch(): Promise<void>;
   write<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T>;
   reviewer?: IdentityStyleReviewer;
+  identityDispatch?(requestKey: string, operationFingerprint: string): IdentityHttpDispatch;
   recordFullSourceIntent?(input: { requestKey: string; fingerprint: string }): Promise<void>;
 }, input: GateInput): Promise<IdentityGateReceipt> {
   const provenance = identityProvenanceSchema.parse(input.provenance);
@@ -276,13 +278,17 @@ export async function reviewBoardWizardIdentity(deps: {
     // Recompute immediately before HTTP, preserving time to record its bill.
     const ceiling = fullSource ? 180_000 : 90_000;
     const timeoutMs = input.deadlineAt === undefined ? ceiling : Math.min(ceiling, Math.floor(input.deadlineAt - Date.now() - 25_000));
-    if (timeoutMs <= 0) {
+    if (timeoutMs <= 0 && !deps.identityDispatch) {
       receipt.reason = "Identity review reserved but never dispatched: request deadline expired; operator reconciliation required";
       if (fullSource) receipt.outcome = reviewOutcome("deadline-before-dispatch", false);
       await deps.budget.markUnknown(worldId(input.gameId), requestKey, receipt.reason);
     } else {
     dispatched = true;
-    const response = await (deps.reviewer ?? new OpenAiIdentityStyleReviewer(deps.apiKey)).review({ prompt, images, timeoutMs, ...(advisory || fullSource ? { settings } : {}), ...(fullSource ? { timeoutPolicy: "full-source-v1" as const } : {}), ...(rejudge ? { responseFormatPolicy: "full-source-strict-v1" as const } : {}) });
+    const response = await (deps.reviewer ?? new OpenAiIdentityStyleReviewer(deps.apiKey)).review({ prompt, images, timeoutMs: Math.max(1, timeoutMs),
+      ...(advisory || fullSource ? { settings } : {}), ...(fullSource ? { timeoutPolicy: "full-source-v1" as const } : {}),
+      ...(rejudge ? { responseFormatPolicy: "full-source-strict-v1" as const } : {}),
+      ...(deps.identityDispatch ? { identityDispatch: deps.identityDispatch(requestKey, fingerprint),
+        dispatchBy: input.deadlineAt === undefined ? undefined : input.deadlineAt - 25_000 } : {}) });
     if (fullSource) receipt.outcome = reviewOutcome(!response.httpOk ? "http-error"
       : response.bodyFormat === "non-json" ? "json-invalid" : "response-invalid", true, response);
     // Read as unknown: malformed/billable responses must never turn into approval.
@@ -331,7 +337,8 @@ export async function reviewBoardWizardIdentity(deps: {
       }
     }
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof PilotIdentitySendCancelled) throw error;
     // Retain the genuine bill and bounded PRIVATE output evidence. No exception,
     // credential, image payload or generated text is emitted to runtime logs.
     if (fullSource && !receipt.outcome) receipt.outcome = reviewOutcome("transport-unresolved", dispatched);
