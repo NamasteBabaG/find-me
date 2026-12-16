@@ -520,6 +520,7 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
       || evidenceReviewAttempt < KINGDOM_UNREADABLE_QUESTIONS_PER_IMAGE) return d;
     return { state: "retry" as const, faults: [KINGDOM_UNREADABLE_FAULT] };
   });
+  const statistics: Parameters<typeof recordHideDecision>[1][] = [];
   await c.db.$transaction(async tx => {
     await fenceLocalPatchImages(tx, game.id); await deps.fence(tx);
     if (extraPlan) await fenceLocalPatchExtraReview(tx, { gameId: game.id, sceneId: scene.id, authorizationId: extraPlan.authorizationId });
@@ -602,14 +603,14 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
       const rejected = disposition.state !== "acceptable";
       const proof = evaluated?.proof;
       const technical = !!keep.wireFault || !verdicts[e.hide.id] || disposition.state === "unresolved";
-      await recordHideDecision(tx, { ...decisionSpot(prepared.placementContext, e.hide), attempt: current.attempts,
+      statistics.push(() => ({ ...decisionSpot(prepared.placementContext, e.hide), attempt: current.attempts,
         phase: "review", imageId: e.asset.id, requestKey: proof?.quality.requestKey ?? requestKey,
         kind: reviewKind(prior, technical), cycle: Number.isSafeInteger(prior.selfRepair?.cycle) ? prior.selfRepair.cycle : undefined,
         decision: technical ? "unresolved" : disposition.state,
         reasons: technical ? [keep.wireFault ? "wire" : "unreadable"] : rejected
           ? [...disposition.faults, ...(verdicts[e.hide.id]?.faults ?? []).map(fault => fault.check)] : [],
         charges: proof ? [proof.quality, proof.continuity, proof.subject].flatMap(stage => stage ? [stage] : [])
-          : [{ requestKey, costMicroUsd: bought.evidence.amountMicroUsd }] });
+          : [{ requestKey, costMicroUsd: bought.evidence.amountMicroUsd }] }));
       const retainedIds: unknown = JSON.parse(current.rejectedAssetIdsJson ?? "[]");
       demand(Array.isArray(retainedIds) && retainedIds.every(id => typeof id === "string"), "Rejected image inventory is malformed");
       // Codes and JSON paths only: the reviewer's text is private evidence.
@@ -631,6 +632,7 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
         assetId: e.asset.id, imageSha256: e.imageSha256, geometrySha256: e.geometrySha256, judgeJson });
     }
   }, { timeout: 30_000 });
+  for (const build of statistics) await recordHideDecision(c, build);
   const blocked = dispositions.some(d => d.state === "unresolved");
   const retry = dispositions.some(d => d.state === "retry");
   const complete = boardComplete && committedEntries.length === entries.length;

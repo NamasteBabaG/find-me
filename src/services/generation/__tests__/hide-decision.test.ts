@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Prisma } from "@prisma/client";
+import type { Container } from "../../container";
 import { hideDecision, recordHideDecision, reviewKind } from "../hide-decision";
 
 const input = {
@@ -31,11 +31,16 @@ describe("hide decision receipts", () => {
   });
   it("uses the same event id after replay, a different id for another decision, attempt or world", async () => {
     const upsert = vi.fn(async () => ({}));
-    const tx = { auditLog: { upsert } } as unknown as Prisma.TransactionClient;
+    const tx = { game: { findFirst: vi.fn(async (): Promise<{id:string}|null> => ({id:input.gameId})) },
+      auditLog: { upsert } };
+    const c = { db: { $transaction: (fn: (client:typeof tx) => unknown) => fn(tx) } } as unknown as Container;
     for (const row of [input, input, { ...input, attempt: 2 }, { ...input, gameId: "other" },
-      { ...input, decision: "acceptable" as const }]) await recordHideDecision(tx, row);
+      { ...input, decision: "acceptable" as const }]) await recordHideDecision(c, () => row);
     const ids = (upsert.mock.calls as unknown as [{where:{id:string}}][]).map(([arg]) => arg.where.id);
     expect(ids[0]).toBe(ids[1]);
     expect(new Set(ids).size).toBe(4);
+    tx.game.findFirst.mockResolvedValueOnce(null);
+    await recordHideDecision(c, () => input);
+    expect(upsert).toHaveBeenCalledTimes(5);
   });
 });

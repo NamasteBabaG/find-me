@@ -659,18 +659,20 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     costUnknown: attemptResult.costUnknown, replayed: attemptResult.replayed,
     ...(attemptResult.failureReceipt ? { failureReceipt: attemptResult.failureReceipt } : {}),
   };
-  const recordResult = async (tx: Prisma.TransactionClient, assetId: string | null) => {
+  const recordStatistic = (assetId: string | null) => recordHideDecision(c, () => {
     const pending = attemptResult.accepted && isLocalPatchAdvisoryVersion(scene.sceneVersion);
     const seam = attemptResult.renderFault?.startsWith("quality-seam:");
     const technical = !!attemptResult.wireFault || !!attemptResult.renderFault && !seam;
     const judgeKey = `${hide.id}:${hide.pose}:judge:${attempt}`;
-    await recordHideDecision(tx, { ...decisionSpot(placementContext, hide), attempt, imageId: assetId, requestKey,
+    return { ...decisionSpot(placementContext, hide), attempt, imageId: assetId, requestKey,
       phase: "paint", kind: technical ? "technical-fault" : headRecovery?.join ? "composite-repair" : "new-paint",
       decision: pending ? "pending-review" : attemptResult.accepted ? "acceptable" : technical ? "unresolved" : "rejected",
       reasons: attemptResult.accepted ? [] : [seam ? "seam" : attemptResult.wireFault ? "wire" : technical ? "render" : "visual"],
       charges: money.costUnknown ? null : [
         ...(!headRecovery?.join ? [{ requestKey, costMicroUsd: Math.round(money.renderCents * 10_000) }] : []),
-        ...(money.judgeCents ? [{ requestKey: judgeKey, costMicroUsd: Math.round(money.judgeCents * 10_000) }] : [])] });
+        ...(money.judgeCents ? [{ requestKey: judgeKey, costMicroUsd: Math.round(money.judgeCents * 10_000) }] : [])] };
+  });
+  const recordResult = async (tx: Prisma.TransactionClient, assetId: string | null) => {
     if (!binding) return;
     const current = await tx.targetVariantAsset.findUniqueOrThrow({ where: { id: row.id },
       select: { targetInstanceId: true, status: true, attempts: true, judgeJson: true } });
@@ -733,6 +735,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
         ...(attemptResult.foreground ? { foreground: attemptResult.foreground } : {}) }),
       } });
     });
+    await recordStatistic(rejected?.id ?? null);
     const exhaustedNow = attempt >= (bodyRepair?.selected.authorizedAttempt??attemptLimit);
     return { ...started, ...money, state: exhaustedNow ? "gave-up" : "refused", reason };
   }
@@ -799,6 +802,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     } });
   });
 
+  await recordStatistic(assetId);
   return { ...started, ...money, state: "generated", reason: null, assetId,
     geometry: measured.geometry, geometryBasis: measured.basis };
 }

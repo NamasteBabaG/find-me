@@ -89,6 +89,28 @@ let judged = 0;
 const rows = (gameId: string) => db.targetVariantAsset.findMany({ where: { targetInstance: { gameScene: { gameId } } }, include: { targetInstance: true } });
 
 describe("one hide through the real pipeline", () => {
+  it("keeps the paid result when only the optional decision audit fails with spares off", async () => {
+    const { gameId } = await seed();
+    const { HIDE_DECISION } = await import("../hide-decision");
+    let refused = 0;
+    const failing = db.$extends({ query: { auditLog: { upsert({args,query}) {
+      if (args.create.action === HIDE_DECISION) {
+        refused++;
+        throw Error("synthetic audit unavailable");
+      }
+      return query(args);
+    } } } });
+    const first = worker(), next = worker();
+    const input = { gameId, board: BOARD, hide: HIDE };
+    const result = await runLocalPatchHide({ ...c, db: failing as unknown as PrismaClient }, first.deps, input);
+    expect(result.state).toBe("generated");
+    expect(refused).toBe(1);
+    expect((await rows(gameId))[0]).toMatchObject({ status:"GENERATED", attempts:1, assetId:result.assetId });
+    expect((await runLocalPatchHide(c, next.deps, input)).state).toBe("already-generated");
+    expect(next.dispatched).toEqual([]);
+    expect((await boardWizardBudgetOf(c).audit(boardWizardWorldId(gameId))).held).toBe(false);
+  }, 180_000);
+
   it.each([0, 1])("refuses a conflicting historical recipe before purchase on attempt %s", async attempts => {
     const { gameId } = await seed();
     const first = worker();

@@ -1,4 +1,5 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import type { Container } from "../container";
 import { createHash } from "node:crypto";
 import type { LocalPatchHide } from "../../domain/scene/local-patch-hides";
 import { INTEGRATED_REQUIRED_CHECKS } from "./local-patch-judge";
@@ -49,8 +50,22 @@ export function hideDecision(input: Decision) {
     charges, settledMicroUsd: charges?.reduce((total, charge) => total + charge.costMicroUsd, 0) ?? null };
 }
 
-export async function recordHideDecision(tx: Pick<Prisma.TransactionClient, "auditLog">, input: Decision) {
-  const receipt = hideDecision(input), id = "aud_hide_" + digest([input.gameId, receipt]);
-  await tx.auditLog.upsert({ where: { id }, update: {}, create: { id, actorType: "SYSTEM", action: HIDE_DECISION,
-    entityType: "Game", entityId: input.gameId, metaJson: JSON.stringify(receipt) } });
+// Statistics only. Call after commit, including construction of the receipt:
+// a failed statement would poison the original PostgreSQL transaction even if
+// caught. Serializable pairs the live-game read with deletion's audit scrub.
+// A conflict can drop a statistic, never the committed picture or judgment.
+export async function recordHideDecision(c: Pick<Container, "db">, build: () => Decision) {
+  try {
+    const input = build(), receipt = hideDecision(input), id = "aud_hide_" + digest([input.gameId, receipt]);
+    await c.db.$transaction(async tx => {
+      const live = await tx.game.findFirst({ where: { id: input.gameId, deletedAt: null, NOT: { status: "DELETED" } },
+        select: { id: true } });
+      if (!live) return;
+      await tx.auditLog.upsert({ where: { id }, update: {}, create: { id, actorType: "SYSTEM", action: HIDE_DECISION,
+        entityType: "Game", entityId: input.gameId, metaJson: JSON.stringify(receipt) } });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 500, timeout: 1500 });
+  } catch {
+    // Never log an exception carrying a query, metadata or judge response.
+    console.warn("[local-patch] hide decision statistic unavailable");
+  }
 }
