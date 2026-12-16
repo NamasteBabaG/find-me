@@ -1,0 +1,118 @@
+{
+  "version": "spare-placement/v1",
+  "placementId": "paris-flowers-v1",
+  "boardId": "paris",
+  "hideId": "paris-detectives-hide-1",
+  "targetId": "hide-1",
+  "difficulty": "easy",
+  "sourceSha256": "85e29b9efead0e06eea5b9cc40d9a7d2af84f114cb1bdf01338c9cbf381f01a4",
+  "originalCrop": {
+    "left": 500,
+    "top": 650,
+    "width": 512,
+    "height": 768
+  },
+  "replacement": {
+    "left": 1040,
+    "top": 890,
+    "pose": "standing",
+    "mask": {
+      "left": 164,
+      "top": 128,
+      "width": 222,
+      "height": 536
+    },
+    "returnRect": {
+      "left": 128,
+      "top": 88,
+      "width": 294,
+      "height": 616
+    },
+    "hint": {
+      "en": "Look by the red tulips at the flower stall.",
+      "he": "כדאי לחפש ליד הצבעונים האדומים בדוכן הפרחים."
+    },
+    "wardrobe": "A muted coral spring sweatshirt, dark blue child trousers and tan canvas sneakers. Keep the reference hair and face visible.",
+    "placement": {
+      "depth": "middle",
+      "standingHeightPx": 505,
+      "support": "Stand on the paving in front of the flower stall. Both shoes meet the stone. Turn three quarters toward the viewer while looking at the red tulips on the right.",
+      "lighting": "Soft daylight from the upper left. Match the warm stone and muted painted faces at the flower stall.",
+      "occlusion": "Open full-length view. Replace the entire child in the yellow shirt, including the hand, trousers and shoes. Keep the neighboring florist's hand, yellow bucket and flowers intact.",
+      "comparators": "Match the standing height and head size of the child choosing tulips in the source. The florist in the blue cap is across the stall."
+    }
+  },
+  "standingHeight": 0.2337962962962963,
+  "visibleFraction": 1,
+  "supportPoint": {
+    "x": 0.3424479166666667,
+    "y": 0.7194444444444444
+  },
+  "occlusionMode": "open",
+  "hintRadius": 0.093,
+  "neighbors": [
+    {
+      "sourceId": "tulip-customer",
+      "head": {
+        "left": 1238,
+        "top": 1034,
+        "width": 108,
+        "height": 111
+      }
+    },
+    {
+      "sourceId": "blue-cap-florist",
+      "head": {
+        "left": 1482,
+        "top": 1071,
+        "width": 133,
+        "height": 123
+      }
+    },
+    {
+      "sourceId": "apron-florist",
+      "head": {
+        "left": 1118,
+        "top": 753,
+        "width": 127,
+        "height": 110
+      }
+    },
+    {
+      "sourceId": "bouquet-customer",
+      "head": {
+        "left": 854,
+        "top": 888,
+        "width": 135,
+        "height": 122
+      }
+    },
+    {
+      "sourceId": "paper-folder",
+      "head": {
+        "left": 1511,
+        "top": 1401,
+        "width": 166,
+        "height": 170
+      }
+    },
+    {
+      "sourceId": "watercolour-visitor",
+      "head": {
+        "left": 878,
+        "top": 1360,
+        "width": 158,
+        "height": 140
+      }
+    },
+    {
+      "sourceId": "artist-below",
+      "head": {
+        "left": 1006,
+        "top": 1529,
+        "width": 148,
+        "height": 138
+      }
+    }
+  ]
+}

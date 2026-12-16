@@ -317,6 +317,11 @@ async function placed(slugs: string[]) {
 
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
+  if (rest.includes("--spares-v13")) {
+    if (cmd !== "audit" || rest.some(arg => !arg.startsWith("--") && arg !== "paris"))
+      throw Error("Use audit paris --spares-v13 for the offline geometry audit");
+    return (await import("./audit-spare-placements")).auditSparePlacements(BOARDS);
+  }
   const slugs = slugsFrom(rest);
   if (cmd === "audit") return audit(slugs);
   if (cmd === "generate") return generateAll(slugs);

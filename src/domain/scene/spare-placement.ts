@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PlacementContractSchema, SlotSchema } from "./schema";
-import { AdventureCatalogSchema, type AdventureCatalog } from "../adventure/content";
+import { AdventureCatalogSchema, overlaps, type AdventureCatalog } from "../adventure/content";
 import { assertPlaceable, cropOf, LocalPatchBoardSchema, LocalPatchHideSchema, maskForHide, type LocalPatchBoard } from "./local-patch-hides";
 import { localPatchReturnRegion, rectanglesIntersect } from "./local-patch-return-region";
 import { prepareSourceNeighborContract, SOURCE_NEIGHBOR_CONTRACT_VERSION, sourceNeighborContractSchema } from "./local-patch-source-neighbors";
@@ -65,6 +65,8 @@ export function spareAdventure(catalog: AdventureCatalog, release: SpareRelease)
     w: crop.width / parent.art.width, h: crop.height / parent.art.height });
   const before = hash(zone(p.originalCrop));
   const after = zone({ ...p.originalCrop, left:p.replacement.left, top:p.replacement.top });
+  if (overlaps(after,parent.postcard.crop) || parent.discoveries.some(d=>overlaps(after,d.hitRect)))
+    throw Error("SPARE: replacement overlaps a postcard or discovery");
   if (parent.personalZones.filter(z => hash(z) === before).length !== 1) throw Error("SPARE: missing original personal zone");
   return AdventureCatalogSchema.parse({ ...catalog, boards: catalog.boards.map(b => b !== parent ? b : { ...parent,
     personalZones: parent.personalZones.map(z => hash(z) === before ? after : z) }) });

@@ -171,10 +171,10 @@ import { handlePaymentWebhook, startCheckout } from "../../order.service";
 /** Actual public Detective sources plus synthetic identity/paint/review transport.
  * This exercises the complete ledger/publication/player path; it proves no
  * likeness, crowd anatomy, provider latency or two-hour live-delivery target. */
-const fixture = vi.hoisted(() => ({ testers: [] as string[], kingdomRelease: 'v1', parallelPaints: 1, realEnv: false, pilotDatasource: undefined as string | undefined }));
+const fixture = vi.hoisted(() => ({ spares: false, testers: [] as string[], kingdomRelease: 'v1', parallelPaints: 1, realEnv: false, pilotDatasource: undefined as string | undefined }));
 vi.mock("../../../lib/env", async importOriginal => { const current = await importOriginal<typeof import("../../../lib/env")>(); return { env: () => fixture.realEnv ? current.env() : ({ APP_ENV: "qa", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: 0, LOCAL_PATCH_PLAYER_REVIEW: "on",
   GENERATION_PROVIDER: "openai", GENERATION_MODEL: "gpt-image-2", GENERATION_QUALITY: "medium", LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1",
-  KINGDOM_GENERATION_RELEASE: fixture.kingdomRelease, LOCAL_PATCH_PARALLEL_HIDES: "on", LOCAL_PATCH_PARALLEL_PAINTS: fixture.parallelPaints,
+  LOCAL_PATCH_SPARE_SPOTS: fixture.spares ? "v1" : "off", KINGDOM_GENERATION_RELEASE: fixture.kingdomRelease, LOCAL_PATCH_PARALLEL_HIDES: "on", LOCAL_PATCH_PARALLEL_PAINTS: fixture.parallelPaints,
   DATABASE_URL: fixture.pilotDatasource }),
   spendGuard: () => fixture.realEnv ? current.spendGuard() : ({ appEnv: "qa", realGeneration: true, testers: fixture.testers }),
   flag: (...args: Parameters<typeof current.flag>) => fixture.realEnv ? current.flag(...args) : false, adminEmails: () => [] }; });
@@ -766,6 +766,113 @@ it.each([{joinReplay:false,label:'original v1'},{joinReplay:true,label:'already-
   expect(forbidden).not.toHaveBeenCalled();expect(fetch).not.toHaveBeenCalled();
  }finally{vi.useRealTimers();}
 },1500000);
+
+it("spare placement cannot enroll an existing Detective world after checkout", async () => {
+  const gameId = "synthetic-spare-disabled";
+  await newDetectiveWorld(gameId,8,true,false,false,true);
+  const original = await resolveLocalPatchBoardsForGame(db,gameId,13);
+  expect(original.spare).toBeUndefined();
+  fixture.spares = true;
+  try {
+    const reopened = await resolveLocalPatchBoardsForGame(db,gameId,13);
+    expect(reopened.spare).toBeUndefined();
+    expect(reopened.boards).toEqual(original.boards);
+    expect(reopened.release).toEqual(original.release);
+    await expect(db.$transaction(tx=>pinDetectiveSourceScope(tx,gameId,DETECTIVES_OPERATIONAL_RELEASE,c.storage.id)))
+      .rejects.toThrow(/prospective/);
+  } finally { fixture.spares = false; }
+},120000);
+
+it("spare placement replaces only the third Paris paint and earns a fresh MEDIUM publication", async () => {
+  const gameId = "synthetic-spare-journey", hideId = "paris-detectives-hide-1";
+  fixture.spares = true;
+  try { await newDetectiveWorld(gameId,8,true,false,false,true); } finally { fixture.spares = false; }
+  const scene = await db.gameScene.findUniqueOrThrow({ where:{ gameId_sceneSlug:{ gameId,sceneSlug:"paris" } } });
+  const provider = controlledSol(false,true,hideId,false,true);
+  const retrieve = provider.fake.retrieve.bind(provider.fake);
+  provider.fake.retrieve = async id => {
+    const state = await retrieve(id);
+    if (state.status !== "completed" || !state.reading.raw || provider.creates.length > 2) return state;
+    // A located crop failure: the whole head is in the raw but its crown
+    // is cut off in the delivered window. A generic quality failure is insufficient.
+    const doc = JSON.parse(state.reading.raw);
+    const line = provider.creates.at(-1)!.prompt.split("\n").find(s=>s.startsWith("HEAD_RETURN_EVIDENCE: "))!;
+    const r = JSON.parse(line.slice("HEAD_RETURN_EVIDENCE: ".length)).returned;
+    doc.head.rawHead.top = r.top - 8;
+    doc.head.shippingHead.top = r.top + 2;
+    doc.head.shippingHead.height -= 10;
+    doc.head.rawCrown = "pass";
+    doc.head.shippingCrown = "fail";
+    return {...state,reading:{...state.reading,raw:JSON.stringify(doc)}};
+  };
+  const container = { ...c, backgroundReview:provider.fake,
+    visualReview:{ request:async () => { throw Error("Unexpected synchronous review"); } } } as Container;
+  const deadlineAt = () => Date.now() + 270_000;
+  const keys: string[] = [];
+  const initial = await resolveLocalPatchBoardsForGame(db,gameId,13);
+  expect(initial.spare?.choice).toBeNull();
+  const original = initial.boards.find(b=>b.board==="paris")!;
+  for (const attempt of [1,2,3]) {
+    const context = await resolveLocalPatchBoardsForGame(db,gameId,13);
+    expect(!!context.spare?.choice).toBe(attempt === 3);
+    const board = context.boards.find(b => b.board === "paris")!, hide = board.hides.find(h => h.id === hideId)!;
+    const deps: LocalPatchHideDeps = { readBoardArt:readArt, renderPolicySha256:localPatchRenderPolicySha256(LOCAL_PATCH_IMAGE_POLICY),
+      apiKey:"synthetic-never-live", fence:async()=>{}, render:async ({requestKey,stylePng,placementGuidePng}) => {
+        keys.push(requestKey);
+        const mask = placementGuidePng ? guidedFrameGeometry(maskForHide(hide),hide.returnRect!).target : maskForHide(hide);
+        const block = await sharp({create:{width:Math.round(mask.width*.6),height:Math.round(mask.height*.8),
+          channels:4,background:attempt===2?"#304f91":"#1e3ca0"}}).png().toBuffer();
+        return paintedOk(await sharp(stylePng).composite([{input:block,left:mask.left+Math.round(mask.width*.2),
+          top:mask.top+Math.round(mask.height*.2)}]).png().toBuffer(),bill("synthetic-spare-"+attempt,66500));
+      } };
+    if (attempt === 3) {
+      const chosen = context.spare!.choice!;
+      expect(chosen.requestKey).toBe(hideId+":standing:render:3");
+      const budget = boardWizardBudgetOf(container);
+      expect(await budget.readRequest(boardWizardWorldId(gameId),chosen.requestKey)).toBeFalsy();
+      expect(board.hides.slice(1)).toEqual(original.hides.slice(1));
+      await expect(runLocalPatchHide(container,deps,{gameId,board:original,hide:original.hides[0]!,finalRepair:true}))
+        .rejects.toThrow(/authored|placement/i);
+      expect(keys).toHaveLength(2);
+    }
+    const outcome = await runLocalPatchHide(container,deps,{gameId,board,hide,finalRepair:attempt===3});
+    expect(outcome.state, outcome.reason ?? "").toBe("generated");
+    const review = () => reviewLocalPatchBoard(container,{gameId,sceneId:scene.id,deadlineAt:deadlineAt()},
+      {readBoardArt:readArt,fence:async()=>{}},{onlyHideId:hideId});
+    await review();
+    for (let i=0;i<4;i++) await advanceContinuityInBackground(container,gameId,{deadlineAt:deadlineAt()});
+    await review();
+    const row = await db.targetVariantAsset.findFirstOrThrow({where:{targetInstance:{gameSceneId:scene.id,targetId:hide.targetId}}});
+    const receipt = JSON.parse(row.judgeJson!);
+    expect(receipt.boardReview?.dual?.single).toBe(SINGLE_MEDIUM_VISUAL_REVIEW_VERSION);
+    if (attempt < 3) {
+      const {spareFailure} = await import("../../../domain/generation/spare-choice");
+      expect(spareFailure(row,gameId,hideId,hide.pose)).not.toBeNull();
+    }
+    expect(row).toMatchObject({status:attempt===3?"GENERATED":"FAILED",attempts:attempt});
+    if(attempt === 3) {
+      expect(receipt.authoredReturn.sourcePlacement.manifestSha256).toBe(context.spare!.release.sha256);
+      expect(receipt.sourceBodyBirth).toBeUndefined();
+      const binding = {...publicationBinding(gameId,row),sceneVersion:13};
+      expect(await allowedDualPublication(db,binding)).toBe(true);
+      const stale = {...receipt,spareChoiceSha256:"f".repeat(64)};
+      expect(await allowedDualPublication(db,{...binding,judgeJson:JSON.stringify(stale)})).toBe(false);
+      expect(await allowedDualPublication(db,{...binding,attempts:2})).toBe(false);
+      expect((await runLocalPatchHide(container,deps,{gameId,board,hide,finalRepair:true})).state).toBe("already-generated");
+    }
+  }
+  expect(keys).toEqual(["crouching:render:1","crouching:render:2","standing:render:3"].map(k=>hideId+":"+k));
+  expect(provider.creates).toHaveLength(3);
+  expect(await db.auditLog.count({where:{entityId:gameId,action:"local-patch:spare-choice/v1"}})).toBe(1);
+  const decisions = (await db.auditLog.findMany({where:{entityId:gameId,action:"local-patch:hide-decision/v1"}}))
+    .map(a=>JSON.parse(a.metaJson!));
+  expect(decisions).toHaveLength(6);
+  expect(decisions.filter(d=>d.phase==="paint").map(d=>d.settledMicroUsd)).toEqual([66500,66500,66500]);
+  expect(decisions.filter(d=>d.phase==="review").every(d=>d.charges.length===1&&d.settledMicroUsd>0)).toBe(true);
+  expect(decisions.filter(d=>d.phase==="review"&&d.decision==="retry")).toHaveLength(2);
+  expect(decisions.find(d=>d.phase==="review"&&d.attempt===3)).toMatchObject({decision:"acceptable",placementId:"paris-flowers-v1"});
+  expect(fetch).not.toHaveBeenCalled();
+}, 240000);
 
 it('prospective window stop serves the other26, permits a different-edge repair, and parks honestly without a third identical buy',async()=>{
   vi.useFakeTimers({toFake:['Date']});const gameId='synthetic-prospective-window-stop';

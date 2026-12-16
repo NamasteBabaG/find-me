@@ -22,6 +22,7 @@ const out = process.argv.find((a) => a.startsWith("--out="))?.slice(6) ?? "work/
 mkdirSync(out, { recursive: true });
 
 async function main() {
+  if (process.argv.includes("--spares-v13")) return (await import("./audit-spare-placements")).auditSparePlacements(out);
   const rows: string[] = [];
   for (const slug of WORLD_ONE) {
     const scene = sceneBySlug(slug);
