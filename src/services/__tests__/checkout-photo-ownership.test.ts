@@ -188,6 +188,52 @@ describe("checkout adopts only its proven draft's private child photo", () => {
     } finally { transaction?.mockRestore(); }
   });
 
+  it.each(["P1008", "P2024"])("reports an infrastructure problem when saving a valid buyer fails with %s", async code => {
+    const f = await fixture();
+    const failingSave = vi.spyOn(db.user, "upsert").mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError("synthetic database timeout", { code, clientVersion: "synthetic" }));
+    try {
+      expect(await startCheckout(f.c, f.input)).toMatchObject({ ok: false, code: "CHECKOUT_STATUS_UNAVAILABLE" });
+    } finally { failingSave.mockRestore(); }
+    await unchangedOwners(f);
+  });
+
+  it("does not invite a new checkout when the open-order lookup fails", async () => {
+    const f = await fixture();
+    expect(await startCheckout(f.c, f.input)).toMatchObject({ ok: true });
+    const order = await db.order.findFirstOrThrow({ where: { gameId: f.game.id } });
+    const timeout = new Prisma.PrismaClientKnownRequestError("synthetic pool timeout", { code: "P2024", clientVersion: "synthetic" });
+    let openOrderReads = 0;
+    const brokenLookup = db.$extends({ query: { order: { findFirst: ({ args, query }) => {
+      // The draft check succeeds. The read classifying the payment conflict fails.
+      if (args.where?.gameId === f.game.id && args.where.OR && ++openOrderReads === 2) throw timeout;
+      return query(args);
+    } } } }) as unknown as PrismaClient;
+    expect(await startCheckout({ ...f.c, db: brokenLookup }, { ...f.input, currency: "USD" }))
+      .toMatchObject({ ok: false, code: "CHECKOUT_STATUS_UNAVAILABLE" });
+    expect(await db.order.findMany({ where: { gameId: f.game.id } })).toEqual([order]);
+    expect(f.pay).toHaveBeenCalledTimes(1);
+    expect(openOrderReads).toBe(2);
+  });
+
+  it.each(["dispatch preflight", "saving the hosted page"])("reports a database failure during %s at form level", async stage => {
+    const f = await fixture();
+    const timeout = new Prisma.PrismaClientKnownRequestError("synthetic pool timeout", { code: "P2024", clientVersion: "synthetic" });
+    const timedOut = db.$extends({ query: { order: {
+      findFirst: ({ args, query }) => {
+        if (stage === "dispatch preflight" && args.where?.checkoutClaimUntil) throw timeout;
+        return query(args);
+      },
+      updateMany: ({ args, query }) => {
+        if (stage === "saving the hosted page" && args.data.checkoutUrl) throw timeout;
+        return query(args);
+      },
+    } } }) as unknown as PrismaClient;
+    expect(await startCheckout({ ...f.c, db: timedOut }, f.input)).toMatchObject({ ok: false, code: "CHECKOUT_STATUS_UNAVAILABLE" });
+    expect(f.pay).toHaveBeenCalledTimes(stage === "dispatch preflight" ? 0 : 1);
+    expect(await db.order.findMany({ where: { gameId: f.game.id } })).toMatchObject([{ paymentStatus: "PENDING", checkoutUrl: null }]);
+  });
+
   it("a first-purchase lost provider acknowledgement never opens another order or unlocks photo edits", async () => {
     const f = await fixture(), create = MockPaymentProvider.prototype.createCheckout.bind(f.payment);
     f.pay.mockImplementationOnce(async request => { await create(request); throw Error("accepted response lost"); });

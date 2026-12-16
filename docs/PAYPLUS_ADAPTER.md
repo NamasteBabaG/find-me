@@ -30,7 +30,9 @@ set `PAYMENT_RETURN_CONFIRM=observe`. The default and any unrecognized value sel
 In `observe`, after answering the authenticated return check, the server can make one read for a recent checkout:
 `PaymentPages/ipn` with the saved page reference and related transactions requested, or `Transactions/View` with
 the order reference when the callback has already replaced the page reference. The screen requests this once per
-visit. Each server instance also limits reads to one per order over 30 minutes without writing to the database.
+visit. Before calling PayPlus, a serializable database transaction reserves one AuditLog row per order using the
+base View check's key. It admits at most three observations in a rolling minute across all instances. A legacy
+marker, failed claim or exhausted budget skips the call. A committed marker remains after a timeout or restart.
 The read has a four-second timeout and no retry or fallback. The `[payment:return-observe]` log contains the order
 and game IDs, endpoint, counts and presence flags, and a simulated decision. Payment, refunds, holds, alerts
 and generation use the existing paths. Diagnostic results and failures have no effect on the screen or the callback.

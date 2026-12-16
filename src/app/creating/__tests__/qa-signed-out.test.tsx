@@ -100,16 +100,32 @@ it.each(["failure", "paid response"] as const)("ignores a diagnostic %s while pa
   expect(calls("/tick?gameId=game_1")).toHaveLength(0);
 });
 
-it("shows the no-repeat-payment notice and order support only after 45 seconds of a pending response", async () => {
+it("shows a draft owner the payment step without confirming payment or starting creation", async () => {
+  vi.useFakeTimers();
+  const cr = he.create.creating;
+  vi.stubGlobal("fetch", routes({ status: "PHOTO_APPROVED", state: "working", done: false, failed: false, percent: 4,
+    milestones: { photo: "done", character: "active", hiding: "todo", assemble: "todo", check: "todo" } }));
+  const view = render(<I18nProvider locale="he" dict={he}><CreatingStatus gameId="game_1" childName="Synthetic" isAdmin={false} /></I18nProvider>);
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(view.queryByText(cr.paymentStepDone)).toBeNull();
+  const payment = view.getByText(cr.paymentStep).closest("li");
+  expect(payment?.getAttribute("aria-current")).toBeNull();
+  expect(payment?.querySelector(".fm-spinner")).toBeNull();
+  expect(view.queryByRole("progressbar")).toBeNull();
+  expect(calls("/payment-check")).toHaveLength(0);
+});
+
+it.each([false, true])("delays payment help for 45 seconds when the server reports paymentCheck=%s", async paymentCheck => {
   vi.useFakeTimers();
   try {
     const cr = he.create.creating;
-    vi.stubGlobal("fetch", routes({ status: "CHECKOUT_PENDING", done: false, failed: false, paymentCheck: false }));
+    vi.stubGlobal("fetch", routes({ status: "CHECKOUT_PENDING", done: false, failed: false, paymentCheck }));
     const view = render(<I18nProvider locale="he" dict={he}><CreatingStatus gameId="game_1" childName="נועה" isAdmin={false} /></I18nProvider>);
     const live = view.getByRole("status");
     expect(live.textContent).toBe("");
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(view.getByRole("status")).toBe(live);
+    expect(live.textContent).toBe("");
     expect(view.getByText(cr.paymentStep)).toBeTruthy();
     await act(async () => { await vi.advanceTimersByTimeAsync(44_999); });
     expect(view.queryByText(/אין צורך לשלם שוב/)).toBeNull();

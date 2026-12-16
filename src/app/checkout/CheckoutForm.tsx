@@ -107,7 +107,7 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
         <li><Link href="/support">{legal.support}</Link></li>
       </ul>
       <div role="status" className={inProgress ? "fm-notice fm-notice--info" : "visually-hidden"}>
-        {inProgress ? errorText(t, formError) : null}
+        {inProgress ? ck.paymentInProgress : null}
       </div>
       {formError && !inProgress ? <Notice kind="danger">{errorText(t, formError)}</Notice> : null}
       <Button type="submit" size="lg" block loading={pending} className="summary__pay">

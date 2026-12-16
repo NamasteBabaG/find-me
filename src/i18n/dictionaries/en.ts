@@ -436,6 +436,7 @@ export const en = {
       keepTyped: "The address is right, continue",
       pay: "Pay · {price}",
       openingPayment: "Opening payment…",
+      paymentInProgress: "Your order is saved. The preparation page will update when your payment is confirmed. If the payment has already been made, there’s no need to pay again.",
       backScenes: "Change world",
       backPhoto: "Back to the photo",
       cancelled: "Payment was cancelled. You can return to the order summary.",
@@ -875,8 +876,9 @@ export const en = {
     },
   },
   errors: {
-    CHECKOUT_IN_PROGRESS: "Your order is saved. The preparation page will update when your payment is confirmed. If the payment has already been made, there’s no need to pay again.",
+    CHECKOUT_IN_PROGRESS: "An earlier payment is still open. Finish it or close it before starting another payment.",
     CHECKOUT_OPEN_FAILED: "We couldn’t open the payment page. You can try again.",
+    CHECKOUT_STATUS_UNAVAILABLE: "We can’t check the order status right now. If the payment has already been made, there’s no need to pay again.",
     DRAFT_LOCKED: "These game details cannot be edited at this stage. Return to the family area to check its status.",
     DRAFT_NOT_FOUND: "We couldn’t find this game. If you have already paid, check your family area before creating a new game.",
     NAME_TOO_SHORT: "Please enter at least two letters.",

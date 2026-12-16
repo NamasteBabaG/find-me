@@ -6,14 +6,25 @@ import { I18nProvider } from "@/i18n/client";
 import { en } from "@/i18n/dictionaries/en";
 import { he } from "@/i18n/dictionaries/he";
 
-const actions = vi.hoisted(() => ({ checkoutAction: vi.fn() }));
+const actions = vi.hoisted(() => ({ checkoutAction: vi.fn(), closePaymentAction: vi.fn() }));
 vi.mock("../../create/actions", () => actions);
+vi.mock("../close/actions", () => actions);
 import { CheckoutForm } from "../CheckoutForm";
+import { ClosePaymentForm } from "../close/ClosePaymentForm";
 
 beforeEach(() => { vi.stubGlobal("React", React); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 describe.each([{ locale: "he", dict: he }, { locale: "en", dict: en }] as const)("checkout feedback in $locale", ({ locale, dict }) => {
+  it("keeps the original in-progress copy when a close request is unresolved", async () => {
+    actions.closePaymentAction.mockResolvedValue({ ok: false, code: "CHECKOUT_IN_PROGRESS" });
+    const view = render(<I18nProvider locale={locale} dict={dict}><ClosePaymentForm gameId="game_synthetic" orderId="order_synthetic" /></I18nProvider>);
+    await act(async () => { fireEvent.submit(view.container.querySelector("form")!); });
+    expect(await view.findByRole("alert")).toHaveProperty("textContent", locale === "he"
+      ? "תשלום קודם עדיין פתוח. צריך להשלים או לסגור אותו לפני שמתחילים תשלום נוסף."
+      : "An earlier payment is still open. Finish it or close it before starting another payment.");
+  });
+
   async function submit(code: string, value = "parent@example.invalid", accept = true) {
     actions.checkoutAction.mockResolvedValue({ ok: false, code });
     const view = render(<I18nProvider locale={locale} dict={dict}><CheckoutForm defaultEmail="" priceLabel="$10" outcome={null} /></I18nProvider>);

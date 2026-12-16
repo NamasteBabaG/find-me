@@ -22,8 +22,6 @@ interface Status {
   playUrl: string | null;
   /** The scheduled tick is really running, so the world goes on with this page closed. Absent or false: say to keep it open. */
   backgroundWork?: boolean;
-  /** payment-stuck/v1: the payment has been unconfirmed for 15 minutes; tell the parent not to pay again. */
-  paymentCheck?: boolean;
   qaPreviewUrl?: string | null;
   qaBoards?: { boardId: string; name: string; state: string; attempts: number; slots: { slotId: string; state: string; reason: string | null }[] }[] | null;
   qaCost?: { spentCents: number; reservedCents: number; capCents: number; held: boolean } | null;
@@ -154,7 +152,7 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
     </Notice>
   ) : null;
 
-  const showPaymentHelp = pendingPayment && (slowPayment || s?.paymentCheck);
+  const showPaymentHelp = pendingPayment && slowPayment;
   const paymentHelp = (
     <div key="payment-help" role="status" className={showPaymentHelp ? "fm-notice fm-notice--info" : "visually-hidden"}>
       {showPaymentHelp ? <>
@@ -186,7 +184,9 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
   const steps = (payment: MilestoneState) => (
     <ol className="cp__steps">
       <li className={`cp__step cp__step--${payment}`} aria-current={payment === "active" ? "step" : undefined}>
-        <span className="cp__dot" aria-hidden>{payment === "done" ? <Icon name="check" strokeWidth={3} /> : <span className="fm-spinner" />}</span>
+        <span className="cp__dot" aria-hidden>
+          {payment === "done" ? <Icon name="check" strokeWidth={3} /> : payment === "active" ? <span className="fm-spinner" /> : 1}
+        </span>
         <span className="cp__label" aria-live="polite">{payment === "done" ? cr.paymentStepDone : cr.paymentStep}</span>
       </li>
       {CREATION_MILESTONES.map((m, i) => {
@@ -220,6 +220,17 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
     return (
       <div className="fm-stack fm-stack--3"><h1 className="create__title">{cr.failed}</h1>
         <Notice kind="danger"><Link href="/library">{cr.backToLibrary}</Link> {isAdmin ? <Link href={`/admin/orders/${gameId}`}>{cr.adminLink}</Link> : null}</Notice>
+      </div>
+    );
+  }
+
+  const paymentConfirmed = isGameStatus(s.status) && s.status !== "REFUNDED" && isAfterPayment(s.status);
+  if (!pendingPayment && !paymentConfirmed) {
+    return (
+      <div className="fm-stack fm-stack--3 cp">
+        <h1 className="create__title">{tf(cr.title, { name: childName })}</h1>
+        {reconnecting}
+        {steps("todo")}
       </div>
     );
   }

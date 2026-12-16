@@ -13,7 +13,7 @@ import { spendGuard } from "@/lib/env";
 import { purchaseAllowedFor, purchasingClosed, purchasingEnabled } from "@/lib/purchasing";
 import type { CheckoutChargeEvidence, PaymentWebhookEvent } from "@/infra/payment/types";
 import { canTransition, isAfterPayment, type GameStatus } from "@/domain/order-state";
-import { ensureUser } from "./auth.service";
+import { ensureUser, isValidEmail, normalizeEmail } from "./auth.service";
 import { detectiveSelectionEligible, draftBelongsTo, loadDraft, selectPackage, worldsForDraft, sceneVersionForLevel, searchLevelTerms } from "./create-flow.service";
 import { storedSearchLevel } from "@/domain/search-level";
 import { localPatchSourceSelectionAllowed } from "./generation/source-placement-release";
@@ -22,7 +22,7 @@ import { WEBHOOK, audit, type Actor } from "./audit.service";
 import { recordConfirmedOrderRefund, runManualRefund } from "./payment-refund.service";
 import { bindCheckoutFamilyChild, reconcilePaidFamilyChildren, UNVERIFIED_ADOPTION_ACTION } from "./family.service";
 import { childHasPaidWorld } from "./child-pricing.service";
-import { checkoutClaimConflict, checkoutOpenFailed, claimChildWorldForCheckout, startOrdinaryCheckout, startWorldPurchaseCheckout } from "./world-purchase-checkout.service";
+import { checkoutClaimConflict, checkoutStatusUnavailable, claimChildWorldForCheckout, startOrdinaryCheckout, startWorldPurchaseCheckout } from "./world-purchase-checkout.service";
 import { DraftCheckoutInProgress, outstandingCheckoutOrder } from "./draft-checkout-lock";
 import { boardSlugs } from "@/domain/world";
 import { checkoutCloseReceiptId, closeReceiptState } from "./checkout-close.service";
@@ -55,6 +55,7 @@ export async function startCheckout(c: Container, input: { gameId: string; email
   // Open to named buyers only: the email that pays and receives the game must be one of them, whoever is signed in.
   if (!purchaseAllowedFor(input.email)) return purchasingClosed();
   if (input.legalVersion !== undefined && input.legalVersion !== LEGAL_VERSION) return flowError("TERMS_REQUIRED", "יש לאשר את הנוסח העדכני לפני התשלום.");
+  if (!isValidEmail(normalizeEmail(input.email))) return flowError("INVALID_EMAIL", "כתובת המייל לא נראית תקינה.");
   // A plainly mistyped provider ("gmail.comb") stops here, before any order: the game's mail could never arrive.
   // It is a guess, so it never has the last word: a real xmail.com address was taken for gmail.com and the parent
   // could not pay (R1 stopped, 2026-12-15; yahoo.co.jp on 2026-12-14). Once the parent confirms the exact refused
@@ -122,9 +123,8 @@ export async function startCheckout(c: Container, input: { gameId: string; email
   let user;
   try {
     user = await ensureUser(c, input.email);
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P1008") return checkoutOpenFailed();
-    return flowError("INVALID_EMAIL", "כתובת המייל לא נראית תקינה.");
+  } catch {
+    return checkoutStatusUnavailable();
   }
 
   // Adopt the exact uploaded photo together with its draft/child. An anonymous

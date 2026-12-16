@@ -2,235 +2,643 @@
 
 exports[`database parity with 0fdaafb2 > 'charge-only' 1`] = `
 {
-  "amountAgorot": 3990,
-  "auditActions": [
-    "status:CHECKOUT_PENDING->PAID",
-    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
-  ],
-  "currency": "ILS",
-  "eventKinds": [
-    "PAID",
-  ],
-  "game": "PAID",
-  "gamePaid": true,
-  "jobCount": 0,
-  "order": "PAID",
-  "paid": true,
-  "providerReference": "game-transaction",
+  "database": {
+    "AdventureAlbumProgress": [],
+    "Asset": [
+      "{"id":"fm17a-charge-only-photo","ownerId":"parent","type":"ORIGINAL_PHOTO","visibility":"PRIVATE","storagePath":"private/fm17a-charge-only-photo.png","mimeType":"image/png","width":1,"height":1,"bytes":1,"provider":"upload","providerRequestId":null,"costCents":0,"status":"READY","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "AuditLog": [
+      "{"id":"aud_synthetic_1","actorType":"USER","actorId":"parent","action":"status:PACKAGE_SELECTED->CHECKOUT_PENDING","entityType":"Game","entityId":"fm17a-charge-only","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_2","actorType":"WEBHOOK","actorId":null,"action":"status:CHECKOUT_PENDING->PAID","entityType":"Game","entityId":"fm17a-charge-only","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+    ],
+    "ChildProfile": [
+      "{"id":"fm17a-charge-only-child","ownerId":"parent","displayName":"Synthetic","ageYears":7,"avatarAssetId":null,"identityAssetId":null,"originalPhotoAssetId":"fm17a-charge-only-photo","retainOriginalPhoto":false,"photoCropJson":null,"createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "ChildWorldPurchase": [],
+    "FamilyChild": [
+      "{"id":"fam_6fe27a816ee6a4bb170e","ownerId":"parent","displayName":"Synthetic","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "FeedbackResponse": [],
+    "FileBlob": [],
+    "Game": [
+      "{"id":"fm17a-charge-only","ownerId":"parent","childProfileId":"fm17a-charge-only-child","familyChildId":"fam_6fe27a816ee6a4bb170e","packageTier":"ONE_WORLD","title":null,"status":"PAID","sceneCount":0,"styleVersion":"collage-v1","searchLevel":null,"locale":"en","draftToken":"draft-fm17a-charge-only","giftJson":null,"configJson":null,"lastError":null,"createdAt":"<timestamp>","updatedAt":"<timestamp>","paidAt":"<timestamp>","readyAt":null,"deliveredAt":null,"deletedAt":null}",
+    ],
+    "GameScene": [
+      "{"id":"fm17a-charge-only-scene-0","gameId":"fm17a-charge-only","sceneSlug":"synthetic-0","sceneVersion":1,"orderIndex":0,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-charge-only-scene-1","gameId":"fm17a-charge-only","sceneSlug":"synthetic-1","sceneVersion":1,"orderIndex":1,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-charge-only-scene-2","gameId":"fm17a-charge-only","sceneSlug":"synthetic-2","sceneVersion":1,"orderIndex":2,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-charge-only-scene-3","gameId":"fm17a-charge-only","sceneSlug":"synthetic-3","sceneVersion":1,"orderIndex":3,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-charge-only-scene-4","gameId":"fm17a-charge-only","sceneSlug":"synthetic-4","sceneVersion":1,"orderIndex":4,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-charge-only-scene-5","gameId":"fm17a-charge-only","sceneSlug":"synthetic-5","sceneVersion":1,"orderIndex":5,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-charge-only-scene-6","gameId":"fm17a-charge-only","sceneSlug":"synthetic-6","sceneVersion":1,"orderIndex":6,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-charge-only-scene-7","gameId":"fm17a-charge-only","sceneSlug":"synthetic-7","sceneVersion":1,"orderIndex":7,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-charge-only-scene-8","gameId":"fm17a-charge-only","sceneSlug":"synthetic-8","sceneVersion":1,"orderIndex":8,"generationStatus":"PENDING","configJson":null}",
+    ],
+    "GenerationJob": [],
+    "GuestParticipant": [],
+    "GuestShare": [],
+    "MagicLinkToken": [],
+    "Order": [
+      "{"id":"fm17a-charge-only-previous","userId":"parent","gameId":"fm17a-charge-only","amountAgorot":1250,"currency":"USD","packageTier":"ONE_WORLD","paymentStatus":"CANCELLED","provider":"payplus","providerPaymentId":"fm17a-charge-only-retired-page","checkoutUrl":"https://payment.invalid/retired","checkoutKey":null,"checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":null,"refundedAt":null}",
+      "{"id":"ord_synthetic_1","userId":"parent","gameId":"fm17a-charge-only","amountAgorot":3990,"currency":"ILS","packageTier":"ONE_WORLD","paymentStatus":"PAID","provider":"payplus","providerPaymentId":"fm17a-charge-only-transaction","checkoutUrl":"https://payment.invalid/fm17a-charge-only-page","checkoutKey":"world-checkout:fm17a-charge-only","checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":"<timestamp>","refundedAt":null}",
+    ],
+    "PassportPagePreference": [],
+    "PassportShare": [],
+    "PaymentEvent": [
+      "{"id":"pev_synthetic_1","orderId":"ord_synthetic_1","provider":"payplus","providerEventId":"payplus:charge:fm17a-charge-only-transaction","kind":"PAID","payloadJson":"{\\"transaction_type\\":\\"charge\\",\\"uid\\":\\"fm17a-charge-only-transaction\\",\\"status_code\\":\\"000\\",\\"more_info\\":\\"ord_synthetic_1\\",\\"transactionKeys\\":[\\"amount\\",\\"currency\\",\\"more_info\\",\\"payment_request_uid\\",\\"status_code\\",\\"uid\\"]}","receivedAt":"<timestamp>"}",
+    ],
+    "PlaySession": [],
+    "ProgressEvent": [],
+    "SceneOverride": [],
+    "Session": [],
+    "ShareLink": [],
+    "TargetInstance": [],
+    "TargetVariantAsset": [],
+    "User": [
+      "{"id":"parent","email":"parent@example.invalid","locale":"en","createdAt":"<timestamp>","lastLoginAt":null,"feedbackOptOutAt":null}",
+    ],
+    "WorldBudgetLedger": [],
+  },
   "queued": true,
-  "refunded": false,
 }
 `;
 
 exports[`database parity with 0fdaafb2 > 'generation-ceiling-refund' 1`] = `
 {
-  "amountAgorot": 3990,
-  "auditActions": [
-    "local-patch:ceiling-notice: sent",
-    "local-patch:ceiling-refund: confirmed",
-    "status:AVATAR_GENERATING->GENERATION_FAILED",
-    "status:CHECKOUT_PENDING->PAID",
-    "status:GENERATION_FAILED->REFUNDED",
-    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
-    "status:PAID->AVATAR_GENERATING",
-  ],
-  "currency": "ILS",
-  "eventKinds": [
-    "PAID",
-  ],
-  "game": "REFUNDED",
-  "gamePaid": true,
-  "jobCount": 0,
-  "order": "REFUNDED",
-  "paid": true,
-  "providerReference": "game-transaction",
+  "database": {
+    "AdventureAlbumProgress": [],
+    "Asset": [
+      "{"id":"fm17a-generation-ceiling-refund-photo","ownerId":"parent","type":"ORIGINAL_PHOTO","visibility":"PRIVATE","storagePath":"private/fm17a-generation-ceiling-refund-photo.png","mimeType":"image/png","width":1,"height":1,"bytes":1,"provider":"upload","providerRequestId":null,"costCents":0,"status":"READY","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "AuditLog": [
+      "{"id":"aud_ceiling_notice_fm17a-generation-ceiling-refund","actorType":"SYSTEM","actorId":null,"action":"local-patch:ceiling-notice","entityType":"Game","entityId":"fm17a-generation-ceiling-refund","metaJson":"{\\"version\\":\\"kingdom-ceiling-refund/v1\\",\\"state\\":\\"sent\\",\\"attempts\\":1,\\"nextAttemptAt\\":0,\\"leaseUntil\\":0,\\"providerId\\":\\"synthetic-message\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_ceiling_refund_fm17a-generation-ceiling-refund","actorType":"SYSTEM","actorId":null,"action":"local-patch:ceiling-refund","entityType":"Game","entityId":"fm17a-generation-ceiling-refund","metaJson":"{\\"version\\":\\"kingdom-ceiling-refund/v1\\",\\"orderId\\":\\"ord_synthetic_1\\",\\"providerPaymentId\\":\\"fm17a-generation-ceiling-refund-transaction\\",\\"amountAgorot\\":3990,\\"state\\":\\"confirmed\\",\\"attempts\\":1,\\"leaseUntil\\":0,\\"attemptStartedAt\\":\\"<timestamp>\\",\\"checks\\":0,\\"nextCheckAt\\":0,\\"providerRefundId\\":\\"manual-refund\\",\\"decidedAt\\":\\"<timestamp>\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_1","actorType":"USER","actorId":"parent","action":"status:PACKAGE_SELECTED->CHECKOUT_PENDING","entityType":"Game","entityId":"fm17a-generation-ceiling-refund","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_2","actorType":"WEBHOOK","actorId":null,"action":"status:CHECKOUT_PENDING->PAID","entityType":"Game","entityId":"fm17a-generation-ceiling-refund","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_3","actorType":"SYSTEM","actorId":null,"action":"status:PAID->AVATAR_GENERATING","entityType":"Game","entityId":"fm17a-generation-ceiling-refund","metaJson":null,"createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_4","actorType":"SYSTEM","actorId":null,"action":"status:AVATAR_GENERATING->GENERATION_FAILED","entityType":"Game","entityId":"fm17a-generation-ceiling-refund","metaJson":null,"createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_5","actorType":"SYSTEM","actorId":null,"action":"status:GENERATION_FAILED->REFUNDED","entityType":"Game","entityId":"fm17a-generation-ceiling-refund","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\",\\"providerRefundId\\":\\"manual-refund\\",\\"policy\\":\\"kingdom-ceiling-refund/v1\\"}","createdAt":"<timestamp>"}",
+    ],
+    "ChildProfile": [
+      "{"id":"fm17a-generation-ceiling-refund-child","ownerId":"parent","displayName":"Synthetic","ageYears":7,"avatarAssetId":null,"identityAssetId":null,"originalPhotoAssetId":"fm17a-generation-ceiling-refund-photo","retainOriginalPhoto":false,"photoCropJson":null,"createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "ChildWorldPurchase": [],
+    "FamilyChild": [
+      "{"id":"fam_59ebc5164ef33ea762fa","ownerId":"parent","displayName":"Synthetic","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "FeedbackResponse": [],
+    "FileBlob": [],
+    "Game": [
+      "{"id":"fm17a-generation-ceiling-refund","ownerId":"parent","childProfileId":"fm17a-generation-ceiling-refund-child","familyChildId":"fam_59ebc5164ef33ea762fa","packageTier":"ONE_WORLD","title":null,"status":"REFUNDED","sceneCount":0,"styleVersion":"collage-v1","searchLevel":null,"locale":"en","draftToken":"draft-fm17a-generation-ceiling-refund","giftJson":null,"configJson":null,"lastError":null,"createdAt":"<timestamp>","updatedAt":"<timestamp>","paidAt":"<timestamp>","readyAt":null,"deliveredAt":null,"deletedAt":null}",
+    ],
+    "GameScene": [
+      "{"id":"fm17a-generation-ceiling-refund-scene-0","gameId":"fm17a-generation-ceiling-refund","sceneSlug":"synthetic-0","sceneVersion":1,"orderIndex":0,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-generation-ceiling-refund-scene-1","gameId":"fm17a-generation-ceiling-refund","sceneSlug":"synthetic-1","sceneVersion":1,"orderIndex":1,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-generation-ceiling-refund-scene-2","gameId":"fm17a-generation-ceiling-refund","sceneSlug":"synthetic-2","sceneVersion":1,"orderIndex":2,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-generation-ceiling-refund-scene-3","gameId":"fm17a-generation-ceiling-refund","sceneSlug":"synthetic-3","sceneVersion":1,"orderIndex":3,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-generation-ceiling-refund-scene-4","gameId":"fm17a-generation-ceiling-refund","sceneSlug":"synthetic-4","sceneVersion":1,"orderIndex":4,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-generation-ceiling-refund-scene-5","gameId":"fm17a-generation-ceiling-refund","sceneSlug":"synthetic-5","sceneVersion":1,"orderIndex":5,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-generation-ceiling-refund-scene-6","gameId":"fm17a-generation-ceiling-refund","sceneSlug":"synthetic-6","sceneVersion":1,"orderIndex":6,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-generation-ceiling-refund-scene-7","gameId":"fm17a-generation-ceiling-refund","sceneSlug":"synthetic-7","sceneVersion":1,"orderIndex":7,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-generation-ceiling-refund-scene-8","gameId":"fm17a-generation-ceiling-refund","sceneSlug":"synthetic-8","sceneVersion":1,"orderIndex":8,"generationStatus":"PENDING","configJson":null}",
+    ],
+    "GenerationJob": [],
+    "GuestParticipant": [],
+    "GuestShare": [],
+    "MagicLinkToken": [],
+    "Order": [
+      "{"id":"fm17a-generation-ceiling-refund-previous","userId":"parent","gameId":"fm17a-generation-ceiling-refund","amountAgorot":1250,"currency":"USD","packageTier":"ONE_WORLD","paymentStatus":"CANCELLED","provider":"payplus","providerPaymentId":"fm17a-generation-ceiling-refund-retired-page","checkoutUrl":"https://payment.invalid/retired","checkoutKey":null,"checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":null,"refundedAt":null}",
+      "{"id":"ord_synthetic_1","userId":"parent","gameId":"fm17a-generation-ceiling-refund","amountAgorot":3990,"currency":"ILS","packageTier":"ONE_WORLD","paymentStatus":"REFUNDED","provider":"payplus","providerPaymentId":"fm17a-generation-ceiling-refund-transaction","checkoutUrl":"https://payment.invalid/fm17a-generation-ceiling-refund-page","checkoutKey":"world-checkout:fm17a-generation-ceiling-refund","checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":"<timestamp>","refundedAt":"<timestamp>"}",
+    ],
+    "PassportPagePreference": [],
+    "PassportShare": [],
+    "PaymentEvent": [
+      "{"id":"pev_synthetic_1","orderId":"ord_synthetic_1","provider":"payplus","providerEventId":"payplus:charge:fm17a-generation-ceiling-refund-transaction","kind":"PAID","payloadJson":"{\\"transaction_type\\":\\"charge\\",\\"uid\\":\\"fm17a-generation-ceiling-refund-transaction\\",\\"status_code\\":\\"000\\",\\"more_info\\":\\"ord_synthetic_1\\",\\"transactionKeys\\":[\\"amount\\",\\"currency\\",\\"more_info\\",\\"payment_request_uid\\",\\"status_code\\",\\"uid\\"]}","receivedAt":"<timestamp>"}",
+    ],
+    "PlaySession": [],
+    "ProgressEvent": [],
+    "SceneOverride": [],
+    "Session": [],
+    "ShareLink": [],
+    "TargetInstance": [],
+    "TargetVariantAsset": [],
+    "User": [
+      "{"id":"parent","email":"parent@example.invalid","locale":"en","createdAt":"<timestamp>","lastLoginAt":null,"feedbackOptOutAt":null}",
+    ],
+    "WorldBudgetLedger": [],
+  },
   "queued": false,
-  "refunded": true,
 }
 `;
 
 exports[`database parity with 0fdaafb2 > 'manual-refund' 1`] = `
 {
-  "amountAgorot": 3990,
-  "auditActions": [
-    "payment:manual-refund: confirmed",
-    "status:CHECKOUT_PENDING->PAID",
-    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
-    "status:PAID->REFUNDED",
-  ],
-  "currency": "ILS",
-  "eventKinds": [
-    "PAID",
-  ],
-  "game": "REFUNDED",
-  "gamePaid": true,
-  "jobCount": 0,
-  "order": "REFUNDED",
-  "paid": true,
-  "providerReference": "game-transaction",
+  "database": {
+    "AdventureAlbumProgress": [],
+    "Asset": [
+      "{"id":"fm17a-manual-refund-photo","ownerId":"parent","type":"ORIGINAL_PHOTO","visibility":"PRIVATE","storagePath":"private/fm17a-manual-refund-photo.png","mimeType":"image/png","width":1,"height":1,"bytes":1,"provider":"upload","providerRequestId":null,"costCents":0,"status":"READY","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "AuditLog": [
+      "{"id":"aud_manual_refund_ord_synthetic_1","actorType":"ADMIN","actorId":"synthetic-operator","action":"payment:manual-refund","entityType":"Order","entityId":"ord_synthetic_1","metaJson":"{\\"state\\":\\"confirmed\\",\\"priorReceipt\\":\\"{\\\\\\"state\\\\\\":\\\\\\"sending\\\\\\",\\\\\\"attemptAt\\\\\\":\\\\\\"<timestamp>\\\\\\",\\\\\\"amountAgorot\\\\\\":3990}\\",\\"providerRefundId\\":\\"manual-refund\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_1","actorType":"USER","actorId":"parent","action":"status:PACKAGE_SELECTED->CHECKOUT_PENDING","entityType":"Game","entityId":"fm17a-manual-refund","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_2","actorType":"WEBHOOK","actorId":null,"action":"status:CHECKOUT_PENDING->PAID","entityType":"Game","entityId":"fm17a-manual-refund","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_3","actorType":"ADMIN","actorId":"synthetic-operator","action":"status:PAID->REFUNDED","entityType":"Game","entityId":"fm17a-manual-refund","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\",\\"providerRefundId\\":\\"manual-refund\\"}","createdAt":"<timestamp>"}",
+    ],
+    "ChildProfile": [
+      "{"id":"fm17a-manual-refund-child","ownerId":"parent","displayName":"Synthetic","ageYears":7,"avatarAssetId":null,"identityAssetId":null,"originalPhotoAssetId":"fm17a-manual-refund-photo","retainOriginalPhoto":false,"photoCropJson":null,"createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "ChildWorldPurchase": [],
+    "FamilyChild": [
+      "{"id":"fam_c57b8cea895fe135a2b0","ownerId":"parent","displayName":"Synthetic","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "FeedbackResponse": [],
+    "FileBlob": [],
+    "Game": [
+      "{"id":"fm17a-manual-refund","ownerId":"parent","childProfileId":"fm17a-manual-refund-child","familyChildId":"fam_c57b8cea895fe135a2b0","packageTier":"ONE_WORLD","title":null,"status":"REFUNDED","sceneCount":0,"styleVersion":"collage-v1","searchLevel":null,"locale":"en","draftToken":"draft-fm17a-manual-refund","giftJson":null,"configJson":null,"lastError":null,"createdAt":"<timestamp>","updatedAt":"<timestamp>","paidAt":"<timestamp>","readyAt":null,"deliveredAt":null,"deletedAt":null}",
+    ],
+    "GameScene": [
+      "{"id":"fm17a-manual-refund-scene-0","gameId":"fm17a-manual-refund","sceneSlug":"synthetic-0","sceneVersion":1,"orderIndex":0,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-refund-scene-1","gameId":"fm17a-manual-refund","sceneSlug":"synthetic-1","sceneVersion":1,"orderIndex":1,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-refund-scene-2","gameId":"fm17a-manual-refund","sceneSlug":"synthetic-2","sceneVersion":1,"orderIndex":2,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-refund-scene-3","gameId":"fm17a-manual-refund","sceneSlug":"synthetic-3","sceneVersion":1,"orderIndex":3,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-refund-scene-4","gameId":"fm17a-manual-refund","sceneSlug":"synthetic-4","sceneVersion":1,"orderIndex":4,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-refund-scene-5","gameId":"fm17a-manual-refund","sceneSlug":"synthetic-5","sceneVersion":1,"orderIndex":5,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-refund-scene-6","gameId":"fm17a-manual-refund","sceneSlug":"synthetic-6","sceneVersion":1,"orderIndex":6,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-refund-scene-7","gameId":"fm17a-manual-refund","sceneSlug":"synthetic-7","sceneVersion":1,"orderIndex":7,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-refund-scene-8","gameId":"fm17a-manual-refund","sceneSlug":"synthetic-8","sceneVersion":1,"orderIndex":8,"generationStatus":"PENDING","configJson":null}",
+    ],
+    "GenerationJob": [],
+    "GuestParticipant": [],
+    "GuestShare": [],
+    "MagicLinkToken": [],
+    "Order": [
+      "{"id":"fm17a-manual-refund-previous","userId":"parent","gameId":"fm17a-manual-refund","amountAgorot":1250,"currency":"USD","packageTier":"ONE_WORLD","paymentStatus":"CANCELLED","provider":"payplus","providerPaymentId":"fm17a-manual-refund-retired-page","checkoutUrl":"https://payment.invalid/retired","checkoutKey":null,"checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":null,"refundedAt":null}",
+      "{"id":"ord_synthetic_1","userId":"parent","gameId":"fm17a-manual-refund","amountAgorot":3990,"currency":"ILS","packageTier":"ONE_WORLD","paymentStatus":"REFUNDED","provider":"payplus","providerPaymentId":"fm17a-manual-refund-transaction","checkoutUrl":"https://payment.invalid/fm17a-manual-refund-page","checkoutKey":"world-checkout:fm17a-manual-refund","checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":"<timestamp>","refundedAt":"<timestamp>"}",
+    ],
+    "PassportPagePreference": [],
+    "PassportShare": [],
+    "PaymentEvent": [
+      "{"id":"pev_synthetic_1","orderId":"ord_synthetic_1","provider":"payplus","providerEventId":"payplus:charge:fm17a-manual-refund-transaction","kind":"PAID","payloadJson":"{\\"transaction_type\\":\\"charge\\",\\"uid\\":\\"fm17a-manual-refund-transaction\\",\\"status_code\\":\\"000\\",\\"more_info\\":\\"ord_synthetic_1\\",\\"transactionKeys\\":[\\"amount\\",\\"currency\\",\\"more_info\\",\\"payment_request_uid\\",\\"status_code\\",\\"uid\\"]}","receivedAt":"<timestamp>"}",
+    ],
+    "PlaySession": [],
+    "ProgressEvent": [],
+    "SceneOverride": [],
+    "Session": [],
+    "ShareLink": [],
+    "TargetInstance": [],
+    "TargetVariantAsset": [],
+    "User": [
+      "{"id":"parent","email":"parent@example.invalid","locale":"en","createdAt":"<timestamp>","lastLoginAt":null,"feedbackOptOutAt":null}",
+    ],
+    "WorldBudgetLedger": [],
+  },
   "queued": false,
-  "refunded": true,
 }
 `;
 
 exports[`database parity with 0fdaafb2 > 'manual-refused' 1`] = `
 {
-  "amountAgorot": 3990,
-  "auditActions": [
-    "payment:manual-refund: refused",
-    "status:CHECKOUT_PENDING->PAID",
-    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
-  ],
-  "currency": "ILS",
-  "eventKinds": [
-    "PAID",
-  ],
-  "game": "PAID",
-  "gamePaid": true,
-  "jobCount": 0,
-  "order": "PAID",
-  "paid": true,
-  "providerReference": "game-transaction",
+  "database": {
+    "AdventureAlbumProgress": [],
+    "Asset": [
+      "{"id":"fm17a-manual-refused-photo","ownerId":"parent","type":"ORIGINAL_PHOTO","visibility":"PRIVATE","storagePath":"private/fm17a-manual-refused-photo.png","mimeType":"image/png","width":1,"height":1,"bytes":1,"provider":"upload","providerRequestId":null,"costCents":0,"status":"READY","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "AuditLog": [
+      "{"id":"aud_manual_refund_ord_synthetic_1","actorType":"ADMIN","actorId":"synthetic-operator","action":"payment:manual-refund","entityType":"Order","entityId":"ord_synthetic_1","metaJson":"{\\"state\\":\\"refused\\",\\"attempt\\":{\\"state\\":\\"sending\\",\\"attemptAt\\":\\"<timestamp>\\",\\"amountAgorot\\":3990}}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_1","actorType":"USER","actorId":"parent","action":"status:PACKAGE_SELECTED->CHECKOUT_PENDING","entityType":"Game","entityId":"fm17a-manual-refused","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_2","actorType":"WEBHOOK","actorId":null,"action":"status:CHECKOUT_PENDING->PAID","entityType":"Game","entityId":"fm17a-manual-refused","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+    ],
+    "ChildProfile": [
+      "{"id":"fm17a-manual-refused-child","ownerId":"parent","displayName":"Synthetic","ageYears":7,"avatarAssetId":null,"identityAssetId":null,"originalPhotoAssetId":"fm17a-manual-refused-photo","retainOriginalPhoto":false,"photoCropJson":null,"createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "ChildWorldPurchase": [],
+    "FamilyChild": [
+      "{"id":"fam_0fa1007228425238e23a","ownerId":"parent","displayName":"Synthetic","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "FeedbackResponse": [],
+    "FileBlob": [],
+    "Game": [
+      "{"id":"fm17a-manual-refused","ownerId":"parent","childProfileId":"fm17a-manual-refused-child","familyChildId":"fam_0fa1007228425238e23a","packageTier":"ONE_WORLD","title":null,"status":"PAID","sceneCount":0,"styleVersion":"collage-v1","searchLevel":null,"locale":"en","draftToken":"draft-fm17a-manual-refused","giftJson":null,"configJson":null,"lastError":null,"createdAt":"<timestamp>","updatedAt":"<timestamp>","paidAt":"<timestamp>","readyAt":null,"deliveredAt":null,"deletedAt":null}",
+    ],
+    "GameScene": [
+      "{"id":"fm17a-manual-refused-scene-0","gameId":"fm17a-manual-refused","sceneSlug":"synthetic-0","sceneVersion":1,"orderIndex":0,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-refused-scene-1","gameId":"fm17a-manual-refused","sceneSlug":"synthetic-1","sceneVersion":1,"orderIndex":1,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-refused-scene-2","gameId":"fm17a-manual-refused","sceneSlug":"synthetic-2","sceneVersion":1,"orderIndex":2,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-refused-scene-3","gameId":"fm17a-manual-refused","sceneSlug":"synthetic-3","sceneVersion":1,"orderIndex":3,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-refused-scene-4","gameId":"fm17a-manual-refused","sceneSlug":"synthetic-4","sceneVersion":1,"orderIndex":4,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-refused-scene-5","gameId":"fm17a-manual-refused","sceneSlug":"synthetic-5","sceneVersion":1,"orderIndex":5,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-refused-scene-6","gameId":"fm17a-manual-refused","sceneSlug":"synthetic-6","sceneVersion":1,"orderIndex":6,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-refused-scene-7","gameId":"fm17a-manual-refused","sceneSlug":"synthetic-7","sceneVersion":1,"orderIndex":7,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-refused-scene-8","gameId":"fm17a-manual-refused","sceneSlug":"synthetic-8","sceneVersion":1,"orderIndex":8,"generationStatus":"PENDING","configJson":null}",
+    ],
+    "GenerationJob": [],
+    "GuestParticipant": [],
+    "GuestShare": [],
+    "MagicLinkToken": [],
+    "Order": [
+      "{"id":"fm17a-manual-refused-previous","userId":"parent","gameId":"fm17a-manual-refused","amountAgorot":1250,"currency":"USD","packageTier":"ONE_WORLD","paymentStatus":"CANCELLED","provider":"payplus","providerPaymentId":"fm17a-manual-refused-retired-page","checkoutUrl":"https://payment.invalid/retired","checkoutKey":null,"checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":null,"refundedAt":null}",
+      "{"id":"ord_synthetic_1","userId":"parent","gameId":"fm17a-manual-refused","amountAgorot":3990,"currency":"ILS","packageTier":"ONE_WORLD","paymentStatus":"PAID","provider":"payplus","providerPaymentId":"fm17a-manual-refused-transaction","checkoutUrl":"https://payment.invalid/fm17a-manual-refused-page","checkoutKey":"world-checkout:fm17a-manual-refused","checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":"<timestamp>","refundedAt":null}",
+    ],
+    "PassportPagePreference": [],
+    "PassportShare": [],
+    "PaymentEvent": [
+      "{"id":"pev_synthetic_1","orderId":"ord_synthetic_1","provider":"payplus","providerEventId":"payplus:charge:fm17a-manual-refused-transaction","kind":"PAID","payloadJson":"{\\"transaction_type\\":\\"charge\\",\\"uid\\":\\"fm17a-manual-refused-transaction\\",\\"status_code\\":\\"000\\",\\"more_info\\":\\"ord_synthetic_1\\",\\"transactionKeys\\":[\\"amount\\",\\"currency\\",\\"more_info\\",\\"payment_request_uid\\",\\"status_code\\",\\"uid\\"]}","receivedAt":"<timestamp>"}",
+    ],
+    "PlaySession": [],
+    "ProgressEvent": [],
+    "SceneOverride": [],
+    "Session": [],
+    "ShareLink": [],
+    "TargetInstance": [],
+    "TargetVariantAsset": [],
+    "User": [
+      "{"id":"parent","email":"parent@example.invalid","locale":"en","createdAt":"<timestamp>","lastLoginAt":null,"feedbackOptOutAt":null}",
+    ],
+    "WorldBudgetLedger": [],
+  },
   "queued": true,
-  "refunded": false,
 }
 `;
 
 exports[`database parity with 0fdaafb2 > 'manual-unknown' 1`] = `
 {
-  "amountAgorot": 3990,
-  "auditActions": [
-    "payment:manual-refund: sending",
-    "status:CHECKOUT_PENDING->PAID",
-    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
-  ],
-  "currency": "ILS",
-  "eventKinds": [
-    "PAID",
-  ],
-  "game": "PAID",
-  "gamePaid": true,
-  "jobCount": 0,
-  "order": "PAID",
-  "paid": true,
-  "providerReference": "game-transaction",
+  "database": {
+    "AdventureAlbumProgress": [],
+    "Asset": [
+      "{"id":"fm17a-manual-unknown-photo","ownerId":"parent","type":"ORIGINAL_PHOTO","visibility":"PRIVATE","storagePath":"private/fm17a-manual-unknown-photo.png","mimeType":"image/png","width":1,"height":1,"bytes":1,"provider":"upload","providerRequestId":null,"costCents":0,"status":"READY","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "AuditLog": [
+      "{"id":"aud_manual_refund_ord_synthetic_1","actorType":"ADMIN","actorId":"synthetic-operator","action":"payment:manual-refund","entityType":"Order","entityId":"ord_synthetic_1","metaJson":"{\\"state\\":\\"sending\\",\\"attemptAt\\":\\"<timestamp>\\",\\"amountAgorot\\":3990}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_1","actorType":"USER","actorId":"parent","action":"status:PACKAGE_SELECTED->CHECKOUT_PENDING","entityType":"Game","entityId":"fm17a-manual-unknown","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_2","actorType":"WEBHOOK","actorId":null,"action":"status:CHECKOUT_PENDING->PAID","entityType":"Game","entityId":"fm17a-manual-unknown","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+    ],
+    "ChildProfile": [
+      "{"id":"fm17a-manual-unknown-child","ownerId":"parent","displayName":"Synthetic","ageYears":7,"avatarAssetId":null,"identityAssetId":null,"originalPhotoAssetId":"fm17a-manual-unknown-photo","retainOriginalPhoto":false,"photoCropJson":null,"createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "ChildWorldPurchase": [],
+    "FamilyChild": [
+      "{"id":"fam_c740009fb6f5dfdab5c4","ownerId":"parent","displayName":"Synthetic","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "FeedbackResponse": [],
+    "FileBlob": [],
+    "Game": [
+      "{"id":"fm17a-manual-unknown","ownerId":"parent","childProfileId":"fm17a-manual-unknown-child","familyChildId":"fam_c740009fb6f5dfdab5c4","packageTier":"ONE_WORLD","title":null,"status":"PAID","sceneCount":0,"styleVersion":"collage-v1","searchLevel":null,"locale":"en","draftToken":"draft-fm17a-manual-unknown","giftJson":null,"configJson":null,"lastError":null,"createdAt":"<timestamp>","updatedAt":"<timestamp>","paidAt":"<timestamp>","readyAt":null,"deliveredAt":null,"deletedAt":null}",
+    ],
+    "GameScene": [
+      "{"id":"fm17a-manual-unknown-scene-0","gameId":"fm17a-manual-unknown","sceneSlug":"synthetic-0","sceneVersion":1,"orderIndex":0,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-unknown-scene-1","gameId":"fm17a-manual-unknown","sceneSlug":"synthetic-1","sceneVersion":1,"orderIndex":1,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-unknown-scene-2","gameId":"fm17a-manual-unknown","sceneSlug":"synthetic-2","sceneVersion":1,"orderIndex":2,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-unknown-scene-3","gameId":"fm17a-manual-unknown","sceneSlug":"synthetic-3","sceneVersion":1,"orderIndex":3,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-unknown-scene-4","gameId":"fm17a-manual-unknown","sceneSlug":"synthetic-4","sceneVersion":1,"orderIndex":4,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-unknown-scene-5","gameId":"fm17a-manual-unknown","sceneSlug":"synthetic-5","sceneVersion":1,"orderIndex":5,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-unknown-scene-6","gameId":"fm17a-manual-unknown","sceneSlug":"synthetic-6","sceneVersion":1,"orderIndex":6,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-unknown-scene-7","gameId":"fm17a-manual-unknown","sceneSlug":"synthetic-7","sceneVersion":1,"orderIndex":7,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-manual-unknown-scene-8","gameId":"fm17a-manual-unknown","sceneSlug":"synthetic-8","sceneVersion":1,"orderIndex":8,"generationStatus":"PENDING","configJson":null}",
+    ],
+    "GenerationJob": [],
+    "GuestParticipant": [],
+    "GuestShare": [],
+    "MagicLinkToken": [],
+    "Order": [
+      "{"id":"fm17a-manual-unknown-previous","userId":"parent","gameId":"fm17a-manual-unknown","amountAgorot":1250,"currency":"USD","packageTier":"ONE_WORLD","paymentStatus":"CANCELLED","provider":"payplus","providerPaymentId":"fm17a-manual-unknown-retired-page","checkoutUrl":"https://payment.invalid/retired","checkoutKey":null,"checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":null,"refundedAt":null}",
+      "{"id":"ord_synthetic_1","userId":"parent","gameId":"fm17a-manual-unknown","amountAgorot":3990,"currency":"ILS","packageTier":"ONE_WORLD","paymentStatus":"PAID","provider":"payplus","providerPaymentId":"fm17a-manual-unknown-transaction","checkoutUrl":"https://payment.invalid/fm17a-manual-unknown-page","checkoutKey":"world-checkout:fm17a-manual-unknown","checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":"<timestamp>","refundedAt":null}",
+    ],
+    "PassportPagePreference": [],
+    "PassportShare": [],
+    "PaymentEvent": [
+      "{"id":"pev_synthetic_1","orderId":"ord_synthetic_1","provider":"payplus","providerEventId":"payplus:charge:fm17a-manual-unknown-transaction","kind":"PAID","payloadJson":"{\\"transaction_type\\":\\"charge\\",\\"uid\\":\\"fm17a-manual-unknown-transaction\\",\\"status_code\\":\\"000\\",\\"more_info\\":\\"ord_synthetic_1\\",\\"transactionKeys\\":[\\"amount\\",\\"currency\\",\\"more_info\\",\\"payment_request_uid\\",\\"status_code\\",\\"uid\\"]}","receivedAt":"<timestamp>"}",
+    ],
+    "PlaySession": [],
+    "ProgressEvent": [],
+    "SceneOverride": [],
+    "Session": [],
+    "ShareLink": [],
+    "TargetInstance": [],
+    "TargetVariantAsset": [],
+    "User": [
+      "{"id":"parent","email":"parent@example.invalid","locale":"en","createdAt":"<timestamp>","lastLoginAt":null,"feedbackOptOutAt":null}",
+    ],
+    "WorldBudgetLedger": [],
+  },
   "queued": true,
-  "refunded": false,
 }
 `;
 
 exports[`database parity with 0fdaafb2 > 'matching-refund-callback' 1`] = `
 {
-  "amountAgorot": 3990,
-  "auditActions": [
-    "status:CHECKOUT_PENDING->PAID",
-    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
-    "status:PAID->REFUNDED",
-  ],
-  "currency": "ILS",
-  "eventKinds": [
-    "PAID",
-    "REFUNDED",
-  ],
-  "game": "REFUNDED",
-  "gamePaid": true,
-  "jobCount": 0,
-  "order": "REFUNDED",
-  "paid": true,
-  "providerReference": "game-transaction",
+  "database": {
+    "AdventureAlbumProgress": [],
+    "Asset": [
+      "{"id":"fm17a-matching-refund-callback-photo","ownerId":"parent","type":"ORIGINAL_PHOTO","visibility":"PRIVATE","storagePath":"private/fm17a-matching-refund-callback-photo.png","mimeType":"image/png","width":1,"height":1,"bytes":1,"provider":"upload","providerRequestId":null,"costCents":0,"status":"READY","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "AuditLog": [
+      "{"id":"aud_synthetic_1","actorType":"USER","actorId":"parent","action":"status:PACKAGE_SELECTED->CHECKOUT_PENDING","entityType":"Game","entityId":"fm17a-matching-refund-callback","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_2","actorType":"WEBHOOK","actorId":null,"action":"status:CHECKOUT_PENDING->PAID","entityType":"Game","entityId":"fm17a-matching-refund-callback","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_3","actorType":"WEBHOOK","actorId":null,"action":"status:PAID->REFUNDED","entityType":"Game","entityId":"fm17a-matching-refund-callback","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+    ],
+    "ChildProfile": [
+      "{"id":"fm17a-matching-refund-callback-child","ownerId":"parent","displayName":"Synthetic","ageYears":7,"avatarAssetId":null,"identityAssetId":null,"originalPhotoAssetId":"fm17a-matching-refund-callback-photo","retainOriginalPhoto":false,"photoCropJson":null,"createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "ChildWorldPurchase": [],
+    "FamilyChild": [
+      "{"id":"fam_daea0ab1caf92b1d5be9","ownerId":"parent","displayName":"Synthetic","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "FeedbackResponse": [],
+    "FileBlob": [],
+    "Game": [
+      "{"id":"fm17a-matching-refund-callback","ownerId":"parent","childProfileId":"fm17a-matching-refund-callback-child","familyChildId":"fam_daea0ab1caf92b1d5be9","packageTier":"ONE_WORLD","title":null,"status":"REFUNDED","sceneCount":0,"styleVersion":"collage-v1","searchLevel":null,"locale":"en","draftToken":"draft-fm17a-matching-refund-callback","giftJson":null,"configJson":null,"lastError":null,"createdAt":"<timestamp>","updatedAt":"<timestamp>","paidAt":"<timestamp>","readyAt":null,"deliveredAt":null,"deletedAt":null}",
+    ],
+    "GameScene": [
+      "{"id":"fm17a-matching-refund-callback-scene-0","gameId":"fm17a-matching-refund-callback","sceneSlug":"synthetic-0","sceneVersion":1,"orderIndex":0,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-matching-refund-callback-scene-1","gameId":"fm17a-matching-refund-callback","sceneSlug":"synthetic-1","sceneVersion":1,"orderIndex":1,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-matching-refund-callback-scene-2","gameId":"fm17a-matching-refund-callback","sceneSlug":"synthetic-2","sceneVersion":1,"orderIndex":2,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-matching-refund-callback-scene-3","gameId":"fm17a-matching-refund-callback","sceneSlug":"synthetic-3","sceneVersion":1,"orderIndex":3,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-matching-refund-callback-scene-4","gameId":"fm17a-matching-refund-callback","sceneSlug":"synthetic-4","sceneVersion":1,"orderIndex":4,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-matching-refund-callback-scene-5","gameId":"fm17a-matching-refund-callback","sceneSlug":"synthetic-5","sceneVersion":1,"orderIndex":5,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-matching-refund-callback-scene-6","gameId":"fm17a-matching-refund-callback","sceneSlug":"synthetic-6","sceneVersion":1,"orderIndex":6,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-matching-refund-callback-scene-7","gameId":"fm17a-matching-refund-callback","sceneSlug":"synthetic-7","sceneVersion":1,"orderIndex":7,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-matching-refund-callback-scene-8","gameId":"fm17a-matching-refund-callback","sceneSlug":"synthetic-8","sceneVersion":1,"orderIndex":8,"generationStatus":"PENDING","configJson":null}",
+    ],
+    "GenerationJob": [],
+    "GuestParticipant": [],
+    "GuestShare": [],
+    "MagicLinkToken": [],
+    "Order": [
+      "{"id":"fm17a-matching-refund-callback-previous","userId":"parent","gameId":"fm17a-matching-refund-callback","amountAgorot":1250,"currency":"USD","packageTier":"ONE_WORLD","paymentStatus":"CANCELLED","provider":"payplus","providerPaymentId":"fm17a-matching-refund-callback-retired-page","checkoutUrl":"https://payment.invalid/retired","checkoutKey":null,"checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":null,"refundedAt":null}",
+      "{"id":"ord_synthetic_1","userId":"parent","gameId":"fm17a-matching-refund-callback","amountAgorot":3990,"currency":"ILS","packageTier":"ONE_WORLD","paymentStatus":"REFUNDED","provider":"payplus","providerPaymentId":"fm17a-matching-refund-callback-transaction","checkoutUrl":"https://payment.invalid/fm17a-matching-refund-callback-page","checkoutKey":"world-checkout:fm17a-matching-refund-callback","checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":"<timestamp>","refundedAt":"<timestamp>"}",
+    ],
+    "PassportPagePreference": [],
+    "PassportShare": [],
+    "PaymentEvent": [
+      "{"id":"pev_synthetic_1","orderId":"ord_synthetic_1","provider":"payplus","providerEventId":"payplus:charge:fm17a-matching-refund-callback-transaction","kind":"PAID","payloadJson":"{\\"transaction_type\\":\\"charge\\",\\"uid\\":\\"fm17a-matching-refund-callback-transaction\\",\\"status_code\\":\\"000\\",\\"more_info\\":\\"ord_synthetic_1\\",\\"transactionKeys\\":[\\"amount\\",\\"currency\\",\\"more_info\\",\\"payment_request_uid\\",\\"status_code\\",\\"uid\\"]}","receivedAt":"<timestamp>"}",
+      "{"id":"pev_synthetic_2","orderId":"ord_synthetic_1","provider":"payplus","providerEventId":"payplus:refund:fm17a-matching-refund-callback-transaction","kind":"REFUNDED","payloadJson":"{\\"transaction_type\\":\\"refund\\",\\"uid\\":\\"fm17a-matching-refund-callback-transaction\\",\\"status_code\\":\\"000\\",\\"more_info\\":\\"ord_synthetic_1\\",\\"transactionKeys\\":[\\"amount\\",\\"currency\\",\\"more_info\\",\\"payment_request_uid\\",\\"status_code\\",\\"uid\\"]}","receivedAt":"<timestamp>"}",
+    ],
+    "PlaySession": [],
+    "ProgressEvent": [],
+    "SceneOverride": [],
+    "Session": [],
+    "ShareLink": [],
+    "TargetInstance": [],
+    "TargetVariantAsset": [],
+    "User": [
+      "{"id":"parent","email":"parent@example.invalid","locale":"en","createdAt":"<timestamp>","lastLoginAt":null,"feedbackOptOutAt":null}",
+    ],
+    "WorldBudgetLedger": [],
+  },
   "queued": false,
-  "refunded": true,
 }
 `;
 
 exports[`database parity with 0fdaafb2 > 'partial-refund-callback' 1`] = `
 {
-  "amountAgorot": 3990,
-  "auditActions": [
-    "payment:partial-refund",
-    "status:CHECKOUT_PENDING->PAID",
-    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
-  ],
-  "currency": "ILS",
-  "eventKinds": [
-    "PAID",
-    "REFUNDED",
-  ],
-  "game": "PAID",
-  "gamePaid": true,
-  "jobCount": 0,
-  "order": "PAID",
-  "paid": true,
-  "providerReference": "game-transaction",
+  "database": {
+    "AdventureAlbumProgress": [],
+    "Asset": [
+      "{"id":"fm17a-partial-refund-callback-photo","ownerId":"parent","type":"ORIGINAL_PHOTO","visibility":"PRIVATE","storagePath":"private/fm17a-partial-refund-callback-photo.png","mimeType":"image/png","width":1,"height":1,"bytes":1,"provider":"upload","providerRequestId":null,"costCents":0,"status":"READY","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "AuditLog": [
+      "{"id":"aud_synthetic_1","actorType":"USER","actorId":"parent","action":"status:PACKAGE_SELECTED->CHECKOUT_PENDING","entityType":"Game","entityId":"fm17a-partial-refund-callback","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_2","actorType":"WEBHOOK","actorId":null,"action":"status:CHECKOUT_PENDING->PAID","entityType":"Game","entityId":"fm17a-partial-refund-callback","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_3","actorType":"WEBHOOK","actorId":null,"action":"payment:partial-refund","entityType":"Order","entityId":"ord_synthetic_1","metaJson":"{\\"expected\\":\\"3990 ILS\\",\\"got\\":\\"500 ILS\\"}","createdAt":"<timestamp>"}",
+    ],
+    "ChildProfile": [
+      "{"id":"fm17a-partial-refund-callback-child","ownerId":"parent","displayName":"Synthetic","ageYears":7,"avatarAssetId":null,"identityAssetId":null,"originalPhotoAssetId":"fm17a-partial-refund-callback-photo","retainOriginalPhoto":false,"photoCropJson":null,"createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "ChildWorldPurchase": [],
+    "FamilyChild": [
+      "{"id":"fam_25eeb4da3dc7873ae733","ownerId":"parent","displayName":"Synthetic","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "FeedbackResponse": [],
+    "FileBlob": [],
+    "Game": [
+      "{"id":"fm17a-partial-refund-callback","ownerId":"parent","childProfileId":"fm17a-partial-refund-callback-child","familyChildId":"fam_25eeb4da3dc7873ae733","packageTier":"ONE_WORLD","title":null,"status":"PAID","sceneCount":0,"styleVersion":"collage-v1","searchLevel":null,"locale":"en","draftToken":"draft-fm17a-partial-refund-callback","giftJson":null,"configJson":null,"lastError":null,"createdAt":"<timestamp>","updatedAt":"<timestamp>","paidAt":"<timestamp>","readyAt":null,"deliveredAt":null,"deletedAt":null}",
+    ],
+    "GameScene": [
+      "{"id":"fm17a-partial-refund-callback-scene-0","gameId":"fm17a-partial-refund-callback","sceneSlug":"synthetic-0","sceneVersion":1,"orderIndex":0,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-partial-refund-callback-scene-1","gameId":"fm17a-partial-refund-callback","sceneSlug":"synthetic-1","sceneVersion":1,"orderIndex":1,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-partial-refund-callback-scene-2","gameId":"fm17a-partial-refund-callback","sceneSlug":"synthetic-2","sceneVersion":1,"orderIndex":2,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-partial-refund-callback-scene-3","gameId":"fm17a-partial-refund-callback","sceneSlug":"synthetic-3","sceneVersion":1,"orderIndex":3,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-partial-refund-callback-scene-4","gameId":"fm17a-partial-refund-callback","sceneSlug":"synthetic-4","sceneVersion":1,"orderIndex":4,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-partial-refund-callback-scene-5","gameId":"fm17a-partial-refund-callback","sceneSlug":"synthetic-5","sceneVersion":1,"orderIndex":5,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-partial-refund-callback-scene-6","gameId":"fm17a-partial-refund-callback","sceneSlug":"synthetic-6","sceneVersion":1,"orderIndex":6,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-partial-refund-callback-scene-7","gameId":"fm17a-partial-refund-callback","sceneSlug":"synthetic-7","sceneVersion":1,"orderIndex":7,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-partial-refund-callback-scene-8","gameId":"fm17a-partial-refund-callback","sceneSlug":"synthetic-8","sceneVersion":1,"orderIndex":8,"generationStatus":"PENDING","configJson":null}",
+    ],
+    "GenerationJob": [],
+    "GuestParticipant": [],
+    "GuestShare": [],
+    "MagicLinkToken": [],
+    "Order": [
+      "{"id":"fm17a-partial-refund-callback-previous","userId":"parent","gameId":"fm17a-partial-refund-callback","amountAgorot":1250,"currency":"USD","packageTier":"ONE_WORLD","paymentStatus":"CANCELLED","provider":"payplus","providerPaymentId":"fm17a-partial-refund-callback-retired-page","checkoutUrl":"https://payment.invalid/retired","checkoutKey":null,"checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":null,"refundedAt":null}",
+      "{"id":"ord_synthetic_1","userId":"parent","gameId":"fm17a-partial-refund-callback","amountAgorot":3990,"currency":"ILS","packageTier":"ONE_WORLD","paymentStatus":"PAID","provider":"payplus","providerPaymentId":"fm17a-partial-refund-callback-transaction","checkoutUrl":"https://payment.invalid/fm17a-partial-refund-callback-page","checkoutKey":"world-checkout:fm17a-partial-refund-callback","checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":"<timestamp>","refundedAt":null}",
+    ],
+    "PassportPagePreference": [],
+    "PassportShare": [],
+    "PaymentEvent": [
+      "{"id":"pev_synthetic_1","orderId":"ord_synthetic_1","provider":"payplus","providerEventId":"payplus:charge:fm17a-partial-refund-callback-transaction","kind":"PAID","payloadJson":"{\\"transaction_type\\":\\"charge\\",\\"uid\\":\\"fm17a-partial-refund-callback-transaction\\",\\"status_code\\":\\"000\\",\\"more_info\\":\\"ord_synthetic_1\\",\\"transactionKeys\\":[\\"amount\\",\\"currency\\",\\"more_info\\",\\"payment_request_uid\\",\\"status_code\\",\\"uid\\"]}","receivedAt":"<timestamp>"}",
+      "{"id":"pev_synthetic_2","orderId":"ord_synthetic_1","provider":"payplus","providerEventId":"payplus:refund:partial-refund","kind":"REFUNDED","payloadJson":"{\\"transaction_type\\":\\"refund\\",\\"uid\\":\\"partial-refund\\",\\"status_code\\":\\"000\\",\\"more_info\\":\\"ord_synthetic_1\\",\\"transactionKeys\\":[\\"amount\\",\\"currency\\",\\"more_info\\",\\"payment_request_uid\\",\\"status_code\\",\\"uid\\"]}","receivedAt":"<timestamp>"}",
+    ],
+    "PlaySession": [],
+    "ProgressEvent": [],
+    "SceneOverride": [],
+    "Session": [],
+    "ShareLink": [],
+    "TargetInstance": [],
+    "TargetVariantAsset": [],
+    "User": [
+      "{"id":"parent","email":"parent@example.invalid","locale":"en","createdAt":"<timestamp>","lastLoginAt":null,"feedbackOptOutAt":null}",
+    ],
+    "WorldBudgetLedger": [],
+  },
   "queued": true,
-  "refunded": false,
 }
 `;
 
 exports[`database parity with 0fdaafb2 > 'record-dashboard-void' 1`] = `
 {
-  "amountAgorot": 3990,
-  "auditActions": [
-    "checkout:close: payplus_dashboard_refund_hold",
-    "payment:dashboard-refund-recorded",
-    "status:CHECKOUT_PENDING->REFUNDED",
-    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
-  ],
-  "currency": "ILS",
-  "eventKinds": [],
-  "game": "REFUNDED",
-  "gamePaid": false,
-  "jobCount": 0,
-  "order": "REFUNDED",
-  "paid": true,
-  "providerReference": "game-page",
+  "database": {
+    "AdventureAlbumProgress": [],
+    "Asset": [
+      "{"id":"fm17a-record-dashboard-void-photo","ownerId":"parent","type":"ORIGINAL_PHOTO","visibility":"PRIVATE","storagePath":"private/fm17a-record-dashboard-void-photo.png","mimeType":"image/png","width":1,"height":1,"bytes":1,"provider":"upload","providerRequestId":null,"costCents":0,"status":"READY","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "AuditLog": [
+      "{"id":"aud_synthetic_1","actorType":"USER","actorId":"parent","action":"status:PACKAGE_SELECTED->CHECKOUT_PENDING","entityType":"Game","entityId":"fm17a-record-dashboard-void","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_2","actorType":"ADMIN","actorId":"synthetic-operator","action":"status:CHECKOUT_PENDING->REFUNDED","entityType":"Game","entityId":"fm17a-record-dashboard-void","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_3","actorType":"ADMIN","actorId":"synthetic-operator","action":"payment:dashboard-refund-recorded","entityType":"Order","entityId":"ord_synthetic_1","metaJson":"{\\"proof\\":\\"payplus-full-charge-void\\"}","createdAt":"<timestamp>"}",
+      "{"id":"close_2745acf41de918f8f4f27b8918061f19","actorType":"ADMIN","actorId":"synthetic-operator","action":"checkout:close","entityType":"Order","entityId":"ord_synthetic_1","metaJson":"{\\"version\\":\\"checkout-close/v1\\",\\"state\\":\\"payplus_dashboard_refund_hold\\",\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+    ],
+    "ChildProfile": [
+      "{"id":"fm17a-record-dashboard-void-child","ownerId":"parent","displayName":"Synthetic","ageYears":7,"avatarAssetId":null,"identityAssetId":null,"originalPhotoAssetId":"fm17a-record-dashboard-void-photo","retainOriginalPhoto":false,"photoCropJson":null,"createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "ChildWorldPurchase": [],
+    "FamilyChild": [],
+    "FeedbackResponse": [],
+    "FileBlob": [],
+    "Game": [
+      "{"id":"fm17a-record-dashboard-void","ownerId":"parent","childProfileId":"fm17a-record-dashboard-void-child","familyChildId":null,"packageTier":"ONE_WORLD","title":null,"status":"REFUNDED","sceneCount":0,"styleVersion":"collage-v1","searchLevel":null,"locale":"en","draftToken":"draft-fm17a-record-dashboard-void","giftJson":null,"configJson":null,"lastError":null,"createdAt":"<timestamp>","updatedAt":"<timestamp>","paidAt":null,"readyAt":null,"deliveredAt":null,"deletedAt":null}",
+    ],
+    "GameScene": [
+      "{"id":"fm17a-record-dashboard-void-scene-0","gameId":"fm17a-record-dashboard-void","sceneSlug":"synthetic-0","sceneVersion":1,"orderIndex":0,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-record-dashboard-void-scene-1","gameId":"fm17a-record-dashboard-void","sceneSlug":"synthetic-1","sceneVersion":1,"orderIndex":1,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-record-dashboard-void-scene-2","gameId":"fm17a-record-dashboard-void","sceneSlug":"synthetic-2","sceneVersion":1,"orderIndex":2,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-record-dashboard-void-scene-3","gameId":"fm17a-record-dashboard-void","sceneSlug":"synthetic-3","sceneVersion":1,"orderIndex":3,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-record-dashboard-void-scene-4","gameId":"fm17a-record-dashboard-void","sceneSlug":"synthetic-4","sceneVersion":1,"orderIndex":4,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-record-dashboard-void-scene-5","gameId":"fm17a-record-dashboard-void","sceneSlug":"synthetic-5","sceneVersion":1,"orderIndex":5,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-record-dashboard-void-scene-6","gameId":"fm17a-record-dashboard-void","sceneSlug":"synthetic-6","sceneVersion":1,"orderIndex":6,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-record-dashboard-void-scene-7","gameId":"fm17a-record-dashboard-void","sceneSlug":"synthetic-7","sceneVersion":1,"orderIndex":7,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-record-dashboard-void-scene-8","gameId":"fm17a-record-dashboard-void","sceneSlug":"synthetic-8","sceneVersion":1,"orderIndex":8,"generationStatus":"PENDING","configJson":null}",
+    ],
+    "GenerationJob": [],
+    "GuestParticipant": [],
+    "GuestShare": [],
+    "MagicLinkToken": [],
+    "Order": [
+      "{"id":"fm17a-record-dashboard-void-previous","userId":"parent","gameId":"fm17a-record-dashboard-void","amountAgorot":1250,"currency":"USD","packageTier":"ONE_WORLD","paymentStatus":"CANCELLED","provider":"payplus","providerPaymentId":"fm17a-record-dashboard-void-retired-page","checkoutUrl":"https://payment.invalid/retired","checkoutKey":null,"checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":null,"refundedAt":null}",
+      "{"id":"ord_synthetic_1","userId":"parent","gameId":"fm17a-record-dashboard-void","amountAgorot":3990,"currency":"ILS","packageTier":"ONE_WORLD","paymentStatus":"REFUNDED","provider":"payplus","providerPaymentId":"fm17a-record-dashboard-void-page","checkoutUrl":"https://payment.invalid/fm17a-record-dashboard-void-page","checkoutKey":"world-checkout:fm17a-record-dashboard-void","checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":"<timestamp>","refundedAt":"<timestamp>"}",
+    ],
+    "PassportPagePreference": [],
+    "PassportShare": [],
+    "PaymentEvent": [],
+    "PlaySession": [],
+    "ProgressEvent": [],
+    "SceneOverride": [],
+    "Session": [],
+    "ShareLink": [],
+    "TargetInstance": [],
+    "TargetVariantAsset": [],
+    "User": [
+      "{"id":"parent","email":"parent@example.invalid","locale":"en","createdAt":"<timestamp>","lastLoginAt":null,"feedbackOptOutAt":null}",
+    ],
+    "WorldBudgetLedger": [],
+  },
   "queued": false,
-  "refunded": true,
 }
 `;
 
 exports[`database parity with 0fdaafb2 > 'refund-callback-without-order' 1`] = `
 {
-  "amountAgorot": 3990,
-  "auditActions": [
-    "status:CHECKOUT_PENDING->PAID",
-    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
-  ],
-  "currency": "ILS",
-  "eventKinds": [
-    "PAID",
-  ],
-  "game": "PAID",
-  "gamePaid": true,
-  "jobCount": 0,
-  "order": "PAID",
-  "paid": true,
-  "providerReference": "game-transaction",
+  "database": {
+    "AdventureAlbumProgress": [],
+    "Asset": [
+      "{"id":"fm17a-refund-callback-without-order-photo","ownerId":"parent","type":"ORIGINAL_PHOTO","visibility":"PRIVATE","storagePath":"private/fm17a-refund-callback-without-order-photo.png","mimeType":"image/png","width":1,"height":1,"bytes":1,"provider":"upload","providerRequestId":null,"costCents":0,"status":"READY","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "AuditLog": [
+      "{"id":"aud_synthetic_1","actorType":"USER","actorId":"parent","action":"status:PACKAGE_SELECTED->CHECKOUT_PENDING","entityType":"Game","entityId":"fm17a-refund-callback-without-order","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_2","actorType":"WEBHOOK","actorId":null,"action":"status:CHECKOUT_PENDING->PAID","entityType":"Game","entityId":"fm17a-refund-callback-without-order","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+    ],
+    "ChildProfile": [
+      "{"id":"fm17a-refund-callback-without-order-child","ownerId":"parent","displayName":"Synthetic","ageYears":7,"avatarAssetId":null,"identityAssetId":null,"originalPhotoAssetId":"fm17a-refund-callback-without-order-photo","retainOriginalPhoto":false,"photoCropJson":null,"createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "ChildWorldPurchase": [],
+    "FamilyChild": [
+      "{"id":"fam_7eb2c92cc1a5af8ba66e","ownerId":"parent","displayName":"Synthetic","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "FeedbackResponse": [],
+    "FileBlob": [],
+    "Game": [
+      "{"id":"fm17a-refund-callback-without-order","ownerId":"parent","childProfileId":"fm17a-refund-callback-without-order-child","familyChildId":"fam_7eb2c92cc1a5af8ba66e","packageTier":"ONE_WORLD","title":null,"status":"PAID","sceneCount":0,"styleVersion":"collage-v1","searchLevel":null,"locale":"en","draftToken":"draft-fm17a-refund-callback-without-order","giftJson":null,"configJson":null,"lastError":null,"createdAt":"<timestamp>","updatedAt":"<timestamp>","paidAt":"<timestamp>","readyAt":null,"deliveredAt":null,"deletedAt":null}",
+    ],
+    "GameScene": [
+      "{"id":"fm17a-refund-callback-without-order-scene-0","gameId":"fm17a-refund-callback-without-order","sceneSlug":"synthetic-0","sceneVersion":1,"orderIndex":0,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-refund-callback-without-order-scene-1","gameId":"fm17a-refund-callback-without-order","sceneSlug":"synthetic-1","sceneVersion":1,"orderIndex":1,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-refund-callback-without-order-scene-2","gameId":"fm17a-refund-callback-without-order","sceneSlug":"synthetic-2","sceneVersion":1,"orderIndex":2,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-refund-callback-without-order-scene-3","gameId":"fm17a-refund-callback-without-order","sceneSlug":"synthetic-3","sceneVersion":1,"orderIndex":3,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-refund-callback-without-order-scene-4","gameId":"fm17a-refund-callback-without-order","sceneSlug":"synthetic-4","sceneVersion":1,"orderIndex":4,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-refund-callback-without-order-scene-5","gameId":"fm17a-refund-callback-without-order","sceneSlug":"synthetic-5","sceneVersion":1,"orderIndex":5,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-refund-callback-without-order-scene-6","gameId":"fm17a-refund-callback-without-order","sceneSlug":"synthetic-6","sceneVersion":1,"orderIndex":6,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-refund-callback-without-order-scene-7","gameId":"fm17a-refund-callback-without-order","sceneSlug":"synthetic-7","sceneVersion":1,"orderIndex":7,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-refund-callback-without-order-scene-8","gameId":"fm17a-refund-callback-without-order","sceneSlug":"synthetic-8","sceneVersion":1,"orderIndex":8,"generationStatus":"PENDING","configJson":null}",
+    ],
+    "GenerationJob": [],
+    "GuestParticipant": [],
+    "GuestShare": [],
+    "MagicLinkToken": [],
+    "Order": [
+      "{"id":"fm17a-refund-callback-without-order-previous","userId":"parent","gameId":"fm17a-refund-callback-without-order","amountAgorot":1250,"currency":"USD","packageTier":"ONE_WORLD","paymentStatus":"CANCELLED","provider":"payplus","providerPaymentId":"fm17a-refund-callback-without-order-retired-page","checkoutUrl":"https://payment.invalid/retired","checkoutKey":null,"checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":null,"refundedAt":null}",
+      "{"id":"ord_synthetic_1","userId":"parent","gameId":"fm17a-refund-callback-without-order","amountAgorot":3990,"currency":"ILS","packageTier":"ONE_WORLD","paymentStatus":"PAID","provider":"payplus","providerPaymentId":"fm17a-refund-callback-without-order-transaction","checkoutUrl":"https://payment.invalid/fm17a-refund-callback-without-order-page","checkoutKey":"world-checkout:fm17a-refund-callback-without-order","checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":"<timestamp>","refundedAt":null}",
+    ],
+    "PassportPagePreference": [],
+    "PassportShare": [],
+    "PaymentEvent": [
+      "{"id":"pev_synthetic_1","orderId":"ord_synthetic_1","provider":"payplus","providerEventId":"payplus:charge:fm17a-refund-callback-without-order-transaction","kind":"PAID","payloadJson":"{\\"transaction_type\\":\\"charge\\",\\"uid\\":\\"fm17a-refund-callback-without-order-transaction\\",\\"status_code\\":\\"000\\",\\"more_info\\":\\"ord_synthetic_1\\",\\"transactionKeys\\":[\\"amount\\",\\"currency\\",\\"more_info\\",\\"payment_request_uid\\",\\"status_code\\",\\"uid\\"]}","receivedAt":"<timestamp>"}",
+    ],
+    "PlaySession": [],
+    "ProgressEvent": [],
+    "SceneOverride": [],
+    "Session": [],
+    "ShareLink": [],
+    "TargetInstance": [],
+    "TargetVariantAsset": [],
+    "User": [
+      "{"id":"parent","email":"parent@example.invalid","locale":"en","createdAt":"<timestamp>","lastLoginAt":null,"feedbackOptOutAt":null}",
+    ],
+    "WorldBudgetLedger": [],
+  },
   "queued": true,
-  "refunded": false,
 }
 `;
 
 exports[`database parity with 0fdaafb2 > 'standalone-refund-callback' 1`] = `
 {
-  "amountAgorot": 3990,
-  "auditActions": [
-    "payment:other-sale-refund",
-    "status:CHECKOUT_PENDING->PAID",
-    "status:PACKAGE_SELECTED->CHECKOUT_PENDING",
-  ],
-  "currency": "ILS",
-  "eventKinds": [
-    "PAID",
-    "REFUNDED",
-  ],
-  "game": "PAID",
-  "gamePaid": true,
-  "jobCount": 0,
-  "order": "PAID",
-  "paid": true,
-  "providerReference": "game-transaction",
+  "database": {
+    "AdventureAlbumProgress": [],
+    "Asset": [
+      "{"id":"fm17a-standalone-refund-callback-photo","ownerId":"parent","type":"ORIGINAL_PHOTO","visibility":"PRIVATE","storagePath":"private/fm17a-standalone-refund-callback-photo.png","mimeType":"image/png","width":1,"height":1,"bytes":1,"provider":"upload","providerRequestId":null,"costCents":0,"status":"READY","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "AuditLog": [
+      "{"id":"aud_synthetic_1","actorType":"USER","actorId":"parent","action":"status:PACKAGE_SELECTED->CHECKOUT_PENDING","entityType":"Game","entityId":"fm17a-standalone-refund-callback","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_2","actorType":"WEBHOOK","actorId":null,"action":"status:CHECKOUT_PENDING->PAID","entityType":"Game","entityId":"fm17a-standalone-refund-callback","metaJson":"{\\"orderId\\":\\"ord_synthetic_1\\"}","createdAt":"<timestamp>"}",
+      "{"id":"aud_synthetic_3","actorType":"WEBHOOK","actorId":null,"action":"payment:other-sale-refund","entityType":"Order","entityId":"ord_synthetic_1","metaJson":"{\\"providerEventId\\":\\"payplus:refund:standalone-refund\\"}","createdAt":"<timestamp>"}",
+    ],
+    "ChildProfile": [
+      "{"id":"fm17a-standalone-refund-callback-child","ownerId":"parent","displayName":"Synthetic","ageYears":7,"avatarAssetId":null,"identityAssetId":null,"originalPhotoAssetId":"fm17a-standalone-refund-callback-photo","retainOriginalPhoto":false,"photoCropJson":null,"createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "ChildWorldPurchase": [],
+    "FamilyChild": [
+      "{"id":"fam_9bca7c73d91130e32d46","ownerId":"parent","displayName":"Synthetic","createdAt":"<timestamp>","deletedAt":null}",
+    ],
+    "FeedbackResponse": [],
+    "FileBlob": [],
+    "Game": [
+      "{"id":"fm17a-standalone-refund-callback","ownerId":"parent","childProfileId":"fm17a-standalone-refund-callback-child","familyChildId":"fam_9bca7c73d91130e32d46","packageTier":"ONE_WORLD","title":null,"status":"PAID","sceneCount":0,"styleVersion":"collage-v1","searchLevel":null,"locale":"en","draftToken":"draft-fm17a-standalone-refund-callback","giftJson":null,"configJson":null,"lastError":null,"createdAt":"<timestamp>","updatedAt":"<timestamp>","paidAt":"<timestamp>","readyAt":null,"deliveredAt":null,"deletedAt":null}",
+    ],
+    "GameScene": [
+      "{"id":"fm17a-standalone-refund-callback-scene-0","gameId":"fm17a-standalone-refund-callback","sceneSlug":"synthetic-0","sceneVersion":1,"orderIndex":0,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-standalone-refund-callback-scene-1","gameId":"fm17a-standalone-refund-callback","sceneSlug":"synthetic-1","sceneVersion":1,"orderIndex":1,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-standalone-refund-callback-scene-2","gameId":"fm17a-standalone-refund-callback","sceneSlug":"synthetic-2","sceneVersion":1,"orderIndex":2,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-standalone-refund-callback-scene-3","gameId":"fm17a-standalone-refund-callback","sceneSlug":"synthetic-3","sceneVersion":1,"orderIndex":3,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-standalone-refund-callback-scene-4","gameId":"fm17a-standalone-refund-callback","sceneSlug":"synthetic-4","sceneVersion":1,"orderIndex":4,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-standalone-refund-callback-scene-5","gameId":"fm17a-standalone-refund-callback","sceneSlug":"synthetic-5","sceneVersion":1,"orderIndex":5,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-standalone-refund-callback-scene-6","gameId":"fm17a-standalone-refund-callback","sceneSlug":"synthetic-6","sceneVersion":1,"orderIndex":6,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-standalone-refund-callback-scene-7","gameId":"fm17a-standalone-refund-callback","sceneSlug":"synthetic-7","sceneVersion":1,"orderIndex":7,"generationStatus":"PENDING","configJson":null}",
+      "{"id":"fm17a-standalone-refund-callback-scene-8","gameId":"fm17a-standalone-refund-callback","sceneSlug":"synthetic-8","sceneVersion":1,"orderIndex":8,"generationStatus":"PENDING","configJson":null}",
+    ],
+    "GenerationJob": [],
+    "GuestParticipant": [],
+    "GuestShare": [],
+    "MagicLinkToken": [],
+    "Order": [
+      "{"id":"fm17a-standalone-refund-callback-previous","userId":"parent","gameId":"fm17a-standalone-refund-callback","amountAgorot":1250,"currency":"USD","packageTier":"ONE_WORLD","paymentStatus":"CANCELLED","provider":"payplus","providerPaymentId":"fm17a-standalone-refund-callback-retired-page","checkoutUrl":"https://payment.invalid/retired","checkoutKey":null,"checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":null,"refundedAt":null}",
+      "{"id":"ord_synthetic_1","userId":"parent","gameId":"fm17a-standalone-refund-callback","amountAgorot":3990,"currency":"ILS","packageTier":"ONE_WORLD","paymentStatus":"PAID","provider":"payplus","providerPaymentId":"fm17a-standalone-refund-callback-transaction","checkoutUrl":"https://payment.invalid/fm17a-standalone-refund-callback-page","checkoutKey":"world-checkout:fm17a-standalone-refund-callback","checkoutClaimUntil":null,"createdAt":"<timestamp>","paidAt":"<timestamp>","refundedAt":null}",
+    ],
+    "PassportPagePreference": [],
+    "PassportShare": [],
+    "PaymentEvent": [
+      "{"id":"pev_synthetic_1","orderId":"ord_synthetic_1","provider":"payplus","providerEventId":"payplus:charge:fm17a-standalone-refund-callback-transaction","kind":"PAID","payloadJson":"{\\"transaction_type\\":\\"charge\\",\\"uid\\":\\"fm17a-standalone-refund-callback-transaction\\",\\"status_code\\":\\"000\\",\\"more_info\\":\\"ord_synthetic_1\\",\\"transactionKeys\\":[\\"amount\\",\\"currency\\",\\"more_info\\",\\"payment_request_uid\\",\\"status_code\\",\\"uid\\"]}","receivedAt":"<timestamp>"}",
+      "{"id":"pev_synthetic_2","orderId":"ord_synthetic_1","provider":"payplus","providerEventId":"payplus:refund:standalone-refund","kind":"REFUNDED","payloadJson":"{\\"transaction_type\\":\\"refund\\",\\"uid\\":\\"standalone-refund\\",\\"status_code\\":\\"000\\",\\"more_info\\":\\"ord_synthetic_1\\",\\"transactionKeys\\":[\\"amount\\",\\"currency\\",\\"more_info\\",\\"payment_request_uid\\",\\"status_code\\",\\"uid\\"]}","receivedAt":"<timestamp>"}",
+    ],
+    "PlaySession": [],
+    "ProgressEvent": [],
+    "SceneOverride": [],
+    "Session": [],
+    "ShareLink": [],
+    "TargetInstance": [],
+    "TargetVariantAsset": [],
+    "User": [
+      "{"id":"parent","email":"parent@example.invalid","locale":"en","createdAt":"<timestamp>","lastLoginAt":null,"feedbackOptOutAt":null}",
+    ],
+    "WorldBudgetLedger": [],
+  },
   "queued": true,
-  "refunded": false,
 }
 `;
