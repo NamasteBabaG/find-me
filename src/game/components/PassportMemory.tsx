@@ -1,14 +1,14 @@
 "use client";
 
-import type { GameConfig } from "@/domain/game/config";
+import type { GameConfig, SceneConfig } from "@/domain/game/config";
 import type { AdventureProgress } from "@/domain/adventure/progress";
 import type { CSSProperties } from "react";
 import { passportPhoto, passportPhotoCrop } from "@/domain/passport/passport";
 import { AlbumCrop } from "./Album";
 
 /** Guest rendering uses pixels already authorized for this player, no image API. */
-export function PassportMemory({ config, progress, boardSlug, targetId, label }: { config: GameConfig; progress: AdventureProgress; boardSlug: string; targetId: string; label: string }) {
-  const scene = config.scenes.find(s => s.slug === boardSlug);
+export function PassportMemory({ config, demoScene, progress, boardSlug, targetId, label }: { config: GameConfig; demoScene?: SceneConfig; progress: AdventureProgress; boardSlug: string; targetId: string; label: string }) {
+  const scene = demoScene?.slug === boardSlug ? demoScene : config.scenes.find(s => s.slug === boardSlug);
   const board = config.adventure?.boards.find(b => b.boardSlug === boardSlug);
   const photo = passportPhoto(progress, boardSlug, targetId);
   if (!scene || !board || !photo || photo.targetId !== targetId) return null;

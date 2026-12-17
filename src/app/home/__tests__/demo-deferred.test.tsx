@@ -5,8 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { GameConfig } from "@/domain/game/config";
 
 /**
- * The demo's painting is an 11 MB game master: the game must not mount (and fetch it) until its frame comes near the
- * screen, or every first visit pays for it before anything else (Lighthouse slow-phone LCP was 64 s, 2026-12-13).
+ * Even with a smaller board, defer the player and its images until the frame nears the screen.
  */
 const observers = vi.hoisted(() => [] as Array<(entries: Array<{ isIntersecting: boolean }>) => void>);
 vi.mock("next/dynamic", () => ({ default: () => () => <div data-testid="game" /> }));

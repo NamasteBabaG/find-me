@@ -1,5 +1,31 @@
 import displayArt from "../../../content/board-display-art.json";
-import type { SceneConfig } from "@/domain/game/config";
+import demoBoard from "../../../content/home/demo-board.json";
+import hero from "../../../content/home/hero-found.json";
+import type { SceneConfig, SpriteRef } from "@/domain/game/config";
+
+/** Only the public example. Give the viewport and its sticker crops the same
+ * full-frame, half-resolution pixels. The source config, logical stage size,
+ * sprite geometry and album bindings stay untouched. */
+export function resolveDemoDisplay(scene: SceneConfig, board: { artSha256: string; art: { base: string } } | null, avatarUrl: string) {
+  if (board?.artSha256 !== demoBoard.sourceSha256 || board.art.base !== demoBoard.source
+    || scene.art.base !== demoBoard.source || scene.art.width !== demoBoard.width || scene.art.height !== demoBoard.height) return null;
+  const patch = (sprite: SpriteRef) => {
+    if (sprite.kind !== "image") return sprite;
+    const match = demoBoard.patches.find(p => p.source === sprite.url);
+    return match ? { ...sprite, url: match.display } : sprite;
+  };
+  const targets = scene.targets.map(t => ({
+    ...t, sprite: patch(t.sprite),
+    spriteByVariant: t.spriteByVariant && {
+      A: t.spriteByVariant.A && patch(t.spriteByVariant.A),
+      B: t.spriteByVariant.B && patch(t.spriteByVariant.B),
+    },
+  }));
+  return {
+    scene: { ...scene, art: { ...scene.art, base: demoBoard.display }, targets },
+    avatarUrl: avatarUrl === hero.face ? hero.faceThumb.src : avatarUrl,
+  };
+}
 
 /** Delivery only. Immutable canonical art/configs still govern painting and review.
  * A new filename binds both source and display bytes; old/unbound boards retain

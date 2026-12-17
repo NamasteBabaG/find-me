@@ -18,9 +18,8 @@ const GameShell = dynamic(() => import("@/game/components/GameShell").then((m) =
 });
 
 /**
- * The demo's painting is a full game master (11 MB). Loading it with the page made every first visit pay for it before
- * anything else, and Lighthouse's slow-phone LCP ran past a minute (2026-12-13). The game now starts when its frame
- * comes within a screen or so of view; jumping to #demo brings it in at once. The demo itself is unchanged.
+ * Keep the player, its display image and the first hide off the initial page load.
+ * Start within a screen of the frame so jumping to #demo brings it in at once.
  */
 function useNearViewport<T extends Element>() {
   const ref = useRef<T>(null);
