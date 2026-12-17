@@ -963,6 +963,9 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     row.targetInstance.gameSceneId === scene.id && (row.status === "GENERATED" && !subjectStageCurrent(row, subjectUpgrade?.identityRevision ? subjectUpgrade.identitySha256 : undefined) || rejudgePending(row))))
     .map(scene => scene.id) : []);
   const subjectPending = subjectPendingScenes(rows);
+  // A review later in this slice may produce a new crown candidate. Only
+  // release the exact rejected pixels already tried by the free pass.
+  const declinedTabs = new Map<string, string | null>();
   // Review retained pixels before buying diagnostics or replacements. A failed
   // sibling is no reason to withhold the independent ready appearance.
   if (automatic && !extraPlan) {
@@ -1071,6 +1074,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         throw error;
       }
       if (tabbed) return yieldToContinue();
+      if (parallelPaints) for (const row of correctable)
+        if (crownTabCandidate(row)) declinedTabs.set(row.id, row.judgeJson);
     }
     // Every open Message Batches round, before any review: polled, cancelled at its
     // deadline, or settled and linked once its batch has ended. Nothing is bought.
@@ -1378,7 +1383,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       }
       const eligible = entries.flatMap(({ item, kind }) => {
         const row = stateOf(item.sceneId, item.hide.targetId);
-        if (row && !spareRow(row) && crownTabCandidate(row)) return [];
+        if (row && !spareRow(row) && crownTabCandidate(row) && declinedTabs.get(row.id) !== row.judgeJson) return [];
         const failedWave = row ? failedRows.get(row.id) : undefined;
         if (failedWave !== undefined && unassessedWaves.has(failedWave)) return [];
         // The parallel release only purchases via its per-hide bounded painter.

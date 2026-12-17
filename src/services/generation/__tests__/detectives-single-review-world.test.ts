@@ -806,9 +806,9 @@ function twoLocatedRefusals(hideId: string, parallel = false) {
     // The whole head is in the raw but its crown is cut off in the delivered window.
     const line = question.prompt.split("\n").find(s=>s.startsWith("HEAD_RETURN_EVIDENCE: "))!;
     const r = JSON.parse(line.slice("HEAD_RETURN_EVIDENCE: ".length)).returned;
-    // A cut on the first returned row has no strip above it to restore.
-    // The parallel worker checks the rest of this wave before its next paint.
-    doc.head.rawHead.top = parallel ? r.top : r.top - 8;
+    // This qualifies for an attempted free crown tab. The synthetic painting
+    // has no recoverable strip, so normal painting must still make progress.
+    doc.head.rawHead.top = r.top - 8;
     doc.head.shippingHead.top = r.top + 2;
     doc.head.shippingHead.height -= 10;
     doc.head.rawCrown = "pass";
@@ -906,6 +906,7 @@ it.each([1,3])("spare placement worker resumes the unreserved third paint once a
   if (width === 3) await pinParallelHides(db,gameId);
   await db.game.update({where:{id:gameId},data:{paidAt:new Date()}});
   const provider = twoLocatedRefusals(hideId, width===3);
+  const tabs = vi.spyOn(await import("../crown-tab"), "correctCrownTabs");
   // Make the spare the last work in the world. An outstanding sibling review
   // would independently keep the job runnable and mask the exhaustion bug.
   const retrieve = provider.fake.retrieve.bind(provider.fake);
@@ -994,6 +995,11 @@ it.each([1,3])("spare placement worker resumes the unreserved third paint once a
     await vi.advanceTimersByTimeAsync(LEAN_RECOVERY_BACKOFF_MS+60_000);
   }
   expect(resumed).toBe(true);
+  if (width===3) {
+    expect(tabs).toHaveBeenCalled();
+    expect((await Promise.all(tabs.mock.results.map(result=>result.value))).every(value=>value===false)).toBe(true);
+    expect(sent.filter(k=>k.startsWith(hideId+":") && k.endsWith(":render:2"))).toHaveLength(1);
+  }
   expect(fingerprints).toEqual([expect.any(String),fingerprints[0]]);
   expect(sent.filter(k=>k===key)).toHaveLength(1);
   expect(bounded.filter(k=>k===key)).toHaveLength(width===3?1:0);
