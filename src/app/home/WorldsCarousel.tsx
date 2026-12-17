@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Reveal } from "./Reveal";
 import { PlaceEmblem } from "./PlaceEmblem";
-import { Icon } from "@/ui/Icon";
+import { Icon, worldIconName } from "@/ui/Icon";
 
 /** Independent worlds: destination symbols keep the actual paintings a surprise. */
 
@@ -37,10 +37,21 @@ export function WorldsCarousel({ worlds, copy }: { worlds: CarouselWorld[]; copy
   const go = (d: number) => setAt((n) => (n + d + worlds.length) % worlds.length);
 
   return (
-    // The world's palette tints its own tiles and nothing else: the arrows, the
-    // counter and the dots are the product's furniture, and a carousel that
-    // repaints them per world has no design system left.
-    <div className="wc" style={{ ["--wc-sky" as string]: world.palette.sky }}>
+    <div className="wc" data-kind={world.slug} style={{ ["--wc-sky" as string]: world.palette.sky }}>
+      <div className="choice">
+        {worlds.map((w, i) => (
+          <button
+            key={w.slug}
+            type="button"
+            aria-pressed={i === at}
+            aria-label={w.name}
+            className={`wc__dot${i === at ? " is-on" : ""}`}
+            onClick={() => setAt(i)}
+          >
+            <Icon name={worldIconName(w.slug)} />{w.name}
+          </button>
+        ))}
+      </div>
       <div className="wc__bar">
         <button type="button" className="wc__arrow wc__arrow--prev" onClick={() => go(-1)} aria-label={copy.prev}>
           <Icon name="chevron" strokeWidth={2.6} />
@@ -72,19 +83,6 @@ export function WorldsCarousel({ worlds, copy }: { worlds: CarouselWorld[]; copy
               <span className="world__name">{tile.label}</span>
             </div>
           </Reveal>
-        ))}
-      </div>
-
-      <div className="wc__dots">
-        {worlds.map((w, i) => (
-          <button
-            key={w.slug}
-            type="button"
-            aria-pressed={i === at}
-            aria-label={w.name}
-            className={`wc__dot${i === at ? " is-on" : ""}`}
-            onClick={() => setAt(i)}
-          />
         ))}
       </div>
     </div>

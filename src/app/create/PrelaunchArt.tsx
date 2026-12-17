@@ -10,6 +10,14 @@ const BANK = "M28 84Q4 84 8 66Q14 46 40 52Q50 30 80 36Q94 14 126 24Q142 2 170 16
 
 export function PrelaunchArt() {
   return <div className="prelaunch-art" aria-hidden>
+    <FlightPath />
+    <span className="fm-logo__mark prelaunch-art__mark"><LogoEyes /></span>
+    <CloudBank />
+  </div>;
+}
+
+export function FlightPath() {
+  return (
     <svg className="prelaunch-art__sky" viewBox="0 0 320 200" fill="none" focusable="false">
       <circle cx="160" cy="112" r="92" stroke="var(--ink)" opacity=".08" strokeDasharray="2 6" />
       <path d="M58 52l4 10 10 4-10 4-4 10-4-10-10-4 10-4z" fill="var(--sun)" />
@@ -21,10 +29,14 @@ export function PrelaunchArt() {
       <path d="M254 40l26-10-12 26-5-10z" fill="var(--white)" stroke="var(--ink)" strokeWidth="2" strokeLinejoin="round" />
       <path d="M263 46l17-16" stroke="var(--ink)" strokeWidth="2" strokeLinecap="round" />
     </svg>
-    <span className="fm-logo__mark prelaunch-art__mark"><LogoEyes /></span>
+  );
+}
+
+export function CloudBank() {
+  return (
     <svg className="prelaunch-art__bank" viewBox="0 0 320 90" preserveAspectRatio="none" focusable="false">
       <path d={BANK} transform="translate(0 6)" fill="var(--sea-soft)" />
       <path d={BANK} fill="var(--white)" />
     </svg>
-  </div>;
+  );
 }

@@ -89,18 +89,18 @@ export default async function HomePage() {
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdText(structured) }} />
       <SiteHeader user={user} isAdmin={isAdminEmail(user?.email)} clear />
-      <HomeQaRecovery enabled={qaAccessConfig().enabled}><main>
+      <HomeQaRecovery enabled={qaAccessConfig().enabled}><main className="home-page">
         <Hero child={demo.child}>
           <Marquee scenes={scenes} locale={locale} />
         </Hero>
         {/* The three visual steps (photo → character → world) directly precede the live demo. */}
         <Transformation />
         <DemoSection config={demo} />
-        <PassportDemo locale={locale} />
         <HowItWorks t={t} locale={locale} />
         {/* The two paths, only while the wizard offers them (searchLevelChoice owns that rule). */}
         {levels.shown ? <Levels t={t} /> : null}
         <Inside t={t} locale={locale} />
+        <PassportDemo locale={locale} />
         <Worlds t={t} carousel={carouselWorlds(locale, owned, { available: worlds })} />
         <GiftSection t={t} locale={locale} />
         <Pricing t={t} locale={locale} allowedTiers={packages.map(pkg => pkg.tier)} currency={currency} prices={currentPrices()} />
