@@ -1,0 +1,21 @@
+{
+  "source": "/scenes/demo-beach-v1/base.webp",
+  "sourceSha256": "e5c2f0e04ef36aed55e3f96c3a9f234bfb87ef2b4da6e5f02420e9cea0c561c3",
+  "width": 3840,
+  "height": 2160,
+  "display": "/scenes/demo-beach-v1/display-d1b431da16072b29.webp",
+  "patches": [
+    {
+      "source": "/demo/beach-v1/15afabe78ed9465fc9d49f3f2463229b130f72a991a780f0b093d6369804721f.webp",
+      "display": "/demo/beach-v1/display-b76e82077f81efb7.webp"
+    },
+    {
+      "source": "/demo/beach-v1/a6aa81b4567045648b015442967a8c779459f069014a1feece157c49783203dc.webp",
+      "display": "/demo/beach-v1/display-6d722fdc48bf5290.webp"
+    },
+    {
+      "source": "/demo/beach-v1/b8b6c50a23e0777ff4396922ff5b4491f90502bfeda244b09620e4325cd4b015.webp",
+      "display": "/demo/beach-v1/display-609fe94ae245d4c0.webp"
+    }
+  ]
+}

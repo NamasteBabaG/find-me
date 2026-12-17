@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SceneConfig } from "@/domain/game/config";
 import { currentTargetId, missionCanAdvance, type MissionState } from "@/domain/game/mission";
 import { HINT_PULSE_AFTER_MS, shouldPulseHint } from "@/domain/game/hints";
@@ -17,7 +17,7 @@ import { ToolIcon } from "./ToolIcon";
 import { CelebrationOverlay } from "./CelebrationOverlay";
 import { CloudBank } from "./Clouds";
 import { GoldStar } from "./GoldStar";
-import { resolveDisplayBoardUrl } from "../engine/board-display";
+import { resolveDemoDisplay, resolveDisplayBoardUrl } from "../engine/board-display";
 import { FLIGHT_MS, StarFlight, type FlightPath } from "./StarFlight";
 import { StarTray } from "./StarTray";
 import { PlaceEmblem } from "@/app/home/PlaceEmblem";
@@ -109,6 +109,9 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
   // The book's board for this scene: its discoveries are tappable, and the
   // finish card shows its postcard. Null on every game without an album.
   const board = store.albumBoard();
+  const avatarUrl = store.config.child.avatarUrl;
+  const demo = useMemo(() => store.demo ? resolveDemoDisplay(scene, board, avatarUrl) : null, [store.demo, scene, board, avatarUrl]);
+  const baseUrl = demo?.scene.art.base ?? resolveDisplayBoardUrl(scene, board ?? undefined);
   const guided = board?.collectionUi === "guided-v1";
   const [selectedDiscovery, setSelectedDiscovery] = useState<string | null>(null);
   const [discoveryHint, setDiscoveryHint] = useState<DiscoveryHintLevel>(0);
@@ -570,7 +573,7 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
       </header>
 
       <div className="scene__stage" ref={stageRef} aria-busy={!curtainOpen && !loadFailed}>
-        <SceneViewport scene={scene} baseUrl={resolveDisplayBoardUrl(scene, board ?? undefined)} mission={mission} hintLevel={mission.hintLevel} bonusFound={mission.bonusFound} discoveries={board?.discoveries} onHit={onHit} onReady={onReady} onGestureChange={setGestureActive} onAssetsReady={onAssetsReady} onVisibleAssetsReady={onVisibleAssetsReady} onAssetsFailed={onAssetsFailed} retryToken={retryToken} ariaLabel={tf(g.scene.sceneAria, { name: scene.name })} keyboardHint={g.scene.keyboardHint}
+        <SceneViewport scene={demo?.scene ?? scene} baseUrl={baseUrl} mission={mission} hintLevel={mission.hintLevel} bonusFound={mission.bonusFound} discoveries={board?.discoveries} onHit={onHit} onReady={onReady} onGestureChange={setGestureActive} onAssetsReady={onAssetsReady} onVisibleAssetsReady={onVisibleAssetsReady} onAssetsFailed={onAssetsFailed} retryToken={retryToken} ariaLabel={tf(g.scene.sceneAria, { name: scene.name })} keyboardHint={g.scene.keyboardHint}
           followsCamera={!!bubble || !!(discoveryRegion && !turn && revealed)}>
           {(vp) => {
             liveTransform.current = vp.transform;
@@ -602,7 +605,7 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
       </div> : null}
 
       {flight ? <StarFlight key={flight.key} path={flight.path} /> : null}
-      {guided && board ? <Collection board={board} scene={scene} collectedIds={collectedIds} selectedId={selectedDiscovery} hintLevel={discoveryHint} obscured={compact && chromeHidden} searchComplete={mission.phase === "complete"} disabled={turn || !revealed || loadFailed || showComplete || (mission.phase !== "searching" && mission.phase !== "complete")} muted={store.muted} arrival={arrival} repeat={repeatTap} onSelect={selectDiscovery} onHint={requestDiscoveryHint} /> : null}
+      {guided && board ? <Collection board={board} scene={demo?.scene ?? scene} collectedIds={collectedIds} selectedId={selectedDiscovery} hintLevel={discoveryHint} obscured={compact && chromeHidden} searchComplete={mission.phase === "complete"} disabled={turn || !revealed || loadFailed || showComplete || (mission.phase !== "searching" && mission.phase !== "complete")} muted={store.muted} arrival={arrival} repeat={repeatTap} onSelect={selectDiscovery} onHint={requestDiscoveryHint} /> : null}
       {albumToast ? (
         <div key={albumToast.key} className="scene__album-toast" role="status">
           <Icon name="card" /> {albumToast.text}
@@ -632,7 +635,7 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
               apiRef.current?.focusOn(hintZone.x, hintZone.y, 1.8, 600);
             } else dispatch({ type: "REQUEST_HINT" });
           }}
-          avatarUrl={currentTarget?.qaPortraitUrl ?? store.config.child.avatarUrl}
+          avatarUrl={currentTarget?.qaPortraitUrl ?? demo?.avatarUrl ?? avatarUrl}
           childName={store.config.child.name}
           quiet={quiet}
           obscured={compact && chromeHidden}
