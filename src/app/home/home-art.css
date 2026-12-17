@@ -453,7 +453,7 @@
   #worlds .places { grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--space-3) 6px; }
   #worlds .world { display: block; }
   #worlds .world__name { font-size: clamp(12px,3.6vw,18px); overflow-wrap: anywhere; text-wrap: balance; line-height: 1.2; }
-  #worlds .world__body { min-height: 0; padding: 4px 9px; border-radius: var(--radius-2); }
+  #worlds .world__body { min-height: 0; padding: 4px 5px; border-radius: var(--radius-2); }
   #worlds .world__destination {
     width: 100%;
     height: auto;
@@ -519,6 +519,7 @@
 :where(.home-page) #passport > .fm-container > header :is(h2,p), :where(.home-page) #passport .travel-passport__demo { color: var(--white); }
 .wc .choice { width: fit-content; max-width: 100%; flex-wrap: wrap; }
 .wc .choice .wc__dot {
+  transition: none;
   inline-size: auto;
   block-size: auto;
   min-height: var(--touch-min);
