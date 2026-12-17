@@ -11,7 +11,7 @@ export interface PictureSpot {
   area: ArtRect;
   clue: string;
   // Precomposed, public examples can omit the layer. Game boards must always supply it.
-  layer?: { url: string; rect: ArtRect; behind: boolean; z: number };
+  layer?: { url: string; rect: ArtRect; behind: boolean; z: number; clip?: ArtRect };
 }
 export interface Picture {
   id: string;
@@ -48,6 +48,43 @@ export function hasOriginalHides(board: Picture): boolean {
   return ids.length === MISSIONS_PER_BOARD && ids.every(Boolean) && new Set(ids).size === ids.length;
 }
 
+const xEnd = (r: ArtRect) => r.x + r.w;
+const yEnd = (r: ArtRect) => r.y + r.h;
+
+// Trim scenery that would cover another hide, preserving the saved scale
+// and position. The cut runs through the gap between two separate hit boxes.
+function protectHides(spots: PictureSpot[]) {
+  for (const spot of spots) {
+    const { layer, area } = spot;
+    if (!layer) return false;
+    const r = layer.rect;
+    let x = r.x, y = r.y, right = xEnd(r), bottom = yEnd(r);
+    for (const other of spots) {
+      const b = other.area;
+      if (spot === other || !crosses(r, b)) continue;
+      if (crosses(area, b)) return false;
+      const dx = Math.max(b.x - xEnd(area), area.x - xEnd(b));
+      const dy = Math.max(b.y - yEnd(area), area.y - yEnd(b));
+      if (dx >= dy) {
+        if (area.x < b.x) right = Math.min(right, xEnd(area) + dx / 2);
+        else x = Math.max(x, area.x - dx / 2);
+      } else {
+        if (area.y < b.y) bottom = Math.min(bottom, yEnd(area) + dy / 2);
+        else y = Math.max(y, area.y - dy / 2);
+      }
+    }
+    if (right <= x || bottom <= y) return false;
+    if (x !== r.x || y !== r.y || right !== xEnd(r) || bottom !== yEnd(r))
+      layer.clip = { x, y, w: right - x, h: bottom - y };
+  }
+  return true;
+}
+
+export function layerInset({ rect: r, clip: c }: NonNullable<PictureSpot["layer"]>) {
+  if (!c) return undefined;
+  return `inset(${100 * (c.y - r.y) / r.h}% ${100 * (xEnd(r) - xEnd(c)) / r.w}% ${100 * (yEnd(r) - yEnd(c)) / r.h}% ${100 * (c.x - r.x) / r.w}%)`;
+}
+
 /** Both renderers must use the same draw order and the saved patch coordinates. */
 export function pictureLayers(board: Picture, behind: boolean) {
   return board.spots
@@ -65,8 +102,7 @@ export function picture(scene: SceneConfig, progress: GameProgress): Picture | n
     if (sprite.kind !== "image" || !sprite.url || !sprite.rect || !valid(sprite.rect)) return null;
     const area = sprite.hitRect ?? sprite.rect;
     if (!valid(area) || !crosses(area, sprite.rect)) return null;
-    // Two crops may overlap at the edges. Neither may obscure another child's footprint.
-    if (spots.some((s) => crosses(s.area, sprite.rect!) || crosses(area, s.layer!.rect))) return null;
+    if (spots.some((s) => crosses(s.area, area))) return null;
     spots.push({
       id: t.id,
       area,
@@ -79,6 +115,7 @@ export function picture(scene: SceneConfig, progress: GameProgress): Picture | n
       },
     });
   }
+  if (!protectHides(spots)) return null;
   return {
     id: scene.slug,
     title: scene.name,

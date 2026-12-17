@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { pictureLayers, type Activity, type Picture, type PictureSpot, type Shelf } from "@/domain/game/afterplay";
+import { layerInset, pictureLayers, type Activity, type Picture, type PictureSpot, type Shelf } from "@/domain/game/afterplay";
 import { ActivityTiles } from "./ActivityTiles";
 import { frame, questions, shuffleItems, type Question } from "@/domain/game/afterplay-rounds";
 import type { AfterCopy } from "@/i18n/dictionaries/afterplay";
@@ -73,6 +73,7 @@ export function Photo({
         alt=""
         style={{
           position: "absolute",
+          clipPath: layerInset(item),
           left: item.rect.x * 100 + "%",
           top: item.rect.y * 100 + "%",
           width: item.rect.w * 100 + "%",

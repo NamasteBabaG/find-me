@@ -1,4 +1,9 @@
 const he = {
+  pilotTitle: "מסביב לעולם · בדיקה פרטית",
+  pilotNotice: "חמישה משחקים עם 27 המחבואים המקוריים. בדיקת האיכות של המחבוא הראשון בפריז עדיין פתוחה. ההתקדמות כאן לא נשמרת ואין שיתוף עם חברים.",
+  pilotCode: "קוד הבדיקה של המשחק",
+  pilotError: "לא הצלחנו לפתוח את המשחק. בדקו את הקוד ואת תוקף הבדיקה.",
+  loading: "פותחים את המשחקים…",
   sample:"מסע הבדיקה",
   sampleTitle:"חמישה משחקים בסוף המסע",
   sampleSubtitle:"כך זה נראה באזור ההורים. במסע הבדיקה מחפשים דמויות מהאיורים. אין שמירה בחשבון ואין שליחה לחברים.",
@@ -145,6 +150,11 @@ const he = {
 
 export type AfterCopy = typeof he;
 const en: AfterCopy = {
+  pilotTitle: "Around the world · Private review",
+  pilotNotice: "Five games with all 27 original hides. The first Paris hide still has an unresolved quality check. Progress is temporary and sharing is off.",
+  pilotCode: "Game review code",
+  pilotError: "Couldn’t open the game. Check the code and the review expiry.",
+  loading: "Opening the games…",
   sample:"Test journey",
   sampleTitle:"Five games after the journey",
   sampleSubtitle:"Preview the family card. Look for characters from the illustrations. Nothing is saved to your account or sent to friends.",

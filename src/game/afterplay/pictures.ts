@@ -43,7 +43,15 @@ export async function composePicture(b: Picture, width: number, signal: AbortSig
   for (const behind of [true, false]) {
     for (const s of pictureLayers(b, behind)) {
       const r = s.rect;
-      ctx.drawImage(await loadPicture(s.url, signal), r.x * w, r.y * h, r.w * w, r.h * h);
+      const image = await loadPicture(s.url, signal);
+      if (s.clip) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(s.clip.x * w, s.clip.y * h, s.clip.w * w, s.clip.h * h);
+        ctx.clip();
+      }
+      ctx.drawImage(image, r.x * w, r.y * h, r.w * w, r.h * h);
+      if (s.clip) ctx.restore();
     }
     if (behind && b.front) ctx.drawImage(await loadPicture(b.front, signal), 0, 0, w, h);
   }
