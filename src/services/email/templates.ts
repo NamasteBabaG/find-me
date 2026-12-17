@@ -9,7 +9,7 @@ import { MINIMAL_NOTICE_KINDS, type TeamNoticeKind } from "@/domain/team-notices
 /**
  * Transactional emails in the recipient's language. Warm, one big button,
  * no marketing. Inline styles and tables only (email clients, Outlook too).
- * The only picture is the ready mail's child-free board (`ready-hero.ts`);
+ * The only picture is the ready mail's cloud illustration (`ready-hero.ts`);
  * every message reads and works with pictures blocked.
  */
 const P = {
@@ -36,7 +36,7 @@ interface LayoutOptions {
   preheader?: string;
   /** Short messages read best centred; lists (the admin mail) keep the reading edge. */
   align?: "center" | "start";
-  /** A board across the top of the card, and the world's name above the title. */
+  /** The mascot across the top of the card, and the world's name above the title. */
   hero?: ReadyMailHero;
   /** A short hello on a soft sun pill above the title, so the title can be the one thing that is asked. */
   kicker?: string;
@@ -48,11 +48,11 @@ interface LayoutOptions {
   footerLink?: { href: string; label: string };
 }
 
-/** The board, flush with the card's rounded top; while it loads or is blocked, the world's colour and its name. */
+/** The picture is decorative. Its world label stays readable when images are blocked. */
 function heroRow(hero: ReadyMailHero): string {
   const tint = tintOf(hero);
   return `<tr><td bgcolor="${tint}" style="background:${tint};border-radius:28px 28px 0 0;padding:0;">
-          <img src="${escapeHtml(hero.src)}" width="520" alt="${escapeHtml(hero.worldTitle)}" style="display:block;width:100%;max-width:520px;height:auto;border:0;outline:none;text-decoration:none;border-radius:28px 28px 0 0;font-family:${FONT};font-size:16px;line-height:24px;font-weight:700;color:${P.ink};">
+          <img src="${escapeHtml(hero.src)}" width="520" alt="" role="presentation" style="display:block;width:100%;max-width:520px;height:auto;border:0;outline:none;text-decoration:none;border-radius:28px 28px 0 0;font-family:${FONT};font-size:16px;line-height:24px;font-weight:700;color:${P.ink};">
         </td></tr>`;
 }
 
@@ -207,7 +207,7 @@ export function magicLinkEmail(input: { to: string; link: string; locale: Locale
 
 /** `libraryLink` is absent when the game has no owner account to open a library for.
  * `helpLink` is the game's own help page (pilot QA, 2026-11-23: the mail named no way to help).
- * `hero` is the child-free first board of the game's world (`readyMailHero`); without one the mail is text only. */
+ * `hero` is the brand illustration and the game's world label (`readyMailHero`); without one the mail is text only. */
 export function gameReadyEmail(input: { to: string; childName: string; playLink: string; libraryLink?: string; helpLink?: string; sceneCount: number; locale: Locale; playMode?: "find-any"; targetCount?: number; hero?: ReadyMailHero | null }): EmailMessage {
   const r = getDict(input.locale).email.ready;
   const vars = { name: input.childName, count: input.sceneCount, stars: input.targetCount ?? input.sceneCount * 5, play: input.playLink, library: input.libraryLink ?? "", help: input.helpLink ?? "" };

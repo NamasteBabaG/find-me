@@ -8,6 +8,8 @@ import { useI18n } from "@/i18n/client";
 import { GoldStar } from "@/game/components/GoldStar";
 import { Icon } from "@/ui/Icon";
 import { SkyClouds } from "@/ui/SkyClouds";
+import { Joy } from "./HomeArt";
+import { HomeMotion } from "./HomeMotion";
 import found from "../../../content/home/hero-found.json";
 
 /**
@@ -76,7 +78,7 @@ const WIDE_MEDIA = "(min-width: 721px)";
 const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 const SPARKS: Array<[number, number, string]> = [[-72, -56, "0s"], [80, -72, "0.1s"], [-88, 32, "0.05s"], [96, 24, "0.15s"], [0, -104, "0.08s"]];
 /** The stars a child collects, scattered round the stage as stickers: [left %, top %, size, delay]. */
-const CONFETTI: Array<[number, number, number, string]> = [[3, 6, 1.2, "0s"], [84, 4, 0.8, "0.7s"], [91, 88, 1.3, "1.4s"], [10, 88, 0.9, "2.1s"]];
+const CONFETTI: Array<[number, number, number, string]> = [[3, 9, 1.2, "0s"], [84, 4, 0.8, "0.7s"], [90, 84, 1.3, "1.4s"], [10, 88, 0.9, "2.1s"]];
 const HAND = "M19 27V9.5a3.5 3.5 0 0 1 7 0V22l6.5-1.2a3.5 3.5 0 0 1 4.2 3.4V30c0 6.2-4.6 11-11 11h-3.3c-3.4 0-6.4-1.6-8.3-4.4L7.6 27.5a3 3 0 0 1 4.6-3.7L19 30";
 
 interface Child {
@@ -261,6 +263,8 @@ export function Hero({ child, children }: { child: Child; children?: ReactNode }
   return (
     <section ref={rootRef} className="hero4" aria-labelledby="hero-title">
       <SkyClouds variant="hero" />
+      <HomeMotion />
+      <Joy which="sky" />
       <div className="fm-container hero4__grid">
         <div className="hero4__copy">
           <h1 id="hero-title" className="hero4__title">
@@ -296,6 +300,7 @@ export function Hero({ child, children }: { child: Child; children?: ReactNode }
             ))}
           </span>
           <div className="hero4__frames">
+            <Joy which="flight" />
             <div className="hero4__dev hero4__dev--phone">
               <div className="hero4__frame hero4__frame--phone">
                 <Screen kind="phone" child={child} />
@@ -307,6 +312,7 @@ export function Hero({ child, children }: { child: Child; children?: ReactNode }
               </div>
             </div>
           </div>
+          <Joy which="mobile" />
           <div className="hero4__card" style={{ aspectRatio: CARD_ASPECT }}>
             <Screen kind="card" child={child} />
           </div>

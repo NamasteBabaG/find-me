@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { LanguageSwitcher } from "@/i18n/LanguageSwitcher";
-import { LogoEyes } from "./Icon";
+import { Icon, LogoEyes } from "./Icon";
 
 /** The account mark: a head and shoulders, in the toolbar's stroke language. */
 function AccountMark() {
@@ -28,10 +28,10 @@ export function SiteHeaderContent({ t, user, isAdmin, clear = false }: { t: Dict
           </span>
         </Link>
         <nav className="fm-nav fm-nav--main" aria-label={t.nav.main}>
-          <Link href="/#demo">{t.nav.demo}</Link>
-          <Link href="/#how">{t.nav.how}</Link>
-          <Link href="/#gift">{t.nav.gift}</Link>
-          <Link href="/#pricing">{t.nav.pricing}</Link>
+          <Link href="/#demo">{clear ? <Icon name="search" /> : null}{t.nav.demo}</Link>
+          <Link href="/#how">{clear ? <Icon name="book" /> : null}{t.nav.how}</Link>
+          <Link href="/#gift">{clear ? <Icon name="gift" /> : null}{t.nav.gift}</Link>
+          <Link href="/#pricing">{clear ? <Icon name="card" /> : null}{t.nav.pricing}</Link>
           {isAdmin ? <Link href="/admin/orders">{t.common.admin}</Link> : null}
         </nav>
         <div className="fm-header__cta">

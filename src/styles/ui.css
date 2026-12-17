@@ -261,9 +261,8 @@ a.fm-btn[aria-disabled="true"] { pointer-events: none; }
 .fm-lang__item:hover { background: var(--paper-2); color: var(--ink); }
 .fm-lang__item.is-active { background: var(--sun-soft, #fff3c4); color: var(--ink); }
 .fm-lang__item .fm-lang__code { margin-inline-start: auto; font-weight: 600; color: var(--ink-2); }
-/* The footer is night (Guy, 2026-11-26: "the footer needs its own colour"): the page's day ends in the demo's
-   night sky, a few stars, and the sun mark still awake. Light text on --night: 0.74 white reads at 10:1. */
-.fm-footer { position: relative; overflow: hidden; padding-block: var(--space-10) var(--space-6); background: var(--night); color: rgba(255, 255, 255, 0.74); font-size: var(--fs-100); line-height: var(--lh-100); }
+/* Match the hero headline while keeping the small stars behind the footer links. */
+.fm-footer { position: relative; overflow: hidden; padding-block: var(--space-10) var(--space-6); background: var(--ink); color: rgba(255, 255, 255, 0.74); font-size: var(--fs-100); line-height: var(--lh-100); }
 .fm-footer::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.7;
   background:
     radial-gradient(1.5px 1.5px at 8% 18%, var(--white), transparent),

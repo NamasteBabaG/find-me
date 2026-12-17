@@ -243,3 +243,11 @@ export function PlaceEmblem({ place }: { place: string }) {
     <path d="M137 57v8m-4-4h8" stroke={sun} strokeWidth="2" strokeLinecap="round" />
   </svg>;
 }
+
+export function Island() {
+  return (
+    <svg viewBox="26 24 108 106" fill="none">
+      <g stroke="var(--ink)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">{emblems.amazon}</g>
+    </svg>
+  );
+}

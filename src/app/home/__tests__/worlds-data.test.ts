@@ -28,6 +28,10 @@ describe("the worlds carousel", () => {
       for (const world of carouselWorlds(locale)) {
         const html = renderToStaticMarkup(createElement(WorldsCarousel, { worlds: [world], copy: getDict(locale).home.worlds }));
         expect(html).not.toContain("<img");
+        // Each public destination has its own die-cut illustration and unique SVG references.
+        const cuts = Array.from(html.matchAll(/<filter id="([^"]+)-cut"/g), match => match[1]);
+        expect(new Set(cuts).size).toBe(9);
+        for (const id of cuts) expect(html).toContain("url(#" + id + "-cut)");
         expect(html.match(/class=\"place-emblem\"/g)).toHaveLength(9);
       }
     }
