@@ -152,6 +152,7 @@ import { BackgroundReviewRefused } from "../../../infra/generation/types";
 import { kingdomRateLimitBackoffMs } from "../../../domain/generation/kingdom-rate-limit";
 import { GOOD_V12_VERDICT, boundHide, longAnswer, publicationBinding } from "./local-patch-dual-fixtures";
 import { pinParallelHides } from "../parallel-hide-release";
+import { pinParallelHideInputs } from "../parallel-hide-inputs";
 import { setParallelPilotStopped } from "../parallel-hide-purchase-budget";
 import * as localPatchWorldModule from "../local-patch-world";
 import { runScheduledGeneration } from "../queue";
@@ -3311,6 +3312,7 @@ it.each(['pending','settled'] as const)('keeps a historical %s MEDIUM question e
 
 it.each([
  {fresh:'pass',alias:false,original:'pass',version:12,runtime:true},
+ {fresh:'pass',alias:false,original:'pass',version:13,runtime:false,afterCancel:true},
  {fresh:'fail',alias:false,original:'pass',version:12,runtime:false},
  {fresh:'pass',alias:true,original:'pass',version:12,runtime:false},
  {fresh:'pass',alias:true,original:'pass',version:13,runtime:true},
@@ -3318,7 +3320,8 @@ it.each([
  {fresh:'pass',alias:false,original:'continuity',version:12,runtime:false},
  {fresh:'pass',alias:false,original:'subject',version:12,runtime:false},
  {fresh:'pass',alias:false,original:'doubt',version:12,runtime:false},
-] as const)('corrects a measured crown fade for free inside the SAME return, then only a fresh MEDIUM decides it; fresh review=$fresh alias=$alias original=$original version=$version runtime=$runtime',async({fresh,alias,original,version,runtime})=>{
+] as const)('corrects a measured crown fade for free inside the SAME return, then only a fresh MEDIUM decides it; fresh review=$fresh alias=$alias original=$original version=$version runtime=$runtime',async scenario=>{
+ const {fresh,alias,original,version,runtime}=scenario,afterCancel='afterCancel' in scenario;
  vi.useFakeTimers({toFake:['Date']});
  try{
   const gameId='head-pixel-correction-synthetic-'+fresh+(alias?'-alias':'')+'-'+original+'-'+version;await newDetectiveWorld(gameId,7,true,version===12,true);
@@ -3329,9 +3332,45 @@ it.each([
    channels:4,background:'#ff00ff'}}).png().toBuffer(),left:figure.left,top:figure.top}]).png().toBuffer(),bill('pixel-correction-'+fresh+'-'+input.requestKey,50000)));
   const deps:SelfRepairDeps={readBoardArt:readArt,renderPolicySha256:localPatchRenderPolicySha256(LOCAL_PATCH_IMAGE_POLICY),render,
    diagnose:async()=>{throw Error('No diagnosis is bought by the free correction');},judge:async()=>{throw Error('No duplicate synchronous judge');},fence:async()=>{}};
-  expect((await runLocalPatchHide(c,deps,{gameId,board,hide})).state).toBe('generated');
+  const firstKey=`${hide.id}:${hide.pose}:render:1`,paidKey=firstKey+':send:2';
+  if(afterCancel){
+   fixture.parallelPaints=3;
+   await pinParallelHides(db,gameId);
+   const dispatch=await import('../parallel-hide-purchase-budget'),claim=dispatch.claimParallelPaintDispatch;
+   vi.spyOn(dispatch,'claimParallelPaintDispatch').mockImplementationOnce(async (...args)=>{
+    await setParallelPilotStopped(c,gameId,true);
+    return claim(...args);
+   });
+   const bounded:LocalPatchHideDeps={...deps,prepareBoundedRender:async input=>{
+    const submission={worldId:input.worldId,requestKey:input.requestKey,operationFingerprint:input.operationFingerprint,
+     wireFingerprint:input.operationFingerprint};
+    return {submission,usageCeiling:{textInputTokens:0,imageInputTokens:0,imageOutputTokens:150000},
+     rateCard:{textInput:0,imageInput:0,imageOutput:1},dispatch:async()=>({...await render(input),submission})};
+   }};
+   const paint=async(wave:number)=>runLocalPatchHide(c,bounded,{gameId,board,hide,
+    parallel:await pinParallelHideInputs(c,gameId,async()=>{},readArt,wave)});
+   expect(await paint(1)).toMatchObject({state:'stopped',waitingForPurchase:true});
+   expect(render).not.toHaveBeenCalled();
+   const budget=boardWizardBudgetOf(c);
+   expect(await budget.readRequest(boardWizardWorldId(gameId),firstKey)).toMatchObject({state:'settled',
+    evidence:{amountMicroUsd:0,costBasis:'verified-not-dispatched'}});
+   await setParallelPilotStopped(c,gameId,false);
+   expect(await paint(2)).toMatchObject({state:'generated',attempts:1});
+   expect(render.mock.calls.map(([input])=>input.requestKey)).toEqual([paidKey]);
+   expect(await budget.readRequest(boardWizardWorldId(gameId),paidKey)).toMatchObject({state:'settled',evidence:{amountMicroUsd:50000}});
+  }else expect((await runLocalPatchHide(c,deps,{gameId,board,hide})).state).toBe('generated');
   const row=()=>db.targetVariantAsset.findFirstOrThrow({where:{variant:'A',targetInstance:{gameScene:{gameId},targetId:hide.targetId}}});
   const scene=await db.gameScene.findFirstOrThrow({where:{gameId,sceneSlug:board.board}});
+  if(afterCancel){
+   // This board owns the next diversity decision. Both siblings already
+   // have terminal decisions, so the real parallel review can proceed.
+   await db.gameScene.update({where:{id:scene.id},data:{orderIndex:-1}});
+   for(const sibling of board.hides.filter(h=>h.id!==hide.id)){
+    await db.targetInstance.create({data:{id:'tgt-'+sibling.id,gameSceneId:scene.id,targetId:sibling.targetId,
+     targetType:'person',slotAId:'a',slotBId:'b',variants:{create:{id:'tva-'+sibling.id,variant:'A',
+      slotId:'a',status:'FAILED',attempts:1,provider:'local-patch'}}}});
+   }
+  }
   let crowns:'pass'|'fail'='pass';
   const provider=controlledSol(false,false,undefined,true,false,version),retrieve=provider.fake.retrieve.bind(provider.fake);
   provider.fake.retrieve=async id=>{
@@ -3456,6 +3495,7 @@ it.each([
    }finally{scan.mockRestore();grant.mockRestore();now.mockRestore();}
   }else expect(await correctHeadPixels(container,gameId,[{...refused,id:'tva-stale-synthetic'},refused],async()=>{},readArt)).toBe(true);
   const corrected=await row(),k=JSON.parse(corrected.judgeJson!),marker=k.headPixelCorrection;
+  if(afterCancel)expect(marker.sourceRequestKey).toBe(paidKey);
   expect(corrected).toMatchObject({status:'GENERATED',attempts:refused.attempts,costCents:refused.costCents});expect(corrected.assetId).toMatch(/^ast_hpc_/);
   expect(k).toMatchObject({reviewState:'pending-board-review',verdict:null});expect(k.boardReview).toBeUndefined();expect(k.retainedNormalHead).toBeUndefined();
   expect(marker).toMatchObject({version:'head-pixel-correction/v1',baselineShippingSha256:r.judgedSha256,baselineAssetId:refused.assetId,returned,heads:[located,located],
@@ -3512,6 +3552,11 @@ it.each([
    expect(decided.status).toBe('GENERATED');expect(d.verdict.verdict).toBe('pass');
    const binding={...publicationBinding(gameId,decided),sceneVersion:version};
    expect(await allowedDualPublication(db,binding)).toBe(true);
+   if(afterCancel){
+    const cancelled=structuredClone(d);
+    cancelled.parallelPaint.requestKey=firstKey;
+    expect(await allowedDualPublication(db,{...binding,judgeJson:JSON.stringify(cancelled)})).toBe(false);
+   }
    const tampered=structuredClone(d);tampered.headPixelCorrection.heads[0].top+=1;
    expect(await allowedDualPublication(db,{...binding,judgeJson:JSON.stringify(tampered)})).toBe(false);
    const key=(await db.asset.findUniqueOrThrow({where:{id:decided.assetId!}})).storagePath,bytes=await c.storage.get(key);
@@ -3519,7 +3564,7 @@ it.each([
    expect(await allowedDualPublication(db,binding)).toBe(false);
    await db.fileBlob.update({where:{key},data:{data:new Uint8Array(bytes)}});
    expect(await allowedDualPublication(db,binding)).toBe(true);
-   if(version===13){
+   if(version===13&&alias){
     expect(d.authoredReturn.source).toMatchObject({width:3344,height:1882});
     expect(d.boardReview.dual.quality.sourceNeighbors).toBeDefined();
     // The original alias remains separately authenticated after C and after

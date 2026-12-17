@@ -118,7 +118,7 @@ function sourceKey(hide:Pick<LocalPatchHide,'id'|'pose'>,attempt:number,receipt:
   const m=headPixelCorrectionSchema.parse(receipt.headPixelCorrection);
   if(receipt.retainedNormalHead!==undefined||receipt.headSourceVersion!==undefined||receipt.authoredRecovery!==undefined||receipt.crownReturn!==undefined
     ||receipt.propJoinCorrection!==undefined||targetHeadVersionOfReceipt(receipt)!==TARGET_HEAD_VISIBLE_VERSION||m.candidateSha256!==receipt.judgedSha256
-    ||(m.alias?m.sourceRequestKey!==m.alias.retainedNormalHead.sourceRequestKey:m.sourceRequestKey!==`${hide.id}:${hide.pose}:render:${attempt}`))
+    ||m.sourceRequestKey!==(m.alias?m.alias.retainedNormalHead.sourceRequestKey:paidPaintKey(`${hide.id}:${hide.pose}:render:${attempt}`,receipt)))
    throw Error('HEAD_RETURN: invalid head pixel correction source binding');
   return m.sourceRequestKey;
  }
