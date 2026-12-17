@@ -61,11 +61,34 @@
    loop starts --hero-lead into its cycle: the phone is already on screen in the first frame, not fading in. */
 .hero4 { --hero-lead: -480ms; }
 .hero4:not([data-motion]) :is(.hero4__dev, .hero4__hand, .hero4__ring, .hero4__bubble, .hero4__spark, .hero4__fly, .hero4__fly-star, .hero4__landed, .hero4__q, .hero4__confetto, .sky__cloud, .sky__shape, .marquee__track) { animation-play-state: paused; }
-.hero4__dev { position: absolute; opacity: 0; animation: hero4-cyc 16s steps(1, end) var(--hero-lead) infinite; }
-.hero4__dev--phone { left: 218px; top: 10px; width: 304px; height: 632px; }
-/* 3:2 like the board, so the whole map fits the screen with nothing cut or letterboxed (Guy). */
-.hero4__dev--tablet { left: 0; top: 175px; width: 704px; height: 403px; rotate: -3deg; animation-delay: calc(8s + var(--hero-lead)); }
-@keyframes hero4-cyc { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
+/* The wide artwork contains the same beach as the portrait crop. Expand
+   one frame for 640ms, with the two sets of controls taking turns. */
+.hero4__dev { position: absolute; opacity: 0; }
+.hero4__dev--phone { left: 218px; top: 10px; width: 304px; height: 632px; z-index: 1; }
+.hero4__dev--tablet { left: 0; top: 175px; width: 704px; height: 403px; rotate: -3deg; }
+@media (min-width: 721px) and (prefers-reduced-motion: no-preference) {
+  .hero4 { --device-loop: 16s ease-in-out calc(var(--hero-lead) - 352ms) infinite; }
+  .hero4__dev--phone { animation: hero4-phone var(--device-loop); }
+  .hero4__dev--tablet { animation: hero4-expand var(--device-loop); }
+  /* The portrait starts at x=934 of 3840, leaving 2830px outside it. */
+  .hero4__screen--tablet .hero4__art { object-position: 33% center; }
+  .hero4__screen--tablet .hero4__chrome { animation: hero4-controls var(--device-loop); }
+  .hero4:not([data-motion]) .hero4__screen--tablet .hero4__chrome { animation-play-state: paused; }
+}
+@keyframes hero4-phone {
+  0%, 4%, 50%, 100% { opacity: 0; }
+  5%, 49% { opacity: 1; }
+}
+@keyframes hero4-expand {
+  0%, 54%, 100% { left: 0; top: 175px; width: 704px; height: 403px; rotate: -3deg; }
+  4%, 50% { left: 218px; top: 10px; width: 304px; height: 632px; rotate: 0deg; }
+  0%, 5%, 49%, 100% { opacity: 1; }
+  5.1%, 48.9% { opacity: 0; }
+}
+@keyframes hero4-controls {
+  0%, 53%, 100% { opacity: 0; }
+  54%, 99% { opacity: 1; }
+}
 /* The case: dark, with a rim of light along its top edge where a real one
    catches the room, and the screen's own light spilling onto the page around
    it. The bloom is a shadow and not a blurred box, so it follows the device's

@@ -539,13 +539,14 @@
 @supports (zoom: 1) {
   .hero4__frames { zoom: var(--k); transform: translateX(-50%); }
 }
-/* Use the same clock as the screens. The mark switches sides on the cut. */
+/* Follow the same 640ms expansion as the screen. */
 @keyframes follow-device {
-  0% { transform: translate(-145px,145px) rotate(-8deg) scale(.86); }
-  50%,100% { transform: none; }
+  0%, 54%, 100% { transform: none; translate: none; }
+  4%, 50% { transform: translate(-145px,145px) rotate(-8deg) scale(.86); translate: none; }
+  2%, 52% { translate: 0 -128px; }
 }
-@media (prefers-reduced-motion:no-preference) {
-  .j-flight { animation: follow-device 16s steps(1,end) var(--hero-lead) infinite; }
+@media (min-width: 721px) and (prefers-reduced-motion:no-preference) {
+  .j-flight { animation: follow-device var(--device-loop); }
   .hero4:not([data-motion]) .j-flight { animation-play-state: paused; }
 }
 .j-mobile { display: none; }

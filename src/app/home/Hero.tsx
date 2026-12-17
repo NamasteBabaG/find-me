@@ -224,11 +224,19 @@ export function Hero({ child, children }: { child: Child; children?: ReactNode }
     measure();
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     ro?.observe(stage);
+    // The wide screen starts at phone width. Re-aim only when it reaches
+    // full size, before the next find, without measuring on every frame.
+    const tablet = stage.querySelector<HTMLElement>('[data-screen="tablet"]');
+    const wide = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(([entry]) => {
+      if (entry && Math.round(entry.contentRect.width) === SCREENS.tablet.w) aim();
+    });
+    if (tablet) wide?.observe(tablet);
     // The HUD's width depends on the display font; aim again once it is in.
     document.fonts?.ready.then(aim).catch(() => {});
     return () => {
       active = false;
       ro?.disconnect();
+      wide?.disconnect();
     };
   }, [locale, child.name]);
 
