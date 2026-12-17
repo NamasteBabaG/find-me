@@ -24,16 +24,18 @@ import { runScheduledGeneration, scheduledGenerationGames, scheduledRecoveryGame
 import { purchaseOnce } from "../paid-operation";
 import { PrismaRetainedPurchaseStore } from "../../../infra/db/prisma-retained-purchase-store";
 import { pinParallelHides } from "../parallel-hide-release";
+import { claimParallelPaintDispatch, parallelHidePurchaseLedger, setParallelPilotStopped } from "../parallel-hide-purchase-budget";
 
 const mocks = vi.hoisted(() => ({ paint: vi.fn(), judge: vi.fn(), finish: vi.fn(), single: vi.fn(), birth: vi.fn(),
-  routeContainer: vi.fn(), routeUser: vi.fn(), pilotDatasource: undefined as string | undefined,
+  routeContainer: vi.fn(), routeUser: vi.fn(), pilotDatasource: undefined as string | undefined, parallel: false,
   storageBytes: Buffer.from("synthetic-approved-path") }));
 vi.mock("@/services/container", () => ({ getContainer: mocks.routeContainer }));
 vi.mock("@/lib/server/qa-access", () => ({ qaAccessDenied: async () => null }));
 vi.mock("@/lib/server/session", () => ({ currentUser: mocks.routeUser, isAdminEmail: (email?: string) => email === "other@example.invalid" }));
 vi.mock("../../../lib/env", async importOriginal => ({
   ...await importOriginal<typeof import("../../../lib/env")>(),
-  env: () => ({ APP_ENV: "qa", GENERATION_RECOVERY_OWNER_EMAIL: "owner@example.invalid", DATABASE_URL: mocks.pilotDatasource }),
+  env: () => ({ APP_ENV: "qa", GENERATION_RECOVERY_OWNER_EMAIL: "owner@example.invalid", DATABASE_URL: mocks.pilotDatasource,
+    LOCAL_PATCH_PARALLEL_HIDES: mocks.parallel ? "on" : "off" }),
   spendGuard: () => ({}), flag: () => false, adminEmails: () => [],
 }));
 vi.mock("../local-patch-hide", async importOriginal => ({
@@ -99,7 +101,37 @@ afterAll(async () => {
     rmSync(directory, { recursive: true });
 });
 
-async function fixture(gameId: string, second?: "refused" | "unreadable") {
+async function seedPaidResends(gameId: string, variantId: string, failed: LocalPatchHide) {
+  const worldId = boardWizardWorldId(gameId), ledger = boardWizardBudgetOf(c);
+  await pinParallelHides(db, gameId);
+  const store = new PrismaRetainedPurchaseStore(db);
+  mocks.parallel = true;
+  try {
+    for (const attempt of [1, 2, 3]) {
+      const base = `${failed.id}:${failed.pose}:render:${attempt}`;
+      for (const requestKey of [base, base + ":send:2"]) {
+        const binding = { gameId, variantId, hideId: failed.id, targetId: failed.targetId, pose: failed.pose,
+          attempt, requestKey, identitySha256: byteHash };
+        await db.targetVariantAsset.update({ where: { id: variantId }, data: { status: "PENDING", attempts: attempt,
+          judgeJson: JSON.stringify({ parallelPaint: { ...binding, wave: attempt } }) } });
+        const submission = { worldId, requestKey, operationFingerprint: oneHideDigest([base]), wireFingerprint: oneHideDigest([requestKey]) };
+        const result = await purchaseOnce({ ledger: parallelHidePurchaseLedger(c, ledger, binding), store }, {
+          worldId, requestKey, scope: "image", operationFingerprint: submission.operationFingerprint, reserveMicroUsd: 150_000,
+          authorizeDispatch: async end => {
+            if (requestKey === base) await setParallelPilotStopped(c, gameId, true);
+            return claimParallelPaintDispatch(c, binding, submission, async () => {}, end);
+          },
+          buy: async () => ({ bytes: Buffer.from(JSON.stringify({ submission })), evidence: paid(gameId + requestKey, 60_000) }),
+        });
+        expect(result.kind).toBe(requestKey === base ? "cancelled" : "bought");
+        if (requestKey === base) await setParallelPilotStopped(c, gameId, false);
+      }
+    }
+  } finally { mocks.parallel = false; }
+  await db.targetVariantAsset.update({ where: { id: variantId }, data: { status: "FAILED", judgeJson: JSON.stringify(receipt("retry")) } });
+}
+
+async function fixture(gameId: string, second?: "refused" | "unreadable", parallelRetry = false) {
   vi.clearAllMocks();
   const now = new Date(), childId = "child-" + gameId;
   await db.childProfile.create({ data: { id: childId, ownerId: parent, ageYears: 6, displayName: "Synthetic", identityAssetId: identity } });
@@ -132,12 +164,13 @@ async function fixture(gameId: string, second?: "refused" | "unreadable") {
         rectJson: JSON.stringify(geometry.rect), hitRectJson: JSON.stringify(geometry.hitRect), headAnchorJson: JSON.stringify(geometry.anchor),
         lastError: unreadableSecond ? "quality-unresolved: no usable review answer" : null,
         judgeJson: JSON.stringify(unreadableSecond ? unreadable : receipt(failed ? "retry" : "acceptable")) } });
+      if (parallelRetry && failed) await seedPaidResends(gameId, rowId, spot);
       ids.push(rowId);
     }
   }
   expect(ids).toHaveLength(27);
   const worldId = boardWizardWorldId(gameId), ledger = boardWizardBudgetOf(c);
-  for (const failed of failedHides) {
+  if (!parallelRetry) for (const failed of failedHides) {
     await purchaseOnce({ ledger, store: new PrismaRetainedPurchaseStore(db) }, { worldId, requestKey: failed.id + ":" + failed.pose + ":render:1",
       scope: "image", operationFingerprint: "synthetic-paid", reserveMicroUsd: 150_000,
       buy: async () => ({ bytes: Buffer.from("synthetic paid answer"), evidence: paid(gameId + "-original-" + failed.id, 60_000) }) });
@@ -195,6 +228,37 @@ async function preparePlayerPublication(gameId: string) {
 }
 
 describe("admit and run a complete owner recovery plan", () => {
+  it("uses the verified parallel inventory for saved R4 recovery after every first send was cancelled", async () => {
+    const f = await fixture("synthetic-owner-parallel-resends", undefined, true);
+    const selection = { mode: "saved" as const, assetId: f.chosen, reason };
+    const ledger = () => db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId: f.worldId } });
+    const before = await ledger();
+    const action = "local-patch:parallel-paint-reservation/v1";
+    const paidMarkers = await db.auditLog.findMany({ where: { entityId: f.gameId, action, metaJson: { contains: ":send:2" } } });
+    expect(paidMarkers).toHaveLength(3);
+    const ids = paidMarkers.map(r => r.id);
+    // A paid-looking suffix, ledger and retained bill alone cannot establish
+    // the game/variant/target binding if the corresponding markers are gone.
+    await db.auditLog.updateMany({ where: { id: { in: ids } }, data: { action: "unrelated" } });
+    await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, selection)).rejects.toThrow("no-settled-image-proof");
+    const first = paidMarkers[0]!, meta = JSON.parse(first.metaJson!);
+    for (const change of [{targetId:"other"}, {operationFingerprint:"a".repeat(64)}]) {
+      await db.auditLog.update({ where: { id:first.id }, data: { action, metaJson:JSON.stringify({...meta,...change}) } });
+      await expect(stageOneHideOwnerRecovery(c, f.gameId, owner, selection)).rejects.toThrow("no-settled-image-proof");
+    }
+    expect(await readOwnerHideSet(db,f.gameId)).toBeNull();
+    await db.auditLog.update({ where: { id:first.id }, data: { metaJson:first.metaJson } });
+    await db.auditLog.updateMany({ where: { id: { in: ids } }, data: { action } });
+    const publication = await preparePlayerPublication(f.gameId);
+    await stageOneHideOwnerRecovery(c, f.gameId, owner, selection);
+    const { finishLocalPatchGame } = await vi.importActual<typeof import("../local-patch-player")>("../local-patch-player");
+    mocks.finish.mockImplementationOnce((_container, gameId, fence, options) => finishLocalPatchGame(publication, gameId, fence, options));
+    expect(await f.turn()).toEqual({ pending:false });
+    expect((await db.game.findUniqueOrThrow({ where: {id:f.gameId} })).status).toBe("READY");
+    expect(await ledger()).toEqual(before);
+    expect(f.painter).not.toHaveBeenCalled();
+    expect(mocks.judge).not.toHaveBeenCalled();
+  });
   it("refuses a six-dollar saved-only authorization for an enrolled four-dollar pilot", async () => {
     const f = await fixture("synthetic-pilot-owner-ceiling", "unreadable");
     await addUnknownCharge(f, 636_508, 150_000);

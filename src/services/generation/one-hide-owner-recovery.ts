@@ -26,6 +26,9 @@ import { singleLowReviewAuthorization } from "./single-low-policy";
 import { auditWorldBudget, sameChargeEvidence } from "./world-budget";
 import { hasQaRecoveryPrecedence, ownerFailedHides } from "./one-hide-owner-hold";
 import { isIsolatedParallelPilotWorld } from "./parallel-hide-release";
+import { parallelResendsForHide } from "./parallel-hide-purchase-budget";
+import { sameLocalPatchSubmission } from "../../infra/generation/bounded-local-patch-edit";
+import type { LocalPatchSubmission } from "../../infra/generation/openai-local-patch";
 import { isOneHideWaitStep, ONE_HIDE_AWAITING_OWNER, ONE_HIDE_STEP, OWNER_HIDE_SET, oneHideDigest, ownerHideSetKey, ownerHideSetRecord,
   ownerHideBudgetAuthorization, ownerHideLedgerSha256, readOneHideRecord, readOwnerHideSet, type OwnerHideDecisionRecord } from "./one-hide-owner-record";
 
@@ -261,15 +264,30 @@ export async function stageOneHideOwnerRecovery(c: Container, gameId: string, op
         && asset.costCents > 0 && asset.mimeType === "image/png", "candidate-ineligible");
       const bytes = await c.storage.get(asset.storagePath), imageSha256 = sha256Bytes(bytes);
       requireOneHide(asset.id === `ast_lp_${oneHideDigest([gameId, hide.id, imageSha256]).slice(0, 24)}`, "candidate-bytes-changed");
-      const existing = await Promise.all(Array.from({ length: Math.min(row.attempts, 3) }, async (_, i) => {
-        const key = `${hide.id}:${hide.pose}:render:${i + 1}`, purchase = await ledger.readRequest(worldId, key);
+      const attempts = Math.min(row.attempts, 3);
+      const paidImage = async (key: string, resend?: LocalPatchSubmission) => {
+        const purchase = await ledger.readRequest(worldId, key);
         if (!purchase || purchase.scope !== "image" || !["settled", "linked"].includes(purchase.state) || purchase.conflicts.length
-          || !("evidence" in purchase) || !purchase.evidence || purchase.evidence.amountMicroUsd <= 0) return false;
+          || !("evidence" in purchase) || !purchase.evidence || purchase.evidence.amountMicroUsd <= 0
+          || purchase.evidence.costBasis === "verified-not-dispatched"
+          || resend && purchase.operationFingerprint !== resend.operationFingerprint) return false;
         const retained = await retainedStore.get(worldId, key);
-        return !!retained?.evidence && retained.scope === "image" && retained.operationFingerprint === purchase.operationFingerprint
-          && sameChargeEvidence(retained.evidence, purchase.evidence);
-      }));
-      requireOneHide(existing.some(Boolean), "no-settled-image-proof");
+        if (!retained?.evidence || retained.scope !== "image" || retained.operationFingerprint !== purchase.operationFingerprint
+          || !sameChargeEvidence(retained.evidence, purchase.evidence)) return false;
+        if (!resend) return true;
+        const reply = JSON.parse(retained.bytes.toString());
+        return !!reply && !reply.unboundCharge && sameLocalPatchSubmission(resend, reply.submission);
+      };
+      const existing = await Promise.all(Array.from({ length: attempts }, (_, i) => paidImage(`${hide.id}:${hide.pose}:render:${i + 1}`)));
+      let proven = existing.some(Boolean);
+      if (!proven) {
+        const resends = await parallelResendsForHide(c.db, gameId, { variantId: row.id, hideId: hide.id,
+          targetId: hide.targetId, pose: hide.pose, identitySha256, attempts });
+        for (const resend of resends) {
+          if (await paidImage(resend.requestKey, resend)) { proven = true; break; }
+        }
+      }
+      requireOneHide(proven, "no-settled-image-proof");
       const definition = sceneBySlug(scene.sceneSlug, scene.sceneVersion), crop = cropOf(hide);
       requireOneHide(asset.width === crop.width && asset.height === crop.height, "invalid-candidate-raster");
       const boardPng = await readShippedBoardArt(board.art, definition.art.sha256 ?? "");

@@ -589,6 +589,25 @@ export async function parallelPaintRequestKeys(db: AuditDb, gameId: string) {
   return (await parallelPurchaseInventory(db, gameId)).map(({ requestKey }) => requestKey);
 }
 
+/** Historical proof is independent of today's admission switch. A suffix in
+ * the ledger or a mutable judge receipt alone cannot identify a paid hide. */
+export async function parallelResendsForHide(db: AuditDb, gameId: string,
+  target: Pick<ParallelHidePurchaseBinding, "variantId" | "hideId" | "targetId" | "pose" | "identitySha256"> & { attempts: number }) {
+  const resends: LocalPatchSubmission[] = [];
+  for (const binding of await parallelPurchaseInventory(db, gameId)) {
+    const { attempt, requestKey, operationFingerprint } = binding;
+    if (binding.variantId !== target.variantId || binding.hideId !== target.hideId || binding.targetId !== target.targetId
+      || binding.pose !== target.pose || binding.identitySha256 !== target.identitySha256
+      || !Number.isSafeInteger(attempt) || attempt < 1 || attempt > target.attempts) continue;
+    const base = `${target.hideId}:${target.pose}:render:${attempt}`;
+    if ((paintSendNumber(base, requestKey) ?? 0) < 2) continue;
+    const dispatch = await readParallelPaintDispatch(db, gameId, requestKey);
+    if (dispatch?.reason === null && dispatch.submission.operationFingerprint === operationFingerprint)
+      resends.push(dispatch.submission);
+  }
+  return resends;
+}
+
 /** Settle previously booked pilot edits even while new pilot admissions are disabled. */
 export async function reconcileParallelPaintPurchases(c: Pick<Container, "db">, gameId: string,
   takeover?: { readonly claim: number; readonly fence: (tx: Prisma.TransactionClient) => Promise<void> }) {
