@@ -1,4 +1,5 @@
 import { jobRecoveryEvidence } from "./job-recovery-evidence";
+import { paidPaintKey } from "../../domain/generation/parallel-paint-key";
 import { ONE_HIDE_AWAITING_OWNER } from "./one-hide-owner-record";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
@@ -143,7 +144,7 @@ export async function applyPropJoinRepair(c:Container,gameId:string,hideId:strin
  const row=await c.db.targetVariantAsset.findFirst({where:{variant:"A",provider:"local-patch",targetInstance:{gameSceneId:ctx.scene.id,targetId:ctx.hide.targetId}}});
  if(!row||!row.assetId||!candidate(row,hideId!==undefined)||await c.db.auditLog.findUnique({where:{id:auditId(gameId,row.attempts)}}))return null;
  if(row.status==="FAILED"&&!await authenticRefusal(c.db,gameId,row,ctx))return null;
- const j=JSON.parse(row.judgeJson!),requestKey=`${ctx.hide.id}:${ctx.hide.pose}:render:${row.attempts}`;
+ const j=JSON.parse(row.judgeJson!),requestKey=paidPaintKey(`${ctx.hide.id}:${ctx.hide.pose}:render:${row.attempts}`,j);
  const paid=await paidRaw(c.db,gameId,requestKey);
  if(!same(paid.wire.authoredReturn,ctx.expected)||!same(j.authoredReturn,ctx.expected))throw Error("PROP_JOIN: original authored return changed");
  const identity=await c.db.asset.findUniqueOrThrow({where:{id:ctx.child.identityAssetId!}}),oldAsset=await c.db.asset.findUniqueOrThrow({where:{id:row.assetId}});
@@ -198,7 +199,7 @@ export async function propJoinPublicationMatches(db:Prisma.TransactionClient,inp
   if(!row||row.attempts!==proof.attempt||!row.assetId||input.assetId!==undefined&&row.assetId!==input.assetId&&!tabbedFrom(input.assetId)||!audit||audit.actorType!=="SYSTEM"||audit.actorId!==null||audit.entityId!==input.gameId||audit.entityType!=="Game"||audit.action!==ACTION)return false;
   const recorded=JSON.parse(audit.metaJson??"null");if(recorded.kind!=="derived-pixels"||!same(recorded.proof,proof)||recorded.approvalTransferred!==false)return false;
   const paid=await paidRaw(db,input.gameId,proof.requestKey);
-  if(proof.requestKey!==`${ctx.hide.id}:${ctx.hide.pose}:render:${row.attempts}`||paid.kept.operationFingerprint!==proof.operationFingerprint
+  if(proof.requestKey!==paidPaintKey(`${ctx.hide.id}:${ctx.hide.pose}:render:${row.attempts}`,j)||paid.kept.operationFingerprint!==proof.operationFingerprint
    ||paid.kept.payloadSha256!==proof.payloadSha256||sha(paid.raw)!==proof.rawPngSha256||!same(paid.wire.authoredReturn,ctx.expected))return false;
   const before=await (await import("./local-patch-hide")).readShippedBoardArt(ctx.board.art,ctx.contract.sourceSha256),result=await composeRegisteredProp(before,paid.raw,ctx.contract);
   if(!result||!Object.entries(result.proof).every(([k,v])=>(proof as unknown as Record<string,unknown>)[k]===v))return false;

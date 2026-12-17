@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { paidPaintKey } from '../../domain/generation/parallel-paint-key';
 import { engineEnvironment } from '../../lib/engine-env';
 import type { Container } from '../container';
 import { SOURCE_CROWN_RETURN_CONTRACTS,sourceCrownContractFor,sourceCrownCorrectionSchema,sourceCrownReturned,SOURCE_CROWN_COMPOSITION_VERSION,SOURCE_CROWN_RETURN_VERSION,type SourceCrownCorrection } from '../../domain/scene/source-crown-return';
@@ -38,7 +39,7 @@ export async function planSourceCrownCandidate(c:Container,gameId:string,hideId:
  if(!row||row.status!=='GENERATED'||!row.assetId||row.attempts<1||row.attempts>3||!row.judgeJson)return null;
  const j=JSON.parse(row.judgeJson);if(j.crownReturn!==undefined||j.authoredRecovery!==undefined||j.propJoinCorrection!==undefined||j.foreground!==undefined||j.sourceBodyBirth!==undefined||j.sourceBodyRepair!==undefined
   ||!same(j.authoredReturn,parent)||j.wireFault!==null||j.renderFault!=null)return null;
- const requestKey=`${hide.id}:${hide.pose}:render:${row.attempts}`,paid=await readSettledTargetRaw(c.db,gameId,requestKey);
+ const requestKey=paidPaintKey(`${hide.id}:${hide.pose}:render:${row.attempts}`,j),paid=await readSettledTargetRaw(c.db,gameId,requestKey);
  if(!same(paid.wire.authoredReturn,parent))return null;
  const identity=await c.db.asset.findUniqueOrThrow({where:{id:child.identityAssetId}}),asset=await c.db.asset.findUniqueOrThrow({where:{id:row.assetId}});
  if(identity.ownerId!==game.ownerId||identity.type!=='IDENTITY_SHEET'||identity.visibility!=='PRIVATE'||identity.status!=='READY'||identity.deletedAt
@@ -90,7 +91,7 @@ export async function sourceCrownCompositionMatches(db:Prisma.TransactionClient,
   const p=sourceCrownCorrectionSchema.parse(j.crownReturn),parent=j.authoredReturn,returned=sourceCrownReturned(parent,p),authority=await singleLowReviewAuthorization(db,input.gameId);
   if(!returned||input.sceneVersion!==13||p.gameId!==input.gameId||p.rowId!==input.variantId||input.identitySha256!==undefined&&p.identitySha256!==input.identitySha256||authority?.kind!=='from-birth'||authority.sceneVersion!==13
    ||authority.identitySha256!==p.identitySha256||j.compositionVersion!==SOURCE_CROWN_COMPOSITION_VERSION||j.judgedSha256!==p.imageSha256
-   ||p.sourceRequestKey!==`${input.hideId}:${j.pose}:render:${p.attempt}`)return false;
+   ||p.sourceRequestKey!==paidPaintKey(`${input.hideId}:${j.pose}:render:${p.attempt}`,j))return false;
   const row=await db.targetVariantAsset.findUnique({where:{id:p.rowId},include:{targetInstance:{include:{gameScene:true}}}});
   if(!row||row.targetInstance.gameScene.gameId!==input.gameId||row.attempts!==p.attempt||row.assetId!==input.assetId||row.judgeJson!==input.judgeJson)return false;
   const audit=await db.auditLog.findUnique({where:{id:sourceCrownPixelAuditId(p)}}),entry=JSON.parse(audit?.metaJson??'null');

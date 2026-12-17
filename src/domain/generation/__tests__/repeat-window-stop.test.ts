@@ -29,6 +29,13 @@ describe('two conclusive paid attempts stop only the unchanged next painting',()
     p.quality.headEvidence.sourceRequestKey=j.hide+':standing:render:'+attempt;
     const check=(changes:object={},game='synthetic-game')=>spareFailure({...row(),attempts:attempt,judgeJson:JSON.stringify({...j,...changes})},game,j.hide,'standing');
     expect(check()).toMatchObject({attempt,kind:'crown'});
+    const logical = p.quality.headEvidence.sourceRequestKey;
+    const paint = {requestKey:logical+':send:2',variantId:row().id,hideId:j.hide,attempt};
+    p.quality.headEvidence.sourceRequestKey = paint.requestKey;
+    expect(check()).toBeNull();
+    expect(check({parallelPaint:paint})).toMatchObject({renderRequestKey:paint.requestKey});
+    expect(check({parallelPaint:{...paint,variantId:"another-row"}})).toBeNull();
+    p.quality.headEvidence.sourceRequestKey = logical;
     const prior = receipt(attempt).boardReview;
     prior.dual.quality.requestKey = 'earlier-reading';
     expect(check({reviewHistory:[{boardReview:prior}]})).toBeNull();

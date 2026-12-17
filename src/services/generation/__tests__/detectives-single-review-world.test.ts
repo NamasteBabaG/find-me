@@ -893,10 +893,11 @@ it("spare placement replaces only the third Paris paint and earns a fresh MEDIUM
   expect(fetch).not.toHaveBeenCalled();
 }, 240000);
 
-it.each([1,3])("spare placement worker resumes the unreserved third paint once at width %i", async width => {
+it.each([1,3])("spare placement worker resumes the third paint across dispatch stops at width %i", async width => {
   vi.useFakeTimers({toFake:["Date"]});
   const gameId = "synthetic-spare-worker-" + width, hideId = "paris-detectives-hide-1";
   const key = hideId + ":standing:render:3", worldId = boardWizardWorldId(gameId);
+  const paidKey = width===3 ? key + ":send:2" : key;
   fixture.parallelPaints = width;
   fixture.spares = true;
   // In the parallel fixture order Paris last at draft, so the diversity
@@ -926,7 +927,7 @@ it.each([1,3])("spare placement worker resumes the unreserved third paint once a
     renderPolicySha256:localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY),
     render:async ({requestKey,stylePng,placementGuidePng}) => {
       sent.push(requestKey);
-      const context = requestKey===key ? await resolveLocalPatchBoardsForGame(db,gameId,13) : initial;
+      const context = requestKey===paidKey ? await resolveLocalPatchBoardsForGame(db,gameId,13) : initial;
       const hide = context.boards.flatMap(b=>b.hides).find(h=>requestKey.startsWith(h.id+":"))!;
       const mask = placementGuidePng ? guidedFrameGeometry(maskForHide(hide),
         localPatchReturnRegion(cropOf(hide),maskForHide(hide),hide.returnRect).local).target : maskForHide(hide);
@@ -968,6 +969,16 @@ it.each([1,3])("spare placement worker resumes the unreserved third paint once a
   });
   const rows = () => db.targetVariantAsset.findMany({where:{variant:"A",targetInstance:{gameScene:{gameId}}}});
   const budget = boardWizardBudgetOf(container);
+  const dispatch = await import("../parallel-hide-purchase-budget"), claim = dispatch.claimParallelPaintDispatch;
+  let stoppedAfterReservation = false, resumedAfterCancellation = false;
+  vi.spyOn(dispatch,"claimParallelPaintDispatch").mockImplementation(async (...args) => {
+    if (args[1].requestKey === key) {
+      expect(await budget.readRequest(worldId,key)).toMatchObject({ state:"pending" });
+      await setParallelPilotStopped(container,gameId,true);
+      stoppedAfterReservation = true;
+    }
+    return claim(...args);
+  });
   for (let tick=0; tick<240; tick++) {
     const result = await runScheduledGeneration(container,gameId,30_000,270_000);
     const job = await db.generationJob.findUniqueOrThrow({where:{id:"job_"+gameId}});
@@ -990,6 +1001,15 @@ it.each([1,3])("spare placement worker resumes the unreserved third paint once a
       }
       resumed = true;
     }
+    if (stoppedAfterReservation && !resumedAfterCancellation) {
+      expect(sent.filter(k=>k.startsWith(key))).toEqual([]);
+      expect(await budget.readRequest(worldId,key)).toMatchObject({state:"settled",
+        evidence:{amountMicroUsd:0,costBasis:"verified-not-dispatched"}});
+      expect((await rows()).find(row=>JSON.parse(row.judgeJson??"null")?.hide===hideId))
+        .toMatchObject({status:"PENDING",attempts:3});
+      await setParallelPilotStopped(container,gameId,false);
+      resumedAfterCancellation = true;
+    }
     expect(job.status,job.lastError??"").not.toBe("FAILED");
     if (["READY","DELIVERED"].includes(result.status??"")) break;
     await vi.advanceTimersByTimeAsync(LEAN_RECOVERY_BACKOFF_MS+60_000);
@@ -1001,9 +1021,17 @@ it.each([1,3])("spare placement worker resumes the unreserved third paint once a
     expect(sent.filter(k=>k.startsWith(hideId+":") && k.endsWith(":render:2"))).toHaveLength(1);
   }
   expect(fingerprints).toEqual([expect.any(String),fingerprints[0]]);
-  expect(sent.filter(k=>k===key)).toHaveLength(1);
-  expect(bounded.filter(k=>k===key)).toHaveLength(width===3?1:0);
-  expect(await budget.readRequest(worldId,key)).toMatchObject({state:"settled"});
+  expect(resumedAfterCancellation).toBe(width===3);
+  expect(sent.filter(k=>k.startsWith(key))).toEqual([paidKey]);
+  expect(bounded.filter(k=>k.startsWith(key))).toEqual(width===3?[paidKey]:[]);
+  expect(await budget.readRequest(worldId,paidKey)).toMatchObject({state:"settled",evidence:{amountMicroUsd:66500}});
+  if (width===3) {
+    expect(await budget.readRequest(worldId,key)).toMatchObject({state:"settled",
+      evidence:{amountMicroUsd:0,costBasis:"verified-not-dispatched"}});
+    const final = (await rows()).find(row=>JSON.parse(row.judgeJson??"null")?.hide===hideId)!;
+    expect(final.attempts).toBe(3);
+    expect(JSON.parse(final.judgeJson!).parallelPaint.requestKey).toBe(paidKey);
+  }
   expect((await rows()).filter(r=>r.status==="GENERATED")).toHaveLength(27);
   expect((await db.game.findUniqueOrThrow({where:{id:gameId}})).status).toMatch(/^(READY|DELIVERED)$/);
   expect(fetch).not.toHaveBeenCalled();

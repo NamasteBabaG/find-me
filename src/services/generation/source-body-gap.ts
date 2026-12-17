@@ -8,6 +8,7 @@ import { SOURCE_BODY_GAP_ACTION, SOURCE_BODY_GAP_VERSION, bodyGapHash as hash, b
   sourceBodyGapSchema, sourceBodyGapAuthority, sourceBodyGapCandidate, composeSourceBodyGap, type SourceBodyGap } from '../../domain/generation/source-body-gap';
 import { sourceBodyBirthMarkerSchema } from '../../domain/generation/detectives-operational-policy';
 import { sourceBodyBirthRequestKey } from './detectives-operational-policy';
+import { paidPaintKey } from '../../domain/generation/parallel-paint-key';
 import { sourceBodyForHide, resolveLocalPatchBoardsForGame } from './source-placement-release';
 import { sourceBodyCompositionEvidenceMatches } from './source-body-repair-compose';
 import { readSettledTargetRaw } from './single-review-head-evidence';
@@ -73,7 +74,7 @@ async function baseline(db: Prisma.TransactionClient, gameId: string, rowId: str
     verifiedDualStage(db, gameId + ':board-wizard', proof.continuity, 'head-continuity', options),
     verifiedDualStage(db, gameId + ':board-wizard', proof.subject, 'scene-quality', options)]);
   if (stages.some(s => !s) || !stages[0]!.bytes.equals(stages[1]!.bytes) || !stages[0]!.bytes.equals(stages[2]!.bytes)) return null;
-  const birth = sourceBodyBirthMarkerSchema.parse(old.sourceBodyBirth), requestKey = sourceBodyBirthRequestKey(birth);
+  const birth = sourceBodyBirthMarkerSchema.parse(old.sourceBodyBirth), requestKey = paidPaintKey(sourceBodyBirthRequestKey(birth),old);
   const paid = await readSettledTargetRaw(db, gameId, requestKey);
   return { game, row, g, authority, before, image, identitySha256, paid, requestKey };
 }

@@ -21,6 +21,7 @@ describe("the ordinary third attempt can change placement only once", () => {
     for (const field of ["imageSha256","receiptSha256","reviewRequestKey","renderRequestKey","attempt"] as const)
       expect(canChooseSpare(first, { ...second, [field]: first[field] }, bills), field).toBe(false);
     expect(canChooseSpare(first, second, [...bills, { ...bills[0]!, requestKey: "synthetic-hide-1:kneeling:render:3" }])).toBe(false);
+    expect(canChooseSpare(first, second, [...bills, { ...bills[0]!, requestKey: "synthetic-hide-1:standing:render:3:send:2" }])).toBe(false);
   });
   it("rejects changes of target, identity, window or an unsettled or conflicting purchase", () => {
     for (const field of ["identitySha256","contractSha256","rowId","hideId","renderFingerprint","reviewFingerprint"] as const)

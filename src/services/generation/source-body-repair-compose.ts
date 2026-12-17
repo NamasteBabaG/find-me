@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import { paidPaintKey } from '../../domain/generation/parallel-paint-key';
 import { sourceBodyBirthMarkerSchema } from '../../domain/generation/detectives-operational-policy';
 import { sourceBodyBirthPublicationAuthorized, sourceBodyBirthRequestKey } from './detectives-operational-policy';
 import type { Prisma } from '@prisma/client';
@@ -38,7 +39,7 @@ export async function sourceBodyCompositionEvidenceMatches(db: Prisma.Transactio
 }) {
     try {
         const {receipt:r,geometry:g}=input;let requestKey:string;
-        if(r.sourceBodyBirth!==undefined){const born=sourceBodyBirthMarkerSchema.safeParse(r.sourceBodyBirth);if(!born.success||!await sourceBodyBirthPublicationAuthorized(db,{gameId:input.gameId,variantId:born.data.rowId,hideId:input.hideId,attempts:born.data.attempt,sceneVersion:13,judgeJson:JSON.stringify(r)}))return false;requestKey=sourceBodyBirthRequestKey(born.data);}
+        if(r.sourceBodyBirth!==undefined){const born=sourceBodyBirthMarkerSchema.safeParse(r.sourceBodyBirth);if(!born.success||!await sourceBodyBirthPublicationAuthorized(db,{gameId:input.gameId,variantId:born.data.rowId,hideId:input.hideId,attempts:born.data.attempt,sceneVersion:13,judgeJson:JSON.stringify(r)}))return false;requestKey=paidPaintKey(sourceBodyBirthRequestKey(born.data),r);}
         else{const p=await readSourceBodyRepairPin(db,input.gameId),s=p?.selected.find(s=>s.hideId===input.hideId);if(!p||!s||!same(r.sourceBodyRepair,sourceBodyMarkerFor(p,s)))return false;requestKey=s.requestKey;}
         const worldId=input.gameId+':board-wizard',ledger=await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId),bill=ledger?.snapshot.requests.find(b=>b.requestKey===requestKey),kept=await new PrismaRetainedPurchaseStore(db).get(worldId,requestKey);
         if (!bill || bill.state !== 'settled' || bill.scope !== 'image' || bill.conflicts.length || !kept?.evidence || kept.scope !== 'image' || kept.operationFingerprint !== bill.operationFingerprint || !sameChargeEvidence(kept.evidence, bill.evidence))

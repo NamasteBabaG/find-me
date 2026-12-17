@@ -12,7 +12,7 @@ import { dailyGenerationSpend } from "../daily-generation-spend";
 import { purchaseOnce } from "../paid-operation";
 import { PilotIdentitySendCancelled } from "../../../domain/generation/retained-purchase";
 import { parallelHidePurchaseLedger, claimParallelPaintDispatch, parallelPilotControl, reconcileParallelPaintPurchases,
-  parallelPilotIdentityDispatch, recordParallelPaintIncident, setParallelPilotStopped } from "../parallel-hide-purchase-budget";
+  parallelPilotIdentityDispatch, parallelPaintRequestKeys, recordParallelPaintIncident, setParallelPilotStopped } from "../parallel-hide-purchase-budget";
 import { ParallelHideSourceChanged } from "../parallel-hide-inputs";
 import { pinParallelHides } from "../parallel-hide-release";
 import { readParallelPilotStatus } from "../parallel-hide-status";
@@ -153,6 +153,32 @@ it.skipIf(!database)("records a proven pre-send cancellation across worker lifet
     expect(await purchaseOnce({ ledger, store: new PrismaRetainedPurchaseStore(pg.clients[2]!) }, input))
       .toMatchObject({ kind: "cancelled" });
     expect(buy).not.toHaveBeenCalled();
+    // A fresh ticket for the same logical attempt needs the previous
+    // ticket's no-send proof. A new PENDING pin alone is not authority.
+    const retry = { ...binding, requestKey: binding.requestKey + ":send:2" };
+    const skip = { ...binding, requestKey: binding.requestKey + ":send:3" };
+    const pin = (next: Binding) => db.targetVariantAsset.update({ where: { id: binding.variantId },
+      data: { judgeJson: JSON.stringify({ parallelPaint: { ...next, wave: 2 } }) } });
+    const reserve = async (worker: PrismaClient, next: Binding) =>
+      parallelHidePurchaseLedger(pg.container(worker), budget(worker), next).reserve(fixture.worldId, paintTerms(next));
+    await pin(retry);
+    const receipt = await db.auditLog.findFirstOrThrow({where:{entityId:fixture.gameId,action:"local-patch:parallel-paint-dispatch/v1"}});
+    // Even a settled zero in the ledger cannot substitute for dispatch evidence.
+    await db.auditLog.update({where:{id:receipt.id},data:{metaJson:JSON.stringify({submission,reason:null})}});
+    await expect(reserve(db, retry)).rejects.toMatchObject({code:"key_conflict"});
+    expect(await budget(db).readRequest(fixture.worldId, retry.requestKey)).toBeFalsy();
+    await db.auditLog.update({where:{id:receipt.id},data:{metaJson:receipt.metaJson}});
+    // Exactly one edit and its judge cover fit. Do not count the cancelled cover again.
+    await budget(db).reserve(fixture.worldId, { requestKey: "prior", operationFingerprint: "prior", scope: "image", reserveMicroUsd: 3_600_000 });
+    const results = await Promise.all([reserve(db, retry), reserve(pg.clients[2]!, retry)]);
+    expect(results.filter(r => r.acquired)).toHaveLength(1);
+    expect(await budget(db).readRequest(fixture.worldId, binding.requestKey)).toMatchObject({
+      state: "settled", evidence: { amountMicroUsd: 0, costBasis: "verified-not-dispatched" },
+    });
+    expect((await parallelPaintRequestKeys(db, fixture.gameId)).sort()).toEqual([binding.requestKey, retry.requestKey]);
+    await pin(skip);
+    await expect(reserve(db, skip)).rejects.toMatchObject({ code: "key_conflict" });
+    expect(await budget(db).readRequest(fixture.worldId, skip.requestKey)).toBeFalsy();
   } finally { await fixture.end(); await pg.close(); }
 });
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { paintSendNumber } from "./parallel-paint-key";
 import { locatedWindowFailure, windowFailureChargeSettled, windowFailureFactSchema } from "./repeat-window-stop";
 
 export const spareFailureSchema = windowFailureFactSchema.omit({
@@ -14,8 +15,11 @@ export function spareFailure(row: { id: string; status: string; attempts: number
   gameId: string, hideId: string, pose: string): SpareFailure | null {
   if (row.status !== "FAILED" || ![1,2].includes(row.attempts)) return null;
   const fact = locatedWindowFailure(row.judgeJson);
-  if (!fact || fact.renderRequestKey !== [hideId, pose, "render", row.attempts].join(":")) return null;
+  const base = [hideId, pose, "render", row.attempts].join(":");
+  if (!fact || !paintSendNumber(base, fact.renderRequestKey)) return null;
   const j = JSON.parse(row.judgeJson!), proof = j.boardReview.dual;
+  if (fact.renderRequestKey !== base && (j.parallelPaint?.requestKey !== fact.renderRequestKey
+    || j.parallelPaint.hideId !== hideId || j.parallelPaint.variantId !== row.id || j.parallelPaint.attempt !== row.attempts)) return null;
   const head = proof.quality.headEvidence;
   // A re-read appends the prior judgment of these pixels. The only history
   // allowed is the parallel worker carrying render 1 across to render 2.
@@ -23,9 +27,10 @@ export function spareFailure(row: { id: string; status: string; attempts: number
     if (!Array.isArray(j.reviewHistory) || j.reviewHistory.length > 1) return null;
     if (j.reviewHistory.length) {
       const prior = j.reviewHistory[0], older = prior?.boardReview?.dual;
-      const firstKey = [hideId, pose, "render", 1].join(":");
-      if (row.attempts !== 2 || prior?.supersededBy !== fact.renderRequestKey
-        || prior.paint?.requestKey !== firstKey || older?.quality?.headEvidence?.sourceRequestKey !== firstKey
+      const firstKey = prior?.paint?.requestKey;
+      if (row.attempts !== 2 || prior?.supersededBy !== base
+        || !paintSendNumber([hideId, pose, "render", 1].join(":"), firstKey)
+        || older?.quality?.headEvidence?.sourceRequestKey !== firstKey
         || !/^[a-f0-9]{64}$/.test(older.imageSha256) || older.imageSha256 === fact.imageSha256
         || older.quality.headEvidence.shippingSha256 !== older.imageSha256) return null;
     }
@@ -50,7 +55,7 @@ export function canChooseSpare(a: SpareFailure, b: SpareFailure, bills: readonly
     || a.identitySha256 !== b.identitySha256 || a.contractSha256 !== b.contractSha256
     || a.imageSha256 === b.imageSha256 || a.receiptSha256 === b.receiptSha256
     || a.renderRequestKey === b.renderRequestKey || a.reviewRequestKey === b.reviewRequestKey
-    || bills.some(r => r.requestKey.startsWith(a.hideId + ":") && /:(render:([3-9]|\d{2,})|self-repair:\d+)$/.test(r.requestKey))) return false;
+    || bills.some(r => r.requestKey.startsWith(a.hideId + ":") && /:(render:([3-9]|\d{2,})(:send:\d+)?|self-repair:\d+)$/.test(r.requestKey))) return false;
   const paid = (key: string, fingerprint: string, scope: "image" | "judge") => {
     const bill = bills.find(x => x.requestKey === key);
     const evidence = bill?.evidence as { costBasis?: unknown; amountMicroUsd?: number } | undefined;

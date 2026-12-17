@@ -13,6 +13,7 @@ import { PrismaRetainedPurchaseStore } from '../../infra/db/prisma-retained-purc
 import { sameChargeEvidence } from './world-budget';
 import { sha256Bytes as sha } from './fixed-sprite';
 import { sourceBodyBirthRequestKey } from './detectives-operational-policy';
+import { paidPaintKey } from '../../domain/generation/parallel-paint-key';
 import { sourceBodyBirthMarkerSchema } from '../../domain/generation/detectives-operational-policy';
 import { localPatchReturnRegion, LOCAL_PATCH_COMPOSITION_VERSION, AUTHORED_PATCH_COMPOSITION_VERSION, type PatchRectangle } from '../../domain/scene/local-patch-return-region';
 import { cropOf, maskForHide, type LocalPatchHide } from '../../domain/scene/local-patch-hides';
@@ -135,10 +136,10 @@ function sourceKey(hide:Pick<LocalPatchHide,'id'|'pose'>,attempt:number,receipt:
   return plan.sourceRequestKey;
  }
  const birth=sourceBodyBirthMarkerSchema.safeParse(receipt.sourceBodyBirth);
- if(birth.success)return sourceBodyBirthRequestKey(birth.data);
+ if(birth.success)return paidPaintKey(sourceBodyBirthRequestKey(birth.data),receipt);
  const recovery=object(object(receipt.authoredRecovery)?.source),prop=object(receipt.propJoinCorrection);
  const crown=object(receipt.crownReturn); const key=crown?.sourceRequestKey??recovery?.requestKey??prop?.requestKey;
- return typeof key==='string'?key:`${hide.id}:${hide.pose}:render:${attempt}`;
+ return typeof key==='string'?key:paidPaintKey(`${hide.id}:${hide.pose}:render:${attempt}`,receipt);
 }
 async function normalSourceAuthorized(db:Prisma.TransactionClient,gameId:string,receipt:Receipt,paid:Awaited<ReturnType<typeof readSettledTargetRaw>>){
  if(receipt.retainedNormalHead===undefined)return;

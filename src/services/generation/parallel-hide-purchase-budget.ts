@@ -25,12 +25,15 @@ import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purc
 import { PENDING_IMAGE_LEASE_MS } from "../../domain/generation/pending-image-lease";
 import { fixedSourceFailureReceiptSchema, fixedSourceRateLimitBackoffMs } from "../../infra/generation/fixed-source-diagnostics";
 import { LocalPatchDeleted } from "./local-patch-lifecycle";
+import { paintSendKey, paintSendNumber } from "../../domain/generation/parallel-paint-key";
 
 const action = "local-patch:parallel-paint-reservation/v1";
 const assessmentAction = "local-patch:parallel-assessment-reservation/v1";
 const lockId = "parallel-paint-admission-lock-v1";
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-const markerId = (variantId: string, attempt: number) => `parallel-paint-${digest([variantId, attempt])}`;
+// Keep the original ticket addresses for already reserved/settled work.
+const markerId = (variantId: string, attempt: number, requestKey?: string) =>
+  `parallel-paint-${digest(requestKey && /:render:\d+:send:\d+$/.test(requestKey) ? [variantId, attempt, requestKey] : [variantId, attempt])}`;
 const wireAction = "local-patch:parallel-paint-dispatch/v1";
 const chargeAction = "local-patch:parallel-charge-reservation/v1";
 const identitySendAction = "local-patch:parallel-identity-dispatch/v1";
@@ -161,7 +164,7 @@ export async function claimParallelPaintDispatch(c: Pick<Container, "db">, bindi
   const id = dispatchId(binding.gameId, binding.requestKey);
   const stopped = await withParallelAdmissionLock(c.db, async tx => {
     const { gameId, requestKey } = binding;
-    const marker = await tx.auditLog.findUnique({ where: { id: markerId(binding.variantId, binding.attempt) } });
+    const marker = await tx.auditLog.findUnique({ where: { id: markerId(binding.variantId, binding.attempt, requestKey) } });
     const { operationFingerprint } = submissionSchema.parse(submission);
     if (marker?.action !== action || marker.entityId !== gameId || marker.metaJson !== reservationMeta(binding, operationFingerprint)
       || submission.worldId !== `${gameId}:board-wizard` || submission.requestKey !== requestKey)
@@ -224,13 +227,22 @@ async function reviewCoverage(tx: Prisma.TransactionClient, gameId: string, incl
     select: { id: true, attempts: true, status: true, judgeJson: true, targetInstance: { select: { gameScene: { select: { gameId: true } } } } },
   });
   const marked = new Map<string, string>();
-  for (const ids of bindListBatches(active.filter(row => row.attempts > 0).map(row => markerId(row.id, row.attempts)))) {
+  const tickets = active.map(row => {
+    // A new send pin must not inherit the cancelled ticket's review cover.
+    // Legacy judge metadata is not necessarily JSON.
+    let key: string | undefined;
+    if (row.judgeJson?.includes(":send:")) {
+      try { key = JSON.parse(row.judgeJson)?.parallelPaint?.requestKey; } catch { /* legacy ticket */ }
+    }
+    return { row, ticket: markerId(row.id, row.attempts, key) };
+  });
+  for (const ids of bindListBatches(tickets.filter(({row}) => row.attempts > 0).map(({ticket}) => ticket))) {
     const markers = await tx.auditLog.findMany({ where: { id: { in: ids }, action, actorType: "SYSTEM", entityType: "Game" },
       select: { id: true, entityId: true } });
     for (const marker of markers) marked.set(marker.id, marker.entityId);
   }
-  const covered = active.flatMap(row => {
-    const id = row.targetInstance.gameScene.gameId, admitted = marked.get(markerId(row.id, row.attempts)) === id;
+  const covered = tickets.flatMap(({row, ticket}) => {
+    const id = row.targetInstance.gameScene.gameId, admitted = marked.get(ticket) === id;
     const owed = row.status === "PENDING" ? admitted
       : (admitted || id === gameId) && localPatchReadyReviewOwed(row, { required: true });
     return owed ? [{ ...row, gameId: id }] : [];
@@ -436,10 +448,11 @@ export function parallelHidePurchaseLedger(c: Pick<Container, "db">, budget: Pur
   binding: ParallelHidePurchaseBinding): PurchaseLedger & { settleDeleted(value: RetainedPurchase): Promise<unknown>;
     settleRetained(value: RetainedPurchase & { evidence: WorldChargeEvidence }): Promise<unknown> } {
   const { gameId, variantId, hideId, targetId, pose, attempt, requestKey, identitySha256, beforeReserve } = binding;
-  if (!gameId || !variantId || !hideId || !targetId || !pose || requestKey !== `${hideId}:${pose}:render:${attempt}`
+  const baseKey = `${hideId}:${pose}:render:${attempt}`, send = paintSendNumber(baseKey, requestKey);
+  if (!gameId || !variantId || !hideId || !targetId || !pose || !send
     || !Number.isInteger(attempt) || attempt < 1 || !/^[0-9a-f]{64}$/.test(identitySha256))
     throw new WorldBudgetError("invalid_input", "Invalid parallel paint binding");
-  const worldId = `${gameId}:board-wizard`, id = markerId(variantId, attempt);
+  const worldId = `${gameId}:board-wizard`, id = markerId(variantId, attempt, requestKey);
   const requireAddress = (world: string, key: string) => {
     if (world !== worldId || key !== requestKey) throw new WorldBudgetError("invalid_input", "Parallel paint request does not match its binding");
   };
@@ -500,6 +513,26 @@ export function parallelHidePurchaseLedger(c: Pick<Container, "db">, budget: Pur
         check: async (tx, existing) => {
           if (existing) return verifyMarker(tx, input.operationFingerprint);
           await beforeReserve?.(tx);
+          if (send > 1) {
+            // Re-check under the same lock that reserves the replacement.
+            // A zero bill alone, a stale PENDING pin or a missing reply is not proof.
+            const priorKey = paintSendKey(baseKey, send - 1);
+            const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(worldId);
+            const prior = ledger?.snapshot.requests.find(r => r.requestKey === priorKey);
+            const dispatch = await readParallelPaintDispatch(tx, gameId, priorKey);
+            const marker = await tx.auditLog.findUnique({ where: { id: markerId(variantId, attempt, priorKey) } });
+            // The identity may have changed before the cancelled send. The
+            // current one is fenced independently above and on dispatch.
+            const priorIdentity = JSON.parse(marker?.metaJson ?? "null")?.identitySha256;
+            if (prior?.state !== "settled" || prior.origin !== "reserved" || prior.scope !== "image" || prior.conflicts.length
+              || prior.evidence.amountMicroUsd !== 0 || prior.evidence.costBasis !== "verified-not-dispatched"
+              || !dispatch?.evidence || dispatch.submission.operationFingerprint !== prior.operationFingerprint
+              || !sameChargeEvidence(prior.evidence, dispatch.evidence)
+              || marker?.actorType !== "SYSTEM" || marker.action !== action || marker.entityType !== "Game" || marker.entityId !== gameId
+              || !/^[0-9a-f]{64}$/.test(priorIdentity)
+              || marker.metaJson !== reservationMeta({ ...binding, requestKey: priorKey, identitySha256: priorIdentity }, prior.operationFingerprint))
+              throw new WorldBudgetError("key_conflict", "Previous paint ticket has no matching cancellation proof");
+          }
           const row = await tx.targetVariantAsset.findFirst({ where: { id: variantId, variant: "A", status: "PENDING", attempts: attempt,
             targetInstance: { targetId, gameScene: { gameId } } }, select: { judgeJson: true } });
           const pinned = JSON.parse(row?.judgeJson ?? "null")?.parallelPaint;
@@ -546,7 +579,7 @@ async function parallelPurchaseInventory(db: AuditDb, gameId: string) {
   const worldId = `${gameId}:board-wizard`;
   return records.map(record => {
     const binding = JSON.parse(record.metaJson ?? "null") as ParallelHidePurchaseBinding & { worldId: string; operationFingerprint: string };
-    if (record.id !== markerId(binding.variantId, binding.attempt) || binding.gameId !== gameId || binding.worldId !== worldId)
+    if (record.id !== markerId(binding.variantId, binding.attempt, binding.requestKey) || binding.gameId !== gameId || binding.worldId !== worldId)
       throw new WorldBudgetError("world_held", "Invalid pilot settlement inventory");
     return binding;
   });

@@ -1,4 +1,5 @@
 import { NATIVE_DETAIL_REPAIR_DIRECTION, nativeDetailEvidenceSchema, type NativeDetailEvidence } from "../../domain/generation/native-detail";
+import { paintSendKey } from "../../domain/generation/parallel-paint-key";
 import { sourceHeadMarkerSchema, sourceHeadAuthorityForPlacement, sourceHeadHash, sourceHeadPaintDirection,
   type SourceHeadMarker, type SourceHeadAuthority } from '../../domain/generation/source-head-recovery';
 import { sourceHeadMaskPng, applySourceHeadPixels } from './source-head-pixels';
@@ -133,6 +134,7 @@ export type LocalPatchRenderDeps = {
     readonly operationFingerprint: string;
   }) => Promise<PreparedBoundedRender | null>;
   readonly requireSubmissionBinding?: boolean;
+  readonly parallelSend?: number;
   readonly verifySubmission?: (submission: LocalPatchSubmission) => Promise<boolean>;
   readonly afterRetain?: (value: RetainedPurchase) => Promise<void>;
   readonly authorizeDispatch?: (submission: LocalPatchSubmission, dispatchBy: number | null) => ReturnType<NonNullable<PurchaseInput["authorizeDispatch"]>>;
@@ -713,7 +715,8 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
     stylePng = prepared.stylePng; maskPng = prepared.maskPng; placementGuidePng = prepared.placementGuidePng;
   }
 
-  const renderKey = input.selfRepair ? `${hide.id}:${hide.pose}:self-repair:${input.selfRepair.cycle}` : `${hide.id}:${hide.pose}:render:${attempt}`;
+  const renderKey = input.selfRepair ? `${hide.id}:${hide.pose}:self-repair:${input.selfRepair.cycle}`
+    : paintSendKey(`${hide.id}:${hide.pose}:render:${attempt}`, deps.requireSubmissionBinding ? deps.parallelSend ?? 1 : 1);
   // Everything that decides what is being bought. A different photograph,
   // prompt, mask or crop is a different purchase and must never replay this one.
   const fingerprintFor = (prompt: string, plan: SubjectRenderDirection | undefined) => fingerprintOf({

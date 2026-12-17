@@ -67,6 +67,7 @@ import { expectedGuidedLocalPatchReturn } from "./local-patch-authored-return";
 import { maskForHide } from "../../domain/scene/local-patch-hides";
 import { PENDING_IMAGE_LEASE_MS } from "../../domain/generation/pending-image-lease";
 import { ParallelHideSourceChanged, type ParallelHideInputs } from "./parallel-hide-inputs";
+import { paintSendKey, paintSendNumber } from "../../domain/generation/parallel-paint-key";
 import { claimParallelPaintDispatch, parallelHidePurchaseLedger, readParallelPaintDispatch, retainParallelPaintSignal } from "./parallel-hide-purchase-budget";
 import { sameLocalPatchSubmission } from "../../infra/generation/bounded-local-patch-edit";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
@@ -329,14 +330,15 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
       ...(isLocalPatchStrictVersion(scene.sceneVersion) ? { judgeJson: JSON.stringify({ adaptiveRecovery: initialAdaptiveRecovery() }) } : {}),
     } });
   const previousPaint = parallel ? JSON.parse(row.judgeJson ?? "{}")?.parallelPaint : null;
-  const previousPurchase = parallel && row.status === "PENDING" && previousPaint?.attempt === row.attempts
-    ? await budget.readRequest(worldId, previousPaint.requestKey) : null;
-  const wasCancelled = previousPurchase?.state === "settled" && previousPurchase.evidence.costBasis === "verified-not-dispatched";
-  if (parallel && row.status === "PENDING" && previousPaint?.attempt === row.attempts
-    && (previousPaint.identitySha256 !== sheetSha256 || wasCancelled)) {
+  const resuming = parallel && row.status === "PENDING" && previousPaint?.attempt === row.attempts;
+  const previousSend = resuming ? paintSendNumber(`${hide.id}:${hide.pose}:render:${row.attempts}`, previousPaint.requestKey) : null;
+  if (resuming) demand(previousSend && previousPaint.variantId === row.id && previousPaint.hideId === hide.id,
+    "pending parallel attempt binding changed");
+  const previousPurchase = resuming ? await budget.readRequest(worldId, previousPaint.requestKey) : null;
+  const wasCancelled = previousPurchase?.state === "settled" && !previousPurchase.conflicts.length
+    && previousPurchase.evidence.costBasis === "verified-not-dispatched" && previousPurchase.evidence.amountMicroUsd === 0;
+  if (parallel && resuming && previousPaint.identitySha256 !== sheetSha256 && !wasCancelled) {
     const stale = row;
-    demand(previousPaint.variantId === stale.id && previousPaint.hideId === hide.id
-      && previousPaint.requestKey === `${hide.id}:${hide.pose}:render:${stale.attempts}`, "stale parallel attempt binding changed");
     row = await c.db.$transaction(async tx => {
       await parallel.fence(tx);
       const snapshot = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(worldId);
@@ -345,7 +347,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
         throw new WorldBudgetError("world_held", "The prior identity's in-flight paint needs charge reconciliation");
       const closed = await tx.targetVariantAsset.updateMany({ where: { id: stale.id, status: "PENDING", attempts: stale.attempts, judgeJson: stale.judgeJson }, data: {
         status: "FAILED", attempts: purchase ? stale.attempts : stale.attempts - 1,
-        lastError: wasCancelled ? "The prior paint was recorded as unsent" : "Parallel paint belonged to the prior identity revision",
+        lastError: "Parallel paint belonged to the prior identity revision",
       } });
       demand(closed.count === 1, "stale parallel attempt moved");
       await tx.auditLog.create({ data: { id: newId("aud"), action: "local-patch:parallel-paint-stale/v1", actorType: "SYSTEM",
@@ -543,7 +545,10 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   if (priorGuide?.attempt === attempt) demand(placementGuide, "Persisted placement guide cannot be removed from a started painting");
   if (placementGuide) guidedHistory = { ...guidedHistory, placementGuide };
   if (spare) demand(placementGuide, "Spare requires a fresh guide bound to the alternate mask");
-  const requestKey = `${hide.id}:${hide.pose}:render:${attempt}`;
+  // Keep the attempt and guide pinned. Only advance the physical ticket
+  // after a proven non-send, rechecked inside the admission lock.
+  const send = previousSend && previousPaint.attempt === attempt ? previousSend + Number(wasCancelled) : 1;
+  const requestKey = paintSendKey(`${hide.id}:${hide.pose}:render:${attempt}`, send);
   const binding = parallel ? { wave: previousPaint?.attempt === attempt && previousPaint.identitySha256 === sheetSha256
     && previousPaint.hideId === hide.id && previousPaint.variantId === row.id && previousPaint.requestKey === requestKey
     && Number.isSafeInteger(previousPaint.wave) ? previousPaint.wave as number : parallel.wave, hideId: hide.id, variantId: row.id,
@@ -619,7 +624,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
       guarded ? guarded.settleDeleted.bind(guarded) : undefined),
     renderPolicySha256: paint.renderPolicySha256, render: paint.render, ...(deps.judge ? { judge: deps.judge } : {}),
     ...(paint.prepareBoundedRender ? { prepareBoundedRender: paint.prepareBoundedRender } : {}),
-    ...(parallel && purchaseBinding ? { requireSubmissionBinding: true,
+    ...(parallel && purchaseBinding ? { requireSubmissionBinding: true, parallelSend: send,
       authorizeDispatch: (submission, dispatchBy) => claimParallelPaintDispatch(c, purchaseBinding, submission, parallel.fence, dispatchBy),
       afterRetain: value => retainParallelPaintSignal(c, purchaseBinding, value),
       verifySubmission: async submission => {
