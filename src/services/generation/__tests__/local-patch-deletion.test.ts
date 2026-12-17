@@ -69,6 +69,8 @@ it("shares one 30s deadline across connection waits, work and retry delays", asy
   try {
     const conflict = { code:"P2034" };
     const transaction = vi.fn(async (_work: unknown, options: { maxWait?: number; timeout: number }) => {
+      expect(options.maxWait).toBeGreaterThan(0);
+      expect(options.timeout).toBeGreaterThan(0);
       // First transaction takes 22s. The next one rolls back just before the
       // deadline, with too little time left for the second backoff.
       vi.setSystemTime(Date.now() + (transaction.mock.calls.length === 1 ? 22_000 : 7_980));
@@ -80,6 +82,22 @@ it("shares one 30s deadline across connection waits, work and retry delays", asy
     await result;
     expect(transaction.mock.calls.map(([, options]) => (options.maxWait ?? 2_000) + options.timeout))
       .toEqual([30_000, 7_990]);
+  } finally { vi.useRealTimers(); }
+});
+
+it("does not start another deletion if the retry timer wakes after the deadline", async () => {
+  vi.useFakeTimers();
+  try {
+    const conflict = { code:"P2034" };
+    const transaction = vi.fn().mockRejectedValue(conflict);
+    const isolated = { ...c, db: { $transaction: transaction } as unknown as PrismaClient };
+    const result = expect(deleteLocalPatchGame(isolated, "synthetic", { type:"USER", id:"owner" }, "owner")).rejects.toBe(conflict);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.setSystemTime(Date.now() + 30_000);
+    await vi.runAllTimersAsync();
+    await result;
+    expect(transaction).toHaveBeenCalledTimes(1);
   } finally { vi.useRealTimers(); }
 });
 
