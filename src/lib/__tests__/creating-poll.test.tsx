@@ -70,7 +70,7 @@ describe("the mounted creating screen", () => {
   });
   it.each([
     ["en", en, "We're painting your game just for you", "You can close this page. We'll email you the moment it's ready."],
-    ["he", he, "אנחנו מציירים את המשחק במיוחד בשבילך", "אפשר לסגור את הדף. נשלח לך מייל ברגע שהמשחק יהיה מוכן."],
+    ["he", he, "אנחנו מציירים את המשחק במיוחד בשבילכם", "אפשר לסגור את הדף. נשלח לכם מייל ברגע שהמשחק יהיה מוכן."],
   ] as const)("promises an email without a delivery estimate in %s", async (locale, dict, title, lead) => {
     const payload = { ...await status("TARGETS_GENERATING", null).json(), backgroundWork: true, pending: false };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(payload))));
