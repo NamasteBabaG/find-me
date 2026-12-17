@@ -11,6 +11,7 @@ import { PrismaRetainedPurchaseStore } from "../../../infra/db/prisma-retained-p
 import { buyLocalPatch, localPatchRenderPolicySha256 } from "../../../infra/generation/openai-local-patch";
 import type { Container } from "../../container";
 import { deleteGame, updateGift } from "../../game.service";
+import { deleteLocalPatchGame } from "../local-patch-deletion";
 import { LOCAL_PATCH_STYLE, localPatchPrivateInventory } from "../local-patch-world";
 import { runLocalPatchHide, type LocalPatchHideDeps } from "../local-patch-hide";
 import { LocalPatchDeleted } from "../local-patch-lifecycle";
@@ -51,6 +52,16 @@ beforeEach(async () => {
   fakes.testers = []; c.adminEmails = [];
   await db.shareLink.deleteMany({});
   await clearWorld(db);
+});
+
+it.each([
+  [{ code:"P2034" }, 4], [{ code:"40001" }, 4], [{ code:"P2010", meta:{code:"40001"} }, 4],
+  [{ code:"P2028" }, 1], [{ code:"P2010", meta:{code:"42501"} }, 1],
+] as const)("only retries definite rollbacks, at most three times (%j)", async (error, calls) => {
+  const transaction = vi.fn().mockRejectedValue(error);
+  const isolated = { ...c, db: { $transaction: transaction } as unknown as PrismaClient };
+  await expect(deleteLocalPatchGame(isolated, "synthetic", {type:"USER", id:"owner"}, "owner")).rejects.toBe(error);
+  expect(transaction).toHaveBeenCalledTimes(calls);
 });
 
 async function seed() {

@@ -44,6 +44,22 @@ async function sharedElsewhere(tx: Prisma.TransactionClient, asset: { id: string
  * The separate metadata-only budget deliberately survives the deletion. */
 export async function deleteLocalPatchGame(c: Container, gameId: string, actor: Actor, userId?: string): Promise<boolean> {
   demand(c.storage.id === "db", "DB-backed private storage required");
+  // A statistic can commit between the first snapshot and the Game fence.
+  // Re-read ownership, inventory and all scrub targets in a fresh transaction.
+  // Only retry a known rollback, never a timeout or an ambiguous commit.
+  for (let retry = 0; ; retry++) {
+    try { return await deleteOnce(c, gameId, actor, userId); }
+    catch (error) {
+      const failure = error as { code?: string; meta?: { code?: string } } | null;
+      const conflict = failure?.code === "P2034" || failure?.code === "40001"
+        || failure?.code === "P2010" && failure.meta?.code === "40001";
+      if (!conflict || retry >= 3) throw error;
+      await new Promise(resolve => setTimeout(resolve, 10 * 2 ** retry));
+    }
+  }
+}
+
+async function deleteOnce(c: Container, gameId: string, actor: Actor, userId?: string): Promise<boolean> {
   return c.db.$transaction(async tx => {
     const game = await tx.game.findUnique({ where: { id: gameId }, include: { childProfile: true } });
     if (!game || game.deletedAt || game.status === "DELETED" || userId && userId !== game.ownerId) return false;
