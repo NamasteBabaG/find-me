@@ -814,8 +814,7 @@
 .pw-pencil { transform-box: fill-box; transform-origin: bottom left; }
 
 /* Creating: one portrait, with progress underneath. */
-/* How long it takes, and that the page may close (Guy, 14.12: "critical information"). The same calm card as the
-   photo step: a tilted sun tile, one plain title, then two short rows, each with the thing it is about. */
+/* Preparation card with guidance on whether the page can be closed. */
 .cp-time { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-3); border-radius: var(--radius-4); background: var(--white); box-shadow: var(--hairline-out), var(--shadow-1); text-align: start; }
 .cp-time__icon { display: grid; place-items: center; width: var(--space-6); height: var(--space-6); border-radius: var(--radius-3); background: var(--sun-soft); color: var(--ink); font-size: var(--fs-400); transform: rotate(-4deg); }
 .cp-time__title { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: var(--fs-400); line-height: var(--lh-400); color: var(--ink); text-wrap: balance; }
