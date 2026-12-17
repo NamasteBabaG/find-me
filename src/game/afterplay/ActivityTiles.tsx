@@ -38,7 +38,7 @@ export function ActivityTiles({
   screenOnly?: boolean;
   choose?: (a: Activity) => void;
 }) {
-  const tags = ["solo", "duo", "paper", "paper", "both"] as const;
+  const tags = ["solo", "duo", "both", "paper", "both"] as const;
   return (
     <div className="ap-tiles">
       {ACTIVITIES.map((a, i) => {

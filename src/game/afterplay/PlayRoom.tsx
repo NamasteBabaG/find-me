@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { type Activity, type Picture, type PictureSpot, type Shelf } from "@/domain/game/afterplay";
+import { pictureLayers, type Activity, type Picture, type PictureSpot, type Shelf } from "@/domain/game/afterplay";
 import { ActivityTiles } from "./ActivityTiles";
 import { frame, questions, shuffleItems, type Question } from "@/domain/game/afterplay-rounds";
 import type { AfterCopy } from "@/i18n/dictionaries/afterplay";
@@ -34,34 +34,52 @@ export function Photo({
   crop,
   children,
   alt,
+  loadingText,
 }: {
   board: Picture;
   crop?: ArtRect;
   children?: ReactNode;
   alt: string;
+  loadingText?: string;
 }) {
   const [broken, setBroken] = useState(false);
+  const cut = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(!loadingText);
+  useEffect(() => {
+    if (!loadingText || !cut.current) return;
+    // The server-rendered board can already be in the browser cache at hydration.
+    const images = Array.from(cut.current.querySelectorAll("img"));
+    const loaded = new Set<HTMLImageElement>();
+    const check = (img: HTMLImageElement) => {
+      loaded.add(img);
+      if (loaded.size === images.length) setReady(true);
+    };
+    const onLoad = (e: Event) => check(e.target as HTMLImageElement);
+    for (const img of images) {
+      if (!img.complete) img.addEventListener("load", onLoad);
+      else if (img.naturalWidth) check(img);
+      else setBroken(true);
+    }
+    return () => images.forEach((img) => img.removeEventListener("load", onLoad));
+  }, [loadingText, board]);
   const rect = crop ?? { x: 0, y: 0, w: 1, h: 1 };
   const layer = (behind: boolean) =>
-    board.spots
-      .flatMap((s) => (s.layer && s.layer.behind === behind ? [s.layer] : []))
-      .sort((a, b) => a.z - b.z)
-      .map((item) => (
-        <img
-          key={item.z + "-" + item.rect.x + "-" + item.rect.y}
-          src={item.url}
-          draggable={false}
-          onError={() => setBroken(true)}
-          alt=""
-          style={{
-            position: "absolute",
-            left: item.rect.x * 100 + "%",
-            top: item.rect.y * 100 + "%",
-            width: item.rect.w * 100 + "%",
-            height: item.rect.h * 100 + "%",
-          }}
-        />
-      ));
+    pictureLayers(board, behind).map((item) => (
+      <img
+        key={item.z + "-" + item.rect.x + "-" + item.rect.y}
+        src={item.url}
+        draggable={false}
+        onError={() => setBroken(true)}
+        alt=""
+        style={{
+          position: "absolute",
+          left: item.rect.x * 100 + "%",
+          top: item.rect.y * 100 + "%",
+          width: item.rect.w * 100 + "%",
+          height: item.rect.h * 100 + "%",
+        }}
+      />
+    ));
   return (
     <div className="ap-picture" style={{ aspectRatio: String((board.width * rect.w) / (board.height * rect.h)) }}>
       {broken ? (
@@ -69,8 +87,10 @@ export function Photo({
       ) : (
         <>
           <div
+            ref={cut}
             className="ap-cut"
             style={{
+              visibility: ready ? "visible" : "hidden",
               width: 100 / rect.w + "%",
               height: 100 / rect.h + "%",
               left: (-100 * rect.x) / rect.w + "%",
@@ -82,7 +102,7 @@ export function Photo({
             {board.front && <img src={board.front} alt="" onError={() => setBroken(true)} />}
             {layer(false)}
           </div>
-          {children}
+          {ready ? children : <span role="status">{loadingText}</span>}
         </>
       )}
     </div>
@@ -102,6 +122,7 @@ export function PlayRoom(props: RoomProps) {
   const [miss, setMiss] = useState(-1),
     [over, setOver] = useState(false);
   const host = useRef<HTMLDivElement>(null);
+  const lastSolved = useRef<{ number: number; at: number } | null>(null);
   const world = shelves[0]!,
     current = run[index],
     pair = mode === "pair";
@@ -129,6 +150,7 @@ export function PlayRoom(props: RoomProps) {
   }
   function select(b: Picture | null) {
     cue?.("tap");
+    lastSolved.current = null;
     setSolo(b);
     setRun(questions(world.boards, b));
     setIndex(0);
@@ -256,9 +278,21 @@ export function PlayRoom(props: RoomProps) {
     const choices = current.choices.filter((s) => pair || !easy || s !== current.choices.find((o) => o !== spot));
     function answer(s: PictureSpot, i: number) {
       if (win) return;
+      // The next question reuses the number buttons. Ignore a second tap on the
+      // same number without delaying the new question or blocking other answers.
+      const last = lastSolved.current;
+      if (!pair && last?.number === i && performance.now() - last.at < 320) return;
+      lastSolved.current = null;
       if (s === spot) {
-        setWin(true);
         cue?.(index + 1 === run.length ? "fanfare" : "success");
+        if (pair) {
+          setWin(true);
+          return;
+        }
+        lastSolved.current = { number: i, at: performance.now() };
+        clear();
+        if (index + 1 === run.length) setOver(true);
+        else setIndex(index + 1);
       } else {
         setMiss(i);
         setHints((n) => Math.min(n + 1, 2));
@@ -269,7 +303,7 @@ export function PlayRoom(props: RoomProps) {
     return (
       <div className="ap-trial">
         <h2>{win ? t.nice : qTitle}</h2>
-        <p>
+        <p aria-live="polite" aria-atomic="true">
           {board.title}
           {!pair && (
             <>
@@ -303,15 +337,11 @@ export function PlayRoom(props: RoomProps) {
           <button
             className="ap-main"
             onClick={() => {
-              clear();
-              if (pair) {
-                setPassed("pick");
-                select(solo);
-              } else if (index + 1 === run.length) setOver(true);
-              else setIndex(index + 1);
+              setPassed("pick");
+              select(solo);
             }}
           >
-            {pair ? t.switch : index + 1 === run.length ? t.finish : t.next}
+            {t.switch}
           </button>
         ) : (
           <>

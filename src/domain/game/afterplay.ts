@@ -1,3 +1,4 @@
+import { gameAssetId } from "../adventure/image-binding";
 import { BOARDS_PER_WORLD, MISSIONS_PER_BOARD } from "../package";
 import { gameWorlds, type ArtRect, type GameConfig, type PlayWorld, type SceneConfig } from "./config";
 import { sceneIsComplete, sceneProgress, type GameProgress } from "./progress";
@@ -41,7 +42,20 @@ function valid(r: ArtRect) {
 }
 const crosses = (a: ArtRect, b: ArtRect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-function picture(scene: SceneConfig, progress: GameProgress): Picture | null {
+/** A test crop of the background is not a character, even when it has a hit box. */
+export function hasOriginalHides(board: Picture): boolean {
+  const ids = board.spots.map((s) => s.layer && gameAssetId(s.layer.url));
+  return ids.length === MISSIONS_PER_BOARD && ids.every(Boolean) && new Set(ids).size === ids.length;
+}
+
+/** Both renderers must use the same draw order and the saved patch coordinates. */
+export function pictureLayers(board: Picture, behind: boolean) {
+  return board.spots
+    .flatMap((s) => (s.layer && s.layer.behind === behind ? [s.layer] : []))
+    .sort((a, b) => a.z - b.z);
+}
+
+export function picture(scene: SceneConfig, progress: GameProgress): Picture | null {
   const spots: PictureSpot[] = [];
   const saved = sceneProgress(progress, scene.slug);
   for (const t of scene.targets) {

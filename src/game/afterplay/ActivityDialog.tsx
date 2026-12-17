@@ -2,31 +2,121 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Locale } from "@/i18n/config";
-import { afterCopy } from "@/i18n/dictionaries/afterplay";
-import type { Shelf } from "@/domain/game/afterplay";
+import { afterCopy, type AfterCopy } from "@/i18n/dictionaries/afterplay";
+import { hasOriginalHides, type Picture, type Shelf } from "@/domain/game/afterplay";
+import { frame } from "@/domain/game/afterplay-rounds";
 import { Photo, PlayRoom } from "./PlayRoom";
 import type { PrintOrder, Scope } from "./printFile";
 import { sounds } from "../audio/sounds";
 
 const cue = (key: "tap" | "success" | "fanfare" | "twinkle") => sounds().play(key);
 
-function PrintDesk({
+function SearchBoard({ board, t }: { board: Picture; t: AfterCopy }) {
+  const [zoom, setZoom] = useState(false);
+  const [reveal, setReveal] = useState(false);
+  const drag = useRef<{ x: number; y: number } | null>(null);
+
+  return (
+    <>
+      <div className="ap-actions ap-board-tools">
+        <button type="button" aria-pressed={zoom} onClick={() => setZoom(!zoom)}>
+          <svg
+            aria-hidden
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+          >
+            <circle cx="10" cy="10" r="7" />
+            <path d="M15 15l6 6M7 10h6" />
+            {!zoom && <path d="M10 7v6" />}
+          </svg>
+          {zoom ? t.fitBoard : t.enlarge}
+        </button>
+        <button type="button" aria-pressed={reveal} onClick={() => setReveal(!reveal)}>
+          {reveal ? t.hide : t.show}
+        </button>
+      </div>
+      <div className="ap-plate ap-board-frame">
+        <div
+          className="ap-pan"
+          dir="ltr"
+          role="region"
+          aria-label={board.title}
+          tabIndex={zoom ? 0 : undefined}
+          data-zoom={zoom}
+          onPointerDown={(e) => {
+            if (!zoom || e.pointerType !== "mouse" || e.button !== 0) return;
+            const el = e.currentTarget;
+            el.setPointerCapture(e.pointerId);
+            drag.current = { x: e.clientX + el.scrollLeft, y: e.clientY + el.scrollTop };
+          }}
+          onPointerMove={(e) => {
+            if (!drag.current || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+            e.currentTarget.scrollLeft = drag.current.x - e.clientX;
+            e.currentTarget.scrollTop = drag.current.y - e.clientY;
+          }}
+          onLostPointerCapture={() => {
+            drag.current = null;
+          }}
+        >
+          <Photo board={board} alt={t.fail} loadingText={t.busy}>
+            {reveal &&
+              board.spots.map(({ id, area: a }) => (
+                <i
+                  key={id}
+                  className="ap-pin ap-hit"
+                  style={{
+                    left: (a.x + a.w / 2) * 100 + "%",
+                    top: (a.y + a.h / 2) * 100 + "%",
+                    width: Math.max(a.w, (a.h * board.height) / board.width) * 130 + "%",
+                  }}
+                />
+              ))}
+          </Photo>
+        </div>
+      </div>
+      {reveal && (
+        <div className="ap-solutions">
+          {board.spots.map((spot) => (
+            <Photo
+              key={spot.id}
+              board={board}
+              crop={frame(board, spot, 1.45, 1)}
+              alt={t.fail}
+              loadingText={t.busy}
+            />
+          ))}
+        </div>
+      )}
+      <p className="ap-board-tip" aria-live="polite">
+        {zoom ? t.explore : t.boardsText}
+      </p>
+    </>
+  );
+}
+
+export function PrintDesk({
   order,
   lang,
   back,
   allowPrint,
+  samplePrint,
 }: {
   order: PrintOrder;
   lang: Locale;
   back: () => void;
   allowPrint: boolean;
+  samplePrint?: boolean;
 }) {
   const t = afterCopy[lang],
     { kind, shelves } = order;
   const [scope, setScope] = useState<Scope>("one"),
     [index, setIndex] = useState(0);
-  const [backs, setBacks] = useState(true),
-    [reveal, setReveal] = useState(false);
+  const [backs, setBacks] = useState(true);
   const [url, setUrl] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(false);
@@ -61,39 +151,83 @@ function PrintDesk({
     }
   };
   const [step, setStep] = useState(0);
-  const description =
-    kind === "memory"
-      ? t.memoryShort
-      : kind === "hunt"
-        ? allowPrint
-          ? t.huntGuide
-          : t.sharedGuide
-        : allowPrint
-          ? t.allHint
-          : t.sharedBoards;
   const count =
     scope === "one"
       ? 1
       : scope === "world"
         ? shelves[0]!.boards.length
         : shelves.reduce((n, w) => n + w.boards.length, 0);
-  return (
-    <div className="ap-room">
-      <section className="ap-print">
-        <button type="button" onClick={back}>
-          {t.back}
+  const [printing, setPrinting] = useState(false);
+  const download = allowPrint && (
+    <>
+      <p>{t.private}</p>
+      {error && <p role="alert">{t.fail}</p>}
+      {url ? (
+        <div className="ap-actions">
+          <a href={url} download={"FindMe-" + kind + ".pdf"}>
+            {t.pdf}
+          </a>
+          <a href={url} target="_blank" rel="noopener noreferrer">
+            {t.open}
+          </a>
+        </div>
+      ) : (
+        <button type="button" className="ap-main" disabled={busy} onClick={create}>
+          {busy ? t.making : error ? t.retry : kind === "boards" ? t.boardCreate : t.create}
+          {kind === "boards" ? " · " + count : ""}
         </button>
-        <h2>{t[kind]}</h2>
-        <p>{description}</p>
-        {kind === "boards" && (
-          <>
+      )}
+    </>
+  );
+  if (kind === "boards") {
+    if (!hasOriginalHides(b)) {
+      return (
+        <div className="ap-room">
+          <section className="ap-print">
+            <button type="button" onClick={back}>
+              {t.back}
+            </button>
+            <h2>{t.boards}</h2>
+            <p role="status">{t.missingLayers}</p>
+            {samplePrint && (
+              <div className="ap-actions">
+                <a href="/qa/afterplay?view=board">{t.checkBoard}</a>
+              </div>
+            )}
+          </section>
+        </div>
+      );
+    }
+    const single = shelves.length === 1 && shelves[0]!.boards.length === 1;
+    return (
+      <div className="ap-room ap-board-room">
+        <section className="ap-print ap-search">
+          <div className="ap-board-bar">
+            <button type="button" onClick={back}>
+              {t.back}
+            </button>
+            <h2>{t.boards}</h2>
+            {allowPrint && (
+              <button
+                type="button"
+                className="ap-main"
+                aria-expanded={printing}
+                onClick={() => setPrinting(!printing)}
+              >
+                {t.boardPrint}
+              </button>
+            )}
+          </div>
+          {single ? (
+            <strong>{b.title}</strong>
+          ) : (
             <select
               value={index}
               aria-label={t.board}
               disabled={busy}
               onChange={(e) => {
                 setUrl("");
-                setReveal(false);
+                setError(false);
                 setIndex(Number(e.target.value));
               }}
             >
@@ -103,42 +237,50 @@ function PrintDesk({
                 </option>
               ))}
             </select>
-            <div className="ap-plate">
-              <Photo board={b} key={b.id} alt={t.fail}>
-                {reveal &&
-                  b.spots.map(({ id, area: a }) => (
-                    <i
-                      key={id}
-                      className="ap-pin ap-hit"
-                      style={{ left: (a.x + a.w / 2) * 100 + "%", top: (a.y + a.h / 2) * 100 + "%" }}
-                    />
-                  ))}
-              </Photo>
-            </div>
-            <button type="button" onClick={() => setReveal(!reveal)}>
-              {reveal ? t.hide : t.show}
-            </button>
-            {allowPrint && (
-              <div className="ap-actions">
-                {(["one", "world", "all"] as const).map((s) =>
-                  s === "all" && shelves.length === 1 ? null : (
-                    <button
-                      key={s}
-                      disabled={busy}
-                      aria-pressed={scope === s}
-                      onClick={() => {
-                        setUrl("");
-                        setScope(s);
-                      }}
-                    >
-                      {s === "one" ? t.sheet : s === "world" ? t.world : t.bundle}
-                    </button>
-                  ),
-                )}
-              </div>
-            )}
-          </>
-        )}
+          )}
+          {allowPrint && printing && (
+            <section className="ap-pdf" aria-label={t.printScope}>
+              {!single && (
+                <>
+                  <strong>{t.printScope}</strong>
+                  <div className="ap-actions">
+                    {(["one", "world", "all"] as const).map((s) =>
+                      s === "all" && shelves.length === 1 ? null : (
+                        <button
+                          key={s}
+                          disabled={busy}
+                          aria-pressed={scope === s}
+                          onClick={() => {
+                            setUrl("");
+                            setError(false);
+                            setScope(s);
+                          }}
+                        >
+                          {s === "one" ? t.sheet : s === "world" ? t.world : t.bundle}
+                        </button>
+                      ),
+                    )}
+                  </div>
+                </>
+              )}
+              <p>{t.allHint}</p>
+              {download}
+            </section>
+          )}
+          <SearchBoard key={b.id} board={b} t={t} />
+          {!allowPrint && <p className="ap-screen-only">{t.sharedBoards}</p>}
+        </section>
+      </div>
+    );
+  }
+  return (
+    <div className="ap-room">
+      <section className="ap-print">
+        <button type="button" onClick={back}>
+          {t.back}
+        </button>
+        <h2>{t[kind]}</h2>
+        <p>{kind === "memory" ? t.memoryShort : allowPrint ? t.huntGuide : t.sharedGuide}</p>
         {kind === "hunt" && (
           <div className="ap-at-home">
             <strong>
@@ -171,27 +313,7 @@ function PrintDesk({
             {backs && <p>{t.duplex}</p>}
           </>
         )}
-        {allowPrint && (
-          <>
-            <p>{t.private}</p>
-            {error && <p role="alert">{t.fail}</p>}
-            {url ? (
-              <div className="ap-actions">
-                <a href={url} download={"FindMe-" + kind + ".pdf"}>
-                  {t.pdf}
-                </a>
-                <a href={url} target="_blank" rel="noopener noreferrer">
-                  {t.open}
-                </a>
-              </div>
-            ) : (
-              <button type="button" className="ap-main" disabled={busy} onClick={create}>
-                {busy ? t.making : error ? t.retry : t.create}
-                {kind === "boards" ? " · " + count : ""}
-              </button>
-            )}
-          </>
-        )}
+        {download}
       </section>
     </div>
   );
@@ -269,6 +391,7 @@ export default function ActivityDialog({
     >
       {paper ? (
         <PrintDesk
+          samplePrint={samplePrint}
           allowPrint={!!ownerGameId || samplePrint}
           lang={locale}
           order={paper}

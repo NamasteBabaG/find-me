@@ -3,6 +3,10 @@ import { env } from "@/lib/env";
 import { requireQaAccess } from "@/lib/server/qa-access";
 import { getI18n } from "@/i18n/server";
 import { afterCopy } from "@/i18n/dictionaries/afterplay";
+import { publicBeachDemo } from "../../../../content/demo/beach-v1";
+import { emptyProgress } from "@/domain/game/progress";
+import { picture } from "@/domain/game/afterplay";
+import { SavedBoardCheck } from "./SavedBoardCheck";
 import { qaAfterplay } from "@/services/qa-afterplay";
 import { summarizeWorlds } from "@/domain/adventure/summary";
 import { guestWorldConfig } from "@/domain/guest-sharing";
@@ -24,6 +28,13 @@ export default async function AfterplayReview({
   const { locale, t } = await getI18n();
   const copy = afterCopy[locale];
   const { view, games } = await searchParams;
+  if (view === "board") {
+    // Standalone QA check. Keep this board out of every family game and shared world.
+    const saved = publicBeachDemo(locale);
+    const board = picture(saved.scenes[0]!, emptyProgress(saved.gameId));
+    if (!board) notFound();
+    return <SavedBoardCheck board={board} locale={locale} />;
+  }
   const { config, finds, world } = qaAfterplay(locale, view === "before");
   const base = "/qa/afterplay";
   if (view === "map" || view === "before" || view === "friend") {

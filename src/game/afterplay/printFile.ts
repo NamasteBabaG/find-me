@@ -1,5 +1,5 @@
 import { PDFDocument } from "pdf-lib";
-import type { Shelf } from "@/domain/game/afterplay";
+import { hasOriginalHides, type Shelf } from "@/domain/game/afterplay";
 import { frame, memoryPairs, shuffleItems } from "@/domain/game/afterplay-rounds";
 import { canvas, composePicture, loadPicture, makeCards, square } from "./pictures";
 import type { AfterCopy } from "@/i18n/dictionaries/afterplay";
@@ -63,6 +63,7 @@ export async function printFile(
         : scope === "world"
           ? source.boards
           : shelves.flatMap((w) => w.boards);
+    if (!boards.length || !boards.every(hasOriginalHides)) throw Error("Missing saved character layers");
     for (const b of boards) {
       const art = await composePicture(b, 2440, signal);
       page(true);

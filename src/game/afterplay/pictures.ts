@@ -1,4 +1,4 @@
-import type { Picture } from "@/domain/game/afterplay";
+import { pictureLayers, type Picture } from "@/domain/game/afterplay";
 import type { ArtRect } from "@/domain/game/config";
 import { frame, type MemoryItem } from "@/domain/game/afterplay-rounds";
 
@@ -41,10 +41,7 @@ export async function composePicture(b: Picture, width: number, signal: AbortSig
   if (base.naturalWidth !== b.width || base.naturalHeight !== b.height) throw Error("version mismatch");
   ctx.drawImage(base, 0, 0, w, h);
   for (const behind of [true, false]) {
-    const stack = b.spots
-      .flatMap((s) => (s.layer && s.layer.behind === behind ? [s.layer] : []))
-      .sort((a, b) => a.z - b.z);
-    for (const s of stack) {
+    for (const s of pictureLayers(b, behind)) {
       const r = s.rect;
       ctx.drawImage(await loadPicture(s.url, signal), r.x * w, r.y * h, r.w * w, r.h * h);
     }
