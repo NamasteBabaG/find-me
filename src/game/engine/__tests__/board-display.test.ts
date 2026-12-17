@@ -14,28 +14,29 @@ const digest = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const sceneFor = (e: typeof entries[number]) => ({ art: { base: e.source, width: e.width, height: e.height } }) as SceneConfig;
 
 describe("immutable source-bound player transport", () => {
-  it.each(["he", "en"] as const)("keeps the home demo below 600 kB without cropping or changing the master (%s)", async locale => {
+  it.each(["he", "en"] as const)("keeps the home demo below 1.5 MB including all hide patches without cropping or changing the master (%s)", async locale => {
     const config = publicBeachDemo(locale);
     const scene = config.scenes[0]!, board = config.adventure!.boards[0]!;
     const original = JSON.stringify(config);
     const shown = resolveDemoDisplay(scene, board, config.child.avatarUrl)!.scene;
     const url = shown.art.base;
     const display = readFileSync(`public${url}`);
-    expect(display.length).toBeLessThan(600_000);
+    let totalBytes = display.length;
     expect(url).toContain(digest(display).slice(0, 16));
     const { width, height, format } = await sharp(display).metadata();
-    expect([width, height, format]).toEqual([scene.art.width / 2, scene.art.height / 2, "webp"]);
+    expect([width, height, format]).toEqual([scene.art.width * 3 / 4, scene.art.height * 3 / 4, "webp"]);
     expect([shown.art.width, shown.art.height]).toEqual([scene.art.width, scene.art.height]);
     for (const [i, target] of scene.targets.entries()) {
       const before = targetGeometry(scene, target, "A"), after = targetGeometry(shown, shown.targets[i]!, "A");
       if (before.sprite.kind !== "image" || after.sprite.kind !== "image") throw Error("Missing demo patch");
       expect(after).toEqual({ ...before, sprite: { ...before.sprite, url: after.sprite.url } });
       const patch = readFileSync(`public${after.sprite.url}`);
-      expect(patch.length).toBeLessThan(40_000);
+      totalBytes += patch.length;
       expect(after.sprite.url).toContain(digest(patch).slice(0, 16));
-      const expected = await sharp(`public${before.sprite.url}`).resize(before.sprite.width / 2).webp({ quality: 76, effort: 6 }).toBuffer();
+      const expected = await sharp(`public${before.sprite.url}`).resize(before.sprite.width * 3 / 4).webp({ quality: 84, effort: 6 }).toBuffer();
       expect(patch.equals(expected)).toBe(true);
     }
+    expect(totalBytes).toBeLessThan(1_500_000);
     expect(JSON.stringify(config)).toBe(original);
     expect(resolveDisplayBoardUrl(scene, board)).toBe(scene.art.base);
     expect(resolveDemoDisplay(scene, null, config.child.avatarUrl)).toBeNull();
@@ -46,7 +47,7 @@ describe("immutable source-bound player transport", () => {
   it("ships the complete public painting scaled uniformly, without a crop", async () => {
     const config = publicBeachDemo("en"), scene = config.scenes[0]!;
     const shown = resolveDemoDisplay(scene, config.adventure!.boards[0]!, config.child.avatarUrl)!;
-    const expected = await sharp(`public${scene.art.base}`).resize(scene.art.width / 2).webp({ quality: 76, effort: 6 }).toBuffer();
+    const expected = await sharp(`public${scene.art.base}`).resize(scene.art.width * 3 / 4).webp({ quality: 84, effort: 6 }).toBuffer();
     expect(readFileSync(`public${shown.scene.art.base}`).equals(expected)).toBe(true);
   });
 

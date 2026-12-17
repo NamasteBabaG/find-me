@@ -4,7 +4,7 @@ import hero from "../../../content/home/hero-found.json";
 import type { SceneConfig, SpriteRef } from "@/domain/game/config";
 
 /** Only the public example. Give the viewport and its sticker crops the same
- * full-frame, half-resolution pixels. The source config, logical stage size,
+ * full-frame, pixels at 75% scale. The source config, logical stage size,
  * sprite geometry and album bindings stay untouched. */
 export function resolveDemoDisplay(scene: SceneConfig, board: { artSha256: string; art: { base: string } } | null, avatarUrl: string) {
   if (board?.artSha256 !== demoBoard.sourceSha256 || board.art.base !== demoBoard.source

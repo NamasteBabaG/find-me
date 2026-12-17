@@ -314,9 +314,8 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
       <div className="create__head">
         <h1 className="create__title">{tf(cr.title, { name: childName })}</h1>
       </div>
-      {/* How long, and whether the page may close (Guy, 14.12: "זה מידע קריטי"). The card promises the page may
-          close only while something other than this page moves the world; while a new photo is needed or the
-          preparation is held, the parent has something else to read first, so the card steps aside. */}
+      {/* Only offer to close the page when preparation continues in the background.
+          Payment, a hold or a new photo request take precedence over this message. */}
       {pendingPayment || s.state === "held" || s.state === "needs_new_photo" ? null : (
         <section className="cp-time" aria-labelledby="cp-time-title">
           <span className="cp-time__icon" aria-hidden><Icon name="hourglass" /></span>
