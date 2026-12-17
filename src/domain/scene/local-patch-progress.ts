@@ -75,6 +75,8 @@ export type LocalPatchRestFacts = {
   readonly reviewOwed: boolean;
   /** Its repair cycles under local-patch-subject/v2 are spent, so another cycle may not start. */
   readonly repairSpent: boolean;
+  /** Only the chosen spare's own final attempt, never the primary's second refusal. */
+  readonly finalSpareStatus?: string;
   /** local-patch-no-route-rest/v1: this slice asked the painter for it and the attempt plan left it no painting
    * ("gave-up"), with nothing bought and no budget stop. Absent on every world before it. */
   readonly noRoute?: boolean;
@@ -90,11 +92,14 @@ export type LocalPatchRestFacts = {
  */
 export function localPatchRestOf(facts: LocalPatchRestFacts): LocalPatchRest {
   const { hideId, evidence } = facts;
-  if (facts.reviewOwed || evidence?.retry) return { hideId, rest: null };
+  // PENDING is pinned before reservation. Its retained judgment, cycle count
+  // and window markers still describe the primary, even if no charge was made.
+  if (facts.finalSpareStatus === "PENDING" || facts.reviewOwed || evidence?.retry) return { hideId, rest: null };
   if (evidence?.waiting) return { hideId, rest: "waiting" };
   if (evidence?.exhausted) return { hideId, rest: "evidence", ...(evidence.kind ? { evidenceKind: evidence.kind } : {}) };
   if(facts.windowStopped)return {hideId,rest:'window'};
-  return { hideId, rest: facts.repairSpent ? "spent" : facts.noRoute ? "unroutable" : null };
+  const spent = facts.finalSpareStatus === undefined ? facts.repairSpent : facts.finalSpareStatus === "FAILED";
+  return { hideId, rest: spent ? "spent" : facts.noRoute ? "unroutable" : null };
 }
 
 /**

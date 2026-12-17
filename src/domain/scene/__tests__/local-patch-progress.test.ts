@@ -70,6 +70,16 @@ describe("local-patch-slice-pacing/v1: a slice starts only the board reviews it 
 });
 
 describe("a world with nothing automatic left to start", () => {
+  it("keeps the last spare runnable until its own third paint actually fails", () => {
+    const rest = (finalSpareStatus: string, repairSpent: boolean) => localPatchRestOf({
+      hideId: "paris-detectives-hide-1", finalSpareStatus, repairSpent, evidence: null, reviewOwed: false,
+    });
+    // The primary's exhausted recipe can still be present in PENDING metadata.
+    expect(localPatchRestDecision([rest("PENDING", true)])).toBeNull();
+    expect(localPatchRestDecision([rest("GENERATED", true)])).toBeNull();
+    expect(localPatchRestDecision([rest("FAILED", false)])?.action).toBe("park");
+  });
+
   const TAIL = " A service decision is required; no parent approval is requested.";
   it("keeps working while any appearance has work, and waits out an outage", () => {
     expect(localPatchRestDecision([])).toBeNull();

@@ -230,14 +230,16 @@ afterAll(async () => {
   if (path.dirname(directory) === realpathSync(tmpdir()) && path.basename(directory).startsWith("findme-detective-world-")) rmSync(directory, { recursive: true });
 });
 
-async function newDetectiveWorld(gameId: string, ageYears=8, born=false, explorer=false, kingdom=false, windows=false, sunburst=false, costRule=false) {
+async function newDetectiveWorld(gameId: string, ageYears=8, born=false, explorer=false, kingdom=false, windows=false, sunburst=false, costRule=false, lastBoard?: string) {
   const version = explorer ? 12 : 13, level = explorer ? "explorers" : "detectives";
   const journey = new Set(boardsOfWorlds(["journey"]));
   const kingdomBoards=new Set(boardsOfWorlds(["kingdom"]));
   const boards = kingdom ? explorer ? localPatchBoardsForVersion(12).filter(board=>kingdomBoards.has(board.board)) : KINGDOM_DETECTIVE_PATCH_BOARDS
     : explorer ? localPatchBoardsForVersion(12).filter(board => journey.has(board.board)) : DETECTIVE_PATCH_BOARDS;
+  const scenes = boards.map(board => ({ slug: board.board, version }));
+  if (lastBoard) scenes.sort((a,b) => Number(a.slug===lastBoard)-Number(b.slug===lastBoard));
   const seeded = await seedApprovedGame(c, db, { gameId, approved: false, styleVersion: "local-patch-world-v1", status: "DRAFT", withJob: false,
-    scenes: boards.map(board => ({ slug: board.board, version })) });
+    scenes });
   await db.game.update({ where: { id: gameId }, data: { searchLevel: level } });
   await db.childProfile.update({where:{id:"chl-"+gameId},data:{ageYears}});
   fixture.testers.push(seeded.email); c.adminEmails!.push(seeded.email);
@@ -783,28 +785,45 @@ it("spare placement cannot enroll an existing Detective world after checkout", a
   } finally { fixture.spares = false; }
 },120000);
 
-it("spare placement replaces only the third Paris paint and earns a fresh MEDIUM publication", async () => {
-  const gameId = "synthetic-spare-journey", hideId = "paris-detectives-hide-1";
-  fixture.spares = true;
-  try { await newDetectiveWorld(gameId,8,true,false,false,true); } finally { fixture.spares = false; }
-  const scene = await db.gameScene.findUniqueOrThrow({ where:{ gameId_sceneSlug:{ gameId,sceneSlug:"paris" } } });
+function twoLocatedRefusals(hideId: string, parallel = false) {
   const provider = controlledSol(false,true,hideId,false,true);
   const retrieve = provider.fake.retrieve.bind(provider.fake);
   provider.fake.retrieve = async id => {
     const state = await retrieve(id);
-    if (state.status !== "completed" || !state.reading.raw || provider.creates.length > 2) return state;
-    // A located crop failure: the whole head is in the raw but its crown
-    // is cut off in the delivered window. A generic quality failure is insufficient.
+    const index = Number(id.split("_").at(-1)) - 1, question = provider.creates[index];
+    const reading = provider.creates.slice(0,index+1).filter(q=>q.hideId===hideId).length;
+    if (state.status !== "completed" || !state.reading.raw || question?.hideId !== hideId || reading > 2) return state;
     const doc = JSON.parse(state.reading.raw);
-    const line = provider.creates.at(-1)!.prompt.split("\n").find(s=>s.startsWith("HEAD_RETURN_EVIDENCE: "))!;
+    if (parallel && reading === 2) {
+      // Two systemic head faults would properly trip the parallel breaker.
+      const a = doc.assessment.version===SOURCE_NEIGHBOR_BUNDLE_VERSION ? doc.assessment.assessment : doc.assessment;
+      const verdict = a.quality.hides[0].verdict;
+      Object.assign(verdict,{childComplete:"pass",neighborsIntact:"pass",reason:"Synthetic broken join along the top",
+        faults:[{check:"severeSeam",where:"Synthetic doubled contour along the top return edge"}]});
+      verdict.boundaryIntegrity.top.observation = "Synthetic doubled contour at the top join";
+      return {...state,reading:{...state.reading,raw:JSON.stringify(doc)}};
+    }
+    // The whole head is in the raw but its crown is cut off in the delivered window.
+    const line = question.prompt.split("\n").find(s=>s.startsWith("HEAD_RETURN_EVIDENCE: "))!;
     const r = JSON.parse(line.slice("HEAD_RETURN_EVIDENCE: ".length)).returned;
-    doc.head.rawHead.top = r.top - 8;
+    // A cut on the first returned row has no strip above it to restore.
+    // The parallel worker checks the rest of this wave before its next paint.
+    doc.head.rawHead.top = parallel ? r.top : r.top - 8;
     doc.head.shippingHead.top = r.top + 2;
     doc.head.shippingHead.height -= 10;
     doc.head.rawCrown = "pass";
     doc.head.shippingCrown = "fail";
     return {...state,reading:{...state.reading,raw:JSON.stringify(doc)}};
   };
+  return provider;
+}
+
+it("spare placement replaces only the third Paris paint and earns a fresh MEDIUM publication", async () => {
+  const gameId = "synthetic-spare-journey", hideId = "paris-detectives-hide-1";
+  fixture.spares = true;
+  try { await newDetectiveWorld(gameId,8,true,false,false,true); } finally { fixture.spares = false; }
+  const scene = await db.gameScene.findUniqueOrThrow({ where:{ gameId_sceneSlug:{ gameId,sceneSlug:"paris" } } });
+  const provider = twoLocatedRefusals(hideId);
   const container = { ...c, backgroundReview:provider.fake,
     visualReview:{ request:async () => { throw Error("Unexpected synchronous review"); } } } as Container;
   const deadlineAt = () => Date.now() + 270_000;
@@ -873,6 +892,116 @@ it("spare placement replaces only the third Paris paint and earns a fresh MEDIUM
   expect(decisions.find(d=>d.phase==="review"&&d.attempt===3)).toMatchObject({decision:"acceptable",placementId:"paris-flowers-v1"});
   expect(fetch).not.toHaveBeenCalled();
 }, 240000);
+
+it.each([1,3])("spare placement worker resumes the unreserved third paint once at width %i", async width => {
+  vi.useFakeTimers({toFake:["Date"]});
+  const gameId = "synthetic-spare-worker-" + width, hideId = "paris-detectives-hide-1";
+  const key = hideId + ":standing:render:3", worldId = boardWizardWorldId(gameId);
+  fixture.parallelPaints = width;
+  fixture.spares = true;
+  // In the parallel fixture order Paris last at draft, so the diversity
+  // barrier on a delayed answer cannot block the other eight boards.
+  try { await newDetectiveWorld(gameId,8,true,false,false,true,true,false,width===3?"paris":undefined); }
+  finally { fixture.spares = false; }
+  if (width === 3) await pinParallelHides(db,gameId);
+  await db.game.update({where:{id:gameId},data:{paidAt:new Date()}});
+  const provider = twoLocatedRefusals(hideId, width===3);
+  // Make the spare the last work in the world. An outstanding sibling review
+  // would independently keep the job runnable and mask the exhaustion bug.
+  const retrieve = provider.fake.retrieve.bind(provider.fake);
+  provider.fake.retrieve = async id => {
+    const question = provider.creates[Number(id.split("_").at(-1))-1]!;
+    if (question.hideId === hideId && provider.creates.filter(q=>q.hideId===hideId).length === 2
+      && await db.gameScene.count({where:{gameId,sceneSlug:{not:"paris"},generationStatus:"GENERATED"}}) < 8)
+      return {status:"in_progress"};
+    return retrieve(id);
+  };
+  const container = { ...c, backgroundReview:provider.fake,
+    visualReview:{request:async()=>{throw Error("Unexpected synchronous review");}} } as Container;
+  const initial = await resolveLocalPatchBoardsForGame(db,gameId,13);
+  const sent: string[] = [], bounded: string[] = [], fingerprints: string[] = [];
+  const deps: LocalPatchHideDeps = {
+    apiKey:"synthetic-never-live", readBoardArt:readArt,
+    renderPolicySha256:localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY),
+    render:async ({requestKey,stylePng,placementGuidePng}) => {
+      sent.push(requestKey);
+      const context = requestKey===key ? await resolveLocalPatchBoardsForGame(db,gameId,13) : initial;
+      const hide = context.boards.flatMap(b=>b.hides).find(h=>requestKey.startsWith(h.id+":"))!;
+      const mask = placementGuidePng ? guidedFrameGeometry(maskForHide(hide),
+        localPatchReturnRegion(cropOf(hide),maskForHide(hide),hide.returnRect).local).target : maskForHide(hide);
+      const block = await sharp({create:{width:Math.round(mask.width*.6),height:Math.round(mask.height*.8),
+        channels:4,background:requestKey.endsWith(":2")?"#304f91":"#1e3ca0"}}).png().toBuffer();
+      const png = await sharp(stylePng).composite([{input:block,left:mask.left+Math.round(mask.width*.2),
+        top:mask.top+Math.round(mask.height*.2)}]).png().toBuffer();
+      return paintedOk(png,{...bill("paint-"+gameId+"-"+requestKey,66500),model:"gpt-image-2.6-sunburst"});
+    },
+    prepareBoundedRender:async input => {
+      const submission = {worldId:input.worldId,requestKey:input.requestKey,operationFingerprint:input.operationFingerprint,
+        wireFingerprint:input.operationFingerprint};
+      return {submission,usageCeiling:{textInputTokens:0,imageInputTokens:0,imageOutputTokens:150_000},
+        rateCard:{textInput:0,imageInput:0,imageOutput:1}, dispatch:async()=>{
+          bounded.push(input.requestKey);
+          return {...await deps.render(input),submission};
+        }};
+    },
+  };
+  vi.spyOn(localPatchWorldModule,"localPatchPainterForGame").mockResolvedValue(deps);
+  // Close the dispatch window after the worker saved PENDING. Keep the real
+  // purchase, ledger, queue, lease, choice, review and publication code.
+  const paid = await import("../paid-operation"), purchase = paid.purchaseOnce;
+  let deferred = false, resumed = false;
+  vi.spyOn(paid,"purchaseOnce").mockImplementation(async (stores,input) => {
+    if (input.requestKey === key) {
+      fingerprints.push(input.operationFingerprint);
+      if (fingerprints.length === 1) {
+        const window = input.dispatchWindow!;
+        vi.setSystemTime(window.deadlineAt-window.needMs+1);
+      }
+    }
+    const answer = await purchase(stores,input);
+    if (input.requestKey === key && fingerprints.length === 1) {
+      expect(answer).toMatchObject({kind:"deferred",reserved:false});
+      deferred = true;
+    }
+    return answer;
+  });
+  const rows = () => db.targetVariantAsset.findMany({where:{variant:"A",targetInstance:{gameScene:{gameId}}}});
+  const budget = boardWizardBudgetOf(container);
+  for (let tick=0; tick<240; tick++) {
+    const result = await runScheduledGeneration(container,gameId,30_000,270_000);
+    const job = await db.generationJob.findUniqueOrThrow({where:{id:"job_"+gameId}});
+    if (deferred && !resumed) {
+      expect(sent).not.toContain(key);
+      expect(await budget.readRequest(worldId,key)).toBeFalsy();
+      const current = await rows();
+      expect(current.filter(row=>row.status==="GENERATED"
+        && JSON.parse(row.judgeJson??"null")?.reviewState==="board-review-complete")).toHaveLength(26);
+      const pending = current.find(row=>JSON.parse(row.judgeJson??"null")?.hide===hideId);
+      expect(pending).toMatchObject({status:"PENDING",attempts:3});
+      expect(job.status,job.lastError??"").toBe("QUEUED");
+      if (width===3) {
+        await setParallelPilotStopped(container,gameId,true);
+        await vi.advanceTimersByTimeAsync(60_000);
+        await runScheduledGeneration(container,gameId,30_000,270_000);
+        expect(sent).not.toContain(key);
+        expect(await budget.readRequest(worldId,key)).toBeFalsy();
+        await setParallelPilotStopped(container,gameId,false);
+      }
+      resumed = true;
+    }
+    expect(job.status,job.lastError??"").not.toBe("FAILED");
+    if (["READY","DELIVERED"].includes(result.status??"")) break;
+    await vi.advanceTimersByTimeAsync(LEAN_RECOVERY_BACKOFF_MS+60_000);
+  }
+  expect(resumed).toBe(true);
+  expect(fingerprints).toEqual([expect.any(String),fingerprints[0]]);
+  expect(sent.filter(k=>k===key)).toHaveLength(1);
+  expect(bounded.filter(k=>k===key)).toHaveLength(width===3?1:0);
+  expect(await budget.readRequest(worldId,key)).toMatchObject({state:"settled"});
+  expect((await rows()).filter(r=>r.status==="GENERATED")).toHaveLength(27);
+  expect((await db.game.findUniqueOrThrow({where:{id:gameId}})).status).toMatch(/^(READY|DELIVERED)$/);
+  expect(fetch).not.toHaveBeenCalled();
+},1_500_000);
 
 it('prospective window stop serves the other26, permits a different-edge repair, and parks honestly without a third identical buy',async()=>{
   vi.useFakeTimers({toFake:['Date']});const gameId='synthetic-prospective-window-stop';
