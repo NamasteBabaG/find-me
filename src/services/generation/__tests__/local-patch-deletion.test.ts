@@ -64,6 +64,25 @@ it.each([
   expect(transaction).toHaveBeenCalledTimes(calls);
 });
 
+it("shares one 30s deadline across connection waits, work and retry delays", async () => {
+  vi.useFakeTimers();
+  try {
+    const conflict = { code:"P2034" };
+    const transaction = vi.fn(async (_work: unknown, options: { maxWait?: number; timeout: number }) => {
+      // First transaction takes 22s. The next one rolls back just before the
+      // deadline, with too little time left for the second backoff.
+      vi.setSystemTime(Date.now() + (transaction.mock.calls.length === 1 ? 22_000 : 7_980));
+      throw conflict;
+    });
+    const isolated = { ...c, db: { $transaction: transaction } as unknown as PrismaClient };
+    const result = expect(deleteLocalPatchGame(isolated, "synthetic", { type:"USER", id:"owner" }, "owner")).rejects.toBe(conflict);
+    await vi.runAllTimersAsync();
+    await result;
+    expect(transaction.mock.calls.map(([, options]) => (options.maxWait ?? 2_000) + options.timeout))
+      .toEqual([30_000, 7_990]);
+  } finally { vi.useRealTimers(); }
+});
+
 async function seed() {
   const seeded = await seedApprovedGame(c, db, { styleVersion: LOCAL_PATCH_STYLE, status: "TARGETS_GENERATING", withJob: true,
     scenes: [{ slug: BOARD.board, version: LOCAL_PATCH_SCENE_VERSION }] });

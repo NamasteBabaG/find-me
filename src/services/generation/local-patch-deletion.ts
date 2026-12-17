@@ -47,19 +47,27 @@ export async function deleteLocalPatchGame(c: Container, gameId: string, actor: 
   // A statistic can commit between the first snapshot and the Game fence.
   // Re-read ownership, inventory and all scrub targets in a fresh transaction.
   // Only retry a known rollback, never a timeout or an ambiguous commit.
+  let remaining = 30_000;
+  const deadline = Date.now() + remaining;
   for (let retry = 0; ; retry++) {
-    try { return await deleteOnce(c, gameId, actor, userId); }
+    try { return await deleteOnce(c, gameId, actor, userId, remaining); }
     catch (error) {
       const failure = error as { code?: string; meta?: { code?: string } } | null;
       const conflict = failure?.code === "P2034" || failure?.code === "40001"
         || failure?.code === "P2010" && failure.meta?.code === "40001";
-      if (!conflict || retry >= 3) throw error;
-      await new Promise(resolve => setTimeout(resolve, 10 * 2 ** retry));
+      const backoff = 10 * 2 ** retry;
+      if (!conflict || retry >= 3 || deadline - Date.now() < backoff + 2) throw error;
+      await new Promise(resolve => setTimeout(resolve, backoff));
+      remaining = deadline - Date.now();
+      if (remaining < 2) throw error;
     }
   }
 }
 
-async function deleteOnce(c: Container, gameId: string, actor: Actor, userId?: string): Promise<boolean> {
+async function deleteOnce(c: Container, gameId: string, actor: Actor, userId: string | undefined, remaining: number): Promise<boolean> {
+  // Prisma's acquisition wait precedes the interactive transaction timeout.
+  // Both need a positive allowance within the same operation deadline.
+  const maxWait = Math.min(2_000, Math.floor(remaining / 2));
   return c.db.$transaction(async tx => {
     const game = await tx.game.findUnique({ where: { id: gameId }, include: { childProfile: true } });
     if (!game || game.deletedAt || game.status === "DELETED" || userId && userId !== game.ownerId) return false;
@@ -160,5 +168,5 @@ async function deleteOnce(c: Container, gameId: string, actor: Actor, userId?: s
       action: "local_patch.deleted", entityType: "Game", entityId: gameId,
       metaJson: JSON.stringify({ privateKeysPurged, assetsPurged: ids.size, sharedAssetsRetained, sharedChildPreserved: sharedChild, accountingRetained: true }) } });
     return true;
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait, timeout: remaining - maxWait });
 }
