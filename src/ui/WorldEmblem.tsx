@@ -54,7 +54,6 @@ function Float({ x, y, turn = 0, children }: { x: number; y: number; turn?: numb
 }
 
 function Journey() {
-  const envelope = "M0-20c9.4 0 17 7.2 17 16.5 0 8.5-6.6 14.2-10 21.5H-7C-10.4 10.7-17 5-17-3.5-17-12.8-9.4-20 0-20z";
   return (
     <>
       <Sky fill="sea-soft" />
@@ -66,15 +65,7 @@ function Journey() {
       <path d="M29.5 73a15.5 15.5 0 0 1 7.5-9" fill="none" stroke={v("white")} strokeWidth="2.5" strokeLinecap="round" />
       <Hill fill="sand" top="M14 94c14-5 30-7 44-4s30 6 48 1" />
       <path d="M25 58C30 44 58 36 71 60" fill="none" {...THIN} strokeDasharray="0 6" />
-      <Float x={80} y={40}>
-        <path d="M-6 18l2 6M6 18l-2 6" fill="none" {...THIN} />
-        <rect x="-5.5" y="23.5" width="11" height="8" rx="2" fill={v("sun-deep")} {...LINE} />
-        <path d={envelope} fill={v("coral")} />
-        <path d="M0-20c9.4 0 17 7.2 17 16.5 0 8.5-6.6 14.2-10 21.5H3C4.4 12 6.4 5 6.4-2.5 6.4-9 4.6-16 0-20z" fill={v("coral-deep")} />
-        <path d="M0-20c4.6 4 6.4 11 6.4 17.5 0 7.5-2 14.5-3.4 20.5h-6c-1.4-6-3.4-13-3.4-20.5 0-6.5 1.8-13.5 6.4-17.5z" fill={v("sun")} />
-        <path d="M-12.5-7a12 12 0 0 1 4-6.5" fill="none" stroke={v("white")} strokeWidth="2.5" strokeLinecap="round" />
-        <path d={envelope} fill="none" {...LINE} />
-      </Float>
+      <Balloon />
     </>
   );
 }
@@ -106,17 +97,7 @@ function Kingdom() {
       <path d="M63 88v-8a5 5 0 0 1 10 0v8z" fill={v("grape")} {...LINE} />
       <path d="M46 68v4M90 68v4M68 57v4" fill="none" {...LINE} />
       <Hill fill="grape" top="M14 96c18-6 36-8 54-8s28 3 38 6" />
-      <Float x={40} y={33} turn={-8}>
-        <path d="M-6 4c-3 4-6 5.5-10 4" fill="none" {...LINE} strokeWidth={6.5} />
-        <path d="M-6 4c-3 4-6 5.5-10 4" fill="none" stroke={v("leaf")} strokeWidth={3} strokeLinecap="round" />
-        <path d="M-14.5 6-21 9.5l6 2.5z" fill={v("leaf")} {...THIN} />
-        <path d="M-5-1C-6-6-5-10-2-13c4 1 8 4 9 9-2-.5-3.5.5-4 2-1-1.5-3-2-4.5-.5-1-1.5-2.5-1.5-3.5 1.5z" fill={v("leaf-deep")} {...THIN} />
-        <ellipse cx="0" cy="3" rx="8.5" ry="6" fill={v("leaf")} {...LINE} />
-        <ellipse cx="1" cy="5" rx="5" ry="2" fill={v("lime")} />
-        <path d="M5.5-9 2.5-16.5 12-10z" fill={v("sun")} {...THIN} />
-        <path d="M4-2c-1-5 2-8.5 6-8.5 3 0 5 1.5 6 4l4 1c2 .5 2 4 0 4.5l-8 1.5c-4 .8-7-.5-8-2.5z" fill={v("leaf")} {...LINE} />
-        <circle cx="10.5" cy="-5" r="1.5" fill={v("ink")} />
-      </Float>
+      <Dragon />
     </>
   );
 }
@@ -175,5 +156,36 @@ export function WorldEmblem({ slug, className }: { slug: string; className?: str
       <Scene />
       <Spark />
     </svg>
+  );
+}
+
+export function Balloon() {
+  const envelope = "M0-20c9.4 0 17 7.2 17 16.5 0 8.5-6.6 14.2-10 21.5H-7C-10.4 10.7-17 5-17-3.5-17-12.8-9.4-20 0-20z";
+  return (
+    <Float x={80} y={40}>
+      <path d="M-6 18l2 6M6 18l-2 6" fill="none" {...THIN} />
+      <rect x="-5.5" y="23.5" width="11" height="8" rx="2" fill={v("sun-deep")} {...LINE} />
+      <path d={envelope} fill={v("coral")} />
+      <path d="M0-20c9.4 0 17 7.2 17 16.5 0 8.5-6.6 14.2-10 21.5H3C4.4 12 6.4 5 6.4-2.5 6.4-9 4.6-16 0-20z" fill={v("coral-deep")} />
+      <path d="M0-20c4.6 4 6.4 11 6.4 17.5 0 7.5-2 14.5-3.4 20.5h-6c-1.4-6-3.4-13-3.4-20.5 0-6.5 1.8-13.5 6.4-17.5z" fill={v("sun")} />
+      <path d="M-12.5-7a12 12 0 0 1 4-6.5" fill="none" stroke={v("white")} strokeWidth="2.5" strokeLinecap="round" />
+      <path d={envelope} fill="none" {...LINE} />
+    </Float>
+  );
+}
+
+export function Dragon() {
+  return (
+    <Float x={40} y={33} turn={-8}>
+      <path d="M-6 4c-3 4-6 5.5-10 4" fill="none" {...LINE} strokeWidth={6.5} />
+      <path d="M-6 4c-3 4-6 5.5-10 4" fill="none" stroke={v("leaf")} strokeWidth={3} strokeLinecap="round" />
+      <path d="M-14.5 6-21 9.5l6 2.5z" fill={v("leaf")} {...THIN} />
+      <path d="M-5-1C-6-6-5-10-2-13c4 1 8 4 9 9-2-.5-3.5.5-4 2-1-1.5-3-2-4.5-.5-1-1.5-2.5-1.5-3.5 1.5z" fill={v("leaf-deep")} {...THIN} />
+      <ellipse cx="0" cy="3" rx="8.5" ry="6" fill={v("leaf")} {...LINE} />
+      <ellipse cx="1" cy="5" rx="5" ry="2" fill={v("lime")} />
+      <path d="M5.5-9 2.5-16.5 12-10z" fill={v("sun")} {...THIN} />
+      <path d="M4-2c-1-5 2-8.5 6-8.5 3 0 5 1.5 6 4l4 1c2 .5 2 4 0 4.5l-8 1.5c-4 .8-7-.5-8-2.5z" fill={v("leaf")} {...LINE} />
+      <circle cx="10.5" cy="-5" r="1.5" fill={v("ink")} />
+    </Float>
   );
 }

@@ -1,3 +1,4 @@
+import { Joy } from "./HomeArt";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import type { SceneDefinition } from "@/domain/scene/schema";
@@ -64,6 +65,7 @@ export function HowItWorks({ t }: SectionProps) {
           ))}
         </Reveal>
       </div>
+      <Joy which="shore" />
     </section>
   );
 }
@@ -138,6 +140,7 @@ export function GiftSection({ t }: SectionProps) {
         </Reveal>
         <div className="gift-grid">
           <Reveal className="gift-visual" delay={80}>
+            <Joy which="present" />
             <div className="gift-box" aria-hidden>
               <span className="gift-box__ribbon" />
               <span className="gift-box__ribbon gift-box__ribbon--h" />
@@ -175,6 +178,7 @@ export function Worlds({ t, carousel }: { t: Dictionary; carousel: CarouselWorld
   const w = t.home.worlds;
   return (
     <section id="worlds" className="worlds-sec band band--white">
+      <Joy which="night" />
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2>{w.title}</h2>
@@ -279,6 +283,7 @@ export function Faq({ t }: SectionProps) {
         <Reveal className="sec-head">
           <h2>{f.title}</h2>
         </Reveal>
+        <Joy which="ask" />
         <Reveal className="faq">
           {f.items.map(([q, a]) => (
             <details key={q}>

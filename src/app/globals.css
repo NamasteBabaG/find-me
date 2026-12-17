@@ -4,6 +4,7 @@
 @import "../styles/ui.css";
 @import "../game/game.css";
 @import "./site.css";
+@import "./home/home-art.css";
 
 /* The individual scale property leaves each control's position/animations intact.
    A link stretched over its card (.fm-stretch, ui.css) is left out: scale or filter would shrink its cover to the
