@@ -172,11 +172,11 @@ import { handlePaymentWebhook, startCheckout } from "../../order.service";
 /** Actual public Detective sources plus synthetic identity/paint/review transport.
  * This exercises the complete ledger/publication/player path; it proves no
  * likeness, crowd anatomy, provider latency or two-hour live-delivery target. */
-const fixture = vi.hoisted(() => ({ spares: false, testers: [] as string[], kingdomRelease: 'v1', parallelPaints: 1, realEnv: false, pilotDatasource: undefined as string | undefined }));
+const fixture = vi.hoisted(() => ({ spares: false, testers: [] as string[], kingdomRelease: 'v1', parallelPaints: 1, realEnv: false, pilotDatasource: undefined as string | undefined, recoveryOwner: "" }));
 vi.mock("../../../lib/env", async importOriginal => { const current = await importOriginal<typeof import("../../../lib/env")>(); return { env: () => fixture.realEnv ? current.env() : ({ APP_ENV: "qa", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: 0, LOCAL_PATCH_PLAYER_REVIEW: "on",
   GENERATION_PROVIDER: "openai", GENERATION_MODEL: "gpt-image-2", GENERATION_QUALITY: "medium", LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1",
   LOCAL_PATCH_SPARE_SPOTS: fixture.spares ? "v1" : "off", KINGDOM_GENERATION_RELEASE: fixture.kingdomRelease, LOCAL_PATCH_PARALLEL_HIDES: "on", LOCAL_PATCH_PARALLEL_PAINTS: fixture.parallelPaints,
-  DATABASE_URL: fixture.pilotDatasource }),
+  GENERATION_RECOVERY_OWNER_EMAIL: fixture.recoveryOwner, DATABASE_URL: fixture.pilotDatasource }),
   spendGuard: () => fixture.realEnv ? current.spendGuard() : ({ appEnv: "qa", realGeneration: true, testers: fixture.testers }),
   flag: (...args: Parameters<typeof current.flag>) => fixture.realEnv ? current.flag(...args) : false, adminEmails: () => [] }; });
 let directory: string, db: PrismaClient, c: Container;
@@ -786,8 +786,8 @@ it("spare placement cannot enroll an existing Detective world after checkout", a
   } finally { fixture.spares = false; }
 },120000);
 
-function twoLocatedRefusals(hideId: string, parallel = false) {
-  const provider = controlledSol(false,true,hideId,false,true);
+function twoLocatedRefusals(hideId: string, parallel = false, rejectSpare = false) {
+  const provider = controlledSol(false,true,hideId,false,true,13,rejectSpare ? 3 : 2);
   const retrieve = provider.fake.retrieve.bind(provider.fake);
   provider.fake.retrieve = async id => {
     const state = await retrieve(id);
@@ -819,12 +819,14 @@ function twoLocatedRefusals(hideId: string, parallel = false) {
   return provider;
 }
 
-it("spare placement replaces only the third Paris paint and earns a fresh MEDIUM publication", async () => {
-  const gameId = "synthetic-spare-journey", hideId = "paris-detectives-hide-1";
+async function exerciseParisSpare(rejectedWidth?: 1 | 3) {
+  const gameId = "synthetic-spare-journey" + (rejectedWidth ? "-rejected-" + rejectedWidth : ""), hideId = "paris-detectives-hide-1";
+  fixture.parallelPaints = rejectedWidth ?? 1;
+  const parallel = rejectedWidth === 3;
   fixture.spares = true;
   try { await newDetectiveWorld(gameId,8,true,false,false,true); } finally { fixture.spares = false; }
   const scene = await db.gameScene.findUniqueOrThrow({ where:{ gameId_sceneSlug:{ gameId,sceneSlug:"paris" } } });
-  const provider = twoLocatedRefusals(hideId);
+  const provider = twoLocatedRefusals(hideId,parallel,!!rejectedWidth);
   const container = { ...c, backgroundReview:provider.fake,
     visualReview:{ request:async () => { throw Error("Unexpected synchronous review"); } } } as Container;
   const deadlineAt = () => Date.now() + 270_000;
@@ -832,6 +834,23 @@ it("spare placement replaces only the third Paris paint and earns a fresh MEDIUM
   const initial = await resolveLocalPatchBoardsForGame(db,gameId,13);
   expect(initial.spare?.choice).toBeNull();
   const original = initial.boards.find(b=>b.board==="paris")!;
+  // Exercise the real spare choice, purchases and MEDIUM decisions on this
+  // hide. Seed the other 26 as already decided for the diversity barrier.
+  const siblings: string[] = [];
+  if (rejectedWidth) {
+    if (parallel) await pinParallelHides(db,gameId);
+    const scenes = await db.gameScene.findMany({where:{gameId}});
+    for (const board of initial.boards) for (const other of board.hides) {
+      if (other.id===hideId) continue;
+      const id = gameId+"-"+other.id;
+      siblings.push(id);
+      await db.targetInstance.create({data:{id:"target-"+id,gameSceneId:scenes.find(s=>s.sceneSlug===board.board)!.id,
+        targetId:other.targetId,targetType:"person",slotAId:"a",slotBId:"b",
+        variants:{create:{id,variant:"A",slotId:"a",status:"APPROVED",attempts:1,provider:"local-patch",assetId:"asset-"+id,
+          judgeJson:JSON.stringify({reviewState:"board-review-complete",qualityDisposition:{state:"acceptable"}})}}}});
+    }
+    expect(siblings).toHaveLength(26);
+  }
   for (const attempt of [1,2,3]) {
     const context = await resolveLocalPatchBoardsForGame(db,gameId,13);
     expect(!!context.spare?.choice).toBe(attempt === 3);
@@ -855,7 +874,26 @@ it("spare placement replaces only the third Paris paint and earns a fresh MEDIUM
         .rejects.toThrow(/authored|placement/i);
       expect(keys).toHaveLength(2);
     }
-    const outcome = await runLocalPatchHide(container,deps,{gameId,board,hide,finalRepair:attempt===3});
+    const paint = async (wave:number) => runLocalPatchHide(container,deps,{gameId,board,hide,finalRepair:attempt===3,
+      ...(parallel ? {parallel:await pinParallelHideInputs(container,gameId,async()=>{},readArt,wave)} : {})});
+    if (parallel) {
+      const budget = await import("../parallel-hide-purchase-budget"), claim = budget.claimParallelPaintDispatch;
+      if (attempt===3) vi.spyOn(budget,"claimParallelPaintDispatch").mockImplementationOnce(async (...args)=>{
+        await setParallelPilotStopped(container,gameId,true);
+        return claim(...args);
+      });
+      Object.assign(deps,{prepareBoundedRender:async input=>{
+        const submission={worldId:input.worldId,requestKey:input.requestKey,operationFingerprint:input.operationFingerprint,
+          wireFingerprint:input.operationFingerprint};
+        return {submission,usageCeiling:{textInputTokens:0,imageInputTokens:0,imageOutputTokens:150_000},
+          rateCard:{textInput:0,imageInput:0,imageOutput:1},dispatch:async()=>({...await deps.render(input),submission})};
+      }} satisfies Pick<LocalPatchHideDeps,"prepareBoundedRender">);
+      if (attempt===3) {
+        expect(await paint(3)).toMatchObject({state:"stopped",waitingForPurchase:true});
+        await setParallelPilotStopped(container,gameId,false);
+      }
+    }
+    const outcome = await paint(attempt===3 && parallel ? 4 : attempt);
     expect(outcome.state, outcome.reason ?? "").toBe("generated");
     const review = () => reviewLocalPatchBoard(container,{gameId,sceneId:scene.id,deadlineAt:deadlineAt()},
       {readBoardArt:readArt,fence:async()=>{}},{onlyHideId:hideId});
@@ -869,11 +907,17 @@ it("spare placement replaces only the third Paris paint and earns a fresh MEDIUM
       const {spareFailure} = await import("../../../domain/generation/spare-choice");
       expect(spareFailure(row,gameId,hideId,hide.pose)).not.toBeNull();
     }
-    expect(row).toMatchObject({status:attempt===3?"GENERATED":"FAILED",attempts:attempt});
+    expect(row).toMatchObject({status:attempt===3 && !rejectedWidth?"GENERATED":"FAILED",attempts:attempt});
     if(attempt === 3) {
       expect(receipt.authoredReturn.sourcePlacement.manifestSha256).toBe(context.spare!.release.sha256);
       expect(receipt.sourceBodyBirth).toBeUndefined();
       const binding = {...publicationBinding(gameId,row),sceneVersion:13};
+      if (rejectedWidth) {
+        expect(receipt.qualityDisposition.state).toBe("retry");
+        expect(await allowedDualPublication(db,binding)).toBe(false);
+        await db.targetVariantAsset.updateMany({where:{id:{in:siblings}},data:{status:"GENERATED"}});
+        return {container,gameId,hideId,row,keys,provider};
+      }
       expect(await allowedDualPublication(db,binding)).toBe(true);
       const stale = {...receipt,spareChoiceSha256:"f".repeat(64)};
       expect(await allowedDualPublication(db,{...binding,judgeJson:JSON.stringify(stale)})).toBe(false);
@@ -892,7 +936,48 @@ it("spare placement replaces only the third Paris paint and earns a fresh MEDIUM
   expect(decisions.filter(d=>d.phase==="review"&&d.decision==="retry")).toHaveLength(2);
   expect(decisions.find(d=>d.phase==="review"&&d.attempt===3)).toMatchObject({decision:"acceptable",placementId:"paris-flowers-v1"});
   expect(fetch).not.toHaveBeenCalled();
+}
+
+it("spare placement replaces only the third Paris paint and earns a fresh MEDIUM publication", async () => {
+  await exerciseParisSpare();
 }, 240000);
+
+it.each([1,3] as const)("R4 refuses a failed selected spare before offering or consuming authorization at width %i", async width=>{
+  const {container,gameId,hideId,row,keys,provider} = (await exerciseParisSpare(width))!;
+  const owner = await import("../one-hide-owner-recovery");
+  const {readOwnerHideSet,ONE_HIDE_HOLD,ONE_HIDE_AWAITING_OWNER} = await import("../one-hide-owner-record");
+  const {ownerFailedHides} = await import("../one-hide-owner-hold");
+  const game = await db.game.update({where:{id:gameId},data:{paidAt:new Date()}});
+  const operator = await db.user.findUniqueOrThrow({where:{id:game.ownerId!}});
+  const job = await db.generationJob.update({where:{id:"job_"+gameId},data:{status:"FAILED",
+    currentStep:width===3?ONE_HIDE_AWAITING_OWNER:ONE_HIDE_HOLD,lastError:"Synthetic exhausted hide"}});
+  const worldId = boardWizardWorldId(gameId), key = hideId+":standing:render:3";
+  const paidKey = width===3 ? key+":send:2" : key;
+  expect(keys).toHaveLength(3);
+  expect(keys[2]).toBe(paidKey);
+  const budget = boardWizardBudgetOf(container);
+  if (width===3) expect(await budget.readRequest(worldId,key)).toMatchObject({state:"settled",
+    evidence:{costBasis:"verified-not-dispatched",amountMicroUsd:0}});
+  expect(await budget.readRequest(worldId,paidKey)).toMatchObject({state:"settled",evidence:{amountMicroUsd:66500}});
+  const ledger = () => db.worldBudgetLedger.findUniqueOrThrow({where:{worldId}});
+  const before = await ledger();
+  fixture.recoveryOwner = operator.email;
+  try {
+    expect(await owner.isOneHideOperator(container,operator.id)).toBe(true);
+    const {rows} = await owner.oneHideState(container,gameId);
+    expect(ownerFailedHides(rows)?.map(r=>r.id)).toEqual([row.id]);
+    expect.soft(await owner.oneHideOwnerOptions(container,gameId,operator.id)).toBeNull();
+    await expect.soft(owner.stageOneHideOwnerRecovery(container,gameId,operator.id,{
+      mode:"saved",assetId:row.assetId!,reason:"Synthetic retained candidate for this hide",
+    })).rejects.toThrow("spare-requires-medium");
+    expect(await readOwnerHideSet(db,gameId)).toBeNull();
+    expect(await db.generationJob.findUniqueOrThrow({where:{id:job.id}})).toEqual(job);
+    expect(await ledger()).toEqual(before);
+    expect(keys).toHaveLength(3);
+    expect(provider.creates).toHaveLength(3);
+    expect(fetch).not.toHaveBeenCalled();
+  } finally { fixture.recoveryOwner = ""; }
+},240000);
 
 it.each([1,3])("spare placement worker resumes the third paint across dispatch stops at width %i", async width => {
   vi.useFakeTimers({toFake:["Date"]});

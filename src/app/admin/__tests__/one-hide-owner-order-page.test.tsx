@@ -34,9 +34,13 @@ function orderInput(currentStep: string) {
 }
 
 describe("the order page's owner recovery hold", () => {
-  it.each([ONE_HIDE_HOLD, ONE_HIDE_AWAITING_OWNER])("shows the owner form and stop notice for %s", async currentStep => {
-    const children = elements(await AdminOrderPage(orderInput(currentStep)));
-    expect.soft(children.find(element => element.type === OneHideOwnerRecoveryForm)?.props.operatorId).toBe(fixture.admin);
+  it.each([ONE_HIDE_HOLD, ONE_HIDE_AWAITING_OWNER])("keeps the stop notice when the owner has no eligible R4 options for %s", async currentStep => {
+    fixture.options.mockResolvedValueOnce(null);
+    const input = orderInput(currentStep);
+    const children = elements(await AdminOrderPage(input));
+    const form = children.find(element => element.type === OneHideOwnerRecoveryForm);
+    expect(form?.props.operatorId).toBe(fixture.admin);
+    await expect(OneHideOwnerRecoveryForm({ gameId: (await input.params).gameId, operatorId: form!.props.operatorId! })).resolves.toBeNull();
     expect.soft(children.some(element => element.type === "p" && Array.isArray(element.props.children)
       && element.props.children.includes("Synthetic stop reason"))).toBe(true);
   });
