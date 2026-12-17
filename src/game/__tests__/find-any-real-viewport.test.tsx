@@ -19,6 +19,7 @@ import { MISSION_HINT_READ_MS, MISSION_PEEK_MS, MISSION_REOPEN_MS, TRAY_FIND_PEE
 import { HINT_PULSE_AFTER_MS } from "@/domain/game/hints";
 import { STICKER_FLIGHT_MS } from "../components/Collection";
 import hero from "../../../content/home/hero-found.json";
+import demoBoard from "../../../content/home/demo-board.json";
 
 const originalDecode = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "decode");
 function mountedDecode(decode: (image: HTMLImageElement) => Promise<void>) {
@@ -330,6 +331,45 @@ describe("one child at a time through the actual animated viewport", () => {
     const variant = player.store.getState().mission!.plan.variants[target.id] ?? "A";
     player.tap(targetGeometry(scene, target, variant).head);
     expect(player.store.getState().mission!.found[target.id]).toBeDefined();
+  });
+
+  it.each([
+    { demo: true, scenario: "never requests the heavy board through the third find and demo finale" },
+    { demo: false, scenario: "keeps the original memory and sticker images for a paid game" },
+  ])("$scenario", async ({ demo }) => {
+    window.localStorage.clear();
+    const config = buildDemoConfig("en"), scene = config.scenes[0]!;
+    if (!demo) config.gameId = "paid-test";
+    // jsdom does not fetch CSS backgrounds. Track every assigned URL, including transient crops.
+    const style = Object.getPrototypeOf(document.createElement("div").style) as CSSStyleDeclaration;
+    const backgrounds = vi.spyOn(style, "backgroundImage", "set");
+    const images = vi.spyOn(HTMLImageElement.prototype, "src", "set");
+    const player = await mountPlayer({ width: 1600, height: 900 }, scene, [], false, config, demo);
+    act(() => vi.advanceTimersByTime(3000));
+    const item = config.adventure!.boards[0]!.discoveries[0]!.hitRect;
+    player.tap({ x: item.x + item.w / 2, y: item.y + item.h / 2 });
+    for (const ms of [TRAY_OPEN_MS, STICKER_FLIGHT_MS, TRAY_FIND_PEEK_MS, 400]) act(() => vi.advanceTimersByTime(ms));
+    let lastPatch: string | null = null;
+    for (let i = 0; i < 3; i++) {
+      lastPatch = player.stage.querySelector("[data-target] img")!.getAttribute("src");
+      player.hit(player.visible()[0]!);
+      for (let step = 0; step < 5; step++) await act(async () => {
+        vi.advanceTimersByTime(1000);
+        for (const image of LoadedImage.instances) image.onload?.();
+      });
+    }
+    expect(player.store.getState().mission!.phase).toBe("complete");
+    const finale = player.container.querySelector(".passport-finale")!;
+    const memory = finale.querySelector<HTMLElement>(".passport-memory")!;
+    const stickers = finale.querySelectorAll<HTMLElement>(".passport-finale__items .album__crop");
+    expect(stickers).toHaveLength(1);
+    const requested = [...backgrounds.mock.calls.map(([url]) => url), ...images.mock.calls.map(([url]) => url),
+      ...LoadedImage.instances.map(image => image.src)];
+    expect(requested.join("\n")).not.toContain(demo ? scene.art.base : demoBoard.display);
+    const expected = demo ? demoBoard.display : scene.art.base;
+    expect(memory.style.backgroundImage).toContain(expected);
+    expect(stickers[0]!.style.backgroundImage).toContain(expected);
+    expect(memory.querySelector("img")!.getAttribute("src")).toBe(lastPatch);
   });
 
   it("opens a fully decoded board even if optional foreground never responds", async () => {

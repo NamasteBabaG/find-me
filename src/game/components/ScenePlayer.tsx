@@ -668,7 +668,7 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
       ) : null}
 
       {mission.phase === "complete" && showComplete ? (
-        !store.replay && board && isPassportBoard(board) && store.album ? <PassportCompletion scene={scene} store={store} onStay={() => setShowComplete(false)} /> : <SceneCompleteCard scene={scene} bonusFound={mission.bonusFound} hintsUsed={Object.values(mission.found).reduce((n, r) => n + r.hintsUsed, 0)} store={store} remaining={guided && board ? board.discoveries.filter((d) => !collectedIds.includes(d.id)).length : 0} onStay={guided ? () => setShowComplete(false) : undefined} />
+        !store.replay && board && isPassportBoard(board) && store.album ? <PassportCompletion scene={demo?.scene ?? scene} store={store} onStay={() => setShowComplete(false)} /> : <SceneCompleteCard scene={scene} bonusFound={mission.bonusFound} hintsUsed={Object.values(mission.found).reduce((n, r) => n + r.hintsUsed, 0)} store={store} remaining={guided && board ? board.discoveries.filter((d) => !collectedIds.includes(d.id)).length : 0} onStay={guided ? () => setShowComplete(false) : undefined} />
       ) : null}
     </div>
   );
