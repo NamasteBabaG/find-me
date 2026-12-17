@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Reveal } from "./Reveal";
-import { PlaceEmblem } from "./PlaceEmblem";
+import { DestinationSticker } from "./DestinationSticker";
 import { Icon, worldIconName } from "@/ui/Icon";
 
 /** Independent worlds: destination symbols keep the actual paintings a surprise. */
@@ -77,7 +77,7 @@ export function WorldsCarousel({ worlds, copy }: { worlds: CarouselWorld[]; copy
         {world.tiles.map((tile, i) => (
           <Reveal as="article" key={tile.key} className="world" delay={(i % 3) * 60}>
             <div className="world__destination">
-              <PlaceEmblem place={tile.key} />
+              <DestinationSticker place={tile.key} />
             </div>
             <div className="world__body">
               <span className="world__name">{tile.label}</span>

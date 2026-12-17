@@ -339,16 +339,41 @@
 :where(.home-page) #worlds .wc__title strong { display: none; }
 :where(.home-page) #worlds .sec-head { margin-bottom: 32px; }
 :where(.home-page) #worlds .wc__bar, :where(.home-page) #worlds .places { max-width: 760px; }
-:where(.home-page) #worlds .places { gap: 16px; }
+:where(.home-page) #worlds .places { max-width: 660px; gap: var(--space-3) var(--space-2); }
 :where(.home-page) #worlds .world {
-  color: var(--ink);
-  background: var(--white);
-  box-shadow: 0 6px 0 #14173a36;
+  overflow: visible;
+  background: transparent;
+  box-shadow: none;
   border: 0;
-  border-radius: 24px;
+  color: var(--white);
+  --turn: -4deg;
 }
-:where(.home-page) #worlds .world__destination { background: var(--white); padding: 8px 0; }
-:where(.home-page) #worlds .world__body { background: var(--white); padding: 4px 6px 16px; border: none; }
+:where(.home-page) #worlds .world:nth-child(2n) { --turn: 4deg; }
+:where(.home-page) #worlds .world:nth-child(3n) { --turn: -2deg; }
+:where(.home-page) #worlds .world__destination { background: transparent; padding: 0; }
+:where(.home-page) #worlds .place-emblem {
+  width: min(100%,166px);
+  filter: drop-shadow(0 4px var(--ink)) drop-shadow(0 9px 7px #14173a35);
+  rotate: var(--turn);
+}
+:where(.home-page) #worlds .world__body {
+  margin: 6px auto 0;
+  padding: 4px 14px;
+  width: fit-content;
+  max-width: 100%;
+  border: 0;
+  background: #201d49;
+  border-radius: var(--radius-3);
+}
+:where(.home-page) #worlds .world__body::before, :where(.home-page) #worlds .world__body::after { content: none; }
+:where(.home-page) #worlds .world__name { color: var(--white); font-size: 18px; line-height: 1.35; text-wrap: balance; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  #worlds .place-emblem { transition: scale var(--dur-3) var(--ease-pop), rotate var(--dur-3) var(--ease-pop); }
+  #worlds .world:hover .place-emblem { scale: 1.09; rotate: 0deg; }
+  #worlds .world:hover .world__body { background: var(--sun); }
+  #worlds .world:hover .world__name { color: var(--ink); }
+}
+
 :where(.home-page) #worlds .wc__more {
   color: var(--ink);
   background: #ffffffd9;
@@ -425,17 +450,17 @@
   #worlds { padding: 146px 0 128px; }
   #worlds .fm-lead { max-width: 100%; }
   #worlds .places, :where(.home-page) #worlds .wc__bar { max-width: none; }
-  #worlds .places { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
-  #worlds .world { border-radius: 16px; display: block; }
-  #worlds .world__name { font-size: clamp(12px,3.7vw,18px); text-wrap: balance; line-height: 1.2; }
-  #worlds .world__body { padding: 0 2px 10px; }
+  #worlds .places { grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--space-3) 6px; }
+  #worlds .world { display: block; }
+  #worlds .world__name { font-size: clamp(12px,3.6vw,18px); overflow-wrap: anywhere; text-wrap: balance; line-height: 1.2; }
+  #worlds .world__body { min-height: 0; padding: 4px 9px; border-radius: var(--radius-2); }
   #worlds .world__destination {
     width: 100%;
     height: auto;
     aspect-ratio: auto;
     padding: 2px;
   }
-  #worlds .place-emblem { width: 100%; height: auto; }
+  #worlds .place-emblem { width: 100%; max-width: 130px; height: auto; }
   .j-night .dream { top: 36px; }
   .wc .choice { width: 100%; max-width: 384px; gap: 0; }
   .wc .choice button {
