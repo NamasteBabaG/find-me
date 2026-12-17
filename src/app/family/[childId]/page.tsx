@@ -47,7 +47,7 @@ export default async function ChildPage({ params, searchParams }: { params: Prom
       <div className="family-desk">
         <section className="family-desk__main" aria-label={tf(f.open, { name: child.name })}>
           {child.adventures.length === 0 ? <p className="fm-lead">{f.noAdventures}</p> : null}
-          {child.adventures.map((adventure, i) => <AdventureCard key={adventure.gameId} adventure={adventure} child={child} t={t} eager={i === 0} friendIntent={query.friends === adventure.gameId ? query.world ?? null : null} backgroundWork={backgroundWork} />)}
+          {child.adventures.map((adventure, i) => <AdventureCard locale={locale} key={adventure.gameId} adventure={adventure} child={child} t={t} eager={i === 0} friendIntent={query.friends === adventure.gameId ? query.world ?? null : null} backgroundWork={backgroundWork} />)}
         </section>
         <FamilyCompanion child={child} t={t} returningPrice={continuation ? formatMoney(currentPrices().table[currency].additional, currency, locale) : null} stamps={stamps} />
       </div>

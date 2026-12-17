@@ -1,3 +1,5 @@
+import { afterCopy } from "@/i18n/dictionaries/afterplay";
+import type { Locale } from "@/i18n/config";
 import Link from "next/link";
 import { tf, type Dictionary } from "@/i18n";
 import type { FamilyAdventure, FamilyChild } from "@/services/family-adventures.service";
@@ -8,9 +10,9 @@ import { currentWorld, MapGlimpse, PlaceRoute, StarTally, Sticker } from "./Fami
 
 /** `backgroundWork`: the scheduled tick is really running (jobs-heartbeat.service). Without it a world in preparation
  * moves only while its progress page is open, and the card says so instead of promising the server goes on alone. */
-export function AdventureCard({ adventure, child, t, eager, friendIntent, backgroundWork = false }: { adventure: FamilyAdventure; child: FamilyChild; t: Dictionary; eager: boolean; friendIntent?: string | null; backgroundWork?: boolean }) {
+export function AdventureCard({ adventure, sample = false, locale="he", child, t, eager, friendIntent, backgroundWork = false }: { adventure: FamilyAdventure; sample?: boolean; locale?: Locale; child: FamilyChild; t: Dictionary; eager: boolean; friendIntent?: string | null; backgroundWork?: boolean }) {
   const f = t.family;
-  const manage = <Link href={`/library/${adventure.gameId}`} className="family-manage">{t.library.manage}</Link>;
+  const manage = sample ? null : <Link href={`/library/${adventure.gameId}`} className="family-manage">{t.library.manage}</Link>;
   if (!adventure.ready) {
     const state = adventure.preparation ?? "preparing";
     const copy = f.generationState[state];
@@ -27,8 +29,9 @@ export function AdventureCard({ adventure, child, t, eager, friendIntent, backgr
     </article>;
   }
   const world = currentWorld(adventure);
+  const completed = adventure.worlds.filter(w => adventure.afterplayWorlds?.includes(w.slug));
   const friendWorlds = adventure.worlds.filter(world => adventure.shareableWorldSlugs.includes(world.slug));
-  const play = `/family/${child.id}/play/${adventure.gameId}`;
+  const play = sample ? "/qa/afterplay?view=map" : `/family/${child.id}/play/${adventure.gameId}`;
   const finished = adventure.tracked && adventure.worlds.every(w => w.stamped === w.places);
   const started = adventure.tracked && adventure.worlds.some(w => w.stars > 0);
   const label = !adventure.tracked ? t.library.play : finished ? f.playAgain : started ? f.playContinue : f.playStart;
@@ -46,6 +49,10 @@ export function AdventureCard({ adventure, child, t, eager, friendIntent, backgr
       {/* The play button's hit area stretches over the whole card (fm-stretch): the card is the way in, and stays one link. */}
       <div className="adventure__actions"><LinkButton href={play} className="adventure__play fm-stretch">{label}</LinkButton></div>
       <div className="adventure__tools">
+        {completed.map(w=><Link key={w.slug} prefetch={false} className="adventure__games"
+          href={play+(sample ? "&world=" : "?world=")+encodeURIComponent(w.slug)+"&games=1"}>
+          <img src="/og/logo.png" alt="" width={32} height={32}/>{afterCopy[locale].parentOpen}{completed.length>1?" · "+w.name:""}
+        </Link>)}
         {manage}
         {friendWorlds.length > 0 ? <FamilyFriendSharing gameId={adventure.gameId} worlds={friendWorlds.map(world => ({ slug: world.slug, name: world.name }))}
           initialOpen={Boolean(friendIntent && friendWorlds.some(world => world.slug === friendIntent))} initialWorld={friendIntent ?? undefined} /> : null}

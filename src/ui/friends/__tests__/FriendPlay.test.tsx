@@ -43,6 +43,21 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("the friends lobby and current guest", () => {
+  it("closes an already completed game on returning to a revoked invitation", async () => {
+    const old = participant();
+    old.snapshot.finds = config.scenes.flatMap(scene => scene.targets.map(target => ({sceneSlug:scene.slug, targetId:target.id, variant:"A" as const})));
+    vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit) => {
+      if (path.endsWith("/play")) return reply(active(old));
+      if (JSON.parse(String(init.body)).operation === "check") return reply({ok:false},404);
+      return reply({view:view(old)});
+    }));
+    const page = mount();
+    fireEvent.click(await page.findByRole("button", { name: "Continue as Fox" }));
+    await page.findByTestId("guest-game");
+    fireEvent(window, new Event("online"));
+    await waitFor(() => expect(page.queryByTestId("guest-game")).toBeNull());
+    expect(page.getByText(text.unavailable)).toBeTruthy();
+  });
   it("resumes the server's current participant with their existing finds, without creating another player", async () => {
     const old = participant(), calls: Array<{ path: string; body: Record<string, unknown> }> = [];
     vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit) => {

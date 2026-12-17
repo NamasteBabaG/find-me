@@ -1,3 +1,5 @@
+import { afterplay } from "@/domain/game/afterplay";
+import { adoptFinds, emptyProgress } from "@/domain/game/progress";
 import { emptyAdventureProgress, readAdventureProgress } from "@/domain/adventure/progress";
 import { summarizeWorlds, type WorldSummary } from "@/domain/adventure/summary";
 import { gameWorlds, parseGameConfig, type GameConfig } from "@/domain/game/config";
@@ -20,6 +22,8 @@ export type FamilyAdventure = {
   worlds: WorldSummary[];
   /** Server-derived content eligibility, independent of whether a legacy album exists. */
   shareableWorldSlugs: string[];
+  /** Only completed collections that can be opened directly from the parent's card. */
+  afterplayWorlds?: string[];
   /** The account keeps this game's progress. False for older formats, whose progress stays in the child's browser. */
   tracked: boolean;
 };
@@ -61,7 +65,11 @@ export async function familyAdventures(c: Pick<Container, "db" | "secret">, owne
       if (!config.adventure) return { gameId: game.id, title: game.title, ready: true, worlds: summarizeWorlds(config, null), shareableWorldSlugs, tracked: false };
       try {
         const snapshot = row.adventureAlbum ? JSON.parse(row.adventureAlbum.snapshotJson) : emptyAdventureProgress(game.id, config.adventure);
-        return { gameId: game.id, title: game.title, ready: true, worlds: summarizeWorlds(config, readAdventureProgress(snapshot, game.id, config.adventure)), shareableWorldSlugs, tracked: true };
+        const album=readAdventureProgress(snapshot, game.id, config.adventure);
+        const saved=adoptFinds(emptyProgress(game.id),config,album.finds).progress;
+        const extras=gameWorlds(config).filter(world=>afterplay(config,world,saved)?.shelf).map(world=>world.slug);
+        return { gameId: game.id, title: game.title, ready: true, worlds: summarizeWorlds(config, album), shareableWorldSlugs,
+          ...(extras.length ? { afterplayWorlds: extras } : {}), tracked: true };
       } catch {
         // Progress that can't be read is not shown as zero: the map stays, without counts.
         return { gameId: game.id, title: game.title, ready: true, worlds: summarizeWorlds(config, null), shareableWorldSlugs, tracked: false };

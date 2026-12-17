@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { afterCopy } from "@/i18n/dictionaries/afterplay";
 import { useI18n } from "@/i18n/client";
 import { Button } from "../Button";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -82,6 +83,7 @@ export function FamilyFriendSharing({ gameId, worlds, initialOpen = false, initi
       {needsAdult ? <div className="family-friends__adult"><p>{emailed ? text.emailed : text.adult}</p><Button loading={busy} disabled={emailed} onClick={() => void action("reauth")}>{text.reauth}</Button></div> : null}
       <div className="family-friends__actions">
         {confirm !== "revoke" ? <div>
+          <p className="family-friends__note">{afterCopy[locale].disclosure}</p>
           <label className="family-friends__consent"><input type="checkbox" checked={consent} disabled={busy} onChange={event => setConsent(event.target.checked)} />{text.consent}</label>
           {share?.active ? <Button loading={busy} disabled={!consent} onClick={() => setConfirm("rotate")}>{text.rotate}</Button>
             : <Button loading={busy} disabled={!consent || failed} onClick={() => void action("create")}>{text.create}</Button>}

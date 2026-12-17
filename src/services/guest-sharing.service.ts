@@ -67,6 +67,11 @@ async function resolveParticipant(c: C, token: string, participantToken: string 
   return { ...context, participant };
 }
 
+/** Read-only revalidation for activities that can keep playing from already decoded pictures. */
+export async function checkGuestPlay(c: C, token: string, participantToken: string | null, participantId: string) {
+  await resolveParticipant(c, token, participantToken, participantId);
+}
+
 /** Same row lock used by game deletion, whose deleteAdventureAlbum helper
  * purges sharing tables. No new snapshot or participant can appear afterwards. */
 async function fenceGame(tx: Tx, game: Awaited<ReturnType<typeof gameContext>>) {

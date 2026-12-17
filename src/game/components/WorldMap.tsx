@@ -16,7 +16,11 @@ import { GameExit, type GameExitTarget } from "./GameExit";
 import { Button } from "@/ui/Button";
 import { Icon } from "@/ui/Icon";
 
+import { ExtraGames } from "../afterplay/ExtraGames";
+
 interface Props {
+  /** Recipients can play only the current world with their own permanent finds. */
+  afterplay?: { progress: GameProgress; owner: boolean; samplePrint?: boolean; openOnEntry: boolean };
   config: GameConfig;
   /** Which journey to draw. Defaults to the first, for a one-world game. */
   world?: PlayWorld | null;
@@ -58,15 +62,15 @@ const CLOUD = cloudlet(100);
  * keyboard or a screen reader. A game composed before worlds existed falls back
  * to the island grid.
  */
-export function WorldMap({ config, world: shown, progress, onOpen, onPassport, onWorlds, worldSelector, demo, travelFrom, onTravelDone, onReplay, roundRoute, onStartOver, exit }: Props) {
+export function WorldMap({ config, world: shown, progress, onOpen, onPassport, onWorlds, worldSelector, afterplay, demo, travelFrom, onTravelDone, onReplay, roundRoute, onStartOver, exit }: Props) {
   const { g } = useGameText();
   const world = shown ?? gameWorlds(config)[0];
   if (!world) return <>{worldSelector ? <div className="owner-worlds__fallback">{worldSelector}</div> : null}<IslandGrid config={config} progress={progress} onOpen={onOpen} onPassport={onPassport} demo={demo} />
     {onStartOver ? <button type="button" className="fm-btn fm-btn--ghost wmap__again" onClick={onStartOver}>{g.replay.startOver}</button> : null}</>;
-  return <WorldMapView config={config} world={world} progress={progress} onOpen={onOpen} onPassport={onPassport} onWorlds={onWorlds} worldSelector={worldSelector} demo={demo} travelFrom={travelFrom} onTravelDone={onTravelDone} onReplay={onReplay} roundRoute={roundRoute} onStartOver={onStartOver} exit={exit} />;
+  return <WorldMapView config={config} afterplay={afterplay} world={world} progress={progress} onOpen={onOpen} onPassport={onPassport} onWorlds={onWorlds} worldSelector={worldSelector} demo={demo} travelFrom={travelFrom} onTravelDone={onTravelDone} onReplay={onReplay} roundRoute={roundRoute} onStartOver={onStartOver} exit={exit} />;
 }
 
-function WorldMapView({ config, world, progress, onOpen, onPassport, onWorlds, worldSelector, demo, travelFrom, onTravelDone, onReplay, roundRoute, onStartOver, exit }: Props & { world: PlayWorld }) {
+function WorldMapView({ config, world, progress, onOpen, onPassport, onWorlds, worldSelector, afterplay, demo, travelFrom, onTravelDone, onReplay, roundRoute, onStartOver, exit }: Props & { world: PlayWorld }) {
   const { g, tf } = useGameText();
   // Only this world's boards. Counting the whole game against nine nodes is
   // how a two-world game reported 10/9 — and how world two's map lit up
@@ -195,6 +199,7 @@ function WorldMapView({ config, world, progress, onOpen, onPassport, onWorlds, w
           </button>
         </div>
       </header>
+      {afterplay && !demo ? <ExtraGames key={world.slug} config={config} world={world} progress={afterplay.progress} owner={afterplay.owner} samplePrint={afterplay.samplePrint} openOnEntry={afterplay.openOnEntry} /> : null}
 
       {complete ? (
         <section className="wmap__complete" aria-labelledby={completionTitleId}>

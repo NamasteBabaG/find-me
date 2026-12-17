@@ -118,4 +118,17 @@ describe.each(["en", "he"] as const)("family companion and counts in %s", locale
     expect(view.getByRole("link").getAttribute("href")).toBe("/family/fam_synthetic");
     expect(view.getByText(tf(t.family.open, { name: owner.name }))).toBeTruthy();
   });
+
+  it.each(["he","en"] as const)("links completed worlds straight to their games in %s", locale => {
+    const t = getDict(locale);
+    const item = adventure({
+      worlds: [world(), world({slug:"finished",stamped:9,stars:27})],
+      afterplayWorlds: ["finished"],
+    });
+    const view = render(<AdventureCard locale={locale} adventure={item} child={child([item])} t={t} eager={false}/>);
+    const links = view.container.querySelectorAll(".adventure__games");
+    expect(links).toHaveLength(1);
+    expect(links[0]?.getAttribute("href")).toContain("/play/game_synthetic?world=finished&games=1");
+    expect(links[0]?.textContent).toContain(locale==="he"?"למשחקים הנוספים":"Open more games");
+  });
 });
