@@ -4849,9 +4849,9 @@ function transitSol(plan: Record<string, "cancel" | "cancel-billed" | "invalid">
     cancel: async responseId => { const s = special.get(responseId); if (s) s.cancelled = true; } };
   return { fake, creates: base.creates, special };
 }
-async function runTransitWorld(gameId: string, provider: ReturnType<typeof transitSol>, guidedHideId?: string, version: 12 | 13 = 13, tickMs = 0) {
+async function runTransitWorld(gameId: string, provider: ReturnType<typeof transitSol>, guidedHideId?: string, version: 12 | 13 = 13, tickMs = 0, base: Container = c) {
   const context = await resolveLocalPatchBoardsForGame(db, gameId, version), hides = context.boards.flatMap(board => board.hides);
-  const container = { ...c, backgroundReview: provider.fake, visualReview: { request: async () => { throw Error("No synchronous review"); } } } as Container;
+  const container = { ...base, backgroundReview: provider.fake, visualReview: { request: async () => { throw Error("No synchronous review"); } } } as Container;
   const renders: string[] = [];
   const deps: LocalPatchHideDeps = { readBoardArt: readArt, renderPolicySha256: localPatchRenderPolicySha256(LOCAL_PATCH_IMAGE_POLICY),
     judge: async () => { throw Error("Historical per-hide judge forbidden"); },
@@ -6151,3 +6151,39 @@ it('kingdom-generation/v6 closes an orphaned Sunburst painting as UNKNOWN in ful
   expect(after).toMatchObject({ status: 'FAILED', attempts: 1 }); expect(after.lastError).toMatch(/^image-interruption:/);
   expect(await db.auditLog.count({ where: { entityId: gameId, action: 'kingdom-image-interruption/v1' } })).toBe(1);
 }, 600_000);
+
+it.each([13, 12] as const)("expired-review v%i: a late missing response keeps its reserve and requires a new verdict on the same pixels", async version => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const gameId = "synthetic-journey-expired-review-" + version;
+  await newDetectiveWorld(gameId, 8, true, version === 12, false, false, false, true);
+  await db.game.update({ where: { id: gameId }, data: { paidAt: new Date() } });
+  await db.paymentEvent.create({ data: { id: "paid-" + gameId, providerEventId: "evt-" + gameId,
+    orderId: "order-" + gameId, provider: "mock", kind: "PAID", payloadJson: "{}" } });
+  const provider = { ...controlledSol(false, false, undefined, false, true, version), special: new Map() };
+  const retrieve = provider.fake.retrieve.bind(provider.fake);
+  let missing: string | undefined;
+  let firstReadAt: number | undefined;
+  provider.fake.retrieve = async id => {
+    missing ??= id;
+    firstReadAt ??= Date.now();
+    if (id === missing && Date.now() === firstReadAt) return { status: "in_progress" };
+    return id === missing ? { status: "missing" } : retrieve(id);
+  };
+  const { result, renders, diagnose } = await runTransitWorld(gameId, provider, undefined, version, 12 * 60_000, { ...c, payment: { id: "mock" } } as Container);
+  expect(result.attention).toBeNull();
+  expect(result.pending).toBe(false);
+  expect(renders).toHaveLength(27);
+  expect(provider.creates).toHaveLength(28);
+  const hide = provider.creates[Number(missing!.split("_").at(-1)) - 1]!.hideId;
+  expect(provider.creates.filter(q => q.hideId === hide).map(q => q.tier)).toEqual(["flex", "default"]);
+  const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+  expect(["READY", "DELIVERED"]).toContain(game.status);
+  expect(parseGameConfig(game.configJson!).scenes.flatMap(s => s.targets)).toHaveLength(27);
+  const ledger = await boardWizardBudgetOf(c).audit(boardWizardWorldId(gameId));
+  expect(ledger).toMatchObject({ held: false, pendingRequestKeys: [], capMicroUsd: 6_000_000 });
+  expect(ledger.unknownRequestKeys).toHaveLength(1);
+  expect(ledger.reservedMicroUsd).toBeGreaterThan(0);
+  expect(ledger.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
+  expect(diagnose).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+}, 900_000);

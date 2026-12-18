@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BACKGROUND_CANCEL_AFTER_MS, BACKGROUND_CREATE_GRACE_MS, BACKGROUND_REVIEW_ROUND_VERSION, LEAN_FLEX_CANCEL_AFTER_MS, backgroundCancelAfterMs,
   backgroundRoundOf, nextBackgroundStep, prospectiveBackgroundCancelPolicy, SINGLE_MEDIUM_FLEX_WAIT_VERSION, type BackgroundReviewEvent,
+  expiredMediumResponse, BACKGROUND_REVIEW_TRANSPORT,
 } from "../background-review-round";
 import { leanReviewPolicy, singleMediumReviewPolicy, singleLowReviewPolicy } from "../visual-review-policy";
 import { KINGDOM_FLEX_OVERLOAD_COOLDOWN_MS, kingdomDefaultTailPeak, kingdomFlexCreateAllowed, kingdomFlexOverloaded, kingdomPaintLimit } from '../kingdom-generation';
@@ -12,6 +13,28 @@ const intent: BackgroundReviewEvent = { kind: "intent", intent: { version: BACKG
 const T = 1_800_000_000_000;
 
 describe("one background question, one create, polled by its id", () => {
+  it.each(["flex", "default"] as const)("admits only a delayed confirmed missing %s response for the exact MEDIUM question", tier => {
+    const policy = singleMediumReviewPolicy(tier), responseId = "resp_unavailable";
+    const source = { ...intent.intent, policyVersion: policy.version };
+    const submitted = { kind: "submitted", responseId, at: T } as const;
+    const terminal = { kind: "outcome", state: "missing", providerStatus: "missing", responseId, at: T + 600_000 } as const;
+    const round = backgroundRoundOf([{ kind: "intent", intent: source }, { kind: "claim", at: T }, submitted, terminal]);
+    const request = { ...source, unknownReasons: [`${source.requestKey}: background response ${responseId} is no longer available; the charge is unknown and kept in full`] };
+    const reply = { verdict: null, raw: null, usage: null, requestId: responseId, model: null, finishReason: null,
+      wireFault: "timeout", costUnknown: true, policy, fingerprint: source.fingerprint, transport: BACKGROUND_REVIEW_TRANSPORT,
+      backgroundState: "missing", responseId };
+    expect(expiredMediumResponse(round, request, reply)).toBe(true);
+    for (const edit of [{ terminal: null }, { submitted: null }, { cancelAt: T + 1 }, { terminal: { ...terminal, at: T + 599_999 } },
+      { terminal: { ...terminal, responseId: "resp_other" } }, { terminal: { ...terminal, errorCode: "safety" } },
+      { terminal: { ...terminal, state: "unpriced" as const } }, { terminal: { ...terminal, providerStatus: "failed" } }])
+      expect(expiredMediumResponse({ ...round, ...edit }, request, reply)).toBe(false);
+    for (const edit of [{ raw: "ok" }, { providerError: "refusal" }, { usage: {} }, { costUnknown: false }, { verdict: true },
+      { requestId: "resp_wrong" }, { responseId: "resp_other" }, { transport: "other" }, { policy: singleLowReviewPolicy(tier) }])
+      expect(expiredMediumResponse(round, request, { ...reply, ...edit })).toBe(false);
+    for (const edit of [{ unknownReasons: [] }, { unknownReasons: [...request.unknownReasons, "duplicate"] }, { fingerprint: "0".repeat(64) },
+      { worldId: "other" }, { gameId: "other" }, { requestKey: "other" }, { reserveMicroUsd: 1 }])
+      expect(expiredMediumResponse(round, { ...request, ...edit }, reply)).toBe(false);
+  });
   it('waits for a claimed review, then honors the Kingdom Flex cooldown without repricing a round', () => {
     const claim = { kind: 'claim', at: T } as const;
     const submitted = { kind: 'submitted', responseId: 'resp_kingdom_flex', at: T } as const;

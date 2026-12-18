@@ -3,6 +3,7 @@ import { detectiveTailBindingSchema, detectiveTailReceiptBodySchema, detectiveTa
 import { guidedFrameCandidate, GUIDED_FRAME_MIN_CAPACITY_MICRO_USD } from "../../domain/generation/guided-frame-recovery";
 import { isSingleLowReviewPolicy } from "../../domain/generation/visual-review-policy";
 import { backgroundRoundOfKey, providerEndedFailed, backgroundRoundsOnImage, roundAnswered, backgroundPolicyOfIntent } from "./continuity-background";
+import { expiredMediumRound } from "../../domain/generation/background-review-round";
 import { DEFAULT_OVERLOAD_AFTER_FLEX, OVERLOAD_CONTINUATION, isDefaultOverload, failedFlexOverload } from "../../domain/generation/review-overload";
 import { overloadWorld, firstFlexFault } from "./review-overload-proof";
 import { localPatchPublicationGeometryHash } from "./local-patch-publication-policy";
@@ -580,6 +581,16 @@ export async function singleLowContinuationPublishable(db: Pick<Prisma.Transacti
   const single = medium ? "single-sol-medium/v1" : SINGLE_VISUAL_REVIEW_VERSION;
   const row = await db.auditLog.findUnique({where:{id:approval.approvalId}});
   let proof: Record<string,unknown>; try { proof=JSON.parse(row?.metaJson ?? "null"); } catch { return false; }
+  if (proof?.expiredResponse || approval.unknownReasons.some(reason => reason.endsWith(" is no longer available; the charge is unknown and kept in full"))) {
+    const round = await backgroundRoundOfKey(db, gameId, approval.worldId, approval.requestKey);
+    if (!round || proof?.expiredResponse !== true || !medium || overload || grant.kind !== "from-birth"
+      || approval.completionGrantSha256 !== undefined || proof.responseId !== round.submitted?.responseId
+      || round.intent.binding.variantId !== approval.variantId || round.intent.binding.imageSha256 !== approval.imageSha256
+      || round.intent.binding.identitySha256 !== proof.identitySha256 || round.intent.binding.geometrySha256 !== proof.geometrySha256
+      || round.intent.binding.hideId !== proof.hideId || !expiredMediumRound(round, { gameId, worldId: approval.worldId,
+        requestKey: approval.requestKey, fingerprint: approval.operationFingerprint, reserveMicroUsd: approval.reserveMicroUsd,
+        unknownReasons: approval.unknownReasons })) return false;
+  }
   if (overload) {
     const round = await backgroundRoundOfKey(db, gameId, approval.worldId, approval.requestKey);
     const world = await overloadWorld(db, gameId);

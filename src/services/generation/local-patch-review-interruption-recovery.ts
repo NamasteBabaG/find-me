@@ -27,7 +27,11 @@ import { boardConditioningHash } from "./board-conditioned-source";
 import type { EvidenceRole, EvidenceStrategy } from "../../domain/scene/local-patch-evidence-policy";
 import { dualReviewReserves } from "../../domain/generation/dual-review-reserve";
 import { SUBJECT_REVIEW_RECOVERY, subjectUpgradeOf } from "./subject-enrollment";
-import { BACKGROUND_REVIEW_TRANSPORT } from "../../domain/generation/background-review-round";
+import { BACKGROUND_REVIEW_TRANSPORT, expiredMediumResponse, type BackgroundReviewRound } from "../../domain/generation/background-review-round";
+import type { WorldBudgetRequest } from "../../domain/generation/world-budget";
+import type { RetainedPurchase } from "../../domain/generation/retained-purchase";
+import { verifiedRetryOrder } from "../../domain/spend-policy";
+import { paidRetryProvider } from "./local-patch-spend-pause";
 import { backgroundRoundOfKey, backgroundRoundsOnImage, backgroundRoundTerminal, providerEndedFailed } from "./continuity-background";
 import { backgroundFailureKind } from "../../domain/generation/background-provider-error";
 import { leanFailureAdmission, REVIEW_INTERRUPTION_POLICY_V3 } from "../../domain/generation/lean-review-recovery";
@@ -80,6 +84,23 @@ export async function admittedInterruption(c: Pick<Container, "db">, gameId: str
       || terminal.responseId !== reply.requestId) return null;
   }
   return { shape, reply };
+}
+
+/** Only the automatic slice can use this evidence. Historical/operator
+ * continuations and overload allowances retain their original limits. */
+export function expiredReviewInterruption(gameId: string, worldId: string, requestKey: string,
+  request: WorldBudgetRequest, retained: RetainedPurchase, round: BackgroundReviewRound) {
+  if (request.state !== "unknown" || request.origin !== "reserved" || request.scope !== "judge"
+    || request.conflicts.length || "evidence" in request || request.requestKey !== requestKey
+    || retained.unknownReason !== "The background response expired before its result was read"
+    || retained.evidence || retained.scope !== "judge" || retained.requestKey !== requestKey
+    || retained.worldId !== worldId || retained.operationFingerprint !== request.operationFingerprint) return null;
+  try {
+    const reply = JSON.parse(retained.bytes.toString()) as Record<string, unknown>;
+    return expiredMediumResponse(round, { gameId, worldId, requestKey, fingerprint: request.operationFingerprint,
+      reserveMicroUsd: request.reserveMicroUsd, unknownReasons: request.unknownReasons }, reply)
+      ? { shape: "expired" as const, reply } : null;
+  } catch { return null; }
 }
 
 /**
@@ -203,7 +224,7 @@ export async function recoverPreparedLocalPatchReviews(c: Container, prepared: P
 
 export type InterruptedQuestion = Question & { readonly requestKey: string; readonly fingerprint: string; readonly single?: SingleVisualReviewVersion; readonly reserveMicroUsd?: number; readonly continued?: number };
 type Authorized = { question: InterruptedQuestion; policyId: string; approvalId: string; proof: Record<string, unknown>;
-  reserveMicroUsd: number; shape: "timeout" | "provider-failed"; wireFault: "timeout" | "http";
+  reserveMicroUsd: number; shape: "timeout" | "provider-failed" | "expired"; wireFault: "timeout" | "http";
   operator?: Pick<NonNullable<Awaited<ReturnType<typeof admittedUnknownReviewRecovery>>>, "hold" | "ledgerRevision"> };
 type Planned = { authorized: Authorized; recovery: WorldAutomaticReviewRecovery | WorldAutomaticReviewRecoveryV2 | WorldAutomaticReviewRecoveryV3 | WorldAutomaticReviewRecoveryV4 | WorldAutomaticReviewRecoveryV5 };
 const REVIEW_APPROVAL_V1 = "world-automatic-review-recovery/v1", REVIEW_APPROVAL_V2 = "world-automatic-review-recovery/v2";
@@ -261,7 +282,7 @@ async function checkInterruption(c: Container, prepared: Prepared, question: Int
     || request.hides.length !== 1 || !interruptedLocalPatchReviewRequest(requestKey, fingerprint)) return null;
   const selected = prepared.entries.find(e => e.hide.id === request.hides[0]!.hideId);
   if (!selected || prepared.protectedRows.has(selected.row.id)) return null;
-  const live = await c.db.game.findUnique({ where: { id: game.id }, include: { scenes: true, orders: true } });
+  const live = await c.db.game.findUnique({ where: { id: game.id }, include: { scenes: true, orders: { include: { events: true } } } });
   if (!live || live.ownerId !== game.ownerId || live.deletedAt || live.configJson || live.readyAt
     || live.status !== "TARGETS_GENERATING" || live.styleVersion !== "local-patch-world-v1"
     || live.scenes.length !== 9 || live.scenes.some(s => s.sceneVersion !== scene.sceneVersion) || !paidGame(live)
@@ -281,15 +302,22 @@ async function checkInterruption(c: Container, prepared: Prepared, question: Int
   // HTTP errors, authentication/quota refusals, unpriced usable answers, wrong
   // models and malformed successful replies are not transport interruptions.
   const ordinary = await admittedInterruption(c, game.id, worldId, requestKey, retained);
-  const operatorRound = !ordinary && admitProviderFailed && release === "v5" && single?.kind === "from-birth" && scene.sceneVersion === 13
+  const recorded = !ordinary && admitProviderFailed && release === "v5" && single?.kind === "from-birth"
+    && single.sceneVersion === scene.sceneVersion && (scene.sceneVersion === 12 || scene.sceneVersion === 13)
     && question.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
     ? await backgroundRoundOfKey(c.db, game.id, worldId, requestKey) : null;
-  const operator = operatorRound && operatorRound.intent.binding.variantId === selected.row.id
-    && operatorRound.intent.binding.imageSha256 === selected.imageSha256
-    && operatorRound.intent.binding.geometrySha256 === selected.geometrySha256
-    && operatorRound.intent.binding.identitySha256 === sha256Bytes(prepared.sheet)
-    ? await admittedUnknownReviewRecovery(c, game.id, held, retained, operatorRound) : null;
-  const admitted = ordinary ?? operator;
+  const matching = recorded && recorded.intent.binding.variantId === selected.row.id
+    && recorded.intent.binding.imageSha256 === selected.imageSha256
+    && recorded.intent.binding.geometrySha256 === selected.geometrySha256
+    && recorded.intent.binding.identitySha256 === sha256Bytes(prepared.sheet) ? recorded : null;
+  const operator = matching && scene.sceneVersion === 13
+    ? await admittedUnknownReviewRecovery(c, game.id, held, retained, matching) : null;
+  const expired = matching && !operator && !overload && !tail && question.continued === 0
+    && live.paidAt && !live.deliveredAt && audit.capMicroUsd === 6_000_000
+    && verifiedRetryOrder(live.orders, live.ownerId, paidRetryProvider(c))
+    && matching.intent.binding.hideId === selected.hide.id
+    ? expiredReviewInterruption(game.id, worldId, requestKey, held, retained, matching) : null;
+  const admitted = ordinary ?? operator ?? expired;
   if (!admitted || admitted.shape === "provider-failed" && !admitProviderFailed) return null;
   const { shape, reply } = admitted;
   // local-patch-lean-review-recovery/v1: a provider-declared failure of a kind never asked again, or past its image's
@@ -359,13 +387,14 @@ async function checkInterruption(c: Container, prepared: Prepared, question: Int
     if (!admission) return null;
     if (admission.kind === "started-flex") startedFlexRound = admission.anchor;
   }
-  const wireFault = shape === "timeout" ? "timeout" as const : "http" as const;
+  const wireFault = shape === "provider-failed" ? "http" as const : "timeout" as const;
   const proof = { policyId, gameId: game.id, ownerId: game.ownerId, sceneId: scene.id,
     variantId: selected.row.id, hideId: selected.hide.id, assetId: selected.asset.id, imageSha256: selected.imageSha256,
     geometrySha256: selected.geometrySha256, identitySha256: sha256Bytes(prepared.sheet), attempts: selected.row.attempts,
     evidenceReviewAttempt: prepared.evidenceReviewAttempt, requestKey, operationFingerprint: fingerprint,
     unknownReasons: held.unknownReasons, retainedPayloadSha256: retained.payloadSha256, wireFault,
     ...(shape === "provider-failed" ? { providerFailed: PROVIDER_FAILED_SHAPE, responseId: reply.requestId } : {}),
+    ...(shape === "expired" ? { expiredResponse: true, responseId: reply.requestId } : {}),
     // Only a v3 proof names what the provider's own record said; every v1 and v2 proof is built exactly as before.
     ...((release === "v3" || release === "v4" || overload) && failureKind ? { failureKind, ...(errorCode ? { errorCode } : {}) } : {}),
     ...(overload ? { initialTier: tier, retryTier: "default", ...(firstFlexKey ? { firstFlexKey } : {}) } : {}),
@@ -411,9 +440,11 @@ async function recordInterruptions(c: Container, prepared: Prepared, planned: re
       const matched = await tx.generationJob.updateMany({ where: hold, data: { updatedAt: hold.updatedAt } });
       if (matched.count !== 1 || (await operatorStore.read(prepared.worldId))?.revision !== ledgerRevision) return false;
     }
-    const currentGame = await tx.game.findUniqueOrThrow({ where: { id: game.id }, include: { scenes: true, orders: true } });
+    const currentGame = await tx.game.findUniqueOrThrow({ where: { id: game.id }, include: { scenes: true, orders: { include: { events: true } } } });
     if (currentGame.status !== "TARGETS_GENERATING" || currentGame.ownerId !== game.ownerId || currentGame.configJson
       || currentGame.deletedAt || currentGame.readyAt || !paidGame(currentGame)
+      || authorized.some(one => one.shape === "expired") && (!currentGame.paidAt || currentGame.deliveredAt
+        || !verifiedRetryOrder(currentGame.orders, currentGame.ownerId, paidRetryProvider(c)))
       || currentGame.scenes.length !== 9 || currentGame.scenes.some(s => s.sceneVersion !== prepared.scene.sceneVersion)
       || prepared.scene.sceneVersion === 13 && !await detectiveAutomaticRecoveryQualified(tx, game.id))
       throw Error("Interrupted review game changed before recovery");
@@ -429,7 +460,7 @@ async function recordInterruptions(c: Container, prepared: Prepared, planned: re
     const changed = await tx.targetVariantAsset.updateMany({ where: { id: selected.row.id, status: selected.row.status,
       assetId: selected.asset.id, attempts: selected.row.attempts, judgeJson: selected.row.judgeJson,
       rectJson: selected.row.rectJson, hitRectJson: selected.row.hitRectJson, headAnchorJson: selected.row.headAnchorJson },
-      data: { status: "FAILED", lastError: authorized.every(one => one.shape === "timeout") ? "quality-unresolved: review transport interrupted; inspect the same pixels again"
+      data: { status: "FAILED", lastError: authorized.every(one => one.shape !== "provider-failed") ? "quality-unresolved: review transport interrupted; inspect the same pixels again"
           : "quality-unresolved: the provider ended the review failed; inspect the same pixels again",
         judgeJson: JSON.stringify({ ...prior, reviewState: "board-review-complete", verdict: null, evidenceAttempts,
           wireFault: first.wireFault, reviewInterruption: { ...first.proof, recoveryId: first.approvalId, reservedMicroUsd: first.reserveMicroUsd },

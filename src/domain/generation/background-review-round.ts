@@ -89,6 +89,40 @@ export type BackgroundReviewRound = {
   readonly terminal: Extract<BackgroundReviewEvent, { kind: "refused" | "lost" | "outcome" }> | null;
 };
 
+/** A delayed read of an acknowledged MEDIUM request can return 404. Never
+ * infer expiry from a failed poll, a missing submit receipt or age alone.
+ * The caller still needs a fresh-world grant and a new, budgeted verdict. */
+type MissingReviewRequest = {
+  gameId: string; worldId: string; requestKey: string; fingerprint: string;
+  reserveMicroUsd: number; unknownReasons: readonly string[];
+};
+export function expiredMediumRound(round: BackgroundReviewRound, request: MissingReviewRequest) {
+  const { intent, submitted, terminal } = round;
+  const policy = intent.policyVersion && leanReviewPolicyOf(intent.policyVersion);
+  if (!policy || !isSingleMediumReviewPolicy(policy) || !submitted || round.cancelAt !== null
+    || round.claimAt === null || !Number.isSafeInteger(round.claimAt) || round.claimAt > submitted.at
+    || terminal?.kind !== "outcome" || terminal.state !== "missing" || terminal.providerStatus !== "missing"
+    || terminal.errorCode !== undefined || terminal.responseId !== submitted.responseId
+    || !/^resp_[A-Za-z0-9_-]{1,200}$/.test(submitted.responseId)
+    || !Number.isSafeInteger(submitted.at) || !Number.isSafeInteger(terminal.at) || submitted.at <= 0
+    || terminal.at - submitted.at < 10 * 60_000 || intent.gameId !== request.gameId || intent.worldId !== request.worldId
+    || intent.requestKey !== request.requestKey || intent.fingerprint !== request.fingerprint
+    || intent.reserveMicroUsd !== request.reserveMicroUsd || request.unknownReasons.length !== 1
+    || request.unknownReasons[0] !== `${intent.requestKey}: background response ${submitted.responseId} is no longer available; the charge is unknown and kept in full`) return false;
+  return { policy, submitted };
+}
+export function expiredMediumResponse(round: BackgroundReviewRound, request: MissingReviewRequest, reply: Record<string, unknown>) {
+  const checked = expiredMediumRound(round, request);
+  if (!checked) return false;
+  const { policy, submitted } = checked, { intent } = round;
+  const expected = { verdict: null, raw: null, usage: null, requestId: submitted.responseId,
+    model: null, finishReason: null, wireFault: "timeout", costUnknown: true, policy,
+    fingerprint: intent.fingerprint, transport: BACKGROUND_REVIEW_TRANSPORT,
+    ...(intent.binding.authoredReviewBinding ? { authoredReviewBinding: intent.binding.authoredReviewBinding } : {}),
+    backgroundState: "missing", responseId: submitted.responseId };
+  return JSON.stringify(reply) === JSON.stringify(expected);
+}
+
 /** The round its events describe. A record that contradicts its own rules is refused, never repaired. */
 export function backgroundRoundOf(events: readonly BackgroundReviewEvent[]): BackgroundReviewRound {
   const first = events[0];
