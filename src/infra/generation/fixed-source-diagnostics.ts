@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { imageReadFailureSchema } from "./openai-image-response";
 
 const errors = ["invalid_api_key", "insufficient_quota", "rate_limit_exceeded", "model_not_found", "permission_denied", "access_denied", "invalid_request_error", "content_policy_violation", "moderation_blocked", "invalid_image", "invalid_value", "unsupported_parameter", "server_error", "unrecognized"] as const;
 const types = ["invalid_request_error", "authentication_error", "permission_error", "rate_limit_error", "server_error", "api_error", "insufficient_quota", "image_generation_error", "unrecognized"] as const;
-const reasons = ["transport", "response-not-json", "charge-evidence", "charge-arithmetic", "charge-settlement", "budget-held", "unexpected-quality", "image-data", "image-payload", "image-raster"] as const;
+const reasons = ["transport", "response-read", "response-not-json", "charge-evidence", "charge-arithmetic", "charge-settlement", "budget-held", "unexpected-quality", "image-data", "image-payload", "image-raster"] as const;
 const nonsecretId = z.string().min(1).max(500).refine(s => !/(?:\bsk-[\w-]{8,}|\bbearer\s+\S+|:\/\/|[\r\n])/i.test(s));
 const requestId = z.string().regex(/^req[-_][A-Za-z0-9_-]{1,160}$/).refine(s => !/(?:sk-[\w-]{8,}|bearer)/i.test(s));
 export const isSafeFixedSourceRequestId = (value: unknown): value is string => requestId.safeParse(value).success;
@@ -14,12 +15,18 @@ export const fixedSourceFailureReceiptSchema = z.object({
   requestIdStatus: z.enum(["missing", "safe", "invalid"]),
   transport: z.enum(["timeout", "network-or-runtime", "unclassified"]).nullable(),
   jsonStatus: z.enum(["not-read", "invalid", "parsed"]),
+  responseRead: imageReadFailureSchema.optional(),
   requestedModel: z.enum(["gpt-image-2", "gpt-image-1-mini", "gpt-image-2.6-sunburst"]), requestedQuality: z.enum(["low", "medium", "high"]),
   returnedModel: z.enum(["absent", "expected", "unexpected", "invalid"]),
   usage: z.object({ present: z.boolean(), valid: z.boolean(), inputTokensInvalid: z.boolean(), outputTokensInvalid: z.boolean(),
     detailsInvalid: z.boolean(), textTokensInvalid: z.boolean(), imageTokensInvalid: z.boolean(), totalTokensInvalid: z.boolean(), inconsistentTotals: z.boolean() }).strict(),
   providerErrorCode: z.enum(errors).nullable(), providerErrorType: z.enum(types).nullable(),
-}).strict().refine(x => x.requestedQuality !== "high" || x.requestedModel === "gpt-image-2.6-sunburst", {
+}).strict().refine(x => !x.responseRead ? x.reason !== "response-read" :
+  x.httpStatus !== null && x.billing === "unknown" && x.transport === null && !x.usage.present
+    && (["empty", "html", "event-stream", "invalid-json"].includes(x.responseRead.fault)
+      ? x.reason === "response-not-json" && x.jsonStatus === "invalid"
+      : x.reason === "response-read" && x.jsonStatus === "not-read"))
+  .refine(x => x.requestedQuality !== "high" || x.requestedModel === "gpt-image-2.6-sunburst", {
   message: "Historical image policies cannot request HIGH",
 });
 export type FixedSourceFailureReceipt = z.infer<typeof fixedSourceFailureReceiptSchema>;
@@ -32,7 +39,7 @@ export function fixedSourceFailureReceipt(input: { worldId: string; requestKey: 
   model?: FixedSourceFailureReceipt["requestedModel"];
   quality: "low" | "medium" | "high"; reason: FixedSourceFailureReceipt["reason"]; billing: FixedSourceFailureReceipt["billing"];
   response?: Pick<Response, "status" | "headers">; json?: unknown; jsonStatus: FixedSourceFailureReceipt["jsonStatus"];
-  usageValid?: boolean; transport?: FixedSourceFailureReceipt["transport"] }): FixedSourceFailureReceipt {
+  usageValid?: boolean; transport?: FixedSourceFailureReceipt["transport"]; responseRead?: FixedSourceFailureReceipt["responseRead"] }): FixedSourceFailureReceipt {
   const body = object(input.json), u = object(body?.usage), details = object(u?.input_tokens_details), err = object(body?.error);
   const id = input.response?.headers.get("x-request-id") ?? null;
   const validId = isSafeFixedSourceRequestId(id);
@@ -47,6 +54,7 @@ export function fixedSourceFailureReceipt(input: { worldId: string; requestKey: 
     reason: input.reason, billing: input.billing, httpStatus: input.response?.status ?? null,
     requestId: validId ? id : null, requestIdStatus: id === null ? "missing" : validId ? "safe" : "invalid",
     transport: input.transport ?? null, jsonStatus: input.jsonStatus, requestedModel, requestedQuality: input.quality,
+    ...(input.responseRead ? { responseRead: input.responseRead } : {}),
     returnedModel: body?.model === undefined ? "absent" : typeof body.model !== "string" ? "invalid" : body.model === requestedModel ? "expected" : "unexpected",
     usage: { present: body?.usage !== undefined, valid: input.usageValid === true, inputTokensInvalid: !count(u?.input_tokens),
       outputTokensInvalid: !count(u?.output_tokens) || u?.output_tokens === 0, detailsInvalid: !details,

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { boundedImageBase64, readImageResponse, type ImageReadFailure } from "./openai-image-response";
 import sharp from "sharp";
 import { z } from "zod";
 import { WorldBudget, WorldBudgetError, type WorldBudgetAudit, type WorldChargeEvidence } from "../../domain/generation/world-budget";
@@ -348,11 +349,12 @@ export class BudgetedOpenAiFixedSourceProvider {
     let json: unknown;
     let jsonStatus: FixedSourceFailureReceipt["jsonStatus"] = "not-read", usageValid = false;
     let transport: FixedSourceFailureReceipt["transport"] = null;
+    let responseRead: ImageReadFailure | undefined;
     const diagnosticFailure = async (code: FixedSourceError["code"], message: string, reason: FixedSourceFailureReceipt["reason"], billing: FixedSourceFailureReceipt["billing"],
       established?: { evidence?: WorldChargeEvidence; png?: Buffer; rejectedPng?: Buffer }): Promise<never> => {
       const receipt = fixedSourceFailureReceipt({ worldId, requestKey, fingerprint: prepared.fingerprint,
         ...(prepared.capture.settings.model === "gpt-image-2" ? {} : { model: prepared.capture.settings.model }),
-        quality: prepared.capture.settings.quality, reason, billing, response, json, jsonStatus, usageValid, transport });
+        quality: prepared.capture.settings.quality, reason, billing, response, json, jsonStatus, usageValid, transport, responseRead });
       let stored = false;
       // A diagnostic storage failure never authorizes redispatch, zero cost, or
       // returning a paid image. The safe receipt also remains on the typed error.
@@ -365,18 +367,28 @@ export class BudgetedOpenAiFixedSourceProvider {
       catch { return diagnosticFailure("ledger_unavailable", "Request outcome unresolved; keep its reservation and reconcile the ledger before continuing", category, "unknown", established); }
       return diagnosticFailure("cost_unknown", "Request billing is unknown; reservation retained and no retry dispatched", category, "unknown", established);
     };
+    const started = performance.now(), signal = AbortSignal.timeout(this.policy.timeoutMs);
     try {
       response = await this.fetchOnce(ENDPOINT, {
-        method: "POST", redirect: "error", headers: { Authorization: `Bearer ${this.apiKey}` },
-        body: form, signal: AbortSignal.timeout(this.policy.timeoutMs),
+        method: "POST", redirect: "error", cache: "no-store",
+        headers: { Authorization: `Bearer ${this.apiKey}`, Accept: "application/json", "Accept-Encoding": "identity" },
+        body: form, signal,
       });
     } catch (error) {
       transport = error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name) ? "timeout"
         : error instanceof Error && error.name === "TypeError" ? "network-or-runtime" : "unclassified";
       return unknown("image-request-transport-failed", "transport");
     }
-    try { json = await response.json(); jsonStatus = "parsed"; }
-    catch { jsonStatus = "invalid"; return unknown("image-response-not-json", "response-not-json"); }
+    const result = await readImageResponse(response, { started, signal, timeoutMs: this.policy.timeoutMs,
+      maxBytes: FIXED_SOURCE_PAYLOAD_BYTES + 512 * 1024 });
+    if (!result.ok) {
+      responseRead = result.failure;
+      const decoded = ["empty", "html", "event-stream", "invalid-json"].includes(responseRead.fault);
+      jsonStatus = decoded ? "invalid" : "not-read";
+      return unknown("image-response-" + responseRead.fault, decoded ? "response-not-json" : "response-read");
+    }
+    json = result.value;
+    jsonStatus = "parsed";
     const body = z.object({ model: z.string().optional(), usage: z.unknown().optional(), data: z.unknown().optional() }).passthrough().safeParse(json);
 
     // THE PICTURE IS EXAMINED BEFORE THE BILL IS JUDGED, and reported after.
@@ -401,7 +413,7 @@ export class BudgetedOpenAiFixedSourceProvider {
       pictureProblem = { reason: "image-data", message: "Billed request did not return exactly one image; no automatic repair" };
     } else {
       const b64 = shape.data[0]!.b64_json;
-      if (b64.length > FIXED_SOURCE_PAYLOAD_BYTES || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(b64)) {
+      if (!boundedImageBase64(b64, FIXED_SOURCE_PAYLOAD_BYTES)) {
         pictureProblem = { reason: "image-payload", message: "Billed image payload is invalid" };
       } else {
         bounded = Buffer.from(b64, "base64");

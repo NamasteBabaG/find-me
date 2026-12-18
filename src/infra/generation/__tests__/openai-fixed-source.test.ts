@@ -48,6 +48,24 @@ async function fixture(custom: () => Promise<Response> = async () => reply(), se
 }
 
 describe("budgeted fixed LOW image transport (no live API)", () => {
+  it("keeps a disconnected HTTP 200 reserved once, with only bounded response diagnostics", async () => {
+    let first = true;
+    const f = await fixture(async () => new Response(new ReadableStream({
+      pull(controller) {
+        if (first) { first = false; controller.enqueue(Buffer.from('{"data":')); }
+        else controller.error(new TypeError("private socket message", { cause: { code: "ECONNRESET" } }));
+      },
+    }), { headers: { "x-request-id": "req_part", "content-type": "application/json", "content-length": "999" } }));
+    await expect(f.provider.generate(f.input)).rejects.toMatchObject({ code: "cost_unknown", diagnosticStored: true,
+      diagnostic: { httpStatus: 200, reason: "response-read", jsonStatus: "not-read", billing: "unknown",
+        responseRead: { fault: "disconnect", type: "json", receivedBytes: 8, chunks: 1, complete: false } } });
+    expect(JSON.stringify(f.diagnostics)).not.toContain("private socket");
+    expect(fixedSourceFailureReceiptSchema.safeParse({ ...f.diagnostics[0], jsonStatus: "parsed" }).success).toBe(false);
+    expect(await f.budget.audit(f.input.worldId)).toMatchObject({ reservedMicroUsd: policy.reserveMicroUsd,
+      settledMicroUsd: 0, unknownRequestKeys: [f.input.requestKey] });
+    await expect(f.provider.generate(f.input)).resolves.toMatchObject({ kind: "already-recorded" });
+    expect(f.fetchOnce).toHaveBeenCalledTimes(1);
+  });
   it.each([
     [401, "invalid_api_key", "authentication_error"],
     [429, "insufficient_quota", "insufficient_quota"],
@@ -120,6 +138,8 @@ describe("budgeted fixed LOW image transport (no live API)", () => {
     const call = (f.fetchOnce.mock.calls as unknown as [string, RequestInit][])[0]!;
     expect(call[0]).toBe("https://api.openai.com/v1/images/edits");
     expect(call[1].redirect).toBe("error");
+    expect(call[1].cache).toBe("no-store");
+    expect(call[1].headers).toMatchObject({ Accept: "application/json", "Accept-Encoding": "identity" });
     const form = call[1].body as FormData;
     expect(Object.fromEntries([...form.entries()].filter(([k]) => k !== "image[]"))).toEqual({
       model: "gpt-image-2", quality: "low", size: "1024x1024", background: "transparent", output_format: "png", n: "1", prompt: f.input.prompt,

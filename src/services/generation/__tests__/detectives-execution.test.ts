@@ -139,7 +139,7 @@ afterAll(async () => {
   if (path.dirname(directory) === realpathSync(tmpdir()) && path.basename(directory).startsWith("findme-detective-execution-")) rmSync(directory, { recursive: true });
 });
 
-async function prospective(id: string, pin = true, unreadable = false) {
+async function prospective(id: string, pin = true, unreadable: boolean | "disconnect" = false) {
   await db.user.create({ data: { id: "usr-" + id, email: id + "@example.invalid" } });
   await db.game.create({ data: { id, ownerId: "usr-" + id, searchLevel: "detectives", packageTier: "ONE_WORLD", sceneCount: 9, status: "DRAFT", styleVersion: "local-patch-world-v1" } });
   for (const [index, board] of DETECTIVE_PATCH_BOARDS.entries()) await db.gameScene.create({ data: { id: "scene-" + id + "-" + index, gameId: id, sceneSlug: board.board, sceneVersion: 13, orderIndex: index } });
@@ -161,10 +161,10 @@ async function prospective(id: string, pin = true, unreadable = false) {
     await db.game.update({ where: { id }, data: { paidAt: new Date() } });
     await db.paymentEvent.create({ data: { id: "paid-" + id, providerEventId: "evt-" + id, orderId: "order-" + id,
       provider: "mock", kind: "PAID", payloadJson: "{}" } });
-    const stored = emptyResponse(requestKey), operationFingerprint = "d".repeat(64);
+    const stored = emptyResponse(requestKey, unreadable === "disconnect"), operationFingerprint = "d".repeat(64);
     await budget.reserve(worldId, { requestKey, scope: "image", operationFingerprint, reserveMicroUsd: stored.reserveMicroUsd });
     const bytes = Buffer.from(JSON.stringify({ version: "local-patch-render/v1", bytesBase64: null, rejected: stored.rejected,
-      failureReceipt: diagnostic(worldId, requestKey) }));
+      failureReceipt: diagnostic(worldId, requestKey, unreadable === "disconnect") }));
     await new LocalPatchRetainedPurchaseStore(c, id, budget).put(worldId, requestKey, {
       version: RETAINED_PURCHASE_VERSION, worldId, requestKey, scope: "image", operationFingerprint,
       bytes, payloadSha256: retainedPayloadDigest(bytes), evidence: null, unknownReason: stored.unknownReason,
@@ -188,20 +188,24 @@ async function prospective(id: string, pin = true, unreadable = false) {
   return { budget, worldId, requestKey };
 }
 
-function diagnostic(worldId: string, requestKey: string) {
+function diagnostic(worldId: string, requestKey: string, dropped = false) {
   return fixedSourceFailureReceipt({ worldId, requestKey, fingerprint: "8".repeat(64), quality: "high",
-    model: "gpt-image-2.6-sunburst", reason: "response-not-json", billing: "unknown", jsonStatus: "invalid",
+    model: "gpt-image-2.6-sunburst", reason: dropped ? "response-read" : "response-not-json",
+    billing: "unknown", jsonStatus: dropped ? "not-read" : "invalid",
+    responseRead: dropped ? { version: "image-response-read/v1", fault: "disconnect", type: "json", encoding: "identity",
+      complete: false, receivedBytes: 300, chunks: 2, declaredBytes: 3400, timeoutMs: 150000, headersMs: 28000, totalMs: 30000 } : undefined,
     response: { status: 200, headers: new Headers({ "x-request-id": "req_synthetic_missing_body" }) } });
 }
-function emptyResponse(key: string) {
-  return { requestKey: key, unknownReason: "image-response-not-json", reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD,
+function emptyResponse(key: string, dropped = false) {
+  const unknownReason = dropped ? "image-response-disconnect" : "image-response-not-json";
+  return { requestKey: key, unknownReason, reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD,
     bytesBase64: null, rejected: `${key} was dispatched and no usable image came back (cost_unknown: Request billing is unknown; reservation retained and no retry dispatched)`,
-    unknownReasons: [`${key}: the provider answered and its charge cannot be stated (image-response-not-json); the result is kept and the charge is unknown`] };
+    unknownReasons: [`${key}: the provider answered and its charge cannot be stated (${unknownReason}); the result is kept and the charge is unknown`] };
 }
 
 describe("prospective Detective automatic continuation", () => {
-  it("wakes an enrolled paid game once for an empty HTTP 200 and preserves both the unknown and the pending assessment", async () => {
-    const id = "detective-empty-first-response", { budget, worldId, requestKey } = await prospective(id, true, true);
+  it.each(["historical", "disconnect"] as const)("wakes once after an unreadable HTTP 200 and keeps both reservations, %s", async mode => {
+    const id = "detective-empty-" + mode, { budget, worldId, requestKey } = await prospective(id, true, mode === "historical" ? true : mode);
     const ctx = { ...c, payment: { id: "mock" } } as Container;
     const before = await budget.readRequest(worldId, requestKey);
     const hold = (await db.generationJob.findUniqueOrThrow({ where: { id: "job_" + id } })).lastError;

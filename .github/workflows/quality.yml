@@ -71,7 +71,9 @@ jobs:
   detective-world:
     name: Complete Detective worlds (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # A full shard of the expanded world simulations hit the former 90m
+    # runner limit. Keep all scenarios, assertions and per-case timeouts.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:

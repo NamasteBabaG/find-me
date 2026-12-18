@@ -129,7 +129,7 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
       const d = parsed.data;
       // A retained picture or a parsed but incomplete answer cannot use this path.
       if (["invalid_api_key", "insufficient_quota", "model_not_found", "permission_denied", "access_denied", "content_policy_violation", "moderation_blocked"].includes(d.providerErrorCode ?? "")) continue;
-      if (d.httpStatus === 200 && d.reason === "response-not-json") {
+      if (d.httpStatus === 200 && (d.reason === "response-not-json" || d.reason === "response-read")) {
         if (!verifiedEmptyImage(request, retained) || !game.paidAt || game.readyAt || game.deliveredAt
           || await localPatchPainterRelease(c.db, gameId) !== LOCAL_PATCH_SUNBURST_PAINTER
           || await worldCeilingMicroUsdOf(c.db, gameId) !== 6_000_000 || audit.capMicroUsd !== 6_000_000) continue;
