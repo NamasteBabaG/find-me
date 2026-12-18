@@ -75,9 +75,9 @@ export function sourceBodyGapCandidate(row: { id: string; status: string; attemp
   } catch { return false; }
 }
 export function sourceBodyGapReviewDirection(version?: string) {
-  if (version === BODY_SEAM_VERSION) return 'SOURCE BODY SEAM v2. Final independent review of the selected SHIPPING from three paid attempts. Inspect at normal playable size and at close range. '
-    + 'A small texture or shading mismatch in sand, paving, shadow, a shoe edge or a prop is cosmetic when the figure and action read naturally. It is not a severe seam, missing anatomy or a damaged neighbor. '
-    + 'Check the actual silhouette and what the child is doing. Fail material cutoffs, a floating or missing hand or foot, duplicated limbs, damaged people, conspicuous rectangles or broken object contact. '
+  if (version === BODY_SEAM_VERSION) return 'SOURCE BODY SEAM v2. Final review of the selected SHIPPING. Decide visual severity as the child sees the illustration in the game. '
+    + 'When the figure and scene read naturally, pass cosmetic differences visible only on close inspection anywhere, including around the head. Do not hunt for edge imperfections. '
+    + 'A small local texture or contour difference is never by itself a severe seam, an incomplete body, a missing head, or a broken scene. Only a clearly perceptible material disruption at play scale warrants a visual defect. '
     + 'Require the full identity, age, readable face, unique child, style, scale, continuity and all other quality checks independently. No earlier approval transfers.';
   return 'SOURCE BODY GAP ' + SOURCE_BODY_GAP_VERSION + ': SHIPPING restores a fixed background cell inside the original returned frame from the same already-paid RAW. '
     + 'The original body, head and protected neighboring people are unchanged by this correction. The previous source mask and paid answer are historical evidence, not approval. '

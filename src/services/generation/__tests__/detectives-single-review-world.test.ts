@@ -3703,8 +3703,16 @@ it.each(['giza','paris'])('recuts a paid %s seam after three failed placements w
       reason:'Synthetic sharp join alongside the child',faults:['childComplete','severeSeam','pictureWhole'].map(check=>({check,where:'Measured joining edge cuts a synthetic sleeve'}))});
     return {...reply,reading:{...reply.reading,raw:JSON.stringify(doc)}};
   };
-  const forbidden=vi.fn(async()=>{throw Error('No additional judgment allowed');});
-  const container={...c,backgroundReview:provider.fake,visualReview:{request:forbidden}} as Container;
+  const forbidden=vi.fn(async()=>{throw Error('No unbound judgment allowed');});
+  const winner=sceneSlug==='giza'?1:2;
+  const compare=vi.fn(async(question:import('../visual-review').VisualReviewQuestion)=>{
+    expect(question.images.length).toBe(3);
+    expect(question.prompt).toContain('Choose exactly ONE');
+    for(const png of question.images) expect(await sharp(png).metadata()).toMatchObject({width:256,height:384});
+    return {raw:JSON.stringify({choice:winner}),costUnknown:false,requestId:'compare-'+gameId,
+      usage:{prompt_tokens:1700,completion_tokens:60},model:'gpt-6.1-sol',wireFault:null,verdict:null,finishReason:'stop'};
+  });
+  const container={...c,backgroundReview:provider.fake,visualReview:{request:compare}} as Container;
   const render=vi.fn<LocalPatchHideDeps['render']>(async input=>{
     const m=maskForHide(hide);
     const block=async(width:number,height:number)=>sharp({create:{width,height,channels:4,background:'#12224a'}}).png().toBuffer();
@@ -3739,19 +3747,23 @@ it.each(['giza','paris'])('recuts a paid %s seam after three failed placements w
   expect(receipt).toMatchObject({reviewState:'pending-board-review',verdict:null,sourceBodyGapFill:{version:'source-body-seam/v2'}});
   const audit=await db.auditLog.findUniqueOrThrow({where:{id:receipt.sourceBodyGapFill.auditId}});
   const selection=JSON.parse(audit.metaJson!).selection;
-  expect(selection.attempt).toBe(2);
-  expect(receipt.sourceBodyGapFill.selectedAttempt).toBe(2);
+  expect(selection.attempt).toBe(winner);
+  expect(selection.judge.attempt).toBe(winner);
+  expect(receipt.sourceBodyGapFill.selectedAttempt).toBe(winner);
   expect(new Set(selection.shots.map((s:{imageSha256:string})=>s.imageSha256)).size).toBe(3);
   expect(pending.rejectedAssetIdsJson).toBe(previous.rejectedAssetIdsJson);
   expect(await sourceBodyGapBaseline(db,gameId,{...receipt.sourceBodyGapFill,selectionSha256:'f'.repeat(64)},readArt)).toBeNull();
   expect(await correctSourceBodyGap(container,gameId,[previous],deps.fence,readArt)).toBe(false);
-  expect(await boardWizardBudgetOf(container).audit(boardWizardWorldId(gameId))).toEqual(before);
+  const spent=await boardWizardBudgetOf(container).audit(boardWizardWorldId(gameId));
+  expect(before.remainingMicroUsd-spent.remainingMicroUsd).toBeGreaterThan(0);
+  expect(before.remainingMicroUsd-spent.remainingMicroUsd).toBeLessThanOrEqual(80000);
   expect((await sourceBodyGapBaseline(db,gameId,receipt.sourceBodyGapFill,readArt))?.previousJudgeJson).toBe(previous.judgeJson);
   const approved=await review();
   expect(approved).toMatchObject({status:'GENERATED',attempts:3});
   expect(JSON.parse(approved.judgeJson!).qualityDisposition.state).toBe('acceptable');
   expect(JSON.parse(approved.judgeJson!).boardReview.dual.quality.headEvidence.sourceRequestKey)
-    .toBe(hide.id+':'+hide.pose+':render:2');
+    .toBe(hide.id+':'+hide.pose+':render:'+winner);
+  expect(compare).toHaveBeenCalledTimes(1);
   expect(render).toHaveBeenCalledTimes(3);
   expect(provider.creates).toHaveLength(4);
   expect(forbidden).not.toHaveBeenCalled();expect(fetch).not.toHaveBeenCalled();

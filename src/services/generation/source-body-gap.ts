@@ -12,6 +12,7 @@ import { sourceBodyForHide, resolveLocalPatchBoardsForGame } from './source-plac
 import { applySourceBodyPixels, sourceBodyCompositionEvidenceMatches } from './source-body-repair-compose';
 import { composeBoundedLocalPatch } from './local-patch-seam';
 import { localPatchGeometry } from './local-patch-geometry';
+import { playerQuestion, requestPlayerChoice, readPlayerChoice } from './player-choice';
 import { readSettledTargetRaw } from './single-review-head-evidence';
 import { singleMediumReviewPolicyOf } from './single-medium-policy';
 import { authoredLocalPatchReviewBinding } from './local-patch-authored-return';
@@ -43,7 +44,8 @@ async function joined(raw: Buffer, baseline: Buffer, g: Parameters<typeof compos
 /** Reauthenticate the old composition and its paid refusal. This never reads a
  * mutable success claim as permission to alter a person or return boundary. */
 async function baseline(db: Prisma.TransactionClient, gameId: string, rowId: string, old: Receipt, baselineAssetId: string,
-  readArt: ReadArt, publication = false) {
+  readArt: ReadArt, publishedVersion?: SourceBodyGap['version']) {
+  const publication=!!publishedVersion;
   const game = await db.game.findUnique({ where: { id: gameId }, include: { childProfile: true, orders: true } });
   const child = game?.childProfile;
   const row = await db.targetVariantAsset.findUnique({ where: { id: rowId }, include: { targetInstance: { include: { gameScene: true } } } });
@@ -58,7 +60,7 @@ async function baseline(db: Prisma.TransactionClient, gameId: string, rowId: str
   const context = await resolveLocalPatchBoardsForGame(db, gameId, 13), g = sourceBodyForHide(context, old.hide);
   const board = context.boards.find(b => b.hides.some(h => h.id === old.hide));
   const hide = board?.hides.find(h => h.id === old.hide);
-  const seam = seamRefusal(old.verdict);
+  const seam = (!publication || publishedVersion===BODY_SEAM_VERSION) && row.attempts===3 && seamRefusal(old.verdict);
   const authority = g && (seam ? seamAuthority(g) : sourceBodyGapAuthority(g));
   if (!g || !authority || !board || !hide || hide.targetId !== row.targetInstance.targetId || hide.pose !== old.pose) return null;
   const before = await readArt(board.art, g.sourceSha256);
@@ -104,7 +106,8 @@ async function measure(p: Baseline, png: Buffer) {
 /** Rebuild the three exact paid shots from the same game, slot, pose, source
  * mask and identity policy. Neither asset order nor a client-selected id can
  * nominate a winner. The original third receipt remains the spending proof. */
-async function selectPainting(db: Prisma.TransactionClient, p: Baseline, old: Receipt) {
+async function selectPainting(db: Prisma.TransactionClient, p: Baseline, old: Receipt,
+  compare?: (view: Awaited<ReturnType<typeof playerQuestion>>)=>Promise<void>) {
   if (p.authority.version !== BODY_SEAM_VERSION)
     return {...await joined(p.paid.normalized,p.image,p.g,p.authority.version), selection:undefined, measured:undefined};
   const inventory: unknown = JSON.parse(p.row.rejectedAssetIdsJson ?? '[]');
@@ -135,25 +138,48 @@ async function selectPainting(db: Prisma.TransactionClient, p: Baseline, old: Re
     const cost=boundaryCost(p.g,await sharp(png).ensureAlpha().raw().toBuffer());
     shots.push({png,raw:paid.normalized,rank:{attempt,cost,imageSha256,payloadSha256:paid.kept.payloadSha256}});
   }
-  const best=shots.slice().sort((a,b)=>a.rank.cost-b.rank.cost || a.rank.attempt-b.rank.attempt)[0]!;
-  const result=await joined(best.raw,best.png,p.g,BODY_SEAM_VERSION);
+  const finals=await Promise.all(shots.map(s=>joined(s.raw,s.png,p.g,BODY_SEAM_VERSION)));
+  const view=await playerQuestion(finals.map(r=>r.png),p.hide.id);
+  if(compare) await compare(view);
+  const judge=await readPlayerChoice(db,p.game.id,view);
+  const best=judge ? shots[judge.attempt-1]! : shots.slice().sort((a,b)=>a.rank.cost-b.rank.cost || a.rank.attempt-b.rank.attempt)[0]!;
+  const result=finals[best.rank.attempt-1]!;
   const measured=await measure(p,result.png);
-  const selection={version:'paid-join-ranking/v1', shots:shots.map(s=>s.rank),attempt:best.rank.attempt,
+  const selection={version:'player-choice/v1',judge,shots:shots.map(s=>s.rank),attempt:best.rank.attempt,
     geometrySha256:measured.fields.geometrySha256};
   return {...result,selection,measured};
 }
 /** Restore a fixed background gap or rank three retained shots, then send
  * the selected shipping through a fresh review. No additional paint. */
 export async function correctSourceBodyGap(c: Container, gameId: string, rows: readonly Candidate[], fence: (tx: Prisma.TransactionClient) => Promise<void>,
-  readArt: ReadArt = readShippedBoardArt) {
-  // The ordinary worker's free correction (QA or the launched engine, engine-launch/v1).
+  readArt: ReadArt = readShippedBoardArt,deadlineAt?:number) {
+  // The ordinary worker may buy only a price-bounded comparison, never a re-paint.
   if (!engineEnvironment() || c.storage.id !== 'db') return false;
   for (const candidate of rows.filter(sourceBodyGapCandidate)) {
+    const prior=JSON.parse(candidate.judgeJson!);
+    const compare=candidate.attempts===3 && seamRefusal(prior.verdict);
+    if (compare) {
+      const current=await c.db.targetVariantAsset.findUnique({where:{id:candidate.id}});
+      if(!current||current.status!=='FAILED'||current.assetId!==candidate.assetId||current.judgeJson!==candidate.judgeJson)continue;
+      const p=await baseline(c.db,gameId,current.id,prior,current.assetId!,readArt);
+      if(!p?.game.ownerId)continue;
+      const ownerId=p.game.ownerId;
+      // Price the final assessment and all the other unfinished slots first.
+      const owed=rows.filter(r=>r.status==='FAILED'||(r.status==='GENERATED' &&
+        JSON.parse(r.judgeJson??'null')?.reviewState==='pending-board-review')).length;
+      await selectPainting(c.db,p,prior,view=>requestPlayerChoice({
+        c,gameId,ownerId,owed,deadlineAt,fence,unchanged:async tx=>{
+          const r=await tx.targetVariantAsset.findUnique({where:{id:current.id}});
+          return !!r&&r.status==='FAILED'&&r.assetId===current.assetId&&r.judgeJson===current.judgeJson
+            &&r.rejectedAssetIdsJson===current.rejectedAssetIdsJson&&r.attempts===3;
+        }
+      },view));
+    }
     const changed = await c.db.$transaction(async tx => {
       await fenceLocalPatchImages(tx, gameId); await fence(tx);
       const worldId = gameId + ':board-wizard', ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(worldId);
       if (!ledger) return false;
-      if (seamRefusal(JSON.parse(candidate.judgeJson!).verdict)) {
+      if (compare) {
         const cap = await worldCeilingMicroUsdOf(tx, gameId);
         if (cap !== 6_000_000) return false;
         const budget = auditWorldBudget(ledger.snapshot, cap);
@@ -209,7 +235,7 @@ export async function sourceBodyGapBaseline(db: Prisma.TransactionClient, gameId
     if (!audit || audit.actorType !== 'SYSTEM' || audit.actorId !== null || audit.action !== SOURCE_BODY_GAP_ACTION
       || audit.entityType !== 'Game' || audit.entityId !== gameId || !equal(meta?.marker, m)
       || sha(Buffer.from(meta.previousJudgeJson)) !== m.baselineReceiptSha256) return null;
-    const previous = JSON.parse(meta.previousJudgeJson), p = await baseline(db, gameId, m.rowId, previous, m.baselineAssetId, readArt, true);
+    const previous = JSON.parse(meta.previousJudgeJson), p = await baseline(db, gameId, m.rowId, previous, m.baselineAssetId, readArt, m.version);
     if (!p || p.row.attempts !== m.attempts || p.row.costCents !== meta.previousCostCents || p.row.assetId !== meta.assetId
       || hash(p.authority) !== m.authoritySha256 || sha(p.before) !== m.sourcePngSha256 || p.identitySha256 !== m.identitySha256
       || p.paid.kept.operationFingerprint !== m.sourceFingerprint || p.paid.kept.payloadSha256 !== m.sourcePayloadSha256

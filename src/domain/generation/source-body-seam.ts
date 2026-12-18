@@ -48,13 +48,7 @@ export function boundaryCost(g: SourceBodyGeometry, pixels: Uint8Array) {
       const delta = (a: number, b: number) => Math.abs(pixels[4*a]!-pixels[4*b]!)
         + Math.abs(pixels[4*a+1]!-pixels[4*b+1]!) + Math.abs(pixels[4*a+2]!-pixels[4*b+2]!);
       const excess = Math.max(0, 2*delta(i,i+step) - delta(i-step,i) - delta(i+step,i+2*step));
-      // A join across someone's hands or the target's feet matters more
-      // than a similarly sharp transition in the surrounding scenery.
-      const x=i%512, y=Math.floor(i/512);
-      const touchesPerson = g.protectedRects.some(r => x>=r.left-1 && x<=r.left+r.width
-        && y>=r.top-1 && y<=r.top+r.height);
-      const footOrProp = y>=g.child.top+g.child.height*0.8;
-      cost += excess*excess * (touchesPerson ? 6 : footOrProp ? 3 : 1);
+      cost += excess*excess;
     }
   }
   return cost;
@@ -113,9 +107,9 @@ export function composeBodySeam(g: SourceBodyGeometry, raw: Uint8Array, before: 
 }
 
 export function seamRefusal(v: Record<string,unknown> | null | undefined) {
-  return v?.verdict === 'fail' && v.childComplete === 'fail' && v.severeSeam === 'fail'
+  return v?.verdict === 'fail'
     && v.childOnlyOnce === 'pass' && v.faceLikeness === 'pass' && v.faceReadable === 'pass'
     && v.ageAppropriate === 'pass' && v.scaleRight === 'pass' && v.styleMatch === 'pass'
-    && Array.isArray(v.faults) && v.faults.some(f => f?.check === 'severeSeam')
+    && Array.isArray(v.faults) && v.faults.some(f => typeof f?.check==='string' && v[f.check]==='fail')
     && v.faults.every(f => ['childComplete','pictureWhole','neighborsIntact','severeSeam'].includes(f?.check));
 }

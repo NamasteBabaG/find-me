@@ -945,11 +945,11 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     // single-transport-continuation/v1: a single question that ended in transit is logged on its pixels (free),
     // so evidence recovery asks its one continuation instead of resting the appearance as unreadable.
     if (dual && await recordSingleTransportFaults(c, gameId, rows, fence)) await reload();
-    // Fix a source-mask gap or rank the retained paintings before any new
-    // dispatch. The chosen shipping still owes its own assessment.
+    // Fix a source-mask gap or compare the retained paintings before any
+    // further painting. The chosen shipping still owes its own assessment.
     if (dual && rows.some(sourceBodyGapCandidate)) {
       if (!reviewFits()) return yieldToContinue();
-      try { if (await correctSourceBodyGap(c, gameId, rows, fence, deps.readBoardArt)) return yieldToContinue(); }
+      try { if (await correctSourceBodyGap(c, gameId, rows, fence, deps.readBoardArt,options.hardDeadlineAt)) return yieldToContinue(); }
       catch (error) {
         await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: 'RUNNING' },
           data: { status: 'FAILED', lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
