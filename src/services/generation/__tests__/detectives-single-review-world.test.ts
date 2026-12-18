@@ -3698,8 +3698,13 @@ it.each(['giza','paris','giza-original'])('recuts a paid %s seam after three fai
   provider.fake.retrieve=async id=>{
     const reply=await retrieve(id);if(reply.status!=='completed')return reply;
     const asked=provider.creates[Number(id.split('_').at(-1))-1]!;
-    if(asked.prompt.includes('SOURCE BODY SEAM v2'))return reply;
+    if(asked.prompt.includes('PLAYER SCALE v1'))return reply;
     const doc=JSON.parse(reply.reading.raw!),a=doc.assessment.assessment??doc.assessment;
+    if(asked.prompt.includes('SOURCE BODY SEAM v2')){
+      Object.assign(a.quality.hides[0].verdict,{verdict:'fail',severeSeam:'fail',pictureWhole:'fail',
+        reason:'Synthetic junction on pavement',faults:['severeSeam','pictureWhole'].map(check=>({check,where:'Small straight edge'}))});
+      return {...reply,reading:{...reply.reading,raw:JSON.stringify(doc)}};
+    }
     Object.assign(a.quality.hides[0].verdict,{verdict:'fail',childComplete:'fail',severeSeam:'fail',pictureWhole:'fail',
       reason:'Synthetic sharp join alongside the child',faults:['childComplete','severeSeam','pictureWhole'].map(check=>({check,where:'Measured joining edge cuts a synthetic sleeve'}))});
     return {...reply,reading:{...reply.reading,raw:JSON.stringify(doc)}};
@@ -3760,6 +3765,25 @@ it.each(['giza','paris','giza-original'])('recuts a paid %s seam after three fai
   expect(before.remainingMicroUsd-spent.remainingMicroUsd).toBeGreaterThan(0);
   expect(before.remainingMicroUsd-spent.remainingMicroUsd).toBeLessThanOrEqual(80000);
   expect((await sourceBodyGapBaseline(db,gameId,receipt.sourceBodyGapFill,readArt))?.previousJudgeJson).toBe(previous.judgeJson);
+  expect(receipt.playerScale).toBe('player-scale/v1');
+  if(layout==='paris'){
+    // Replay a selection issued before PLAY VIEW existed, including the old
+    // close-up refusal. Its comparison must not be purchased a second time.
+    delete receipt.playerScale;
+    await db.targetVariantAsset.update({where:{id:pending.id},data:{judgeJson:JSON.stringify(receipt)}});
+    const old=await review();
+    expect(old.status).toBe('FAILED');
+    const {needsPlayerScale,PLAYER_SCALE_ACTION}=await import('../../../domain/generation/source-body-seam');
+    expect(needsPlayerScale(old)).toBe(true);
+    const j=JSON.parse(old.judgeJson!);
+    expect(needsPlayerScale({...old,judgeJson:JSON.stringify({...j,playerScale:'player-scale/v1'})})).toBe(false);
+    expect(needsPlayerScale({...old,judgeJson:JSON.stringify({...j,verdict:{...j.verdict,childComplete:'fail'}})})).toBe(false);
+    expect(await correctSourceBodyGap(container,gameId,[old],deps.fence,readArt)).toBe(true);
+    expect(await correctSourceBodyGap(container,gameId,[old],deps.fence,readArt)).toBe(false);
+    expect(await row()).toMatchObject({status:'GENERATED',assetId:old.assetId,attempts:3,rejectedAssetIdsJson:old.rejectedAssetIdsJson});
+    const trace=await db.auditLog.findFirstOrThrow({where:{entityId:gameId,action:PLAYER_SCALE_ACTION}});
+    expect(JSON.parse(trace.metaJson!).previousJudgeJson).toBe(old.judgeJson);
+  }
   const approved=await review();
   expect(approved).toMatchObject({status:'GENERATED',attempts:3});
   expect(JSON.parse(approved.judgeJson!).qualityDisposition.state).toBe('acceptable');
@@ -3767,9 +3791,10 @@ it.each(['giza','paris','giza-original'])('recuts a paid %s seam after three fai
     .toBe(hide.id+':'+hide.pose+':render:'+winner);
   expect(compare).toHaveBeenCalledTimes(1);
   expect(render).toHaveBeenCalledTimes(3);
-  expect(provider.creates).toHaveLength(4);
+  expect(provider.creates).toHaveLength(layout==='paris'?5:4);
+  expect(provider.creates.at(-1)!.prompt).toContain('PLAYER SCALE v1');
   expect(forbidden).not.toHaveBeenCalled();expect(fetch).not.toHaveBeenCalled();
-},240000);
+},360000);
 
 it('fills only a born Paris source-body background gap for free, preserves paid evidence, and requires a fresh ordinary review', async () => {
  const { sourceBodyGapAuthority } = await import('../../../domain/generation/source-body-gap');

@@ -4,6 +4,31 @@ import { JOURNEY_WINDOW_BODY_MANIFEST } from '../../../content/detectives/journe
 import { sourceBodyAlpha, sourceBodyEditable, sourceBodyEntrySchema, type SourceBodyGeometry } from '../scene/source-body-repair';
 
 export const BODY_SEAM_VERSION = 'source-body-seam/v2' as const;
+export const PLAYER_SCALE = 'player-scale/v1' as const;
+export const PLAYER_SCALE_ACTION = 'generation:' + PLAYER_SCALE;
+export const PLAYER_SCALE_DIRECTION = [
+  'PLAYER SCALE v1. Judge the overall effect FIRST from the labelled PLAY VIEW of the actual shipping illustration. Use ordinary screen size, without zooming or tracing edges.',
+  'For pictureWhole, severeSeam and visible edge continuity, this is the decision image. This scale rule takes precedence over close-up edge directions.',
+  'A small local drawing or contour irregularity anywhere in an otherwise coherent figure or scene is a PASS. Do not infer a visible defect from a detail panel or a difference from the previous drawing.',
+  'Use the native evidence for identity, age, readability, actual anatomical integrity, neighboring people and texture. Still reject a missing or detached body part, a wrong or duplicate child, or a conspicuous broken scene. Apply all checks independently.',
+].join(' ');
+
+// Only the first generation of ranked receipts lacks the play view. An
+// answered play view is final, even when it still fails.
+export function legacyScaleRefusal(v: Record<string,unknown> | null | undefined) {
+  return seamRefusal(v) && !!v && ['childComplete','childPresent','neighborsIntact','groundContact','lightingMatch']
+    .every(key=>v[key]==='pass') && Array.isArray(v.faults)
+    && v.faults.every(f=>f.check==='severeSeam'||f.check==='pictureWhole');
+}
+export function needsPlayerScale(row: {id:string; status:string; attempts:number; assetId:string|null; judgeJson:string|null}) {
+  try {
+    const j=JSON.parse(row.judgeJson??'null'), m=j?.sourceBodyGapFill;
+    return row.status==='FAILED' && !!row.assetId && row.attempts===3 && m?.version===BODY_SEAM_VERSION
+      && m.rowId===row.id && m.hideId===j.hide && m.candidateSha256===j.judgedSha256 && j.playerScale===undefined
+      && j.reviewState==='board-review-complete' && j.wireFault===null && j.qualityDisposition?.state==='retry'
+      && j.boardReview?.dual?.single==='single-sol-medium/v1' && legacyScaleRefusal(j.verdict);
+  } catch { return false; }
+}
 type Strip = { side: 'left' | 'top' | 'right' | 'bottom'; edge: number; from: number; to: number; width: number };
 
 // Public 512x768 boards only. Trace short joins where a straight cut crosses

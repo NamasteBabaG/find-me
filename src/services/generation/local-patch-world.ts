@@ -17,6 +17,7 @@ import { isOneHideAwaitingOwner, ONE_HIDE_AWAITING_OWNER, oneHideExhaustedStep }
 import { DbStorage } from "../../infra/storage/db";
 import { bindListBatches } from "../../infra/db/bind-list-batches";
 import { sourceBodyGapCandidate } from '../../domain/generation/source-body-gap';
+import { needsPlayerScale } from '../../domain/generation/source-body-seam';
 import { sourceHeadRecoveryPinOf, sourceHeadRecoveryCandidate } from './source-head-recovery';
 import { journeyHeadPinsOf, journeyHeadCandidate } from './journey-source-head-recovery';
 import { journeyHeadMarker } from '../../domain/generation/journey-source-head';
@@ -742,9 +743,10 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const headEdgesAtStart = new Set(kingdomPlacement ? rows.filter(kingdomHeadEdgeCandidate).map(row => row.judgeJson) : []);
   // A last refusal can arrive AFTER the free composition pass. Give only
   // newly observed evidence a turn. An unchanged or ineligible join parks.
-  const joinsAtStart = new Set(rows.filter(sourceBodyGapCandidate).map(row => row.judgeJson));
+  const pendingJoin = (row: (typeof rows)[number]) => sourceBodyGapCandidate(row) || needsPlayerScale(row);
+  const joinsAtStart = new Set(rows.filter(pendingJoin).map(row => row.judgeJson));
   const newBodyJoin = (candidates: typeof rows) => candidates.some(row =>
-    row.status === 'FAILED' && !joinsAtStart.has(row.judgeJson) && sourceBodyGapCandidate(row));
+    row.status === 'FAILED' && !joinsAtStart.has(row.judgeJson) && pendingJoin(row));
   const newKingdomHeadEdge = (candidates: typeof rows) => !!kingdomPlacement && candidates.some(row =>
     !headEdgesAtStart.has(row.judgeJson) && kingdomHeadEdgeCandidate(row));
   const stateOf = (sceneId: string, targetId: string) =>
@@ -947,7 +949,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     if (dual && await recordSingleTransportFaults(c, gameId, rows, fence)) await reload();
     // Fix a source-mask gap or compare the retained paintings before any
     // further painting. The chosen shipping still owes its own assessment.
-    if (dual && rows.some(sourceBodyGapCandidate)) {
+    if (dual && rows.some(pendingJoin)) {
       if (!reviewFits()) return yieldToContinue();
       try { if (await correctSourceBodyGap(c, gameId, rows, fence, deps.readBoardArt,options.hardDeadlineAt)) return yieldToContinue(); }
       catch (error) {

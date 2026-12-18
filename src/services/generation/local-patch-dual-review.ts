@@ -1232,6 +1232,18 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
       const native=await nativeDetailQuestion(question,{hideId,
         source:await sharp(prepared.composed).extract(entry.crop).png().toBuffer(),raw:head!.raw,shipping:entry.bytes});
       question=native.question;nativeDetailEvidence=native.evidence;
+      if (receipt.playerScale!==undefined) {
+        const {BODY_SEAM_VERSION,PLAYER_SCALE,PLAYER_SCALE_DIRECTION}=await import('../../domain/generation/source-body-seam');
+        const m=receipt.sourceBodyGapFill;
+        if (receipt.playerScale!==PLAYER_SCALE || m?.version!==BODY_SEAM_VERSION || m.candidateSha256!==binding.imageSha256
+          || m.rowId!==entry.row.id || m.hideId!==hideId || m.gameId!==prepared.game.id || !m.selectedAttempt || entry.row.attempts!==3)
+          throw Error('PLAYER_SCALE: unbound selection');
+        // Keep RAW and SHIPPING last. The additional decision view is derived
+        // only from the selected image and covered by the paid fingerprint.
+        const view=await sharp(entry.bytes).resize(160,240).png().toBuffer();
+        question=prepareVisualReview({...question,prompt:question.prompt+'\n'+PLAYER_SCALE_DIRECTION,
+          images:[view,...question.images],labels:['EVIDENCE_ID='+hideId+':play-view PLAY VIEW 160x240',...question.labels]});
+      }
     }
   }
   const requestKey = 'self-repair:board:' + prepared.board.board + ':' + question.fingerprint;

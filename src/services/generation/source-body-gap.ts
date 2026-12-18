@@ -23,6 +23,7 @@ import { fenceLocalPatchImages } from './local-patch-lifecycle';
 import { sha256Bytes as sha } from './fixed-sprite';
 import { engineEnvironment } from '../../lib/engine-env';
 import { BODY_SEAM_VERSION, boundaryCost, composeBodySeam, seamAuthority, seamRefusal } from '../../domain/generation/source-body-seam';
+import { PLAYER_SCALE, PLAYER_SCALE_ACTION, legacyScaleRefusal, needsPlayerScale } from '../../domain/generation/source-body-seam';
 import { SUNBURST_REVIEW_COVERAGE_MICRO_USD } from '../../domain/generation/sunburst-painter';
 import { auditWorldBudget } from '../../domain/generation/world-budget';
 import { worldCeilingMicroUsdOf } from './world-cost-rule';
@@ -151,12 +152,52 @@ async function selectPainting(db: Prisma.TransactionClient, p: Baseline, old: Re
     geometrySha256:measured.fields.geometrySha256};
   return {...result,selection,measured};
 }
+/** Upgrade a pre-play-view selection once. The old paid evidence and held
+ * requests stay accounted for. Never re-open an answered play-scale question. */
+async function prepareLegacyPlayView(tx:Prisma.TransactionClient, gameId:string, candidate:Candidate, readArt:ReadArt) {
+  const row=await tx.targetVariantAsset.findUnique({where:{id:candidate.id}});
+  if (!row || row.assetId!==candidate.assetId || row.judgeJson!==candidate.judgeJson || !needsPlayerScale(row)) return false;
+  const j=JSON.parse(row.judgeJson!), m=sourceBodyGapSchema.parse(j.sourceBodyGapFill);
+  const id='aud_scale_'+hash([gameId,m.auditId,PLAYER_SCALE]).slice(0,40);
+  if (await tx.auditLog.findUnique({where:{id}})) return false;
+  const game=await tx.game.findUnique({where:{id:gameId}});
+  if (!game || game.status!=='TARGETS_GENERATING' || game.configJson || game.readyAt
+    || !(await sourceBodyGapBaseline(tx,gameId,m,readArt))) return false;
+  const proof=j.boardReview.dual as DualReviewProof;
+  if (proof.imageSha256!==m.candidateSha256 || proof.hideId!==m.hideId || proof.identitySha256!==m.identitySha256
+    || proof.geometrySha256!==j.geometrySha256 || !proof.subject || !proof.continuity
+    || !legacyScaleRefusal(readQualityStage(proof.quality,m.hideId,13))) return false;
+  const worldId=gameId+':board-wizard', options={allowSingle:true,authoredReviewBinding:authoredLocalPatchReviewBinding({
+    hideId:m.hideId,imageSha256:m.candidateSha256,geometrySha256:j.geometrySha256,identitySha256:m.identitySha256,authoredReturn:j.authoredReturn})};
+  const [q,h,s]=await Promise.all([verifiedDualStage(tx,worldId,proof.quality,'scene-quality',options),
+    verifiedDualStage(tx,worldId,proof.continuity,'head-continuity',options),verifiedDualStage(tx,worldId,proof.subject,'scene-quality',options)]);
+  if (!q || !h || !s || !q.bytes.equals(h.bytes) || !q.bytes.equals(s.bytes)) return false;
+  const ledger=await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(worldId);
+  if (!ledger || await worldCeilingMicroUsdOf(tx,gameId)!==6_000_000) return false;
+  const budget=auditWorldBudget(ledger.snapshot,6_000_000);
+  if (budget.held || budget.remainingMicroUsd<SUNBURST_REVIEW_COVERAGE_MICRO_USD) return false;
+  const cas=await tx.worldBudgetLedger.updateMany({where:{worldId,revision:ledger.revision},data:{revision:{increment:1}}});
+  if (cas.count!==1) return false;
+  await tx.auditLog.create({data:{id,actorType:'SYSTEM',action:PLAYER_SCALE_ACTION,entityType:'Game',entityId:gameId,
+    metaJson:JSON.stringify({previousJudgeJson:row.judgeJson,selection:m.auditId,providerCalls:0,approvalTransferred:false})}});
+  const receipt={...j,playerScale:PLAYER_SCALE,verdict:null,wireFault:null,boardReview:undefined,
+    dualContinuityCheckpoint:undefined,qualityDisposition:undefined,reviewState:'pending-board-review'};
+  await tx.targetVariantAsset.update({where:{id:row.id},data:{status:'GENERATED',lastError:null,judgeJson:JSON.stringify(receipt)}});
+  await tx.targetInstance.update({where:{id:row.targetInstanceId},data:{status:'GENERATED',spriteKind:'image',spriteAssetId:row.assetId}});
+  return true;
+}
 /** Restore a fixed background gap or rank three retained shots, then send
  * the selected shipping through a fresh review. No additional paint. */
 export async function correctSourceBodyGap(c: Container, gameId: string, rows: readonly Candidate[], fence: (tx: Prisma.TransactionClient) => Promise<void>,
   readArt: ReadArt = readShippedBoardArt,deadlineAt?:number) {
   // The ordinary worker may buy only a price-bounded comparison, never a re-paint.
   if (!engineEnvironment() || c.storage.id !== 'db') return false;
+  for (const candidate of rows.filter(needsPlayerScale)) {
+    if (await c.db.$transaction(async tx=>{
+      await fenceLocalPatchImages(tx,gameId); await fence(tx);
+      return prepareLegacyPlayView(tx,gameId,candidate,readArt);
+    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:30000})) return true;
+  }
   for (const candidate of rows.filter(sourceBodyGapCandidate)) {
     const prior=JSON.parse(candidate.judgeJson!);
     const compare=candidate.attempts===3 && seamRefusal(prior.verdict);
@@ -215,6 +256,7 @@ export async function correctSourceBodyGap(c: Container, gameId: string, rows: r
         metaJson: JSON.stringify({ marker, assetId, previousJudgeJson: row.judgeJson, previousCostCents: row.costCents, proof: result.proof,
           selection:result.selection, providerCalls: 0, attemptsPreserved: true, cyclesPreserved: true, requestsPreserved: true, approvalTransferred: false }) } });
       const receipt = { ...old, ...result.measured?.fields, sourceBodyGapFill: marker, judgedSha256: marker.candidateSha256, verdict: null, wireFault: null,
+        ...(result.selection?{playerScale:PLAYER_SCALE}:{}),
         boardReview: undefined, dualContinuityCheckpoint: undefined, qualityDisposition: undefined, reviewState: 'pending-board-review' };
       await tx.targetVariantAsset.update({ where: { id: row.id }, data: { assetId, ...result.measured?.geometry, status: 'GENERATED', judgeJson: JSON.stringify(receipt), lastError: null,
         rejectedAssetIdsJson: JSON.stringify([...new Set([...rejected, row.assetId!])]) } });
