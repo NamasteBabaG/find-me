@@ -94,6 +94,7 @@ describe("recoverable child-free catalog packaging", () => {
 describe("active-catalog-only server traces", () => {
   it("adds only hash metadata for the second world while keeping public 4K CDN art out of functions", () => {
     const included = nextConfig.outputFileTracingIncludes!["/*"]!;
+    expect(nextConfig.outputFileTracingExcludes!["/*"]).toContain("./public/vendor/mediapipe/**/*");
     for (const file of ["wizard-art.json", "wizard-refresh-art.json", "wizard-kingdom-art.json"])
       expect(included).toContain(`./content/adventures/${file}`);
     expect(included.filter(file => file.startsWith("./public/scenes/"))).toEqual([]);
@@ -152,8 +153,11 @@ describe("active-catalog-only server traces", () => {
     for(const file of detectiveManifests)await writeFile(path.join(f.root,file),JSON.stringify({boards:collectionArt}));
     const undeclaredPublic = "public/scenes/sydney/old-thumbnail.webp";
     await writeFile(path.join(f.root, undeclaredPublic), "not a declared painter input");
+    const detector = ["vision_wasm_internal.js", "vision_wasm_internal.wasm"].map(name => `public/vendor/mediapipe/${name}`);
+    await mkdir(path.join(f.root, "public/vendor/mediapipe"), { recursive: true });
+    for (const file of detector) await writeFile(path.join(f.root, file), "static browser runtime");
     const tracePaths = [...tlsPaths, "content/board-conditioned-qa/catalog.json", ...assets, stale, privateFile,
-      localPatchManifest, ...localPatchBoards.map(board => `public${board.base}`), undeclaredPublic,
+      localPatchManifest, ...localPatchBoards.map(board => `public${board.base}`), undeclaredPublic, ...detector,
       collectionManifest, refreshedManifest, kingdomManifest, ...detectiveManifests, ...collectionArt.map(board => board.path)];
     const routes = [["api/health", tlsPaths], ["api/jobs/tick", tracePaths],
       ["api/jobs/worker", tracePaths], ["api/jobs/maintenance", tlsPaths]] as const;
@@ -168,7 +172,9 @@ describe("active-catalog-only server traces", () => {
     const run = (script: string) => spawnSync(process.execPath, [path.join(project, "scripts", script)], { cwd: f.root, encoding: "utf8", windowsHide: true });
     const before = run("audit-board-catalog-tracing.mjs"); expect(before.status).toBe(1);
     expect(before.stdout).toContain("inactive board catalog revision");
+    expect(before.stdout).toContain("browser face detector duplicated inside server function");
     expect(run("finalize-build-traces.mjs").status).toBe(0);
+    for (const file of detector) expect(await readFile(path.join(f.root, file), "utf8")).toBe("static browser runtime");
     const after = run("audit-board-catalog-tracing.mjs"); expect(after.status).toBe(0);
     const result = JSON.parse(after.stdout);
     for (const trace of [result.jobs, result.worker]) expect(trace).toMatchObject({

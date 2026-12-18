@@ -5,7 +5,9 @@ import { GA4_FRAME_CSP, GA4_FRAME_ORIGIN, GA4_FRAME_PATH } from "./src/infra/ana
 const isDev = process.env.NODE_ENV !== "production";
 const databaseSchemaTrace = /^postgres(ql)?:\/\//.test(process.env.DATABASE_URL ?? "")
   ? ["prisma/generated/schema.postgres.prisma"] : [];
-const tracingExcludedDirectories = ["work", "storage", "assets", "output", "tmp", ".claude", "public/worlds", "public/scenes"];
+// The wizard loads the face detector directly from /vendor/mediapipe in the
+// browser. Keep the static files in public/ without copying them into functions.
+const tracingExcludedDirectories = ["work", "storage", "assets", "output", "tmp", ".claude", "public/worlds", "public/scenes", "public/vendor/mediapipe"];
 const refreshedCollectionArtPath = "content/adventures/wizard-refresh-art.json";
 const collectionArtPath = "content/adventures/wizard-art.json";
 const kingdomCollectionArtPath = "content/adventures/wizard-kingdom-art.json";

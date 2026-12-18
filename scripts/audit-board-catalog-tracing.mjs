@@ -76,6 +76,7 @@ const routes = manifests.map(manifest => {
     collectionFiles: expectedCollection.filter(file => paths.has(file)).length,
     detectiveFiles: expectedDetectives.filter(file=>paths.has(file)).length,
     missingFiles, privateFiles, staleCatalogFiles,
+    browserDetectorFiles: [...paths].filter(file => rel(file).startsWith("public/vendor/mediapipe/")).length,
     publicCdnFiles: [...paths].filter(file => /^public\/(scenes|worlds)\//.test(rel(file)) && !expectedCollection.includes(file)).length };
 });
 const traceFor = (route) => routes.find(row => row.manifest === `.next/server/app/${route}/route.js.nft.json`);
@@ -97,6 +98,7 @@ for (const [name, trace] of [["generation tick", jobs], ["generation worker", wo
 if (routes.some(route => route.privateFiles.length)) problems.push("private local files or dotenv were traced");
 if (routes.some(route => route.missingFiles.length)) problems.push("trace references missing files");
 if (routes.some(route => route.publicCdnFiles)) problems.push("undeclared public CDN scene art duplicated inside server function");
+if (routes.some(route => route.browserDetectorFiles)) problems.push("browser face detector duplicated inside server function");
 if (routes.some(route => route.staleCatalogFiles.length)) problems.push("inactive board catalog revision or undeclared asset duplicated inside server function");
 // Conservative decimal250MB budget; platform wrappers and Linux native libs
 // still need independent confirmation on the actual remote build.

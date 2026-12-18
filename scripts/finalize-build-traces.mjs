@@ -42,7 +42,7 @@ for (const file of manifests) {
     const relative = path.relative(root, path.resolve(path.dirname(file), item)).split(path.sep).join("/");
     return !/^(work|storage|assets|output|tmp|\.claude|\.codex)\//.test(relative)
       && !/^\.env($|\.)/.test(relative) && !/^prisma\/[^/]+\.db(?:-journal)?$/.test(relative)
-      && !/^public\/(scenes|worlds)\//.test(relative)
+      && !/^public\/(scenes|worlds|vendor\/mediapipe)\//.test(relative)
       && (!relative.startsWith("content/board-conditioned-qa/") || activeCatalogFiles.has(relative));
   });
   if (retained.length !== trace.files.length) {
