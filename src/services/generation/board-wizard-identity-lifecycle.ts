@@ -6,7 +6,8 @@ import { purgeAdminAlertNotifications } from "../admin-alert-deletion";
 import { deleteAdventureAlbum } from "../adventure-album.service";
 import type { CharacterOutput } from "../../infra/generation/types";
 import { env, spendGuard } from "../../lib/env";
-import { spendAllowedFor } from "../../domain/spend-policy";
+import { spendAllowedFor, verifiedRetryOrder } from "../../domain/spend-policy";
+import { paidRetryProvider } from "./local-patch-spend-pause";
 import { missingIdentityPlan } from "../../domain/generation/first-identity-recovery";
 import { worldCeilingMicroUsdOf } from "./world-cost-rule";
 import { engineEnvironment } from "../../lib/engine-env";
@@ -79,28 +80,11 @@ export async function holdBoardWizardIdentity(c: Container, claim: BoardWizardId
 const RETRY_ACTION = "generation:missing-first-identity/v1";
 const retryKey = (gameId: string) => "aud_missing_identity_" + gameId;
 
-function identityRetryProvider(c: Container) {
-  const settings = env();
-  if (!engineEnvironment() || settings.GENERATION_ENABLED !== "on" || c.storage.id !== "db") return null;
-  if (settings.APP_ENV === "qa" && c.payment?.id === "mock") return "mock";
-  return settings.APP_ENV === "production" && settings.PAYMENT_PROVIDER === "payplus"
-    && settings.PAYPLUS_ENVIRONMENT === "live" && c.payment?.id === "payplus" ? "payplus" : null;
-}
-type RetryOrder = { provider: string; providerPaymentId: string | null; userId: string | null; paymentStatus: string;
-  paidAt: Date | null; refundedAt: Date | null; events: { kind: string; provider: string; providerEventId: string }[] };
-function verifiedRetryOrder(orders: RetryOrder[], ownerId: string | null, provider: string | null) {
-  const order = orders[0], paid = order?.events[0];
-  return !!ownerId && !!provider && orders.length === 1 && order?.provider === provider && order.userId === ownerId
-    && !!order.paidAt && !order.refundedAt && order.paymentStatus === "PAID" && order.events.length === 1
-    && paid?.kind === "PAID" && paid.provider === provider && !!paid.providerEventId
-    && (provider === "mock" || !!order.providerPaymentId);
-}
-
 /** Only the worker which still owns a fresh first attempt may release it.
  * Never scan old holds or restart an unknown, partially written or reviewed result.
  * The existing payment service persists the verified event before queueing the game. */
 async function deferMissingFirstIdentity(c: Container, claim: BoardWizardIdentityClaim, dispatched: boolean) {
-  const provider = identityRetryProvider(c);
+  const provider = paidRetryProvider(c);
   if (!provider || claim.styleVersion !== LOCAL_PATCH_STYLE || claim.identityAssetId || claim.avatarAssetId) return false;
   return retryWriteConflict(() => withBoardWizardIdentityClaim(c, claim, async tx => {
     const g = await tx.game.findUnique({ where: { id: claim.gameId }, include: {
@@ -141,7 +125,7 @@ export async function recoveredFirstAttempt(c: Container, gameId: string, photoI
   const game = await c.db.game.findUnique({ where: { id: gameId }, include: { orders: { include: { events: true } },
     owner: { select: { email: true } } } });
   demand(game && !game.deletedAt && !game.readyAt && !game.deliveredAt && game.paidAt && game.styleVersion === LOCAL_PATCH_STYLE
-    && spendAllowedFor(spendGuard(), game.owner?.email) && verifiedRetryOrder(game.orders, game.ownerId, identityRetryProvider(c))
+    && spendAllowedFor(spendGuard(), game.owner?.email) && verifiedRetryOrder(game.orders, game.ownerId, paidRetryProvider(c))
     && row?.entityId === gameId && row.entityType === "Game"
     && row.actorType === "SYSTEM" && row.action === RETRY_ACTION && row.metaJson === JSON.stringify(marker));
   const proof = JSON.parse(row.metaJson);

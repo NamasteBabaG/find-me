@@ -34,10 +34,13 @@
 
 ```sh
 npm run check -- review-overload.test.ts world-budget-single-low-recovery.test.ts continuity-background.test.ts board-wizard-identity-lifecycle.test.ts paid-operation.test.ts single-review-publication.test.ts local-patch-notifications.test.ts generation-health.test.ts src/app/api/jobs
+npm run check -- detectives-execution.test.ts local-patch-world.test local-patch-spend-pause local-patch-pending-image
 node node_modules/vitest/vitest.mjs run src/services/generation/__tests__/detectives-single-review-world.test.ts -t "journey-overload|kingdom-v8-overload|default-stall" --silent
 ```
 
 במבחני המנוע מכשילים שש שאלות ראשונות במסביב לעולם, ואז גם שאלה אחת במסלול הרגיל. בממלכת הקסם מכשילים שש שאלות ראשונות במסלול הרגיל. מבחן נוסף מדמה חריגה בזמן וביטול מאושר בשני המסלולים. בכל מבחן נדרשים 27 ציורים, שמירת עלויות ושריונים ומשחק מלא. בדיקות אלה אינן מוכיחות הגעה לתיבת דואר אמיתית.
+
+בדיקה נוספת מדמה תשובת HTTP 200 לציור שגוף התשובה שלו לא פוענח. בהיעדר תמונה ונתוני שימוש שומרים את כל השריון. רק תיעוד תואם של הבקשה, התשובה, התשלום וגרסת המנוע מאפשר להמשיך לניסיון הבא במסגרת מכסת ההתאוששות ותקרת המשחק. המתזמן רשאי לבדוק מחדש גם משחק שנעצר בעבר בגלל אותה תשובה. בודקים שהבקשה המקורית לא נקנית שוב, שבדיקת איכות במקביל שומרת על השריון שלה ושאין פרסום לפני שכל הבדיקות הושלמו. סירוב בטיחות, סתירה בנתונים או חוסר בהוכחת תשלום אינם מתאימים להתאוששות הזאת.
 
 ב־QA משווים את מזהה הגרסה המלא שמדווח המתזמן לגרסה שעברה את כל בדיקות השחרור. בודקים כמה מחזורי שרת רצופים של תזמון ותחזוקה ללא הפעלה מהמחשב. רישום הסימולציה מחייב ספקי תשלום ויצירה מדומים ודואר מקומי. התזמון מעיד על זמינות השירות. הוכחת מסירה של הזמנה אמיתית דורשת את מבחן הוויזארד בנפרד.
 

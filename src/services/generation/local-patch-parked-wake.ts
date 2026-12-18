@@ -4,6 +4,10 @@ import { LOCAL_PATCH_CONTINUE_IN_SLICE, LOCAL_PATCH_INTERRUPTION_HOLD, LOCAL_PAT
 import { subjectUpgradeOf } from "./subject-enrollment";
 import { boundLeanRecoveryHold, parkedHoldSha256 } from "./lean-review-recovery-pin";
 import { boundUnknownReviewRecoveryHold } from "./unknown-review-recovery";
+import { interruptedLocalPatchImageRequest } from "../../domain/scene/local-patch-image-request";
+import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
+import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
+import { verifiedEmptyImage } from "./local-patch-interruption-recovery";
 
 export { parkedHoldSha256 };
 
@@ -35,6 +39,28 @@ export const LOCAL_PATCH_PARKED_WAKE_ACTION = "generation:parked-wake";
 export const PARKED_WAKE_ATTEMPTS = 3;
 export const PARKED_WAKE_SPACING_MS = 10 * 60_000;
 
+/** Older slices sent missing image receipts to the review gate. Recognize only
+ * its exact engine-written explanation for an authored attempt. The existing
+ * bounded wake requests a fresh inspection, never a purchase or a release. */
+export function parkedImageRequest(reason: string | null): string | null {
+  const prefix = LOCAL_PATCH_CONTINUE_IN_SLICE + ": ";
+  const end = " is an unknown charge the automatic continuation does not admit (no retained review answer); a person reconciles or authorizes it";
+  if (!reason?.startsWith(prefix) || !reason.endsWith(end)) return null;
+  const key = reason.slice(prefix.length, -end.length);
+  return interruptedLocalPatchImageRequest(key) ? key : null;
+}
+
+async function holdsEmptyImage(c: Pick<Container, "db">, gameId: string, reason: string | null) {
+  const key = parkedImageRequest(reason);
+  if (!key) return false;
+  const worldId = gameId + ":board-wizard";
+  const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(c.db).read(worldId);
+  const request = ledger?.snapshot.requests.find(r => r.requestKey === key);
+  if (!request || request.state !== "unknown") return false;
+  const retained = await new PrismaRetainedPurchaseStore(c.db).get(worldId, key);
+  return !!retained && verifiedEmptyImage(request, retained);
+}
+
 export type ParkedWake = { readonly gameId: string; readonly jobId: string; readonly holdSha256: string; readonly attempt: number;
   readonly operatorPlanSha256?: string };
 
@@ -62,7 +88,8 @@ async function* eligibleParkedWakes(c: Pick<Container, "db">, now: number, gameI
     orderBy: { updatedAt: "desc" }, select: { id: true, gameId: true, attempts: true, lastError: true, updatedAt: true } });
   for (const job of jobs) {
     // A pin that cannot be read is the world's own slice to refuse; it never stops the scheduled tick for every other world.
-    const ordinary = LOCAL_PATCH_INTERRUPTION_HOLD.test(job.lastError ?? "") || !!await boundLeanRecoveryHold(c.db, job.gameId, job).catch(() => null);
+    const ordinary = LOCAL_PATCH_INTERRUPTION_HOLD.test(job.lastError ?? "") || await holdsEmptyImage(c, job.gameId, job.lastError).catch(() => false)
+      || !!await boundLeanRecoveryHold(c.db, job.gameId, job).catch(() => null);
     const operator = ordinary ? null : await boundUnknownReviewRecoveryHold(c.db, job.gameId, job).catch(() => null);
     if (!ordinary && !operator) continue;
     if (!await subjectUpgradeOf(c.db, job.gameId).catch(() => null)) continue;

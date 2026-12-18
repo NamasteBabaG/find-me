@@ -33,6 +33,16 @@ export interface SpendOrder {
   refundedAt: Date | null;
 }
 
+/** Automatic replacement of a missing paid output requires the verified event of this order. */
+export function verifiedRetryOrder(orders: (SpendOrder & { events: { kind: string; provider: string; providerEventId: string }[] })[],
+  ownerId: string | null, provider: string | null) {
+  const order = orders[0], paid = order?.events[0];
+  return !!ownerId && !!provider && orders.length === 1 && order?.provider === provider && order.userId === ownerId
+    && !!order.paidAt && !order.refundedAt && order.paymentStatus === "PAID" && order.events.length === 1
+    && paid?.kind === "PAID" && paid.provider === provider && !!paid.providerEventId
+    && (provider === "mock" || !!order.providerPaymentId);
+}
+
 /**
  * The real shop's spend rule for a world, once the engine is launched there (engine-launch/v1): the world's owner
  * paid for it, the payment is confirmed, and nothing on it was refunded. There is no tester list in production; the

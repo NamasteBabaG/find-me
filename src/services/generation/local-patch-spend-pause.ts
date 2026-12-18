@@ -1,9 +1,17 @@
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { env, spendGuard } from "../../lib/env";
-import { engineLaunched } from "../../lib/engine-env";
+import { engineEnvironment, engineLaunched } from "../../lib/engine-env";
 import { paidOrderPermitsSpend, spendAllowedFor } from "../../domain/spend-policy";
 import { ONE_HIDE_AWAITING_OWNER, ONE_HIDE_HOLD, ONE_HIDE_STEP } from "./one-hide-owner-record";
+
+export function paidRetryProvider(c: Container) {
+  const settings = env();
+  if (!engineEnvironment() || settings.GENERATION_ENABLED !== "on" || c.storage.id !== "db") return null;
+  if (settings.APP_ENV === "qa" && c.payment?.id === "mock") return "mock";
+  return settings.APP_ENV === "production" && settings.PAYMENT_PROVIDER === "payplus"
+    && settings.PAYPLUS_ENVIRONMENT === "live" && c.payment?.id === "payplus" ? "payplus" : null;
+}
 
 /**
  * local-patch-spend-pause/v1 (18 October 2026). A QA deployment that does not permit a world's owner to

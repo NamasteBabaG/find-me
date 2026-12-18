@@ -12,9 +12,31 @@ import type { Prisma } from "@prisma/client";
 import { interruptedLocalPatchImageRequest } from "../../domain/scene/local-patch-image-request";
 import { KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT, KINGDOM_IMAGE_INTERRUPTION_POLICY, kingdomImageInterruptionBackoffMs } from "../../domain/generation/kingdom-image-interruption";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
+import { missingSunburstImage } from "../../domain/generation/sunburst-painter";
+import { verifiedRetryOrder } from "../../domain/spend-policy";
+import { paidRetryProvider } from "./local-patch-spend-pause";
+import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease } from "./painter-release";
+import { worldCeilingMicroUsdOf } from "./world-cost-rule";
+import type { RetainedPurchase } from "../../domain/generation/retained-purchase";
+import type { WorldBudgetRequest } from "../../domain/generation/world-budget";
 
 export const IMAGE_INTERRUPTION_POLICY = "local-patch-image-interruption/v1" as const;
 const hash = (value: unknown) => sha256Bytes(Buffer.from(JSON.stringify(value)));
+
+/** The stored purchase binds the render fingerprint. The inner receipt has
+ * its own provider-input fingerprint, distinct from the render fingerprint. */
+export function verifiedEmptyImage(request: WorldBudgetRequest, retained: RetainedPurchase): boolean {
+  if (request.origin !== "reserved" || request.state !== "unknown" || request.conflicts.length || "evidence" in request
+    || request.scope !== "image" || retained.scope !== "image" || retained.evidence
+    || request.requestKey !== retained.requestKey || request.operationFingerprint !== retained.operationFingerprint) return false;
+  try {
+    const envelope = JSON.parse(retained.bytes.toString());
+    const d = fixedSourceFailureReceiptSchema.parse(envelope.failureReceipt);
+    return envelope.version === RETAINED_RENDER_VERSION && d.worldId === retained.worldId && d.requestKey === request.requestKey
+      && missingSunburstImage(d, { ...request, unknownReason: retained.unknownReason,
+        bytesBase64: envelope.bytesBase64, rejected: envelope.rejected });
+  } catch { return false; }
+}
 
 /** Delivery may use a fully verified replacement while the missing attempt's
  * reserve remains open. A live request, ordinary operator grant, billing
@@ -87,6 +109,8 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
     const request = await budget.readRequest(worldId, requestKey), retained = await store.get(worldId, requestKey);
     if (!request || request.state !== "unknown" || request.origin !== "reserved" || request.scope !== "image" || request.conflicts.length) continue;
     let diagnostic: unknown = null;
+    let missingResponse = false;
+    let observedHold: { lastError: string | null; updatedAt: Date; attempts: number } | undefined;
     if (retained) {
       if (retained.operationFingerprint !== request.operationFingerprint) continue;
       if (retained.evidence) {
@@ -103,10 +127,22 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
       const parsed = fixedSourceFailureReceiptSchema.safeParse(envelope.failureReceipt);
       if (!parsed.success || parsed.data.worldId !== worldId || parsed.data.requestKey !== requestKey || parsed.data.billing !== "unknown") continue;
       const d = parsed.data;
-      // Authentication, invalid inputs, policy refusals and malformed successful
-      // responses need their own fix; blindly buying them again is not recovery.
+      // A retained picture or a parsed but incomplete answer cannot use this path.
       if (["invalid_api_key", "insufficient_quota", "model_not_found", "permission_denied", "access_denied", "content_policy_violation", "moderation_blocked"].includes(d.providerErrorCode ?? "")) continue;
-      if (!(d.reason === "transport" && (d.transport === "timeout" || d.transport === "network-or-runtime")
+      if (d.httpStatus === 200 && d.reason === "response-not-json") {
+        if (!verifiedEmptyImage(request, retained) || !game.paidAt || game.readyAt || game.deliveredAt
+          || await localPatchPainterRelease(c.db, gameId) !== LOCAL_PATCH_SUNBURST_PAINTER
+          || await worldCeilingMicroUsdOf(c.db, gameId) !== 6_000_000 || audit.capMicroUsd !== 6_000_000) continue;
+        const orders = await c.db.order.findMany({ where: { gameId }, include: { events: true } });
+        if (!verifiedRetryOrder(orders, game.ownerId, paidRetryProvider(c))) continue;
+        if (!fence) {
+          const job = await c.db.generationJob.findFirst({ where: { id: "job_" + gameId, status: "FAILED", currentStep: "local-patch:needs-release" },
+            select: { lastError: true, updatedAt: true, attempts: true } });
+          if (!job || (await import("./local-patch-parked-wake")).parkedImageRequest(job.lastError) !== requestKey) continue;
+          observedHold = job;
+        }
+        missingResponse = true;
+      } else if (!(d.reason === "transport" && (d.transport === "timeout" || d.transport === "network-or-runtime")
         || d.httpStatus !== null && [408, 429, 500, 502, 503, 504].includes(d.httpStatus))) continue;
       diagnostic = d;
     } else {
@@ -141,8 +177,9 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
     }
     const replaced = await c.db.$transaction(async tx => {
       await fenceLocalPatchImages(tx, gameId); await fence?.(tx);
-      const live = await tx.game.findUniqueOrThrow({ where: { id: gameId }, include: { orders: true } });
+      const live = await tx.game.findUniqueOrThrow({ where: { id: gameId }, include: { orders: { include: { events: true } } } });
       if (live.status !== "TARGETS_GENERATING" || live.ownerId !== game.ownerId || live.configJson
+        || missingResponse && (!live.paidAt || live.readyAt || live.deliveredAt || !verifiedRetryOrder(live.orders, live.ownerId, paidRetryProvider(c)))
         || live.orders.some(o => o.paymentStatus === "REFUNDED" || o.refundedAt)
         || scene.sceneVersion === 13 && !await detectiveAutomaticRecoveryQualified(tx, gameId)) throw Error("Interrupted game changed before recovery");
       const changed = await tx.targetVariantAsset.updateMany({ where: { id: row.id, status: row.status, attempts: authored.attempt, assetId: null, judgeJson: row.judgeJson },
@@ -153,8 +190,9 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
       await tx.targetInstance.update({ where: { id: row.targetInstanceId }, data: { status: "FAILED" } });
       await tx.auditLog.upsert({ where: { id: approvalId }, update: {}, create: { id: approvalId, actorType: "SYSTEM",
         action: policyId, entityType: "Game", entityId: gameId, metaJson: JSON.stringify(proof) } });
-      await tx.generationJob.updateMany({ where: { id: `job_${gameId}`, status: "FAILED", currentStep: "local-patch:needs-release" },
+      const released = await tx.generationJob.updateMany({ where: { id: `job_${gameId}`, status: "FAILED", currentStep: "local-patch:needs-release", ...observedHold },
         data: { status: "QUEUED", currentStep: "local-patch", lastError: null } });
+      if (observedHold && released.count !== 1) throw Error("Interrupted image hold changed during recovery");
       return true;
     });
     if (replaced) { recovered++; options.onRecovered?.(hide.id); }
