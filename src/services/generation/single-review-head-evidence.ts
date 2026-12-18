@@ -1,6 +1,7 @@
 import { wholeSourceContextMarkerSchema } from "../../domain/generation/whole-source-context-purchase";
 import { readWholeSourceContextPin, wholeSourceContextMarkerFor, wholeSourceContextPublicationAuthorized } from "./whole-source-context-pin";
 import { extractWholeSourceContextShipping } from "./whole-source-context-pixels";
+import { trioSchema } from '../../domain/generation/retained-trio';
 import { sourcePlacementForHide } from "./source-placement-release";
 import { resolveLocalPatchBoardsForGame } from "./source-placement-release";
 import sharp from 'sharp';
@@ -84,6 +85,12 @@ const judgedWindow=(receipt:Receipt,returned:PatchRectangle):PatchRectangle=>{
  return crownTabWindow(m.returned,m.tab);
 };
 function sourceKey(hide:Pick<LocalPatchHide,'id'|'pose'>,attempt:number,receipt:Receipt):string{
+ if(receipt.rankedPainting!==undefined){
+  const marker=trioSchema.parse(receipt.rankedPainting);
+  if(attempt!==3||marker.hideId!==hide.id||marker.candidateSha256!==receipt.judgedSha256
+    ||marker.geometrySha256!==receipt.geometrySha256||receipt.sourceBodyGapFill!==undefined)throw Error('TRIO: unbound source');
+  return hide.id+':'+hide.pose+':render:'+marker.selectedAttempt;
+ }
  if(receipt.journeyHeadRecovery!==undefined){
   const m=journeyHeadMarkerSchema.parse(receipt.journeyHeadRecovery),a=journeyHeadAuthorityFor(receipt.authoredReturn as Parameters<typeof journeyHeadAuthorityFor>[0],m);
   if(!a||journeyHeadHash(a)!==m.authoritySha256||hide.id!==m.hideId||attempt!==m.authorizedAttempt||a.pose!==hide.pose
@@ -239,6 +246,8 @@ export async function readSettledTargetRaw(db:Prisma.TransactionClient,gameId:st
 }
 export async function singleReviewHeadEvidence(db:Prisma.TransactionClient,input:{gameId:string;hide:LocalPatchHide;attempt:number;
  receipt:Receipt;shipping:Buffer;geometrySha256:string;identitySha256:string}){
+ if(input.receipt.rankedPainting!==undefined&&!await (await import('./retained-trio')).trioMatches(db,input.gameId,
+   trioSchema.parse(input.receipt.rankedPainting).rowId,input.receipt))throw Error('TRIO: invalid selection');
  const key=sourceKey(input.hide,input.attempt,input.receipt),paid=await readSettledTargetRaw(db,input.gameId,key);
  await normalSourceAuthorized(db,input.gameId,input.receipt,paid);
  await correctionSourceAuthorized(db,input.gameId,input.receipt,paid);
@@ -289,6 +298,7 @@ export async function singleReviewHeadEvidenceMatches(db:Prisma.TransactionClien
   if(bindingOf(j)!==p.sourceBindingVersion)return false;
   if(p.sourceBindingVersion&&p.sourceCompositionSha256!==compositionOf(p.sourceBindingVersion,j))return false;
   if(!j||sourceKey({id:input.hideId,pose:j.pose},input.attempts,j)!==p.sourceRequestKey)return false;
+  if(j.rankedPainting!==undefined&&!await (await import('./retained-trio')).trioMatches(db,input.gameId,trioSchema.parse(j.rankedPainting).rowId,j))return false;
   // The face question belongs to exactly the pin that asked it, never added or dropped later.
   const expectedFace=p.version===TARGET_HEAD_VISIBLE_VERSION?journeyFaceScaleOf(j):undefined;
   if(JSON.stringify(expectedFace)!==JSON.stringify(p.faceScale))return false;

@@ -18,6 +18,7 @@ import { DbStorage } from "../../infra/storage/db";
 import { bindListBatches } from "../../infra/db/bind-list-batches";
 import { sourceBodyGapCandidate } from '../../domain/generation/source-body-gap';
 import { needsPlayerScale } from '../../domain/generation/source-body-seam';
+import { trioCandidate } from '../../domain/generation/retained-trio';
 import { sourceHeadRecoveryPinOf, sourceHeadRecoveryCandidate } from './source-head-recovery';
 import { journeyHeadPinsOf, journeyHeadCandidate } from './journey-source-head-recovery';
 import { journeyHeadMarker } from '../../domain/generation/journey-source-head';
@@ -743,7 +744,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const headEdgesAtStart = new Set(kingdomPlacement ? rows.filter(kingdomHeadEdgeCandidate).map(row => row.judgeJson) : []);
   // A last refusal can arrive AFTER the free composition pass. Give only
   // newly observed evidence a turn. An unchanged or ineligible join parks.
-  const pendingJoin = (row: (typeof rows)[number]) => sourceBodyGapCandidate(row) || needsPlayerScale(row);
+  const pendingJoin = (row: (typeof rows)[number]) => sourceBodyGapCandidate(row) || needsPlayerScale(row) || trioCandidate(row);
   const joinsAtStart = new Set(rows.filter(pendingJoin).map(row => row.judgeJson));
   const newBodyJoin = (candidates: typeof rows) => candidates.some(row =>
     row.status === 'FAILED' && !joinsAtStart.has(row.judgeJson) && pendingJoin(row));
@@ -951,7 +952,11 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     // further painting. The chosen shipping still owes its own assessment.
     if (dual && rows.some(pendingJoin)) {
       if (!reviewFits()) return yieldToContinue();
-      try { if (await correctSourceBodyGap(c, gameId, rows, fence, deps.readBoardArt,options.hardDeadlineAt)) return yieldToContinue(); }
+      try {
+        if (await correctSourceBodyGap(c, gameId, rows, fence, deps.readBoardArt,options.hardDeadlineAt)) return yieldToContinue();
+        if (automatic && !extraPlan && rows.some(trioCandidate)
+          && await (await import('./retained-trio')).recoverTrio(c,gameId,rows,fence,options.hardDeadlineAt)) return yieldToContinue();
+      }
       catch (error) {
         await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: 'RUNNING' },
           data: { status: 'FAILED', lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });

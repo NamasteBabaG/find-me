@@ -1197,7 +1197,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
       + (receipt.authoredRecovery ? '\nAUTONOMOUS REPAIR: judge the repaired pixels, including all visible limbs and the new join. A diagnosis is not approval.' : '')
       + (continued ? unreadableAsked ? KINGDOM_UNREADABLE_DIRECTION : '\nUNANSWERED TRANSPORT CONTINUATION ' + attempt + ': the earlier request ended without text or usage.' : '')
       + kingdomRateLimitDirection(rateLimited);
-    const { question, evidence } = await kingdomCompactReview({
+    const { question:compact, evidence } = await kingdomCompactReview({
       reviewEvidence: kingdomReviewEvidence,
       media: { board: prepared.request.boardPng, portrait: prepared.request.identityPng, photo: subject.photoPng,
         before: view.beforePng, after: view.afterPng, source: await sharp(prepared.composed).extract(entry.crop).png().toBuffer(),
@@ -1206,6 +1206,13 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
       quality: quality.prompt, anatomy: anatomy.prompt, head: head.evidence, neighbors: sourceNeighbors,
       subject: { plan: subject.plan, age: subject.upgrade.ageYears, binding: combined.binding }, binding, support: view.expectation.support, directions, attempt,
     });
+    let question=compact;
+    if(receipt.rankedPainting!==undefined){
+      const {PLAYER_SCALE_DIRECTION}=await import('../../domain/generation/source-body-seam');
+      const play=await sharp(entry.bytes).resize(160,240).png().toBuffer();
+      question=prepareVisualReview({...compact,prompt:compact.prompt+'\n'+PLAYER_SCALE_DIRECTION,
+        images:[...compact.images,play],labels:[...compact.labels,'PLAY VIEW 160x240']});
+    }
     const bound = visualReviewMaxCharge(question);
     if (!bound.ok || bound.microUsd > 250_000) throw Error('KINGDOM_REVIEW: exact request exceeds its qualified maximum');
     return { binding, hideId, entry, receipt, sourceNeighbors, combined, question, bound,
@@ -1234,8 +1241,8 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
       question=native.question;nativeDetailEvidence=native.evidence;
       if (receipt.playerScale!==undefined) {
         const {BODY_SEAM_VERSION,PLAYER_SCALE,PLAYER_SCALE_DIRECTION}=await import('../../domain/generation/source-body-seam');
-        const m=receipt.sourceBodyGapFill;
-        if (receipt.playerScale!==PLAYER_SCALE || m?.version!==BODY_SEAM_VERSION || m.candidateSha256!==binding.imageSha256
+        const m=receipt.sourceBodyGapFill??receipt.rankedPainting;
+        if (receipt.playerScale!==PLAYER_SCALE || (m?.version!==BODY_SEAM_VERSION && m?.version!=='retained-trio/v1') || m.candidateSha256!==binding.imageSha256
           || m.rowId!==entry.row.id || m.hideId!==hideId || m.gameId!==prepared.game.id || !m.selectedAttempt || entry.row.attempts!==3)
           throw Error('PLAYER_SCALE: unbound selection');
         // Keep RAW and SHIPPING last. The additional decision view is derived

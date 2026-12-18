@@ -3686,6 +3686,75 @@ it("reads settled answers without reserving or asking even with capacity to buy,
  expect(fetch).not.toHaveBeenCalled();
 },900_000);
 
+it.each([false,true])('ranks an ordinary trio without extra painting, kingdom=%s',async kingdom=>{
+  const gameId='ordinary-trio-'+String(kingdom);
+  await newDetectiveWorld(gameId,8,true,false,kingdom,!kingdom,false,true);
+  const context=await resolveLocalPatchBoardsForGame(db,gameId,13);
+  const board=kingdom?context.boards[0]!:context.boards.find(b=>b.board==='newyork')!;
+  const hide=board.hides[0]!;
+  const scene=await db.gameScene.findUniqueOrThrow({where:{gameId_sceneSlug:{gameId,sceneSlug:board.board}}});
+  const sol=controlledSol(false,false,undefined,false,true);
+  const read=sol.fake.retrieve.bind(sol.fake);
+  sol.fake.retrieve=async id=>{
+    const response=await read(id);
+    if(response.status!=='completed'||sol.creates.at(-1)!.prompt.includes('PLAYER SCALE v1'))return response;
+    const doc=JSON.parse(response.reading.raw!),a=doc.assessment.assessment??doc.assessment;
+    Object.assign(a.quality.hides[0].verdict,{verdict:'fail',pictureWhole:'fail',severeSeam:'fail',
+      reason:'Small line across painted ground',faults:['pictureWhole','severeSeam'].map(check=>({check,where:'Fine edge in ground'}))});
+    return {...response,reading:{...response.reading,raw:JSON.stringify(doc)}};
+  };
+  const compare=vi.fn(async()=>({raw:'{"choice":2}',model:'gpt-6.1-sol',usage:{prompt_tokens:1690,completion_tokens:60},
+    costUnknown:false,requestId:'synthetic-ranking-'+gameId,finishReason:'stop',wireFault:null,verdict:null}));
+  const container={...c,backgroundReview:sol.fake,visualReview:{request:compare}} as Container;
+  const forbidden=vi.fn(async()=>{throw Error('No unbound assessment');});
+  const render=vi.fn<LocalPatchHideDeps['render']>(async ({requestKey,stylePng})=>{
+    const m=maskForHide(hide),attempt=Number(requestKey.split(':').at(-1));
+    const block=await sharp({create:{width:Math.floor(m.width*.65),height:Math.floor(m.height*.73),channels:4,
+      background:{r:12,g:50,b:40*attempt,alpha:1}}}).png().toBuffer();
+    return paintedOk(await sharp(stylePng).composite([{input:block,left:m.left+10,top:m.top+16}]).png().toBuffer(),bill('synthetic-'+gameId+requestKey,66500));
+  });
+  const deps={readBoardArt:readArt,renderPolicySha256:localPatchRenderPolicySha256(LOCAL_PATCH_IMAGE_POLICY),render,judge:forbidden,fence:async()=>{}};
+  const row=()=>db.targetVariantAsset.findFirstOrThrow({where:{variant:'A',targetInstance:{gameSceneId:scene.id,targetId:hide.targetId}}});
+  const review=async()=>{
+    for(let turn=0;turn<9;turn++){
+      await reviewLocalPatchBoard(container,{gameId,sceneId:scene.id,deadlineAt:Date.now()+270000},deps,{onlyHideId:hide.id});
+      const result=await row();
+      if(JSON.parse(result.judgeJson!).reviewState==='board-review-complete')return result;
+      await advanceContinuityInBackground(container,gameId,{deadlineAt:Date.now()+270000});
+    }
+    throw Error('Missing review');
+  };
+  const {trioShot,trioId}=await import('../../../domain/generation/retained-trio');
+  const {recoverTrio,trioMatches}=await import('../retained-trio');
+  const originals=[];
+  for(let attempt=1;attempt<=3;attempt++){
+    expect(await runLocalPatchHide(container,deps,{gameId,board,hide,finalRepair:attempt===3})).toMatchObject({state:'generated'});
+    const shot=await review();
+    expect(trioShot(shot),JSON.stringify([shot.lastError,Object.keys(JSON.parse(shot.judgeJson!))])).toBe(true);
+    originals.push(shot);
+  }
+  const previous=originals[2]!,chosen=originals[1]!;
+  const audit=await db.auditLog.findUniqueOrThrow({where:{id:trioId(gameId,previous.id,1)}});
+  const fake={...JSON.parse(audit.metaJson!),assetId:chosen.assetId};
+  await db.auditLog.update({where:{id:audit.id},data:{metaJson:JSON.stringify(fake)}});
+  expect(await recoverTrio(container,gameId,[previous],deps.fence)).toBe(false);
+  expect(compare).not.toHaveBeenCalled();
+  await db.auditLog.update({where:{id:audit.id},data:{metaJson:audit.metaJson}});
+  expect(await recoverTrio(container,gameId,[previous],deps.fence)).toBe(true);
+  expect(await recoverTrio(container,gameId,[previous],deps.fence)).toBe(false);
+  const pending=await row(),j=JSON.parse(pending.judgeJson!);
+  expect(pending).toMatchObject({status:'GENERATED',attempts:3,assetId:chosen.assetId,rectJson:chosen.rectJson,hitRectJson:chosen.hitRectJson,
+    headAnchorJson:chosen.headAnchorJson,costCents:previous.costCents,rejectedAssetIdsJson:previous.rejectedAssetIdsJson});
+  expect(j).toMatchObject({rankedPainting:{selectedAttempt:2},reviewState:'pending-board-review',verdict:null});
+  expect(await trioMatches(db,gameId,pending.id,{...j,rankedPainting:{...j.rankedPainting,selectedAttempt:3}})).toBe(false);
+  const approved=await review();
+  expect(approved).toMatchObject({status:'GENERATED',attempts:3});
+  expect(JSON.parse(approved.judgeJson!).boardReview.dual.quality.headEvidence.sourceRequestKey).toBe(hide.id+':'+hide.pose+':render:2');
+  expect(sol.creates.at(-1)!.prompt).toContain('PLAYER SCALE v1');
+  expect(render).toHaveBeenCalledTimes(3);expect(compare).toHaveBeenCalledTimes(1);
+  expect(forbidden).not.toHaveBeenCalled();expect(fetch).not.toHaveBeenCalled();
+},360000);
+
 it.each(['giza','paris','giza-original'])('recuts a paid %s seam after three failed placements with no new paint',async layout=>{
   const original=layout==='giza-original',sceneSlug=original?'giza':layout;
   const gameId='synthetic-paid-seam-'+layout;
