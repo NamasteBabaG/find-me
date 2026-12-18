@@ -56,6 +56,7 @@ vi.mock("../Hero", () => ({
   },
 }));
 vi.mock("../Transformation", () => ({ Transformation: () => <section data-section="Transformation" /> }));
+vi.mock("../ExtraGamesSection", () => ({ ExtraGamesSection: () => <section data-section="ExtraGamesSection" /> }));
 vi.mock("../PassportDemo", () => ({ PassportDemo: () => <section data-section="PassportDemo" /> }));
 vi.mock("../DemoSection", () => ({
   DemoSection: ({ config }: { config: GameConfig }) => {
@@ -105,6 +106,7 @@ describe("homepage composition", () => {
       "Levels",
       "Inside",
       "PassportDemo",
+      "ExtraGamesSection",
       "Worlds",
       "GiftSection",
       "Pricing",

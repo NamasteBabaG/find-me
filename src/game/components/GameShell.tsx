@@ -37,12 +37,15 @@ interface Props {
   skipGift?: boolean;
   /** Private partial QA: normal navigation, but no persisted play/progress. */
   readOnlyPreview?: boolean;
+  /** Only the private QA route supplies an in-memory public sample. */
+  sampleRole?: "parent" | "friend";
   /** Adult-only link shown under the map (never inside the scene). */
   parentZoneHref?: string;
   /** Open this scene immediately (landing demo). */
   autoStartScene?: string;
   /** An owner route may enter a map of a historical multi-world game. */
   initialWorld?: string;
+  initialGames?: boolean;
   /** Landing demo: one mission only, minimal chrome. */
   singleMission?: boolean;
   /** The page found the viewer to be the game's owner (from the session). The album is then also kept in the family account. */
@@ -64,8 +67,9 @@ export function GameShell(props: Props) {
   );
 }
 
-function Shell({ config, demo = false, skipGift = false, readOnlyPreview = false, parentZoneHref, autoStartScene, initialWorld, singleMission = false, albumOwner = false, playToken, initialAlbum, friend }: Props) {
+function Shell({ config, demo = false, skipGift = false, readOnlyPreview = false, sampleRole, parentZoneHref, autoStartScene, initialWorld, initialGames = false, singleMission = false, albumOwner = false, playToken, initialAlbum, friend }: Props) {
   const { g } = useGameText();
+  const sample = readOnlyPreview && config.gameId === "qa-public-afterplay" ? sampleRole : undefined;
   const [store] = useState(() => createPlayStore(config, { demo, skipGift, readOnlyPreview, autoStartScene, singleMission, albumOwner: friend ? false : albumOwner, playToken: friend ? undefined : playToken, initialAlbum,
     ...(friend ? { storageScope: `friend:${friend.shareId}:${friend.participantId}`, friendParticipantId: friend.participantId, onBoardReady: friend.onBoardReady } : {}), copy: getDict(config.locale).game.copy }));
   const state = useStore(store);
@@ -81,6 +85,11 @@ function Shell({ config, demo = false, skipGift = false, readOnlyPreview = false
   const gameRef = useRef<HTMLDivElement>(null);
   const historyMounted = useRef(false);
   const [hydrated, setHydrated] = useState(false);
+  const [enterGames, setEnterGames] = useState(initialGames);
+  // A family shortcut is a one-time destination. After visiting a scene, return to the ordinary map.
+  useEffect(() => {
+    if (hydrated && state.screen !== "map" && enterGames) setEnterGames(false);
+  }, [hydrated, state.screen, enterGames]);
 
   useEffect(() => { friend?.onProgress(friendSnapshotFromPlay(state)); }, [friend, state.progress, state.album, state.mission]);
 
@@ -178,6 +187,10 @@ function Shell({ config, demo = false, skipGift = false, readOnlyPreview = false
             <WorldMap
               config={config}
               world={state.world()}
+              afterplay={!demo && !singleMission && (sample || (!readOnlyPreview && (albumOwner || friend || playToken))) ? {
+                progress: state.progress, owner: albumOwner && !friend && !sample, samplePrint: sample === "parent",
+                openOnEntry: enterGames && (albumOwner || sample === "parent") && !friend && (!initialWorld || initialWorld === state.world()?.slug),
+              } : undefined}
               progress={searchProgress(state.round, state.progress)}
               roundRoute={state.round?.active ? state.round.route : undefined}
               onReplay={state.startRound}
@@ -204,7 +217,7 @@ function Shell({ config, demo = false, skipGift = false, readOnlyPreview = false
           </>
         );
     }
-  }, [state, scene, config, demo, albumOwner, readOnlyPreview, multiWorld, exit, mapless]);
+  }, [state, scene, config, demo, albumOwner, readOnlyPreview, multiWorld, exit, mapless, singleMission, friend, playToken, enterGames, initialWorld, sample]);
 
   return (
     <div ref={gameRef} className={`game${demo ? " game--demo" : ""}`} dir={dirOf(config.locale)} lang={config.locale}>

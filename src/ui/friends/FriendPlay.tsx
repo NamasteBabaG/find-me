@@ -129,8 +129,38 @@ function FriendActive({ play, token, switchError, onAnother, onExit }: { play: P
   }, [sync]);
   const progress = useCallback((next: GuestSnapshot) => { sync.push(next); setSnapshot(sync.current()); }, [sync]);
   const visit = useCallback((slug: string) => { sync.visit(slug); setSnapshot(sync.current()); }, [sync]);
-  const terminal = status === "unavailable" || status === "switched" || status === "sync-error";
+  const [grantEnded, setGrantEnded] = useState(false);
+  const terminal = grantEnded || status === "unavailable" || status === "switched" || status === "sync-error";
   const complete = guestBoardStates(play.config, snapshot).every(board => board.state === "complete");
+  // After the final find even a full memory round may need no more pictures or saves.
+  // Recheck the same grant without joining a player, changing progress, or writing to the game.
+  useEffect(() => {
+    if (!complete || terminal) return;
+    let live = true, checking = false;
+    const check = async () => {
+      if (!live || checking || document.visibilityState === "hidden") return;
+      checking = true;
+      try {
+        await post("/api/friends/session", { operation: "check", shareToken: token, participantId: play.participant.id });
+      } catch (error) {
+        if (live && error instanceof Error && error.message === "unavailable") {
+          sync.stop();
+          setGrantEnded(true);
+          setReactionOpen(false);
+          setUnsaved(false);
+        }
+      } finally { checking = false; }
+    };
+    const timer = window.setInterval(check, 60_000);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", check);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("online", check);
+    };
+  }, [complete, terminal, token, play.participant.id, sync]);
   const savedReaction = snapshot.reactionId && status === "saved";
   /**
    * Another player starts only once this one's finds are saved. A save already on its way is waited for, with the

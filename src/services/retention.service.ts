@@ -178,6 +178,12 @@ export async function runRetention(c: Container, now = new Date(), days: Retenti
     if (await attempt("stuck-failure", game.id, () => transitionGame(c, game.id, "MANUAL_REVIEW", SYSTEM, { reason: "generation kept failing", after: `${days.stuckFailure}d` }))) report.stuckToReview++;
   }
 
+  if (process.env.APP_ENV === "qa") {
+    await attempt("qa-afterplay", "pilot", async () => {
+      const { purgeOldPilotCopies } = await import("./qa-afterplay-pilot");
+      await purgeOldPilotCopies(c, now);
+    });
+  }
   await attempt("support-content", "support", () => purgeSupportContent(c.db, now));
   await attempt("guest-sharing", "guest-sharing", () => cleanupGuestSharing(c.db, now));
   report.failures = failed.length;

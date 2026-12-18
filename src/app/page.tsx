@@ -13,6 +13,7 @@ import { homeStructuredData, jsonLdText } from "./home/structured-data";
 import { SiteFooter, SiteHeader } from "@/ui/Shell";
 import { Hero } from "./home/Hero";
 import { DemoSection } from "./home/DemoSection";
+import { ExtraGamesSection } from "./home/ExtraGamesSection";
 import { PassportDemo } from "./home/PassportDemo";
 import { Transformation } from "./home/Transformation";
 import { FinalCta } from "./home/FinalCta";
@@ -101,6 +102,7 @@ export default async function HomePage() {
         {levels.shown ? <Levels t={t} /> : null}
         <Inside t={t} locale={locale} />
         <PassportDemo locale={locale} />
+        <ExtraGamesSection locale={locale} />
         <Worlds t={t} carousel={carouselWorlds(locale, owned, { available: worlds })} />
         <GiftSection t={t} locale={locale} />
         <Pricing t={t} locale={locale} allowedTiers={packages.map(pkg => pkg.tier)} currency={currency} prices={currentPrices()} />
