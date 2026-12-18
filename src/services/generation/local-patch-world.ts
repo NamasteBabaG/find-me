@@ -19,6 +19,7 @@ import { bindListBatches } from "../../infra/db/bind-list-batches";
 import { sourceBodyGapCandidate } from '../../domain/generation/source-body-gap';
 import { needsPlayerScale } from '../../domain/generation/source-body-seam';
 import { trioCandidate } from '../../domain/generation/retained-trio';
+import { pendingScaleReading } from '../../domain/generation/play-scale-reading';
 import { sourceHeadRecoveryPinOf, sourceHeadRecoveryCandidate } from './source-head-recovery';
 import { journeyHeadPinsOf, journeyHeadCandidate } from './journey-source-head-recovery';
 import { journeyHeadMarker } from '../../domain/generation/journey-source-head';
@@ -744,7 +745,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const headEdgesAtStart = new Set(kingdomPlacement ? rows.filter(kingdomHeadEdgeCandidate).map(row => row.judgeJson) : []);
   // A last refusal can arrive AFTER the free composition pass. Give only
   // newly observed evidence a turn. An unchanged or ineligible join parks.
-  const pendingJoin = (row: (typeof rows)[number]) => sourceBodyGapCandidate(row) || needsPlayerScale(row) || trioCandidate(row);
+  const pendingJoin = (row: (typeof rows)[number]) => sourceBodyGapCandidate(row) || needsPlayerScale(row) || trioCandidate(row) || pendingScaleReading(row);
   const joinsAtStart = new Set(rows.filter(pendingJoin).map(row => row.judgeJson));
   const newBodyJoin = (candidates: typeof rows) => candidates.some(row =>
     row.status === 'FAILED' && !joinsAtStart.has(row.judgeJson) && pendingJoin(row));
@@ -953,6 +954,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     if (dual && rows.some(pendingJoin)) {
       if (!reviewFits()) return yieldToContinue();
       try {
+        if (automatic && !extraPlan && rows.some(pendingScaleReading)
+          && await (await import('./read-ranked-appearance')).readRankedAppearance(c,gameId,rows,fence)) return yieldToContinue();
         if (await correctSourceBodyGap(c, gameId, rows, fence, deps.readBoardArt,options.hardDeadlineAt)) return yieldToContinue();
         if (automatic && !extraPlan && rows.some(trioCandidate)
           && await (await import('./retained-trio')).recoverTrio(c,gameId,rows,fence,options.hardDeadlineAt)) return yieldToContinue();

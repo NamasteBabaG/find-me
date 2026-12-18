@@ -2,6 +2,7 @@ import type { NativeDetailEvidence } from "../../domain/generation/native-detail
 import { BOUND_SUBJECT_QUALITY_ENVELOPE_READER, BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2, readBoundSubjectQualityEnvelopeV2, readExactOuterPair,
   readSubjectQualityEnvelopeWith, type BoundSubjectQualityEnvelopeReader } from "../../domain/generation/bound-subject-quality-envelope";
 import { targetHeadReturnDecision, TARGET_HEAD_VISIBLE_VERSION, type TargetHeadEvidence } from "../../domain/generation/target-head-return";
+import { scaleReading,SCALE_READER,targetPaintSpeck,type ScaleReading } from '../../domain/generation/play-scale-reading';
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, readSingleVisualReviewVersion, readSingleVisualReview, type SingleVisualReviewVersion } from "../../domain/generation/single-visual-review";
 import { SINGLE_LOW_REVIEW_POLICIES, SINGLE_MEDIUM_REVIEW_POLICIES, BOUNDED_SINGLE_MEDIUM_REVIEW_POLICIES, isSingleReviewPolicy, isSingleMediumReviewPolicy } from "../../domain/generation/visual-review-policy";
 import type { Prisma } from "@prisma/client";
@@ -91,6 +92,11 @@ function sourceNeighborAssessmentRaw(stage: SourceNeighborStage): string | null 
 export async function sourceNeighborPublicationMatches(db: Prisma.TransactionClient, input: { gameId: string; sceneVersion: number;
   hideId: string; imageSha256: string; judgeJson: string | null; variantId?: string }, stage: QualityStage | undefined): Promise<boolean> {
   try {
+    if(stage?.scaleReading!==undefined){
+      const j=JSON.parse(input.judgeJson??'null'),m=j?.sourceBodyGapFill??j?.rankedPainting;
+      if(input.sceneVersion!==13||m?.gameId!==input.gameId||m.hideId!==input.hideId||m.candidateSha256!==input.imageSha256
+        ||input.variantId&&m.rowId!==input.variantId||!isDeepStrictEqual(stage.scaleReading,scaleReading(j)))return false;
+    }
     const context = await resolveLocalPatchBoardsForGame(db, input.gameId, input.sceneVersion);
     if (!sourcePlacementForHide(context, input.hideId)?.sourceNeighbors) return stage?.sourceNeighbors === undefined && stage?.sourceNeighborReading === undefined;
     const receipt = JSON.parse(input.judgeJson ?? "null") as AuthoredLocalPatchReceipt;
@@ -110,7 +116,9 @@ export async function sourceNeighborPublicationMatches(db: Prisma.TransactionCli
       if (!reading || !isDeepStrictEqual(reading, marker.data)) return false;
     }
     const reading = readSourceNeighborQualityStage(stage);
-    return !!reading?.ok && reading.sourceNeighbors.disposition === "pass";
+    return !!reading?.ok && (reading.sourceNeighbors.disposition === "pass" ||
+      stage.scaleReading?.version===SCALE_READER&&targetPaintSpeck(expected.contract,reading.sourceNeighbors,stage.headEvidence,stage.raw)
+        &&readQualityStage(stage,input.hideId,input.sceneVersion)?.verdict==='pass');
   } catch { return false; }
 }
 /** A later reading of the SAME retained answer: recorded beside the original,
@@ -140,7 +148,7 @@ export type DualStageBase = { requestKey: string; fingerprint: string; attempt: 
   readFault?: ContinuityReadFault | null };
 /** Each role names the reader that decided it. Absent on stages written before readers were named. */
 export type ContinuityStage = DualStageBase & { reader?: ContinuityReader; reading?: ContinuityReReading };
-export type QualityStage = DualStageBase & { reader?: QualityReader; reading?: QualityReReading; subjectBundle?: SubjectQualityBundleBinding; sourceNeighbors?: SourceNeighborQualityEvidence; headEvidence?: TargetHeadEvidence; nativeDetailEvidence?: NativeDetailEvidence };
+export type QualityStage = DualStageBase & { reader?: QualityReader; reading?: QualityReReading; subjectBundle?: SubjectQualityBundleBinding; sourceNeighbors?: SourceNeighborQualityEvidence; headEvidence?: TargetHeadEvidence; nativeDetailEvidence?: NativeDetailEvidence; scaleReading?:ScaleReading };
 /** An enrolled world's subject review (subject-policy.ts): an Opus HIGH answer about the
  * same pixels against the owned photograph and the canonical face, bound to both and to the plan.
  * A v1 stage is read by subject-read/v1 for good; a v2 stage (local-patch-subject/v2) by v2. */
@@ -192,7 +200,11 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
   let verdict = parseVisualSceneVerdicts(qualityStageRaw(stage), [hideId], sceneVersion, "ready-only/v1", PLAYER_REVIEW_MODE, reader)[hideId] ?? null;
   const neighbors = readSourceNeighborQualityStage(stage);
   if (neighbors && (!neighbors.ok || neighbors.sourceNeighbors.disposition === "unresolved")) return null;
-  if (verdict && neighbors?.ok && neighbors.sourceNeighbors.disposition === "repair") {
+  const ranked=sceneVersion===13&&stage.scaleReading?.version===SCALE_READER&&verdict?.verdict==='pass'
+    &&verdict.childComplete==='pass'&&verdict.pictureWhole==='pass'&&'severeSeam' in verdict&&verdict.severeSeam==='pass'
+    &&'neighborsIntact' in verdict&&verdict.neighborsIntact==='pass';
+  if (verdict && neighbors?.ok && neighbors.sourceNeighbors.disposition === "repair" &&
+    !(ranked&&stage.sourceNeighbors&&targetPaintSpeck(stage.sourceNeighbors.contract,neighbors.sourceNeighbors,stage.headEvidence,stage.raw))) {
     const wire = Object.fromEntries(Object.entries(verdict).filter(([key]) =>
       !["claimedVerdict", "verdictOverridden", "downgraded", "contradicted", "unclassified"].includes(key)));
     const locations = neighbors.sourceNeighbors.faults.filter(f => !["unsure", "mapping-contradiction"].includes(f.code)).map(f => {
@@ -207,7 +219,7 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
       faults: [...locations, ...verdict.faults].slice(0, 16) }, sceneVersion, reader);
   }
   if (readSingleVisualReviewVersion(stage.raw) === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION) {
-    const head = targetHeadReturnDecision(stage.raw, stage.headEvidence);
+    const head = targetHeadReturnDecision(stage.raw, stage.headEvidence,ranked?SCALE_READER:undefined);
     if (head.disposition === "unresolved") return null;
     if (verdict && head.disposition === "repair") {
       const wire = Object.fromEntries(Object.entries(verdict).filter(([key]) =>

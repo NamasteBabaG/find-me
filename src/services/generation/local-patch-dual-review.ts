@@ -1332,6 +1332,8 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
       !sourceNeighbors && readExactOuterPair(readSingleVisualReview(wire.raw)?.assessment ?? null, combined.binding)
         ? BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V3 : BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2 } : {}) };
   const qualityStage: QualityStage = { ...base, reader: CURRENT_QUALITY_READER, subjectBundle: combined.binding, ...(sourceNeighbors ? { sourceNeighbors } : {}), ...(head ? { headEvidence: head.evidence } : {}), ...(nativeDetailEvidence ? { nativeDetailEvidence } : {}) };
+  const scale=(await import('../../domain/generation/play-scale-reading')).scaleReading(JSON.parse(entry.row.judgeJson!));
+  if(scale)qualityStage.scaleReading=scale;
   // Only a separately adopted retained reading can name this reader. Rebuild
   // the original question first; no paid key, prompt or raw answer is rewritten.
   if (retained) {

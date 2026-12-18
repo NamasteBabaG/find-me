@@ -95,6 +95,23 @@ describe('measured retention can only refuse a located visible-head PASS',()=>{
   return{...visible,retention:measureHeadRetention(raw,shipped,r)};
  };
  const faded={...head,top:r.top+3},intact={...head,top:r.top+20};
+ it('retains a small measured paint difference only on an explicit play-scale pass',()=>{
+   const box={left:r.left+36,top:r.top+8,width:100,height:100};
+   const m=measured(intact),count=(n:number)=>{
+     const bits=Buffer.alloc(Math.ceil(m.retention.bandPixels/8));
+     for(let i=0;i<n;i++){
+       const index=(8+Math.floor(i/40))*r.width+40+i%40;
+       bits[index>>3]=bits[index>>3]!|(1<<(index&7));
+     }
+     return {...m,retention:{...m.retention,lost:bits.toString('base64')}};
+   };
+   const located={rawHead:box,shippingHead:box};
+   expect(decide(fresh(located),count(80)).disposition).toBe('repair');
+   expect(decide(fresh(located),count(80),'ranked-play-scale/v1').disposition).toBe('pass');
+   expect(decide(fresh(located),count(101),'ranked-play-scale/v1').disposition).toBe('repair');
+   expect(decide(fresh({...located,shippingCrown:'fail'}),count(80),'ranked-play-scale/v1').disposition).toBe('repair');
+   expect(decide(fresh({...located,rawCrown:'uncertain'}),count(80),'ranked-play-scale/v1').disposition).toBe('unresolved');
+ });
  it('turns a located PASS into repair when the crown measurably fades into the scene',()=>{
   expect(decide(fresh({rawHead:faded,shippingHead:faded}),visible).disposition).toBe('pass');
   expect(decide(fresh({rawHead:faded,shippingHead:faded}),measured(faded))).toMatchObject({disposition:'repair',reason:expect.stringContaining('measured target crown')});

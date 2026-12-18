@@ -3767,7 +3767,15 @@ it.each(['giza','paris','giza-original'])('recuts a paid %s seam after three fai
   provider.fake.retrieve=async id=>{
     const reply=await retrieve(id);if(reply.status!=='completed')return reply;
     const asked=provider.creates[Number(id.split('_').at(-1))-1]!;
-    if(asked.prompt.includes('PLAYER SCALE v1'))return reply;
+    if(asked.prompt.includes('PLAYER SCALE v1')){
+      if(!original)return reply;
+      const doc=JSON.parse(reply.reading.raw!);
+      const source=doc.assessment.sourceNeighbors.neighbors.find((n:{sourceId:string})=>n.sourceId==='source-purple-hoop-child');
+      Object.assign(source,{outcome:'fragmented',status:'fail',remnants:'present',after:[
+        {ref:'complete-synthetic-person',rect:{left:2340,top:870,width:182,height:348}},
+        {ref:'tiny-pigment',rect:{left:2520,top:982,width:4,height:8}}]});
+      return {...reply,reading:{...reply.reading,raw:JSON.stringify(doc)}};
+    }
     const doc=JSON.parse(reply.reading.raw!),a=doc.assessment.assessment??doc.assessment;
     if(asked.prompt.includes('SOURCE BODY SEAM v2')){
       Object.assign(a.quality.hides[0].verdict,{verdict:'fail',severeSeam:'fail',pictureWhole:'fail',
@@ -3835,6 +3843,36 @@ it.each(['giza','paris','giza-original'])('recuts a paid %s seam after three fai
   expect(before.remainingMicroUsd-spent.remainingMicroUsd).toBeLessThanOrEqual(80000);
   expect((await sourceBodyGapBaseline(db,gameId,receipt.sourceBodyGapFill,readArt))?.previousJudgeJson).toBe(previous.judgeJson);
   expect(receipt.playerScale).toBe('player-scale/v1');
+  if(original){
+    const reads=await import('../../../domain/generation/play-scale-reading');
+    const historical=vi.spyOn(reads,'scaleReading').mockReturnValue(undefined);
+    let rejected;
+    try{rejected=await review();}finally{historical.mockRestore();}
+    expect(rejected.status).toBe('FAILED');
+    expect(reads.pendingScaleReading(rejected)).toBe(true);
+    const {readQualityStage}=await import('../local-patch-dual-evidence');
+    const prior=JSON.parse(rejected.judgeJson!),quality=prior.boardReview.dual.quality;
+    const changed=JSON.parse(quality.raw);
+    const match=changed.assessment.sourceNeighbors.neighbors.find((n:{sourceId:string})=>n.sourceId==='source-purple-hoop-child');
+    const simulate=(raw:string)=>readQualityStage({...quality,scaleReading:reads.scaleReading(prior),raw},hide.id,13);
+    expect(simulate(quality.raw)?.verdict).toBe('pass');
+    match.after[1].rect.width=30;
+    expect(simulate(JSON.stringify(changed))?.verdict).toBe('fail');
+    match.after[1].rect.width=4;
+    match.outcome='duplicated';
+    expect(simulate(JSON.stringify(changed))?.verdict).toBe('fail');
+    match.outcome='fragmented';
+    changed.head.shippingCrown='fail';
+    expect(simulate(JSON.stringify(changed))?.verdict).toBe('fail');
+    const {readRankedAppearance}=await import('../read-ranked-appearance');
+    const paidBefore=await boardWizardBudgetOf(container).audit(boardWizardWorldId(gameId));
+    expect(await readRankedAppearance(container,gameId,[rejected],deps.fence)).toBe(true);
+    expect(await readRankedAppearance(container,gameId,[rejected],deps.fence)).toBe(false);
+    expect(await boardWizardBudgetOf(container).audit(boardWizardWorldId(gameId))).toEqual(paidBefore);
+    const after=await row();
+    expect(after).toMatchObject({assetId:rejected.assetId,status:'GENERATED',attempts:3});
+    expect(JSON.parse(after.judgeJson!).boardReview.dual.quality.raw).toBe(JSON.parse(rejected.judgeJson!).boardReview.dual.quality.raw);
+  }
   if(layout==='paris'){
     // Replay a selection issued before PLAY VIEW existed, including the old
     // close-up refusal. Its comparison must not be purchased a second time.
@@ -3853,7 +3891,7 @@ it.each(['giza','paris','giza-original'])('recuts a paid %s seam after three fai
     const trace=await db.auditLog.findFirstOrThrow({where:{entityId:gameId,action:PLAYER_SCALE_ACTION}});
     expect(JSON.parse(trace.metaJson!).previousJudgeJson).toBe(old.judgeJson);
   }
-  const approved=await review();
+  const approved=original?await row():await review();
   expect(approved).toMatchObject({status:'GENERATED',attempts:3});
   expect(JSON.parse(approved.judgeJson!).qualityDisposition.state).toBe('acceptable');
   expect(JSON.parse(approved.judgeJson!).boardReview.dual.quality.headEvidence.sourceRequestKey)

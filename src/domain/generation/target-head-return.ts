@@ -63,7 +63,8 @@ export function targetHeadRepairContext(raw:string|null,evidence:TargetHeadEvide
  }catch{return null;}
 }
 export type TargetHeadDecision={disposition:'pass'|'repair'|'unresolved';reason:string};
-export function targetHeadReturnDecision(raw:string|null,evidence:TargetHeadEvidence|undefined):TargetHeadDecision{
+export function targetHeadReturnDecision(raw:string|null,evidence:TargetHeadEvidence|undefined,
+  scale?:'ranked-play-scale/v1'):TargetHeadDecision{
   const unresolved={disposition:'unresolved' as const,reason:'HEAD_RETURN: missing or unreadable native head evidence'};
   const proof=targetHeadEvidenceSchema.safeParse(evidence);if(!proof.success)return unresolved;
   let document:unknown;try{document=JSON.parse((raw??'').trim().replace(/^```(?:json)?[\t ]*\r?\n([\s\S]*?)\r?\n```$/i,'$1'));}catch{return unresolved;}
@@ -93,7 +94,11 @@ export function targetHeadReturnDecision(raw:string|null,evidence:TargetHeadEvid
   if(p.retention){
    const lost=headRetentionLostPixels(p.retention,r,[rawOnShipping,a.shippingHead]);
    if(lost===null)return unresolved;
-   if(lost>=HEAD_RETENTION_TOLERANCE.minLostPixels)return{disposition:'repair',reason:'HEAD_RETURN: measured target crown pixels fade into the original scene at the return edge'};
+   // For ranked whole-scene passes, a small disagreement in the edge band
+   // is immaterial only if BOTH crown observations and the rectangles agree.
+   const minor=scale==='ranked-play-scale/v1'&&p.version===TARGET_HEAD_VISIBLE_VERSION&&discrepancy<=2
+     &&lost<=128&&lost*100<=Math.min(a.rawHead.width*a.rawHead.height,a.shippingHead.width*a.shippingHead.height);
+   if(!minor&&lost>=HEAD_RETENTION_TOLERANCE.minLostPixels)return{disposition:'repair',reason:'HEAD_RETURN: measured target crown pixels fade into the original scene at the return edge'};
   }
   // journey-face-scale/v1: a measured larger face is a repair, never a pass; a
   // missing or misplaced measurement is unresolved. It never approves anything.
