@@ -41,6 +41,7 @@ import { restoreRetainedNormalHeadOnce } from "./retained-normal-head-scan";
 import { correctHeadPixels, resumeKingdomHeadEdge } from "./head-pixel-correction";
 import { correctCrownTabs } from "./crown-tab";
 import { recordSingleTransportFaults } from "./single-transport-continuation";
+import { singleTransportCandidate } from "../../domain/generation/single-transport-continuation";
 import { crownTabCandidate } from "../../domain/generation/crown-tab";
 import { headPixelCorrectionCandidate, kingdomHeadEdgeCandidate } from "../../domain/generation/head-pixel-correction";
 import { detectivesNativeMaskTail } from "./detectives-completion-budget";
@@ -1462,6 +1463,17 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     where: { variant: LOCAL_PATCH_VARIANT, targetInstance: { gameScene: { gameId } } },
     include: { targetInstance: { select: { targetId: true, gameSceneId: true } } },
   });
+
+  // A settled cancellation can be read by the very last review of the world,
+  // after the early transport sweep. Record it before deciding the world is
+  // out of work. Otherwise the last image never gets another scheduler turn.
+  if (automatic && !extraPlan && after.some(row => singleTransportCandidate(row))
+    && await hasDualVisualReview(c.db, gameId) && await recordSingleTransportFaults(c, gameId, after, fence)) {
+    after = await c.db.targetVariantAsset.findMany({
+      where: { variant: LOCAL_PATCH_VARIANT, targetInstance: { gameScene: { gameId } } },
+      include: { targetInstance: { select: { targetId: true, gameSceneId: true } } },
+    });
+  }
 
   // Include failed normal attempts that were deliberately absent from this
   // slice's todo. The final normal completion must queue the repair pass.

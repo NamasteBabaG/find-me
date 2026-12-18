@@ -4937,6 +4937,12 @@ it("default-stall: a timed-out Flex and timed-out Default keep both bills and co
     return created;
   };
   const { result, renders, diagnose } = await runTransitWorld(gameId, provider, undefined, 13, 60_000);
+  const faults = await db.auditLog.findMany({ where: { entityId: gameId, action: "generation:single-transport-continuation/v1" } });
+  const entries = faults.map(row => JSON.parse(row.metaJson!).entry).sort((a, b) => a.attempt - b.attempt);
+  expect(entries).toMatchObject([
+    { attempt: 1, code: "cancelled-at-deadline" },
+    { attempt: 2, code: "cancelled-at-deadline", recovery: "settled-default-after-flex/v1" },
+  ]);
   expect(result).toMatchObject({ pending: false, attention: null });
   expect(renders).toHaveLength(27);
   expect(provider.creates.filter(q => q.hideId === hide).map(q => q.tier)).toEqual(["flex", "default", "default"]);
