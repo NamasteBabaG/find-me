@@ -1,3 +1,4 @@
+import { DEFAULT_OVERLOAD_AFTER_FLEX } from "../../domain/generation/review-overload";
 import { isSingleVisualReviewVersion } from "../../domain/generation/single-visual-review";
 import { singleTransportContinuation } from "../../domain/generation/single-transport-continuation";
 import { KINGDOM_UNREADABLE_QUESTIONS_PER_IMAGE, KINGDOM_UNREADABLE_RECOVERY } from "../../domain/generation/kingdom-unreadable-recovery";
@@ -68,7 +69,8 @@ export function localPatchEvidenceRecovery(row: { status: string; lastError?: st
       || !(receipt.wireFault || receipt.verdict === null)) return null;
     // A single-answer experiment never turns an unusable reply into a routine second paid review, with one exception
     // (single-transport-continuation/v1): a round that ended in transit, logged, is asked once more on its pixels.
-    if (isSingleVisualReviewVersion(receipt.boardReview.dual?.single)) {
+    if (isSingleVisualReviewVersion(receipt.boardReview.dual?.single)
+      && receipt.reviewInterruption?.policyId !== DEFAULT_OVERLOAD_AFTER_FLEX) {
       const continuation = singleTransportContinuation(receipt);
       if (continuation) return { attempt: continuation.asked, nextAttempt: continuation.asked + 1, retry: true, waiting: false,
         exhausted: false, retryAt: now, role: "quality", strategy: "standard/v1", step: null };
@@ -84,7 +86,7 @@ export function localPatchEvidenceRecovery(row: { status: string; lastError?: st
     // A corrupt counter never authorizes a dispatch; it is not a fresh start either.
     if (!history.length) return { attempt: LOCAL_PATCH_EVIDENCE_ROUND_CAP, nextAttempt: LOCAL_PATCH_EVIDENCE_ROUND_CAP + 1,
       retry: false, waiting: false, exhausted: true, retryAt: Infinity, role: null, strategy: null, step: null };
-    const step = nextLocalPatchEvidenceStep(history, now);
+    const step = nextLocalPatchEvidenceStep(history, now, receipt.reviewInterruption?.policyId);
     const attempt = Math.max(...history.map(h => h.attempt));
     if (!step || step.action === "exhausted" || step.action === "repair") return { attempt, nextAttempt: attempt + 1, retry: false, waiting: false,
       exhausted: true, retryAt: Infinity, role: history.at(-1)!.role, strategy: null, step };

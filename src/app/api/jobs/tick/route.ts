@@ -75,7 +75,14 @@ export async function POST(req: Request) {
       enter("dispatch");
       const games = await selectWithPoolRetry(() => scheduledGenerationGames(c), hardDeadlineAt);
       const dispatch = await dispatchGenerationWorkers(c, req, games);
-      if (dispatch.accepted > 0 || dispatch.eligible === 0) await recordCronHeartbeat(c.db);
+      if (dispatch.accepted > 0 || dispatch.eligible === 0) {
+        const settings = env();
+        await recordCronHeartbeat(c.db, Date.now(), settings.APP_ENV === "qa" ? {
+          commit: settings.APP_COMMIT, simulation: settings.QA_WIZARD_MOCK === "on" && settings.GENERATION_PROVIDER === "mock"
+            && settings.PAYMENT_PROVIDER === "mock" && settings.EMAIL_PROVIDER === "console",
+          eligible: dispatch.eligible, accepted: dispatch.accepted, failed: dispatch.failed,
+        } : undefined);
+      }
       return NextResponse.json(dispatch, { status: dispatch.failed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
     }
     if (publication !== null) {

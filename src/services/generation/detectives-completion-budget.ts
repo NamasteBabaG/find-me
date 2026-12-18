@@ -3,7 +3,8 @@ import { detectiveTailBindingSchema, detectiveTailReceiptBodySchema, detectiveTa
 import { guidedFrameCandidate, GUIDED_FRAME_MIN_CAPACITY_MICRO_USD } from "../../domain/generation/guided-frame-recovery";
 import { isSingleLowReviewPolicy } from "../../domain/generation/visual-review-policy";
 import { backgroundRoundOfKey, providerEndedFailed, backgroundRoundsOnImage, roundAnswered, backgroundPolicyOfIntent } from "./continuity-background";
-import { OVERLOAD_CONTINUATION, failedFlexOverload } from "../../domain/generation/review-overload";
+import { DEFAULT_OVERLOAD_AFTER_FLEX, OVERLOAD_CONTINUATION, isDefaultOverload, failedFlexOverload } from "../../domain/generation/review-overload";
+import { overloadWorld, firstFlexFault } from "./review-overload-proof";
 import { localPatchPublicationGeometryHash } from "./local-patch-publication-policy";
 import { authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
 import { admittedInterruption, providerFailureRefusal } from "./local-patch-review-interruption-recovery";
@@ -566,7 +567,7 @@ export async function resumeDetectivesLowEngineRecovery(c: Container, gameId: st
 export async function singleLowContinuationPublishable(db: Pick<Prisma.TransactionClient,"auditLog">, gameId: string, approval: WorldAutomaticReviewRecoveryV5): Promise<boolean> {
   const grant = await (await import("./single-low-policy")).singleLowReviewAuthorization(db, gameId);
   if (!grant || approval.worldId !== worldOf(gameId) || approval.grantSha256 !== grant.authorizationSha256) return false;
-  const overload = approval.policyId === OVERLOAD_CONTINUATION;
+  const overload = approval.policyId === OVERLOAD_CONTINUATION || isDefaultOverload(approval.policyId);
   const medium = overload || approval.policyId === "single-sol-medium-transport-recovery/v1";
   if (medium && !await (await import("./single-medium-policy")).singleMediumReviewPolicyOf(db, gameId)) return false;
   if (approval.completionGrantSha256 !== undefined) {
@@ -581,13 +582,19 @@ export async function singleLowContinuationPublishable(db: Pick<Prisma.Transacti
   let proof: Record<string,unknown>; try { proof=JSON.parse(row?.metaJson ?? "null"); } catch { return false; }
   if (overload) {
     const round = await backgroundRoundOfKey(db, gameId, approval.worldId, approval.requestKey);
-    const { worldCostPolicyOf, WORLD_COST_RULE } = await import("./world-cost-rule");
+    const world = await overloadWorld(db, gameId);
+    const tier = isDefaultOverload(approval.policyId) ? "default" : "flex";
+    const prior = round && approval.policyId === DEFAULT_OVERLOAD_AFTER_FLEX ? await firstFlexFault(db, gameId, round) : null;
     if (!round || !proof || grant.kind !== "from-birth" || approval.completionGrantSha256 !== undefined
-      || (await worldCostPolicyOf(db, gameId))?.version !== WORLD_COST_RULE
-      || !failedFlexOverload(approval.unknownReasons) || proof.errorCode !== "server_is_overloaded"
-      || proof.initialTier !== "flex" || proof.retryTier !== "default"
-      || !providerEndedFailed(round) || round.terminal?.kind !== "outcome" || round.terminal.errorCode !== proof.errorCode
-      || round.terminal.responseId !== proof.responseId || backgroundPolicyOfIntent(round.intent).serviceTier !== "flex"
+      || !world || (!world.journey && tier !== "default")
+      || (approval.policyId === DEFAULT_OVERLOAD_AFTER_FLEX
+        ? !prior || proof.firstFlexKey !== prior.round.intent.requestKey
+          || approval.settledFlexRequestKey !== (prior.settled ? proof.firstFlexKey : undefined) : proof.firstFlexKey !== undefined)
+      || !failedFlexOverload(approval.unknownReasons, { requestKey: approval.requestKey, responseId: proof.responseId })
+      || proof.errorCode !== "server_is_overloaded"
+      || proof.initialTier !== tier || proof.retryTier !== "default"
+      || !providerEndedFailed(round) || round.terminal?.kind !== "outcome" || round.terminal.state !== "unpriced" || round.terminal.errorCode !== proof.errorCode
+      || round.terminal.responseId !== proof.responseId || backgroundPolicyOfIntent(round.intent).serviceTier !== tier
       || round.intent.fingerprint !== approval.operationFingerprint || round.intent.binding.variantId !== approval.variantId
       || round.intent.binding.imageSha256 !== approval.imageSha256 || round.intent.binding.identitySha256 !== proof.identitySha256
       || round.intent.binding.geometrySha256 !== proof.geometrySha256) return false;

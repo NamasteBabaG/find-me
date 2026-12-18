@@ -18,6 +18,28 @@ const input=(n=1):WorldAutomaticReviewRecoveryV5Input=>({requestKey:"self-repair
  approvalId:"single-low-"+n,unknownReasons:["no usable response"],policyId:"single-sol-low-transport-recovery/v1",grantSha256:"a".repeat(64),variantId:"synthetic-row-"+n,imageSha256:n.toString(16).padStart(64,"0"),authorizationSha256:"b".repeat(64),authorizedAt:"2026-10-23T00:00:00.000Z"});
 async function fixture(){const r=repository(),budget=new WorldBudget(r.repository,{authorizeAutomaticReviewRecoveryV5:async()=>true});const i=input();await budget.reserve("world",i);await budget.markUnknown("world",i.requestKey,"no usable response");return{...r,budget,i};}
 describe("LOW no-answer accounting",()=>{
+ it("records Flex then Default once, keeps both reserves and cannot buy an unbounded chain", async () => {
+   const { repository: store } = repository();
+   const budget = new WorldBudget(store, { authorizeAutomaticReviewRecoveryV5: async () => true });
+   const interrupt = async (n: number) => {
+     const one = { ...input(n), variantId: input().variantId, imageSha256: input().imageSha256,
+       policyId: n === 1 ? "single-sol-medium-transport-recovery/v1" as const : "single-sol-medium-default-after-flex/v1" as const,
+       unknownReasons: [`synthetic: background response resp_${n} ended failed (server_is_overloaded) without a charge that can be stated`] };
+     await budget.reserve("world", one);
+     await budget.markUnknown("world", one.requestKey, one.unknownReasons[0]!);
+     return one;
+   };
+   const first = await interrupt(1);
+   await expect(budget.authorizeAutomaticReviewRecoveryV5("world", { ...first, policyId: "single-sol-medium-default-after-flex/v1" })).rejects.toThrow();
+   await budget.authorizeAutomaticReviewRecoveryV5("world", first);
+   const second = await interrupt(2);
+   await expect(budget.authorizeAutomaticReviewRecoveryV5("world", { ...second, grantSha256: "4".repeat(64) })).rejects.toThrow();
+   await budget.authorizeAutomaticReviewRecoveryV5("world", second);
+   await budget.authorizeAutomaticReviewRecoveryV5("world", second);
+   expect(await budget.audit("world")).toMatchObject({ reservedMicroUsd: 421106, held: false });
+   await expect(budget.authorizeAutomaticReviewRecoveryV5("world", await interrupt(3))).rejects.toThrow();
+   expect(await budget.audit("world")).toMatchObject({ reservedMicroUsd: 631659, held: true });
+ });
  it("keeps all six reservations, accepts only an overload beyond five and cannot repeat a recovery on one image", async () => {
    const f = await fixture();
    await f.budget.authorizeAutomaticReviewRecoveryV5("world", f.i);

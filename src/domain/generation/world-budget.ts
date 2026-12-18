@@ -1,4 +1,4 @@
-import { OVERLOAD_CONTINUATION, OVERLOAD_WORLD_BOUND, failedFlexOverload } from "./review-overload";
+import { OVERLOAD_CONTINUATION, OVERLOAD_WORLD_BOUND, DEFAULT_OVERLOAD, DEFAULT_OVERLOAD_AFTER_FLEX, isDefaultOverload, failedFlexOverload } from "./review-overload";
 
 /**
  * Request-level world budget. No HTTP, database adapter, retries or cancellation.
@@ -127,13 +127,16 @@ export interface WorldAutomaticReviewRecoveryV4 extends WorldReservationInput {
   grantSha256: string; authorizationSha256: string; authorizedAt: string;
 }
 export const WORLD_AUTOMATIC_REVIEW_RECOVERY_V4_LIMIT = 32;
-/** Only one unanswered LOW retry per image, under the original world grant. */
+/** LOW keeps one retry. MEDIUM can also continue a proven first Default interruption after Flex. */
 export interface WorldAutomaticReviewRecoveryV5 extends WorldReservationInput {
   version: "world-automatic-review-recovery/v5";
   worldId: string; approvalId: string; unknownReasons: readonly string[];
-  policyId: "single-sol-low-transport-recovery/v1" | "single-sol-medium-transport-recovery/v1" | typeof OVERLOAD_CONTINUATION;
+  policyId: "single-sol-low-transport-recovery/v1" | "single-sol-medium-transport-recovery/v1" | typeof OVERLOAD_CONTINUATION
+    | typeof DEFAULT_OVERLOAD | typeof DEFAULT_OVERLOAD_AFTER_FLEX;
   grantSha256: string; variantId: string; imageSha256: string; authorizationSha256: string; authorizedAt: string;
   completionGrantSha256?: string;
+  /** A known, settled first Flex failure has no unknown-charge approval. */
+  settledFlexRequestKey?: string;
 }
 export const WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT = 5;
 export type WorldAutomaticReviewRecoveryV5Input = Omit<WorldAutomaticReviewRecoveryV5, "version" | "worldId">;
@@ -357,8 +360,10 @@ export function validateUnknownContinuationApproval(value: WorldContinuationReco
     || !interruptedLocalPatchReviewRequest(value.requestKey, value.operationFingerprint)
     || typeof value.grantSha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.grantSha256)))
     fail("invalid_input", "Capacity recovery requires a bounded exact grant and independent review interruption");
-  if (value.version === "world-automatic-review-recovery/v5" && (!["single-sol-low-transport-recovery/v1", "single-sol-medium-transport-recovery/v1", OVERLOAD_CONTINUATION].includes(value.policyId)
-    || value.policyId === OVERLOAD_CONTINUATION && (!Array.isArray(value.unknownReasons) || !failedFlexOverload(value.unknownReasons))
+  if (value.version === "world-automatic-review-recovery/v5" && (!["single-sol-low-transport-recovery/v1", "single-sol-medium-transport-recovery/v1", OVERLOAD_CONTINUATION, DEFAULT_OVERLOAD, DEFAULT_OVERLOAD_AFTER_FLEX].includes(value.policyId)
+    || (value.policyId === OVERLOAD_CONTINUATION || isDefaultOverload(value.policyId)) && (!Array.isArray(value.unknownReasons) || !failedFlexOverload(value.unknownReasons))
+    || value.settledFlexRequestKey !== undefined && (value.policyId !== DEFAULT_OVERLOAD_AFTER_FLEX
+      || typeof value.settledFlexRequestKey !== "string" || value.settledFlexRequestKey === value.requestKey)
     || value.scope !== "judge" || !Number.isSafeInteger(value.reserveMicroUsd) || value.reserveMicroUsd < 1 || value.reserveMicroUsd > 250_000
     || !interruptedLocalPatchReviewRequest(value.requestKey, value.operationFingerprint)
     || !/^[a-f0-9]{64}$/.test(value.grantSha256) || !/^[a-f0-9]{64}$/.test(value.imageSha256)
@@ -392,7 +397,8 @@ export function validateWorldUnknownContinuationApprovals(snapshot: WorldBudgetS
   const enrolledReviews = new Set<string>();
   const leanReviews = new Set<string>();
   const capacityReviews = new Set<string>();
-  const singleImages = new Set<string>();
+  const singleImages = new Map<string, WorldAutomaticReviewRecoveryV5>();
+  let singleApprovals = 0;
   let additionalSingleReview = false;
   for (const approval of snapshot.unknownContinuationApprovals) {
     if (approval.version === "world-automatic-review-recovery/v2") {
@@ -413,14 +419,23 @@ export function validateWorldUnknownContinuationApprovals(snapshot: WorldBudgetS
     if (approval.version === "world-automatic-review-recovery/v5") {
       const image = approval.variantId + ":" + approval.imageSha256;
       const additional = approval.completionGrantSha256 !== undefined;
-      const overload = approval.policyId === OVERLOAD_CONTINUATION;
-      if (singleImages.has(image) || additionalSingleReview || (overload
-        ? singleImages.size < WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT || singleImages.size >= OVERLOAD_WORLD_BOUND
-        : additional
-        ? singleImages.size !== WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT
-        : singleImages.size >= WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT))
+      const overload = approval.policyId === OVERLOAD_CONTINUATION || approval.policyId === DEFAULT_OVERLOAD;
+      const prior = singleImages.get(image);
+      const second = approval.policyId === DEFAULT_OVERLOAD_AFTER_FLEX;
+      const priorFlex = prior && (prior.policyId === OVERLOAD_CONTINUATION || prior.policyId === "single-sol-medium-transport-recovery/v1")
+        && prior.grantSha256 === approval.grantSha256 && prior.requestKey !== approval.requestKey
+        && prior.operationFingerprint !== approval.operationFingerprint && failedFlexOverload(prior.unknownReasons);
+      const settled = approval.settledFlexRequestKey !== undefined && !prior && snapshot.requests.some(request =>
+        request.requestKey === approval.settledFlexRequestKey && request.scope === "judge" && request.state === "settled"
+        && !request.conflicts.length && request.operationFingerprint !== approval.operationFingerprint);
+      const verifiedFirst = approval.settledFlexRequestKey !== undefined ? settled : priorFlex;
+      const ordinaryLimit = WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT;
+      const withinFirstGrant = overload ? singleApprovals >= ordinaryLimit
+        : additional ? singleApprovals === ordinaryLimit : singleApprovals < ordinaryLimit;
+      if (additionalSingleReview || singleApprovals >= OVERLOAD_WORLD_BOUND || (second ? !verifiedFirst : !!prior || !withinFirstGrant))
         fail("invalid_snapshot", "Single-review continuation exceeds its image or authorized world limit");
-      singleImages.add(image);
+      singleImages.set(image, approval);
+      singleApprovals++;
       additionalSingleReview = additional;
     }
     validateUnknownContinuationApproval(approval);

@@ -16,6 +16,14 @@ const logged = (...attempts: EvidenceAttempt[]) => ({ status: "FAILED", lastErro
     boardReview: { evidenceReviewAttempt: attempts.at(-1)!.attempt, evidenceReviewedAt: attempts.at(-1)!.at } }) });
 
 describe("evidence recovery changes the question, and stops", () => {
+  it("waits one minute only for two matching cross-tier transport failures", () => {
+    const both = [round(1, "transport", "standard/v1", "quality"), round(2, "transport", "standard/v1", "quality")];
+    const afterFlex = "single-sol-medium-default-after-flex/v1";
+    expect(nextLocalPatchEvidenceStep(both, now + 59_999, afterFlex)).toMatchObject({ action: "wait", retryAt: now + 60_000 });
+    expect(nextLocalPatchEvidenceStep(both, now + 60_000, afterFlex)).toMatchObject({ action: "ask", attempt: 3 });
+    expect(nextLocalPatchEvidenceStep(both, now + 60_000)).toMatchObject({ action: "wait" });
+    expect(nextLocalPatchEvidenceStep([round(1, "transport"), both[1]!], now + 60_000, afterFlex)).toMatchObject({ action: "wait" });
+  });
   it("answers a format failure with a stricter question at once, and retires it after two failures", () => {
     expect(nextLocalPatchEvidenceStep([round(1, "shape")], now)).toMatchObject({ action: "ask", attempt: 2, strategy: "strict-json/v1",
       diagnosis: { family: "format", kind: "shape", next: "strict-json/v1", tried: [{ attempt: 1, kind: "shape", strategy: "standard/v1" }] } });

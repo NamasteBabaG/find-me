@@ -928,7 +928,7 @@ it.each(["newyork-detectives-hide-1", "giza-detectives-hide-2"])("Sunburst refus
   expect(rows).toHaveLength(1); expect(rows[0]).toMatchObject({ attempts: 0, status: "PENDING" });
 });
 
-it.each([{mode:"clean",interrupted:false,guided:false},{mode:"transport",interrupted:true,guided:false},{mode:"guided",interrupted:false,guided:true},{mode:"tail",interrupted:false,guided:true},{mode:"body",interrupted:false,guided:true}].map(v=>({...v,born:false})).concat([{mode:"born-clean",interrupted:false,guided:false,born:true},{mode:"born-guided",interrupted:false,guided:true,born:true},{mode:"born-transport",interrupted:true,guided:false,born:true},{mode:"born-crown",interrupted:false,guided:false,born:true},{mode:"kingdom-clean",interrupted:false,guided:false,born:true},{mode:"kingdom-transport",interrupted:true,guided:false,born:true},{mode:"kingdom-guided",interrupted:false,guided:true,born:true},{mode:"window-clean",interrupted:false,guided:false,born:true},{mode:"sunburst-clean",interrupted:false,guided:false,born:true},{mode:"kingdom-sunburst-paced",interrupted:true,guided:false,born:true}]).concat([{mode:"kingdom-neighbor-recovery",interrupted:false,guided:false,born:true},{mode:"kingdom-v6-unreadable",interrupted:false,guided:false,born:true},{mode:"kingdom-v6-rate-limit",interrupted:false,guided:false,born:true},{mode:"kingdom-v6-image-interruptions",interrupted:false,guided:false,born:true},{mode:"kingdom-v7-placement-recovery",interrupted:false,guided:false,born:true}]).map(testCase => ({ ...testCase, reviewEffort: testCase.born && testCase.mode !== "born-crown" ? "MEDIUM" : "LOW" })))("completes 27 hides with bounded $reviewEffort review and no extra planner; mode=$mode", async ({mode,interrupted,guided,born}) => {
+it.each([{mode:"clean",interrupted:false,guided:false},{mode:"transport",interrupted:true,guided:false},{mode:"guided",interrupted:false,guided:true},{mode:"tail",interrupted:false,guided:true},{mode:"body",interrupted:false,guided:true}].map(v=>({...v,born:false})).concat([{mode:"born-clean",interrupted:false,guided:false,born:true},{mode:"born-guided",interrupted:false,guided:true,born:true},{mode:"born-transport",interrupted:true,guided:false,born:true},{mode:"born-crown",interrupted:false,guided:false,born:true},{mode:"kingdom-clean",interrupted:false,guided:false,born:true},{mode:"kingdom-transport",interrupted:true,guided:false,born:true},{mode:"kingdom-guided",interrupted:false,guided:true,born:true},{mode:"window-clean",interrupted:false,guided:false,born:true},{mode:"sunburst-clean",interrupted:false,guided:false,born:true},{mode:"kingdom-sunburst-paced",interrupted:true,guided:false,born:true}]).concat([{mode:"kingdom-neighbor-recovery",interrupted:false,guided:false,born:true},{mode:"kingdom-v6-unreadable",interrupted:false,guided:false,born:true},{mode:"kingdom-v6-rate-limit",interrupted:false,guided:false,born:true},{mode:"kingdom-v6-image-interruptions",interrupted:false,guided:false,born:true},{mode:"kingdom-v8-overload",interrupted:false,guided:false,born:true},{mode:"kingdom-v7-placement-recovery",interrupted:false,guided:false,born:true}]).map(testCase => ({ ...testCase, reviewEffort: testCase.born && testCase.mode !== "born-crown" ? "MEDIUM" : "LOW" })))("completes 27 hides with bounded $reviewEffort review and no extra planner; mode=$mode", async ({mode,interrupted,guided,born}) => {
   vi.useFakeTimers({ toFake: ["Date"] });
   const kingdom = mode.startsWith("kingdom-"), crown = mode === "born-crown", body = mode === "body";
   const neighborRecovery = mode === 'kingdom-neighbor-recovery';
@@ -944,13 +944,15 @@ it.each([{mode:"clean",interrupted:false,guided:false},{mode:"transport",interru
   const v6Images = mode === 'kingdom-v6-image-interruptions', interruptedPaintings = new Map([
     ['castlegate-detectives-hide-2', [1]], ['cloudcity-detectives-hide-3', [1]], ['nightcarnival-detectives-hide-1', [1]], ['underwater-detectives-hide-2', [1]]]);
   const v6 = v6Unreadable || v6RateLimit || v6Images;
-  const compact = mode === 'kingdom-sunburst-paced' || neighborRecovery || v6 || placementRecovery;
+  const v8Overload = mode === "kingdom-v8-overload";
+  const compact = mode === 'kingdom-sunburst-paced' || neighborRecovery || v6 || placementRecovery || v8Overload;
   const paced = mode === 'kingdom-sunburst-paced', sunburst = mode === 'sunburst-clean' || compact;
   const age = compact || !body && !born ? 8 : 7;
   const gameId = "detective-single-world-synthetic-" + mode;
   if (neighborRecovery) fixture.kingdomRelease = 'v4';
   if (v6) fixture.kingdomRelease = 'v6';
   if (placementRecovery) fixture.kingdomRelease = 'v7';
+  if (v8Overload) fixture.kingdomRelease = 'v8';
   await newDetectiveWorld(gameId, age, born, false, kingdom, mode === 'window-clean', sunburst);
   if (compact) await db.game.update({ where: { id: gameId }, data: { paidAt: new Date() } });
   if (sunburst) expect(await localPatchPainterRelease(db, gameId)).toBe(LOCAL_PATCH_SUNBURST_PAINTER);
@@ -969,6 +971,17 @@ it.each([{mode:"clean",interrupted:false,guided:false},{mode:"transport",interru
   const tail = mode === "tail"||body, guidedHideId = tail ? context.boards.find(b=>b.board==="paris")!.hides[0]!.id : hides[0]!.id;
   const prompts = new Map<string, string>(), provider = controlledSol(interrupted, guided, body?[guidedHideId,"giza-detectives-hide-2"]:guidedHideId,
     body || born, born, 13, 2, paced ? 'server_is_overloaded' : 'server_error');
+  if (v8Overload) {
+    const read = provider.fake.retrieve.bind(provider.fake);
+    provider.fake.retrieve = async responseId => {
+      if (Number(responseId.split("_").at(-1)) <= 6) return { status: "failed", reading: { responseId,
+        raw: null, usage: null, model: "gpt-6.1-sol", finishReason: "failed", serviceTier: "default",
+        providerError: { code: "server_is_overloaded", message: "Synthetic Default overload" } } };
+      const result = await read(responseId);
+      return result.status === "completed" ? { ...result, reading: { ...result.reading,
+        usage: { input_tokens: 12_000, output_tokens: 2_500 } } } : result;
+    };
+  }
   if (neighborRecovery) {
     const originalRetrieve = provider.fake.retrieve.bind(provider.fake);
     provider.fake.retrieve = async id => {
@@ -1305,9 +1318,9 @@ it.each([{mode:"clean",interrupted:false,guided:false},{mode:"transport",interru
   }
   // v6: 27 paintings + 1 repaint; 27 first questions + 1 same-pixel re-ask + 1 question about the repaint.
   expect(prompts.size).toBe(body?34:tail || placementRecovery ? 30 : guided ? 29 : v6Unreadable ? 28 : v6Images ? 31 : 27);
-  const reviews = placementRecovery ? 31 : neighborRecovery ? 28 : body ? 32 : guided ? 29 : interrupted ? 28 : v6Unreadable ? 29 : 27;
+  const reviews = v8Overload ? 33 : placementRecovery ? 31 : neighborRecovery ? 28 : body ? 32 : guided ? 29 : interrupted ? 28 : v6Unreadable ? 29 : 27;
   expect(provider.creates).toHaveLength(reviews); expect(provider.creates.filter(create => create.quality)).toHaveLength(reviews);
-  expect(provider.creates.filter(create => create.tier === "default")).toHaveLength(placementRecovery ? 31 : neighborRecovery ? 28 : v6Unreadable ? 29 : v6RateLimit || v6Images ? 27 : interrupted ? 1 : 0);
+  expect(provider.creates.filter(create => create.tier === "default")).toHaveLength(v8Overload ? 33 : placementRecovery ? 31 : neighborRecovery ? 28 : v6Unreadable ? 29 : v6RateLimit || v6Images ? 27 : interrupted ? 1 : 0);
   if (placementRecovery) {
     expect(placementAdopted).toBe(true);
     expect(headEdgeRecovered).toBe(true);
@@ -1347,7 +1360,7 @@ it.each([{mode:"clean",interrupted:false,guided:false},{mode:"transport",interru
     expect(request.prompt).toContain('"version":"' + SINGLE_MEDIUM_VISUAL_REVIEW_VERSION + '"');
     expect(request.prompt).toContain("HEAD_RETURN_EVIDENCE: ");
     expect(request.prompt).toContain('"version":"' + TARGET_HEAD_VISIBLE_VERSION + '"');
-    if (neighborRecovery || v6 || placementRecovery) expect(request.labels).toHaveLength(6);
+    if (neighborRecovery || v6 || placementRecovery || v8Overload) expect(request.labels).toHaveLength(6);
     else {
       expect(request.labels.at(-2)).toContain(request.hideId + ":native-provider-raw 512x768");
       expect(request.labels.at(-1)).toContain(request.hideId + ":native-shipping-crown 512x768");
@@ -1409,7 +1422,7 @@ shippingSha256: proof.imageSha256, geometrySha256: proof.geometrySha256,
     if (corrupt === 'false-doubt') { const raw = JSON.parse(changed.boardReview.dual.quality.raw); raw.doubt = true; raw.doubtReason = 'Synthetic located uncertainty at the left join'; changed.boardReview.dual.quality.raw = JSON.stringify(raw); }
     expect(await allowedDualPublication(db, { ...binding, judgeJson: JSON.stringify(changed) })).toBe(false);
   }
-  if(born&&!crown){const policy=await db.auditLog.findUniqueOrThrow({where:{id:"aud_single_medium_"+gameId}});const pin=JSON.parse(policy.metaJson!);expect(pin).toMatchObject({effort:"medium",worldCapMicroUsd:placementRecovery?6000000:v6?7000000:4000000,oneUsableAssessmentPerImage:true,automaticBudgetExtension:false});await db.auditLog.delete({where:{id:policy.id}});expect(await allowedDualPublication(db,binding)).toBe(false);await db.auditLog.create({data:policy});expect(await allowedDualPublication(db,binding)).toBe(true);}
+  if(born&&!crown){const policy=await db.auditLog.findUniqueOrThrow({where:{id:"aud_single_medium_"+gameId}});const pin=JSON.parse(policy.metaJson!);expect(pin).toMatchObject({effort:"medium",worldCapMicroUsd:v8Overload||placementRecovery?6000000:v6?7000000:4000000,oneUsableAssessmentPerImage:true,automaticBudgetExtension:false});await db.auditLog.delete({where:{id:policy.id}});expect(await allowedDualPublication(db,binding)).toBe(false);await db.auditLog.create({data:policy});expect(await allowedDualPublication(db,binding)).toBe(true);}
   if (kingdom) {
     for (const corrupt of ["missing-head", "foreign-raw", "foreign-shipping", "wrong-return"]) {
       const changed = structuredClone(original);
@@ -1483,17 +1496,22 @@ shippingSha256: proof.imageSha256, geometrySha256: proof.geometrySha256,
     expect(observedPeak).toBeGreaterThan(3_000_000);
   }
   const audit = await boardWizardBudgetOf(c).audit(worldId);
-  expect(audit).toMatchObject({ capMicroUsd: placementRecovery ? 6_000_000 : v6 ? 7_000_000 : born?4_000_000:tail ? 10_000_000 : 8_000_000, held: false, pendingRequestKeys: [] });
+  expect(audit).toMatchObject({ capMicroUsd: v8Overload || placementRecovery ? 6_000_000 : v6 ? 7_000_000 : born?4_000_000:tail ? 10_000_000 : 8_000_000, held: false, pendingRequestKeys: [] });
   if (paced) {
     await expect(boardWizardBudgetOf(c).reserve(worldId, { scope: 'judge', requestKey: 'over-inclusive-cap',
       operationFingerprint: 'f'.repeat(64), reserveMicroUsd: audit.remainingMicroUsd + 1 })).rejects.toMatchObject({ code: 'cap_exceeded' });
     expect(await boardWizardBudgetOf(c).audit(worldId)).toEqual(audit);
   }
-  expect(audit.unknownRequestKeys).toHaveLength(interrupted ? 1 : v6Images ? 4 : 0);
+  expect(audit.unknownRequestKeys).toHaveLength(v8Overload ? 6 : interrupted ? 1 : v6Images ? 4 : 0);
   // kingdom-image-interruption/v1: the four interrupted paintings stay reserved in full (checked above, per key).
   if (v6Images) expect(audit.reservedMicroUsd).toBe((await Promise.all(imageInterruptions.map(key => boardWizardBudgetOf(c).readRequest(worldId, key))))
     .reduce((sum, request) => sum + request!.reserveMicroUsd, 0));
-  else if (interrupted) {
+  else if (v8Overload) {
+    expect(audit.reservedMicroUsd).toBeGreaterThan(0);
+    const order = provider.creates.map(q => q.hideId);
+    expect(new Set(order.slice(0, 27)).size).toBe(27);
+    expect(order.slice(27).sort()).toEqual(order.slice(0, 6).sort());
+  } else if (interrupted) {
     const unknown = await boardWizardBudgetOf(c).readRequest(worldId, audit.unknownRequestKeys[0]!);
     expect(unknown).toMatchObject({ state: "unknown", scope: "judge" });
     expect(audit.reservedMicroUsd).toBe(unknown!.reserveMicroUsd);
@@ -4826,12 +4844,12 @@ function transitSol(plan: Record<string, "cancel" | "cancel-billed" | "invalid">
         finishReason: null, serviceTier: "flex", providerError: { code: "invalid_prompt", message: "Synthetic permanent invalid request" } } };
       if (!s.cancelled) return { status: "in_progress" };
       return { status: "cancelled", reading: { responseId, raw: null, usage: s.mode === "cancel-billed" ? { input_tokens: 19113, output_tokens: 3200 } : { input_tokens: 0, output_tokens: 0 },
-        model: "gpt-6.1-sol", finishReason: null, serviceTier: "flex" } };
+        model: "gpt-6.1-sol", finishReason: null, serviceTier: String(base.creates[Number(responseId.split("_").at(-1)) - 1]?.tier ?? "flex") } };
     },
     cancel: async responseId => { const s = special.get(responseId); if (s) s.cancelled = true; } };
   return { fake, creates: base.creates, special };
 }
-async function runTransitWorld(gameId: string, provider: ReturnType<typeof transitSol>, guidedHideId?: string, version: 12 | 13 = 13) {
+async function runTransitWorld(gameId: string, provider: ReturnType<typeof transitSol>, guidedHideId?: string, version: 12 | 13 = 13, tickMs = 0) {
   const context = await resolveLocalPatchBoardsForGame(db, gameId, version), hides = context.boards.flatMap(board => board.hides);
   const container = { ...c, backgroundReview: provider.fake, visualReview: { request: async () => { throw Error("No synchronous review"); } } } as Container;
   const renders: string[] = [];
@@ -4854,18 +4872,26 @@ async function runTransitWorld(gameId: string, provider: ReturnType<typeof trans
     if (job.currentStep === "local-patch:recovery-budget-wait") await vi.advanceTimersByTimeAsync(LEAN_RECOVERY_BACKOFF_MS + 1);
     // Model the provider queue: a question still running when its Flex deadline passes.
     if ([...provider.special.values()].some(s => s.mode !== "invalid" && !s.cancelled)) await vi.advanceTimersByTimeAsync(11 * 60_000);
+    if (tickMs) await vi.advanceTimersByTimeAsync(tickMs);
   }
   return { result, ticks, renders, diagnose };
 }
 
 it.each([13, 12] as const)("journey-overload v%i: serves unrelated hides before returning to six interrupted Flex images, with no repaint", async version => {
   const gameId = "synthetic-journey-overload-six-" + version;
+  vi.useFakeTimers({ toFake: ["Date"] });
   await newDetectiveWorld(gameId, 8, true, version === 12, false, false, false, true);
   const provider = { ...controlledSol(false, false, undefined, false, true, version), special: new Map() };
   const original = provider.fake.retrieve.bind(provider.fake);
   const failedIds = new Set<string>();
+  let defaultFailure: string | undefined;
   provider.fake.retrieve = async responseId => {
     const question = provider.creates[Number(responseId.split("_").at(-1)) - 1]!;
+    if (question.tier === "default" && (!defaultFailure || responseId === defaultFailure)) {
+      defaultFailure = responseId;
+      return { status: "failed", reading: { responseId, raw: null, usage: null, model: "gpt-6.1-sol",
+        finishReason: "failed", serviceTier: "default", providerError: { code: "server_is_overloaded", message: "Synthetic Default overload" } } };
+    }
     if (question.tier === "flex" && (failedIds.size < 6 || failedIds.has(responseId))) {
       failedIds.add(responseId);
       return { status: "failed", reading: { responseId, raw: null, usage: null, model: "gpt-6.1-sol",
@@ -4873,7 +4899,7 @@ it.each([13, 12] as const)("journey-overload v%i: serves unrelated hides before 
     }
     return original(responseId);
   };
-  const { result, renders, diagnose } = await runTransitWorld(gameId, provider, undefined, version);
+  const { result, renders, diagnose } = await runTransitWorld(gameId, provider, undefined, version, 60_000);
   expect(result.attention).toBeNull();
   expect(result.pending).toBe(false);
   expect(failedIds.size).toBe(6);
@@ -4882,19 +4908,47 @@ it.each([13, 12] as const)("journey-overload v%i: serves unrelated hides before 
   const retries = provider.creates.filter(x => x.tier === "default");
   expect(new Set(fresh.map(x => x.hideId)).size).toBe(27);
   expect(fresh).toHaveLength(27);
-  expect(retries.map(x => x.hideId).sort()).toEqual([...failedIds].map(id => provider.creates[Number(id.split("_").at(-1)) - 1]!.hideId).sort());
+  expect(defaultFailure).toBeDefined();
+  expect(retries.map(x => x.hideId).sort()).toEqual([...failedIds, defaultFailure!].map(id => provider.creates[Number(id.split("_").at(-1)) - 1]!.hideId).sort());
   expect(provider.creates.slice(0, 27).every(x => x.tier === "flex")).toBe(true);
   const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
   expect(["READY", "DELIVERED"]).toContain(game.status);
   expect(parseGameConfig(game.configJson!).scenes.flatMap(s => s.targets)).toHaveLength(27);
   const audit = await boardWizardBudgetOf(c).audit(boardWizardWorldId(gameId));
-  expect(audit.unknownRequestKeys).toHaveLength(6);
+  expect(audit.unknownRequestKeys).toHaveLength(7);
   expect(audit.reservedMicroUsd).toBeGreaterThan(0);
   expect(audit.held).toBe(false);
   expect(audit.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
   expect(diagnose).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
 }, 900000);
+
+it("default-stall: a timed-out Flex and timed-out Default keep both bills and complete once on identical pixels", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const gameId = "synthetic-journey-overload-deadline";
+  await newDetectiveWorld(gameId, 8, true, false, false, false, false, true);
+  const hide = "amazon-detectives-hide-1";
+  const provider = transitSol({ [hide]: "cancel-billed" });
+  const create = provider.fake.create.bind(provider.fake);
+  provider.fake.create = async body => {
+    const created = await create(body);
+    if (provider.creates.at(-1)?.hideId === hide && provider.special.size === 1 && provider.creates.at(-1)?.tier === "default")
+      provider.special.set(created.responseId, { mode: "cancel", cancelled: false });
+    return created;
+  };
+  const { result, renders, diagnose } = await runTransitWorld(gameId, provider, undefined, 13, 60_000);
+  expect(result).toMatchObject({ pending: false, attention: null });
+  expect(renders).toHaveLength(27);
+  expect(provider.creates.filter(q => q.hideId === hide).map(q => q.tier)).toEqual(["flex", "default", "default"]);
+  expect(provider.creates).toHaveLength(29);
+  const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+  expect(parseGameConfig(game.configJson!).scenes.flatMap(s => s.targets)).toHaveLength(27);
+  const ledger = await boardWizardBudgetOf(c).audit(boardWizardWorldId(gameId));
+  expect(ledger).toMatchObject({ held: false, unknownRequestKeys: [], pendingRequestKeys: [] });
+  expect(ledger.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
+  expect(diagnose).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+}, 1_500_000);
 
 it("single-transport-continuation/v1: a question cancelled at its Flex deadline is asked once more on its pixels, and the world completes", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });

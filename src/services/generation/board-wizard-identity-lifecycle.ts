@@ -79,22 +79,36 @@ export async function holdBoardWizardIdentity(c: Container, claim: BoardWizardId
 const RETRY_ACTION = "generation:missing-first-identity/v1";
 const retryKey = (gameId: string) => "aud_missing_identity_" + gameId;
 
+function identityRetryProvider(c: Container) {
+  const settings = env();
+  if (!engineEnvironment() || settings.GENERATION_ENABLED !== "on" || c.storage.id !== "db") return null;
+  if (settings.APP_ENV === "qa" && c.payment?.id === "mock") return "mock";
+  return settings.APP_ENV === "production" && settings.PAYMENT_PROVIDER === "payplus"
+    && settings.PAYPLUS_ENVIRONMENT === "live" && c.payment?.id === "payplus" ? "payplus" : null;
+}
+type RetryOrder = { provider: string; providerPaymentId: string | null; userId: string | null; paymentStatus: string;
+  paidAt: Date | null; refundedAt: Date | null; events: { kind: string; provider: string; providerEventId: string }[] };
+function verifiedRetryOrder(orders: RetryOrder[], ownerId: string | null, provider: string | null) {
+  const order = orders[0], paid = order?.events[0];
+  return !!ownerId && !!provider && orders.length === 1 && order?.provider === provider && order.userId === ownerId
+    && !!order.paidAt && !order.refundedAt && order.paymentStatus === "PAID" && order.events.length === 1
+    && paid?.kind === "PAID" && paid.provider === provider && !!paid.providerEventId
+    && (provider === "mock" || !!order.providerPaymentId);
+}
+
 /** Only the worker which still owns a fresh first attempt may release it.
  * Never scan old holds or restart an unknown, partially written or reviewed result.
- * This rollout is limited to the QA checkout. */
+ * The existing payment service persists the verified event before queueing the game. */
 async function deferMissingFirstIdentity(c: Container, claim: BoardWizardIdentityClaim, dispatched: boolean) {
-  if (env().APP_ENV !== "qa" || env().GENERATION_ENABLED !== "on" || c.payment?.id !== "mock" ||
-      c.storage.id !== "db" || claim.styleVersion !== LOCAL_PATCH_STYLE || claim.identityAssetId || claim.avatarAssetId) return false;
+  const provider = identityRetryProvider(c);
+  if (!provider || claim.styleVersion !== LOCAL_PATCH_STYLE || claim.identityAssetId || claim.avatarAssetId) return false;
   return retryWriteConflict(() => withBoardWizardIdentityClaim(c, claim, async tx => {
     const g = await tx.game.findUnique({ where: { id: claim.gameId }, include: {
       owner: { select: { email: true } }, orders: { include: { events: true } },
       scenes: { select: { sceneVersion: true, _count: { select: { targets: true } } } },
     } });
-    const order = g?.orders[0];
     if (!g || g.status !== "AVATAR_GENERATING" || !g.paidAt || g.configJson || g.readyAt || g.deliveredAt
-      || !spendAllowedFor(spendGuard(), g.owner?.email) || g.orders.length !== 1 || order?.provider !== "mock"
-      || order.userId !== claim.ownerId || !order.paidAt || order.refundedAt || order.paymentStatus !== "PAID"
-      || order.events.length !== 1 || order.events[0]?.kind !== "PAID" || order.events[0].provider !== order.provider
+      || !spendAllowedFor(spendGuard(), g.owner?.email) || !verifiedRetryOrder(g.orders, claim.ownerId, provider)
       || g.scenes.length !== 9 || !g.scenes.every(s => s.sceneVersion === (g.searchLevel === "detectives" ? 13 : 12) && !s._count.targets)
       || await worldCeilingMicroUsdOf(tx, g.id) !== 6_000_000) return false;
     const job = await tx.generationJob.findUniqueOrThrow({ where: { id: claim.jobId } });
@@ -124,7 +138,11 @@ async function deferMissingFirstIdentity(c: Container, claim: BoardWizardIdentit
 
 export async function recoveredFirstAttempt(c: Container, gameId: string, photoId: string, marker: unknown) {
   const row = await c.db.auditLog.findUnique({ where: { id: retryKey(gameId) } });
-  demand(env().APP_ENV === "qa" && c.payment.id === "mock" && row?.entityId === gameId && row.entityType === "Game"
+  const game = await c.db.game.findUnique({ where: { id: gameId }, include: { orders: { include: { events: true } },
+    owner: { select: { email: true } } } });
+  demand(game && !game.deletedAt && !game.readyAt && !game.deliveredAt && game.paidAt && game.styleVersion === LOCAL_PATCH_STYLE
+    && spendAllowedFor(spendGuard(), game.owner?.email) && verifiedRetryOrder(game.orders, game.ownerId, identityRetryProvider(c))
+    && row?.entityId === gameId && row.entityType === "Game"
     && row.actorType === "SYSTEM" && row.action === RETRY_ACTION && row.metaJson === JSON.stringify(marker));
   const proof = JSON.parse(row.metaJson);
   demand(proof.version === RETRY_ACTION && proof.source === boardConditioningHash([gameId, photoId]) &&

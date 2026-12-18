@@ -12,10 +12,11 @@ import type { Container } from "../../container";
 import type { CharacterOutput } from "../../../infra/generation/types";
 import { findScene } from "../../../../content/scenes";
 
-const fake = vi.hoisted(() => ({ appEnv: "qa", testers: [] as string[], png: null as Buffer | null, catalogSha256: "", atlasSha256: "", styleMissing: false,
+const fake = vi.hoisted(() => ({ appEnv: "qa", launch: false, testers: [] as string[], png: null as Buffer | null, catalogSha256: "", atlasSha256: "", styleMissing: false,
   styleVersion: "board-matched-identity/v1", requestedStyleVersions: [] as (string | undefined)[], release: "v15" as "v15" | "v16" | "v17" }));
 vi.mock("../../../lib/env", () => ({
   env: () => ({ APP_ENV: fake.appEnv, GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: 0, GENERATION_PROVIDER: "openai", GENERATION_MODEL: "gpt-image-2", GENERATION_QUALITY: "medium", OPENAI_API_KEY: "synthetic-never-live",
+    ...(fake.launch ? { ENGINE_RELEASE: "launch-v1", PAYMENT_PROVIDER: "payplus", PAYPLUS_ENVIRONMENT: "live" } : {}),
     LOCAL_PATCH_PROMPT_RELEASE: fake.release }),
   spendGuard: () => ({ appEnv: fake.appEnv, realGeneration: true, testers: fake.testers }), flag: () => false,
 }));
@@ -118,6 +119,30 @@ describe("QA first identity durability", () => {
       packageTier: "ONE_WORLD", amountAgorot: 2900, events: { create: { id: f.id, provider: "mock", providerEventId: f.id, kind: "PAID", payloadJson: "{}" } } } });
     return { ...f, c: { ...f.c, payment: new MockPaymentProvider("https://qa.example.invalid", "synthetic") } };
   }
+  it("rechecks the verified sale at retry and refuses a later refund, using only synthetic provider records", async () => {
+    const f = await fresh();
+    const cap = vi.spyOn(rules, "worldCeilingMicroUsdOf").mockResolvedValue(6_000_000);
+    const previous = fake.appEnv;
+    try {
+      fake.appEnv = "production"; fake.launch = true;
+      const local = { ...f.c, payment: { id: "payplus" } } as unknown as Container;
+      await db.order.update({ where: { id: f.id }, data: { provider: "payplus", providerPaymentId: "synthetic-sale" } });
+      await db.paymentEvent.update({ where: { id: f.id }, data: { provider: "payplus" } });
+      const generate = vi.fn(async () => { throw Error("unexpected dispatch"); });
+      await generateBoardWizardIdentity(local, f.claim, { attempt: 1, provenance: f.provenance, generate,
+        reserve: async () => { throw Error("before reservation"); } });
+      const marker = JSON.parse((await f.job()).stepsJson).firstIdentityRetry;
+      expect(await recoveredFirstAttempt(local, f.id, f.photoId, marker)).toBe(1);
+      await db.order.update({ where: { id: f.id }, data: { refundedAt: new Date() } });
+      await expect(recoveredFirstAttempt(local, f.id, f.photoId, marker)).rejects.toThrow();
+      expect(generate).not.toHaveBeenCalled();
+    } finally {
+      cap.mockRestore(); fake.appEnv = previous; fake.launch = false;
+      await db.paymentEvent.deleteMany({ where: { orderId: f.id } });
+      await db.order.deleteMany({ where: { gameId: f.id } });
+      await db.game.delete({ where: { id: f.id } });
+    }
+  });
   it.each(["before reservation", "after settlement", "unknown response"] as const)("retains the original spend and chooses a bounded next action %s", async phase => {
     const f = await fresh();
     const cap = vi.spyOn(rules, "worldCeilingMicroUsdOf").mockResolvedValue(6_000_000);

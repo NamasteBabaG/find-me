@@ -98,7 +98,7 @@ import { boundLeanRecoveryHold } from "./lean-review-recovery-pin";
 import { boundUnknownReviewRecoveryHold } from "./unknown-review-recovery";
 import { leanSubjectOnlyRefusal } from "./lean-repair";
 import { kingdomPaintLimit } from '../../domain/generation/kingdom-generation';
-import { KINGDOM_GENERATION_V2, kingdomGenerationReleaseOf } from './kingdom-generation-release';
+import { KINGDOM_GENERATION_V2, KINGDOM_GENERATION_V7, KINGDOM_GENERATION_V8, KINGDOM_GENERATION_V9, kingdomGenerationReleaseOf } from './kingdom-generation-release';
 import { prepareKingdomWindow } from './retained-window-recovery';
 import { kingdomDefaultTail } from './kingdom-default-tail';
 import { retainedWindowMarkerSchema } from '../../domain/generation/retained-window';
@@ -785,6 +785,12 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // never permission to buy another image merely to obtain a different judge.
   const extraPlan = await readLocalPatchExtraAttemptPlan(c, gameId);
   const kingdomRelease = !!kingdomPlacement && !extraPlan && await kingdomGenerationReleaseOf(c.db, gameId);
+  const kingdomFairQueue = !!kingdomRelease && [KINGDOM_GENERATION_V7, KINGDOM_GENERATION_V8, KINGDOM_GENERATION_V9]
+    .some(version => kingdomRelease.version === version);
+  const kingdomFirstPaintOwed = () => kingdomFairQueue && work.some(item => {
+    const row = stateOf(item.sceneId, item.hide.targetId);
+    return !row || row.status === "PENDING" && !row.assetId;
+  });
   const neighborReview = kingdomRelease && await kingdomNeighborReviewOf(c.db, gameId);
   // local-patch-continue-in-slice/v1. A ledger held only by review answers the automatic continuation admits does not
   // park the world: it yields, queued (a candidate of the scheduled selection), and its next slice continues them first.
@@ -1080,7 +1086,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     // An interrupted row can share a board with a new sibling. Prioritize at
     // the purchase boundary, not by excluding the board. An in-flight first
     // question is already served and must not block other paid work.
-    const firstPassOwed = () => !kingdomPlacement && work.some(item => {
+    const firstPassOwed = () => (!kingdomPlacement || kingdomFairQueue) && work.some(item => {
       const row = stateOf(item.sceneId, item.hide.targetId);
       return !row || row.status === "PENDING" && !row.assetId ||
         row.status === "GENERATED" && !reviewedOnce(row) && !stillRunning.has(sentKey(row) ?? "");
@@ -1105,6 +1111,9 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       if (!hasLocalPatchCapability(scene.sceneVersion, "integratedQuality") || scene.generationStatus === "GENERATED" && !subjectPending.has(scene.id)) continue;
       if (!(firstWork || retry) && ready.length !== boardFor(scene.sceneSlug, scene.sceneVersion)?.hides.length) continue;
       if (!kingdomRelease && !firstWork && retry && !firstPassComplete()) continue;
+      if (!firstWork && retry && kingdomFirstPaintOwed() && rows.filter(row => row.targetInstance.gameSceneId === scene.id
+        && localPatchEvidenceRecovery(row)?.retry).every(row => row.judgeJson
+          && JSON.parse(row.judgeJson).reviewInterruption?.providerFailed === "background-provider-failed/v1")) continue;
       // Every question it owes is sent: decided by a later slice, once its answer arrives.
       if (awaitingBoards.has(scene.id)) continue;
       // local-patch-slice-pacing/v1: no board is started that the slice cannot finish; the next tick takes the rest.
@@ -1241,6 +1250,10 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const limit = workMode === REVIEW_EXISTING_WORK_MODE || neighborReview ? 0
     : kingdomRelease ? kingdomPaintLimit(rows.some(row => {
       const evidence = localPatchEvidenceRecovery(row);
+      // Do not let a deferred transport retry hold Kingdom's one available paint slot.
+      // Unanswered first reviews and in-flight work still keep their original pacing.
+      if (kingdomFirstPaintOwed() && evidence?.retry && row.judgeJson
+        && JSON.parse(row.judgeJson).reviewInterruption?.providerFailed === "background-provider-failed/v1") return false;
       return readyReviewOwed(row) || rejudgePending(row) || localPatchContinuityPending(row)
         || !!(evidence?.retry || evidence?.waiting);
     })) : Math.max(1, options.maxHides ?? (advisory ? 5 : LOCAL_PATCH_HIDES_PER_SLICE));

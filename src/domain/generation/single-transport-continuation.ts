@@ -10,10 +10,10 @@
  * Admitted: a round the engine itself cancelled at its deadline, or one the provider ended `failed` with a code that is
  * not permanent (account, content policy and invalid requests never are). Never: an unknown or unpriced charge (that is
  * the reserved-interruption route), a refused create, an incomplete or wrong-model answer, or a round with readable
- * text (a corrected reader decides that for free). One continuation per image; the continuation is the existing
- * single question's own "transport continuation", on the default tier, with its own key and full reserve.
+ * text (a corrected reader decides that for free). One continuation per image, plus a verified cross-tier exception
+ * for a current MEDIUM world. Every question uses its own key and full reserve.
  */
-import { isSingleVisualReviewVersion } from "./single-visual-review";
+import { isSingleVisualReviewVersion, SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "./single-visual-review";
 import { permanentProviderFailure } from "./lean-review-recovery";
 import type { BackgroundReviewRound } from "./background-review-round";
 import type { WorldBudgetRequest } from "./world-budget";
@@ -23,6 +23,7 @@ export const SINGLE_TRANSPORT_CONTINUATION_ACTION = "generation:single-transport
 /** Questions after the first one about one image: one. */
 export const SINGLE_TRANSPORT_CONTINUATIONS_PER_IMAGE = 1;
 export const SINGLE_TRANSPORT_DEADLINE_CODE = "cancelled-at-deadline";
+export const DEFAULT_TRANSPORT_AFTER_FLEX = "settled-default-after-flex/v1" as const;
 const PROVIDER_FAILED = "provider-failed:";
 
 const object = (value: unknown): Record<string, any> | null => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, any> : null;
@@ -53,10 +54,13 @@ export function singleTransportChargeSettled(request: WorldBudgetRequest | undef
 export function singleTransportCandidate(row: { status: string; lastError?: string | null; judgeJson?: string | null }) {
   const receipt = parse(row.judgeJson), review = object(receipt?.boardReview), dual = object(review?.dual), quality = object(dual?.quality);
   if (row.status !== "FAILED" || !row.lastError?.startsWith("quality-unresolved:") || !receipt || !review || !dual || !quality
-    || receipt.reviewState !== "board-review-complete" || receipt.verdict !== null || !receipt.wireFault || receipt.reviewInterruption !== undefined
+    || receipt.reviewState !== "board-review-complete" || receipt.verdict !== null || !receipt.wireFault
     || !isSingleVisualReviewVersion(dual.single) || typeof receipt.judgedSha256 !== "string" || dual.imageSha256 !== receipt.judgedSha256
     || typeof quality.requestKey !== "string" || quality.raw !== null && quality.raw !== undefined) return null;
   const attempt = review.evidenceReviewAttempt ?? 1;
+  if (receipt.reviewInterruption !== undefined && !(attempt === 2 && dual.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
+    && receipt.reviewInterruption?.providerFailed === "background-provider-failed/v1"
+    && receipt.reviewInterruption.imageSha256 === receipt.judgedSha256 && receipt.reviewInterruption.requestKey !== quality.requestKey)) return null;
   if (!Number.isSafeInteger(attempt) || attempt < 1) return null;
   const log = Array.isArray(receipt.evidenceAttempts) ? receipt.evidenceAttempts.map(object) : [];
   if (log.some(a => a?.imageSha256 === receipt.judgedSha256 && a?.attempt === attempt)) return null;
@@ -67,12 +71,19 @@ export function singleTransportCandidate(row: { status: string; lastError?: stri
  * ended in an admitted transit fault, and the continuation is not yet spent. Null otherwise. Reads the receipt only. */
 export function singleTransportContinuation(receipt: Record<string, unknown> | null): { asked: number } | null {
   const review = object(receipt?.boardReview), dual = object(review?.dual);
-  if (!receipt || !review || !dual || receipt.reviewInterruption !== undefined || !isSingleVisualReviewVersion(dual.single)
+  if (!receipt || !review || !dual || !isSingleVisualReviewVersion(dual.single)
     || typeof receipt.judgedSha256 !== "string") return null;
   const asked = review.evidenceReviewAttempt ?? 1;
-  if (!Number.isSafeInteger(asked) || asked < 1 || asked > SINGLE_TRANSPORT_CONTINUATIONS_PER_IMAGE) return null;
   const log = (Array.isArray(receipt.evidenceAttempts) ? receipt.evidenceAttempts.map(object) : [])
     .filter(a => a?.single === dual.single && a?.imageSha256 === receipt.judgedSha256);
+  // A second settled transit fault is admitted only by the service's cross-tier proof.
+  if (asked === 2 && dual.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION && log.length === 2
+    && log.every((a, index) => a?.attempt === index + 1 && a.kind === "transport" && a.role === "quality")
+    && log[1]?.recovery === DEFAULT_TRANSPORT_AFTER_FLEX && continuable(log[1].code)
+    && typeof log[1].flexKey === "string" && log[1].defaultKey === dual.quality?.requestKey && log[1].defaultKey !== log[1].flexKey
+    && (receipt.reviewInterruption === undefined ? continuable(log[0]?.code)
+      : object(receipt.reviewInterruption)?.requestKey === log[1].flexKey && log[0]?.code === "http")) return { asked };
+  if (receipt.reviewInterruption !== undefined || !Number.isSafeInteger(asked) || asked < 1 || asked > SINGLE_TRANSPORT_CONTINUATIONS_PER_IMAGE) return null;
   if (!log.length || log.length > SINGLE_TRANSPORT_CONTINUATIONS_PER_IMAGE || !log.some(a => a!.attempt === asked)
     || !log.every(a => a!.kind === "transport" && a!.role === "quality" && continuable(a!.code))) return null;
   return { asked };

@@ -15,9 +15,25 @@ describe("Journey Flex outages", () => {
   ])("refuses a different grant, request, provider result or image %j", changed => {
     expect(eligibleOverload({ ...good, ...changed })).toBe(false);
   });
+  it("matches the pinned Kingdom cap, and accepts Default only for a verified Default request", () => {
+    const regular = { ...good, tier: "default", expectedTier: "default" as const };
+    expect(eligibleOverload(regular)).toBe(true);
+    for (const cap of [4_000_000, 6_000_000]) {
+      const kingdom = { ...regular, journey: false, kingdomCap: cap, cap };
+      expect(eligibleOverload(kingdom)).toBe(true);
+      expect(eligibleOverload({ ...kingdom, cap: cap + 1 })).toBe(false);
+      expect(eligibleOverload({ ...kingdom, errorCode: "insufficient_quota" })).toBe(false);
+      expect(eligibleOverload({ ...kingdom, matchingBinding: false })).toBe(false);
+      expect(eligibleOverload({ ...kingdom, tier: "flex" })).toBe(false);
+    }
+    expect(eligibleOverload({ ...regular, journey: false, cap: 7_000_000, kingdomCap: 7_000_000 })).toBe(false);
+  });
   it("leaves timeouts, mixed evidence and unverified responses held", () => {
     const proof = "synthetic: background response resp_sample ended failed (server_is_overloaded) without a charge that can be stated";
     expect(failedFlexOverload([proof])).toBe(true);
+    expect(failedFlexOverload([proof], { requestKey: "synthetic", responseId: "resp_sample" })).toBe(true);
+    expect(failedFlexOverload([proof], { requestKey: "synthetic", responseId: "different" })).toBe(false);
+    expect(failedFlexOverload([proof], { requestKey: "other", responseId: "resp_sample" })).toBe(false);
     for (const reasons of [[], ["server_is_overloaded"], [proof, "another observation"], ["timeout"], [proof + " changed"]])
       expect(failedFlexOverload(reasons)).toBe(false);
   });

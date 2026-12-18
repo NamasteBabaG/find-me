@@ -1,6 +1,7 @@
 import { singleMediumReviewPolicyOf } from "./single-medium-policy";
-import { OVERLOAD_CONTINUATION, OVERLOAD_WORLD_BOUND, eligibleOverload, failedFlexOverload } from "../../domain/generation/review-overload";
-import { WORLD_COST_RULE, worldCostPolicyOf } from "./world-cost-rule";
+import { OVERLOAD_CONTINUATION, OVERLOAD_WORLD_BOUND, DEFAULT_OVERLOAD, DEFAULT_OVERLOAD_AFTER_FLEX, isDefaultOverload, eligibleOverload, failedFlexOverload } from "../../domain/generation/review-overload";
+import { overloadWorld, firstFlexFault } from "./review-overload-proof";
+import { singleTransportChargeSettled } from "../../domain/generation/single-transport-continuation";
 import { boardsOfWorlds } from "../world-catalog.service";
 import { backgroundPolicyOfIntent } from "./continuity-background";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, isSingleVisualReviewVersion, type SingleVisualReviewVersion } from "../../domain/generation/single-visual-review";
@@ -163,11 +164,11 @@ export async function recoverPreparedLocalPatchReviews(c: Container, prepared: P
         && (prior.completionGrantSha256 === undefined || !!tailReview)))
       return refuse(`${question.requestKey} already carries a ${prior.version} approval that this continuation does not finish`);
     // Historical grants and explicit Kingdom tails retain their original bounds.
-    // Beyond five ordinary continuations only an evidenced Journey Flex outage can pass.
-    const overload = prior ? prior.version === REVIEW_APPROVAL_V5 && prior.policyId === OVERLOAD_CONTINUATION
+    // Only an evidenced overload can extend the ordinary count or follow a failed Flex continuation.
+    const overload = prior ? prior.version === REVIEW_APPROVAL_V5 && (prior.policyId === OVERLOAD_CONTINUATION || isDefaultOverload(prior.policyId))
       : !!singleAuthorized && singleGrant.kind === "from-birth" && !tail && options.admitProviderFailed === true
         && question.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
-        && singleCount >= WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT && singleCount < OVERLOAD_WORLD_BOUND;
+        && (question.continued === 1 || singleCount >= WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT) && singleCount < OVERLOAD_WORLD_BOUND;
     const release = isSingleVisualReviewVersion(question.single)
       ? singleAuthorized && (!prior || prior.version === REVIEW_APPROVAL_V5)
         && (prior || singleCount < WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT || !!tailReview || overload) ? "v5" : null
@@ -249,7 +250,11 @@ async function writeApproval(c: Container, prepared: Prepared, { recovery }: Pla
  * interruption of a kind, or past a bound, that is never continued automatically, and exactly why. */
 async function checkInterruption(c: Container, prepared: Prepared, question: InterruptedQuestion, release: "v1" | "v2" | "v3" | "v4" | "v5",
   admitProviderFailed: boolean, roundCandidates: readonly InterruptedQuestion[], tail: QaCompletionReceipt | null, overload: boolean): Promise<Planned | { refused: string } | null> {
-  const singlePolicyId = overload ? OVERLOAD_CONTINUATION : question.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? "single-sol-medium-transport-recovery/v1" as const : "single-sol-low-transport-recovery/v1" as const;
+  const overloadRound = overload ? await backgroundRoundOfKey(c.db, prepared.game.id, prepared.worldId, question.requestKey) : null;
+  const tier = overloadRound && backgroundPolicyOfIntent(overloadRound.intent).serviceTier === "default" ? "default" : "flex";
+  const afterFlex = overload && question.continued === 1;
+  const singlePolicyId = overload ? afterFlex ? DEFAULT_OVERLOAD_AFTER_FLEX : tier === "default" ? DEFAULT_OVERLOAD : OVERLOAD_CONTINUATION
+    : question.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? "single-sol-medium-transport-recovery/v1" as const : "single-sol-low-transport-recovery/v1" as const;
   const policyId = release === "v1" ? REVIEW_INTERRUPTION_POLICY : release === "v2" ? REVIEW_INTERRUPTION_POLICY_V2 : release === "v3" ? REVIEW_INTERRUPTION_POLICY_V3 : release === "v4" ? CAPACITY_REVIEW_POLICY : singlePolicyId;
   const { game, scene, request, worldId, budget } = prepared, { requestKey, fingerprint } = question;
   if (!hasLocalPatchCapability(scene.sceneVersion, "integratedQuality") || prepared.extraPlan || request.reviewScope !== "ready-only/v1"
@@ -265,7 +270,7 @@ async function checkInterruption(c: Container, prepared: Prepared, question: Int
   if (audit.overCapMicroUsd || audit.conflictRequestKeys.length || audit.overrunRequestKeys.length) return null;
   const single = release === "v5" ? await detectivesSingleReviewAuthorization(c.db, game.id) : null;
   if (release === "v5" && (!single || !isSingleVisualReviewVersion(question.single) || question.role !== "quality"
-    || question.continued !== 0 || !question.reserveMicroUsd || question.reserveMicroUsd > 250_000)) return null;
+    || question.continued !== (afterFlex ? 1 : 0) || !question.reserveMicroUsd || question.reserveMicroUsd > 250_000)) return null;
   if (question.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
     && !await singleMediumReviewPolicyOf(c.db, game.id)) return null;
   const held = await budget.readRequest(worldId, requestKey);
@@ -297,22 +302,40 @@ async function checkInterruption(c: Container, prepared: Prepared, question: Int
     errorCode = terminal?.kind === "outcome" ? terminal.errorCode ?? null : null;
     failureKind = backgroundFailureKind(errorCode === null ? null : { code: errorCode, message: null });
   }
+  let firstFlexKey: string | null = null;
+  let settledFlexRequestKey: string | undefined;
   if (overload) {
-    const round = await backgroundRoundOfKey(c.db, game.id, worldId, requestKey);
-    const journey = new Set(boardsOfWorlds(["journey"]));
+    const round = overloadRound;
+    const world = await overloadWorld(c.db, game.id);
+    const boards = new Set(boardsOfWorlds([world?.journey ? "journey" : "kingdom"]));
     const binding = round?.intent.binding;
-    if (!round || !binding || tail || !failedFlexOverload(held.unknownReasons)
-      || (await worldCostPolicyOf(c.db, game.id))?.version !== WORLD_COST_RULE
+    if (!round || !binding || tail || !failedFlexOverload(held.unknownReasons, { requestKey, responseId: reply.requestId })
+      || !world || world.cap !== audit.capMicroUsd || new Set(live.scenes.map(s => s.sceneSlug)).size !== 9 || !live.scenes.every(s => boards.has(s.sceneSlug))
       || !eligibleOverload({
         fresh: single?.kind === "from-birth" && single.sceneVersion === scene.sceneVersion,
-        journey: new Set(live.scenes.map(s => s.sceneSlug)).size === 9 && live.scenes.every(s => journey.has(s.sceneSlug)),
+        journey: world.journey, kingdomCap: world.journey ? undefined : world.cap, expectedTier: afterFlex ? "default" : tier,
         medium: question.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, ordinary: !!ordinary && !operator,
         cap: audit.capMicroUsd, errorCode, tier: backgroundPolicyOfIntent(round.intent).serviceTier,
         responseFailed: shape === "provider-failed" && providerEndedFailed(round),
         matchingBinding: round.intent.fingerprint === fingerprint && binding.variantId === selected.row.id
           && binding.imageSha256 === selected.imageSha256 && binding.geometrySha256 === selected.geometrySha256
           && binding.identitySha256 === sha256Bytes(prepared.sheet),
-      })) return { refused: "No verified overload on an eligible first Journey review" };
+      })) return { refused: "No verified overload on an eligible review" };
+    if (afterFlex) {
+      const previous = await firstFlexFault(c.db, game.id, round);
+      if (!previous) return { refused: "Missing prior Flex transport evidence" };
+      firstFlexKey = previous.round.intent.requestKey;
+      const first = await budget.readContinuationApproval(worldId, firstFlexKey);
+      if (previous.settled) {
+        if (first || !singleTransportChargeSettled(await budget.readRequest(worldId, firstFlexKey) ?? undefined, previous.round))
+          return { refused: "First Flex charge is not settled" };
+        settledFlexRequestKey = firstFlexKey;
+      } else if (!first || first.version !== REVIEW_APPROVAL_V5 || !failedFlexOverload(first.unknownReasons,
+        { requestKey: firstFlexKey, responseId: previous.round.submitted?.responseId })
+        || first.variantId !== selected.row.id || first.imageSha256 !== selected.imageSha256
+        || first.grantSha256 !== single?.authorizationSha256 || !await continuationRecorded(c, game.id, first))
+        return { refused: "The interrupted Default question has no matching Flex overload receipt" };
+    }
   }
   if (tail) {
     const pin = tail.interruptedReview, round = await backgroundRoundOfKey(c.db, game.id, worldId, requestKey);
@@ -345,7 +368,7 @@ async function checkInterruption(c: Container, prepared: Prepared, question: Int
     ...(shape === "provider-failed" ? { providerFailed: PROVIDER_FAILED_SHAPE, responseId: reply.requestId } : {}),
     // Only a v3 proof names what the provider's own record said; every v1 and v2 proof is built exactly as before.
     ...((release === "v3" || release === "v4" || overload) && failureKind ? { failureKind, ...(errorCode ? { errorCode } : {}) } : {}),
-    ...(overload ? { initialTier: "flex", retryTier: "default" } : {}),
+    ...(overload ? { initialTier: tier, retryTier: "default", ...(firstFlexKey ? { firstFlexKey } : {}) } : {}),
     ...(capacity ? { grantSha256: capacity.authorizationSha256 } : {}),
     ...(single ? { single: question.single, grantSha256: single.authorizationSha256 } : {}),
     ...(tail ? { completionGrantSha256: tail.authorizationSha256 } : {}),
@@ -367,6 +390,7 @@ async function checkInterruption(c: Container, prepared: Prepared, question: Int
       authorizedAt: prior?.version === "world-automatic-review-recovery/v4" ? prior.authorizedAt : selected.row.updatedAt.toISOString() }
     : { version: "world-automatic-review-recovery/v5", ...base, policyId: singlePolicyId, grantSha256: single!.authorizationSha256,
       variantId: selected.row.id, imageSha256: selected.imageSha256,
+      ...(settledFlexRequestKey ? { settledFlexRequestKey } : {}),
       ...(tail ? { completionGrantSha256: tail.authorizationSha256 } : {}),
       authorizedAt: prior?.version === "world-automatic-review-recovery/v5" ? prior.authorizedAt : selected.row.updatedAt.toISOString() };
   return { authorized: { question, policyId, approvalId, proof, reserveMicroUsd: held.reserveMicroUsd, shape, wireFault,
@@ -395,7 +419,7 @@ async function recordInterruptions(c: Container, prepared: Prepared, planned: re
       throw Error("Interrupted review game changed before recovery");
     const prior = JSON.parse(selected.row.judgeJson!), at = new Date().toISOString();
     // The interrupted round counts against this image's fixed evidence total, once: questions interrupted side by side in
-    // one round are one failed round, not an outage of two (two consecutive transport entries wait an hour). Every
+    // one round are one failed round. Only a proven cross-tier overload uses the shorter backoff. Every
     // interrupted question is kept in `reviewInterruptions`, with its own continuation. The round is logged under the
     // question the policy had escalated, if any (at most one role per round), so its next question keeps that strategy.
     const logged = authorized.find(one => one.question.strategy !== "standard/v1") ?? first;

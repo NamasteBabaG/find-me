@@ -9,6 +9,7 @@
  * class, a strategy that failed twice is never asked again, and a candidate has
  * a fixed total. A pause never resets a count.
  */
+import { DEFAULT_OVERLOAD_AFTER_FLEX, DEFAULT_RETRY_DELAY_MS } from "../generation/review-overload";
 export const LOCAL_PATCH_EVIDENCE_POLICY = "local-patch-evidence-recovery/v2" as const;
 /** Review rounds per candidate image, the first review included. */
 export const LOCAL_PATCH_EVIDENCE_ROUND_CAP = 4;
@@ -59,7 +60,7 @@ const ESCALATION: Record<Exclude<EvidenceFamily, "transport">, EvidenceStrategy>
  * independent reviewer that stayed explicitly uncertain about the pixels after a
  * decisive question; a malformed or missing answer never authorizes a new image.
  */
-export function nextLocalPatchEvidenceStep(history: readonly EvidenceAttempt[], now: number): EvidenceStep | null {
+export function nextLocalPatchEvidenceStep(history: readonly EvidenceAttempt[], now: number, interruptionPolicy?: unknown): EvidenceStep | null {
   if (!history.length) return null;
   const last = history.at(-1)!, family = evidenceFamily(last.kind);
   const rounds = Math.max(...history.map(h => h.attempt));
@@ -80,7 +81,9 @@ export function nextLocalPatchEvidenceStep(history: readonly EvidenceAttempt[], 
     // The same question again: nothing about it was wrong. Two consecutive
     // transport failures wait out an outage, then continue against the same cap.
     const streak = history.length >= 2 && history.slice(-2).every(h => evidenceFamily(h.kind) === "transport");
-    const retryAt = Date.parse(last.at) + LOCAL_PATCH_EVIDENCE_TRANSPORT_BACKOFF_MS;
+    const verifiedPair = interruptionPolicy === DEFAULT_OVERLOAD_AFTER_FLEX && history.length === 2
+      && history.every((h, index) => h.attempt === index + 1 && h.kind === "transport" && h.role === "quality" && h.imageSha256 === last.imageSha256);
+    const retryAt = Date.parse(last.at) + (verifiedPair ? DEFAULT_RETRY_DELAY_MS : LOCAL_PATCH_EVIDENCE_TRANSPORT_BACKOFF_MS);
     if (streak && rounds < LOCAL_PATCH_EVIDENCE_ROUND_CAP) {
       // A record whose time cannot be read can neither wait forever nor buy now.
       if (!Number.isFinite(retryAt)) return { action: "exhausted", diagnosis: diagnosis("exhausted") };

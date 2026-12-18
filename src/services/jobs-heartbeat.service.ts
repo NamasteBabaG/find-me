@@ -14,8 +14,14 @@ export const CRON_HEARTBEAT_FRESH_MS = 3 * 60_000;
 type Db = Pick<Prisma.TransactionClient, "auditLog">;
 
 /** Called only by the scheduled tick (no game id, the cron's own credential). One row, rewritten each run. Never throws. */
-export async function recordCronHeartbeat(db: Db | undefined, now = Date.now()): Promise<void> {
-  const metaJson = JSON.stringify({ version: HEARTBEAT_VERSION, at: now });
+export async function recordCronHeartbeat(db: Db | undefined, now = Date.now(), qa?: {
+  commit: string | undefined; simulation: boolean; eligible: number; accepted: number; failed: number;
+}): Promise<void> {
+  // Private QA diagnostics. Persist only the release, mode and counts, never request data.
+  const metaJson = JSON.stringify({ version: HEARTBEAT_VERSION, at: now, ...(qa ? {
+    commit: qa.commit && /^[a-f0-9]{40}$/.test(qa.commit) ? qa.commit : null, simulation: qa.simulation,
+    eligible: qa.eligible, accepted: qa.accepted, failed: qa.failed,
+  } : {}) });
   try {
     await db!.auditLog.upsert({ where: { id: CRON_HEARTBEAT_ID }, update: { metaJson },
       create: { id: CRON_HEARTBEAT_ID, actorType: "SYSTEM", action: "jobs:cron-heartbeat", entityType: "System", entityId: "jobs-cron", metaJson } });

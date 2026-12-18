@@ -24,6 +24,14 @@ function auditStore() {
 }
 
 describe("pilot QA P1-2: the window may close only while the scheduled tick runs", () => {
+  it("reports only aggregate QA dispatch counts and a full revision, never an arbitrary setting", async () => {
+    const db = auditStore(), now = 1_800_000_000_000;
+    const qa = { commit: "a".repeat(40), simulation: true, eligible: 2, accepted: 2, failed: 0 };
+    await recordCronHeartbeat(db as never, now, qa);
+    expect(JSON.parse(db.rows.get(CRON_HEARTBEAT_ID)!.metaJson!)).toEqual({ ...qa, version: "jobs-cron-heartbeat/v1", at: now });
+    await recordCronHeartbeat(db as never, now + 1, { ...qa, commit: "invalid-setting" });
+    expect(JSON.parse(db.rows.get(CRON_HEARTBEAT_ID)!.metaJson!).commit).toBeNull();
+  });
   it("is false with no heartbeat, true just after one, and false again once it is older than three minutes", async () => {
     const db = auditStore(), now = 1_800_000_000_000;
     expect(await backgroundWorkRunning(db as never, now)).toBe(false);
