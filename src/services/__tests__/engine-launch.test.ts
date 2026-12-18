@@ -135,6 +135,9 @@ describe("operator isolation", () => {
     // (no provider call, no grant).
     "services/generation/bound-source-neighbor-reading.ts",
     "services/generation/prop-join-repair.ts",
+    // Ordinary three-shot recovery checks the launched engine before a
+    // budgeted comparison. It grants no spend or operator capability.
+    "services/generation/retained-trio.ts",
     "services/generation/retained-window-recovery.ts",
     "services/generation/source-body-gap.ts",
     "services/generation/source-crown-pixels.ts",
