@@ -1,6 +1,6 @@
 import type { Container } from "./container";
 import { statusOf, transitionGame } from "./game-status";
-import { ensurePlayerLink } from "./share-link.service";
+import { ensurePlayerLink, publishedPlayerLink } from "./share-link.service";
 import { createMagicLink } from "./auth.service";
 import { gameReadyEmail } from "./email/templates";
 import { readyMailHero } from "./email/ready-hero";
@@ -78,10 +78,17 @@ export async function publishGame(c: Container, gameId: string, actor: Actor): P
 export async function deliverGameMail(c: Container, gameId: string, actor: Actor): Promise<{ outcome: "sent" | "fallback" | "no-recipient" | "failed"; simulated: boolean }> {
   const game = await c.db.game.findUniqueOrThrow({ where: { id: gameId }, include: { owner: true, childProfile: true, scenes: true } });
   fixedStageAssert(!isFixedWorldStyle(game.styleVersion) || isPlayable(statusOf(game)), "permission", "A fixed world cannot be delivered before manual publication");
-  const link = await ensurePlayerLink(c, gameId);
   const simulated = c.email.id === "console";
   if (!game.childProfile) return { outcome: "no-recipient", simulated };
   try {
+    const linkedAtPublication = game.styleVersion === "local-patch-world-v1" && game.scenes.length > 0
+      && game.scenes.every(scene => isLocalPatchAdvisoryVersion(scene.sceneVersion));
+    const link = linkedAtPublication ? await publishedPlayerLink(c, gameId) : await ensurePlayerLink(c, gameId);
+    if (!link) {
+      await audit(c, actor, "email:failed", "Game", gameId, { error: "player-link-unavailable" });
+      c.analytics.track("delivery_email_failed", { gameId });
+      return { outcome: "failed", simulated };
+    }
     const owner = game.owner;
     const libraryLink = owner ? await createMagicLink(c, owner.id, `/library/${gameId}`) : undefined;
     const locale = game.locale === "he" ? "he" : "en";

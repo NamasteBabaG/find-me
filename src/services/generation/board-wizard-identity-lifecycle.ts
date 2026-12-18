@@ -15,9 +15,10 @@ import { newId } from "../../lib/ids";
 import { CasWorldBudgetRepository } from "../../infra/db/world-budget-repository";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { retryWriteConflict } from "../../infra/db/retry-write-conflict";
+import { generationAdmissionTimeout } from "../../infra/db/generation-admission";
 import { boardWizardBudget } from "./board-wizard-budget";
 import { boardConditioningHash } from "./board-conditioned-source";
-import type { BudgetJson } from "./world-budget";
+import { sameChargeEvidence, type BudgetJson, type WorldChargeEvidence } from "./world-budget";
 import type { IdentityProvenance } from "./board-wizard-identity-gate";
 import { LOCAL_PATCH_STYLE } from "./local-patch-world";
 import { avatarRepairLineageAssets, purgeAvatarRepairLineage } from "./avatar-repair-lineage";
@@ -134,6 +135,18 @@ export async function recoveredFirstAttempt(c: Container, gameId: string, photoI
   return proof.attempt as 1 | 2;
 }
 
+/** Only the response already in memory may be retried, on a confirmed abort
+ * or failure to acquire a connection. Never retry a provider or uncertain commit. */
+async function retainIdentityWrite<T>(write: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await write(); } catch (error) {
+      if (attempt >= 2 || !(generationAdmissionTimeout(error)
+        || error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034")) throw error;
+      await new Promise(resolve => setTimeout(resolve, (50 + Math.floor(Math.random() * 50)) * (attempt + 1)));
+    }
+  }
+}
+
 /** One paid call at most. Billing survives a lost/deleted image publication. */
 export async function generateBoardWizardIdentity(c: Container, claim: BoardWizardIdentityClaim, deps: {
   reserve(): Promise<void>; generate(): Promise<CharacterOutput>; provenance?: IdentityProvenance;
@@ -164,17 +177,28 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
       && character.model === "gpt-image-2" && providerRequestId && usage;
     // Billing-only receipt intentionally survives deletion/lost publication.
     // Unknown is explicit; a returned zero quote is never a free-call claim.
-    await c.db.auditLog.create({ data: { id: newId("aud"), actorType: "SYSTEM", action: "board-wizard:identity-response", entityType: "Game", entityId: claim.gameId,
+    const receipt = { id: newId("aud"), actorType: "SYSTEM", action: "board-wizard:identity-response", entityType: "Game", entityId: claim.gameId,
       metaJson: JSON.stringify({ providerRequestId, modelMatches: character.model === "gpt-image-2", costUnknown: !known,
-        quotedCostCents: Number.isFinite(character.costCents) && character.costCents >= 0 ? character.costCents : null, usage }) } });
-    if (known) await budget.settle(scope(claim.gameId), requestKey, { providerNamespace: "openai:find-me-existing",
-      providerRequestId: character.providerRequestId!, usageId: boardConditioningHash(character.usage), rawUsage: character.usage as BudgetJson,
-      model: character.model, amountMicroUsd: Math.ceil(character.costCents * 10_000), costBasis: "conservative-upper-estimate" });
-    else await budget.markUnknown(scope(claim.gameId), requestKey, "Identity response lacks trustworthy request-level billing evidence");
+        quotedCostCents: Number.isFinite(character.costCents) && character.costCents >= 0 ? character.costCents : null, usage }) };
+    const recorded = await retainIdentityWrite(() => c.db.auditLog.create({ data: receipt })).catch(async () => {
+      // A lost acknowledgement is safe only for this exact, already persisted receipt.
+      return c.db.auditLog.findFirst({ where: { ...receipt, actorId: null } }).catch(() => null);
+    });
+    // Even if the audit log is unavailable, keep the known bill. Never publish
+    // from another writer's settlement, or replace a concurrent reconciliation.
+    if (known) {
+      const evidence: WorldChargeEvidence = { providerNamespace: "openai:find-me-existing",
+        providerRequestId: character.providerRequestId!, usageId: boardConditioningHash(character.usage), rawUsage: character.usage as BudgetJson,
+        model: character.model, amountMicroUsd: Math.ceil(character.costCents * 10_000), costBasis: "conservative-upper-estimate" };
+      const { request } = await retainIdentityWrite(() => budget.settle(scope(claim.gameId), requestKey, evidence, { onlyPending: true }));
+      demand((request.state === "settled" || request.state === "linked") && !request.conflicts.length && sameChargeEvidence(request.evidence, evidence));
+    } else await retainIdentityWrite(() => budget.markUnknown(scope(claim.gameId), requestKey,
+      "Identity response lacks trustworthy request-level billing evidence", { onlyPending: true }));
+    demand(recorded);
 
     // If two unrelated games collide during storage, reuse the in-memory
     // provider response. Neither purchase nor settlement is in this closure.
-    await retryWriteConflict(() => c.db.$transaction(async tx => {
+    await retainIdentityWrite(() => c.db.$transaction(async tx => {
       await fenceBoardWizardIdentityClaim(tx, claim);
       const sheetId = newId("ast"), avatarId = newId("ast");
       for (const asset of [
@@ -202,9 +226,11 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
       await deferMissingFirstIdentity(c, claim, reserved).catch(() => false)) return false;
     // A response may have been billed even if transport or postprocessing failed.
     // Known settled evidence is never downgraded. No raw exception is persisted.
-    try {
-      const request = await budget.readRequest(scope(claim.gameId), requestKey);
-      if (request?.state === "pending") await budget.markUnknown(scope(claim.gameId), requestKey, "Identity dispatch has no retained complete output; operator reconciliation required");
+    // A rejected fence or reservation owns no dispatch. A replacement worker
+    // can already have a live reservation under the same request key.
+    if (reserved) try {
+      await retainIdentityWrite(() => budget.markUnknown(scope(claim.gameId), requestKey,
+        "Identity dispatch has no retained complete output; operator reconciliation required", { onlyPending: true }));
     } catch { /* Existing ledger is still the authoritative unresolved reservation. */ }
     await holdBoardWizardIdentity(c, claim, "unresolved-identity");
     return false;

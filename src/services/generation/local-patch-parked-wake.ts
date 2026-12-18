@@ -4,10 +4,11 @@ import { LOCAL_PATCH_CONTINUE_IN_SLICE, LOCAL_PATCH_INTERRUPTION_HOLD, LOCAL_PAT
 import { subjectUpgradeOf } from "./subject-enrollment";
 import { boundLeanRecoveryHold, parkedHoldSha256 } from "./lean-review-recovery-pin";
 import { boundUnknownReviewRecoveryHold } from "./unknown-review-recovery";
+import { verifiedExpiredReviewHold } from "./local-patch-review-interruption-recovery";
 import { interruptedLocalPatchImageRequest } from "../../domain/scene/local-patch-image-request";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
-import { verifiedEmptyImage } from "./local-patch-interruption-recovery";
+import { verifiedEmptyImage } from "./local-patch-empty-image";
 
 export { parkedHoldSha256 };
 
@@ -24,15 +25,15 @@ export { parkedHoldSha256 };
  *    enrollment, a question refused before its reservation and a spent continuation are never woken.
  *  - A slice that refuses for a reason waiting cannot change replaces that hold with exactly why
  *    (`resumeParkedInterruption`), so a refused hold is never woken again. Only time running out, a question still in
- *    flight, or a turn whose slice never ran (no painter, the owner's spend guard, no room) leaves it for another turn.
+ *    flight, or a turn with no room leaves it for another turn. A missing painter or denied spend takes no turn.
  *  - At most `PARKED_WAKE_ATTEMPTS` turns per hold, at least `PARKED_WAKE_SPACING_MS` apart. A hold is the job, its
  *    reason and the moment it was written: a new park is a new hold.
  *  - Each turn is claimed by a receipt whose id is the hold and the attempt number, so two scheduled ticks never take
  *    the same turn, and a turn is counted before its slice runs.
  *  - Every parked interruption hold is looked at, newest first: an exhausted one never hides a later one.
  *  - local-patch-lean-review-recovery/v1: also the one hold a person released an existing world from, while the job still
- *    holds exactly what they read (`boundLeanRecoveryHold`), under the same turns. Any other continuation hold is a
- *    person's to read and is never woken.
+ *    holds exactly what they read (`boundLeanRecoveryHold`), under the same turns. Older empty-image and expired
+ *    MEDIUM holds must also prove the exact missing result before spending a turn.
  */
 export const LOCAL_PATCH_PARKED_WAKE_POLICY = "local-patch-parked-wake/v1" as const;
 export const LOCAL_PATCH_PARKED_WAKE_ACTION = "generation:parked-wake";
@@ -62,7 +63,7 @@ async function holdsEmptyImage(c: Pick<Container, "db">, gameId: string, reason:
 }
 
 export type ParkedWake = { readonly gameId: string; readonly jobId: string; readonly holdSha256: string; readonly attempt: number;
-  readonly operatorPlanSha256?: string };
+  readonly operatorPlanSha256?: string; readonly requiresPaidRetry?: true };
 
 const receiptPrefix = (holdSha256: string, operatorPlanSha256?: string) => operatorPlanSha256
   ? `aud_wake_operator_${holdSha256.slice(0, 40)}_${operatorPlanSha256}_` : `aud_wake_${holdSha256.slice(0, 40)}_`;
@@ -88,16 +89,19 @@ async function* eligibleParkedWakes(c: Pick<Container, "db">, now: number, gameI
     orderBy: { updatedAt: "desc" }, select: { id: true, gameId: true, attempts: true, lastError: true, updatedAt: true } });
   for (const job of jobs) {
     // A pin that cannot be read is the world's own slice to refuse; it never stops the scheduled tick for every other world.
-    const ordinary = LOCAL_PATCH_INTERRUPTION_HOLD.test(job.lastError ?? "") || await holdsEmptyImage(c, job.gameId, job.lastError).catch(() => false)
+    const emptyImage = await holdsEmptyImage(c, job.gameId, job.lastError).catch(() => false);
+    const ordinary = LOCAL_PATCH_INTERRUPTION_HOLD.test(job.lastError ?? "") || emptyImage
       || !!await boundLeanRecoveryHold(c.db, job.gameId, job).catch(() => null);
     const operator = ordinary ? null : await boundUnknownReviewRecoveryHold(c.db, job.gameId, job).catch(() => null);
-    if (!ordinary && !operator) continue;
+    if (!ordinary && !operator
+      && !await verifiedExpiredReviewHold(c, job.gameId, job.lastError, LOCAL_PATCH_CONTINUE_IN_SLICE).catch(() => null)) continue;
     if (!await subjectUpgradeOf(c.db, job.gameId).catch(() => null)) continue;
     const holdSha256 = parkedHoldSha256(job);
     const turns = await c.db.auditLog.findMany({ where: { id: { startsWith: receiptPrefix(holdSha256, operator?.planSha256) }, action: LOCAL_PATCH_PARKED_WAKE_ACTION },
       select: { createdAt: true } });
     if (turns.length >= PARKED_WAKE_ATTEMPTS || turns.some(turn => now - turn.createdAt.getTime() < PARKED_WAKE_SPACING_MS)) continue;
     yield { gameId: job.gameId, jobId: job.id, holdSha256, attempt: turns.length + 1,
+      ...(emptyImage || !ordinary && !operator ? { requiresPaidRetry: true as const } : {}),
       ...(operator ? { operatorPlanSha256: operator.planSha256 } : {}) };
   }
 }

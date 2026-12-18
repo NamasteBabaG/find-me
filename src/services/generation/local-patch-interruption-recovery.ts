@@ -12,31 +12,15 @@ import type { Prisma } from "@prisma/client";
 import { interruptedLocalPatchImageRequest } from "../../domain/scene/local-patch-image-request";
 import { KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT, KINGDOM_IMAGE_INTERRUPTION_POLICY, kingdomImageInterruptionBackoffMs } from "../../domain/generation/kingdom-image-interruption";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
-import { missingSunburstImage } from "../../domain/generation/sunburst-painter";
+import { verifiedEmptyImage } from "./local-patch-empty-image";
 import { verifiedRetryOrder } from "../../domain/spend-policy";
 import { paidRetryProvider } from "./local-patch-spend-pause";
 import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease } from "./painter-release";
 import { worldCeilingMicroUsdOf } from "./world-cost-rule";
-import type { RetainedPurchase } from "../../domain/generation/retained-purchase";
-import type { WorldBudgetRequest } from "../../domain/generation/world-budget";
+import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from "../../domain/generation/sunburst-painter";
 
 export const IMAGE_INTERRUPTION_POLICY = "local-patch-image-interruption/v1" as const;
 const hash = (value: unknown) => sha256Bytes(Buffer.from(JSON.stringify(value)));
-
-/** The stored purchase binds the render fingerprint. The inner receipt has
- * its own provider-input fingerprint, distinct from the render fingerprint. */
-export function verifiedEmptyImage(request: WorldBudgetRequest, retained: RetainedPurchase): boolean {
-  if (request.origin !== "reserved" || request.state !== "unknown" || request.conflicts.length || "evidence" in request
-    || request.scope !== "image" || retained.scope !== "image" || retained.evidence
-    || request.requestKey !== retained.requestKey || request.operationFingerprint !== retained.operationFingerprint) return false;
-  try {
-    const envelope = JSON.parse(retained.bytes.toString());
-    const d = fixedSourceFailureReceiptSchema.parse(envelope.failureReceipt);
-    return envelope.version === RETAINED_RENDER_VERSION && d.worldId === retained.worldId && d.requestKey === request.requestKey
-      && missingSunburstImage(d, { ...request, unknownReason: retained.unknownReason,
-        bytesBase64: envelope.bytesBase64, rejected: envelope.rejected });
-  } catch { return false; }
-}
 
 /** Delivery may use a fully verified replacement while the missing attempt's
  * reserve remains open. A live request, ordinary operator grant, billing
@@ -109,7 +93,7 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
     const request = await budget.readRequest(worldId, requestKey), retained = await store.get(worldId, requestKey);
     if (!request || request.state !== "unknown" || request.origin !== "reserved" || request.scope !== "image" || request.conflicts.length) continue;
     let diagnostic: unknown = null;
-    let missingResponse = false;
+    const currentSunburst = audit.capMicroUsd === 6_000_000 && request.reserveMicroUsd === SUNBURST_IMAGE_RESERVE_MICRO_USD;
     let observedHold: { lastError: string | null; updatedAt: Date; attempts: number } | undefined;
     if (retained) {
       if (retained.operationFingerprint !== request.operationFingerprint) continue;
@@ -128,20 +112,23 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
       if (!parsed.success || parsed.data.worldId !== worldId || parsed.data.requestKey !== requestKey || parsed.data.billing !== "unknown") continue;
       const d = parsed.data;
       // A retained picture or a parsed but incomplete answer cannot use this path.
-      if (["invalid_api_key", "insufficient_quota", "model_not_found", "permission_denied", "access_denied", "content_policy_violation", "moderation_blocked"].includes(d.providerErrorCode ?? "")) continue;
-      if (d.httpStatus === 200 && (d.reason === "response-not-json" || d.reason === "response-read")) {
-        if (!verifiedEmptyImage(request, retained) || !game.paidAt || game.readyAt || game.deliveredAt
-          || await localPatchPainterRelease(c.db, gameId) !== LOCAL_PATCH_SUNBURST_PAINTER
-          || await worldCeilingMicroUsdOf(c.db, gameId) !== 6_000_000 || audit.capMicroUsd !== 6_000_000) continue;
-        const orders = await c.db.order.findMany({ where: { gameId }, include: { events: true } });
-        if (!verifiedRetryOrder(orders, game.ownerId, paidRetryProvider(c))) continue;
+      if (d.imageContentPresent || d.usage.present || d.usage.valid || d.usage.inconsistentTotals
+        || d.returnedModel === "unexpected" || d.returnedModel === "invalid"
+        || d.providerErrorCode && !["server_error", "rate_limit_exceeded"].includes(d.providerErrorCode)
+        || d.providerErrorType && !["server_error", "api_error", "rate_limit_error"].includes(d.providerErrorType)
+        || d.responseRead && (["html", "event-stream", "body-used", "too-large"].includes(d.responseRead.fault)
+          || !["json", "absent"].includes(d.responseRead.type))) continue;
+      // In a current six-dollar world a 429/5xx requires the same proof as
+      // an empty 200. A quota denial, billing conflict or changed pin cannot
+      // be reinterpreted as permission to start a second purchase.
+      if (d.httpStatus === 200 || currentSunburst || audit.capMicroUsd === 6_000_000 && d.requestedModel === "gpt-image-2.6-sunburst") {
+        if (!currentSunburst || !verifiedEmptyImage(request, retained)) continue;
         if (!fence) {
           const job = await c.db.generationJob.findFirst({ where: { id: "job_" + gameId, status: "FAILED", currentStep: "local-patch:needs-release" },
             select: { lastError: true, updatedAt: true, attempts: true } });
           if (!job || (await import("./local-patch-parked-wake")).parkedImageRequest(job.lastError) !== requestKey) continue;
           observedHold = job;
         }
-        missingResponse = true;
       } else if (!(d.reason === "transport" && (d.transport === "timeout" || d.transport === "network-or-runtime")
         || d.httpStatus !== null && [408, 429, 500, 502, 503, 504].includes(d.httpStatus))) continue;
       diagnostic = d;
@@ -153,6 +140,15 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
         diagnostic = await abandonedLocalPatchImageProof(c, gameId, request, row.id);
         if (!diagnostic) continue;
       }
+    }
+    // A confirmed abandoned dispatch has no retained body. Its replacement
+    // still requires the same verified sale and release as an empty receipt.
+    if (currentSunburst) {
+      if (!game.paidAt || game.readyAt || game.deliveredAt
+        || await localPatchPainterRelease(c.db, gameId) !== LOCAL_PATCH_SUNBURST_PAINTER
+        || await worldCeilingMicroUsdOf(c.db, gameId) !== 6_000_000) continue;
+      const orders = await c.db.order.findMany({ where: { gameId }, include: { events: true } });
+      if (!verifiedRetryOrder(orders, game.ownerId, paidRetryProvider(c))) continue;
     }
     const proof = { policyId, gameId, ownerId: game.ownerId, sceneId: scene.id,
       variantId: row.id, requestKey, operationFingerprint: request.operationFingerprint, unknownReasons: request.unknownReasons, diagnostic };
@@ -179,7 +175,10 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
       await fenceLocalPatchImages(tx, gameId); await fence?.(tx);
       const live = await tx.game.findUniqueOrThrow({ where: { id: gameId }, include: { orders: { include: { events: true } } } });
       if (live.status !== "TARGETS_GENERATING" || live.ownerId !== game.ownerId || live.configJson
-        || missingResponse && (!live.paidAt || live.readyAt || live.deliveredAt || !verifiedRetryOrder(live.orders, live.ownerId, paidRetryProvider(c)))
+        || currentSunburst && (!live.paidAt || live.deletedAt || live.readyAt || live.deliveredAt
+          || !verifiedRetryOrder(live.orders, live.ownerId, paidRetryProvider(c))
+          || await localPatchPainterRelease(tx, gameId) !== LOCAL_PATCH_SUNBURST_PAINTER
+          || await worldCeilingMicroUsdOf(tx, gameId) !== 6_000_000)
         || live.orders.some(o => o.paymentStatus === "REFUNDED" || o.refundedAt)
         || scene.sceneVersion === 13 && !await detectiveAutomaticRecoveryQualified(tx, gameId)) throw Error("Interrupted game changed before recovery");
       const changed = await tx.targetVariantAsset.updateMany({ where: { id: row.id, status: row.status, attempts: authored.attempt, assetId: null, judgeJson: row.judgeJson },

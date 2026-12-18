@@ -3,7 +3,7 @@ import { boundedImageBase64, readImageResponse, type ImageReadFailure } from "./
 import sharp from "sharp";
 import { z } from "zod";
 import { WorldBudget, WorldBudgetError, type WorldBudgetAudit, type WorldChargeEvidence } from "../../domain/generation/world-budget";
-import { fixedSourceFailureReceipt, isSafeFixedSourceRequestId, type FixedSourceFailureReceipt, type FixedSourceFailureSink } from "./fixed-source-diagnostics";
+import { fixedSourceFailureReceipt, fixedSourceProviderErrorPresent, isSafeFixedSourceRequestId, type FixedSourceFailureReceipt, type FixedSourceFailureSink } from "./fixed-source-diagnostics";
 
 const ENDPOINT = "https://api.openai.com/v1/images/edits";
 /** HIGH is admitted only by the explicit Sunburst profile; historical models
@@ -406,13 +406,16 @@ export class BudgetedOpenAiFixedSourceProvider {
     // on the bill: the payload size, the base64 shape, the decode limit, the
     // raster checks. Examining first is not trusting first.
     const expected = fixedSourcePixels(prepared.capture.settings.size);
-    const shape = z.array(z.object({ b64_json: z.string().min(1) })).length(1).safeParse(body.success ? body.data.data : undefined);
+    const data = body.success ? body.data.data : undefined;
+    // Reject a wrong count before walking potentially many malformed image entries.
+    const shape = z.object({ b64_json: z.string().min(1) }).safeParse(Array.isArray(data) && data.length === 1 ? data[0] : undefined);
+    const providerError = fixedSourceProviderErrorPresent(json);
     let bounded: Buffer | null = null, usable: Buffer | null = null;
     let pictureProblem: { reason: FixedSourceFailureReceipt["reason"]; message: string } | null = null;
     if (!response.ok || !shape.success) {
       pictureProblem = { reason: "image-data", message: "Billed request did not return exactly one image; no automatic repair" };
     } else {
-      const b64 = shape.data[0]!.b64_json;
+      const b64 = shape.data.b64_json;
       if (!boundedImageBase64(b64, FIXED_SOURCE_PAYLOAD_BYTES)) {
         pictureProblem = { reason: "image-payload", message: "Billed image payload is invalid" };
       } else {
@@ -450,7 +453,7 @@ export class BudgetedOpenAiFixedSourceProvider {
     const keptForRefusal = bounded ? { rejectedPng: bounded } : {};
     // Image approval is independent of whether the receipt can be priced. In
     // particular, a missing bill must not hide an explicit quality refusal.
-    const keptForBilling = usable && !wrongModel && !wrongQuality ? { png: usable } : keptForRefusal;
+    const keptForBilling = usable && !wrongModel && !wrongQuality && !providerError ? { png: usable } : keptForRefusal;
 
     const usage = usageSchema.safeParse(body.success ? body.data.usage : undefined);
     usageValid = usage.success;
@@ -480,6 +483,7 @@ export class BudgetedOpenAiFixedSourceProvider {
     if (settled.audit.held) return diagnosticFailure("world_held", "Full charge recorded; budget is held and generated output is not released", "budget-held", "settled", { evidence });
     // The bill is recorded BEFORE any verdict on the picture, which is why the
     // examination above deliberately said nothing until now.
+    if (providerError) return diagnosticFailure("invalid_output", "Billed response reported a provider error", "image-data", "settled", { evidence, ...keptForRefusal });
     if (wrongQuality) return diagnosticFailure("invalid_output", "Billed response reported an unapproved image quality", "unexpected-quality", "settled", { evidence, ...keptForRefusal });
     if (pictureProblem || !usable) {
       return diagnosticFailure("invalid_output", pictureProblem?.message ?? "Billed request did not return a usable image",

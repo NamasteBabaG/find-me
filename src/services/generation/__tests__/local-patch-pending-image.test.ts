@@ -21,7 +21,7 @@ import { DUAL_VISUAL_REVIEW_V3, pinVisualReviewRelease } from "../visual-review-
 import { pinWorldCostRule, WORLD_COST_RULE, WORLD_COST_RULE_CEILING_MICRO_USD } from "../world-cost-rule";
 
 const policy = vi.hoisted(() => ({ kind: "from-birth" as string, version: 12 }));
-vi.mock("../../../lib/env", () => ({ env: () => ({ APP_ENV: "qa", STORAGE_PROVIDER: "db", LOCAL_PATCH_PROMPT_RELEASE: "v19" }) }));
+vi.mock("../../../lib/env", () => ({ env: () => ({ APP_ENV: "qa", GENERATION_ENABLED: "on", STORAGE_PROVIDER: "db", LOCAL_PATCH_PROMPT_RELEASE: "v19" }) }));
 // Authority/source hash verification has whole-world regressions of its own.
 // These tests keep a qualified authority while exercising real DB/CAS/receipts.
 vi.mock("../single-low-policy", () => ({ singleLowReviewAuthorization: async () => policy.kind === "none" ? null : ({
@@ -33,7 +33,7 @@ const journey = new Set(boardsOfWorlds(["journey"]));
 beforeAll(async () => {
   directory = realpathSync(mkdtempSync(path.join(realpathSync(tmpdir()), "findme-pending-image-")));
   db = new PrismaClient({ datasources: { db: { url: `file:${path.join(directory, "test.db").replaceAll("\\", "/")}` } } });
-  await applyTestSchema(db); c = { db, storage: new DbStorage(db) } as unknown as Container;
+  await applyTestSchema(db); c = { db, storage: new DbStorage(db), payment: { id: "mock" } } as unknown as Container;
   vi.stubGlobal("fetch", vi.fn(async () => { throw Error("No live provider in lease regressions"); }));
 });
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); policy.kind = "from-birth"; policy.version = 12; });
@@ -58,7 +58,7 @@ async function seed(id: string, count = 1, version = 12, options: {
       await pinWorldCostRule(tx, id, WORLD_COST_RULE);
       await pinLocalPatchPainter(tx, id, LOCAL_PATCH_SUNBURST_PAINTER);
     });
-    await db.game.update({ where: { id }, data: { status: "TARGETS_GENERATING" } });
+    await db.game.update({ where: { id }, data: { status: "TARGETS_GENERATING", paidAt: new Date() } });
   }
   await db.order.create({ data: { id: "ord-" + id, gameId: id, userId: "usr-" + id, provider: "mock", packageTier: "ONE_WORLD", amountAgorot: 3900, paymentStatus: "PAID", paidAt: new Date() } });
   await db.generationJob.create({ data: { id: "job_" + id, gameId: id, status: "RUNNING", currentStep: "local-patch", attempts: 2 } });
@@ -123,6 +123,10 @@ describe("pending image ownership and conservative automatic continuation", () =
     expect(await f.budget.readRequest(f.worldId, request.requestKey)).toMatchObject({ state: "pending" });
     vi.setSystemTime(start + PENDING_IMAGE_LEASE_MS + 1);
     expect(await reconcilePendingLocalPatchImages(c, f.id, 4, await f.claim(4))).toBe(1);
+    expect(await recoverLocalPatchImageInterruptions(c, f.id)).toBe(0);
+    expect(await f.budget.readContinuationApproval(f.worldId, request.requestKey)).toBeNull();
+    await db.paymentEvent.create({ data: { id: "paid-" + f.id, providerEventId: "evt-" + f.id, orderId: "ord-" + f.id,
+      provider: "mock", kind: "PAID", payloadJson: "{}" } });
     expect(await recoverLocalPatchImageInterruptions(c, f.id)).toBe(1);
     expect(await recoverLocalPatchImageInterruptions(c, f.id)).toBe(0);
     expect(await f.budget.readRequest(f.worldId, request.requestKey)).toMatchObject({ state: "unknown", reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD });

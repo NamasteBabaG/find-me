@@ -1,6 +1,6 @@
 import { nativeDetailQuestion } from "./native-detail-evidence";
 import { KINGDOM_UNREADABLE_DIRECTION, KINGDOM_UNREADABLE_LOG_CODE } from "../../domain/generation/kingdom-unreadable-recovery";
-import { KINGDOM_RATE_LIMIT_STATUS, kingdomRateLimitDirection } from "../../domain/generation/kingdom-rate-limit";
+import { isKingdomRateLimit, kingdomRateLimitDirection } from "../../domain/generation/kingdom-rate-limit";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
 import { collectionVarietyApplies } from "../../domain/generation/collection-variety-exhausted";
 import type { NativeDetailEvidence } from "../../domain/generation/native-detail";
@@ -1192,7 +1192,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
       v.single === singleVersion && v.imageSha256 === binding.imageSha256 && v.code === KINGDOM_UNREADABLE_LOG_CODE);
     // kingdom-rate-limit-recovery/v1 (v6): a create the provider rate-limited is asked again as a new question.
     const rateLimited = await kingdomV6RecoveryOf(c.db, prepared.game.id)
-      ? rounds.filter(r => r.terminal?.kind === 'refused' && r.terminal.status === KINGDOM_RATE_LIMIT_STATUS).length : 0;
+      ? rounds.filter(r => r.terminal?.kind === 'refused' && isKingdomRateLimit(r.terminal.status, r.terminal.errorType)).length : 0;
     const directions = compositionDirections
       + (receipt.authoredRecovery ? '\nAUTONOMOUS REPAIR: judge the repaired pixels, including all visible limbs and the new join. A diagnosis is not approval.' : '')
       + (continued ? unreadableAsked ? KINGDOM_UNREADABLE_DIRECTION : '\nUNANSWERED TRANSPORT CONTINUATION ' + attempt + ': the earlier request ended without text or usage.' : '')
@@ -1293,6 +1293,22 @@ async function decideRetainedSingleEnvelope(c:Container,prepared:Prepared,deps:L
 async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatchBoardReviewDeps, version: DualVisualReviewVersion,
   subject: SubjectQuestionContext, deadlineAt?: number, retained?: {bought:Bought;prior:DualReviewProof}, replayOnly = false): Promise<Waiting | Reviewed> {
   const { binding, hideId, entry, sourceNeighbors, combined, question, requestKey, bound, attempt, singleVersion, head, anchor, nativeDetailEvidence } = await prepareSingleLowQuestion(c, prepared, version, subject);
+  const onPixels: BackgroundReviewBinding = { hideId, variantId: entry.row.id, imageSha256: binding.imageSha256,
+    geometrySha256: binding.geometrySha256, identitySha256: binding.identitySha256,
+    ...(binding.authoredReturn ? { authoredReviewBinding: authoredLocalPatchReviewBinding(binding)! } : {}) };
+  // Kingdom can ask again when a completed assessment cannot be read. A
+  // permanent provider refusal may also have a settled bill and no usable text.
+  // Check both a fresh receipt and a continuation queued by an earlier worker.
+  const permanentStop = async (): Promise<Waiting | null> => {
+    if (singleVersion !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || !await kingdomV6RecoveryOf(c.db, prepared.game.id)) return null;
+    const reason = await permanentFailureOnImage(c.db, prepared.game.id, onPixels);
+    return reason ? { kind: "waiting", outcome: { state: replayOnly || retained ? "pending" : "held",
+      reason, replayed: !!retained || replayOnly, costCents: 0 } } : null;
+  };
+  if (attempt > 1 && !replayOnly && !retained) {
+    const stop = await permanentStop();
+    if (stop) return stop;
+  }
   if (deps.deferInterruptedReview && !retained && !replayOnly && attempt > 1 && singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
       && entry.row.judgeJson && JSON.parse(entry.row.judgeJson).reviewInterruption?.providerFailed === "background-provider-failed/v1"
       && !await prepared.budget.readRequest(prepared.worldId, requestKey)) {
@@ -1321,8 +1337,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     const gate = await askContinuityInBackground(c, { gameId: prepared.game.id, worldId: prepared.worldId, requestKey, question,
       reserveMicroUsd: bound.microUsd, fence: deps.fence, ...(deadlineAt === undefined ? {} : { deadlineAt }),
       ...(deps.ownerBudgetAuthorizationSha256 === undefined ? {} : { ownerBudgetAuthorizationSha256: deps.ownerBudgetAuthorizationSha256 }),
-      binding: { hideId, variantId: entry.row.id, imageSha256: binding.imageSha256, geometrySha256: binding.geometrySha256,
-        identitySha256: binding.identitySha256, ...(binding.authoredReturn ? { authoredReviewBinding: authoredLocalPatchReviewBinding(binding)! } : {}) } });
+      binding: onPixels });
     if (gate.kind !== 'proceed') return { kind: 'waiting', outcome: { state: gate.kind === 'held' && !replayOnly ? 'held' : 'pending', reason: gate.reason, replayed: false, costCents: 0 } };
   }
   const bought = retained?.bought ?? await purchaseOnce({ ledger: prepared.budget, store: new LocalPatchRetainedPurchaseStore(c, prepared.game.id, prepared.budget) }, {
@@ -1330,6 +1345,10 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     buy: async () => { throw Error('SINGLE_REVIEW: background answer must only replay its retained purchase'); } });
   if (bought.kind !== 'bought') return { kind: 'waiting', outcome: { state: bought.kind === 'unresolved' && !replayOnly ? 'held' : 'pending', reason: bought.reason, replayed: false, costCents: 0 } };
   const wire = JSON.parse(bought.bytes.toString()) as LocalPatchJudgeResult;
+  if (wire.wireFault) {
+    const stop = await permanentStop();
+    if (stop) return stop;
+  }
   if (binding.authoredReturn && JSON.parse(bought.bytes.toString()).authoredReviewBinding !== authoredLocalPatchReviewBinding(binding))
     throw Error('SINGLE_REVIEW: retained answer differs from dispatched authored candidate');
   const base: DualStageBase = { requestKey, fingerprint: question.fingerprint, attempt, policy: question.policy, raw: wire.raw,

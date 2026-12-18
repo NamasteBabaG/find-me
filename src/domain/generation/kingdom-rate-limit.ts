@@ -9,6 +9,12 @@
  */
 export const KINGDOM_RATE_LIMIT_RECOVERY = "kingdom-rate-limit-recovery/v1" as const;
 export const KINGDOM_RATE_LIMIT_STATUS = 429;
+/** A depleted account can return the same status as a transient rate limit.
+ * Only the latter may advance the fingerprint and request a new assessment. */
+export function isKingdomRateLimit(status: number, errorType: string | null) {
+  return status === KINGDOM_RATE_LIMIT_STATUS
+    && (errorType === "rate_limit_exceeded" || errorType === "rate_limit_error");
+}
 /** Rate-limited creates about one image before the world parks: 1+2+4+8+16+30+30+30 minutes, about two hours. */
 export const KINGDOM_RATE_LIMIT_MAX_PER_IMAGE = 8;
 

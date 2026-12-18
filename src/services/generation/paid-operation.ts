@@ -1,3 +1,4 @@
+import { historicalReplayChargeReason, retainedChargeReason } from "../../domain/generation/retained-charge";
 import { RETAINED_PURCHASE_VERSION, RetainedPurchaseRefused, retainedPayloadDigest, type RetainedPurchase, type RetainedPurchaseStore } from "../../domain/generation/retained-purchase";
 export { RETAINED_PURCHASE_VERSION, RetainedPurchaseRefused, retainedPayloadDigest, type RetainedPurchase, type RetainedPurchaseStore } from "../../domain/generation/retained-purchase";
 import { WorldBudgetError, canonicalChargeEvidence, sameChargeEvidence } from "./world-budget";
@@ -208,7 +209,7 @@ export async function purchaseOnce(
       // strength of a hold nobody had finished putting on. Completing it here is
       // idempotent: the row is already unknown on any later pass.
       const why = retained.unknownReason ?? "no reason recorded";
-      const reason = `${requestKey}: the result is kept but its charge cannot be stated (${why})`;
+      const reason = input.scope === "image" ? retainedChargeReason(requestKey, why) : historicalReplayChargeReason(requestKey, why);
       if (existing.state !== "unknown") await deps.ledger.markUnknown(worldId, requestKey, reason);
       return { kind: "unresolved", reason, bytes: retained.bytes };
     }
@@ -290,7 +291,7 @@ export async function purchaseOnce(
       await deps.ledger.markUnknown(worldId, requestKey, reason);
       return { kind: "unresolved", reason, bytes: bought.bytes };
     }
-    const reason = `${requestKey}: the provider answered and its charge cannot be stated (${why}); the result is kept and the charge is unknown`;
+    const reason = retainedChargeReason(requestKey, why);
     await deps.ledger.markUnknown(worldId, requestKey, reason);
     return { kind: "unresolved", reason, bytes: bought.bytes };
   };

@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { crc32 } from "node:zlib";
+import { RETAINED_PURCHASE_LIMITS } from "../../../infra/db/prisma-retained-purchase-store";
+import { buyLocalPatch } from "../../../infra/generation/openai-local-patch";
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { LOCAL_PATCH_CROP, POSE_MASK, cropOf, maskForHide, maskInCrop, type LocalPatchBoard, type LocalPatchHide } from "../../../domain/scene/local-patch-hides";
@@ -104,6 +107,74 @@ async function attempt(deps: LocalPatchRenderDeps, over: Record<string, unknown>
 }
 
 describe("one paid attempt at one hide", () => {
+  it.each([
+    { extra: 0, billed: true },
+    { extra: 1, billed: true },
+    { extra: 1, billed: false },
+  ])("retains an exact fit or holds a larger PNG across replay, extra=$extra billed=$billed", async ({ extra, billed }) => {
+    const w = world(), limit = RETAINED_PURCHASE_LIMITS.payloadBytes;
+    const meta = Buffer.byteLength(JSON.stringify({ version: "local-patch-render/v1", bytesBase64: "", rejected: null }));
+    const size = 3 * Math.floor((limit - meta) / 4) + extra;
+    // PNG dimensions alone cannot bound its encoded bytes. Add CRC-checked
+    // ancillary chunks before IEND, leaving the entire raster untouched.
+    const original = await patchPng(), chunks = [original.subarray(0, -12)];
+    let left = size - original.length;
+    for (let i = 0; i < 10; i++) {
+      const n = Math.floor(left / (10 - i)), chunk = Buffer.alloc(n, 0x61);
+      chunk.writeUInt32BE(n - 12, 0);
+      chunk.write("tEXtField" + i + "\0", 4, "ascii");
+      chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), n - 4);
+      chunks.push(chunk);
+      left -= n;
+    }
+    const png = Buffer.concat([...chunks, original.subarray(-12)]);
+    expect(png.length).toBe(size);
+    expect((await sharp(png, { failOn: "warning" }).raw().toBuffer()).equals(await sharp(original).raw().toBuffer())).toBe(true);
+    const bill = billed ? evidence("req_size") : null;
+    const render = vi.fn(async () => ({ png, rejected: null, quarantined: null, evidence: bill, unknownReason: billed ? null : "missing usage" }));
+    const first = await attempt(w.process({ render }).deps, { contentVersion: 7 });
+    const key = w.at("game-1:local-patch", `${hide.id}:${hide.pose}:render:1`);
+    const kept = w.retained.get(key)!;
+    expect(kept.evidence).toEqual(bill);
+    expect(w.rows.get(key)).toMatchObject(billed ? { state: "settled", evidence: bill } : { state: "unknown", reserveMicroUsd: LOCAL_PATCH_RESERVE.renderMicroUsd });
+    const next = w.process();
+    const replay = await attempt(next.deps, { contentVersion: 7 });
+    if (extra === 0) {
+      expect(kept.bytes.length).toBe(limit);
+      expect(first.accepted).toBe(true);
+      expect(replay).toMatchObject({ accepted: true, replayed: true });
+    } else {
+      expect(kept.bytes.length).toBeLessThan(1024);
+      expect(JSON.parse(kept.bytes.toString())).toMatchObject({ version: "local-patch-render-size-refusal/v1",
+        payloadBytes: limit + 4, imageBytes: size, imageSha256: createHash("sha256").update(png).digest("hex"), bytesBase64: null });
+      for (const result of [first, replay]) expect(result).toMatchObject({ accepted: false, needsOperator: true,
+        refusedBecause: "stopped", patchPng: null, costUnknown: !billed, renderCents: billed ? 4.88 : 0 });
+    }
+    expect(next.dispatched).toEqual([]);
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(w.rows.size).toBe(1);
+  });
+
+  it.each([true, false])("holds a provider safety refusal on first read and replay, known billing=%s", async billed => {
+    const w = world(), png = await patchPng();
+    const fetchOnce = vi.fn(async () => new Response(JSON.stringify({
+      error: { code: "content_policy_violation", message: "private provider message" },
+      data: [{ b64_json: png.toString("base64") }],
+      ...(billed ? { usage: { input_tokens: 30, output_tokens: 196, input_tokens_details: { text_tokens: 10, image_tokens: 20 } } } : {}),
+    }), { headers: { "x-request-id": "req_synthetic_policy" } }));
+    const first = w.process({ render: input => buyLocalPatch("synthetic-never-live", input, { fetchOnce }) });
+    const replay = w.process();
+    for (const worker of [first, replay]) {
+      expect(await attempt(worker.deps)).toMatchObject({ accepted: false, needsOperator: true, refusedBecause: "stopped",
+        costUnknown: !billed, renderCents: billed ? 0.609 : 0, patchPng: null });
+      expect(worker.dispatched).toEqual([]);
+    }
+    expect(fetchOnce).toHaveBeenCalledTimes(1);
+    const kept = [...w.retained.values()][0]!;
+    expect(kept.bytes.toString()).not.toContain("private provider message");
+    expect(JSON.parse(kept.bytes.toString()).failureReceipt).toMatchObject({ imageContentPresent: true, providerErrorPresent: true });
+    expect(w.rows.size).toBe(1);
+  });
   it("refuses an owner render before reservation if the provider cannot bound the edit", async () => {
     const w = world(), render = vi.fn(async () => ({ png: null, quarantined: null, rejected: "synthetic paid refusal",
       evidence: evidence("synthetic-over-cap", 650_000), unknownReason: null }));

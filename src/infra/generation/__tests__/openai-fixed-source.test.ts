@@ -48,6 +48,41 @@ async function fixture(custom: () => Promise<Response> = async () => reply(), se
 }
 
 describe("budgeted fixed LOW image transport (no live API)", () => {
+  it.each([
+    { data: [], error: null, image: false, failure: false },
+    { data: null, error: {}, image: false, failure: true },
+    { data: [{}, {}], error: false, image: true, failure: true },
+    { data: "private-image-data", error: "private-error", image: true, failure: true },
+  ])("retains bounded presence flags even on HTTP 503, image=$image error=$failure", async ({ data, error, image, failure }) => {
+    const f = await fixture(async () => reply({ data, error, usage: undefined }, 503));
+    await expect(f.provider.generate(f.input)).rejects.toMatchObject({ code: "cost_unknown",
+      diagnostic: { imageContentPresent: image, providerErrorPresent: failure } });
+    const receipt = f.diagnostics[0]!;
+    expect(JSON.stringify(receipt)).not.toMatch(/private-image|private-error/);
+    const { imageContentPresent: _image, providerErrorPresent: _error, ...historical } = receipt;
+    expect(fixedSourceFailureReceiptSchema.parse(historical)).toEqual(historical);
+    expect(fixedSourceFailureReceiptSchema.safeParse({ ...historical, imageContentPresent: false }).success).toBe(false);
+  });
+  it.each([true, false])("quarantines pixels returned with a provider error, known billing=%s", async billed => {
+    const f = await fixture(async () => reply({ error: { code: "moderation_blocked", message: "private refusal" },
+      ...(billed ? {} : { usage: undefined }) }));
+    const failure = await f.provider.generate(f.input).catch(error => error);
+    expect(failure).toMatchObject({ code: billed ? "invalid_output" : "cost_unknown",
+      diagnostic: { imageContentPresent: true, providerErrorPresent: true, providerErrorCode: "moderation_blocked",
+        billing: billed ? "settled" : "unknown" } });
+    expect(failure.established?.png).toBeUndefined();
+    expect(failure.established?.rejectedPng?.equals(transparent)).toBe(true);
+    expect(JSON.stringify(f.diagnostics)).not.toContain("private refusal");
+    expect(fixedSourceFailureReceiptSchema.safeParse({ ...f.diagnostics[0], providerErrorPresent: false }).success).toBe(false);
+    expect(await f.budget.audit(f.input.worldId)).toMatchObject({ settledMicroUsd: billed ? 6090 : 0,
+      reservedMicroUsd: billed ? 0 : policy.reserveMicroUsd });
+    expect(await f.provider.generate(f.input)).toMatchObject({ kind: "already-recorded" });
+    expect(f.fetchOnce).toHaveBeenCalledTimes(1);
+  });
+  it("allows a usable billed response with an explicit null error", async () => {
+    const f = await fixture(async () => reply({ error: null }));
+    await expect(f.provider.generate(f.input)).resolves.toMatchObject({ kind: "generated" });
+  });
   it("keeps a disconnected HTTP 200 reserved once, with only bounded response diagnostics", async () => {
     let first = true;
     const f = await fixture(async () => new Response(new ReadableStream({

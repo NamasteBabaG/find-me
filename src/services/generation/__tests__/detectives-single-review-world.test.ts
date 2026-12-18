@@ -137,7 +137,7 @@ import { sha256Bytes } from "../fixed-sprite";
 import { subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf, SYSTEM_ENROLLMENT_OPERATOR } from "../subject-enrollment";
 import { LOCAL_PATCH_LEAN_RELEASE, pinLeanRelease } from "../lean-release";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
-import { bill, paintedOk, seedApprovedGame } from "./local-patch-fixtures";
+import { bill, paintedCrop, paintedOk, seedApprovedGame } from "./local-patch-fixtures";
 import { spendTo } from "./local-patch-dual-fixtures";
 import { noticeKingdomCostAboveAlert } from "../kingdom-cost-policy";
 import { LOCAL_PATCH_CEILING_CLOSED } from "../../../domain/generation/kingdom-ceiling";
@@ -4877,6 +4877,54 @@ async function runTransitWorld(gameId: string, provider: ReturnType<typeof trans
   return { result, ticks, renders, diagnose };
 }
 
+it.each(["invalid_prompt", "content_filter", "insufficient_quota", "create-quota"] as const)(
+  "kingdom-v8-permanent: %s is never re-asked as unreadable or repainted", async mode => {
+    const refused = mode === "create-quota", code = refused ? "insufficient_quota" : mode;
+    const gameId = "synthetic-kingdom-permanent-" + mode;
+    fixture.kingdomRelease = "v8";
+    await newDetectiveWorld(gameId, 8, true, false, true, false, true);
+    await db.game.update({ where: { id: gameId }, data: { paidAt: new Date() } });
+    const context = await resolveLocalPatchBoardsForGame(db, gameId, 13);
+    const provider = controlledSol(false, false, undefined, true, true);
+    // A quota refusal is final even when its HTTP status is also used for backoff.
+    const refuseCreate = vi.fn(async () => { throw new BackgroundReviewRefused(429, "insufficient_quota"); });
+    if (refused) provider.fake.create = refuseCreate;
+    provider.fake.retrieve = async responseId => ({
+      status: code === "content_filter" ? "incomplete" : "failed",
+      reading: { responseId, raw: null, model: "gpt-6.1-sol", serviceTier: "default",
+        usage: { input_tokens: 1_500, output_tokens: 100 }, finishReason: code === "content_filter" ? code : "failed",
+        providerError: { code, message: "Synthetic permanent failure" } },
+    });
+    const container = { ...c, backgroundReview: provider.fake,
+      visualReview: { request: async () => { throw Error("Unexpected synchronous review"); } } } as Container;
+    const render = vi.fn<LocalPatchHideDeps["render"]>(async ({ requestKey, stylePng }) => {
+      const hide = context.boards.flatMap(board => board.hides).find(h => requestKey.startsWith(h.id + ":"))!;
+      return paintedOk(await paintedCrop(stylePng, hide), { ...bill("paint-" + gameId + "-" + requestKey, 66_500), model: "gpt-image-2.6-sunburst" });
+    });
+    const deps: LocalPatchHideDeps = { readBoardArt: readArt, render,
+      renderPolicySha256: localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY),
+      judge: async () => { throw Error("Unexpected historical judge"); } };
+    const tick = () => runLocalPatchWorldSlice(container, deps, gameId, { hardDeadlineAt: Date.now() + 270_000 });
+    let result = await tick();
+    for (let turn = 0; turn < 5 && result.pending; turn++) result = await tick();
+    expect(result.attention).toContain(code);
+    expect(result.pending).toBe(false);
+    expect((await tick()).claimed).toBe(false);
+    expect(render).toHaveBeenCalledTimes(1);
+    if (refused) expect(refuseCreate).toHaveBeenCalledOnce();
+    else expect(provider.creates.map(r => r.tier)).toEqual(["default"]);
+    const budget = boardWizardBudgetOf(c), worldId = boardWizardWorldId(gameId);
+    expect(await budget.audit(worldId)).toMatchObject({ pendingRequestKeys: [], unknownRequestKeys: [] });
+    const ledger = await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId } });
+    const charges = JSON.parse(ledger.snapshotJson).requests.filter((r: { requestKey: string }) => r.requestKey.startsWith("self-repair:board:"));
+    expect(charges).toHaveLength(1);
+    expect(charges[0].state).toBe("settled");
+    if (refused) expect(charges[0].evidence.amountMicroUsd).toBe(0);
+    else expect(charges[0].evidence.amountMicroUsd).toBeGreaterThan(0);
+    expect(await db.game.findUniqueOrThrow({ where: { id: gameId } })).toMatchObject({ status: "TARGETS_GENERATING", configJson: null });
+    expect(fetch).not.toHaveBeenCalled();
+  }, 120_000);
+
 it.each([13, 12] as const)("journey-overload v%i: serves unrelated hides before returning to six interrupted Flex images, with no repaint", async version => {
   const gameId = "synthetic-journey-overload-six-" + version;
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -6186,4 +6234,190 @@ it.each([13, 12] as const)("expired-review v%i: a late missing response keeps it
   expect(ledger.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
   expect(diagnose).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
+}, 900_000);
+
+async function syntheticScheduledJourney(gameId: string) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const q = await import("../queue"), w = await import("../local-patch-world");
+  const worldId = boardWizardWorldId(gameId);
+  const budget = boardWizardBudgetOf(c);
+  await newDetectiveWorld(gameId, 8, true, false, false, true, true, true);
+  await db.game.update({ where: { id: gameId }, data: { paidAt: new Date() } });
+  await db.paymentEvent.create({ data: { id: "paid-" + gameId, providerEventId: "evt-" + gameId,
+    orderId: "order-" + gameId, provider: "mock", kind: "PAID", payloadJson: "{}" } });
+  const provider = controlledSol(false, false, undefined, false, true, 13);
+  const retrieve = provider.fake.retrieve.bind(provider.fake);
+  let missing: string | undefined;
+  const started = Date.now();
+  provider.fake.retrieve = async id => {
+    missing ??= id;
+    if (id === missing && Date.now() === started) return { status: "in_progress" };
+    return id === missing ? { status: "missing" } : retrieve(id);
+  };
+  const forbidden = vi.fn(async () => { throw Error("Synchronous review forbidden"); });
+  const container = { ...c, payment: { id: "mock" }, backgroundReview: provider.fake, visualReview: { request: forbidden } } as unknown as Container;
+  const context = await resolveLocalPatchBoardsForGame(db, gameId, 13), hides = context.boards.flatMap(board => board.hides);
+  const bad = context.boards.find(board => board.board === "giza")!, good = context.boards.find(board => board.board.startsWith("mar"))!;
+  const badHide = bad.hides[1]!, goodHide = good.hides[0]!, failedKey = badHide.id + ":" + badHide.pose + ":render:1";
+  const renders: string[] = [];
+  const deps = { readBoardArt: readArt, renderPolicySha256: localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY),
+    judge: forbidden, fence: async () => {},
+    render: async ({ requestKey, stylePng, placementGuidePng }) => {
+      const hide = hides.find(h => requestKey.startsWith(h.id + ":")); if (!hide) throw Error("Unregistered Detective painter request");
+      renders.push(requestKey);
+      if (requestKey === failedKey) {
+        return { png: null, quarantined: null, evidence: null, unknownReason: "image-response-not-json",
+          rejected: requestKey + " was dispatched and no usable image came back (cost_unknown: Request billing is unknown; reservation retained and no retry dispatched)",
+          failureReceipt: fixedSourceFailureReceipt({ worldId, requestKey, fingerprint: "8".repeat(64), quality: "high",
+            model: "gpt-image-2.6-sunburst", reason: "response-not-json", billing: "unknown", jsonStatus: "invalid",
+            response: { status: 200, headers: new Headers({ "x-request-id": "req_synthetic_missing_body" }) } }) };
+      }
+      const mask = placementGuidePng ? guidedFrameGeometry(maskForHide(hide), localPatchReturnRegion(cropOf(hide), maskForHide(hide), hide.returnRect).local).target : maskForHide(hide);
+      const rect = { left: mask.left + Math.round(mask.width * 0.2), top: mask.top + Math.round(mask.height * 0.2), width: Math.round(mask.width * 0.6), height: Math.round(mask.height * 0.8) };
+      const figure = await sharp({ create: { width: rect.width, height: rect.height, channels: 4, background: "#1e3ca0" } }).png().toBuffer();
+      return paintedOk(await sharp(stylePng).composite([{ input: figure, left: rect.left, top: rect.top }]).png().toBuffer(), { ...bill("paint-" + gameId + "-" + requestKey, 66500), model: "gpt-image-2.6-sunburst" });
+    } } satisfies LocalPatchHideDeps;
+  const painter = vi.spyOn(w, "localPatchPainterForGame").mockResolvedValue(deps);
+  const scene = await db.gameScene.findUniqueOrThrow({ where: { gameId_sceneSlug: { gameId, sceneSlug: good.board } } });
+  expect(await runLocalPatchHide(container, deps, { gameId, board: good, hide: goodHide })).toMatchObject({ state: "generated" });
+  await reviewLocalPatchBoard(container, { gameId, sceneId: scene.id, deadlineAt: Date.now() + 270000 }, deps, { onlyHideId: goodHide.id });
+  expect((await budget.audit(worldId)).pendingRequestKeys).toHaveLength(1);
+  const park = async (reason: string) => db.generationJob.update({ where: { id: "job_" + gameId },
+    data: { status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: reason } });
+  const parkOnImage = async () => {
+    await runLocalPatchHide(container, deps, { gameId, board: bad, hide: badHide });
+    await park("local-patch-continue-in-slice/v1: " + failedKey + " is an unknown charge the automatic continuation does not admit (no retained review answer); a person reconciles or authorizes it");
+    await vi.advanceTimersByTimeAsync(12 * 60_000);
+  };
+  const wake = () => nextParkedWake(container, Date.now(), gameId);
+  const receipts = () => db.auditLog.count({ where: { entityId: gameId, action: "generation:parked-wake" } });
+  const recover = () => q.runScheduledGeneration(container, gameId, 30_000, 270_000, true);
+  return { q, container, budget, worldId, provider, painter, forbidden, renders, badHide, goodHide, failedKey,
+    park, parkOnImage, wake, receipts, recover };
+}
+
+it("scheduled Journey recovery preserves all three turns while spend, payment or painter is unavailable", async () => {
+  const gameId = "synthetic-journey-guard";
+  const { q, container, budget, worldId, provider, painter, renders, parkOnImage, wake, receipts, recover } =
+    await syntheticScheduledJourney(gameId);
+  await parkOnImage();
+  const first = await wake();
+  expect(first).toMatchObject({ attempt: 1 });
+  const testers = fixture.testers.splice(0);
+  try {
+    for (let turn = 0; turn < 3; turn++) {
+      await recover();
+      await vi.advanceTimersByTimeAsync(11 * 60_000);
+    }
+    expect(await receipts()).toBe(0);
+    expect(await wake()).toEqual(first);
+  } finally { fixture.testers.push(...testers); }
+  painter.mockResolvedValueOnce(null);
+  await recover();
+  await db.paymentEvent.update({ where: { id: "paid-" + gameId }, data: { kind: "FAILED" } });
+  await recover();
+  await db.paymentEvent.update({ where: { id: "paid-" + gameId }, data: { kind: "PAID" } });
+  expect(await receipts()).toBe(0);
+  expect(await wake()).toEqual(first);
+  expect(await db.generationJob.findUniqueOrThrow({ where: { id: "job_" + gameId } }))
+    .toMatchObject({ attempts: 0, currentStep: LOCAL_PATCH_NEEDS_RELEASE });
+  expect(await q.scheduledGenerationGames(container)).not.toContain(gameId);
+  expect(await budget.audit(worldId)).toMatchObject({ held: true });
+  expect(renders).toHaveLength(2);
+  expect(provider.creates).toHaveLength(1);
+  expect(fetch).not.toHaveBeenCalled();
+}, 180_000);
+
+it("concurrent scheduled workers consume one turn and respect the three-turn bound", async () => {
+  const id = "synthetic-late-claim";
+  const { parkOnImage, wake, receipts, recover } = await syntheticScheduledJourney(id);
+  await parkOnImage();
+  vi.useRealTimers();
+  const worker = await import("../local-patch-world");
+  const run = vi.spyOn(worker, "runLocalPatchWorldSlice").mockResolvedValue({
+    pending: true, claimed: false, paused: false, attention: null, outcomes: [], blocked: [], gameId: id,
+  });
+  const old = await wake();
+  await Promise.all([recover(), recover()]);
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(await receipts()).toBe(1);
+  expect(await wake()).toBeNull();
+  expect(await claimParkedWake({ db }, old!)).toBe(false);
+  for (const attempt of [2, 3, 4]) {
+    await db.auditLog.updateMany({ where: { entityId: id, action: "generation:parked-wake" },
+      data: { createdAt: new Date(Date.now() - 11 * 60_000) } });
+    if (attempt < 4) expect(await wake()).toMatchObject({ attempt });
+    else expect(await wake()).toBeNull();
+    await recover();
+  }
+  expect(run).toHaveBeenCalledTimes(3);
+  expect(await receipts()).toBe(3);
+  expect(fetch).not.toHaveBeenCalled();
+}, 180_000);
+
+it("scheduled Journey recovery recognizes only the exact historical expiry with a matching unknown MEDIUM round", async () => {
+  const gameId = "synthetic-journey-expired-park";
+  const { q, container, budget, worldId, park, wake, receipts, recover } = await syntheticScheduledJourney(gameId);
+  const key = (await budget.audit(worldId)).pendingRequestKeys[0]!;
+  const reason = "local-patch-continue-in-slice/v1: " + key + " is an unknown charge the automatic continuation does not admit (The background response expired before its result was read); a person reconciles or authorizes it";
+  await park(reason);
+  expect(await wake()).toBeNull(); // A submitted response still in flight is not missing.
+  await vi.advanceTimersByTimeAsync(12 * 60_000);
+  await advanceContinuityInBackground(container, gameId, { deadlineAt: Date.now() + 270_000 });
+  const before = await budget.audit(worldId);
+  expect(before).toMatchObject({ held: true, pendingRequestKeys: [], unknownRequestKeys: [key] });
+  for (const changed of [reason + " ", reason.replace(key, key.slice(0, -64) + "a".repeat(64)), reason.replace("expired", "failed")]) {
+    await park(changed);
+    expect(await wake()).toBeNull();
+    await recover();
+    expect(await receipts()).toBe(0);
+    expect(await budget.readContinuationApproval(worldId, key)).toBeNull();
+  }
+  await park(reason);
+  expect(await q.scheduledGenerationGames(container)).not.toContain(gameId);
+  expect((await q.scheduledRecoveryGames(container)).games).toContain(gameId);
+  expect(await wake()).toMatchObject({ attempt: 1 });
+  await recover();
+  expect(await receipts()).toBe(1);
+  expect(await budget.readContinuationApproval(worldId, key)).toMatchObject({ version: "world-automatic-review-recovery/v5" });
+  expect(await budget.audit(worldId)).toMatchObject({ held: false, unknownRequestKeys: [key] });
+  expect((await db.generationJob.findUniqueOrThrow({ where: { id: "job_" + gameId } })).currentStep).not.toBe(LOCAL_PATCH_NEEDS_RELEASE);
+  expect(fetch).not.toHaveBeenCalled();
+}, 180_000);
+
+it("scheduled Journey recovery finishes 27 when one image is empty and a different board's pending answer expires", async () => {
+  const gameId = "synthetic-journey-scheduled-mixed";
+  const { q, container, budget, worldId, provider, forbidden, renders, badHide, goodHide, failedKey, parkOnImage, receipts } =
+    await syntheticScheduledJourney(gameId);
+  await parkOnImage();
+  const before = await budget.audit(worldId);
+  expect(before).toMatchObject({ held: true, unknownRequestKeys: [failedKey], capMicroUsd: 6_000_000 });
+  expect(before.pendingRequestKeys).toHaveLength(1);
+  expect(await q.scheduledGenerationGames(container)).not.toContain(gameId);
+  expect((await q.scheduledRecoveryGames(container)).games).toContain(gameId);
+  for (let turn = 0; turn < 90; turn++) {
+    if (turn && !(await q.scheduledGenerationGames(container)).includes(gameId)) {
+      const after = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+      if (after.status !== "TARGETS_GENERATING") break;
+      const job = await db.generationJob.findUniqueOrThrow({ where: { id: "job_" + gameId } });
+      expect(job.nextEligibleAt?.getTime() ?? 0, "scheduled world stalled: " + job.currentStep).toBeGreaterThan(Date.now());
+    } else if (!(await q.runScheduledGeneration(container, gameId, 30_000, 270_000, turn === 0)).pending) break;
+    await vi.advanceTimersByTimeAsync(60_000);
+  }
+  expect(await receipts()).toBe(1);
+  const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+  expect(["READY", "DELIVERED"]).toContain(game.status);
+  expect(parseGameConfig(game.configJson!).scenes.flatMap(s => s.targets)).toHaveLength(27);
+  const audit = await budget.audit(worldId);
+  expect(audit).toMatchObject({ held: false, pendingRequestKeys: [], capMicroUsd: 6_000_000 });
+  expect(audit.unknownRequestKeys).toHaveLength(2);
+  expect(audit.reservedMicroUsd).toBe(before.reservedMicroUsd);
+  expect(audit.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
+  expect(renders).toHaveLength(28);
+  expect(new Set(renders).size).toBe(28);
+  expect(renders.filter(k => k.startsWith(badHide.id + ":"))).toEqual([failedKey, failedKey.replace(/:1$/, ":2")]);
+  expect(provider.creates).toHaveLength(28);
+  expect(provider.creates.filter(q => q.hideId === goodHide.id).map(q => q.tier)).toEqual(["flex", "default"]);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(forbidden).not.toHaveBeenCalled();
 }, 900_000);

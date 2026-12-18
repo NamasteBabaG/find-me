@@ -36,10 +36,16 @@ export interface SpendOrder {
 /** Automatic replacement of a missing paid output requires the verified event of this order. */
 export function verifiedRetryOrder(orders: (SpendOrder & { events: { kind: string; provider: string; providerEventId: string }[] })[],
   ownerId: string | null, provider: string | null) {
-  const order = orders[0], paid = order?.events[0];
+  const order = orders[0];
+  // The verified webhook can record an earlier declined checkout, or a
+  // late failure after a completed sale. Neither is a second sale. Reject
+  // every ambiguous event history, including refunds and mixed providers.
   return !!ownerId && !!provider && orders.length === 1 && order?.provider === provider && order.userId === ownerId
-    && !!order.paidAt && !order.refundedAt && order.paymentStatus === "PAID" && order.events.length === 1
-    && paid?.kind === "PAID" && paid.provider === provider && !!paid.providerEventId
+    && !!order.paidAt && !order.refundedAt && order.paymentStatus === "PAID"
+    && order.events.filter(event => event.kind === "PAID").length === 1
+    && order.events.every(event => event.provider === provider && !!event.providerEventId.trim()
+      && (event.kind === "PAID" || event.kind === "FAILED"))
+    && new Set(order.events.map(event => event.providerEventId)).size === order.events.length
     && (provider === "mock" || !!order.providerPaymentId);
 }
 

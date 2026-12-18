@@ -55,6 +55,7 @@ import { assertTrustedSourcePlacementContext, sourcePlacementForHide, type Trust
 import { authoredRecoveryDiagnosisSchema, type AuthoredRecoveryDiagnosis } from "../../domain/scene/local-patch-authored-recovery";
 import { prepareSourceNeighborContract } from "../../domain/scene/local-patch-source-neighbors";
 import { fixedSourceFailureReceiptSchema, type FixedSourceFailureReceipt } from "../../infra/generation/fixed-source-diagnostics";
+import { RETAINED_PURCHASE_LIMITS } from "../../infra/db/prisma-retained-purchase-store";
 
 /**
  * One paid attempt at one hide, out of the scripts and into the product.
@@ -247,13 +248,8 @@ export type LocalPatchAttempt = {
   /** True when nothing was bought: both purchases came back from the ledger. */
   readonly replayed: boolean;
   /**
-   * A reservation is held for something that was never dispatched, and only a
-   * person can resolve it.
-   *
-   * Separate from every other refusal because it is the only one that does not
-   * get better by waiting: the money is committed, no charge happened, and a
-   * later tick cannot tell this reservation from a worker still waiting on a
-   * provider. Whoever reads this has to stop asking and say so.
+   * The next tick must not turn an undelivered reservation, an explicit
+   * provider refusal or a persistence limit into a new image purchase.
    */
   readonly needsOperator: boolean;
   readonly waitingForPurchase?: boolean;
@@ -357,6 +353,23 @@ type RetainedRender = {
   readonly wholeSourceContext?: { readonly marker: WholeSourceContextMarker; readonly plan: WholeSourceContextPlan };
 };
 
+const RENDER_SIZE_REFUSAL = "local-patch-render-size-refusal/v1";
+
+/** Account for the exact UTF-8 metadata and Base64 expansion before encoding.
+ * For an oversized result keep its bill and a compact, non-renderable record
+ * under the same purchase key. Never mislabel missing storage as missing output. */
+function renderPayload(meta: Omit<RetainedRender, "bytesBase64" | "version">, png: Buffer | null): Buffer {
+  const envelope = { version: RETAINED_RENDER_VERSION, bytesBase64: png ? "" : null, ...meta };
+  const payloadBytes = Buffer.byteLength(JSON.stringify(envelope)) + (png ? 4 * Math.ceil(png.length / 3) : 0);
+  if (payloadBytes > RETAINED_PURCHASE_LIMITS.payloadBytes) {
+    return Buffer.from(JSON.stringify({ version: RENDER_SIZE_REFUSAL, payloadBytes, imageBytes: png?.length ?? 0,
+      imageSha256: png ? sha(png) : null, bytesBase64: null, rejected: "render exceeds retained payload limit",
+      ...(meta.failureReceipt ? { failureReceipt: meta.failureReceipt } : {}) }));
+  }
+  if (png) envelope.bytesBase64 = png.toString("base64");
+  return Buffer.from(JSON.stringify(envelope));
+}
+
 /** The part of a judge's reply worth keeping: enough to re-derive the verdict. */
 type RetainedJudgement = {
   raw: string | null; usage: Record<string, unknown> | null; requestId: string | null;
@@ -375,9 +388,8 @@ const stopped = (reason: string, renderCents = 0, costUnknown = true): LocalPatc
   renderCents, judgeCents: 0, costUnknown, replayed: false, needsOperator: false,
 });
 
-/** Reserved and never dispatched. Nothing was charged; a person has to unstick it. */
-const heldForOperator = (reason: string, renderCents = 0): LocalPatchAttempt =>
-  ({ ...stopped(reason, renderCents, false), needsOperator: true });
+const heldForOperator = (reason: string, renderCents = 0, costUnknown = false): LocalPatchAttempt =>
+  ({ ...stopped(reason, renderCents, costUnknown), needsOperator: true });
 
 /**
  * Bought, and not a picture anybody can use. The charge is settled and known;
@@ -774,9 +786,7 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
       const result = boundedRender ? await boundedRender.dispatch(timeoutMs)
         : await deps.render({ ...renderInput, ...(timeoutMs === null ? {} : { timeoutMs }) });
       const kept = result.png ?? result.quarantined;
-      const keep: RetainedRender = {
-        version: RETAINED_RENDER_VERSION,
-        bytesBase64: kept ? kept.toString("base64") : null,
+      const bytes = renderPayload({
         rejected: result.rejected,
         ...(input.wholeSourceContext ? { wholeSourceContext: { marker: input.wholeSourceContext.marker, plan: input.wholeSourceContext.plan } } : {}),
         ...(result.failureReceipt ? { failureReceipt: fixedSourceFailureReceiptSchema.parse(result.failureReceipt) } : {}),
@@ -785,8 +795,7 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
         ...(sourceHead?{sourceHeadRecovery:sourceHead.marker}:{}),
         ...(journeyHead?{journeyHeadRecovery:journeyHead.marker}:{}),
         ...(authoredReturn?.sourcePlacement ? { authoredReturn, ...(input.authoredDiagnosis ? { authoredDiagnosis: input.authoredDiagnosis } : {}) } : {}),
-      };
-      const bytes = Buffer.from(JSON.stringify(keep));
+      }, kept);
       // A rejected picture is still a charge. Settling the bill the provider
       // priced is not approval of the image; refusing to settle it because the
       // image was refused is how a known amount became an unknown one.
@@ -797,15 +806,23 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
   });
   if (bought.kind === "deferred") return bought.reserved ? heldForOperator(bought.reason)
     : { ...deferred(bought.reason), ...(input.requireRenderChargeBound ? { waitingForPurchase: true } : {}) };
-  if (bought.kind !== "bought") return { ...stopped(bought.reason),
-    ...(input.requireRenderChargeBound && bought.kind === "in-progress" ? { waitingForPurchase: true } : {}) };
-
-  const renderCents = bought.evidence.amountMicroUsd / 10_000;
   // Re-read from the retained envelope, never from what this process happens to
   // remember: a replay has to reach the same conclusion about the same bytes.
-  let painted: RetainedRender;
-  try { painted = JSON.parse(bought.bytes.toString()) as RetainedRender; }
-  catch { return refusedRender(`${renderKey}: the retained render cannot be read`, renderCents); }
+  const renderCents = bought.kind === "bought" ? bought.evidence.amountMicroUsd / 10_000 : 0;
+  let painted: RetainedRender | { version: typeof RENDER_SIZE_REFUSAL } | undefined;
+  if (bought.kind !== "in-progress" && bought.bytes) {
+    try { painted = JSON.parse(bought.bytes.toString()); } catch { /* preserve the original accounting outcome below */ }
+  }
+  const hold = (reason: string) => ({ ...heldForOperator(`${renderKey}: ${reason}`, renderCents, bought.kind !== "bought"),
+    replayed: bought.kind === "bought" && bought.replayed });
+  if (painted?.version === RENDER_SIZE_REFUSAL) return hold("render exceeds retained payload limit");
+  const diagnostic = painted?.failureReceipt;
+  if (diagnostic?.providerErrorCode === "content_policy_violation" || diagnostic?.providerErrorCode === "moderation_blocked"
+    || diagnostic?.providerErrorPresent && (bought.kind === "bought" || diagnostic.imageContentPresent))
+    return hold("provider refused the request or returned conflicting image evidence");
+  if (bought.kind !== "bought") return { ...stopped(bought.reason),
+    ...(input.requireRenderChargeBound && bought.kind === "in-progress" ? { waitingForPurchase: true } : {}) };
+  if (!painted) return refusedRender(`${renderKey}: the retained render cannot be read`, renderCents);
   if (painted.rejected !== null || !painted.bytesBase64) {
     return refusedRender(painted.rejected ?? `${renderKey}: nothing usable was retained`, renderCents);
   }

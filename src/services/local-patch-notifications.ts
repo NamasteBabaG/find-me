@@ -35,6 +35,23 @@ export async function rebindLocalPatchNotificationAvatar(tx: Prisma.TransactionC
   gameId: string; previousConfig: string; nextConfig: string; previousAvatarId: string; avatarId: string;
 }): Promise<boolean> {
   if (input.nextConfig !== input.previousConfig.replaceAll(`/api/assets/${input.previousAvatarId}`, `/api/assets/${input.avatarId}`)) return false;
+  return rebindPendingNotifications(tx, input);
+}
+
+/** Neither ready mail nor the review report contains the dedication. Verify that
+ * only the top-level gift changed before updating pending delivery bindings. */
+export async function rebindLocalPatchNotificationGift(tx: Prisma.TransactionClient, input: {
+  gameId: string; previousConfig: string; nextConfig: string;
+}): Promise<boolean> {
+  const previous = JSON.parse(input.previousConfig) as GameConfig;
+  const next = JSON.parse(input.nextConfig) as GameConfig;
+  if (previous.gameId !== input.gameId || JSON.stringify({ ...previous, gift: undefined }) !== JSON.stringify({ ...next, gift: undefined })) return false;
+  return rebindPendingNotifications(tx, input);
+}
+
+async function rebindPendingNotifications(tx: Prisma.TransactionClient, input: {
+  gameId: string; previousConfig: string; nextConfig: string;
+}): Promise<boolean> {
   const events = await tx.auditLog.findMany({ where: { action: ACTION, entityType: "Game", entityId: input.gameId } });
   for (const event of events) {
     let notice: Notice;

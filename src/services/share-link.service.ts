@@ -33,6 +33,17 @@ export function playUrl(c: Container, token: string): string {
   return `${c.appUrl}/play/${token}`;
 }
 
+/** A ready notice already has a published player capability. A resend must
+ * never issue a replacement or claim delivery of a link the player rejects. */
+export async function publishedPlayerLink(c: Container, gameId: string) {
+  const link = await c.db.shareLink.findFirst({ where: { gameId, kind: "PLAYER", active: true }, orderBy: { createdAt: "desc" } });
+  if (!link) return null;
+  const token = tokenForLink(c, link);
+  const resolved = await resolvePlayToken(c, token);
+  if (!resolved.ok || resolved.game.id !== gameId || !resolved.game.configJson) return null;
+  return { id: link.id, token, url: playUrl(c, token) };
+}
+
 export async function ensurePlayerLink(c: Container, gameId: string): Promise<{ id: string; token: string; url: string }> {
   const game = await c.db.game.findUnique({ where: { id: gameId }, select: { styleVersion: true } });
   fixedStageAssert(game, "permission", "The game is unavailable for player links");
@@ -108,10 +119,10 @@ export async function resolvePlayToken(c: Container, token: string): Promise<Res
   const [id, sig] = token.split(".");
   if (!id || !sig || !id.startsWith("shr_")) return { ok: false, reason: "invalid" };
   const link = await c.db.shareLink.findUnique({ where: { id }, include: { game: { select: { id: true, status: true, configJson: true, title: true, deletedAt: true } } } });
-  if (!link) return { ok: false, reason: "invalid" };
+  if (!link || link.kind !== "PLAYER") return { ok: false, reason: "invalid" };
   if (!verifyLinkToken(c, link, token)) return { ok: false, reason: "invalid" };
   if (hashToken(token) !== link.tokenHash) return { ok: false, reason: "invalid" };
-  if (!link.active || (link.expiresAt && link.expiresAt.getTime() < Date.now()) || link.game.deletedAt) return { ok: false, reason: "revoked" };
+  if (!link.active || link.revokedAt || (link.expiresAt && link.expiresAt.getTime() <= Date.now()) || link.game.deletedAt) return { ok: false, reason: "revoked" };
   if (!isPlayable(statusOf(link.game))) return { ok: false, reason: "not-ready" };
   return { ok: true, game: link.game };
 }

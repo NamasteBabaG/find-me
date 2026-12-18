@@ -15,6 +15,8 @@ import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease } from "./painter-release";
 import { detectiveSelectionWorld } from "./source-family-scope";
 import { worldCeilingMicroUsdOf } from "./world-cost-rule";
+import { verifiedEmptyImage } from "./local-patch-empty-image";
+import { retainedChargeReason } from "../../domain/generation/retained-charge";
 
 const observationId = (gameId: string, key: string) => "aud_pending_image_" + hash([gameId, key]);
 const closureId = (gameId: string, key: string) => "aud_abandoned_image_" + hash([gameId, key]);
@@ -80,14 +82,28 @@ export async function reconcilePendingLocalPatchImages(c: Container, gameId: str
       || (authored.sceneVersion ?? 12) !== authority.sceneVersion
       || !request || request.state !== "pending" || request.scope !== "image" || request.origin !== "reserved"
       || request.reserveMicroUsd !== expectedReserve
-      || request.conflicts.length || request.unknownReasons.length
-      || await store.get(worldId, key)) continue;
+      || request.conflicts.length || request.unknownReasons.length) continue;
+    const retained = await store.get(worldId, key);
+    if (retained && (!retained.unknownReason || retained.worldId !== worldId
+      || !verifiedEmptyImage(request, retained, "finish-pending"))) continue;
     const scene = game.scenes.find(s => s.sceneSlug === authored.board.board);
     if (!scene) continue;
     const attempt = authored.attempt;
     const row = await c.db.targetVariantAsset.findFirst({ where: { variant: "A", provider: "local-patch", status: "PENDING",
       attempts: attempt, assetId: null, targetInstance: { gameSceneId: scene.id, targetId: authored.hide.targetId } } });
     if (!row) continue;
+    if (retained?.unknownReason) {
+      // A crash after persisting the response but before marking UNKNOWN is
+      // not an abandoned live request. Finish that one missing write. The
+      // independently fenced recovery pass must still authorize replacement.
+      await c.db.$transaction(async tx => {
+        await fenceLocalPatchImages(tx, gameId);
+        await fence(tx);
+      });
+      const result = await budget.markUnknown(worldId, key, retainedChargeReason(key, retained.unknownReason), { onlyPending: true });
+      if (verifiedEmptyImage(result.request, retained)) closed++;
+      continue;
+    }
     const id = observationId(gameId, key), observed = await c.db.auditLog.findUnique({ where: { id } });
     if (!observed) {
       await c.db.$transaction(async tx => {

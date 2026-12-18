@@ -79,7 +79,7 @@ import { WorldBudgetError } from "./world-budget";
 import { recoverLocalPatchImageInterruptions } from "./local-patch-interruption-recovery";
 import { reconcilePendingLocalPatchImages } from "./local-patch-pending-image";
 import { PENDING_IMAGE_LEASE_MS } from "../../domain/generation/pending-image-lease";
-import { recoverPreparedLocalPatchReview } from "./local-patch-review-interruption-recovery";
+import { recoverPreparedLocalPatchReview, verifiedExpiredReviewHold } from "./local-patch-review-interruption-recovery";
 import { activateLocalPatchEmergencyBudget } from "./local-patch-budget-recovery";
 import { localPatchEvidenceRecovery, LOCAL_PATCH_EVIDENCE_RETRY_BACKOFF_MS } from "./local-patch-review-recovery";
 import { localPatchRetainedAnswerUndecided, localPatchContinuityPending, localPatchBoundEnvelopeUndecided } from "./local-patch-dual-evidence";
@@ -200,11 +200,12 @@ async function resumeParkedInterruption(c: Container, gameId: string, observed: 
   if (await identityRevisionPending(c.db, gameId)) return;
   const unchanged = { id: observed.id, attempts: observed.attempts, status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: observed.lastError, updatedAt: observed.updatedAt };
   const bound = await boundLeanRecoveryHold(c.db, gameId, observed) ?? await boundUnknownReviewRecoveryHold(c.db, gameId, observed);
+  const expiredKey = bound ? null : await verifiedExpiredReviewHold(c, gameId, observed.lastError, LOCAL_PATCH_CONTINUE_IN_SLICE);
   const writeUnrevisedHold = async (data: { lastError: string | null; status?: string; currentStep?: string }) => c.db.$transaction(async tx => {
     await fenceLocalPatchImages(tx, gameId);
     if (!await identityRevisionPending(tx, gameId)) await tx.generationJob.updateMany({ where: unchanged, data });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-  const explain = async (reason: string) => { if (bound || LOCAL_PATCH_INTERRUPTION_HOLD.test(observed.lastError ?? "")) {
+  const explain = async (reason: string) => { if (bound || expiredKey || LOCAL_PATCH_INTERRUPTION_HOLD.test(observed.lastError ?? "")) {
     const lastError = `${LOCAL_PATCH_CONTINUE_IN_SLICE}: ${reason}`.slice(0, 500);
     // An unchanged explanation is the same hold; preserve its identity and finite wake budget.
     if (lastError !== observed.lastError) await writeUnrevisedHold({ lastError });
@@ -212,7 +213,7 @@ async function resumeParkedInterruption(c: Container, gameId: string, observed: 
   const why: ContinuationWhy = {};
   const open = await openAdmittedInterruptions(c, gameId, why);
   if (open === "blocked") return explain(why.reason ?? "the automatic continuation cannot serve this world");
-  const named = bound ? bound.heldRequestKeys : [observed.lastError?.split(": ")[0] ?? ""];
+  const named = bound ? bound.heldRequestKeys : [expiredKey ?? observed.lastError?.split(": ")[0] ?? ""];
   for (const key of named) if (![...open.values()].some(item => item.requestKeys.includes(key)) && !await reviewContinuationRecorded(c, gameId, key))
     return explain(`${key} is neither an interruption the automatic continuation admits nor one it already continued and recorded`);
   if (open.size) {

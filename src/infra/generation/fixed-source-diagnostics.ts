@@ -16,12 +16,17 @@ export const fixedSourceFailureReceiptSchema = z.object({
   transport: z.enum(["timeout", "network-or-runtime", "unclassified"]).nullable(),
   jsonStatus: z.enum(["not-read", "invalid", "parsed"]),
   responseRead: imageReadFailureSchema.optional(),
+  // Older v1 receipts predate these observations. Do not infer absence from a missing field.
+  imageContentPresent: z.boolean().optional(), providerErrorPresent: z.boolean().optional(),
   requestedModel: z.enum(["gpt-image-2", "gpt-image-1-mini", "gpt-image-2.6-sunburst"]), requestedQuality: z.enum(["low", "medium", "high"]),
   returnedModel: z.enum(["absent", "expected", "unexpected", "invalid"]),
   usage: z.object({ present: z.boolean(), valid: z.boolean(), inputTokensInvalid: z.boolean(), outputTokensInvalid: z.boolean(),
     detailsInvalid: z.boolean(), textTokensInvalid: z.boolean(), imageTokensInvalid: z.boolean(), totalTokensInvalid: z.boolean(), inconsistentTotals: z.boolean() }).strict(),
   providerErrorCode: z.enum(errors).nullable(), providerErrorType: z.enum(types).nullable(),
-}).strict().refine(x => !x.responseRead ? x.reason !== "response-read" :
+}).strict().refine(x => (x.imageContentPresent === undefined) === (x.providerErrorPresent === undefined)
+  && (x.providerErrorPresent !== false || x.providerErrorCode === null && x.providerErrorType === null)
+  && (x.jsonStatus === "parsed" || !x.imageContentPresent && !x.providerErrorPresent))
+  .refine(x => !x.responseRead ? x.reason !== "response-read" :
   x.httpStatus !== null && x.billing === "unknown" && x.transport === null && !x.usage.present
     && (["empty", "html", "event-stream", "invalid-json"].includes(x.responseRead.fault)
       ? x.reason === "response-not-json" && x.jsonStatus === "invalid"
@@ -32,6 +37,7 @@ export const fixedSourceFailureReceiptSchema = z.object({
 export type FixedSourceFailureReceipt = z.infer<typeof fixedSourceFailureReceiptSchema>;
 export type FixedSourceFailureSink = (receipt: FixedSourceFailureReceipt) => Promise<void>;
 const object = (v: unknown): Record<string, unknown> | null => v !== null && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null;
+export const fixedSourceProviderErrorPresent = (json: unknown) => object(json)?.error != null;
 const count = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 /** Projects only whitelisted facts; never copy an arbitrary API response field. */
 export function fixedSourceFailureReceipt(input: { worldId: string; requestKey: string; fingerprint: string;
@@ -55,6 +61,9 @@ export function fixedSourceFailureReceipt(input: { worldId: string; requestKey: 
     requestId: validId ? id : null, requestIdStatus: id === null ? "missing" : validId ? "safe" : "invalid",
     transport: input.transport ?? null, jsonStatus: input.jsonStatus, requestedModel, requestedQuality: input.quality,
     ...(input.responseRead ? { responseRead: input.responseRead } : {}),
+    // Even malformed data can represent a paid output. Only absent, null or an empty array is empty.
+    imageContentPresent: Array.isArray(body?.data) ? body.data.length > 0 : body?.data != null,
+    providerErrorPresent: fixedSourceProviderErrorPresent(input.json),
     returnedModel: body?.model === undefined ? "absent" : typeof body.model !== "string" ? "invalid" : body.model === requestedModel ? "expected" : "unexpected",
     usage: { present: body?.usage !== undefined, valid: input.usageValid === true, inputTokensInvalid: !count(u?.input_tokens),
       outputTokensInvalid: !count(u?.output_tokens) || u?.output_tokens === 0, detailsInvalid: !details,

@@ -3,10 +3,10 @@ import { retryWriteConflict } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import {
-  BACKGROUND_REVIEW_ROUND_VERSION, BACKGROUND_REVIEW_TRANSPORT, backgroundEventName, backgroundRoundOf, nextBackgroundStep, prospectiveBackgroundCancelPolicy,
+  BACKGROUND_REVIEW_ROUND_VERSION, BACKGROUND_REVIEW_TRANSPORT, MEDIUM_MISSING_GRACE_MS, backgroundEventName, backgroundRoundOf, nextBackgroundStep, prospectiveBackgroundCancelPolicy,
   type BackgroundOutcomeState, type BackgroundReviewBinding, type BackgroundReviewEvent, type BackgroundReviewIntent, type BackgroundReviewRound,
 } from "../../domain/generation/background-review-round";
-import { isBackgroundReviewPolicy, isLeanReviewPolicy, leanReviewPolicyOf, visualReviewPolicy, type VisualReviewPolicy } from "../../domain/generation/visual-review-policy";
+import { isBackgroundReviewPolicy, isLeanReviewPolicy, isSingleMediumReviewPolicy, leanReviewPolicyOf, visualReviewPolicy, type VisualReviewPolicy } from "../../domain/generation/visual-review-policy";
 import { solBackgroundReviewBody } from "../../infra/generation/openai-background-review";
 import { visualReviewCharge } from "../../infra/generation/visual-review-pricing";
 import { BackgroundReviewRefused, type BackgroundReviewReading, type BackgroundReviewTransport } from "../../infra/generation/types";
@@ -21,7 +21,7 @@ import { sanitizeProviderError } from "../../domain/generation/background-provid
 import { permanentFailureReason, permanentProviderFailure } from "../../domain/generation/lean-review-recovery";
 import { kingdomFlexCreateAllowed, kingdomFlexOverloaded } from '../../domain/generation/kingdom-generation';
 import { KINGDOM_GENERATION_V2, kingdomGenerationReleaseOf, kingdomV6RecoveryOf } from './kingdom-generation-release';
-import { KINGDOM_RATE_LIMIT_STATUS, kingdomRateLimitDecision } from '../../domain/generation/kingdom-rate-limit';
+import { isKingdomRateLimit, kingdomRateLimitDecision } from '../../domain/generation/kingdom-rate-limit';
 import { kingdomDefaultTail } from './kingdom-default-tail';
 
 /**
@@ -325,7 +325,7 @@ async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Reco
       // Documented as created nothing: zero, from the provider's own refusal. The world still parks for a person.
       await settleRefusal(ctx, transport.namespace, status, errorType);
       // kingdom-rate-limit-recovery/v1: a v6 world waits out a rate limit and asks a new question; it never parks for it.
-      if (status === KINGDOM_RATE_LIMIT_STATUS && await kingdomV6RecoveryOf(ctx.c.db, ctx.gameId))
+      if (isKingdomRateLimit(status, errorType) && await kingdomV6RecoveryOf(ctx.c.db, ctx.gameId))
         return waiting(`the create was rate-limited (${status}); nothing was created or billed, and the same pixels are asked again after a backoff`);
       return held(`the create was refused (${status}${errorType ? ` ${errorType}` : ""}); quota, credential and policy refusals are never asked again automatically`);
     }
@@ -427,13 +427,16 @@ async function reconcileTerminalReceipt(ctx: Ctx, round: BackgroundReviewRound):
   return true;
 }
 
-async function poll(ctx: Ctx, transport: BackgroundReviewTransport, responseId: string, cancelDue: boolean): Promise<BackgroundGate | null> {
+async function poll(ctx: Ctx, transport: BackgroundReviewTransport, responseId: string, cancelDue: boolean,
+  submitted: BackgroundReviewRound["submitted"]): Promise<BackgroundGate | null> {
+  if (!submitted || submitted.responseId !== responseId) throw Error("BACKGROUND_REVIEW: missing submission proof");
   // A result kept by a pass that stopped before recording it is that result: never read twice.
   const already = await new LocalPatchRetainedPurchaseStore(ctx.c, ctx.gameId, boardWizardBudgetOf(ctx.c)).get(ctx.worldId, ctx.requestKey);
   if (already) { await finishFromKept(ctx, responseId, already); return null; }
   if (!roomFor(ctx, POLL_NEED_MS)) return waiting("too little of this request is left to read the response");
   let state: Awaited<ReturnType<BackgroundReviewTransport["retrieve"]>>;
   // A failed read is not a failed review and never a reason to ask again: the same response is read later.
+  const requestedAt = Date.now();
   try { state = await transport.retrieve(responseId); }
   catch (error) { return waiting(`the response could not be read (${error instanceof Error ? error.message.slice(0, 200) : "unknown"}); it is read again later`); }
   if (state.status === "queued" || state.status === "in_progress") {
@@ -445,6 +448,10 @@ async function poll(ctx: Ctx, transport: BackgroundReviewTransport, responseId: 
   }
   // Kept before it is recorded: a restart after this line finishes from the same bytes, never a second read.
   if (state.status === "missing") {
+    // A new response may be temporarily invisible. The first observation
+    // cannot age into evidence by itself: require a new GET after the grace.
+    if (isSingleMediumReviewPolicy(ctx.question.policy) && requestedAt - submitted.at < MEDIUM_MISSING_GRACE_MS)
+      return waiting("the newly submitted review is not visible yet; read the same response again", true);
     // Expired or never readable: the charge is unknown and held. Never a free fallback.
     await keep(ctx, replyBytes(ctx, { ...NO_REPLY, requestId: responseId }, { backgroundState: "missing", responseId }),
       { evidence: null, unknownReason: "The background response expired before its result was read" });
@@ -517,7 +524,7 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
     // past the per-image bound, park for a person with an alert. Nothing is reserved meanwhile.
     if (await kingdomV6RecoveryOf(c.db, ask.gameId)) {
       const limited = (await backgroundRoundsOnImage(c.db, ask.gameId, ask.binding))
-        .filter(r => r.terminal?.kind === "refused" && r.terminal.status === KINGDOM_RATE_LIMIT_STATUS).map(r => (r.terminal as { at: number }).at);
+        .filter(r => r.terminal?.kind === "refused" && isKingdomRateLimit(r.terminal.status, r.terminal.errorType)).map(r => (r.terminal as { at: number }).at);
       const decision = kingdomRateLimitDecision(limited, Date.now());
       if (decision.action === "park") return held(`the provider rate-limited ${decision.refusals} questions about these pixels; a person decides`);
       if (decision.action === "wait") return waiting(`rate-limited ${decision.refusals} times; the next question waits until ${new Date(decision.retryAt).toISOString()}`);
@@ -538,7 +545,7 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
       }
       // A refusal recorded by a create that stopped before its zero settlement is finished here, never left pending.
       await settleRefusal(ctx, transport?.namespace ?? OPENAI_BACKGROUND_NAMESPACE, round.terminal.status, round.terminal.errorType);
-      if (round.terminal.status === KINGDOM_RATE_LIMIT_STATUS && await kingdomV6RecoveryOf(c.db, ask.gameId))
+      if (isKingdomRateLimit(round.terminal.status, round.terminal.errorType) && await kingdomV6RecoveryOf(c.db, ask.gameId))
         return waiting(`the create was rate-limited (${round.terminal.status}); the same pixels are asked again after a backoff`);
       return held(`the create was refused (${round.terminal.status})`);
     }
@@ -551,7 +558,7 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
       gate = await create(ctx, transport, body);
     }
     else if (step.step === "lost") await recordLost(ctx, "the create was claimed and its answer never arrived within its grace");
-    else gate = await poll(ctx, transport, step.responseId, step.cancelDue);
+    else gate = await poll(ctx, transport, step.responseId, step.cancelDue, round.submitted);
     if (gate) return gate;
     round = backgroundRoundOf(await readEvents(c.db, ask.gameId, ctx.roundId));
   }
@@ -610,7 +617,7 @@ export async function advanceContinuityInBackground(c: Container, gameId: string
       throw Error("BACKGROUND_REVIEW: recorded response has no matching reservation");
     if (step.step === "lost") await recordLost(ctx, "the create was claimed and its answer never arrived within its grace");
     else {
-      const gate = await poll(ctx, c.backgroundReview, step.responseId, step.cancelDue);
+      const gate = await poll(ctx, c.backgroundReview, step.responseId, step.cancelDue, round.submitted);
       if (running && gate?.kind === "waiting" && gate.running) running.add(`${intent.binding.variantId}:${intent.binding.imageSha256}`);
     }
     advanced++;

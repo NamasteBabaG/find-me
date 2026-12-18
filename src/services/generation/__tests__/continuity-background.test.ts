@@ -658,4 +658,27 @@ describe("authored v4 background attestation", () => {
     expect(await s.replay()).toMatchObject({ kind: "bought", replayed: true });
     expect(calls).toEqual({ create: 1, retrieve: 2, cancel: 0 });
   });
+
+  it.each(["flex", "default"] as const)("re-reads an early missing %s MEDIUM result without another create", async tier => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { fake, calls } = transport(async () => ({ responseId: "resp_synthetic" }), [
+        async () => ({ status: "missing" }), async () => completed('{"cases":[]}')
+      ]);
+      const s = await setup("bg-early-missing-" + tier, fake);
+      const question = prepareVisualReview({ role: "scene-quality", effort: "medium", judge: "gpt-6.1-sol",
+        transport: "responses-background", tier, combined: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION,
+        images: [Buffer.from("synthetic-png")], labels: ["CASE newyork-v12-1:people"], prompt: "Synthetic combined MEDIUM question." });
+      const ask = { ...s.ask, question, requestKey: "self-repair:board:newyork:" + question.fingerprint, reserveMicroUsd: 210000 };
+      expect(await askContinuityInBackground(s.c, ask)).toMatchObject({ kind: "waiting" });
+      expect((await s.budget.readRequest(ask.worldId, ask.requestKey))?.state).toBe("pending");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await advanceContinuityInBackground(s.c, ask.gameId)).toBe(1);
+      expect((await s.budget.readRequest(ask.worldId, ask.requestKey))?.state).toBe("settled");
+      await vi.advanceTimersByTimeAsync(12 * 60_000);
+      await advanceContinuityInBackground(s.c, ask.gameId);
+      expect(calls).toEqual({ create: 1, retrieve: 2, cancel: 0 });
+      expect((await s.budget.audit(ask.worldId)).held).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
 });

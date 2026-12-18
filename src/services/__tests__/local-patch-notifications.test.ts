@@ -11,6 +11,10 @@ import { composeGame, composeScene } from "../../domain/game/compose";
 import { GameConfigSchema } from "../../domain/game/config";
 import { localPatchBoardsForVersion } from "../../domain/scene/local-patch-catalog";
 import { sceneBySlug } from "../scene-catalog.service";
+import { boardsOfWorlds } from "../world-catalog.service";
+import { updateGift } from "../game.service";
+import { resendGameMail } from "../publish.service";
+import { rebindLocalPatchNotificationGift } from "../local-patch-notifications";
 import { seedApprovedGame } from "../generation/__tests__/local-patch-fixtures";
 import { enqueueLocalPatchNotifications, deliverLocalPatchNotifications, localPatchConcerns, localPatchNotificationPrefix, supersedePendingReadyNotices } from "../local-patch-notifications";
 import { deleteLocalPatchGame } from "../generation/local-patch-deletion";
@@ -22,7 +26,7 @@ import { MockPaymentProvider } from "../../infra/payment/mock";
 import { InlineJobRunner } from "../../infra/jobs/inline";
 import { NoopAnalytics } from "../../infra/analytics/console";
 import { JUDGE_CHECKS, localPatchVerdictSchema } from "../generation/local-patch-judge";
-import { rotatePlayerLink } from "../share-link.service";
+import { resolvePlayToken, rotatePlayerLink, tokenForLink } from "../share-link.service";
 import { gameReadyEmail } from "../email/templates";
 import { generationCostCents, generationCostForDisplay, localPatchCostForDisplay, recutAvatar } from "../admin.service";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../generation/board-conditioned-wizard";
@@ -50,17 +54,18 @@ afterAll(async () => {
   if (path.dirname(target) === realpathSync(tmpdir()) && path.basename(target).startsWith("findme-advisory-mail-")) rmSync(target, { recursive: true, force: true });
 });
 
-async function seed(gameId: string, avatarId = "synthetic-avatar", partial = false) {
-  const boards = localPatchBoardsForVersion(7);
+async function seed(gameId: string, avatarId = "synthetic-avatar", partial = false, version: 7 | 12 | 13 = 7) {
+  const world = new Set(boardsOfWorlds([version === 13 ? "kingdom" : "journey"]));
+  const boards = localPatchBoardsForVersion(version).filter(board => version === 7 || world.has(board.board));
   const original = await seedApprovedGame(c, db, { gameId, status: "READY", styleVersion: "local-patch-world-v1",
-    scenes: boards.map(board => ({ slug: board.board, version: 7 })) });
+    scenes: boards.map(board => ({ slug: board.board, version })) });
   const child = { name: "Yuval", avatarUrl: `/api/assets/${avatarId}` };
   const scenes = boards.map((board, boardIndex) => {
-    const originalDef = sceneBySlug(board.board, 7);
+    const originalDef = sceneBySlug(board.board, version);
     const def = partial && boardIndex < 2 ? { ...originalDef, targets: originalDef.targets.slice(0, 4) } : originalDef;
     const composed = composeScene(def, child, def.targets.map(target => ({ targetId: target.id,
       sprite: { kind: "image" as const, url: `/api/assets/${gameId}-${target.id}`, width: 512, height: 768 } })), "he");
-    return { ...composed, playMode: "find-any" as const, appearancesPerBoard: def.targets.length as 4 | 5, findsRequiredToAdvance: 3 as const };
+    return { ...composed, playMode: "find-any" as const, appearancesPerBoard: def.targets.length as 3 | 4 | 5, findsRequiredToAdvance: 3 as const };
   });
   const config = GameConfigSchema.parse(composeGame({ gameId, child, scenes, locale: "he", styleVersion: "local-patch-world-v1", packageTier: "ONE_WORLD" }));
   await db.game.update({ where: { id: gameId }, data: { configJson: JSON.stringify(config), readyAt: new Date() } });
@@ -81,6 +86,83 @@ async function seed(gameId: string, avatarId = "synthetic-avatar", partial = fal
 }
 
 describe("advisory notification outbox", () => {
+  it.each([12, 13] as const)("preserves a pending ready email across dedication edits in v%i", async version => {
+    const item = await seed("mail-gift-" + version, undefined, false, version);
+    expect(item.config.scenes.flatMap(scene => scene.targets)).toHaveLength(27);
+    const ready: EmailMessage[] = [];
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const send = async (message: EmailMessage) => {
+        if (message.tag === "game-ready") {
+          ready.push(message);
+          if (ready.length === 1) throw new Error("Synthetic mail timeout");
+        }
+        return { id: "synthetic-mail" };
+      };
+      const mock = { ...c, email: { id: "resend" as const, send } };
+      await deliverLocalPatchNotifications(mock, item.gameId);
+      expect(ready).toHaveLength(1);
+      const pending = { entityId: item.gameId, action: "local-patch:notification-pending" };
+      const notice = async () => JSON.parse((await db.auditLog.findFirstOrThrow({ where: pending })).metaJson!);
+      const before = await notice();
+      expect(before).toMatchObject({ kind: "ready", attempts: 1, state: "failed" });
+      for (const message of ["First dedication", "Final dedication"])
+        expect(await updateGift(mock, item.gameId, item.userId, { message })).toBe(true);
+      const after = await notice();
+      expect(after.configSha256).not.toBe(before.configSha256);
+      expect(after).toEqual({ ...before, configSha256: after.configSha256 });
+      await deliverLocalPatchNotifications(mock, item.gameId);
+      expect(ready).toHaveLength(1);
+      now += 61_000;
+      await deliverLocalPatchNotifications(mock, item.gameId);
+      expect(ready).toHaveLength(2);
+      expect(JSON.stringify(ready[1]) === JSON.stringify(ready[0])).toBe(true);
+      const game = await db.game.findUniqueOrThrow({ where: { id: item.gameId } });
+      expect(game.status).toBe("DELIVERED");
+      expect(JSON.parse(game.configJson!).gift).toEqual({ message: "Final dedication" });
+    } finally { clock.mockRestore(); }
+  });
+
+  it("refuses a non-gift rebind and rolls an edit back while the sender owns its notice", async () => {
+    const item = await seed("mail-gift-leased", undefined, false, 13);
+    const original = await db.game.findUniqueOrThrow({ where: { id: item.gameId } });
+    const changed = JSON.stringify({ ...item.config, child: { ...item.config.child, avatarUrl: "/api/assets/other" } });
+    expect(await db.$transaction(tx => rebindLocalPatchNotificationGift(tx, {
+      gameId: item.gameId, previousConfig: original.configJson!, nextConfig: changed,
+    }))).toBe(false);
+    const where = { entityId: item.gameId, action: "local-patch:notification-pending" };
+    const rows = await db.auditLog.findMany({ where });
+    const sender = rows.find(row => JSON.parse(row.metaJson!).kind === "ready")!;
+    await db.auditLog.update({ where: { id: sender.id }, data: {
+      metaJson: JSON.stringify({ ...JSON.parse(sender.metaJson!), state: "sending", leaseUntil: Date.now() + 60_000 }),
+    } });
+    const before = await db.auditLog.findMany({ where });
+    expect(await updateGift(c, item.gameId, item.userId, { message: "Pending" })).toBe(false);
+    expect(await db.game.findUniqueOrThrow({ where: { id: item.gameId } })).toEqual(original);
+    expect(await db.auditLog.findMany({ where })).toEqual(before);
+  });
+
+  it.each(["expired", "revoked", "inactive", "wrong-key", "valid"] as const)(
+    "resends only an existing playable PLAYER link (%s)", async mode => {
+      const item = await seed("mail-current-" + mode, undefined, false, 12);
+      const where = { gameId: item.gameId };
+      if (mode === "expired") await db.shareLink.updateMany({ where, data: { expiresAt: new Date(Date.now() - 60_000) } });
+      if (mode === "revoked") await db.shareLink.updateMany({ where, data: { revokedAt: new Date() } });
+      if (mode === "inactive") await db.shareLink.updateMany({ where, data: { active: false, revokedAt: new Date() } });
+      const before = await db.shareLink.findMany({ where });
+      const send = vi.fn(async (_message: EmailMessage) => ({ id: "synthetic-mail" }));
+      const scoped = { ...c, secret: mode === "wrong-key" ? "synthetic-other-key" : c.secret, email: { id: "resend" as const, send } };
+      const token = tokenForLink(scoped, before[0]!);
+      expect((await resolvePlayToken(scoped, token)).ok).toBe(mode === "valid");
+      const result = await resendGameMail(scoped, item.gameId, { type: "USER", id: item.userId });
+      expect(result).toMatchObject({ ok: true, outcome: mode === "valid" ? "sent" : "failed" });
+      expect(send).toHaveBeenCalledTimes(mode === "valid" ? 1 : 0);
+      if (mode === "valid") expect(send.mock.calls[0]![0].text.includes(token)).toBe(true);
+      expect(await db.shareLink.findMany({ where })).toEqual(before);
+      expect((await db.game.findUniqueOrThrow({ where: { id: item.gameId } })).status).toBe(mode === "valid" ? "DELIVERED" : "READY");
+    });
+
   it.each(["failed", "leased"])("preserves immutable ready/report delivery through display repair when notices are %s", async state => {
     const gameId = `avatar-notice-${state}`, avatarId = `${gameId}-old-avatar`, item = await seed(gameId, avatarId);
     await db.asset.create({ data: { id: avatarId, ownerId: item.userId, type: "AVATAR", visibility: "GAME", status: "READY",

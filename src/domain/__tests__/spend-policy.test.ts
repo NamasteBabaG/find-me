@@ -1,5 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { paidOrderPermitsSpend, spendAllowedFor, underDailyCeiling, type SpendOrder } from "../spend-policy";
+import { paidOrderPermitsSpend, spendAllowedFor, underDailyCeiling, verifiedRetryOrder, type SpendOrder } from "../spend-policy";
+
+describe("a verified sale survives a declined attempt or stale FAILED webhook", () => {
+  const paid = { providerEventId: "test-sale", provider: "synthetic", kind: "PAID" };
+  const failed = { ...paid, kind: "FAILED", providerEventId: "test-declined" };
+  const order = { userId: "owner", provider: "synthetic", providerPaymentId: "synthetic-sale",
+    paymentStatus: "PAID", paidAt: new Date(), refundedAt: null };
+  const eligible = (events: typeof paid[], extra: Partial<SpendOrder> = {}) =>
+    verifiedRetryOrder([{ ...order, ...extra, events }], "owner", "synthetic");
+  it("requires one verified sale, with only distinct FAILED events on the same provider", () => {
+    for (const events of [[paid], [paid, failed], [failed, paid]]) expect(eligible(events)).toBe(true);
+    for (const events of [[], [failed], [paid, { ...paid, providerEventId: "other" }], [paid, failed, failed],
+      [paid, { ...failed, kind: "REFUNDED" }], [paid, { ...failed, kind: "PENDING" }],
+      [paid, { ...failed, provider: "other" }], [paid, { ...failed, providerEventId: "" }]]) expect(eligible(events)).toBe(false);
+    for (const extra of [{ refundedAt: new Date() }, { paymentStatus: "PENDING" }, { providerPaymentId: null }, { userId: "other" }])
+      expect(eligible([failed, paid], extra)).toBe(false);
+  });
+});
 
 /**
  * A QA box with a real painter is reachable by anyone with the URL. These pin

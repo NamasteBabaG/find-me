@@ -27,6 +27,9 @@ export const BACKGROUND_REVIEW_ROUND_VERSION = "sol-background-round/v1" as cons
 export const BACKGROUND_REVIEW_TRANSPORT = "openai-responses-background/v1" as const;
 /** A create's own timeout and the room to record its answer. */
 export const BACKGROUND_CREATE_GRACE_MS = 3 * 60_000;
+/** A missing read inside this grace window cannot be recorded as final.
+ * Keep polling the original response; the deadline itself never buys work. */
+export const MEDIUM_MISSING_GRACE_MS = 10 * 60_000;
 /** A background HIGH review normally finishes in minutes; past this it is cancelled. */
 export const BACKGROUND_CANCEL_AFTER_MS = 25 * 60_000;
 /**
@@ -105,7 +108,7 @@ export function expiredMediumRound(round: BackgroundReviewRound, request: Missin
     || terminal.errorCode !== undefined || terminal.responseId !== submitted.responseId
     || !/^resp_[A-Za-z0-9_-]{1,200}$/.test(submitted.responseId)
     || !Number.isSafeInteger(submitted.at) || !Number.isSafeInteger(terminal.at) || submitted.at <= 0
-    || terminal.at - submitted.at < 10 * 60_000 || intent.gameId !== request.gameId || intent.worldId !== request.worldId
+    || terminal.at - submitted.at < MEDIUM_MISSING_GRACE_MS || intent.gameId !== request.gameId || intent.worldId !== request.worldId
     || intent.requestKey !== request.requestKey || intent.fingerprint !== request.fingerprint
     || intent.reserveMicroUsd !== request.reserveMicroUsd || request.unknownReasons.length !== 1
     || request.unknownReasons[0] !== `${intent.requestKey}: background response ${submitted.responseId} is no longer available; the charge is unknown and kept in full`) return false;

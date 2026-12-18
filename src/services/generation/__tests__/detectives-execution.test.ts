@@ -4,6 +4,9 @@ import path from "node:path";
 import sharp from "sharp";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { reconcilePendingLocalPatchImages } from "../local-patch-pending-image";
+import { pinDetectivesOperationalPolicy } from "../detectives-operational-policy";
+import { DETECTIVES_OPERATIONAL_RELEASE } from "../../../domain/generation/detectives-operational-policy";
 import { DETECTIVE_SOURCE_BOARDS } from "../../../../content/detectives/source-release";
 import { SOURCE_NEIGHBOR_ANSWER_VERSION, SOURCE_NEIGHBOR_CONTRACT_VERSION, SOURCE_NEIGHBOR_BUNDLE_VERSION, SOURCE_NEIGHBOR_POLICY, SOURCE_NEIGHBOR_READER, prepareSourceNeighborContract } from "../../../domain/scene/local-patch-source-neighbors";
 import { leanReviewPolicy } from "../../../domain/generation/visual-review-policy";
@@ -139,7 +142,7 @@ afterAll(async () => {
   if (path.dirname(directory) === realpathSync(tmpdir()) && path.basename(directory).startsWith("findme-detective-execution-")) rmSync(directory, { recursive: true });
 });
 
-async function prospective(id: string, pin = true, unreadable: boolean | "disconnect" = false) {
+async function prospective(id: string, pin = true, unreadable: boolean | "disconnect" | "pending" | "replay" = false) {
   await db.user.create({ data: { id: "usr-" + id, email: id + "@example.invalid" } });
   await db.game.create({ data: { id, ownerId: "usr-" + id, searchLevel: "detectives", packageTier: "ONE_WORLD", sceneCount: 9, status: "DRAFT", styleVersion: "local-patch-world-v1" } });
   for (const [index, board] of DETECTIVE_PATCH_BOARDS.entries()) await db.gameScene.create({ data: { id: "scene-" + id + "-" + index, gameId: id, sceneSlug: board.board, sceneVersion: 13, orderIndex: index } });
@@ -150,6 +153,7 @@ async function prospective(id: string, pin = true, unreadable: boolean | "discon
       await pinWorldCostRule(tx, id, WORLD_COST_RULE);
     }
     if (pin) await pinLocalPatchSourceFamily(tx, id, { sceneVersion: 13, searchLevel: "detectives" });
+    if (unreadable === "pending") await pinDetectivesOperationalPolicy(tx, id, DETECTIVES_OPERATIONAL_RELEASE, c.storage.id);
   });
   await db.game.update({ where: { id }, data: { status: "TARGETS_GENERATING" } });
   await db.order.create({ data: { id: "order-" + id, gameId: id, userId: "usr-" + id, provider: "mock", packageTier: "ONE_WORLD", amountAgorot: 3900, paymentStatus: "PAID", paidAt: new Date() } });
@@ -171,7 +175,8 @@ async function prospective(id: string, pin = true, unreadable: boolean | "discon
     });
     await budget.reserve(worldId, { requestKey: "synthetic-review", scope: "judge",
       operationFingerprint: "7".repeat(64), reserveMicroUsd: 200_000 });
-    await budget.markUnknown(worldId, requestKey, stored.unknownReasons[0]!);
+    if (unreadable !== "pending") await budget.markUnknown(worldId, requestKey, unreadable === "replay"
+      ? requestKey + ": the result is kept but its charge cannot be stated (image-response-not-json)" : stored.unknownReasons[0]!);
     const receipt = { version: SUBJECT_UPGRADE_VERSION, gameId: id, ownerId: "usr-" + id, subjectPolicy: SUBJECT_POLICY_VERSION,
       continuityTransport: BACKGROUND_REVIEW_TRANSPORT, reviewRecovery: SUBJECT_REVIEW_RECOVERY, dualReviewRelease: DUAL_VISUAL_REVIEW_V3,
       photoAssetId: "synthetic-source", photoSha256: "a".repeat(64), identityAssetId: "synthetic-sheet", identitySha256: "b".repeat(64),
@@ -204,7 +209,20 @@ function emptyResponse(key: string, dropped = false) {
 }
 
 describe("prospective Detective automatic continuation", () => {
-  it.each(["historical", "disconnect"] as const)("wakes once after an unreadable HTTP 200 and keeps both reservations, %s", async mode => {
+  it("finishes an interrupted write of a retained empty image once, without another dispatch or releasing its reserve", async () => {
+    const id = "detective-pending-empty", { budget, worldId, requestKey } = await prospective(id, true, "pending");
+    const ctx = { ...c, payment: { id: "mock" } } as Container;
+    await db.generationJob.update({ where: { id: "job_" + id }, data: { status: "QUEUED", currentStep: "local-patch", lastError: null } });
+    const fence = vi.fn(async () => {});
+    expect(await reconcilePendingLocalPatchImages(ctx, id, 1, fence)).toBe(1);
+    expect(await reconcilePendingLocalPatchImages(ctx, id, 1, fence)).toBe(0);
+    expect(fence).toHaveBeenCalledOnce();
+    expect(await recoverLocalPatchImageInterruptions(ctx, id, fence)).toBe(1);
+    expect(await budget.audit(worldId)).toMatchObject({ capMicroUsd: 6_000_000, reservedMicroUsd: 350_000,
+      unknownRequestKeys: [requestKey], pendingRequestKeys: ["synthetic-review"], held: false });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it.each(["historical", "disconnect", "replay"] as const)("wakes once after an unreadable HTTP 200 and keeps both reservations, %s", async mode => {
     const id = "detective-empty-" + mode, { budget, worldId, requestKey } = await prospective(id, true, mode === "historical" ? true : mode);
     const ctx = { ...c, payment: { id: "mock" } } as Container;
     const before = await budget.readRequest(worldId, requestKey);
@@ -237,12 +255,45 @@ describe("prospective Detective automatic continuation", () => {
   it("keeps an unpriced picture, missing proof, changed output, safety refusals and conflicting receipts held", () => {
     const d = diagnostic("synthetic", "synthetic-render"), s = emptyResponse(d.requestKey);
     expect(missingSunburstImage(d, s)).toBe(true);
-    for (const patch of [{ requestId: null }, { httpStatus: 400 }, { providerErrorCode: "moderation_blocked" },
+    for (const patch of [{ requestId: null }, { httpStatus: 400 }, { httpStatus: 429 }, { httpStatus: 503 }, { providerErrorCode: "moderation_blocked" },
       { jsonStatus: "parsed" }, { billing: "settled" }, { usage: { ...d.usage, present: true } }, { returnedModel: "expected" }])
       expect(missingSunburstImage({ ...d, ...patch }, s)).toBe(false);
     for (const patch of [{ bytesBase64: "YWJj" }, { unknownReasons: ["another"] }, { rejected: null },
       { unknownReason: "charge-evidence" }, { reserveMicroUsd: 1 }])
       expect(missingSunburstImage(d, { ...s, ...patch })).toBe(false);
+  });
+  it("does not mistake another wire format, a size guard or a provider refusal for a broken JSON download", () => {
+    const d = diagnostic("synthetic", "synthetic-render", true), s = emptyResponse(d.requestKey, true);
+    for (const type of ["event-stream", "html", "other"])
+      expect(missingSunburstImage({ ...d, responseRead: { ...d.responseRead!, type } }, s)).toBe(false);
+    for (const fault of ["event-stream", "html", "too-large", "body-used"]) {
+      const why = "image-response-" + fault;
+      expect(missingSunburstImage({ ...d, reason: "response-not-json", jsonStatus: "invalid", responseRead: { ...d.responseRead!, fault } },
+        { ...s, unknownReason: why, unknownReasons: [s.unknownReasons[0]!.replace(s.unknownReason, why)] })).toBe(false);
+    }
+    expect(missingSunburstImage({ ...d, providerErrorPresent: true }, s)).toBe(false);
+    expect(missingSunburstImage({ ...d, imageContentPresent: true }, s)).toBe(false);
+  });
+  it("requires positive transient evidence, no output or bill, and the exact retained reason even on 429 or 503", () => {
+    const d = diagnostic("synthetic", "synthetic-render"), s = emptyResponse(d.requestKey);
+    const kept = (why: string) => ({ ...s, unknownReason: why, unknownReasons: [s.unknownReasons[0]!.replace(s.unknownReason, why)] });
+    const error = { ...d, reason: "charge-evidence", jsonStatus: "parsed", httpStatus: 429,
+      providerErrorType: "rate_limit_error", imageContentPresent: false, providerErrorPresent: true };
+    const stored = kept("image-charge-evidence-incomplete-or-model-unexpected");
+    expect(missingSunburstImage(error, stored)).toBe(true);
+    expect(missingSunburstImage({ ...error, httpStatus: 503, providerErrorType: "server_error" }, stored)).toBe(true);
+    for (const patch of [{ providerErrorType: "insufficient_quota" }, { providerErrorCode: "insufficient_quota" },
+      { providerErrorType: "permission_error" }, { providerErrorCode: "moderation_blocked" }, { providerErrorType: null },
+      { providerErrorPresent: false }, { httpStatus: 503 }, { returnedModel: "unexpected" }, { imageContentPresent: true },
+      { imageContentPresent: undefined }, { usage: { ...d.usage, present: true } }])
+      expect(missingSunburstImage({ ...error, ...patch }, stored)).toBe(false);
+    expect(missingSunburstImage(error, s)).toBe(false);
+    const transport = { ...d, reason: "transport", jsonStatus: "not-read", requestIdStatus: "missing",
+      requestId: null, httpStatus: null, transport: "timeout" };
+    const timeout = kept("image-request-transport-failed");
+    expect(missingSunburstImage(transport, timeout)).toBe(true);
+    expect(missingSunburstImage({ ...transport, httpStatus: 403 }, timeout)).toBe(false);
+    expect(missingSunburstImage({ ...transport, transport: "unclassified" }, timeout)).toBe(false);
   });
   it("continues one valid interrupted13 image without changing its reserve or cap, and keeps that old key unusable", async () => {
     const id = "detective-fresh-interruption", f = await prospective(id);

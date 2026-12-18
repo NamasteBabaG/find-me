@@ -397,7 +397,9 @@ describe("one purchase that survives being interrupted", () => {
     expect((result as { bytes?: Buffer }).bytes?.toString()).toBe("answered");
     // The hold is on the ledger now, not merely described in a return value.
     expect(w.rows.get(key)).toMatchObject({ state: "unknown" });
-    expect((w.rows.get(key)!.unknownReasons[0] ?? "")).toMatch(/no usage to price it with/);
+    expect(w.rows.get(key)!.unknownReasons).toEqual([
+      "sydney-2:render:1: the provider answered and its charge cannot be stated (no usage to price it with); the result is kept and the charge is unknown",
+    ]);
 
     // And doing it again changes nothing: the repair is idempotent.
     const third = w.process();

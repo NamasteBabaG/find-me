@@ -174,10 +174,71 @@ describe("QA first identity durability", () => {
       await db.game.delete({ where: { id: f.id } });
     }
   });
-  it("retries a serialization conflict in the write only and stores exactly one paid result", async () => {
+  it.each(["P2034", "P2024"] as const)("retains the same paid identity across transient receipt and settlement writes (%s)", async code => {
+    const f = await fresh();
+    const failure = () => new PrismaRuntime.PrismaClientKnownRequestError("synthetic write failure", { code, clientVersion: "synthetic" });
+    const audit = vi.spyOn(db.auditLog, "create").mockRejectedValueOnce(failure());
+    const ledger = vi.spyOn(db.worldBudgetLedger, "updateMany").mockRejectedValueOnce(failure());
+    const generate = vi.fn(async () => f.result()), reserve = vi.fn(f.reserve);
+    try {
+      expect(await generateBoardWizardIdentity(f.c, f.claim, { attempt: 1, provenance: f.provenance, reserve, generate })).toBe(true);
+      expect(generate).toHaveBeenCalledTimes(1);
+      expect(reserve).toHaveBeenCalledTimes(1);
+      expect(audit).toHaveBeenCalledTimes(2);
+      expect(audit.mock.calls[0]![0].data.id).toBe(audit.mock.calls[1]![0].data.id);
+      expect(ledger).toHaveBeenCalledTimes(2);
+      expect(await db.auditLog.count({ where: { entityId: f.id, action: "board-wizard:identity-response" } })).toBe(1);
+      expect((await f.ledger()).requests).toMatchObject([{ state: "settled", evidence: {
+        providerRequestId: f.result().providerRequestId, amountMicroUsd: 52_000,
+      } }]);
+      expect(await db.asset.count({ where: { ownerId: f.ownerId, type: "IDENTITY_SHEET" } })).toBe(1);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally { audit.mockRestore(); ledger.mockRestore(); }
+  });
+  it("a permanent receipt fault keeps the known charge without publishing or dispatching twice", async () => {
+    const f = await fresh();
+    const audit = vi.spyOn(db.auditLog, "create").mockRejectedValueOnce(new Error("unexpected write outcome"));
+    const generate = vi.fn(async () => f.result());
+    try {
+      expect(await generateBoardWizardIdentity(f.c, f.claim, { attempt: 1, provenance: f.provenance, reserve: f.reserve, generate })).toBe(false);
+      expect(generate).toHaveBeenCalledTimes(1);
+      expect(audit).toHaveBeenCalledTimes(1);
+      expect((await f.ledger()).requests).toMatchObject([{ state: "settled", evidence: { amountMicroUsd: 52_000 } }]);
+      expect(await f.game()).toMatchObject({ status: "MANUAL_REVIEW" });
+      expect(await db.asset.count({ where: { ownerId: f.ownerId, type: "IDENTITY_SHEET" } })).toBe(0);
+    } finally { audit.mockRestore(); }
+  });
+  it("an obsolete worker rejected before reservation leaves its replacement's live purchase pending", async () => {
+    const f = await fresh();
+    await db.generationJob.update({ where: { id: f.claim.jobId }, data: { attempts: { increment: 1 } } });
+    await f.reserve();
+    const pending = await f.ledger();
+    const generate = vi.fn(async () => f.result()), reserve = vi.fn(f.reserve);
+    expect(await generateBoardWizardIdentity(f.c, f.claim, { attempt: 1, provenance: f.provenance, reserve, generate })).toBe(false);
+    expect(generate).not.toHaveBeenCalled();
+    expect(reserve).not.toHaveBeenCalled();
+    expect(await f.ledger()).toEqual(pending);
+    expect(pending.requests[0].state).toBe("pending");
+    expect(await f.game()).toMatchObject({ status: "AVATAR_GENERATING" });
+    expect(await f.job()).toMatchObject({ status: "RUNNING", attempts: 2 });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("a late response cannot replace a concurrent hold or add an extra reason to it", async () => {
+    const f = await fresh();
+    const generate = vi.fn(async () => {
+      await boardWizardBudgetOf(f.c).markUnknown(boardWizardWorldId(f.id), "wizard:identity:1", "pre-existing hold");
+      return f.result();
+    });
+    expect(await generateBoardWizardIdentity(f.c, f.claim, { attempt: 1, provenance: f.provenance, reserve: f.reserve, generate })).toBe(false);
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect((await f.ledger()).requests).toMatchObject([{ state: "unknown", unknownReasons: ["pre-existing hold"] }]);
+    expect(await db.asset.count({ where: { ownerId: f.ownerId, type: "IDENTITY_SHEET" } })).toBe(0);
+  });
+  it.each(["P2034", "P2024", "P2028"])("retries only the identity write after %s and stores exactly one paid result", async code => {
     const f = await fixture();
     const generate = vi.fn(async () => f.result());
-    const persist = vi.fn().mockRejectedValueOnce(new PrismaRuntime.PrismaClientKnownRequestError("aborted", { code: "P2034", clientVersion: "synthetic" })).mockResolvedValue(undefined);
+    const message = code === "P2028" ? "Unable to start a transaction in the given time" : "aborted";
+    const persist = vi.fn().mockRejectedValueOnce(new PrismaRuntime.PrismaClientKnownRequestError(message, { code, clientVersion: "synthetic" })).mockResolvedValue(undefined);
     expect(await generateBoardWizardIdentity(f.c, f.claim, { reserve: f.reserve, generate, onPersisted: persist })).toBe(true);
     expect(persist).toHaveBeenCalledTimes(2);
     expect(generate).toHaveBeenCalledTimes(1);

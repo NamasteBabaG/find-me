@@ -37,6 +37,12 @@ describe("OpenAI background Responses transport, no network", () => {
     const noId = new OpenAiBackgroundReviews("synthetic", (async () => reply(200, { status: "queued" })) as unknown as typeof fetch);
     await expect(noId.create(body)).rejects.toThrow(/uncertain/);
   });
+  it.each([{ type: "permission_error" }, { type: "invalid_request_error", code: "model_not_found", message: "No response found" },
+    { type: "invalid_request_error", message: "No response found for resp_other" },
+    { type: "invalid_request_error", message: "Route not found" }])("does not conclude expiry from an unrelated 404", async error => {
+    const transport = new OpenAiBackgroundReviews("synthetic", (async () => reply(404, { error })) as typeof fetch);
+    await expect(transport.retrieve("resp_expected")).rejects.toThrow("without its record");
+  });
   it("reads running, finished, cut and expired responses by id, from the documented path only", async () => {
     const answers = [reply(200, { id: "resp_a", status: "in_progress" }),
       reply(200, { id: "resp_a", status: "completed", model: "gpt-6.1-sol", service_tier: "default", usage: { input_tokens: 2000, output_tokens: 500 },
@@ -101,7 +107,9 @@ describe("OpenAI background Responses transport, no network", () => {
       providerError: { code: "content_filter", message: null } } });
     // A documented refusal records its code only through the same filter: a credential-shaped one is withheld, in any field.
     for (const [error, recorded] of [[{ code: syntheticKey }, WITHHELD_PROVIDER_ERROR_CODE], [{ type: syntheticKey }, WITHHELD_PROVIDER_ERROR_CODE],
-      [{ code: 5, type: "Insufficient_Quota" }, "insufficient_quota"], [{ message: "no code" }, null]] as const) {
+      [{ code: 5, type: "Insufficient_Quota" }, "insufficient_quota"], [{ message: "no code" }, null],
+      [{ code: "rate_limit_exceeded", type: "insufficient_quota" }, "insufficient_quota"],
+      [{ code: "insufficient_quota", type: "rate_limit_error" }, "insufficient_quota"]] as const) {
       const refusing = new OpenAiBackgroundReviews("synthetic", (async () => reply(429, { error })) as unknown as typeof fetch);
       const refusal = await refusing.create(body).catch((caught: unknown) => caught);
       expect(refusal).toBeInstanceOf(BackgroundReviewRefused);

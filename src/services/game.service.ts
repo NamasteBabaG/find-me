@@ -20,6 +20,7 @@ import { BOARD_WIZARD_STYLE, deleteBoardConditionedWizard } from "./generation/b
 import { deleteBoardWizardIdentityGame } from "./generation/board-wizard-identity-lifecycle";
 import { LOCAL_PATCH_STYLE } from "./generation/local-patch-world";
 import { deleteLocalPatchGame } from "./generation/local-patch-deletion";
+import { rebindLocalPatchNotificationGift } from "./local-patch-notifications";
 import { avatarRepairLineageAssets, purgeAvatarRepairLineage } from "./generation/avatar-repair-lineage";
 import { closePhotoUploads, reopenPhotoUploads } from "./photo-safety.service";
 
@@ -71,8 +72,23 @@ export async function updateGift(c: Container, gameId: string, userId: string, g
     // One conditional write: a concurrent fixed deletion must never be undone
     // by restoring the config read before its atomic purge.
     const configJson = g.configJson ? JSON.stringify({ ...parseGameConfig(g.configJson), gift: clean }) : null;
-    const changed = await c.db.game.updateMany({ where: { id: gameId, ownerId: userId, deletedAt: null, updatedAt: g.updatedAt, styleVersion: g.styleVersion, configJson: g.configJson }, data: { giftJson: JSON.stringify(clean), configJson } });
-    return changed.count === 1;
+    const change = { where: { id: gameId, ownerId: userId, deletedAt: null, updatedAt: g.updatedAt, styleVersion: g.styleVersion, configJson: g.configJson }, data: { giftJson: JSON.stringify(clean), configJson } };
+    const previousConfig = g.configJson;
+    if (g.styleVersion !== LOCAL_PATCH_STYLE || !previousConfig || !configJson || previousConfig === configJson)
+      return (await c.db.game.updateMany(change)).count === 1;
+    // A pending ready email is bound to the precise config. Move that binding
+    // with the edit, or roll both back when an active sender owns the notice.
+    const conflict = new Error("Gift edit lost its notification fence");
+    try {
+      return await c.db.$transaction(async tx => {
+        if ((await tx.game.updateMany(change)).count !== 1) return false;
+        if (!await rebindLocalPatchNotificationGift(tx, { gameId, previousConfig, nextConfig: configJson })) throw conflict;
+        return true;
+      });
+    } catch (error) {
+      if (error === conflict) return false;
+      throw error;
+    }
   }
   await c.db.game.update({ where: { id: gameId }, data: { giftJson: JSON.stringify(clean) } });
   // Gift text is part of the play config → recompose the stored config in place.

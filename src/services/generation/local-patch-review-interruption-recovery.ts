@@ -11,7 +11,9 @@ import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { interruptedLocalPatchReviewRequest } from "../../domain/scene/local-patch-review-request";
-import { boardWizardBudgetOf, readBoardWizardBudgetAuthority } from "./board-conditioned-wizard";
+import { boardWizardBudgetOf, boardWizardWorldId, readBoardWizardBudgetAuthority } from "./board-conditioned-wizard";
+import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
+import { worldCeilingMicroUsdOf } from "./world-cost-rule";
 import { boardWizardBudget } from "./board-wizard-budget";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { CasWorldBudgetRepository } from "../../infra/db/world-budget-repository";
@@ -101,6 +103,25 @@ export function expiredReviewInterruption(gameId: string, worldId: string, reque
       reserveMicroUsd: request.reserveMicroUsd, unknownReasons: request.unknownReasons }, reply)
       ? { shape: "expired" as const, reply } : null;
   } catch { return null; }
+}
+
+/** Older slices explained a missing MEDIUM answer before they could continue it.
+ * Match the exact engine text, then prove the named charge against the ledger,
+ * retained answer and submitted round. This read never authorizes a purchase. */
+export async function verifiedExpiredReviewHold(c: Pick<Container, "db">, gameId: string, reason: string | null, policy: string) {
+  const prefix = policy + ": ";
+  const suffix = " is an unknown charge the automatic continuation does not admit (The background response expired before its result was read); a person reconciles or authorizes it";
+  if (!reason?.startsWith(prefix) || !reason.endsWith(suffix)) return null;
+  const key = reason.slice(prefix.length, -suffix.length);
+  if (!/^self-repair:board:[a-z]+:[0-9a-f]{64}$/.test(key)) return null;
+  const worldId = boardWizardWorldId(gameId);
+  const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(c.db).read(worldId);
+  const request = ledger?.snapshot.requests.find(row => row.requestKey === key);
+  if (!request || !interruptedLocalPatchReviewRequest(key, request.operationFingerprint)
+    || await worldCeilingMicroUsdOf(c.db, gameId) !== 6_000_000) return null;
+  const retained = await new PrismaRetainedPurchaseStore(c.db).get(worldId, key);
+  const round = retained && await backgroundRoundOfKey(c.db, gameId, worldId, key);
+  return retained && round && expiredReviewInterruption(gameId, worldId, key, request, retained, round) ? key : null;
 }
 
 /**

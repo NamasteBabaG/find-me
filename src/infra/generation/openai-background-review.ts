@@ -1,6 +1,7 @@
 import { isBackgroundReviewPolicy, type VisualReviewEffort, type VisualReviewPolicy } from "../../domain/generation/visual-review-policy";
 import { BackgroundReviewRefused, type BackgroundReviewState, type BackgroundReviewTransport } from "./types";
 import { providerErrorCode, sanitizeProviderError } from "../../domain/generation/background-provider-error";
+import { permanentProviderFailure } from "../../domain/generation/lean-review-recovery";
 
 /**
  * OpenAI Responses in background mode over raw HTTP, like the synchronous Sol
@@ -28,6 +29,19 @@ const checked = (responseId: string) => {
   if (typeof responseId !== "string" || !RESPONSE_ID.test(responseId)) throw Error("BACKGROUND_REVIEW: not a response id");
   return responseId;
 };
+
+/** A proxy, route, model, permission or project 404 cannot establish the
+ * absence of the particular response we paid for. Do not log the body. */
+function responseMissing(error: unknown, id: string): boolean {
+  if (!error || typeof error !== "object" || Array.isArray(error)) return false;
+  const { code, type, param, message } = error as Record<string, unknown>;
+  if (type !== "invalid_request_error" && type !== "not_found_error") return false;
+  if (param != null && param !== "response_id" && param !== "id") return false;
+  if (code != null && code !== "response_not_found" && code !== "not_found") return false;
+  const line = typeof message === "string" ? message.slice(0, 1024) : "";
+  if ((line.match(/resp_[A-Za-z0-9_-]+/g) ?? []).some(value => value !== id)) return false;
+  return code === "response_not_found" || /^(?:no response found\b|response (?:with (?:id|ID) )?(?:['"]?resp_[\w-]+['"]? )?(?:was )?not found\b)/i.test(line);
+}
 
 /** The exact background body of one prepared Sol question: the synchronous question's
  * model, effort, output cap, JSON answer and evidence order, each label adjacent to its image.
@@ -71,7 +85,8 @@ export class OpenAiBackgroundReviews implements BackgroundReviewTransport {
     if (!answer.ok) {
       const error = parsed?.error && typeof parsed.error === "object" ? parsed.error as { type?: unknown; code?: unknown } : null;
       // Recorded in the round, its zero receipt and the hold: only through the same filter as a failed response's code.
-      const type = providerErrorCode(error?.code) ?? providerErrorCode(error?.type);
+      const code = providerErrorCode(error?.code), category = providerErrorCode(error?.type);
+      const type = permanentProviderFailure(category) && !permanentProviderFailure(code) ? category : code ?? category;
       if (REFUSALS.has(answer.status) && error) throw new BackgroundReviewRefused(answer.status, type);
       throw Error(`BACKGROUND_REVIEW: create answered ${answer.status}; whether a response exists is uncertain`);
     }
@@ -82,7 +97,7 @@ export class OpenAiBackgroundReviews implements BackgroundReviewTransport {
   async retrieve(responseId: string): Promise<BackgroundReviewState> {
     const answer = await this.call(`/v1/responses/${checked(responseId)}`, { method: "GET" }, READ_TIMEOUT_MS);
     const body = parse(answer.text);
-    if (answer.status === 404 && body?.error) return { status: "missing" };
+    if (answer.status === 404 && responseMissing(body?.error, responseId)) return { status: "missing" };
     if (!answer.ok || !body || body.id !== responseId) throw Error(`BACKGROUND_REVIEW: ${responseId} answered ${answer.status} without its record`);
     const status = body.status;
     if (status === "queued" || status === "in_progress") return { status };
