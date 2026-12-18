@@ -40,7 +40,7 @@ import { RETAINED_NORMAL_HEAD_ACTION,RETAINED_NORMAL_HEAD_VERSION } from "../../
 import { AUTHORED_RECOVERY_COMPOSITION_VERSION } from "../../../domain/scene/local-patch-authored-recovery";
 import { localPatchRestDecision } from "../../../domain/scene/local-patch-progress";
 import { nextBoundEnvelopeReconciliation, resumeBoundEnvelopeReconciliation } from "../bound-envelope-reconciliation";
-import { BOUND_SUBJECT_QUALITY_ENVELOPE_READER, BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2 } from "../../../domain/generation/bound-subject-quality-envelope";
+import { BOUND_SUBJECT_QUALITY_ENVELOPE_READER, BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2, BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V3 } from "../../../domain/generation/bound-subject-quality-envelope";
 import { BOUND_SOURCE_NEIGHBOR_READER } from '../../../domain/generation/bound-source-neighbor-envelope';
 import { BOUND_SOURCE_CONTRACT_READER } from '../../../domain/generation/bound-source-contract-envelope';
 import { REVIEW_EXISTING_WORK_MODE } from '../../../domain/generation/work-mode';
@@ -200,13 +200,14 @@ async function newDetectiveWorld(gameId: string, ageYears=8, born=false, explore
     if((kingdom||windows)&&!explorer){
       await pinDetectiveSourceScope(tx,gameId,DETECTIVES_OPERATIONAL_RELEASE,c.storage.id);
       if(windows)await pinJourneyWindowRelease(tx,gameId,JOURNEY_WINDOW_RELEASE);
+      if(costRule)await pinWorldCostRule(tx,gameId,WORLD_COST_RULE);
       await tx.game.update({where:{id:gameId},data:{status:"PACKAGE_SELECTED"}});
       await tx.childProfile.update({where:{id:profile.id},data:{originalPhotoAssetId:"ast-photo-"+gameId}});
       await sealDetectiveSourceFamily(tx,gameId);
     } else await pinLocalPatchSourceFamily(tx, gameId, { sceneVersion: version, searchLevel: level });
     if(born && explorer) await pinExplorersOperationalPolicy(tx,gameId,EXPLORERS_OPERATIONAL_RELEASE,c.storage.id);
     else if(born && !kingdom && !windows)await pinDetectivesOperationalPolicy(tx,gameId,DETECTIVES_OPERATIONAL_RELEASE,c.storage.id);
-    if(costRule)await pinWorldCostRule(tx,gameId,WORLD_COST_RULE);
+    if(costRule && !((kingdom||windows)&&!explorer))await pinWorldCostRule(tx,gameId,WORLD_COST_RULE);
   });
   if(kingdom||windows) await db.childProfile.update({where:{id:profile.id},data:{identityAssetId:profile.identityAssetId,avatarAssetId:profile.avatarAssetId}});
   if(born)await db.childProfile.update({where:{id:"chl-"+gameId},data:{originalPhotoAssetId:"ast-photo-"+gameId}});
@@ -3685,6 +3686,77 @@ it("reads settled answers without reserving or asking even with capacity to buy,
  expect(fetch).not.toHaveBeenCalled();
 },900_000);
 
+it.each(['giza','paris'])('recuts a paid %s seam after three failed placements with no new paint',async sceneSlug=>{
+  const gameId='synthetic-paid-seam-'+sceneSlug;
+  await newDetectiveWorld(gameId,8,true,false,false,true,false,true);
+  const placement=await resolveLocalPatchBoardsForGame(db,gameId,13);
+  const board=placement.boards.find(b=>b.board===sceneSlug)!,hide=board.hides[sceneSlug==='giza'?1:0]!;
+  const scene=await db.gameScene.findUniqueOrThrow({where:{gameId_sceneSlug:{gameId,sceneSlug}}});
+  const provider=controlledSol(false,false,undefined,true,true);
+  const retrieve=provider.fake.retrieve.bind(provider.fake);
+  provider.fake.retrieve=async id=>{
+    const reply=await retrieve(id);if(reply.status!=='completed')return reply;
+    const asked=provider.creates[Number(id.split('_').at(-1))-1]!;
+    if(asked.prompt.includes('SOURCE BODY SEAM v2'))return reply;
+    const doc=JSON.parse(reply.reading.raw!),a=doc.assessment.assessment??doc.assessment;
+    Object.assign(a.quality.hides[0].verdict,{verdict:'fail',childComplete:'fail',severeSeam:'fail',pictureWhole:'fail',
+      reason:'Synthetic sharp join alongside the child',faults:['childComplete','severeSeam','pictureWhole'].map(check=>({check,where:'Measured joining edge cuts a synthetic sleeve'}))});
+    return {...reply,reading:{...reply.reading,raw:JSON.stringify(doc)}};
+  };
+  const forbidden=vi.fn(async()=>{throw Error('No additional judgment allowed');});
+  const container={...c,backgroundReview:provider.fake,visualReview:{request:forbidden}} as Container;
+  const render=vi.fn<LocalPatchHideDeps['render']>(async input=>{
+    const m=maskForHide(hide);
+    const block=async(width:number,height:number)=>sharp({create:{width,height,channels:4,background:'#12224a'}}).png().toBuffer();
+    const attempt=Number(input.requestKey.split(':').at(-1));
+    // The second retained shot has the shortest discontinuity. Its siblings
+    // must still be validated and remain present after it wins.
+    const span=attempt===2?28:attempt===1?100:125;
+    const layers=[{input:await block(Math.round(m.width*.6),Math.round(m.height*.8)),left:m.left+30,top:m.top+30},
+      sceneSlug==='giza'?{input:await block(span,13),left:160,top:156}:{input:await block(12,span),left:130,top:361}];
+    return paintedOk(await sharp(input.stylePng).composite(layers).png().toBuffer(),bill('paint-'+gameId+'-'+input.requestKey,66500));
+  });
+  const deps={readBoardArt:readArt,renderPolicySha256:localPatchRenderPolicySha256(LOCAL_PATCH_IMAGE_POLICY),render,judge:forbidden,fence:async()=>{}};
+  const row=()=>db.targetVariantAsset.findFirstOrThrow({where:{variant:'A',targetInstance:{gameSceneId:scene.id,targetId:hide.targetId}}});
+  const review=async()=>{
+    for(let turn=0;turn<9;turn++){
+      await reviewLocalPatchBoard(container,{gameId,sceneId:scene.id,deadlineAt:Date.now()+270000},deps,{onlyHideId:hide.id});
+      const result=await row();
+      if(JSON.parse(result.judgeJson!).reviewState==='board-review-complete')return result;
+      await advanceContinuityInBackground(container,gameId,{deadlineAt:Date.now()+270000});
+    }
+    throw Error('Review did not return');
+  };
+  for(let attempt=1;attempt<=3;attempt++){
+    expect(await runLocalPatchHide(container,deps,{gameId,board,hide,finalRepair:attempt===3})).toMatchObject({state:'generated'});
+    expect(await review()).toMatchObject({status:'FAILED',attempts:attempt});
+  }
+  const {correctSourceBodyGap,sourceBodyGapBaseline}=await import('../source-body-gap');
+  const previous=await row();
+  const before=await boardWizardBudgetOf(container).audit(boardWizardWorldId(gameId));
+  expect(await correctSourceBodyGap(container,gameId,[previous],deps.fence,readArt)).toBe(true);
+  const pending=await row(),receipt=JSON.parse(pending.judgeJson!);
+  expect(receipt).toMatchObject({reviewState:'pending-board-review',verdict:null,sourceBodyGapFill:{version:'source-body-seam/v2'}});
+  const audit=await db.auditLog.findUniqueOrThrow({where:{id:receipt.sourceBodyGapFill.auditId}});
+  const selection=JSON.parse(audit.metaJson!).selection;
+  expect(selection.attempt).toBe(2);
+  expect(receipt.sourceBodyGapFill.selectedAttempt).toBe(2);
+  expect(new Set(selection.shots.map((s:{imageSha256:string})=>s.imageSha256)).size).toBe(3);
+  expect(pending.rejectedAssetIdsJson).toBe(previous.rejectedAssetIdsJson);
+  expect(await sourceBodyGapBaseline(db,gameId,{...receipt.sourceBodyGapFill,selectionSha256:'f'.repeat(64)},readArt)).toBeNull();
+  expect(await correctSourceBodyGap(container,gameId,[previous],deps.fence,readArt)).toBe(false);
+  expect(await boardWizardBudgetOf(container).audit(boardWizardWorldId(gameId))).toEqual(before);
+  expect((await sourceBodyGapBaseline(db,gameId,receipt.sourceBodyGapFill,readArt))?.previousJudgeJson).toBe(previous.judgeJson);
+  const approved=await review();
+  expect(approved).toMatchObject({status:'GENERATED',attempts:3});
+  expect(JSON.parse(approved.judgeJson!).qualityDisposition.state).toBe('acceptable');
+  expect(JSON.parse(approved.judgeJson!).boardReview.dual.quality.headEvidence.sourceRequestKey)
+    .toBe(hide.id+':'+hide.pose+':render:2');
+  expect(render).toHaveBeenCalledTimes(3);
+  expect(provider.creates).toHaveLength(4);
+  expect(forbidden).not.toHaveBeenCalled();expect(fetch).not.toHaveBeenCalled();
+},240000);
+
 it('fills only a born Paris source-body background gap for free, preserves paid evidence, and requires a fresh ordinary review', async () => {
  const { sourceBodyGapAuthority } = await import('../../../domain/generation/source-body-gap');
  const { correctSourceBodyGap, sourceBodyGapBaseline } = await import('../source-body-gap');
@@ -4215,7 +4287,7 @@ it("resumes v3 and v4 Explorer guided thirds through one fresh MEDIUM each and n
 }, 1500000);
 
 
-it.each((["outer", "nested"] as const).flatMap(location => (["pass","semantic-fail","doubt","crown-fail"] as const)
+it.each((["outer", "nested", "pair"] as const).flatMap(location => (["pass","semantic-fail","doubt","crown-fail"] as const)
   .map(decision => ({location, decision}))))("reconciles one settled MEDIUM $location metadata echo through the normal free route; decision=$decision", async ({location,decision})=>{
   const gameId="explorer-bound-envelope-synthetic-"+location+"-"+decision;
   await newDetectiveWorld(gameId,8,true,true);
@@ -4251,7 +4323,8 @@ it.each((["outer", "nested"] as const).flatMap(location => (["pass","semantic-fa
   // A restart from the previous reader: the paid bytes already contain every
   // role; only its old unreadable decision is restored in this synthetic DB.
   for(const role of ["quality","continuity","subject"]){
-    if(location==="nested")prior.boardReview.dual[role].envelopeReader=BOUND_SUBJECT_QUALITY_ENVELOPE_READER;
+    if(location==="pair")prior.boardReview.dual[role].envelopeReader=BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2;
+    else if(location==="nested")prior.boardReview.dual[role].envelopeReader=BOUND_SUBJECT_QUALITY_ENVELOPE_READER;
     else delete prior.boardReview.dual[role].envelopeReader;
   }
   prior.verdict=null;prior.wireFault="schema";prior.qualityDisposition={state:"unresolved",faults:["integration-review-unreadable"]};
@@ -4305,11 +4378,12 @@ it.each((["outer", "nested"] as const).flatMap(location => (["pass","semantic-fa
   expect(result.decidedRetained).toBe(true);expect(result.costCents).toBe(0);expect(result.replayed).toBe(true);
   const after=await db.targetVariantAsset.findUniqueOrThrow({where:{id:row!.id}}),receipt=JSON.parse(after.judgeJson!);
   expect(after).toMatchObject({attempts:row!.attempts,assetId:row!.assetId,status:decision==="pass"?"GENERATED":"FAILED"});
-  expect(receipt.boardReview.dual.quality.envelopeReader).toBe(BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2);
+  const expectedReader = location === "pair" ? BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V3 : BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2;
+  expect(receipt.boardReview.dual.quality.envelopeReader).toBe(expectedReader);
   expect(receipt.boardReview.dual.quality.raw).toBe(prior.boardReview.dual.quality.raw);
   expect(receipt.boardReview.dual.quality.fingerprint).toBe(prior.boardReview.dual.quality.fingerprint);
   expect(receipt.reviewHistory).toHaveLength(1);expect(receipt.reviewHistory[0]).toMatchObject({boardReview:prior.boardReview,verdict:null,
-    wireFault:"schema",lastError,supersededBy:BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2});
+    wireFault:"schema",lastError,supersededBy:expectedReader});
   expect(await allowedDualPublication(db,publicationBinding(gameId,after))).toBe(decision==="pass");
   expect(await db.worldBudgetLedger.findUniqueOrThrow({where:{worldId}})).toEqual(ledgerBefore);
   expect(await db.fileBlob.findUniqueOrThrow({where:{key:retainedKey}})).toEqual(kept);

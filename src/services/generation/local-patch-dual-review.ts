@@ -4,7 +4,7 @@ import { KINGDOM_RATE_LIMIT_STATUS, kingdomRateLimitDirection } from "../../doma
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
 import { collectionVarietyApplies } from "../../domain/generation/collection-variety-exhausted";
 import type { NativeDetailEvidence } from "../../domain/generation/native-detail";
-import { BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2 } from "../../domain/generation/bound-subject-quality-envelope";
+import { BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2, BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V3, readExactOuterPair } from "../../domain/generation/bound-subject-quality-envelope";
 import { authenticateBoundSourceNeighborReading } from './bound-source-neighbor-reading';
 import { solBackgroundReviewBody } from '../../infra/generation/openai-background-review';
 import { singleMediumEvidence, singleMediumPrompt, singleMediumAnatomyPrompt } from "./single-medium-evidence";
@@ -1151,7 +1151,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
   }
   if (receipt.sourceBodyGapFill !== undefined) {
     if (singleVersion !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION) throw Error('BODY_GAP: fresh ordinary MEDIUM required');
-    compositionDirections += '\n' + (await import('../../domain/generation/source-body-gap')).sourceBodyGapReviewDirection();
+    compositionDirections += '\n' + (await import('../../domain/generation/source-body-gap')).sourceBodyGapReviewDirection(receipt.sourceBodyGapFill.version);
   }
   mediumPrompt += compositionDirections;
   let journeyReviewCoverage = 250_000;
@@ -1309,7 +1309,9 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     throw Error('SINGLE_REVIEW: retained answer differs from dispatched authored candidate');
   const base: DualStageBase = { requestKey, fingerprint: question.fingerprint, attempt, policy: question.policy, raw: wire.raw,
     model: wire.model, finishReason: wire.finishReason, wireFault: wire.wireFault, costMicroUsd: bought.evidence.amountMicroUsd,
-    ...(singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? { envelopeReader: BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2 } : {}) };
+    ...(singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? { envelopeReader:
+      !sourceNeighbors && readExactOuterPair(readSingleVisualReview(wire.raw)?.assessment ?? null, combined.binding)
+        ? BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V3 : BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2 } : {}) };
   const qualityStage: QualityStage = { ...base, reader: CURRENT_QUALITY_READER, subjectBundle: combined.binding, ...(sourceNeighbors ? { sourceNeighbors } : {}), ...(head ? { headEvidence: head.evidence } : {}), ...(nativeDetailEvidence ? { nativeDetailEvidence } : {}) };
   // Only a separately adopted retained reading can name this reader. Rebuild
   // the original question first; no paid key, prompt or raw answer is rewritten.

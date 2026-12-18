@@ -10,6 +10,7 @@ import { localPatchNotificationPrefix } from "../local-patch-notifications";
 import { avatarRepairLineageAssets } from "./avatar-repair-lineage";
 import { purgeAdminAlertNotifications } from "../admin-alert-deletion";
 import { SOURCE_FIGURE_ACTION } from '../../domain/generation/source-figure-return';
+import { SOURCE_BODY_GAP_ACTION } from '../../domain/generation/source-body-gap';
 import { JOURNEY_SOURCE_HEAD_ACTION, JOURNEY_HEAD_FRAME_REPLAY_ACTION, JOURNEY_SUNBURST_HEAD_ACTION } from '../../domain/generation/journey-source-head';
 import { JOURNEY_SUNBURST_TAIL_ACTION } from '../../domain/generation/journey-sunburst-tail';
 import { JOURNEY_WALL_COAT_ACTION } from '../../domain/generation/journey-wall-coat';
@@ -75,7 +76,7 @@ export async function deleteLocalPatchGame(c: Container, gameId: string, actor: 
     await tx.auditLog.updateMany({ where: { entityType: "Game", entityId: gameId,
       action: { in: ["local-patch:extra-attempt", "local-patch:partial-release", "local-patch:legacy-head-source-corrected",
         "local-patch:qa-guided-repair-context", "local-patch:visible-head-policy-corrected", "local-patch:retained-normal-head-restored",
-        "local-patch:head-pixel-correction", SOURCE_FIGURE_ACTION, JOURNEY_SOURCE_HEAD_ACTION, JOURNEY_SUNBURST_HEAD_ACTION, JOURNEY_SUNBURST_TAIL_ACTION, JOURNEY_HEAD_FRAME_REPLAY_ACTION,
+        "local-patch:head-pixel-correction", SOURCE_FIGURE_ACTION, SOURCE_BODY_GAP_ACTION, JOURNEY_SOURCE_HEAD_ACTION, JOURNEY_SUNBURST_HEAD_ACTION, JOURNEY_SUNBURST_TAIL_ACTION, JOURNEY_HEAD_FRAME_REPLAY_ACTION,
         QA_FIVE_COMPLETION_ACTION, QA_SUNBURST_TAIL_COMPLETION_ACTION, JOURNEY_WALL_REPLACEMENT_ACTION, JOURNEY_WALL_PROVIDER_RETRY_ACTION, JOURNEY_WALL_COAT_ACTION, JOURNEY_PARIS_CHAIR_ACTION,
         RETAINED_WINDOW_ACTION, RETAINED_WINDOW_ACTION + ':once', RETAINED_WINDOW_ACTION + ':alternate-once',
         KINGDOM_FALLBACK_RECOVERY_ACTION, ONE_HIDE_ACTION, ONE_HIDE_REVIEW_ACTION, OWNER_HIDE_SET] } }, data: { metaJson: null } });

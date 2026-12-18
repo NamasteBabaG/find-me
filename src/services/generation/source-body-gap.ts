@@ -4,12 +4,14 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import type { Container } from '../container';
 import { DbStorage } from '../../infra/storage/db';
 import { PrismaWorldBudgetStore } from '../../infra/db/prisma-world-budget-store';
-import { SOURCE_BODY_GAP_ACTION, SOURCE_BODY_GAP_VERSION, bodyGapHash as hash, bodyGapAuditId,
+import { SOURCE_BODY_GAP_ACTION, bodyGapHash as hash, bodyGapAuditId,
   sourceBodyGapSchema, sourceBodyGapAuthority, sourceBodyGapCandidate, composeSourceBodyGap, type SourceBodyGap } from '../../domain/generation/source-body-gap';
 import { sourceBodyBirthMarkerSchema } from '../../domain/generation/detectives-operational-policy';
 import { sourceBodyBirthRequestKey } from './detectives-operational-policy';
 import { sourceBodyForHide, resolveLocalPatchBoardsForGame } from './source-placement-release';
-import { sourceBodyCompositionEvidenceMatches } from './source-body-repair-compose';
+import { applySourceBodyPixels, sourceBodyCompositionEvidenceMatches } from './source-body-repair-compose';
+import { composeBoundedLocalPatch } from './local-patch-seam';
+import { localPatchGeometry } from './local-patch-geometry';
 import { readSettledTargetRaw } from './single-review-head-evidence';
 import { singleMediumReviewPolicyOf } from './single-medium-policy';
 import { authoredLocalPatchReviewBinding } from './local-patch-authored-return';
@@ -19,18 +21,23 @@ import { readShippedBoardArt, type LocalPatchHideDeps } from './local-patch-hide
 import { fenceLocalPatchImages } from './local-patch-lifecycle';
 import { sha256Bytes as sha } from './fixed-sprite';
 import { engineEnvironment } from '../../lib/engine-env';
+import { BODY_SEAM_VERSION, boundaryCost, composeBodySeam, seamAuthority, seamRefusal } from '../../domain/generation/source-body-seam';
+import { SUNBURST_REVIEW_COVERAGE_MICRO_USD } from '../../domain/generation/sunburst-painter';
+import { auditWorldBudget } from '../../domain/generation/world-budget';
+import { worldCeilingMicroUsdOf } from './world-cost-rule';
 
 type ReadArt = NonNullable<LocalPatchHideDeps['readBoardArt']>;
 type Receipt = Record<string, any>;
 type Candidate = { id: string; status: string; attempts: number; assetId: string | null; judgeJson: string | null };
 const incompatible = ['sourceFigureReturn', 'crownTab', 'headPixelCorrection', 'retainedNormalHead', 'crownReturn', 'authoredRecovery', 'propJoinCorrection'];
-async function joined(raw: Buffer, baseline: Buffer, g: Parameters<typeof composeSourceBodyGap>[0]) {
+async function joined(raw: Buffer, baseline: Buffer, g: Parameters<typeof composeSourceBodyGap>[0], version: SourceBodyGap['version']) {
   const rgba = async (b: Buffer) => {
     const { data, info } = await sharp(b, { limitInputPixels: 8294400 }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
     if (info.width !== 512 || info.height !== 768 || info.channels !== 4) throw Error('BODY_GAP: native raster required');
     return data;
   };
-  const result = composeSourceBodyGap(g, await rgba(raw), await rgba(baseline));
+  const compose = version === BODY_SEAM_VERSION ? composeBodySeam : composeSourceBodyGap;
+  const result = compose(g, await rgba(raw), await rgba(baseline));
   return { png: await sharp(result.pixels, { raw: { width: 512, height: 768, channels: 4 } }).png().toBuffer(), proof: result.proof };
 }
 /** Reauthenticate the old composition and its paid refusal. This never reads a
@@ -51,7 +58,8 @@ async function baseline(db: Prisma.TransactionClient, gameId: string, rowId: str
   const context = await resolveLocalPatchBoardsForGame(db, gameId, 13), g = sourceBodyForHide(context, old.hide);
   const board = context.boards.find(b => b.hides.some(h => h.id === old.hide));
   const hide = board?.hides.find(h => h.id === old.hide);
-  const authority = g && sourceBodyGapAuthority(g);
+  const seam = seamRefusal(old.verdict);
+  const authority = g && (seam ? seamAuthority(g) : sourceBodyGapAuthority(g));
   if (!g || !authority || !board || !hide || hide.targetId !== row.targetInstance.targetId || hide.pose !== old.pose) return null;
   const before = await readArt(board.art, g.sourceSha256);
   if (!await sourceBodyCompositionEvidenceMatches(db, { gameId, hideId: hide.id, receipt: old, geometry: g, beforePng: before })) return null;
@@ -64,9 +72,13 @@ async function baseline(db: Prisma.TransactionClient, gameId: string, rowId: str
   const storage = new DbStorage(db), image = await storage.get(asset.storagePath), identitySha256 = sha(await storage.get(identity.storagePath));
   const policy = await singleMediumReviewPolicyOf(db, gameId), proof = old.boardReview?.dual as DualReviewProof;
   if (!policy || policy.identitySha256 !== identitySha256 || sha(image) !== old.judgedSha256
-    || old.geometrySha256 !== localPatchPublicationGeometryHash(row) || proof.hideId !== hide.id
+    || ((!publication || !seam) && old.geometrySha256 !== localPatchPublicationGeometryHash(row)) || proof.hideId !== hide.id
     || proof.imageSha256 !== old.judgedSha256 || proof.geometrySha256 !== old.geometrySha256 || proof.identitySha256 !== identitySha256
-    || !proof.continuity || !proof.subject || !equal(readQualityStage(proof.quality, hide.id, 13), old.verdict)) return null;
+    || !proof.continuity || !proof.subject) return null;
+  const original = readQualityStage(proof.quality, hide.id, 13);
+  // Continuity may have appended faults to the aggregate verdict. The paid
+  // scene check must itself diagnose the seam before we can try a new join.
+  if (seam ? !seamRefusal(original) : !equal(original, old.verdict)) return null;
   const options = { allowSingle: true, authoredReviewBinding: authoredLocalPatchReviewBinding({ hideId: hide.id,
     imageSha256: old.judgedSha256, geometrySha256: old.geometrySha256, identitySha256, authoredReturn: old.authoredReturn }) };
   const stages = await Promise.all([verifiedDualStage(db, gameId + ':board-wizard', proof.quality, 'scene-quality', options),
@@ -75,10 +87,63 @@ async function baseline(db: Prisma.TransactionClient, gameId: string, rowId: str
   if (stages.some(s => !s) || !stages[0]!.bytes.equals(stages[1]!.bytes) || !stages[0]!.bytes.equals(stages[2]!.bytes)) return null;
   const birth = sourceBodyBirthMarkerSchema.parse(old.sourceBodyBirth), requestKey = sourceBodyBirthRequestKey(birth);
   const paid = await readSettledTargetRaw(db, gameId, requestKey);
-  return { game, row, g, authority, before, image, identitySha256, paid, requestKey };
+  return { game, row, g, hide, authority, before, image, identitySha256, paid, requestKey };
 }
-/** A finite background-only correction inside the SAME return; never a new
- * painting, attempt, opinion, grant or acceptance. Fresh ordinary MEDIUM owed. */
+
+type Baseline = NonNullable<Awaited<ReturnType<typeof baseline>>>;
+async function measure(p: Baseline, png: Buffer) {
+  const {width,height} = await sharp(p.before).metadata();
+  const measured = await localPatchGeometry({ hide:p.hide, boardPng:p.before, patchPng:png,
+    board:{width:width!,height:height!},contentVersion:13 });
+  const geometry = {rectJson:JSON.stringify(measured.geometry.rect), hitRectJson:JSON.stringify(measured.geometry.hitRect),
+    headAnchorJson:JSON.stringify(measured.geometry.anchor)};
+  return {geometry,fields:{ geometrySha256:localPatchPublicationGeometryHash(geometry), geometryBasis:measured.basis,
+    measuredFraction:Number(measured.measuredFraction.toFixed(4)) }};
+}
+
+/** Rebuild the three exact paid shots from the same game, slot, pose, source
+ * mask and identity policy. Neither asset order nor a client-selected id can
+ * nominate a winner. The original third receipt remains the spending proof. */
+async function selectPainting(db: Prisma.TransactionClient, p: Baseline, old: Receipt) {
+  if (p.authority.version !== BODY_SEAM_VERSION)
+    return {...await joined(p.paid.normalized,p.image,p.g,p.authority.version), selection:undefined, measured:undefined};
+  const inventory: unknown = JSON.parse(p.row.rejectedAssetIdsJson ?? '[]');
+  if (!Array.isArray(inventory) || !inventory.every(id=>typeof id==='string')
+    || p.row.attempts!==3 || old.geometrySha256!==(await measure(p,p.image)).fields.geometrySha256)
+    throw Error('BODY_SEAM: invalid original geometry or inventory');
+  const shots = [];
+  for (const attempt of [1,2,3]) {
+    const birth=sourceBodyBirthMarkerSchema.parse({...old.sourceBodyBirth,attempt});
+    const key=sourceBodyBirthRequestKey(birth);
+    const paid=attempt===3?p.paid:await readSettledTargetRaw(db,p.game.id,key);
+    if (!equal(paid.wire.sourceBodyBirth,birth) || !equal(paid.wire.authoredReturn,old.authoredReturn)
+      || paid.wire.sourceBodyRepair!==undefined) throw Error('BODY_SEAM: different payment binding');
+    let png=p.image;
+    if (attempt!==3) {
+      const original=await applySourceBodyPixels(p.before,paid.normalized,p.g);
+      const restored=await composeBoundedLocalPatch(p.before,p.g.crop,original.png,p.g.child,
+        {requireAligned:true,returnRect:p.g.returnRect});
+      if (!restored.usable) throw Error('BODY_SEAM: unsafe historic placement');
+      png=await sharp(restored.candidate).extract(p.g.crop).png().toBuffer();
+    }
+    const imageSha256=sha(png), id='ast_lp_'+hash([p.game.id,p.hide.id,imageSha256]).slice(0,24);
+    const asset=await db.asset.findUnique({where:{id}});
+    if (!inventory.includes(id) || !asset || asset.deletedAt || asset.status!=='READY' || asset.ownerId!==p.game.ownerId
+      || asset.providerRequestId!==p.game.id || asset.type!=='TARGET_SPRITE' || asset.visibility!=='GAME'
+      || asset.provider!=='local-patch' || sha(await new DbStorage(db).get(asset.storagePath))!==imageSha256)
+      throw Error('BODY_SEAM: missing retained game painting');
+    const cost=boundaryCost(p.g,await sharp(png).ensureAlpha().raw().toBuffer());
+    shots.push({png,raw:paid.normalized,rank:{attempt,cost,imageSha256,payloadSha256:paid.kept.payloadSha256}});
+  }
+  const best=shots.slice().sort((a,b)=>a.rank.cost-b.rank.cost || a.rank.attempt-b.rank.attempt)[0]!;
+  const result=await joined(best.raw,best.png,p.g,BODY_SEAM_VERSION);
+  const measured=await measure(p,result.png);
+  const selection={version:'paid-join-ranking/v1', shots:shots.map(s=>s.rank),attempt:best.rank.attempt,
+    geometrySha256:measured.fields.geometrySha256};
+  return {...result,selection,measured};
+}
+/** Restore a fixed background gap or rank three retained shots, then send
+ * the selected shipping through a fresh review. No additional paint. */
 export async function correctSourceBodyGap(c: Container, gameId: string, rows: readonly Candidate[], fence: (tx: Prisma.TransactionClient) => Promise<void>,
   readArt: ReadArt = readShippedBoardArt) {
   // The ordinary worker's free correction (QA or the launched engine, engine-launch/v1).
@@ -88,17 +153,26 @@ export async function correctSourceBodyGap(c: Container, gameId: string, rows: r
       await fenceLocalPatchImages(tx, gameId); await fence(tx);
       const worldId = gameId + ':board-wizard', ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(worldId);
       if (!ledger) return false;
+      if (seamRefusal(JSON.parse(candidate.judgeJson!).verdict)) {
+        const cap = await worldCeilingMicroUsdOf(tx, gameId);
+        if (cap !== 6_000_000) return false;
+        const budget = auditWorldBudget(ledger.snapshot, cap);
+        const owed = rows.filter(r => r.status === 'GENERATED'
+          && JSON.parse(r.judgeJson ?? 'null')?.reviewState === 'pending-board-review').length;
+        if (budget.held || budget.remainingMicroUsd < (1 + owed) * SUNBURST_REVIEW_COVERAGE_MICRO_USD) return false;
+      }
       const row = await tx.targetVariantAsset.findUnique({ where: { id: candidate.id } });
       if (!row || !sourceBodyGapCandidate(row) || row.judgeJson !== candidate.judgeJson || row.assetId !== candidate.assetId) return false;
       const old = JSON.parse(row.judgeJson!), p = await baseline(tx, gameId, row.id, old, row.assetId!, readArt);
       if (!p) return false;
-      const result = await joined(p.paid.normalized, p.image, p.g);
-      if (!result.proof.changedPixels) return false;
-      const body = { version: SOURCE_BODY_GAP_VERSION, gameId, rowId: row.id, hideId: old.hide, attempts: row.attempts,
+      const result = await selectPainting(tx,p,old);
+      if (!result.selection && !result.proof.changedPixels) return false;
+      const body = { version: p.authority.version, gameId, rowId: row.id, hideId: old.hide, attempts: row.attempts,
         authoritySha256: hash(p.authority), baselineReceiptSha256: sha(Buffer.from(row.judgeJson!)), baselineAssetId: row.assetId!,
         baselineImageSha256: old.judgedSha256, sourceRequestKey: p.requestKey, sourceFingerprint: p.paid.kept.operationFingerprint,
         sourcePayloadSha256: p.paid.kept.payloadSha256, normalizedRawSha256: sha(p.paid.normalized), sourcePngSha256: sha(p.before),
-        geometrySha256: old.geometrySha256, identitySha256: p.identitySha256, candidateSha256: sha(result.png) };
+        geometrySha256: old.geometrySha256, identitySha256: p.identitySha256, candidateSha256: sha(result.png),
+        ...(result.selection ? {selectionSha256:hash(result.selection),selectedAttempt:result.selection.attempt} : {}) };
       const marker = sourceBodyGapSchema.parse({ ...body, auditId: bodyGapAuditId(body) });
       if (await tx.auditLog.findUnique({ where: { id: marker.auditId } })) return false;
       const cas = await tx.worldBudgetLedger.updateMany({ where: { worldId, revision: ledger.revision }, data: { revision: { increment: 1 } } });
@@ -111,10 +185,10 @@ export async function correctSourceBodyGap(c: Container, gameId: string, rows: r
       if (!Array.isArray(rejected) || !rejected.every(v => typeof v === 'string')) throw Error('BODY_GAP: invalid retained inventory');
       await tx.auditLog.create({ data: { id: marker.auditId, actorType: 'SYSTEM', action: SOURCE_BODY_GAP_ACTION, entityType: 'Game', entityId: gameId,
         metaJson: JSON.stringify({ marker, assetId, previousJudgeJson: row.judgeJson, previousCostCents: row.costCents, proof: result.proof,
-          providerCalls: 0, attemptsPreserved: true, cyclesPreserved: true, requestsPreserved: true, approvalTransferred: false }) } });
-      const receipt = { ...old, sourceBodyGapFill: marker, judgedSha256: marker.candidateSha256, verdict: null, wireFault: null,
+          selection:result.selection, providerCalls: 0, attemptsPreserved: true, cyclesPreserved: true, requestsPreserved: true, approvalTransferred: false }) } });
+      const receipt = { ...old, ...result.measured?.fields, sourceBodyGapFill: marker, judgedSha256: marker.candidateSha256, verdict: null, wireFault: null,
         boardReview: undefined, dualContinuityCheckpoint: undefined, qualityDisposition: undefined, reviewState: 'pending-board-review' };
-      await tx.targetVariantAsset.update({ where: { id: row.id }, data: { assetId, status: 'GENERATED', judgeJson: JSON.stringify(receipt), lastError: null,
+      await tx.targetVariantAsset.update({ where: { id: row.id }, data: { assetId, ...result.measured?.geometry, status: 'GENERATED', judgeJson: JSON.stringify(receipt), lastError: null,
         rejectedAssetIdsJson: JSON.stringify([...new Set([...rejected, row.assetId!])]) } });
       await tx.targetInstance.update({ where: { id: row.targetInstanceId }, data: { status: 'GENERATED', spriteKind: 'image', spriteAssetId: assetId } });
       await tx.gameScene.update({ where: { id: p.row.targetInstance.gameSceneId }, data: { generationStatus: 'NEEDS_REGENERATION', configJson: null } });
@@ -142,10 +216,14 @@ export async function sourceBodyGapBaseline(db: Prisma.TransactionClient, gameId
       || p.requestKey !== m.sourceRequestKey || sha(p.paid.normalized) !== m.normalizedRawSha256
       || previous.judgedSha256 !== m.baselineImageSha256 || previous.geometrySha256 !== m.geometrySha256) return null;
     const current = JSON.parse(p.row.judgeJson ?? 'null');
-    if (!equal(current?.sourceBodyGapFill, m) || current.judgedSha256 !== m.candidateSha256 || current.geometrySha256 !== m.geometrySha256
+    if (!equal(current?.sourceBodyGapFill, m) || current.judgedSha256 !== m.candidateSha256 || current.geometrySha256 !== localPatchPublicationGeometryHash(p.row)
       || !equal(current.sourceBodyBirth, previous.sourceBodyBirth) || !equal(current.sourceBodyComposition, previous.sourceBodyComposition)
       || !equal(current.authoredReturn, previous.authoredReturn) || incompatible.some(k => current[k] !== undefined)) return null;
-    const result = await joined(p.paid.normalized, p.image, p.g), asset = await db.asset.findUnique({ where: { id: meta.assetId } });
+    if (m.version !== p.authority.version) return null;
+    const result = await selectPainting(db,p,previous), asset = await db.asset.findUnique({ where: { id: meta.assetId } });
+    if (m.selectedAttempt!==result.selection?.attempt || !equal(result.selection,meta.selection)
+      || (result.selection ? hash(result.selection) : undefined)!==m.selectionSha256
+      || current.geometrySha256!==(result.measured?.fields.geometrySha256 ?? m.geometrySha256)) return null;
     const expectedId = 'ast_bgp_' + hash([gameId, m.rowId, m.candidateSha256]).slice(0, 24);
     if (sha(result.png) !== m.candidateSha256 || !equal(result.proof, meta.proof) || !asset || asset.id !== expectedId
       || asset.storagePath !== `game/${expectedId}.png` || asset.ownerId !== p.game.ownerId || asset.deletedAt || asset.status !== 'READY'

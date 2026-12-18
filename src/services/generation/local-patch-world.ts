@@ -740,6 +740,11 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     include: { targetInstance: { select: { targetId: true, gameSceneId: true } } },
   });
   const headEdgesAtStart = new Set(kingdomPlacement ? rows.filter(kingdomHeadEdgeCandidate).map(row => row.judgeJson) : []);
+  // A last refusal can arrive AFTER the free composition pass. Give only
+  // newly observed evidence a turn. An unchanged or ineligible join parks.
+  const joinsAtStart = new Set(rows.filter(sourceBodyGapCandidate).map(row => row.judgeJson));
+  const newBodyJoin = (candidates: typeof rows) => candidates.some(row =>
+    row.status === 'FAILED' && !joinsAtStart.has(row.judgeJson) && sourceBodyGapCandidate(row));
   const newKingdomHeadEdge = (candidates: typeof rows) => !!kingdomPlacement && candidates.some(row =>
     !headEdgesAtStart.has(row.judgeJson) && kingdomHeadEdgeCandidate(row));
   const stateOf = (sceneId: string, targetId: string) =>
@@ -940,8 +945,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     // single-transport-continuation/v1: a single question that ended in transit is logged on its pixels (free),
     // so evidence recovery asks its one continuation instead of resting the appearance as unreadable.
     if (dual && await recordSingleTransportFaults(c, gameId, rows, fence)) await reload();
-    // Fix one authenticated source-mask background gap for free, then yield:
-    // the new shipping still owes its own ordinary assessment.
+    // Fix a source-mask gap or rank the retained paintings before any new
+    // dispatch. The chosen shipping still owes its own assessment.
     if (dual && rows.some(sourceBodyGapCandidate)) {
       if (!reviewFits()) return yieldToContinue();
       try { if (await correctSourceBodyGap(c, gameId, rows, fence, deps.readBoardArt)) return yieldToContinue(); }
@@ -1119,7 +1124,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       }
     }
     if (reviewedScenes.size) await reload();
-    if (dual && newKingdomHeadEdge(rows)) return yieldToContinue();
+    if (dual && (newKingdomHeadEdge(rows) || newBodyJoin(rows))) return yieldToContinue();
   }
   const unresolvedQuality = strict && rows.find(row => row.status === "FAILED" && row.lastError?.startsWith("quality-unresolved:"));
   if (unresolvedQuality && !automatic) {
@@ -1499,7 +1504,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // A parked job was already written the moment it was parked; leaving it alone
   // here is the point, not an omission.
   if (!attention) {
-    if (newKingdomHeadEdge(after)) return { ...await yieldToContinue(), outcomes, blocked };
+    if (newKingdomHeadEdge(after) || automatic && !extraPlan && newBodyJoin(after))
+      return { ...await yieldToContinue(), outcomes, blocked };
     if (deferredBudgetError && automatic && after.some(row => {
       const repair = savedApplyingRepairOf(row.judgeJson);
       return repair && repairCheckpoints.get(row.id) !== JSON.stringify(selfRepairOf(row))

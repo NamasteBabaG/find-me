@@ -16,6 +16,10 @@ export const prisma: PrismaClient =
   globalForPrisma.__findmePrisma ??
   new PrismaClient({
     ...(runtimeUrl ? { datasources: { db: { url: runtimeUrl } } } : {}),
+    // A worker and an active progress page can share the single PG slot.
+    // Allow short contention within the pool deadline, without adding clients
+    // or extending any transaction after it acquired the connection.
+    ...(runtimeUrl && /^postgres(ql)?:\/\//.test(runtimeUrl) ? { transactionOptions: { maxWait: 8_000 } } : {}),
     log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
   });
 

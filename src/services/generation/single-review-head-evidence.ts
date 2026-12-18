@@ -14,6 +14,7 @@ import { sameChargeEvidence } from './world-budget';
 import { sha256Bytes as sha } from './fixed-sprite';
 import { sourceBodyBirthRequestKey } from './detectives-operational-policy';
 import { sourceBodyBirthMarkerSchema } from '../../domain/generation/detectives-operational-policy';
+import { sourceBodyGapSchema } from '../../domain/generation/source-body-gap';
 import { localPatchReturnRegion, LOCAL_PATCH_COMPOSITION_VERSION, AUTHORED_PATCH_COMPOSITION_VERSION, type PatchRectangle } from '../../domain/scene/local-patch-return-region';
 import { cropOf, maskForHide, type LocalPatchHide } from '../../domain/scene/local-patch-hides';
 import { LEGACY_PAID_JOIN_HEAD_VERSION, legacyPaidJoinHeadPlan } from '../../domain/generation/legacy-paid-join-head';
@@ -135,6 +136,13 @@ function sourceKey(hide:Pick<LocalPatchHide,'id'|'pose'>,attempt:number,receipt:
   return plan.sourceRequestKey;
  }
  const birth=sourceBodyBirthMarkerSchema.safeParse(receipt.sourceBodyBirth);
+ if(birth.success && receipt.sourceBodyGapFill!==undefined){
+  const marker=sourceBodyGapSchema.parse(receipt.sourceBodyGapFill);
+  if(marker.hideId!==hide.id||marker.rowId!==birth.data.rowId||marker.attempts!==attempt
+    ||birth.data.attempt!==attempt||marker.candidateSha256!==receipt.judgedSha256)
+   throw Error('HEAD_RETURN: mismatched paid placement selection');
+  if(marker.selectedAttempt)return sourceBodyBirthRequestKey({...birth.data,attempt:marker.selectedAttempt});
+ }
  if(birth.success)return sourceBodyBirthRequestKey(birth.data);
  const recovery=object(object(receipt.authoredRecovery)?.source),prop=object(receipt.propJoinCorrection);
  const crown=object(receipt.crownReturn); const key=crown?.sourceRequestKey??recovery?.requestKey??prop?.requestKey;

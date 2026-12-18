@@ -1,4 +1,5 @@
 import { canManageGameCreation } from "@/domain/game/access";
+import { generationAdmissionTimeout, selectWithPoolRetry } from "@/infra/db/generation-admission";
 import { NextResponse } from "next/server";
 import { qaAccessDenied } from "@/lib/server/qa-access";
 import { getContainer } from "@/services/container";
@@ -72,7 +73,7 @@ export async function POST(req: Request) {
     if (!gameId) {
       if (query.size) return NextResponse.json({ error: "unsupported-cron-query" }, { status: 400 });
       enter("dispatch");
-      const games = await scheduledGenerationGames(c);
+      const games = await selectWithPoolRetry(() => scheduledGenerationGames(c), hardDeadlineAt);
       const dispatch = await dispatchGenerationWorkers(c, req, games);
       if (dispatch.accepted > 0 || dispatch.eligible === 0) await recordCronHeartbeat(c.db);
       return NextResponse.json(dispatch, { status: dispatch.failed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
@@ -172,6 +173,13 @@ export async function POST(req: Request) {
       : tickGeneration(c, gameId, SLICE_MS, remainingMs, { workMode }));
     return NextResponse.json({ ...result, retention: null }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
+    if (phase === "generation" && generationAdmissionTimeout(error)) {
+      // A prior phase of this turn may already have committed. Only the
+      // ordinary next lease may resume it, with the original purchase keys.
+      console.warn("[jobs/tick] waiting for database admission", { requestId });
+      return NextResponse.json({ pending: true, deferred: true }, { status: 202,
+        headers: { "Cache-Control": "no-store", "Retry-After": "30" } });
+    }
     console.error("[jobs/tick]", { requestId, event: "failed", phase, elapsedMs: Date.now() - startedAt });
     throw error;
   } finally {

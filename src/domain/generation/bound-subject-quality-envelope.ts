@@ -4,7 +4,8 @@ import { readSubjectQualityBundle, SUBJECT_QUALITY_BUNDLE_VERSION, type SubjectQ
 /** A parser repair, not a new question or a transfer of any approval. */
 export const BOUND_SUBJECT_QUALITY_ENVELOPE_READER = "quality-subject-envelope/v1-exact-bound-echo" as const;
 export const BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2 = "quality-subject-envelope/v2-exact-nested-echo" as const;
-export type BoundSubjectQualityEnvelopeReader = typeof BOUND_SUBJECT_QUALITY_ENVELOPE_READER | typeof BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2;
+export const BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V3 = "quality-subject-envelope/v3-bound-pair" as const;
+export type BoundSubjectQualityEnvelopeReader = typeof BOUND_SUBJECT_QUALITY_ENVELOPE_READER | typeof BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2 | typeof BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V3;
 const sha = z.string().regex(/^[a-f0-9]{64}$/);
 const echoed = z.object({
   version: z.literal(SUBJECT_QUALITY_BUNDLE_VERSION), quality: z.record(z.string(), z.unknown()), subject: z.record(z.string(), z.unknown()),
@@ -46,7 +47,24 @@ export function readBoundSubjectQualityEnvelopeV2(raw: string | null, binding: S
   return { quality: bundle.quality, subject: JSON.stringify(checks) };
 }
 
+// An outer pair is useful only alongside the original immutable policy IN the
+// subject. Never infer a missing inner field, merge two echoes or ignore extras.
+const pair = echoed.omit({ subjectPolicy: true }).strict();
+export function readExactOuterPair(raw: string | null, binding: SubjectQualityBundleBinding) {
+  if (!raw || binding.version !== SUBJECT_QUALITY_BUNDLE_VERSION || binding.subjectPolicy !== "local-patch-subject/v2") return null;
+  try {
+    const result = pair.safeParse(JSON.parse(raw));
+    if (!result.success) return null;
+    const { photoSha256, planSha256, ...bundle } = result.data;
+    if (photoSha256 !== binding.photoSha256 || planSha256 !== binding.planSha256
+      || bundle.subject.subjectPolicy !== binding.subjectPolicy
+      || "photoSha256" in bundle.subject || "planSha256" in bundle.subject) return null;
+    return readSubjectQualityBundle(JSON.stringify(bundle));
+  } catch { return null; }
+}
+
 export function readSubjectQualityEnvelopeWith(reader: string, raw: string | null, binding: SubjectQualityBundleBinding) {
+  if (reader === BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V3) return readExactOuterPair(raw, binding);
   return reader === BOUND_SUBJECT_QUALITY_ENVELOPE_READER ? readBoundSubjectQualityEnvelope(raw, binding)
     : reader === BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2 ? readBoundSubjectQualityEnvelopeV2(raw, binding) : null;
 }

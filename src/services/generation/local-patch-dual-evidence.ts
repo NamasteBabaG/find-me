@@ -1,5 +1,5 @@
 import type { NativeDetailEvidence } from "../../domain/generation/native-detail";
-import { BOUND_SUBJECT_QUALITY_ENVELOPE_READER, BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2, readBoundSubjectQualityEnvelopeV2,
+import { BOUND_SUBJECT_QUALITY_ENVELOPE_READER, BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2, readBoundSubjectQualityEnvelopeV2, readExactOuterPair,
   readSubjectQualityEnvelopeWith, type BoundSubjectQualityEnvelopeReader } from "../../domain/generation/bound-subject-quality-envelope";
 import { targetHeadReturnDecision, TARGET_HEAD_VISIBLE_VERSION, type TargetHeadEvidence } from "../../domain/generation/target-head-return";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, readSingleVisualReviewVersion, readSingleVisualReview, type SingleVisualReviewVersion } from "../../domain/generation/single-visual-review";
@@ -316,12 +316,14 @@ export function localPatchBoundEnvelopeUndecided(row: { status: string; attempts
     if (receipt?.reviewState !== "board-review-complete" || p?.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
       || !p.quality || !p.continuity || !p.subject || p.quality.envelopeReader !== p.subject.envelopeReader
       || p.quality.envelopeReader !== undefined && p.quality.envelopeReader !== BOUND_SUBJECT_QUALITY_ENVELOPE_READER
+        && p.quality.envelopeReader !== BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2
       || !p.quality.subjectBundle || !isSingleMediumReviewPolicy(p.quality.policy) || !visualStageReadable(p.quality)
       || p.imageSha256 !== receipt.judgedSha256 || p.geometrySha256 !== receipt.geometrySha256 || p.hideId !== receipt.hide) return false;
     const raw = sourceNeighborAssessmentRaw(p.quality);
     const previous = p.quality.envelopeReader === undefined ? readSubjectQualityBundle(raw)
       : readSubjectQualityEnvelopeWith(p.quality.envelopeReader, raw, p.quality.subjectBundle);
-    const current = readBoundSubjectQualityEnvelopeV2(raw, p.quality.subjectBundle);
+    const current = readBoundSubjectQualityEnvelopeV2(raw, p.quality.subjectBundle)
+      ?? (!p.quality.sourceNeighbors ? readExactOuterPair(raw, p.quality.subjectBundle) : null);
     if (!current || JSON.stringify(previous) === JSON.stringify(current)) return false;
     const q = p.quality, s = p.subject, bundle = q.subjectBundle;
     if (!bundle) return false;
