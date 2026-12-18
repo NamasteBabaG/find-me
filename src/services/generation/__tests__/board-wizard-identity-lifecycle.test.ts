@@ -43,6 +43,10 @@ import { nextPendingGame } from "../queue";
 import { deleteGame } from "../../game.service";
 import { reviewBoardWizardIdentity, IDENTITY_GATE_ACTION, IDENTITY_GATE_KEY, type IdentityProvenance } from "../board-wizard-identity-gate";
 import { boardWizardBudget } from "../board-wizard-budget";
+import * as rules from "../world-cost-rule";
+import { recoveredFirstAttempt } from "../board-wizard-identity-lifecycle";
+import { MockPaymentProvider } from "../../../infra/payment/mock";
+import { Prisma as PrismaRuntime } from "@prisma/client";
 import { sha256Bytes } from "../fixed-sprite";
 import { LOCAL_PATCH_STYLE } from "../local-patch-world";
 import { createDraft } from "../../create-flow.service";
@@ -104,6 +108,58 @@ async function fullWorld(f: Awaited<ReturnType<typeof fixture>>, pinnedVersion?:
   await db.game.update({ where: { id: f.id }, data: { sceneCount: 9 } });
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
+describe("QA first identity durability", () => {
+  async function fresh() {
+    const f = await fixture();
+    await fullWorld(f, 13);
+    f.claim.styleVersion = LOCAL_PATCH_STYLE;
+    await db.game.update({ where: { id: f.id }, data: { styleVersion: LOCAL_PATCH_STYLE, searchLevel: "detectives" } });
+    await db.order.create({ data: { id: f.id, userId: f.ownerId, gameId: f.id, provider: "mock", paymentStatus: "PAID", paidAt: new Date(),
+      packageTier: "ONE_WORLD", amountAgorot: 2900, events: { create: { id: f.id, provider: "mock", providerEventId: f.id, kind: "PAID", payloadJson: "{}" } } } });
+    return { ...f, c: { ...f.c, payment: new MockPaymentProvider("https://qa.example.invalid", "synthetic") } };
+  }
+  it.each(["before reservation", "after settlement", "unknown response"] as const)("retains the original spend and chooses a bounded next action %s", async phase => {
+    const f = await fresh();
+    const cap = vi.spyOn(rules, "worldCeilingMicroUsdOf").mockResolvedValue(6_000_000);
+    const generate = vi.fn(async () => {
+      if (phase === "unknown response") throw Error("response unavailable");
+      // Fail inside the asset write after settlement, without contacting a provider.
+      return Object.defineProperty(f.result(), "avatarPng", { get() { throw Error("synthetic storage fault"); } });
+    });
+    try {
+      expect(await generateBoardWizardIdentity(f.c, f.claim, { attempt: 1, provenance: f.provenance, generate,
+        reserve: phase === "before reservation" ? async () => { throw Error("no dispatch"); } : f.reserve })).toBe(false);
+      const job = await f.job(), marker = JSON.parse(job.stepsJson).firstIdentityRetry;
+      expect(generate).toHaveBeenCalledTimes(phase === "before reservation" ? 0 : 1);
+      if (phase === "unknown response") {
+        expect(marker).toBeUndefined();
+        expect((await f.ledger()).requests[0].state).toBe("unknown");
+        expect((await f.game()).status).toBe("MANUAL_REVIEW");
+        return;
+      }
+      expect(job.status).toBe("QUEUED");
+      expect((await f.game()).status).toBe("AVATAR_GENERATING");
+      expect(await recoveredFirstAttempt(f.c, f.id, f.photoId, marker)).toBe(phase === "before reservation" ? 1 : 2);
+      await expect(recoveredFirstAttempt(f.c, f.id, "changed", marker)).rejects.toThrow();
+      if (phase === "after settlement") expect((await f.ledger()).requests[0].state).toBe("settled");
+    } finally {
+      cap.mockRestore();
+      await db.paymentEvent.deleteMany({ where: { orderId: f.id } });
+      await db.order.deleteMany({ where: { gameId: f.id } });
+      await db.game.delete({ where: { id: f.id } });
+    }
+  });
+  it("retries a serialization conflict in the write only and stores exactly one paid result", async () => {
+    const f = await fixture();
+    const generate = vi.fn(async () => f.result());
+    const persist = vi.fn().mockRejectedValueOnce(new PrismaRuntime.PrismaClientKnownRequestError("aborted", { code: "P2034", clientVersion: "synthetic" })).mockResolvedValue(undefined);
+    expect(await generateBoardWizardIdentity(f.c, f.claim, { reserve: f.reserve, generate, onPersisted: persist })).toBe(true);
+    expect(persist).toHaveBeenCalledTimes(2);
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect((await f.ledger()).requests).toHaveLength(1);
+    expect(await db.asset.count({ where: { ownerId: f.ownerId, type: "IDENTITY_SHEET" } })).toBe(1);
+  });
+});
 function styleAnswer(paintedStyle: "pass" | "fail" | "uncertain" = "pass") {
   return { model: "gpt-5.6-sol", service_tier: "default", usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 },
     choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ checks: { identity: "pass", age: "pass", paintedStyle, sheetLayout: "pass" },

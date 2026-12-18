@@ -24,6 +24,7 @@ import { bindCheckoutFamilyChild, reconcilePaidFamilyChildren, UNVERIFIED_ADOPTI
 import { childHasPaidWorld } from "./child-pricing.service";
 import { checkoutClaimConflict, checkoutStatusUnavailable, claimChildWorldForCheckout, startOrdinaryCheckout, startWorldPurchaseCheckout } from "./world-purchase-checkout.service";
 import { DraftCheckoutInProgress, outstandingCheckoutOrder } from "./draft-checkout-lock";
+import { retryWriteConflict } from "../infra/db/retry-write-conflict";
 import { boardSlugs } from "@/domain/world";
 import { checkoutCloseReceiptId, closeReceiptState } from "./checkout-close.service";
 import { payPlusDashboardRefundHeld } from "./payment-charge-reconciliation.service";
@@ -248,10 +249,11 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
   // next delivery starts again from the true state.
   let applied: Applied;
   try {
-    applied = await c.db.$transaction(async (tx) => {
+    applied = await retryWriteConflict(() => c.db.$transaction<Applied>(async (tx) => {
       // Checkout, cancellation and payment all acquire Game -> FamilyChild.
       // The row write serializes close receipts and the sibling's price quote
-      // with this money event; a stale game snapshot must be retried by the PSP.
+      // with this event. A serialization abort can re-read the rows locally.
+      // Transport ambiguity still belongs to the payment provider's replay.
       const game = await tx.game.findUniqueOrThrow({ where: { id: order.gameId } });
       const fenced = await tx.game.updateMany({ where: { id: game.id, status: game.status, updatedAt: game.updatedAt },
         data: { updatedAt: new Date(Math.max(Date.now(), game.updatedAt.getTime() + 1)) } });
@@ -287,7 +289,7 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
         data: { id: newId("pev"), orderId: order.id, provider: c.payment.id, providerEventId: ev.providerEventId, kind: ev.kind, payloadJson: JSON.stringify(ev.raw) },
       });
       return result;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 }));
   } catch (err) {
     // Only a unique-key collision is a duplicate — two deliveries racing, and
     // the loser's writes have just been rolled back with it. Any other error

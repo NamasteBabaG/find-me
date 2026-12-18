@@ -27,7 +27,7 @@ import { CHARACTER_PROMPT_VERSION, qaCharacterPromptVersion } from "@/infra/gene
 import { isFixedWorldStyle } from "./fixed-world-stage-record";
 import { BOARD_WIZARD_STYLE, GenerationPaused, boardWizardEnabled, enrollBoardConditionedWizard, runBoardConditionedWizardSlice, preflightBoardConditionedWizard, reserveBoardWizardIdentity } from "./board-conditioned-wizard";
 import { sha256Bytes } from "./fixed-sprite";
-import { generateBoardWizardIdentity, holdBoardWizardIdentity, withBoardWizardIdentityClaim, type BoardWizardIdentityClaim } from "./board-wizard-identity-lifecycle";
+import { generateBoardWizardIdentity, holdBoardWizardIdentity, withBoardWizardIdentityClaim, recoveredFirstAttempt, type BoardWizardIdentityClaim } from "./board-wizard-identity-lifecycle";
 import { identitySourceReleaseOf } from "./identity-source-release";
 import { buildBoardWizardIdentityStyle } from "./board-wizard-identity-style";
 import { identityProvenanceSchema, reviewBoardWizardIdentity, identityReceiptReadyForPublication } from "./board-wizard-identity-gate";
@@ -236,7 +236,9 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       // or dispatching providers. Later preflights revalidate without retaining.
       identityArtCache?.clear(); identityArtCache = undefined;
     }
-    const initialIdentityAttempt = localPatch ? firstIdentityAttempt(steps, child.originalPhotoAssetId ?? "") : 1;
+    const initialIdentityAttempt = localPatch && steps.firstIdentityRetry && !steps.paidPhotoRestart
+      ? await recoveredFirstAttempt(c, gameId, child.originalPhotoAssetId ?? "", steps.firstIdentityRetry)
+      : localPatch ? firstIdentityAttempt(steps, child.originalPhotoAssetId ?? "") : 1;
     const avatarValid = child.avatarAssetId ? (await c.db.asset.findUnique({ where: { id: child.avatarAssetId } }))?.status === "READY" : false;
     if (!avatarValid) {
       if (status !== "AVATAR_GENERATING") await transitionGame(c, gameId, "AVATAR_GENERATING", SYSTEM);

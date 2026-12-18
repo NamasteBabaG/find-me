@@ -106,7 +106,7 @@ export async function createDraft(c: Container, ownerId: string | null, locale: 
     }
     if (options.askSearchLevel) await pinSearchLevelChoice(tx, created.id);
     return created;
-  });
+  }, { timeout: 15_000 });
   c.analytics.track("create_started", {});
   return { gameId: game.id, draftToken };
 }

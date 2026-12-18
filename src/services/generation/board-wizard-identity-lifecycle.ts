@@ -5,11 +5,15 @@ import type { Actor } from "../audit.service";
 import { purgeAdminAlertNotifications } from "../admin-alert-deletion";
 import { deleteAdventureAlbum } from "../adventure-album.service";
 import type { CharacterOutput } from "../../infra/generation/types";
-import { env } from "../../lib/env";
+import { env, spendGuard } from "../../lib/env";
+import { spendAllowedFor } from "../../domain/spend-policy";
+import { missingIdentityPlan } from "../../domain/generation/first-identity-recovery";
+import { worldCeilingMicroUsdOf } from "./world-cost-rule";
 import { engineEnvironment } from "../../lib/engine-env";
 import { newId } from "../../lib/ids";
 import { CasWorldBudgetRepository } from "../../infra/db/world-budget-repository";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
+import { retryWriteConflict } from "../../infra/db/retry-write-conflict";
 import { boardWizardBudget } from "./board-wizard-budget";
 import { boardConditioningHash } from "./board-conditioned-source";
 import type { BudgetJson } from "./world-budget";
@@ -72,6 +76,62 @@ export async function holdBoardWizardIdentity(c: Container, claim: BoardWizardId
   }
 }
 
+const RETRY_ACTION = "generation:missing-first-identity/v1";
+const retryKey = (gameId: string) => "aud_missing_identity_" + gameId;
+
+/** Only the worker which still owns a fresh first attempt may release it.
+ * Never scan old holds or restart an unknown, partially written or reviewed result.
+ * This rollout is limited to the QA checkout. */
+async function deferMissingFirstIdentity(c: Container, claim: BoardWizardIdentityClaim, dispatched: boolean) {
+  if (env().APP_ENV !== "qa" || env().GENERATION_ENABLED !== "on" || c.payment?.id !== "mock" ||
+      c.storage.id !== "db" || claim.styleVersion !== LOCAL_PATCH_STYLE || claim.identityAssetId || claim.avatarAssetId) return false;
+  return retryWriteConflict(() => withBoardWizardIdentityClaim(c, claim, async tx => {
+    const g = await tx.game.findUnique({ where: { id: claim.gameId }, include: {
+      owner: { select: { email: true } }, orders: { include: { events: true } },
+      scenes: { select: { sceneVersion: true, _count: { select: { targets: true } } } },
+    } });
+    const order = g?.orders[0];
+    if (!g || g.status !== "AVATAR_GENERATING" || !g.paidAt || g.configJson || g.readyAt || g.deliveredAt
+      || !spendAllowedFor(spendGuard(), g.owner?.email) || g.orders.length !== 1 || order?.provider !== "mock"
+      || order.userId !== claim.ownerId || !order.paidAt || order.refundedAt || order.paymentStatus !== "PAID"
+      || order.events.length !== 1 || order.events[0]?.kind !== "PAID" || order.events[0].provider !== order.provider
+      || g.scenes.length !== 9 || !g.scenes.every(s => s.sceneVersion === (g.searchLevel === "detectives" ? 13 : 12) && !s._count.targets)
+      || await worldCeilingMicroUsdOf(tx, g.id) !== 6_000_000) return false;
+    const job = await tx.generationJob.findUniqueOrThrow({ where: { id: claim.jobId } });
+    const steps = JSON.parse(job.stepsJson);
+    if (steps.identityBestOfTwo || steps.paidPhotoRestart || steps.firstIdentityRetry || steps.boardWizardIdentity ||
+      await tx.auditLog.findUnique({ where: { id: retryKey(g.id) } })) return false;
+    const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(scope(g.id));
+    const receipts = await tx.auditLog.findMany({ where: { actorType: "SYSTEM", entityType: "Game",
+      entityId: g.id, action: "board-wizard:identity-response" }, take: 2 });
+    const plan = missingIdentityPlan(ledger?.snapshot ?? null, receipts.map(row => {
+      const m = JSON.parse(row.metaJson!);
+      demand(m.costUnknown === false && m.modelMatches === true && !!m.usage && Number.isFinite(m.quotedCostCents));
+      return { providerRequestId: m.providerRequestId, amountMicroUsd: Math.ceil(m.quotedCostCents * 10_000), usageId: boardConditioningHash(m.usage) };
+    }));
+    if (!plan || dispatched !== (plan.attempt === 2)) return false;
+    if (dispatched && await tx.asset.count({ where: { providerRequestId: JSON.parse(receipts[0]!.metaJson!).providerRequestId } })) return false;
+    const marker = { version: RETRY_ACTION, source: boardConditioningHash([claim.gameId, claim.photoAssetId]), ...plan };
+    await tx.auditLog.create({ data: { id: retryKey(g.id), actorType: "SYSTEM", entityType: "Game", entityId: g.id,
+      action: RETRY_ACTION, metaJson: JSON.stringify(marker) } });
+    const updated = await tx.generationJob.updateMany({ where: { id: job.id, status: "RUNNING", currentStep: "avatar", attempts: claim.jobAttempt,
+      stepsJson: job.stepsJson }, data: { status: "QUEUED", currentStep: null, lastError: null,
+      stepsJson: JSON.stringify({ ...steps, firstIdentityRetry: marker }) } });
+    demand(updated.count === 1);
+    return true;
+  }));
+}
+
+export async function recoveredFirstAttempt(c: Container, gameId: string, photoId: string, marker: unknown) {
+  const row = await c.db.auditLog.findUnique({ where: { id: retryKey(gameId) } });
+  demand(env().APP_ENV === "qa" && c.payment.id === "mock" && row?.entityId === gameId && row.entityType === "Game"
+    && row.actorType === "SYSTEM" && row.action === RETRY_ACTION && row.metaJson === JSON.stringify(marker));
+  const proof = JSON.parse(row.metaJson);
+  demand(proof.version === RETRY_ACTION && proof.source === boardConditioningHash([gameId, photoId]) &&
+    (proof.attempt === 1 || proof.attempt === 2));
+  return proof.attempt as 1 | 2;
+}
+
 /** One paid call at most. Billing survives a lost/deleted image publication. */
 export async function generateBoardWizardIdentity(c: Container, claim: BoardWizardIdentityClaim, deps: {
   reserve(): Promise<void>; generate(): Promise<CharacterOutput>; provenance?: IdentityProvenance;
@@ -90,8 +150,9 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
   let reserved = false;
   try {
     demand(enabled(claim.styleVersion) && c.storage.id === "db");
-    await c.db.$transaction(tx => fenceBoardWizardIdentityClaim(tx, claim), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    await deps.reserve();
+    await retryWriteConflict(() => c.db.$transaction(tx => fenceBoardWizardIdentityClaim(tx, claim),
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 }));
+    await retryWriteConflict(deps.reserve);
     reserved = true;
     const character = await deps.generate();
     const providerRequestId = /^req[-_][A-Za-z0-9_-]{1,160}$/.test(character.providerRequestId ?? "") && !character.providerRequestId?.includes("sk-") ? character.providerRequestId : null;
@@ -109,7 +170,9 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
       model: character.model, amountMicroUsd: Math.ceil(character.costCents * 10_000), costBasis: "conservative-upper-estimate" });
     else await budget.markUnknown(scope(claim.gameId), requestKey, "Identity response lacks trustworthy request-level billing evidence");
 
-    await c.db.$transaction(async tx => {
+    // If two unrelated games collide during storage, reuse the in-memory
+    // provider response. Neither purchase nor settlement is in this closure.
+    await retryWriteConflict(() => c.db.$transaction(async tx => {
       await fenceBoardWizardIdentityClaim(tx, claim);
       const sheetId = newId("ast"), avatarId = newId("ast");
       for (const asset of [
@@ -128,11 +191,13 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
           identityProvenance: deps.provenance ?? null }) } });
       await tx.childProfile.update({ where: { id: claim.childId }, data: { identityAssetId: sheetId, avatarAssetId: avatarId } });
       await deps.onPersisted?.(tx, { identityAssetId: sheetId, avatarAssetId: avatarId });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 }));
     if (!known) { await holdBoardWizardIdentity(c, claim, "unresolved-identity"); return false; }
     return true;
   } catch (error) {
     if (!reserved && await deps.deferReservation?.(error)) return false;
+    if (deps.attempt === 1 && deps.provenance && !deps.onPersisted &&
+      await deferMissingFirstIdentity(c, claim, reserved).catch(() => false)) return false;
     // A response may have been billed even if transport or postprocessing failed.
     // Known settled evidence is never downgraded. No raw exception is persisted.
     try {

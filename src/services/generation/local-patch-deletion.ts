@@ -79,7 +79,7 @@ export async function deleteLocalPatchGame(c: Container, gameId: string, actor: 
     await tx.auditLog.updateMany({ where: { entityType: "Game", entityId: gameId,
       action: { in: ["local-patch:extra-attempt", "local-patch:partial-release", "local-patch:legacy-head-source-corrected",
         "local-patch:qa-guided-repair-context", "local-patch:visible-head-policy-corrected", "local-patch:retained-normal-head-restored",
-        TRIO_SNAPSHOT, TRIO_SELECTION, SCALE_ACTION,
+        TRIO_SNAPSHOT, TRIO_SELECTION, SCALE_ACTION, "generation:missing-first-identity/v1",
         "local-patch:head-pixel-correction", SOURCE_FIGURE_ACTION, SOURCE_BODY_GAP_ACTION, PLAYER_SCALE_ACTION, JOURNEY_SOURCE_HEAD_ACTION, JOURNEY_SUNBURST_HEAD_ACTION, JOURNEY_SUNBURST_TAIL_ACTION, JOURNEY_HEAD_FRAME_REPLAY_ACTION,
         QA_FIVE_COMPLETION_ACTION, QA_SUNBURST_TAIL_COMPLETION_ACTION, JOURNEY_WALL_REPLACEMENT_ACTION, JOURNEY_WALL_PROVIDER_RETRY_ACTION, JOURNEY_WALL_COAT_ACTION, JOURNEY_PARIS_CHAIR_ACTION,
         RETAINED_WINDOW_ACTION, RETAINED_WINDOW_ACTION + ':once', RETAINED_WINDOW_ACTION + ':alternate-once',
