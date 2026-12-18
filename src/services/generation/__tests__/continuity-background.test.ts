@@ -1,7 +1,7 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { applyTestSchema } from "../../../lib/test-schema";
 import { DbStorage } from "../../../infra/storage/db";
@@ -69,6 +69,23 @@ const completed = (raw: string | null, usage: Record<string, unknown> | null = {
   ({ status: "completed", reading: { responseId: "resp_synthetic", raw, usage, model: "gpt-6.1-sol", finishReason: "stop", serviceTier: "default" } });
 
 describe("Sol continuity in the background: one create, polled by id, every charge kept", () => {
+  it("retries a rolled-back receipt write after create without asking the provider twice", async () => {
+    const { fake, calls } = transport(async () => ({ responseId: "resp_synthetic" }), [
+      async () => ({ status: "in_progress" }), async () => completed("{\"cases\":[]}")]);
+    const { c, ask, budget, worldId, requestKey } = await setup("bg-submission-conflict", fake);
+    let aborts = 0;
+    const fence = async () => {
+      if (calls.create === 1 && calls.retrieve === 0 && aborts < 2) {
+        aborts++;
+        throw new Prisma.PrismaClientKnownRequestError("synthetic rollback", { code: "P2034", clientVersion: "test" });
+      }
+    };
+    expect(await askContinuityInBackground(c, { ...ask, fence })).toMatchObject({ kind: "waiting" });
+    expect(aborts).toBe(2);
+    expect(await advanceContinuityInBackground(c, ask.gameId)).toBe(1);
+    expect(await budget.readRequest(worldId, requestKey)).toMatchObject({ state: "settled", evidence: { providerRequestId: "resp_synthetic" } });
+    expect(calls).toEqual({ create: 1, retrieve: 2, cancel: 0 });
+  });
   it("polls an existing response even when no review picker selects its hide; it never creates from a sweep", async () => {
     const { fake, calls } = transport(async () => ({ responseId: "resp_synthetic" }), [
       async () => ({ status: "in_progress" }), async () => completed("{\"cases\":[]}")]);

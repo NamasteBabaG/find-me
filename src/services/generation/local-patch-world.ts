@@ -1077,6 +1077,14 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       const row = stateOf(item.sceneId, item.hide.targetId);
       return !!row && row.status !== "PENDING" && (row.status !== "GENERATED" || reviewedOnce(row));
     });
+    // An interrupted row can share a board with a new sibling. Prioritize at
+    // the purchase boundary, not by excluding the board. An in-flight first
+    // question is already served and must not block other paid work.
+    const firstPassOwed = () => !kingdomPlacement && work.some(item => {
+      const row = stateOf(item.sceneId, item.hide.targetId);
+      return !row || row.status === "PENDING" && !row.assetId ||
+        row.status === "GENERATED" && !reviewedOnce(row) && !stillRunning.has(sentKey(row) ?? "");
+    });
     const plans = game.scenes.map(scene => {
       const sceneRows = rows.filter(row => row.targetInstance.gameSceneId === scene.id);
       const ready = sceneRows.filter(row => row.status === "GENERATED");
@@ -1103,7 +1111,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       if (!reviewFits()) break;
       try {
         const review = await timedReview(scene.sceneSlug, "first", () => reviewLocalPatchBoard(c, { gameId, sceneId: scene.id, deadlineAt: options.hardDeadlineAt },
-          { fence, apiKey: deps.apiKey, judge: options.boardJudge, readBoardArt: deps.readBoardArt }));
+          { fence, apiKey: deps.apiKey, judge: options.boardJudge, readBoardArt: deps.readBoardArt, deferInterruptedReview: firstPassOwed() }));
         reviewedScenes.add(scene.id);
         if (review.state === "held") {
           if (await continuable()) return yieldToContinue();

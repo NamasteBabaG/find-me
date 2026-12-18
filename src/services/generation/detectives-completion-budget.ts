@@ -3,6 +3,7 @@ import { detectiveTailBindingSchema, detectiveTailReceiptBodySchema, detectiveTa
 import { guidedFrameCandidate, GUIDED_FRAME_MIN_CAPACITY_MICRO_USD } from "../../domain/generation/guided-frame-recovery";
 import { isSingleLowReviewPolicy } from "../../domain/generation/visual-review-policy";
 import { backgroundRoundOfKey, providerEndedFailed, backgroundRoundsOnImage, roundAnswered, backgroundPolicyOfIntent } from "./continuity-background";
+import { OVERLOAD_CONTINUATION, failedFlexOverload } from "../../domain/generation/review-overload";
 import { localPatchPublicationGeometryHash } from "./local-patch-publication-policy";
 import { authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
 import { admittedInterruption, providerFailureRefusal } from "./local-patch-review-interruption-recovery";
@@ -565,7 +566,8 @@ export async function resumeDetectivesLowEngineRecovery(c: Container, gameId: st
 export async function singleLowContinuationPublishable(db: Pick<Prisma.TransactionClient,"auditLog">, gameId: string, approval: WorldAutomaticReviewRecoveryV5): Promise<boolean> {
   const grant = await (await import("./single-low-policy")).singleLowReviewAuthorization(db, gameId);
   if (!grant || approval.worldId !== worldOf(gameId) || approval.grantSha256 !== grant.authorizationSha256) return false;
-  const medium = approval.policyId === "single-sol-medium-transport-recovery/v1";
+  const overload = approval.policyId === OVERLOAD_CONTINUATION;
+  const medium = overload || approval.policyId === "single-sol-medium-transport-recovery/v1";
   if (medium && !await (await import("./single-medium-policy")).singleMediumReviewPolicyOf(db, gameId)) return false;
   if (approval.completionGrantSha256 !== undefined) {
     const tail = await (await import("./qa-completion-capacity")).readQaKingdomTailReceipt(db, gameId);
@@ -577,6 +579,19 @@ export async function singleLowContinuationPublishable(db: Pick<Prisma.Transacti
   const single = medium ? "single-sol-medium/v1" : SINGLE_VISUAL_REVIEW_VERSION;
   const row = await db.auditLog.findUnique({where:{id:approval.approvalId}});
   let proof: Record<string,unknown>; try { proof=JSON.parse(row?.metaJson ?? "null"); } catch { return false; }
+  if (overload) {
+    const round = await backgroundRoundOfKey(db, gameId, approval.worldId, approval.requestKey);
+    const { worldCostPolicyOf, WORLD_COST_RULE } = await import("./world-cost-rule");
+    if (!round || !proof || grant.kind !== "from-birth" || approval.completionGrantSha256 !== undefined
+      || (await worldCostPolicyOf(db, gameId))?.version !== WORLD_COST_RULE
+      || !failedFlexOverload(approval.unknownReasons) || proof.errorCode !== "server_is_overloaded"
+      || proof.initialTier !== "flex" || proof.retryTier !== "default"
+      || !providerEndedFailed(round) || round.terminal?.kind !== "outcome" || round.terminal.errorCode !== proof.errorCode
+      || round.terminal.responseId !== proof.responseId || backgroundPolicyOfIntent(round.intent).serviceTier !== "flex"
+      || round.intent.fingerprint !== approval.operationFingerprint || round.intent.binding.variantId !== approval.variantId
+      || round.intent.binding.imageSha256 !== approval.imageSha256 || round.intent.binding.identitySha256 !== proof.identitySha256
+      || round.intent.binding.geometrySha256 !== proof.geometrySha256) return false;
+  }
   return !!row && row.actorType === "SYSTEM" && row.actorId === null && row.action === approval.policyId
     && row.entityType === "Game" && row.entityId === gameId && proof?.single === single && proof.policyId === approval.policyId
     && proof.grantSha256 === grant.authorizationSha256 && proof.variantId === approval.variantId && proof.imageSha256 === approval.imageSha256

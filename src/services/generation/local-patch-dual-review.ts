@@ -1293,6 +1293,12 @@ async function decideRetainedSingleEnvelope(c:Container,prepared:Prepared,deps:L
 async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatchBoardReviewDeps, version: DualVisualReviewVersion,
   subject: SubjectQuestionContext, deadlineAt?: number, retained?: {bought:Bought;prior:DualReviewProof}, replayOnly = false): Promise<Waiting | Reviewed> {
   const { binding, hideId, entry, sourceNeighbors, combined, question, requestKey, bound, attempt, singleVersion, head, anchor, nativeDetailEvidence } = await prepareSingleLowQuestion(c, prepared, version, subject);
+  if (deps.deferInterruptedReview && !retained && !replayOnly && attempt > 1 && singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
+      && entry.row.judgeJson && JSON.parse(entry.row.judgeJson).reviewInterruption?.providerFailed === "background-provider-failed/v1"
+      && !await prepared.budget.readRequest(prepared.worldId, requestKey)) {
+    return { kind: "waiting", outcome: { state: "pending", reason: "Serving unasked appearances before another review of these pixels",
+      replayed: false, costCents: 0 } };
+  }
   // local-patch-settled-answer-first/v1: only an answer already settled for this exact question is read; nothing is reserved or asked.
   if (replayOnly && !retained) {
     const refused = (reason: string): Waiting => ({ kind: "waiting", outcome: { state: "pending", reason, replayed: true, costCents: 0 } });

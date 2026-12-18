@@ -18,6 +18,26 @@ const input=(n=1):WorldAutomaticReviewRecoveryV5Input=>({requestKey:"self-repair
  approvalId:"single-low-"+n,unknownReasons:["no usable response"],policyId:"single-sol-low-transport-recovery/v1",grantSha256:"a".repeat(64),variantId:"synthetic-row-"+n,imageSha256:n.toString(16).padStart(64,"0"),authorizationSha256:"b".repeat(64),authorizedAt:"2026-10-23T00:00:00.000Z"});
 async function fixture(){const r=repository(),budget=new WorldBudget(r.repository,{authorizeAutomaticReviewRecoveryV5:async()=>true});const i=input();await budget.reserve("world",i);await budget.markUnknown("world",i.requestKey,"no usable response");return{...r,budget,i};}
 describe("LOW no-answer accounting",()=>{
+ it("keeps all six reservations, accepts only an overload beyond five and cannot repeat a recovery on one image", async () => {
+   const f = await fixture();
+   await f.budget.authorizeAutomaticReviewRecoveryV5("world", f.i);
+   for (let n = 2; n <= 5; n++) {
+     const next = input(n);
+     await f.budget.reserve("world", next);
+     await f.budget.markUnknown("world", next.requestKey, next.unknownReasons[0]!);
+     await f.budget.authorizeAutomaticReviewRecoveryV5("world", next);
+   }
+   const next = { ...input(6), policyId: "single-sol-medium-overload/v1" as const,
+     unknownReasons: ["synthetic: background response resp_six ended failed (server_is_overloaded) without a charge that can be stated"] };
+   await f.budget.reserve("world", next);
+   await f.budget.markUnknown("world", next.requestKey, next.unknownReasons[0]!);
+   await expect(f.budget.authorizeAutomaticReviewRecoveryV5("world", { ...next, unknownReasons: ["timeout"] })).rejects.toThrow();
+   await expect(f.budget.authorizeAutomaticReviewRecoveryV5("world", { ...next, variantId: f.i.variantId, imageSha256: f.i.imageSha256 })).rejects.toThrow();
+   await f.budget.authorizeAutomaticReviewRecoveryV5("world", next);
+   await f.budget.authorizeAutomaticReviewRecoveryV5("world", next);
+   expect(await f.budget.audit("world")).toMatchObject({ held: false, reservedMicroUsd: 6 * 210553 });
+   expect((await f.budget.audit("world")).unknownRequestKeys).toHaveLength(6);
+ });
  it("retains all five historical reserves and permits only one separately authorized MEDIUM continuation",async()=>{
    const f=await fixture();
    await f.budget.authorizeAutomaticReviewRecoveryV5("world",f.i);

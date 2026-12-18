@@ -4831,8 +4831,8 @@ function transitSol(plan: Record<string, "cancel" | "cancel-billed" | "invalid">
     cancel: async responseId => { const s = special.get(responseId); if (s) s.cancelled = true; } };
   return { fake, creates: base.creates, special };
 }
-async function runTransitWorld(gameId: string, provider: ReturnType<typeof transitSol>, guidedHideId?: string) {
-  const context = await resolveLocalPatchBoardsForGame(db, gameId, 13), hides = context.boards.flatMap(board => board.hides);
+async function runTransitWorld(gameId: string, provider: ReturnType<typeof transitSol>, guidedHideId?: string, version: 12 | 13 = 13) {
+  const context = await resolveLocalPatchBoardsForGame(db, gameId, version), hides = context.boards.flatMap(board => board.hides);
   const container = { ...c, backgroundReview: provider.fake, visualReview: { request: async () => { throw Error("No synchronous review"); } } } as Container;
   const renders: string[] = [];
   const deps: LocalPatchHideDeps = { readBoardArt: readArt, renderPolicySha256: localPatchRenderPolicySha256(LOCAL_PATCH_IMAGE_POLICY),
@@ -4857,6 +4857,44 @@ async function runTransitWorld(gameId: string, provider: ReturnType<typeof trans
   }
   return { result, ticks, renders, diagnose };
 }
+
+it.each([13, 12] as const)("journey-overload v%i: serves unrelated hides before returning to six interrupted Flex images, with no repaint", async version => {
+  const gameId = "synthetic-journey-overload-six-" + version;
+  await newDetectiveWorld(gameId, 8, true, version === 12, false, false, false, true);
+  const provider = { ...controlledSol(false, false, undefined, false, true, version), special: new Map() };
+  const original = provider.fake.retrieve.bind(provider.fake);
+  const failedIds = new Set<string>();
+  provider.fake.retrieve = async responseId => {
+    const question = provider.creates[Number(responseId.split("_").at(-1)) - 1]!;
+    if (question.tier === "flex" && (failedIds.size < 6 || failedIds.has(responseId))) {
+      failedIds.add(responseId);
+      return { status: "failed", reading: { responseId, raw: null, usage: null, model: "gpt-6.1-sol",
+        finishReason: "failed", serviceTier: "flex", providerError: { code: "server_is_overloaded", message: "Synthetic Flex overload" } } };
+    }
+    return original(responseId);
+  };
+  const { result, renders, diagnose } = await runTransitWorld(gameId, provider, undefined, version);
+  expect(result.attention).toBeNull();
+  expect(result.pending).toBe(false);
+  expect(failedIds.size).toBe(6);
+  expect(renders).toHaveLength(27);
+  const fresh = provider.creates.filter(x => x.tier === "flex");
+  const retries = provider.creates.filter(x => x.tier === "default");
+  expect(new Set(fresh.map(x => x.hideId)).size).toBe(27);
+  expect(fresh).toHaveLength(27);
+  expect(retries.map(x => x.hideId).sort()).toEqual([...failedIds].map(id => provider.creates[Number(id.split("_").at(-1)) - 1]!.hideId).sort());
+  expect(provider.creates.slice(0, 27).every(x => x.tier === "flex")).toBe(true);
+  const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+  expect(["READY", "DELIVERED"]).toContain(game.status);
+  expect(parseGameConfig(game.configJson!).scenes.flatMap(s => s.targets)).toHaveLength(27);
+  const audit = await boardWizardBudgetOf(c).audit(boardWizardWorldId(gameId));
+  expect(audit.unknownRequestKeys).toHaveLength(6);
+  expect(audit.reservedMicroUsd).toBeGreaterThan(0);
+  expect(audit.held).toBe(false);
+  expect(audit.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
+  expect(diagnose).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+}, 900000);
 
 it("single-transport-continuation/v1: a question cancelled at its Flex deadline is asked once more on its pixels, and the world completes", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });

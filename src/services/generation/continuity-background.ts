@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { retryWriteConflict } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import {
@@ -197,6 +198,12 @@ export async function backgroundRoundTerminal(db: Pick<Prisma.TransactionClient,
 
 /** Written once, from the round as it stands inside the write (its intent row locked first). A loser gets nothing. */
 async function writeEvent(ctx: Ctx, build: (round: BackgroundReviewRound) => BackgroundReviewEvent | null): Promise<boolean> {
+  // Retry only a rolled-back DB transaction. Re-lock and rebuild from the
+  // committed round each time. A provider create is never in this closure.
+  return retryWriteConflict(() => writeRoundEventOnce(ctx, build));
+}
+
+async function writeRoundEventOnce(ctx: Ctx, build: (round: BackgroundReviewRound) => BackgroundReviewEvent | null): Promise<boolean> {
   const built: { name: string | null } = { name: null };
   try {
     await ctx.c.db.$transaction(async tx => {
@@ -217,7 +224,7 @@ async function writeEvent(ctx: Ctx, build: (round: BackgroundReviewRound) => Bac
 
 async function writeIntent(ctx: Ctx, intent: BackgroundReviewIntent) {
   const metaJson = JSON.stringify({ kind: "intent", intent } satisfies BackgroundReviewEvent);
-  await ctx.c.db.$transaction(async tx => {
+  await retryWriteConflict(() => ctx.c.db.$transaction(async tx => {
     const saved = await tx.auditLog.upsert({ where: { id: eventId(ctx.roundId, "intent") }, update: {}, create: { id: eventId(ctx.roundId, "intent"),
       actorType: "SYSTEM", action: SOL_BACKGROUND_ACTION, entityType: "Game", entityId: ctx.gameId, metaJson } });
     // Match every later write's lock order: intent, then game, then job.
@@ -226,7 +233,7 @@ async function writeIntent(ctx: Ctx, intent: BackgroundReviewIntent) {
     if (saved.metaJson !== metaJson || saved.actorType !== "SYSTEM" || saved.actorId !== null
       || saved.action !== SOL_BACKGROUND_ACTION || saved.entityType !== "Game" || saved.entityId !== ctx.gameId)
       throw Error("BACKGROUND_REVIEW: this request key already has another intent");
-  });
+  }));
 }
 
 /** Bytes in the dual review's retained shape, so its replay and its recovery read them unchanged. */

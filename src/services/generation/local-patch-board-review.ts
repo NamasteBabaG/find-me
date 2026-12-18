@@ -111,6 +111,8 @@ export type LocalPatchBoardReviewOutcome = { state: "done" | "pending" | "held" 
   /** One newly authenticated source-neighbor adoption yields before any ordinary purchase. */
   sourceNeighborReadingApplied?: true };
 export type LocalPatchBoardReviewDeps = {
+  /** Scheduler hint only. A persisted purchase or settled answer always outranks new work. */
+  deferInterruptedReview?: boolean;
   fence(tx: Prisma.TransactionClient): Promise<void>;
   beforeSingleQuestion?(requestKey: string, reserveMicroUsd: number): Promise<void>;
   ownerBudgetAuthorizationSha256?: string;

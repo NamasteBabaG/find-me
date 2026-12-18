@@ -1,4 +1,8 @@
 import { singleMediumReviewPolicyOf } from "./single-medium-policy";
+import { OVERLOAD_CONTINUATION, OVERLOAD_WORLD_BOUND, eligibleOverload, failedFlexOverload } from "../../domain/generation/review-overload";
+import { WORLD_COST_RULE, worldCostPolicyOf } from "./world-cost-rule";
+import { boardsOfWorlds } from "../world-catalog.service";
+import { backgroundPolicyOfIntent } from "./continuity-background";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, isSingleVisualReviewVersion, type SingleVisualReviewVersion } from "../../domain/generation/single-visual-review";
 import { singleLowReviewAuthorization as detectivesSingleReviewAuthorization, hasSingleLowCapacity as hasDetectivesLowCapacity } from "./single-low-policy";
 import { detectiveAutomaticRecoveryQualified } from "./detective-automatic-recovery";
@@ -158,9 +162,15 @@ export async function recoverPreparedLocalPatchReviews(c: Container, prepared: P
       && !(prior.version === REVIEW_APPROVAL_V5 && singleAuthorized && prior.grantSha256 === singleGrant.authorizationSha256
         && (prior.completionGrantSha256 === undefined || !!tailReview)))
       return refuse(`${question.requestKey} already carries a ${prior.version} approval that this continuation does not finish`);
+    // Historical grants and explicit Kingdom tails retain their original bounds.
+    // Beyond five ordinary continuations only an evidenced Journey Flex outage can pass.
+    const overload = prior ? prior.version === REVIEW_APPROVAL_V5 && prior.policyId === OVERLOAD_CONTINUATION
+      : !!singleAuthorized && singleGrant.kind === "from-birth" && !tail && options.admitProviderFailed === true
+        && question.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
+        && singleCount >= WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT && singleCount < OVERLOAD_WORLD_BOUND;
     const release = isSingleVisualReviewVersion(question.single)
       ? singleAuthorized && (!prior || prior.version === REVIEW_APPROVAL_V5)
-        && (prior || singleCount < WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT || !!tailReview) ? "v5" : null
+        && (prior || singleCount < WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT || !!tailReview || overload) ? "v5" : null
       : prior?.version === REVIEW_APPROVAL_V1 ? "v1" : prior?.version === REVIEW_APPROVAL_V2 ? "v2" : prior?.version === REVIEW_APPROVAL_V3 ? "v3" : prior ? "v4"
       : freeV1 > 0 ? (freeV1--, "v1") : freeV2 > 0 ? (freeV2--, "v2") : freeV3 > 0 ? (freeV3--, "v3") : freeV4 > 0 ? (freeV4--, "v4") : null;
     if (!release) return refuse(`the world's automatic review continuations are spent (${counts[REVIEW_APPROVAL_V1] ?? 0}/${WORLD_AUTOMATIC_REVIEW_RECOVERY_V1_LIMIT} under v1`
@@ -168,7 +178,7 @@ export async function recoverPreparedLocalPatchReviews(c: Container, prepared: P
       + `${pinned ? `, ${counts[REVIEW_APPROVAL_V3] ?? 0}/${WORLD_AUTOMATIC_REVIEW_RECOVERY_V3_LIMIT} under v3` : ""}`
       + `${capacity ? `, ${counts[REVIEW_APPROVAL_V4] ?? 0}/${capacity.maxContinuations} under v4` : ""}); ${question.requestKey} stays reserved in full`
       + " until a person reconciles or authorizes it");
-    const one = await checkInterruption(c, prepared, question, release, !!options.admitProviderFailed, options.roundCandidates ?? questions, tailReview);
+    const one = await checkInterruption(c, prepared, question, release, !!options.admitProviderFailed, options.roundCandidates ?? questions, tailReview, overload);
     if (!one) return refuse(`${question.requestKey}: its record no longer matches an interruption this continuation admits on these pixels`);
     // A failure of a kind never asked again, or past its image's bound: refused with exactly why, nothing written.
     if ("refused" in one) return refuse(one.refused);
@@ -238,8 +248,8 @@ async function writeApproval(c: Container, prepared: Prepared, { recovery }: Pla
 /** Everything one question's continuation must satisfy, and the approval it would write. Reads only. `refused`: an
  * interruption of a kind, or past a bound, that is never continued automatically, and exactly why. */
 async function checkInterruption(c: Container, prepared: Prepared, question: InterruptedQuestion, release: "v1" | "v2" | "v3" | "v4" | "v5",
-  admitProviderFailed: boolean, roundCandidates: readonly InterruptedQuestion[], tail: QaCompletionReceipt | null): Promise<Planned | { refused: string } | null> {
-  const singlePolicyId = question.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? "single-sol-medium-transport-recovery/v1" as const : "single-sol-low-transport-recovery/v1" as const;
+  admitProviderFailed: boolean, roundCandidates: readonly InterruptedQuestion[], tail: QaCompletionReceipt | null, overload: boolean): Promise<Planned | { refused: string } | null> {
+  const singlePolicyId = overload ? OVERLOAD_CONTINUATION : question.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? "single-sol-medium-transport-recovery/v1" as const : "single-sol-low-transport-recovery/v1" as const;
   const policyId = release === "v1" ? REVIEW_INTERRUPTION_POLICY : release === "v2" ? REVIEW_INTERRUPTION_POLICY_V2 : release === "v3" ? REVIEW_INTERRUPTION_POLICY_V3 : release === "v4" ? CAPACITY_REVIEW_POLICY : singlePolicyId;
   const { game, scene, request, worldId, budget } = prepared, { requestKey, fingerprint } = question;
   if (!hasLocalPatchCapability(scene.sceneVersion, "integratedQuality") || prepared.extraPlan || request.reviewScope !== "ready-only/v1"
@@ -287,6 +297,23 @@ async function checkInterruption(c: Container, prepared: Prepared, question: Int
     errorCode = terminal?.kind === "outcome" ? terminal.errorCode ?? null : null;
     failureKind = backgroundFailureKind(errorCode === null ? null : { code: errorCode, message: null });
   }
+  if (overload) {
+    const round = await backgroundRoundOfKey(c.db, game.id, worldId, requestKey);
+    const journey = new Set(boardsOfWorlds(["journey"]));
+    const binding = round?.intent.binding;
+    if (!round || !binding || tail || !failedFlexOverload(held.unknownReasons)
+      || (await worldCostPolicyOf(c.db, game.id))?.version !== WORLD_COST_RULE
+      || !eligibleOverload({
+        fresh: single?.kind === "from-birth" && single.sceneVersion === scene.sceneVersion,
+        journey: new Set(live.scenes.map(s => s.sceneSlug)).size === 9 && live.scenes.every(s => journey.has(s.sceneSlug)),
+        medium: question.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, ordinary: !!ordinary && !operator,
+        cap: audit.capMicroUsd, errorCode, tier: backgroundPolicyOfIntent(round.intent).serviceTier,
+        responseFailed: shape === "provider-failed" && providerEndedFailed(round),
+        matchingBinding: round.intent.fingerprint === fingerprint && binding.variantId === selected.row.id
+          && binding.imageSha256 === selected.imageSha256 && binding.geometrySha256 === selected.geometrySha256
+          && binding.identitySha256 === sha256Bytes(prepared.sheet),
+      })) return { refused: "No verified overload on an eligible first Journey review" };
+  }
   if (tail) {
     const pin = tail.interruptedReview, round = await backgroundRoundOfKey(c.db, game.id, worldId, requestKey);
     if (release !== "v5" || question.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
@@ -317,7 +344,8 @@ async function checkInterruption(c: Container, prepared: Prepared, question: Int
     unknownReasons: held.unknownReasons, retainedPayloadSha256: retained.payloadSha256, wireFault,
     ...(shape === "provider-failed" ? { providerFailed: PROVIDER_FAILED_SHAPE, responseId: reply.requestId } : {}),
     // Only a v3 proof names what the provider's own record said; every v1 and v2 proof is built exactly as before.
-    ...((release === "v3" || release === "v4") && failureKind ? { failureKind, ...(errorCode ? { errorCode } : {}) } : {}),
+    ...((release === "v3" || release === "v4" || overload) && failureKind ? { failureKind, ...(errorCode ? { errorCode } : {}) } : {}),
+    ...(overload ? { initialTier: "flex", retryTier: "default" } : {}),
     ...(capacity ? { grantSha256: capacity.authorizationSha256 } : {}),
     ...(single ? { single: question.single, grantSha256: single.authorizationSha256 } : {}),
     ...(tail ? { completionGrantSha256: tail.authorizationSha256 } : {}),
