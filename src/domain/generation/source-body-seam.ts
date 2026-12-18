@@ -12,6 +12,12 @@ type Strip = { side: 'left' | 'top' | 'right' | 'bottom'; edge: number; from: nu
 export function seamAuthority(g: SourceBodyGeometry) {
   const paris = g.hideId === 'paris-detectives-hide-1';
   if (!paris && g.hideId !== 'giza-detectives-hide-2') return null;
+  // Before the window release the upper mask starts lower. The three
+  // settled shipping images compete as-is. Never apply the new top strip
+  // to an older return or reinterpret it under a newer placement pin.
+  const prior = !paris && SOURCE_BODY_REPAIR_MANIFEST.entries.find(e=>e.hideId===g.hideId);
+  if (prior && isDeepStrictEqual(sourceBodyEntrySchema.parse(g),sourceBodyEntrySchema.parse(prior)))
+    return {version:BODY_SEAM_VERSION,hide:g.hideId,strips:[] as Strip[]};
   const manifest = paris ? SOURCE_BODY_REPAIR_MANIFEST : JOURNEY_WINDOW_BODY_MANIFEST;
   const original = manifest.entries.find(e => e.hideId === g.hideId);
   if (!original || !isDeepStrictEqual(sourceBodyEntrySchema.parse(g), sourceBodyEntrySchema.parse(original))) return null;

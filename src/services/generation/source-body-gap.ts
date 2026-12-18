@@ -39,6 +39,8 @@ async function joined(raw: Buffer, baseline: Buffer, g: Parameters<typeof compos
   };
   const compose = version === BODY_SEAM_VERSION ? composeBodySeam : composeSourceBodyGap;
   const result = compose(g, await rgba(raw), await rgba(baseline));
+  if (version===BODY_SEAM_VERSION && seamAuthority(g)?.strips.length===0)
+    return {png:baseline,proof:result.proof};
   return { png: await sharp(result.pixels, { raw: { width: 512, height: 768, channels: 4 } }).png().toBuffer(), proof: result.proof };
 }
 /** Reauthenticate the old composition and its paid refusal. This never reads a

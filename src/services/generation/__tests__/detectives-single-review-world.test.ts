@@ -3686,9 +3686,10 @@ it("reads settled answers without reserving or asking even with capacity to buy,
  expect(fetch).not.toHaveBeenCalled();
 },900_000);
 
-it.each(['giza','paris'])('recuts a paid %s seam after three failed placements with no new paint',async sceneSlug=>{
-  const gameId='synthetic-paid-seam-'+sceneSlug;
-  await newDetectiveWorld(gameId,8,true,false,false,true,false,true);
+it.each(['giza','paris','giza-original'])('recuts a paid %s seam after three failed placements with no new paint',async layout=>{
+  const original=layout==='giza-original',sceneSlug=original?'giza':layout;
+  const gameId='synthetic-paid-seam-'+layout;
+  await newDetectiveWorld(gameId,8,true,false,false,!original,false,true);
   const placement=await resolveLocalPatchBoardsForGame(db,gameId,13);
   const board=placement.boards.find(b=>b.board===sceneSlug)!,hide=board.hides[sceneSlug==='giza'?1:0]!;
   const scene=await db.gameScene.findUniqueOrThrow({where:{gameId_sceneSlug:{gameId,sceneSlug}}});
@@ -3704,7 +3705,7 @@ it.each(['giza','paris'])('recuts a paid %s seam after three failed placements w
     return {...reply,reading:{...reply.reading,raw:JSON.stringify(doc)}};
   };
   const forbidden=vi.fn(async()=>{throw Error('No unbound judgment allowed');});
-  const winner=sceneSlug==='giza'?1:2;
+  const winner=original?3:sceneSlug==='giza'?1:2;
   const compare=vi.fn(async(question:import('../visual-review').VisualReviewQuestion)=>{
     expect(question.images.length).toBe(3);
     expect(question.prompt).toContain('Choose exactly ONE');
@@ -3721,7 +3722,7 @@ it.each(['giza','paris'])('recuts a paid %s seam after three failed placements w
     // must still be validated and remain present after it wins.
     const span=attempt===2?28:attempt===1?100:125;
     const layers=[{input:await block(Math.round(m.width*.6),Math.round(m.height*.8)),left:m.left+30,top:m.top+30},
-      sceneSlug==='giza'?{input:await block(span,13),left:160,top:156}:{input:await block(12,span),left:130,top:361}];
+      sceneSlug==='giza'?{input:await block(span,13),left:160,top:original?219:156}:{input:await block(12,span),left:130,top:361}];
     return paintedOk(await sharp(input.stylePng).composite(layers).png().toBuffer(),bill('paint-'+gameId+'-'+input.requestKey,66500));
   });
   const deps={readBoardArt:readArt,renderPolicySha256:localPatchRenderPolicySha256(LOCAL_PATCH_IMAGE_POLICY),render,judge:forbidden,fence:async()=>{}};
@@ -3750,6 +3751,7 @@ it.each(['giza','paris'])('recuts a paid %s seam after three failed placements w
   expect(selection.attempt).toBe(winner);
   expect(selection.judge.attempt).toBe(winner);
   expect(receipt.sourceBodyGapFill.selectedAttempt).toBe(winner);
+  if(original)expect(receipt.judgedSha256).toBe(JSON.parse(previous.judgeJson!).judgedSha256);
   expect(new Set(selection.shots.map((s:{imageSha256:string})=>s.imageSha256)).size).toBe(3);
   expect(pending.rejectedAssetIdsJson).toBe(previous.rejectedAssetIdsJson);
   expect(await sourceBodyGapBaseline(db,gameId,{...receipt.sourceBodyGapFill,selectionSha256:'f'.repeat(64)},readArt)).toBeNull();
