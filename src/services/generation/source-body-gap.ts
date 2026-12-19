@@ -16,6 +16,7 @@ import { playerQuestion, requestPlayerChoice, readPlayerChoice } from './player-
 import { readSettledTargetRaw } from './single-review-head-evidence';
 import { authorizedMissingPaint } from './authorized-missing-paint';
 import { bodySeamSelectionIndex, type MissingFirstPainting } from '../../domain/generation/source-body-seam';
+import { retainedVerificationTimeout } from '../../domain/generation/publication-window';
 import { singleMediumReviewPolicyOf } from './single-medium-policy';
 import { authoredLocalPatchReviewBinding } from './local-patch-authored-return';
 import { verifiedDualStage, readQualityStage, type DualReviewProof } from './local-patch-dual-evidence';
@@ -256,6 +257,8 @@ export async function correctSourceBodyGap(c: Container, gameId: string, rows: r
         }
       },view));
     }
+    const timeout = compare ? retainedVerificationTimeout(deadlineAt, Date.now()) : 30_000;
+    if (timeout === null) return false;
     const changed = await c.db.$transaction(async tx => {
       await fenceLocalPatchImages(tx, gameId); await fence(tx);
       const worldId = gameId + ':board-wizard', ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(worldId);
@@ -301,7 +304,7 @@ export async function correctSourceBodyGap(c: Container, gameId: string, rows: r
       await tx.targetInstance.update({ where: { id: row.targetInstanceId }, data: { status: 'GENERATED', spriteKind: 'image', spriteAssetId: assetId } });
       await tx.gameScene.update({ where: { id: p.row.targetInstance.gameSceneId }, data: { generationStatus: 'NEEDS_REGENERATION', configJson: null } });
       return true;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000 });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout });
     if (changed) return true;
   }
   return false;

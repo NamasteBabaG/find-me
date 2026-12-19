@@ -36,7 +36,7 @@ import { deliverLocalPatchNotifications } from "../local-patch-notifications";
 import { runWithWorldProviderScope } from "../../infra/generation/world-provider-scope";
 import { env } from "../../lib/env";
 import { backgroundReviewWaiting } from "./continuity-background";
-import { HEAD_RETURN_WORKER_EXHAUSTED } from "../../domain/generation/head-return-worker-recovery";
+import { SPARSE_WORKER_EXHAUSTIONS } from "../../domain/generation/head-return-worker-recovery";
 import { resumeHeadReturnWorker } from "./head-return-worker-recovery";
 
 /** kingdom-generation/v6: after a world's slice, tell the service once if it passed the alert line. Never throws. */
@@ -237,7 +237,7 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
   return runWithWorldProviderScope(gameId, async () => {
     // A successful diagnosis requeues work for a fresh ordinary worker. Maintenance
     // has no image lease and must not spend the remainder of its turn on a retry.
-    if (recovery && job?.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && job.lastError === HEAD_RETURN_WORKER_EXHAUSTED)
+    if (recovery && job?.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && SPARSE_WORKER_EXHAUSTIONS.some(reason => reason === job.lastError))
       return { gameId, status, pending: await resumeHeadReturnWorker(c, gameId, job) };
     const resume = recovery && parked ? await resumeScheduledHold(c, gameId) : true;
     if (!resume) return { gameId, status, pending: false };
@@ -300,7 +300,7 @@ export async function scheduledRecoveryGames(c: Container): Promise<{ games: str
     { status: "MANUAL_REVIEW", jobs: { some: { status: "DONE", lastError: "board-wizard: unresolved-identity" } } },
     ...(env().APP_ENV === "production" && paidRetryProvider(c) === "payplus" ? [{
       status: "TARGETS_GENERATING", searchLevel: "detectives", jobs: { some: {
-        status: "FAILED", currentStep: LOCAL_PATCH_RECOVERY_EXHAUSTED, lastError: HEAD_RETURN_WORKER_EXHAUSTED,
+        status: "FAILED", currentStep: LOCAL_PATCH_RECOVERY_EXHAUSTED, lastError: { in: [...SPARSE_WORKER_EXHAUSTIONS] },
       } },
     }] : []),
     ...(env().APP_ENV === "qa" && c.storage.id === "db" ? [{ status: "TARGETS_GENERATING" as const, searchLevel: "detectives" as const,

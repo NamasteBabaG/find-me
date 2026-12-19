@@ -7,13 +7,16 @@ import { fenceLocalPatchImages } from './local-patch-lifecycle';
 import { qualityStageReader,readQualityStage,type DualReviewProof } from './local-patch-dual-evidence';
 import { localPatchQualityDisposition } from './local-patch-judge';
 import { recordLocalPatchPublicationPolicy } from './local-patch-publication-policy';
+import { retainedVerificationTimeout } from '../../domain/generation/publication-window';
 
 // Re-read only an already settled, fully positive visual answer rejected
 // by a geometric secondary check. Every normal release predicate must pass
 // inside this same transaction, or no change to the row survives.
 export async function readRankedAppearance(c:Container,gameId:string,rows:readonly TrioRow[],
-  fence:(tx:Prisma.TransactionClient)=>Promise<void>){
+  fence:(tx:Prisma.TransactionClient)=>Promise<void>,deadlineAt?:number){
   for(const candidate of rows.filter(pendingScaleReading)){
+    const timeout=retainedVerificationTimeout(deadlineAt,Date.now());
+    if(timeout===null)return false;
     const changed=await c.db.$transaction(async tx=>{
       await fenceLocalPatchImages(tx,gameId);await fence(tx);
       const row=await tx.targetVariantAsset.findUnique({where:{id:candidate.id},include:{targetInstance:{include:{gameScene:true}}}});
@@ -40,7 +43,7 @@ export async function readRankedAppearance(c:Container,gameId:string,rows:readon
         identityAssetId:game.childProfile.identityAssetId,identitySha256:proof.identitySha256,assetId:row.assetId,
         imageSha256:proof.imageSha256,geometrySha256:proof.geometrySha256,judgeJson});
       return true;
-    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:30000});
+    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout});
     if(changed)return true;
   }
   return false;

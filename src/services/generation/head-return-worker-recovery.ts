@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { exhaustedHeadReturnWorker } from "../../domain/generation/head-return-worker-recovery";
+import { exhaustedHeadReturnWorker, pendingSparsePublication, SPARSE_PUBLICATION_WORKER_EXHAUSTED } from "../../domain/generation/head-return-worker-recovery";
 import { sourceBodyGapCandidate } from "../../domain/generation/source-body-gap";
 import { seamRefusal } from "../../domain/generation/source-body-seam";
 import { SUNBURST_REVIEW_COVERAGE_MICRO_USD } from "../../domain/generation/sunburst-painter";
@@ -17,23 +17,27 @@ import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease } from "./painte
 import { WORLD_COST_RULE, WORLD_COST_RULE_CEILING_MICRO_USD, worldCostPolicyOf } from "./world-cost-rule";
 
 export const HEAD_RETURN_RESUME_ACTION = "generation:sparse-body-seam-resume/v1";
+export const SPARSE_PUBLICATION_RESUME_ACTION = "generation:sparse-publication-resume/v1";
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-const marker = (gameId: string) => "aud_sparse_seam_" + digest([HEAD_RETURN_RESUME_ACTION, gameId]);
+const marker = (gameId: string, action: string) => "aud_sparse_seam_" + digest([action, gameId]);
 
-type Observed = { id: string; attempts: number; updatedAt: Date; noProgressSince: Date | null; noProgressClaims: number };
+type Observed = { id: string; lastError: string | null; attempts: number; updatedAt: Date; noProgressSince: Date | null; noProgressClaims: number };
 
 /** Bind the read-only pixel diagnosis to an unchanged paid world, candidate inventory,
  * ledger revision and exhausted job. Store only digests and counters in its receipt. */
 export async function headReturnRecoveryIntent(c: Container, db: Prisma.TransactionClient, gameId: string, observed: Observed) {
   const provider = paidRetryProvider(c);
-  if (!provider || observed.id !== "job_" + gameId || await db.auditLog.findUnique({ where: { id: marker(gameId) } })) return null;
+  if (!provider || observed.id !== "job_" + gameId) return null;
   const job = await db.generationJob.findUnique({ where: { id: observed.id }, select: {
     id: true, gameId: true, status: true, currentStep: true, attempts: true, updatedAt: true, lastError: true,
     stepsJson: true, noProgressSince: true, noProgressClaims: true, nextEligibleAt: true,
   } });
-  if (!job || job.gameId !== gameId || !exhaustedHeadReturnWorker(job)
+  if (!job || job.gameId !== gameId || job.lastError !== observed.lastError || !exhaustedHeadReturnWorker(job)
     || job.attempts !== observed.attempts || job.updatedAt.getTime() !== observed.updatedAt.getTime()
     || job.noProgressClaims !== observed.noProgressClaims || job.noProgressSince?.getTime() !== observed.noProgressSince?.getTime()) return null;
+  const publication = job.lastError === SPARSE_PUBLICATION_WORKER_EXHAUSTED;
+  const action = publication ? SPARSE_PUBLICATION_RESUME_ACTION : HEAD_RETURN_RESUME_ACTION;
+  if (await db.auditLog.findUnique({ where: { id: marker(gameId, action) } })) return null;
   const game = await db.game.findFirst({ where: { id: gameId, deletedAt: null, configJson: null, readyAt: null, deliveredAt: null,
     status: "TARGETS_GENERATING", styleVersion: LOCAL_PATCH_STYLE, paidAt: { not: null }, packageTier: "ONE_WORLD", searchLevel: "detectives" },
     select: { updatedAt: true, ownerId: true, paidAt: true, childProfile: { select: { id: true, ownerId: true, deletedAt: true, identityAssetId: true } },
@@ -58,18 +62,22 @@ export async function headReturnRecoveryIntent(c: Container, db: Prisma.Transact
     orderBy: { id: "asc" }, select: { id: true, status: true, provider: true, attempts: true, assetId: true, judgeJson: true,
       rejectedAssetIdsJson: true, updatedAt: true, targetInstance: { select: { targetId: true, gameSceneId: true } } } });
   if (rows.length !== 27 || !game.scenes.every(s => rows.filter(r => r.targetInstance.gameSceneId === s.id).length === 3)
-    || !rows.some(row => row.provider === "local-patch" && row.attempts === 3 && sourceBodyGapCandidate(row)
-      && seamRefusal(JSON.parse(row.judgeJson!).verdict))) return null;
-  return { job, gameUpdatedAt: game.updatedAt, revision: ledger.revision, binding: digest([job, game, rows, ledger.revision]) };
+    || !rows.some(row => publication ? pendingSparsePublication(gameId, row)
+      : row.provider === "local-patch" && row.attempts === 3 && sourceBodyGapCandidate(row)
+        && seamRefusal(JSON.parse(row.judgeJson!).verdict))) return null;
+  return { action, job, gameUpdatedAt: game.updatedAt, revision: ledger.revision, binding: digest([job, game, rows, ledger.revision]) };
 }
 
-/** Give the corrected selector one ordinary, fully fenced turn per game. The
+/** Give each independently diagnosed failure one ordinary turn per game. The
  * expensive image verification makes no writes and holds no transaction open.
  * The normal worker alone may spend, change images or reset stall evidence. */
 export async function resumeHeadReturnWorker(c: Container, gameId: string, observed: Observed): Promise<boolean> {
   const plan = await headReturnRecoveryIntent(c, c.db, gameId, observed);
-  if (!plan || !await localPatchPainterForGame(c, gameId, 13)
-    || !await (await import("./source-body-gap")).canResumeSparseBodySeam(c.db, gameId)) return false;
+  if (!plan || !await localPatchPainterForGame(c, gameId, 13)) return false;
+  const proven = plan.action === SPARSE_PUBLICATION_RESUME_ACTION
+    ? await (await import("./sparse-publication-replay")).canResumeSparsePublication(c, gameId)
+    : await (await import("./source-body-gap")).canResumeSparseBodySeam(c.db, gameId);
+  if (proven !== true) return false;
   try {
     return await c.db.$transaction(async tx => {
       const live = await tx.game.updateMany({ where: { id: gameId, updatedAt: plan.gameUpdatedAt,
@@ -80,7 +88,7 @@ export async function resumeHeadReturnWorker(c: Container, gameId: string, obser
       const changed = await tx.generationJob.updateMany({ where: fresh.job,
         data: { status: "QUEUED", currentStep: "local-patch", lastError: null } });
       if (changed.count !== 1) return false;
-      await tx.auditLog.create({ data: { id: marker(gameId), actorType: "SYSTEM", action: HEAD_RETURN_RESUME_ACTION, entityType: "Game", entityId: gameId,
+      await tx.auditLog.create({ data: { id: marker(gameId, plan.action), actorType: "SYSTEM", action: plan.action, entityType: "Game", entityId: gameId,
         metaJson: JSON.stringify({ binding: plan.binding, revision: plan.revision, attempts: observed.attempts,
           noProgressSince: observed.noProgressSince, noProgressClaims: observed.noProgressClaims, providerCalls: 0 }) } });
       return true;

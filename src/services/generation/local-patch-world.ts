@@ -63,6 +63,7 @@ import { fenceLocalPatchImages } from "./local-patch-lifecycle";
 import { env } from "../../lib/env";
 import { identityRevisionPending } from "./identity-source-revision-state";
 import { finishLocalPatchGame, LocalPatchPublicationDeadline } from "./local-patch-player";
+import { needsFreshPublicationTurn } from "../../domain/generation/publication-window";
 import { deliverGameMail } from "../publish.service";
 import { SYSTEM } from "../audit.service";
 import { prepareLocalPatchBoardReview, reviewLocalPatchBoard, localPatchBoardReviewKeys, type LocalPatchBoardReviewDeps } from "./local-patch-board-review";
@@ -963,7 +964,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       if (!reviewFits()) return yieldToContinue();
       try {
         if (automatic && !extraPlan && rows.some(pendingScaleReading)
-          && await (await import('./read-ranked-appearance')).readRankedAppearance(c,gameId,rows,fence)) return yieldToContinue();
+          && await (await import('./read-ranked-appearance')).readRankedAppearance(c,gameId,rows,fence,options.hardDeadlineAt)) return yieldToContinue();
         if (await correctSourceBodyGap(c, gameId, rows, fence, deps.readBoardArt,options.hardDeadlineAt)) return yieldToContinue();
         if (automatic && !extraPlan && rows.some(trioCandidate)
           && await (await import('./retained-trio')).recoverTrio(c,gameId,rows,fence,options.hardDeadlineAt)) return yieldToContinue();
@@ -1521,7 +1522,22 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     });
     const expected = game.scenes.reduce((sum, scene) => sum + (boardFor(scene.sceneSlug, scene.sceneVersion)?.hides.length ?? 0), 0);
     if (!blocked.length && !failures.length && work.length === expected) {
-      await finishLocalPatchGame(c, gameId, fence);
+      const deadlineAt = options.hardDeadlineAt;
+      if (automatic && deadlineAt !== undefined && expected === 27) {
+        if (needsFreshPublicationTurn(deadlineAt - Date.now(), reviewedScenes.size > 0 || outcomes.length > 0))
+          return yieldToContinue();
+        let renewed = Date.now();
+        const renewLease = async () => {
+          if (Date.now() - renewed < 60_000) return;
+          await c.db.$transaction(fence);
+          renewed = Date.now();
+        };
+        try { await finishLocalPatchGame(c, gameId, fence, { ordinary: { deadlineAt, renewLease } }); }
+        catch (error) {
+          if (error instanceof LocalPatchPublicationDeadline) return yieldToContinue();
+          throw error;
+        }
+      } else await finishLocalPatchGame(c, gameId, fence);
       // Readiness is already committed. Notification failure must never turn
       // a playable world back into a failed generation job.
       await (advisory ? deliverLocalPatchNotifications(c, gameId, { deadlineAt: options.hardDeadlineAt }) : deliverGameMail(c, gameId, SYSTEM)).catch(error => console.error(`[local-patch] ${gameId}: ready, notification unavailable`, error));

@@ -295,7 +295,8 @@ function classify(result: Omit<Reviewed, "evidence" | "diagnosis">, row: Prepare
  * receipt, price policy and reservation; a restart reuses the finished role.
  * `decideRetained` never buys: it only re-reads an answer already paid for. */
 export async function buyDualLocalPatchReview(c: Container, prepared: Prepared, deps: LocalPatchBoardReviewDeps, deadlineAt?: number,
-  options: { decideRetained?: boolean; replayOnly?: boolean } = {}): Promise<Waiting | (Reviewed & { asked: Prepared["request"] })> {
+  options: { decideRetained?: boolean; replayOnly?: boolean | "diagnose" } = {}): Promise<Waiting | (Reviewed & { asked: Prepared["request"] })> {
+  if (options.replayOnly === "diagnose" && options.decideRetained) throw Error("Conflicting retained review modes");
   if (!options.decideRetained && !options.replayOnly && !c.visualReview) throw Error("Both HIGH visual-review providers must be configured before any reservation");
   if (!hasLocalPatchCapability(prepared.scene.sceneVersion, "readyOnlyDualReview") || prepared.extraPlan || prepared.request.reviewScope !== "ready-only/v1"
     || prepared.request.hides.length !== 1) throw Error("Dual review requires one ready v12 appearance");
@@ -660,7 +661,7 @@ async function carriedLeanAnswers(c: Container, prepared: Prepared, version: Dua
 }
 
 async function dualReview(c: Container, prepared: Prepared, deps: LocalPatchBoardReviewDeps, version: DualVisualReviewVersion, deadlineAt: number | undefined,
-  options: { decideRetained?: boolean; replayOnly?: boolean }): Promise<Waiting | Reviewed> {
+  options: { decideRetained?: boolean; replayOnly?: boolean | "diagnose" }): Promise<Waiting | Reviewed> {
   const { request, game, budget, worldId, evidenceReviewAttempt } = prepared;
   const replayRefused = (reason: string): Waiting => ({ kind: "waiting", outcome: { state: "pending", reason, replayed: true, costCents: 0 } });
   // Historical separate-role answers keep their existing free reading. A
@@ -1291,7 +1292,7 @@ async function decideRetainedSingleEnvelope(c:Container,prepared:Prepared,deps:L
 /** One single-review question per immutable image. Later slices poll or replay this exact key.
  * No automatic second opinion or independent second role is purchased. */
 async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatchBoardReviewDeps, version: DualVisualReviewVersion,
-  subject: SubjectQuestionContext, deadlineAt?: number, retained?: {bought:Bought;prior:DualReviewProof}, replayOnly = false): Promise<Waiting | Reviewed> {
+  subject: SubjectQuestionContext, deadlineAt?: number, retained?: {bought:Bought;prior:DualReviewProof}, replayOnly: boolean | "diagnose" = false): Promise<Waiting | Reviewed> {
   const { binding, hideId, entry, sourceNeighbors, combined, question, requestKey, bound, attempt, singleVersion, head, anchor, nativeDetailEvidence } = await prepareSingleLowQuestion(c, prepared, version, subject);
   const onPixels: BackgroundReviewBinding = { hideId, variantId: entry.row.id, imageSha256: binding.imageSha256,
     geometrySha256: binding.geometrySha256, identitySha256: binding.identitySha256,
@@ -1303,7 +1304,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     if (singleVersion !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || !await kingdomV6RecoveryOf(c.db, prepared.game.id)) return null;
     const reason = await permanentFailureOnImage(c.db, prepared.game.id, onPixels);
     return reason ? { kind: "waiting", outcome: { state: replayOnly || retained ? "pending" : "held",
-      reason, replayed: !!retained || replayOnly, costCents: 0 } } : null;
+      reason, replayed: !!retained || !!replayOnly, costCents: 0 } } : null;
   };
   if (attempt > 1 && !replayOnly && !retained) {
     const stop = await permanentStop();
@@ -1316,6 +1317,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
       replayed: false, costCents: 0 } };
   }
   // local-patch-settled-answer-first/v1: only an answer already settled for this exact question is read; nothing is reserved or asked.
+  let inspected: Bought | undefined;
   if (replayOnly && !retained) {
     const refused = (reason: string): Waiting => ({ kind: "waiting", outcome: { state: "pending", reason, replayed: true, costCents: 0 } });
     const live = await c.db.game.findUnique({ where: { id: prepared.game.id }, include: { orders: true } });
@@ -1325,11 +1327,21 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     const kept = await prepared.budget.readRequest(prepared.worldId, requestKey);
     if (kept?.state !== "settled" || kept.scope !== "judge" || kept.operationFingerprint !== question.fingerprint)
       return refused("No settled paid answer to this exact question");
+    // A maintenance diagnosis cannot run the dispatch, reservation, inventory
+    // or policy writers. Feed authenticated bytes into the same decision code.
+    if (replayOnly === "diagnose") {
+      const { PrismaRetainedPurchaseStore } = await import("../../infra/db/prisma-retained-purchase-store");
+      const { sameChargeEvidence } = await import("./world-budget");
+      const saved = await new PrismaRetainedPurchaseStore(c.db).get(prepared.worldId, requestKey);
+      if (!saved?.evidence || saved.scope !== "judge" || kept.conflicts.length || saved.operationFingerprint !== kept.operationFingerprint
+        || !sameChargeEvidence(saved.evidence, kept.evidence)) return refused("No exact retained paid answer");
+      inspected = { kind: "bought", bytes: saved.bytes, evidence: saved.evidence, replayed: true, settledFromRetained: false };
+    }
   }
   if(retained&&(singleVersion!==SINGLE_MEDIUM_VISUAL_REVIEW_VERSION||retained.prior.quality.requestKey!==requestKey
     ||retained.prior.quality.fingerprint!==question.fingerprint))return{kind:"waiting",outcome:{state:"pending",
       reason:"The retained question differs from the rebuilt immutable evidence",replayed:true,costCents:0}};
-  if(!retained){
+  if(!retained && replayOnly !== "diagnose"){
     await deps.beforeSingleQuestion?.(requestKey, bound.microUsd);
     if (singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION)
       await ensureSingleMediumReviewPolicy(c, prepared.game.id, deps.fence, deps.ownerBudgetAuthorizationSha256);
@@ -1340,7 +1352,8 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
       binding: onPixels });
     if (gate.kind !== 'proceed') return { kind: 'waiting', outcome: { state: gate.kind === 'held' && !replayOnly ? 'held' : 'pending', reason: gate.reason, replayed: false, costCents: 0 } };
   }
-  const bought = retained?.bought ?? await purchaseOnce({ ledger: prepared.budget, store: new LocalPatchRetainedPurchaseStore(c, prepared.game.id, prepared.budget) }, {
+  if (replayOnly === "diagnose" && !inspected) throw Error("Missing settled evidence for diagnosis");
+  const bought = inspected ?? retained?.bought ?? await purchaseOnce({ ledger: prepared.budget, store: new LocalPatchRetainedPurchaseStore(c, prepared.game.id, prepared.budget) }, {
     worldId: prepared.worldId, requestKey, operationFingerprint: question.fingerprint, scope: 'judge', reserveMicroUsd: bound.microUsd,
     buy: async () => { throw Error('SINGLE_REVIEW: background answer must only replay its retained purchase'); } });
   if (bought.kind !== 'bought') return { kind: 'waiting', outcome: { state: bought.kind === 'unresolved' && !replayOnly ? 'held' : 'pending', reason: bought.reason, replayed: false, costCents: 0 } };

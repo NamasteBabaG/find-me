@@ -213,7 +213,20 @@ function allowed(input: LocalPatchPublicationBinding): boolean {
 
 /** Written with the target, not minted later by the assembler. No visual pass or human decision is invented. */
 export async function recordLocalPatchPublicationPolicy(tx: Prisma.TransactionClient, input: LocalPatchPublicationBinding) {
-  if (!await allowedForGame(tx, input)) throw new Error("Unsupported or unresolved local-patch publication quality policy");
+  const started = Date.now();
+  if (!await allowedForGame(tx, input)) {
+    // Several historical evidence readers intentionally return false for
+    // unreadable data. Distinguish a dead transaction from an actual refusal
+    // without writing an approval, logging provider text or retrying a purchase.
+    try {
+      await tx.targetVariantAsset.findUnique({ where: { id: input.variantId }, select: { id: true } });
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      const reason = code === "P2028" || code === "P2024" || code === "P2034" ? code : "unavailable";
+      throw new Error(`PUBLICATION_DATABASE: ${reason} after ${Date.now() - started}ms checking retained evidence`);
+    }
+    throw new Error("Unsupported or unresolved local-patch publication quality policy");
+  }
   const id = idOf(input), metaJson = JSON.stringify(recordOf(input));
   const row = await tx.auditLog.upsert({ where: { id }, update: {}, create: {
     id, actorType: "SYSTEM", action: LOCAL_PATCH_PUBLICATION_ACTION, entityType: "Game", entityId: input.gameId, metaJson,
@@ -247,12 +260,15 @@ export async function localPatchForegroundPublishable(db: Prisma.TransactionClie
 }
 
 async function allowedForGame(db: Prisma.TransactionClient, input: LocalPatchPublicationBinding) {
+  // The dual verifier already authenticates both authored pixels and the
+  // matching neighbor evidence. Run each check once per read. Never carry
+  // an approval or image cache across a write or across transactions.
+  if (!await localPatchForegroundPublishable(db, input)) return false;
+  if (await hasDualVisualReview(db, input.gameId)) return allowedDualPublication(db, input);
   if (!await authoredLocalPatchPublicationMatches(db, input)) return false;
   let sourceStage: Parameters<typeof sourceNeighborPublicationMatches>[2];
   try { sourceStage = JSON.parse(input.judgeJson ?? "null")?.boardReview?.dual?.quality; } catch { /* Historical advisory receipt behavior stays with its original reader. */ }
   if (!await sourceNeighborPublicationMatches(db, input, sourceStage)) return false;
-  if (!await localPatchForegroundPublishable(db, input)) return false;
-  if (await hasDualVisualReview(db, input.gameId)) return allowedDualPublication(db, input);
   if (input.sceneVersion === 13) return false; // A Detective never downgrades to historical single-role review.
   // Never apply a prospective receipt to a game without its immutable pin.
   try { if (isDualVisualReviewVersion(JSON.parse(input.judgeJson ?? "null")?.boardReview?.version)) return false; }

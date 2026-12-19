@@ -4,12 +4,13 @@ import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { DETECTIVE_PATCH_BOARDS } from "../../../../content/detectives/runtime-release";
-import { HEAD_RETURN_WORKER_EXHAUSTED } from "../../../domain/generation/head-return-worker-recovery";
+import { HEAD_RETURN_WORKER_EXHAUSTED, SPARSE_PUBLICATION_WORKER_EXHAUSTED } from "../../../domain/generation/head-return-worker-recovery";
+import { BODY_SEAM_VERSION, PLAYER_SCALE } from "../../../domain/generation/source-body-seam";
 import { DbStorage } from "../../../infra/storage/db";
 import { applyTestSchema } from "../../../lib/test-schema";
 import type { Container } from "../../container";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
-import { HEAD_RETURN_RESUME_ACTION } from "../head-return-worker-recovery";
+import { HEAD_RETURN_RESUME_ACTION, SPARSE_PUBLICATION_RESUME_ACTION } from "../head-return-worker-recovery";
 import { pinIdentitySourceRelease } from "../identity-source-release";
 import { LOCAL_PATCH_LEAN_RELEASE, pinLeanRelease } from "../lean-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER, pinLocalPatchPainter } from "../painter-release";
@@ -22,7 +23,8 @@ import { DUAL_VISUAL_REVIEW_V3, pinVisualReviewRelease } from "../visual-review-
 import { WORLD_COST_RULE, pinWorldCostRule } from "../world-cost-rule";
 import { bill, seedApprovedGame } from "./local-patch-fixtures";
 
-const state = vi.hoisted(() => ({ production: false, launch: true, testers: [] as string[], proof: vi.fn(async () => true) }));
+const state = vi.hoisted(() => ({ production: false, launch: true, testers: [] as string[],
+  proof: vi.fn(async () => true), publication: vi.fn(async () => false) }));
 vi.mock("../../../lib/env", () => ({
   env: () => ({ APP_ENV: state.production ? "production" : "qa", GENERATION_ENABLED: "on", GENERATION_PROVIDER: "openai",
     OPENAI_API_KEY: "synthetic-never-live", LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1",
@@ -34,6 +36,7 @@ vi.mock("../../../lib/env", () => ({
 vi.mock("../source-body-gap", async original => ({
   ...await original<typeof import("../source-body-gap")>(), canResumeSparseBodySeam: state.proof,
 }));
+vi.mock("../sparse-publication-replay", () => ({ canResumeSparsePublication: state.publication }));
 
 let directory: string, db: PrismaClient, sequence = 0;
 beforeAll(async () => {
@@ -42,7 +45,11 @@ beforeAll(async () => {
   await applyTestSchema(db);
   vi.stubGlobal("fetch", vi.fn(async () => { throw Error("No HTTP allowed in scheduler regressions"); }));
 });
-beforeEach(() => { state.production = false; state.launch = true; state.proof.mockReset().mockResolvedValue(true); });
+beforeEach(() => {
+  state.production = false; state.launch = true;
+  state.proof.mockReset().mockResolvedValue(true);
+  state.publication.mockReset().mockResolvedValue(false);
+});
 afterAll(async () => {
   vi.unstubAllGlobals(); await db.$disconnect();
   if (path.dirname(directory) === realpathSync(tmpdir()) && path.basename(directory).startsWith("findme-seam-wake-"))
@@ -102,6 +109,83 @@ async function held(spend = 66_500) {
     wake: () => runScheduledGeneration(c, id, 30_000, 270_000, true),
     receipts: () => db.auditLog.count({ where: { entityId: id, action: HEAD_RETURN_RESUME_ACTION } }) };
 }
+
+async function pendingPublication(f: Awaited<ReturnType<typeof held>>) {
+  const hash = "7".repeat(64), hide = "giza-detectives-hide-2";
+  const receipt = { hide, reviewState: "pending-board-review", wireFault: null, verdict: null, judgedSha256: hash,
+    playerScale: PLAYER_SCALE, sourceBodyGapFill: {
+      gameId: f.id, rowId: f.rowId, hideId: hide, version: BODY_SEAM_VERSION, attempts: 3, selectedAttempt: 2,
+      auditId: "aud_body_gap_" + "8".repeat(40), selectionSha256: hash, authoritySha256: hash,
+      baselineReceiptSha256: hash, baselineAssetId: "synthetic-previous", baselineImageSha256: hash,
+      sourceRequestKey: hide + ":standing:render:3", sourceFingerprint: hash, sourcePayloadSha256: hash,
+      normalizedRawSha256: hash, sourcePngSha256: hash, geometrySha256: hash, identitySha256: hash, candidateSha256: hash,
+    } };
+  const save = (value: unknown) => db.targetVariantAsset.update({ where: { id: f.rowId },
+    data: { status: "GENERATED", judgeJson: JSON.stringify(value) } });
+  await save(receipt);
+  const hold = { ...f.checkpoint, lastError: SPARSE_PUBLICATION_WORKER_EXHAUSTED, attempts: 19 };
+  await db.generationJob.update({ where: f.where, data: hold });
+  const count = () => db.auditLog.count({ where: { entityId: f.id, action: SPARSE_PUBLICATION_RESUME_ACTION } });
+  return { save, receipt, hold, count };
+}
+
+it.each(["qa", "production"])("allows a separate, proven publication replay after the selector wake in %s", async mode => {
+  state.production = mode === "production";
+  const f = await held();
+  expect((await f.wake()).pending).toBe(true);
+  expect(await f.receipts()).toBe(1);
+  const { count, hold } = await pendingPublication(f);
+  const ledger = await f.budget.audit(f.worldId);
+  expect((await scheduledRecoveryGames(f.c)).games).toContain(f.id);
+  expect(await scheduledGenerationGames(f.c)).not.toContain(f.id);
+  state.publication.mockResolvedValue(true);
+  expect((await f.wake()).pending).toBe(true);
+  expect(await f.job()).toMatchObject({ ...hold, status: "QUEUED", currentStep: "local-patch", lastError: null });
+  expect(await scheduledGenerationGames(f.c)).toContain(f.id);
+  await db.generationJob.update({ where: f.where, data: { ...hold, attempts: 20 } });
+  expect((await f.wake()).pending).toBe(false);
+  expect(await count()).toBe(1);
+  expect(await f.receipts()).toBe(1);
+  expect(state.publication).toHaveBeenCalledTimes(1);
+  expect(state.proof).toHaveBeenCalledTimes(1);
+  expect(await f.budget.audit(f.worldId)).toEqual(ledger);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("requires a pending sparse row and a positive acceptance replay, never a generic publication failure", async () => {
+  const f = await held();
+  const { receipt, hold, save, count } = await pendingPublication(f);
+  for (const changed of [{ ...receipt, reviewState: "board-review-complete" }, { ...receipt, sourceBodyGapFill: undefined },
+    { ...receipt, sourceBodyGapFill: { ...receipt.sourceBodyGapFill, gameId: "other" } }]) {
+    await save(changed);
+    expect((await f.wake()).pending).toBe(false);
+  }
+  expect(state.publication).not.toHaveBeenCalled();
+  await save(receipt);
+  expect((await f.wake()).pending).toBe(false);
+  expect(state.publication).toHaveBeenCalledTimes(1);
+  expect(await f.job()).toMatchObject(hold);
+  expect(state.proof).not.toHaveBeenCalled();
+  expect(await count()).toBe(0);
+});
+
+it("rejects a changed selection during acceptance replay and leaves a normal retry to the ordinary cron", async () => {
+  const f = await held();
+  const { receipt, hold, save, count } = await pendingPublication(f);
+  state.publication.mockImplementationOnce(async () => {
+    await save({ ...receipt, sourceBodyGapFill: { ...receipt.sourceBodyGapFill, selectedAttempt: 3 } });
+    return true;
+  });
+  expect((await f.wake()).pending).toBe(false);
+  expect(await f.job()).toMatchObject(hold);
+  await db.generationJob.update({ where: f.where, data: { currentStep: "local-patch",
+    lastError: "Unsupported or unresolved local-patch publication quality policy", nextEligibleAt: new Date(Date.now() + 60_000) } });
+  expect(await scheduledGenerationGames(f.c)).not.toContain(f.id);
+  await db.generationJob.update({ where: f.where, data: { nextEligibleAt: new Date(Date.now() - 1) } });
+  expect(await scheduledGenerationGames(f.c)).toContain(f.id);
+  expect(await count()).toBe(0);
+  expect(state.publication).toHaveBeenCalledTimes(1);
+});
 
 it.each(["qa", "production"])("requeues one proven exhausted selector for an ordinary scheduled turn in %s", async mode => {
   state.production = mode === "production";

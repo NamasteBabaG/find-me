@@ -6335,12 +6335,35 @@ it("giza-sparse-seam: one authorized empty 200 and two neighbor refusals still p
     return { ...reply, reading: { ...reply.reading, raw: JSON.stringify(doc) } };
   };
   const { canResumeSparseBodySeam, sourceBodyGapBaseline } = await import("../source-body-gap");
-  let resumable = false;
-  for (let turn = 0; turn < 100; turn++) {
-    if (!(await q.runScheduledGeneration(container, gameId, 30_000, 270_000)).pending) break;
-    if (!resumable && renders.includes(third)) resumable = await canResumeSparseBodySeam(db, gameId);
-    await vi.advanceTimersByTimeAsync(60_000);
-  }
+  const { canResumeSparsePublication } = await import("../sparse-publication-replay");
+  const policy = await import("../local-patch-publication-policy");
+  const record = policy.recordLocalPatchPublicationPolicy;
+  let resumable = false, rolledBack = false, diagnosed = false;
+  const writer = vi.spyOn(policy, "recordLocalPatchPublicationPolicy").mockImplementation(async (tx, input) => {
+    await record(tx, input);
+    if (!rolledBack && input.hideId === badHide.id && input.assetId.startsWith("ast_bgp_")) {
+      rolledBack = true;
+      throw Error("Synthetic publication transaction interrupted after a valid replay");
+    }
+  });
+  try {
+    for (let turn = 0; turn < 100; turn++) {
+      try {
+        if (!(await q.runScheduledGeneration(container, gameId, 30_000, 270_000)).pending) break;
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== "Synthetic publication transaction interrupted after a valid replay" || diagnosed) throw error;
+        const balance = await budget.audit(worldId), calls = provider.creates.length;
+        expect(await canResumeSparsePublication(container, gameId)).toBe(true);
+        expect(await budget.audit(worldId)).toEqual(balance);
+        expect(provider.creates).toHaveLength(calls);
+        diagnosed = true;
+      }
+      if (!resumable && renders.includes(third)) resumable = await canResumeSparseBodySeam(db, gameId);
+      await vi.advanceTimersByTimeAsync(60_000);
+    }
+  } finally { writer.mockRestore(); }
+  expect(rolledBack && diagnosed).toBe(true);
+  expect(await canResumeSparsePublication(container, gameId)).toBe(false);
   const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
   expect(resumable).toBe(true);
   expect(await canResumeSparseBodySeam(db, gameId)).toBe(false);

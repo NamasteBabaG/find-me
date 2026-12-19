@@ -19,6 +19,7 @@ import { fenceLocalPatchImages } from './local-patch-lifecycle';
 import { worldCeilingMicroUsdOf } from './world-cost-rule';
 import { playerQuestion, requestPlayerChoice, readPlayerChoice } from './player-choice';
 import { authorizedMissingPaint } from './authorized-missing-paint';
+import { retainedVerificationTimeout } from '../../domain/generation/publication-window';
 
 type DB=Prisma.TransactionClient;
 type Fence=(tx:DB)=>Promise<void>;
@@ -133,6 +134,8 @@ export async function recoverTrio(c:Container,gameId:string,rows:readonly TrioRo
       const r=await tx.targetVariantAsset.findUnique({where:{id:row.id}});
       return !!r&&trioCandidate(r)&&r.assetId===row.assetId&&r.judgeJson===row.judgeJson&&r.rejectedAssetIdsJson===set.row.rejectedAssetIdsJson;
     }},set.view);
+    const timeout=retainedVerificationTimeout(deadlineAt,Date.now());
+    if(timeout===null)return false;
     const changed=await c.db.$transaction(async tx=>{
       await fenceLocalPatchImages(tx,gameId);await fence(tx);
       if(await tx.auditLog.findUnique({where:{id}}))return false;
@@ -156,7 +159,7 @@ export async function recoverTrio(c:Container,gameId:string,rows:readonly TrioRo
       await tx.targetInstance.update({where:{id:current.row.targetInstanceId},data:{status:'GENERATED',spriteKind:'image',spriteAssetId:best.shot.assetId}});
       await tx.gameScene.update({where:{id:current.row.targetInstance.gameSceneId},data:{generationStatus:'NEEDS_REGENERATION',configJson:null}});
       return true;
-    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:30000});
+    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout});
     if(changed)return true;
   }
   return false;

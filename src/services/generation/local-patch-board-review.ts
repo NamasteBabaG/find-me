@@ -8,6 +8,7 @@ import { identityApprovedForDisplay, identityGateReceiptOf, validateIdentityGate
 import { wholeSourceContextPublicationAuthorized } from "./whole-source-context-pin";
 import { ownerFourthAttemptAuthorized } from "./one-hide-owner-record";
 import { sourceBodyMarker } from '../../domain/scene/source-body-repair';
+import { retainedVerificationTimeout } from "../../domain/generation/publication-window";
 import { nativeMaskTailPublicationAuthorized } from "./detectives-completion-budget";
 import { nativeMaskTailMarker } from "../../domain/generation/native-mask-tail";
 import { sourceNeighborReviewContext } from "../../domain/scene/local-patch-review-context";
@@ -513,6 +514,15 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
       || evidenceReviewAttempt < KINGDOM_UNREADABLE_QUESTIONS_PER_IMAGE) return d;
     return { state: "retry" as const, faults: [KINGDOM_UNREADABLE_FAULT] };
   });
+  // Some ranked receipts must reconstruct several paid PNGs from private
+  // storage and verify the original, rejected and selected evidence in one
+  // transaction. This bound applies only to that local replay. No provider
+  // may be called while these locks are held.
+  const reconstruct = scene.sceneVersion === 13 && committedEntries.some(e => !protectedRows.has(e.row.id)
+    && (e.row.assetId?.startsWith("ast_bgp_") || JSON.parse(e.row.judgeJson ?? "null")?.rankedPainting !== undefined));
+  const timeout = reconstruct ? retainedVerificationTimeout(input.deadlineAt, Date.now()) : 30_000;
+  if (timeout === null)
+    return { state: "pending", reason: "Retained evidence needs a fresh worker window", replayed: bought.replayed, costCents: 0 };
   await c.db.$transaction(async tx => {
     await fenceLocalPatchImages(tx, game.id); await deps.fence(tx);
     if (extraPlan) await fenceLocalPatchExtraReview(tx, { gameId: game.id, sceneId: scene.id, authorizationId: extraPlan.authorizationId });
@@ -613,7 +623,7 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
         variantId: e.row.id, attempts: e.row.attempts, identityAssetId: identity.id, identitySha256: sha256Bytes(sheet),
         assetId: e.asset.id, imageSha256: e.imageSha256, geometrySha256: e.geometrySha256, judgeJson });
     }
-  }, { timeout: 30_000 });
+  }, { timeout });
   const blocked = dispositions.some(d => d.state === "unresolved");
   const retry = dispositions.some(d => d.state === "retry");
   const complete = boardComplete && committedEntries.length === entries.length;
