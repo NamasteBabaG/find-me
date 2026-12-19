@@ -1,7 +1,9 @@
-import { isBackgroundReviewPolicy, isStructuredMediumPolicy, STRUCTURED_MEDIUM_REVIEW, type VisualReviewEffort, type VisualReviewPolicy } from "../../domain/generation/visual-review-policy";
+import { isDeepStrictEqual } from "node:util";
+import { isBackgroundReviewPolicy, isStructuredMediumPolicy, structuredMediumPolicy, STRUCTURED_MEDIUM_REVIEW, type VisualReviewEffort, type VisualReviewPolicy } from "../../domain/generation/visual-review-policy";
 import { structuredMediumFormat, type StructuredMediumTarget } from "../../domain/generation/structured-medium-review";
 import { duplicates } from "../../domain/generation/planner/evidence";
-import { BackgroundReviewRefused, type BackgroundReviewState, type BackgroundReviewTransport } from "./types";
+import { BackgroundReviewRefused, type BackgroundReviewReading, type BackgroundReviewState, type BackgroundReviewTransport } from "./types";
+import { visualReviewCharge } from "./visual-review-pricing";
 import { providerErrorCode, sanitizeProviderError } from "../../domain/generation/background-provider-error";
 import { permanentProviderFailure } from "../../domain/generation/lean-review-recovery";
 
@@ -67,6 +69,20 @@ export function solBackgroundReviewBody(question: { policy: VisualReviewPolicy; 
 
 type Json = Record<string, unknown>;
 const object = (value: unknown): value is Json => !!value && typeof value === 'object' && !Array.isArray(value);
+// Sol may precede the sole answer with several empty reasoning items.
+// Recovery only recognizes the explicit arrays that the prior reader rejected.
+function emptyReasoning(item: unknown, explicit: boolean) {
+  if (!object(item) || item.type !== "reasoning" || item.role != null || item.text != null || item.output_text != null ||
+      item.output != null || item.refusal != null || item.error != null || item.incomplete_details != null ||
+      item.status !== undefined && item.status !== "completed") return false;
+  return explicit
+    ? Array.isArray(item.content) && !item.content.length && Array.isArray(item.summary) && !item.summary.length
+    : item.content == null && (item.summary == null || Array.isArray(item.summary) && !item.summary.length);
+}
+function emptyReasoningPrefix(output: unknown) {
+  return Array.isArray(output) && output.length > 1 && output.slice(0, -1).every(item => emptyReasoning(item, true));
+}
+
 /** A reasoning item is not an answer. A refusal or a second message is never
  * discarded to recover a plausible looking first fragment. */
 function structuredContent(body: Json) {
@@ -78,18 +94,19 @@ function structuredContent(body: Json) {
       items.some(x => refusal(x) || object(x) && Array.isArray(x.content) && x.content.some(refusal)))
     return { raw: null, structuredIssue: 'refusal' } as const;
   if (body.status !== 'completed') return { raw: null } as const;
-  const messages = items.filter(x => !object(x) || x.type !== 'reasoning' || x.content != null || x.text != null ||
-    x.output_text != null || x.status != null && x.status !== 'completed' ||
-    x.summary != null && (!Array.isArray(x.summary) || x.summary.length));
-  if (!messages.length) return { raw: null, structuredIssue: 'empty' } as const;
-  const message: unknown = messages[0];
+  if (!items.length || items.every(x => emptyReasoning(x, false))) return { raw: null, structuredIssue: 'empty' } as const;
+  const message: unknown = items.at(-1);
   if (body.error != null || body.incomplete_details != null || body.output_text != null || body.content != null ||
-      messages.length !== 1 || !object(message) || message.type !== 'message' || message.status !== 'completed' ||
-      message.role !== 'assistant' || message.text != null || message.output_text != null ||
+      (!emptyReasoningPrefix(items) && !items.slice(0, -1).every(x => emptyReasoning(x, false))) ||
+      !object(message) || message.type !== 'message' || message.status !== 'completed' ||
+      message.role !== 'assistant' || message.text != null || message.output_text != null || message.output != null ||
+      message.error != null || message.incomplete_details != null ||
       !Array.isArray(message.content) || message.content.length !== 1)
     return { raw: null, structuredIssue: 'ambiguous' } as const;
   const part: unknown = message.content[0];
   if (!object(part) || part.type !== 'output_text' || typeof part.text !== 'string' ||
+      part.error != null || part.incomplete_details != null || part.output_text != null || part.content != null ||
+      part.output != null || part.role != null || part.status != null && part.status !== "completed" ||
       part.annotations != null && (!Array.isArray(part.annotations) || part.annotations.length))
     return { raw: null, structuredIssue: 'ambiguous' } as const;
   return { raw: part.text } as const;
@@ -131,10 +148,23 @@ export class OpenAiBackgroundReviews implements BackgroundReviewTransport {
 
   async retrieve(responseId: string, structured?: typeof STRUCTURED_MEDIUM_REVIEW): Promise<BackgroundReviewState> {
     const answer = await this.call(`/v1/responses/${checked(responseId)}`, { method: "GET" }, READ_TIMEOUT_MS);
+    return readBackgroundResponse(answer, responseId, structured);
+  }
+
+  async cancel(responseId: string) {
+    const answer = await this.call(`/v1/responses/${checked(responseId)}/cancel`, { method: "POST" }, READ_TIMEOUT_MS);
+    if (!answer.ok) throw Error(`BACKGROUND_REVIEW: cancel of ${responseId} answered ${answer.status}`);
+  }
+}
+
+function readBackgroundResponse(answer: { text: string; status: number; ok: boolean }, responseId: string,
+  structured?: typeof STRUCTURED_MEDIUM_REVIEW, recoverEmptyReasoning = false): BackgroundReviewState {
     const body = parse(answer.text);
     if (structured && body && duplicates(answer.text)) throw Error('BACKGROUND_REVIEW: ambiguous structured response');
     if (answer.status === 404 && responseMissing(body?.error, responseId)) return { status: "missing" };
     if (!answer.ok || !body || body.id !== responseId) throw Error(`BACKGROUND_REVIEW: ${responseId} answered ${answer.status} without its record`);
+    if (recoverEmptyReasoning && !emptyReasoningPrefix(body.output))
+      throw Error("BACKGROUND_REVIEW: not an empty reasoning prefix");
     const status = body.status;
     if (status === "queued" || status === "in_progress") return { status };
     if (status !== "completed" && status !== "failed" && status !== "cancelled" && status !== "incomplete")
@@ -151,12 +181,50 @@ export class OpenAiBackgroundReviews implements BackgroundReviewTransport {
       model: typeof body.model === "string" ? body.model : null,
       finishReason: status === "completed" ? "stop" : incomplete === "max_output_tokens" ? "length" : typeof incomplete === "string" ? incomplete : status,
       serviceTier: typeof body.service_tier === "string" ? body.service_tier : null, ...(providerError ? { providerError } : {}) } };
-  }
+}
 
-  async cancel(responseId: string) {
-    const answer = await this.call(`/v1/responses/${checked(responseId)}/cancel`, { method: "POST" }, READ_TIMEOUT_MS);
-    if (!answer.ok) throw Error(`BACKGROUND_REVIEW: cancel of ${responseId} answered ${answer.status}`);
-  }
+type CompletedReading = BackgroundReviewReading & {
+  raw: string; usage: Json; model: string; serviceTier: "default" | "flex"; finishReason: "stop";
+};
+const invalidRecovery = "BACKGROUND_REVIEW: invalid or mismatched completed structured response";
+
+function usableUsage(usage: Json, tier: CompletedReading["serviceTier"]) {
+  const { input_tokens: input, output_tokens: output, total_tokens: total, output_tokens_details: details } = usage;
+  const policy = structuredMediumPolicy(tier, false);
+  if (typeof input !== "number" || input <= 0 || typeof output !== "number" || output <= 0 || output > policy.maxOutputTokens ||
+      total !== undefined && total !== input + output || details !== undefined && !object(details)) return false;
+  const reasoning = object(details) ? details.reasoning_tokens : undefined;
+  if (reasoning !== undefined && (typeof reasoning !== "number" || !Number.isSafeInteger(reasoning) || reasoning < 0 ||
+      reasoning > output)) return false;
+  return !visualReviewCharge(policy, policy.model, usage, tier).costUnknown;
+}
+
+/** Decode the unmodified GET after the caller authenticates the archived bytes
+ * and binds the submitted id. No provider call, settlement or assessment here. */
+export function readCachedStructuredResult(text: string, responseId: string): { status: "completed"; reading: CompletedReading } {
+  try {
+    const result = readBackgroundResponse({ text, status: 200, ok: true }, checked(responseId), STRUCTURED_MEDIUM_REVIEW, true);
+    if (result.status === "completed") {
+      const { reading } = result;
+      const { raw, usage, model, serviceTier, finishReason } = reading;
+      if (!reading.structuredIssue && !reading.providerError && finishReason === "stop" &&
+          (serviceTier === "default" || serviceTier === "flex") && model === "gpt-6.1-sol" && usage &&
+          usableUsage(usage, serviceTier) &&
+          typeof raw === "string" && raw.length <= 80_000 && Object.keys(parse(raw) ?? {}).length && !duplicates(raw))
+        return { status: "completed", reading: { ...reading, raw, usage, model, serviceTier, finishReason } };
+    }
+  } catch { /* Never include provider text or response identifiers in a recovery error. */ }
+  throw Error(invalidRecovery);
+}
+
+/** A settled receipt must agree with the recovered reading in full. */
+export function readCompletedStructuredReview(text: string, expected: {
+  responseId: string; model: string; serviceTier: "default" | "flex"; usage: Record<string, unknown>;
+}): CompletedReading {
+  const { reading } = readCachedStructuredResult(text, expected.responseId);
+  if (reading.model !== expected.model || reading.serviceTier !== expected.serviceTier ||
+      !isDeepStrictEqual(reading.usage, expected.usage)) throw Error(invalidRecovery);
+  return reading;
 }
 
 function legacyContent(body: Json) {

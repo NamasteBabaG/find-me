@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { visualReviewPolicy } from "../../../domain/generation/visual-review-policy";
-import { OpenAiBackgroundReviews, solBackgroundReviewBody } from "../openai-background-review";
+import { STRUCTURED_MEDIUM_REVIEW, visualReviewPolicy } from "../../../domain/generation/visual-review-policy";
+import { OpenAiBackgroundReviews, readCachedStructuredResult, readCompletedStructuredReview, solBackgroundReviewBody } from "../openai-background-review";
 import { visualReviewCharge } from "../visual-review-pricing";
 import { BackgroundReviewRefused } from "../types";
 import { PROVIDER_ERROR_MESSAGE_MAX, WITHHELD_PROVIDER_ERROR_CODE } from "../../../domain/generation/background-provider-error";
@@ -9,6 +9,135 @@ const policy = visualReviewPolicy("head-continuity", "high", undefined, "respons
 const png = Buffer.from("synthetic-png-bytes");
 const body = solBackgroundReviewBody({ policy, effort: "high", prompt: "Synthetic continuity question", images: [png], labels: ["CASE synthetic"] });
 const reply = (status: number, json: unknown) => new Response(JSON.stringify(json), { status, headers: { "content-type": "application/json" } });
+
+describe("Sol structured response with an empty reasoning prefix", () => {
+  const expected = { responseId: "resp_synthetic", model: "gpt-6.1-sol", serviceTier: "flex",
+    usage: { input_tokens: 250, output_tokens: 120, input_tokens_details: { cached_tokens: 5 } } } as const;
+  const reasoning = { type: "reasoning", id: "rs_synthetic", content: [], summary: [] };
+  const raw = ' \n { "assessment": {"synthetic": true}, "doubt": false } \n';
+  const text = { type: "output_text", text: raw, annotations: [] };
+  const message = { type: "message", role: "assistant", status: "completed", content: [text] };
+  const second = { ...reasoning, id: "rs_other" };
+  const completed = { id: expected.responseId, status: "completed", model: expected.model, service_tier: expected.serviceTier,
+    usage: expected.usage, output: [reasoning, message] };
+  const invalid = "BACKGROUND_REVIEW: invalid or mismatched completed structured response";
+  const retrieve = (wire: string) => new OpenAiBackgroundReviews("synthetic",
+    (async () => new Response(wire)) as typeof fetch).retrieve(expected.responseId, STRUCTURED_MEDIUM_REVIEW);
+
+  it.each(["flex", "default"] as const)("reads the same unmodified answer for a live-shaped GET and a %s receipt", async serviceTier => {
+    const wire = JSON.stringify({ ...completed, service_tier: serviceTier });
+    const reading = readCompletedStructuredReview(wire, { ...expected, serviceTier });
+    expect(reading).toEqual({ ...expected, serviceTier, finishReason: "stop", raw });
+    expect(await retrieve(wire)).toEqual({ status: "completed", reading });
+    expect(readCachedStructuredResult(wire, expected.responseId)).toEqual({ status: "completed", reading });
+  });
+
+  it.each([2, 3])("reads %i empty items followed by exactly one answer through all entry points", async count => {
+    const prefix = Array.from({ length: count }, (_, i) => ({ ...reasoning, id: "rs_fixture_" + i }));
+    const wire = JSON.stringify({ ...completed, output: [...prefix, message] });
+    const live = await retrieve(wire);
+    expect(live).toEqual({ status: "completed", reading: { ...expected, raw, finishReason: "stop" } });
+    expect(readCachedStructuredResult(wire, expected.responseId)).toEqual(live);
+    expect(readCompletedStructuredReview(wire, expected)).toEqual({ ...expected, raw, finishReason: "stop" });
+    expect(() => readCachedStructuredResult(wire, "resp_other")).toThrow(invalid);
+  });
+
+  it.each([
+    { content: [{}] }, { content: {} }, { content: "" }, { summary: [{}] }, { summary: false }, { role: "assistant" },
+    { status: "failed" }, { text: "extra" }, { output_text: "extra" }, { output: [message] }, { error: {} }, { incomplete_details: {} },
+  ])("keeps a malformed or nonempty reasoning item ambiguous (%#)", async change => {
+    for (const prefix of [[], [reasoning]]) {
+      const wire = JSON.stringify({ ...completed, output: [...prefix, { ...second, ...change }, message] });
+      expect(await retrieve(wire)).toMatchObject({ reading: { raw: null, structuredIssue: "ambiguous", usage: expected.usage } });
+      expect(() => readCompletedStructuredReview(wire, expected)).toThrow(invalid);
+      expect(() => readCachedStructuredResult(wire, expected.responseId)).toThrow(invalid);
+    }
+  });
+
+  it("rejects a trailing, alternating or mixed prefix", async () => {
+    const implicit = { type: "reasoning", summary: [] };
+    for (const output of [[message, reasoning], [reasoning, message, second], [reasoning, message, implicit],
+      [message, implicit], [implicit, second, message], [reasoning, implicit, message], [reasoning, second, message, message]]) {
+      const wire = JSON.stringify({ ...completed, output });
+      expect(await retrieve(wire)).toMatchObject({ reading: { raw: null, structuredIssue: "ambiguous" } });
+      expect(() => readCompletedStructuredReview(wire, expected)).toThrow(invalid);
+      expect(() => readCachedStructuredResult(wire, expected.responseId)).toThrow(invalid);
+    }
+  });
+
+  it.each([{ error: { code: "server_error" } }, { incomplete_details: { reason: "max_output_tokens" } }])(
+    "rejects a nested error on the answer or its content (%#)", async fault => {
+      for (const item of [{ ...message, ...fault }, { ...message, content: [{ ...text, ...fault }] }]) {
+        const wire = JSON.stringify({ ...completed, output: [reasoning, second, item] });
+        expect(await retrieve(wire)).toMatchObject({ reading: { raw: null, structuredIssue: "ambiguous" } });
+        expect(() => readCachedStructuredResult(wire, expected.responseId)).toThrow(invalid);
+        expect(() => readCompletedStructuredReview(wire, expected)).toThrow(invalid);
+      }
+    });
+
+  it.each([
+    [reasoning, { ...message, content: [text, { type: "refusal", refusal: "synthetic" }] }],
+    [{ ...reasoning, refusal: "synthetic" }, message],
+    [{ ...reasoning, content: [{ type: "refusal", refusal: "synthetic" }] }, message],
+    [reasoning, { ...second, refusal: "synthetic" }, message],
+  ])("preserves a refusal in any item (%#)", async (...output) => {
+    const wire = JSON.stringify({ ...completed, output });
+    expect(await retrieve(wire)).toMatchObject({ reading: { raw: null, structuredIssue: "refusal" } });
+    expect(() => readCompletedStructuredReview(wire, expected)).toThrow(invalid);
+    expect(() => readCachedStructuredResult(wire, expected.responseId)).toThrow(invalid);
+  });
+
+  it.each([
+    { status: "incomplete" }, { status: "failed" }, { status: "queued" }, { id: "resp_other" }, { model: "other" },
+    { service_tier: "default" }, { usage: null }, { usage: { ...expected.usage, input_tokens_details: { cached_tokens: 6 } } },
+    { error: { code: "server_error" } }, { incomplete_details: { reason: "content_filter" } }, { output_text: raw },
+    { output: [reasoning] }, { output: [reasoning, message, message] }, { output: [reasoning, { type: "tool_call" }, message] },
+    { output: [reasoning, { ...message, status: "incomplete" }] }, { output: [reasoning, { ...message, role: "user" }] },
+    { output: [reasoning, { ...message, content: [text, text] }] },
+    { output: [reasoning, { ...message, content: [{ ...text, annotations: [{}] }] }] },
+    { output: [reasoning, { ...message, content: [{ ...text, text: '{"value":1,"value":2}' }] }] },
+    { output: [reasoning, { ...message, content: [{ ...text, text: "not JSON" }] }] },
+  ])("refuses conflicting, unusable or unbound recovery evidence (%#)", change => {
+    const wire = JSON.stringify({ ...completed, ...change });
+    expect(() => readCompletedStructuredReview(wire, expected)).toThrow(invalid);
+    if (!("service_tier" in change) && !("usage" in change && change.usage))
+      expect(() => readCachedStructuredResult(wire, expected.responseId)).toThrow(invalid);
+  });
+
+  it.each(["", "  ", "{}", "null", "[]", '{"a":1,"\\u0061":2}'])("rejects an unusable cached JSON answer (%#)", answer => {
+    const wire = JSON.stringify({ ...completed, output: [reasoning, second, { ...message, content: [{ ...text, text: answer }] }] });
+    expect(() => readCachedStructuredResult(wire, expected.responseId)).toThrow(invalid);
+  });
+
+  it("checks the verbatim envelope including escaped duplicate keys", async () => {
+    const wire = JSON.stringify(completed).replace('"input_tokens":', '"\\u0069nput_tokens":249,"input_tokens":');
+    await expect(retrieve(wire)).rejects.toThrow("ambiguous");
+    expect(() => readCachedStructuredResult(wire, expected.responseId)).toThrow(invalid);
+    expect(() => readCompletedStructuredReview(wire, expected)).toThrow(invalid);
+    expect(() => readCompletedStructuredReview("invalid JSON", expected)).toThrow(invalid);
+  });
+
+  it("does not grant recovery to a previously readable message without the prefix", async () => {
+    for (const output of [[message], [{ type: "reasoning", summary: [] }, message]]) {
+      const wire = JSON.stringify({ ...completed, output });
+      expect(await retrieve(wire)).toMatchObject({ reading: { raw } });
+      expect(() => readCachedStructuredResult(wire, expected.responseId)).toThrow(invalid);
+      expect(() => readCompletedStructuredReview(wire, expected)).toThrow(invalid);
+    }
+  });
+
+  it("refuses a matching but unpriceable receipt", () => {
+    const usage = { ...expected.usage, input_tokens: -1 };
+    expect(() => readCompletedStructuredReview(JSON.stringify({ ...completed, usage }), { ...expected, usage })).toThrow(invalid);
+  });
+
+  it.each([{ input_tokens: 0 }, { output_tokens: 0 }, { output_tokens: 10001 }, { total_tokens: 2 },
+    { input_tokens_details: { cached_tokens: 251 } }, { output_tokens_details: { reasoning_tokens: 121 } }])(
+    "blocks a malformed pending charge before settlement (%#)", change => {
+      const wire = JSON.stringify({ ...completed, usage: { ...expected.usage, ...change } });
+      expect(() => readCachedStructuredResult(wire, expected.responseId)).toThrow(invalid);
+    });
+});
 
 describe("OpenAI background Responses transport, no network", () => {
   it("asks Sol HIGH in the background, unstored, with each label beside its image", async () => {

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { env } from '../../lib/env';
 import { IMAGE26 } from '../../domain/generation/planner/image26';
 import { retryWriteConflict } from "../../infra/db/retry-write-conflict";
+import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import {
@@ -427,7 +428,9 @@ async function reconcileTerminalReceipt(ctx: Ctx, round: BackgroundReviewRound):
   if (request.scope !== "judge" || request.operationFingerprint !== ctx.question.fingerprint
     || request.reserveMicroUsd !== ctx.reserveMicroUsd || request.conflicts.length)
     throw Error("BACKGROUND_REVIEW: a terminal round has no matching reservation");
-  const kept = await new LocalPatchRetainedPurchaseStore(ctx.c, ctx.gameId, budget).get(ctx.worldId, ctx.requestKey);
+  // The immutable terminal classification is always checked against the first read.
+  if (ctx.worldId !== ctx.gameId + ":board-wizard") throw Error("BACKGROUND_REVIEW: mismatched world");
+  const kept = await new PrismaRetainedPurchaseStore(ctx.c.db).original(ctx.worldId, ctx.requestKey);
   if (!kept || kept.version !== RETAINED_PURCHASE_VERSION || kept.worldId !== ctx.worldId || kept.requestKey !== ctx.requestKey
     || kept.scope !== "judge" || kept.operationFingerprint !== ctx.question.fingerprint || retainedPayloadDigest(kept.bytes) !== kept.payloadSha256)
     throw Error("BACKGROUND_REVIEW: a terminal round has no matching retained receipt");
@@ -476,7 +479,12 @@ async function poll(ctx: Ctx, transport: BackgroundReviewTransport, responseId: 
   // A failed read is not a failed review and never a reason to ask again: the same response is read later.
   const requestedAt = Date.now();
   const structured = isStructuredMediumPolicy(ctx.question.policy);
-  try { state = structured ? await transport.retrieve(responseId, STRUCTURED_MEDIUM_REVIEW) : await transport.retrieve(responseId); }
+  try {
+    const captured = structured && env().APP_ENV === "qa" && process.env.QA_IMAGE26_REVIEW_DIGESTS
+      ? await new PrismaRetainedPurchaseStore(ctx.c.db).cachedSubmittedGet(ctx.worldId, ctx.requestKey, responseId)
+      : null;
+    state = captured ?? (structured ? await transport.retrieve(responseId, STRUCTURED_MEDIUM_REVIEW) : await transport.retrieve(responseId));
+  }
   catch (error) { return waiting(`the response could not be read (${error instanceof Error ? error.message.slice(0, 200) : "unknown"}); it is read again later`); }
   if (state.status === "queued" || state.status === "in_progress") {
     if (!cancelDue) return waiting(`the response is ${state.status}`, true);

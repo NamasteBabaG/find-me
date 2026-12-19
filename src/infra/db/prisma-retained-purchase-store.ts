@@ -85,7 +85,33 @@ export function retainedPurchaseKey(worldId: string, requestKey: string): string
 
 /** Every address a world could be holding, for deletion and for inventory. */
 export function retainedPurchaseKeysFor(worldId: string, requestKeys: readonly string[]): string[] {
-  return requestKeys.map(key => retainedPurchaseKey(worldId, key));
+  return requestKeys.flatMap(request => {
+    const key = retainedPurchaseKey(worldId, request);
+    return request.startsWith("self-repair:board:") ? [key, rereadKey(key)] : [key];
+  });
+}
+
+// The first receipt remains immutable, including its original classification,
+// digest and billing. A subsequent GET has a separate, private evidence key.
+const rereadKey = (key: string) => key + ":response-get-v1";
+const REREAD_TYPE = "application/vnd.findme.review-get+json";
+function qaRereadsEnabled() {
+  return process.env.APP_ENV === "qa" && process.env.PAYMENT_PROVIDER === "mock" &&
+    /^[a-z0-9]{16,48}$/.test(process.env.QA_IMAGE26_TRIAL ?? "") &&
+    !!process.env.QA_IMAGE26_REVIEW_DIGESTS;
+}
+function permitsReread(purchase: RetainedPurchase) {
+  return qaRereadsEnabled() && purchase.scope === "judge" && !!purchase.evidence && purchase.unknownReason === null &&
+    purchase.requestKey.startsWith("self-repair:board:") && purchase.worldId.endsWith(":board-wizard") &&
+    purchase.bytes.includes('"structuredIssue":"ambiguous"');
+}
+
+/** Only the deployment pins digests of authenticated GETs. A DB entry,
+ * response identifier or a hash supplied by a client cannot opt in. */
+function trustedReread(data: Buffer): boolean {
+  const pins = process.env.QA_IMAGE26_REVIEW_DIGESTS?.split(",") ?? [];
+  return data.length > 0 && data.length <= 256 * 1024 && pins.length > 0 && pins.length <= 81 &&
+    pins.every(hash => /^[0-9a-f]{64}$/.test(hash)) && pins.includes(retainedPayloadDigest(data));
 }
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -186,6 +212,7 @@ export class PrismaRetainedPurchaseStore implements RetainedPurchaseStore {
   }
 
   async put(worldId: string, requestKey: string, value: RetainedPurchase): Promise<void> {
+    if (value?.recoveredFromPayloadSha256 !== undefined) fail("invalid-record", "a reread is not a new purchase");
     const checked = checkedRecord(worldId, requestKey, value);
     const bytes = payloadOf(checked);
     // What the write accepts, the read must return. Asserting it here rather
@@ -226,10 +253,66 @@ export class PrismaRetainedPurchaseStore implements RetainedPurchaseStore {
     }
   }
 
-  async get(worldId: string, requestKey: string): Promise<RetainedPurchase | null> {
+  async original(worldId: string, requestKey: string): Promise<RetainedPurchase | null> {
     const bytes = await this.read(worldId, requestKey);
     if (bytes === null) return null;
     return decode(worldId, requestKey, bytes);
+  }
+
+  async get(worldId: string, requestKey: string): Promise<RetainedPurchase | null> {
+    const original = await this.original(worldId, requestKey);
+    if (!original || !permitsReread(original)) return original;
+    const key = rereadKey(retainedPurchaseKey(worldId, requestKey));
+    const supplemental = await this.db.fileBlob.findUnique({ where: { key } });
+    if (!supplemental) return original;
+    if (supplemental.contentType !== REREAD_TYPE || !trustedReread(Buffer.from(supplemental.data)))
+      fail("corrupt", "untrusted review reread");
+    const { recoverEmptyReasoning } = await import("../generation/recover-empty-reasoning");
+    const corrected = recoverEmptyReasoning(original, Buffer.from(supplemental.data).toString("utf8"));
+    return { ...corrected, recoveredFromPayloadSha256: original.payloadSha256 };
+  }
+
+  /** QA evidence import, run in a transaction after checking the trial,
+   * ledger, original candidate, failed attempt and deletion fence. */
+  async attachReviewGet(worldId: string, requestKey: string, data: Buffer) {
+    const original = await this.original(worldId, requestKey);
+    if (!original || !permitsReread(original) || !trustedReread(data))
+      fail("invalid-record", "review reread out of scope");
+    const { recoverEmptyReasoning } = await import("../generation/recover-empty-reasoning");
+    recoverEmptyReasoning(original, data.toString("utf8"));
+    return this.putSupplement(worldId, requestKey, data);
+  }
+
+  /** A response collected while the worker was draining may have no first
+   * receipt. It must pass the ordinary poll, pricing and terminal-event path. */
+  async cachedSubmittedGet(worldId: string, requestKey: string, responseId: string) {
+    if (!qaRereadsEnabled() || !requestKey.startsWith("self-repair:board:") || !worldId.endsWith(":board-wizard")) return null;
+    const key = rereadKey(retainedPurchaseKey(worldId, requestKey));
+    const item = await this.db.fileBlob.findUnique({ where: { key } });
+    if (!item) return null;
+    const data = Buffer.from(item.data);
+    if (item.contentType !== REREAD_TYPE || !trustedReread(data)) fail("corrupt", "untrusted review response");
+    const { readCachedStructuredResult } = await import("../generation/openai-background-review");
+    return readCachedStructuredResult(data.toString("utf8"), responseId);
+  }
+
+  async attachSubmittedGet(worldId: string, requestKey: string, responseId: string, data: Buffer) {
+    if (!qaRereadsEnabled() || !requestKey.startsWith("self-repair:board:") || !worldId.endsWith(":board-wizard") ||
+        !trustedReread(data) || await this.original(worldId, requestKey))
+      fail("invalid-record", "submitted review out of scope");
+    const { readCachedStructuredResult } = await import("../generation/openai-background-review");
+    readCachedStructuredResult(data.toString("utf8"), responseId);
+    return this.putSupplement(worldId, requestKey, data);
+  }
+
+  private async putSupplement(worldId: string, requestKey: string, data: Buffer) {
+    const key = rereadKey(retainedPurchaseKey(worldId, requestKey));
+    const found = await this.db.fileBlob.findUnique({ where: { key } });
+    if (found) {
+      if (found.contentType !== REREAD_TYPE || !Buffer.from(found.data).equals(data)) fail("conflict", "different reread");
+      return;
+    }
+    await this.db.fileBlob.create({ data: { key, contentType: REREAD_TYPE, data: new Uint8Array(data) } });
   }
 }
 

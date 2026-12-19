@@ -1,4 +1,6 @@
 import { nativeDetailQuestion } from "./native-detail-evidence";
+import { isDeepStrictEqual } from "node:util";
+import { correctedStructuredWire, structuredWireHide } from "./structured-wire-replay";
 import { KINGDOM_UNREADABLE_DIRECTION, KINGDOM_UNREADABLE_LOG_CODE } from "../../domain/generation/kingdom-unreadable-recovery";
 import { isKingdomRateLimit, kingdomRateLimitDirection } from "../../domain/generation/kingdom-rate-limit";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
@@ -37,7 +39,7 @@ import { subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf, type SubjectUpg
 import { loadSubjectPhoto, subjectQuestion, combinedQualitySubjectQuestion, SubjectEvidenceUnavailable, subjectV2RefusalCodes, withSubject, withSubjectV2 } from "./local-patch-subject-review";
 import { askContinuityInBackground, backgroundRoundsOnImage, kingdomFlexOutage, permanentFailureOnImage, providerEndedFailed, reconcileRefusedBackgroundRound,
   roundAnswered, type BackgroundGate, type ImageRound } from "./continuity-background";
-import type { BackgroundReviewBinding } from "../../domain/generation/background-review-round";
+import type { BackgroundReviewBinding, BackgroundReviewIntent } from "../../domain/generation/background-review-round";
 import { isLeanWorld } from "./lean-release";
 import { leanCapacityRecoveryOf } from "./lean-capacity-recovery-pin";
 import { leanReviewRecoveryOf } from "./lean-review-recovery-pin";
@@ -1294,7 +1296,8 @@ async function decideRetainedSingleEnvelope(c:Container,prepared:Prepared,deps:L
   subject:SubjectQuestionContext,deadlineAt?:number):Promise<Waiting|Reviewed>{
   const not=(reason:string):Waiting=>({kind:"waiting",outcome:{state:"pending",reason,replayed:true,costCents:0}});
   const entry=prepared.entries.find(e=>e.hide.id===prepared.request.hides[0]?.hideId);
-  if(!entry||!localPatchBoundEnvelopeUndecided(entry.row))return not("No bound single envelope awaits reconciliation");
+  const wire = entry && structuredWireHide(entry.row);
+  if(!entry||!wire&&!localPatchBoundEnvelopeUndecided(entry.row))return not("No bound single envelope awaits reconciliation");
   const live=await c.db.game.findUnique({where:{id:prepared.game.id},include:{orders:true}});
   if(!live||live.status!=="TARGETS_GENERATING"||live.deletedAt||live.ownerId!==prepared.game.ownerId
     ||!live.orders.some(o=>o.userId===live.ownerId&&o.paymentStatus==="PAID"&&o.paidAt&&!o.refundedAt)
@@ -1305,19 +1308,25 @@ async function decideRetainedSingleEnvelope(c:Container,prepared:Prepared,deps:L
     ||prior.identitySha256!==binding.identitySha256||JSON.stringify(prior.authoredReturn)!==JSON.stringify(binding.authoredReturn))
     return not("Retained single roles differ from the current immutable candidate");
   const options={allowSingle:true,...(binding.authoredReturn?{authoredReviewBinding:authoredLocalPatchReviewBinding(binding)}:{})};
-  const quality=await verifiedDualStage(c.db,prepared.worldId,prior.quality,"scene-quality",options);
-  const continuity=await verifiedDualStage(c.db,prepared.worldId,prior.continuity,"head-continuity",options);
-  const who=await verifiedDualStage(c.db,prepared.worldId,prior.subject,"scene-quality",options);
-  if(!quality||!continuity||!who||!quality.bytes.equals(continuity.bytes)||!quality.bytes.equals(who.bytes))
+  const correction = wire ? await correctedStructuredWire(c.db, prepared.game.id, prepared.worldId, prior) : null;
+  if (wire && (!correction || !sameAuthoredReturn(prior, binding))) return not("No authenticated correction of this exact review");
+  // Compare every paid field as before. Only the text extraction and its
+  // transport fault change, in memory, on all three copies of that one reply.
+  const role = (stage: DualReviewStage) => correction ? { ...stage, raw: correction.raw, wireFault: null } : stage;
+  const quality=await verifiedDualStage(c.db,prepared.worldId,role(prior.quality),"scene-quality",options);
+  const continuity=await verifiedDualStage(c.db,prepared.worldId,role(prior.continuity),"head-continuity",options);
+  const who=await verifiedDualStage(c.db,prepared.worldId,role(prior.subject),"scene-quality",options);
+  if(!quality||!continuity||!who||!quality.bytes.equals(continuity.bytes)||!quality.bytes.equals(who.bytes)
+    ||correction&&!quality.bytes.equals(correction.bytes))
     return not("All three roles must prove the same original settled paid bytes");
   const bought:Bought={kind:"bought",bytes:quality.bytes,evidence:quality.evidence,replayed:true,settledFromRetained:false};
-  return singleLowReview(c,prepared,deps,version,subject,deadlineAt,{bought,prior});
+  return singleLowReview(c,prepared,deps,version,subject,deadlineAt,{bought,prior,wireIntent:correction?.intent});
 }
 
 /** One single-review question per immutable image. Later slices poll or replay this exact key.
  * No automatic second opinion or independent second role is purchased. */
 async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatchBoardReviewDeps, version: DualVisualReviewVersion,
-  subject: SubjectQuestionContext, deadlineAt?: number, retained?: {bought:Bought;prior:DualReviewProof}, replayOnly: boolean | "diagnose" = false): Promise<Waiting | Reviewed> {
+  subject: SubjectQuestionContext, deadlineAt?: number, retained?: {bought:Bought;prior:DualReviewProof;wireIntent?:BackgroundReviewIntent}, replayOnly: boolean | "diagnose" = false): Promise<Waiting | Reviewed> {
   const { binding, hideId, entry, sourceNeighbors, combined, question, requestKey, bound, attempt, singleVersion, head, anchor, nativeDetailEvidence } = await prepareSingleLowQuestion(c, prepared, version, subject);
   const onPixels: BackgroundReviewBinding = { hideId, variantId: entry.row.id, imageSha256: binding.imageSha256,
     geometrySha256: binding.geometrySha256, identitySha256: binding.identitySha256,
@@ -1366,6 +1375,11 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
   if(retained&&(singleVersion!==SINGLE_MEDIUM_VISUAL_REVIEW_VERSION||retained.prior.quality.requestKey!==requestKey
     ||retained.prior.quality.fingerprint!==question.fingerprint))return{kind:"waiting",outcome:{state:"pending",
       reason:"The retained question differs from the rebuilt immutable evidence",replayed:true,costCents:0}};
+  const original = retained?.wireIntent;
+  if (original && (!question.structured || attempt !== 1 || original.reserveMicroUsd !== bound.microUsd ||
+      !isDeepStrictEqual(original.binding, onPixels) ||
+      original.bodySha256 !== sha256Bytes(Buffer.from(JSON.stringify(solBackgroundReviewBody(question))))))
+    return { kind: "waiting", outcome: { state: "pending", reason: "The original structured request changed", replayed: true, costCents: 0 } };
   if(!retained && replayOnly !== "diagnose"){
     await deps.beforeSingleQuestion?.(requestKey, bound.microUsd);
     if (singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION)
@@ -1398,7 +1412,9 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
   if (question.structured) {
     const fault = !structuredReceiptMatches(bought.bytes, question.policy, question.fingerprint, bought.evidence.providerRequestId) ?
       { code: 'wire' as const, path: 'response' } : structuredMediumFault(wire.raw, question.structured);
-    if (fault) qualityStage.structuredFault = fault.code !== 'wire' && noStructuredVerdict(wire.raw, question.structured)
+    // This free correction has no paid retry authority. Preserve an invalid
+    // document's actual fault instead of granting a new no-verdict round.
+    if (fault) qualityStage.structuredFault = !original && fault.code !== 'wire' && noStructuredVerdict(wire.raw, question.structured)
       ? { code: 'no-verdict', path: fault.path } : fault;
     if (question.structured.crowd) qualityStage.structuredCrowd = true;
   }
@@ -1406,7 +1422,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
   if(scale)qualityStage.scaleReading=scale;
   // Only a separately adopted retained reading can name this reader. Rebuild
   // the original question first; no paid key, prompt or raw answer is rewritten.
-  if (retained) {
+  if (retained && !original) {
     const sourceNeighborReading = await authenticateBoundSourceNeighborReading(c.db, { gameId: prepared.game.id, worldId: prepared.worldId,
       stage: qualityStage, questionBodySha256: sha256Bytes(Buffer.from(JSON.stringify(solBackgroundReviewBody(question)))),
       binding: { hideId, variantId: entry.row.id, imageSha256: binding.imageSha256, geometrySha256: binding.geometrySha256,

@@ -15,6 +15,8 @@ export type RetainedPurchase = {
   readonly operationFingerprint: string;
   /** Of `bytes`, so a swapped payload is caught even when the receipt matches. */
   readonly payloadSha256: string;
+  /** Only set on an authenticated second read. Never a new purchase. */
+  readonly recoveredFromPayloadSha256?: string;
   /**
    * `null` when the provider answered but its charge cannot be stated - no
    * usage, or a model with no rate. The bytes were still paid for, so they are

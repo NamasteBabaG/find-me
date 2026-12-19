@@ -6,6 +6,7 @@ import { isSearchLevel, storedSearchLevel, type SearchLevel } from "@/domain/sea
 import { normalizeChildName } from "@/lib/copy";
 import { newDraftToken, newId } from "@/lib/ids";
 import { flowError, type FlowResult } from "@/i18n/errors";
+import { retryWriteConflict } from "@/infra/db/retry-write-conflict";
 import { assertNoOutstandingCheckout, DraftCheckoutInProgress } from "./draft-checkout-lock";
 import { localPatchSourceSelectionAllowed } from "./generation/source-placement-release";
 
@@ -104,13 +105,18 @@ export async function chooseDraftChild(db: PrismaClient, input: {
 }): Promise<FlowResult> {
   if (!newChildAgeAllowed(input.ageYears)) return flowError("INVALID_CHILD_AGE", "בחרו את גיל הדמות במשחק, בין 4 ל־10.");
   if (input.searchLevel !== undefined && !isSearchLevel(input.searchLevel)) return flowError("SEARCH_LEVEL_REQUIRED", "בחרו מגלים או בלשים.");
+  // An unrelated serializable write can abort this transaction. A retry must
+  // still claim the original empty draft, never overwrite a newer selection.
+  let firstClaim: Prisma.GameWhereInput | undefined;
   try {
-    return await db.$transaction(async tx => {
+    const select = () => db.$transaction<FlowResult>(async tx => {
       const game = await tx.game.findUnique({ where: { id: input.gameId } });
       if (!game || game.deletedAt || !isEditableDraft(game.status as GameStatus)
         || !(input.draftToken && input.draftToken === game.draftToken || input.actorId && input.actorId === game.ownerId)) {
         return flowError("DRAFT_NOT_FOUND", "הטיוטה לא נמצאה.");
       }
+      firstClaim ??= { id: game.id, status: game.status, ownerId: game.ownerId, draftToken: game.draftToken,
+        childProfileId: game.childProfileId, familyChildId: game.familyChildId, updatedAt: game.updatedAt, deletedAt: null };
       const selected = input.familyChildId && input.actorId
         ? await tx.familyChild.findFirst({ where: { id: input.familyChildId, ownerId: input.actorId, deletedAt: null } }) : null;
       if (input.familyChildId && (!selected || game.ownerId !== input.actorId)) return flowError("DRAFT_NOT_FOUND", "הטיוטה לא נמצאה.");
@@ -136,8 +142,7 @@ export async function chooseDraftChild(db: PrismaClient, input: {
       }
       const childId = game.childProfileId ?? newId("chl");
       const changed = await tx.game.updateMany({
-        where: { id: game.id, status: game.status, ownerId: game.ownerId, draftToken: game.draftToken,
-          childProfileId: game.childProfileId, familyChildId: game.familyChildId, updatedAt: game.updatedAt, deletedAt: null },
+        where: firstClaim,
         data: { familyChildId: selected?.id ?? null, title: game.locale === "he" ? `איפה ${name}?` : `Where's ${name}?`,
           ...(input.searchLevel !== undefined && !continuation ? { searchLevel: input.searchLevel } : {}) },
       });
@@ -159,6 +164,11 @@ export async function chooseDraftChild(db: PrismaClient, input: {
       }
       return { ok: true } as const;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return await retryWriteConflict(() => {
+      if (firstClaim && (firstClaim.status !== "DRAFT" || firstClaim.childProfileId !== null || firstClaim.familyChildId !== null))
+        throw new ChildSelectionConflict();
+      return select();
+    });
   } catch (error) {
     if (error instanceof DraftCheckoutInProgress) return flowError("CHECKOUT_IN_PROGRESS", "התשלום כבר התחיל. חזרו למסך התשלום כדי להמשיך.");
     if (error instanceof ChildSelectionConflict || error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {

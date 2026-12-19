@@ -54,6 +54,7 @@ import { needsPlayerReview, playerReviewEnabled, PLAYER_REVIEW_MODE, PLAYER_REVI
 import { hasDualVisualReview } from "./visual-review-release";
 import { buyDualLocalPatchReview } from "./local-patch-dual-review";
 import { localPatchRetainedAnswerUndecided, localPatchHeadRetentionUnread, localPatchVarietyExhaustedUndecided, localPatchContinuityPending, qualityStageReader } from "./local-patch-dual-evidence";
+import { STRUCTURED_WIRE_REPLAY, structuredWireHide } from "./structured-wire-replay";
 import { HEAD_RETENTION_VERSION } from "../../domain/generation/head-retention";
 import { COLLECTION_VARIETY_EXHAUSTED_VERSION } from "../../domain/generation/collection-variety-exhausted";
 import { SUBJECT_REJUDGE_VERSION, subjectRejudgePending } from "./subject-rejudge";
@@ -177,11 +178,13 @@ export async function prepareLocalPatchBoardReview(c: Container, input: { gameId
   demand(meta.width === definition.art.width && meta.height === definition.art.height, "Original board dimensions changed");
   const entries: { hide: LocalPatchHide; row: TargetVariantAsset; asset: Asset; bytes: Buffer;
     crop: ReturnType<typeof cropOf>; imageSha256: string; geometrySha256: string; reviewContextRect?: PatchRectangle }[] = [];
+  const retainedCandidate = (row: TargetVariantAsset) => localPatchRetainedAnswerUndecided(row) ||
+    !!options.onlyHideId && structuredWireHide(row) === options.onlyHideId;
   for (const hide of board.hides) {
     const target = scene.targets.find(t => t.targetId === hide.targetId);
     const row = target?.variants.find(v => v.variant === LOCAL_PATCH_VARIANT);
     if (!row || !(row.status === "GENERATED" || incremental && (localPatchEvidenceRecovery(row)?.retry
-      || options.includePlayerCandidates && needsPlayerReview(row) || options.decideRetained && localPatchRetainedAnswerUndecided(row)
+      || options.includePlayerCandidates && needsPlayerReview(row) || options.decideRetained && retainedCandidate(row)
       // The same pixels, asked the v2 subject question once (subject-rejudge/v1); never on a free re-reading.
       || !options.decideRetained && subjectRejudgePending(row, child.ageYears)) || (options.recovery && isLocalPatchAgeVersion(scene.sceneVersion)
       || extraPlan?.reviewOnly.some(entry => entry.rowId === row.id)) && row.status === "FAILED") || !row.assetId)
@@ -264,7 +267,7 @@ export async function prepareLocalPatchBoardReview(c: Container, input: { gameId
   let readyScope = false;
   // A corrected reading decides the round it re-reads; it is not a new round.
   const eligible = (e: typeof entries[number]) => !protectedRows.has(e.row.id) && (!options.onlyHideId || e.hide.id === options.onlyHideId)
-    && (!options.decideRetained || localPatchRetainedAnswerUndecided(e.row));
+    && (!options.decideRetained || retainedCandidate(e.row));
   const roundOf = (row: TargetVariantAsset) => options.decideRetained ? Math.max(1, Number(JSON.parse(row.judgeJson!).boardReview?.evidenceReviewAttempt ?? 1))
     : localPatchEvidenceRecovery(row)?.nextAttempt ?? 1;
   if (options.decideRetained && !entries.some(eligible)) return { ready: false as const, reason: "No retained answer awaits a corrected reading" };
@@ -544,7 +547,8 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
       // re-reads, whatever that round's number. The allowance to ASK another
       // question (spent by historical rounds that reached nine) is not what
       // admits it, since nothing is asked; every binding guard below still is.
-      const retainedOnly = options.decideRetained === true && evaluated?.salvaged === true && localPatchRetainedAnswerUndecided(e.row);
+      const correctedWire = options.onlyHideId === e.hide.id && structuredWireHide(e.row) === e.hide.id;
+      const retainedOnly = options.decideRetained === true && evaluated?.salvaged === true && (correctedWire || localPatchRetainedAnswerUndecided(e.row));
       demand((current.status === "GENERATED" || (reviewOnly || evidenceOnly || retainedOnly) && current.status === "FAILED") && current.assetId === e.asset.id && current.attempts === e.row.attempts
         && current.judgeJson === e.row.judgeJson
         && localPatchPublicationGeometryHash(current) === e.geometrySha256, "Target changed while its board was reviewed");
@@ -582,7 +586,7 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
           ...(Array.isArray(prior.reviewHistory) ? prior.reviewHistory : []),
           { boardReview: prior.boardReview, verdict: prior.verdict, qualityDisposition: prior.qualityDisposition, wireFault: prior.wireFault,
             ...(rejudged ? { supersededBy: SUBJECT_REJUDGE_VERSION, lastError: current.lastError } : {}),
-            ...(retainedOnly ? { supersededBy: localPatchHeadRetentionUnread(e.row) ? HEAD_RETENTION_VERSION
+            ...(retainedOnly ? { supersededBy: correctedWire ? STRUCTURED_WIRE_REPLAY : localPatchHeadRetentionUnread(e.row) ? HEAD_RETENTION_VERSION
               : localPatchVarietyExhaustedUndecided(e.row) ? COLLECTION_VARIETY_EXHAUSTED_VERSION
               : evaluated!.proof.quality.sourceNeighborReading?.version ?? evaluated!.proof.quality.envelopeReader, lastError: current.lastError } : {}) },
         ] } : {}),

@@ -86,6 +86,7 @@ import { recoverPreparedLocalPatchReview, verifiedExpiredReviewHold } from "./lo
 import { activateLocalPatchEmergencyBudget } from "./local-patch-budget-recovery";
 import { localPatchEvidenceRecovery, LOCAL_PATCH_EVIDENCE_RETRY_BACKOFF_MS } from "./local-patch-review-recovery";
 import { localPatchRetainedAnswerUndecided, localPatchContinuityPending, localPatchBoundEnvelopeUndecided } from "./local-patch-dual-evidence";
+import { structuredWireHide } from "./structured-wire-replay";
 import { hasDualVisualReview } from "./visual-review-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease, painterReleasePolicy, type LocalPatchPainterRelease } from "./painter-release";
 import { advanceQualityBatches } from "./quality-batch";
@@ -958,7 +959,14 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     // MEDIUM document already carrying all roles may use its exact-bound reader.
     if (dual) for (const scene of game.scenes) {
       if (!hasLocalPatchCapability(scene.sceneVersion, "integratedQuality")) continue;
-      for (let turn = 0; turn < 3 && rows.some(row => row.targetInstance.gameSceneId === scene.id && localPatchRetainedAnswerUndecided(row) && (!subjectUpgrade || localPatchBoundEnvelopeUndecided(row))); turn++) {
+      const wireHides = trial && subjectUpgrade ? rows.filter(row => row.targetInstance.gameSceneId === scene.id)
+        .map(structuredWireHide).filter((id): id is string => !!id) : [];
+      for (let turn = 0; turn < 3; turn++) {
+        // Try each classified extraction once. A missing correction never
+        // prevents an independently corrected sibling from being decided.
+        const wireHide = wireHides.shift();
+        if (!wireHide && !rows.some(row => row.targetInstance.gameSceneId === scene.id && localPatchRetainedAnswerUndecided(row)
+            && (!subjectUpgrade || localPatchBoundEnvelopeUndecided(row)))) break;
         // Out of time is not out of options: yield the claim with the rest of the
         // free work runnable. The next tick starts here again, before anything
         // paid, and nothing is parked for a reason a later tick resolves.
@@ -970,13 +978,17 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         let decided;
         try {
           decided = await timedReview(scene.sceneSlug, "retained", () => reviewLocalPatchBoard(c, { gameId, sceneId: scene.id },
-            { fence, apiKey: deps.apiKey, judge: options.boardJudge, readBoardArt: deps.readBoardArt }, { decideRetained: true }));
+            { fence, apiKey: deps.apiKey, judge: options.boardJudge, readBoardArt: deps.readBoardArt },
+            { decideRetained: true, ...(wireHide ? { onlyHideId: wireHide } : {}) }));
         } catch (error) {
           await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: "RUNNING" },
             data: { status: "FAILED", lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
           throw error;
         }
-        if (!decided.decidedRetained) break;
+        if (!decided.decidedRetained) {
+          if (wireHide) continue;
+          break;
+        }
         scene.generationStatus = decided.state === "done" ? "GENERATED" : "NEEDS_REGENERATION";
         await c.db.$transaction(async tx => { await fence(tx); await tx.gameScene.update({ where: { id: scene.id },
           data: { generationStatus: scene.generationStatus } }); });
@@ -984,7 +996,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         // A newly adopted bound source-neighbor reading is one free unit of
         // work. Let the operator inspect it before another existing painting's
         // ordinary paid question can start in the same slice.
-        if (decided.sourceNeighborReadingApplied) return yieldToContinue();
+        if (wireHide || decided.sourceNeighborReadingApplied) return yieldToContinue();
       }
     }
     // single-transport-continuation/v1: a single question that ended in transit is logged on its pixels (free),
