@@ -6,6 +6,28 @@ import { sourceBodyAlpha, sourceBodyEditable, sourceBodyEntrySchema, type Source
 export const BODY_SEAM_VERSION = 'source-body-seam/v2' as const;
 export const PLAYER_SCALE = 'player-scale/v1' as const;
 export const PLAYER_SCALE_ACTION = 'generation:' + PLAYER_SCALE;
+export type MissingFirstPainting = { attempt: 1; authorizationSha256: string };
+
+/** Preserve the original attempt numbers. A three-picture comparison can
+ * never be reused for two pictures. Ranking selects the next assessment,
+ * not a verdict on the picture or permission to publish it. */
+export function bodySeamSelectionIndex(
+  ranks: readonly { attempt: number; cost: number }[],
+  choice: number | null, missing?: MissingFirstPainting,
+): number {
+  const expected = missing ? [2, 3] : [1, 2, 3];
+  if (missing && (missing.attempt !== 1 || !/^[a-f0-9]{64}$/.test(missing.authorizationSha256) || choice !== null)
+    || expected.length !== ranks.length || ranks.some((r, i) =>
+      r.attempt !== expected[i] || !Number.isSafeInteger(r.cost) || r.cost < 0))
+    throw Error('BODY_SEAM: incomplete or inconsistent painting set');
+  if (choice !== null) {
+    const index = ranks.findIndex(r => r.attempt === choice);
+    if (index < 0) throw Error('BODY_SEAM: chosen painting is unavailable');
+    return index;
+  }
+  // Ties favor the earlier paid attempt, as in the original three-shot policy.
+  return ranks.reduce((best, rank, i) => rank.cost < ranks[best]!.cost ? i : best, 0);
+}
 export const PLAYER_SCALE_DIRECTION = [
   'PLAYER SCALE v1. Judge the overall effect FIRST from the labelled PLAY VIEW of the actual shipping illustration. Use ordinary screen size, without zooming or tracing edges.',
   'For pictureWhole, severeSeam and visible edge continuity, this is the decision image. This scale rule takes precedence over close-up edge directions.',

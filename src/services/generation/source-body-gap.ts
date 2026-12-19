@@ -14,6 +14,8 @@ import { composeBoundedLocalPatch } from './local-patch-seam';
 import { localPatchGeometry } from './local-patch-geometry';
 import { playerQuestion, requestPlayerChoice, readPlayerChoice } from './player-choice';
 import { readSettledTargetRaw } from './single-review-head-evidence';
+import { authorizedMissingPaint } from './authorized-missing-paint';
+import { bodySeamSelectionIndex, type MissingFirstPainting } from '../../domain/generation/source-body-seam';
 import { singleMediumReviewPolicyOf } from './single-medium-policy';
 import { authoredLocalPatchReviewBinding } from './local-patch-authored-return';
 import { verifiedDualStage, readQualityStage, type DualReviewProof } from './local-patch-dual-evidence';
@@ -106,9 +108,9 @@ async function measure(p: Baseline, png: Buffer) {
     measuredFraction:Number(measured.measuredFraction.toFixed(4)) }};
 }
 
-/** Rebuild the three exact paid shots from the same game, slot, pose, source
- * mask and identity policy. Neither asset order nor a client-selected id can
- * nominate a winner. The original third receipt remains the spending proof. */
+/** Rebuild each paid painting from the same slot, pose, mask and identity.
+ * A failed first dispatch is not a painting. Its absence must be proven
+ * again when selecting, adopting, assessing and publishing the result. */
 async function selectPainting(db: Prisma.TransactionClient, p: Baseline, old: Receipt,
   compare?: (view: Awaited<ReturnType<typeof playerQuestion>>)=>Promise<void>) {
   if (p.authority.version !== BODY_SEAM_VERSION)
@@ -118,9 +120,17 @@ async function selectPainting(db: Prisma.TransactionClient, p: Baseline, old: Re
     || p.row.attempts!==3 || old.geometrySha256!==(await measure(p,p.image)).fields.geometrySha256)
     throw Error('BODY_SEAM: invalid original geometry or inventory');
   const shots = [];
+  let missing: MissingFirstPainting | undefined;
   for (const attempt of [1,2,3]) {
     const birth=sourceBodyBirthMarkerSchema.parse({...old.sourceBodyBirth,attempt});
     const key=sourceBodyBirthRequestKey(birth);
+    if (attempt === 1) {
+      const authorizationSha256 = await authorizedMissingPaint(db, p.game.id, p.row.id, key);
+      if (authorizationSha256) {
+        missing = { attempt: 1, authorizationSha256 };
+        continue;
+      }
+    }
     const paid=attempt===3?p.paid:await readSettledTargetRaw(db,p.game.id,key);
     if (!equal(paid.wire.sourceBodyBirth,birth) || !equal(paid.wire.authoredReturn,old.authoredReturn)
       || paid.wire.sourceBodyRepair!==undefined) throw Error('BODY_SEAM: different payment binding');
@@ -142,15 +152,43 @@ async function selectPainting(db: Prisma.TransactionClient, p: Baseline, old: Re
     shots.push({png,raw:paid.normalized,rank:{attempt,cost,imageSha256,payloadSha256:paid.kept.payloadSha256}});
   }
   const finals=await Promise.all(shots.map(s=>joined(s.raw,s.png,p.g,BODY_SEAM_VERSION)));
-  const view=await playerQuestion(finals.map(r=>r.png),p.hide.id);
-  if(compare) await compare(view);
-  const judge=await readPlayerChoice(db,p.game.id,view);
-  const best=judge ? shots[judge.attempt-1]! : shots.slice().sort((a,b)=>a.rank.cost-b.rank.cost || a.rank.attempt-b.rank.attempt)[0]!;
-  const result=finals[best.rank.attempt-1]!;
+  const view = missing ? null : await playerQuestion(finals.map(r=>r.png),p.hide.id);
+  if (compare && view) await compare(view);
+  const judge = view ? await readPlayerChoice(db,p.game.id,view) : null;
+  const ranks = shots.map(s => s.rank);
+  const index = bodySeamSelectionIndex(ranks, judge?.attempt ?? null, missing);
+  const best = shots[index]!, result = finals[index]!;
   const measured=await measure(p,result.png);
-  const selection={version:'player-choice/v1',judge,shots:shots.map(s=>s.rank),attempt:best.rank.attempt,
+  const selection={version:'player-choice/v1',judge,shots:ranks,attempt:best.rank.attempt, ...(missing ? { missing } : {}),
     geometrySha256:measured.fields.geometrySha256};
   return {...result,selection,measured};
+}
+
+/** A maintenance wake may only retry the precise calculation that now
+ * succeeds with two independently authenticated pictures. No write, new
+ * comparison, image dispatch or acceptance takes place in this probe. */
+export async function canResumeSparseBodySeam(db: Prisma.TransactionClient, gameId: string): Promise<boolean> {
+  // Discovery is read-only. An unreadable source or corrupt proof is never
+  // permission to reopen a game. The worker itself must propagate errors.
+  try { return await diagnoseSparseBodySeam(db, gameId); }
+  catch { return false; }
+}
+
+async function diagnoseSparseBodySeam(db: Prisma.TransactionClient, gameId: string): Promise<boolean> {
+  const rows = await db.targetVariantAsset.findMany({ where: {
+    variant: 'A', provider: 'local-patch', status: 'FAILED', attempts: 3, assetId: { not: null },
+    targetInstance: { gameScene: { gameId, sceneVersion: 13 } },
+  } });
+  for (const row of rows.filter(sourceBodyGapCandidate)) {
+    const old = JSON.parse(row.judgeJson!);
+    if (!seamRefusal(old.verdict)) continue;
+    const p = await baseline(db, gameId, row.id, old, row.assetId!, readShippedBoardArt);
+    if (!p || p.authority.version !== BODY_SEAM_VERSION || p.row.judgeJson !== row.judgeJson
+        || p.row.assetId !== row.assetId || !sourceBodyGapCandidate(p.row)) continue;
+    const { selection } = await selectPainting(db, p, old);
+    if (selection?.missing?.attempt === 1 && selection.shots.length === 2) return true;
+  }
+  return false;
 }
 /** Upgrade a pre-play-view selection once. The old paid evidence and held
  * requests stay accounted for. Never re-open an answered play-scale question. */

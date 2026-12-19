@@ -1,8 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { JOURNEY_WINDOW_BODY_MANIFEST } from '../../../../content/detectives/journey-window-release-v1';
 import { sourceBodyEditable } from '../../scene/source-body-repair';
-import { composeBodySeam, seamAuthority, seamRefusal } from '../source-body-seam';
+import { bodySeamSelectionIndex, composeBodySeam, seamAuthority, seamRefusal } from '../source-body-seam';
 import { sourceBodyGapCandidate } from '../source-body-gap';
+
+describe('source seam selection uses real paid attempt numbers', () => {
+  const missing = { attempt: 1 as const, authorizationSha256: 'b'.repeat(64) };
+  const pair = [{ attempt: 2, cost: 40 }, { attempt: 3, cost: 20 }];
+  const trio = [{ attempt: 1, cost: 50 }, ...pair];
+  it('chooses either of the retained attempts without indexing a nonexistent final', () => {
+    for (const [cost, winner] of [[0, 2], [20, 2], [30, 3]] as const) {
+      const shots = [{ attempt: 2, cost }, pair[1]!];
+      expect(shots[bodySeamSelectionIndex(shots, null, missing)]?.attempt).toBe(winner);
+    }
+  });
+  it('preserves a complete comparison and its deterministic fallback', () => {
+    for (const choice of [1, 2, 3]) expect(trio[bodySeamSelectionIndex(trio, choice)]?.attempt).toBe(choice);
+    expect(trio[bodySeamSelectionIndex(trio, null)]?.attempt).toBe(3);
+  });
+  it('rejects missing authorization, duplicates, unsafe scores and a judge for a different set', () => {
+    expect(() => bodySeamSelectionIndex(pair, null)).toThrow();
+    expect(() => bodySeamSelectionIndex(pair, 2, missing)).toThrow();
+    expect(() => bodySeamSelectionIndex(trio, null, missing)).toThrow();
+    expect(() => bodySeamSelectionIndex(trio, 4)).toThrow();
+    expect(() => bodySeamSelectionIndex(pair, null, { ...missing, authorizationSha256: '' })).toThrow();
+    for (const shots of [[], [pair[0]!], [...pair].reverse(), [pair[0]!, pair[0]!], [pair[0]!, { attempt: 3, cost: NaN }]])
+      expect(() => bodySeamSelectionIndex(shots, null, missing)).toThrow();
+  });
+});
 
 describe.each(JOURNEY_WINDOW_BODY_MANIFEST.entries)('paid edge repair $hideId', g => {
   it('copies only a lower-error seam in the measured margin and preserves all protected pixels', () => {

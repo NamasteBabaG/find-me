@@ -36,6 +36,8 @@ import { deliverLocalPatchNotifications } from "../local-patch-notifications";
 import { runWithWorldProviderScope } from "../../infra/generation/world-provider-scope";
 import { env } from "../../lib/env";
 import { backgroundReviewWaiting } from "./continuity-background";
+import { HEAD_RETURN_WORKER_EXHAUSTED } from "../../domain/generation/head-return-worker-recovery";
+import { resumeHeadReturnWorker } from "./head-return-worker-recovery";
 
 /** kingdom-generation/v6: after a world's slice, tell the service once if it passed the alert line. Never throws. */
 async function costNotice(c: Container, gameId: string | null, hardDeadlineAt: number) {
@@ -193,6 +195,7 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
     status: true, styleVersion: true, updatedAt: true, scenes: { select: { sceneVersion: true } },
     jobs: { where: { id: `job_${gameId}` }, select: {
       id: true, status: true, currentStep: true, lastError: true, updatedAt: true, nextEligibleAt: true, lastServedAt: true, attempts: true,
+      noProgressSince: true, noProgressClaims: true,
     } },
   } });
   if (!before || !recovery && !RESUMABLE_STATUSES.includes(statusOf(before)))
@@ -232,6 +235,10 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
     if (!created) return { gameId, status, pending: true };
   }
   return runWithWorldProviderScope(gameId, async () => {
+    // A successful diagnosis requeues work for a fresh ordinary worker. Maintenance
+    // has no image lease and must not spend the remainder of its turn on a retry.
+    if (recovery && job?.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && job.lastError === HEAD_RETURN_WORKER_EXHAUSTED)
+      return { gameId, status, pending: await resumeHeadReturnWorker(c, gameId, job) };
     const resume = recovery && parked ? await resumeScheduledHold(c, gameId) : true;
     if (!resume) return { gameId, status, pending: false };
     const elapsed = Date.now() - startedAt;
@@ -291,6 +298,11 @@ async function resumeScheduledHold(c: Container, gameId: string): Promise<boolea
 export async function scheduledRecoveryGames(c: Container): Promise<{ games: string[]; discoveryFailed: number }> {
   const held = c.db.game.findMany({ where: { ...paidGameWhere, styleVersion: LOCAL_PATCH_STYLE, OR: [
     { status: "MANUAL_REVIEW", jobs: { some: { status: "DONE", lastError: "board-wizard: unresolved-identity" } } },
+    ...(env().APP_ENV === "production" && paidRetryProvider(c) === "payplus" ? [{
+      status: "TARGETS_GENERATING", searchLevel: "detectives", jobs: { some: {
+        status: "FAILED", currentStep: LOCAL_PATCH_RECOVERY_EXHAUSTED, lastError: HEAD_RETURN_WORKER_EXHAUSTED,
+      } },
+    }] : []),
     ...(env().APP_ENV === "qa" && c.storage.id === "db" ? [{ status: "TARGETS_GENERATING" as const, searchLevel: "detectives" as const,
       jobs: { some: { status: "FAILED" as const, OR: [
         { currentStep: LOCAL_PATCH_NEEDS_RELEASE },

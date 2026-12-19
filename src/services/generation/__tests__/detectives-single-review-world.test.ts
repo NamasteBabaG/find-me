@@ -6236,7 +6236,7 @@ it.each([13, 12] as const)("expired-review v%i: a late missing response keeps it
   expect(fetch).not.toHaveBeenCalled();
 }, 900_000);
 
-async function syntheticScheduledJourney(gameId: string) {
+async function syntheticJourneyPainter(gameId: string) {
   vi.useFakeTimers({ toFake: ["Date"] });
   const q = await import("../queue"), w = await import("../local-patch-world");
   const worldId = boardWizardWorldId(gameId);
@@ -6246,14 +6246,6 @@ async function syntheticScheduledJourney(gameId: string) {
   await db.paymentEvent.create({ data: { id: "paid-" + gameId, providerEventId: "evt-" + gameId,
     orderId: "order-" + gameId, provider: "mock", kind: "PAID", payloadJson: "{}" } });
   const provider = controlledSol(false, false, undefined, false, true, 13);
-  const retrieve = provider.fake.retrieve.bind(provider.fake);
-  let missing: string | undefined;
-  const started = Date.now();
-  provider.fake.retrieve = async id => {
-    missing ??= id;
-    if (id === missing && Date.now() === started) return { status: "in_progress" };
-    return id === missing ? { status: "missing" } : retrieve(id);
-  };
   const forbidden = vi.fn(async () => { throw Error("Synchronous review forbidden"); });
   const container = { ...c, payment: { id: "mock" }, backgroundReview: provider.fake, visualReview: { request: forbidden } } as unknown as Container;
   const context = await resolveLocalPatchBoardsForGame(db, gameId, 13), hides = context.boards.flatMap(board => board.hides);
@@ -6278,6 +6270,20 @@ async function syntheticScheduledJourney(gameId: string) {
       return paintedOk(await sharp(stylePng).composite([{ input: figure, left: rect.left, top: rect.top }]).png().toBuffer(), { ...bill("paint-" + gameId + "-" + requestKey, 66500), model: "gpt-image-2.6-sunburst" });
     } } satisfies LocalPatchHideDeps;
   const painter = vi.spyOn(w, "localPatchPainterForGame").mockResolvedValue(deps);
+  return { q, container, budget, worldId, provider, painter, forbidden, renders, badHide, goodHide, failedKey, bad, good, deps };
+}
+
+async function syntheticScheduledJourney(gameId: string) {
+  const { q, container, budget, worldId, provider, painter, forbidden, renders, badHide, goodHide, failedKey, bad, good, deps } =
+    await syntheticJourneyPainter(gameId);
+  const retrieve = provider.fake.retrieve.bind(provider.fake);
+  let missing: string | undefined;
+  const started = Date.now();
+  provider.fake.retrieve = async id => {
+    missing ??= id;
+    if (id === missing && Date.now() === started) return { status: "in_progress" };
+    return id === missing ? { status: "missing" } : retrieve(id);
+  };
   const scene = await db.gameScene.findUniqueOrThrow({ where: { gameId_sceneSlug: { gameId, sceneSlug: good.board } } });
   expect(await runLocalPatchHide(container, deps, { gameId, board: good, hide: goodHide })).toMatchObject({ state: "generated" });
   await reviewLocalPatchBoard(container, { gameId, sceneId: scene.id, deadlineAt: Date.now() + 270000 }, deps, { onlyHideId: goodHide.id });
@@ -6295,6 +6301,83 @@ async function syntheticScheduledJourney(gameId: string) {
   return { q, container, budget, worldId, provider, painter, forbidden, renders, badHide, goodHide, failedKey,
     park, parkOnImage, wake, receipts, recover };
 }
+
+
+it("giza-sparse-seam: one authorized empty 200 and two neighbor refusals still publish 27, with the first reserve intact", async () => {
+  const gameId = "synthetic-giza-sparse-seam";
+  const { q, container, budget, worldId, provider, painter, forbidden, renders, badHide, failedKey, deps } =
+    await syntheticJourneyPainter(gameId);
+  const second = failedKey.replace(/:1$/, ":2"), third = failedKey.replace(/:1$/, ":3");
+  // The ordinary painter fixture records an actual empty HTTP 200 receipt for
+  // attempt 1. Give attempts 2 and 3 distinct measurable joins on the same mask.
+  painter.mockResolvedValue({ ...deps, render: async input => {
+    const { requestKey } = input;
+    if (requestKey !== second && requestKey !== third) return deps.render(input);
+    renders.push(requestKey);
+    const m = maskForHide(badHide);
+    const block = (width: number, height: number) =>
+      sharp({ create: { width, height, channels: 4, background: "#12224a" } }).png().toBuffer();
+    const png = await sharp(input.stylePng).composite([
+      { input: await block(Math.round(m.width * .6), Math.round(m.height * .8)), left: m.left + 30, top: m.top + 30 },
+      { input: await block(requestKey === second ? 28 : 125, 13), left: 160, top: 156 },
+    ]).png().toBuffer();
+    return paintedOk(png, { ...bill("paint-" + gameId + "-" + requestKey, 66500), model: "gpt-image-2.6-sunburst" });
+  } });
+  const retrieve = provider.fake.retrieve.bind(provider.fake);
+  provider.fake.retrieve = async id => {
+    const reply = await retrieve(id);
+    if (reply.status !== "completed") return reply;
+    const asked = provider.creates[Number(id.split("_").at(-1)) - 1]!;
+    if (asked.hideId !== badHide.id || asked.prompt.includes("PLAYER SCALE v1")) return reply;
+    const doc = JSON.parse(reply.reading.raw!);
+    const neighbor = doc.assessment.sourceNeighbors.neighbors.find((n: { sourceId: string }) => n.sourceId === "source-purple-hoop-child");
+    Object.assign(neighbor, { outcome: "fragmented", status: "fail", remnants: "present", observation: "A synthetic sleeve is split at the return edge." });
+    return { ...reply, reading: { ...reply.reading, raw: JSON.stringify(doc) } };
+  };
+  const { canResumeSparseBodySeam, sourceBodyGapBaseline } = await import("../source-body-gap");
+  let resumable = false;
+  for (let turn = 0; turn < 100; turn++) {
+    if (!(await q.runScheduledGeneration(container, gameId, 30_000, 270_000)).pending) break;
+    if (!resumable && renders.includes(third)) resumable = await canResumeSparseBodySeam(db, gameId);
+    await vi.advanceTimersByTimeAsync(60_000);
+  }
+  const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+  expect(resumable).toBe(true);
+  expect(await canResumeSparseBodySeam(db, gameId)).toBe(false);
+  expect(["READY", "DELIVERED"]).toContain(game.status);
+  expect(parseGameConfig(game.configJson!).scenes.map(s => s.targets.length)).toEqual(Array(9).fill(3));
+  expect(renders).toHaveLength(29);
+  expect(new Set(renders).size).toBe(29);
+  expect(renders.filter(key => key.startsWith(badHide.id + ":"))).toEqual([failedKey, second, third]);
+  expect(await budget.audit(worldId)).toMatchObject({ held: false, pendingRequestKeys: [], unknownRequestKeys: [failedKey],
+    reservedMicroUsd: 150_000, capMicroUsd: 6_000_000, overCapMicroUsd: 0 });
+  expect(await budget.readRequest(worldId, failedKey)).toMatchObject({ state: "unknown", scope: "image" });
+  const approval = await budget.readContinuationApproval(worldId, failedKey);
+  if (approval?.version !== "world-automatic-image-recovery/v1") throw Error("Missing automatic interruption approval");
+  for (const key of [second, third]) expect(await budget.readRequest(worldId, key)).toMatchObject({ state: "settled", scope: "image" });
+  const row = await db.targetVariantAsset.findFirstOrThrow({ where: { variant: "A", targetInstance: {
+    gameScene: { gameId, sceneSlug: "giza" }, targetId: badHide.targetId } } });
+  expect(row).toMatchObject({ attempts: 3, status: "GENERATED" });
+  const receipt = JSON.parse(row.judgeJson!), marker = receipt.sourceBodyGapFill;
+  expect(marker).toMatchObject({ version: "source-body-seam/v2", selectedAttempt: 2, attempts: 3 });
+  const audit = await db.auditLog.findUniqueOrThrow({ where: { id: marker.auditId } });
+  const { selection, previousJudgeJson } = JSON.parse(audit.metaJson!);
+  expect(selection).toMatchObject({ version: "player-choice/v1", judge: null, attempt: 2, shots: [{ attempt: 2 }, { attempt: 3 }],
+    missing: { attempt: 1, authorizationSha256: approval.authorizationSha256 } });
+  expect(JSON.parse(previousJudgeJson).verdict.neighborsIntact).toBe("fail");
+  expect(receipt.boardReview.dual.quality.headEvidence.sourceRequestKey).toBe(second);
+  expect(receipt.qualityDisposition.state).toBe("acceptable");
+  const asked = provider.creates.filter(create => create.hideId === badHide.id);
+  expect(asked).toHaveLength(3);
+  expect(asked.map(one => one.prompt.includes("PLAYER SCALE v1"))).toEqual([false, false, true]);
+  expect((await sourceBodyGapBaseline(db, gameId, marker, readArt))?.previousJudgeJson).toBe(previousJudgeJson);
+  const authorization = await db.auditLog.findUniqueOrThrow({ where: { id: approval.approvalId } });
+  await db.auditLog.update({ where: { id: authorization.id }, data: { metaJson: "{}" } });
+  try { expect(await sourceBodyGapBaseline(db, gameId, marker, readArt)).toBeNull(); }
+  finally { await db.auditLog.update({ where: { id: authorization.id }, data: { metaJson: authorization.metaJson } }); }
+  expect(forbidden).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+}, 1_500_000);
 
 it("scheduled Journey recovery preserves all three turns while spend, payment or painter is unavailable", async () => {
   const gameId = "synthetic-journey-guard";

@@ -2,6 +2,7 @@ import { Prisma, type TargetVariantAsset } from '@prisma/client';
 import { isDeepStrictEqual as same } from 'node:util';
 import { TRIO_SELECTION, TRIO_SNAPSHOT, trioCandidate, trioHash, trioId, trioSchema, trioShot, type TrioRow } from '../../domain/generation/retained-trio';
 import { PLAYER_SCALE,seamRefusal } from '../../domain/generation/source-body-seam';
+import { scaleReading } from '../../domain/generation/play-scale-reading';
 import { auditWorldBudget } from '../../domain/generation/world-budget';
 import { SUNBURST_REVIEW_COVERAGE_MICRO_USD } from '../../domain/generation/sunburst-painter';
 import { PrismaWorldBudgetStore } from '../../infra/db/prisma-world-budget-store';
@@ -17,6 +18,7 @@ import { resolveLocalPatchBoardsForGame,sourceBodyForHide } from './source-place
 import { fenceLocalPatchImages } from './local-patch-lifecycle';
 import { worldCeilingMicroUsdOf } from './world-cost-rule';
 import { playerQuestion, requestPlayerChoice, readPlayerChoice } from './player-choice';
+import { authorizedMissingPaint } from './authorized-missing-paint';
 
 type DB=Prisma.TransactionClient;
 type Fence=(tx:DB)=>Promise<void>;
@@ -36,9 +38,12 @@ export async function rememberTrioShot(tx:DB,gameId:string,row:TargetVariantAsse
 }
 async function audit(db:DB,gameId:string,rowId:string,index:number) {
   const record=await db.auditLog.findUnique({where:{id:trioId(gameId,rowId,index)}});
-  if(!record || record.actorType!=='SYSTEM'||record.actorId!==null||record.entityType!=='Game'||record.entityId!==gameId
+  // Only a truly absent first record can correspond to a missing painting.
+  // A corrupt, empty or foreign snapshot is still a conflicting record.
+  if(!record)return undefined;
+  if(record.actorType!=='SYSTEM'||record.actorId!==null||record.entityType!=='Game'||record.entityId!==gameId
     ||record.action!==(index===0?TRIO_SELECTION:TRIO_SNAPSHOT))return null;
-  return JSON.parse(record.metaJson??'null');
+  try { return JSON.parse(record.metaJson??'null'); } catch { return null; }
 }
 
 // Reconstruct the complete, ordered set. Asset order, rewrites of judgeJson,
@@ -65,8 +70,17 @@ async function readSet(db:DB,gameId:string,rowId:string,publication=false) {
   const retained:unknown=JSON.parse(row.rejectedAssetIdsJson??'[]');
   if(!Array.isArray(retained)||!retained.every(x=>typeof x==='string'))return null;
   const shots=[];
+  let missing: {attempt:1;authorizationSha256:string}|undefined;
   for (const index of [1,2,3]) {
-    const shot=await audit(db,gameId,rowId,index) as Snapshot|null;
+    const shot=await audit(db,gameId,rowId,index) as Snapshot|null|undefined;
+    if(index===1) {
+      const authorizationSha256=await authorizedMissingPaint(db,gameId,rowId,hide.id+':'+hide.pose+':render:1');
+      if(authorizationSha256) {
+        if(shot!==undefined)return null;
+        missing={attempt:1,authorizationSha256};
+        continue;
+      }
+    }
     if(!shot||!trioShot(shot)||shot.id!==rowId||shot.attempts!==index||!shot.assetId||!retained.includes(shot.assetId)
       ||!publication&&index===3&&!same(shot,snapshot(row,row.judgeJson!)))return null;
     const j=JSON.parse(shot.judgeJson),p=j.boardReview.dual as DualReviewProof;
@@ -91,13 +105,16 @@ async function readSet(db:DB,gameId:string,rowId:string,publication=false) {
         identitySha256:p.identitySha256,assetId:asset.id,judgeJson:shot.judgeJson},p.quality.headEvidence))return null;
     shots.push({shot,png:Buffer.from(bytes.data),proof:p,rank:{index,faults:verdict.faults.length,snapshot:trioHash(shot)}});
   }
-  return {ownerId:game.ownerId,row,shots,view:await playerQuestion(shots.map(s=>s.png),hide.id)};
+  // The comparison contract is for three actual images. Rank a verified
+  // pair by the existing fallback, keeping the original attempt indices.
+  return {ownerId:game.ownerId,row,shots,missing,published:game.status!=='TARGETS_GENERATING',
+    view:missing?null:await playerQuestion(shots.map(s=>s.png),hide.id)};
 }
 type SetProof=NonNullable<Awaited<ReturnType<typeof readSet>>>;
 async function select(db:DB,gameId:string,set:SetProof){
-  const judge=await readPlayerChoice(db,gameId,set.view);
+  const judge=set.view?await readPlayerChoice(db,gameId,set.view):null;
   const best=judge?set.shots[judge.attempt-1]!:set.shots.slice().sort((a,b)=>a.rank.faults-b.rank.faults||a.rank.index-b.rank.index)[0]!;
-  const selection={shots:set.shots.map(s=>s.rank),judge,attempt:best.rank.index};
+  const selection={shots:set.shots.map(s=>s.rank),judge,attempt:best.rank.index,...(set.missing?{missing:set.missing}:{})};
   const marker=trioSchema.parse({version:'retained-trio/v1',gameId,rowId:set.row.id,hideId:best.proof.hideId,
     candidateSha256:best.proof.imageSha256,geometrySha256:best.proof.geometrySha256,identitySha256:best.proof.identitySha256,
     selectedAttempt:best.rank.index,selectionSha256:trioHash(selection)});
@@ -112,7 +129,7 @@ export async function recoverTrio(c:Container,gameId:string,rows:readonly TrioRo
     if(await c.db.auditLog.findUnique({where:{id}}))continue;
     const set=await readSet(c.db,gameId,row.id);
     if(!set||set.row.judgeJson!==row.judgeJson||set.row.assetId!==row.assetId)continue;
-    await requestPlayerChoice({c,gameId,ownerId:set.ownerId,owed,deadlineAt,fence,unchanged:async tx=>{
+    if(set.view)await requestPlayerChoice({c,gameId,ownerId:set.ownerId,owed,deadlineAt,fence,unchanged:async tx=>{
       const r=await tx.targetVariantAsset.findUnique({where:{id:row.id}});
       return !!r&&trioCandidate(r)&&r.assetId===row.assetId&&r.judgeJson===row.judgeJson&&r.rejectedAssetIdsJson===set.row.rejectedAssetIdsJson;
     }},set.view);
@@ -120,7 +137,8 @@ export async function recoverTrio(c:Container,gameId:string,rows:readonly TrioRo
       await fenceLocalPatchImages(tx,gameId);await fence(tx);
       if(await tx.auditLog.findUnique({where:{id}}))return false;
       const current=await readSet(tx,gameId,row.id);
-      if(!current||current.view.question.fingerprint!==set.view.question.fingerprint||current.row.judgeJson!==row.judgeJson
+      if(!current||current.view?.question.fingerprint!==set.view?.question.fingerprint||current.row.judgeJson!==row.judgeJson
+        ||!same(current.missing,set.missing)||!same(current.shots.map(s=>s.rank),set.shots.map(s=>s.rank))
         ||current.ownerId!==set.ownerId||current.row.rejectedAssetIdsJson!==set.row.rejectedAssetIdsJson)return false;
       const worldId=gameId+':board-wizard',ledger=await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(worldId);
       if(!ledger||await worldCeilingMicroUsdOf(tx,gameId)!==6_000_000)return false;
@@ -151,6 +169,15 @@ export async function trioMatches(db:DB,gameId:string,rowId:string,receipt:Recor
       ||receipt.geometrySha256!==m.geometrySha256||receipt.hide!==m.hideId)return false;
     const set=await readSet(db,gameId,rowId,true);
     if(!set||!same(JSON.parse(set.row.judgeJson??'null'),receipt))return false;
+    // The pending marker is needed to prepare PLAY VIEW. Completion must
+    // bind that selection in a fresh review, never either rejected answer.
+    if(set.missing&&(set.published||receipt.reviewState==='board-review-complete')) {
+      const review=(receipt.boardReview as {dual?:DualReviewProof}|undefined)?.dual;
+      const expected=scaleReading(receipt);
+      if(receipt.reviewState!=='board-review-complete'||review?.single!=='single-sol-medium/v1'||!review.quality?.requestKey
+        ||!expected||expected.selectionSha256!==m.selectionSha256||!same(review.quality.scaleReading,expected)
+        ||set.shots.some(s=>s.proof.quality.requestKey===review.quality.requestKey))return false;
+    }
     const {best,marker,selection}=await select(db,gameId,set);
     const original=JSON.parse(best.shot.judgeJson);
     return same(m,marker)&&same(await audit(db,gameId,rowId,0),{marker,selection})
