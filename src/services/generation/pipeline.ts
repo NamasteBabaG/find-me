@@ -7,7 +7,7 @@ import { env, flag, spendGuard } from "@/lib/env";
 import { engineEnvironment } from "@/lib/engine-env";
 import { QA_WIZARD_MOCK_STYLE } from "@/domain/generation/qa-wizard-mock";
 import { isAgeBodyPromptRelease } from "./local-patch-prompt";
-import { spendAllowedFor, underDailyCeiling } from "@/domain/spend-policy";
+import { spendAllowedFor, underDailyCeiling, verifiedRetryOrder } from "@/domain/spend-policy";
 import { canTransition, type GameStatus } from "@/domain/order-state";
 import { BOARDS_PER_WORLD } from "@/domain/package";
 import { GameConfigSchema } from "@/domain/game/config";
@@ -39,6 +39,7 @@ import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store
 import { LOCAL_PATCH_STYLE, LOCAL_PATCH_QUALITY_FAILED, localPatchPainterForGame, runLocalPatchWorldSlice } from "./local-patch-world";
 import { LOCAL_PATCH_CEILING_CLOSED } from "../../domain/generation/kingdom-ceiling";
 import { finishLocalPatchIdentity, preflightLocalPatchIdentity, requireLocalPatchIdentityTime, LocalPatchIdentityDeferred, type LocalPatchIdentityPreflightProof } from "./local-patch-identity";
+import { identityDispatch } from "./image26-dispatch";
 import { worldForBoard } from "../world-catalog.service";
 import type { IdentityArtCache } from "./collection-art";
 
@@ -106,6 +107,14 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
   const localPatch = game.styleVersion === LOCAL_PATCH_STYLE;
   // QA, or a production that launched the engine (engine-launch/v1). Anything else never paints a local-patch world.
   if (localPatch && !engineEnvironment()) return;
+  const trial = env().QA_IMAGE26_TRIAL;
+  if (trial) {
+    // A direct job can bypass queue selection. Refuse before creating a job
+    // or entering the legacy wizard, including when a ready avatar skips identity.
+    if (!localPatch) return;
+    const { image26EnrollmentOf } = await import("./image26-enrollment");
+    if ((await image26EnrollmentOf(c.db, gameId))?.trial !== trial) return;
+  }
   const localPatchStep = localPatch ? (await c.db.generationJob.findUnique({ where: { id: `job_${gameId}` }, select: { currentStep: true } }))?.currentStep : null;
   // A quality stop, or a v6 world closed at its ceiling, is never re-entered through the identity stage.
   if (localPatchStep === LOCAL_PATCH_QUALITY_FAILED || localPatchStep === LOCAL_PATCH_CEILING_CLOSED) return;
@@ -152,10 +161,28 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
   // every five minutes, so concurrent runs are normal, not exceptional — and
   // without this each one saw "no avatar yet" and drew its own, which cost real
   // money three times over on the first live game.
-  const claimed = await c.db.generationJob.updateMany({
+  const claimJob = (client: Pick<typeof c.db, "generationJob">) => client.generationJob.updateMany({
     where: { id: jobId, attempts: job.attempts, OR: [{ status: { not: "RUNNING" } }, { updatedAt: { lt: new Date(Date.now() - LEASE_MS) } }] },
     data: { status: "RUNNING", attempts: { increment: 1 }, lastError: null },
   });
+  const claimed = !localPatch || !trial ? await claimJob(c.db) : await c.db.$transaction(async tx => {
+    const { image26EnrollmentOf } = await import("./image26-enrollment");
+    const pin = await image26EnrollmentOf(tx, gameId);
+    if (!pin || pin.trial !== trial || env().APP_ENV !== "qa" || c.payment.id !== "mock" ||
+      !verifiedRetryOrder(await tx.order.findMany({ where: { gameId }, include: { events: true } }), game.ownerId, "mock"))
+      return { count: 0 };
+    const claimed = await claimJob(tx);
+    if (!claimed.count) return claimed;
+    const wallet = gameId + ":board-wizard";
+    if (job.attempts === 0) {
+      if (game.status !== "PAID" || game.childProfile?.identityAssetId || game.childProfile?.avatarAssetId)
+        throw Error("IMAGE26: first identity claim requires a fresh paid game");
+      await PrismaWorldBudgetStore.createEmptyForFirstClaim(tx, wallet);
+    } else if (!await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(wallet)) {
+      throw Error("IMAGE26: missing prior ledger, refusing to reset the wallet");
+    }
+    return claimed;
+  }, { isolationLevel: "Serializable", timeout: 15_000 });
   if (claimed.count === 0) return; // someone else is already working on this game
   // Fixed games are enrolled before dispatch. Defensively recheck after the
   // claim too: a stale caller must return its lease without rewriting a fixed
@@ -262,11 +289,14 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
           if (localPatch) requireLocalPatchIdentityTime(options.hardDeadlineAt, 175_000);
           const provenance = identityProvenanceSchema.parse({ promptVersion: qaCharacterPromptVersion(qaStyleContract!.version), quality: "medium", photoAssetId: original.id,
             photoSha256: sha256Bytes(photo), crop, ageYears: child.ageYears, style: qaStyleContract });
+          const dispatch = await identityDispatch(c, qaIdentityClaim, provenance, photo, initialIdentityAttempt,
+            { childId: child.id, name: child.displayName });
           const persisted = await generateBoardWizardIdentity(c, qaIdentityClaim, {
+            model: dispatch.model,
             attempt: initialIdentityAttempt,
-            reserve: () => reserveBoardWizardIdentity(c, gameId, { childId: child.id, name: child.displayName, provenance, model: "gpt-image-2", attempts: 1 }, initialIdentityAttempt),
+            reserve: () => reserveBoardWizardIdentity(c, gameId, dispatch.fingerprint, initialIdentityAttempt),
             generate: async () => {
-              const character = await c.avatars.createCharacter!(request);
+              const character = await c.avatars.createCharacter!({ ...request, ...dispatch.input });
               if (!isLocalPatchAdvisoryVersion(contentVersion)) return character;
               return { ...character, avatarPng: await avatarDisplayFromSheet(character.sheetPng, character.sheetWidth), avatarWidth: 512, avatarHeight: 512 };
             },

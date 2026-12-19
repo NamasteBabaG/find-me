@@ -12,8 +12,9 @@ import { kingdomCompactReview } from './kingdom-compact-review';
 import { kingdomReviewEvidenceForContext } from './source-placement-release';
 import { publishedCrownSubjectAnchor } from "./published-crown-repair";
 import { singleReviewHeadEvidence } from "./single-review-head-evidence";
-import { targetHeadReturnPrompt } from "../../domain/generation/target-head-return";
+import { targetHeadReturnDecision, targetHeadReturnPrompt } from "../../domain/generation/target-head-return";
 import { ensureSingleMediumReviewPolicy } from "./single-medium-policy";
+import { structuredMediumTarget, structuredMediumFault, noStructuredVerdict, SAME_PIXEL_DIRECTION, SAME_PIXEL_REVIEW } from "../../domain/generation/structured-medium-review";
 import { SINGLE_VISUAL_REVIEW_VERSION, SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, readSingleVisualReview } from "../../domain/generation/single-visual-review";
 import { singleLowReviewAuthorization as detectivesSingleReviewAuthorization } from "./single-low-policy";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
@@ -26,7 +27,7 @@ import { CONTINUITY_READER_STRICT, localPatchRuntimeContinuityVerdict, readLocal
 import { nextLocalPatchEvidenceStep, type EvidenceAttempt, type EvidenceDiagnosis, type EvidenceFaultKind, type EvidenceRole, type EvidenceStrategy } from "../../domain/scene/local-patch-evidence-policy";
 import { CURRENT_CONTINUITY_READER, CURRENT_QUALITY_READER, localPatchBoundEnvelopeUndecided, qualityReaderReadsMore, qualityStageReader, qualityStageRaw, subjectStageRaw, readContinuityStage, readQualityStage, verifiedDualStage, visualStageReadable,
   type ContinuityReReading, type ContinuityStage, type DualReviewProof, type DualReviewStage, type DualStageBase, type QualityReReading, type QualityStage,
-  type SubjectStage, sourceNeighborQualityEvidence, readSourceNeighborQualityStage, sourceNeighborPublicationMatches,
+  type SubjectStage, sourceNeighborQualityEvidence, readSourceNeighborQualityStage, sourceNeighborPublicationMatches, structuredReceiptMatches,
   type SourceNeighborQualityEvidence } from "./local-patch-dual-evidence";
 import { SUBJECT_CHECKS, SUBJECT_FORMAT_RECOVERY_V2, SUBJECT_POLICY_V2, SUBJECT_POLICY_VERSION, SUBJECT_READER, SUBJECT_READER_V2, poseOnlyV1Refusal, readSubjectAnswer,
   readSubjectAnswerV2, subjectCollectionRefusal, subjectHasOnlyOverlongObservations, type SubjectAppearance, type SubjectPlan } from "../../domain/generation/subject-policy";
@@ -668,6 +669,8 @@ async function dualReview(c: Container, prepared: Prepared, deps: LocalPatchBoar
   // retained single MEDIUM answer can carry all mandatory roles for free only
   // when they are literally the same settled immutable paid document.
   const upgrade = await subjectUpgradeOf(c.db, game.id);
+  if (!upgrade && await (await import('./image26-enrollment')).image26EnrollmentOf(c.db, game.id))
+    throw Error('SINGLE_REVIEW: missing structured subject authority');
   if (options.decideRetained && !upgrade) return decideRetainedAnswer(c, prepared, version, dualBinding(prepared, version));
   let subjectContext: SubjectQuestionContext | undefined;
   if (upgrade) {
@@ -681,6 +684,8 @@ async function dualReview(c: Container, prepared: Prepared, deps: LocalPatchBoar
     }
   }
   const singleAuthority = subjectContext ? await detectivesSingleReviewAuthorization(c.db, game.id) : null;
+  if (subjectContext && !singleAuthority && await (await import('./image26-enrollment')).image26EnrollmentOf(c.db, game.id))
+    throw Error('SINGLE_REVIEW: missing structured assessment authority');
   if (singleAuthority && singleAuthority.sceneVersion !== prepared.scene.sceneVersion) throw Error("SINGLE_REVIEW: source family differs from review authority");
   if (options.decideRetained) {
     if (!subjectContext || !singleAuthority) return { kind:"waiting", outcome:{state:"pending",
@@ -1134,6 +1139,14 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     : (Array.isArray(receipt.evidenceAttempts) ? receipt.evidenceAttempts : []).filter((v: {single?:unknown;imageSha256?:unknown}) => v.single === singleVersion && v.imageSha256 === binding.imageSha256).length;
   const attempt = continued + 1;
   const sourceRelease = prepared.placementContext.release;
+  const enrollment = await (await import('./image26-enrollment')).image26EnrollmentOf(c.db, prepared.game.id);
+  const samePixels = !!enrollment && localPatchEvidenceRecovery(entry.row)?.retry === true;
+  if (rounds.some(r => !!r.structured !== !!enrollment) || enrollment && (!enrollment.structuredReview ||
+      continued !== 0 || samePixels && (enrollment.samePixelReview !== SAME_PIXEL_REVIEW || prepared.evidenceReviewAttempt !== 2) ||
+      singleVersion !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || prepared.scene.sceneVersion !== enrollment.version ||
+      sourceRelease?.baseSceneVersion !== enrollment.version ||
+      sourceRelease.baseSceneVersion === 13 && sourceRelease.worldSlug !== enrollment.world))
+    throw Error('SINGLE_REVIEW: enrollment differs from the original release or existing evidence');
   const kingdomReviewEvidence = kingdomReviewEvidenceForContext(prepared.placementContext, hideId);
   let mediumPrompt = (singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? singleMediumPrompt(lowQuestion.prompt.replace(anatomy.prompt,()=>singleMediumAnatomyPrompt(anatomy.prompt)),binding,hideId) : lowQuestion.prompt).replace('"version":"' + SINGLE_VISUAL_REVIEW_VERSION + '"', '"version":"' + singleVersion + '"');
   let compositionDirections = '';
@@ -1184,6 +1197,13 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
   const head = singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? await singleReviewHeadEvidence(c.db, {
     gameId: prepared.game.id, hide: entry.hide, attempt: entry.row.attempts, receipt, shipping: entry.bytes,
     geometrySha256: binding.geometrySha256, identitySha256: binding.identitySha256 }) : undefined;
+  const pinned = (q: PreparedVisualReview) => {
+    if (!enrollment) return q;
+    if (!head || head.evidence.shippingSha256 !== binding.imageSha256 || enrollment.version === 13 && !sourceNeighbors)
+      throw Error('SINGLE_REVIEW: structured question missing bound head or source evidence');
+    return prepareVisualReview({ ...q, prompt: samePixels ? q.prompt + SAME_PIXEL_DIRECTION : q.prompt,
+      structured: structuredMediumTarget(hideId, head.evidence, version === DUAL_VISUAL_REVIEW_V2, sourceNeighbors) });
+  };
   if (kingdomReviewEvidence) {
     const view = prepared.request.hides[0]!;
     if (!head || !sourceNeighbors || !entry.reviewContextRect || !view.returnedWindow || !view.expectation?.support || anchor)
@@ -1192,7 +1212,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     const unreadableAsked = (Array.isArray(receipt.evidenceAttempts) ? receipt.evidenceAttempts : []).some((v: { single?: unknown; imageSha256?: unknown; code?: unknown }) =>
       v.single === singleVersion && v.imageSha256 === binding.imageSha256 && v.code === KINGDOM_UNREADABLE_LOG_CODE);
     // kingdom-rate-limit-recovery/v1 (v6): a create the provider rate-limited is asked again as a new question.
-    const rateLimited = await kingdomV6RecoveryOf(c.db, prepared.game.id)
+    const rateLimited = !enrollment && await kingdomV6RecoveryOf(c.db, prepared.game.id)
       ? rounds.filter(r => r.terminal?.kind === 'refused' && isKingdomRateLimit(r.terminal.status, r.terminal.errorType)).length : 0;
     const directions = compositionDirections
       + (receipt.authoredRecovery ? '\nAUTONOMOUS REPAIR: judge the repaired pixels, including all visible limbs and the new join. A diagnosis is not approval.' : '')
@@ -1214,11 +1234,12 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
       question=prepareVisualReview({...compact,prompt:compact.prompt+'\n'+PLAYER_SCALE_DIRECTION,
         images:[...compact.images,play],labels:[...compact.labels,'PLAY VIEW 160x240']});
     }
+    question = pinned(question);
     const bound = visualReviewMaxCharge(question);
     if (!bound.ok || bound.microUsd > 250_000) throw Error('KINGDOM_REVIEW: exact request exceeds its qualified maximum');
     return { binding, hideId, entry, receipt, sourceNeighbors, combined, question, bound,
       requestKey: 'self-repair:board:' + prepared.board.board + ':' + question.fingerprint,
-      attempt, continued, singleVersion, head, anchor, nativeDetailEvidence: evidence };
+      attempt: samePixels ? 2 : attempt, continued: samePixels ? 1 : continued, singleVersion, head, anchor, nativeDetailEvidence: evidence };
   }
   const shared = singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? await singleMediumEvidence(assessment,anatomy,hideId) : undefined;
   const kingdomNewDefault = shared && sourceRelease?.baseSceneVersion === 13 && sourceRelease.worldSlug === 'kingdom'
@@ -1236,7 +1257,9 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     // even when its background intent or mutable row was interrupted. New
     // detail evidence is prospective and never abandons paid recovery work.
     const legacyKey='self-repair:board:'+prepared.board.board+':'+question.fingerprint;
-    if(!await prepared.budget.readRequest(prepared.worldId,legacyKey)){
+    const legacy = await prepared.budget.readRequest(prepared.worldId,legacyKey);
+    if (legacy && enrollment) throw Error('SINGLE_REVIEW: incompatible historical purchase for a structured game');
+    if(!legacy){
       const native=await nativeDetailQuestion(question,{hideId,
         source:await sharp(prepared.composed).extract(entry.crop).png().toBuffer(),raw:head!.raw,shipping:entry.bytes});
       question=native.question;nativeDetailEvidence=native.evidence;
@@ -1254,13 +1277,15 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
       }
     }
   }
+  question = pinned(question);
   const requestKey = 'self-repair:board:' + prepared.board.board + ':' + question.fingerprint;
   const bound = visualReviewMaxCharge(question);
   if (!bound.ok) throw Error('SINGLE_REVIEW: unbounded prepared evidence: ' + bound.reason);
   if (bound.microUsd > 250_000) throw Error('SINGLE_REVIEW: exact request exceeds its qualified maximum');
   if(receipt.journeyHeadRecovery!==undefined&&bound.microUsd>journeyReviewCoverage)
     throw Error('JOURNEY_HEAD: full actual prepared MEDIUM maximum '+bound.microUsd+' input '+bound.inputTokens+' tier '+question.tier+' exceeds prospective coverage');
-  return { binding, hideId, entry, receipt, sourceNeighbors, combined, question, requestKey, bound, attempt, continued, singleVersion, head, anchor, nativeDetailEvidence };
+  return { binding, hideId, entry, receipt, sourceNeighbors, combined, question, requestKey, bound,
+    attempt: samePixels ? 2 : attempt, continued: samePixels ? 1 : continued, singleVersion, head, anchor, nativeDetailEvidence };
 }
 
 /** Read all roles from one existing settled question, without a reservation,
@@ -1301,7 +1326,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
   // permanent provider refusal may also have a settled bill and no usable text.
   // Check both a fresh receipt and a continuation queued by an earlier worker.
   const permanentStop = async (): Promise<Waiting | null> => {
-    if (singleVersion !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || !await kingdomV6RecoveryOf(c.db, prepared.game.id)) return null;
+    if (singleVersion !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || !question.structured && !await kingdomV6RecoveryOf(c.db, prepared.game.id)) return null;
     const reason = await permanentFailureOnImage(c.db, prepared.game.id, onPixels);
     return reason ? { kind: "waiting", outcome: { state: replayOnly || retained ? "pending" : "held",
       reason, replayed: !!retained || !!replayOnly, costCents: 0 } } : null;
@@ -1370,6 +1395,13 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
       !sourceNeighbors && readExactOuterPair(readSingleVisualReview(wire.raw)?.assessment ?? null, combined.binding)
         ? BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V3 : BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2 } : {}) };
   const qualityStage: QualityStage = { ...base, reader: CURRENT_QUALITY_READER, subjectBundle: combined.binding, ...(sourceNeighbors ? { sourceNeighbors } : {}), ...(head ? { headEvidence: head.evidence } : {}), ...(nativeDetailEvidence ? { nativeDetailEvidence } : {}) };
+  if (question.structured) {
+    const fault = !structuredReceiptMatches(bought.bytes, question.policy, question.fingerprint, bought.evidence.providerRequestId) ?
+      { code: 'wire' as const, path: 'response' } : structuredMediumFault(wire.raw, question.structured);
+    if (fault) qualityStage.structuredFault = fault.code !== 'wire' && noStructuredVerdict(wire.raw, question.structured)
+      ? { code: 'no-verdict', path: fault.path } : fault;
+    if (question.structured.crowd) qualityStage.structuredCrowd = true;
+  }
   const scale=(await import('../../domain/generation/play-scale-reading')).scaleReading(JSON.parse(entry.row.judgeJson!));
   if(scale)qualityStage.scaleReading=scale;
   // Only a separately adopted retained reading can name this reader. Rebuild
@@ -1394,10 +1426,32 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     imageSha256: binding.imageSha256, geometrySha256: binding.geometrySha256, identitySha256: binding.identitySha256,
     ...(binding.authoredReturn ? { authoredReturn: binding.authoredReturn } : {}), ...(binding.authoredRecovery ? { authoredRecovery: binding.authoredRecovery } : {}),
     quality: qualityStage, continuity, subject: subjectStage };
+  // Even when the only omitted field is the final grade, the other readers
+  // can identify a refusal or conflicting evidence. Never shop for a pass.
+  if (qualityStage.structuredFault?.code === 'no-verdict' && wire.raw?.trim() && !/^\s*\{\s*\}\s*$/.test(wire.raw)) {
+    const who = readSubjectAnswerV2(subjectStageRaw(subjectStage), { hideId, ageYears: subject.upgrade.ageYears, plan: subject.plan });
+    const anatomy = readContinuityStage(continuity, hideId, version);
+    const adjacent = readSourceNeighborQualityStage(qualityStage);
+    if (!who.ok || who.disposition !== 'pass' || !anatomy?.ok || localPatchRuntimeContinuityVerdict(anatomy).disposition !== 'pass' ||
+        sourceNeighbors && (!adjacent?.ok || adjacent.sourceNeighbors.disposition !== 'pass') ||
+        targetHeadReturnDecision(wire.raw, head?.evidence).disposition !== 'pass')
+      qualityStage.structuredFault = { code: 'unresolved', path: 'assessment' };
+  }
+  if (qualityStage.structuredFault)
+    return { kind: 'reviewed', bought, wire, verdicts: {}, proof, newCostCents: 0, evidence: null, diagnosis: null, salvaged: !!retained };
   const verdict = readQualityStage(qualityStage, hideId, prepared.scene.sceneVersion);
   let verdicts: LocalPatchBoardJudgeResult['verdicts'] = verdict ? { [hideId]: verdict } : {};
   const readSubject = readSubjectAnswerV2(subjectStageRaw(subjectStage), { hideId, ageYears: subject.upgrade.ageYears, plan: subject.plan });
   const readAnatomy = readContinuityStage(continuity, hideId, version), outer = readSingleVisualReview(wire.raw);
+  if (question.structured) {
+    if (!readSubject.ok) subjectStage.readFault = readSubject.fault;
+    if (readAnatomy && !readAnatomy.ok) continuity.readFault = readAnatomy.fault;
+    if (!verdict) {
+      const neighbors = readSourceNeighborQualityStage(qualityStage);
+      qualityStage.structuredFault = { code: 'unresolved', path: sourceNeighbors &&
+        (!neighbors?.ok || neighbors.sourceNeighbors.disposition === 'unresolved') ? 'assessment.sourceNeighbors' : 'qualityOrHead' };
+    }
+  }
   // Missing evidence cannot grant acceptance. This stable paid key never purchases a second automatic reading.
   if (!outer || !verdict || !readSubject.ok || !readAnatomy?.ok)
     return { kind: 'reviewed', bought, wire, verdicts: {}, proof, newCostCents: 0, evidence: null, diagnosis: null, salvaged: !!retained };

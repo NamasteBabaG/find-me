@@ -95,6 +95,13 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
     const provenance = identityProvenanceSchema.parse(JSON.parse(painted?.metaJson ?? "{}").identityProvenance);
     try {
       return await reviewBoardWizardIdentity({ db: c.db, apiKey: env().OPENAI_API_KEY!, budget,
+      ...(env().QA_IMAGE26_TRIAL ? { beforeTrialReviewSend: async (request: WorldReservationInput) => {
+        const { trialSpendConfirmed } = await import("./image26-financial");
+        await withBoardWizardIdentityClaim(c, claim, async tx => {
+          demand(await trialSpendConfirmed(tx, claim.gameId, "AVATAR_GENERATING", request),
+            "Trial identity review financial authority changed");
+        });
+      } } : {}),
       beforeDispatch: async () => { await input.preflight(); requireLocalPatchIdentityTime(input.deadlineAt, provenance.style.version === "board-matched-identity/v6" ? 205_000 : 115_000);
         await withBoardWizardIdentityClaim(c, claim, async () => undefined); },
       write: work => withBoardWizardIdentityClaim(c, claim, work),
@@ -132,12 +139,13 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
         const attempt = checkpoint.recovery?.nextAttempt ?? firstAttempt + 1;
         const provenance = identityProvenanceSchema.parse({ ...first.provenance,
           repair: { policy: IDENTITY_SELECTION_POLICY, feedbackSha256: boardConditioningHash(feedback) } });
-        const ok = await generateBoardWizardIdentity(c, claim, { attempt, provenance,
+        const dispatch = await (await import("./image26-dispatch")).identityDispatch(c, claim, provenance, photo, attempt,
+          { policy: IDENTITY_SELECTION_POLICY, firstIdentityAssetId: checkpoint.first.identityAssetId });
+        const ok = await generateBoardWizardIdentity(c, claim, { attempt, provenance, model: dispatch.model,
           deferReservation: error => deferReservation(error, { requestKey: `wizard:identity:${attempt}`, scope: "identity", reserveMicroUsd: 500_000 }),
-          reserve: () => reserveBoardWizardIdentity(c, claim.gameId, { policy: IDENTITY_SELECTION_POLICY,
-            firstIdentityAssetId: checkpoint.first.identityAssetId, provenance, model: "gpt-image-2", attempts: 1 }, attempt),
+          reserve: () => reserveBoardWizardIdentity(c, claim.gameId, dispatch.fingerprint, attempt),
           generate: async () => {
-            const character = await c.avatars.createCharacter!({ originalPhoto: photo, mimeType: "image/png",
+            const character = await c.avatars.createCharacter!({ ...dispatch.input, originalPhoto: photo, mimeType: "image/png",
               crop: provenance.crop as CropBox | null, childName: claim.childName, ageYears: claim.ageYears,
               styleRef: input.atlas, qaStyleContract: provenance.style, identityRepair: { reason: feedback },
               ...(input.deadlineAt === undefined ? {} : { deadlineAt: input.deadlineAt - 25_000 }) });

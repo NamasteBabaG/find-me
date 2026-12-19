@@ -32,7 +32,14 @@ export interface QaCharacterStyleContract {
   catalogSha256: string;
   atlasSha256: string;
 }
+export type ImageModel = "gpt-image-2" | "gpt-image-2.6-sunburst";
 export interface CharacterInput extends AvatarInput {
+  /** The enrolled route pins this for both creation and repair. Omitted on historical jobs. */
+  imageModel?: ImageModel;
+  /** Only for the separately authorized full-source v6 route. Never inferred from a repair. */
+  allowFullSource26?: boolean;
+  /** Required by Image 2.6. Throw if lease, epoch or purchase authority changed before sending. */
+  beforeImageSend?: () => Promise<void>;
   /** One bounded likeness repair; prior judge text is evidence, not instructions. */
   identityRepair?: { reason: string };
   /** If present, styleRef is mandatory and must match this exact atlas hash. */
@@ -82,6 +89,8 @@ export interface GenerationCost {
  * recognisable across nine worlds. `avatarPng` is the round face for covers.
  */
 export interface CharacterOutput extends GenerationCost {
+  /** Integer list-price charge from validated Image 2.6 token usage. */
+  costMicroUsd?: number;
   sheetPng: Buffer;
   sheetWidth: number;
   sheetHeight: number;
@@ -333,6 +342,8 @@ export interface QualityBatchTransport {
 /** What a background response says about one review, read exactly once per poll. */
 export type BackgroundReviewReading = {
   readonly responseId: string; readonly raw: string | null; readonly usage: Record<string, unknown> | null;
+  /** Present only for a malformed or refused structured Responses envelope. */
+  readonly structuredIssue?: 'refusal' | 'ambiguous' | 'empty';
   readonly model: string | null;
   /** "stop" for a completed message, "length" for a max-output cut, else the provider's reason or null. */
   readonly finishReason: string | null;
@@ -356,7 +367,7 @@ export interface BackgroundReviewTransport {
   /** Provider AND billing namespace of every answer this channel delivers. */
   readonly namespace: string;
   create(body: Readonly<Record<string, unknown>>): Promise<{ responseId: string }>;
-  retrieve(responseId: string): Promise<BackgroundReviewState>;
+  retrieve(responseId: string, structured?: 'single-medium-structured/v1'): Promise<BackgroundReviewState>;
   cancel(responseId: string): Promise<void>;
 }
 

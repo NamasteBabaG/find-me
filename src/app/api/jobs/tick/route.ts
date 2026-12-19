@@ -62,12 +62,21 @@ export async function POST(req: Request) {
   try {
     const denied = await qaAccessDenied(req, true);
     if (denied) return denied;
-    const c = getContainer();
     const query = new URL(req.url).searchParams;
     const gameId = query.get("gameId"), requestedMode = query.get('mode'), restore = query.get('restore');
     const publication = query.get('publication');
     enter("authorization");
     if (!(await isAllowed(req, gameId))) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    const settings = env();
+    if (settings.APP_ENV === "qa" && settings.QA_IMAGE26_TRIAL) {
+      // Only the scoped process can acquire a turn in a trial. A browser
+      // nudge is also a web tick. It must not claim before the worker.
+      const headers = { "Cache-Control": "no-store" };
+      if (query.size !== (gameId ? 1 : 0)) return NextResponse.json({ error: "unsupported-trial-query" }, { status: 400, headers });
+      const skipped = "independent-qa-worker";
+      return NextResponse.json(gameId ? { deferred: true, skipped } : { eligible: 0, accepted: 0, failed: 0, skipped }, { headers });
+    }
+    const c = getContainer();
     if (requestedMode !== null && (requestedMode !== 'review-existing' || !gameId || env().APP_ENV !== 'qa' || c.storage.id !== 'db'))
       return NextResponse.json({ error: 'unsupported-work-mode' }, { status: 400 });
     if (!gameId) {
@@ -76,7 +85,6 @@ export async function POST(req: Request) {
       const games = await selectWithPoolRetry(() => scheduledGenerationGames(c), hardDeadlineAt);
       const dispatch = await dispatchGenerationWorkers(c, req, games);
       if (dispatch.accepted > 0 || dispatch.eligible === 0) {
-        const settings = env();
         await recordCronHeartbeat(c.db, Date.now(), settings.APP_ENV === "qa" ? {
           commit: settings.APP_COMMIT, simulation: settings.QA_WIZARD_MOCK === "on" && settings.GENERATION_PROVIDER === "mock"
             && settings.PAYMENT_PROVIDER === "mock" && settings.EMAIL_PROVIDER === "console",

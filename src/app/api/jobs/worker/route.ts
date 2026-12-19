@@ -1,4 +1,5 @@
 import { after, NextResponse } from "next/server";
+import { env } from "@/lib/env";
 import { qaAccessDenied } from "@/lib/server/qa-access";
 import { getContainer } from "@/services/container";
 import { runScheduledGeneration } from "@/services/generation/queue";
@@ -20,6 +21,11 @@ export async function POST(request: Request) {
   if (!body || typeof body.gameId !== "string" || !/^[A-Za-z0-9_-]{1,160}$/.test(body.gameId)
     || body.recovery !== undefined && body.recovery !== true)
     return NextResponse.json({ error: "invalid-worker-input" }, { status: 400, headers: noStore });
+  // A stale web dispatcher must not receive a 202 acknowledgement or start
+  // an unscoped generation/recovery turn while the trial worker owns the queue.
+  const settings = env();
+  if (settings.APP_ENV === "qa" && settings.QA_IMAGE26_TRIAL)
+    return NextResponse.json({ accepted: false, skipped: "independent-qa-worker" }, { headers: noStore });
   const c = getContainer();
   const gameId = body.gameId as string;
   const recovery = body.recovery === true;

@@ -10,7 +10,8 @@ import { z } from "zod";
 import sharp from "sharp";
 import type { Container } from "../container";
 import { env, spendGuard } from "../../lib/env";
-import { paidOrderPermitsSpend, spendAllowedFor, underDailyCeiling } from "../../domain/spend-policy";
+import { IMAGE26 } from "../../domain/generation/planner/image26";
+import { verifiedRetryOrder, paidOrderPermitsSpend, spendAllowedFor, underDailyCeiling } from "../../domain/spend-policy";
 import { engineEnvironment } from "../../lib/engine-env";
 import { composeGame, composeScene, composeWorld } from "../../domain/game/compose";
 import { GameConfigSchema } from "../../domain/game/config";
@@ -134,17 +135,39 @@ export async function readBoardWizardBudgetAuthority(c: Container, worldId: stri
     // The QA-only extension refuses to be read elsewhere; a launched production has none and keeps the default ceiling.
     ?? (env().APP_ENV === "qa" ? readBoardWizardBudgetExtension(c, worldId) : null);
 }
-function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, ownerBudgetAuthorizationSha256?: string) {
-  return boardWizardBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(c.db)), attempt, options,
+type PendingGuard = Parameters<typeof PrismaWorldBudgetStore.withPendingGuard>[1];
+function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, ownerBudgetAuthorizationSha256?: string, pendingGuard?: PendingGuard) {
+  const ceiling = env().GENERATION_DAILY_CENTS;
+  const store = pendingGuard || env().QA_IMAGE26_TRIAL && ceiling > 0
+    ? PrismaWorldBudgetStore.withPendingGuard(c.db, async (tx, prior) => {
+      if (pendingGuard) await pendingGuard(tx, prior);
+      if (ceiling > 0 && (await dailyGenerationSpend(tx)).totalCents > ceiling) throw new GenerationPaused("daily-ceiling");
+    })
+    : new PrismaWorldBudgetStore(c.db);
+  return boardWizardBudget(new CasWorldBudgetRepository(store), attempt, options,
     worldId => readBoardWizardBudgetAuthority(c, worldId), (worldId, request, snapshot) => oneHideReservationCap(c.db, worldId, request, snapshot),
     ownerBudgetAuthorizationSha256 === undefined ? undefined : (snapshot, baseCap) => readOwnerHideBudgetGrant(c.db, snapshot, ownerBudgetAuthorizationSha256, baseCap));
 }
 
-async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" | "local-patch" = "board-wizard", gameId?: string) {
+type PendingSpend = { requestKey: string; operationFingerprint: string; scope?: "image" | "judge" };
+
+async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" | "local-patch" = "board-wizard", gameId?: string, held?: PendingSpend) {
   demand((engine === "local-patch" ? engineEnvironment() : boardWizardEnabled()) && c.storage.id === "db", "QA generation is not explicitly enabled with durable storage");
   // A pause, not a fault: see GenerationPaused.
   if (env().GENERATION_ENABLED !== "on") throw new GenerationPaused("kill-switch");
-  demand(env().GENERATION_PROVIDER === "openai" && env().GENERATION_MODEL === "gpt-image-2" && env().GENERATION_QUALITY === "medium", "The QA wizard requires GPT Image 2 MEDIUM, including identity generation");
+  const trial = env().QA_IMAGE26_TRIAL;
+  demand(env().GENERATION_PROVIDER === "openai" && env().GENERATION_MODEL === (trial ? IMAGE26 : "gpt-image-2")
+    && env().GENERATION_QUALITY === "medium", "The wizard requires its exact enrolled MEDIUM identity model");
+  if (trial) {
+    demand(env().APP_ENV === "qa" && engine === "local-patch" && gameId && c.payment.id === "mock", "IMAGE26: isolated QA only");
+    const { image26EnrollmentOf, image26Selection } = await import("./image26-enrollment");
+    const enrolled = await image26EnrollmentOf(c.db, gameId);
+    const g = await c.db.game.findUniqueOrThrow({ where: { id: gameId }, select: { ownerId: true, deletedAt: true,
+      searchLevel: true, scenes: { select: { sceneSlug: true, sceneVersion: true } }, orders: { include: { events: true } } } });
+    const selection = image26Selection(g.scenes, g.searchLevel);
+    demand(enrolled && enrolled.trial === trial && enrolled.world === selection.world && enrolled.level === selection.level &&
+      !g.deletedAt && g.ownerId === ownerId && verifiedRetryOrder(g.orders, ownerId, "mock"), "IMAGE26: invalid game or payment authority");
+  }
   if (engine === "local-patch" && env().APP_ENV !== "qa") {
     // engine-launch/v1: in production the world's own paid, unrefunded order is the permission, never a tester
     // list. A caller that cannot name the world (a QA tool) is refused here.
@@ -158,7 +181,16 @@ async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" 
   }
   if (env().GENERATION_DAILY_CENTS > 0) {
     const { totalCents: cents } = await dailyGenerationSpend(c.db);
-    if (!underDailyCeiling(cents, env().GENERATION_DAILY_CENTS)) throw new GenerationPaused("daily-ceiling");
+    if (underDailyCeiling(cents, env().GENERATION_DAILY_CENTS)) return;
+    // At the exact limit the existing pending reservation is already counted.
+    // Never grant a *new* request here. The caller's final dispatch fence checks this key again.
+    if (trial && held && gameId && cents === env().GENERATION_DAILY_CENTS) {
+      const row = await new PrismaWorldBudgetStore(c.db).read(scope(gameId));
+      if (row?.snapshot.requests.some(r => r.state === "pending" && r.scope === (held.scope ?? "image") &&
+        r.requestKey === held.requestKey && r.operationFingerprint === held.operationFingerprint &&
+        !r.unknownReasons.length && !r.conflicts.length)) return;
+    }
+    throw new GenerationPaused("daily-ceiling");
   }
 }
 
@@ -175,8 +207,12 @@ async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" 
 export const boardWizardWorldId = (gameId: string) => scope(gameId);
 export const boardWizardBudgetOf = (c: Container, attempt = 1, options: WorldBudgetOptions = {}, ownerBudgetAuthorizationSha256?: string) =>
   budgetOf(c, attempt, options, ownerBudgetAuthorizationSha256);
+/** A fresh optional comparison has a second, narrower floor in the same CAS
+ * as its pending hold. Real settlements and replays do not re-run it. */
+export const trialComparisonBudgetOf = (c: Container, guard: PendingGuard) => budgetOf(c, 1, {}, undefined, guard);
 /** `gameId` is required in a launched production (its paid order is the permission); QA keeps the tester list. */
-export const assertGenerationSpendAllowed = (c: Container, ownerId: string, gameId?: string) => spendCheck(c, ownerId, "local-patch", gameId);
+export const assertGenerationSpendAllowed = (c: Container, ownerId: string, gameId?: string, held?: PendingSpend) =>
+  spendCheck(c, ownerId, "local-patch", gameId, held);
 
 /** Free route/asset preflight before identity spend. Unsupported worlds never fall through to the old painter. */
 export async function preflightBoardConditionedWizard(c: Container, gameId: string) {

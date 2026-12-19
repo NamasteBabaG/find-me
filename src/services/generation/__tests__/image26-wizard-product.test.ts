@@ -1,0 +1,288 @@
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { PrismaClient } from "@prisma/client";
+import sharp from "sharp";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { DETECTIVES_OPERATIONAL_RELEASE } from "../../../domain/generation/detectives-operational-policy";
+import { EXPLORERS_OPERATIONAL_RELEASE } from "../../../domain/generation/explorers-operational-policy";
+import { IDENTITY26, IMAGE26 } from "../../../domain/generation/planner/image26";
+import { LEGAL_VERSION } from "../../../domain/legal";
+import { verifiedRetryOrder } from "../../../domain/spend-policy";
+import { MockPaymentProvider } from "../../../infra/payment/mock";
+import { mockPhotoSafety } from "../../../infra/photo-safety/types";
+import { DbStorage } from "../../../infra/storage/db";
+import { applyTestSchema } from "../../../lib/test-schema";
+import type { Container } from "../../container";
+import { attachPhoto, createDraft, searchLevelTerms, selectWorlds } from "../../create-flow.service";
+import { updateGift } from "../../game.service";
+import { chooseDraftChild } from "../../family.service";
+import { handlePaymentWebhook, startCheckout } from "../../order.service";
+import { boardsOfWorlds } from "../../world-catalog.service";
+import { sha256Bytes } from "../fixed-sprite";
+import { image26EnrollmentOf, image26TrialGameIds } from "../image26-enrollment";
+import { LOCAL_PATCH_LEAN_RELEASE } from "../lean-release";
+import { LOCAL_PATCH_SUNBURST_PAINTER } from "../painter-release";
+import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
+import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
+import { localPatchPainterForGame, runLocalPatchWorldSlice } from "../local-patch-world";
+import { OpenAiBackgroundReviews } from "../../../infra/generation/openai-background-review";
+import { syntheticImage26Wire } from "./image26-complete-wire";
+import { qaWorkerJobs, qaWorkerPreflight } from "../qa-generation-worker";
+import { runGenerationPipeline } from "../pipeline";
+import { nextPendingGame } from "../queue";
+import { DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
+import { WORLD_COST_RULE, worldCeilingMicroUsdOf } from "../world-cost-rule";
+
+const state = vi.hoisted(() => ({ source: "", email: "synthetic-wizard@example.invalid", trial: "syntheticwizardtrial26" }));
+vi.mock("../../../lib/env", () => ({
+  env: () => ({ APP_ENV: "qa", SEARCH_LEVEL_CHOICE: "on", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: 1800,
+    QA_AUTO_APPROVE: "false", QA_DELIVER_WITH_PROBLEMS: "false", PAYMENT_PROVIDER: "mock", QA_WIZARD_MOCK: "off",
+    GENERATION_PROVIDER: "openai", OPENAI_API_KEY: "synthetic-never-live", GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_QUALITY: "medium",
+    LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3", LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_PAINTER: "sunburst-v1",
+    LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", KINGDOM_GENERATION_RELEASE: "v8",
+    QA_IMAGE26_TRIAL: state.trial, QA_IMAGE26_SYNTHETIC_SHA256: state.source }),
+  spendGuard: () => ({ appEnv: "qa", realGeneration: true, testers: [state.email] }), flag: () => false, adminEmails: () => [],
+}));
+
+// A fresh private SQLite database per case. No direct writes to game, payment, job or enrollment rows.
+let directory: string, db: PrismaClient, c: Container, payment: MockPaymentProvider, photo: Buffer;
+const forbidden = vi.fn(async () => { throw Error("External action forbidden"); });
+const screen = vi.fn(mockPhotoSafety.prepare);
+beforeAll(async () => {
+  photo = await sharp({ create: { width: 480, height: 480, channels: 3, background: "#62b5a7" } }).png().toBuffer();
+  state.source = sha256Bytes(photo);
+});
+beforeEach(async () => {
+  vi.stubGlobal("fetch", forbidden);
+  forbidden.mockClear();
+  screen.mockClear();
+  directory = realpathSync(mkdtempSync(path.join(realpathSync(tmpdir()), "fm-wizard-product26-")));
+  db = new PrismaClient({ datasources: { db: { url: "file:" + path.join(directory, "test.db").replaceAll("\\", "/") } } });
+  await applyTestSchema(db);
+  const appUrl = "https://wizard.invalid";
+  payment = new MockPaymentProvider(appUrl, randomUUID());
+  c = { db, storage: new DbStorage(db), payment, appUrl, analytics: { track: vi.fn() }, adminEmails: [],
+    photoSafety: { prepare: screen, check: mockPhotoSafety.check }, email: { send: forbidden }, jobs: { enqueue: forbidden },
+    avatars: { createCharacter: forbidden, createAvatar: forbidden }, visualReview: { request: forbidden },
+    backgroundReview: { namespace: "openai:find-me-existing", create: forbidden, retrieve: forbidden, cancel: forbidden },
+    pinDualVisualReview: true, dualVisualReviewRelease: DUAL_VISUAL_REVIEW_V3, leanRelease: LOCAL_PATCH_LEAN_RELEASE,
+    localPatchPainter: LOCAL_PATCH_SUNBURST_PAINTER, detectivesOperationalRelease: DETECTIVES_OPERATIONAL_RELEASE,
+    explorersOperationalRelease: EXPLORERS_OPERATIONAL_RELEASE, worldCostRule: WORLD_COST_RULE } as unknown as Container;
+});
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await db.$disconnect();
+  if (path.dirname(directory) === realpathSync(tmpdir()) && path.basename(directory).startsWith("fm-wizard-product26-"))
+    rmSync(directory, { recursive: true });
+  expect(forbidden).not.toHaveBeenCalled();
+});
+
+async function startWizard(level: "explorers" | "detectives") {
+  const terms = await searchLevelTerms(c, null);
+  expect(terms.allowedLevels).toContain(level);
+  const draft = await createDraft(c, null, "he", { askSearchLevel: terms.asked, searchLevel: level });
+  expect(await chooseDraftChild(db, { ...draft, actorId: null, familyChildId: null, name: "Synthetic", ageYears: 8,
+    searchLevel: level })).toEqual({ ok: true });
+  return draft;
+}
+
+async function paidWizard(world: "journey" | "kingdom", level: "explorers" | "detectives") {
+  const { gameId, draftToken } = await startWizard(level);
+  const crop = { x: .2, y: .2, w: .6, h: .6 };
+  expect(await attachPhoto(c, gameId, { buffer: photo, mimeType: "image/png", crop })).toEqual({ ok: true });
+  expect(await selectWorlds(c, gameId, [world])).toEqual({ ok: true });
+  expect(await image26TrialGameIds(db)).toHaveLength(0);
+  const checkout = await startCheckout(c, { gameId, currency: "ILS", email: state.email,
+    legalVersion: LEGAL_VERSION, access: { draftToken, userId: null } });
+  if (!checkout.ok) throw Error("Checkout rejected: " + checkout.code);
+  const order = await db.order.findFirstOrThrow({ where: { gameId } });
+  expect(order).toMatchObject({ userId: checkout.userId, provider: "mock", packageTier: "ONE_WORLD",
+    currency: "ILS", paymentStatus: "PENDING", paidAt: null });
+  expect(order.amountAgorot).toBeGreaterThan(0);
+  expect(new URL(checkout.checkoutUrl).searchParams.get("orderId") === order.id).toBe(true);
+  const enrolled = await image26EnrollmentOf(db, gameId);
+  const version = level === "detectives" ? 13 : 12;
+  expect(enrolled).toMatchObject({ gameId, world, level, version, model: IMAGE26, contract: IDENTITY26.version,
+    source: "full-source-v1", painter: LOCAL_PATCH_SUNBURST_PAINTER, structuredReview: true, trial: state.trial,
+    kingdomRelease: world === "kingdom" && level === "detectives" ? "kingdom-generation/v8" : null });
+  expect(await worldCeilingMicroUsdOf(db, gameId)).toBe(6_000_000);
+  expect(await image26TrialGameIds(db)).toEqual([gameId]);
+  expect(await nextPendingGame(c)).toBeNull();
+
+  const raw = JSON.stringify({ orderId: order.id, eventId: "synthetic_payment", kind: "PAID",
+    amountAgorot: order.amountAgorot, currency: order.currency });
+  expect((await handlePaymentWebhook(c, raw, {})).status).toBe(400);
+  expect(await nextPendingGame(c)).toBeNull();
+  const headers = { "x-mock-signature": payment.sign(raw) };
+  expect(await handlePaymentWebhook(c, raw, headers)).toMatchObject({ status: 200, body: "ok" });
+  expect((await handlePaymentWebhook(c, raw, headers)).status).toBe(200);
+  const paid = await db.game.findUniqueOrThrow({ where: { id: gameId }, include: {
+    childProfile: true, scenes: { orderBy: { orderIndex: "asc" } }, orders: { include: { events: true } } } });
+  expect(paid).toMatchObject({ status: "PAID", ownerId: checkout.userId, styleVersion: "local-patch-world-v1",
+    childProfile: { ownerId: checkout.userId, identityAssetId: null, avatarAssetId: null, photoCropJson: JSON.stringify(crop) } });
+  expect(paid.paidAt).not.toBeNull();
+  expect(paid.scenes.map(s => [s.sceneSlug, s.sceneVersion])).toEqual(boardsOfWorlds([world]).map(slug => [slug, version]));
+  expect(verifiedRetryOrder(paid.orders, paid.ownerId, "mock")).toBe(true);
+  expect(paid.orders[0]!.events).toHaveLength(1);
+  expect(await image26EnrollmentOf(db, gameId)).toEqual(enrolled);
+  expect(await image26TrialGameIds(db)).toEqual([gameId]);
+  // The payment receiver queues by durable PAID status. A job row is created only when a worker claims it.
+  expect(await nextPendingGame(c)).toBe(gameId);
+  expect(await db.generationJob.count({ where: { gameId } })).toBe(0);
+  expect(await db.worldBudgetLedger.count()).toBe(0);
+  return { gameId, version };
+}
+
+it.each([
+  ["journey", "explorers", true], ["journey", "detectives", true], ["kingdom", "explorers", true],
+  ["kingdom", "detectives", true], ["journey", "explorers", false],
+] as const)(
+  "enrolls %s %s through one verified payment and runs the empty identity retry (recovered %s)", async (world, level, recover) => {
+    const { gameId, version } = await paidWizard(world, level);
+
+    // Run the same queued job against the shipped board catalogs and fake the
+    // image and judge HTTP boundaries. Exercise successful recovery and
+    // a second empty completion. Neither branch may buy a third attempt.
+    const ctx = { ...c, avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }) };
+    let sent = 0, verdicts = 0;
+    const output = (await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#9278aa" } })
+      .png().toBuffer()).toString("base64");
+    const wire = vi.fn<typeof fetch>(async (url, init) => {
+      if (String(url) === "https://api.openai.com/v1/chat/completions") {
+        const body = JSON.parse(String(init?.body));
+        if (sent !== 2 || !recover || body.model !== "gpt-6.1-sol" || body.reasoning_effort !== "high" ||
+          body.messages[0].content.filter((item: { type: string }) => item.type === "image_url").length !== 4)
+          throw Error("Unexpected review");
+        verdicts++;
+        return Response.json({ model: body.model, usage: { prompt_tokens: 2000, completion_tokens: 400 },
+          choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ checks: {
+            identity: "pass", age: "pass", paintedStyle: "pass", sheetLayout: "pass", sourceFaceVisible: "pass",
+            facialVolume: "pass", viewConsistency: "pass" }, reason: "Synthetic review for routing only" }) } }] },
+          { headers: { "x-request-id": "req_synthetic_check" } });
+      }
+      if (String(url) !== "https://api.openai.com/v1/images/edits" || init?.method !== "POST" ||
+        !(init.body instanceof FormData) || init.body.get("model") !== IMAGE26 || init.body.getAll("image[]").length !== 3)
+        throw Error("Unexpected synthetic transport");
+      return Response.json({ model: IMAGE26, status: "completed", data: recover && sent === 1 ? [{ b64_json: output }] : [],
+        usage: { input_tokens_details: { text_tokens: 3, image_tokens: 100 }, input_tokens: 103, output_tokens: 11, total_tokens: 114 } },
+        { headers: { "x-request-id": "req_synthetic_" + ++sent } });
+    });
+    vi.stubGlobal("fetch", wire);
+    const job = () => db.generationJob.findUniqueOrThrow({ where: { id: "job_" + gameId } });
+    if (world === "journey" && level === "detectives") {
+      await runGenerationPipeline(ctx, gameId, { hardDeadlineAt: Date.now() + 60_000 });
+      expect((await job()).status).toBe("QUEUED");
+      expect(wire).not.toHaveBeenCalled();
+      const empty = await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId: boardWizardWorldId(gameId) } });
+      expect(empty.revision).toBe(0);
+      expect(JSON.parse(empty.snapshotJson).requests).toEqual([]);
+      expect(await qaWorkerPreflight(ctx, { mode: "authorized-qa", commit: "a".repeat(40) }))
+        .toMatchObject({ verified: 1, settledMicroUsd: 0, reservedMicroUsd: 0, unavailableMicroUsd: 0 });
+    }
+    for (const round of [1, 2]) {
+      await runGenerationPipeline(ctx, gameId, { hardDeadlineAt: Date.now() + 290_000 });
+      expect(wire).toHaveBeenCalledTimes(round + (round === 2 && recover ? 1 : 0));
+      expect(sent).toBe(round);
+      const charge = await boardWizardBudgetOf(ctx).readRequest(boardWizardWorldId(gameId), "wizard:identity:" + round);
+      expect(charge).toMatchObject({ state: "settled", evidence: { model: IMAGE26, amountMicroUsd: 1145 } });
+      if (round === 1) {
+        expect((await job()).status).toBe("QUEUED");
+        expect(JSON.parse((await job()).stepsJson).firstIdentityRetry).toMatchObject({ attempt: 2 });
+      }
+    }
+    if (recover) {
+      expect(verdicts).toBe(1);
+      expect(await db.game.findUniqueOrThrow({ where: { id: gameId } })).toMatchObject({
+        status: "TARGETS_GENERATING", readyAt: null, configJson: null });
+      expect(await db.asset.count({ where: { type: "IDENTITY_SHEET", visibility: "PRIVATE" } })).toBe(1);
+      // Keep the real enrollment, evidence, reserve and transport adapter. Stop
+      // precisely at the first provider busy response without accepting pixels.
+      const paint = vi.fn<typeof fetch>(async () => Response.json({ error: { code: "rate_limit_exceeded", type: "rate_limit_error" } },
+        { status: 429, headers: { "x-request-id": "req_busy", "retry-after": "30" } }));
+      vi.stubGlobal("fetch", paint);
+      const painter = await localPatchPainterForGame(ctx, gameId, version);
+      expect(painter).not.toBeNull();
+      const slice = await runLocalPatchWorldSlice(ctx, painter!, gameId, { maxHides: 1, hardDeadlineAt: Date.now() + 290_000 });
+      expect(slice.claimed).toBe(true);
+      const step = await job();
+      expect({ status: step.status, step: step.currentStep, pending: slice.pending, attention: !!slice.attention })
+        .toMatchObject({ status: "QUEUED", pending: true, attention: false });
+      expect(paint).toHaveBeenCalledTimes(1);
+      const [endpoint, init] = paint.mock.calls[0]!;
+      expect(endpoint).toBe("https://api.openai.com/v1/images/edits");
+      expect((init?.body as FormData).get("model")).toBe(IMAGE26);
+      expect((init?.body as FormData).get("quality")).toBe("high");
+      expect((init?.body as FormData).get("complexity")).toBe("low");
+      return;
+    }
+    expect((await job()).status).not.toBe("QUEUED");
+    expect(await nextPendingGame(ctx)).toBeNull();
+    expect(await db.asset.count({ where: { type: "IDENTITY_SHEET" } })).toBe(0);
+  }, 90_000);
+
+it("refuses an unlisted PNG before screening or storing it", async () => {
+  const { gameId } = await startWizard("explorers");
+  const other = await sharp(photo).negate().png().toBuffer();
+  expect((await attachPhoto(c, gameId, { buffer: other, mimeType: "image/png", crop: null })).ok).toBe(false);
+  expect(screen).not.toHaveBeenCalled();
+  expect(await db.asset.count()).toBe(0);
+  expect(await db.order.count()).toBe(0);
+  expect(await nextPendingGame(c)).toBeNull();
+});
+
+it("takes a paid Image 2.6 wizard order through the automatic scheduler and retries an unchanged notice after purge and gift edit", async () => {
+  const { gameId } = await paidWizard("journey", "explorers");
+  const wire = syntheticImage26Wire();
+  vi.stubGlobal("fetch", wire.send);
+  const send = vi.fn(async (_message: { idempotencyKey?: string }) => ({ id: "synthetic-mail-receipt" }))
+    .mockRejectedValueOnce(Error("simulated failed ready notice"));
+  const ctx = { ...c, avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }),
+    backgroundReview: new OpenAiBackgroundReviews("synthetic-never-live", wire.send),
+    secret: randomUUID(), email: { id: "resend", send }, deliverWithProblems: false, autoApprove: false,
+    opsEmails: [], financeEmails: [], emailFallbackTo: null } as Container;
+  const jobs = qaWorkerJobs(ctx, { mode: "authorized-qa", commit: "a".repeat(40) }, async () => true);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    let idle = 0;
+    for (let turn = 0; turn < 110; turn++) {
+      const work = await jobs.discover();
+      expect(work.failures).toBe(0);
+      const recover = work.recovery.includes(gameId);
+      if (work.notices.includes(gameId)) {
+        const ready = await db.game.findUniqueOrThrow({ where: { id: gameId }, include: { childProfile: true } });
+        expect(ready.childProfile?.originalPhotoAssetId).toBeNull();
+        expect(ready.status).toBe("READY");
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(await jobs.run(gameId, false)).toBe(false);
+        const allowed = state.source;
+        try {
+          state.source = "0".repeat(64);
+          expect(await jobs.deliver(gameId)).toBe(false);
+          expect(send).toHaveBeenCalledTimes(1);
+        } finally { state.source = allowed; }
+        expect(await updateGift(ctx, gameId, ready.ownerId!, { message: "Synthetic dedication" })).toBe(true);
+        await jobs.deliver(gameId);
+      } else if (work.generation.includes(gameId) || recover) {
+        idle = 0;
+        await jobs.run(gameId, recover);
+      } else if (++idle >= 8) break;
+      const g = await db.game.findUniqueOrThrow({ where: { id: gameId }, select: { status: true } });
+      if (g.status === "DELIVERED" || wire.stats().errors.length) break;
+      vi.setSystemTime(Date.now() + 65_000);
+    }
+    expect(wire.stats()).toEqual({ images: 28, portraits: 1, portraitChecks: 1, reviews: 27, errors: [] });
+    const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    expect(game.status).toBe("DELIVERED");
+    const config = JSON.parse(game.configJson!);
+    expect(config.scenes).toHaveLength(9);
+    expect(config.scenes.every((scene: {targets:unknown[]}) => scene.targets.length === 3)).toBe(true);
+    expect((await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId))).reservedMicroUsd).toBe(0);
+    expect(await db.shareLink.count({ where: { gameId, active: true, revokedAt: null } })).toBeGreaterThan(0);
+    await jobs.deliver(gameId);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0]![0].idempotencyKey).toBeTruthy();
+    expect(send.mock.calls[1]![0]).toEqual(send.mock.calls[0]![0]);
+  } finally { vi.useRealTimers(); }
+}, 900_000);

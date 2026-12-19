@@ -52,6 +52,8 @@ async function administrator(c: Container, operatorId: string) {
   demand(user && (c.adminEmails ?? []).some(email => email.trim().toLowerCase() === user.email.trim().toLowerCase()), "authorized administrator required");
 }
 async function source(c: Container, gameId: string) {
+  // This legacy operator path is exclusively for pre-existing purchased V1 identities.
+  demand(!await (await import("./image26-enrollment")).image26EnrollmentOf(c.db, gameId), "Cannot switch a 2.6 identity to a legacy revision");
   const game = await c.db.game.findUniqueOrThrow({ where: { id: gameId }, include: { childProfile: true, scenes: true, orders: true } });
   const child = game.childProfile;
   demand(env().APP_ENV === "qa" && c.storage.id === "db" && game.styleVersion === "local-patch-world-v1", "QA local-patch DB world required");

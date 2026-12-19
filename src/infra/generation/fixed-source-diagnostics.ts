@@ -28,7 +28,7 @@ export const fixedSourceFailureReceiptSchema = z.object({
   && (x.jsonStatus === "parsed" || !x.imageContentPresent && !x.providerErrorPresent))
   .refine(x => !x.responseRead ? x.reason !== "response-read" :
   x.httpStatus !== null && x.billing === "unknown" && x.transport === null && !x.usage.present
-    && (["empty", "html", "event-stream", "invalid-json"].includes(x.responseRead.fault)
+    && (["empty", "html", "event-stream", "invalid-json", "ambiguous-json"].includes(x.responseRead.fault)
       ? x.reason === "response-not-json" && x.jsonStatus === "invalid"
       : x.reason === "response-read" && x.jsonStatus === "not-read"))
   .refine(x => x.requestedQuality !== "high" || x.requestedModel === "gpt-image-2.6-sunburst", {

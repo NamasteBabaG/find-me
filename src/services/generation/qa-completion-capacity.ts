@@ -31,7 +31,7 @@ import { legacyHeadCorrectionCandidate } from "../../domain/generation/legacy-pa
 import { visibleHeadPolicyRecoveryCandidate } from "../../domain/generation/visible-head-policy-recovery";
 import { retainedNormalHeadRecoveryCandidate } from "../../domain/generation/retained-normal-head";
 import { localPatchVarietyExhaustedUndecided } from "./local-patch-dual-evidence";
-import { isOneHideWaitStep } from "./one-hide-owner-record";
+import { isOneHideWaitStep, ONE_HIDE_AWAITING_OWNER, ONE_HIDE_HOLD } from "./one-hide-owner-record";
 
 const ACTION = "generation:qa-medium-completion-capacity";
 const TAIL_ACTION = "generation:qa-kingdom-tail-capacity";
@@ -313,11 +313,33 @@ export async function resumeQaCompletionRecovery(c: Container, gameId: string): 
 
 export async function nextQaCompletionRecovery(c: Container): Promise<string | null> {
   if (!qualified(c)) return null;
-  const grants = await c.db.auditLog.findMany({ where: { actorType: "ADMIN", action: ACTION, entityType: "Game" },
-    select: { entityId: true }, orderBy: { createdAt: "asc" }, take: 20 });
-  for (const grant of grants) {
-    try { if (grant.entityId && await planQaCompletionRecovery(c, grant.entityId)) return grant.entityId; }
-    catch { /* A malformed world's grant cannot authorize it or starve another world. */ }
+  // Grants are permanent history, not a work queue. A page full of finished
+  // games must not starve later recoverable work. Stream only current failed
+  // candidates. planQaCompletionRecovery still verifies the exact signed-off
+  // receipt, owner, version, ledger, rest, evidence and one-time wake.
+  const pageSize = 20;
+  let after: { createdAt: Date; id: string } | undefined;
+  for (;;) {
+    const jobs: { id: string; gameId: string; createdAt: Date; lastError: string | null }[] =
+      await c.db.generationJob.findMany({
+        where: {
+          status: "FAILED", currentStep: { in: [ONE_HIDE_HOLD, ONE_HIDE_AWAITING_OWNER] },
+          game: { status: "TARGETS_GENERATING", deletedAt: null, readyAt: null },
+          ...(after && { OR: [
+            { createdAt: { gt: after.createdAt } },
+            { createdAt: after.createdAt, id: { gt: after.id } },
+          ] }),
+        },
+        select: { id: true, gameId: true, createdAt: true, lastError: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: pageSize,
+      });
+    for (const job of jobs) {
+      if (job.id !== "job_" + job.gameId || !qaCompletionEngineRest(job.lastError)) continue;
+      try { if (await planQaCompletionRecovery(c, job.gameId)) return job.gameId; }
+      catch { /* An invalid receipt cannot authorize this job or block a later one. */ }
+    }
+    if (jobs.length < pageSize) return null;
+    const last = jobs[jobs.length - 1]!;
+    after = { createdAt: last.createdAt, id: last.id };
   }
-  return null;
 }

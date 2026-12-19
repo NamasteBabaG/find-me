@@ -21,7 +21,7 @@
  *     polled on; whatever it ends as is recorded honestly. One the provider no
  *     longer has (expired, never read) is `missing`: unknown, held.
  */
-import { isSingleMediumReviewPolicy, leanReviewPolicyOf } from "./visual-review-policy";
+import { isSingleMediumReviewPolicy, isStructuredMediumPolicy, leanReviewPolicyOf } from "./visual-review-policy";
 
 export const BACKGROUND_REVIEW_ROUND_VERSION = "sol-background-round/v1" as const;
 export const BACKGROUND_REVIEW_TRANSPORT = "openai-responses-background/v1" as const;
@@ -102,7 +102,7 @@ type MissingReviewRequest = {
 export function expiredMediumRound(round: BackgroundReviewRound, request: MissingReviewRequest) {
   const { intent, submitted, terminal } = round;
   const policy = intent.policyVersion && leanReviewPolicyOf(intent.policyVersion);
-  if (!policy || !isSingleMediumReviewPolicy(policy) || !submitted || round.cancelAt !== null
+  if (!policy || !isSingleMediumReviewPolicy(policy) || isStructuredMediumPolicy(policy) || !submitted || round.cancelAt !== null
     || round.claimAt === null || !Number.isSafeInteger(round.claimAt) || round.claimAt > submitted.at
     || terminal?.kind !== "outcome" || terminal.state !== "missing" || terminal.providerStatus !== "missing"
     || terminal.errorCode !== undefined || terminal.responseId !== submitted.responseId

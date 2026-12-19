@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { IDENTITY26 } from "../../domain/generation/planner/image26";
 import { env } from "../../lib/env";
 import { engineEnvironment } from "../../lib/engine-env";
 
@@ -11,8 +12,17 @@ export const identitySourceReceipt = (gameId: string) => ({ version: IDENTITY_SO
   reviewVersion: "board-wizard-identity-source-sol-high/v5", source: "selection-and-full-photo",
   mandatoryChecks: ["identity", "age", "paintedStyle", "sheetLayout", "sourceFaceVisible", "facialVolume", "viewConsistency"] });
 
+const identitySource26Receipt = (gameId: string, trial: string) => ({ ...identitySourceReceipt(gameId), identityContract: IDENTITY26, trial });
+
 /** Called inside fresh-draft creation, never by an identity retry or an operator release. */
 export async function pinIdentitySourceRelease(tx: Prisma.TransactionClient, gameId: string) {
+  const image26 = !!env().QA_IMAGE26_SYNTHETIC_SHA256;
+  if (image26 !== !!env().QA_IMAGE26_TRIAL) throw Error("IMAGE26: incomplete QA trial settings");
+  if (image26 && (env().APP_ENV !== "qa" || env().LOCAL_PATCH_IDENTITY_SOURCE !== "full-source-v1" ||
+    env().GENERATION_MODEL !== IDENTITY26.model || env().LOCAL_PATCH_PAINTER !== "sunburst-v1" || env().PAYMENT_PROVIDER !== "mock" ||
+    env().GENERATION_PROVIDER !== "openai" || env().GENERATION_QUALITY !== "medium" ||
+    env().QA_AUTO_APPROVE !== "false" || env().QA_DELIVER_WITH_PROBLEMS !== "false" || env().QA_WIZARD_MOCK !== "off"))
+    throw Error("IMAGE26: invalid QA release settings");
   if (env().LOCAL_PATCH_IDENTITY_SOURCE !== "full-source-v1") return;
   if (!engineEnvironment()) throw Error("Full-source identity enrollment is QA only (or the launched engine)");
   const game = await tx.game.findUniqueOrThrow({ where: { id: gameId } });
@@ -20,14 +30,23 @@ export async function pinIdentitySourceRelease(tx: Prisma.TransactionClient, gam
     || await tx.order.findFirst({ where: { gameId } }) || await tx.generationJob.findFirst({ where: { gameId } }))
     throw Error("Only an unstarted local-patch draft may receive the full-source identity contract");
   await tx.auditLog.create({ data: { id: identitySourceAuditId(gameId), actorType: "SYSTEM", action: IDENTITY_SOURCE_ACTION,
-    entityType: "Game", entityId: gameId, metaJson: JSON.stringify(identitySourceReceipt(gameId)) } });
+    entityType: "Game", entityId: gameId, metaJson: JSON.stringify(image26 ? identitySource26Receipt(gameId, env().QA_IMAGE26_TRIAL!) : identitySourceReceipt(gameId)) } });
+}
+
+export async function readIdentitySourcePin(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string) {
+  const row = await db.auditLog.findUnique({ where: { id: identitySourceAuditId(gameId) } });
+  if (!row) return null;
+  let trial: unknown;
+  try { trial = JSON.parse(row.metaJson ?? "null")?.trial; }
+  catch { throw Error("Pinned identity source release is invalid; refusing a fallback"); }
+  const synthetic = typeof trial === "string" && /^[a-z0-9]{16,48}$/.test(trial) &&
+    row.metaJson === JSON.stringify(identitySource26Receipt(gameId, trial));
+  if (row.actorType !== "SYSTEM" || row.actorId !== null || row.action !== IDENTITY_SOURCE_ACTION || row.entityType !== "Game"
+    || row.entityId !== gameId || (!synthetic && row.metaJson !== JSON.stringify(identitySourceReceipt(gameId))))
+    throw Error("Pinned identity source release is invalid; refusing a fallback");
+  return { source: IDENTITY_SOURCE_RELEASE, trial: synthetic && typeof trial === "string" ? trial : null };
 }
 
 export async function identitySourceReleaseOf(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string): Promise<typeof IDENTITY_SOURCE_RELEASE | null> {
-  const row = await db.auditLog.findUnique({ where: { id: identitySourceAuditId(gameId) } });
-  if (!row) return null;
-  if (row.actorType !== "SYSTEM" || row.actorId !== null || row.action !== IDENTITY_SOURCE_ACTION || row.entityType !== "Game"
-    || row.entityId !== gameId || row.metaJson !== JSON.stringify(identitySourceReceipt(gameId)))
-    throw Error("Pinned identity source release is invalid; refusing a fallback");
-  return IDENTITY_SOURCE_RELEASE;
+  return (await readIdentitySourcePin(db, gameId))?.source ?? null;
 }

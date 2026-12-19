@@ -94,7 +94,7 @@ export const LEAN_REVIEW_POLICIES: readonly VisualReviewPolicy[] = Object.freeze
   .flatMap(role => (["flex", "default"] as const).map(tier => leanReviewPolicy(role, tier))));
 export const isLeanReviewPolicy = (policy: Pick<VisualReviewPolicy, "pricingVersion">) => policy.pricingVersion === VISUAL_REVIEW_SOL_TIERS_PRICING_VERSION;
 /** The lean policy recorded under this exact version, or null. */
-export const leanReviewPolicyOf = (version: string) => [...LEAN_REVIEW_POLICIES, ...SINGLE_LOW_REVIEW_POLICIES, ...SINGLE_MEDIUM_REVIEW_POLICIES, ...BOUNDED_SINGLE_MEDIUM_REVIEW_POLICIES].find(policy => policy.version === version) ?? null;
+export const leanReviewPolicyOf = (version: string) => [...LEAN_REVIEW_POLICIES, ...SINGLE_LOW_REVIEW_POLICIES, ...SINGLE_MEDIUM_REVIEW_POLICIES, ...BOUNDED_SINGLE_MEDIUM_REVIEW_POLICIES, ...STRUCTURED_MEDIUM_POLICIES].find(policy => policy.version === version) ?? null;
 /** Whether a policy is asked in the background and polled, never sent synchronously. */
 export const isBackgroundReviewPolicy = (policy: Pick<VisualReviewPolicy, "endpoint">) => policy.endpoint === OPENAI_RESPONSES_ENDPOINT;
 
@@ -126,7 +126,18 @@ export function boundedSingleMediumReviewPolicy(tier: VisualReviewTier = 'flex')
     version: 'visual-review-quality-subject-continuity-sol-medium-background-' + tier + '/single-bounded-6000-v1', maxOutputTokens: 6000 });
 }
 export const BOUNDED_SINGLE_MEDIUM_REVIEW_POLICIES = Object.freeze((['flex', 'default'] as const).map(boundedSingleMediumReviewPolicy));
+/** New QA enrollment only. Keep each original answer contract and token cap,
+ * but give the structured request its own paid identity on both tiers. */
+export const STRUCTURED_MEDIUM_REVIEW = 'single-medium-structured/v1' as const;
+export function structuredMediumPolicy(tier: VisualReviewTier, bounded: boolean): VisualReviewPolicy {
+  const base = bounded ? boundedSingleMediumReviewPolicy(tier) : singleMediumReviewPolicy(tier);
+  return Object.freeze({ ...base, version: base.version + '/' + STRUCTURED_MEDIUM_REVIEW });
+}
+export const STRUCTURED_MEDIUM_POLICIES = Object.freeze((['flex', 'default'] as const)
+  .flatMap(tier => [structuredMediumPolicy(tier, false), structuredMediumPolicy(tier, true)]));
+export const isStructuredMediumPolicy = (policy: Pick<VisualReviewPolicy, 'version'>) =>
+  STRUCTURED_MEDIUM_POLICIES.some(known => known.version === policy.version);
 export const isSingleMediumReviewPolicy = (policy: Pick<VisualReviewPolicy, 'version'>) =>
-  [...SINGLE_MEDIUM_REVIEW_POLICIES, ...BOUNDED_SINGLE_MEDIUM_REVIEW_POLICIES].some(known => known.version === policy.version);
+  isStructuredMediumPolicy(policy) || [...SINGLE_MEDIUM_REVIEW_POLICIES, ...BOUNDED_SINGLE_MEDIUM_REVIEW_POLICIES].some(known => known.version === policy.version);
 export const isSingleReviewPolicy = (policy: Pick<VisualReviewPolicy, 'version'>) =>
   isSingleLowReviewPolicy(policy) || isSingleMediumReviewPolicy(policy);

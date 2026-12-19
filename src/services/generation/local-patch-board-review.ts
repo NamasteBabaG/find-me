@@ -60,6 +60,7 @@ import { SUBJECT_REJUDGE_VERSION, subjectRejudgePending } from "./subject-rejudg
 import { qualityBatchWaiting } from "./quality-batch";
 import { backgroundReviewWaiting } from "./continuity-background";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
+import { isStructuredMediumPolicy } from "../../domain/generation/visual-review-policy";
 import { KINGDOM_UNREADABLE_FAULT, KINGDOM_UNREADABLE_LOG_CODE, KINGDOM_UNREADABLE_QUESTIONS_PER_IMAGE, KINGDOM_UNREADABLE_RECOVERY } from "../../domain/generation/kingdom-unreadable-recovery";
 
 export const LOCAL_PATCH_BOARD_REVIEW_VERSION = "local-patch-board-five-luna-low/v1";
@@ -428,6 +429,8 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
   const { identityRevisionPending } = await import("./identity-source-revision-state");
   demand(!await identityRevisionPending(c.db, input.gameId), "reference revision blocks new board review purchases");
   const dual = await hasDualVisualReview(c.db, input.gameId);
+  if (!dual && await (await import('./image26-enrollment')).image26EnrollmentOf(c.db, input.gameId))
+    throw Error('SINGLE_REVIEW: a structured game requires its pinned visual release');
   if (options.decideRetained && !dual) return { state: "pending", reason: "Only dual review answers have a corrected reading", replayed: true, costCents: 0 };
   if (options.replayOnly && (!dual || !options.onlyHideId)) return { state: "pending", reason: "A replay-only reading needs one dual-review appearance", replayed: true, costCents: 0 };
   const calibrated = dual || playerReviewEnabled();
@@ -507,7 +510,10 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
     ? JSON.parse(e.row.judgeJson!).verdict : verdicts[e.hide.id] ?? null, scene.sceneVersion, { hideId: e.hide.id, ...readerOf(e) }) : { state: "acceptable" as const, faults: [] });
   // kingdom-unreadable-recovery/v1 (v6 only): a second unreadable answer about the same pixels refuses them, so
   // they are repainted within their attempts instead of parking the whole world. The first is asked again.
-  const unreadableRecovery = strict && request.reviewScope === "ready-only/v1" && await kingdomV6RecoveryOf(c.db, game.id);
+  // A structured cohort has one shared allowance across worlds. No second
+  // allowance or automatic painting from the historical Kingdom marker.
+  const structured = evaluated && isStructuredMediumPolicy(evaluated.proof.quality.policy);
+  const unreadableRecovery = !structured && strict && request.reviewScope === "ready-only/v1" && await kingdomV6RecoveryOf(c.db, game.id);
   const dispositions = baseDispositions.map((d, index) => {
     const e = committedEntries[index]!;
     if (!unreadableRecovery || protectedRows.has(e.row.id) || d.state !== "unresolved" || verdicts[e.hide.id]

@@ -15,19 +15,28 @@ import { BACKGROUND_CANCEL_AFTER_MS } from "../../../domain/generation/backgroun
 import { WorldBudget } from "../world-budget";
 import { LocalPatchRetainedPurchaseStore } from "../local-patch-lifecycle";
 import { purchaseOnce, retainedPayloadDigest } from "../paid-operation";
-import { prepareVisualReview } from "../visual-review";
+import { prepareVisualReview, visualReviewMaxCharge } from "../visual-review";
+import { OpenAiBackgroundReviews } from "../../../infra/generation/openai-background-review";
+import { IMAGE26, IDENTITY26 } from "../../../domain/generation/planner/image26";
+import { verifiedDualStage, structuredReceiptMatches, readQualityStage, CURRENT_QUALITY_READER } from "../local-patch-dual-evidence";
+import { syntheticSydneyReview } from "./structured-medium-fixture";
+import * as enrollment26 from "../image26-enrollment";
 import { providerFailureRefusal } from "../local-patch-review-interruption-recovery";
 import { LOCAL_PATCH_LEAN_ACTION, leanReleaseAuditId, leanReleaseReceipt } from "../lean-release";
 import { LEAN_REVIEW_RECOVERY_ACTION, leanNewWorldRecoveryReceipt, leanReviewRecoveryAuditId } from "../../../domain/generation/lean-review-recovery";
 import { bill, seedApprovedGame } from "./local-patch-fixtures";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../../domain/generation/single-visual-review";
 import { recordSingleTransportFaults } from "../single-transport-continuation";
-import { localPatchPainterAuditId, LOCAL_PATCH_PAINTER_ACTION, sunburstPainterReceipt } from "../painter-release";
+import { localPatchPainterAuditId, LOCAL_PATCH_PAINTER_ACTION, LOCAL_PATCH_SUNBURST_PAINTER, sunburstPainterReceipt } from "../painter-release";
 import { pinKingdomGenerationRelease } from "../kingdom-generation-release";
+import { boardsOfWorlds } from "../../world-catalog.service";
+import { pinWorldCostRule, WORLD_COST_RULE } from "../world-cost-rule";
 import { KINGDOM_DETECTIVE_SOURCE_PLACEMENT_RELEASE_SHA256 } from "../../../../content/detectives/kingdom/source-placement-release";
 
-vi.mock("../../../lib/env", () => ({ env: () => ({ APP_ENV: "qa", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: 0, GENERATION_PROVIDER: "openai", KINGDOM_GENERATION_RELEASE: "v2" }),
-  spendGuard: () => ({ appEnv: "qa", realGeneration: true, testers: [] }), flag: () => false, adminEmails: () => [] }));
+const trial = vi.hoisted(() => ({ active: false, testers: [] as string[] }));
+vi.mock("../../../lib/env", () => ({ env: () => ({ APP_ENV: "qa", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: 0, GENERATION_PROVIDER: "openai", KINGDOM_GENERATION_RELEASE: "v2",
+  ...(trial.active ? { GENERATION_MODEL: 'gpt-image-2.6-sunburst', QA_IMAGE26_TRIAL: 'syntheticreview26', PAYMENT_PROVIDER: 'mock' } : {}) }),
+  spendGuard: () => ({ appEnv: "qa", realGeneration: true, testers: trial.testers }), flag: () => false, adminEmails: () => [] }));
 
 let directory: string, db: PrismaClient, base: Container;
 beforeAll(async () => {
@@ -51,8 +60,19 @@ function transport(create: () => Promise<{ responseId: string }>, polls: (() => 
     cancel: async () => { calls.cancel++; } };
   return { fake, calls };
 }
-async function setup(gameId: string, fake: BackgroundReviewTransport, prompt = "Synthetic continuity question", tier?: "flex" | "default") {
-  await seedApprovedGame(base, db, { gameId, styleVersion: "local-patch-world-v1", status: "TARGETS_GENERATING" });
+async function setup(gameId: string, fake: BackgroundReviewTransport, prompt = "Synthetic continuity question", tier?: "flex" | "default", paidTrial = false) {
+  if (paidTrial) {
+    const { email, userId } = await seedApprovedGame(base, db, { gameId, styleVersion: "local-patch-world-v1",
+      status: "DRAFT", approved: false, scenes: boardsOfWorlds(["journey"]).map(slug => ({ slug, version: 13 })) });
+    trial.testers.push(email);
+    await db.auditLog.create({ data: { id: leanReleaseAuditId(gameId), actorType: 'SYSTEM', action: LOCAL_PATCH_LEAN_ACTION,
+      entityType: 'Game', entityId: gameId, metaJson: JSON.stringify(leanReleaseReceipt(gameId)) } });
+    await pinWorldCostRule(db, gameId, WORLD_COST_RULE);
+    const paidAt = new Date();
+    await db.game.update({ where: { id: gameId }, data: { status: "TARGETS_GENERATING", paidAt, searchLevel: "detectives" } });
+    await db.order.create({ data: { id: gameId, gameId, userId, provider: "mock", packageTier: "ONE_WORLD", amountAgorot: 1,
+      paymentStatus: "PAID", paidAt, events: { create: { id: gameId, kind: "PAID", provider: "mock", providerEventId: gameId, payloadJson: "{}" } } } });
+  } else await seedApprovedGame(base, db, { gameId, styleVersion: "local-patch-world-v1", status: "TARGETS_GENERATING" });
   const c = { ...base, backgroundReview: fake } as Container;
   const question = prepareVisualReview({ role: "head-continuity", effort: "high", transport: "responses-background", ...(tier ? { tier } : {}), images: [Buffer.from("synthetic-png")],
     labels: ["CASE newyork-v12-1:people"], prompt: `${prompt}\nImmutable candidate binding: {"hideId":"newyork-v12-1"}. Evidence attempt: 1.` });
@@ -69,6 +89,98 @@ const completed = (raw: string | null, usage: Record<string, unknown> | null = {
   ({ status: "completed", reading: { responseId: "resp_synthetic", raw, usage, model: "gpt-6.1-sol", finishReason: "stop", serviceTier: "default" } });
 
 describe("Sol continuity in the background: one create, polled by id, every charge kept", () => {
+  it.each(['old', 'strict', 'refusal', 'revoked'] as const)('resumes the pinned %s MEDIUM wire and proves the retained bill once', async mode => {
+    const gameId = 'qa-synthetic-sydney-' + mode, hideId = 'sydney-detectives-hide-1', id = 'resp_syd_' + mode;
+    const { answer, target, proof } = syntheticSydneyReview(gameId);
+    const raw = JSON.stringify(answer), text = { type: 'output_text', text: raw };
+    const supplied = mode === 'refusal' ? [text, { type: 'refusal', refusal: 'synthetic-refusal' }] : [text];
+    const requests: Record<string, unknown>[] = [];
+    let polls = 0;
+    const transport = new OpenAiBackgroundReviews('offline-synthetic', (async (_url: unknown, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        requests.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ id, status: 'queued' }));
+      }
+      if (init?.method !== 'GET') throw Error('Unexpected dispatch');
+      return new Response(JSON.stringify(++polls === 1 ? { id, status: 'in_progress' } :
+        { id, status: 'completed', model: 'gpt-6.1-sol', service_tier: 'flex', usage: { input_tokens: 2000, output_tokens: 500 },
+          output: [{ type: 'message', role: 'assistant', status: 'completed', content: supplied }] }));
+    }) as typeof fetch);
+    const { c, ask, budget, store, worldId } = await setup(gameId, transport, undefined, undefined, mode !== 'old');
+    const question = prepareVisualReview({ role: 'scene-quality', effort: 'medium', transport: 'responses-background',
+      tier: 'flex', judge: 'gpt-6.1-sol', combined: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, prompt: 'Synthetic Sydney MEDIUM JSON',
+      images: [Buffer.from('89504e470d0a1a0a0000000d494844520000008000000080', 'hex')], labels: ['synthetic-sydney'],
+      ...(mode === 'old' ? {} : { structured: target }) });
+    const bound = visualReviewMaxCharge(question);
+    if (!bound.ok) throw Error('unbounded synthetic medium question');
+    const requestKey = 'self-repair:board:sydney:' + question.fingerprint;
+    const full = { ...ask, requestKey, question, reserveMicroUsd: bound.microUsd, binding: { ...ask.binding, hideId } };
+    if (mode !== 'old') {
+      await expect(askContinuityInBackground(c, full)).rejects.toThrow('unbound structured question');
+      expect(await budget.readRequest(worldId, requestKey)).toBeFalsy();
+      expect(requests).toHaveLength(0);
+    }
+    // Substitute only the checkout enrollment. The product adapter, background
+    // service, retained bytes and SQLite ledger are exercised together.
+    const pin = vi.spyOn(enrollment26, 'image26EnrollmentOf').mockResolvedValue(mode === 'old' ? null : {
+      release: 'generation:synthetic-image26/v1', trial: 'syntheticreview26', gameId, world: 'journey', level: 'detectives', version: 13,
+      model: IMAGE26, contract: IDENTITY26.version, source: 'full-source-v1', painter: LOCAL_PATCH_SUNBURST_PAINTER,
+      kingdomRelease: null, structuredReview: true, samePixelReview: 'one-unreadable/v1' });
+    try {
+      if (mode !== 'old') {
+        await expect(askContinuityInBackground(c, ask)).rejects.toThrow('unbound structured question');
+        await expect(askContinuityInBackground(c, { ...full, reserveMicroUsd: 1 })).rejects.toThrow('unbound structured question');
+        await expect(askContinuityInBackground(c, { ...full, binding: { ...full.binding, hideId: 'another' } })).rejects.toThrow();
+        await expect(askContinuityInBackground(c, { ...full, binding: { ...full.binding, imageSha256: 'f'.repeat(64) } })).rejects.toThrow();
+        await expect(askContinuityInBackground(c, { ...full, requestKey: requestKey.replace('sydney', 'paris') })).rejects.toThrow();
+        await expect(askContinuityInBackground(c, { ...full, question: prepareVisualReview({ ...question, structured: undefined }) })).rejects.toThrow();
+        await expect(askContinuityInBackground(c, { ...full, question: { ...question, prompt: 'changed' } })).rejects.toThrow();
+        expect(await askContinuityInBackground(c, full)).toMatchObject({ kind: 'held' });
+        expect(requests).toHaveLength(0);
+        trial.active = true;
+      }
+      if (mode === 'revoked') {
+        const reserve = WorldBudget.prototype.reserve;
+        const interrupt = vi.spyOn(WorldBudget.prototype, 'reserve').mockImplementation(async function(this: WorldBudget, world, input) {
+          const result = await reserve.call(this, world, input);
+          if (input.requestKey === requestKey) await db.order.update({ where: { id: gameId }, data: { refundedAt: new Date() } });
+          return result;
+        });
+        try {
+          expect(await askContinuityInBackground(c, full)).toMatchObject({ kind: 'held', reason: expect.stringContaining('financial authority') });
+          expect(requests).toHaveLength(0);
+          expect(await budget.readRequest(worldId, requestKey)).toMatchObject({ state: 'pending', reserveMicroUsd: bound.microUsd });
+        } finally { interrupt.mockRestore(); trial.active = false; }
+        return;
+      }
+      expect(await askContinuityInBackground(c, full)).toMatchObject({ kind: 'waiting' });
+      trial.active = false;
+      expect(requests[0]).toMatchObject({ text: { format: mode === 'old' ? { type: 'json_object' } : { type: 'json_schema', strict: true } } });
+      expect(await advanceContinuityInBackground(c, gameId)).toBe(1);
+      expect(await askContinuityInBackground(c, full)).toMatchObject({ kind: 'proceed' });
+      expect(requests).toHaveLength(1);
+      expect(polls).toBe(2);
+      expect(await budget.readRequest(worldId, requestKey)).toMatchObject({ state: 'settled', evidence: { providerRequestId: id, amountMicroUsd: 5000 } });
+      const kept = (await store.get(worldId, requestKey))!, wire = JSON.parse(kept.bytes.toString());
+      const stage = { ...wire, ...proof, reader: CURRENT_QUALITY_READER, requestKey, attempt: 1, costMicroUsd: kept.evidence!.amountMicroUsd };
+      const verified = await verifiedDualStage(db, worldId, stage, 'scene-quality', { allowSingle: true });
+      if (mode === 'refusal') {
+        expect(wire).toMatchObject({ raw: null, structuredIssue: 'refusal', wireFault: 'schema', providerError: { code: 'content_filter' } });
+        expect(await permanentFailureOnImage(db, gameId, full.binding)).toContain('content_filter');
+        expect(verified).toBeNull();
+      } else {
+        expect(wire).toMatchObject({ raw, wireFault: null, policy: question.policy, fingerprint: question.fingerprint });
+        expect(verified?.bytes.equals(kept.bytes)).toBe(true);
+        expect(readQualityStage(stage, hideId, 13)?.verdict).toBe('pass');
+        expect(await verifiedDualStage(db, worldId, { ...stage, raw: '{}' }, 'scene-quality', { allowSingle: true })).toBeNull();
+        if (mode === 'strict') {
+          for (const extra of [{ responseId: 'resp_other' }, { structuredIssue: 'refusal' }, { providerStatus: 'incomplete' },
+            { usage: null }, { verdict: 'pass' }, { servedServiceTier: 'unknown' }, { backgroundState: 'lost' }, { error: 'policy' }])
+            expect(structuredReceiptMatches(Buffer.from(JSON.stringify({ ...wire, ...extra })), question.policy, question.fingerprint, id)).toBe(false);
+        }
+      }
+    } finally { pin.mockRestore(); trial.active = false; }
+  }, 30_000);
   it("retries a rolled-back receipt write after create without asking the provider twice", async () => {
     const { fake, calls } = transport(async () => ({ responseId: "resp_synthetic" }), [
       async () => ({ status: "in_progress" }), async () => completed("{\"cases\":[]}")]);

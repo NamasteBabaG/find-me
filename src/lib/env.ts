@@ -47,6 +47,9 @@ const EnvSchema = z.object({
   ENGINE_RELEASE: z.enum(["off", "launch-v1"]).prefault("off"),
   GENERATION_PROVIDER: z.enum(["mock", "replicate", "openai"]).prefault("mock"),
   QA_WIZARD_MOCK: z.enum(["on", "off"]).prefault("off"),
+  /** Exact synthetic wizard input files for the isolated 2.6 QA release. No implicit opt-in. */
+  QA_IMAGE26_TRIAL: z.string().regex(/^[a-z0-9]{16,48}$/).optional(),
+  QA_IMAGE26_SYNTHETIC_SHA256: z.string().regex(/^[a-f0-9]{64}(,[a-f0-9]{64}){0,2}$/).optional(),
   /** Development and QA only: the mock photo check answers this verdict for every upload, to preview each refusal
    * (src/infra/photo-safety/types.ts). Refused in production. */
   PHOTO_SAFETY_MOCK_VERDICT: z.enum(["clear", "adult", "multiple", "no-face", "unclear", "not-photo", "blocked", "content-down", "face-down"]).optional(),
@@ -230,6 +233,25 @@ export function env(): Env {
   // cannot tell a staging box from the real thing.
   const appEnv = parsed.data.APP_ENV ?? (parsed.data.NODE_ENV === "production" ? "production" : "development");
   const settings = parsed.data;
+  // Isolate the new model as a single QA release. A partial flag set must never
+  // route a customer upload through the synthetic contract or a legacy model.
+  if (settings.QA_IMAGE26_TRIAL || settings.QA_IMAGE26_SYNTHETIC_SHA256 || settings.GENERATION_MODEL === "gpt-image-2.6-sunburst") {
+    const db = URL.canParse(settings.DATABASE_URL) ? new URL(settings.DATABASE_URL) : null;
+    const isolated = db && ["postgres:", "postgresql:"].includes(db.protocol) && db.searchParams.getAll("schema").join(",") === "qa";
+    const test = settings.NODE_ENV === "test" && db?.protocol === "file:";
+    if (!settings.QA_IMAGE26_TRIAL || !settings.QA_IMAGE26_SYNTHETIC_SHA256 || appEnv !== "qa" ||
+      settings.APP_URL !== "https://qa.findmeworlds.com" || (!isolated && !test) || settings.STORAGE_PROVIDER !== "db" ||
+      settings.GENERATION_MODEL !== "gpt-image-2.6-sunburst" || settings.GENERATION_PROVIDER !== "openai" ||
+      settings.GENERATION_QUALITY !== "medium" || settings.PAYMENT_PROVIDER !== "mock" || settings.QA_WIZARD_MOCK !== "off" ||
+      settings.QA_AUTO_APPROVE !== "false" || settings.QA_DELIVER_WITH_PROBLEMS !== "false" ||
+      settings.LOCAL_PATCH_PROMPT_RELEASE !== "v19" || settings.LOCAL_PATCH_LEAN !== "lean-v1" ||
+      settings.LOCAL_PATCH_VISUAL_REVIEW !== "dual-high-v3" || settings.LOCAL_PATCH_IDENTITY_SOURCE !== "full-source-v1" ||
+      settings.LOCAL_PATCH_PAINTER !== "sunburst-v1" || settings.KINGDOM_GENERATION_RELEASE !== "v8" ||
+      settings.DETECTIVES_WINDOW_RELEASE !== "v1" || settings.PHOTO_SAFETY_MOCK_VERDICT ||
+      settings.KINGDOM_QA_FOUR_DOLLAR_GAME_ID || settings.SEARCH_LEVEL_CHOICE !== "on" ||
+      !settings.QA_TESTER_EMAILS.trim() || settings.GENERATION_DAILY_CENTS < 1 || settings.GENERATION_DAILY_CENTS > 1800)
+      throw new Error("IMAGE26 requires the isolated regular QA wizard, synthetic trial, tester list and capped engine settings.");
+  }
   // A real shop collects with a real provider: never the mock, and never a provider's sandbox.
   const realProvider = settings.PAYMENT_PROVIDER !== "mock"
     && !(settings.PAYMENT_PROVIDER === "payplus" && settings.PAYPLUS_ENVIRONMENT !== "live");

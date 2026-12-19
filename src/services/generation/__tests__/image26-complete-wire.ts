@@ -1,0 +1,247 @@
+import sharp from "sharp";
+import { createHash } from "node:crypto";
+import { SOURCE_NEIGHBOR_ANSWER_VERSION, SOURCE_NEIGHBOR_BUNDLE_VERSION, SOURCE_NEIGHBOR_GAMEPLAY_ANSWER,
+  SOURCE_NEIGHBOR_GAMEPLAY_POLICY, SOURCE_NEIGHBOR_GAMEPLAY_READER, SOURCE_NEIGHBOR_POLICY, SOURCE_NEIGHBOR_READER,
+  type SourceNeighborContract } from "../../../domain/scene/local-patch-source-neighbors";
+import { localPatchBoardsForVersion } from "../../../domain/scene/local-patch-catalog";
+import { IMAGE26 } from "../../../domain/generation/planner/image26";
+import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../../domain/generation/single-visual-review";
+import { SUBJECT_QUALITY_BUNDLE_VERSION } from "../../../domain/generation/subject-quality-bundle";
+import { SUBJECT_POLICY_V2 } from "../../../domain/generation/subject-policy";
+import { STRUCTURED_MEDIUM_REVIEW } from "../../../domain/generation/visual-review-policy";
+import { structuredMediumFormat, structuredMediumFault, type StructuredMediumTarget } from "../../../domain/generation/structured-medium-review";
+import { subjectPlanOfHide } from "../subject-enrollment";
+import { localPatchHideEvidenceIds } from "../local-patch-judge";
+import { GOOD_V12_VERDICT, boundHide, longAnswer } from "./local-patch-dual-fixtures";
+
+type Rect = { left: number; top: number; width: number; height: number };
+type Figure = { head: Rect; body: Rect; crop?: Rect };
+type Block = { type: string; text?: string; image_url?: string };
+const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const line = (text: string, prefix: string) => text.split("\n").find(x => x.startsWith(prefix))?.slice(prefix.length);
+const native = { width: 512, height: 768 };
+const right = (r: Rect) => r.left + r.width;
+const bottom = (r: Rect) => r.top + r.height;
+const inside = (r: Rect, box: Rect, margin = 0) => r.left >= box.left + margin && r.top >= box.top + margin &&
+  right(r) <= right(box) - margin && bottom(r) <= bottom(box) - margin;
+const shift = (r: Rect, x: number, y: number) => ({ ...r, left: r.left + x, top: r.top + y });
+
+/** Largest clear rectangle in the requested child envelope. Using the mask's
+ * outer bounds alone could paint over protected faces or a foreground rail. */
+function opening(alpha: Buffer, box: Rect) {
+  if (!inside(box, { ...native, left: 0, top: 0 }) || !Object.values(box).every(Number.isSafeInteger))
+    throw Error("Invalid synthetic mask frame");
+  const heights = new Int32Array(box.width + 1);
+  let best: Rect | undefined;
+  for (let y = box.top; y < bottom(box); y++) {
+    const columns: number[] = [];
+    for (let x = 0; x <= box.width; x++) {
+      heights[x] = x < box.width && alpha[y * native.width + box.left + x] === 0 ? heights[x]! + 1 : 0;
+      while (columns.length && heights[columns.at(-1)!]! > heights[x]!) {
+        const height = heights[columns.pop()!]!, start = (columns.at(-1) ?? -1) + 1, width = x - start;
+        if (width >= 20 && height >= 32 && (!best || width * height > best.width * best.height))
+          best = { left: box.left + start, top: y - height + 1, width, height };
+      }
+      columns.push(x);
+    }
+  }
+  if (!best) throw Error("No intact editable region for the synthetic marker");
+  return best;
+}
+
+async function syntheticPatch(form: FormData, style: Blob, width: number, height: number, serial: number,
+    figures: Map<string, Figure>) {
+  const mask = form.get("mask");
+  if (!(mask instanceof Blob) || width !== 768 || height !== 1152) throw Error("Missing native edit mask or frame");
+  const src = Buffer.from(await style.arrayBuffer()), edit = sharp(Buffer.from(await mask.arrayBuffer()));
+  for (const meta of await Promise.all([sharp(src).metadata(), edit.metadata()]))
+    if (meta.width !== native.width || meta.height !== native.height || meta.format !== "png")
+      throw Error("Unaligned synthetic SOURCE or mask");
+  const placement = line(String(form.get("prompt")), "AUTHORITATIVE PLACEMENT DATA: ");
+  const registered: { childEnvelope: Rect; returnWindow: Rect; crop: Rect } | undefined = placement
+    ? JSON.parse(placement.replace(/\.$/, "")) : undefined;
+  const box = opening(await edit.extractChannel("alpha").raw().toBuffer(),
+    registered?.childEnvelope ?? { ...native, left: 0, top: 0 });
+  const w = Math.round(box.width * .65), h = Math.round(box.height * .8);
+  const x = box.left + Math.floor((box.width - w) / 2), y = box.top + Math.floor((box.height - h) / 2);
+  const side = Math.min(w, Math.round(h * .35));
+  const head = { left: x + Math.floor((w - side) / 2), top: y, width: side, height: side };
+  const body = { left: x, top: y + side, width: w, height: h - side };
+  if (registered && (!inside(head, registered.returnWindow, 12) || !inside(body, registered.returnWindow)))
+    throw Error("Synthetic marker outside the authorized return");
+  // A simple, recognizable test token with a bright two-eyed head and a
+  // different coloured torso. All shapes remain inside fully editable pixels.
+  const eye = Math.max(1, Math.round(side / 10));
+  const token = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' +
+    '<rect x="' + (head.left - x) + '" width="' + side + '" height="' + side + '" fill="#f4b94a"/>' +
+    [.3, .7].map(f => '<circle cx="' + (head.left - x + side * f) + '" cy="' + side * .4 + '" r="' + eye + '" fill="#132d47"/>').join("") +
+    '<rect y="' + side + '" width="' + w + '" height="' + body.height + '" fill="rgb(' + (40 + serial * 5) + ',92,160)"/></svg>');
+  const painted = await sharp(src).composite([{ input: token, left: x, top: y }]).png().toBuffer();
+  const png = await sharp(painted).resize(width, height, { fit: "fill" }).png().toBuffer();
+  const normalized = await sharp(png).resize(native.width, native.height, { fit: "fill" }).png().toBuffer();
+  figures.set(hash(normalized), { head, body, crop: registered?.crop });
+  return png;
+}
+
+function namedImage(content: Block[], prefix: string) {
+  const at = content.findIndex((b, index) => index > 0 && b.type === "input_text" && b.text?.startsWith(prefix));
+  const image = content[at + 1];
+  if (at < 0 || image?.type !== "input_image" || !image.image_url?.startsWith("data:image/png;base64,"))
+    throw Error("Missing named synthetic visual evidence");
+  return Buffer.from(image.image_url.slice("data:image/png;base64,".length), "base64");
+}
+
+/** This stub supplies invented assessments only for its own generated markers.
+ * Confirm the exact normalized RAW and check patches in the actual shipping
+ * pixels. Compact Kingdom carries the crop inside AFTER instead of separately. */
+async function targetPixels(content: Block[], prompt: string, hideId: string, figures: Map<string, Figure>) {
+  const origin = /SOURCE and SHIPPING 512x768 start at x=(\d+),y=(\d+) within BEFORE and AFTER/.exec(prompt);
+  const evidence = "EVIDENCE_ID=" + hideId + ":";
+  const raw = namedImage(content, origin ? "RAW: native provider" : evidence + "native-provider-raw ");
+  const figure = figures.get(hash(raw));
+  if (!figure) throw Error("Review attempted on pixels not produced by this fixture");
+  const image = namedImage(content, evidence + (origin ? "after AFTER:" : "native-shipping-crown "));
+  const shipping = origin ? await sharp(image).extract({ left: Number(origin[1]), top: Number(origin[2]), ...native }).png().toBuffer() : image;
+  const metadata = JSON.parse(line(prompt, "HEAD_RETURN_EVIDENCE: ") ?? "null");
+  if (!metadata?.returned) throw Error("Missing native head question");
+  const dx = metadata.compoundHeadMask?.sampleX ?? 0, dy = metadata.compoundHeadMask?.sampleY ?? 0;
+  const shippingHead = shift(figure.head, -dx, -dy);
+  if (!inside(shippingHead, metadata.returned, 1)) throw Error("Synthetic crown outside the shipping window");
+  const rgb = (png: Buffer) => sharp(png).removeAlpha().raw().toBuffer();
+  const [a, b] = await Promise.all([rgb(raw), rgb(shipping)]);
+  for (const area of [figure.head, figure.body]) {
+    for (const fraction of [.2, .5, .8]) {
+      const x = area.left + Math.floor(area.width * fraction), y = area.top + Math.floor(area.height * fraction);
+      const i = (y * native.width + x) * 3, j = ((y - dy) * native.width + x - dx) * 3;
+      if (a.length !== b.length || !a.subarray(i, i + 3).equals(b.subarray(j, j + 3)))
+        throw Error("Synthetic marker missing from SHIPPING");
+    }
+  }
+  return { rawHead: figure.head, shippingHead, version: metadata.version, crop: figure.crop,
+    candidate: origin ? undefined : hash(shipping) };
+}
+
+const observed = (status = "pass") => ({ status, observation: "Controlled observation of a synthetic candidate." });
+async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, figures: Map<string, Figure>) {
+  const prompt = content[0]?.text ?? "", { hideId } = boundHide(prompt);
+  const plan = subjectPlanOfHide(hideId, sceneVersion);
+  const index = localPatchBoardsForVersion(sceneVersion).flatMap(board => board.hides).findIndex(h => h.id === hideId);
+  if (!plan || index < 0) throw Error("Missing versioned subject binding");
+  const head = await targetPixels(content, prompt, hideId, figures);
+  const scale = line(prompt, "FACE SCALE journey-face-scale/v1: ");
+  const registered = scale && /registered head (\{[^}]+\})\./.exec(scale)?.[1];
+  if (scale && !registered) throw Error("Missing source face measurement");
+  const inset = (r: Rect) => ({ left: r.left + Math.floor(r.width * .2), top: r.top + Math.floor(r.height * .15),
+    width: Math.floor(r.width * .6), height: Math.floor(r.height * .7) });
+  const answer = {
+    version: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, doubt: false, doubtReason: null,
+    head: { version: head.version, rawHead: head.rawHead, shippingHead: head.shippingHead,
+      rawCrown: "pass", shippingCrown: "pass", observation: "Synthetic returned area includes the complete marker head.",
+      ...(registered ? { face: { newFace: inset(head.shippingHead), sourceFace: inset(JSON.parse(registered)),
+        observation: "Controlled synthetic inner face measurements." } } : {}) },
+    continuity: JSON.parse(longAnswer(hideId, 250, 250, 100)),
+    assessment: { version: SUBJECT_QUALITY_BUNDLE_VERSION,
+      quality: { hides: [{ hideId, evidenceIds: localPatchHideEvidenceIds(hideId), verdict: GOOD_V12_VERDICT }] },
+      subject: { hideId, subjectPolicy: SUBJECT_POLICY_V2,
+        checks: { photoLikeness: observed(), canonicalAgreement: observed(), faceVisible: observed(),
+          perceivedAge: { ...observed(), estimatedMinYears: 7, estimatedMaxYears: 9 },
+          requiredWardrobe: observed(plan.warmHat ? "pass" : "not-required") },
+        appearance: { head: ["three-quarter", "profile", "down", "up", "away"][index % 5],
+          expression: ["closed-smile", "focused", "surprised", "neutral"][index % 4],
+          engagement: index % 2 ? "acting" : "watching", portraitCopy: false }, faults: [] } },
+  };
+  const aids = line(prompt, "SOURCE LOCATION AIDS: ");
+  const source = aids ?? line(prompt, "AUTHORITATIVE SOURCE NEIGHBORS: ");
+  if ((sceneVersion === 13 || prompt.includes(SOURCE_NEIGHBOR_BUNDLE_VERSION)) && !source)
+    throw Error("Missing registered neighbors");
+  // Journey appends this binding to the preceding explanatory sentence.
+  // Compact Kingdom starts a fresh line. Both include exactly one binding.
+  const records = [...prompt.matchAll(/Wrapper binding metadata \(do not add policy\/reader fields to the answer\): (\{[^\n]+\})\./g)];
+  const bound = records.length === 1 ? JSON.parse(records[0]![1]!) : null;
+  const candidate = head.candidate ?? bound?.candidateSha256;
+  if (source && (!bound || candidate !== bound.candidateSha256)) throw Error("Neighbor and shipping candidates differ");
+  const neighbors: SourceNeighborContract["neighbors"] = source ? JSON.parse(source).contract.neighbors : [];
+  const target: StructuredMediumTarget = { version: STRUCTURED_MEDIUM_REVIEW, hideId, headVersion: head.version,
+    faceScale: !!scale, crowd: false, candidateSha256: candidate,
+    ...(source ? { neighbors: { ids: neighbors.map(n => n.sourceId),
+      binding: { version: SOURCE_NEIGHBOR_BUNDLE_VERSION, contractSha256: bound.contractSha256, candidateSha256: candidate,
+        ...(aids ? { policy: SOURCE_NEIGHBOR_GAMEPLAY_POLICY, reader: SOURCE_NEIGHBOR_GAMEPLAY_READER }
+          : { policy: SOURCE_NEIGHBOR_POLICY, reader: SOURCE_NEIGHBOR_READER }) } } } : {}) };
+  if (JSON.stringify(format) !== JSON.stringify(structuredMediumFormat(target)))
+    throw Error("Unexpected synthetic review schema");
+  const text = JSON.stringify(source ? { ...answer, assessment: { version: SOURCE_NEIGHBOR_BUNDLE_VERSION,
+    assessment: answer.assessment, sourceNeighbors: { version: aids ? SOURCE_NEIGHBOR_GAMEPLAY_ANSWER : SOURCE_NEIGHBOR_ANSWER_VERSION,
+      contractSha256: bound.contractSha256, candidateSha256: candidate, neighbors: neighbors.map((item, i) => {
+        const replaces = head.crop && (item.sourceId === "source-child" || item.sourceId === "greatwall-source-dumpling-child");
+        const rect = replaces ? shift(head.shippingHead, head.crop!.left, head.crop!.top) : item.head;
+        return { sourceId: item.sourceId, status: "pass", outcome: replaces ? "replaced-whole" : "preserved",
+          after: [{ ref: "synthetic-" + i, rect }], remnants: "none", occluder: null,
+          observation: "One corresponding synthetic marker in the candidate." };
+      }) } } } : answer);
+  const fault = structuredMediumFault(text, target);
+  if (fault) throw Error("Invalid synthetic answer: " + fault.code + " at " + fault.path);
+  return text;
+}
+
+// This is an entirely local wire stub. It cannot contact a provider. Keep the
+// product's real scheduling, authorizations, pricing, pixels, evidence and mail.
+export function syntheticImage26Wire(version: 12 | 13 = 12) {
+  const figures = new Map<string, Figure>();
+  let images = 0, portraits = 0, portraitChecks = 0;
+  const errors: string[] = [];
+  const responses = new Map<string, { model: string; tier: string; text: string }>();
+  const handle: typeof fetch = async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/v1/images/edits" && init?.method === "POST" && init.body instanceof FormData) {
+      const form = init.body, portrait = form.get("quality") === "medium";
+      if (form.get("model") !== IMAGE26 || (!portrait && form.get("quality") !== "high")) throw Error("Unpinned painter");
+      if (portrait) portraits++;
+      const [width, height] = String(form.get("size")).split("x").map(Number);
+      const serial = ++images;
+      if (serial > 33 || !width || !height || width * height > 2_000_000) throw Error("Unexpected image dimensions or volume");
+      const style = form.get("image[]");
+      if (!(style instanceof Blob)) throw Error("Missing style reference");
+      const color = { r: 40 + serial * 5, g: 92, b: 160 };
+      const png = portrait
+        ? await sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer()
+        : await syntheticPatch(form, style, width, height, serial, figures);
+      return Response.json({ model: IMAGE26, status: "completed", quality: form.get("quality"), complexity: form.get("complexity"),
+        data: [{ b64_json: png.toString("base64") }],
+        usage: { input_tokens_details: { text_tokens: 10, image_tokens: 100 }, input_tokens: 110, output_tokens: 2000, total_tokens: 2110 } },
+        { headers: { "x-request-id": "req_synthetic_image_" + serial } });
+    }
+    if (path === "/v1/chat/completions") {
+      const body = JSON.parse(String(init?.body));
+      if (++portraitChecks !== 1 || body.model !== "gpt-6.1-sol") throw Error("Unexpected portrait check");
+      return Response.json({ model: body.model, usage: { prompt_tokens: 2000, completion_tokens: 400 },
+        choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ checks: {
+          identity: "pass", age: "pass", paintedStyle: "pass", sheetLayout: "pass", sourceFaceVisible: "pass",
+          facialVolume: "pass", viewConsistency: "pass" }, reason: "Synthetic routing check" }) } }] },
+        { headers: { "x-request-id": "req_synthetic_check" } });
+    }
+    if (path === "/v1/responses" && init?.method === "POST") {
+      const body = JSON.parse(String(init.body));
+      if (body.model !== "gpt-6.1-sol" || body.text?.format?.type !== "json_schema" ||
+          !body.text.format.strict || body.store !== false || body.background !== true || body.reasoning?.effort !== "medium" ||
+          !["default", "flex"].includes(body.service_tier)) throw Error("Unexpected judge contract");
+      const id = "resp_qa26_" + (responses.size + 1);
+      responses.set(id, { model: body.model, tier: body.service_tier, text: await review(body.input[0].content, body.text.format, version, figures) });
+      return Response.json({ id, status: "queued" });
+    }
+    const id = path.split("/").at(-1)!;
+    const saved = responses.get(id);
+    if (init?.method === "GET" && saved && path === "/v1/responses/" + id) {
+      return Response.json({ id, model: saved.model, service_tier: saved.tier, status: "completed",
+        output: [{ role: "assistant", type: "message", status: "completed", content: [{ type: "output_text", text: saved.text }] }],
+        usage: { input_tokens: 2000, output_tokens: 500 } });
+    }
+    throw Error("Unexpected provider call");
+  };
+  const send: typeof fetch = async (url, init) => {
+    try { return await handle(url, init); } catch (error) {
+      errors.push(error instanceof Error ? error.message.slice(0, 60) : "unknown");
+      throw error;
+    }
+  };
+  return { send, stats: () => ({ images, portraits, portraitChecks, reviews: responses.size, errors }) };
+}

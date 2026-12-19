@@ -14,6 +14,7 @@
  * for a current MEDIUM world. Every question uses its own key and full reserve.
  */
 import { isSingleVisualReviewVersion, SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "./single-visual-review";
+import { isStructuredMediumPolicy } from "./visual-review-policy";
 import { permanentProviderFailure } from "./lean-review-recovery";
 import type { BackgroundReviewRound } from "./background-review-round";
 import type { WorldBudgetRequest } from "./world-budget";
@@ -53,6 +54,7 @@ export function singleTransportChargeSettled(request: WorldBudgetRequest | undef
  * look up and the entry it would add. Reads the row only. */
 export function singleTransportCandidate(row: { status: string; lastError?: string | null; judgeJson?: string | null }) {
   const receipt = parse(row.judgeJson), review = object(receipt?.boardReview), dual = object(review?.dual), quality = object(dual?.quality);
+  if (quality?.policy && isStructuredMediumPolicy(quality.policy)) return null;
   if (row.status !== "FAILED" || !row.lastError?.startsWith("quality-unresolved:") || !receipt || !review || !dual || !quality
     || receipt.reviewState !== "board-review-complete" || receipt.verdict !== null || !receipt.wireFault
     || !isSingleVisualReviewVersion(dual.single) || typeof receipt.judgedSha256 !== "string" || dual.imageSha256 !== receipt.judgedSha256

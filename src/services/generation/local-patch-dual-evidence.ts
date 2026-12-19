@@ -5,6 +5,10 @@ import { targetHeadReturnDecision, TARGET_HEAD_VISIBLE_VERSION, type TargetHeadE
 import { scaleReading,SCALE_READER,targetPaintSpeck,type ScaleReading } from '../../domain/generation/play-scale-reading';
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, readSingleVisualReviewVersion, readSingleVisualReview, type SingleVisualReviewVersion } from "../../domain/generation/single-visual-review";
 import { SINGLE_LOW_REVIEW_POLICIES, SINGLE_MEDIUM_REVIEW_POLICIES, BOUNDED_SINGLE_MEDIUM_REVIEW_POLICIES, isSingleReviewPolicy, isSingleMediumReviewPolicy } from "../../domain/generation/visual-review-policy";
+import { STRUCTURED_MEDIUM_POLICIES, isStructuredMediumPolicy } from "../../domain/generation/visual-review-policy";
+import { structuredMediumFault, structuredMediumTarget, type StructuredMediumFault } from "../../domain/generation/structured-medium-review";
+import { BACKGROUND_REVIEW_TRANSPORT } from "../../domain/generation/background-review-round";
+import { duplicates } from "../../domain/generation/planner/evidence";
 import type { Prisma } from "@prisma/client";
 import type { AuthoredLocalPatchReturnContract, AuthoredLocalPatchRecoveryContract } from "../../domain/scene/local-patch-return-region";
 import type { VisualReviewPolicy } from "../../domain/generation/visual-review-policy";
@@ -148,7 +152,9 @@ export type DualStageBase = { requestKey: string; fingerprint: string; attempt: 
   readFault?: ContinuityReadFault | null };
 /** Each role names the reader that decided it. Absent on stages written before readers were named. */
 export type ContinuityStage = DualStageBase & { reader?: ContinuityReader; reading?: ContinuityReReading };
-export type QualityStage = DualStageBase & { reader?: QualityReader; reading?: QualityReReading; subjectBundle?: SubjectQualityBundleBinding; sourceNeighbors?: SourceNeighborQualityEvidence; headEvidence?: TargetHeadEvidence; nativeDetailEvidence?: NativeDetailEvidence; scaleReading?:ScaleReading };
+export type QualityStage = DualStageBase & { reader?: QualityReader; reading?: QualityReReading; subjectBundle?: SubjectQualityBundleBinding;
+  sourceNeighbors?: SourceNeighborQualityEvidence; headEvidence?: TargetHeadEvidence; nativeDetailEvidence?: NativeDetailEvidence; scaleReading?:ScaleReading;
+  structuredFault?: StructuredMediumFault; structuredCrowd?: true };
 /** An enrolled world's subject review (subject-policy.ts): an Opus HIGH answer about the
  * same pixels against the owned photograph and the canonical face, bound to both and to the plan.
  * A v1 stage is read by subject-read/v1 for good; a v2 stage (local-patch-subject/v2) by v2. */
@@ -197,6 +203,13 @@ export function qualityStageReader(stage: Pick<QualityStage, "reader" | "reading
 export function readQualityStage(stage: QualityStage, hideId: string, sceneVersion = 12): LocalPatchVerdict | null {
   const reader = qualityStageReader(stage);
   if (!reader || !visualStageReadable(stage)) return null;
+  if (isStructuredMediumPolicy(stage.policy)) {
+    try {
+      if (!stage.headEvidence || !stage.subjectBundle || stage.structuredFault !== undefined ||
+          structuredMediumFault(stage.raw, structuredMediumTarget(hideId, stage.headEvidence, stage.structuredCrowd === true, stage.sourceNeighbors)))
+        return null;
+    } catch { return null; }
+  }
   let verdict = parseVisualSceneVerdicts(qualityStageRaw(stage), [hideId], sceneVersion, "ready-only/v1", PLAYER_REVIEW_MODE, reader)[hideId] ?? null;
   const neighbors = readSourceNeighborQualityStage(stage);
   if (neighbors && (!neighbors.ok || neighbors.sourceNeighbors.disposition === "unresolved")) return null;
@@ -327,6 +340,7 @@ export function localPatchBoundEnvelopeUndecided(row: { status: string; attempts
     const receipt = JSON.parse(row.judgeJson ?? "null"), p = receipt?.boardReview?.dual as DualReviewProof | undefined;
     if (receipt?.reviewState !== "board-review-complete" || p?.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
       || !p.quality || !p.continuity || !p.subject || p.quality.envelopeReader !== p.subject.envelopeReader
+      || isStructuredMediumPolicy(p.quality.policy)
       || p.quality.envelopeReader !== undefined && p.quality.envelopeReader !== BOUND_SUBJECT_QUALITY_ENVELOPE_READER
         && p.quality.envelopeReader !== BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2
       || !p.quality.subjectBundle || !isSingleMediumReviewPolicy(p.quality.policy) || !visualStageReadable(p.quality)
@@ -354,6 +368,7 @@ export function localPatchSourceNeighborEchoUndecided(row: { status: string; las
     const j = JSON.parse(row.judgeJson ?? 'null'), p = j?.boardReview?.dual as DualReviewProof | undefined;
     if (j?.reviewState !== 'board-review-complete' || p?.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
       || !p.quality?.sourceNeighbors || p.quality.sourceNeighborReading !== undefined || !p.continuity || !p.subject
+      || isStructuredMediumPolicy(p.quality.policy)
       || !isSingleMediumReviewPolicy(p.quality.policy) || !visualStageReadable(p.quality)
       || p.imageSha256 !== j.judgedSha256 || p.geometrySha256 !== j.geometrySha256 || p.hideId !== j.hide
       || ![p.continuity, p.subject].every(s => s.requestKey === p.quality.requestKey && s.fingerprint === p.quality.fingerprint
@@ -409,6 +424,7 @@ export function localPatchRetainedAnswerUndecided(row: { status: string; attempt
     const receipt = JSON.parse(row.judgeJson ?? "null"), review = receipt?.boardReview, proof = review?.dual as DualReviewProof | undefined;
     if (!proof || row.status !== "FAILED" || !row.lastError?.startsWith("quality-unresolved:") || receipt?.reviewState !== "board-review-complete"
       || !isDualVisualReviewVersion(review?.version) || proof.version !== review.version || !proof.quality
+      || proof.quality.structuredFault && isStructuredMediumPolicy(proof.quality.policy)
       || proof.imageSha256 !== receipt.judgedSha256) return false;
     if (!proof.continuity) {
       if (receipt.verdict !== null || proof.quality.reading || !visualStageReadable(proof.quality)
@@ -435,6 +451,23 @@ export function localPatchContinuityPending(row: { status: string; judgeJson?: s
   } catch { return false; }
 }
 
+/** Only a complete, uniquely identified response can be used for a structured
+ * verdict. Check both newly bought and recovered bytes against the settled id. */
+export function structuredReceiptMatches(bytes: Buffer, policy: VisualReviewPolicy, fingerprint: string, responseId: string) {
+  try {
+    const text = bytes.toString(), wire = JSON.parse(text);
+    const fields = ['verdict', 'raw', 'usage', 'requestId', 'model', 'finishReason', 'wireFault', 'costUnknown', 'policy',
+      'fingerprint', 'transport', 'authoredReviewBinding', 'responseId', 'providerStatus', 'servedServiceTier'];
+    return !duplicates(text) && isStructuredMediumPolicy(policy) && Object.keys(wire).every(k => fields.includes(k)) &&
+      wire.transport === BACKGROUND_REVIEW_TRANSPORT && wire.providerStatus === 'completed' && wire.wireFault === null &&
+      wire.verdict === null && typeof wire.raw === 'string' && !!wire.usage && typeof wire.usage === 'object' &&
+      !Array.isArray(wire.usage) && ['default', 'flex'].includes(wire.servedServiceTier) &&
+      wire.requestId === responseId && wire.responseId === responseId && /^resp_[A-Za-z0-9_-]{1,200}$/.test(responseId) &&
+      wire.costUnknown === false && wire.fingerprint === fingerprint && wire.model === policy.model && wire.finishReason === 'stop' &&
+      JSON.stringify(wire.policy) === JSON.stringify(policy);
+  } catch { return false; }
+}
+
 /**
  * Proof that a stage is the answer that was actually paid for: the world's own
  * settled bill, the retained envelope and the stage agree in every field. Pure
@@ -450,7 +483,8 @@ export async function verifiedDualStage(db: Prisma.TransactionClient, worldId: s
   const allowed = [visualReviewPolicy(role, "high"), ...(options.allowBackground && role === "head-continuity"
     ? [visualReviewPolicy(role, "high", undefined, "responses-background")] : []),
     ...(options.allowLean ? LEAN_REVIEW_POLICIES.filter(policy => policy.role === role) : []),
-    ...(options.allowSingle ? [...SINGLE_LOW_REVIEW_POLICIES, ...SINGLE_MEDIUM_REVIEW_POLICIES, ...BOUNDED_SINGLE_MEDIUM_REVIEW_POLICIES] : [])];
+    ...(options.allowSingle ? [...SINGLE_LOW_REVIEW_POLICIES, ...SINGLE_MEDIUM_REVIEW_POLICIES, ...BOUNDED_SINGLE_MEDIUM_REVIEW_POLICIES,
+      ...STRUCTURED_MEDIUM_POLICIES] : [])];
   if (!allowed.some(policy => equal(stage.policy, policy)) || !visualStageReadable(stage)
     || !Number.isSafeInteger(stage.attempt) || stage.attempt < 1
     || !/^self-repair:board:[a-z]+:[a-f0-9]{64}$/.test(stage.requestKey)
@@ -466,6 +500,8 @@ export async function verifiedDualStage(db: Prisma.TransactionClient, worldId: s
     || !sameChargeEvidence(retained.evidence, bill.evidence) || stage.costMicroUsd !== bill.evidence.amountMicroUsd) return null;
   let wire: DualReviewStage & { costUnknown?: boolean; authoredReviewBinding?: unknown };
   try { wire = JSON.parse(retained.bytes.toString()); } catch { return null; }
+  if (isStructuredMediumPolicy(stage.policy) && (bill.conflicts.length || bill.unknownReasons.length ||
+      !structuredReceiptMatches(retained.bytes, stage.policy, stage.fingerprint, bill.evidence.providerRequestId))) return null;
   if (wire.authoredReviewBinding !== options.authoredReviewBinding
     || options.authoredReviewBinding !== undefined && !/^[a-f0-9]{64}$/.test(options.authoredReviewBinding)
     || wire.costUnknown !== false || wire.fingerprint !== stage.fingerprint || !equal(wire.policy, stage.policy)

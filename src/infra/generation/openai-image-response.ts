@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { duplicates } from "../../domain/generation/planner/evidence";
 
 /** These are transport facts only. Do not persist content, URLs, raw header
  * values or exception text. A failed body read never starts another request. */
@@ -6,7 +7,7 @@ const natural = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 export const imageReadFailureSchema = z.object({
   version: z.literal("image-response-read/v1"),
   fault: z.enum(["deadline", "aborted", "disconnect", "decoding", "stream-error", "body-used",
-    "too-large", "length-mismatch", "invalid-utf8", "empty", "html", "event-stream", "invalid-json"]),
+    "too-large", "length-mismatch", "invalid-utf8", "empty", "html", "event-stream", "invalid-json", "ambiguous-json"]),
   type: z.enum(["json", "html", "event-stream", "other", "absent"]),
   encoding: z.enum(["identity", "br", "gzip", "deflate", "other"]),
   declaredBytes: natural.nullable(), receivedBytes: natural, chunks: natural,
@@ -37,6 +38,7 @@ function readFault(error: unknown, signal: AbortSignal): ImageReadFailure["fault
 
 export async function readImageResponse(response: Response, input: {
   started: number; timeoutMs: number; signal: AbortSignal; maxBytes: number;
+  rejectDuplicateKeys?: boolean;
 }): Promise<{ ok: true; value: unknown } | { ok: false; failure: ImageReadFailure }> {
   const elapsed = () => Math.max(0, Math.round(performance.now() - input.started));
   const headersMs = elapsed();
@@ -90,7 +92,12 @@ export async function readImageResponse(response: Response, input: {
   if (encoding === "identity" && declaredBytes !== null && receivedBytes !== declaredBytes) return fail("length-mismatch");
   try { text += decoder.decode(); } catch { return fail("invalid-utf8"); }
   if (!receivedBytes) return fail("empty");
-  try { return { ok: true, value: JSON.parse(text) as unknown }; }
+  try {
+    const value: unknown = JSON.parse(text);
+    // An ambiguous bill is never the same as a missing response, even if JSON.parse kept only its last value.
+    if (input.rejectDuplicateKeys && duplicates(text)) return fail("ambiguous-json");
+    return { ok: true, value };
+  }
   catch {
     if (type === "html" || /^\s*</.test(text)) return fail("html");
     if (type === "event-stream" || /^\s*(?:event|data):/.test(text)) return fail("event-stream");

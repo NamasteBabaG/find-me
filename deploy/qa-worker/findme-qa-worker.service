@@ -1,0 +1,36 @@
+[Unit]
+Description=Find Me isolated QA generation worker
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=findme-qa-worker
+Group=findme-qa-worker
+WorkingDirectory=/opt/findme-qa-worker/current
+EnvironmentFile=/etc/findme-qa-worker/runtime.env
+Environment=TSX_DISABLE_CACHE=1
+ExecCondition=/usr/bin/node scripts/qa-worker-host.mjs --runtime
+ExecStart=/usr/bin/node --import tsx scripts/qa-generation-worker.ts --run
+Restart=on-failure
+RestartPreventExitStatus=2
+RestartSec=30s
+KillSignal=SIGTERM
+TimeoutStopSec=360s
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SocketBindDeny=any
+StandardInput=null
+StandardOutput=journal
+StandardError=null

@@ -314,6 +314,26 @@ describe("what this route may buy is refused before the request is built", () =>
 
 describe("explicit Sunburst transport without live requests", () => {
   const sunburst: FixedSourcePolicy = { ...policy, model: "gpt-image-2.6-sunburst", quality: "high", complexity: "low" };
+  it("holds the whole reservation on contradictory usage instead of settling the last duplicate field", async () => {
+    const f = await fixture(async () => {
+      const good = reply({ model: sunburst.model, quality: "high" });
+      const ambiguous = (await good.text()).replace('"output_tokens":196', '"output_tokens":6100,"\\u006futput_tokens":196');
+      return new Response(ambiguous, { headers: { "x-request-id": "req_synthetic", "content-type": "application/json" } });
+    }, sunburst);
+    await expect(f.provider.generate(f.input)).rejects.toMatchObject({ code: "cost_unknown",
+      diagnostic: { billing: "unknown", responseRead: { fault: "ambiguous-json" } } });
+    expect(await f.budget.audit(f.input.worldId)).toMatchObject({ settledMicroUsd: 0, reservedMicroUsd: sunburst.reserveMicroUsd });
+    await expect(f.provider.generate(f.input)).resolves.toMatchObject({ kind: "already-recorded", requestState: "unknown" });
+    expect(f.fetchOnce).toHaveBeenCalledOnce();
+  });
+  it.each([0, 30])("rejects an edit receipt missing a paid input category (text tokens %d)", async text_tokens => {
+    const f = await fixture(async () => reply({ model: sunburst.model, quality: "high", usage: {
+      input_tokens: 30, output_tokens: 196, total_tokens: 226, input_tokens_details: { text_tokens, image_tokens: 30 - text_tokens } } }), sunburst);
+    await expect(f.provider.generate(f.input)).rejects.toMatchObject({ code: "cost_unknown",
+      diagnostic: { billing: "unknown", usage: { present: true, valid: false } } });
+    expect(await f.budget.audit(f.input.worldId)).toMatchObject({ settledMicroUsd: 0, reservedMicroUsd: sunburst.reserveMicroUsd });
+    expect(f.fetchOnce).toHaveBeenCalledOnce();
+  });
   it("pins model, HIGH and LOW complexity in both capture and actual form, with standard-rate usage", async () => {
     const f = await fixture(async () => reply({ model: sunburst.model, quality: "high" }), sunburst);
     const result = await f.provider.generate(f.input);

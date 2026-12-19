@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { GameConfig } from "../domain/game/config";
+import { gameAssetId } from "../domain/adventure/image-binding";
 import type { EmailMessage } from "../infra/email/types";
 import type { Container } from "./container";
 import { ensurePlayerLink, tokenForLink } from "./share-link.service";
@@ -13,8 +14,10 @@ import { JUDGE_CHECKS } from "./generation/local-patch-judge";
 import { DbStorage } from "../infra/storage/db";
 import { requireCanonicalIdentityReuse } from "./generation/local-patch-identity-reuse";
 import { alertRecipients } from "../domain/team-notices";
+import { AVATAR_REPAIR_LINEAGE_ACTION } from "./generation/avatar-repair-lineage";
 
 const ACTION = "local-patch:notification-pending";
+const REBIND = "local-patch:notification-config/v1";
 const MAX_ATTEMPTS = 3;
 // Resend's deduplication window is 24h. Never automatically retry an uncertain
 // delivery beyond it: a new delivery there could duplicate a received message.
@@ -27,6 +30,61 @@ type Notice = { kind: "ready" | "concerns"; state: "pending" | "sending" | "sent
   shareLinkId: string | null; shareTokenSha256: string | null;
   attempts: number; firstAttemptAt: number | null; nextAttemptAt: number; leaseUntil: number; providerId?: string; error?: string };
 
+type Edit = "gift" | "avatar";
+type Transition = { envelope: string; sequence: number; edit: Edit; before: string; after: string };
+type AuditReader = Pick<Prisma.TransactionClient, "auditLog">;
+const digest = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+const envelopeOf = (id: string, n: Notice) => sha(JSON.stringify([id, n.kind, n.key, n.payloadSha256,
+  n.recipientSha256, n.viaFallback, n.shareLinkId, n.shareTokenSha256]));
+const transitionId = (gameId: string, meta: string) => "aud_lpr_" + sha(JSON.stringify([REBIND, gameId, meta]));
+
+/** A new row for every changed envelope. Sequence is independent of clock
+ * precision and permits a parent to revert an earlier dedication. No text,
+ * link, avatar ID or recipient is copied into the edit history. */
+async function transitions(db: AuditReader, gameId: string) {
+  const rows = await db.auditLog.findMany({ where: { action: REBIND, entityType: "Game", entityId: gameId } });
+  const chains = new Map<string, Transition[]>();
+  for (const row of rows) {
+    if (row.actorType !== "SYSTEM" || row.actorId !== null || !row.metaJson || row.id !== transitionId(gameId, row.metaJson)) return null;
+    let entry: Transition;
+    try { entry = JSON.parse(row.metaJson); } catch { return null; }
+    if (!entry || !digest(entry.envelope) || !Number.isSafeInteger(entry.sequence) ||
+        (entry.edit !== "gift" && entry.edit !== "avatar") || !digest(entry.before) || !digest(entry.after) ||
+        entry.before === entry.after) return null;
+    const chain = chains.get(entry.envelope) ?? [];
+    chain.push(entry);
+    chains.set(entry.envelope, chain);
+  }
+  for (const chain of chains.values()) {
+    chain.sort((a, b) => a.sequence - b.sequence);
+    if (chain.some((entry, i) => entry.sequence !== i + 1 || (i > 0 && chain[i - 1]!.after !== entry.before))) return null;
+  }
+  return chains;
+}
+
+/** The original READY evidence is immutable. Only a pending envelope with a
+ * complete, authorized transition history can use a different config hash. */
+export async function verifyLocalPatchNoticeConfig(db: AuditReader, gameId: string,
+  publishedSha256: string, currentConfigJson: string): Promise<boolean> {
+  if (!digest(publishedSha256)) return false;
+  const current = sha(currentConfigJson);
+  if (publishedSha256 === current) return true;
+  const chains = await transitions(db, gameId);
+  if (!chains?.size) return false;
+  const rows = await db.auditLog.findMany({ where: { action: ACTION, entityType: "Game", entityId: gameId } });
+  let verified = false;
+  for (const row of rows) {
+    let notice: Notice;
+    try { notice = JSON.parse(row.metaJson ?? "null"); } catch { return false; }
+    if (!notice || row.actorType !== "SYSTEM" || row.actorId !== null) return false;
+    if (notice.configSha256 !== current) continue;
+    const chain = chains.get(envelopeOf(row.id, notice));
+    if (chain?.[0]?.before !== publishedSha256 || chain.at(-1)?.after !== current) return false;
+    verified = true;
+  }
+  return verified;
+}
+
 /** Display repair does not change a ready link or the reviewed-hide report.
  * Move only their expected config digest, atomically with the avatar URL edit.
  * Never change the mail bytes, key, attempt history or recipient. A live sender
@@ -34,8 +92,18 @@ type Notice = { kind: "ready" | "concerns"; state: "pending" | "sending" | "sent
 export async function rebindLocalPatchNotificationAvatar(tx: Prisma.TransactionClient, input: {
   gameId: string; previousConfig: string; nextConfig: string; previousAvatarId: string; avatarId: string;
 }): Promise<boolean> {
-  if (input.nextConfig !== input.previousConfig.replaceAll(`/api/assets/${input.previousAvatarId}`, `/api/assets/${input.avatarId}`)) return false;
-  return rebindPendingNotifications(tx, input);
+  const prior = JSON.parse(input.previousConfig) as GameConfig;
+  const next = JSON.parse(input.nextConfig) as GameConfig;
+  if ((prior.gameId !== undefined && prior.gameId !== input.gameId) ||
+      typeof prior.child?.avatarUrl !== "string" || !prior.child.avatarUrl.startsWith("/api/assets/") ||
+      typeof next.child?.avatarUrl !== "string" || !next.child.avatarUrl.startsWith("/api/assets/") ||
+      input.previousAvatarId === input.avatarId || gameAssetId(prior.child.avatarUrl) !== input.previousAvatarId ||
+      gameAssetId(next.child.avatarUrl) !== input.avatarId ||
+      (prior.adventure && prior.adventure.avatarAssetId !== input.previousAvatarId)) return false;
+  prior.child.avatarUrl = next.child.avatarUrl;
+  if (prior.adventure) prior.adventure.avatarAssetId = input.avatarId;
+  if (JSON.stringify(prior) !== JSON.stringify(next)) return false;
+  return rebindPendingNotifications(tx, input, "avatar", input);
 }
 
 /** Neither ready mail nor the review report contains the dedication. Verify that
@@ -46,21 +114,51 @@ export async function rebindLocalPatchNotificationGift(tx: Prisma.TransactionCli
   const previous = JSON.parse(input.previousConfig) as GameConfig;
   const next = JSON.parse(input.nextConfig) as GameConfig;
   if (previous.gameId !== input.gameId || JSON.stringify({ ...previous, gift: undefined }) !== JSON.stringify({ ...next, gift: undefined })) return false;
-  return rebindPendingNotifications(tx, input);
+  return rebindPendingNotifications(tx, input, "gift");
 }
 
 async function rebindPendingNotifications(tx: Prisma.TransactionClient, input: {
   gameId: string; previousConfig: string; nextConfig: string;
-}): Promise<boolean> {
+}, edit: Edit, repair?: { previousAvatarId: string; avatarId: string }): Promise<boolean> {
   const events = await tx.auditLog.findMany({ where: { action: ACTION, entityType: "Game", entityId: input.gameId } });
+  if (!events.length || input.previousConfig === input.nextConfig) return true;
+  // Gift edits write the game first. Admin recuts have attached the new
+  // avatar and recorded their lineage, then write the game after this check.
+  const game = await tx.game.findUnique({ where: { id: input.gameId }, select: { ownerId: true, deletedAt: true,
+    configJson: true, childProfile: { select: { id: true, ownerId: true, deletedAt: true, avatarAssetId: true, identityAssetId: true } } } });
+  if (!game || game.deletedAt || !game.ownerId || game.configJson !== (repair ? input.previousConfig : input.nextConfig)) return false;
+  if (repair) {
+    const child = game.childProfile;
+    if (!child || child.deletedAt || child.ownerId !== game.ownerId || child.avatarAssetId !== repair.avatarId || !child.identityAssetId) return false;
+    const lineage = await tx.auditLog.findMany({ where: { action: AVATAR_REPAIR_LINEAGE_ACTION, actorType: "SYSTEM",
+      actorId: null, entityType: "ChildProfile", entityId: child.id }, select: { metaJson: true } });
+    if (!lineage.some(row => {
+      try {
+        const value = JSON.parse(row.metaJson ?? "null");
+        return value?.version === AVATAR_REPAIR_LINEAGE_ACTION && value.ownerId === game.ownerId && value.childId === child.id &&
+          value.identityAssetId === child.identityAssetId && digest(value.sourceSha256) && value.previousAvatarId === repair.previousAvatarId &&
+          value.avatarId === repair.avatarId && Array.isArray(value.gameIds) && value.gameIds.includes(input.gameId);
+      } catch { return false; }
+    })) return false;
+  }
+  const before = sha(input.previousConfig), after = sha(input.nextConfig);
+  const chains = await transitions(tx, input.gameId);
+  if (!chains) return false;
   for (const event of events) {
     let notice: Notice;
     try { notice = JSON.parse(event.metaJson ?? "null"); } catch { return false; }
-    if (!notice || notice.configSha256 !== sha(input.previousConfig)) continue;
-    if (notice.leaseUntil > Date.now()) return false;
-    const changed = await tx.auditLog.updateMany({ where: { id: event.id, action: ACTION, metaJson: event.metaJson },
-      data: { metaJson: JSON.stringify({ ...notice, configSha256: sha(input.nextConfig) }) } });
+    if (!notice || notice.configSha256 !== before) continue;
+    if (event.actorType !== "SYSTEM" || event.actorId !== null || notice.leaseUntil > Date.now()) return false;
+    const envelope = envelopeOf(event.id, notice);
+    const chain = chains.get(envelope) ?? [];
+    if (chain.length && chain.at(-1)?.after !== before) return false;
+    const changed = await tx.auditLog.updateMany({ where: { id: event.id, action: ACTION, actorType: "SYSTEM", actorId: null,
+      entityType: "Game", entityId: input.gameId, metaJson: event.metaJson },
+      data: { metaJson: JSON.stringify({ ...notice, configSha256: after }) } });
     if (changed.count !== 1) return false;
+    const metaJson = JSON.stringify({ envelope, sequence: chain.length + 1, edit, before, after } satisfies Transition);
+    await tx.auditLog.create({ data: { id: transitionId(input.gameId, metaJson), actorType: "SYSTEM",
+      action: REBIND, entityType: "Game", entityId: input.gameId, metaJson } });
   }
   return true;
 }
@@ -176,14 +274,17 @@ export async function deliverLocalPatchNotifications(c: Container, gameId?: stri
   // Keep three seconds for the durable outcome after the provider returns.
   const canDispatch = () => deadlineAt - Date.now() >= 4_000;
   if (!canDispatch()) return outcome;
-  const events = await c.db.auditLog.findMany({ where: { action: ACTION, entityType: "Game", ...(gameId ? { entityId: gameId } : {}) }, orderBy: { createdAt: "asc" }, take: 50 });
+  const events = await c.db.auditLog.findMany({ where: { action: ACTION, actorType: "SYSTEM", actorId: null,
+    entityType: "Game", ...(gameId ? { entityId: gameId } : {}) }, orderBy: { createdAt: "asc" }, take: 50 });
   for (const event of events) {
     if (!canDispatch()) break;
     let notice: Notice;
     try { notice = JSON.parse(event.metaJson ?? "null"); } catch { continue; }
     if (!notice || notice.nextAttemptAt > Date.now() || notice.leaseUntil > Date.now()) continue;
+    const pending = { id: event.id, action: ACTION, actorType: "SYSTEM", actorId: null, entityType: "Game", entityId: event.entityId };
     const finish = async (state: Notice["state"], extra: Partial<Notice> = {}) => {
-      await c.db.auditLog.updateMany({ where: { id: event.id, action: ACTION, metaJson: JSON.stringify(notice) }, data: { action: `local-patch:notification-${state}`, metaJson: JSON.stringify({ ...notice, ...extra, state, leaseUntil: 0 }) } });
+      const result = await c.db.auditLog.updateMany({ where: { ...pending, metaJson: event.metaJson }, data: { action: `local-patch:notification-${state}`, metaJson: JSON.stringify({ ...notice, ...extra, state, leaseUntil: 0 }) } });
+      return result.count === 1;
     };
     try {
       const game = await c.db.game.findUnique({ where: { id: event.entityId }, include: { owner: true } });
@@ -199,9 +300,9 @@ export async function deliverLocalPatchNotifications(c: Container, gameId?: stri
         }
       }
       if (notice.attempts >= MAX_ATTEMPTS || (notice.firstAttemptAt !== null && Date.now() - notice.firstAttemptAt >= RETRY_WINDOW_MS)) {
-        await finish("unknown");
+        const recorded = await finish("unknown");
         // The game is playable at READY, but the parent was never told: a person must know (review P1-7).
-        if (notice.kind === "ready") await import("./admin-alert.service").then(m => m.sendAdminAlert(c, { gameId: game.id, kind: "ready-mail-failed" })).catch(() => undefined);
+        if (recorded && notice.kind === "ready") await import("./admin-alert.service").then(m => m.sendAdminAlert(c, { gameId: game.id, kind: "ready-mail-failed" })).catch(() => undefined);
         continue;
       }
       const blob = await c.db.fileBlob.findUnique({ where: { key: notice.key } });
@@ -213,30 +314,36 @@ export async function deliverLocalPatchNotifications(c: Container, gameId?: stri
       if (!canDispatch()) break;
       const now = Date.now();
       const sending = { ...notice, state: "sending" as const, attempts: notice.attempts + 1, firstAttemptAt: notice.firstAttemptAt ?? now, leaseUntil: now + LEASE_MS };
-      const claim = await c.db.auditLog.updateMany({ where: { id: event.id, action: ACTION, metaJson: event.metaJson }, data: { metaJson: JSON.stringify(sending) } });
+      const claim = await c.db.auditLog.updateMany({ where: { ...pending, metaJson: event.metaJson }, data: { metaJson: JSON.stringify(sending) } });
       if (claim.count !== 1) continue;
       if (!canDispatch()) {
         // A slow claim has not sent anything. Restore the exact unattempted
         // event, fenced to this claim, instead of consuming a delivery retry.
-        await c.db.auditLog.updateMany({ where: { id: event.id, action: ACTION, metaJson: JSON.stringify(sending) }, data: { metaJson: event.metaJson } });
+        await c.db.auditLog.updateMany({ where: { ...pending, metaJson: JSON.stringify(sending) }, data: { metaJson: event.metaJson } });
         break;
       }
       notice = sending;
       try {
         const receipt = await c.email.send(mail, { deadlineAt: deadlineAt - 3_000 });
-        await c.db.$transaction(async tx => {
-          const recorded = await tx.auditLog.updateMany({ where: { id: event.id, action: ACTION, metaJson: JSON.stringify(sending) }, data: {
+        if (typeof receipt?.id !== "string" || !receipt.id.trim()) throw Error("Missing delivery acknowledgement");
+        const saved = await c.db.$transaction(async tx => {
+          const recorded = await tx.auditLog.updateMany({ where: { ...pending, metaJson: JSON.stringify(sending) }, data: {
             action: "local-patch:notification-sent", metaJson: JSON.stringify({ ...notice, state: "sent", providerId: receipt.id, leaseUntil: 0 }),
           } });
-          if (recorded.count === 1 && notice.kind === "ready" && !notice.viaFallback) await tx.game.updateMany({ where: { id: game.id, status: "READY", deletedAt: null, configJson: game.configJson }, data: { status: "DELIVERED", deliveredAt: new Date() } });
+          if (recorded.count !== 1) return false;
+          if (notice.kind === "ready" && !notice.viaFallback) await tx.game.updateMany({ where: { id: game.id, status: "READY", deletedAt: null, configJson: game.configJson }, data: { status: "DELIVERED", deliveredAt: new Date() } });
+          return true;
         });
-        outcome.sent++;
+        // A late acknowledgement cannot release or claim another sender's
+        // lease. It counts only when this transaction persisted its receipt.
+        if (saved) outcome.sent++;
+        else outcome.failed++;
       } catch (err) {
         // A timeout can mean that the provider sent it. Same key+body is safe
         // inside its retention window; outside it the event needs reconciliation.
         const failed = { ...notice, state: "failed" as const, nextAttemptAt: Date.now() + 60_000, leaseUntil: 0,
           error: "email-delivery-unconfirmed" };
-        await c.db.auditLog.updateMany({ where: { id: event.id, action: ACTION, metaJson: JSON.stringify(sending) }, data: { metaJson: JSON.stringify(failed) } });
+        await c.db.auditLog.updateMany({ where: { ...pending, metaJson: JSON.stringify(sending) }, data: { metaJson: JSON.stringify(failed) } });
         outcome.failed++;
       }
     } catch (err) {

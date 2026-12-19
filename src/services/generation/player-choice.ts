@@ -1,13 +1,16 @@
 import type { Prisma } from '@prisma/client';
 import sharp from 'sharp';
 import { PLAYER_CHOICE_PROMPT, PLAYER_CHOICE_VERSION, playerChoice, playerChoiceFits } from '../../domain/generation/player-choice';
+import { trialPlayerChoiceFits } from '../../domain/generation/image26-rolling-floor';
+import { localPatchBoardForVersion } from '../../domain/scene/local-patch-catalog';
+import { env } from '../../lib/env';
 import { SUNBURST_REVIEW_COVERAGE_MICRO_USD } from '../../domain/generation/sunburst-painter';
 import { sameChargeEvidence, type BudgetJson } from '../../domain/generation/world-budget';
 import { PrismaRetainedPurchaseStore } from '../../infra/db/prisma-retained-purchase-store';
 import { PrismaWorldBudgetStore } from '../../infra/db/prisma-world-budget-store';
 import { visualReviewCharge } from '../../infra/generation/visual-review-pricing';
 import type { Container } from '../container';
-import { assertGenerationSpendAllowed, boardWizardBudgetOf } from './board-conditioned-wizard';
+import { assertGenerationSpendAllowed, boardWizardBudgetOf, trialComparisonBudgetOf } from './board-conditioned-wizard';
 import { sha256Bytes as sha } from './fixed-sprite';
 import { LocalPatchRetainedPurchaseStore, fenceLocalPatchImages } from './local-patch-lifecycle';
 import { purchaseOnce } from './paid-operation';
@@ -27,6 +30,7 @@ export async function playerQuestion(shots: readonly Buffer[], hideId:string) {
 }
 
 type View=Awaited<ReturnType<typeof playerQuestion>>;
+class ComparisonDeferred extends Error {}
 type Context={ c:Container; ownerId:string; gameId:string; owed:number; deadlineAt?:number;
   fence:(tx:Prisma.TransactionClient)=>Promise<void>; unchanged:(tx:Prisma.TransactionClient)=>Promise<boolean> };
 
@@ -48,8 +52,27 @@ export async function requestPlayerChoice({c,ownerId,gameId,owed,deadlineAt,fenc
     return unchanged(tx);
   });
   if(!safe) return;
+  const trial = !bill && env().QA_IMAGE26_TRIAL;
+  // When another reservation wins the race, recompute against that revision.
+  // Throw inside the ledger transaction so no optional hold survives refusal.
+  const purchaseLedger = !trial ? ledger : trialComparisonBudgetOf(c, async (tx, prior) => {
+      const { image26EnrollmentOf, image26Selection } = await import('./image26-enrollment');
+      const pin = await image26EnrollmentOf(tx, gameId);
+      if (!pin || pin.trial !== trial || pin.trial !== env().QA_IMAGE26_TRIAL || pin.version !== 13 ||
+        prior.worldId !== worldId || !await unchanged(tx)) throw new ComparisonDeferred();
+      const game = await tx.game.findUniqueOrThrow({ where: { id: gameId }, select: { searchLevel: true,
+        scenes: { select: { sceneSlug: true, sceneVersion: true } } } });
+      const selection = image26Selection(game.scenes, game.searchLevel);
+      if (selection.world !== pin.world || selection.level !== pin.level) throw new ComparisonDeferred();
+      const firstKeys = new Set(game.scenes.flatMap(scene =>
+        localPatchBoardForVersion(scene.sceneSlug, pin.version)?.hides.map(hide => hide.id + ':' + hide.pose + ':render:1') ?? []));
+      if (!trialPlayerChoiceFits(prior, firstKeys, owed, bound.microUsd)) throw new ComparisonDeferred();
+      const { trialSpendConfirmed } = await import('./image26-financial');
+      if (!await trialSpendConfirmed(tx, gameId, 'TARGETS_GENERATING', { requestKey, scope: 'judge',
+        operationFingerprint: question.fingerprint, reserveMicroUsd: bound.microUsd })) throw new ComparisonDeferred();
+  });
   const judge=c.visualReview;
-  await purchaseOnce({ledger,store:new LocalPatchRetainedPurchaseStore(c,gameId,ledger)},{
+  await purchaseOnce({ledger:purchaseLedger,store:new LocalPatchRetainedPurchaseStore(c,gameId,purchaseLedger)},{
     worldId,requestKey,operationFingerprint:question.fingerprint,scope:'judge',reserveMicroUsd:bound.microUsd,
     ...(deadlineAt===undefined?{}:{dispatchWindow:{deadlineAt,needMs:60_000,retainMs:15_000}}),
     buy:async({timeoutMs})=>{
@@ -61,7 +84,7 @@ export async function requestPlayerChoice({c,ownerId,gameId,owed,deadlineAt,fenc
       return {bytes,evidence:{providerNamespace:question.policy.provider+':find-me-existing',providerRequestId:reply.requestId,
         usageId:sha(Buffer.from(JSON.stringify(reply.usage))),rawUsage:reply.usage as BudgetJson,model:reply.model!,
         amountMicroUsd:Math.ceil(charge.costCents*10_000),costBasis:'conservative-upper-estimate' as const}};
-    }});
+    }}).catch(error => { if (!(error instanceof ComparisonDeferred)) throw error; });
 }
 
 /** Always verify the game-specific settled answer, both for adoption and

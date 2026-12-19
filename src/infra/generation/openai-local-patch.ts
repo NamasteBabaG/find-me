@@ -117,6 +117,8 @@ export function wholeSourceContextImagePolicy(base: FixedSourcePolicy): FixedSou
 export type WholeSourceContextTransport = Readonly<{ plan: WholeSourceContextPlan; contract: SourceNeighborContract; child: PatchRectangle }>;
 
 export type LocalPatchRenderInput = {
+  readonly operationFingerprint?: string;
+  readonly beforeImageSend?: import("./openai-fixed-source").FixedSourceRequest["beforeImageSend"];
   readonly worldId: string;
   readonly requestKey: string;
   readonly prompt: string;
@@ -291,8 +293,10 @@ export async function buyLocalPatch(apiKey: string, input: LocalPatchRenderInput
 
   let answer;
   try {
-    answer = await provider.generate({ ...request, worldId: input.worldId, requestKey: input.requestKey, expectedFingerprint: prepared.fingerprint });
+    answer = await provider.generate({ ...request, worldId: input.worldId, requestKey: input.requestKey,
+      expectedFingerprint: prepared.fingerprint, beforeImageSend: input.beforeImageSend });
   } catch (error) {
+    if (input.beforeImageSend && error instanceof FixedSourceError && error.code === "invalid_input") throw error;
     const why = error instanceof FixedSourceError ? `${error.code}: ${error.message}` : error instanceof Error ? error.message : String(error);
     const rejected = `${input.requestKey} was dispatched and no usable image came back (${why})`;
     // What the transport had already established survives the refusal. A bill

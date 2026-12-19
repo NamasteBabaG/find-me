@@ -16,6 +16,8 @@ import type {
 } from "./types";
 import { AVATAR_SIZE, avatarFromSheet } from "./avatar-cut";
 import { characterPrompt } from "./character-prompt";
+import { IMAGE26, usage26 } from "../../domain/generation/planner/image26";
+import { createIdentity26, Identity26Error } from "./openai-identity26";
 
 /**
  * OpenAI image generation.
@@ -66,6 +68,11 @@ type Usage = { total_tokens?: number; input_tokens?: number; output_tokens?: num
  * (see slot-patches.ts); the provider keeps the fraction.
  */
 export function costCentsFrom(model: string, usage: Usage | undefined): number {
+  if (model === IMAGE26) {
+    const exact = usage26(usage);
+    if (!exact) throw new Identity26Error("RECEIPT");
+    return exact.amountMicroUsd / 10_000;
+  }
   const rate = RATES[model] ?? RATES["gpt-image-1"]!;
   const textIn = usage?.input_tokens_details?.text_tokens ?? 0;
   const imageIn = usage?.input_tokens_details?.image_tokens ?? Math.max(0, (usage?.input_tokens ?? 0) - textIn);
@@ -159,6 +166,9 @@ export class OpenAiAvatarProvider implements AvatarProvider {
 
   /** One multipart edit call, with bounded retries on the explicitly selected model. */
   private async call(parts: { images: Array<{ buffer: Buffer; name: string }>; mask?: Buffer; prompt: string; size: string; label: string; quality?: string; background?: "transparent"; outputFormat?: "png"; inputFidelity?: "high" | "low"; deadlineAt?: number; maxAttempts?: number }): Promise<CallResult> {
+    // Legacy slot edits and mattes have neither the trial's single-purchase
+    // receipt nor its pre-send authorization. Never inherit its provider model.
+    if (this.model === IMAGE26) throw new Identity26Error("MODEL");
     const started = Date.now();
     let lastError = "";
     const model = this.model;
@@ -230,6 +240,15 @@ export class OpenAiAvatarProvider implements AvatarProvider {
   }
 
   async createCharacter(input: CharacterInput): Promise<CharacterOutput> {
+    // This route makes exactly one purchase. Never fall through to the legacy retry loop.
+    if (input.imageModel === IMAGE26) {
+      return createIdentity26(input, { apiKey: this.apiKey, quality: this.quality, limiter: this.limiter,
+        budgetMs: this.budgetMs, timeoutMs: this.timeoutMs });
+    }
+    if (this.model === IMAGE26 || input.allowFullSource26 || input.beforeImageSend ||
+        (input.imageModel !== undefined && (input.imageModel !== "gpt-image-2" || input.imageModel !== this.model))) {
+      throw new Identity26Error("MODEL");
+    }
     const contract = input.qaStyleContract;
     if (contract) {
       if (this.model !== "gpt-image-2" || this.quality !== "medium") throw new Error("CHARACTER_STYLE: the board-matched identity requires GPT Image 2 MEDIUM");

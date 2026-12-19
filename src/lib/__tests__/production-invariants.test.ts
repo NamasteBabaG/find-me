@@ -31,6 +31,31 @@ async function envWith(overrides: Record<string, string>) {
 
 afterEach(() => vi.unstubAllEnvs());
 
+describe("the synthetic Image 2.6 release", () => {
+  const trial = {
+    APP_ENV: "qa", APP_URL: "https://qa.findmeworlds.com", DATABASE_URL: "postgresql://localhost/synthetic?schema=qa",
+    QA_IMAGE26_TRIAL: "synthetic000000001", QA_IMAGE26_SYNTHETIC_SHA256: "1".repeat(64),
+    GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_QUALITY: "medium", GENERATION_PROVIDER: "openai",
+    PAYMENT_PROVIDER: "mock", STORAGE_PROVIDER: "db", GENERATION_DAILY_CENTS: "1800", QA_TESTER_EMAILS: "fixture@example.test",
+    QA_AUTO_APPROVE: "false", QA_DELIVER_WITH_PROBLEMS: "false", QA_WIZARD_MOCK: "off",
+    LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3",
+    LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_PAINTER: "sunburst-v1", KINGDOM_GENERATION_RELEASE: "v8",
+    SEARCH_LEVEL_CHOICE: "on", DETECTIVES_WINDOW_RELEASE: "v1",
+  };
+  it("requires a complete set of QA-only settings and accepts a disabled preflight", async () => {
+    expect((await envWith({ ...trial, GENERATION_ENABLED: "off" }))().GENERATION_MODEL).toBe(trial.GENERATION_MODEL);
+  });
+  it.each([
+    ["APP_ENV", "production"], ["APP_URL", "https://example.test"], ["GENERATION_MODEL", "gpt-image-2"],
+    ["PAYMENT_PROVIDER", "payplus"], ["DATABASE_URL", "postgresql://localhost/synthetic?schema=qa&schema=public"],
+    ["LOCAL_PATCH_IDENTITY_SOURCE", "legacy"], ["LOCAL_PATCH_PAINTER", "by-version"], ["GENERATION_DAILY_CENTS", "1801"],
+    ["GENERATION_DAILY_CENTS", "0"], ["QA_DELIVER_WITH_PROBLEMS", "true"], ["QA_WIZARD_MOCK", "on"],
+    ["KINGDOM_GENERATION_RELEASE", "v7"], ["PHOTO_SAFETY_MOCK_VERDICT", "clear"], ["QA_AUTO_APPROVE", "true"],
+  ])("refuses an inconsistent %s", async (key, value) => {
+    expect(await envWith({ ...trial, [key]: value })).toThrow("IMAGE26");
+  });
+});
+
 describe("the zero-cost QA wizard", () => {
   const mockWizard = {
     APP_ENV: "qa", QA_WIZARD_MOCK: "on", STORAGE_PROVIDER: "db", ANALYTICS_PROVIDER: "none",

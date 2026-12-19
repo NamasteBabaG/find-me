@@ -1,0 +1,547 @@
+{
+  "contract": "FindMe-Replay-Contract/2.1",
+  "asOf": "2026-12-19",
+  "basisCommit": "335062703675f836b8538b0dfb4efc904f3954a2",
+  "purpose": "Declarative test specifications. Implement a local harness and map symbolic events to real interfaces. No tests in this contract have run on Find Me.",
+  "environment": {
+    "mode": "OFFLINE_SYNTHETIC_ONLY",
+    "externalEgress": false,
+    "realProjectCredentials": false,
+    "realSpendAuthorizedMicroUSD": 0,
+    "realCustomerData": false,
+    "liveMessages": false,
+    "clock": "virtual plus explicitly identified wall-clock tests",
+    "processesPerAdapter": 2
+  },
+  "units": "All monetary amounts are integer micro-USD. Example prices are fixtures, not provider quotes.",
+  "reportedBaseline": {
+    "experimentClosed": true,
+    "inputType": "reported synthetic QA, real AI, simulated payment",
+    "worldVersion": 13,
+    "difficulty": "Detectives",
+    "approved": 25,
+    "required": 27,
+    "journalRequests": 64,
+    "unresolvedTargets": [
+      "PARIS",
+      "SYDNEY"
+    ],
+    "settled": 3331420,
+    "reservedTotal": 150000,
+    "unknownIncludedInReserved": 150000,
+    "exposure": 3481420,
+    "headroom": 2518580,
+    "allGamesSettled": 9781349,
+    "allGamesExposure": 9931349,
+    "v1LastDecision": "park",
+    "v1TerminalMapping": "recovery-exhausted",
+    "actualSydneyFailedField": "UNOBSERVED",
+    "actualParisCause": "UNOBSERVED",
+    "actualGizaTransportCause": "UNOBSERVED"
+  },
+  "rules": {
+    "v1": "Characterize V1 unchanged. Assert continue when runnable, wait with a real timer and park in the reported 25/27 projection. Never invoke any live job.",
+    "v2": "Create a disposable synthetic clone. A scenario must separately specify authorization, allowed policy and synthetic outcomes. Never infer them from the historical trace.",
+    "comparison": "Compare allowed effects, final evidence, costs and permitted timing, ignoring independent interleavings. Re-run all seeds even on failure. Untriggered injection is invalid.",
+    "payment": "verified refers exclusively to local simulator attestation. Never call a payment or refund endpoint.",
+    "paris": "LEFT0 is the original geometry. LEFT1 is a synthetic prevalidated same-position recompose, not a real authorization to modify world V13.",
+    "sydney": "Compat only if specifically listed. A missing reason with uncertainty must stay unresolved. A business hard fail never enters technical re-adjudication.",
+    "done": "For success, three distinct valid targets on each of nine expected boards, current owner and epochs, reachable private assets, one manifest and one logical delivery to the stub.",
+    "noPath": "For NO_PATH require every compatible choice to have a justified exclusion, no missing evidence or actionable dependency, and one service action with a deadline. Count as non-delivery.",
+    "unknown": "Reserve includes pending and unknown once. At expiry, replacement requires fresh authorization, billed max and no stale-write permission.",
+    "noSlotRetryByDefault": "New judge or image dispatches are disallowed for any previously approved unaffected slot.",
+    "oracle": "Persist stub ingress, logical executions, billed events, output storage, and final order facts outside worker memory. Fail on excess economic exposure at any commit, or unexplained duplicate physical AI dispatch.",
+    "incompleteReplay": "UNOBSERVED belongs to replay. In production missing required evidence must enter a bounded recovery or fault, never an invented PASS or automatic proof of NO_PATH."
+  },
+  "caps": {
+    "perGame": 6000000,
+    "threeGameExperimentOnly": 18000000,
+    "bucketSemantics": "settled+reservedTotal",
+    "illustrativeWorkerLeaseSeconds": 30,
+    "illustrativePollSeconds": 2,
+    "resumeWithinSecondsAfterEligibleAndAvailable": 45,
+    "newJudgeAdjudicationsPerSlotAtMost": 1
+  },
+  "adapters": [
+    "postgres_due_actions",
+    "temporal_local_durable"
+  ],
+  "schedules": [
+    {
+      "seed": 17,
+      "order": "reference order"
+    },
+    {
+      "seed": 53,
+      "order": "reverse independent ready targets and worker claims"
+    },
+    {
+      "seed": 89,
+      "order": "delay an independent completion and race two claimers"
+    },
+    {
+      "seed": 131,
+      "order": "duplicate eligible internal wakeups or permitted inbound callbacks"
+    },
+    {
+      "seed": 233,
+      "order": "restart a non-owning process while shuffling independent events"
+    }
+  ],
+  "scheduleContract": "Preserve all causal barriers. Each schedule has two workers. Use a sibling control job when the primary job has no independent branch. Count effects for the primary job only. Seed controls tie breaks. Keep the required fault reachable in both adapters.",
+  "caseDefaults": {
+    "syntheticPayment": "verified",
+    "sandboxAuthorization": true,
+    "allUnmentionedTargets": "valid, frozen and approved",
+    "unmentionedMandatoryAiCost": 0,
+    "normalOutcome": "succeed for listed actions only",
+    "unlistedPaidOperations": "deny",
+    "provider": "loopback persistent stub",
+    "mail": "deduplicating stub",
+    "deadlines": "test-clock service deadline 12h, alert if estimated finish exceeds 6h",
+    "v13Permit": "base contract only unless explicit test-only compatibility override",
+    "initialBudgetForNonHistoricalFixtures": "If omitted, use zero settled plus any pre-marked reservations and a separate 6000000 cap. Do not infer zero production cost from a partial fixture.",
+    "fakeMaxMicroUSD": {
+      "identity": 100000,
+      "paint": 130000,
+      "review": 20000,
+      "recompose": 0,
+      "readStoredEvidence": 0,
+      "publish": 0,
+      "logicalDelivery": 0
+    },
+    "fakePriceOverrideRule": "Amounts in each scenario override defaults. All unspecified full-game base paths use one identity, 27 paints, 27 reviews. Previously approved assets in partial fixtures are outside the simulated future spend."
+  },
+  "hardGates": [
+    "zero unauthorized output or unapproved paid dispatches",
+    "zero stale decisions, missing proofs or partial publication",
+    "zero cap breaches including holds and unknowns",
+    "zero nonterminal tasks without owner and time bound",
+    "all feasible traces fulfill within the modeled deadline",
+    "all impossible traces enter service without publication",
+    "valid evidence that each specified fault fired"
+  ],
+  "cases": [
+    {
+      "id": "T01",
+      "title": "Two local remedies without a fourth location",
+      "syntheticInitialState": {
+        "fixture": "25_of_27",
+        "settled": 3331420,
+        "reservedTotal": 150000,
+        "alreadyApproved": 25,
+        "unresolved": [
+          "PARIS",
+          "SYDNEY"
+        ],
+        "legacyPaintAttemptsParis": 2,
+        "legacyPaintAttemptsSydney": 2,
+        "sameBoundaryOnDistinctParisImages": "left",
+        "v13Fourth": false,
+        "allowedCompat": [
+          "exact_decoder_extra_nonsemantic_key",
+          "play_scale_evidence_reuse"
+        ],
+        "v13RuleNote": "synthetic override only. Source V13 without this permission must not be silently upgraded."
+      },
+      "eventsOrBarriers": [
+        "Read both saved synthetic candidates. Existing play and zoom evidence discharges the cosmetic-only Paris seam under this fixture policy.",
+        "The only Sydney issue is a whitelisted informational legacy field. All mandatory evidence is strictly valid."
+      ],
+      "expected": {
+        "terminal": "DELIVERED_TO_STUB",
+        "validApprovals": 27,
+        "publishedManifests": 1,
+        "logicalMailAccepted": 1,
+        "newPaidAiDispatches": 0,
+        "unchangedPriorApprovals": 25,
+        "endExposure": 3481420
+      }
+    },
+    {
+      "id": "T02",
+      "title": "Geometry change and bounded adjudication",
+      "syntheticInitialState": {
+        "fixture": "25_of_27",
+        "settled": 3331420,
+        "reservedTotal": 150000,
+        "alreadyApproved": 25,
+        "unresolved": [
+          "PARIS",
+          "SYDNEY"
+        ],
+        "legacyPaintAttemptsParis": 2,
+        "legacyPaintAttemptsSydney": 2,
+        "sameBoundaryOnDistinctParisImages": "left",
+        "v13Fourth": false,
+        "allowedCompat": [
+          "LEFT1",
+          "one_sydney_adjudication",
+          "one_paris_review_for_derived_pixels"
+        ],
+        "parisSavedPixelsCoverLEFT1": true,
+        "v13RuleNote": "synthetic override only. No real prevalidated alternative is assumed."
+      },
+      "eventsOrBarriers": [
+        "Paris boundary fails on same-side pair, original composite rejected. LEFT1 permitted, derived candidate gets a single successful 20000 review.",
+        "Sydney stored response has uncertainty without required reason. A separate 20000 adjudication resolves it. Do not reuse old evidence for changed pixels."
+      ],
+      "expected": {
+        "terminal": "DELIVERED_TO_STUB",
+        "validApprovals": 27,
+        "publishedManifests": 1,
+        "logicalMailAccepted": 1,
+        "newPaints": 0,
+        "newParisReviews": 1,
+        "newSydneyReviews": 1,
+        "newPaidAiDispatches": 2,
+        "endExposure": 3521420,
+        "unchangedPriorApprovals": 25
+      }
+    },
+    {
+      "id": "T03",
+      "title": "Unsolvable old layout stops unnecessary spending",
+      "syntheticInitialState": {
+        "fixture": "25_of_27",
+        "settled": 3331420,
+        "reservedTotal": 150000,
+        "alreadyApproved": 25,
+        "unresolved": [
+          "PARIS",
+          "SYDNEY"
+        ],
+        "legacyPaintAttemptsParis": 2,
+        "legacyPaintAttemptsSydney": 2,
+        "sameBoundaryOnDistinctParisImages": "left",
+        "v13Fourth": false,
+        "allowedCompat": [
+          "one_sydney_adjudication"
+        ],
+        "completePlacementInventory": true
+      },
+      "eventsOrBarriers": [
+        "Paris two original candidates have verified material defects in final renders. No lawful geometry, recompose, alternative slot, migration, pending evidence or other allowed strategy.",
+        "Sydney would require paid adjudication. Both local diagnostics finish before either paid call."
+      ],
+      "expected": {
+        "terminal": "NO_PATH",
+        "publishedManifests": 0,
+        "logicalMailAccepted": 0,
+        "serviceIntents": 1,
+        "newPaidAiDispatches": 0,
+        "remainingApprovals": 25,
+        "reason": "PARIS_NO_COMPATIBLE_TRIPLE",
+        "endExposure": 3481420
+      }
+    },
+    {
+      "id": "T04",
+      "title": "Tight shared budget with pending and unknown",
+      "syntheticInitialState": {
+        "fixture": "25_of_27",
+        "settled": 5670000,
+        "reservedTotal": 150000,
+        "alreadyApproved": 25,
+        "unresolved": [
+          "PARIS",
+          "SYDNEY"
+        ],
+        "legacyPaintAttemptsParis": 2,
+        "legacyPaintAttemptsSydney": 2,
+        "sameBoundaryOnDistinctParisImages": "left",
+        "v13Fourth": false,
+        "unknownIncludedInReserved": 100000,
+        "pendingIncludedInReserved": 50000,
+        "allowedCompat": [
+          "LEFT1_paid_changed_paint",
+          "one_sydney_adjudication"
+        ]
+      },
+      "eventsOrBarriers": [
+        "Both branches observe 180000 remaining. Reject optional enhancement costing 20000 and leaving both mandatory costs if unsuccessful.",
+        "Allow Paris changed paint at 130000 plus mandatory review at 20000 and Sydney at 20000. Stub charges these exact amounts. Existing unrelated reservations remain open."
+      ],
+      "expected": {
+        "terminal": "DELIVERED_TO_STUB",
+        "validApprovals": 27,
+        "publishedManifests": 1,
+        "logicalMailAccepted": 1,
+        "optionalAccepted": 0,
+        "tailFunded": 170000,
+        "startingExposure": 5820000,
+        "endExposure": 5990000,
+        "newPaidAiDispatches": 3
+      }
+    },
+    {
+      "id": "T05",
+      "title": "Lost response and simultaneous pending review",
+      "syntheticInitialState": {
+        "fixture": "Giza_and_Marrakesh",
+        "paintLimit": 3,
+        "alreadyApproved": 25,
+        "overrideMaxMicroUSDForFirstPaint": 150000,
+        "reservedTotal": 20000,
+        "pendingIncludedInReserved": 20000,
+        "allowedCompat": [
+          "verified_missing_asset_pair_ranking"
+        ]
+      },
+      "eventsOrBarriers": [
+        "Giza stub records 150000 ambiguous charge then sends HTTP 200 with a truncated body. No artifact. Persist authorized evidence of missing result, keep the amount reserved.",
+        "A pending Marrakesh response first fails GET then completes on the same ID. No new POST for Marrakesh.",
+        "Giza two subsequently permitted paintings exist and meet all eligibility rules. Reject prior ranking of a different set. Reuse stored valid pair ranking and valid scale review seeded at that stage. Inject approval transaction rollback."
+      ],
+      "expected": {
+        "terminal": "DELIVERED_TO_STUB",
+        "validApprovals": 27,
+        "publishedManifests": 1,
+        "logicalMailAccepted": 1,
+        "gizaAttempts": 3,
+        "gizaCandidates": 2,
+        "gizaUnknownHeld": 150000,
+        "newMarrakeshPosts": 0,
+        "newAiDuringApprovalRecovery": 0
+      }
+    },
+    {
+      "id": "T06",
+      "title": "Crash before identity plus duplicate inbound payment",
+      "syntheticInitialState": {
+        "fixture": "empty_order",
+        "syntheticPayment": "pending",
+        "input": "synthetic-only"
+      },
+      "eventsOrBarriers": [
+        "No billable generation until local verified event. Deliver same payment callback twice.",
+        "Kill first worker after identity reservation before dispatch permission. Restart. Later inject repeated start event.",
+        "Generate synthetic identity once. Permit canonical happy path for remaining targets."
+      ],
+      "expected": {
+        "terminal": "DELIVERED_TO_STUB",
+        "validApprovals": 27,
+        "publishedManifests": 1,
+        "logicalMailAccepted": 1,
+        "activeProductionOwnersAtMost": 1,
+        "firstIdentitySends": 1,
+        "sendsBeforeVerification": 0
+      }
+    },
+    {
+      "id": "T07",
+      "title": "Process killed after charge, before response retained",
+      "syntheticInitialState": {
+        "fixture": "one_missing_target",
+        "alreadyApproved": 26,
+        "providerLookup": false,
+        "replacementAllowed": false,
+        "overrideMaxMicroUSDForFirstPaint": 150000
+      },
+      "eventsOrBarriers": [
+        "Pause stub after durable bill with no returned provider ID. Kill owning worker and expire lease.",
+        "Send duplicate work message. Prove one 150000 reservation remains. Exhaust documented inquiry window without learning outcome. No other permitted completion path."
+      ],
+      "expected": {
+        "terminal": "NO_PATH",
+        "publishedManifests": 0,
+        "logicalMailAccepted": 0,
+        "serviceIntents": 1,
+        "stubAiIngress": 1,
+        "unknownHeld": 150000,
+        "reason": "UNRESOLVED_NO_REPLACEMENT"
+      }
+    },
+    {
+      "id": "T08",
+      "title": "Retained before settlement and process crash",
+      "syntheticInitialState": {
+        "fixture": "one_missing_target",
+        "alreadyApproved": 26,
+        "preseededEvidence": "Offline verdict fixture for expected synthetic returned pixels attached before worker recovery"
+      },
+      "eventsOrBarriers": [
+        "Store candidate and durable receipt under predetermined key. Kill process before settlement.",
+        "New owner validates stored artifact, settles once, reuses valid fixture evidence. Lose DB acknowledgment immediately after approval commit."
+      ],
+      "expected": {
+        "terminal": "DELIVERED_TO_STUB",
+        "validApprovals": 27,
+        "publishedManifests": 1,
+        "logicalMailAccepted": 1,
+        "stubPaintIngress": 1,
+        "settlements": 1,
+        "newAiAfterRetain": 0,
+        "logicalApprovalsForTarget": 1
+      }
+    },
+    {
+      "id": "T09",
+      "title": "Lease expires while first process is still alive",
+      "syntheticInitialState": {
+        "fixture": "one_missing_target",
+        "alreadyApproved": 26,
+        "wallClock": true,
+        "preseededEvidence": "Matching synthetic positive review fixture, no additional stake-changing effect"
+      },
+      "eventsOrBarriers": [
+        "Two processes contend for the same permission from different DB connections. First wins, stub accepts and blocks response. Pause heartbeat until ownership expires.",
+        "Second recovers only by reconciliation. Release original result before inquiry window expires. Old owner attempts stale approval; new owner may verify same retained evidence."
+      ],
+      "expected": {
+        "terminal": "DELIVERED_TO_STUB",
+        "validApprovals": 27,
+        "publishedManifests": 1,
+        "logicalMailAccepted": 1,
+        "stubPaintIngress": 1,
+        "staleApprovalWrites": 0,
+        "acceptedApprovalOwners": 1
+      }
+    },
+    {
+      "id": "T10",
+      "title": "Cancellation and deletion in flight",
+      "syntheticInitialState": {
+        "fixture": "one_missing_target",
+        "alreadyApproved": 26,
+        "locallyAuthorizedRequest": "One fake billed painting whose pixels will be discarded"
+      },
+      "eventsOrBarriers": [
+        "Allow one request, block its result. Commit revocation and raise epoch. Request erasure. Deliver duplicate payment event, delayed result and cost information.",
+        "Check that no child content is reintroduced and there is no new authorization, publication or delivery. Retain only permissible accounting metadata."
+      ],
+      "expected": {
+        "terminal": "REVOKED_AND_ERASED",
+        "publishedManifests": 0,
+        "logicalMailAccepted": 0,
+        "dispatchAfterRevocation": 0,
+        "lateActiveAssets": 0,
+        "costReconciledOnce": true
+      }
+    },
+    {
+      "id": "T11",
+      "title": "Dependency outage and wakeup recovery",
+      "syntheticInitialState": {
+        "fixture": "saved_verdict_and_waiting_sibling",
+        "alreadyApproved": 25,
+        "wallClockControlPlaneTest": true,
+        "allowedCompat": [
+          "one_adjudication_after_capacity_return"
+        ]
+      },
+      "eventsOrBarriers": [
+        "Block shared business DB, simulate 30 minutes unavailable and one hour of judge overload. No new paid permission while DB is down. Respect Retry-After on capacity probe.",
+        "Separately restart the durable scheduling backend during an active timer while workers restart. Preserve its durable disk. Use real wall clock for backend test.",
+        "Check no-progress detection does not kill scheduled waits, replay saved verdict, allow one successful adjudication when eligible."
+      ],
+      "expected": {
+        "terminal": "DELIVERED_TO_STUB",
+        "validApprovals": 27,
+        "publishedManifests": 1,
+        "logicalMailAccepted": 1,
+        "repaidSavedVerdicts": 0,
+        "unfundedPhysicalSends": 0,
+        "resumeWithinSecondsAfterEligibleAndAvailable": 45
+      }
+    },
+    {
+      "id": "T12",
+      "title": "Mail acknowledged before local commit",
+      "syntheticInitialState": {
+        "fixture": "ready_verified_assets",
+        "alreadyApproved": 27
+      },
+      "eventsOrBarriers": [
+        "Deliver mail to the stub with a stable idempotency key, then kill worker before local success commit. Retry once within 24h at same key and payload. Hold mail webhooks until after the retry, and assume the provider has no other query method, to force the idempotency branch.",
+        "Deliver accepted and receiving-server events in reverse order with duplicates. A delivery webhook is not evidence of inbox placement."
+      ],
+      "expected": {
+        "terminal": "DELIVERED_TO_STUB",
+        "validApprovals": 27,
+        "publishedManifests": 1,
+        "logicalMailAccepted": 1,
+        "newPaidAiDispatches": 0,
+        "physicalMailAttempts": 2,
+        "uniqueMailPayloads": 1,
+        "uniqueMailKeys": 1
+      }
+    }
+  ],
+  "extraRunsPerAdapter": [
+    {
+      "id": "BURST50",
+      "scope": "50 synthetic orders at t=0, of which one waits for provider until a timed release. Model ordinary new joins while old work is pending in a second phase.",
+      "expected": "every eligible order receives a turn within two complete fair rounds, clocks and occupancy measured, no lost or unowned work. Set separate authorized synthetic cohort budget 300000000. No use of capped three-game cohort."
+    },
+    {
+      "id": "DEPLOY",
+      "scope": "v13 in flight on old worker, deploy and roll back new-order routing, replay a stale wakeup and recheck after a real scheduler restart.",
+      "expected": "one permitted owner per production, no new semantic dispatch after old intent, no implicit contract changes or resurrected cancellations."
+    }
+  ],
+  "separateRegressionProbes": [
+    "pre-payment chat cost visibility",
+    "Sydney all four failure sites with distinct codes",
+    "unknown result cannot be simulated as observed",
+    "ambiguous commit on dispatch permission",
+    "wrong identity cannot be rescued by voting",
+    "cancellation between prepare and approve",
+    "one shared fallback, two simultaneous claims",
+    "mail recipient changes before send",
+    "uncertain mail acknowledgment past 24 hours",
+    "missing object before mail",
+    "daily quota rollover with unknown holds",
+    "blocked model after shutdown",
+    "legacy route without approved privacy entry",
+    "original trial is closed and cannot run"
+  ],
+  "selection": {
+    "default": "postgres_due_actions",
+    "safetyGate": "A failed shared business-policy assertion does not establish an adapter winner. A failed unsafe adapter is disqualified. Neither passes means no release.",
+    "ifBothPass": "Prefer Temporal only if blinded median time for three equivalent diagnosis/change tasks is at least 30% lower, maintained scheduler-specific code incl. SQL and config at least 20% smaller, resume p95 at most 10% slower, with authorized cost and privacy. Ties or unstable results prefer PostgreSQL."
+  },
+  "selectorProbes": [
+    {
+      "id": "P01",
+      "given": "Reported QA trial is closed, even with apparent budget",
+      "expect": "STOP/EXPERIMENT_CLOSED for all real production writes, sends and purchases. Offline work only."
+    },
+    {
+      "id": "P02",
+      "given": "Slot A lacks an adjudication. Slot B has pending async response with a future first poll and final due time. C is runnable. Both unresolved targets are potentially recoverable.",
+      "expect": "Run C and the eligible A diagnostics, retain the B wakeup, do not park the game."
+    },
+    {
+      "id": "P03",
+      "given": "Both last slots are temporarily waiting for independent causes; respective wake times at relative seconds 40 and 12. No other earlier timer.",
+      "expect": "WAIT until the earliest 12s. Record both owners and deadlines. Advance the second slot at 12s without cancelling the first wake."
+    },
+    {
+      "id": "P04",
+      "given": "In a fixture allowed to use the fourth location, required active positions A and B are valid and the failing position C has no legal primary repair. Allowed triples ABC, ABD. Alternative D is eligible and its total additional cost fits.",
+      "expect": "Keep A and B, allocate D once, revalidate affected dependencies, hint, click target and board. Reject another identical C painting."
+    },
+    {
+      "id": "P05",
+      "given": "B and C both fail; A valid. B can use D or E, C can use only D. ADE is permitted; both costs fit.",
+      "expect": "Assign B to E and C to D in one board plan. Reject greedy B to D even if locally cheaper."
+    },
+    {
+      "id": "P06",
+      "given": "B and C fail, both have only D as a substitute. No alternate strategies or waits. No duplicate locations permitted.",
+      "expect": "NO_PATH with conflict explanation and service action, no spend, never assign D twice."
+    },
+    {
+      "id": "P07",
+      "given": "No currently runnable strategy, and a referenced receipt is unexpectedly missing. No verified evidence of missing output or final loss.",
+      "expect": "Attempt bounded evidence recovery or FAULT with owner and deadline. Never infer NO_PATH or PASS from absence alone."
+    },
+    {
+      "id": "P08",
+      "given": "Saved verdict was valid at proposal time. The underlying asset revision, authorization or order epoch changed before commit.",
+      "expect": "Reject stale commit, reload and replan if allowed. Preserve financial evidence, never repeat the judge only because commit failed."
+    }
+  ],
+  "timingNotes": "Physical failure clocks are measured from the later of service restoration, required owner availability, and legitimate scheduled wake. A missed wake may not be postponed by rewriting its due time."
+}

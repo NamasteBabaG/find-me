@@ -176,6 +176,10 @@ export async function recoverPreparedLocalPatchReviews(c: Container, prepared: P
   const refuse = (reason: string) => { if (options.why) options.why.reason = reason; return false; };
   if (!questions.length || new Set(questions.map(q => q.requestKey)).size !== questions.length) return refuse("no distinct interrupted questions to continue");
   if (options.admitProviderFailed && options.releaseParkedJob !== false) return refuse("a provider-declared failure is continued only without releasing the job");
+  // The trial authorizes one *settled* unreadable result on unchanged pixels.
+  // An unknown bill cannot borrow a historical continuation or mutate the row.
+  if (await (await import('./image26-enrollment')).image26EnrollmentOf(c.db, prepared.game.id))
+    return refuse("A structured review needs its original settled receipt. Unknown charges remain reserved.");
   if (prepared.scene.sceneVersion === 13 && !await detectiveAutomaticRecoveryQualified(c.db, prepared.game.id))
     return refuse("Detective continuation requires its original fresh-world recovery receipt and exact whole-family pin");
   const upgrade = await subjectUpgradeOf(c.db, prepared.game.id);

@@ -4,7 +4,9 @@ import type { Container } from "../container";
 import type { Actor } from "../audit.service";
 import { purgeAdminAlertNotifications } from "../admin-alert-deletion";
 import { deleteAdventureAlbum } from "../adventure-album.service";
-import type { CharacterOutput } from "../../infra/generation/types";
+import { IMAGE26, usage26 } from "../../domain/generation/planner/image26";
+import { Identity26Error } from "../../infra/generation/openai-identity26";
+import type { CharacterOutput, ImageModel } from "../../infra/generation/types";
 import { env, spendGuard } from "../../lib/env";
 import { spendAllowedFor, verifiedRetryOrder } from "../../domain/spend-policy";
 import { paidRetryProvider } from "./local-patch-spend-pause";
@@ -84,7 +86,7 @@ const retryKey = (gameId: string) => "aud_missing_identity_" + gameId;
 /** Only the worker which still owns a fresh first attempt may release it.
  * Never scan old holds or restart an unknown, partially written or reviewed result.
  * The existing payment service persists the verified event before queueing the game. */
-async function deferMissingFirstIdentity(c: Container, claim: BoardWizardIdentityClaim, dispatched: boolean) {
+async function deferMissingFirstIdentity(c: Container, claim: BoardWizardIdentityClaim, dispatched: boolean, model: ImageModel) {
   const provider = paidRetryProvider(c);
   if (!provider || claim.styleVersion !== LOCAL_PATCH_STYLE || claim.identityAssetId || claim.avatarAssetId) return false;
   return retryWriteConflict(() => withBoardWizardIdentityClaim(c, claim, async tx => {
@@ -106,8 +108,11 @@ async function deferMissingFirstIdentity(c: Container, claim: BoardWizardIdentit
     const plan = missingIdentityPlan(ledger?.snapshot ?? null, receipts.map(row => {
       const m = JSON.parse(row.metaJson!);
       demand(m.costUnknown === false && m.modelMatches === true && !!m.usage && Number.isFinite(m.quotedCostCents));
-      return { providerRequestId: m.providerRequestId, amountMicroUsd: Math.ceil(m.quotedCostCents * 10_000), usageId: boardConditioningHash(m.usage) };
-    }));
+      if (model === IMAGE26) demand(m.model === IMAGE26 && m.outcome === "MISSING_PIXELS" &&
+        Number.isSafeInteger(m.quotedMicroUsd) && m.quotedMicroUsd / 10_000 === m.quotedCostCents);
+      return { providerRequestId: m.providerRequestId, amountMicroUsd: model === IMAGE26 ? m.quotedMicroUsd : Math.ceil(m.quotedCostCents * 10_000),
+        usageId: boardConditioningHash(m.usage) };
+    }), model);
     if (!plan || dispatched !== (plan.attempt === 2)) return false;
     if (dispatched && await tx.asset.count({ where: { providerRequestId: JSON.parse(receipts[0]!.metaJson!).providerRequestId } })) return false;
     const marker = { version: RETRY_ACTION, source: boardConditioningHash([claim.gameId, claim.photoAssetId]), ...plan };
@@ -149,6 +154,7 @@ async function retainIdentityWrite<T>(write: () => Promise<T>): Promise<T> {
 
 /** One paid call at most. Billing survives a lost/deleted image publication. */
 export async function generateBoardWizardIdentity(c: Container, claim: BoardWizardIdentityClaim, deps: {
+  model?: ImageModel;
   reserve(): Promise<void>; generate(): Promise<CharacterOutput>; provenance?: IdentityProvenance;
   /** A refused, unacquired reservation may defer; a dispatched call never may. */
   deferReservation?(error: unknown): Promise<boolean>;
@@ -162,6 +168,8 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
     demand(scenes.length === 9 && scenes.every(s => localPatchFamilyForVersion(s.sceneVersion)?.capabilities.refreshedIdentity));
   }
   const requestKey = `wizard:identity:${deps.attempt ?? 1}`;
+  const model = deps.model ?? "gpt-image-2";
+  let emptyCompletion = false;
   let reserved = false;
   try {
     demand(enabled(claim.styleVersion) && c.storage.id === "db");
@@ -169,16 +177,28 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 }));
     await retryWriteConflict(deps.reserve);
     reserved = true;
-    const character = await deps.generate();
+    const character = await deps.generate().catch((error: unknown) => {
+      if (model === IMAGE26 && error instanceof Identity26Error && error.receipt)
+        return { ...error.receipt, costUnknown: false, failure: error.code };
+      throw error;
+    });
     const providerRequestId = /^req[-_][A-Za-z0-9_-]{1,160}$/.test(character.providerRequestId ?? "") && !character.providerRequestId?.includes("sk-") ? character.providerRequestId : null;
     const usage = character.usage && Object.keys(character.usage).length > 0 && Object.keys(character.usage).length <= 30
       && Object.entries(character.usage).every(([key, value]) => usageKeys.has(key) && Number.isSafeInteger(value) && value >= 0) ? character.usage : null;
     const known = !character.costUnknown && Number.isFinite(character.costCents) && character.costCents > 0
-      && character.model === "gpt-image-2" && providerRequestId && usage;
+      && character.model === model && providerRequestId && usage;
+    const quote = model === IMAGE26 && usage ? usage26({ input_tokens: usage.inputTokens,
+      input_tokens_details: { text_tokens: usage.textInputTokens, image_tokens: usage.imageInputTokens },
+      output_tokens: usage.outputTokens, total_tokens: usage.totalTokens }) : null;
+    const amountMicroUsd = model === IMAGE26 ? quote?.amountMicroUsd : Math.ceil(character.costCents * 10_000);
+    const billable = !!known && !!amountMicroUsd && (model !== IMAGE26 || (amountMicroUsd === character.costMicroUsd &&
+      amountMicroUsd / 10_000 === character.costCents && usage.totalTokens !== undefined && Object.keys(usage).length === 5));
     // Billing-only receipt intentionally survives deletion/lost publication.
     // Unknown is explicit; a returned zero quote is never a free-call claim.
     const receipt = { id: newId("aud"), actorType: "SYSTEM", action: "board-wizard:identity-response", entityType: "Game", entityId: claim.gameId,
-      metaJson: JSON.stringify({ providerRequestId, modelMatches: character.model === "gpt-image-2", costUnknown: !known,
+      metaJson: JSON.stringify({ providerRequestId, modelMatches: character.model === model, costUnknown: !billable,
+        ...(model === IMAGE26 ? { model, quotedMicroUsd: billable ? amountMicroUsd : null,
+          outcome: "failure" in character ? character.failure : "SHEET_RECEIVED" } : {}),
         quotedCostCents: Number.isFinite(character.costCents) && character.costCents >= 0 ? character.costCents : null, usage }) };
     const recorded = await retainIdentityWrite(() => c.db.auditLog.create({ data: receipt })).catch(async () => {
       // A lost acknowledgement is safe only for this exact, already persisted receipt.
@@ -186,15 +206,20 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
     });
     // Even if the audit log is unavailable, keep the known bill. Never publish
     // from another writer's settlement, or replace a concurrent reconciliation.
-    if (known) {
+    if (billable && amountMicroUsd) {
       const evidence: WorldChargeEvidence = { providerNamespace: "openai:find-me-existing",
         providerRequestId: character.providerRequestId!, usageId: boardConditioningHash(character.usage), rawUsage: character.usage as BudgetJson,
-        model: character.model, amountMicroUsd: Math.ceil(character.costCents * 10_000), costBasis: "conservative-upper-estimate" };
+        model: character.model, amountMicroUsd, costBasis: "conservative-upper-estimate" };
       const { request } = await retainIdentityWrite(() => budget.settle(scope(claim.gameId), requestKey, evidence, { onlyPending: true }));
       demand((request.state === "settled" || request.state === "linked") && !request.conflicts.length && sameChargeEvidence(request.evidence, evidence));
     } else await retainIdentityWrite(() => budget.markUnknown(scope(claim.gameId), requestKey,
       "Identity response lacks trustworthy request-level billing evidence", { onlyPending: true }));
     demand(recorded);
+    if ("failure" in character) {
+      emptyCompletion = !!billable && character.failure === "MISSING_PIXELS";
+      throw Error("BOARD_IDENTITY: no usable sheet");
+    }
+    if (model === IMAGE26) demand(billable && amountMicroUsd && amountMicroUsd <= 500_000);
 
     // If two unrelated games collide during storage, reuse the in-memory
     // provider response. Neither purchase nor settlement is in this closure.
@@ -213,7 +238,7 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
       }
       await tx.auditLog.create({ data: { id: newId("aud"), actorType: "SYSTEM", action: "sheet:painted", entityType: "Asset", entityId: sheetId,
         metaJson: JSON.stringify({ gameId: claim.gameId, costCents: known ? character.costCents : 0, costUnknown: !known,
-          requestId: known ? character.providerRequestId : null, model: "gpt-image-2", usage: known ? character.usage : null,
+          requestId: known ? character.providerRequestId : null, model, usage: known ? character.usage : null,
           identityProvenance: deps.provenance ?? null }) } });
       await tx.childProfile.update({ where: { id: claim.childId }, data: { identityAssetId: sheetId, avatarAssetId: avatarId } });
       await deps.onPersisted?.(tx, { identityAssetId: sheetId, avatarAssetId: avatarId });
@@ -221,9 +246,11 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
     if (!known) { await holdBoardWizardIdentity(c, claim, "unresolved-identity"); return false; }
     return true;
   } catch (error) {
+    if (!reserved && model === IMAGE26 && error instanceof (await import("./board-conditioned-wizard")).GenerationPaused) throw error;
     if (!reserved && await deps.deferReservation?.(error)) return false;
     if (deps.attempt === 1 && deps.provenance && !deps.onPersisted &&
-      await deferMissingFirstIdentity(c, claim, reserved).catch(() => false)) return false;
+      (model !== IMAGE26 || !reserved || emptyCompletion) &&
+      await deferMissingFirstIdentity(c, claim, reserved, model).catch(() => false)) return false;
     // A response may have been billed even if transport or postprocessing failed.
     // Known settled evidence is never downgraded. No raw exception is persisted.
     // A rejected fence or reservation owns no dispatch. A replacement worker

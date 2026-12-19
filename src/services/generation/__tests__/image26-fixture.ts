@@ -1,0 +1,118 @@
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { PrismaClient } from "@prisma/client";
+import { afterAll, beforeAll, beforeEach, expect, vi } from "vitest";
+import { applyTestSchema } from "../../../lib/test-schema";
+import { DbStorage } from "../../../infra/storage/db";
+import type { Container } from "../../container";
+import { DETECTIVES_OPERATIONAL_RELEASE } from "../../../domain/generation/detectives-operational-policy";
+import { EXPLORERS_OPERATIONAL_RELEASE } from "../../../domain/generation/explorers-operational-policy";
+import { IDENTITY26 } from "../../../domain/generation/planner/image26";
+import { pinExplorersOperationalPolicy } from "../explorers-operational-policy";
+import { pinWorldCostRule, WORLD_COST_RULE } from "../world-cost-rule";
+import { boardsOfWorlds } from "../../world-catalog.service";
+import { pinDetectiveSourceScope, sealDetectiveSourceFamily } from "../source-family-scope";
+import { pinLocalPatchSourceFamily } from "../source-placement-release";
+import { LOCAL_PATCH_LEAN_RELEASE, pinLeanRelease } from "../lean-release";
+import { LOCAL_PATCH_SUNBURST_PAINTER, pinLocalPatchPainter } from "../painter-release";
+import { pinIdentitySourceRelease } from "../identity-source-release";
+import { pinVisualReviewRelease, DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
+import { reserveBoardWizardIdentity } from "../board-conditioned-wizard";
+import { type BoardWizardIdentityClaim } from "../board-wizard-identity-lifecycle";
+import { identityProvenanceSchema } from "../board-wizard-identity-gate";
+import { seedApprovedGame } from "./local-patch-fixtures";
+import { sha256Bytes } from "../fixed-sprite";
+import { sealImage26 } from "../image26-enrollment";
+import { identityDispatch } from "../image26-dispatch";
+
+const state = vi.hoisted(() => ({ testers: [] as string[], trial: "", source: "", app: "qa", dailyLimit: 0 }));
+vi.mock("../../../lib/env", () => ({
+  env: () => ({ APP_ENV: state.app, SESSION_SECRET: "isolated-test-worker-lease", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: state.dailyLimit, QA_AUTO_APPROVE: "false",
+    QA_DELIVER_WITH_PROBLEMS: "false", PAYMENT_PROVIDER: "mock", QA_WIZARD_MOCK: "off", LOCAL_PATCH_PAINTER: "sunburst-v1",
+    GENERATION_PROVIDER: "openai", OPENAI_API_KEY: "synthetic-never-live", GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_QUALITY: "medium", LOCAL_PATCH_PROMPT_RELEASE: "v19",
+    LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", KINGDOM_GENERATION_RELEASE: "v8", QA_IMAGE26_TRIAL: state.trial || undefined,
+    QA_IMAGE26_SYNTHETIC_SHA256: state.source || undefined }),
+  spendGuard: () => ({ appEnv: "qa", realGeneration: true, testers: state.testers }), flag: () => false, adminEmails: () => [],
+}));
+
+export { state };
+export const photo = Buffer.from("synthetic-image26-fixture");
+const directory = realpathSync(mkdtempSync(path.join(realpathSync(tmpdir()), "fm-qa-26-")));
+export const db = new PrismaClient({ datasources: { db: { url: "file:" + path.join(directory, "test.db").replaceAll("\\", "/") } } });
+export const c = { db, storage: new DbStorage(db), payment: { id: "mock" }, adminEmails: [], analytics: { track: vi.fn() } } as unknown as Container;
+let n = 0;
+const blockedFetch = vi.fn(async () => { throw Error("Network prohibited"); });
+beforeAll(async () => {
+  vi.stubGlobal("fetch", blockedFetch);
+  await applyTestSchema(db);
+});
+beforeEach(() => {
+  state.trial = "synthetictrial000" + ++n;
+  state.source = sha256Bytes(photo);
+  state.app = "qa";
+  state.dailyLimit = 0;
+  state.testers.length = 0;
+});
+afterAll(async () => {
+  await db.$disconnect();
+  expect(blockedFetch).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+  if (path.dirname(directory) === realpathSync(tmpdir()) && path.basename(directory).startsWith("fm-qa-26-"))
+    rmSync(directory, { recursive: true });
+});
+
+export async function draft(gameId: string, world = "journey", detectives = true) {
+  const version = detectives ? 13 : 12;
+  const level = detectives ? "detectives" : "explorers";
+  const f = await seedApprovedGame(c, db, { gameId, approved: false, styleVersion: "local-patch-world-v1", status: "DRAFT",
+    withJob: false, scenes: boardsOfWorlds([world]).map(slug => ({ slug, version })) });
+  state.testers.push(f.email);
+  const childId = "chl-" + gameId, photoAssetId = "ast-photo-" + gameId;
+  await db.fileBlob.update({ where: { key: "private/photo-" + gameId + ".jpg" }, data: { data: new Uint8Array(photo) } });
+  await db.childProfile.update({ where: { id: childId }, data: { originalPhotoAssetId: null, identityAssetId: null } });
+  await db.game.update({ where: { id: gameId }, data: { searchLevel: level } });
+  await db.$transaction(async tx => {
+    await pinVisualReviewRelease(tx, gameId, DUAL_VISUAL_REVIEW_V3);
+    await pinLeanRelease(tx, gameId, LOCAL_PATCH_LEAN_RELEASE);
+    await pinIdentitySourceRelease(tx, gameId);
+    if (detectives) {
+      await pinDetectiveSourceScope(tx, gameId, DETECTIVES_OPERATIONAL_RELEASE, c.storage.id);
+    } else {
+      await pinLocalPatchSourceFamily(tx, gameId, { sceneVersion: version, searchLevel: level });
+      await pinExplorersOperationalPolicy(tx, gameId, EXPLORERS_OPERATIONAL_RELEASE, c.storage.id);
+    }
+    await pinWorldCostRule(tx, gameId, WORLD_COST_RULE);
+    await pinLocalPatchPainter(tx, gameId, LOCAL_PATCH_SUNBURST_PAINTER);
+    await tx.game.update({ where: { id: gameId }, data: { status: "PACKAGE_SELECTED" } });
+    await tx.childProfile.update({ where: { id: childId }, data: { originalPhotoAssetId: photoAssetId } });
+  });
+  const checkout = () => db.$transaction(async tx => {
+    await sealDetectiveSourceFamily(tx, gameId);
+    await sealImage26(tx, gameId, "mock");
+  });
+  const claim: BoardWizardIdentityClaim = { gameId, jobId: "job_" + gameId, jobAttempt: 1, styleVersion: "local-patch-world-v1",
+    ownerId: f.userId, childId, photoAssetId, identityAssetId: null, avatarAssetId: null, ageYears: 8, childName: "Yuval" };
+  return { ...f, checkout, claim };
+}
+
+export async function prepare(image: Buffer = photo, world = "journey", detectives = true) {
+  state.source = sha256Bytes(image);
+  const f = await draft("game_purchase" + n, world, detectives);
+  if (image !== photo) {
+    await db.fileBlob.update({ where: { key: "private/photo-" + f.gameId + ".jpg" }, data: { data: new Uint8Array(image) } });
+    await db.asset.update({ where: { id: f.claim.photoAssetId }, data: { bytes: image.length } });
+  }
+  await f.checkout();
+  const { gameId, claim } = f;
+  await db.game.update({ where: { id: gameId }, data: { status: "AVATAR_GENERATING", paidAt: new Date() } });
+  await db.order.create({ data: { id: gameId, gameId, userId: f.userId, provider: "mock", packageTier: "ONE_WORLD", paymentStatus: "PAID",
+    paidAt: new Date(), amountAgorot: 3900, events: { create: { id: gameId, providerEventId: gameId, provider: "mock", kind: "PAID", payloadJson: "{}" } } } });
+  await db.generationJob.create({ data: { id: claim.jobId, gameId, attempts: 1, currentStep: "avatar", status: "RUNNING", stepsJson: "{}" } });
+  const provenance = identityProvenanceSchema.parse({ promptVersion: "character-v8-full-source-volume-identity", quality: "medium",
+    photoAssetId: claim.photoAssetId, photoSha256: sha256Bytes(image), crop: null, ageYears: 8,
+    style: { version: IDENTITY26.style, atlasSha256: "f".repeat(64), catalogSha256: "b".repeat(64) } });
+  const dispatch = await identityDispatch(c, claim, provenance, image, 1, { childId: claim.childId, name: claim.childName });
+  const reserve = () => reserveBoardWizardIdentity(c, gameId, dispatch.fingerprint, 1);
+  return { ...f, dispatch, reserve, provenance };
+}

@@ -56,7 +56,7 @@ export function sumDailyGenerationSpend(input: { assets: AssetCost[]; spots: Spo
     reservationsMicroUsd, legacyAssetCents, legacySpotCents,
     coveredAssets: input.assets.filter(assetCovered).length, coveredSpots: input.spots.filter(spotCovered).length };
 }
-export async function dailyGenerationSpend(db: PrismaClient, now = new Date()) {
+export async function dailyGenerationSpend(db: Pick<PrismaClient, "asset" | "targetVariantAsset" | "worldBudgetLedger" | "fileBlob">, now = new Date()) {
   const start = new Date(now); start.setUTCHours(0, 0, 0, 0);
   const end = new Date(start); end.setUTCDate(end.getUTCDate() + 1);
   const [assets, spots, ledgers, purchases] = await Promise.all([

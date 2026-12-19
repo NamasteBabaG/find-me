@@ -4,7 +4,7 @@ import {
   backgroundRoundOf, nextBackgroundStep, prospectiveBackgroundCancelPolicy, SINGLE_MEDIUM_FLEX_WAIT_VERSION, type BackgroundReviewEvent,
   expiredMediumResponse, BACKGROUND_REVIEW_TRANSPORT,
 } from "../background-review-round";
-import { leanReviewPolicy, singleMediumReviewPolicy, singleLowReviewPolicy } from "../visual-review-policy";
+import { leanReviewPolicy, singleMediumReviewPolicy, singleLowReviewPolicy, structuredMediumPolicy } from "../visual-review-policy";
 import { KINGDOM_FLEX_OVERLOAD_COOLDOWN_MS, kingdomDefaultTailPeak, kingdomFlexCreateAllowed, kingdomFlexOverloaded, kingdomPaintLimit } from '../kingdom-generation';
 
 const intent: BackgroundReviewEvent = { kind: "intent", intent: { version: BACKGROUND_REVIEW_ROUND_VERSION, roundId: "sbsynthetic", gameId: "game-synthetic",
@@ -24,6 +24,9 @@ describe("one background question, one create, polled by its id", () => {
       wireFault: "timeout", costUnknown: true, policy, fingerprint: source.fingerprint, transport: BACKGROUND_REVIEW_TRANSPORT,
       backgroundState: "missing", responseId };
     expect(expiredMediumResponse(round, request, reply)).toBe(true);
+    const structured = structuredMediumPolicy(tier, false);
+    expect(expiredMediumResponse({ ...round, intent: { ...round.intent, policyVersion: structured.version } },
+      request, { ...reply, policy: structured })).toBe(false);
     for (const edit of [{ terminal: null }, { submitted: null }, { cancelAt: T + 1 }, { terminal: { ...terminal, at: T + 599_999 } },
       { terminal: { ...terminal, responseId: "resp_other" } }, { terminal: { ...terminal, errorCode: "safety" } },
       { terminal: { ...terminal, state: "unpriced" as const } }, { terminal: { ...terminal, providerStatus: "failed" } }])

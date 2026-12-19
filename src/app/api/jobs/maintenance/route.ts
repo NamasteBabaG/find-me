@@ -24,6 +24,10 @@ export async function POST(request: Request) {
   if (denied) return denied;
   if (!jobCronAuthorized(request)) return NextResponse.json({ error: "forbidden" }, { status: 403, headers: noStore });
   if (new URL(request.url).search) return NextResponse.json({ error: "unexpected-query" }, { status: 400, headers: noStore });
+  const settings = env();
+  // Global mail, recovery, refunds and retention are outside a scoped trial.
+  if (settings.APP_ENV === "qa" && settings.QA_IMAGE26_TRIAL)
+    return NextResponse.json({ ok: true, failed: 0, skipped: "independent-qa-worker" }, { headers: noStore });
   const c = getContainer();
   const hardDeadline = Date.now() + 270_000;
   const failures: string[] = [];

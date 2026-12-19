@@ -14,6 +14,10 @@ import { InlineJobRunner } from "../../infra/jobs/inline";
 import { avatarDisplayFromSheet } from "../../infra/generation/avatar-cut";
 import type { Container } from "../container";
 import { recutAvatar } from "../admin.service";
+import { signedAssetUrl, verifyAssetSignature } from "../asset.service";
+import { adventureFixture } from "../../domain/adventure/__tests__/fixture";
+import { attachAdventureBook } from "../../domain/adventure/compose";
+import { GameConfigSchema } from "../../domain/game/config";
 
 let dir: string, db: PrismaClient, c: Container, sequence = 0;
 const actor = { type: "ADMIN", id: "synthetic-admin" } as const;
@@ -69,7 +73,13 @@ describe("local-patch full-face display repair: real storage and typed database 
     expect(await c.storage.get(sourceRow.storagePath)).toEqual(f.sheet);
     expect(await db.asset.findUniqueOrThrow({ where: { id: f.sheetId } })).toEqual(sourceRow);
     const games = await db.game.findMany({ where: { childProfileId: f.childId } });
-    expect(games.every(game => game.configJson === f.configJson.replaceAll(`/api/assets/${f.avatarId}`, `/api/assets/${display.id}`))).toBe(true);
+    for (const game of games) {
+      const config = JSON.parse(game.configJson!);
+      const url = new URL(config.child.avatarUrl, c.appUrl);
+      expect(url.pathname).toBe(`/api/assets/${display.id}`);
+      expect(verifyAssetSignature(c, display.id, url.searchParams.get("s"), url.searchParams.get("e"))).toBe(true);
+      expect(config.scenes).toEqual(JSON.parse(f.configJson).scenes);
+    }
     expect(games.find(game => game.id === f.id)?.status).toBe("DELIVERED");
     expect(await db.asset.findUniqueOrThrow({ where: { id: f.avatarId } })).toMatchObject({ status: "DELETED" });
     expect((await db.auditLog.findUniqueOrThrow({ where: { id: `identity-proof-${f.id}` } })).metaJson).toBe('{"immutableHistoricalProof":true}');
@@ -98,6 +108,66 @@ describe("local-patch full-face display repair: real storage and typed database 
     await db.asset.update({ where: { id: f.sheetId }, data: { status: "READY" } });
     await db.asset.update({ where: { id: f.avatarId }, data: { ownerId: null } });
     await expect(recutAvatar(c, f.id, actor)).rejects.toMatchObject({ code: "conflict" });
+    expect((await db.asset.findUniqueOrThrow({ where: { id: f.avatarId } })).status).toBe("READY");
+  });
+
+  it("refreshes both bindings in a schema-valid album without rewriting scenes or gift text", async () => {
+    const f = await fixture(), { config, catalog } = adventureFixture();
+    config.gameId = f.id;
+    config.styleVersion = "local-patch-world-v1";
+    config.child.avatarUrl = signedAssetUrl(c, f.avatarId);
+    config.gift = { message: `A synthetic reference /api/assets/${f.avatarId} must remain text` };
+    const original = attachAdventureBook(config, catalog, ["pilot-test"]);
+    await db.game.update({ where: { id: f.id }, data: { configJson: JSON.stringify(original) } });
+    expect(await recutAvatar(c, f.id, actor)).toEqual({ ok: true });
+    const avatarId = (await db.childProfile.findUniqueOrThrow({ where: { id: f.childId } })).avatarAssetId!;
+    const raw = (await db.game.findUniqueOrThrow({ where: { id: f.id } })).configJson!;
+    const repaired = GameConfigSchema.parse(JSON.parse(raw));
+    const url = new URL(repaired.child.avatarUrl, c.appUrl);
+    expect(url.pathname).toBe(`/api/assets/${avatarId}`);
+    expect(verifyAssetSignature(c, avatarId, url.searchParams.get("s"), url.searchParams.get("e"))).toBe(true);
+    expect(JSON.parse(raw)).toEqual({ ...original, child: { ...original.child, avatarUrl: repaired.child.avatarUrl },
+      adventure: { ...original.adventure, avatarAssetId: avatarId } });
+  });
+
+  it("preserves the unsigned v7 format and updates only matching composed faces of a legacy sibling", async () => {
+    const f = await fixture(), old = `/api/assets/${f.avatarId}`;
+    const stored = { child: { avatarUrl: old }, scenes: [{ version: 7, targets: [] }] };
+    await db.game.update({ where: { id: f.id }, data: { configJson: JSON.stringify(stored) } });
+    const composed = { kind: "composed", faceUrl: old }, other = { kind: "image", url: old + "-other" };
+    await db.game.create({ data: { id: f.id + "-legacy", ownerId: f.ownerId, childProfileId: f.childId,
+      styleVersion: "collage-v1", status: "READY", configJson: JSON.stringify({ child: stored.child,
+        scenes: [{ targets: [{ sprite: composed, spriteByVariant: { A: composed, B: other } }] }] }) } });
+    await recutAvatar(c, f.id, actor);
+    const avatarId = (await db.childProfile.findUniqueOrThrow({ where: { id: f.childId } })).avatarAssetId!;
+    const next = `/api/assets/${avatarId}`;
+    const load = async (id: string) => JSON.parse((await db.game.findUniqueOrThrow({ where: { id } })).configJson!);
+    expect(await load(f.id)).toEqual({ ...stored, child: { avatarUrl: next } });
+    expect((await load(f.id + "-legacy")).scenes[0].targets[0]).toEqual({
+      sprite: { ...composed, faceUrl: next }, spriteByVariant: { A: { ...composed, faceUrl: next }, B: other },
+    });
+  });
+
+  it.each(["album", "child"])("rolls back a stale %s portrait binding before deleting the old display", async changed => {
+    const f = await fixture();
+    const raw = JSON.stringify({ child: { avatarUrl: `/api/assets/${f.avatarId}` + (changed === "child" ? "-other" : "") },
+      adventure: { avatarAssetId: changed === "album" ? "other" : f.avatarId }, scenes: [] });
+    await db.game.update({ where: { id: f.id }, data: { configJson: raw } });
+    await expect(recutAvatar(c, f.id, actor)).rejects.toMatchObject({ code: "conflict" });
+    expect((await db.game.findUniqueOrThrow({ where: { id: f.id } })).configJson).toBe(raw);
+    expect((await db.childProfile.findUniqueOrThrow({ where: { id: f.childId } })).avatarAssetId).toBe(f.avatarId);
+    expect(await db.asset.count({ where: { ownerId: f.ownerId, type: "AVATAR" } })).toBe(1);
+    expect((await db.asset.findUniqueOrThrow({ where: { id: f.avatarId } })).status).toBe("READY");
+  });
+
+  it("refuses to sign an unowned historical collage even when all owner fields are null", async () => {
+    const f = await fixture("collage-v1");
+    await db.game.update({ where: { id: f.id }, data: { ownerId: null } });
+    await db.childProfile.update({ where: { id: f.childId }, data: { ownerId: null } });
+    await db.asset.updateMany({ where: { id: { in: [f.avatarId, f.sheetId] } }, data: { ownerId: null } });
+    await expect(recutAvatar(c, f.id, actor)).rejects.toMatchObject({ code: "conflict" });
+    expect((await db.game.findUniqueOrThrow({ where: { id: f.id } })).configJson).toBe(f.configJson);
+    expect((await db.childProfile.findUniqueOrThrow({ where: { id: f.childId } })).avatarAssetId).toBe(f.avatarId);
     expect((await db.asset.findUniqueOrThrow({ where: { id: f.avatarId } })).status).toBe("READY");
   });
 

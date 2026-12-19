@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { env } from '../../lib/env';
+import { IMAGE26 } from '../../domain/generation/planner/image26';
 import { retryWriteConflict } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
@@ -7,10 +9,14 @@ import {
   type BackgroundOutcomeState, type BackgroundReviewBinding, type BackgroundReviewEvent, type BackgroundReviewIntent, type BackgroundReviewRound,
 } from "../../domain/generation/background-review-round";
 import { isBackgroundReviewPolicy, isLeanReviewPolicy, isSingleMediumReviewPolicy, leanReviewPolicyOf, visualReviewPolicy, type VisualReviewPolicy } from "../../domain/generation/visual-review-policy";
+import { isStructuredMediumPolicy, STRUCTURED_MEDIUM_REVIEW } from "../../domain/generation/visual-review-policy";
+import { localPatchBoardForVersion } from "../../domain/scene/local-patch-catalog";
+import { worldOfBoard } from "../../../content/worlds";
+import { SAME_PIXEL_DIRECTION } from "../../domain/generation/structured-medium-review";
 import { solBackgroundReviewBody } from "../../infra/generation/openai-background-review";
 import { visualReviewCharge } from "../../infra/generation/visual-review-pricing";
 import { BackgroundReviewRefused, type BackgroundReviewReading, type BackgroundReviewTransport } from "../../infra/generation/types";
-import type { PreparedVisualReview } from "./visual-review";
+import { prepareVisualReview, visualReviewMaxCharge, type PreparedVisualReview } from "./visual-review";
 import { boardWizardBudgetOf } from "./board-conditioned-wizard";
 import { fenceLocalPatchImages, LocalPatchRetainedPurchaseStore } from "./local-patch-lifecycle";
 import { inventorySelfRepairRequest } from "./local-patch-self-repair";
@@ -49,6 +55,8 @@ export type BackgroundGate = { readonly kind: "proceed" } | { readonly kind: "wa
 const waiting = (reason: string, running?: true): BackgroundGate =>
   ({ kind: "waiting", reason: `Continuity question in the background: ${reason}`, ...(running ? { running } : {}) });
 const held = (reason: string): BackgroundGate => ({ kind: "held", reason: `Continuity question in the background: ${reason}` });
+export const SAME_PIXEL_ADMISSION_DENIED = 'the prior settled review does not authorize another assessment of these pixels';
+class TrialReviewClaimDenied extends Error {}
 type Fence = (tx: Prisma.TransactionClient) => Promise<void>;
 export type BackgroundAsk = {
   readonly gameId: string; readonly worldId: string; readonly requestKey: string; readonly question: PreparedVisualReview;
@@ -148,6 +156,7 @@ export async function kingdomFlexOutage(db: Pick<Prisma.TransactionClient, 'audi
 /** One recorded round about one image's pixels, as its own record states it. */
 export type ImageRound = {
   readonly requestKey: string; readonly fingerprint: string; readonly role: VisualReviewPolicy["role"];
+  readonly structured?: true;
   /** The tier its policy asked: a lean question's own, the default for every historical one. */
   readonly tier: "flex" | "default"; readonly terminal: BackgroundReviewRound["terminal"]; readonly at: number;
 };
@@ -163,6 +172,7 @@ export async function backgroundRoundsOnImage(db: Pick<Prisma.TransactionClient,
   return (await recordedRounds(db, gameId)).filter(({ round }) => same(round.intent.binding)).sort((a, b) => a.at - b.at).map(({ round, at }) => {
     const policy = backgroundPolicyOfIntent(round.intent);
     return { requestKey: round.intent.requestKey, fingerprint: round.intent.fingerprint, role: policy.role,
+      ...(isStructuredMediumPolicy(policy) ? { structured: true as const } : {}),
       tier: policy.serviceTier ?? "default", terminal: round.terminal, at };
   });
 }
@@ -209,8 +219,16 @@ async function writeRoundEventOnce(ctx: Ctx, build: (round: BackgroundReviewRoun
     await ctx.c.db.$transaction(async tx => {
       await tx.auditLog.updateMany({ where: { id: eventId(ctx.roundId, "intent"), actorType: "SYSTEM" }, data: { actorType: "SYSTEM" } });
       await fenceLocalPatchImages(tx, ctx.gameId); await ctx.fence(tx);
-      const event = build(backgroundRoundOf(await readEvents(tx, ctx.gameId, ctx.roundId)));
+      const round = backgroundRoundOf(await readEvents(tx, ctx.gameId, ctx.roundId));
+      const event = build(round);
       if (!event) return;
+      if (event.kind === "claim" && isStructuredMediumPolicy(ctx.question.policy)) {
+        const { trialSpendConfirmed } = await import("./image26-financial");
+        if (round.intent.worldId !== ctx.worldId || round.intent.requestKey !== ctx.requestKey ||
+            round.intent.fingerprint !== ctx.question.fingerprint || round.intent.reserveMicroUsd !== ctx.reserveMicroUsd ||
+            !await trialSpendConfirmed(tx, ctx.gameId, "TARGETS_GENERATING", { scope: "judge", requestKey: ctx.requestKey,
+              operationFingerprint: ctx.question.fingerprint, reserveMicroUsd: ctx.reserveMicroUsd })) throw new TrialReviewClaimDenied();
+      }
       const name = built.name = backgroundEventName(event);
       await tx.auditLog.create({ data: { id: eventId(ctx.roundId, name), actorType: "SYSTEM", action: SOL_BACKGROUND_ACTION,
         entityType: "Game", entityId: ctx.gameId, metaJson: JSON.stringify(event) } });
@@ -222,7 +240,14 @@ async function writeRoundEventOnce(ctx: Ctx, build: (round: BackgroundReviewRoun
   }
 }
 
-async function writeIntent(ctx: Ctx, intent: BackgroundReviewIntent) {
+/** A second structured key cannot race the first one under the game fence.
+ * An already submitted response keeps its own original poll/settle path. */
+async function otherStructuredRounds(db: Pick<Prisma.TransactionClient, 'auditLog'>, ctx: Ctx) {
+  return (await recordedRounds(db, ctx.gameId)).map(item => item.round).filter(({ intent }) =>
+    intent.requestKey !== ctx.requestKey && intent.binding.imageSha256 === ctx.binding.imageSha256 &&
+    (intent.binding.variantId === ctx.binding.variantId || intent.binding.hideId === ctx.binding.hideId));
+}
+async function writeIntent(ctx: Ctx, intent: BackgroundReviewIntent, previous?: string) {
   const metaJson = JSON.stringify({ kind: "intent", intent } satisfies BackgroundReviewEvent);
   await retryWriteConflict(() => ctx.c.db.$transaction(async tx => {
     const saved = await tx.auditLog.upsert({ where: { id: eventId(ctx.roundId, "intent") }, update: {}, create: { id: eventId(ctx.roundId, "intent"),
@@ -230,6 +255,11 @@ async function writeIntent(ctx: Ctx, intent: BackgroundReviewIntent) {
     // Match every later write's lock order: intent, then game, then job.
     // A competing first caller may have observed no intent before this one committed.
     await fenceLocalPatchImages(tx, ctx.gameId); await ctx.fence(tx);
+    if (isStructuredMediumPolicy(ctx.question.policy)) {
+      const others = await otherStructuredRounds(tx, ctx);
+      if (others.length !== (previous ? 1 : 0) || others[0]?.intent.requestKey !== previous)
+        throw Error('BACKGROUND_REVIEW: structured evidence history changed');
+    }
     if (saved.metaJson !== metaJson || saved.actorType !== "SYSTEM" || saved.actorId !== null
       || saved.action !== SOL_BACKGROUND_ACTION || saved.entityType !== "Game" || saved.entityId !== ctx.gameId)
       throw Error("BACKGROUND_REVIEW: this request key already has another intent");
@@ -298,7 +328,8 @@ export async function reconcileRefusedBackgroundRound(c: Container, gameId: stri
 /** The namespace every OpenAI background transport bills under (OpenAiBackgroundReviews). */
 const OPENAI_BACKGROUND_NAMESPACE = "openai:find-me-existing";
 
-async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Record<string, unknown>): Promise<BackgroundGate | null> {
+async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Record<string, unknown>,
+    verifySecond?: () => Promise<boolean>): Promise<BackgroundGate | null> {
   if (!roomFor(ctx, CREATE_NEED_MS)) return waiting("too little of this request is left to create the response");
   const budget = boardWizardBudgetOf(ctx.c, 1, {}, ctx.ownerBudgetAuthorizationSha256);
   if (ctx.ownerBudgetAuthorizationSha256 !== undefined && (await budget.audit(ctx.worldId)).held)
@@ -313,9 +344,15 @@ async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Reco
   }
   const reserved = await budget.readRequest(ctx.worldId, ctx.requestKey);
   if (reserved?.state !== "pending") return held(`${ctx.requestKey} is ${reserved?.state ?? "missing"}, not this round's reservation`);
+  if (verifySecond && !await verifySecond()) return held('the second review lost its exact purchase or completion coverage');
   if (!roomFor(ctx, CREATE_NEED_MS)) return waiting("too little of this request is left to create the response");
   // The claim before the create: of two workers only one sends it, and only once ever.
-  if (!await writeEvent(ctx, round => round.claimAt === null ? { kind: "claim", at: Date.now() } : null)) return waiting("another worker claimed this create");
+  try {
+    if (!await writeEvent(ctx, round => round.claimAt === null ? { kind: "claim", at: Date.now() } : null)) return waiting("another worker claimed this create");
+  } catch (error) {
+    if (error instanceof TrialReviewClaimDenied) return held("the trial review lost payment or financial authority before submission");
+    throw error;
+  }
   let responseId: string;
   try { ({ responseId } = await transport.create(body)); }
   catch (error) {
@@ -325,7 +362,7 @@ async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Reco
       // Documented as created nothing: zero, from the provider's own refusal. The world still parks for a person.
       await settleRefusal(ctx, transport.namespace, status, errorType);
       // kingdom-rate-limit-recovery/v1: a v6 world waits out a rate limit and asks a new question; it never parks for it.
-      if (isKingdomRateLimit(status, errorType) && await kingdomV6RecoveryOf(ctx.c.db, ctx.gameId))
+      if (!isStructuredMediumPolicy(ctx.question.policy) && isKingdomRateLimit(status, errorType) && await kingdomV6RecoveryOf(ctx.c.db, ctx.gameId))
         return waiting(`the create was rate-limited (${status}); nothing was created or billed, and the same pixels are asked again after a backoff`);
       return held(`the create was refused (${status}${errorType ? ` ${errorType}` : ""}); quota, credential and policy refusals are never asked again automatically`);
     }
@@ -348,6 +385,7 @@ function readTerminal(ctx: Ctx, status: "completed" | "failed" | "cancelled" | "
   const tierKnown = lean ? reading.serviceTier === "flex" || reading.serviceTier === "default"
     : reading.serviceTier === null || reading.serviceTier === "default";
   const wireFault: LocalPatchJudgeResult["wireFault"] = status === "failed" || status === "cancelled" ? "http" : status === "incomplete" ? "truncated"
+    : isStructuredMediumPolicy(policy) && (reading.structuredIssue || reading.providerError) ? "schema"
     : !rightModel ? "wrong-model" : reading.raw === null ? "no-content" : reading.finishReason !== "stop" ? "truncated" : null;
   const reply: LocalPatchJudgeResult = { verdict: null, raw: reading.raw, usage: reading.usage, requestId: reading.responseId, model: reading.model,
     finishReason: reading.finishReason, wireFault, costUnknown: charge.costUnknown || !tierKnown };
@@ -437,7 +475,8 @@ async function poll(ctx: Ctx, transport: BackgroundReviewTransport, responseId: 
   let state: Awaited<ReturnType<BackgroundReviewTransport["retrieve"]>>;
   // A failed read is not a failed review and never a reason to ask again: the same response is read later.
   const requestedAt = Date.now();
-  try { state = await transport.retrieve(responseId); }
+  const structured = isStructuredMediumPolicy(ctx.question.policy);
+  try { state = structured ? await transport.retrieve(responseId, STRUCTURED_MEDIUM_REVIEW) : await transport.retrieve(responseId); }
   catch (error) { return waiting(`the response could not be read (${error instanceof Error ? error.message.slice(0, 200) : "unknown"}); it is read again later`); }
   if (state.status === "queued" || state.status === "in_progress") {
     if (!cancelDue) return waiting(`the response is ${state.status}`, true);
@@ -456,11 +495,15 @@ async function poll(ctx: Ctx, transport: BackgroundReviewTransport, responseId: 
     await keep(ctx, replyBytes(ctx, { ...NO_REPLY, requestId: responseId }, { backgroundState: "missing", responseId }),
       { evidence: null, unknownReason: "The background response expired before its result was read" });
   } else if ("reading" in state) {
+    if (structured && state.reading.responseId !== responseId) return waiting("the response differs from its submission");
     const { reply, evidence } = readTerminal(ctx, state.status, state.reading);
     // A response that did not complete keeps its scrubbed error beside it (background-provider-error/v1): the field is
     // new, so every earlier retained reply, its digest and its admission read exactly as before.
-    const providerError = state.status === "completed" ? null : sanitizeProviderError(state.reading.providerError);
-    await keep(ctx, replyBytes(ctx, reply, { responseId, providerStatus: state.status, servedServiceTier: state.reading.serviceTier, ...(providerError ? { providerError } : {}) }),
+    const structuredIssue = structured && state.reading.structuredIssue;
+    const providerError = structuredIssue === 'refusal' ? { code: 'content_filter', message: null } :
+      !structured && state.status === "completed" ? null : sanitizeProviderError(state.reading.providerError);
+    await keep(ctx, replyBytes(ctx, reply, { responseId, providerStatus: state.status, servedServiceTier: state.reading.serviceTier,
+      ...(structuredIssue ? { structuredIssue } : {}), ...(providerError ? { providerError } : {}) }),
       evidence ? { evidence, unknownReason: null } : { evidence: null, unknownReason: "Background review charge could not be verified" });
   } else throw Error("BACKGROUND_REVIEW: unexpected nonterminal response state");
   const kept = await new LocalPatchRetainedPurchaseStore(ctx.c, ctx.gameId, boardWizardBudgetOf(ctx.c)).get(ctx.worldId, ctx.requestKey);
@@ -485,9 +528,41 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
     throw Error("BACKGROUND_REVIEW: only a Sol background continuity question");
   if (JSON.stringify(question.policy) !== JSON.stringify(lean ?? historicalPolicy()))
     throw Error("BACKGROUND_REVIEW: v1 records only the pinned Sol HIGH background contract");
+  const enrolled = await (await import('./image26-enrollment')).image26EnrollmentOf(c.db, ask.gameId);
+  if (!!enrolled !== isStructuredMediumPolicy(question.policy))
+    throw Error('BACKGROUND_REVIEW: unbound structured question');
+  if (enrolled) {
+    const rebuilt = prepareVisualReview(question), bound = visualReviewMaxCharge(rebuilt);
+    const board = /^self-repair:board:([a-z]+):[0-9a-f]{64}$/.exec(ask.requestKey)?.[1];
+    if (!enrolled.structuredReview || enrolled.gameId !== ask.gameId || ask.worldId !== ask.gameId + ':board-wizard' ||
+        !board || worldOfBoard(board)?.slug !== enrolled.world ||
+        !localPatchBoardForVersion(board, enrolled.version)?.hides.some(h => h.id === ask.binding.hideId) ||
+        !question.structured || question.structured.hideId !== ask.binding.hideId ||
+        question.structured.candidateSha256 !== ask.binding.imageSha256 || enrolled.version === 13 && !question.structured.neighbors ||
+        rebuilt.fingerprint !== question.fingerprint || JSON.stringify(rebuilt.policy) !== JSON.stringify(question.policy) ||
+        !ask.requestKey.endsWith(':' + rebuilt.fingerprint) ||
+        !bound.ok || bound.microUsd !== ask.reserveMicroUsd || bound.microUsd > 250_000)
+      throw Error('BACKGROUND_REVIEW: unbound structured question');
+  }
   const ctx: Ctx = { ...ask, c, roundId: backgroundRoundIdOf(ask.worldId, ask.requestKey) };
   const body = solBackgroundReviewBody(question);
   let events = await readEvents(c.db, ask.gameId, ctx.roundId);
+  let previous: string | undefined;
+  let verifySecond: (() => Promise<boolean>) | undefined;
+  if (enrolled && (!events.length || backgroundRoundOf(events).claimAt === null)) {
+    // A disabled trial may still poll and settle prior responses, never create.
+    if (env().APP_ENV !== 'qa' || env().QA_IMAGE26_TRIAL !== enrolled.trial || env().GENERATION_MODEL !== IMAGE26 ||
+        env().GENERATION_ENABLED !== 'on' || env().GENERATION_PROVIDER !== 'openai' || env().PAYMENT_PROVIDER !== 'mock')
+      return held('the synthetic review trial is inactive');
+    const other = await otherStructuredRounds(c.db, ctx), first = other[0];
+    if (question.prompt.endsWith(SAME_PIXEL_DIRECTION)) {
+      verifySecond = async () => other.length === 1 && !!first &&
+        (await import('./same-pixel-review')).admitSamePixelReview(c, ask, enrolled, first);
+      if (!first || !await verifySecond())
+        return held(SAME_PIXEL_ADMISSION_DENIED);
+      previous = first.intent.requestKey;
+    } else if (other.length) return held('an assessment already exists for these pixels');
+  }
   const createBlock = async () => {
     const pin = await kingdomGenerationReleaseOf(c.db, ask.gameId);
     const flex = question.policy.serviceTier === 'flex', v2 = pin?.version === KINGDOM_GENERATION_V2;
@@ -531,7 +606,7 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
     }
     const existing = await boardWizardBudgetOf(c).readRequest(ask.worldId, ask.requestKey);
     if (existing) return held(`${ask.requestKey} is already ${existing.state} outside a background round`);
-    await writeIntent(ctx, intent);
+    await writeIntent(ctx, intent, previous);
     events = await readEvents(c.db, ask.gameId, ctx.roundId);
   }
   let round = backgroundRoundOf(events);
@@ -545,7 +620,7 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
       }
       // A refusal recorded by a create that stopped before its zero settlement is finished here, never left pending.
       await settleRefusal(ctx, transport?.namespace ?? OPENAI_BACKGROUND_NAMESPACE, round.terminal.status, round.terminal.errorType);
-      if (isKingdomRateLimit(round.terminal.status, round.terminal.errorType) && await kingdomV6RecoveryOf(c.db, ask.gameId))
+      if (!enrolled && isKingdomRateLimit(round.terminal.status, round.terminal.errorType) && await kingdomV6RecoveryOf(c.db, ask.gameId))
         return waiting(`the create was rate-limited (${round.terminal.status}); the same pixels are asked again after a backoff`);
       return held(`the create was refused (${round.terminal.status})`);
     }
@@ -555,7 +630,7 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
     if (step.step === "create") {
       const blocked = await createBlock();
       if (blocked) return blocked;
-      gate = await create(ctx, transport, body);
+      gate = await create(ctx, transport, body, verifySecond);
     }
     else if (step.step === "lost") await recordLost(ctx, "the create was claimed and its answer never arrived within its grace");
     else gate = await poll(ctx, transport, step.responseId, step.cancelDue, round.submitted);

@@ -1,7 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { DbStorage } from "@/infra/storage/db";
 import { AVATAR_REPAIR_LINEAGE_ACTION } from "./generation/avatar-repair-lineage";
-import { TargetAdjustSchema } from "@/domain/game/config";
+import { TargetAdjustSchema, type GameConfig } from "@/domain/game/config";
+import { gameAssetId } from "@/domain/adventure/image-binding";
 import { isCurrency, type Currency } from "@/domain/package";
 import { isAwaitingQa, isPlayable, type GameStatus } from "@/domain/order-state";
 import type { Container } from "./container";
@@ -9,7 +10,7 @@ import { statusOf, transitionGame } from "./game-status";
 import { persistGameConfig } from "./generation/scene-composer";
 import { publishGame } from "./publish.service";
 import { audit, type Actor } from "./audit.service";
-import { deleteAsset, readAssetBuffer, storeAsset } from "./asset.service";
+import { deleteAsset, readAssetBuffer, signedAssetUrl, storeAsset } from "./asset.service";
 import { AVATAR_SIZE, avatarDisplayFromSheet, avatarFromSheet } from "@/infra/generation/avatar-cut";
 import { sha256Bytes } from "./generation/fixed-sprite";
 import { FixedWorldStageError, fixedStageAssert, isFixedWorldStyle, readFixedWorldStage } from "./generation/fixed-world-stage-record";
@@ -19,6 +20,13 @@ import { applyBoardWizardBudgetCap, BOARD_WIZARD_CAP_MICRO_USD } from "./generat
 import { PrismaWorldBudgetStore } from "@/infra/db/prisma-world-budget-store";
 import { readBoardWizardBudgetAuthority, boardWizardWorldId } from "./generation/board-conditioned-wizard";
 import { rebindLocalPatchNotificationAvatar } from "./local-patch-notifications";
+import { env } from "@/lib/env";
+
+// These controls dispatch an in-process job. The isolated trial is driven
+// only by its independent worker, including retries of enrolled games.
+function requireAdminGenerationEnabled() {
+  fixedStageAssert(!env().QA_IMAGE26_TRIAL, "unsupported", "The isolated QA worker owns generation during the Image 2.6 trial");
+}
 
 async function assertLegacyMutation(c: Container, gameId: string) {
   const game = await c.db.game.findUniqueOrThrow({ where: { id: gameId }, select: { styleVersion: true, childProfileId: true } });
@@ -341,6 +349,7 @@ export async function approveAndPublish(c: Container, gameId: string, actor: Act
 }
 
 export async function markTargetForRegeneration(c: Container, targetInstanceId: string, actor: Actor): Promise<void> {
+  requireAdminGenerationEnabled();
   const t = await c.db.targetInstance.findUniqueOrThrow({ where: { id: targetInstanceId }, include: { gameScene: true } });
   const legacy = await assertLegacyMutation(c, t.gameScene.gameId);
   fixedStageAssert(legacy.styleVersion !== "local-patch-world-v1", "unsupported", "Local-patch games require their bound recovery controls");
@@ -368,6 +377,28 @@ export async function adjustTarget(c: Container, targetInstanceId: string, adjus
   await audit(c, actor, "target:adjusted", "TargetInstance", t.id, parsed);
   const game = await c.db.game.findUniqueOrThrow({ where: { id: t.gameScene.gameId } });
   if (game.configJson) await persistGameConfig(c, game.id);
+}
+
+/** An asset signature binds its ID. Preserve the URL format of older unsigned
+ * configs and leave all unrelated URLs, gift text and historical fields alone. */
+function recutAvatarConfig(c: Container, json: string, previous: string, avatarId: string, localPatch: boolean) {
+  const config = JSON.parse(json) as GameConfig;
+  const prior = config.child?.avatarUrl;
+  fixedStageAssert(typeof prior === "string" && prior.startsWith("/api/assets/") && gameAssetId(prior) === previous,
+    "conflict", "The published portrait no longer matches the child");
+  const replace = (url: string) => url.includes("?") ? signedAssetUrl(c, avatarId) : `/api/assets/${avatarId}`;
+  config.child.avatarUrl = replace(prior);
+  if (config.adventure !== undefined) {
+    fixedStageAssert(config.adventure?.avatarAssetId === previous, "conflict", "The album belongs to a different portrait");
+    config.adventure.avatarAssetId = avatarId;
+  }
+  // Only historical collage games use the display avatar as a sprite face.
+  if (!localPatch) for (const scene of config.scenes ?? []) for (const target of scene.targets ?? []) {
+    for (const sprite of [target.sprite, target.spriteByVariant?.A, target.spriteByVariant?.B]) {
+      if (sprite?.kind === "composed" && gameAssetId(sprite.faceUrl) === previous) sprite.faceUrl = replace(sprite.faceUrl);
+    }
+  }
+  return JSON.stringify(config);
 }
 
 /**
@@ -414,9 +445,12 @@ export async function recutAvatar(c: Container, gameId: string, actor: Actor): P
       const games = await tx.game.findMany({ where: { childProfileId: child.id, deletedAt: null }, select: { id: true, ownerId: true, styleVersion: true, updatedAt: true, configJson: true } });
       fixedStageAssert(!games.some(game => isFixedWorldStyle(game.styleVersion)), "unsupported", "This child became bound to a fixed world while the avatar was being cut");
       fixedStageAssert(fullFace || !games.some(game => game.styleVersion === "local-patch-world-v1"), "conflict", "This child now needs a full-face display repair");
-      if (fullFace) {
+      // Signing a replacement in any published config requires the same
+      // current ownership proof, including for a collage-only profile.
+      const verifyDisplay = fullFace || Boolean(previous && games.some(sibling => sibling.configJson));
+      if (verifyDisplay) {
         fixedStageAssert(games.some(sibling => sibling.id === gameId), "conflict", "The display game is no longer attached to this child");
-        fixedStageAssert(games.every(sibling => sibling.ownerId === child.ownerId), "conflict", "A shared game is no longer owned by this child's owner");
+        fixedStageAssert(child.ownerId && games.every(sibling => sibling.ownerId === child.ownerId), "conflict", "A shared game is no longer owned by this child's owner");
         const source = await tx.asset.findUnique({ where: { id: child.identityAssetId! } });
         fixedStageAssert(source && source.ownerId === child.ownerId && source.status === "READY" && !source.deletedAt
           && source.type === "IDENTITY_SHEET" && source.visibility === "PRIVATE" && source.storagePath === sheetAsset.storagePath
@@ -430,7 +464,7 @@ export async function recutAvatar(c: Container, gameId: string, actor: Actor): P
       }
       for (const game of games) {
         const claim = await tx.game.updateMany({ where: { id: game.id, childProfileId: child.id, deletedAt: null, styleVersion: game.styleVersion, updatedAt: game.updatedAt,
-          ...(fullFace ? { ownerId: child.ownerId } : {}) }, data: { updatedAt: new Date() } });
+          ...(verifyDisplay ? { ownerId: child.ownerId } : {}) }, data: { updatedAt: new Date() } });
         fixedStageAssert(claim.count === 1, "conflict", "A shared game changed while the avatar was being cut");
       }
       const asset = fullFace ? await storeAsset({ ...c, db: tx as Container["db"], storage: new DbStorage(tx) }, input) : legacyAsset!;
@@ -440,12 +474,13 @@ export async function recutAvatar(c: Container, gameId: string, actor: Actor): P
         gameIds: games.map(sibling => sibling.id).sort(),
       });
       const changed = await tx.childProfile.updateMany({ where: { id: child.id, deletedAt: null, avatarAssetId: previous, identityAssetId: child.identityAssetId,
-        ...(fullFace ? { ownerId: child.ownerId, ageYears: child.ageYears, originalPhotoAssetId: child.originalPhotoAssetId, photoCropJson: child.photoCropJson } : {}) }, data: { avatarAssetId: asset.id } });
+        ...(verifyDisplay ? { ownerId: child.ownerId, ageYears: child.ageYears, originalPhotoAssetId: child.originalPhotoAssetId, photoCropJson: child.photoCropJson } : {}) }, data: { avatarAssetId: asset.id } });
       fixedStageAssert(changed.count === 1, "conflict", "The child's reviewed identity changed while the avatar was being cut");
       if (previous) for (const game of games) {
-        if (game.configJson?.includes(`/api/assets/${previous}`)) {
-          const nextConfig = game.configJson.replaceAll(`/api/assets/${previous}`, `/api/assets/${asset.id}`);
-          if (fullFace && game.styleVersion === "local-patch-world-v1") fixedStageAssert(await rebindLocalPatchNotificationAvatar(tx,
+        if (game.configJson) {
+          const localPatch = game.styleVersion === "local-patch-world-v1";
+          const nextConfig = recutAvatarConfig(c, game.configJson, previous, asset.id, localPatch);
+          if (fullFace && localPatch) fixedStageAssert(await rebindLocalPatchNotificationAvatar(tx,
             { gameId: game.id, previousConfig: game.configJson, nextConfig, previousAvatarId: previous, avatarId: asset.id }),
           "conflict", "A game-ready email is currently being delivered; retry this display repair after it finishes");
           await tx.game.update({ where: { id: game.id }, data: { configJson: nextConfig } });
@@ -477,6 +512,7 @@ export async function requestNewPhoto(c: Container, gameId: string, actor: Actor
 }
 
 export async function retryGeneration(c: Container, gameId: string, actor: Actor): Promise<void> {
+  requireAdminGenerationEnabled();
   const game = await assertLegacyMutation(c, gameId);
   if (game.styleVersion === "local-patch-world-v1") {
     const { resumeLocalPatchUncertainty, LOCAL_PATCH_UNCERTAINTY_RESUME_ACTION } = await import("./generation/local-patch-uncertainty-resume");

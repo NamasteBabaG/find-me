@@ -19,6 +19,11 @@ import { subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf, type SubjectUpg
 import { LOCAL_PATCH_IMAGE_POLICY, LOCAL_PATCH_LOW_IMAGE_POLICY, LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256 } from "../../infra/generation/openai-local-patch";
 import type { LocalPatchAttemptInput } from "./local-patch-render";
 import { SUBJECT_QUALITY_BUNDLE_VERSION, type SubjectQualityBundleBinding } from "../../domain/generation/subject-quality-bundle";
+import type { Image26Enrollment } from "./image26-enrollment";
+import type { LocalPatchRenderInput } from "../../infra/generation/openai-local-patch";
+import { trialSpendConfirmed } from "./image26-financial";
+import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from "../../domain/generation/sunburst-painter";
+import { prepareLocalPatchIdentityReferences } from "./local-patch-identity-reference";
 
 type Prepared = Extract<Awaited<ReturnType<typeof prepareLocalPatchBoardReview>>, { ready: true }>;
 
@@ -49,6 +54,48 @@ export async function loadSubjectPhoto(c: Pick<Container, "db" | "storage">,
   const bytes = await c.storage.get(photo.storagePath);
   if (sha256Bytes(bytes) !== upgrade.photoSha256) throw new SubjectEvidenceUnavailable("the original photograph's bytes differ from the enrolled ones");
   return sharp(bytes, { limitInputPixels: 40_000_000 }).rotate().resize(768, 768, { fit: "inside", withoutEnlargement: true }).png().toBuffer();
+}
+
+const subjectPhotoForPaint = (photo: Buffer) =>
+  sharp(photo).resize(384, 384, { fit: "inside", withoutEnlargement: true }).png().toBuffer();
+
+/** Only the pinned QA cohort buys through this guard. Capture the active lease before image preparation.
+ * Verify the actual copied multipart inputs, then re-read source bytes, payment and lease together.
+ * No provider I/O occurs in the transaction and no new reservation is made here. */
+export async function trialPaintGuard(c: Container, pin: Image26Enrollment,
+  { worldId, requestKey, operationFingerprint }: Pick<LocalPatchRenderInput, "worldId" | "requestKey" | "operationFingerprint">):
+  Promise<NonNullable<LocalPatchRenderInput["beforeImageSend"]>> {
+  const { boardWizardWorldId, assertGenerationSpendAllowed } = await import("./board-conditioned-wizard");
+  const { trialSubjectMatches } = await import("./lean-enrollment");
+  const { gameId } = pin;
+  const refuse = () => new SubjectEvidenceUnavailable("the authorized QA painting changed");
+  if (worldId !== boardWizardWorldId(gameId) || c.storage.id !== "db" || c.payment.id !== "mock") throw refuse();
+  const step = { gameId, currentStep: "local-patch", status: "RUNNING" };
+  const lease = await c.db.generationJob.findFirst({ where: step, select: { id: true, attempts: true } });
+  const subject = await subjectUpgradeOf(c.db, gameId);
+  if (!lease || !subject) throw refuse();
+  return async capture => {
+    const sheet = await c.db.asset.findFirst({ where: { id: subject.identityAssetId, ownerId: subject.ownerId,
+      type: "IDENTITY_SHEET", status: "READY", visibility: "PRIVATE", deletedAt: null } });
+    if (!sheet) throw refuse();
+    const bytes = await c.storage.get(sheet.storagePath);
+    if (sha256Bytes(bytes) !== subject.identitySha256) throw refuse();
+    const portrait = await prepareLocalPatchIdentityReferences(bytes, pin.version);
+    const source = await loadSubjectPhoto(c, { game: { id: gameId, ownerId: subject.ownerId },
+      child: { originalPhotoAssetId: subject.photoAssetId, ageYears: subject.ageYears } }, subject);
+    if (capture.identitySha256 !== sha256Bytes(portrait.identityPng) ||
+        capture.referenceSha256?.[0] !== sha256Bytes(await subjectPhotoForPaint(source))) throw refuse();
+    if (!operationFingerprint) throw refuse();
+    await assertGenerationSpendAllowed(c, subject.ownerId, gameId, { requestKey, operationFingerprint });
+    await c.db.$transaction(async tx => {
+      if (JSON.stringify(await subjectUpgradeOf(tx, gameId)) !== JSON.stringify(subject) ||
+          !await trialSubjectMatches(tx, pin, subject)) throw refuse();
+      if (!/^[a-f0-9]{64}$/.test(operationFingerprint) || !await tx.generationJob.findFirst({ where: { ...step, ...lease } }) ||
+          !await trialSpendConfirmed(tx, gameId, "TARGETS_GENERATING", { requestKey, scope: "image",
+            reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, operationFingerprint }))
+        throw refuse();
+    }, { isolationLevel: "Serializable", timeout: 15_000 });
+  };
 }
 
 /**
@@ -156,8 +203,8 @@ export async function subjectDirectionFor(c: Pick<Container, "db" | "storage">, 
   const game = await c.db.game.findUnique({ where: { id: gameId }, include: { childProfile: true } });
   if (!game || game.deletedAt || !game.childProfile || game.childProfile.deletedAt)
     throw new SubjectEvidenceUnavailable("the game or child is no longer live");
-  const photoPng = await sharp(await loadSubjectPhoto(c, { game, child: game.childProfile }, upgrade))
-    .resize(384, 384, { fit: "inside", withoutEnlargement: true }).png().toBuffer(), photoSha256 = sha256Bytes(photoPng);
+  const photoPng = await subjectPhotoForPaint(await loadSubjectPhoto(c, { game, child: game.childProfile }, upgrade)),
+    photoSha256 = sha256Bytes(photoPng);
   // Keep the game's LOW pin for pose/wardrobe changes. A located/uncertain face or
   // age fault, a final attempt, or a diagnosed redraw escalates explicitly to MEDIUM.
   // The historical directions keep their own decision, so a started purchase replays.

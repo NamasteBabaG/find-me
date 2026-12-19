@@ -172,7 +172,13 @@ beforeAll(async () => {
     email: { id: "console", send: async () => ({ id: "synthetic-mail" }) }, emailFallbackTo: null } as unknown as Container;
   vi.stubGlobal("fetch", vi.fn(async () => { throw Error("Real provider calls forbidden in Detective integration"); }));
 }, 180_000);
-afterEach(()=>{fixture.kingdomRelease='v1';vi.useRealTimers();vi.restoreAllMocks();});
+afterEach(()=>{
+  // Each synthetic world adds its own recipients. A later test must not send to
+  // earlier fixtures or run out of time while processing their notifications.
+  c.adminEmails!.length = 0;
+  fixture.testers.length = 0;
+  fixture.kingdomRelease='v1';vi.useRealTimers();vi.restoreAllMocks();
+});
 afterAll(async () => {
   sourceBytes.clear(); vi.useRealTimers(); vi.unstubAllGlobals(); await db.$disconnect();
   if (path.dirname(directory) === realpathSync(tmpdir()) && path.basename(directory).startsWith("findme-detective-world-")) rmSync(directory, { recursive: true });
@@ -3400,7 +3406,24 @@ it.each(["detectives","explorers"] as const)("publishes all 27 %s Kingdom hides 
   const rest=localPatchRestDecision([{hideId:hides[0]!.id,rest:"spent"}]);if(rest?.action!=="park")throw Error("Synthetic rest required");
   const jobBeforeWake=await db.generationJob.update({where:{id:"job_"+gameId},data:{status:"FAILED",currentStep:"local-patch:recovery-exhausted",lastError:rest.reason}});
   const wake=await planQaCompletionRecovery(container,gameId);expect(wake?.readyRows).toHaveLength(1);
-  expect(await nextQaCompletionRecovery(container)).toBe(gameId);
+  // A history page of unrelated, closed QA grants cannot hide a current job.
+  await db.auditLog.createMany({data:Array.from({length:24},(_,index)=>({
+    id:"synthetic-closed-grant-"+level+"-"+index,actorType:"ADMIN",
+    action:"generation:qa-medium-completion-capacity",entityType:"Game",
+    entityId:"synthetic-closed-"+level+"-"+index,createdAt:new Date(1)
+  }))});
+  // Force a second page of current jobs too. The first 24 have the same
+  // timestamp and a matching rest, but no valid completion authorization.
+  const stale = Array.from({length:24},(_,index)=>"ungranted-"+level+"-"+index);
+  await db.game.createMany({data:stale.map(id=>({id,status:"TARGETS_GENERATING"}))});
+  try {
+    await db.generationJob.createMany({data:stale.map(id=>({id:"job_"+id,gameId:id,status:"FAILED",
+      currentStep:"local-patch:recovery-exhausted",lastError:rest.reason,createdAt:new Date(1)}))});
+    expect(await nextQaCompletionRecovery(container)).toBe(gameId);
+    expect(await db.generationJob.count({where:{gameId:{in:stale},status:"FAILED"}})).toBe(stale.length);
+  } finally {
+    await db.game.deleteMany({where:{id:{in:stale}}});
+  }
   expect(await resumeQaCompletionRecovery(container,gameId)).toBe(true);
   expect(await db.generationJob.findUniqueOrThrow({where:{id:jobBeforeWake.id}})).toMatchObject({status:"QUEUED",currentStep:"local-patch",attempts:jobBeforeWake.attempts});
   expect(await db.targetVariantAsset.findMany({where:{targetInstance:{gameScene:{gameId}}},orderBy:{id:"asc"}})).toEqual(frozenRows);
@@ -5990,6 +6013,7 @@ it('kingdom-generation/v6: one notice above five dollars never stops the world, 
     const above = () => mails.filter(m => m.tag === 'admin-alert' && m.subject.includes('$5'));
     const notices = above().length;
     expect(notices).toBeGreaterThan(0);
+    expect(above().map(m=>m.to).sort()).toEqual([...new Set(c.adminEmails!)].sort());
     expect(await noticeKingdomCostAboveAlert(c, gameId)).toBe(true);
     expect(above()).toHaveLength(notices);
     await budget.reserve(worldId, { requestKey: 'synthetic-above-five-paint', scope: 'image', operationFingerprint: 'c'.repeat(64), reserveMicroUsd: 150_000 });

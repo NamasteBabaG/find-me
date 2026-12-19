@@ -1,6 +1,8 @@
 import { DEFAULT_OVERLOAD_AFTER_FLEX } from "../../domain/generation/review-overload";
 import { isSingleVisualReviewVersion } from "../../domain/generation/single-visual-review";
 import { singleTransportContinuation } from "../../domain/generation/single-transport-continuation";
+import { isStructuredMediumPolicy } from "../../domain/generation/visual-review-policy";
+import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../domain/generation/single-visual-review";
 import { KINGDOM_UNREADABLE_QUESTIONS_PER_IMAGE, KINGDOM_UNREADABLE_RECOVERY } from "../../domain/generation/kingdom-unreadable-recovery";
 import {
   LOCAL_PATCH_EVIDENCE_ROUND_CAP, LOCAL_PATCH_EVIDENCE_TRANSPORT_BACKOFF_MS, nextLocalPatchEvidenceStep,
@@ -67,6 +69,19 @@ export function localPatchEvidenceRecovery(row: { status: string; lastError?: st
     if (row.status !== "FAILED" || !row.lastError?.startsWith("quality-unresolved:")
       || receipt?.reviewState !== "board-review-complete" || !receipt.boardReview
       || !(receipt.wireFault || receipt.verdict === null)) return null;
+    const review = receipt.boardReview, proof = review.dual, q = proof?.quality;
+    if (q?.policy && isStructuredMediumPolicy(q.policy)) {
+      // Scheduling only. A fresh paid request still replays and proves the
+      // settled original purchase, its exact body, authorization and budget.
+      const retry = proof.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION && review.evidenceReviewAttempt === 1 &&
+        q.attempt === 1 && q.structuredFault?.code === 'no-verdict' && q.wireFault === null && review.raw === q.raw &&
+        review.requestKey === q.requestKey && review.fingerprint === q.fingerprint && proof.imageSha256 === receipt.judgedSha256 &&
+        proof.geometrySha256 === receipt.geometrySha256 && proof.hideId === receipt.hide && !receipt.reviewInterruption &&
+        receipt.wireFault === 'schema' && receipt.verdict === null;
+      const asked = review.evidenceReviewAttempt === 1 ? 1 : 2;
+      return { attempt: asked, nextAttempt: asked + 1, retry, waiting: false, exhausted: !retry,
+        retryAt: retry ? now : Infinity, role: retry ? 'quality' : null, strategy: retry ? 'standard/v1' : null, step: null };
+    }
     // A single-answer experiment never turns an unusable reply into a routine second paid review, with one exception
     // (single-transport-continuation/v1): a round that ended in transit, logged, is asked once more on its pixels.
     if (isSingleVisualReviewVersion(receipt.boardReview.dual?.single)

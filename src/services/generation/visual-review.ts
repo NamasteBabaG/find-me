@@ -1,5 +1,6 @@
 import { isSingleVisualReviewVersion, singleVisualReviewEffort, type SingleVisualReviewVersion } from "../../domain/generation/single-visual-review";
-import { singleLowReviewPolicy, singleMediumReviewPolicy, boundedSingleMediumReviewPolicy } from "../../domain/generation/visual-review-policy";
+import { singleLowReviewPolicy, singleMediumReviewPolicy, boundedSingleMediumReviewPolicy, structuredMediumPolicy } from "../../domain/generation/visual-review-policy";
+import { structuredMediumFormat, type StructuredMediumTarget } from "../../domain/generation/structured-medium-review";
 import { createHash } from "node:crypto";
 import { isBackgroundReviewPolicy, visualReviewPolicy, VISUAL_REVIEW_DEFAULT_EFFORT, type VisualReviewEffort, type VisualReviewJudge, type VisualReviewPolicy, type VisualReviewRole, type VisualReviewTier, type VisualReviewTransport } from "../../domain/generation/visual-review-policy";
 import { visualReviewInputBound } from "../../domain/generation/visual-review-input-bound";
@@ -13,6 +14,7 @@ import { requestJudgeWire, localPatchBoardJudgePrompt, localPatchBoardJudgeImage
 export type VisualReviewQuestion = {
   readonly combined?: SingleVisualReviewVersion;
   readonly outputProfile?: 'single-medium-6000/v1';
+  readonly structured?: StructuredMediumTarget;
   readonly role: VisualReviewRole;
   readonly effort: VisualReviewEffort;
   /** Absent: the role's standing judge, as every historical question. */
@@ -35,12 +37,16 @@ export function prepareVisualReview(question: VisualReviewQuestion): PreparedVis
     || !question.combined || singleVisualReviewEffort(question.combined) !== 'medium')) throw Error('Invalid bounded MEDIUM output profile');
   if (question.combined !== undefined && (!isSingleVisualReviewVersion(question.combined) || question.role !== "scene-quality" || question.effort !== singleVisualReviewEffort(question.combined)
     || question.judge !== "gpt-6.1-sol" || question.transport !== "responses-background" || !question.tier)) throw Error("Invalid single review policy");
-  const policy = question.outputProfile ? boundedSingleMediumReviewPolicy(question.tier) : question.combined ? (singleVisualReviewEffort(question.combined) === "medium" ? singleMediumReviewPolicy(question.tier) : singleLowReviewPolicy(question.tier)) : visualReviewPolicy(question.role, question.effort, question.judge, question.transport, question.tier);
+  if (question.structured !== undefined && (!question.structured || !question.combined || question.effort !== 'medium'))
+    throw Error('Invalid structured MEDIUM question');
+  const policy = question.structured ? structuredMediumPolicy(question.tier!, !!question.outputProfile) :
+    question.outputProfile ? boundedSingleMediumReviewPolicy(question.tier) : question.combined ? (singleVisualReviewEffort(question.combined) === "medium" ? singleMediumReviewPolicy(question.tier) : singleLowReviewPolicy(question.tier)) : visualReviewPolicy(question.role, question.effort, question.judge, question.transport, question.tier);
   if (!question.prompt.trim() || question.images.length < 1 || question.images.length > 30
     || question.labels.length !== question.images.length || question.labels.some(l => !l.trim())
     || question.images.some(b => !b.length || b.length > 5 * 1024 * 1024)) throw Error(`Invalid visual review evidence: ${question.images.length} images, ${question.labels.length} labels; bytes=${question.images.map(b=>b.length).join(',')}`);
   const images = question.images.map(b => Buffer.from(b)), labels = [...question.labels];
-  const fingerprint = sha(JSON.stringify({ policy, prompt: question.prompt, labels, images: images.map(sha) }));
+  const fingerprint = sha(JSON.stringify({ policy, prompt: question.prompt, labels, images: images.map(sha),
+    ...(question.structured ? { candidateSha256: question.structured.candidateSha256, format: structuredMediumFormat(question.structured) } : {}) }));
   return { ...question, images, labels, policy, fingerprint };
 }
 
@@ -55,7 +61,8 @@ export type VisualReviewMaxCharge =
 export function visualReviewMaxCharge(question: PreparedVisualReview): VisualReviewMaxCharge {
   const { policy } = question;
   const bound = visualReviewInputBound({ provider: policy.provider, model: policy.model, detail: policy.provider === "openai" ? JUDGE_IMAGE_DETAIL : null,
-    prompt: question.prompt, labels: question.labels, images: question.images });
+    prompt: question.prompt + (question.structured ? JSON.stringify({ format: structuredMediumFormat(question.structured) }) : ''),
+    labels: question.labels, images: question.images });
   if (!bound.ok) return bound;
   const charge = visualReviewCharge(policy, policy.model, policy.provider === "anthropic" || isBackgroundReviewPolicy(policy)
     ? { input_tokens: bound.inputTokens, output_tokens: policy.maxOutputTokens }

@@ -15,6 +15,8 @@ import type { Container } from "../container";
 import { newId } from "../../lib/ids";
 import { BOARD_JUDGE_MODEL, BOARD_JUDGE_MAX_TOKENS } from "../../infra/generation/board-verdict";
 import { visualReviewPolicy } from "../../domain/generation/visual-review-policy";
+import { visualReviewInputBound } from "../../domain/generation/visual-review-input-bound";
+import type { WorldReservationInput } from "../../domain/generation/world-budget";
 import { visualReviewCharge } from "../../infra/generation/visual-review-pricing";
 import { CURRENT_JUDGE_PRICING_VERSION, judgeCharge } from "../../infra/generation/judge";
 import { isLocalPatchAdvisoryVersion, isLocalPatchAgeVersion, isLocalPatchStrictVersion } from "../../domain/scene/local-patch-catalog";
@@ -34,6 +36,17 @@ export const AGE_IDENTITY_GATE_VERSION = "board-wizard-identity-style-luna-low-a
 export const FULL_SOURCE_IDENTITY_GATE_VERSION = "board-wizard-identity-source-sol-high/v5";
 const fullSourcePolicy = visualReviewPolicy("head-continuity", "high");
 const fullSourceSettings = Object.freeze({ model: "gpt-6.1-sol" as const, effort: "high" as const, maxOutputTokens: 6500 });
+/** Trial full-source review uses the chat wire's 6,500 output cap, not the
+ * continuity default. Include the complete response format and conservatively
+ * count a framing block for each (unlabelled) high-detail PNG. */
+export function fullSourceReviewBound26(prompt: string, images: readonly Buffer[]): number | null {
+  const bound = visualReviewInputBound({ provider: "openai", model: fullSourceSettings.model, detail: "high",
+    prompt: prompt + JSON.stringify({ response_format: { type: "json_object" } }), images, labels: images.map(() => "") });
+  if (!bound.ok) return null;
+  const charge = visualReviewCharge(fullSourcePolicy, fullSourceSettings.model,
+    { prompt_tokens: bound.inputTokens, completion_tokens: fullSourceSettings.maxOutputTokens });
+  return charge.costUnknown ? null : Math.ceil(charge.costCents * 10_000);
+}
 export const identityReviewReserveMicroUsd = (provenance: IdentityProvenance, contentVersion?: number) =>
   provenance.style.version === "board-matched-identity/v6" || !isLocalPatchAdvisoryVersion(contentVersion) ? 400_000 : 40_000;
 const advisorySettings = Object.freeze({ model: "gpt-5.6-luna", effort: "low" as const, maxOutputTokens: 3000 });
@@ -186,6 +199,7 @@ type GateInput = { gameId: string; identityAssetId: string; sheet: Buffer; photo
 export async function reviewBoardWizardIdentity(deps: {
   db: Pick<Prisma.TransactionClient, "auditLog">; budget: WorldBudget; apiKey: string;
   beforeDispatch(): Promise<void>;
+  beforeTrialReviewSend?(request: WorldReservationInput): Promise<void>;
   write<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T>;
   reviewer?: IdentityStyleReviewer;
   recordFullSourceIntent?(input: { requestKey: string; fingerprint: string }): Promise<void>;
@@ -262,10 +276,16 @@ export async function reviewBoardWizardIdentity(deps: {
     demand(!audit.held && !audit.pendingRequestKeys.length && audit.remainingMicroUsd >= 400_000, "Rejudge must fit the existing cap with no in-flight purchase");
     demand(input.deadlineAt === undefined || input.deadlineAt - Date.now() >= 205_000, "Rejudge needs a complete HIGH review window");
   }
+  if (deps.beforeTrialReviewSend) {
+    const bound = fullSource && !rejudge ? fullSourceReviewBound26(prompt, images) : null;
+    demand(bound !== null && bound <= identityReviewReserveMicroUsd(provenance, input.contentVersion),
+      "Trial identity review exceeds its funded full-source request");
+  }
   await deps.beforeDispatch();
   if (fullSource && deps.recordFullSourceIntent) await deps.recordFullSourceIntent({ requestKey, fingerprint });
   demand(deps.apiKey?.trim(), "Configured existing API credential required");
-  const reservation = await deps.budget.reserve(worldId(input.gameId), { requestKey, scope: "judge", operationFingerprint: fingerprint, reserveMicroUsd: identityReviewReserveMicroUsd(provenance, input.contentVersion) });
+  const reviewRequest = { requestKey, scope: "judge" as const, operationFingerprint: fingerprint, reserveMicroUsd: identityReviewReserveMicroUsd(provenance, input.contentVersion) };
+  const reservation = await deps.budget.reserve(worldId(input.gameId), reviewRequest);
   demand(reservation.acquired, "Identity review already dispatched; reconcile the retained response, never repurchase");
   const receipt: IdentityGateReceipt = { version, fingerprint, identityAssetId: input.identityAssetId, sheetSha256, provenance, imageHashes,
     approved: false, checks: null, reason: "Identity style review did not complete", requestId: null, costMicroUsd: 0, usage: null, model: settings.model, effort: settings.effort, prompt,
@@ -274,6 +294,7 @@ export async function reviewBoardWizardIdentity(deps: {
   try {
     // Reservation reads/writes can consume the caller's earlier time check.
     // Recompute immediately before HTTP, preserving time to record its bill.
+    await deps.beforeTrialReviewSend?.(reviewRequest);
     const ceiling = fullSource ? 180_000 : 90_000;
     const timeoutMs = input.deadlineAt === undefined ? ceiling : Math.min(ceiling, Math.floor(input.deadlineAt - Date.now() - 25_000));
     if (timeoutMs <= 0) {

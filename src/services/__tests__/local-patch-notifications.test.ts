@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,7 +15,7 @@ import { sceneBySlug } from "../scene-catalog.service";
 import { boardsOfWorlds } from "../world-catalog.service";
 import { updateGift } from "../game.service";
 import { resendGameMail } from "../publish.service";
-import { rebindLocalPatchNotificationGift } from "../local-patch-notifications";
+import { rebindLocalPatchNotificationAvatar, rebindLocalPatchNotificationGift, verifyLocalPatchNoticeConfig } from "../local-patch-notifications";
 import { seedApprovedGame } from "../generation/__tests__/local-patch-fixtures";
 import { enqueueLocalPatchNotifications, deliverLocalPatchNotifications, localPatchConcerns, localPatchNotificationPrefix, supersedePendingReadyNotices } from "../local-patch-notifications";
 import { deleteLocalPatchGame } from "../generation/local-patch-deletion";
@@ -38,6 +39,7 @@ vi.mock("../../lib/env", () => ({
 }));
 
 let scratch: string, db: PrismaClient, c: Container;
+const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 beforeAll(async () => {
   scratch = realpathSync(mkdtempSync(path.join(realpathSync(tmpdir()), "findme-advisory-mail-")));
   db = new PrismaClient({ datasources: { db: { url: `file:${path.join(scratch, "mail.sqlite").split(path.sep).join("/")}` } } });
@@ -107,11 +109,31 @@ describe("advisory notification outbox", () => {
       const notice = async () => JSON.parse((await db.auditLog.findFirstOrThrow({ where: pending })).metaJson!);
       const before = await notice();
       expect(before).toMatchObject({ kind: "ready", attempts: 1, state: "failed" });
+      expect(await verifyLocalPatchNoticeConfig(db, item.gameId, before.configSha256, JSON.stringify(item.config))).toBe(true);
       for (const message of ["First dedication", "Final dedication"])
         expect(await updateGift(mock, item.gameId, item.userId, { message })).toBe(true);
       const after = await notice();
       expect(after.configSha256).not.toBe(before.configSha256);
       expect(after).toEqual({ ...before, configSha256: after.configSha256 });
+      const current = (await db.game.findUniqueOrThrow({ where: { id: item.gameId } })).configJson!;
+      expect(await verifyLocalPatchNoticeConfig(db, item.gameId, before.configSha256, current)).toBe(true);
+      expect(await verifyLocalPatchNoticeConfig(db, item.gameId, "a".repeat(64), current)).toBe(false);
+      expect(await verifyLocalPatchNoticeConfig(db, item.gameId, before.configSha256, current + " ")).toBe(false);
+      expect(await verifyLocalPatchNoticeConfig(db, "other", before.configSha256, current)).toBe(false);
+      const history = await db.auditLog.findMany({ where: { entityId: item.gameId, action: "local-patch:notification-config/v1" } });
+      expect(history).toHaveLength(2);
+      expect(JSON.stringify(history)).not.toContain("dedication");
+      const first = history.find(row => JSON.parse(row.metaJson!).sequence === 1)!;
+      await db.auditLog.update({ where: { id: first.id }, data: { actorType: "USER" } });
+      expect(await verifyLocalPatchNoticeConfig(db, item.gameId, before.configSha256, current)).toBe(false);
+      await db.auditLog.update({ where: { id: first.id }, data: { actorType: "SYSTEM", metaJson: "{}" } });
+      expect(await verifyLocalPatchNoticeConfig(db, item.gameId, before.configSha256, current)).toBe(false);
+      await db.auditLog.update({ where: { id: first.id }, data: { metaJson: first.metaJson } });
+      const readyRow = await db.auditLog.findFirstOrThrow({ where: pending });
+      await db.auditLog.update({ where: { id: readyRow.id }, data: { metaJson: JSON.stringify({ ...after, payloadSha256: "f".repeat(64) }) } });
+      expect(await verifyLocalPatchNoticeConfig(db, item.gameId, before.configSha256, current)).toBe(false);
+      await db.auditLog.update({ where: { id: readyRow.id }, data: { metaJson: readyRow.metaJson } });
+      expect(await verifyLocalPatchNoticeConfig(db, item.gameId, before.configSha256, current)).toBe(true);
       await deliverLocalPatchNotifications(mock, item.gameId);
       expect(ready).toHaveLength(1);
       now += 61_000;
@@ -141,6 +163,7 @@ describe("advisory notification outbox", () => {
     expect(await updateGift(c, item.gameId, item.userId, { message: "Pending" })).toBe(false);
     expect(await db.game.findUniqueOrThrow({ where: { id: item.gameId } })).toEqual(original);
     expect(await db.auditLog.findMany({ where })).toEqual(before);
+    expect(await db.auditLog.count({ where: { entityId: item.gameId, action: "local-patch:notification-config/v1" } })).toBe(0);
   });
 
   it.each(["expired", "revoked", "inactive", "wrong-key", "valid"] as const)(
@@ -183,13 +206,19 @@ describe("advisory notification outbox", () => {
       const before = await db.auditLog.findMany({ where: eventsWhere, orderBy: { id: "asc" } });
       const payloads = await db.fileBlob.findMany({ where: { key: { startsWith: localPatchNotificationPrefix(gameId) } }, orderBy: { key: "asc" } });
       const gameBefore = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+      const unapproved = { ...item.config, child: { ...item.config.child, avatarUrl: "/api/assets/unauthorized" } };
+      expect(await db.$transaction(tx => rebindLocalPatchNotificationAvatar(tx, { gameId, previousAvatarId: avatarId,
+        avatarId: "unauthorized", previousConfig: gameBefore.configJson!, nextConfig: JSON.stringify(unapproved) }))).toBe(false);
       if (state === "leased") {
         await expect(recutAvatar(c, gameId, { type: "ADMIN", id: "admin" })).rejects.toMatchObject({ code: "conflict" });
         expect((await db.game.findUniqueOrThrow({ where: { id: gameId } })).configJson).toBe(gameBefore.configJson);
         expect((await db.childProfile.findUniqueOrThrow({ where: { id: `chl-${gameId}` } })).avatarAssetId).toBe(avatarId);
         expect(await db.auditLog.findMany({ where: eventsWhere, orderBy: { id: "asc" } })).toEqual(before);
+        expect(await db.auditLog.count({ where: { entityId: gameId, action: "local-patch:notification-config/v1" } })).toBe(0);
       } else {
         expect(await recutAvatar(c, gameId, { type: "ADMIN", id: "admin" })).toEqual({ ok: true });
+        const current = (await db.game.findUniqueOrThrow({ where: { id: gameId } })).configJson!;
+        expect(await verifyLocalPatchNoticeConfig(db, gameId, digest(gameBefore.configJson!), current)).toBe(true);
         const after = await db.auditLog.findMany({ where: eventsWhere, orderBy: { id: "asc" } });
         expect(after).toHaveLength(2);
         for (let i = 0; i < before.length; i++) {
@@ -198,6 +227,10 @@ describe("advisory notification outbox", () => {
           expect(nextMeta.configSha256).not.toBe(oldMeta.configSha256);
           expect({ ...nextMeta, configSha256: oldMeta.configSha256 }).toEqual(oldMeta);
         }
+        expect(await updateGift(c, gameId, item.userId, { message: "After display repair" })).toBe(true);
+        const amended = (await db.game.findUniqueOrThrow({ where: { id: gameId } })).configJson!;
+        expect(await verifyLocalPatchNoticeConfig(db, gameId, digest(gameBefore.configJson!), amended)).toBe(true);
+        expect(await verifyLocalPatchNoticeConfig(db, gameId, digest(gameBefore.configJson!), current)).toBe(false);
         now += 61000;
         const successful: EmailMessage[] = [];
         const retry = { ...c, email: { id: "resend" as const, send: async (message: EmailMessage) => { successful.push(message); return { id: "confirmed" }; } } };
@@ -324,6 +357,38 @@ describe("advisory notification outbox", () => {
       reason: "Perspective makes the scale unclear", faults: [] });
     expect(parsed.verdict).toBe("pass");
     expect(localPatchConcerns([{ assetId: "asset", board: "paris", targetId: "t", judgeJson: JSON.stringify({ verdict: parsed }) }])).toHaveLength(1);
+  });
+
+  it("never records or reports a late acknowledgment after another sender has taken over", async () => {
+    const item = await seed("mail-stale-claim");
+    const claimed = await db.auditLog.findFirstOrThrow({ where: { entityId: item.gameId,
+      action: "local-patch:notification-pending", metaJson: { contains: '"kind":"ready"' } } });
+    const where = { id: claimed.id };
+    let successor = "";
+    const send = vi.fn(async (mail: EmailMessage) => {
+      expect(mail.idempotencyKey).toBe(claimed.id);
+      const row = await db.auditLog.findUniqueOrThrow({ where });
+      const notice = JSON.parse(row.metaJson!);
+      successor = JSON.stringify({ ...notice, attempts: 2, leaseUntil: notice.leaseUntil + 5_000 });
+      await db.auditLog.update({ where, data: { metaJson: successor } });
+      return { id: "stale-receipt" };
+    });
+    const scoped = { ...c, adminEmails: [], email: { id: "resend" as const, send } };
+    expect(await deliverLocalPatchNotifications(scoped, item.gameId)).toEqual({ sent: 0, failed: 1 });
+    expect(await db.auditLog.findUniqueOrThrow({ where })).toMatchObject({
+      action: "local-patch:notification-pending", metaJson: successor });
+    expect(await db.game.findUniqueOrThrow({ where: { id: item.gameId } })).toMatchObject({ status: "READY", deliveredAt: null });
+    expect(await deliverLocalPatchNotifications(scoped, item.gameId)).toEqual({ sent: 0, failed: 0 });
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("treats a missing provider receipt as uncertain without marking the owner delivered", async () => {
+    const item = await seed("mail-no-acknowledgment");
+    const scoped = { ...c, adminEmails: [], email: { id: "resend" as const, send: async () => ({ id: " " }) } };
+    expect(await deliverLocalPatchNotifications(scoped, item.gameId)).toEqual({ sent: 0, failed: 1 });
+    expect(await db.game.findUniqueOrThrow({ where: { id: item.gameId } })).toMatchObject({ status: "READY", deliveredAt: null });
+    const row = await db.auditLog.findFirstOrThrow({ where: { entityId: item.gameId, action: "local-patch:notification-pending" } });
+    expect(JSON.parse(row.metaJson!)).toMatchObject({ attempts: 1, state: "failed", leaseUntil: 0 });
   });
 
   it("records the acknowledged owner delivery timestamp once", async () => {

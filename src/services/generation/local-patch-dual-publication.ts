@@ -4,7 +4,8 @@ import { singleReviewHeadEvidenceMatches } from "./single-review-head-evidence";
 import { TARGET_HEAD_VISIBLE_VERSION } from "../../domain/generation/target-head-return";
 import { singleMediumReviewPolicyOf } from "./single-medium-policy";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, isSingleVisualReviewVersion, singleVisualReviewEffort, readSingleVisualReviewVersion, readSingleVisualReview } from "../../domain/generation/single-visual-review";
-import { isSingleReviewPolicy } from "../../domain/generation/visual-review-policy";
+import { isSingleReviewPolicy, isStructuredMediumPolicy } from "../../domain/generation/visual-review-policy";
+import { DUAL_VISUAL_REVIEW_V2 } from "./visual-review-release";
 import { nativeMaskTailPublicationAuthorized } from "./detectives-completion-budget";
 import { ownerFourthAttemptAuthorized } from "./one-hide-owner-record";
 import { singleLowReviewAuthorization as detectivesSingleReviewAuthorization } from "./single-low-policy";
@@ -41,6 +42,10 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
     const receipt = JSON.parse(input.judgeJson ?? "null"), review = receipt?.boardReview;
     const proof = review?.dual as DualReviewProof | undefined;
     const single = isSingleVisualReviewVersion(proof?.single);
+    const enrolled = await (await import('./image26-enrollment')).image26EnrollmentOf(db, input.gameId);
+    if (enrolled && (!single || !proof || enrolled.version !== input.sceneVersion ||
+        !!proof.quality.structuredCrowd !== (version === DUAL_VISUAL_REVIEW_V2))) return false;
+    if (single && (!proof || !!enrolled !== isStructuredMediumPolicy(proof.quality.policy))) return false;
     const authority = single ? await detectivesSingleReviewAuthorization(db, input.gameId) : null;
     if (proof?.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION && !await singleMediumReviewPolicyOf(db, input.gameId)) return false;
     if (single && (!authority || authority.identitySha256 !== input.identitySha256 || input.sceneVersion !== authority.sceneVersion

@@ -1,3 +1,4 @@
+import { Image26TrialFull, retryImage26Checkout, sealImage26 } from "./generation/image26-enrollment";
 import { sealDetectiveSourceFamily } from "./generation/source-family-scope";
 
 import { creationDraftHref } from "@/domain/creation-draft";
@@ -90,7 +91,7 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
   const key = `world-checkout:${input.gameId}`;
   let claimed;
   try {
-    claimed = await c.db.$transaction(async tx => {
+    claimed = await retryImage26Checkout(() => c.db.$transaction(async tx => {
       const game = await tx.game.findUnique({ where: { id: input.gameId }, include: { childProfile: true, scenes: true } });
       const intent = await tx.childWorldPurchase.findUnique({ where: { activeGameId: input.gameId } });
       if (!game || requireWorldIntent && !intent || game.ownerId !== input.userId
@@ -104,7 +105,10 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
       const fenced = await tx.game.updateMany({ where: { id: game.id, updatedAt: game.updatedAt, ownerId: input.userId, status: game.status, deletedAt: null }, data: { updatedAt: new Date(Math.max(Date.now(), game.updatedAt.getTime() + 1)) } });
       if (fenced.count !== 1) return { state: "busy" as const };
       // An existing order must already hold its immutable selected family.
-      if (await tx.order.findFirst({where:{gameId:game.id}})) await sealDetectiveSourceFamily(tx, game.id);
+      if (await tx.order.findFirst({where:{gameId:game.id}})) {
+        await sealDetectiveSourceFamily(tx, game.id);
+        await sealImage26(tx, game.id, c.payment.id);
+      }
       if (game.familyChildId && !await claimChildWorldForCheckout(tx, { gameId: game.id, ownerId: input.userId, familyChildId: game.familyChildId, scenes: game.scenes })) return { state: "locked" as const };
       // Re-read the child's paid history under its checkout fence. The page's
       // earlier quote cannot decide money after another world was paid.
@@ -164,6 +168,7 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
           if (order.checkoutUrl) return { state: "ready" as const, order };
         } else {
           await sealDetectiveSourceFamily(tx, game.id);
+          await sealImage26(tx, game.id, c.payment.id);
           order = await tx.order.create({ data: { id: newId("ord"), gameId: input.gameId, userId: input.userId, amountAgorot: amount, currency: input.currency,
             packageTier: game.packageTier, provider: c.payment.id, checkoutKey: key, checkoutClaimUntil: leaseUntil } });
         }
@@ -177,8 +182,9 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
         metaJson: JSON.stringify({ version: input.legalVersion, locale: input.locale, gameId: input.gameId, amountAgorot: order.amountAgorot, currency: order.currency }) } });
       await transitionGame(c, input.gameId, "CHECKOUT_PENDING", { type: "USER", id: input.userId }, { orderId: order.id }, tx);
       return { state: "claimed" as const, order, familyChildId: game.familyChildId };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 }));
   } catch (error) {
+    if (error instanceof Image26TrialFull) return flowError("SERVICE_UNAVAILABLE", "אין מקום נוסף בסבב הבדיקה.");
     if (error instanceof DraftCheckoutInProgress) return checkoutInProgress();
     if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034", "P1008"].includes(error.code)) return checkoutClaimConflict(c, input.gameId);
     throw error;

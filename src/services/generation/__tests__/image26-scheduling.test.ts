@@ -1,0 +1,230 @@
+import { afterEach, expect, it, vi } from "vitest";
+import sharp from "sharp";
+import { c, db, prepare } from "./image26-fixture";
+import { bill } from "./local-patch-fixtures";
+import { IMAGE26 } from "../../../domain/generation/planner/image26";
+import { restDecision26, reviewTargets26 } from "../../../domain/generation/planner/local-patch26";
+import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../../domain/generation/single-visual-review";
+import { structuredMediumPolicy } from "../../../domain/generation/visual-review-policy";
+import { LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256 } from "../../../infra/generation/openai-local-patch";
+import { generateBoardWizardIdentity } from "../board-wizard-identity-lifecycle";
+import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
+import * as background from "../continuity-background";
+import * as review from "../local-patch-board-review";
+import * as painter from "../local-patch-hide";
+import * as windows from "../repeat-window-stop";
+import { enrollLeanWorld } from "../lean-enrollment";
+import { resolveLocalPatchBoardsForGame } from "../source-placement-release";
+import { LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_NEEDS_RELEASE, runLocalPatchWorldSlice } from "../local-patch-world";
+
+afterEach(() => vi.restoreAllMocks());
+
+type State = "fresh" | "missing" | "malformed" | "first" | "second" | "window" | "approved";
+const pixels = "a".repeat(64), geometry = "b".repeat(64);
+function row(hide: string, state: State) {
+  if (state === "approved") return { status: "APPROVED", attempts: 1, judgeJson: null, lastError: null };
+  const binding = { hide, judgedSha256: pixels, geometrySha256: geometry };
+  if (state === "fresh") return { status: "GENERATED", attempts: 1, lastError: null,
+    judgeJson: JSON.stringify({ ...binding, reviewState: "pending-board-review" }) };
+  if (state === "window") return { status: "FAILED", attempts: 2, lastError: "quality-retry: located window",
+    judgeJson: JSON.stringify({ ...binding, reviewState: "board-review-complete" }) };
+  const attempt = state === "second" ? 2 : 1;
+  const answer = { requestKey: hide + "-review-" + attempt, fingerprint: "c".repeat(64), raw: "{}" };
+  const quality = { ...answer, attempt, policy: structuredMediumPolicy("flex", true), wireFault: null,
+    structuredFault: { code: state === "malformed" ? "syntax" : "no-verdict", path: "" } };
+  return { status: "FAILED", attempts: 1, lastError: "quality-unresolved: synthetic evidence",
+    judgeJson: state === "missing" ? null : JSON.stringify({ ...binding, reviewState: "board-review-complete",
+      verdict: null, wireFault: "schema", boardReview: { ...answer, evidenceReviewAttempt: attempt,
+        dual: { hideId: hide, imageSha256: pixels, geometrySha256: geometry, single: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, quality } } }) };
+}
+
+/** Real SQLite checkout, identity lifecycle, enrollment, scheduler, ledger and
+ * fenced job writes. Only the visual decision, running flags and verified
+ * repeated-window set are supplied by synthetic doubles. No delivery fixture. */
+async function world(states: State[], version: 12 | 13 = 13, worldName = "journey") {
+  const f = await prepare(await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8755aa" } }).png().toBuffer(),
+    worldName, version === 13);
+  const { gameId, claim } = f;
+  const unused = vi.fn(async () => { throw Error("Unexpected provider or art read"); });
+  const ctx = { ...c, backgroundReview: { namespace: "openai:find-me-existing", create: unused, retrieve: unused, cancel: unused } };
+  expect(await generateBoardWizardIdentity(ctx, claim, { reserve: f.reserve, attempt: 1, provenance: f.provenance,
+    model: f.dispatch.model, generate: async () => {
+      await f.dispatch.input.beforeImageSend!();
+      return { model: IMAGE26, costMicroUsd: 3805, costCents: .3805, providerRequestId: "req_identity_" + gameId,
+        usage: { textInputTokens: 1, imageInputTokens: 100, inputTokens: 101, outputTokens: 100, totalTokens: 201 },
+        sheetPng: f.sheet, sheetWidth: 1024, sheetHeight: 1024, durationMs: 10, attempts: 1,
+        avatarPng: await sharp(f.sheet).resize(512, 512).png().toBuffer(), avatarWidth: 512, avatarHeight: 512 };
+    } })).toBe(true);
+  await db.game.update({ where: { id: gameId }, data: { status: "TARGETS_GENERATING" } });
+  const where = { id: claim.jobId };
+  await db.generationJob.update({ where, data: { currentStep: "local-patch" } });
+  expect(await enrollLeanWorld(ctx, gameId, async () => {})).toEqual({ state: "enrolled" });
+  await db.generationJob.update({ where, data: { status: "QUEUED" } });
+  const placement = await resolveLocalPatchBoardsForGame(db, gameId, version);
+  const scenes = await db.gameScene.findMany({ where: { gameId } });
+  const ids: string[] = [];
+  const stops = new Set<string>();
+  const variant = (id: string) => gameId + "-v-" + id;
+  await db.$transaction(async tx => {
+    for (const scene of scenes) {
+      const selected = worldName === "journey" ? scene.sceneSlug === "sydney" : scene === scenes[0];
+      await tx.gameScene.update({ where: { id: scene.id }, data: { generationStatus: selected ? "NEEDS_REGENERATION" : "GENERATED" } });
+      for (const hide of placement.boards.find(b => b.board === scene.sceneSlug)!.hides) {
+        const state = selected ? states[ids.length] ?? "approved" : "approved";
+        if (selected) ids.push(hide.id);
+        if (state === "window") stops.add(variant(hide.id));
+        const data = row(hide.id, state);
+        await tx.targetInstance.create({ data: { id: gameId + "-t-" + hide.id, gameSceneId: scene.id, targetId: hide.targetId,
+          targetType: "CHILD", slotAId: "a", slotBId: "b", status: data.status, variants: { create: { ...data,
+            id: variant(hide.id), slotId: "a", variant: "A", provider: painter.LOCAL_PATCH_PROVIDER, assetId: "synthetic-" + hide.id } } } });
+      }
+    }
+  });
+  expect(ids).toHaveLength(3);
+  if (stops.size) vi.spyOn(windows, "windowStoppedRows").mockResolvedValue(stops);
+  const reviewed = vi.spyOn(review, "reviewLocalPatchBoard").mockResolvedValue({ state: "pending", reason: null, costCents: 0, replayed: false });
+  const render = vi.spyOn(painter, "runLocalPatchHide").mockImplementation(unused);
+  const run = () => runLocalPatchWorldSlice(ctx, {
+    renderPolicySha256: localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY), render: unused, readBoardArt: unused,
+  }, gameId, { respectSchedule: true, boardJudge: unused, diagnose: unused });
+  const budget = boardWizardBudgetOf(ctx), worldId = boardWizardWorldId(gameId);
+  const audit = () => budget.audit(worldId);
+  let start = await audit();
+  const settled = async (requestKey: string) => {
+    await budget.reserve(worldId, { requestKey, scope: "judge", operationFingerprint: "c".repeat(64), reserveMicroUsd: 50_000 });
+    await budget.settle(worldId, requestKey, { ...bill("synthetic-" + gameId + requestKey), model: "gpt-6.1-sol" });
+    start = await audit();
+  };
+  const job = () => db.generationJob.findUniqueOrThrow({ where });
+  const check = async (renderAttempts = 0) => {
+    expect(await audit()).toEqual(start);
+    expect(render).toHaveBeenCalledTimes(renderAttempts);
+    expect(unused).not.toHaveBeenCalled();
+    expect(await db.targetVariantAsset.count({ where: { targetInstance: { gameScene: { gameId } } } })).toBe(27);
+    expect((await db.game.findUniqueOrThrow({ where: { id: gameId } })).status).toBe("TARGETS_GENERATING");
+  };
+  return { ids, variant, run, check, job, reviewed, gameId, where, render, settled };
+}
+
+it("selects a fresh Sydney sibling before a permitted same-pixel retry and skips the settled window", async () => {
+  const f = await world(["first", "window", "fresh"]);
+  expect(await f.run()).toMatchObject({ pending: true, attention: null });
+  expect(f.reviewed.mock.calls.map(call => call[3])).toEqual([{ onlyHideId: f.ids[2] }]);
+  await f.check();
+});
+
+it("does not replay the old answer as new and continues a second Sydney retry on a local pre-reservation denial", async () => {
+  const f = await world(["first", "first", "window"]);
+  const first = f.ids[0]!;
+  await f.settled(first + "-review-1");
+  vi.spyOn(background, "backgroundReviewAnswered").mockResolvedValue(new Map([
+    [f.variant(first) + ":" + pixels, [first + "-review-1"]],
+  ]));
+  f.reviewed.mockResolvedValueOnce({ state: "held", costCents: 0, replayed: false,
+    reason: "Continuity question in the background: " + background.SAME_PIXEL_ADMISSION_DENIED });
+  expect(await f.run()).toMatchObject({ pending: true, attention: null });
+  expect(f.reviewed.mock.calls.map(call => call[3])).toEqual([{ onlyHideId: first }, { onlyHideId: f.ids[1] }]);
+  await f.check();
+});
+
+it("decodes the newly settled second answer before any fresh question, even with ample budget", async () => {
+  const f = await world(["first", "fresh"]);
+  const id = f.ids[0]!, answers = [id + "-review-1", id + "-review-2"];
+  for (const key of answers) await f.settled(key);
+  vi.spyOn(background, "backgroundReviewAnswered").mockResolvedValue(new Map([[f.variant(id) + ":" + pixels, answers]]));
+  f.reviewed.mockImplementationOnce(async () => {
+    await db.targetVariantAsset.update({ where: { id: f.variant(id) }, data: row(id, "second") });
+    return { state: "blocked", costCents: 0, replayed: true, reason: "unreadable" };
+  });
+  expect(await f.run()).toMatchObject({ pending: true, attention: null });
+  expect(f.reviewed.mock.calls.map(call => call[3])).toEqual([{ onlyHideId: id, replayOnly: true }]);
+  expect(await f.run()).toMatchObject({ pending: true });
+  expect(f.reviewed.mock.calls.map(call => call[3])).toEqual([{ onlyHideId: id, replayOnly: true }, { onlyHideId: f.ids[1] }]);
+  await f.check();
+});
+
+it("offers only the untouched sibling for painting beside an unreadable verdict and a settled window stop", async () => {
+  const f = await world(["second", "window", "approved"]);
+  const id = f.ids[2]!;
+  await db.targetVariantAsset.update({ where: { id: f.variant(id) },
+    data: { status: "PENDING", attempts: 0, assetId: null, judgeJson: null } });
+  f.render.mockImplementationOnce(async (_ctx, _deps, { hide, board }) => ({
+    boardId: board.board, hideId: hide.id, targetId: hide.targetId, state: "gave-up", reason: "synthetic",
+    attempt: 0, attempts: 0, assetId: null, geometry: null, geometryBasis: null, renderCents: 0, judgeCents: 0, costUnknown: false, replayed: false,
+  }));
+  expect(await f.run()).toMatchObject({ pending: false, attention: expect.stringMatching(/^FAULT /) });
+  expect(f.render.mock.calls.map(call => call[2].hide.id)).toEqual([id]);
+  expect(f.reviewed).not.toHaveBeenCalled();
+  await f.check(1);
+});
+
+it.each([["journey", 12], ["kingdom", 12], ["kingdom", 13]] as const)(
+  "keeps a missing %s v%i review receipt for diagnosis without recomposing or buying an image", async (name, version) => {
+  const f = await world(["missing"], version, name);
+  expect(await f.run()).toMatchObject({ pending: false, attention: expect.stringMatching(/^FAULT /) });
+  expect(f.reviewed).not.toHaveBeenCalled();
+  await f.check();
+});
+
+it("keeps an ambiguous post-reservation hold global, with no second review", async () => {
+  const f = await world(["first", "first"]);
+  f.reviewed.mockResolvedValue({ state: "held", costCents: 0, replayed: false, reason: "Unknown charge" });
+  expect(await f.run()).toMatchObject({ pending: false, attention: "Unknown charge" });
+  expect(await f.job()).toMatchObject({ status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE });
+  expect(f.reviewed).toHaveBeenCalledTimes(1);
+  await f.check();
+});
+
+it.each([["window", "NO_PATH"], ["missing", "FAULT"], ["malformed", "FAULT"], ["second", "FAULT"]] as const)(
+  "parks %s with %s and never diagnoses missing evidence as a bad picture", async (state, kind) => {
+    const f = await world([state, "window"]);
+    expect(await f.run()).toMatchObject({ pending: false, attention: expect.stringMatching("^" + kind + " ") });
+    expect(await f.job()).toMatchObject({ status: "FAILED", currentStep: LOCAL_PATCH_RECOVERY_EXHAUSTED });
+    expect(f.reviewed).not.toHaveBeenCalled();
+    const saved = await db.auditLog.findFirstOrThrow({ where: { entityId: f.gameId, action: "local-patch:rest-diagnostics/v1" } });
+    expect(JSON.parse(saved.metaJson!).hides).toMatchObject([{ hideId: f.ids[0], rest: state === "window" ? "window" : "evidence" },
+      { hideId: f.ids[1], rest: "window" }]);
+    await f.check();
+  });
+
+it("keeps the second fresh review actionable while a peer is already awaiting the provider", async () => {
+  const f = await world(["fresh", "fresh", "first"]);
+  vi.spyOn(background, "advanceContinuityInBackground").mockImplementation(async (_c, _id, options) => {
+    options?.running?.add(f.variant(f.ids[0]!) + ":" + pixels);
+    return 0;
+  });
+  expect(await f.run()).toMatchObject({ pending: true, attention: null });
+  expect(f.reviewed.mock.calls.map(call => call[3])).toEqual([{ onlyHideId: f.ids[1] }]);
+  await f.check();
+});
+
+it("schedules the next claim one minute later and ends stale waits with a bounded diagnostic", async () => {
+  const f = await world(["fresh", "second"]);
+  const now = Date.now();
+  let time = now;
+  vi.spyOn(Date, "now").mockImplementation(() => time);
+  vi.spyOn(background, "advanceContinuityInBackground").mockImplementation(async (_c, _id, options) => {
+    options?.running?.add(f.variant(f.ids[0]!) + ":" + pixels);
+    return 0;
+  });
+  expect(await f.run()).toMatchObject({ pending: true });
+  expect(await f.job()).toMatchObject({ status: "QUEUED", noProgressClaims: 1, nextEligibleAt: new Date(now + 60_000) });
+  expect(await f.run()).toMatchObject({ claimed: false, pending: true });
+  await db.generationJob.update({ where: f.where, data: { noProgressClaims: 4 } });
+  time += 21 * 60_000;
+  expect(await f.run()).toMatchObject({ pending: false, attention: expect.stringMatching(/^FAULT /) });
+  expect(await f.job()).toMatchObject({ status: "FAILED", noProgressClaims: 5, currentStep: LOCAL_PATCH_RECOVERY_EXHAUSTED });
+  expect(f.reviewed).not.toHaveBeenCalled();
+  await f.check();
+});
+
+it("rotates unchanged peers and keeps a pending purchase or missing route out of NO_PATH", () => {
+  const ready = { hideId: "a", running: false, retry: false, continuity: false };
+  const next = reviewTargets26([ready, { ...ready, hideId: "b" }, { ...ready, hideId: "c", running: true }], 1);
+  expect(next.ordered.map(x => x.hideId)).toEqual(["b", "a"]);
+  const clear = { pendingRequestKeys: [], unknownRequestKeys: [] };
+  expect(restDecision26([{ hideId: "a", rest: "window" }], 0, { ...clear, pendingRequestKeys: ["one"] }).kind).toBe("WAIT");
+  expect(restDecision26([{ hideId: "a", rest: "window" }], 0, { ...clear, unknownRequestKeys: ["one"] }).kind).toBe("FAULT");
+  expect(restDecision26([{ hideId: "a", rest: "unroutable" }], 0, clear).kind).toBe("FAULT");
+  expect(restDecision26([{ hideId: "a", rest: null }], 0, clear).kind).toBe("RUN");
+});

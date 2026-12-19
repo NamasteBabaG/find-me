@@ -1,4 +1,6 @@
-import { isBackgroundReviewPolicy, type VisualReviewEffort, type VisualReviewPolicy } from "../../domain/generation/visual-review-policy";
+import { isBackgroundReviewPolicy, isStructuredMediumPolicy, STRUCTURED_MEDIUM_REVIEW, type VisualReviewEffort, type VisualReviewPolicy } from "../../domain/generation/visual-review-policy";
+import { structuredMediumFormat, type StructuredMediumTarget } from "../../domain/generation/structured-medium-review";
+import { duplicates } from "../../domain/generation/planner/evidence";
 import { BackgroundReviewRefused, type BackgroundReviewState, type BackgroundReviewTransport } from "./types";
 import { providerErrorCode, sanitizeProviderError } from "../../domain/generation/background-provider-error";
 import { permanentProviderFailure } from "../../domain/generation/lean-review-recovery";
@@ -47,19 +49,50 @@ function responseMissing(error: unknown, id: string): boolean {
  * model, effort, output cap, JSON answer and evidence order, each label adjacent to its image.
  * A lean question (local-patch-lean/v1) asks the tier its policy names; every other the default. */
 export function solBackgroundReviewBody(question: { policy: VisualReviewPolicy; effort: VisualReviewEffort; prompt: string;
-  images: readonly Buffer[]; labels: readonly string[] }): Record<string, unknown> {
+  images: readonly Buffer[]; labels: readonly string[]; structured?: StructuredMediumTarget }): Record<string, unknown> {
   const { policy } = question;
   if (!isBackgroundReviewPolicy(policy) || policy.model !== "gpt-6.1-sol" || question.effort !== policy.effort
+    || isStructuredMediumPolicy(policy) !== !!question.structured
     || !question.prompt.trim() || !question.images.length || question.images.length !== question.labels.length)
     throw Error("BACKGROUND_REVIEW: only a prepared Sol background question has a background body");
   return {
     model: policy.model, background: true, store: false, service_tier: policy.serviceTier ?? "default",
     reasoning: { effort: policy.effort }, max_output_tokens: policy.maxOutputTokens,
-    text: { format: { type: "json_object" } },
+    text: { format: question.structured ? structuredMediumFormat(question.structured) : { type: "json_object" } },
     input: [{ role: "user", content: [{ type: "input_text", text: question.prompt },
       ...question.images.flatMap((png, i) => [{ type: "input_text", text: question.labels[i]! },
         { type: "input_image", image_url: `data:image/png;base64,${png.toString("base64")}`, detail: "high" }])] }],
   };
+}
+
+type Json = Record<string, unknown>;
+const object = (value: unknown): value is Json => !!value && typeof value === 'object' && !Array.isArray(value);
+/** A reasoning item is not an answer. A refusal or a second message is never
+ * discarded to recover a plausible looking first fragment. */
+function structuredContent(body: Json) {
+  const items = Array.isArray(body.output) ? body.output : [];
+  const refusal = (v: unknown) => object(v) && (v.type === 'refusal' || v.refusal != null);
+  const error = sanitizeProviderError(body.error);
+  if (refusal(body) || ['content_filter', 'image_content_policy_violation', 'content_policy_violation', 'moderation_blocked'].includes(error?.code ?? '') ||
+      object(body.incomplete_details) && body.incomplete_details.reason === 'content_filter' ||
+      items.some(x => refusal(x) || object(x) && Array.isArray(x.content) && x.content.some(refusal)))
+    return { raw: null, structuredIssue: 'refusal' } as const;
+  if (body.status !== 'completed') return { raw: null } as const;
+  const messages = items.filter(x => !object(x) || x.type !== 'reasoning' || x.content != null || x.text != null ||
+    x.output_text != null || x.status != null && x.status !== 'completed' ||
+    x.summary != null && (!Array.isArray(x.summary) || x.summary.length));
+  if (!messages.length) return { raw: null, structuredIssue: 'empty' } as const;
+  const message: unknown = messages[0];
+  if (body.error != null || body.incomplete_details != null || body.output_text != null || body.content != null ||
+      messages.length !== 1 || !object(message) || message.type !== 'message' || message.status !== 'completed' ||
+      message.role !== 'assistant' || message.text != null || message.output_text != null ||
+      !Array.isArray(message.content) || message.content.length !== 1)
+    return { raw: null, structuredIssue: 'ambiguous' } as const;
+  const part: unknown = message.content[0];
+  if (!object(part) || part.type !== 'output_text' || typeof part.text !== 'string' ||
+      part.annotations != null && (!Array.isArray(part.annotations) || part.annotations.length))
+    return { raw: null, structuredIssue: 'ambiguous' } as const;
+  return { raw: part.text } as const;
 }
 
 export class OpenAiBackgroundReviews implements BackgroundReviewTransport {
@@ -82,6 +115,8 @@ export class OpenAiBackgroundReviews implements BackgroundReviewTransport {
     if (body.background !== true || body.store !== false) throw Error("BACKGROUND_REVIEW: only a background, unstored request is created here");
     const answer = await this.call("/v1/responses", { method: "POST", body: JSON.stringify(body) }, CREATE_TIMEOUT_MS);
     const parsed = parse(answer.text);
+    if (object(body.text) && object(body.text.format) && body.text.format.type === 'json_schema' && parsed && duplicates(answer.text))
+      throw Error('BACKGROUND_REVIEW: ambiguous structured creation response');
     if (!answer.ok) {
       const error = parsed?.error && typeof parsed.error === "object" ? parsed.error as { type?: unknown; code?: unknown } : null;
       // Recorded in the round, its zero receipt and the hold: only through the same filter as a failed response's code.
@@ -94,25 +129,25 @@ export class OpenAiBackgroundReviews implements BackgroundReviewTransport {
     return { responseId: parsed.id };
   }
 
-  async retrieve(responseId: string): Promise<BackgroundReviewState> {
+  async retrieve(responseId: string, structured?: typeof STRUCTURED_MEDIUM_REVIEW): Promise<BackgroundReviewState> {
     const answer = await this.call(`/v1/responses/${checked(responseId)}`, { method: "GET" }, READ_TIMEOUT_MS);
     const body = parse(answer.text);
+    if (structured && body && duplicates(answer.text)) throw Error('BACKGROUND_REVIEW: ambiguous structured response');
     if (answer.status === 404 && responseMissing(body?.error, responseId)) return { status: "missing" };
     if (!answer.ok || !body || body.id !== responseId) throw Error(`BACKGROUND_REVIEW: ${responseId} answered ${answer.status} without its record`);
     const status = body.status;
     if (status === "queued" || status === "in_progress") return { status };
     if (status !== "completed" && status !== "failed" && status !== "cancelled" && status !== "incomplete")
       throw Error(`BACKGROUND_REVIEW: ${responseId} has no recognised status`);
-    const output = Array.isArray(body.output) ? body.output as Record<string, unknown>[] : [];
-    const texts = output.filter(item => item?.type === "message").flatMap(item => Array.isArray(item.content) ? item.content as Record<string, unknown>[] : [])
-      .filter(part => part?.type === "output_text" && typeof part.text === "string").map(part => part.text as string);
+    const content = structured ? structuredContent(body) : legacyContent(body);
     const incomplete = body.incomplete_details && typeof body.incomplete_details === "object" ? (body.incomplete_details as { reason?: unknown }).reason : null;
     const usage = body.usage && typeof body.usage === "object" && !Array.isArray(body.usage) ? body.usage as Record<string, unknown> : null;
     // A response that did not complete says why in its own `error` (code, message): kept scrubbed, never the body. One the
     // provider's content filter cut short says so only in `incomplete_details`: a content-policy failure as well.
-    const providerError = status === "completed" ? null : sanitizeProviderError(body.error)
+    const providerError = 'structuredIssue' in content && content.structuredIssue === 'refusal'
+      ? { code: 'content_filter', message: null } : !structured && status === "completed" ? null : sanitizeProviderError(body.error)
       ?? (status === "incomplete" && incomplete === "content_filter" ? { code: "content_filter", message: null } : null);
-    return { status, reading: { responseId, raw: texts.length ? texts.join("\n") : null, usage,
+    return { status, reading: { responseId, ...content, usage,
       model: typeof body.model === "string" ? body.model : null,
       finishReason: status === "completed" ? "stop" : incomplete === "max_output_tokens" ? "length" : typeof incomplete === "string" ? incomplete : status,
       serviceTier: typeof body.service_tier === "string" ? body.service_tier : null, ...(providerError ? { providerError } : {}) } };
@@ -122,4 +157,11 @@ export class OpenAiBackgroundReviews implements BackgroundReviewTransport {
     const answer = await this.call(`/v1/responses/${checked(responseId)}/cancel`, { method: "POST" }, READ_TIMEOUT_MS);
     if (!answer.ok) throw Error(`BACKGROUND_REVIEW: cancel of ${responseId} answered ${answer.status}`);
   }
+}
+
+function legacyContent(body: Json) {
+  const output = Array.isArray(body.output) ? body.output as Record<string, unknown>[] : [];
+  const texts = output.filter(item => item?.type === "message").flatMap(item => Array.isArray(item.content) ? item.content as Record<string, unknown>[] : [])
+    .filter(part => part?.type === "output_text" && typeof part.text === "string").map(part => part.text as string);
+  return { raw: texts.length ? texts.join("\n") : null };
 }

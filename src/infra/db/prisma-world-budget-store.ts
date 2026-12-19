@@ -184,6 +184,43 @@ export class PrismaWorldBudgetStore extends WorldBudgetStorageAccess {
   // Normal reservation/dispatch permission requires a primary autocommit client.
   constructor(db: PrismaClient) { super(db); }
 
+  /** A trial wallet exists before any dispatch. Validate new pending exposure
+   * against other wallets in the same serializable transaction as its CAS.
+   * Never block settlement of already incurred costs or swallow uncertain commits.
+   * P2034 is a confirmed rollback, so the repository may recompute from scratch. */
+  static withPendingGuard(db: PrismaClient, guard: (tx: Prisma.TransactionClient, prior: WorldBudgetSnapshot) => Promise<void>): AtomicWorldBudgetStore {
+    const access = new WorldBudgetStorageAccess(db);
+    return {
+      read: id => access.read(id),
+      insertIfAbsent: async () => fail("invalid_ledger", "Trial wallet must exist before reservation"),
+      async compareAndSwap(id, revision, next) {
+        if (!next.requests.some(r => r.state === "pending")) return access.compareAndSwap(id, revision, next);
+        try {
+          return await db.$transaction(async tx => {
+            const scoped = new WorldBudgetStorageAccess(tx);
+            const prior = await scoped.read(id);
+            if (!prior || prior.revision !== revision) return false;
+            const pending = new Set(prior.snapshot.requests.filter(r => r.state === "pending").map(r => r.requestKey));
+            if (!await scoped.compareAndSwap(id, revision, next)) return false;
+            if (next.requests.some(r => r.state === "pending" && !pending.has(r.requestKey))) await guard(tx, prior.snapshot);
+            return true;
+          }, { isolationLevel: "Serializable", timeout: 15_000 });
+        } catch (error) {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return false;
+          throw error;
+        }
+      },
+    };
+  }
+
+  /** Record an untouched wallet in the very same transaction as the first job claim.
+   * This only creates revision zero. It cannot replace a missing history after re-entry,
+   * reserve funds, or grant permission to contact a provider. Never ignore a collision. */
+  static async createEmptyForFirstClaim(tx: Prisma.TransactionClient, worldId: string) {
+    const created = await new WorldBudgetStorageAccess(tx).insertIfAbsent(worldId, { worldId, requests: [] });
+    if (!created) fail("invalid_ledger", "First claim cannot overwrite an existing wallet");
+  }
+
   /** Read bills using the caller's existing transaction connection. This
    * capability cannot create a ledger, reserve, settle or change a charge. */
   static forReadOnlyTransaction(tx: Prisma.TransactionClient): AtomicWorldBudgetStore {

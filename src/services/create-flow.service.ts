@@ -37,6 +37,7 @@ import { pinNewQaWorldBudget } from "./generation/local-patch-qa-budget";
 import { LOCAL_PATCH_SUNBURST_PAINTER, pinLocalPatchPainter } from "./generation/painter-release";
 import { pinQualityChannel } from "./generation/quality-channel";
 import { pinLeanRelease, LOCAL_PATCH_LEAN_RELEASE } from "./generation/lean-release";
+import { wizardSourceAllowed } from "./generation/image26-enrollment";
 import { pinIdentitySourceRelease } from "./generation/identity-source-release";
 import { paidPhotoRestartPlan, paidPhotoRestartSteps } from "./generation/paid-photo-restart";
 import { localPatchSourceSelectionAllowed, pinLocalPatchSourceFamily } from "./generation/source-placement-release";
@@ -147,6 +148,9 @@ export async function attachPhoto(c: Container, gameId: string, input: { buffer:
   if (!game || !game.childProfile) return flowError("NEED_NAME", "קודם צריך להכניס שם.");
   const status = statusOf(game);
   if (!isEditableDraft(status)) return flowError("DRAFT_LOCKED", "הטיוטה כבר לא ניתנת לעריכה.");
+
+  if (game.styleVersion === LOCAL_PATCH_STYLE && !await wizardSourceAllowed(c.db, gameId, input.buffer))
+    return safetyRefusal("UNREADABLE");
 
   // Read before the claim: a deletion or purge after this point turns away every write this upload makes.
   const epoch = await photoEpoch(c, gameId);
@@ -481,6 +485,7 @@ export async function replacePhotoForPaidGame(c: Container, gameId: string, inpu
   const notWaiting = () => flowError("DRAFT_LOCKED", "המשחק לא מחכה לתמונה חדשה.");
   // A historical needs-photo URL must never decode or change an ineligible paid source.
   if (localPatch && (game.searchLevel !== "detectives" || !await paidPhotoRestartPlan(c, c.db, game))) return notWaiting();
+  if (localPatch && !await wizardSourceAllowed(c.db, gameId, input.buffer)) return notWaiting();
   // Read before the check: a deletion or purge after this point turns away every write this upload makes.
   const epoch = await photoEpoch(c, gameId);
   const check = await checkPhoto(input.buffer, input.mimeType);

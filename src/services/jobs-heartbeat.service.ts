@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { env } from "@/lib/env";
 
 /**
  * Is the scheduled tick actually running? (Pilot QA, 2026-11-23.)
@@ -31,16 +32,39 @@ export async function recordCronHeartbeat(db: Db | undefined, now = Date.now(), 
   }
 }
 
-/** True only when the scheduled tick ran within the last three minutes: then a world goes on with its page closed.
- * Unknown (no row, a broken row, no database) is false, so a screen never promises what nothing will keep. */
-export async function backgroundWorkRunning(db: Db | undefined, now = Date.now()): Promise<boolean> {
+/** The heartbeat is written by the real scheduled tick only. The QA worker
+ * owns an entirely separate lease. */
+export async function backgroundWorkRunning(db: Db | undefined, now = Date.now(),
+    qa?: { commit?: string; simulation: boolean }): Promise<boolean> {
   try {
     const row = await db!.auditLog.findUnique({ where: { id: CRON_HEARTBEAT_ID } });
-    const meta = JSON.parse(row?.metaJson ?? "null") as { version?: unknown; at?: unknown } | null;
+    const meta = JSON.parse(row?.metaJson ?? "null");
     if (row?.actorType !== "SYSTEM" || meta?.version !== HEARTBEAT_VERSION || typeof meta.at !== "number") return false;
+    if (qa && (!qa.commit || !/^[a-f0-9]{40}$/.test(qa.commit) || meta.commit !== qa.commit ||
+        meta.simulation !== qa.simulation || meta.failed !== 0 || !Number.isSafeInteger(meta.eligible) ||
+        meta.eligible < 0 || meta.accepted !== meta.eligible)) return false;
     const age = now - meta.at;
     return age >= 0 && age < CRON_HEARTBEAT_FRESH_MS;
   } catch {
     return false;
   }
+}
+
+/** Resolve all pending cards together. Outside QA retain the original single
+ * heartbeat read. No game or deployment evidence is sent to the browser. */
+export async function backgroundWorkForGames(db: Pick<Prisma.TransactionClient, "auditLog" | "game" | "asset">,
+    ids: readonly string[], now = Date.now()): Promise<ReadonlySet<string>> {
+  const none = new Set<string>();
+  if (!ids.length) return none;
+  try {
+    const settings = env();
+    if (settings.APP_ENV !== "qa") return await backgroundWorkRunning(db, now) ? new Set(ids) : none;
+    if (settings.GENERATION_ENABLED !== "on") return none;
+    const simulation = settings.QA_WIZARD_MOCK === "on";
+    // A recent global heartbeat may predate trial activation on the same build.
+    if (!settings.QA_IMAGE26_TRIAL && await backgroundWorkRunning(db, now, { commit: settings.APP_COMMIT, simulation }))
+      return new Set(ids);
+    const { qaWorkerCoveredGames } = await import("./generation/qa-worker-lease");
+    return await qaWorkerCoveredGames(db, ids, now);
+  } catch { return none; }
 }

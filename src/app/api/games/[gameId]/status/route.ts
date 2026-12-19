@@ -11,7 +11,7 @@ import { selfRepairEnabled } from "@/domain/scene/local-patch-self-repair";
 import { statusOf } from "@/services/game-status";
 import { RESUMABLE_STATUSES } from "@/services/generation/pipeline";
 import { ensurePlayerLink } from "@/services/share-link.service";
-import { backgroundWorkRunning } from "@/services/jobs-heartbeat.service";
+import { backgroundWorkForGames } from "@/services/jobs-heartbeat.service";
 import { STUCK_AFTER_MS } from "@/services/payment-stuck-charge.service";
 import { signedAssetUrl } from "@/services/asset.service";
 import { FIXED_WORLD_STYLE_VERSION, isFixedWorldStyle, readFixedWorldStage, fixedWorldConfigSha256 } from "@/services/generation/fixed-world-stage-record";
@@ -248,8 +248,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ gameId: string 
     progress.state = "failed"; progress.failed = true; progress.current = null; progress.done = false;
   }
   const playUrl = isPlayable(status) && progress.done ? (await ensurePlayerLink(c, gameId)).url : null;
-  // Whether the world goes on with this page closed: only while the scheduled tick is really running.
-  const backgroundWork = progress.done ? false : await backgroundWorkRunning(c.db);
+  const backgroundWork = !progress.done && (await backgroundWorkForGames(c.db, [gameId])).has(gameId);
   // payment-stuck/v1 (Keren, 2026-12-08): after 15 minutes unconfirmed, the parent is told not to pay again. Same
   // threshold as the cron's first question to PayPlus, so the page says it about when the team is told.
   const paymentCheck = status === "CHECKOUT_PENDING" && !!await c.db.order.findFirst({ where: { gameId, paymentStatus: "PENDING", paidAt: null,

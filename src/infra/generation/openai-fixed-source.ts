@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { IMAGE26, usage26 } from "../../domain/generation/planner/image26";
 import { boundedImageBase64, readImageResponse, type ImageReadFailure } from "./openai-image-response";
 import sharp from "sharp";
 import { z } from "zod";
@@ -118,6 +119,8 @@ export interface FixedSourceRequest {
   maskPng?: Buffer;
   /** Obtained from prepareFixedSource; a changed reference/prompt cannot resume. */
   expectedFingerprint: string;
+  /** Optional final grant for an enrolled QA edit, evaluated against the privately copied inputs. */
+  beforeImageSend?: (capture: { identitySha256: string; referenceSha256?: readonly string[] }) => Promise<void>;
 }
 export interface FixedSourcePolicy {
   /** Omitted means gpt-image-2, so existing callers and their frozen fingerprints do not move. */
@@ -318,7 +321,7 @@ export class BudgetedOpenAiFixedSourceProvider {
   }
 
   async generate(input: FixedSourceRequest): Promise<FixedSourceResult> {
-    const { worldId, requestKey, expectedFingerprint } = input;
+    const { worldId, requestKey, expectedFingerprint, beforeImageSend } = input;
     if (!safeMetadata(worldId) || !safeMetadata(requestKey) || worldId.length > 500 || requestKey.length > 500) fail("invalid_input", "Nonsecret world and request IDs are required");
     const prepared = await prepareFixedSource(input, this.policy);
     if (prepared.fingerprint !== expectedFingerprint) fail("invalid_input", "Frozen source inputs changed");
@@ -368,6 +371,13 @@ export class BudgetedOpenAiFixedSourceProvider {
       return diagnosticFailure("cost_unknown", "Request billing is unknown; reservation retained and no retry dispatched", category, "unknown", established);
     };
     const started = performance.now(), signal = AbortSignal.timeout(this.policy.timeoutMs);
+    // Never classify a denied grant as a transport interruption eligible for replacement.
+    if (beforeImageSend) {
+      try {
+        await beforeImageSend({ identitySha256: prepared.capture.identitySha256, referenceSha256: prepared.capture.referenceSha256 });
+        signal.throwIfAborted();
+      } catch { fail("invalid_input", "Image dispatch authority expired or changed"); }
+    }
     try {
       response = await this.fetchOnce(ENDPOINT, {
         method: "POST", redirect: "error", cache: "no-store",
@@ -379,11 +389,12 @@ export class BudgetedOpenAiFixedSourceProvider {
         : error instanceof Error && error.name === "TypeError" ? "network-or-runtime" : "unclassified";
       return unknown("image-request-transport-failed", "transport");
     }
-    const result = await readImageResponse(response, { started, signal, timeoutMs: this.policy.timeoutMs,
+    const sunburst = prepared.capture.settings.model === IMAGE26;
+    const result = await readImageResponse(response, { started, signal, timeoutMs: this.policy.timeoutMs, rejectDuplicateKeys: sunburst,
       maxBytes: FIXED_SOURCE_PAYLOAD_BYTES + 512 * 1024 });
     if (!result.ok) {
       responseRead = result.failure;
-      const decoded = ["empty", "html", "event-stream", "invalid-json"].includes(responseRead.fault);
+      const decoded = ["empty", "html", "event-stream", "invalid-json", "ambiguous-json"].includes(responseRead.fault);
       jsonStatus = decoded ? "invalid" : "not-read";
       return unknown("image-response-" + responseRead.fault, decoded ? "response-not-json" : "response-read");
     }
@@ -456,20 +467,23 @@ export class BudgetedOpenAiFixedSourceProvider {
     const keptForBilling = usable && !wrongModel && !wrongQuality && !providerError ? { png: usable } : keptForRefusal;
 
     const usage = usageSchema.safeParse(body.success ? body.data.usage : undefined);
-    usageValid = usage.success;
+    // Both 2.6 edit routes send a nonempty prompt and image inputs. A zero category or contradictory
+    // usage is not permission to release the whole hold for the price of only the other components.
+    const sunburstBill = sunburst && usage.success ? usage26(usage.data) : null;
+    usageValid = usage.success && (!sunburst || sunburstBill !== null);
     const requestId = response.headers.get("x-request-id");
     // A model we did not ask for is not a billing problem: it is a different
     // picture than the one that was requested, and it must not come back as
     // usable however well formed it is. Missing usage or an unreadable receipt
     // say nothing about the picture, so those keep it.
-    if (!body.success || !usage.success || !isSafeFixedSourceRequestId(requestId) || wrongModel) {
+    if (!body.success || !usage.success || !usageValid || !isSafeFixedSourceRequestId(requestId) || wrongModel) {
       return unknown("image-charge-evidence-incomplete-or-model-unexpected", "charge-evidence", keptForBilling);
     }
     const u = usage.data, rates = this.policy.rateCard;
     // No cache discount assumed. Extra usage fields are intentionally not
     // persisted (the ledger is metadata-only, never a response/prompt dump).
-    const amountMicroUsd = u.input_tokens_details.text_tokens * rates.textInput
-      + u.input_tokens_details.image_tokens * rates.imageInput + u.output_tokens * rates.imageOutput;
+    const amountMicroUsd = sunburstBill?.amountMicroUsd ?? (u.input_tokens_details.text_tokens * rates.textInput
+      + u.input_tokens_details.image_tokens * rates.imageInput + u.output_tokens * rates.imageOutput);
     if (!Number.isSafeInteger(amountMicroUsd) || amountMicroUsd <= 0) return unknown("image-charge-arithmetic-invalid", "charge-arithmetic", keptForBilling);
     const evidence: WorldChargeEvidence = {
       providerNamespace: this.policy.providerNamespace, providerRequestId: requestId, usageId: requestId,
