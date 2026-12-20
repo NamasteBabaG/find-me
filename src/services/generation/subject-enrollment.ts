@@ -7,7 +7,7 @@ import { SUBJECT_POLICY_VERSION, subjectPlanCanonical, subjectPlanFor, type Subj
 import { localPatchHideForVersion } from "../../domain/scene/local-patch-family-hide";
 import { localPatchBoardForVersion } from "../../domain/scene/local-patch-catalog";
 import { DUAL_VISUAL_REVIEW_V3 } from "./visual-review-release";
-import { isKingdomAlternate, type TrustedSourcePlacementContext } from './source-placement-release';
+import { isKingdomAlternate, selectedSpare, type TrustedSourcePlacementContext } from './source-placement-release';
 import { KINGDOM_FALLBACK_PLACEMENT } from '../../../content/detectives/kingdom/fallback-placement-v1';
 
 /**
@@ -81,6 +81,13 @@ export const subjectPlanSha256 = (plan: SubjectPlan) => sha(subjectPlanCanonical
 
 /** The subject plan of one v12 hide, by its authored id; null for any other id. */
 export function subjectPlanOfHide(hideId: string, sceneVersion = 12, placement?: TrustedSourcePlacementContext): SubjectPlan | null {
+  const replacement = placement && selectedSpare(placement, hideId);
+  if (placement && replacement) {
+    if (sceneVersion !== 13 || placement.sceneVersion !== sceneVersion) throw Error("SPARE: subject plan version changed");
+    const profile = replacement.release.profile;
+    const board = placement.boards.find(item => item.board === profile.boardId)!;
+    return { ...subjectPlanFor(board, hideId), action: profile.replacement.placement.support };
+  }
   if (placement && isKingdomAlternate(placement, hideId)) {
     const board = placement.boards.find(item => item.board === KINGDOM_FALLBACK_PLACEMENT.boardId)!;
     return { ...subjectPlanFor(board, hideId), action: KINGDOM_FALLBACK_PLACEMENT.fallback.placement.support };

@@ -21,6 +21,15 @@ import * as world from "../local-patch-world";
 import { tickGeneration } from "../queue";
 import { runGenerationPipeline } from "../pipeline";
 
+// Verify the original multipart policy, pricing and version pins offline.
+// A credentialed painter cannot send these historical requests.
+vi.mock("../../../infra/generation/openai-local-patch", async importOriginal => {
+  const actual = await importOriginal<typeof import("../../../infra/generation/openai-local-patch")>();
+  const { historicalTestWire } = await import("./historical-child-wire");
+  return { ...actual, buyLocalPatch: (...[key, input, options]: Parameters<typeof actual.buyLocalPatch>) =>
+    actual.buyLocalPatch(key, input, { ...options, fetchOnce: historicalTestWire }) };
+});
+
 /**
  * Which quality a game's hides are painted at, pinned when its draft is
  * created. No provider is called: the painter's one request goes to a fake wire.

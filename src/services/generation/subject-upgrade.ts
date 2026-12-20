@@ -277,8 +277,11 @@ export async function openAdmittedInterruptions(c: Container, gameId: string, wh
   if (audit.overrunRequestKeys.length) return blocked(`charges exceed their reservations on ${audit.overrunRequestKeys.join(", ")}`);
   const store = new LocalPatchRetainedPurchaseStore(c, gameId, budget);
   const open = new Map<string, { binding: BackgroundReviewBinding; requestKeys: string[] }>();
+  const isolated = trial ? await (await import("./isolated-failures")).isolatedByGame(c.db, gameId) : null;
   for (const requestKey of audit.unknownRequestKeys) {
+    if (isolated?.has(requestKey)) continue;
     const approval = await budget.readContinuationApproval(worldId, requestKey);
+    if (trial && approval && approval.version === "world-automatic-image-recovery/v1") continue;
     if (trial && approval) {
       if (!await structuredServerReservation26(c, gameId, worldId, requestKey))
         return blocked("The prior reserved structured review has no matching automatic authorization.");

@@ -1,6 +1,7 @@
 import { canManageGameCreation } from "@/domain/game/access";
 import { notFound, redirect } from "next/navigation";
 import { getContainer } from "@/services/container";
+import { wizardRequiresFaceCrop } from "@/services/generation/image26-enrollment";
 import { currentUser, draftTokenFromCookie, isAdminEmail } from "@/lib/server/session";
 import { statusOf } from "@/services/game-status";
 import { getI18n } from "@/i18n/server";
@@ -20,6 +21,7 @@ export default async function NewPhotoPage({ params }: { params: Promise<{ gameI
   if (!allowed) notFound();
   if (statusOf(game) !== "NEEDS_NEW_PHOTO") redirect(`/creating/${gameId}`);
   const name = game.childProfile.displayName;
+  const requireFaceCrop = await wizardRequiresFaceCrop(c.db, game);
   return (
     <>
       <SiteHeader user={user} isAdmin={isAdminEmail(user?.email)} />
@@ -28,7 +30,8 @@ export default async function NewPhotoPage({ params }: { params: Promise<{ gameI
           <h1 className="create__title">{tf(t.create.photo.title, { name })}</h1>
           <p className="fm-lead">{tf(t.create.creating.needsNewPhoto, { name })}</p>
         </div>
-        <PhotoUploader childName={name} hasPhoto={false} rejectedCode={null} endpoint={`/api/games/${gameId}/photo`} nextHref={`/creating/${gameId}`} />
+        <PhotoUploader childName={name} hasPhoto={false} rejectedCode={null} requireFaceCrop={requireFaceCrop}
+          endpoint={`/api/games/${gameId}/photo`} nextHref={`/creating/${gameId}`} />
       </main>
     </>
   );

@@ -2,12 +2,13 @@ import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import type { Prisma } from "@prisma/client";
 import { CasWorldBudgetRepository, type AtomicWorldBudgetStore } from "../../../infra/db/world-budget-repository";
-import { BOARD_CHECKS, BOARD_JUDGE_MODEL, BOARD_JUDGE_VERSION, boardJudgePrompt } from "../../../infra/generation/board-verdict";
+import { BOARD_CHECKS, BOARD_JUDGE_MODEL, BOARD_JUDGE_VERSION, BOARD_JUDGE_EFFORT, boardJudgePrompt } from "../../../infra/generation/board-verdict";
 import { judgeCharge } from "../../../infra/generation/judge";
 import type { PatchJudgeInput, PatchJudgement } from "../../../infra/generation/types";
 import type { WorldBudgetSnapshot } from "../world-budget";
 import { boardWizardBudget } from "../board-wizard-budget";
-import { boardWizardVisualKeys, judgeBoardWizardAppearance } from "../board-wizard-visual-judge";
+import { BOARD_WIZARD_VISUAL_VERSION, boardWizardVisualKeys, judgeBoardWizardAppearance } from "../board-wizard-visual-judge";
+import { boardConditioningHash } from "../board-conditioned-source";
 import { sha256Bytes } from "../fixed-sprite";
 
 async function fixture(unknown = false) {
@@ -33,10 +34,36 @@ async function fixture(unknown = false) {
   }) };
   const beforeDispatch = vi.fn(async () => {}), deps = { db, budget, apiKey: "never-used", write: async <T>(fn: (tx: Prisma.TransactionClient) => Promise<T>) => fn(db), beforeDispatch, judge };
   const request = { worldId: "synthetic-world", boardId: "synthetic-board", slotId: "A", attempt: 1, playerBindingSha256: "a".repeat(64), input };
-  return { deps, request, blobs, budget, judge, beforeDispatch };
+  return { deps, request, blobs, budget, judge, beforeDispatch, store };
 }
 
 describe("budgeted final-composite Sol HIGH review, all provider results synthetic", () => {
+  it("verifies an immutable legacy label and charge locally without copying it into a fresh request", async () => {
+    const f = await fixture(), initial = await judgeBoardWizardAppearance(f.deps, f.request);
+    const blob = f.blobs.get(initial.receiptKey)!;
+    const record = JSON.parse(Buffer.from(blob.data).toString());
+    const prompt = record.judgement.promptSent.replace("already in the board.", 'already in the board. The child\'s name is "Synthetic".');
+    expect(prompt).not.toBe(record.judgement.promptSent);
+    blob.data = Buffer.from(JSON.stringify({ ...record, judgement: { ...record.judgement, promptSent: prompt } }));
+    await expect(judgeBoardWizardAppearance(f.deps, f.request)).rejects.toThrow("different composed pixels or policy");
+    const fingerprint = boardConditioningHash({ version: BOARD_WIZARD_VISUAL_VERSION, model: BOARD_JUDGE_MODEL,
+      effort: BOARD_JUDGE_EFFORT, tries: 1, policy: "strong", playerBindingSha256: f.request.playerBindingSha256,
+      prompt, imageHashes: record.imageHashes });
+    const old = Buffer.from(JSON.stringify({ ...record, fingerprint, judgement: { ...record.judgement, promptSent: prompt } }));
+    blob.data = old;
+    await expect(judgeBoardWizardAppearance(f.deps, f.request)).rejects.toThrow("no matching durable reservation");
+    const saved = (await f.store.read(f.request.worldId))!;
+    expect(await f.store.compareAndSwap(f.request.worldId, saved.revision, { ...saved.snapshot,
+      requests: saved.snapshot.requests.map(entry => ({ ...entry, operationFingerprint: fingerprint })) })).toBe(true);
+    const replay = await judgeBoardWizardAppearance(f.deps, f.request);
+    expect(replay).toMatchObject({ reused: true, fingerprint, judgement: { verdict: "ok" } });
+    expect(replay.judgement.promptSent).toBeUndefined();
+    expect(f.blobs.get(initial.receiptKey)!.data).toEqual(old);
+    await expect(judgeBoardWizardAppearance(f.deps, { ...f.request, input: { ...f.request.input, childName: "Different" } }))
+      .rejects.toThrow("different composed pixels or policy");
+    expect(f.beforeDispatch).toHaveBeenCalledOnce();
+    expect(f.judge.judge).toHaveBeenCalledOnce();
+  });
   it("settles exact known usage once and reuses matching private wire evidence without another dispatch", async () => {
     const f = await fixture(); const first = await judgeBoardWizardAppearance(f.deps, f.request);
     expect(first.judgement.verdict).toBe("ok"); expect(first.judgement.wireImages).toBeUndefined();

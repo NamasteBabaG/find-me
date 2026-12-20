@@ -22,6 +22,7 @@ function facts(adapter,scenario,seed) {
   const id=[adapter,scenario.id,seed].join('-')
   const s=byId(states,id).state
   const row=byId(r.trials,id)
+  if (process.argv.includes('--current') && Number(scenario.id.slice(1))>=4) assert.equal(row.injectionChecked,true,id)
   const calls=ingress.filter(e=>e.id===id)
   const mail=calls.filter(e=>e.op==='mail'), pays=calls.filter(e=>e.op==='pay')
   assert.ok(calls.every(e=>e.verified && !e.revoked))
@@ -74,6 +75,11 @@ for (const scenario of contract.cases) {
 }
 assert.equal(states.length,120)
 assert.equal(r.trials.length,124)
+if (process.argv.includes('--current')) {
+  assert.equal(r.head,require('node:child_process').execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim())
+  assert.equal(r.trials.filter(x=>x.injectionChecked).length,90)
+  console.log('Validated 90 injected cases T04-T12 and four load/deployment probes on',r.head)
+}
 assert.ok(ingress.every(e=>states.some(x=>x.id===e.id)))
 const grouped=Object.fromEntries(['DELIVERED_TO_STUB','NO_PATH','REVOKED_AND_ERASED'].map(k=>
   [k,states.filter(x=>x.state.terminal===k).length]))

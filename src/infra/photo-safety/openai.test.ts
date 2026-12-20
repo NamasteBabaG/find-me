@@ -24,6 +24,13 @@ async function screened(transport: typeof fetch, buffer = image, crop: { x: numb
 }
 
 describe("OpenAI upload safety", () => {
+  it("keeps safety unavailable when there is no authenticated grant for the full upload", async () => {
+    const provider = new OpenAiPhotoSafety("synthetic");
+    const prepared = await provider.prepare(image, { crop: null });
+    expect(prepared).toBeTruthy();
+    expect(await provider.check(prepared!, open())).toEqual({ kind: "content-unavailable" });
+  });
+
   it("refuses a broken image locally, before anything is sent", async () => {
     const transport = vi.fn<typeof fetch>();
     expect(await new OpenAiPhotoSafety("synthetic", transport).prepare(Buffer.from("invalid"), { crop: null })).toBeNull();

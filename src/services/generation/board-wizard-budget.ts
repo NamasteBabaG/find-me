@@ -51,7 +51,8 @@ const ledgerCap = (cap: BoardWizardOwnerRepairBudgetGrant["capMicroUsd"]) => cap
 export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1, options: WorldBudgetOptions = {},
   resolveExtension?: BoardWizardBudgetExtensionResolver, additionalReservationCap?:
     (worldId: string, request: { scope: string; requestKey: string }, snapshot: WorldBudgetSnapshot) => Promise<number | null>,
-  resolveOwnerRepair?: OwnerRepairBudgetResolver) {
+  resolveOwnerRepair?: OwnerRepairBudgetResolver,
+  isolate?: (snapshot: WorldBudgetSnapshot, request?: WorldReservationInput) => Promise<ReadonlySet<string>>) {
   if (attempt !== 1 && attempt !== 2) throw new Error("Only two board attempts are authorized");
   const authorityFor = async (worldId: string) => {
     const extension = await resolveExtension?.(worldId);
@@ -121,6 +122,9 @@ export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1
         return applyBoardWizardBudgetCap(auditWorldBudget(tx.snapshot, ledgerCap(grant.capMicroUsd), grant.countedUnknownRequestKeys), grant.capMicroUsd);
       });
       const audit = await super.audit(worldId), capMicroUsd = await capFor(worldId);
+      if (isolate && attempt === 1 && capMicroUsd === 6_000_000 && audit.held && audit.unknownRequestKeys.length)
+        return repository.transactWorld(worldId, async tx =>
+          auditWorldBudget(tx.snapshot, 6_000_000, await isolate(tx.snapshot)));
       return applyBoardWizardBudgetCap(audit, capMicroUsd);
     }
     override reserve(worldId: string, input: WorldReservationInput) { return super.reserve(worldId, { ...input, requestKey: key(input.requestKey) }); }
@@ -151,6 +155,11 @@ export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1
       const originalRequestCap = grant.capMicroUsd === baseCap ? await reservationCapFor(snapshot.worldId, request) : grant.capMicroUsd;
       return { capMicroUsd: cap, reservationCapMicroUsd: Math.min(originalRequestCap, allowed.reservationCapMicroUsd),
         countedUnknownRequestKeys: grant.countedUnknownRequestKeys };
+    } : isolate && attempt === 1 ? async (snapshot, request) => {
+      const cap = await capFor(snapshot.worldId);
+      const needsProof = cap === 6_000_000 && snapshot.requests.some(r => r.state === "unknown");
+      return { capMicroUsd: ledgerCap(cap), reservationCapMicroUsd: await reservationCapFor(snapshot.worldId, request),
+        countedUnknownRequestKeys: needsProof ? await isolate(snapshot, request) : new Set<string>() };
     } : undefined,
   });
 }

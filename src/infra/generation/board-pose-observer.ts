@@ -380,14 +380,17 @@ export function decideBoardPoseObservation(answer: unknown, slots: readonly { sl
 export class BudgetedBoardPoseObserver {
   private readonly policy: BoardPoseObserverPolicy;
   private readonly transportTimeoutMs: number;
+  private readonly live: boolean;
   constructor(private readonly apiKey: string, private readonly budget: WorldBudget, policy: BoardPoseObserverPolicy, private readonly fetchOnce: typeof fetch = fetch,
     execution: BoardPoseObserverExecution = {}) {
+    this.live = fetchOnce === fetch;
     if (!apiKey?.trim()) fail("invalid_input", "Existing API key required"); this.policy = policyCopy(policy);
     const timeout = execution.transportTimeoutMs === undefined ? this.policy.timeoutMs : execution.transportTimeoutMs;
     if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 240_000) fail("invalid_input", "Invalid board-observer transport timeout");
     this.transportTimeoutMs = timeout;
   }
   async observe(input: BoardPoseObservationRequest): Promise<BoardPoseObserverResult> {
+    if (this.live) fail("invalid_input", "CHILD_PROVIDER_AUTHORITY_REQUIRED");
     const { worldId, requestKey, expectedFingerprint } = input;
     if (!safeId(worldId) || !safeId(requestKey)) fail("invalid_input", "Nonsecret request and world IDs required");
     const prepared = await prepareBoardPoseObservation(input, this.policy);

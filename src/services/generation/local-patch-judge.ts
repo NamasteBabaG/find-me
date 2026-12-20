@@ -625,6 +625,7 @@ export async function requestJudgeWire(apiKey: string, request: { prompt: string
   settings: { model: string; effort: "low" | "medium" | "high"; maxOutputTokens: number; endpoint: string; timeoutMs: number }; timeoutMs?: number },
 fetchOnce: typeof fetch): Promise<LocalPatchJudgeResult> {
   const { settings, prompt } = request;
+  if (fetchOnce === fetch) fetchOnce = (await import("../../infra/generation/child-transport")).privateProviderFetch;
   if (request.imageLabels && (request.imageLabels.length !== request.images.length
     || request.imageLabels.some(label => !label.trim()))) throw new Error("Every review image requires its own nonempty adjacent label");
   const image = (png: Buffer) => ({ type: "image_url" as const, image_url: { url: `data:image/png;base64,${png.toString("base64")}`, detail: JUDGE_IMAGE_DETAIL } });

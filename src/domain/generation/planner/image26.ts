@@ -13,6 +13,19 @@ export const CROP26 = Object.freeze({
   ...IDENTITY26, version: 'identity-sheet/sunburst-2.6/crop-v1', style: 'board-matched-identity/v5',
   replacement: 'identity-sheet/sunburst-2.6/crop-loss-v1', sources: 2,
 } as const);
+export const FACE_CROP = "face-crop-v1";
+export const FACE_IDENTITY26 = Object.freeze({
+  ...IDENTITY26, version: "identity-sheet/sunburst-2.6/face-v1", source: FACE_CROP, sources: 2,
+  prompt: "character-face-crop/v1", review: "identity-face-crop-seven/v1",
+} as const);
+
+export type FaceSelection = { x: number; y: number; w: number; h: number };
+export function validFaceSelection(value: unknown): value is FaceSelection {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const { x, y, w, h } = value as FaceSelection;
+  return [x, y, w, h].every(Number.isFinite) && x >= 0 && y >= 0 && w > 0 && h > 0 &&
+    x + w <= 1 && y + h <= 1 && (w < 1 || h < 1);
+}
 export type Selection26 = Readonly<{
   worldId: string; epoch: number; sourceSha256: string; normalizedSha256: string;
   x: number; y: number; w: number; h: number; ageYears: number;
@@ -29,6 +42,7 @@ export function validSelection26(s: Image26Scope) {
 }
 export type Image26Scope = Readonly<{
   selection?: Selection26;
+  face?: FaceSelection;
   source: 'synthetic'; trial: 'authorized-copy'; worldId: string; epoch: number;
   world: 'journey' | 'kingdom'; version: number; kingdomRelease?: string; level: 'explorers' | 'detectives';
   verified: boolean; permitted: boolean; modelAvailable: boolean; artworkPin: string;
@@ -52,8 +66,10 @@ export function identity26Route(s: Image26Scope): 'STOP' | 'REUSE' | 'CREATE' | 
     return p && p.approved === true && p.owner === s.worldId && p.reachable === true &&
       digest(p.fingerprint) && (p.originalModel === 'gpt-image-2' || p.originalModel === IMAGE26) ? 'REUSE' : 'FAULT';
   }
-  const allowedInput = s.identityPin === CROP26.version ? validSelection26(s)
-    : s.identityPin === IDENTITY26.version && s.selection === undefined;
+  const allowedInput = s.identityPin === FACE_IDENTITY26.version
+    ? validFaceSelection(s.face) && s.selection === undefined
+    : s.face === undefined && (s.identityPin === CROP26.version ? validSelection26(s)
+      : s.identityPin === IDENTITY26.version && s.selection === undefined);
   if (s.modelAvailable !== true || s.identityModel !== IMAGE26 || !allowedInput ||
       s.artworkPin !== IMAGE26 || !digest(s.atlas) || !digest(s.catalog)) return 'STOP';
   return 'CREATE';

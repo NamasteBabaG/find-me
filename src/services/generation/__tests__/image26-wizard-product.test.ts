@@ -7,7 +7,8 @@ import sharp from "sharp";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { DETECTIVES_OPERATIONAL_RELEASE } from "../../../domain/generation/detectives-operational-policy";
 import { EXPLORERS_OPERATIONAL_RELEASE } from "../../../domain/generation/explorers-operational-policy";
-import { IDENTITY26, IMAGE26 } from "../../../domain/generation/planner/image26";
+import { IMAGE26 } from "../../../domain/generation/planner/image26";
+import { selectedFacePng } from "../../../infra/generation/openai-identity26";
 import { LEGAL_VERSION } from "../../../domain/legal";
 import { verifiedRetryOrder } from "../../../domain/spend-policy";
 import { MockPaymentProvider } from "../../../infra/payment/mock";
@@ -35,14 +36,17 @@ import { nextPendingGame } from "../queue";
 import { DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
 import { WORLD_COST_RULE, worldCeilingMicroUsdOf } from "../world-cost-rule";
 
-const state = vi.hoisted(() => ({ source: "", email: "synthetic-wizard@example.invalid", trial: "syntheticwizardtrial26" }));
+import { QA_SPARES } from "../../../../content/detectives/spare-release";
+import { resolveLocalPatchBoardsForGame } from "../source-placement-release";
+import { SPARE_CHOICE, SPARE_FIRST } from "../spare-choice";
+const state = vi.hoisted(() => ({ spares: "off", source: "", email: "synthetic-wizard@example.invalid", trial: "syntheticwizardtrial26" }));
 vi.mock("../../../lib/env", () => ({
   env: () => ({ APP_ENV: "qa", SEARCH_LEVEL_CHOICE: "on", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: 1800,
     QA_AUTO_APPROVE: "false", QA_DELIVER_WITH_PROBLEMS: "false", PAYMENT_PROVIDER: "mock", QA_WIZARD_MOCK: "off",
     GENERATION_PROVIDER: "openai", OPENAI_API_KEY: "synthetic-never-live", GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_QUALITY: "medium",
     LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3", LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_PAINTER: "sunburst-v1",
-    LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", KINGDOM_GENERATION_RELEASE: "v8",
-    QA_IMAGE26_TRIAL: state.trial, QA_IMAGE26_SYNTHETIC_SHA256: state.source }),
+    LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", KINGDOM_GENERATION_RELEASE: "v8",
+    ALERT_EMAILS: "ops@example.invalid", LOCAL_PATCH_SPARE_SPOTS: state.spares, QA_IMAGE26_TRIAL: state.trial, QA_IMAGE26_SYNTHETIC_SHA256: state.source }),
   spendGuard: () => ({ appEnv: "qa", realGeneration: true, testers: [state.email] }), flag: () => false, adminEmails: () => [],
 }));
 
@@ -51,7 +55,9 @@ let directory: string, db: PrismaClient, c: Container, payment: MockPaymentProvi
 const forbidden = vi.fn(async () => { throw Error("External action forbidden"); });
 const screen = vi.fn(mockPhotoSafety.prepare);
 beforeAll(async () => {
-  photo = await sharp({ create: { width: 480, height: 480, channels: 3, background: "#62b5a7" } }).png().toBuffer();
+  const center = await sharp({ create: { width: 288, height: 288, channels: 3, background: "#62b5a7" } }).png().toBuffer();
+  photo = await sharp({ create: { width: 480, height: 480, channels: 3, background: "#bf2289" } })
+    .composite([{ input: center, top: 96, left: 96 }]).png().toBuffer();
   state.source = sha256Bytes(photo);
 });
 beforeEach(async () => {
@@ -83,7 +89,7 @@ async function startWizard(level: "explorers" | "detectives") {
   const terms = await searchLevelTerms(c, null);
   expect(terms.allowedLevels).toContain(level);
   const draft = await createDraft(c, null, "he", { askSearchLevel: terms.asked, searchLevel: level });
-  expect(await chooseDraftChild(db, { ...draft, actorId: null, familyChildId: null, name: "Synthetic", ageYears: 8,
+  expect(await chooseDraftChild(db, { ...draft, actorId: null, familyChildId: null, name: "Asterfixture", ageYears: 8,
     searchLevel: level })).toEqual({ ok: true });
   return draft;
 }
@@ -104,8 +110,8 @@ async function paidWizard(world: "journey" | "kingdom", level: "explorers" | "de
   expect(new URL(checkout.checkoutUrl).searchParams.get("orderId") === order.id).toBe(true);
   const enrolled = await image26EnrollmentOf(db, gameId);
   const version = level === "detectives" ? 13 : 12;
-  expect(enrolled).toMatchObject({ gameId, world, level, version, model: IMAGE26, contract: IDENTITY26.version,
-    source: "full-source-v1", painter: LOCAL_PATCH_SUNBURST_PAINTER, structuredReview: true, trial: state.trial,
+  expect(enrolled).toMatchObject({ gameId, world, level, version, model: IMAGE26, contract: "identity-sheet/sunburst-2.6/face-v1",
+    source: "face-crop-v1", painter: LOCAL_PATCH_SUNBURST_PAINTER, structuredReview: true, trial: state.trial,
     kingdomRelease: world === "kingdom" && level === "detectives" ? "kingdom-generation/v8" : null });
   expect(await worldCeilingMicroUsdOf(db, gameId)).toBe(6_000_000);
   expect(await image26TrialGameIds(db)).toEqual([gameId]);
@@ -153,7 +159,7 @@ it.each([
       if (String(url) === "https://api.openai.com/v1/chat/completions") {
         const body = JSON.parse(String(init?.body));
         if (sent !== 2 || !recover || body.model !== "gpt-6.1-sol" || body.reasoning_effort !== "high" ||
-          body.messages[0].content.filter((item: { type: string }) => item.type === "image_url").length !== 4)
+          body.messages[0].content.filter((item: { type: string }) => item.type === "image_url").length !== 3)
           throw Error("Unexpected review");
         verdicts++;
         return Response.json({ model: body.model, usage: { prompt_tokens: 2000, completion_tokens: 400 },
@@ -163,7 +169,7 @@ it.each([
           { headers: { "x-request-id": "req_synthetic_check" } });
       }
       if (String(url) !== "https://api.openai.com/v1/images/edits" || init?.method !== "POST" ||
-        !(init.body instanceof FormData) || init.body.get("model") !== IMAGE26 || init.body.getAll("image[]").length !== 3)
+        !(init.body instanceof FormData) || init.body.get("model") !== IMAGE26 || init.body.getAll("image[]").length !== 2)
         throw Error("Unexpected synthetic transport");
       return Response.json({ model: IMAGE26, status: "completed", data: recover && sent === 1 ? [{ b64_json: output }] : [],
         usage: { input_tokens_details: { text_tokens: 3, image_tokens: 100 }, input_tokens: 103, output_tokens: 11, total_tokens: 114 } },
@@ -235,11 +241,34 @@ it("refuses an unlisted PNG before screening or storing it", async () => {
 it("takes a paid Image 2.6 wizard order through the automatic scheduler and retries an unchanged notice after purge and gift edit", async () => {
   const { gameId } = await paidWizard("journey", "explorers");
   const wire = syntheticImage26Wire();
-  vi.stubGlobal("fetch", wire.send);
+  const cropped = await selectedFacePng(photo, { x: .2, y: .2, w: .6, h: .6 });
+  const judgeFace = await sharp(cropped).resize(768, 768).png().toBuffer();
+  const paintFace = await sharp(judgeFace).resize(384, 384, { fit: "inside", withoutEnlargement: true }).png().toBuffer();
+  const sent = { edits: 0, judges: 0, privacyFailure: false };
+  const checked: typeof fetch = async (url, init) => {
+    const form = init?.body instanceof FormData ? init.body : null;
+    const text = form ? JSON.stringify([...form.entries()].map(([k,v]) => [k, typeof v === "string" ? v : v.name])) : String(init?.body);
+    if (text.includes("Asterfixture") || text.includes(photo.toString("base64")) || text.includes("full-photo-context"))
+      sent.privacyFailure = true;
+    if (form) {
+      sent.edits++;
+      const files = form.getAll("image[]") as File[], portrait = form.get("quality") === "medium";
+      const reference = portrait ? files[0] : files.find(file => file.name === "reference-1.png");
+      if (form.get("model") !== IMAGE26 || !reference ||
+          !Buffer.from(await reference.arrayBuffer()).equals(portrait ? cropped : paintFace)) sent.privacyFailure = true;
+    } else if (init?.method === "POST") {
+      const data = JSON.parse(text);
+      if (data.store !== false || data.messages && data.messages[0].content.filter((i: {type:string}) => i.type === "image_url").length !== 3 ||
+          data.input && !text.includes(judgeFace.toString("base64"))) sent.privacyFailure = true;
+      sent.judges++;
+    }
+    return wire.send(url, init);
+  };
+  vi.stubGlobal("fetch", checked);
   const send = vi.fn(async (_message: { idempotencyKey?: string }) => ({ id: "synthetic-mail-receipt" }))
     .mockRejectedValueOnce(Error("simulated failed ready notice"));
   const ctx = { ...c, avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }),
-    backgroundReview: new OpenAiBackgroundReviews("synthetic-never-live", wire.send),
+    backgroundReview: new OpenAiBackgroundReviews("synthetic-never-live", checked),
     secret: randomUUID(), email: { id: "resend", send }, deliverWithProblems: false, autoApprove: false,
     opsEmails: [], financeEmails: [], emailFallbackTo: null } as Container;
   const jobs = qaWorkerJobs(ctx, { mode: "authorized-qa", commit: "a".repeat(40) }, async () => true);
@@ -273,6 +302,7 @@ it("takes a paid Image 2.6 wizard order through the automatic scheduler and retr
       vi.setSystemTime(Date.now() + 65_000);
     }
     expect(wire.stats()).toEqual({ images: 28, portraits: 1, portraitChecks: 1, reviews: 27, errors: [] });
+    expect(sent).toEqual({ edits: 28, judges: 28, privacyFailure: false });
     const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
     expect(game.status).toBe("DELIVERED");
     const config = JSON.parse(game.configJson!);
@@ -284,5 +314,66 @@ it("takes a paid Image 2.6 wizard order through the automatic scheduler and retr
     expect(send).toHaveBeenCalledTimes(2);
     expect(send.mock.calls[0]![0].idempotencyKey).toBeTruthy();
     expect(send.mock.calls[1]![0]).toEqual(send.mock.calls[0]![0]);
+  } finally { vi.useRealTimers(); }
+}, 900_000);
+
+it("selects three independent spare spots only on the ordinary third paints of a complete synthetic Detectives game", async () => {
+  state.spares = "v1";
+  const { gameId } = await paidWizard("journey", "detectives").finally(() => { state.spares = "off"; });
+  const initial = await resolveLocalPatchBoardsForGame(db,gameId,13);
+  expect(initial.spares).toHaveLength(3);
+  expect(initial.spares?.every(s => !s.choice)).toBe(true);
+  const wire = syntheticImage26Wire(13, QA_SPARES.map(s => s.profile.hideId));
+  vi.stubGlobal("fetch", wire.send);
+  const send = vi.fn(async () => ({ id: "synthetic-mail-receipt" }));
+  const ctx = { ...c, avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }),
+    backgroundReview: new OpenAiBackgroundReviews("synthetic-never-live", wire.send),
+    secret: randomUUID(), email: { id: "resend", send }, deliverWithProblems: false, autoApprove: false,
+    opsEmails: [], financeEmails: [], emailFallbackTo: null } as Container;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    let idle = 0;
+    for (let turn = 0; turn < 150; turn++) {
+      // Start a fresh runner on each turn. No in-memory selection may be needed.
+      const jobs = qaWorkerJobs(ctx, { mode: "authorized-qa", commit: "a".repeat(40) }, async () => true);
+      const work = await jobs.discover();
+      expect(work.failures).toBe(0);
+      const recover = work.recovery.includes(gameId);
+      if (work.notices.includes(gameId)) await jobs.deliver(gameId);
+      else if (work.generation.includes(gameId) || recover) {
+        idle = 0;
+        await jobs.run(gameId, recover);
+      } else if (++idle >= 8) break;
+      const g = await db.game.findUniqueOrThrow({ where: { id: gameId }, select: { status: true } });
+      if (g.status === "DELIVERED" || wire.stats().errors.length) break;
+      vi.setSystemTime(Date.now() + 65_000);
+    }
+    const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    expect(wire.stats()).toEqual({ images: 34, portraits: 1, portraitChecks: 1, reviews: 33, errors: [] });
+    expect(game.status).toBe("DELIVERED");
+    const config = JSON.parse(game.configJson!);
+    expect(config.scenes).toHaveLength(9);
+    expect(config.scenes.every((scene: {targets:unknown[]}) => scene.targets.length === 3)).toBe(true);
+    const reopened = await resolveLocalPatchBoardsForGame(db,gameId,13);
+    for (const {release, choice} of reopened.spares!) {
+      const p = release.profile;
+      expect(choice?.first.attempt).toBe(1);
+      expect(choice?.second.attempt).toBe(2);
+      expect(choice?.second.kind).toBe(p.boardId === "sydney" ? "neighbor-ground" : "seam");
+      const row = await db.targetVariantAsset.findUniqueOrThrow({where:{id:choice!.second.rowId}});
+      expect(row.attempts).toBe(3);
+      const receipt = JSON.parse(row.judgeJson!);
+      expect(receipt.spareChoiceSha256).toBe(choice!.choiceSha256);
+      expect(receipt.qualityDisposition.state).toBe("acceptable");
+      expect(receipt.judgedSha256).not.toBe(choice!.second.imageSha256);
+      const scene = config.scenes.find((s:{slug:string}) => s.slug === p.boardId);
+      const target = scene.targets.find((t:{id:string}) => t.id === p.targetId);
+      expect(target.slots.map((s:{hintText:string})=>s.hintText)).toEqual([p.replacement.hint.he,p.replacement.hint.he]);
+    }
+    for (const action of [SPARE_CHOICE, SPARE_FIRST]) expect(await db.auditLog.count({where:{entityId:gameId,action}})).toBe(3);
+    const audit = await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId));
+    expect(audit.reservedMicroUsd).toBe(0);
+    expect(audit.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
+    expect(send).toHaveBeenCalledTimes(1);
   } finally { vi.useRealTimers(); }
 }, 900_000);

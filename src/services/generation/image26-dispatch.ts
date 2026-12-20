@@ -1,9 +1,11 @@
 import type { Container } from "../container";
+import type { IdentitySendProof } from "../../infra/generation/types";
 import type { BoardWizardIdentityClaim } from "./board-wizard-identity-lifecycle";
 import type { IdentityProvenance } from "./board-wizard-identity-gate";
 import { env, spendGuard } from "../../lib/env";
 import { verifiedRetryOrder, spendAllowedFor } from "../../domain/spend-policy";
 import { IDENTITY26, IMAGE26, identity26Route } from "../../domain/generation/planner/image26";
+import { FACE_CROP, FACE_IDENTITY26, validFaceSelection } from "../../domain/generation/child-image-policy";
 import { trialSpendConfirmed } from "./image26-financial";
 import { worldCeilingMicroUsdOf } from "./world-cost-rule";
 import { image26EnrollmentOf, image26Selection, permittedSyntheticSource } from "./image26-enrollment";
@@ -22,13 +24,20 @@ export async function identityDispatch(c: Container, claim: BoardWizardIdentityC
   photo: Buffer, attempt: number, fields: Record<string, unknown>) {
   const gameId = claim.gameId;
   const pin = claim.styleVersion === "local-patch-world-v1" ? await image26EnrollmentOf(c.db, gameId) : null;
-  if (env().QA_IMAGE26_TRIAL) demand(pin?.trial === env().QA_IMAGE26_TRIAL);
-  if (!pin) return { model: "gpt-image-2" as const, input: {}, fingerprint: { ...fields, provenance, model: "gpt-image-2", attempts: 1 } };
-  const fingerprint = { ...fields, provenance, model: pin.model, attempts: 1, contract: IDENTITY26, enrollment: pin };
+  if (c.avatars?.requiresImage26 || env().QA_IMAGE26_TRIAL || env().GENERATION_MODEL === IMAGE26)
+    demand(pin && pin.trial === env().QA_IMAGE26_TRIAL);
+  if (!pin) return { model: "gpt-image-2" as const, input: {} as { beforeImageSend?: never; imageModel?: never;
+    faceCrop26?: never; allowFullSource26?: never }, fingerprint: { ...fields, provenance, model: "gpt-image-2", attempts: 1 } };
+  const face = pin.source === FACE_CROP;
+  const contract = face ? FACE_IDENTITY26 : IDENTITY26;
+  const fingerprint = { ...fields, provenance, model: pin.model, attempts: 1, contract, enrollment: pin };
   async function check(dispatch: boolean) {
     demand(pin && pin.trial === env().QA_IMAGE26_TRIAL && env().APP_ENV === "qa" && env().PAYMENT_PROVIDER === "mock" &&
       env().GENERATION_PROVIDER === "openai" && env().GENERATION_MODEL === IMAGE26 && env().GENERATION_ENABLED === "on" && env().GENERATION_QUALITY === "medium" &&
       c.payment.id === "mock" && c.storage.id === "db" && permittedSyntheticSource(photo) &&
+      pin.contract === contract.version && pin.source === env().LOCAL_PATCH_IDENTITY_SOURCE &&
+      face === (provenance.promptVersion === FACE_IDENTITY26.prompt) &&
+      (!face || validFaceSelection(provenance.crop)) &&
       provenance.style.version === IDENTITY26.style && provenance.photoAssetId === claim.photoAssetId &&
       sha(photo) === provenance.photoSha256 && provenance.ageYears === claim.ageYears);
     const g = await c.db.game.findUniqueOrThrow({ where: { id: gameId }, include: {
@@ -49,6 +58,7 @@ export async function identityDispatch(c: Container, claim: BoardWizardIdentityC
       asset.visibility === "PRIVATE" && sha((await c.db.fileBlob.findUniqueOrThrow({ where: { key: asset.storagePath } })).data) === provenance.photoSha256);
     demand(selection.world === pin.world && selection.level === pin.level && await worldCeilingMicroUsdOf(c.db, gameId) === 6_000_000 &&
       identity26Route({ ...selection, source: "synthetic", trial: "authorized-copy", worldId: gameId, epoch: claim.jobAttempt,
+        ...(face && validFaceSelection(provenance.crop) ? { face: provenance.crop } : {}),
         version: pin.version, kingdomRelease: pin.kingdomRelease ?? undefined, verified: true, permitted: true, modelAvailable: true,
         artworkPin: pin.model, identityPin: pin.contract, identityModel: pin.model, prior: null,
         atlas: provenance.style.atlasSha256, catalog: provenance.style.catalogSha256 }) === "CREATE");
@@ -62,5 +72,13 @@ export async function identityDispatch(c: Container, claim: BoardWizardIdentityC
     }, { isolationLevel: "Serializable", timeout: 15_000 });
   }
   await check(false);
-  return { model: IMAGE26, fingerprint, input: { imageModel: IMAGE26, allowFullSource26: true, beforeImageSend: () => check(true) } as const };
+  const beforeImageSend = async (proof?: IdentitySendProof) => {
+    if (face) demand(proof && proof.sourceSha256 === provenance.photoSha256 &&
+      boardConditioningHash(proof.crop) === boardConditioningHash(provenance.crop) && proof.ageYears === provenance.ageYears &&
+      proof.atlasSha256 === provenance.style.atlasSha256 && proof.catalogSha256 === provenance.style.catalogSha256 &&
+      proof.repair === !!provenance.repair);
+    await check(true);
+  };
+  return { model: IMAGE26, fingerprint, input: { imageModel: IMAGE26,
+    ...(face ? { faceCrop26: FACE_CROP } as const : { allowFullSource26: true } as const), beforeImageSend } as const };
 }

@@ -7,6 +7,8 @@ import { getContainer } from "@/services/container";
 import { feedbackActivation, sweepFirstPlayFeedback } from "@/services/first-play-feedback.service";
 import { alertStalledGeneration } from "@/services/generation-health.service";
 import { alertGenerationCapacity } from "@/services/generation/capacity-alert";
+import { watchQaTrial } from "@/services/generation/qa-generation-watch";
+import { qaWorkerDeployment } from "@/services/generation/qa-worker-gate";
 import { resumeKingdomCeilingRefunds } from "@/services/generation/kingdom-ceiling-refund";
 import { sweepQualityBatches } from "@/services/generation/quality-batch";
 import { scheduledRecoveryGames } from "@/services/generation/queue";
@@ -25,9 +27,18 @@ export async function POST(request: Request) {
   if (!jobCronAuthorized(request)) return NextResponse.json({ error: "forbidden" }, { status: 403, headers: noStore });
   if (new URL(request.url).search) return NextResponse.json({ error: "unexpected-query" }, { status: 400, headers: noStore });
   const settings = env();
-  // Global mail, recovery, refunds and retention are outside a scoped trial.
-  if (settings.APP_ENV === "qa" && settings.QA_IMAGE26_TRIAL)
-    return NextResponse.json({ ok: true, failed: 0, skipped: "independent-qa-worker" }, { headers: noStore });
+  // This minute clock survives worker loss. It never claims the scheduler,
+  // buys work, issues a refund or retries another trial's mail.
+  if (settings.APP_ENV === "qa" && settings.QA_IMAGE26_TRIAL) {
+    let failed = 1;
+    try {
+      if (qaWorkerDeployment("authorized-qa", true))
+        failed = (await watchQaTrial(getContainer(), { deadlineAt: Date.now() + 45_000 })).failed;
+    } catch { /* Do not return or log identifiers or provider errors. */ }
+    if (failed) console.warn("[jobs/maintenance] task failed", { task: "qa-trial-watch" });
+    return NextResponse.json({ ok: !failed, failed, skipped: "independent-qa-worker" },
+      { status: failed ? 503 : 200, headers: noStore });
+  }
   const c = getContainer();
   const hardDeadline = Date.now() + 270_000;
   const failures: string[] = [];

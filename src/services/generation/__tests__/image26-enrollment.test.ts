@@ -7,7 +7,25 @@ import { IMAGE26 } from "../../../domain/generation/planner/image26";
 import { Identity26Error } from "../../../infra/generation/openai-identity26";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import { generateBoardWizardIdentity } from "../board-wizard-identity-lifecycle";
-import { image26TrialGameIds, image26EnrollmentOf, wizardSourceAllowed } from "../image26-enrollment";
+import { image26TrialGameIds, image26EnrollmentOf, wizardRequiresFaceCrop, wizardSourceAllowed } from "../image26-enrollment";
+
+it("enables the upload hint only on the exact QA face pin, without bypassing the byte allowlist", async () => {
+  state.face = true;
+  const { gameId } = await draft("game_face_crop");
+  const game = { id: gameId, styleVersion: "local-patch-world-v1" };
+  const crop = { x: .2, y: .2, w: .6, h: .6 };
+  expect(await wizardRequiresFaceCrop(db, game)).toBe(true);
+  expect(await wizardSourceAllowed(db, gameId, photo, crop)).toBe(true);
+  expect(await wizardSourceAllowed(db, gameId, Buffer.from("re-encoded"), crop)).toBe(false);
+  expect(await wizardSourceAllowed(db, gameId, photo, { x: 0, y: 0, w: 1, h: 1 })).toBe(false);
+  expect(await wizardRequiresFaceCrop(db, { ...game, styleVersion: "legacy" })).toBe(false);
+  state.face = false;
+  expect(await wizardRequiresFaceCrop(db, game)).toBe(false);
+  state.face = true;
+  state.trial += "changed";
+  expect(await wizardRequiresFaceCrop(db, game)).toBe(false);
+  expect(await wizardSourceAllowed(db, gameId, photo, crop)).toBe(false);
+});
 
 it.each([["journey", true], ["journey", false], ["kingdom", true], ["kingdom", false]] as const)(
   "binds the whole %s world (detectives %s) only to the pinned identity, painter and review", async (world, detectives) => {

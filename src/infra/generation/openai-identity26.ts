@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { validChildAge } from "../../domain/child-appearance";
 import { CROP26, IDENTITY26 as pin, IMAGE26, usage26 } from "../../domain/generation/planner/image26";
+import { FACE_CROP, validFaceSelection } from "../../domain/generation/child-image-policy";
+import { approvedTrialTransport } from "./child-transport";
 import { AVATAR_SIZE, avatarFromSheet } from "./avatar-cut";
 import { characterPrompt } from "./character-prompt";
 import { isSafeFixedSourceRequestId } from "./fixed-source-diagnostics";
@@ -29,6 +31,7 @@ export class Identity26Error extends Error {
 }
 
 type Settings = {
+  transport?: typeof fetch;
   apiKey: string; quality: string; timeoutMs: number; budgetMs: number; limiter: Pick<WorldImagePacer, "take">;
 };
 const limit = 8 * 1024 * 1024;
@@ -62,6 +65,13 @@ async function photo(bytes: Buffer, box: CropBox | null, full: boolean) {
   return sharp(cut).resize(side, side, { fit: "contain", background: "#fff" }).png().toBuffer();
 }
 
+/** Rotate first, round both edges inward and strip metadata. Invalid or
+ * missing boxes must never widen to the whole photo on a retry. */
+export async function selectedFacePng(bytes: Buffer, crop: unknown) {
+  if (!validFaceSelection(crop)) throw new Identity26Error("INPUT");
+  return photo(bytes, crop, false);
+}
+
 function repairPrompt(reason: string): string {
   // Only known check names can enter the request. A free-text review can contain private text or instructions.
   const fields = ["identity", "age", "paintedStyle", "sheetLayout", "sourceFaceVisible", "facialVolume", "viewConsistency"];
@@ -78,8 +88,9 @@ function repairPrompt(reason: string): string {
 
 async function requestForm(input: CharacterInput): Promise<FormData> {
   const contract = input.qaStyleContract;
-  const full = contract?.version === pin.style;
-  if (input.imageModel !== IMAGE26 || !contract || (!full && contract.version !== CROP26.style) ||
+  const face = input.faceCrop26 === FACE_CROP;
+  const full = !face && contract?.version === pin.style;
+  if (input.imageModel !== IMAGE26 || !contract || (face ? contract.version !== pin.style : !full && contract.version !== CROP26.style) ||
       full !== (input.allowFullSource26 === true) || !validChildAge(input.ageYears) ||
       !/^[a-f0-9]{64}$/.test(contract.catalogSha256) || !Buffer.isBuffer(input.styleRef) ||
       input.styleRef.length > limit || !Buffer.isBuffer(input.originalPhoto) || input.originalPhoto.length > 12 * 1024 * 1024) {
@@ -88,7 +99,8 @@ async function requestForm(input: CharacterInput): Promise<FormData> {
   const atlas = Buffer.from(input.styleRef);
   if (createHash("sha256").update(atlas).digest("hex") !== contract.atlasSha256) throw new Identity26Error("INPUT");
   const source = Buffer.from(input.originalPhoto), box = input.crop && { ...input.crop };
-  const prompt = characterPrompt({ styled: true, ageYears: input.ageYears, qaStyleContractVersion: contract.version })
+  const prompt = characterPrompt({ styled: true, ageYears: input.ageYears, qaStyleContractVersion: face ? CROP26.style : contract.version })
+    + (face ? "\nUse only the selected face in image 1 for likeness. Keep the child's cheek, forehead, nose, jaw, hairline and age consistent in every view. Use matte painted volume, not flat icons. Image 2 provides drawing style only." : "")
     + (input.identityRepair ? repairPrompt(input.identityRepair.reason) : "");
   await squarePng(atlas); // Send the exact, hash-pinned board atlas after validating its raster.
   const form = new FormData();
@@ -101,7 +113,7 @@ async function requestForm(input: CharacterInput): Promise<FormData> {
   form.append("output_format", "png");
   form.append("n", "1");
   form.append("prompt", prompt);
-  append(await photo(source, box, full), "photo.png");
+  append(face ? await selectedFacePng(source, box) : await photo(source, box, full), "photo.png");
   append(atlas, "style.png");
   if (full) append(await photo(source, null, true), "full-photo-context.png");
   return form;
@@ -163,13 +175,19 @@ async function bounded<T>(signal: AbortSignal, work: () => Promise<T>): Promise<
  * images on repair. A timeout after dispatch leaves the outcome unknown until reconciled. */
 export async function createIdentity26(input: CharacterInput, settings: Settings): Promise<CharacterOutput> {
   const started = Date.now(), authorize = input.beforeImageSend;
+  const transport = settings.transport ?? fetch;
+  if (!Buffer.isBuffer(input.originalPhoto)) throw new Identity26Error("INPUT");
+  const source = Buffer.from(input.originalPhoto), face = input.faceCrop26 === FACE_CROP;
+  const proof = { sourceSha256: createHash("sha256").update(source).digest("hex"),
+    crop: input.crop && { ...input.crop }, ageYears: input.ageYears ?? null, atlasSha256: input.qaStyleContract?.atlasSha256 ?? "",
+    catalogSha256: input.qaStyleContract?.catalogSha256 ?? "", repair: !!input.identityRepair };
   const deadline = Math.min(input.deadlineAt ?? Infinity, started + settings.budgetMs);
   if (typeof authorize !== "function") throw new Identity26Error("AUTHORITY");
   if (settings.quality !== pin.quality) throw new Identity26Error("INPUT");
   if (!Number.isSafeInteger(deadline) || deadline <= started || !Number.isSafeInteger(settings.timeoutMs) ||
       settings.timeoutMs <= 0) throw new Identity26Error("DEADLINE");
   let form: FormData;
-  try { form = await requestForm(input); }
+  try { form = await requestForm({ ...input, originalPhoto: source }); }
   catch { throw new Identity26Error("INPUT"); }
   try { await settings.limiter.take(deadline); }
   catch { throw new Identity26Error("DEADLINE"); }
@@ -177,14 +195,16 @@ export async function createIdentity26(input: CharacterInput, settings: Settings
   if (timeoutMs < 1) throw new Identity26Error("DEADLINE");
   const signal = AbortSignal.timeout(timeoutMs);
   try {
-    const authorized: unknown = await bounded(signal, authorize);
+    const authorized: unknown = await bounded(signal, () => authorize(proof));
     if (authorized !== undefined) throw new Identity26Error("AUTHORITY");
   } catch { throw new Identity26Error(signal.aborted ? "DEADLINE" : "AUTHORITY"); }
   if (signal.aborted || Date.now() >= deadline) throw new Identity26Error("DEADLINE");
+  if (!settings.transport && (!face || input.allowFullSource26 ||
+      form.getAll("image[]").length !== 2 || !approvedTrialTransport(source))) throw new Identity26Error("AUTHORITY");
   const sent = performance.now();
   let response: Response;
   try {
-    response = await bounded(signal, () => fetch("https://api.openai.com" + pin.endpoint, {
+    response = await bounded(signal, () => transport("https://api.openai.com" + pin.endpoint, {
       method: "POST", redirect: "error", cache: "no-store", body: form, signal,
       headers: { Authorization: "Bearer " + settings.apiKey, Accept: "application/json", "Accept-Encoding": "identity" },
     }));

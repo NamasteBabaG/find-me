@@ -39,7 +39,7 @@ import { localPatchBoardForVersion } from "../../domain/scene/local-patch-catalo
 import { subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf, type SubjectUpgradeReceipt } from "./subject-enrollment";
 import { loadSubjectPhoto, subjectQuestion, combinedQualitySubjectQuestion, SubjectEvidenceUnavailable, subjectV2RefusalCodes, withSubject, withSubjectV2 } from "./local-patch-subject-review";
 import { askContinuityInBackground, backgroundRoundsOnImage, kingdomFlexOutage, permanentFailureOnImage, providerEndedFailed, reconcileRefusedBackgroundRound,
-  roundAnswered, type BackgroundGate, type ImageRound } from "./continuity-background";
+  roundAnswered, STRUCTURED_RATE_LIMIT_DIRECTION, type BackgroundGate, type ImageRound } from "./continuity-background";
 import type { BackgroundReviewBinding, BackgroundReviewIntent } from "../../domain/generation/background-review-round";
 import { isLeanWorld } from "./lean-release";
 import { leanCapacityRecoveryOf } from "./lean-capacity-recovery-pin";
@@ -126,7 +126,7 @@ export async function runtimeContinuityQuestion(prepared: Prepared, binding: obj
 export type DualEvidenceFault = { readonly attempt: EvidenceAttempt; readonly diagnosis: EvidenceDiagnosis | null; readonly reread: boolean };
 type Reviewed = { kind: "reviewed"; bought: Bought; wire: LocalPatchJudgeResult; verdicts: LocalPatchBoardJudgeResult["verdicts"];
   proof: DualReviewProof; newCostCents: number; evidence: DualEvidenceFault | null; diagnosis: EvidenceDiagnosis | null; salvaged: boolean };
-type Waiting = { kind: "waiting"; outcome: { state: "pending" | "held"; reason: string; replayed: boolean; costCents: number } };
+type Waiting = { kind: "waiting"; outcome: { holdType?: "ADMISSION" | "RATE_LIMIT" | "PERMANENT"; state: "pending" | "held"; reason: string; replayed: boolean; costCents: number } };
 
 function wireKind(stage: DualReviewStage): EvidenceFaultKind {
   if (stage.wireFault) return evidenceKindOfWireFault(stage.wireFault) === "unknown" ? "shape" : evidenceKindOfWireFault(stage.wireFault);
@@ -1139,6 +1139,12 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     || lowContinued > 0 || receipt.boardReview?.dual?.single === SINGLE_VISUAL_REVIEW_VERSION
       && receipt.boardReview.dual.imageSha256 === binding.imageSha256;
   const singleVersion = authority?.kind === 'from-birth' && !hasLow ? SINGLE_MEDIUM_VISUAL_REVIEW_VERSION : SINGLE_VISUAL_REVIEW_VERSION;
+  const spare = prepared.placementContext.spares?.find(s => s.release.profile.hideId === hideId)?.choice;
+  if (spare && spare.second.hideId === hideId && (singleVersion !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
+    || entry.row.attempts !== 3 || entry.row.id !== spare.second.rowId || binding.identitySha256 !== spare.second.identitySha256
+    || [spare.first.imageSha256, spare.second.imageSha256].includes(binding.imageSha256)
+    || JSON.parse(entry.row.judgeJson!).spareChoiceSha256 !== spare.choiceSha256))
+    throw Error("SPARE: fresh bound MEDIUM review required");
   const serverRetry = structuredServerRetry26(entry.row);
   // Reconstruct the exact first question, including compact Kingdom's
   // attempt number. The new key changes only its tier and one transport line.
@@ -1147,7 +1153,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
   const attempt = continued + 1;
   const sourceRelease = prepared.placementContext.release;
   const enrollment = await (await import('./image26-enrollment')).image26EnrollmentOf(c.db, prepared.game.id);
-  if (serverRetry && (enrollment?.version !== 13 || prepared.evidenceReviewAttempt !== 2))
+  if (serverRetry && (!enrollment || enrollment.version !== prepared.scene.sceneVersion || prepared.evidenceReviewAttempt !== 2))
     throw Error("SINGLE_REVIEW: unbound structured transport continuation");
   const samePixels = !!enrollment && !serverRetry && localPatchEvidenceRecovery(entry.row)?.retry === true;
   if (rounds.some(r => !!r.structured !== !!enrollment) || enrollment && (!enrollment.structuredReview ||
@@ -1210,8 +1216,14 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     if (!enrollment) return q;
     if (!head || head.evidence.shippingSha256 !== binding.imageSha256 || enrollment.version === 13 && !sourceNeighbors)
       throw Error('SINGLE_REVIEW: structured question missing bound head or source evidence');
-    return prepareVisualReview({ ...q, ...(serverRetry ? { tier: "default" as const } : {}),
-      prompt: q.prompt + (serverRetry ? STRUCTURED_SERVER_DIRECTION : samePixels ? SAME_PIXEL_DIRECTION : ""),
+    // Only a verified refusal of the first create can select this wire.
+    // Rebuild the same key for every later poll and retained replay.
+    const first = rounds[0];
+    const rateRetry = !serverRetry && !samePixels && first?.terminal?.kind === 'refused' &&
+      first.terminal.verifiedRateLimit && isKingdomRateLimit(first.terminal.status, first.terminal.errorType);
+    return prepareVisualReview({ ...q, ...(serverRetry ? { tier: "default" as const } : rateRetry ? { tier: first.tier } : {}),
+      prompt: q.prompt + (serverRetry ? STRUCTURED_SERVER_DIRECTION : samePixels ? SAME_PIXEL_DIRECTION :
+        rateRetry ? STRUCTURED_RATE_LIMIT_DIRECTION : ""),
       structured: structuredMediumTarget(hideId, head.evidence, version === DUAL_VISUAL_REVIEW_V2, sourceNeighbors) });
   };
   if (kingdomReviewEvidence) {
@@ -1346,7 +1358,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     if (singleVersion !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || !question.structured && !await kingdomV6RecoveryOf(c.db, prepared.game.id)) return null;
     const reason = await permanentFailureOnImage(c.db, prepared.game.id, onPixels);
     return reason ? { kind: "waiting", outcome: { state: replayOnly || retained ? "pending" : "held",
-      reason, replayed: !!retained || !!replayOnly, costCents: 0 } } : null;
+      reason, holdType: "PERMANENT", replayed: !!retained || !!replayOnly, costCents: 0 } } : null;
   };
   if (attempt > 1 && !replayOnly && !retained) {
     const stop = await permanentStop();
@@ -1397,7 +1409,8 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
       reserveMicroUsd: bound.microUsd, fence: deps.fence, ...(deadlineAt === undefined ? {} : { deadlineAt }),
       ...(deps.ownerBudgetAuthorizationSha256 === undefined ? {} : { ownerBudgetAuthorizationSha256: deps.ownerBudgetAuthorizationSha256 }),
       binding: onPixels });
-    if (gate.kind !== 'proceed') return { kind: 'waiting', outcome: { state: gate.kind === 'held' && !replayOnly ? 'held' : 'pending', reason: gate.reason, replayed: false, costCents: 0 } };
+    if (gate.kind !== 'proceed') return { kind: 'waiting', outcome: { state: gate.kind === 'held' && !replayOnly ? 'held' : 'pending', reason: gate.reason,
+      ...(gate.holdType ? { holdType: gate.holdType } : {}), replayed: false, costCents: 0 } };
   }
   if (replayOnly === "diagnose" && !inspected) throw Error("Missing settled evidence for diagnosis");
   const bought = inspected ?? retained?.bought ?? await purchaseOnce({ ledger: prepared.budget, store: new LocalPatchRetainedPurchaseStore(c, prepared.game.id, prepared.budget) }, {

@@ -1,3 +1,4 @@
+import { chooseAfterReview } from "./spare-choice";
 import { publishedCrownRepairOf } from "./published-crown-repair";
 import { recordWindowFailure } from './repeat-window-stop';
 import { headPixelExtendedReturn } from '../../domain/generation/head-pixel-correction';
@@ -41,7 +42,7 @@ import { sceneBySlug } from "../scene-catalog.service";
 import type { BudgetJson } from "./world-budget";
 import { LOCAL_PATCH_COMPOSITION_VERSION, LOCAL_PATCH_RETURN_GUARD } from "./local-patch-seam";
 import { AUTHORED_PATCH_COMPOSITION_VERSION, localPatchReturnRegion } from "../../domain/scene/local-patch-return-region";
-import { isKingdomAlternate, resolveLocalPatchBoardsForGame, sourcePlacementForHide } from "./source-placement-release";
+import { isKingdomAlternate, resolveLocalPatchBoardsForGame, selectedSpare, sourcePlacementForHide } from "./source-placement-release";
 import { AUTHORED_RECOVERY_COMPOSITION_VERSION } from "../../domain/scene/local-patch-authored-recovery";
 import type { PatchRectangle } from "../../domain/scene/local-patch-return-region";
 import { authoredLocalPatchReturnMatches, authoredLocalPatchReviewBinding, authoredLocalPatchRecoveryEvidenceMatches } from "./local-patch-authored-return";
@@ -108,7 +109,7 @@ function singleJudgeEvidence(keep: { raw: string | null; wireFault: string | nul
   const step = nextLocalPatchEvidenceStep([...localPatchEvidenceHistory({ ...prior, judgedSha256: imageSha256 }, updatedAt), attempt], Date.now());
   return { attempt, diagnosis: step && "diagnosis" in step ? step.diagnosis : null, reread: false };
 }
-export type LocalPatchBoardReviewOutcome = { state: "done" | "pending" | "held" | "retry" | "blocked"; reason: string | null; replayed: boolean; costCents: number;
+export type LocalPatchBoardReviewOutcome = { holdType?: "ADMISSION" | "RATE_LIMIT" | "PERMANENT"; state: "done" | "pending" | "held" | "retry" | "blocked"; reason: string | null; replayed: boolean; costCents: number;
   /** A retained answer was decided again with no question or charge. */
   decidedRetained?: boolean;
   /** One newly authenticated source-neighbor adoption yields before any ordinary purchase. */
@@ -354,7 +355,7 @@ export async function prepareLocalPatchBoardReview(c: Container, input: { gameId
       return { hideId: e.hide.id, beforePng, afterPng, ...(closeupPng && afterEvidencePng ? { closeupPng, afterEvidencePng } : {}),
         ...(options.playerReview ? { boundaryComparisons: await prepareBoundaryComparisons(beforePng, afterPng, returnedWindow), returnedWindow }
           : hasLocalPatchCapability(scene.sceneVersion, "integratedQuality") ? { neighborComparisons: await prepareNeighborComparisons(beforePng, afterPng) } : {}),
-        expectation: { ageYears: child.ageYears, support: isKingdomAlternate(placementContext, e.hide.id)
+        expectation: { ageYears: child.ageYears, support: isKingdomAlternate(placementContext, e.hide.id) || selectedSpare(placementContext, e.hide.id)
           ? e.hide.placement!.support : `${e.hide.pose} on ${board.ground}` } };
     })),
   };
@@ -627,6 +628,10 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
         await recordWindowFailure(tx,game.id,{id:e.row.id,status:'FAILED',attempts:current.attempts,judgeJson});
         if(scene.sceneVersion===13)await (await import('./retained-trio')).rememberTrioShot(tx,game.id,current,judgeJson);
       }
+      const spare = prepared.placementContext.spares?.find(item => item.release.profile.hideId === e.hide.id);
+      if (rejected && spare && !spare.choice && !reviewOnly && !evidenceOnly && !retainedOnly && !prior.boardReview)
+        await chooseAfterReview(tx, game.id, spare.release,
+          { id:current.id, status:"FAILED", attempts:current.attempts, judgeJson }, e.hide);
       if (rejected) await tx.targetInstance.update({ where: { id: e.row.targetInstanceId }, data: { status: "FAILED" } });
       else if (reviewOnly || evidenceOnly || retainedOnly) await tx.targetInstance.update({ where: { id: e.row.targetInstanceId }, data: { status: "GENERATED" } });
       if (!rejected) await recordLocalPatchPublicationPolicy(tx, { gameId: game.id, sceneVersion: scene.sceneVersion, hideId: e.hide.id,

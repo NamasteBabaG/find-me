@@ -21,21 +21,27 @@ import { syntheticImage26Wire } from "./image26-complete-wire";
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-it.each([["journey", "server_error"], ["kingdom", "missing"]] as const)(
-  "continues one proven %s Detective %s on identical pixels with the prior cost held", async (world, failure) => {
+it.each([["journey", "server_error", 13], ["kingdom", "missing", 13],
+  ["journey", "missing", 12], ["kingdom", "server_error", 12],
+  ["journey", "lost", 13], ["kingdom", "partial", 12]] as const)(
+  "continues one proven %s %s at v%i on identical pixels with the prior cost held", async (world, failure, version) => {
     const picture = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8755aa" } }).png().toBuffer();
-    const { gameId, claim } = await prepare(picture, world, true);
-    const wire = syntheticImage26Wire(13), send = vi.fn(wire.send);
+    state.face = true;
+    const { gameId, claim } = await prepare(picture, world, version === 13);
+    const wire = syntheticImage26Wire(version), send = vi.fn(wire.send);
     vi.stubGlobal("fetch", send);
     const never = vi.fn(async () => { throw Error("Unexpected alternate dispatch"); });
     const transport = new OpenAiBackgroundReviews("synthetic-never-live", send);
     const ctx = { ...c, visualReview: { request: never }, backgroundReview: transport,
       avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }) };
     const create = vi.spyOn(transport, "create");
+    if (failure === "lost") create.mockRejectedValueOnce(new Error("Synthetic lost acknowledgment"));
     const retrieve = transport.retrieve.bind(transport);
     let first: string | undefined;
     vi.spyOn(transport, "retrieve").mockImplementation(async (responseId, structured) => {
       first ??= responseId;
+      if (failure === "partial") return { status: "incomplete", reading: { responseId, model: "gpt-6.1-sol",
+        serviceTier: "flex", finishReason: "incomplete", usage: null, raw: null } };
       if (failure === "missing" && first === responseId) return { status: "missing" };
       if (failure === "server_error" && first !== responseId) return retrieve(responseId, structured);
       return { status: "failed", reading: { responseId, model: "gpt-6.1-sol", serviceTier: "flex", finishReason: "failed",
@@ -46,7 +52,7 @@ it.each([["journey", "server_error"], ["kingdom", "missing"]] as const)(
     await db.game.update({ where: { id: gameId }, data: { status: "PAID" } });
     await db.generationJob.update({ where, data: { status: "QUEUED", attempts: 0, currentStep: null } });
     await runGenerationPipeline(ctx, gameId, { hardDeadlineAt: Date.now() + 290_000 });
-    const painter = (await localPatchPainterForGame(ctx, gameId, 13))!;
+    const painter = (await localPatchPainterForGame(ctx, gameId, version))!;
     expect(await runLocalPatchWorldSlice(ctx, painter, gameId, { maxHides: 1, diagnose: never }))
       .toMatchObject({ claimed: true, pending: true, attention: null });
     const current = () => db.targetVariantAsset.findFirstOrThrow({
@@ -66,6 +72,24 @@ it.each([["journey", "server_error"], ["kingdom", "missing"]] as const)(
     }
     await review();
     const held = await audit();
+    if (failure === "lost" || failure === "partial") {
+      expect(held).toMatchObject({ held: false, pendingRequestKeys: [] });
+      expect(held.unknownRequestKeys).toHaveLength(1);
+      expect(held.reservedMicroUsd).toBeGreaterThan(0);
+      const key = held.unknownRequestKeys[0]!;
+      expect(await structuredServerFailure26(ctx, gameId, worldId, key)).toBe(false);
+      expect(await recover()).toBe("none");
+      const first = await backgroundRoundOfKey(db, gameId, worldId, key);
+      expect(await approvedSiblingReservations26(db, gameId, first!.intent.binding)).toBe(false);
+      const moved = await runLocalPatchWorldSlice(ctx, painter, gameId, { maxHides: 1, diagnose: never });
+      expect(moved).toMatchObject({ claimed: true, pending: true, attention: null });
+      expect(moved.outcomes.some(o => o.hideId !== hideId)).toBe(true);
+      expect(create).toHaveBeenCalledTimes(1);
+      expect((await audit()).reservedMicroUsd).toBeGreaterThanOrEqual(held.reservedMicroUsd);
+      expect(await budget.readContinuationApproval(worldId, key)).toBeFalsy();
+      expect(await backgroundRoundOfKey(db, gameId, worldId, key)).toEqual(first);
+      return;
+    }
     expect(held.held).toBe(true);
     expect(held.unknownRequestKeys).toHaveLength(1);
     const key = held.unknownRequestKeys[0]!;
@@ -113,7 +137,7 @@ it.each([["journey", "server_error"], ["kingdom", "missing"]] as const)(
     expect(receipt.evidenceAttempts).toHaveLength(1);
     expect(receipt.reviewInterruption.requestKey).toBe(key);
     const child = await db.childProfile.findUniqueOrThrow({ where: { id: claim.childId } });
-    expect(await hasLocalPatchPublicationPolicy(ctx, { gameId, hideId, sceneVersion: 13, variantId: final.id,
+    expect(await hasLocalPatchPublicationPolicy(ctx, { gameId, hideId, sceneVersion: version, variantId: final.id,
       attempts: final.attempts, assetId: final.assetId!, identityAssetId: child.identityAssetId!,
       identitySha256: receipt.boardReview.dual?.identitySha256 ?? receipt.reviewInterruption.identitySha256,
       imageSha256: receipt.judgedSha256, geometrySha256: receipt.geometrySha256, judgeJson: final.judgeJson }))
@@ -132,6 +156,9 @@ it.each([["journey", "server_error"], ["kingdom", "missing"]] as const)(
         expect(await structuredServerReservation26(ctx, gameId, worldId, key)).toBe(false);
         expect(await approvedSiblingReservations26(db, gameId, sibling)).toBe(false);
         expect(await openAdmittedInterruptions(ctx, gameId)).toBe("blocked");
+        await expect(budget.reserve(worldId, { scope: "judge", requestKey: "invalid-proof-sibling",
+          operationFingerprint: "e".repeat(64), reserveMicroUsd: 12_000 })).rejects.toMatchObject({ code: "world_held" });
+        expect(await budget.readRequest(worldId, "invalid-proof-sibling")).toBeFalsy();
       }
       finally { await edit(grant.metaJson); }
       expect(await qaWorkerPreflight(ctx, { mode: "authorized-qa", commit: "a".repeat(40) }))
@@ -144,8 +171,12 @@ it.each([["journey", "server_error"], ["kingdom", "missing"]] as const)(
       expect((await audit()).unknownRequestKeys).toHaveLength(2);
       const second = (await audit()).unknownRequestKeys.find(k => k !== key)!;
       expect(await structuredServerReservation26(ctx, gameId, worldId, second)).toBe(false);
-      expect(await openAdmittedInterruptions(ctx, gameId)).toBe("blocked");
-      expect(await recover()).toBe("blocked");
+      expect(await openAdmittedInterruptions(ctx, gameId)).toEqual(new Map());
+      expect(await recover()).toBe("none");
+      expect((await audit()).held).toBe(false);
+      expect(await approvedSiblingReservations26(db, gameId, round!.intent.binding)).toBe(false);
+      expect(await approvedSiblingReservations26(db, gameId, {
+        hideId: 'other', variantId: 'other', imageSha256: 'a'.repeat(64) }, await audit())).toBe(true);
       expect((await audit()).reservedMicroUsd).toBeGreaterThan(held.reservedMicroUsd);
     }
     expect(await budget.readRequest(worldId, key)).toEqual(reservation);
@@ -153,5 +184,13 @@ it.each([["journey", "server_error"], ["kingdom", "missing"]] as const)(
     expect(await backgroundRoundOfKey(db, gameId, worldId, key)).toEqual(round);
     expect(create).toHaveBeenCalledTimes(2);
     expect(wire.stats()).toMatchObject({ images: 2, reviews: 2, errors: [] });
+    if (failure === "missing") {
+      const before = await audit();
+      const moved = await runLocalPatchWorldSlice(ctx, painter, gameId, { maxHides: 1, diagnose: never });
+      expect(moved).toMatchObject({ claimed: true, pending: true, attention: null });
+      expect(moved.outcomes.some(o => o.hideId !== hideId)).toBe(true);
+      expect((await audit()).reservedMicroUsd).toBeGreaterThanOrEqual(before.reservedMicroUsd);
+      expect(create).toHaveBeenCalledTimes(2);
+    }
     expect(never).not.toHaveBeenCalled();
-  }, 120_000);
+  }, 235_000);

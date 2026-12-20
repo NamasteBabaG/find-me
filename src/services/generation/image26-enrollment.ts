@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { IMAGE26, IDENTITY26, kingdomRelease26 } from "../../domain/generation/planner/image26";
+import { qaTrialOperatorsConfigured } from "../../domain/generation/qa-generation-watch";
+import { FACE_CROP, FACE_IDENTITY26, validFaceSelection } from "../../domain/generation/child-image-policy";
 import { boardSlugs } from "../../domain/world";
 import { worldOfBoard } from "../../../content/worlds";
 import { env } from "../../lib/env";
@@ -25,9 +27,24 @@ async function pinned(db: Reader, gameId: string) {
   return (await readIdentitySourcePin(db, gameId))?.trial ?? null;
 }
 
-export async function wizardSourceAllowed(db: Reader, gameId: string, bytes: Uint8Array) {
-  if (env().QA_IMAGE26_SYNTHETIC_SHA256) return permittedSyntheticSource(bytes) && await pinned(db, gameId) === activeTrial();
-  return !await pinned(db, gameId);
+/** UI hint only. The browser never receives a trial identifier, list of
+ * approved hashes or an authorization. attachPhoto checks the entire grant. */
+export async function wizardRequiresFaceCrop(db: Reader, game: { id: string; styleVersion: string | null }) {
+  if (game.styleVersion !== "local-patch-world-v1") return false;
+  const settings = env();
+  if (settings.APP_ENV !== "qa" || settings.LOCAL_PATCH_IDENTITY_SOURCE !== FACE_CROP ||
+      !settings.QA_IMAGE26_TRIAL || !settings.QA_IMAGE26_SYNTHETIC_SHA256) return false;
+  const pin = await readIdentitySourcePin(db, game.id);
+  return !!pin?.face && pin.trial === settings.QA_IMAGE26_TRIAL;
+}
+
+export async function wizardSourceAllowed(db: Reader, gameId: string, bytes: Uint8Array, crop?: unknown) {
+  if (env().QA_IMAGE26_SYNTHETIC_SHA256) {
+    const pin = await readIdentitySourcePin(db, gameId);
+    return permittedSyntheticSource(bytes) && pin?.trial === activeTrial() &&
+      pin.face === (env().LOCAL_PATCH_IDENTITY_SOURCE === FACE_CROP) && (!pin.face || validFaceSelection(crop));
+  }
+  return env().LOCAL_PATCH_IDENTITY_SOURCE !== FACE_CROP && !await pinned(db, gameId);
 }
 
 function activeTrial() {
@@ -59,9 +76,15 @@ export async function image26TrialGameIds(db: Reader): Promise<string[]> {
   return [...(await seats(db, activeTrial())).games].sort();
 }
 
-function receipt(gameId: string, trial: string, world: "journey" | "kingdom", level: "explorers" | "detectives") {
+/** A surviving seat must not turn into a legacy order if both pins are lost. */
+export async function image26SeatRetained(db: Reader, gameId: string): Promise<boolean> {
+  return !!await db.auditLog.findFirst({ where: { action: seatAction, metaJson: JSON.stringify({ gameId }) }, select: { id: true } });
+}
+
+function receipt(gameId: string, trial: string, world: "journey" | "kingdom", level: "explorers" | "detectives", face: boolean) {
   return { release: action, gameId, trial, world, level, version: level === "detectives" ? 13 as const : 12 as const,
-    model: IMAGE26, contract: IDENTITY26.version, source: "full-source-v1", structuredReview: true, samePixelReview: "one-unreadable/v1",
+    model: IMAGE26, contract: face ? FACE_IDENTITY26.version : IDENTITY26.version, source: face ? FACE_CROP : "full-source-v1",
+    structuredReview: true, samePixelReview: "one-unreadable/v1",
     painter: LOCAL_PATCH_SUNBURST_PAINTER, kingdomRelease: kingdomRelease26(world, level) ?? null } as const;
 }
 export type Image26Enrollment = ReturnType<typeof receipt>;
@@ -70,7 +93,8 @@ export type Image26Enrollment = ReturnType<typeof receipt>;
  * A flag change can suspend a dispatch but cannot upgrade or downgrade a paid job. */
 export async function image26EnrollmentOf(db: Reader, gameId: string): Promise<Image26Enrollment | null> {
   const seal = await db.auditLog.findUnique({ where: { id: id(gameId) } });
-  const selected = await pinned(db, gameId);
+  const source = await readIdentitySourcePin(db, gameId);
+  const selected = source?.trial;
   if (!selected && !seal) return null;
   require26(selected && seal && seal.entityId === gameId && seal.entityType === "Game" && seal.actorType === "SYSTEM"
     && seal.actorId === null && seal.action === action && seal.metaJson);
@@ -81,7 +105,7 @@ export async function image26EnrollmentOf(db: Reader, gameId: string): Promise<I
   const { world, level, trial } = body;
   require26(selected === trial && (await seats(db, selected)).games.has(gameId));
   require26((world === "kingdom" || world === "journey") && (level === "detectives" || level === "explorers"));
-  const expected = receipt(gameId, selected, world, level);
+  const expected = receipt(gameId, selected, world, level, source.face);
   require26(seal.metaJson === JSON.stringify(expected) && await localPatchPainterRelease(db, gameId) === expected.painter);
   return expected;
 }
@@ -117,9 +141,11 @@ export async function retryImage26Checkout<T>(work: () => Promise<T>): Promise<T
 }
 
 export async function sealImage26(tx: Prisma.TransactionClient, gameId: string, payment: string) {
-  const draftTrial = await pinned(tx, gameId);
+  const source = await readIdentitySourcePin(tx, gameId);
+  const draftTrial = source?.trial;
   if (!draftTrial) {
-    require26(!env().QA_IMAGE26_SYNTHETIC_SHA256 && !await tx.auditLog.findUnique({ where: { id: id(gameId) } }));
+    require26(env().LOCAL_PATCH_IDENTITY_SOURCE !== FACE_CROP && !env().QA_IMAGE26_SYNTHETIC_SHA256 &&
+      !await tx.auditLog.findUnique({ where: { id: id(gameId) } }));
     return;
   }
   const game = await tx.game.findUniqueOrThrow({ where: { id: gameId }, include: { childProfile: true, scenes: true } });
@@ -130,8 +156,10 @@ export async function sealImage26(tx: Prisma.TransactionClient, gameId: string, 
     !child.identityAssetId && !child.avatarAssetId && !await tx.generationJob.findFirst({ where: { gameId } }));
   const { world, level } = image26Selection(game.scenes, game.searchLevel);
   const trial = activeTrial();
-  require26(trial === draftTrial);
-  const expected = receipt(gameId, trial, world, level);
+  require26(trial === draftTrial && qaTrialOperatorsConfigured(env().ALERT_EMAILS));
+  require26(source.face === (env().LOCAL_PATCH_IDENTITY_SOURCE === FACE_CROP) &&
+    (!source.face || validFaceSelection(JSON.parse(child.photoCropJson ?? "null"))));
+  const expected = receipt(gameId, trial, world, level, source.face);
   const { worldCeilingMicroUsdOf } = await import("./world-cost-rule");
   require26(await worldCeilingMicroUsdOf(tx, gameId) === 6_000_000);
   const { kingdomGenerationReleaseOf } = await import("./kingdom-generation-release");

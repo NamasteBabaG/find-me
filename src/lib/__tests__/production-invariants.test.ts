@@ -39,7 +39,7 @@ describe("the synthetic Image 2.6 release", () => {
     PAYMENT_PROVIDER: "mock", STORAGE_PROVIDER: "db", GENERATION_DAILY_CENTS: "1800", QA_TESTER_EMAILS: "fixture@example.test",
     QA_AUTO_APPROVE: "false", QA_DELIVER_WITH_PROBLEMS: "false", QA_WIZARD_MOCK: "off",
     LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3",
-    LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_PAINTER: "sunburst-v1", KINGDOM_GENERATION_RELEASE: "v8",
+    LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", LOCAL_PATCH_PAINTER: "sunburst-v1", KINGDOM_GENERATION_RELEASE: "v8",
     SEARCH_LEVEL_CHOICE: "on", DETECTIVES_WINDOW_RELEASE: "v1",
   };
   it("requires a complete set of QA-only settings and accepts a disabled preflight", async () => {
@@ -48,7 +48,8 @@ describe("the synthetic Image 2.6 release", () => {
   it.each([
     ["APP_ENV", "production"], ["APP_URL", "https://example.test"], ["GENERATION_MODEL", "gpt-image-2"],
     ["PAYMENT_PROVIDER", "payplus"], ["DATABASE_URL", "postgresql://localhost/synthetic?schema=qa&schema=public"],
-    ["LOCAL_PATCH_IDENTITY_SOURCE", "legacy"], ["LOCAL_PATCH_PAINTER", "by-version"], ["GENERATION_DAILY_CENTS", "1801"],
+    ["LOCAL_PATCH_IDENTITY_SOURCE", "legacy"], ["LOCAL_PATCH_IDENTITY_SOURCE", "full-source-v1"],
+    ["LOCAL_PATCH_PAINTER", "by-version"], ["GENERATION_DAILY_CENTS", "1801"],
     ["GENERATION_DAILY_CENTS", "0"], ["QA_DELIVER_WITH_PROBLEMS", "true"], ["QA_WIZARD_MOCK", "on"],
     ["KINGDOM_GENERATION_RELEASE", "v7"], ["PHOTO_SAFETY_MOCK_VERDICT", "clear"], ["QA_AUTO_APPROVE", "true"],
   ])("refuses an inconsistent %s", async (key, value) => {
@@ -152,10 +153,10 @@ describe("production prelaunch purchasing", () => {
 /** QA's qualified engine on a real shop, with synthetic credentials and a synthetic database. */
 const launch = {
     APP_ENV: "production", ENGINE_RELEASE: "launch-v1",
-    LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3",
+    LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3",
     LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_PAINTER: "sunburst-v1", LOCAL_PATCH_QUALITY_CHANNEL: "sync",
     KINGDOM_GENERATION_RELEASE: "v7", SEARCH_LEVEL_CHOICE: "on",
-    GENERATION_PROVIDER: "openai", GENERATION_MODEL: "gpt-image-2", GENERATION_QUALITY: "medium", GENERATION_ENABLED: "on",
+    GENERATION_PROVIDER: "openai", GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_QUALITY: "medium", GENERATION_ENABLED: "on",
     OPENAI_API_KEY: "synthetic-not-a-key", ANTHROPIC_API_KEY: "synthetic-not-a-key",
     PAYMENT_PROVIDER: "mock", EMAIL_PROVIDER: "resend", RESEND_API_KEY: "synthetic-not-a-key",
     STORAGE_PROVIDER: "db", DATABASE_URL: "postgresql://synthetic@db.example.invalid/findme", CRON_SECRET: "synthetic-cron",

@@ -146,7 +146,9 @@ function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, o
     : new PrismaWorldBudgetStore(c.db);
   return boardWizardBudget(new CasWorldBudgetRepository(store), attempt, options,
     worldId => readBoardWizardBudgetAuthority(c, worldId), (worldId, request, snapshot) => oneHideReservationCap(c.db, worldId, request, snapshot),
-    ownerBudgetAuthorizationSha256 === undefined ? undefined : (snapshot, baseCap) => readOwnerHideBudgetGrant(c.db, snapshot, ownerBudgetAuthorizationSha256, baseCap));
+    ownerBudgetAuthorizationSha256 === undefined ? undefined : (snapshot, baseCap) => readOwnerHideBudgetGrant(c.db, snapshot, ownerBudgetAuthorizationSha256, baseCap),
+    env().APP_ENV === "qa" && env().QA_IMAGE26_TRIAL ? async (snapshot, request) =>
+      (await import("./isolated-failures")).countIsolated(c.db, snapshot, request) : undefined);
 }
 
 type PendingSpend = { requestKey: string; operationFingerprint: string; scope?: "image" | "judge" };
@@ -156,6 +158,7 @@ async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" 
   // A pause, not a fault: see GenerationPaused.
   if (env().GENERATION_ENABLED !== "on") throw new GenerationPaused("kill-switch");
   const trial = env().QA_IMAGE26_TRIAL;
+  demand(!c.avatars?.requiresImage26 || trial && engine === "local-patch", "Image purchases require an enrolled synthetic trial");
   demand(env().GENERATION_PROVIDER === "openai" && env().GENERATION_MODEL === (trial ? IMAGE26 : "gpt-image-2")
     && env().GENERATION_QUALITY === "medium", "The wizard requires its exact enrolled MEDIUM identity model");
   if (trial) {

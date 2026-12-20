@@ -74,7 +74,9 @@ export type BackgroundReviewEvent =
   | { readonly kind: "intent"; readonly intent: BackgroundReviewIntent }
   | { readonly kind: "claim"; readonly at: number }
   | { readonly kind: "submitted"; readonly responseId: string; readonly at: number }
-  | { readonly kind: "refused"; readonly status: number; readonly errorType: string | null; readonly at: number }
+  | { readonly kind: "refused"; readonly status: number; readonly errorType: string | null; readonly at: number;
+      /** An unambiguous, pre-creation structured 429. Historical refusals do not carry this proof. */
+      readonly verifiedRateLimit?: true }
   | { readonly kind: "lost"; readonly reason: string; readonly at: number }
   | { readonly kind: "cancel"; readonly at: number }
   | { readonly kind: "outcome"; readonly state: BackgroundOutcomeState; readonly responseId: string; readonly providerStatus: string; readonly at: number;
@@ -99,13 +101,17 @@ type MissingReviewRequest = {
   gameId: string; worldId: string; requestKey: string; fingerprint: string;
   reserveMicroUsd: number; unknownReasons: readonly string[];
 };
-export function expiredMediumRound(round: BackgroundReviewRound, request: MissingReviewRequest, allowStructured = false) {
+export function expiredMediumRound(round: BackgroundReviewRound, request: MissingReviewRequest, allowStructured: boolean | "pinned-v12" = false) {
   const { intent, submitted, terminal } = round;
   const policy = intent.policyVersion && leanReviewPolicyOf(intent.policyVersion);
+  const b = intent.binding;
+  const explorer = allowStructured === "pinned-v12" && b.authoredReviewBinding === undefined &&
+    /^[a-z]+-v12-[123]$/.test(b.hideId) && !!b.variantId &&
+    [b.identitySha256, b.imageSha256, b.geometrySha256, intent.bodySha256].every(d => /^[a-f0-9]{64}$/.test(d));
   // A structured recovery additionally requires the caller's pinned enrollment
   // and a bound authored question. Existing readers retain their old contract.
   if (!policy || !isSingleMediumReviewPolicy(policy)
-    || (isStructuredMediumPolicy(policy) && (allowStructured !== true || !/^[a-f0-9]{64}$/.test(intent.binding.authoredReviewBinding ?? "")))
+    || (isStructuredMediumPolicy(policy) && !explorer && (allowStructured !== true || !/^[a-f0-9]{64}$/.test(intent.binding.authoredReviewBinding ?? "")))
     || !submitted || round.cancelAt !== null
     || round.claimAt === null || !Number.isSafeInteger(round.claimAt) || round.claimAt > submitted.at
     || terminal?.kind !== "outcome" || terminal.state !== "missing" || terminal.providerStatus !== "missing"
@@ -118,7 +124,7 @@ export function expiredMediumRound(round: BackgroundReviewRound, request: Missin
     || request.unknownReasons[0] !== `${intent.requestKey}: background response ${submitted.responseId} is no longer available; the charge is unknown and kept in full`) return false;
   return { policy, submitted };
 }
-export function expiredMediumResponse(round: BackgroundReviewRound, request: MissingReviewRequest, reply: Record<string, unknown>, allowStructured = false) {
+export function expiredMediumResponse(round: BackgroundReviewRound, request: MissingReviewRequest, reply: Record<string, unknown>, allowStructured: boolean | "pinned-v12" = false) {
   const checked = expiredMediumRound(round, request, allowStructured);
   if (!checked) return false;
   const { policy, submitted } = checked, { intent } = round;

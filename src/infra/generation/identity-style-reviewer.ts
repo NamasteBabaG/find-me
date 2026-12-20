@@ -1,4 +1,5 @@
 import { BOARD_JUDGE_MODEL, BOARD_JUDGE_MAX_TOKENS } from "./board-verdict";
+import { privateProviderFetch } from "./child-transport";
 
 export const FULL_SOURCE_STRICT_RESPONSE_FORMAT = {
   type: "json_schema", json_schema: { name: "full_source_identity_checks_v1", strict: true,
@@ -19,7 +20,7 @@ export interface IdentityStyleReviewer {
 /** One transport attempt, no SDK retry or image repair. The service reserves
  * and settles the request; this adapter never decides approval or ownership. */
 export class OpenAiIdentityStyleReviewer implements IdentityStyleReviewer {
-  constructor(private readonly apiKey: string, private readonly fetchOnce: typeof fetch = fetch) {
+  constructor(private readonly apiKey: string, private readonly fetchOnce: typeof fetch = privateProviderFetch) {
     if (!apiKey?.trim()) throw new Error("Identity reviewer requires the configured existing credential");
   }
   async review(input: IdentityReviewInput) {

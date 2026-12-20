@@ -380,6 +380,7 @@ export const en = {
       title: "A photo of {name}",
       pickButton: "Choose a photo",
       cropKeys: "Use the arrow keys to move the photo and + or − to zoom.",
+      cropRequired: "Zoom in a little and centre the face in the circle to continue.",
       tipsTitle: "A good photo has",
       tips: ["A clear face", "Good light", "One person in the frame"],
       looking: "Finding the face…",
@@ -918,6 +919,12 @@ export const en = {
     SEARCH_LEVEL_UNAVAILABLE: "Detectives isn't open for this world yet. Choose Explorers to continue.",
   } as Record<string, string>,
   email: {
+    delayed: {
+      subject: "Your Find Me Worlds game is taking longer than expected",
+      title: "An update on your game",
+      body: "We’re sorry for the wait. Your order is on file. There’s no need to order again or upload another photo.",
+      next: "We’ll email you when the game is ready or if we need anything from you. You can reply to this email with any questions.",
+    },
     magic: {
       subject: "Your Find Me Worlds sign-in link",
       title: "Sign in to your family area",

@@ -13,6 +13,7 @@ import { QualityBatchRefused, type QualityBatchCounts, type QualityBatchFound, t
  * from a URL the provider supplies, so the key is only ever sent to this host.
  * A result set counts only when it adds up to the batch's own `request_counts`.
  */
+import { privateProviderFetch } from "./child-transport";
 const BASE = "https://api.anthropic.com";
 const BATCH_ID = /^msgbatch_[A-Za-z0-9]{1,200}$/;
 const CUSTOM_ID = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -51,7 +52,7 @@ function endedRequestCounts(batch: Record<string, unknown>): QualityBatchCounts 
 
 export class AnthropicMessageBatches implements QualityBatchTransport {
   readonly namespace = "anthropic:find-me-existing";
-  constructor(private readonly apiKey: string, private readonly fetchOnce: typeof fetch = fetch) {
+  constructor(private readonly apiKey: string, private readonly fetchOnce: typeof fetch = privateProviderFetch) {
     if (!apiKey.trim()) throw Error("ANTHROPIC_API_KEY is required for Message Batches");
   }
 

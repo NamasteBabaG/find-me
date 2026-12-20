@@ -8,7 +8,10 @@ import { MockAvatarProvider, NoopFaceDetector } from '@/infra/generation/mock';
 import { NoPatchJudge } from '@/infra/generation/judge';
 import { sceneBySlug } from '../../scene-catalog.service';
 import { boardsOfWorlds } from '../../world-catalog.service';
-import { enqueueLocalPatchNotifications } from '../../local-patch-notifications';
+import { deliverLocalPatchNotifications, enqueueLocalPatchNotifications } from '../../local-patch-notifications';
+import * as publication from '../image26-publication';
+import * as purged from '../image26-delivery';
+import { identitySourceAuditId } from '../identity-source-release';
 import { bill, seedApprovedGame } from './local-patch-fixtures';
 import { boardWizardBudgetOf, boardWizardWorldId } from '../board-conditioned-wizard';
 import * as assembler from '../local-patch-player';
@@ -49,7 +52,7 @@ describe('QA process admission', () => {
       DATABASE_URL: 'postgresql://db.example.invalid/db?schema=' + (simulation ? QA_WIZARD_MOCK_SCHEMA : 'qa'),
       STORAGE_PROVIDER: 'db', CRON_SECRET: token, QA_TESTER_EMAILS: 'tester@example.invalid',
       LOCAL_PATCH_VISUAL_REVIEW: 'dual-high-v3', LOCAL_PATCH_LEAN: 'lean-v1', SEARCH_LEVEL_CHOICE: 'on',
-      DETECTIVES_WINDOW_RELEASE: 'v1',
+      DETECTIVES_WINDOW_RELEASE: 'v1', LOCAL_PATCH_IDENTITY_SOURCE: 'face-crop-v1',
       GENERATION_DAILY_CENTS: 1800, OPENAI_API_KEY: randomUUID(), RESEND_API_KEY: randomUUID(),
       ANTHROPIC_API_KEY: randomUUID(), EMAIL_FROM: 'worker@example.invalid',
       EMAIL_PROVIDER: simulation ? 'console' : 'resend', ...(simulation ? { GENERATION_PROVIDER: 'mock',
@@ -74,9 +77,29 @@ describe('QA process admission', () => {
   });
   it('requires isolated simulation storage and refuses mixed provider modes', async () => {
     const config = configured(true);
+    config.ALERT_EMAILS = '';
+    expect(await qaWorkerCommand(['--preflight'])).toMatchObject({ mode: 'simulation', action: 'preflight' });
     expect(await qaWorkerCommand(['--run'])).toMatchObject({ mode: 'simulation', action: 'run' });
     config.DATABASE_URL = 'postgresql://db.example.invalid/db?schema=qa';
     expect(await qaWorkerCommand(['--run'])).toBeNull();
+  });
+  it.each(['', '   , ', 'invalid', 'ops@example.invalid,broken'])('rejects a new trial without a usable operator list %#', async alerts => {
+    const config = configured();
+    config.ALERT_EMAILS = alerts;
+    expect(await qaWorkerCommand(['--preflight'])).toBeNull();
+    await expect(qaWorkerPreflight(c, scope)).rejects.toThrow('QA_WORKER_SCOPE_UNVERIFIED');
+  });
+  it('leaves no trial seat without an operator and accepts the same draft after configuration is restored', async () => {
+    state.face = true;
+    const f = await draft('ops-checkout-' + state.trial);
+    const config = configured();
+    config.ALERT_EMAILS = '';
+    await expect(f.checkout()).rejects.toThrow('IMAGE26');
+    expect(await db.auditLog.count({ where: { entityType: 'SyntheticTrial', entityId: state.trial } })).toBe(0);
+    expect(await db.order.count({ where: { gameId: f.gameId } })).toBe(0);
+    config.ALERT_EMAILS = ' ops@example.invalid, OPS2@example.invalid ';
+    await f.checkout();
+    expect(await qaWorkerPreflight(c, scope)).toMatchObject({ seats: 1 });
   });
   it('permits a read-only preflight with the spend switch off while strictly rejecting a run', async () => {
     const config = configured();
@@ -462,7 +485,33 @@ describe('real queue, isolated SQLite and synthetic checkouts', () => {
     expect(job.status).toBe('DONE');
     expect(await db.targetInstance.count({ where: { gameScene: { gameId } } })).toBe(27);
   });
-  it('refuses missing published assets, then sends a proven test notice through the real outbox exactly once', async () => {
+  it.each([true, false])('checks the paid owner, tester, trial, source and scope inside publication (detectives=%s)', async detectives => {
+    const f = await prepare(undefined, 'journey', detectives);
+    const gameId = f.gameId, ownerId = f.userId;
+    const allowed = (id = ownerId) => db.$transaction(tx =>
+      publication.image26PublicationAllowed(c, tx, gameId, { kind: 'publish', ownerId: id }));
+    await db.game.update({ where: { id: gameId }, data: { status: 'TARGETS_GENERATING' } });
+    expect(await allowed()).toBe(true);
+    expect(await allowed('other-owner')).toBe(false);
+    await db.user.update({ where: { id: ownerId }, data: { email: 'unlisted@example.invalid' } });
+    expect(await allowed()).toBe(false);
+    await db.user.update({ where: { id: ownerId }, data: { email: f.email } });
+    const { trial, source } = state;
+    state.trial = trial + 'closed';
+    expect(await allowed()).toBe(false);
+    state.trial = trial;
+    state.source = '0'.repeat(64);
+    expect(await allowed()).toBe(false);
+    state.source = source;
+    await db.order.update({ where: { id: gameId }, data: { paymentStatus: 'REFUNDED', refundedAt: new Date() } });
+    expect(await allowed()).toBe(false);
+    await db.order.update({ where: { id: gameId }, data: { paymentStatus: 'PAID', refundedAt: null } });
+    expect(await allowed()).toBe(true);
+    await db.auditLog.deleteMany({ where: { id: { in: [identitySourceAuditId(gameId), 'aud_image26_' + gameId] } } });
+    expect(await allowed()).toBe(false); // seat survives, no legacy downgrade
+  });
+
+  async function readyNotice(newAddress?: string) {
     const f = await prepare();
     await f.reserve();
     const gameId = f.gameId;
@@ -479,8 +528,69 @@ describe('real queue, isolated SQLite and synthetic checkouts', () => {
     const config = GameConfigSchema.parse(composeGame({ gameId, child, scenes, locale: 'he', packageTier: 'ONE_WORLD',
       styleVersion: 'local-patch-world-v1' }));
     const configJson = JSON.stringify(config);
+    if (newAddress) await db.user.update({ where: { id: f.userId }, data: { email: newAddress } });
     await db.game.update({ where: { id: gameId }, data: { status: 'READY', configJson, readyAt: new Date() } });
     await db.$transaction(tx => enqueueLocalPatchNotifications(fake, tx, gameId, config));
+    return { gameId, fake, config };
+  }
+
+  it('denies direct same-turn ready mail to an unlisted owner or another trial without consuming a mail attempt', async () => {
+    const newAddress = 'new-synthetic@example.invalid';
+    const { gameId, fake } = await readyNotice(newAddress);
+    const pending = () => db.auditLog.findFirstOrThrow({ where: { action: 'local-patch:notification-pending',
+      entityId: gameId }, select: { id: true, metaJson: true } });
+    const before = await pending(), trial = state.trial;
+    const send = () => deliverLocalPatchNotifications(fake, gameId);
+    expect(await send()).toEqual({ sent: 0, failed: 1 });
+    state.testers.push(newAddress);
+    state.trial = trial + 'closed';
+    expect(await send()).toEqual({ sent: 0, failed: 1 });
+    state.trial = trial;
+    expect(await pending()).toEqual(before);
+    expect(fake.email.send).not.toHaveBeenCalled();
+    expect(await send()).toEqual({ sent: 1, failed: 0 });
+    expect(await send()).toEqual({ sent: 0, failed: 0 });
+    expect(fake.email.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      to: newAddress, idempotencyKey: before.id }), expect.anything());
+  });
+
+  it('rechecks payment after claiming the outbox, restores the exact event and never sends on revocation', async () => {
+    const { gameId, fake } = await readyNotice();
+    const where = { action: 'local-patch:notification-pending', entityId: gameId };
+    const pending = () => db.auditLog.findFirstOrThrow({ where });
+    const before = await pending(), check = publication.image26PublicationAllowed;
+    let claimed = false;
+    vi.spyOn(publication, 'image26PublicationAllowed').mockImplementationOnce(async (...args) => {
+      claimed = JSON.parse((await pending()).metaJson!).state === 'sending';
+      await db.order.update({ where: { id: gameId }, data: { paymentStatus: 'REFUNDED', refundedAt: new Date() } });
+      return check(...args);
+    });
+    expect(await deliverLocalPatchNotifications(fake, gameId)).toEqual({ sent: 0, failed: 1 });
+    expect(claimed).toBe(true);
+    expect((await pending()).metaJson).toEqual(before.metaJson);
+    expect(fake.email.send).not.toHaveBeenCalled();
+  });
+
+  it.each(['owner', 'enrollment'])('refuses a change in %s during a slow purge proof before dispatching the claimed message', async change => {
+    const { gameId, fake } = await readyNotice();
+    const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    await db.childProfile.update({ where: { id: game.childProfileId! }, data: { originalPhotoAssetId: null } });
+    const verify = vi.spyOn(purged, 'image26PurgedDelivery').mockImplementationOnce(async () => {
+      if (change === 'owner')
+        await db.user.update({ where: { id: game.ownerId! }, data: { email: 'moved@example.invalid' } });
+      else
+        await db.auditLog.deleteMany({ where: { id: { in: [identitySourceAuditId(gameId), 'aud_image26_' + gameId] } } });
+      return true;
+    });
+    expect(await deliverLocalPatchNotifications(fake, gameId)).toEqual({ sent: 0, failed: 1 });
+    expect(verify).toHaveBeenCalledOnce();
+    expect(fake.email.send).not.toHaveBeenCalled();
+    const event = await db.auditLog.findFirstOrThrow({ where: { action: 'local-patch:notification-pending', entityId: gameId } });
+    expect(JSON.parse(event.metaJson!)).toMatchObject({ state: 'pending', attempts: 0, leaseUntil: 0 });
+  });
+
+  it('refuses missing published assets, then sends a proven test notice through the real outbox exactly once', async () => {
+    const { gameId, fake, config } = await readyNotice();
     const jobs = qaWorkerJobs(fake, scope, async () => true);
     expect((await jobs.discover()).notices).toEqual([gameId]);
     await expect(jobs.deliver(gameId)).rejects.toThrow('LOCAL_PATCH_PLAYER');

@@ -41,7 +41,9 @@ describe("reviewed release tooling", () => {
   });
   it("requires core, lean and all isolated Detective world jobs before the quality gate can pass", () => {
     const workflow = readFileSync(".github/workflows/quality.yml", "utf8");
-    expect(workflow).toContain("needs: [checks, lean-world, detective-world]");
+    expect(workflow).toContain("needs: [checks, lean-world, detective-world, durable-replay]");
+    expect(workflow).toContain('test "$REPLAY_RESULT" = success');
+    expect(workflow).toContain('scripts/engine-replay/durable/compare.cjs "$RUNNER_TEMP"/receipts/scheduler-* --current');
     expect(workflow).toContain("shard: [1, 2, 3, 4]");expect(workflow).toContain("fail-fast: false");
     expect(workflow).toContain("node scripts/ci-detective-worlds.mjs --shard ${{ matrix.shard }}/4");
     expect(workflow).toContain('test "$DETECTIVE_RESULT" = success');

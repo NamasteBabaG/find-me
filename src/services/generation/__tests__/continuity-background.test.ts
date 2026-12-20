@@ -9,7 +9,7 @@ import { retainedPurchaseKey } from "../../../infra/db/prisma-retained-purchase-
 import { BackgroundReviewRefused, type BackgroundReviewState, type BackgroundReviewTransport } from "../../../infra/generation/types";
 import type { Container } from "../../container";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
-import { askContinuityInBackground, advanceContinuityInBackground, backgroundReviewWaiting, permanentFailureOnImage, reconcileRefusedBackgroundRound } from "../continuity-background";
+import { askContinuityInBackground, advanceContinuityInBackground, backgroundRoundIdOf, backgroundReviewWaiting, permanentFailureOnImage, reconcileRefusedBackgroundRound } from "../continuity-background";
 import { WITHHELD_PROVIDER_ERROR_CODE } from "../../../domain/generation/background-provider-error";
 import { BACKGROUND_CANCEL_AFTER_MS, MEDIUM_MISSING_GRACE_MS } from "../../../domain/generation/background-review-round";
 import { SUNBURST_MIN_CAPACITY_MICRO_USD } from "../../../domain/generation/sunburst-painter";
@@ -38,7 +38,7 @@ import { KINGDOM_DETECTIVE_SOURCE_PLACEMENT_RELEASE_SHA256 } from "../../../../c
 
 const trial = vi.hoisted(() => ({ active: false, testers: [] as string[] }));
 vi.mock("../../../lib/env", () => ({ env: () => ({ APP_ENV: "qa", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: 0, GENERATION_PROVIDER: "openai", KINGDOM_GENERATION_RELEASE: "v2",
-  ...(trial.active ? { GENERATION_MODEL: 'gpt-image-2.6-sunburst', QA_IMAGE26_TRIAL: 'syntheticreview26', PAYMENT_PROVIDER: 'mock' } : {}) }),
+  ...(trial.active ? { GENERATION_MODEL: 'gpt-image-2.6-sunburst', QA_IMAGE26_TRIAL: 'syntheticreview26', LOCAL_PATCH_IDENTITY_SOURCE: 'full-source-v1', PAYMENT_PROVIDER: 'mock' } : {}) }),
   spendGuard: () => ({ appEnv: "qa", realGeneration: true, testers: trial.testers }), flag: () => false, adminEmails: () => [] }));
 
 let directory: string, db: PrismaClient, base: Container;
@@ -92,6 +92,76 @@ const completed = (raw: string | null, usage: Record<string, unknown> | null = {
   ({ status: "completed", reading: { responseId: "resp_synthetic", raw, usage, model: "gpt-6.1-sol", finishReason: "stop", serviceTier: "default" } });
 
 describe("Sol continuity in the background: one create, polled by id, every charge kept", () => {
+  it.each(["unreadable", "binding", "reservation", "concurrent", "corrupt", "invalid-record"] as const)(
+    "collects both intact responses before reporting a sibling's %s fault, including on restart", async fault => {
+      let submissions = 0, collecting = false;
+      let damageDuringRead: (() => Promise<void>) | undefined;
+      const reads: string[] = [];
+      const fake: BackgroundReviewTransport = {
+        namespace: "openai:find-me-existing",
+        async create() { return { responseId: "resp_sweep_" + (++submissions) }; },
+        async retrieve(id) {
+          if (!collecting) return { status: "in_progress" };
+          reads.push(id);
+          if (damageDuringRead) {
+            await damageDuringRead();
+            damageDuringRead = undefined;
+          }
+          const result = completed('{"cases":[]}');
+          if (result.status !== "completed") throw Error("fixture");
+          return { ...result, reading: { ...result.reading, responseId: id } };
+        },
+        async cancel() { throw Error("unexpected cancellation"); },
+      };
+      const { c, ask, budget, worldId, store } = await setup("bg-isolate-" + fault, fake);
+      const questions = [0, 1, 2].map(i => {
+        const question = prepareVisualReview({ ...ask.question, prompt: ask.question.prompt + " case " + i });
+        return { ...ask, question, requestKey: "self-repair:board:newyork:" + question.fingerprint,
+          binding: { ...ask.binding, variantId: "synthetic-" + i, imageSha256: String(i).repeat(64) } };
+      });
+      for (const q of questions) expect(await askContinuityInBackground(c, q)).toMatchObject({ kind: "waiting" });
+      const first = questions[0]!;
+      const id = "aud_sb_" + backgroundRoundIdOf(worldId, first.requestKey) + "_intent";
+      const damagedBytes = fault === "corrupt" ? "{" : fault === "invalid-record" ? JSON.stringify({
+        version: "retained-purchase/v1", worldId, requestKey: first.requestKey, operationFingerprint: first.question.fingerprint,
+        scope: "judge", payloadSha256: "0".repeat(64), bytesBase64: "YQ==", evidence: null, unknownReason: "synthetic",
+      }) : null;
+      const blob = { key: retainedPurchaseKey(worldId, first.requestKey) };
+      if (damagedBytes) {
+        await db.fileBlob.create({ data: { ...blob, contentType: "application/vnd.findme.retained-purchase+json",
+          data: new Uint8Array(Buffer.from(damagedBytes)) } });
+        await db.auditLog.update({ where: { id }, data: { createdAt: new Date(1) } });
+      }
+      const doc = JSON.parse((await db.auditLog.findUniqueOrThrow({ where: { id } })).metaJson!);
+      if (fault === "binding") doc.intent.bodySha256 = "invalid";
+      if (fault === "reservation") doc.intent.reserveMicroUsd++;
+      const damage = async () => {
+        const corrupt = fault === "unreadable" || fault === "concurrent";
+        await db.auditLog.update({ where: { id }, data: { metaJson: corrupt ? "{" : JSON.stringify(doc) } });
+      };
+      // In the concurrent case poll the third submission first. Its reply
+      // arrives as the first round changes between the sweep's two reads.
+      if (fault === "concurrent") damageDuringRead = damage;
+      else await damage();
+      collecting = true;
+      for (const turn of [fault === "concurrent" ? 2 : 0, 1]) {
+        await expect(advanceContinuityInBackground({ ...c }, ask.gameId, { turn })).rejects.toThrow(
+          damagedBytes ? /RETAINED_PURCHASE/ : fault === "binding" ? /invalid recorded sweep binding/ :
+            fault === "reservation" ? /no matching reservation/ : /cannot be read/);
+        expect(reads.slice().sort()).toEqual(["resp_sweep_2", "resp_sweep_3"]);
+        expect(submissions).toBe(3);
+        expect(await budget.readRequest(worldId, first.requestKey)).toMatchObject({ state: "pending", reserveMicroUsd: 66_000 });
+        if (damagedBytes) {
+          await expect(store.get(worldId, first.requestKey)).rejects.toMatchObject({ code: fault });
+          expect(Buffer.from((await db.fileBlob.findUniqueOrThrow({ where: blob })).data).toString()).toBe(damagedBytes);
+        } else expect(await store.get(worldId, first.requestKey)).toBeFalsy();
+        for (const [i, q] of questions.slice(1).entries()) {
+          expect(await budget.readRequest(worldId, q.requestKey)).toMatchObject({ state: "settled" });
+          expect(JSON.parse((await store.get(worldId, q.requestKey))!.bytes.toString()).requestId).toBe("resp_sweep_" + (i + 2));
+        }
+      }
+      if (fault === "unreadable") await expect(backgroundReviewWaiting(db, ask.gameId)).rejects.toThrow(/cannot be read/);
+    });
   it.each(["server_error", "expired"] as const)("protects the original %s hold across a single independently claimed structured retry", async mode => {
     const gameId = "qa-interrupted-sydney-" + mode;
     const { answer, target } = syntheticSydneyReview(gameId);

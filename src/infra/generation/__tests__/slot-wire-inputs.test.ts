@@ -21,7 +21,7 @@ describe("fixed-slot qualification uses production wire inputs", () => {
     // A placement recipe replaces the stale generic target situation, not appends a contradictory pose.
     expect(wire.promptSent).not.toContain("Situation:");
   });
-  it("sends the transparent mask and GPT Image 2 to the actual HTTP boundary", async () => {
+  it("sends the transparent mask and GPT Image 2 to the offline replay codec", async () => {
     const crop = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#ffbb33" } }).png().toBuffer();
     const paint = await sharp({ create: { width: 64, height: 64, channels: 3, background: "white" } }).png().toBuffer();
     const fetchMock = vi.fn(async (_url: unknown, init: RequestInit) => {
@@ -35,7 +35,7 @@ describe("fixed-slot qualification uses production wire inputs", () => {
       return Response.json({ data: [{ b64_json: crop.toString("base64") }], usage: { output_tokens: 1 } });
     });
     vi.stubGlobal("fetch", fetchMock);
-    const provider = new OpenAiAvatarProvider("test-key", { tries: 1 });
+    const provider = new OpenAiAvatarProvider("test-key", { model: "gpt-image-2", legacyReplay: body => fetch("https://replay.invalid", { body }), tries: 1 });
     const result = await provider.editSlotCrop({ crop, paintMask: paint, reference: crop, prompt: "test", label: "wire-test", quality: "high" });
     expect(result.model).toBe("gpt-image-2");
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -44,7 +44,7 @@ describe("fixed-slot qualification uses production wire inputs", () => {
     const crop = await sharp({ create: { width: 64, height: 64, channels: 3, background: "white" } }).png().toBuffer();
     const fetchMock = vi.fn(async () => Response.json({ error: { message: "Model access denied" } }, { status: 403 }));
     vi.stubGlobal("fetch", fetchMock);
-    const provider = new OpenAiAvatarProvider("test-key", { tries: 3 });
+    const provider = new OpenAiAvatarProvider("test-key", { model: "gpt-image-2", legacyReplay: body => fetch("https://replay.invalid", { body }), tries: 3 });
     await expect(provider.editSlotCrop({ crop, paintMask: crop, reference: crop, prompt: "test", label: "wire-test" })).rejects.toThrow("Model access denied");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

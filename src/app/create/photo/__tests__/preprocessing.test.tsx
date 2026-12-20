@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 import React from "react";
+import { createHash } from "node:crypto";
+import sharp from "sharp";
+import { validFaceSelection } from "@/domain/generation/child-image-policy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { PHOTO_REFUSALS, PhotoUploader } from "../PhotoUploader";
@@ -91,6 +94,59 @@ it("resumes a saved paid-game photo through its supplied route, not the new-orde
   expect(fetch).not.toHaveBeenCalled();
 });
 
+
+it.each([["he", he, false], ["en", en, true]] as const)(
+  "requires a real subregion only on the pinned %s QA form and keeps the browser JPEG unchanged", async (locale, dict, found) => {
+    const source = await sharp({ create: { width: 480, height: 480, channels: 3, background: "#9d50ed" } }).png().toBuffer();
+    // jsdom has no canvas codec. Supply an actual synthetic JPEG as the
+    // browser encoder result. Browser-specific hashes are measured separately.
+    const encoded = await sharp(source).jpeg({ quality: 92 }).toBuffer();
+    vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ width: 480, height: 480, close: vi.fn() }));
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(320);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => ({ drawImage: vi.fn() }) as unknown as CanvasRenderingContext2D);
+    const encode = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(cb =>
+      cb(new Blob([Uint8Array.from(encoded)], { type: "image/jpeg" })));
+    finder.find.mockResolvedValueOnce(found ? { x: 110, y: 90, width: 260, height: 260 } : null);
+    const view = render(<I18nProvider locale={locale} dict={dict}>
+      <PhotoUploader childName="Example" hasPhoto={false} rejectedCode={null} requireFaceCrop />
+    </I18nProvider>);
+    fireEvent.change(view.container.querySelector('input[type="file"]')!, { target: {
+      files: [new File([Uint8Array.from(source)], "synthetic.png", { type: "image/png" })] } });
+    const img = view.container.querySelector(".cropper img")!;
+    Object.defineProperties(img, { naturalWidth: { value: 480 }, naturalHeight: { value: 480 } });
+    fireEvent.load(img);
+    await view.findByText(dict.create.photo.cropRequired);
+    fireEvent.click(view.getByRole("checkbox"));
+    const submit = view.getByRole("button", { name: new RegExp(dict.create.photo.confirm) }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(submit);
+    expect(fetch).not.toHaveBeenCalled();
+    const slider = view.getByRole("slider");
+    fireEvent.change(slider, { target: { value: "1.6" } });
+    expect(submit.disabled).toBe(false);
+    expect(view.queryByText(dict.create.photo.cropRequired)).toBeNull();
+    fireEvent.click(submit);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    expect(encode).toHaveBeenCalledWith(expect.any(Function), "image/jpeg", 0.92);
+    const [url, init] = vi.mocked(fetch).mock.calls[0]!;
+    expect(url).toBe("/api/drafts/photo");
+    const form = init!.body as FormData;
+    expect(form.get("consent")).toBe("1");
+    const crop = JSON.parse(String(form.get("crop")));
+    expect(validFaceSelection(crop)).toBe(true);
+    expect(crop.w).toBeCloseTo(1 / 1.6);
+    const upload = form.get("file") as File;
+    expect(upload.type).toBe("image/jpeg");
+    const bytes = await new Promise<Buffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(reader.error);
+      reader.onload = () => resolve(Buffer.from(reader.result as ArrayBuffer));
+      reader.readAsArrayBuffer(upload);
+    });
+    const digest = (buffer: Buffer) => createHash("sha256").update(buffer).digest("hex");
+    expect(digest(bytes)).toEqual(digest(encoded));
+    expect(digest(bytes)).not.toEqual(digest(source));
+  });
 
 it("frames a found face by itself: centred, with room for hair, and sends that crop", async () => {
   finder.find.mockResolvedValueOnce({ x: 300, y: 300, width: 200, height: 200 });

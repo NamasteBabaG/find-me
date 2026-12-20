@@ -55,6 +55,10 @@ export async function trialSubjectMatches(tx: Prisma.TransactionClient, pin: Ima
   try { proof = JSON.parse(proofs[0].metaJson); } catch { return false; }
   const { identityProvenanceSchema } = await import("./board-wizard-identity-gate");
   const provenance = identityProvenanceSchema.safeParse(proof?.identityProvenance).data;
+  const { FACE_CROP, FACE_IDENTITY26 } = await import("../../domain/generation/child-image-policy");
+  if ((pin.source === FACE_CROP) !== (provenance?.promptVersion === FACE_IDENTITY26.prompt) ||
+      pin.source === FACE_CROP && (e.LOCAL_PATCH_IDENTITY_SOURCE !== FACE_CROP ||
+        JSON.stringify(provenance?.crop) !== child.photoCropJson)) return false;
   if (proof?.gameId !== gameId || proof.model !== IMAGE26 || proof.costUnknown !== false ||
       proof.requestId !== sheet.providerRequestId || provenance?.style?.version !== IDENTITY26.style ||
       provenance.photoAssetId !== photo.id || provenance.photoSha256 !== subject.photoSha256 ||

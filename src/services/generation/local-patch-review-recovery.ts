@@ -67,7 +67,7 @@ export type LocalPatchEvidenceRecovery = {
 export function localPatchEvidenceRecovery(row: { status: string; lastError?: string | null; judgeJson?: string | null; updatedAt?: Date }, now = Date.now()): LocalPatchEvidenceRecovery | null {
   try {
     const receipt = JSON.parse(row.judgeJson ?? "null");
-    if (row.status !== "FAILED" || !row.lastError?.startsWith("quality-unresolved:")
+    if (row.status !== "FAILED"
       || receipt?.reviewState !== "board-review-complete" || !receipt.boardReview
       || !(receipt.wireFault || receipt.verdict === null)) return null;
     const review = receipt.boardReview, proof = review.dual, q = proof?.quality;
@@ -89,6 +89,8 @@ export function localPatchEvidenceRecovery(row: { status: string; lastError?: st
       return { attempt: asked, nextAttempt: asked + 1, retry, waiting: false, exhausted: !retry,
         retryAt: retry ? now : Infinity, role: retry ? 'quality' : null, strategy: retry ? 'standard/v1' : null, step: null };
     }
+    // Only historical protocols used the human-readable label as a discriminator.
+    if (!row.lastError?.startsWith("quality-unresolved:")) return null;
     // A single-answer experiment never turns an unusable reply into a routine second paid review, with one exception
     // (single-transport-continuation/v1): a round that ended in transit, logged, is asked once more on its pixels.
     if (isSingleVisualReviewVersion(receipt.boardReview.dual?.single)

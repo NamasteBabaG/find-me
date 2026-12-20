@@ -37,6 +37,7 @@ import { BOARD_JUDGE_VERSION, BOARD_JUDGE_MODEL, BOARD_JUDGE_EFFORT, BOARD_FAST_
  * this asks only what looking can answer.
  */
 
+import { retiredChildTransport } from "./child-transport";
 const API = "https://api.openai.com/v1/chat/completions";
 
 /** Judging is cheap next to a roll (~7¢), so the budget here is generous. */
@@ -67,6 +68,7 @@ export const DEFAULT_JUDGE_POLICY: JudgePolicy = "screen";
 export const FAST_FINAL_CHECKS = ["identity", "faceIntegrity", "anatomy"] as const;
 
 export interface JudgeOptions {
+  transport?: typeof fetch;
   /** A vision-capable chat model. */
   model?: string;
   timeoutMs?: number;
@@ -81,6 +83,7 @@ export class OpenAiPatchJudge implements PatchJudge {
   private readonly timeoutMs: number;
   private readonly tries: number;
   private readonly policy: JudgePolicy;
+  private readonly transport: typeof fetch;
 
   constructor(
     private readonly apiKey: string,
@@ -91,6 +94,7 @@ export class OpenAiPatchJudge implements PatchJudge {
     this.timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
     this.tries = options.tries ?? TRIES;
     this.policy = options.policy ?? DEFAULT_JUDGE_POLICY;
+    this.transport = options.transport ?? retiredChildTransport;
     if (!Number.isInteger(this.tries) || this.tries < 1 || this.tries > 2) throw new Error("judge tries must be 1 or 2");
   }
 
@@ -148,7 +152,7 @@ export class OpenAiPatchJudge implements PatchJudge {
     const images = input.boardCrop
       ? [await sharp(input.boardCrop).resize(BOARD_IMAGE_PX, BOARD_IMAGE_PX, { fit: "inside" }).png().toBuffer(), patch, sheet]
       : [patch, sheet];
-    const prompt = contextual ? boardJudgePrompt(input.childName, input.ageYears, input.recipe) : judgePrompt(input.childName);
+    const prompt = contextual ? boardJudgePrompt("", input.ageYears, input.recipe) : judgePrompt();
     const attempts: JudgeAttempt[] = [];
     let checks: PatchJudgement["checks"];
     const result = (verdict: PatchJudgement["verdict"], reason: string): PatchJudgement => ({
@@ -166,12 +170,12 @@ export class OpenAiPatchJudge implements PatchJudge {
     for (let attempt = 1; attempt <= (contextual ? 1 : this.tries); attempt++) {
       let res: Response;
       try {
-        res = await fetch(API, {
+        res = await this.transport(API, {
           method: "POST",
           headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json" },
           body: JSON.stringify({
             model: modelRequested,
-            ...(reasoning ? { max_completion_tokens: BOARD_JUDGE_MAX_TOKENS, reasoning_effort: BOARD_JUDGE_EFFORT, service_tier: "default", store: false } : { max_tokens: contextual ? 320 : MAX_OUTPUT_TOKENS, temperature: 0 }),
+            ...(reasoning ? { max_completion_tokens: BOARD_JUDGE_MAX_TOKENS, reasoning_effort: BOARD_JUDGE_EFFORT, service_tier: "default", store: false } : { max_tokens: contextual ? 320 : MAX_OUTPUT_TOKENS, temperature: 0, store: false }),
             response_format: { type: "json_object" },
             messages: [{ role: "user", content: [
               { type: "text", text: prompt },
@@ -242,10 +246,10 @@ export function judgementForJson(judgement: PatchJudgement): PatchJudgement {
 }
 
 /** Keep wording identical across old/new evaluations; capture it in evidence. */
-export function judgePrompt(childName: string): string {
+export function judgePrompt(_legacyLabel = ""): string {
   return [
       `The FIRST image is one cut-out taken from an illustrated hidden-object picture.`,
-      `The SECOND image is the reference sheet for ${childName}, the child that cut-out is supposed to show.`,
+      "The SECOND image is the reference sheet for the child that the cut-out is supposed to show.",
       `Do not assume the child is a girl or a boy: the reference sheet is the only thing that says who they are.`,
       `The clothes may differ from the sheet — the child is dressed for the place. Judge by face, hair, skin tone and build, never by outfit.`,
       `Answer only whether the cut-out shows THAT CHILD, drawn whole as far as it goes.`,
@@ -312,9 +316,9 @@ export function judgeCharge(model: string, usage: Record<string, unknown> | unde
  * https://developers.openai.com/api/docs/guides/images-vision#calculating-costs
  * https://developers.openai.com/api/docs/models/gpt-4o-mini
  */
-export function judgeReserveCents(model: string, childName: string): number {
+export function judgeReserveCents(model: string, _legacyLabel = ""): number {
   if (model !== "gpt-4o-mini") throw new Error("budgeted rejudge is priced only for gpt-4o-mini");
-  const input = 2 * (2833 + 5667) + Buffer.byteLength(judgePrompt(childName), "utf8") + 256;
+  const input = 2 * (2833 + 5667) + Buffer.byteLength(judgePrompt(), "utf8") + 256;
   return Math.ceil(((input * 15 + MAX_OUTPUT_TOKENS * 60) / 1_000_000) * 1_000_000) / 1_000_000;
 }
 

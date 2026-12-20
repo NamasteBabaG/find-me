@@ -34,27 +34,30 @@ function failedWithoutAnswer(round: BackgroundReviewRound, wire: Record<string, 
   return isDeepStrictEqual(wire, {
     verdict: null, raw: null, usage: null, requestId: submitted.responseId, model: policy.model,
     finishReason: "failed", wireFault: "http", costUnknown: true, policy, fingerprint: intent.fingerprint,
-    transport: BACKGROUND_REVIEW_TRANSPORT, authoredReviewBinding: intent.binding.authoredReviewBinding,
+    transport: BACKGROUND_REVIEW_TRANSPORT,
+    ...(intent.binding.authoredReviewBinding ? { authoredReviewBinding: intent.binding.authoredReviewBinding } : {}),
     responseId: submitted.responseId, providerStatus: "failed", servedServiceTier: wire.servedServiceTier, providerError,
   });
 }
 
-/** A first unanswered structured MEDIUM request on a paid Detective trial.
+/** A first unanswered structured MEDIUM request on a paid v12/v13 trial.
  * Read-only, including when called inside the dispatch transaction. A paid
  * answer, cancellation, second failure or unrelated hold grants nothing. */
 async function readProof({ db }: Reader, gameId: string, worldId: string, requestKey: string, reservationOnly: boolean) {
   const settings = env(), pin = await image26EnrollmentOf(db, gameId);
-  if (!pin?.structuredReview || pin.version !== 13 || pin.trial !== settings.QA_IMAGE26_TRIAL ||
+  if (!pin?.structuredReview || ![12, 13].includes(pin.version) || pin.trial !== settings.QA_IMAGE26_TRIAL ||
       settings.APP_ENV !== "qa" || settings.PAYMENT_PROVIDER !== "mock" || settings.GENERATION_MODEL !== IMAGE26 ||
       worldId !== gameId + ":board-wizard") return null;
   const round = await backgroundRoundOfKey(db, gameId, worldId, requestKey);
   if (!round || !round.submitted || round.claimAt === null || round.cancelAt !== null || round.terminal?.kind !== "outcome") return null;
   const { intent, terminal, submitted } = round, { binding } = intent;
   const board = /^self-repair:board:([a-z]+):[0-9a-f]{64}$/.exec(requestKey)?.[1];
+  const explorer = pin.version === 12 && pin.level === "explorers" && binding.authoredReviewBinding === undefined &&
+    binding.hideId.startsWith(board + "-v12-") && [binding.imageSha256, binding.identitySha256, binding.geometrySha256].every(v => digest.test(v));
   if (!board || !isStructuredMediumPolicy(backgroundPolicyOfIntent(intent)) ||
       intent.gameId !== gameId || intent.worldId !== worldId || intent.requestKey !== requestKey ||
       !requestKey.endsWith(":" + intent.fingerprint) || !digest.test(intent.bodySha256) ||
-      !digest.test(binding.authoredReviewBinding ?? "") || intent.reserveMicroUsd > 250_000 ||
+      !explorer && !digest.test(binding.authoredReviewBinding ?? "") || intent.reserveMicroUsd > 250_000 ||
       !/^resp_[A-Za-z0-9_-]{1,200}$/.test(submitted.responseId) || submitted.responseId !== terminal.responseId ||
       ![round.claimAt, submitted.at, terminal.at].every(at => Number.isSafeInteger(at) && at > 0) ||
       round.claimAt > submitted.at || submitted.at > terminal.at) return null;
@@ -66,13 +69,13 @@ async function readProof({ db }: Reader, gameId: string, worldId: string, reques
       held?.state !== "unknown" || held.origin !== "reserved" || held.scope !== "judge" || "evidence" in held ||
       held.reserveMicroUsd !== intent.reserveMicroUsd || held.operationFingerprint !== intent.fingerprint) return null;
   const saved = await new PrismaRetainedPurchaseStore(db).original(worldId, requestKey);
-  if (!saved || saved.evidence !== null || saved.scope !== "judge" || saved.operationFingerprint !== intent.fingerprint) return null;
+  if (!saved || sha256Bytes(saved.bytes) !== saved.payloadSha256 || saved.evidence !== null || saved.scope !== "judge" || saved.operationFingerprint !== intent.fingerprint) return null;
   let wire: Record<string, unknown>;
   try { wire = JSON.parse(saved.bytes.toString()); } catch { return null; }
   if (!saved.bytes.equals(Buffer.from(JSON.stringify(wire)))) return null;
   const shape = saved.unknownReason === "Background review charge could not be verified" && failedWithoutAnswer(round, wire, held.unknownReasons)
     ? "provider-failed" as const : saved.unknownReason === "The background response expired before its result was read" &&
-      expiredMediumResponse(round, { ...held, gameId, worldId, fingerprint: held.operationFingerprint }, wire, true)
+      expiredMediumResponse(round, { ...held, gameId, worldId, fingerprint: held.operationFingerprint }, wire, explorer ? "pinned-v12" : true)
       ? "expired" as const : null;
   if (!shape) return null;
   const game = await db.game.findUnique({ where: { id: gameId }, include: { scenes: true, orders: { include: { events: true } } } });
@@ -80,11 +83,11 @@ async function readProof({ db }: Reader, gameId: string, worldId: string, reques
       game.configJson || game.deliveredAt || game.styleVersion !== "local-patch-world-v1" ||
       !verifiedRetryOrder(game.orders, game.ownerId, "mock") || image26Selection(game.scenes, game.searchLevel).world !== pin.world) return null;
   const policy = await singleMediumReviewPolicyOf(db, gameId);
-  if (!policy || policy.worldCapMicroUsd !== 6_000_000 || policy.sceneVersion !== 13 || policy.identitySha256 !== binding.identitySha256) return null;
+  if (!policy || policy.worldCapMicroUsd !== 6_000_000 || policy.sceneVersion !== pin.version || policy.identitySha256 !== binding.identitySha256) return null;
   const row = await db.targetVariantAsset.findUnique({ where: { id: binding.variantId }, include: { targetInstance: true } });
-  const scene = game.scenes.find(s => s.sceneSlug === board && s.sceneVersion === 13);
+  const scene = game.scenes.find(s => s.sceneSlug === board && s.sceneVersion === pin.version);
   if (!scene || !row?.assetId || row.variant !== "A" || row.provider !== "local-patch" || row.targetInstance.gameSceneId !== scene.id ||
-      !localPatchBoardForVersion(board, 13)?.hides.some(h => h.id === binding.hideId && h.targetId === row.targetInstance.targetId) ||
+      !localPatchBoardForVersion(board, pin.version)?.hides.some(h => h.id === binding.hideId && h.targetId === row.targetInstance.targetId) ||
       !reservationOnly && localPatchPublicationGeometryHash(row) !== binding.geometrySha256) return null;
   let j;
   if (!reservationOnly) try {

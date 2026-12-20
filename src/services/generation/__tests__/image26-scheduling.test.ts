@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { c, db, prepare, state as trialState } from "./image26-fixture";
 import { bill } from "./local-patch-fixtures";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
-import { restDecision26, reviewTargets26 } from "../../../domain/generation/planner/local-patch26";
+import { reviewTargets26 } from "../../../domain/generation/planner/local-patch26";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../../domain/generation/single-visual-review";
 import { structuredMediumPolicy } from "../../../domain/generation/visual-review-policy";
 import { LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256 } from "../../../infra/generation/openai-local-patch";
@@ -15,9 +15,11 @@ import * as background from "../continuity-background";
 import * as review from "../local-patch-board-review";
 import * as painter from "../local-patch-hide";
 import * as windows from "../repeat-window-stop";
+import * as legacyRest from "../../../domain/scene/local-patch-progress";
+import * as engine from "../../../domain/generation/planner/decide";
 import { enrollLeanWorld } from "../lean-enrollment";
 import { resolveLocalPatchBoardsForGame } from "../source-placement-release";
-import { LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, runLocalPatchWorldSlice } from "../local-patch-world";
+import { LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, runLocalPatchWorldSlice } from "../local-patch-world";
 import * as server from "../structured-server-recovery";
 import * as interruptions from "../subject-upgrade";
 import { qaWorkerJobs } from "../qa-generation-worker";
@@ -248,6 +250,14 @@ it("selects a fresh Sydney sibling before a permitted same-pixel retry and skips
   await f.check();
 });
 
+it("selects by the persisted fault even when the operator label has changed", async () => {
+  const f = await world(["first", "window"]);
+  await db.targetVariantAsset.update({ where: { id: f.variant(f.ids[0]!) }, data: { lastError: null } });
+  expect(await f.run()).toMatchObject({ pending: true, attention: null });
+  expect(f.reviewed.mock.calls.map(call => call[3])).toEqual([{ onlyHideId: f.ids[0] }]);
+  await f.check();
+});
+
 it("does not replay the old answer as new and continues a second Sydney retry on a local pre-reservation denial", async () => {
   const f = await world(["first", "first", "window"]);
   const first = f.ids[0]!;
@@ -256,7 +266,7 @@ it("does not replay the old answer as new and continues a second Sydney retry on
     [f.variant(first) + ":" + pixels, [first + "-review-1"]],
   ]));
   f.reviewed.mockResolvedValueOnce({ state: "held", costCents: 0, replayed: false,
-    reason: "Continuity question in the background: " + background.SAME_PIXEL_ADMISSION_DENIED });
+    holdType: "ADMISSION", reason: "Localized copy must never govern the scheduler" });
   expect(await f.run()).toMatchObject({ pending: true, attention: null });
   expect(f.reviewed.mock.calls.map(call => call[3])).toEqual([{ onlyHideId: first }, { onlyHideId: f.ids[1] }]);
   await f.check();
@@ -293,10 +303,17 @@ it("offers only the untouched sibling for painting beside an unreadable verdict 
   await f.check(1);
 });
 
-it.each([["journey", 12], ["kingdom", 12], ["kingdom", 13]] as const)(
+it.each([["journey", 12], ["journey", 13], ["kingdom", 12], ["kingdom", 13]] as const)(
   "keeps a missing %s v%i review receipt for diagnosis without recomposing or buying an image", async (name, version) => {
   const f = await world(["missing"], version, name);
+  const planner = vi.spyOn(engine, "decide");
+  const legacy = vi.spyOn(legacyRest, "localPatchRestDecision").mockImplementation(() => {
+    throw Error("The historic rest adapter cannot decide an enrolled trial");
+  });
   expect(await f.run()).toMatchObject({ pending: false, attention: expect.stringMatching(/^FAULT /) });
+  expect(legacy).not.toHaveBeenCalled();
+  expect(planner).toHaveBeenCalledWith(expect.objectContaining({ mode: "VERIFIED_SLOT", hideId: f.ids[0] }));
+  expect(planner).toHaveBeenCalledWith(expect.objectContaining({ mode: "VERIFIED_WORLD", active: true }));
   expect(f.reviewed).not.toHaveBeenCalled();
   await f.check();
 });
@@ -304,8 +321,8 @@ it.each([["journey", 12], ["kingdom", 12], ["kingdom", 13]] as const)(
 it("keeps an ambiguous post-reservation hold global, with no second review", async () => {
   const f = await world(["first", "first"]);
   f.reviewed.mockResolvedValue({ state: "held", costCents: 0, replayed: false, reason: "Unknown charge" });
-  expect(await f.run()).toMatchObject({ pending: false, attention: "Unknown charge" });
-  expect(await f.job()).toMatchObject({ status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE });
+  expect(await f.run()).toMatchObject({ pending: false, attention: "FAULT UNBOUND_REVIEW_LEDGER" });
+  expect(await f.job()).toMatchObject({ status: "FAILED", currentStep: "local-patch:planner-fault" });
   expect(f.reviewed).toHaveBeenCalledTimes(1);
   await f.check();
 });
@@ -319,7 +336,7 @@ it.each([true, false])("requires proof of fully reserved sibling interruptions b
     vi.spyOn(wizard, "boardWizardBudgetOf").mockReturnValueOnce(f.budget);
     vi.spyOn(f.budget, "audit").mockResolvedValueOnce(audit);
     return { state: "held", costCents: 0, replayed: false,
-      reason: "Continuity question in the background: " + background.SAME_PIXEL_ADMISSION_DENIED };
+      holdType: "ADMISSION", reason: "Localized copy must never govern the scheduler" };
   });
   expect(await f.run()).toMatchObject({ pending: proved });
   expect(check).toHaveBeenCalledWith(expect.anything(), f.gameId,
@@ -332,7 +349,7 @@ it.each([["window", "NO_PATH"], ["missing", "FAULT"], ["malformed", "FAULT"], ["
   "parks %s with %s and never diagnoses missing evidence as a bad picture", async (state, kind) => {
     const f = await world([state, "window"]);
     expect(await f.run()).toMatchObject({ pending: false, attention: expect.stringMatching("^" + kind + " ") });
-    expect(await f.job()).toMatchObject({ status: "FAILED", currentStep: LOCAL_PATCH_RECOVERY_EXHAUSTED });
+    expect(await f.job()).toMatchObject({ status: "FAILED", currentStep: kind === "FAULT" ? "local-patch:planner-fault" : "local-patch:planner-no-path" });
     expect(f.reviewed).not.toHaveBeenCalled();
     const saved = await db.auditLog.findFirstOrThrow({ where: { entityId: f.gameId, action: "local-patch:rest-diagnostics/v1" } });
     expect(JSON.parse(saved.metaJson!).hides).toMatchObject([{ hideId: f.ids[0], rest: state === "window" ? "window" : "evidence" },
@@ -366,7 +383,7 @@ it("schedules the next claim one minute later and ends stale waits with a bounde
   await db.generationJob.update({ where: f.where, data: { noProgressClaims: 4 } });
   time += 21 * 60_000;
   expect(await f.run()).toMatchObject({ pending: false, attention: expect.stringMatching(/^FAULT /) });
-  expect(await f.job()).toMatchObject({ status: "FAILED", noProgressClaims: 5, currentStep: LOCAL_PATCH_RECOVERY_EXHAUSTED });
+  expect(await f.job()).toMatchObject({ status: "FAILED", noProgressClaims: 5, currentStep: "local-patch:planner-fault" });
   expect(f.reviewed).not.toHaveBeenCalled();
   await f.check();
 });
@@ -375,9 +392,11 @@ it("rotates unchanged peers and keeps a pending purchase or missing route out of
   const ready = { hideId: "a", running: false, retry: false, continuity: false };
   const next = reviewTargets26([ready, { ...ready, hideId: "b" }, { ...ready, hideId: "c", running: true }], 1);
   expect(next.ordered.map(x => x.hideId)).toEqual(["b", "a"]);
-  const clear = { pendingRequestKeys: [], unknownRequestKeys: [] };
-  expect(restDecision26([{ hideId: "a", rest: "window" }], 0, { ...clear, pendingRequestKeys: ["one"] }).kind).toBe("WAIT");
-  expect(restDecision26([{ hideId: "a", rest: "window" }], 0, { ...clear, unknownRequestKeys: ["one"] }).kind).toBe("FAULT");
-  expect(restDecision26([{ hideId: "a", rest: "unroutable" }], 0, clear).kind).toBe("FAULT");
-  expect(restDecision26([{ hideId: "a", rest: null }], 0, clear).kind).toBe("RUN");
+  const ledger = { pendingRequestKeys: [], held: false, conflictRequestKeys: [], overrunRequestKeys: [], overCapMicroUsd: 0 };
+  const checkpoint = { mode: "VERIFIED_WORLD", active: true, now: 1, pendingReviews: 0, ledger,
+    remaining: [{ hideId: "a", rest: "window" }] } as const;
+  expect(engine.decide({ ...checkpoint, ledger: { ...ledger, pendingRequestKeys: ["one"] } }).kind).toBe("WAIT");
+  expect(engine.decide({ ...checkpoint, ledger: { ...ledger, held: true } }).kind).toBe("FAULT");
+  expect(engine.decide({ ...checkpoint, remaining: [{ hideId: "a", rest: "unroutable" }] }).kind).toBe("FAULT");
+  expect(engine.decide({ ...checkpoint, remaining: [{ hideId: "a", rest: null }] }).kind).toBe("RUN");
 });

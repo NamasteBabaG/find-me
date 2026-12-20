@@ -122,7 +122,7 @@ async function targetPixels(content: Block[], prompt: string, hideId: string, fi
 }
 
 const observed = (status = "pass") => ({ status, observation: "Controlled observation of a synthetic candidate." });
-async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, figures: Map<string, Figure>) {
+async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, figures: Map<string, Figure>, seams: Map<string,number>) {
   const prompt = content[0]?.text ?? "", { hideId } = boundHide(prompt);
   const plan = subjectPlanOfHide(hideId, sceneVersion);
   const index = localPatchBoardsForVersion(sceneVersion).flatMap(board => board.hides).findIndex(h => h.id === hideId);
@@ -133,6 +133,18 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   if (scale && !registered) throw Error("Missing source face measurement");
   const inset = (r: Rect) => ({ left: r.left + Math.floor(r.width * .2), top: r.top + Math.floor(r.height * .15),
     width: Math.floor(r.width * .6), height: Math.floor(r.height * .7) });
+  const verdict = structuredClone(GOOD_V12_VERDICT);
+  const remaining = seams.get(hideId) ?? 0;
+  if (remaining > 0) {
+    seams.set(hideId, remaining - 1);
+    const sydney = hideId === "sydney-detectives-hide-3";
+    const where = sydney ? "Synthetic visitor's foot merges with the next visitor above the sand"
+      : "Synthetic doubled contour cuts the adjacent visitor at the top return edge";
+    const faults = ["pictureWhole","neighborsIntact",sydney ? "groundContact" : "severeSeam"];
+    Object.assign(verdict, { verdict:"fail", ...Object.fromEntries(faults.map(k => [k,"fail"])), reason:where,
+      faults:faults.map(check => ({ check, where })) });
+    if (!sydney) verdict.boundaryIntegrity.top = { status:"fail", observation:where };
+  }
   const answer = {
     version: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, doubt: false, doubtReason: null,
     head: { version: head.version, rawHead: head.rawHead, shippingHead: head.shippingHead,
@@ -141,7 +153,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
         observation: "Controlled synthetic inner face measurements." } } : {}) },
     continuity: JSON.parse(longAnswer(hideId, 250, 250, 100)),
     assessment: { version: SUBJECT_QUALITY_BUNDLE_VERSION,
-      quality: { hides: [{ hideId, evidenceIds: localPatchHideEvidenceIds(hideId), verdict: GOOD_V12_VERDICT }] },
+      quality: { hides: [{ hideId, evidenceIds: localPatchHideEvidenceIds(hideId), verdict }] },
       subject: { hideId, subjectPolicy: SUBJECT_POLICY_V2,
         checks: { photoLikeness: observed(), canonicalAgreement: observed(), faceVisible: observed(),
           perceivedAge: { ...observed(), estimatedMinYears: 7, estimatedMaxYears: 9 },
@@ -185,7 +197,8 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
 
 // This is an entirely local wire stub. It cannot contact a provider. Keep the
 // product's real scheduling, authorizations, pricing, pixels, evidence and mail.
-export function syntheticImage26Wire(version: 12 | 13 = 12) {
+export function syntheticImage26Wire(version: 12 | 13 = 12, refuseTwice: readonly string[] = []) {
+  const seams = new Map(refuseTwice.map(hideId => [hideId,2]));
   const figures = new Map<string, Figure>();
   let images = 0, portraits = 0, portraitChecks = 0;
   const errors: string[] = [];
@@ -198,7 +211,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12) {
       if (portrait) portraits++;
       const [width, height] = String(form.get("size")).split("x").map(Number);
       const serial = ++images;
-      if (serial > 33 || !width || !height || width * height > 2_000_000) throw Error("Unexpected image dimensions or volume");
+      if (serial > (refuseTwice.length ? 34 : 33) || !width || !height || width * height > 2_000_000) throw Error("Unexpected image dimensions or volume");
       const style = form.get("image[]");
       if (!(style instanceof Blob)) throw Error("Missing style reference");
       const color = { r: 40 + serial * 5, g: 92, b: 160 };
@@ -225,7 +238,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12) {
           !body.text.format.strict || body.store !== false || body.background !== true || body.reasoning?.effort !== "medium" ||
           !["default", "flex"].includes(body.service_tier)) throw Error("Unexpected judge contract");
       const id = "resp_qa26_" + (responses.size + 1);
-      responses.set(id, { model: body.model, tier: body.service_tier, text: await review(body.input[0].content, body.text.format, version, figures) });
+      responses.set(id, { model: body.model, tier: body.service_tier, text: await review(body.input[0].content, body.text.format, version, figures, seams) });
       return Response.json({ id, status: "queued" });
     }
     const id = path.split("/").at(-1)!;

@@ -6,7 +6,7 @@ export const STRUCTURED_SERVER_DIRECTION = "\nThe earlier request ended without 
 /** Scheduling only. An actual send also requires the original failed round,
  * retained receipt, reserved bill, SYSTEM authorization and rebuilt question. */
 export function structuredServerRetry26(row: { status: string; assetId?: string | null; lastError?: string | null; judgeJson?: string | null }) {
-  if (row.status !== "FAILED" || !row.lastError?.startsWith("quality-unresolved:")) return false;
+  if (row.status !== "FAILED") return false;
   try {
     const j = JSON.parse(row.judgeJson ?? "null"), m = j?.reviewInterruption, b = j?.boardReview;
     if (m?.structuredServer !== STRUCTURED_SERVER_RETRY || m.policyId !== "single-sol-medium-transport-recovery/v1" ||

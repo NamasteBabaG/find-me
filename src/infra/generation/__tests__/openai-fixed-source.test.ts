@@ -48,6 +48,19 @@ async function fixture(custom: () => Promise<Response> = async () => reply(), se
 }
 
 describe("budgeted fixed LOW image transport (no live API)", () => {
+  it("denies the native retired model before reserving or sending, even with a callback", async () => {
+    const f = await fixture();
+    const wire = vi.fn(async () => reply());
+    vi.stubGlobal("fetch", wire);
+    try {
+      const provider = new BudgetedOpenAiFixedSourceProvider("synthetic", f.budget, policy);
+      const authorize = vi.fn(async () => {});
+      await expect(provider.generate({ ...f.input, beforeImageSend: authorize })).rejects.toThrow("Image dispatch authority required");
+      expect(wire).not.toHaveBeenCalled();
+      expect(authorize).not.toHaveBeenCalled();
+      expect(await f.budget.readRequest(f.input.worldId, f.input.requestKey)).toBeNull();
+    } finally { vi.unstubAllGlobals(); }
+  });
   it.each([
     { data: [], error: null, image: false, failure: false },
     { data: null, error: {}, image: false, failure: true },

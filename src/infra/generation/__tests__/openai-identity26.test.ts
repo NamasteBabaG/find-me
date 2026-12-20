@@ -27,7 +27,7 @@ function input(full = false): CharacterInput {
     qaStyleContract: { version: full ? "board-matched-identity/v6" : "board-matched-identity/v5",
       atlasSha256: hash(atlas), catalogSha256: "b".repeat(64) }, ...(full ? { allowFullSource26: true } : {}) };
 }
-const provider = (timeoutMs = 10_000) => new OpenAiAvatarProvider("synthetic-never-live", { timeoutMs, tries: 5 });
+const provider = (timeoutMs = 10_000) => new OpenAiAvatarProvider("synthetic-never-live", { timeoutMs, tries: 5, identityTransport: fetch });
 const body = (fields: object = {}) => ({ data: [{ b64_json: output }], model: IMAGE26, usage, ...fields });
 function wire(value: unknown, status = 200, id = "req_synthetic") {
   const send = vi.fn(async (_url: string, _init: RequestInit) =>
@@ -129,13 +129,14 @@ describe("explicit single-dispatch Image 2.6 identity provider", () => {
       .rejects.toMatchObject({ code: "MODEL" });
     expect(send).not.toHaveBeenCalled();
   });
-  it("keeps legacy selection untouched when no opt-in is present", async () => {
+  it("never sends an unpinned or retired model through an identity fallback", async () => {
     const send = wire(body({ model: "gpt-image-2" }));
-    const result = await provider().createCharacter({ ...input(), imageModel: undefined, beforeImageSend: undefined });
-    const form = send.mock.calls[0]![1].body as FormData;
-    expect(form.get("model")).toBe("gpt-image-2");
-    expect(form.has("complexity")).toBe(false);
-    expect(result.costMicroUsd).toBeUndefined();
+    for (const model of [undefined, "gpt-image-1", "gpt-image-2", IMAGE26]) {
+      const adapter = new OpenAiAvatarProvider("synthetic-never-live", { model });
+      await expect(adapter.createCharacter({ ...input(), imageModel: undefined, beforeImageSend: undefined })).rejects.toThrow();
+      await expect(adapter.createCharacter({ ...input(true), identityRepair: { reason: "synthetic" } })).rejects.toThrow();
+    }
+    expect(send).not.toHaveBeenCalled();
   });
   it("uses the pinned rate card down to the microdollar and never substitutes unknown usage", () => {
     expect(costCentsFrom(IMAGE26, usage)).toBe(0.1145);

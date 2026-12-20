@@ -63,10 +63,11 @@ const EnvSchema = z.object({
   /** Painter, diagnosis and identity-repair wording for NEW questions only: a
    * stored hide row or identity checkpoint keeps the release it started with. */
   /** Full original photo, painted facial volume and strict HIGH reference review; pinned only on fresh QA drafts. */
-  LOCAL_PATCH_IDENTITY_SOURCE: z.enum(["legacy", "full-source-v1"]).prefault("legacy"),
+  LOCAL_PATCH_IDENTITY_SOURCE: z.enum(["legacy", "full-source-v1", "face-crop-v1"]).prefault("legacy"),
   LOCAL_PATCH_PROMPT_RELEASE: z.enum(["v15", "v16", "v17", "v18", "v19"]).prefault("v15"),
   /** Explicit QA opt-in, pinned before the photo. Never changes an existing game. */
   DETECTIVES_WINDOW_RELEASE: z.enum(["off", "v1"]).prefault("off"),
+  LOCAL_PATCH_SPARE_SPOTS: z.enum(["off", "v1"]).prefault("off"),
   /** Prospective Kingdom-only release, selected at checkout in real QA. */
   KINGDOM_GENERATION_RELEASE: z.enum(["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"]).prefault("v1"),
   /** One fresh Kingdom draft can prove the v8 pipeline at a hard four-dollar ceiling. */
@@ -125,7 +126,7 @@ const EnvSchema = z.object({
   /** Vercel sets this and sends it as a bearer token on scheduled invocations. */
   CRON_SECRET: z.string().optional(),
   /** Image model for the character sheet and the slot patches. */
-  GENERATION_MODEL: z.string().prefault("gpt-image-2"),
+  GENERATION_MODEL: z.string().prefault("gpt-image-2.6-sunburst"),
   GENERATION_QUALITY: z.enum(["low", "medium", "high"]).prefault("medium"),
   /** Hiding spots only. Unset means "the same as GENERATION_QUALITY". */
   GENERATION_PATCH_QUALITY: z.enum(["low", "medium", "high"]).optional(),
@@ -235,7 +236,7 @@ export function env(): Env {
   const settings = parsed.data;
   // Isolate the new model as a single QA release. A partial flag set must never
   // route a customer upload through the synthetic contract or a legacy model.
-  if (settings.QA_IMAGE26_TRIAL || settings.QA_IMAGE26_SYNTHETIC_SHA256 || settings.GENERATION_MODEL === "gpt-image-2.6-sunburst") {
+  if (settings.QA_IMAGE26_TRIAL || settings.QA_IMAGE26_SYNTHETIC_SHA256 || (appEnv === "qa" && settings.GENERATION_PROVIDER === "openai" && settings.LOCAL_PATCH_IDENTITY_SOURCE === "face-crop-v1")) {
     const db = URL.canParse(settings.DATABASE_URL) ? new URL(settings.DATABASE_URL) : null;
     const isolated = db && ["postgres:", "postgresql:"].includes(db.protocol) && db.searchParams.getAll("schema").join(",") === "qa";
     const test = settings.NODE_ENV === "test" && db?.protocol === "file:";
@@ -245,7 +246,7 @@ export function env(): Env {
       settings.GENERATION_QUALITY !== "medium" || settings.PAYMENT_PROVIDER !== "mock" || settings.QA_WIZARD_MOCK !== "off" ||
       settings.QA_AUTO_APPROVE !== "false" || settings.QA_DELIVER_WITH_PROBLEMS !== "false" ||
       settings.LOCAL_PATCH_PROMPT_RELEASE !== "v19" || settings.LOCAL_PATCH_LEAN !== "lean-v1" ||
-      settings.LOCAL_PATCH_VISUAL_REVIEW !== "dual-high-v3" || settings.LOCAL_PATCH_IDENTITY_SOURCE !== "full-source-v1" ||
+      settings.LOCAL_PATCH_VISUAL_REVIEW !== "dual-high-v3" || settings.LOCAL_PATCH_IDENTITY_SOURCE !== "face-crop-v1" ||
       settings.LOCAL_PATCH_PAINTER !== "sunburst-v1" || settings.KINGDOM_GENERATION_RELEASE !== "v8" ||
       settings.DETECTIVES_WINDOW_RELEASE !== "v1" || settings.PHOTO_SAFETY_MOCK_VERDICT ||
       settings.KINGDOM_QA_FOUR_DOLLAR_GAME_ID || settings.SEARCH_LEVEL_CHOICE !== "on" ||

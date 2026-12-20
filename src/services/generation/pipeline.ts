@@ -29,6 +29,7 @@ import { BOARD_WIZARD_STYLE, GenerationPaused, boardWizardEnabled, enrollBoardCo
 import { sha256Bytes } from "./fixed-sprite";
 import { generateBoardWizardIdentity, holdBoardWizardIdentity, withBoardWizardIdentityClaim, recoveredFirstAttempt, type BoardWizardIdentityClaim } from "./board-wizard-identity-lifecycle";
 import { identitySourceReleaseOf } from "./identity-source-release";
+import { FACE_CROP, FACE_IDENTITY26 } from "../../domain/generation/child-image-policy";
 import { buildBoardWizardIdentityStyle } from "./board-wizard-identity-style";
 import { identityProvenanceSchema, reviewBoardWizardIdentity, identityReceiptReadyForPublication } from "./board-wizard-identity-gate";
 import { avatarDisplayFromSheet } from "../../infra/generation/avatar-cut";
@@ -108,12 +109,14 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
   // QA, or a production that launched the engine (engine-launch/v1). Anything else never paints a local-patch world.
   if (localPatch && !engineEnvironment()) return;
   const trial = env().QA_IMAGE26_TRIAL;
+  if (c.avatars?.requiresImage26 && !trial) return;
   if (trial) {
     // A direct job can bypass queue selection. Refuse before creating a job
     // or entering the legacy wizard, including when a ready avatar skips identity.
     if (!localPatch) return;
     const { image26EnrollmentOf } = await import("./image26-enrollment");
-    if ((await image26EnrollmentOf(c.db, gameId))?.trial !== trial) return;
+    const admission = await image26EnrollmentOf(c.db, gameId);
+    if (admission?.trial !== trial || c.avatars?.requiresImage26 && admission.source !== FACE_CROP) return;
   }
   const localPatchStep = localPatch ? (await c.db.generationJob.findUnique({ where: { id: `job_${gameId}` }, select: { currentStep: true } }))?.currentStep : null;
   // A quality stop, or a v6 world closed at its ceiling, is never re-entered through the identity stage.
@@ -287,7 +290,8 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       if (c.avatars.createCharacter) {
         if (qaIdentityClaim) {
           if (localPatch) requireLocalPatchIdentityTime(options.hardDeadlineAt, 175_000);
-          const provenance = identityProvenanceSchema.parse({ promptVersion: qaCharacterPromptVersion(qaStyleContract!.version), quality: "medium", photoAssetId: original.id,
+          const provenance = identityProvenanceSchema.parse({ promptVersion: trial && env().LOCAL_PATCH_IDENTITY_SOURCE === FACE_CROP
+            ? FACE_IDENTITY26.prompt : qaCharacterPromptVersion(qaStyleContract!.version), quality: "medium", photoAssetId: original.id,
             photoSha256: sha256Bytes(photo), crop, ageYears: child.ageYears, style: qaStyleContract });
           const dispatch = await identityDispatch(c, qaIdentityClaim, provenance, photo, initialIdentityAttempt,
             { childId: child.id, name: child.displayName });

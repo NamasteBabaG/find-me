@@ -149,7 +149,7 @@ export async function attachPhoto(c: Container, gameId: string, input: { buffer:
   const status = statusOf(game);
   if (!isEditableDraft(status)) return flowError("DRAFT_LOCKED", "הטיוטה כבר לא ניתנת לעריכה.");
 
-  if (game.styleVersion === LOCAL_PATCH_STYLE && !await wizardSourceAllowed(c.db, gameId, input.buffer))
+  if (game.styleVersion === LOCAL_PATCH_STYLE && !await wizardSourceAllowed(c.db, gameId, input.buffer, input.crop))
     return safetyRefusal("UNREADABLE");
 
   // Read before the claim: a deletion or purge after this point turns away every write this upload makes.
@@ -342,7 +342,7 @@ export async function worldsForDraft(c: Container, styleVersion = newDraftStyleV
     const e = env();
     // A new family is offered only in the same configuration that can seal its
     // mandatory pins. Withdrawing new offers does not change an existing pin.
-    if (!engineEnvironment() || e.LOCAL_PATCH_PROMPT_RELEASE !== "v19" || e.LOCAL_PATCH_IDENTITY_SOURCE !== "full-source-v1"
+    if (!engineEnvironment() || e.LOCAL_PATCH_PROMPT_RELEASE !== "v19" || (e.LOCAL_PATCH_IDENTITY_SOURCE !== "full-source-v1" && e.LOCAL_PATCH_IDENTITY_SOURCE !== "face-crop-v1")
       || c.leanRelease !== LOCAL_PATCH_LEAN_RELEASE || !c.pinDualVisualReview || c.dualVisualReviewRelease !== DUAL_VISUAL_REVIEW_V3 || !c.visualReview) return [];
   }
   return (await purchasableWorlds(c, release.sceneVersion)).filter(world => release.worlds.has(world.slug) && (styleVersion !== LOCAL_PATCH_STYLE || world.slug !== "kingdom" || c.detectivesOperationalRelease === "detectives-operational/v1" && c.storage.id === "db"));
@@ -485,7 +485,7 @@ export async function replacePhotoForPaidGame(c: Container, gameId: string, inpu
   const notWaiting = () => flowError("DRAFT_LOCKED", "המשחק לא מחכה לתמונה חדשה.");
   // A historical needs-photo URL must never decode or change an ineligible paid source.
   if (localPatch && (game.searchLevel !== "detectives" || !await paidPhotoRestartPlan(c, c.db, game))) return notWaiting();
-  if (localPatch && !await wizardSourceAllowed(c.db, gameId, input.buffer)) return notWaiting();
+  if (localPatch && !await wizardSourceAllowed(c.db, gameId, input.buffer, input.crop)) return notWaiting();
   // Read before the check: a deletion or purge after this point turns away every write this upload makes.
   const epoch = await photoEpoch(c, gameId);
   const check = await checkPhoto(input.buffer, input.mimeType);

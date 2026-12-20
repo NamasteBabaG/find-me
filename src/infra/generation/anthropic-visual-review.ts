@@ -49,7 +49,8 @@ export function readAnthropicVisualReview(policy: VisualReviewPolicy, response: 
 /** Exactly one Messages request. No hidden retries, provider fallback or paid
  * authority here: the caller must reserve and retain through purchaseOnce. */
 export async function requestAnthropicVisualReview(apiKey: string, request: AnthropicVisualReviewRequest,
-  fetchOnce: typeof fetch = fetch): Promise<AnthropicVisualReviewReply> {
+  fetchOnce?: typeof fetch): Promise<AnthropicVisualReviewReply> {
+  if (!fetchOnce || fetchOnce === fetch) throw Error("CHILD_PROVIDER_AUTHORITY_REQUIRED");
   if (!apiKey.trim()) throw Error("ANTHROPIC_API_KEY is required before reserving an Opus review");
   const policy = visualReviewPolicy("scene-quality", request.effort);
   const timeoutMs = request.timeoutMs ?? policy.timeoutMs;

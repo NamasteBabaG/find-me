@@ -18,6 +18,7 @@ export const POSE_OBSERVER_MIN_CONFIDENCE = 0.85;
  */
 export const POSE_OBSERVER_MIN_FACE_AREA_FRACTION = 0.25;
 const WIDTH = 1024, HEIGHT = 1024, ALPHA_MIN = 224, TOLERANCE_PX = 2;
+import { retiredChildTransport } from "./child-transport";
 const API = "https://api.openai.com/v1/chat/completions";
 const POINT_NAMES = ["eyeMidpoint", "chin", "leftFoot", "rightFoot"] as const;
 const pointSchema = z.object({ x: z.number().finite().min(0).max(1), y: z.number().finite().min(0).max(1) }).strict();
@@ -155,7 +156,7 @@ export class OpenAiPoseObserver {
   private readonly timeoutMs: number;
   constructor(private readonly apiKey: string, options: { fetch?: typeof globalThis.fetch; timeoutMs?: number } = {}) {
     if (!apiKey) throw new Error("OPENAI_API_KEY is required for pose observation");
-    this.fetcher = options.fetch ?? globalThis.fetch;
+    this.fetcher = options.fetch ?? retiredChildTransport;
     this.timeoutMs = options.timeoutMs ?? POSE_OBSERVER_TIMEOUT_MS;
     if (!Number.isInteger(this.timeoutMs) || this.timeoutMs < 1 || this.timeoutMs > POSE_OBSERVER_TIMEOUT_MS) throw new Error("Pose-observer timeout must be 1–240000 milliseconds");
   }

@@ -1,5 +1,7 @@
 import { nativeDetailRepairOf } from "./native-detail-evidence";
 import { sunburstRequiredPaintCapacity } from "./sunburst-review-capacity";
+import { FACE_CROP } from "../../domain/generation/child-image-policy";
+import { trialDiagnosisFetch } from "../../infra/generation/child-transport";
 import { WorldBudgetError } from "./world-budget";
 import { LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256 } from "../../infra/generation/openai-local-patch";
 import { nativeDetailSubjectDirection } from "./native-detail-painter";
@@ -439,13 +441,17 @@ export async function runLocalPatchSelfRepair(c: Container, input: { gameId: str
           const { trialSpendConfirmed } = await import("./image26-financial");
           await c.db.$transaction(async tx => {
             await fenced(tx);
+            if (trial.source === FACE_CROP) demand(upgrade &&
+              await (await import("./lean-enrollment")).trialSubjectMatches(tx, trial, upgrade),
+              "Trial diagnosis no longer matches the approved source");
             demand(await trialSpendConfirmed(tx, gameId, "TARGETS_GENERATING", { requestKey, scope: "judge",
               operationFingerprint: fingerprint, reserveMicroUsd: 250_000 }), "Trial diagnosis financial authority changed");
           }, { isolationLevel: "Serializable", timeout: 15_000 });
         }
         const wire = { prompt, images, imageLabels: labels, settings, timeoutMs: Math.min(timeoutMs ?? 90_000, 90_000) };
         demand(deps.diagnose || deps.apiKey, "Existing diagnostic provider credential is required");
-        const reply = await (deps.diagnose ?? (request => requestJudgeWire(deps.apiKey!, request, fetch)))(wire);
+        const reply = await (deps.diagnose ?? (request =>
+          requestJudgeWire(deps.apiKey!, request, trial?.source === FACE_CROP ? trialDiagnosisFetch : fetch)))(wire);
         const bytes = Buffer.from(JSON.stringify({ ...reply, ...(authoredContext ? { authoredRecoveryContext: authoredContext } : {}) })), charge = judgeCharge(reply.model ?? "", reply.usage ?? undefined, CURRENT_JUDGE_PRICING_VERSION);
         return reply.costUnknown || charge.costUnknown || !reply.requestId ? { bytes, unknownReason: "Recovery diagnosis charge is unresolved" }
           : { bytes, evidence: { providerNamespace: "openai:find-me-existing", providerRequestId: reply.requestId, usageId: hash(reply.usage),

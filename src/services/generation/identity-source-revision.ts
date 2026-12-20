@@ -53,6 +53,7 @@ async function administrator(c: Container, operatorId: string) {
 }
 async function source(c: Container, gameId: string) {
   // This legacy operator path is exclusively for pre-existing purchased V1 identities.
+  demand(!c.avatars?.requiresImage26, "A historical source revision cannot authorize a new live provider purchase");
   demand(!await (await import("./image26-enrollment")).image26EnrollmentOf(c.db, gameId), "Cannot switch a 2.6 identity to a legacy revision");
   const game = await c.db.game.findUniqueOrThrow({ where: { id: gameId }, include: { childProfile: true, scenes: true, orders: true } });
   const child = game.childProfile;

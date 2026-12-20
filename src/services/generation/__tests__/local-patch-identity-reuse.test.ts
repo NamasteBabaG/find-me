@@ -26,6 +26,13 @@ import { composeGame, composeScene } from "../../../domain/game/compose";
 import { GameConfigSchema } from "../../../domain/game/config";
 import { enqueueLocalPatchNotifications } from "../../local-patch-notifications";
 import { sha256Bytes } from "../fixed-sprite";
+
+// Retired V1 contracts only. The synthetic response spy is installed below
+// on each test's global fetch. Live transport denial has its own gate tests.
+vi.mock("../../../infra/generation/child-transport", async importOriginal => ({
+  ...await importOriginal<typeof import("../../../infra/generation/child-transport")>(),
+  privateProviderFetch: (await import("./historical-child-wire")).historicalTestWire,
+}));
 import { prepareLocalPatchIdentityReferences } from "../local-patch-identity-reference";
 import type { LocalPatchRenderDeps } from "../local-patch-render";
 import { createCanonicalIdentityReuse, requireCanonicalIdentityReuse, finishCanonicalIdentityReuse,

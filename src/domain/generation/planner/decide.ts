@@ -2,6 +2,94 @@ import type { Assignment } from './paths';
 import type { Choice, Decision, Proposal, Revisions, Snapshot, Step, Wake } from './model';
 import { checks, costValid, grant, exclude, invalidRoute, keyOf, matchBoards } from './paths';
 
+import type { LocalPatchRest } from '../../scene/local-patch-progress';
+import type { WorldBudgetAudit } from '../world-budget';
+
+export type Incident = 'NO_ACK' | 'PARTIAL' | 'TEMPORARY' | 'TERMINAL' | 'SAFETY' | 'MISSING' | 'NO_VERDICT' | 'QUALITY';
+export type Reconciliation = 'RESERVED' | 'SETTLED' | 'ZERO';
+/** No status grants spend. The caller must still prove a distinct authorization,
+ * binding, hard cap and completion tail at the actual send boundary. */
+export function diagnose(incident: Incident, charge: Reconciliation, alternative: boolean) {
+  const validEvidence = incident === 'QUALITY' || incident === 'SAFETY';
+  const next = incident === 'SAFETY' ? 'STOP_SUBJECT'
+    : incident === 'QUALITY' ? 'EXCLUDE_ART'
+    : incident === 'NO_VERDICT' ? 'DECODE'
+    : incident === 'PARTIAL' ? 'RECOVER'
+    : incident === 'TERMINAL' ? 'DIAGNOSE'
+    : alternative ? 'VERIFY_NEW_ROUTE' : 'ISOLATE';
+  return { incident, validEvidence, charge, next,
+    mayProposePurchase: alternative && (next === 'EXCLUDE_ART' || next === 'VERIFY_NEW_ROUTE') };
+}
+
+type SlotAction = 'REVIEW' | 'PAINT' | 'REPAIR' | 'PUBLISH';
+export type VerifiedSlot = {
+  mode: 'VERIFIED_SLOT'; active: boolean; hideId: string; action: SlotAction;
+  incident?: Incident; waitingUntil?: number; evidence?: string | null;
+  approved: boolean; repeatedWindow: boolean; sent: boolean; now: number;
+};
+
+/** A proposal, never a dispatch token. Financial and ownership fences are
+ * rechecked on actual request admission. No recovery depends on lastError. */
+function planSlot(s: VerifiedSlot) {
+  const base = { hideId: s.hideId, owner: 'worker', checkAt: s.now };
+  if (!s.active) return { ...base, kind: 'STOP', reason: 'DISABLED' } as const;
+  if (!s.hideId || !number(s.now) || s.waitingUntil !== undefined && !number(s.waitingUntil))
+    return { ...base, kind: 'FAULT', reason: 'DAMAGED_SLOT' } as const;
+  if (s.incident) return { ...base, kind: 'FAULT', owner: 'generation-operations',
+    reason: s.incident, next: diagnose(s.incident, 'RESERVED', false).next } as const;
+  if (s.approved) return { ...base, kind: 'DONE', reason: 'ALREADY_ACCEPTED' } as const;
+  if (s.sent || s.waitingUntil !== undefined && s.waitingUntil > s.now)
+    return { ...base, kind: 'WAIT', reason: 'DEPENDENCY',
+      checkAt: Math.min(s.now + 60_000, s.waitingUntil ?? Infinity) } as const;
+  if (s.evidence && !(s.evidence === 'same-pixels' && s.action === 'REVIEW'))
+    return { ...base, kind: 'FAULT', reason: 'EVIDENCE_REQUIRED' } as const;
+  if (s.repeatedWindow && (s.action === 'PAINT' || s.action === 'REPAIR'))
+    return { ...base, kind: 'STOP', reason: 'REPEATED_GEOMETRY' } as const;
+  return { ...base, kind: 'RUN', action: s.action, reason: 'RECHECK_BEFORE_DISPATCH' } as const;
+}
+
+export type VerifiedWorld = {
+  mode: 'VERIFIED_WORLD'; active: boolean; now: number;
+  remaining: readonly LocalPatchRest[]; pendingReviews: number;
+  ledger: Pick<WorldBudgetAudit, 'pendingRequestKeys' | 'held' | 'overCapMicroUsd' | 'conflictRequestKeys' | 'overrunRequestKeys'>;
+};
+function planWorld(input: VerifiedWorld) {
+  const { remaining, ledger, now } = input;
+  const result = (kind: 'DONE' | 'STOP' | 'RUN' | 'WAIT' | 'FAULT' | 'NO_PATH', reason: string, runnable: string[] = []) =>
+    ({ kind, reason: kind + ' ' + reason, runnable, owner: kind === 'FAULT' ? 'generation-operations'
+      : kind === 'NO_PATH' ? 'order-service' : 'worker', checkAt: kind === 'WAIT' ? now + 60_000 : now });
+  if (!input.active) return result('STOP', 'INACTIVE');
+  if (!number(now) || !number(input.pendingReviews) || remaining.some(r => !r.hideId) ||
+    new Set(remaining.map(r => r.hideId)).size !== remaining.length)
+    return result('FAULT', 'INVALID_CHECKPOINT');
+  if (ledger.overCapMicroUsd || ledger.conflictRequestKeys.length || ledger.overrunRequestKeys.length)
+    return result('FAULT', 'CONFLICTING_LEDGER');
+  // held is scoped by independently checked, fully reserved sibling proofs.
+  // GETs on other responses always run independently of this decision.
+  if (ledger.held) return ledger.pendingRequestKeys.length
+    ? result('WAIT', 'COLLECT_BEFORE_RECONCILIATION') : result('FAULT', 'UNBOUND_RESERVATION');
+  const runnable = remaining.filter(r => r.rest === null).map(r => r.hideId);
+  if (runnable.length) return result('RUN', 'INDEPENDENT_WORK', runnable);
+  if (remaining.some(r => r.rest === 'waiting') || ledger.pendingRequestKeys.length)
+    return result('WAIT', 'PROVIDER_DEPENDENCY');
+  if (input.pendingReviews) return result('RUN', 'REVIEW_SAVED_PIXELS');
+  if (!remaining.length) return result('DONE', 'CHECK_PUBLICATION');
+  // These states are produced only AFTER evaluating versioned alternative
+  // routes. No unanswered review is evidence of a bad illustration.
+  const proof = remaining.map(r => r.hideId + '=' + (r.evidenceKind ?? r.rest)).join(',');
+  return remaining.every(r => r.rest === 'window' || r.rest === 'spent')
+    ? result('NO_PATH', 'EXHAUSTED_APPROVED_ROUTES ' + proof)
+    : result('FAULT', 'UNRESOLVED_EVIDENCE ' + proof);
+}
+
+/** Applies only to a new selection. Previously pinned placements are read by their versioned adapter. */
+export function chooseSpareRoute(input: { enabled: boolean; authorized: boolean; refused: number;
+  differentGeometry: boolean; compatible: boolean; alreadySelected: boolean; approved: boolean }): boolean {
+  return input.enabled === true && input.authorized === true && input.refused === 2 &&
+    input.differentGeometry === true && input.compatible === true &&
+    input.alreadySelected === false && input.approved === false;
+}
+
 const priority: Record<Step, number> = {
   APPROVED: -1, COMMIT: 0, POLL: 1, RECOVER: 2, DECODE: 3, RANK: 4,
   RECOMPOSE: 5, ADJUDICATE: 6, REVIEW: 6, PAINT: 7, OPTIONAL: 8,
@@ -36,7 +124,12 @@ function propose(s: Snapshot, x: Choice, total: number, allocation: string): Pro
 
 /** Deterministic. No clock, storage, provider, mail or payment dependencies.
  * The authorized action set must be recomputed whenever any evidence changes. */
-export function decide(s: Snapshot, limit = 20_000, assignment: Assignment = 'SET'): Decision {
+export function decide(s: VerifiedSlot): ReturnType<typeof planSlot>;
+export function decide(s: VerifiedWorld): ReturnType<typeof planWorld>;
+export function decide(s: Snapshot, limit?: number, assignment?: Assignment): Decision;
+export function decide(s: Snapshot | VerifiedSlot | VerifiedWorld, limit = 20_000, assignment: Assignment = 'SET'): Decision | ReturnType<typeof planWorld> | ReturnType<typeof planSlot> {
+  if (s.mode === 'VERIFIED_SLOT') return planSlot(s);
+  if (s.mode === 'VERIFIED_WORLD') return planWorld(s);
   const d: Decision = { kind: 'STOP', reason: 'NOT_AUTHORIZED', exposure: null, remaining: null,
     required: null, actions: [], timers: [], excluded: [], selected: [], alert: false };
   const stop = (reason: string): Decision => ({ ...d, reason });

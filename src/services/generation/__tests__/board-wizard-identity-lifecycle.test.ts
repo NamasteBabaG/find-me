@@ -5,6 +5,12 @@ import { PrismaClient } from "@prisma/client";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyTestSchema } from "../../../lib/test-schema";
+
+// Read the historical wire contract behind the synthetic transport only.
+vi.mock("../../../infra/generation/child-transport", async importOriginal => ({
+  ...await importOriginal<typeof import("../../../infra/generation/child-transport")>(),
+  privateProviderFetch: (await import("./historical-child-wire")).historicalTestWire,
+}));
 import { DbStorage } from "../../../infra/storage/db";
 import { PrismaWorldBudgetStore } from "../../../infra/db/prisma-world-budget-store";
 import { CasWorldBudgetRepository } from "../../../infra/db/world-budget-repository";

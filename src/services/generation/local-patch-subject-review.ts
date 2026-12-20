@@ -24,6 +24,9 @@ import type { LocalPatchRenderInput } from "../../infra/generation/openai-local-
 import { trialSpendConfirmed } from "./image26-financial";
 import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from "../../domain/generation/sunburst-painter";
 import { prepareLocalPatchIdentityReferences } from "./local-patch-identity-reference";
+import { FACE_CROP, FACE_IDENTITY26 } from "../../domain/generation/child-image-policy";
+import { selectedFacePng } from "../../infra/generation/openai-identity26";
+import { env } from "../../lib/env";
 
 type Prepared = Extract<Awaited<ReturnType<typeof prepareLocalPatchBoardReview>>, { ready: true }>;
 
@@ -53,6 +56,18 @@ export async function loadSubjectPhoto(c: Pick<Container, "db" | "storage">,
     || photo.status !== "READY" || photo.deletedAt) throw new SubjectEvidenceUnavailable("the original photograph is not a live private asset of this owner");
   const bytes = await c.storage.get(photo.storagePath);
   if (sha256Bytes(bytes) !== upgrade.photoSha256) throw new SubjectEvidenceUnavailable("the original photograph's bytes differ from the enrolled ones");
+  if (env().LOCAL_PATCH_IDENTITY_SOURCE === FACE_CROP) {
+    const { image26EnrollmentOf, permittedSyntheticSource } = await import("./image26-enrollment");
+    const { identityGateReceiptOf } = await import("./board-wizard-identity-gate");
+    const pin = await image26EnrollmentOf(c.db, upgrade.gameId);
+    const gate = await identityGateReceiptOf(c.db, upgrade.identityAssetId);
+    if (pin?.source !== FACE_CROP || pin.trial !== env().QA_IMAGE26_TRIAL ||
+        !permittedSyntheticSource(bytes) || !gate?.approved || gate.sheetSha256 !== upgrade.identitySha256 ||
+        gate.provenance.promptVersion !== FACE_IDENTITY26.prompt || gate.provenance.photoSha256 !== upgrade.photoSha256 ||
+        gate.provenance.photoAssetId !== upgrade.photoAssetId || gate.provenance.ageYears !== upgrade.ageYears)
+      throw new SubjectEvidenceUnavailable("the selected face lacks its approved identity binding");
+    return sharp(await selectedFacePng(bytes, gate.provenance.crop)).resize(768, 768).png().toBuffer();
+  }
   return sharp(bytes, { limitInputPixels: 40_000_000 }).rotate().resize(768, 768, { fit: "inside", withoutEnlargement: true }).png().toBuffer();
 }
 

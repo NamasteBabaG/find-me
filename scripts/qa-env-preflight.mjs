@@ -11,7 +11,7 @@ if(process.argv.includes("--inspect-local")) {
 const u = new URL(process.env.DATABASE_URL);
 const meta = {schema:u.searchParams.get("schema"),appEnv:process.env.APP_ENV,storage:process.env.STORAGE_PROVIDER,
   provider:process.env.GENERATION_PROVIDER,daily:process.env.GENERATION_DAILY_CENTS,enabled:process.env.GENERATION_ENABLED,
-  world:process.env.GENERATION_WORLD_CENTS,model:process.env.GENERATION_MODEL||"gpt-image-2 (default)",quality:process.env.GENERATION_QUALITY||"medium (default)",
+  world:process.env.GENERATION_WORLD_CENTS,model:process.env.GENERATION_MODEL||"gpt-image-2.6-sunburst (default)",quality:process.env.GENERATION_QUALITY||"medium (default)",
   qaSecretConfigured:Boolean(process.env.QA_ACCESS_PASSWORD),keyConfigured:Boolean(process.env.OPENAI_API_KEY)};
 if(meta.schema!=="qa"||meta.appEnv!=="qa")throw new Error("Refusing non-QA environment");
 console.log(JSON.stringify(meta));

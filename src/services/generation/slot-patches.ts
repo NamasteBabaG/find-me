@@ -172,7 +172,7 @@ export async function generateSlotPatch(
   const prompt = slotPrompt({
     ageYears: input.ageYears,
     placement: slot.placement,
-    mission: target.mission.en.replace("{name}", input.childName),
+    mission: target.mission.en.replaceAll("{name}", "the child"),
     bodyLabel: body?.label.en,
     childPx: promptChildPx,
     // The place dresses and lights the child; the sheet only says who they are.
@@ -408,7 +408,7 @@ export async function generateSlotPatch(
       }
       const last = currentAttempt;
       last.judgeCents = judged?.costCents ?? 0;
-      const problem = shape ?? (judged?.verdict === "bad" ? `does not show ${input.childName}: ${judged.reason}` : null);
+      const problem = shape ?? (judged?.verdict === "bad" ? `does not show the selected child: ${judged.reason}` : null);
       if (!shape && judged?.verdict === "bad") failedAt = "judge";
       last.outcome = problem ? `rejected: ${problem.slice(0, 80)}` : judged?.verdict === "unknown" ? "held: uncertain review" : "accepted";
       last.problem = problem ?? undefined;

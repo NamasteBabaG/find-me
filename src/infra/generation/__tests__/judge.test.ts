@@ -25,7 +25,7 @@ describe("judge billing and evidence", () => {
   });
   it("records exact rate-based cost, usage, request id, served model and unchanged prompt", async () => {
     const fetch = vi.fn().mockResolvedValue(response()); vi.stubGlobal("fetch", fetch);
-    const result = await new OpenAiPatchJudge("test-key", { tries: 1 }).judge(input());
+    const result = await new OpenAiPatchJudge("test-key", { transport: globalThis.fetch, tries: 1 }).judge(input());
     expect(result.costCents).toBeCloseTo(0.26175, 6);
     expect(result.costUnknown).toBe(false);
     expect(result.attempts?.[0]).toMatchObject({ requestId: "req_test", usage, model: "gpt-4o-mini-2024-07-18" });
@@ -37,18 +37,18 @@ describe("judge billing and evidence", () => {
   });
   it("does not turn a successful answer without usage into a free call", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(undefined, false)));
-    expect(await new OpenAiPatchJudge("test-key", { tries: 1 }).judge(input())).toMatchObject({ verdict: "ok", costUnknown: true, costCents: 0 });
+    expect(await new OpenAiPatchJudge("test-key", { transport: globalThis.fetch, tries: 1 }).judge(input())).toMatchObject({ verdict: "ok", costUnknown: true, costCents: 0 });
   });
   it("a single-attempt experiment does not retry an invalid verdict", async () => {
     const fetch = vi.fn().mockResolvedValue(response("not json")); vi.stubGlobal("fetch", fetch);
-    const result = await new OpenAiPatchJudge("test-key", { tries: 1 }).judge(input());
+    const result = await new OpenAiPatchJudge("test-key", { transport: globalThis.fetch, tries: 1 }).judge(input());
     expect(result.verdict).toBe("unknown");
     expect(result.costCents).toBeGreaterThan(0);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
   it("counts both paid attempts when a production retry is needed", async () => {
     const fetch = vi.fn().mockResolvedValueOnce(response("not json")).mockResolvedValueOnce(response()); vi.stubGlobal("fetch", fetch);
-    const result = await new OpenAiPatchJudge("test-key").judge(input());
+    const result = await new OpenAiPatchJudge("test-key", { transport: globalThis.fetch }).judge(input());
     expect(result.verdict).toBe("ok");
     expect(result.costCents).toBeCloseTo(0.5235, 6);
     expect(result.attempts).toHaveLength(2);
@@ -60,7 +60,7 @@ describe("judge billing and evidence", () => {
     else if (kind === "null-json") fetch.mockResolvedValue(new Response("null"));
     else fetch.mockResolvedValue(new Response('{"error":{"message":"upstream failed"}}', { status: 502 }));
     vi.stubGlobal("fetch", fetch);
-    const result = await new OpenAiPatchJudge("test-key").judge(input());
+    const result = await new OpenAiPatchJudge("test-key", { transport: globalThis.fetch }).judge(input());
     expect(result).toMatchObject({ verdict: "unknown", costUnknown: true });
     expect(result.attempts).toHaveLength(1);
     expect(fetch).toHaveBeenCalledTimes(1);

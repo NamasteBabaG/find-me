@@ -16,7 +16,7 @@ describe("explicit board-matched QA identity contract (synthetic only)", () => {
   it("does not retry a lost identity dispatch even when the legacy provider allows three attempts", async () => {
     const fetcher = vi.fn(async () => { throw new Error("synthetic disconnected wire"); });
     vi.stubGlobal("fetch", fetcher);
-    await expect(new OpenAiAvatarProvider("synthetic-never-live", { tries: 3 }).createCharacter(qaInput())).rejects.toThrow("disconnected wire");
+    await expect(new OpenAiAvatarProvider("synthetic-never-live", { model: "gpt-image-2", legacyReplay: body => fetch("https://replay.invalid", { body }), tries: 3 }).createCharacter(qaInput())).rejects.toThrow("disconnected wire");
     expect(fetcher).toHaveBeenCalledOnce();
   });
   it.each([{ model: "gpt-image-1", quality: "medium" }, { model: "gpt-image-2", quality: "low" }])("refuses a different identity model/quality before dispatch: %j", async options => {
@@ -45,7 +45,7 @@ describe("explicit board-matched QA identity contract (synthetic only)", () => {
     if (reason === "version") Object.assign(input.qaStyleContract!, { version: "unknown-style" });
     if (reason === "catalog") input.qaStyleContract!.catalogSha256 = "unverified";
     if (reason === "dimensions") { input.styleRef = await sharp(atlas).resize(32, 32).png().toBuffer(); input.qaStyleContract!.atlasSha256 = sha(input.styleRef); }
-    const provider = new OpenAiAvatarProvider("synthetic-never-live", { tries: 1 });
+    const provider = new OpenAiAvatarProvider("synthetic-never-live", { model: "gpt-image-2", legacyReplay: body => fetch("https://replay.invalid", { body }), tries: 1 });
     await expect(provider.createCharacter(input)).rejects.toThrow("CHARACTER_STYLE"); expect(fetcher).not.toHaveBeenCalled();
   });
   it.each(["board-matched-identity/v1", "board-matched-identity/v2"] as const)("sends the verified atlas unchanged with %s, retaining MEDIUM and the2×2 request", async version => {
@@ -72,7 +72,7 @@ describe("explicit board-matched QA identity contract (synthetic only)", () => {
       return Response.json({ data: [{ b64_json: atlas.toString("base64") }], usage: { input_tokens: 1, output_tokens: 1 } }, { headers: { "x-request-id": "synthetic-identity-style" } });
     });
     vi.stubGlobal("fetch", fetcher);
-    const result = await new OpenAiAvatarProvider("synthetic-never-live", { tries: 1 }).createCharacter(input);
+    const result = await new OpenAiAvatarProvider("synthetic-never-live", { model: "gpt-image-2", legacyReplay: body => fetch("https://replay.invalid", { body }), tries: 1 }).createCharacter(input);
     expect(result.sheetWidth).toBe(1024); expect(result.providerRequestId).toBe("synthetic-identity-style"); expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });
@@ -106,7 +106,7 @@ describe("full-source identity first dispatch (synthetic, no provider)", () => {
       return Response.json({ data: [{ b64_json: atlas.toString("base64") }], usage: { input_tokens: 1, output_tokens: 1 } }, { headers: { "x-request-id": "synthetic-full-source" } });
     });
     vi.stubGlobal("fetch", fetcher);
-    await new OpenAiAvatarProvider("synthetic-never-live", { tries: 3 }).createCharacter(input);
+    await new OpenAiAvatarProvider("synthetic-never-live", { model: "gpt-image-2", legacyReplay: body => fetch("https://replay.invalid", { body }), tries: 3 }).createCharacter(input);
     expect(fetcher).toHaveBeenCalledOnce();
   });
 });

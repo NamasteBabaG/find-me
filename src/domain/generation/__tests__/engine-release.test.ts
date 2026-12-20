@@ -7,9 +7,9 @@ import { ENGINE_LAUNCH_RELEASE, engineReleaseQualified, launchEngineGaps, launch
  */
 const qualified: EngineLaunchSettings = {
   appEnv: "production", engineRelease: ENGINE_LAUNCH_RELEASE,
-  promptRelease: "v19", identitySource: "full-source-v1", visualReview: "dual-high-v3", lean: "lean-v1",
+  promptRelease: "v19", identitySource: "face-crop-v1", visualReview: "dual-high-v3", lean: "lean-v1",
   painter: "sunburst-v1", qualityChannel: "sync", kingdomRelease: "v7", kingdomFourDollarGameId: undefined,
-  searchLevelChoice: "on", generationProvider: "openai", generationModel: "gpt-image-2", generationQuality: "medium",
+  searchLevelChoice: "on", generationProvider: "openai", generationModel: "gpt-image-2.6-sunburst", generationQuality: "medium",
   generationEnabled: "on", openAiKey: true, anthropicKey: true, paymentProvider: "synthetic-hosted", emailProvider: "resend",
   resendKey: true, storageProvider: "db", databaseUrl: "postgresql://synthetic@db.example.invalid/findme",
   cronSecret: true, dailyCents: 2_000, adminEmails: "ops@example.invalid", qaWizardMock: "off",
@@ -47,7 +47,7 @@ describe("a production launch", () => {
 
   it.each<[Partial<EngineLaunchSettings>, string]>([
     [{ promptRelease: "v18" }, "LOCAL_PATCH_PROMPT_RELEASE=v19"],
-    [{ identitySource: "legacy" }, "LOCAL_PATCH_IDENTITY_SOURCE=full-source-v1"],
+    [{ identitySource: "legacy" }, "LOCAL_PATCH_IDENTITY_SOURCE=face-crop-v1"],
     [{ visualReview: "dual-high-v2" }, "LOCAL_PATCH_VISUAL_REVIEW=dual-high-v3"],
     [{ lean: "off" }, "LOCAL_PATCH_LEAN=lean-v1"],
     [{ painter: "low-v1" }, "LOCAL_PATCH_PAINTER=sunburst-v1"],
@@ -57,7 +57,9 @@ describe("a production launch", () => {
     [{ kingdomFourDollarGameId: "game_aaaaaaaaaaaaaaaaaaaa" }, "KINGDOM_QA_FOUR_DOLLAR_GAME_ID unset"],
     [{ searchLevelChoice: "off" }, "SEARCH_LEVEL_CHOICE=on"],
     [{ generationProvider: "mock" }, "GENERATION_PROVIDER=openai"],
-    [{ generationModel: "gpt-image-1" }, "GENERATION_MODEL=gpt-image-2"],
+    [{ generationModel: "gpt-image-1" }, "GENERATION_MODEL=gpt-image-2.6-sunburst"],
+    [{ generationModel: "gpt-image-2" }, "GENERATION_MODEL=gpt-image-2.6-sunburst"],
+    [{ identitySource: "full-source-v1" }, "LOCAL_PATCH_IDENTITY_SOURCE=face-crop-v1"],
     [{ generationQuality: "high" }, "GENERATION_QUALITY=medium"],
     [{ generationEnabled: "off" }, "GENERATION_ENABLED=on"],
     [{ openAiKey: false }, "OPENAI_API_KEY"],

@@ -16,8 +16,8 @@ const environment: Record<string, string> = {
 const qualificationEnvironment: Record<string, string> = {
   ...environment, APP_URL: "https://findmeworlds.com", PURCHASING_ENABLED: "testers", PAYMENT_PROVIDER: "payplus", PAYMENT_RETURN_CONFIRM: "observe",
   PAYPLUS_ENVIRONMENT: "live", PAYPLUS_VAT: "exempt", ENGINE_RELEASE: "launch-v1", GENERATION_ENABLED: "on",
-  GENERATION_PROVIDER: "openai", GENERATION_MODEL: "gpt-image-2", GENERATION_QUALITY: "medium", SEARCH_LEVEL_CHOICE: "on",
-  EMAIL_PROVIDER: "resend", LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3",
+  GENERATION_PROVIDER: "openai", GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_QUALITY: "medium", SEARCH_LEVEL_CHOICE: "on",
+  EMAIL_PROVIDER: "resend", LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3",
   LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_PAINTER: "sunburst-v1", LOCAL_PATCH_QUALITY_CHANNEL: "sync", LOCAL_PATCH_PLAYER_REVIEW: "on", KINGDOM_GENERATION_RELEASE: "v8",
   KINGDOM_QA_FOUR_DOLLAR_GAME_ID: "", QA_WIZARD_MOCK: "off", GENERATION_DAILY_CENTS: "600",
 };

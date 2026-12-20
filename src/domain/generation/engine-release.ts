@@ -58,7 +58,7 @@ export function launchEngineGaps(s: EngineLaunchSettings): string[] {
   need(s.appEnv === "production", "APP_ENV=production");
   // The engine identity QA was qualified in. Any other value is a different engine, not a nearby one.
   need(s.promptRelease === "v19", "LOCAL_PATCH_PROMPT_RELEASE=v19");
-  need(s.identitySource === "full-source-v1", "LOCAL_PATCH_IDENTITY_SOURCE=full-source-v1");
+  need(s.identitySource === "face-crop-v1", "LOCAL_PATCH_IDENTITY_SOURCE=face-crop-v1");
   need(s.visualReview === "dual-high-v3", "LOCAL_PATCH_VISUAL_REVIEW=dual-high-v3");
   need(s.lean === "lean-v1", "LOCAL_PATCH_LEAN=lean-v1");
   need(s.painter === "sunburst-v1", "LOCAL_PATCH_PAINTER=sunburst-v1");
@@ -68,7 +68,7 @@ export function launchEngineGaps(s: EngineLaunchSettings): string[] {
   need(s.searchLevelChoice === "on", "SEARCH_LEVEL_CHOICE=on");
   // The painter and both reviewers.
   need(s.generationProvider === "openai", "GENERATION_PROVIDER=openai");
-  need(s.generationModel === "gpt-image-2", "GENERATION_MODEL=gpt-image-2");
+  need(s.generationModel === "gpt-image-2.6-sunburst", "GENERATION_MODEL=gpt-image-2.6-sunburst");
   need(s.generationQuality === "medium", "GENERATION_QUALITY=medium");
   need(s.generationEnabled === "on", "GENERATION_ENABLED=on");
   need(s.openAiKey, "OPENAI_API_KEY");

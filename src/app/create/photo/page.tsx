@@ -8,6 +8,7 @@ import { CreateFrame } from "../CreateLayout";
 import { currentDraft } from "@/lib/server/current-draft";
 import { PhotoUploader } from "./PhotoUploader";
 import { getContainer } from "@/services/container";
+import { wizardRequiresFaceCrop } from "@/services/generation/image26-enrollment";
 import { worldPurchaseDraftHref, worldPurchaseHref, worldPurchaseReturnHref, worldPurchaseSignInHref } from "@/domain/world-purchase";
 import { worldBySlug } from "@/services/world-catalog.service";
 import { pick } from "@/i18n";
@@ -26,6 +27,7 @@ export default async function CreatePhotoPage({ searchParams }: { searchParams: 
   if (params.game && !user) redirect(worldPurchaseSignInHref(worldPurchaseDraftHref(params.game, "photo")));
   if (!draft?.childProfile) redirect("/create");
   const name = draft.childProfile.displayName;
+  const requireFaceCrop = await wizardRequiresFaceCrop(getContainer().db, draft);
   const rejectedCode = draft.status === "PHOTO_REJECTED" ? (draft.lastError?.split(":")[0] ?? null) : null;
   // After a refusal the step asks for a new photo: an earlier saved one is not offered as a way past it.
   const hasPhoto = Boolean(draft.childProfile.originalPhotoAssetId) && draft.status !== "PHOTO_REJECTED";
@@ -36,7 +38,7 @@ export default async function CreatePhotoPage({ searchParams }: { searchParams: 
   return (
     <CreateFrame step={1} title={tf(t.create.photo.title, { name })} user={user} isAdmin={isAdminEmail(user?.email)}>
       {purchase ? <div className="fm-stack fm-stack--2"><p className="fm-lead fm-center">{tf(t.worldPurchase.photoContext, { name, world: pick(worldBySlug(purchase.worldSlug).name, locale) })}</p><p className="fm-hint fm-center">{t.worldPurchase.photoNeeded}</p></div> : null}
-      <PhotoUploader childName={name} hasPhoto={hasPhoto} rejectedCode={rejectedCode}
+      <PhotoUploader childName={name} hasPhoto={hasPhoto} rejectedCode={rejectedCode} requireFaceCrop={requireFaceCrop}
         saved={hasPhoto ? { src: purchase ? `/api/drafts/photo${suffix}` : `/api/drafts/photo?draft=${encodeURIComponent(draft.id)}`, crop: parsePhotoCrop(draft.childProfile.photoCropJson) } : undefined}
         {...(purchase ? { endpoint: `/api/drafts/photo${suffix}`, nextHref: `/checkout${suffix}` } : { endpoint: `/api/drafts/photo?draft=${encodeURIComponent(draft.id)}`, nextHref: creationDraftHref("scenes", draft.id) })} />
       {backHref ? <div className="fm-center"><LinkButton href={worldPurchaseReturnHref(purchase!.familyChildId, purchase!.returnGameId)} variant="ghost">{t.worldPurchase.back}</LinkButton></div> : null}

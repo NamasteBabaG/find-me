@@ -1,4 +1,5 @@
 import { QA_WIZARD_MOCK_SCHEMA } from '@/domain/generation/qa-wizard-mock';
+import { qaTrialOperatorsConfigured } from '@/domain/generation/qa-generation-watch';
 import { IMAGE26 } from '@/domain/generation/planner/image26';
 import { env } from '@/lib/env';
 import { qaAccessConfig, qaAccessConfigured, qaCronAllowed } from '@/lib/qa-access';
@@ -34,7 +35,7 @@ export function qaWorkerDeployment(mode: QaWorkerScope['mode'], pausedAllowed = 
           !settings.ANTHROPIC_API_KEY?.trim() || !settings.EMAIL_FROM?.trim() || /@example\.(?:com|org|net)\b/i.test(settings.EMAIL_FROM) ||
           !settings.QA_TESTER_EMAILS.trim() || !Number.isInteger(settings.GENERATION_DAILY_CENTS) ||
           settings.GENERATION_DAILY_CENTS < 1 || settings.GENERATION_DAILY_CENTS > 1800 ||
-          settings.QA_AUTO_APPROVE !== 'false' || settings.LOCAL_PATCH_IDENTITY_SOURCE !== 'full-source-v1' ||
+          settings.QA_AUTO_APPROVE !== 'false' || settings.LOCAL_PATCH_IDENTITY_SOURCE !== 'face-crop-v1' ||
           settings.LOCAL_PATCH_PAINTER !== 'sunburst-v1' || settings.GENERATION_QUALITY !== 'medium' ||
           settings.GENERATION_MODEL !== IMAGE26 || settings.LOCAL_PATCH_PROMPT_RELEASE !== 'v19' ||
           settings.LOCAL_PATCH_VISUAL_REVIEW !== 'dual-high-v3' || settings.LOCAL_PATCH_LEAN !== 'lean-v1' ||
@@ -58,6 +59,7 @@ export async function qaWorkerCommand(args: readonly string[]): Promise<WorkerCo
   try {
     const deployment = qaWorkerDeployment(mode, args[0] === '--preflight');
     if (!deployment) return null;
+    if (mode === 'authorized-qa' && args[0] === '--preflight' && !qaTrialOperatorsConfigured(env().ALERT_EMAILS)) return null;
     const access = qaAccessConfig();
     for (const route of ['tick', 'worker', 'maintenance']) {
       const request = new Request(origin + '/api/jobs/' + route, {

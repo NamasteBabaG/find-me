@@ -160,7 +160,7 @@ export async function createCanonicalIdentityReuse(c: Container, input: CreateCa
     identityAssetId, identitySha256: sha256Bytes(current.bytes), avatarAssetId, avatarSha256: sha256Bytes(avatar),
     catalogSha256, cropJson: current.child.photoCropJson, newIdentityChargeMicroUsd: 0 };
   const amount = priceFor("ONE_WORLD", "ILS");
-  const checkout = await c.payment.createCheckout({ orderId, customerEmail: current.source.owner!.email, amountAgorot: amount, currency: "ILS", description: `איפה ${name}? — QA`,
+  const checkout = await c.payment.createCheckout({ orderId, customerEmail: current.source.owner!.email, amountAgorot: amount, currency: "ILS", description: "איפה אני? — QA",
     successUrl: `${c.appUrl}/creating/${gameId}`, cancelUrl: `${c.appUrl}/admin/orders/${input.sourceGameId}` });
   await c.db.$transaction(async tx => {
     const sourceFence = await tx.game.updateMany({ where: { id: current.source.id, status: current.source.status, updatedAt: current.source.updatedAt,

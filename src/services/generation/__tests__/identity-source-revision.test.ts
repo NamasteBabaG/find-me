@@ -22,6 +22,13 @@ import { readBoardConditionedCatalog } from "../board-conditioned-catalog";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import { reviewBoardWizardIdentity, identityApprovedForDisplay } from "../board-wizard-identity-gate";
 import { sha256Bytes } from "../fixed-sprite";
+
+// Retired V1 contracts only. The synthetic response spy is installed below
+// on each test's global fetch. Live transport denial has its own gate tests.
+vi.mock("../../../infra/generation/child-transport", async importOriginal => ({
+  ...await importOriginal<typeof import("../../../infra/generation/child-transport")>(),
+  privateProviderFetch: (await import("./historical-child-wire")).historicalTestWire,
+}));
 import { pinVisualReviewRelease, DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
 import { LOCAL_PATCH_LEAN_ACTION, leanReleaseAuditId, leanReleaseReceipt } from "../lean-release";
 import { enrollLeanWorld } from "../lean-enrollment";

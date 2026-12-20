@@ -84,7 +84,7 @@ function inspect(s, entries, spec) {
     if (key==='resumeWithinSecondsAfterEligibleAndAvailable') assert.ok(s.resumeMs<=v*1000)
     else assert.equal(facts[key],v,s.kind+'-'+key)
   }
-  return {end:s.terminal,approved:s.approved.length,spend:s.settled,reserved:s.reserved,max:s.peak,ai:pay.length,
+  return {end:s.terminal,injectionChecked:!!proof[s.kind],approved:s.approved.length,spend:s.settled,reserved:s.reserved,max:s.peak,ai:pay.length,
     mail:mail.length,uniqueMail:facts.logicalMailAccepted,reclaims:s.reclaims,resumeMs:s.resumeMs}
 }
 async function trial(type,spec,seed) {
@@ -216,7 +216,7 @@ async function extra(type,id,repeat=0) {
 
 async function main() {
   phase='projections'
-  const policy=execFileSync(process.execPath,[path.join(__dirname,'../run.cjs'),'--offline',out],
+  const policy=execFileSync(process.execPath,[path.join(__dirname,'project-current.cjs'),'--offline',out],
     {env:lab.minimal,encoding:'utf8',timeout:110000,stdio:['ignore','pipe','pipe']})
   const folder=fs.readdirSync(out).filter(x=>x.startsWith('findme-offline-'))
   assert.equal(folder.length,1)

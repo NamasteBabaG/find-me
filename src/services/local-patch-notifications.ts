@@ -9,6 +9,7 @@ import { hashToken } from "../lib/ids";
 import { gameReadyEmail } from "./email/templates";
 import { readyMailHero } from "./email/ready-hero";
 import { routeMail } from "./email/fallback";
+import { image26PublicationAllowed } from "./generation/image26-publication";
 import { IDENTITY_GATE_ACTION, identityGateReceiptOf } from "./generation/board-wizard-identity-gate";
 import { JUDGE_CHECKS } from "./generation/local-patch-judge";
 import { DbStorage } from "../infra/storage/db";
@@ -316,11 +317,19 @@ export async function deliverLocalPatchNotifications(c: Container, gameId?: stri
       const sending = { ...notice, state: "sending" as const, attempts: notice.attempts + 1, firstAttemptAt: notice.firstAttemptAt ?? now, leaseUntil: now + LEASE_MS };
       const claim = await c.db.auditLog.updateMany({ where: { ...pending, metaJson: event.metaJson }, data: { metaJson: JSON.stringify(sending) } });
       if (claim.count !== 1) continue;
-      if (!canDispatch()) {
-        // A slow claim has not sent anything. Restore the exact unattempted
-        // event, fenced to this claim, instead of consuming a delivery retry.
-        await c.db.auditLog.updateMany({ where: { ...pending, metaJson: JSON.stringify(sending) }, data: { metaJson: event.metaJson } });
-        break;
+      // Restore this exact claim when authority changed or a slow lookup
+      // exhausted the dispatch window. No attempt or new mail key was used.
+      const unclaim = () => c.db.auditLog.updateMany({ where: { ...pending, metaJson: JSON.stringify(sending) },
+        data: { metaJson: event.metaJson } });
+      if (!canDispatch()) { await unclaim(); break; }
+      if (notice.kind === "ready") {
+        let allowed: boolean;
+        try {
+          allowed = await image26PublicationAllowed(c, c.db, game.id, { kind: "ready-mail", ownerId: game.ownerId,
+            recipient: mail.to, viaFallback: notice.viaFallback, configJson: game.configJson });
+        } catch (error) { await unclaim(); throw error; }
+        if (!allowed) { await unclaim(); outcome.failed++; continue; }
+        if (!canDispatch() || Date.now() >= sending.leaseUntil) { await unclaim(); break; }
       }
       notice = sending;
       try {

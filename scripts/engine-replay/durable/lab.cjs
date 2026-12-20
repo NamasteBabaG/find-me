@@ -10,7 +10,9 @@ const net = require('node:net')
 const deps = path.resolve(process.env.FINDME_LOCAL_TOOLS)
 const minimal = {}
 for (const [k,v] of Object.entries(process.env)) if (/^(path|pathext|systemroot|windir|systemdrive|temp|tmp|comspec|os|number_of_processors|processor_architecture|userprofile|localappdata|appdata|programfiles)$/i.test(k)) minimal[k] = v
-const docker = (...args) => execFileSync('docker', ['--context', 'desktop-linux', ...args],
+const linux = process.platform === 'linux'
+const context = linux ? 'default' : 'desktop-linux'
+const docker = (...args) => execFileSync('docker', ['--context', context, ...args],
   { env: minimal, stdio: ['ignore', 'pipe', 'pipe'], timeout: 45000, encoding: 'utf8' }).trim()
 const resource = s => /^[0-9a-f]{64}$/.test(s)
 const ports = { pg: 5432, temporal: 7233 }
@@ -21,7 +23,7 @@ const pipes = new Set()
 async function bridgeControl() {
   // Internal-only network. Only a local byte stream to this exact gRPC port.
   bridge = net.createServer(client => {
-    const stream = spawn('docker', ['--context', 'desktop-linux', 'exec', '-i', running.get('temporal'),
+    const stream = spawn('docker', ['--context', context, 'exec', '-i', running.get('temporal'),
       'bash','-c','exec 3<>/dev/tcp/127.0.0.1/7233 || exit 1; cat <&3 & p=$!; cat >&3; kill $p'],
     { windowsHide: true, env: minimal, stdio: ['pipe','pipe','ignore'] })
     pipes.add(stream)
@@ -62,7 +64,8 @@ async function restart(k) {
   await up(k)
 }
 async function start() {
-  assert.equal(docker('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'), 'npipe:////./pipe/dockerDesktopLinuxEngine')
+  assert.equal(docker('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'),
+    linux ? 'unix:///var/run/docker.sock' : 'npipe:////./pipe/dockerDesktopLinuxEngine')
   const image = docker('image', 'inspect', 'postgres:16', '--format', '{{.Id}}')
   assert.ok(/^sha256:[a-f0-9]{64}$/.test(image))
   const cli = path.join(deps, 'temporal')

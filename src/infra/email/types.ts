@@ -4,7 +4,7 @@ export interface EmailMessage {
   html: string;
   text: string;
   /** Free-form tag for the outbox / provider dashboard (never PII). */
-  tag: "magic-link" | "game-ready" | "game-refunded" | "gift" | "admin-alert" | "first-play-feedback";
+  tag: "magic-link" | "game-ready" | "game-delayed" | "game-refunded" | "gift" | "admin-alert" | "first-play-feedback";
   senderName?: string;
   /** Stable logical delivery key; transport retries must reuse the same key and body. */
   idempotencyKey?: string;

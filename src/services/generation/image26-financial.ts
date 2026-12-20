@@ -16,7 +16,8 @@ export async function trialSpendConfirmed(tx: Prisma.TransactionClient, gameId: 
   const settings = env(), pin = await image26EnrollmentOf(tx, gameId);
   if (!pin || pin.gameId !== gameId || pin.trial !== settings.QA_IMAGE26_TRIAL || settings.APP_ENV !== 'qa' ||
       settings.GENERATION_ENABLED !== 'on' || settings.GENERATION_PROVIDER !== 'openai' ||
-      settings.GENERATION_MODEL !== IMAGE26 || settings.PAYMENT_PROVIDER !== 'mock') return false;
+      settings.GENERATION_MODEL !== IMAGE26 || settings.PAYMENT_PROVIDER !== 'mock' ||
+      pin.source !== settings.LOCAL_PATCH_IDENTITY_SOURCE) return false;
   const game = await tx.game.findUnique({ where: { id: gameId }, select: {
     ownerId: true, deletedAt: true, status: true, paidAt: true, configJson: true, readyAt: true, deliveredAt: true,
     searchLevel: true, styleVersion: true, owner: { select: { email: true } },
@@ -35,7 +36,10 @@ export async function trialSpendConfirmed(tx: Prisma.TransactionClient, gameId: 
   if (!ledger || pending?.state !== 'pending' || pending.origin !== 'reserved' || pending.scope !== request.scope ||
       pending.operationFingerprint !== request.operationFingerprint || pending.reserveMicroUsd !== request.reserveMicroUsd ||
       pending.conflicts.length || pending.unknownReasons.length) return false;
-  const audit = auditWorldBudget(ledger.snapshot, 6_000_000);
+  const snapshot = ledger.snapshot;
+  const excluded = stage === 'TARGETS_GENERATING' && snapshot.requests.some(r => r.state === 'unknown')
+    ? await (await import('./isolated-failures')).countIsolated(tx, snapshot, request) : undefined;
+  const audit = auditWorldBudget(snapshot, 6_000_000, excluded);
   if (audit.held || audit.overCapMicroUsd || audit.overrunRequestKeys.length) return false;
   return settings.GENERATION_DAILY_CENTS === 0 ||
     (await dailyGenerationSpend(tx)).totalCents <= settings.GENERATION_DAILY_CENTS;

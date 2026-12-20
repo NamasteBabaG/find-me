@@ -11,6 +11,7 @@ export const SPRITE_LANDMARK_MAX_OUTPUT_TOKENS = 8000;
 export const SPRITE_LANDMARK_MIN_CONFIDENCE = 0.85;
 /** Pilot coverage floor: a tiny opaque cheek is not protection for the visible face. */
 export const SPRITE_LANDMARK_MIN_FACE_AREA_FRACTION = 0.1;
+import { retiredChildTransport } from "./child-transport";
 const API = "https://api.openai.com/v1/chat/completions";
 const POINT_NAMES = ["headTop", "headBottom", "seatContact", "leftFoot", "rightFoot"] as const;
 const pointSchema = z.object({ x: z.number().finite().min(0).max(1), y: z.number().finite().min(0).max(1) }).strict();
@@ -157,7 +158,7 @@ export class OpenAiSpriteLandmarkObserver {
   private readonly timeoutMs: number;
   constructor(private readonly apiKey: string, options: { fetch?: typeof globalThis.fetch; timeoutMs?: number } = {}) {
     if (!apiKey) throw new Error("OPENAI_API_KEY is required for sprite landmarks");
-    this.fetcher = options.fetch ?? globalThis.fetch;
+    this.fetcher = options.fetch ?? retiredChildTransport;
     this.timeoutMs = options.timeoutMs ?? SPRITE_LANDMARK_TIMEOUT_MS;
     if (!Number.isInteger(this.timeoutMs) || this.timeoutMs < 1 || this.timeoutMs > SPRITE_LANDMARK_TIMEOUT_MS) throw new Error("Landmark timeout must be 1–240000 milliseconds");
   }

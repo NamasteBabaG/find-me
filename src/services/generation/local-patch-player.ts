@@ -9,7 +9,9 @@ import { Prisma } from "@prisma/client";
 import { GameConfigSchema, SpriteRefSchema, type GameConfig, type PlayWorld } from "../../domain/game/config";
 import { composeGame, composeScene, composeWorld } from "../../domain/game/compose";
 import { isLocalPatchAdvisoryVersion } from "../../domain/scene/local-patch-catalog";
-import { isKingdomAlternate, resolveLocalPatchBoardsForGame } from "./source-placement-release";
+import { isKingdomAlternate, resolveLocalPatchBoardsForGame, selectedSpare } from "./source-placement-release";
+import { spareAdventure, spareSlot } from "../../domain/scene/spare-placement";
+import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../domain/generation/single-visual-review";
 import { newId } from "../../lib/ids";
 import type { Container } from "../container";
 import { signedAssetUrl } from "../asset.service";
@@ -25,6 +27,7 @@ import { ownerSavedAppearanceAuthorized } from "./one-hide-owner-record";
 import { hasLocalPatchHumanApproval, localPatchGeometryDigest } from "./local-patch-human-approval";
 import { hasLocalPatchPublicationPolicy, localPatchPublicationGeometryHash } from "./local-patch-publication-policy";
 import { enqueueLocalPatchNotifications } from "../local-patch-notifications";
+import { image26PublicationAllowed } from "./image26-publication";
 import { readLocalPatchPartialRelease } from "./local-patch-partial-release";
 import { qaSunburstTailCompletionActive } from "./qa-sunburst-tail-completion";
 import { DbStorage } from "../../infra/storage/db";
@@ -119,6 +122,13 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
             && item.assetId === asset.id && item.imageSha256 === imageSha256 && item.attempts === row.attempts
             && item.geometrySha256 === localPatchPublicationGeometryHash(row));
           const geometrySha256 = localPatchPublicationGeometryHash(row);
+          const spare = selectedSpare(placements,hide.id)?.choice;
+          if (spare) {
+            const evidence = JSON.parse(row.judgeJson ?? "null");
+            demand(row.status === "GENERATED" && !humanSubset && row.attempts === 3 && row.id === spare.second.rowId
+              && evidence?.spareChoiceSha256 === spare.choiceSha256 && evidence.boardReview?.dual?.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION,
+              "Spare requires its own third image and verified MEDIUM decision");
+          }
           const accepted = row.status === "APPROVED" ? scene.sceneVersion === 13 && await ownerSavedAppearanceAuthorized(c.db, { ...binding, geometrySha256 })
             : row.status === "GENERATED" && (humanSubset || await hasLocalPatchPublicationPolicy(c, { ...binding, sceneVersion: scene.sceneVersion, geometrySha256 }));
           demand(accepted,
@@ -166,9 +176,13 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
     // overlays and sprite flips must not repaint or move the judged picture.
     composed.art = { ...composed.art, foreground: undefined };
     for (const target of composed.targets) {
-      const alternate = includedHides.find(hide => hide.targetId === target.id && isKingdomAlternate(placements, hide.id));
+      const alternate = includedHides.find(hide => hide.targetId === target.id &&
+        (isKingdomAlternate(placements, hide.id) || selectedSpare(placements, hide.id)));
+      const replacement = alternate && selectedSpare(placements,alternate.id);
+      const authored = replacement && spareSlot(replacement.release.profile);
       for (const slot of target.slots) {
         slot.flip = false; slot.rotation = 0; slot.layer = "front";
+        if (authored) Object.assign(slot, { x:authored.x, y:authored.y, scale:authored.scale, hintZone:authored.hintZone });
         if (alternate?.hint) slot.hintText = alternate.hint[locale];
       }
     }
@@ -188,7 +202,10 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
   const catalog = version === 13 ? detectiveFamilyForBoard(game.scenes[0]!.sceneSlug).adventure
     : version === INTEGRATED_COLLECTION_VERSION ? INTEGRATED_WIZARD_CATALOG
       : version === REFRESHED_COLLECTION_VERSION ? REFRESHED_WIZARD_CATALOG : WIZARD_ADVENTURE_CATALOG;
-  return attachAdventureBook(config, isKingdomAlternate(placements, KINGDOM_FALLBACK_PLACEMENT.hideId) ? kingdomFallbackAdventure(catalog) : catalog,
+  const adventure = (placements.spares ?? []).reduce((result, entry) =>
+    entry.choice ? spareAdventure(result, entry.release) : result, catalog);
+  return attachAdventureBook(config, isKingdomAlternate(placements, KINGDOM_FALLBACK_PLACEMENT.hideId)
+    ? kingdomFallbackAdventure(catalog) : adventure,
     scenes.map(scene => scene.slug), partialRelease?.version === 2 ? { verifiedSubset: Object.fromEntries(scenes.filter(scene => scene.targets.length === 2)
       .map(scene => [scene.slug, scene.targets.map(target => target.id)])) } : {});
 }
@@ -242,6 +259,8 @@ export async function finishLocalPatchGame(c: Container, gameId: string, fence: 
     if (options.sunburstTail)
       demand(audit.capMicroUsd === options.sunburstTail.capMicroUsd && audit.committedMicroUsd <= audit.capMicroUsd,
         "the Sunburst completion must remain within its original cumulative cap");
+    demand(await image26PublicationAllowed(c, tx, gameId, { kind: "publish", ownerId: game.ownerId }),
+      "this trial no longer authorizes publication for the paid owner");
     // QA uses durable FileBlob storage. Honor the parent's original-photo
     // privacy choice in the same commit that first exposes a playable config.
     const child = game.childProfile;

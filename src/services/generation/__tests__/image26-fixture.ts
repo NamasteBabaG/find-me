@@ -26,13 +26,13 @@ import { sha256Bytes } from "../fixed-sprite";
 import { sealImage26 } from "../image26-enrollment";
 import { identityDispatch } from "../image26-dispatch";
 
-const state = vi.hoisted(() => ({ testers: [] as string[], trial: "", source: "", app: "qa", dailyLimit: 0 }));
+const state = vi.hoisted(() => ({ testers: [] as string[], trial: "", source: "", app: "qa", dailyLimit: 0, face: false }));
 vi.mock("../../../lib/env", () => ({
   env: () => ({ APP_ENV: state.app, SESSION_SECRET: "isolated-test-worker-lease", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: state.dailyLimit, QA_AUTO_APPROVE: "false",
     QA_DELIVER_WITH_PROBLEMS: "false", PAYMENT_PROVIDER: "mock", QA_WIZARD_MOCK: "off", LOCAL_PATCH_PAINTER: "sunburst-v1",
     GENERATION_PROVIDER: "openai", OPENAI_API_KEY: "synthetic-never-live", GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_QUALITY: "medium", LOCAL_PATCH_PROMPT_RELEASE: "v19",
-    LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", KINGDOM_GENERATION_RELEASE: "v8", QA_IMAGE26_TRIAL: state.trial || undefined,
-    QA_IMAGE26_SYNTHETIC_SHA256: state.source || undefined }),
+    LOCAL_PATCH_IDENTITY_SOURCE: state.face ? "face-crop-v1" : "full-source-v1", KINGDOM_GENERATION_RELEASE: "v8", QA_IMAGE26_TRIAL: state.trial || undefined,
+    ALERT_EMAILS: "ops@example.invalid", QA_IMAGE26_SYNTHETIC_SHA256: state.source || undefined }),
   spendGuard: () => ({ appEnv: "qa", realGeneration: true, testers: state.testers }), flag: () => false, adminEmails: () => [],
 }));
 
@@ -51,6 +51,7 @@ beforeEach(() => {
   state.trial = "synthetictrial000" + ++n;
   state.source = sha256Bytes(photo);
   state.app = "qa";
+  state.face = false;
   state.dailyLimit = 0;
   state.testers.length = 0;
 });
@@ -85,7 +86,8 @@ export async function draft(gameId: string, world = "journey", detectives = true
     await pinWorldCostRule(tx, gameId, WORLD_COST_RULE);
     await pinLocalPatchPainter(tx, gameId, LOCAL_PATCH_SUNBURST_PAINTER);
     await tx.game.update({ where: { id: gameId }, data: { status: "PACKAGE_SELECTED" } });
-    await tx.childProfile.update({ where: { id: childId }, data: { originalPhotoAssetId: photoAssetId } });
+    await tx.childProfile.update({ where: { id: childId }, data: { originalPhotoAssetId: photoAssetId,
+      ...(state.face ? { photoCropJson: JSON.stringify({ x: .25, y: .25, w: .5, h: .5 }) } : {}) } });
   });
   const checkout = () => db.$transaction(async tx => {
     await sealDetectiveSourceFamily(tx, gameId);
@@ -109,8 +111,8 @@ export async function prepare(image: Buffer = photo, world = "journey", detectiv
   await db.order.create({ data: { id: gameId, gameId, userId: f.userId, provider: "mock", packageTier: "ONE_WORLD", paymentStatus: "PAID",
     paidAt: new Date(), amountAgorot: 3900, events: { create: { id: gameId, providerEventId: gameId, provider: "mock", kind: "PAID", payloadJson: "{}" } } } });
   await db.generationJob.create({ data: { id: claim.jobId, gameId, attempts: 1, currentStep: "avatar", status: "RUNNING", stepsJson: "{}" } });
-  const provenance = identityProvenanceSchema.parse({ promptVersion: "character-v8-full-source-volume-identity", quality: "medium",
-    photoAssetId: claim.photoAssetId, photoSha256: sha256Bytes(image), crop: null, ageYears: 8,
+  const provenance = identityProvenanceSchema.parse({ promptVersion: state.face ? "character-face-crop/v1" : "character-v8-full-source-volume-identity", quality: "medium",
+    photoAssetId: claim.photoAssetId, photoSha256: sha256Bytes(image), crop: state.face ? { x: .25, y: .25, w: .5, h: .5 } : null, ageYears: 8,
     style: { version: IDENTITY26.style, atlasSha256: "f".repeat(64), catalogSha256: "b".repeat(64) } });
   const dispatch = await identityDispatch(c, claim, provenance, image, 1, { childId: claim.childId, name: claim.childName });
   const reserve = () => reserveBoardWizardIdentity(c, gameId, dispatch.fingerprint, 1);

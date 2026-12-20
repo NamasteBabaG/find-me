@@ -20,7 +20,7 @@ const object=(x:unknown):Record<string,unknown>|null=>!!x&&typeof x==='object'&&
 
 /** Positive, conclusive, located evidence only. Prose, cancellations, uncertain
  * or malformed answers, free-seam render refusals and repeated reads do not count. */
-export function locatedWindowFailure(judgeJson:string|null){try{
+function locatedFailure(judgeJson:string|null, allowPlacement:boolean){try{
   const j=JSON.parse(judgeJson??'null'),p=j?.boardReview?.dual,q=p?.quality,v=j?.verdict;
   if(j?.reviewState!=='board-review-complete'||j.wireFault!==null||j.qualityDisposition?.state!=='retry'||v?.verdict!=='fail'
     ||p?.single!==SINGLE_MEDIUM_VISUAL_REVIEW_VERSION||q?.wireFault!==null||q?.policy?.model!=='gpt-6.1-sol'
@@ -31,6 +31,13 @@ export function locatedWindowFailure(judgeJson:string|null){try{
   if(!h.success||!e.success||h.data.version!==e.data.version||e.data.shippingSha256!==j.judgedSha256
     ||hash(e.data.returned)!==hash(j.authoredReturn.local))return null;
   if(h.data.rawCrown==='uncertain'||h.data.shippingCrown==='uncertain')return null;
+  const bound={contractSha256:hash(j.authoredReturn),imageSha256:j.judgedSha256,receiptSha256:hash(judgeJson),
+    reviewRequestKey:q.requestKey,reviewFingerprint:q.fingerprint,renderRequestKey:e.data.sourceRequestKey,
+    renderFingerprint:e.data.sourceFingerprint};
+  if (allowPlacement && h.data.rawCrown === "pass" && h.data.shippingCrown === "pass") {
+    const kind = localizedPlacementKind(q.raw,j.hide,v);
+    if (kind) return { ...bound, edge:"placement" as const, kind };
+  }
   const edges=['top','bottom','left','right'] as const,r=e.data.returned,head=h.data.rawHead;
   const outside={top:head.top<r.top+12,bottom:head.top+head.height>r.top+r.height-12,
     left:head.left<r.left+12,right:head.left+head.width>r.left+r.width-12};
@@ -39,10 +46,38 @@ export function locatedWindowFailure(judgeJson:string|null){try{
   const kind=h.data.shippingCrown==='fail'&&outside[edge]&&v.childComplete==='fail'?'crown' as const
     :v.severeSeam==='fail'&&v.pictureWhole==='fail'?'seam' as const:null;
   if(!kind)return null;
-  return {contractSha256:hash(j.authoredReturn),imageSha256:j.judgedSha256,receiptSha256:hash(judgeJson),
-    reviewRequestKey:q.requestKey,reviewFingerprint:q.fingerprint,renderRequestKey:e.data.sourceRequestKey,
-    renderFingerprint:e.data.sourceFingerprint,edge,kind};
+  return {...bound,edge,kind};
 }catch{return null;}}
+
+// A new placement can resolve a broken ground contact or damaged bystander
+// without a cut at the seam. This evidence never alters a legacy window stop.
+function localizedPlacementKind(raw:string, hideId:string, verdict:Record<string,unknown>) {
+  const envelope = readSingleVisualReview(raw);
+  const bundle = envelope && JSON.parse(envelope.assessment).assessment;
+  const subject = bundle?.subject, list = bundle?.quality?.hides;
+  if (!Array.isArray(list) || list.length !== 1 || list[0]?.hideId !== hideId ||
+      subject?.hideId !== hideId || !Array.isArray(subject.faults) || subject.faults.length ||
+      ["photoLikeness","canonicalAgreement","faceVisible","perceivedAge"].some(k=>subject.checks?.[k]?.status !== "pass") ||
+      !["pass","not-required"].includes(subject.checks?.requiredWardrobe?.status)) return null;
+  const original = list[0].verdict;
+  if (original?.verdict !== "fail" || !Array.isArray(original.faults) ||
+      ["childPresent","childOnlyOnce","childComplete","styleMatch","scaleRight","ageAppropriate","faceLikeness",
+        "faceReadable","lightingMatch","severeSeam"].some(key => original[key] !== "pass" || verdict[key] !== "pass")) return null;
+  const known = ["pictureWhole","neighborsIntact","groundContact"];
+  if (original.faults.some((f:unknown) => !known.includes(String(object(f)?.check))) ||
+      known.some(key=>!["pass","fail"].includes(original[key]) || original[key] !== verdict[key])) return null;
+  const failed = (key:string) => original[key] === "fail" && original.faults.some((f:unknown) =>
+    object(f)?.check === key && typeof object(f)?.where === "string" && String(object(f)?.where).trim().length >= 8);
+  if (!failed("pictureWhole")) return null;
+  const neighbor = failed("neighborsIntact"), ground = failed("groundContact");
+  return neighbor && ground ? "neighbor-ground" as const : neighbor ? "neighbor" as const : ground ? "ground" as const : null;
+}
+
+export function locatedWindowFailure(judgeJson:string|null) {
+  const result = locatedFailure(judgeJson,false);
+  return result && result.edge !== "placement" ? result : null;
+}
+export const locatedSpareFailure = (judgeJson:string|null) => locatedFailure(judgeJson,true);
 
 /** This is a purchase stop, never a quality pass. An in-flight third request
  * resumes its own key; another image, window, edge or judgment cannot spend it. */

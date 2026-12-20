@@ -33,7 +33,7 @@ vi.mock('@/lib/env', () => ({
     QA_DELIVER_WITH_PROBLEMS: 'false', PAYMENT_PROVIDER: 'mock', QA_WIZARD_MOCK: 'off',
     LOCAL_PATCH_PAINTER: 'sunburst-v1', LOCAL_PATCH_PROMPT_RELEASE: 'v19', LOCAL_PATCH_IDENTITY_SOURCE: 'full-source-v1',
     GENERATION_PROVIDER: 'openai', GENERATION_MODEL: IMAGE26, GENERATION_QUALITY: 'medium', KINGDOM_GENERATION_RELEASE: 'v8',
-    QA_IMAGE26_TRIAL: trial, QA_IMAGE26_SYNTHETIC_SHA256: createHash('sha256').update(source).digest('hex') }),
+    ALERT_EMAILS: 'ops@example.invalid', QA_IMAGE26_TRIAL: trial, QA_IMAGE26_SYNTHETIC_SHA256: createHash('sha256').update(source).digest('hex') }),
   flag: () => false, adminEmails: () => [], spendGuard: () => ({ appEnv: 'qa', realGeneration: true, testers: [] }),
 }));
 

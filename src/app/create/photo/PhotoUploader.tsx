@@ -11,12 +11,15 @@ import { serviceCopy } from "@/domain/legal";
 import { Icon } from "@/ui/Icon";
 import { FramedPhoto } from "@/ui/FramedPhoto";
 import { faceTooSmall, MAX_ZOOM, MIN_ZOOM, offsetFor, openingFrame, type FaceBox, type PhotoCrop } from "@/domain/photo-frame";
+import { validFaceSelection } from "@/domain/generation/child-image-policy";
 import { findFace, warmFaceFinder } from "./face-finder";
 
 interface Props {
   childName: string;
   hasPhoto: boolean;
   rejectedCode: string | null;
+  /** Only pinned QA face-crop drafts and replacements require a strict subregion. */
+  requireFaceCrop?: boolean;
   /** Where the photo goes. The draft route by default; a paid game that needs a new photo has its own. */
   endpoint?: string;
   /** Where to go once it is accepted. */
@@ -93,7 +96,7 @@ type Look = "looking" | "found" | "missed" | "manual";
  * "Adjust" still decide, and they open by themselves when no face is found.
  * The crop is sent as a normalised box; the server makes the sticker.
  */
-export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/api/drafts/photo", nextHref = "/create/scenes", saved }: Props) {
+export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/api/drafts/photo", nextHref = "/create/scenes", saved, requireFaceCrop = false }: Props) {
   const { t, tf, locale } = useI18n();
   const p = t.create.photo;
   const legal = serviceCopy[locale];
@@ -180,6 +183,16 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
   const scale = cover * zoom;
   const baseW = natural ? natural.w * cover : 0;
   const baseH = natural ? natural.h * cover : 0;
+  const crop = natural ? { x: -offset.x / scale / natural.w, y: -offset.y / scale / natural.h,
+    w: BOX / scale / natural.w, h: BOX / scale / natural.h } : null;
+  // Avoid a floating-point overrun at the bottom or right edge. Never turn
+  // an uncropped square into an apparently valid selection by rounding.
+  if (requireFaceCrop && crop) {
+    crop.w = Math.min(crop.w, 1 - crop.x);
+    crop.h = Math.min(crop.h, 1 - crop.y);
+  }
+  const needsCrop = requireFaceCrop && !!natural &&
+    (natural.w === natural.h && zoom === MIN_ZOOM || !validFaceSelection(crop));
   const clampOffset = useCallback(
     (o: { x: number; y: number }, z = zoom) => natural
       ? { x: Math.min(0, Math.max(BOX - natural.w * cover * z, o.x)), y: Math.min(0, Math.max(BOX - natural.h * cover * z, o.y)) }
@@ -226,6 +239,7 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
       if (typeof requestAnimationFrame === "function") await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       if (!alive || touched.current) return;
       const framing = openingFrame(face, natural, BOX);
+      if (requireFaceCrop && natural.w === natural.h && framing.zoom === MIN_ZOOM) setAdjusting(true);
       setGlide(true);
       setZoom(framing.zoom);
       setOffset(offsetFor(framing, natural, BOX));
@@ -249,10 +263,9 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
   const onPointerUp = () => (drag.current = null);
 
   const upload = async () => {
-    if (busy || !file || !natural || !consent || refused) return;
+    if (busy || !file || !natural || !consent || refused || !crop || needsCrop) return;
     setBusy(true);
     setError(null);
-    const crop = { x: -offset.x / scale / natural.w, y: -offset.y / scale / natural.h, w: BOX / scale / natural.w, h: BOX / scale / natural.h };
     let prepared: Blob;
     try {
       const ready = preparedPhoto.current?.file === file ? await preparedPhoto.current.promise : await forUpload(file);
@@ -380,8 +393,8 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
             </div>
             <span id="cropper-keys" className="visually-hidden">{p.cropKeys}</span>
             {/* Spoken always; shown only when the parent has something to do (no face, or a small one). */}
-            <p className={`cropper__status${!refused && (look === "missed" || small) ? " cropper__status--ask" : " visually-hidden"}`} role="status">
-              {refused ? "" : status}
+            <p className={`cropper__status${!refused && (look === "missed" || small || needsCrop) ? " cropper__status--ask" : " visually-hidden"}`} role="status">
+              {refused ? "" : needsCrop && look !== "looking" ? p.cropRequired : status}
             </p>
             <div className="cropper__tools" hidden={Boolean(refused)}>
               {changePhoto}
@@ -409,7 +422,7 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
               <span className="uploader__tick" aria-hidden><Icon name="check" strokeWidth={3} /></span>
               <span>{p.consent}</span>
             </label>
-            <Button size="lg" block onClick={upload} loading={busy} disabled={!natural || !consent}>
+            <Button size="lg" block onClick={upload} loading={busy} disabled={!natural || !consent || needsCrop}>
               {busy ? p.checking : p.confirm}
               <span className="fm-btn__arrow" aria-hidden />
             </Button>

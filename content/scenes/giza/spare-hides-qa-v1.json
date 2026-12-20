@@ -1,0 +1,127 @@
+{
+  "version": "spare-placement/v1",
+  "placementId": "giza-camel-visitor-v1",
+  "boardId": "giza",
+  "hideId": "giza-detectives-hide-1",
+  "targetId": "hide-1",
+  "difficulty": "easy",
+  "sourceSha256": "d02ad65ef1024d531e1bc07727cc881db2720c0682b372991f048b9de2a940b9",
+  "originalCrop": {
+    "left": 790,
+    "top": 320,
+    "width": 512,
+    "height": 768
+  },
+  "replacement": {
+    "left": 286,
+    "top": 414,
+    "pose": "standing",
+    "mask": {
+      "left": 249,
+      "top": 173,
+      "width": 122,
+      "height": 401
+    },
+    "returnRect": {
+      "left": 95,
+      "top": 151,
+      "width": 309,
+      "height": 586
+    },
+    "hint": {
+      "en": "Look beside the camel with the patterned blanket.",
+      "he": "כדאי לחפש ליד הגמל עם השמיכה הצבעונית."
+    },
+    "wardrobe": "A muted dusty-blue overshirt, tan trousers and light canvas shoes. No hat. Keep the face and hair visible.",
+    "placement": {
+      "depth": "middle",
+      "standingHeightPx": 361,
+      "support": "Both shoes on the sand in front of the camel guide. Face three quarters to the viewer while watching the camel. Stay entirely to the right of the orange-shirted child's head and raised arm.",
+      "lighting": "Warm direct desert daylight and soft shadows on sandy stone. Match the guide and the group waiting near the camel.",
+      "occlusion": "Replace the entire blue-dressed visitor in the middle, including hair, dress and shoes. Keep the raised arm and face of the child on the left, the guide behind, and the people at the drinks stall untouched.",
+      "comparators": "Match the height of the visitor in blue being replaced. The guide is taller. The child in orange stands a step farther back near the camel."
+    }
+  },
+  "standingHeight": 0.16712962962962963,
+  "visibleFraction": 1,
+  "supportPoint": {
+    "x": 0.15520833333333334,
+    "y": 0.45740740740740743
+  },
+  "occlusionMode": "open",
+  "hintRadius": 0.093,
+  "neighbors": [
+    {
+      "sourceId": "camel-visitor",
+      "head": {
+        "left": 539,
+        "top": 616,
+        "width": 77,
+        "height": 82
+      }
+    },
+    {
+      "sourceId": "orange-shirt-child",
+      "head": {
+        "left": 469,
+        "top": 601,
+        "width": 73,
+        "height": 77
+      }
+    },
+    {
+      "sourceId": "camel-guide",
+      "head": {
+        "left": 644,
+        "top": 470,
+        "width": 83,
+        "height": 85
+      }
+    },
+    {
+      "sourceId": "green-shirt-visitor",
+      "head": {
+        "left": 758,
+        "top": 520,
+        "width": 70,
+        "height": 81
+      }
+    },
+    {
+      "sourceId": "drinks-customer",
+      "head": {
+        "left": 405,
+        "top": 936,
+        "width": 90,
+        "height": 98
+      }
+    },
+    {
+      "sourceId": "stall-customer",
+      "head": {
+        "left": 511,
+        "top": 1031,
+        "width": 95,
+        "height": 106
+      }
+    },
+    {
+      "sourceId": "mint-shirt-girl",
+      "head": {
+        "left": 725,
+        "top": 849,
+        "width": 82,
+        "height": 97
+      }
+    },
+    {
+      "sourceId": "stall-keeper",
+      "head": {
+        "left": 224,
+        "top": 941,
+        "width": 125,
+        "height": 111
+      }
+    }
+  ]
+}

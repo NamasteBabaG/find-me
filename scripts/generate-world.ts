@@ -1,5 +1,5 @@
 /**
- * Generates the base art for a world with gpt-image-2, in the style of the
+ * Generates the base art for a world with GPT Image 2.6, in the style of the
  * existing worlds (the beach/jungle/space paintings are passed as style
  * references), then writes the web assets and points the scene JSON at them.
  *
@@ -15,9 +15,10 @@
  *   content/scenes/<slug>/scene.json       art.{width,height,base,thumbnail,foreground}, artStatus "draft"
  *
  * The scene stays inactive until its hiding slots are placed on the new art.
- * Costs one image generation (medium ≈ a few cents).
+ * One paid image edit unless --dry or --from-asset is specified.
  */
 import sharp from "sharp";
+import { IMAGE26 } from "../src/domain/generation/planner/image26";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -110,6 +111,8 @@ function prompt(scene: Scene): string {
 }
 
 async function main() {
+  if (!has("from-asset") && flag("model", IMAGE26) !== IMAGE26)
+    throw new Error(`Authoring requires ${IMAGE26}`);
   const slug = process.argv.slice(2).find((a) => !a.startsWith("--"));
   if (!slug) throw new Error("usage: generate-world <slug> [--quality=medium] [--size=1536x1024] [--refs=beach,jungle,space] [--dry]");
   const scenePath = path.join(ROOT, "content", "scenes", slug, "scene.json");
@@ -133,7 +136,7 @@ async function main() {
     .filter((p) => existsSync(p));
 
   const form = new FormData();
-  form.append("model", flag("model", "gpt-image-2"));
+  form.append("model", IMAGE26);
   if (rerender) {
     // Same picture, more pixels: the current art is the content reference.
     // Read into memory first: on Windows sharp cannot overwrite a file it still has open.
@@ -153,7 +156,7 @@ async function main() {
   form.append("size", size);
   form.append("quality", flag("quality", "medium"));
   form.append("n", "1");
-  console.log(`calling OpenAI images/edits (${flag("model", "gpt-image-2")}, ${flag("quality", "medium")}, ${size}, ${rerender ? "re-render of current art" : `${refs.length} style refs`})…`);
+  console.log(`calling OpenAI images/edits (${IMAGE26}, ${flag("quality", "medium")}, ${size}, ${rerender ? "re-render of current art" : `${refs.length} style refs`})…`);
   const res = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form });
   const json = (await res.json()) as { data?: Array<{ b64_json?: string }>; error?: { message?: string } };
   if (!res.ok || !json.data?.[0]?.b64_json) throw new Error(`OpenAI error ${res.status}: ${json.error?.message ?? "unknown"}`);

@@ -23,6 +23,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 it.each([["journey", 12, "pass"], ["kingdom", 13, "missing"]] as const)(
   "automatically replays the original %s v%i answer once, preserving a %s verdict", async (world, version, mode) => {
     const picture = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8755aa" } }).png().toBuffer();
+    state.face = true;
     const f = await prepare(picture, world, version === 13);
     const { gameId, claim } = f, worldId = boardWizardWorldId(gameId);
     const wire = syntheticImage26Wire(version);

@@ -16,6 +16,7 @@
  * See docs/WORLD_MAP.md §"Artistic map asset contract".
  */
 import sharp from "sharp";
+import { IMAGE26 } from "../src/domain/generation/planner/image26";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { envKey } from "./slot-patch";
@@ -66,6 +67,8 @@ function prompt(world: WorldFile, boardNames: string[]): string {
 }
 
 async function main() {
+  if (!has("from-asset") && flag("model", IMAGE26) !== IMAGE26)
+    throw new Error(`Authoring requires ${IMAGE26}`);
   const slug = process.argv.slice(2).find((a) => !a.startsWith("--"));
   if (!slug) throw new Error("usage: generate-map <slug> [--quality=medium] [--size=1536x1024]");
   const worldPath = path.join(ROOT, "content", "worlds", slug, "world.json");
@@ -94,7 +97,7 @@ async function main() {
     .filter((p) => existsSync(p));
 
   const form = new FormData();
-  form.append("model", flag("model", "gpt-image-2"));
+  form.append("model", IMAGE26);
   for (const [i, ref] of refs.entries()) {
     const png = await sharp(ref).resize({ width: 1024, height: 1024, fit: "inside" }).png().toBuffer();
     form.append("image[]", new Blob([new Uint8Array(png)], { type: "image/png" }), `reference-${i + 1}.png`);
@@ -103,7 +106,7 @@ async function main() {
   form.append("size", size);
   form.append("quality", flag("quality", "medium"));
   form.append("n", "1");
-  console.log(`calling OpenAI images/edits (${size}, quality ${flag("quality", "medium")}, ${refs.length} style refs)…`);
+  console.log(`calling OpenAI images/edits (${IMAGE26}, ${size}, quality ${flag("quality", "medium")}, ${refs.length} style refs)…`);
   const res = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form });
   const json = (await res.json()) as { data?: Array<{ b64_json?: string }>; usage?: { input_tokens?: number; output_tokens?: number }; error?: { message?: string } };
   if (!res.ok || !json.data?.[0]?.b64_json) throw new Error(`OpenAI error ${res.status}: ${json.error?.message ?? "unknown"}`);

@@ -17,6 +17,18 @@ export function boardWizardVisualKeys(worldId: string, boardId: string, slotId: 
   return { receipt: `${base}:receipt`, wire0: `${base}:wire0`, wire1: `${base}:wire1` };
 }
 const demand = (ok: unknown, message: string) => { if (!ok) throw new Error(`BOARD_VISUAL: ${message}`); };
+/** An immutable historical receipt may include the former display-label
+ * clause in its recorded question. Authenticate only that exact difference,
+ * using the original receipt locally. Never construct or resend a named ask. */
+function historicalQuestion(recorded: unknown, anonymous: string, label: string): recorded is string {
+  if (typeof recorded !== "string" || recorded.length <= anonymous.length) return false;
+  const anchor = "not the other people already in the board.";
+  const at = anonymous.indexOf(anchor);
+  if (at < 0) return false;
+  const start = at + anchor.length, end = start + recorded.length - anonymous.length;
+  return recorded.slice(0, start) === anonymous.slice(0, start) && recorded.slice(end) === anonymous.slice(start) &&
+    /^ The child's name is (.+)\.$/u.exec(recorded.slice(start, end))?.[1] === JSON.stringify(label);
+}
 async function immutable(db: BlobDb, key: string, bytes: Buffer, contentType: string) {
   const old = await db.fileBlob.findUnique({ where: { key } });
   if (old) { demand(old.contentType === contentType && Buffer.from(old.data).equals(bytes), "Immutable visual receipt or wire evidence changed"); return; }
@@ -36,18 +48,24 @@ export async function judgeBoardWizardAppearance(deps: {
     await sharp(input.patchPng).resize(512, 512, { fit: "contain", background: { r: 130, g: 130, b: 130, alpha: 1 } }).flatten({ background: { r: 130, g: 130, b: 130 } }).png().toBuffer(),
     await sharp(input.reference).resize(512, 512, { fit: "inside" }).png().toBuffer(),
   ];
-  const imageHashes = images.map(sha256Bytes), prompt = boardJudgePrompt(input.childName, input.ageYears, input.recipe);
+  const imageHashes = images.map(sha256Bytes), prompt = boardJudgePrompt("", input.ageYears, input.recipe);
   // The effort comes from the judge's own constant. Writing it again here is how
   // the fingerprint could claim one effort while the request sent another.
-  const fingerprint = boardConditioningHash({ version: BOARD_WIZARD_VISUAL_VERSION, model: BOARD_JUDGE_MODEL, effort: BOARD_JUDGE_EFFORT, tries: 1, policy: "strong", playerBindingSha256: request.playerBindingSha256, prompt, imageHashes });
+  const policy = { version: BOARD_WIZARD_VISUAL_VERSION, model: BOARD_JUDGE_MODEL, effort: BOARD_JUDGE_EFFORT,
+    tries: 1, policy: "strong", playerBindingSha256: request.playerBindingSha256, imageHashes };
+  const fingerprint = boardConditioningHash({ ...policy, prompt });
   const keys = boardWizardVisualKeys(request.worldId, request.boardId, request.slotId, request.attempt), requestKey = `board:${request.boardId}:visual:${request.slotId}:1`;
   const saved = await deps.db.fileBlob.findUnique({ where: { key: keys.receipt } });
   if (saved) {
     demand(saved.contentType === CONTENT_TYPE && saved.data.byteLength < 200_000, "Invalid visual checkpoint");
     const record = JSON.parse(Buffer.from(saved.data).toString()) as { fingerprint: string; judgement: PatchJudgement; imageHashes: string[] };
-    demand(record.fingerprint === fingerprint && boardConditioningHash(record.imageHashes) === boardConditioningHash(imageHashes), "Visual receipt belongs to different composed pixels or policy");
+    const historical = record.fingerprint !== fingerprint && historicalQuestion(record.judgement.promptSent, prompt, input.childName);
+    const expected = historical ? boardConditioningHash({ ...policy, prompt: record.judgement.promptSent }) : fingerprint;
+    const matchingPrompt = historical || record.judgement.promptSent === prompt ||
+      record.judgement.promptSent === undefined && record.judgement.verdict !== "ok";
+    demand(matchingPrompt && record.fingerprint === expected && boardConditioningHash(record.imageHashes) === boardConditioningHash(imageHashes), "Visual receipt belongs to different composed pixels or policy");
     const charge = await deps.budget.readRequest(request.worldId, requestKey);
-    demand(charge && charge.operationFingerprint === fingerprint, "Visual checkpoint has no matching durable reservation");
+    demand(charge && charge.operationFingerprint === expected, "Visual checkpoint has no matching durable reservation");
     const receipt = record.judgement.attempts?.[0];
     if (charge?.state === "settled" || charge?.state === "linked") demand(receipt && charge.evidence.providerRequestId === receipt.requestId && charge.evidence.amountMicroUsd === Math.ceil(record.judgement.costCents * 10_000) && charge.evidence.usageId === boardConditioningHash(receipt.usage), "Retained visual bill differs from its request receipt");
     else demand(charge?.state === "unknown" && record.judgement.verdict !== "ok", "Unsettled visual review cannot approve a target");
@@ -55,7 +73,8 @@ export async function judgeBoardWizardAppearance(deps: {
       const blob = await deps.db.fileBlob.findUnique({ where: { key } });
       demand(blob && blob.contentType === "image/png" && sha256Bytes(blob.data) === imageHashes[i], "Private visual wire evidence changed or disappeared");
     }
-    return { judgement: record.judgement, receiptKey: keys.receipt, fingerprint, reused: true };
+    if (historical) delete record.judgement.promptSent;
+    return { judgement: record.judgement, receiptKey: keys.receipt, fingerprint: expected, reused: true };
   }
   await deps.beforeDispatch();
   const reservation = await deps.budget.reserve(request.worldId, { requestKey, scope: "judge", operationFingerprint: fingerprint, reserveMicroUsd: 400_000 });

@@ -59,6 +59,17 @@ async function fixture(reply: () => Promise<Response> = async () => response(), 
   return { store, budget, fetchOnce, provider, input, prepared };
 }
 describe("budgeted board three-pose source observer (no live API)", () => {
+  it("denies a new native observer purchase while retaining the offline codec", async () => {
+    const f = await fixture();
+    const wire = vi.fn(async () => response());
+    vi.stubGlobal("fetch", wire);
+    try {
+      const observer = new BudgetedBoardPoseObserver("synthetic", f.budget, policy);
+      await expect(observer.observe(f.input)).rejects.toThrow("CHILD_PROVIDER_AUTHORITY_REQUIRED");
+      expect(wire).not.toHaveBeenCalled();
+      expect(await f.budget.readRequest(f.input.worldId, f.input.requestKey)).toBeNull();
+    } finally { vi.unstubAllGlobals(); }
+  });
   it("derives a bounded exterior-cheek correction without changing raw answer, eyes, chin or source pixels", async () => {
     const { a, rgba } = await cheekBoundaryFixture(), rawAnswer = JSON.stringify(a), originalPixels = Buffer.from(rgba);
     const decision = decideBoardPoseObservation(a, slots, rgba);

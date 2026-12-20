@@ -13,7 +13,7 @@ describe("recovery boundaries", () => {
     const blue = await sharp({ create: { width: 32, height: 32, channels: 3, background: "#6699cc" } }).png().toBuffer();
     const mock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ data: [{ b64_json: blue.toString("base64") }], usage: { input_tokens: 2278, output_tokens: 196, input_tokens_details: { text_tokens: 230, image_tokens: 2048 } } }), { status: 200, headers: { "x-request-id": "req_mock" } }));
     try {
-      const answer = await new OpenAiAvatarProvider("test", { model: "gpt-image-2", tries: 1 }).matteSlotCrop({ edited: blue, original: blue, hint: "", label: "test" });
+      const answer = await new OpenAiAvatarProvider("test", { model: "gpt-image-2", legacyReplay: body => fetch("https://replay.invalid", { body }), tries: 1 }).matteSlotCrop({ edited: blue, original: blue, hint: "", label: "test" });
       expect(answer.problem).toMatch(/magenta key/);
       expect(answer.rawPng).toEqual(blue);
       expect(answer.costCents).toBeCloseTo(2.341, 3);

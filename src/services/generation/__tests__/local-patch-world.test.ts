@@ -172,6 +172,11 @@ describe("a world of hides, one slice at a time", () => {
       model: "gpt-image-2", usage: { input_tokens: 30, output_tokens: 196, total_tokens: 226, input_tokens_details: { text_tokens: 10, image_tokens: 20 } },
       data: [{ b64_json: png.toString("base64") }],
     }), { status: 200, headers: { "x-request-id": `req-pinned-quality-${version}` } }); });
+    // The historical multipart/price contract is replayable on an explicitly
+    // injected wire. The default provider refuses a new credentialed V1 POST.
+    const buy = localPatchPainter.buyLocalPatch;
+    const offline = vi.spyOn(localPatchPainter, "buyLocalPatch").mockImplementation((key, input, options) =>
+      buy(key, input, { ...options, fetchOnce: (...args) => wire(...args) }));
     const judge = vi.spyOn(localPatchJudge, "judgeLocalPatch").mockResolvedValue(reply({ requestId: `req-policy-judge-${version}` }));
     try {
       await tickGeneration(c, gameId, 60_000, 270_000);
@@ -180,7 +185,7 @@ describe("a world of hides, one slice at a time", () => {
       expect(form.get("quality")).toBe(quality);
       expect(form.get("model")).toBe("gpt-image-2");
       expect(localPatchPainterDeps(c, version)!.renderPolicySha256).toBe(localPatchRenderPolicySha256(localPatchImagePolicyForVersion(version)));
-    } finally { wire.mockRestore(); judge.mockRestore(); clock.mockRestore(); }
+    } finally { offline.mockRestore(); wire.mockRestore(); judge.mockRestore(); clock.mockRestore(); }
   }, 120_000);
 
   it.each([6_000, 20_000])("the real queue paints its first hide after %sms of preparation inside a 270s route", async preparationMs => {

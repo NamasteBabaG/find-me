@@ -14,6 +14,7 @@ import { subjectDirectionFor } from "../local-patch-subject-review";
 import { localPatchPainterForGame } from "../local-patch-world";
 import { localPatchPainterAuditId } from "../painter-release";
 import * as settings from "../../../lib/env";
+import * as identityGate from "../board-wizard-identity-gate";
 import { nativeDetailSubjectDirection } from "../native-detail-painter";
 import { resolveLocalPatchBoardsForGame } from "../source-placement-release";
 
@@ -29,6 +30,7 @@ beforeAll(async () => {
 
 it.each([["journey", 12], ["journey", 13], ["kingdom", 12], ["kingdom", 13]] as const)(
   "selects the real %s v%i painter for a photo-backed repair with no legacy fallback", async (world, version) => {
+    state.face = true;
     const f = await prepare(source, world, version === 13);
     const unused = vi.fn(async () => { throw Error("Review is outside this synthetic painter test"); });
     const ctx = { ...c, backgroundReview: { namespace: "openai:find-me-existing", create: unused, retrieve: unused, cancel: unused } };
@@ -36,7 +38,9 @@ it.each([["journey", 12], ["journey", 13], ["kingdom", 12], ["kingdom", 13]] as 
     // Let the normal lifecycle bind the fixture's geometric sheet to this exact synthetic photo.
     expect(await generateBoardWizardIdentity(ctx, claim, { reserve: f.reserve, attempt: 1,
       model: f.dispatch.model, provenance: f.provenance, generate: async () => {
-        await f.dispatch.input.beforeImageSend!();
+        await f.dispatch.input.beforeImageSend!({ sourceSha256: f.provenance.photoSha256,
+          crop: { x: .25, y: .25, w: .5, h: .5 }, ageYears: 8,
+          atlasSha256: f.provenance.style.atlasSha256, catalogSha256: f.provenance.style.catalogSha256, repair: false });
         return { model: IMAGE26, costMicroUsd: 3805, costCents: .3805, providerRequestId: "req_identity_" + gameId,
           usage: { textInputTokens: 1, imageInputTokens: 100, inputTokens: 101, outputTokens: 100, totalTokens: 201 },
           sheetPng: f.sheet, sheetWidth: 1024, sheetHeight: 1024, durationMs: 10, attempts: 1,
@@ -58,6 +62,12 @@ it.each([["journey", 12], ["journey", 13], ["kingdom", 12], ["kingdom", 13]] as 
       await replace(source);
     }
     expect(await enroll()).toEqual({ state: "enrolled" });
+    // This isolated fixture supplies only the approved portrait gate. The
+    // regular wizard test runs the real review and all 27 render requests.
+    const identity = await subjectUpgradeOf(db, gameId);
+    vi.spyOn(identityGate, "identityGateReceiptOf").mockResolvedValue({
+      approved: true, sheetSha256: identity!.identitySha256, provenance: f.provenance,
+    } as identityGate.IdentityGateReceipt);
     const placement = await resolveLocalPatchBoardsForGame(db, gameId, version);
     const scene = await db.gameScene.findFirstOrThrow({ where: { gameId, orderIndex: 4 } });
     const hide = placement.boards.find(b => b.board === scene.sceneSlug)!.hides[1]!;

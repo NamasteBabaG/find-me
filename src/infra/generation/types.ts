@@ -33,13 +33,17 @@ export interface QaCharacterStyleContract {
   atlasSha256: string;
 }
 export type ImageModel = "gpt-image-2" | "gpt-image-2.6-sunburst";
+export type IdentitySendProof = Readonly<{ sourceSha256: string; crop: CropBox | null; ageYears: number | null;
+  atlasSha256: string; catalogSha256: string; repair: boolean }>;
 export interface CharacterInput extends AvatarInput {
   /** The enrolled route pins this for both creation and repair. Omitted on historical jobs. */
   imageModel?: ImageModel;
   /** Only for the separately authorized full-source v6 route. Never inferred from a repair. */
   allowFullSource26?: boolean;
+  /** Retain the v6 atlas and strict face checks on a two-input request only. */
+  faceCrop26?: "face-crop-v1";
   /** Required by Image 2.6. Throw if lease, epoch or purchase authority changed before sending. */
-  beforeImageSend?: () => Promise<void>;
+  beforeImageSend?: (proof?: IdentitySendProof) => Promise<void>;
   /** One bounded likeness repair; prior judge text is evidence, not instructions. */
   identityRepair?: { reason: string };
   /** If present, styleRef is mandatory and must match this exact atlas hash. */
@@ -183,6 +187,9 @@ export interface SlotMatteResponse extends GenerationCost {
  * zero generation credits; a real provider draws the child and paints her in.
  */
 export interface AvatarProvider {
+  /** The live adapter has no unpinned image dispatch. Historical codecs and
+   * synthetic mocks do not need the external permission. */
+  readonly requiresImage26?: true;
   readonly id: "mock" | "replicate" | "openai";
   createAvatar(input: AvatarInput): Promise<AvatarOutput>;
   createTargetSprite(input: TargetSpriteInput): Promise<TargetSpriteOutput>;
@@ -373,7 +380,7 @@ export interface BackgroundReviewTransport {
 
 /** A background create refused with the provider's error envelope before anything was created. */
 export class BackgroundReviewRefused extends Error {
-  constructor(readonly status: number, readonly errorType: string | null) {
+  constructor(readonly status: number, readonly errorType: string | null, readonly verifiedRateLimit?: true) {
     super(`BACKGROUND_REVIEW: create refused (${status}${errorType ? ` ${errorType}` : ""}); nothing was created`);
     this.name = "BackgroundReviewRefused";
   }

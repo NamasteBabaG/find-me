@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { QA_SPARES_SHA256, registeredSpares } from '../../../content/detectives/spare-release';
 import { z } from 'zod';
 import { detectivePlacementFamily } from '../../../content/detectives/family-releases';
 import { DETECTIVE_FAMILIES, type DetectiveWorld } from '../../../content/detectives/families';
@@ -22,11 +23,11 @@ const familyId=z.enum(['journey-detectives/v1','kingdom-detectives/v1']);
 const sourceFields={familyId,worldSlug:world,releaseId:z.string(),manifestSha256:hex,sourceInputSha256:hex,runtimeCatalogSha256:hex,identityStyleSha256:hex};
 const basePins={leanPinSha256:hex,dualPinSha256:hex,identityPinSha256:hex};
 const scopeSchema=z.object({version:z.literal('local-patch-source-scope/v1'),gameId:z.string(),searchLevel:z.literal('detectives'),baseSceneVersion:z.literal(13),
-  families:z.array(z.object(sourceFields).strict()).length(2),...basePins,
+  families:z.array(z.object(sourceFields).strict()).length(2),...basePins,sparePlacementSha256:hex.optional(),
   operationalRelease:z.literal(DETECTIVES_OPERATIONAL_RELEASE),storageId:z.literal('db'),scopeSha256:hex}).strict();
 export const detectiveFamilyV2Schema=z.object({version:z.literal(DETECTIVE_FAMILY_V2),gameId:z.string(),...sourceFields,
   searchLevel:z.literal('detectives'),baseSceneVersion:z.literal(13),...basePins,scopeSha256:hex,compositeQualificationSha256:hex,
-  coverage:z.array(z.object({boardId:z.string(),hideId:z.string(),contractSha256:hex}).strict()).length(27)}).strict();
+  sparePlacementSha256:hex.optional(),coverage:z.array(z.object({boardId:z.string(),hideId:z.string(),contractSha256:hex}).strict()).length(27)}).strict();
 export type DetectiveFamilyV2Pin=z.infer<typeof detectiveFamilyV2Schema>;
 function catalogEntry(w:DetectiveWorld){const f=detectivePlacementFamily(w);return {familyId:f.familyId,worldSlug:f.worldSlug,releaseId:f.releaseId,
   manifestSha256:f.manifestSha256,sourceInputSha256:f.sourceInputSha256,runtimeCatalogSha256:f.runtimeCatalogSha256,identityStyleSha256:f.identityStyleSha256};}
@@ -38,30 +39,37 @@ async function originalPins(db:Reader,gameId:string){
   const bytes=rows.map(r=>{demand(r?.metaJson,'missing authenticated policy');return createHash('sha256').update(r!.metaJson!).digest('hex');});
   return {leanPinSha256:bytes[0]!,dualPinSha256:bytes[1]!,identityPinSha256:bytes[2]!};
 }
-async function expectedScope(db:Reader,gameId:string){const body={version:'local-patch-source-scope/v1' as const,gameId,searchLevel:'detectives' as const,baseSceneVersion:13 as const,
+async function expectedScope(db:Reader,gameId:string,sparePlacementSha256?:string){
+  if (sparePlacementSha256) registeredSpares(sparePlacementSha256);
+  const body={version:'local-patch-source-scope/v1' as const,gameId,searchLevel:'detectives' as const,baseSceneVersion:13 as const,
+  ...(sparePlacementSha256 ? {sparePlacementSha256} : {}),
   families:DETECTIVE_FAMILIES.map(f=>catalogEntry(f.worldSlug)),...await originalPins(db,gameId),operationalRelease:DETECTIVES_OPERATIONAL_RELEASE,storageId:'db' as const};
   return scopeSchema.parse({...body,scopeSha256:hash(body)});}
 function authentic(row:{actorType:string;actorId:string|null;action:string;entityType:string;entityId:string|null;metaJson:string|null},gameId:string,action:string){
   demand(row.actorType==='SYSTEM'&&row.actorId===null&&row.action===action&&row.entityType==='Game'&&row.entityId===gameId,'foreign policy record');}
 export async function detectiveSourceScopeOf(db:Reader,gameId:string){const row=await db.auditLog.findUnique({where:{id:detectiveScopeId(gameId)}});if(!row)return null;
-  authentic(row,gameId,'generation:source-family-scope/v1');const value=scopeSchema.parse(JSON.parse(row.metaJson??'null')),expected=await expectedScope(db,gameId);
+  authentic(row,gameId,'generation:source-family-scope/v1');const value=scopeSchema.parse(JSON.parse(row.metaJson??'null')),expected=await expectedScope(db,gameId,value.sparePlacementSha256);
   demand(row.metaJson===canonical(expected)&&canonical(value)===canonical(expected),'changed source scope');return Object.freeze(expected);}
 /** Immutable choices authorized before the photo; world selection happens later. */
 export async function pinDetectiveSourceScope(tx:Prisma.TransactionClient,gameId:string,release:typeof DETECTIVES_OPERATIONAL_RELEASE|undefined,storageId:string){
   if(release===undefined)return false;const e=env();
-  demand(release===DETECTIVES_OPERATIONAL_RELEASE&&storageId==='db'&&engineEnvironment()&&e.LOCAL_PATCH_PROMPT_RELEASE==='v19'&&e.LOCAL_PATCH_IDENTITY_SOURCE==='full-source-v1','qualified new-draft configuration required');
+  demand(release===DETECTIVES_OPERATIONAL_RELEASE&&storageId==='db'&&engineEnvironment()&&e.LOCAL_PATCH_PROMPT_RELEASE==='v19'&&(e.LOCAL_PATCH_IDENTITY_SOURCE==='full-source-v1'||e.LOCAL_PATCH_IDENTITY_SOURCE==='face-crop-v1'),'qualified new-draft configuration required');
   const game=await tx.game.findUniqueOrThrow({where:{id:gameId},include:{childProfile:true}});
   demand(game.status==='DRAFT'&&game.styleVersion==='local-patch-world-v1'&&game.searchLevel==='detectives'&&!game.deletedAt&&!game.paidAt&&!game.readyAt&&!game.configJson&&!game.childProfile?.originalPhotoAssetId&&!game.childProfile?.identityAssetId&&!game.childProfile?.avatarAssetId,'scope is prospective before the photo');
   demand(!await tx.order.findFirst({where:{gameId}})&&!await tx.generationJob.findFirst({where:{gameId}})
     &&!await tx.worldBudgetLedger.findUnique({where:{worldId:gameId+':board-wizard'}})
     &&!await tx.auditLog.findUnique({where:{id:'aud_source_family_'+gameId}})&&!await tx.auditLog.findUnique({where:{id:'aud_source_placement_'+gameId}}),'existing work cannot gain scope');
-  const receipt=await expectedScope(tx,gameId),metaJson=canonical(receipt);
+  const prior = await detectiveSourceScopeOf(tx,gameId);
+  const enroll = e.LOCAL_PATCH_SPARE_SPOTS==='v1' && e.APP_ENV==='qa' && e.PAYMENT_PROVIDER==='mock' &&
+    e.GENERATION_MODEL==='gpt-image-2.6-sunburst' && !!e.QA_IMAGE26_TRIAL && !!e.QA_IMAGE26_SYNTHETIC_SHA256;
+  const receipt=prior ?? await expectedScope(tx,gameId,enroll ? QA_SPARES_SHA256 : undefined),metaJson=canonical(receipt);
   const row=await tx.auditLog.upsert({where:{id:detectiveScopeId(gameId)},update:{},create:{id:detectiveScopeId(gameId),actorType:'SYSTEM',action:'generation:source-family-scope/v1',entityType:'Game',entityId:gameId,metaJson}});
   demand(row.metaJson===metaJson,'conflicting source scope');await detectiveSourceScopeOf(tx,gameId);return true;
 }
 async function expectedBinding(db:Reader,gameId:string,w:DetectiveWorld){const scope=await detectiveSourceScopeOf(db,gameId);demand(scope,'scope missing');
   const f=detectivePlacementFamily(w),choice=catalogEntry(w);demand(scope!.families.some(c=>canonical(c)===canonical(choice)),'family was not authorized before photo');
   const data={version:DETECTIVE_FAMILY_V2,gameId,...choice,searchLevel:'detectives' as const,baseSceneVersion:13 as const,...await originalPins(db,gameId),scopeSha256:scope!.scopeSha256,
+    ...(w==='journey'&&scope!.sparePlacementSha256?{sparePlacementSha256:scope!.sparePlacementSha256}:{}),
     coverage:f.manifest.inventory.map(e=>({boardId:e.boardId,hideId:e.hideId,contractSha256:e.sourceNeighbors!.contractSha256}))};
   return detectiveFamilyV2Schema.parse({...data,compositeQualificationSha256:hash({...data,qualification:f.manifest.qualification})});}
 export async function detectiveFamilyV2Of(db:Reader,gameId:string){const row=await db.auditLog.findUnique({where:{id:'aud_source_family_'+gameId}});demand(row,'binding missing');

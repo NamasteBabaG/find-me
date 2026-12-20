@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { env } from '../../lib/env';
-import { IMAGE26 } from '../../domain/generation/planner/image26';
+import { FACE_CROP, IMAGE26 } from '../../domain/generation/planner/image26';
 import { retryWriteConflict } from "../../infra/db/retry-write-conflict";
-import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
+import { PrismaRetainedPurchaseStore, RetainedPurchaseError } from "../../infra/db/prisma-retained-purchase-store";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
-import { auditWorldBudget } from "../../domain/generation/world-budget";
+import { auditWorldBudget, sameChargeEvidence, type WorldBudgetSnapshot } from "../../domain/generation/world-budget";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import {
@@ -22,7 +22,7 @@ import { solBackgroundReviewBody } from "../../infra/generation/openai-backgroun
 import { visualReviewCharge } from "../../infra/generation/visual-review-pricing";
 import { BackgroundReviewRefused, type BackgroundReviewReading, type BackgroundReviewTransport } from "../../infra/generation/types";
 import { prepareVisualReview, visualReviewMaxCharge, type PreparedVisualReview } from "./visual-review";
-import { boardWizardBudgetOf } from "./board-conditioned-wizard";
+import { boardWizardBudgetOf, trialComparisonBudgetOf } from "./board-conditioned-wizard";
 import { fenceLocalPatchImages, LocalPatchRetainedPurchaseStore } from "./local-patch-lifecycle";
 import { inventorySelfRepairRequest } from "./local-patch-self-repair";
 import { isTheModelWeAsked, type LocalPatchJudgeResult } from "./local-patch-judge";
@@ -56,12 +56,16 @@ export const backgroundRoundIdOf = (worldId: string, requestKey: string) => `sb$
 const eventId = (roundId: string, name: string) => `aud_sb_${roundId}_${name}`;
 
 /** `running`: the provider has just said the response still runs (a read, not an inference from the record). */
-export type BackgroundGate = { readonly kind: "proceed" } | { readonly kind: "waiting" | "held"; readonly reason: string; readonly running?: true };
+export type BackgroundGate = { readonly kind: "proceed" } | { readonly kind: "waiting" | "held"; readonly reason: string; readonly running?: true; readonly holdType?: "ADMISSION" | "RATE_LIMIT" };
 const waiting = (reason: string, running?: true): BackgroundGate =>
   ({ kind: "waiting", reason: `Continuity question in the background: ${reason}`, ...(running ? { running } : {}) });
 const held = (reason: string): BackgroundGate => ({ kind: "held", reason: `Continuity question in the background: ${reason}` });
 export const SAME_PIXEL_ADMISSION_DENIED = 'the prior settled review does not authorize another assessment of these pixels';
+export const STRUCTURED_RATE_LIMIT_DIRECTION = '\nThe provider declined the previous request before creation. Inspect these unchanged pixels under the same criteria.';
+export const STRUCTURED_RATE_LIMIT_EXHAUSTED = 'Continuity question in the background: both structured creates were rate-limited before creation';
+const RATE_WAIT_MS = 60_000;
 class TrialReviewClaimDenied extends Error {}
+class TrialComparisonDeferred extends Error {}
 type Fence = (tx: Prisma.TransactionClient) => Promise<void>;
 export type BackgroundAsk = {
   readonly gameId: string; readonly worldId: string; readonly requestKey: string; readonly question: PreparedVisualReview;
@@ -72,6 +76,7 @@ type Ctx = Omit<BackgroundAsk, "question"> & {
   readonly question: Pick<PreparedVisualReview, "policy" | "fingerprint">;
   readonly c: Container; readonly roundId: string;
   verifyExtraClaim?: (db: Prisma.TransactionClient) => Promise<boolean>;
+  verifyOptionalReserve?: (db: Prisma.TransactionClient) => Promise<boolean>;
 };
 const roomFor = (ctx: Pick<Ctx, "deadlineAt">, needMs: number) => ctx.deadlineAt === undefined || ctx.deadlineAt - Date.now() >= needMs;
 /** The Sol continuity question every enrolled world asks in the background (sol-background-round/v1). */
@@ -88,17 +93,19 @@ export function backgroundPolicyOfIntent(intent: Pick<BackgroundReviewIntent, "p
   return lean;
 }
 
+function readRoundRows(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string, roundId: string) {
+  return db.auditLog.findMany({ where: { action: SOL_BACKGROUND_ACTION, entityType: "Game", entityId: gameId, id: { startsWith: `aud_sb_${roundId}_` } } });
+}
 /** Every event of one round, in rule order. A record that cannot be read is refused, not skipped. */
 async function readEvents(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string, roundId: string): Promise<BackgroundReviewEvent[]> {
-  const rows = await db.auditLog.findMany({ where: { action: SOL_BACKGROUND_ACTION, entityType: "Game", entityId: gameId, id: { startsWith: `aud_sb_${roundId}_` } } });
-  return eventsOfRows(rows, gameId, roundId);
+  return eventsOfRows(await readRoundRows(db, gameId, roundId), gameId, roundId);
 }
 type RoundRow = { id: string; actorType: string; actorId: string | null; metaJson: string | null };
 function eventsOfRows(rows: readonly RoundRow[], gameId: string, roundId: string): BackgroundReviewEvent[] {
   const events = rows.map(row => {
     let event: BackgroundReviewEvent | null = null;
     try { event = JSON.parse(row.metaJson ?? "null"); } catch { event = null; }
-    if (!event || typeof event !== "object" || row.actorType !== "SYSTEM" || row.actorId !== null || row.id !== eventId(roundId, backgroundEventName(event))
+    if (!event || typeof event !== "object" || !KIND_ORDER.includes(event.kind) || row.actorType !== "SYSTEM" || row.actorId !== null || row.id !== eventId(roundId, backgroundEventName(event))
       || (event.kind === "intent" && (event.intent?.roundId !== roundId || event.intent?.gameId !== gameId)))
       throw Error("BACKGROUND_REVIEW: a round record cannot be read; refusing to guess");
     return event;
@@ -140,18 +147,34 @@ export async function backgroundReviewAnswered(db: Pick<Prisma.TransactionClient
   return answered;
 }
 
-/** Every round recorded for this game, each read whole, with the moment its intent was written. */
-async function recordedRounds(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string): Promise<{ round: BackgroundReviewRound; at: number }[]> {
+/** Decision and purchase callers must see a complete history or fail. Only the
+ * collector may defer a bad group until it has read independent submissions. */
+async function recordedRounds(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string,
+  deferForSweep?: (fault: Error) => void): Promise<{ round: BackgroundReviewRound; at: number }[]> {
   const rows = await db.auditLog.findMany({ where: { action: SOL_BACKGROUND_ACTION, entityType: "Game", entityId: gameId },
     select: { id: true, actorType: true, actorId: true, metaJson: true, createdAt: true } });
   const byRound = new Map<string, (RoundRow & { createdAt: Date })[]>();
   for (const row of rows) {
     const roundId = /^aud_sb_(sb[0-9a-f]{30})_[a-z]+$/.exec(row.id)?.[1];
-    if (!roundId) throw Error("BACKGROUND_REVIEW: a round record cannot be read; refusing to guess");
+    if (!roundId) {
+      const fault = Error("BACKGROUND_REVIEW: a round record cannot be read; refusing to guess");
+      if (!deferForSweep) throw fault;
+      deferForSweep(fault);
+      continue;
+    }
     byRound.set(roundId, [...(byRound.get(roundId) ?? []), row]);
   }
-  return [...byRound].map(([roundId, roundRows]) => ({ round: backgroundRoundOf(eventsOfRows(roundRows, gameId, roundId)),
-    at: roundRows.find(row => row.id === eventId(roundId, "intent"))!.createdAt.getTime() }));
+  const valid: { round: BackgroundReviewRound; at: number }[] = [];
+  for (const [roundId, roundRows] of byRound) {
+    try {
+      const round = backgroundRoundOf(eventsOfRows(roundRows, gameId, roundId));
+      valid.push({ round, at: roundRows.find(row => row.id === eventId(roundId, "intent"))!.createdAt.getTime() });
+    } catch (error) {
+      if (!deferForSweep) throw error;
+      deferForSweep(Error("BACKGROUND_REVIEW: a round record cannot be read; refusing to guess"));
+    }
+  }
+  return valid;
 }
 
 export async function kingdomFlexOutage(db: Pick<Prisma.TransactionClient, 'auditLog'>, gameId: string) {
@@ -289,7 +312,8 @@ async function interruptedVerifier(ctx: Ctx, ask: BackgroundAsk, first: Backgrou
         !await structuredServerAdmission26({ db }, gameId, worldId, key)) return false;
     const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId);
     if (!ledger) return false;
-    const audit = auditWorldBudget(ledger.snapshot, 6_000_000);
+    const { isolatedAudit } = await import('./isolated-failures');
+    const audit = await isolatedAudit(db, ledger.snapshot, ask.binding);
     const find = (id: string) => ledger.snapshot.requests.find(r => r.requestKey === id);
     const reserved = find(requestKey);
     if (audit.held || audit.overCapMicroUsd || audit.overrunRequestKeys.length || !audit.unknownRequestKeys.includes(key) ||
@@ -320,7 +344,7 @@ async function writeIntent(ctx: Ctx, intent: BackgroundReviewIntent, previous?: 
 }
 
 /** Bytes in the dual review's retained shape, so its replay and its recovery read them unchanged. */
-function replyBytes(ctx: Ctx, reply: LocalPatchJudgeResult, extra: Record<string, unknown>) {
+function replyBytes(ctx: Pick<Ctx, 'binding' | 'question'>, reply: LocalPatchJudgeResult, extra: Record<string, unknown>) {
   return Buffer.from(JSON.stringify({ ...reply, policy: ctx.question.policy, fingerprint: ctx.question.fingerprint, transport: BACKGROUND_REVIEW_TRANSPORT,
     ...(ctx.binding.authoredReviewBinding ? { authoredReviewBinding: ctx.binding.authoredReviewBinding } : {}), ...extra }));
 }
@@ -348,12 +372,13 @@ async function recordLost(ctx: Ctx, reason: string): Promise<void> {
  * the round's reservation. Each step at most once, and a restart after any of them (the refusal recorded, the
  * receipt kept or not) finishes the same record, so a refused round's reservation is never left pending.
  */
-async function settleRefusal(ctx: Ctx, namespace: string, status: number, errorType: string | null): Promise<void> {
+async function settleRefusal(ctx: Ctx, namespace: string, status: number, errorType: string | null, verifiedRateLimit?: true): Promise<void> {
   const budget = boardWizardBudgetOf(ctx.c), store = new LocalPatchRetainedPurchaseStore(ctx.c, ctx.gameId, budget);
   const kept = await store.get(ctx.worldId, ctx.requestKey);
   let evidence = kept ? kept.evidence : null;
   if (!kept) {
-    const rawUsage = { status, errorType, basis: "documented refusal before any response was created" };
+    const rawUsage = { status, errorType, basis: "documented refusal before any response was created",
+      ...(verifiedRateLimit ? { verifiedRateLimit } : {}) };
     evidence = canonicalChargeEvidence({ providerNamespace: namespace, providerRequestId: `unsent/${ctx.roundId}`,
       usageId: sha(JSON.stringify(rawUsage)), rawUsage, model: ctx.question.policy.model, amountMicroUsd: 0, costBasis: "provider-billed" });
     await keep(ctx, replyBytes(ctx, { ...NO_REPLY, wireFault: "http", costUnknown: false }, { backgroundState: "refused", status }), { evidence, unknownReason: null });
@@ -375,16 +400,143 @@ export async function reconcileRefusedBackgroundRound(c: Container, gameId: stri
   if (terminal?.kind !== "refused" || round.intent.requestKey !== requestKey || round.intent.worldId !== worldId) return false;
   const ctx: Ctx = { c, gameId, worldId, roundId, requestKey, reserveMicroUsd: round.intent.reserveMicroUsd, binding: round.intent.binding,
     question: { fingerprint: round.intent.fingerprint, policy: backgroundPolicyOfIntent(round.intent) }, fence: async () => {} };
-  await settleRefusal(ctx, c.backgroundReview?.namespace ?? OPENAI_BACKGROUND_NAMESPACE, terminal.status, terminal.errorType);
+  await settleRefusal(ctx, c.backgroundReview?.namespace ?? OPENAI_BACKGROUND_NAMESPACE, terminal.status, terminal.errorType, terminal.verifiedRateLimit);
   return (await boardWizardBudgetOf(c).readRequest(worldId, requestKey))?.state === "settled";
 }
 /** The namespace every OpenAI background transport bills under (OpenAiBackgroundReviews). */
 const OPENAI_BACKGROUND_NAMESPACE = "openai:find-me-existing";
 
+/** A refused HTTP request has no assessment. Fail closed unless the terminal
+ * event, the immutable provider receipt and the settled ledger all prove the
+ * same pre-creation zero. A historical status code alone is insufficient. */
+async function zeroRateLimit(db: Prisma.TransactionClient, snapshot: WorldBudgetSnapshot, round: BackgroundReviewRound) {
+  const { intent, terminal, claimAt } = round;
+  if (terminal?.kind !== 'refused' || terminal.verifiedRateLimit !== true ||
+      !isKingdomRateLimit(terminal.status, terminal.errorType) || round.submitted || round.cancelAt !== null ||
+      !claimAt || !Number.isSafeInteger(claimAt) || !Number.isSafeInteger(terminal.at) ||
+      claimAt > terminal.at || terminal.at > Date.now() || intent.worldId !== snapshot.worldId ||
+      intent.roundId !== backgroundRoundIdOf(intent.worldId, intent.requestKey) ||
+      !intent.requestKey.endsWith(':' + intent.fingerprint) || !/^[a-f0-9]{64}$/.test(intent.bodySha256)) return false;
+  const policy = backgroundPolicyOfIntent(intent);
+  if (!isStructuredMediumPolicy(policy)) return false;
+  const charge = snapshot.requests.find(r => r.requestKey === intent.requestKey);
+  if (!charge || charge.origin !== 'reserved' || charge.scope !== 'judge' || charge.state !== 'settled' ||
+      charge.operationFingerprint !== intent.fingerprint || charge.reserveMicroUsd !== intent.reserveMicroUsd ||
+      charge.conflicts.length || charge.unknownReasons.length) return false;
+  const kept = await new PrismaRetainedPurchaseStore(db).original(intent.worldId, intent.requestKey);
+  if (!kept?.evidence || kept.unknownReason !== null || kept.scope !== 'judge' ||
+      kept.operationFingerprint !== intent.fingerprint || !sameChargeEvidence(kept.evidence, charge.evidence)) return false;
+  const rawUsage = { status: 429, errorType: terminal.errorType, basis: 'documented refusal before any response was created',
+    verifiedRateLimit: true };
+  const zero = canonicalChargeEvidence({ providerNamespace: OPENAI_BACKGROUND_NAMESPACE,
+    providerRequestId: 'unsent/' + intent.roundId, usageId: sha(JSON.stringify(rawUsage)), rawUsage,
+    model: policy.model, amountMicroUsd: 0, costBasis: 'provider-billed' });
+  const bytes = replyBytes({ question: { policy, fingerprint: intent.fingerprint }, binding: intent.binding },
+    { ...NO_REPLY, wireFault: 'http', costUnknown: false }, { backgroundState: 'refused', status: 429 });
+  return sameChargeEvidence(zero, charge.evidence) && kept.bytes.equals(bytes) && retainedPayloadDigest(bytes) === kept.payloadSha256;
+}
+
+type RateLimitRest = { kind: 'wait'; retryAt: number } | { kind: 'exhausted' };
+/** Scheduling hint only. Never use this for purchase authorization. A later
+ * pending or answered question has its own ordinary collection/replay path. */
+export async function structuredRateLimit26(db: Prisma.TransactionClient, gameId: string) {
+  const result = new Map<string, RateLimitRest>();
+  const pin = await (await import('./image26-enrollment')).image26EnrollmentOf(db, gameId);
+  if (!pin?.structuredReview || pin.trial !== env().QA_IMAGE26_TRIAL || env().APP_ENV !== 'qa') return result;
+  const history = (await recordedRounds(db, gameId)).map(item => item.round)
+    .sort((a, b) => (a.claimAt ?? Infinity) - (b.claimAt ?? Infinity));
+  const refused = history.filter(r => r.terminal?.kind === 'refused' && r.terminal.verifiedRateLimit === true);
+  if (!refused.length) return result;
+  const worldId = gameId + ':board-wizard';
+  const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId);
+  if (!ledger || ledger.snapshot.worldId !== worldId) return result;
+  const audit = auditWorldBudget(ledger.snapshot, 6_000_000);
+  if (audit.conflictRequestKeys.length || audit.overrunRequestKeys.length || audit.overCapMicroUsd) return result;
+  for (const round of refused) {
+    const { binding } = round.intent;
+    const seen = history.filter(r => r.intent.binding.imageSha256 === binding.imageSha256);
+    if (seen[0] !== round || seen.length > 2 || seen.some(r => r.intent.gameId !== gameId ||
+        !isDeepStrictEqual(r.intent.binding, binding)) || !await zeroRateLimit(db, ledger.snapshot, round)) continue;
+    const key = binding.variantId + ':' + binding.imageSha256;
+    const retryAt = round.terminal!.at + RATE_WAIT_MS;
+    if (seen.length === 1 && Date.now() < retryAt) result.set(key, { kind: 'wait', retryAt });
+    if (seen.length === 2 && seen[1]!.claimAt !== null && seen[1]!.claimAt! >= retryAt &&
+        await zeroRateLimit(db, ledger.snapshot, seen[1]!)) result.set(key, { kind: 'exhausted' });
+  }
+  return result;
+}
+
+async function structuredRefusalGate(ctx: Ctx): Promise<BackgroundGate> {
+  const rest = (await structuredRateLimit26(ctx.c.db, ctx.gameId)).get(ctx.binding.variantId + ':' + ctx.binding.imageSha256);
+  if (rest?.kind === 'exhausted') return { kind: 'held', reason: STRUCTURED_RATE_LIMIT_EXHAUSTED, holdType: "RATE_LIMIT" };
+  if ((await otherStructuredRounds(ctx.c.db, ctx)).length) return held('the previous evidence does not permit a further create');
+  return waiting('the first structured create was rate-limited before submission; wait for the authorized retry');
+}
+
+async function rateLimitVerifier(ctx: Ctx, ask: BackgroundAsk, first: BackgroundReviewRound) {
+  const { question, binding, requestKey, gameId, worldId } = ask, { intent, terminal } = first;
+  const prompt = question.prompt.slice(0, -STRUCTURED_RATE_LIMIT_DIRECTION.length);
+  if (ask.ownerBudgetAuthorizationSha256 !== undefined || !question.prompt.endsWith(STRUCTURED_RATE_LIMIT_DIRECTION) ||
+      !prompt.trim() || prompt.includes(STRUCTURED_RATE_LIMIT_DIRECTION) || prompt.includes(STRUCTURED_SERVER_DIRECTION) ||
+      prompt.includes(SAME_PIXEL_DIRECTION) || terminal?.kind !== 'refused' || !terminal.verifiedRateLimit ||
+      !isKingdomRateLimit(terminal.status, terminal.errorType) || !isDeepStrictEqual(binding, intent.binding)) return null;
+  const original = prepareVisualReview({ ...question, prompt });
+  const bound = visualReviewMaxCharge(original);
+  const key = requestKey.slice(0, -64) + original.fingerprint;
+  if (!bound.ok || bound.microUsd > 250_000 || intent.reserveMicroUsd !== bound.microUsd ||
+      key === requestKey || intent.requestKey !== key || intent.gameId !== gameId || intent.worldId !== worldId ||
+      intent.policyVersion !== original.policy.version || intent.fingerprint !== original.fingerprint ||
+      intent.bodySha256 !== sha(JSON.stringify(solBackgroundReviewBody(original)))) return null;
+  const { coversOtherWork } = await import('./same-pixel-review');
+  const { isolatedAudit } = await import('./isolated-failures');
+  const { localPatchPublicationGeometryHash } = await import('./local-patch-publication-policy');
+  const { authoredLocalPatchReviewBinding } = await import('./local-patch-authored-return');
+  const { singleMediumReviewPolicyOf } = await import('./single-medium-policy');
+  return async (db: Prisma.TransactionClient) => {
+    const history = (await recordedRounds(db, ctx.gameId)).map(item => item.round).filter(r =>
+      r.intent.requestKey !== requestKey && r.intent.binding.imageSha256 === binding.imageSha256);
+    if (history.length !== 1 || !isDeepStrictEqual(history[0], first) || Date.now() < terminal.at + RATE_WAIT_MS) return false;
+    const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId);
+    if (!ledger || !await zeroRateLimit(db, ledger.snapshot, first)) return false;
+    const audit = await isolatedAudit(db, ledger.snapshot, binding);
+    const find = (id: string) => ledger.snapshot.requests.find(r => r.requestKey === id);
+    const reserved = find(requestKey);
+    if (audit.held || audit.overCapMicroUsd || audit.conflictRequestKeys.length || audit.overrunRequestKeys.length ||
+        reserved && (reserved.state !== 'pending' || reserved.scope !== 'judge' || reserved.origin !== 'reserved' ||
+          reserved.operationFingerprint !== question.fingerprint || reserved.reserveMicroUsd !== ask.reserveMicroUsd ||
+          reserved.conflicts.length || reserved.unknownReasons.length)) return false;
+    const policy = await singleMediumReviewPolicyOf(db, gameId);
+    if (policy?.identitySha256 !== binding.identitySha256 || policy.worldCapMicroUsd !== 6_000_000 || policy.automaticBudgetExtension) return false;
+    const row = await db.targetVariantAsset.findUnique({ where: { id: binding.variantId }, include: {
+      targetInstance: { select: { targetId: true, gameScene: { select: { gameId: true, sceneSlug: true, sceneVersion: true } } } },
+    } });
+    const scene = row?.targetInstance.gameScene;
+    if (!row?.assetId || !scene || scene.gameId !== gameId || row.status !== 'GENERATED' ||
+        row.provider !== 'local-patch' || row.variant !== 'A' || policy.sceneVersion !== scene.sceneVersion ||
+        scene.sceneVersion !== 12 && !binding.authoredReviewBinding ||
+        !key.startsWith('self-repair:board:' + scene.sceneSlug + ':') ||
+        !localPatchBoardForVersion(scene.sceneSlug, scene.sceneVersion)?.hides.some(h =>
+          h.id === binding.hideId && h.targetId === row.targetInstance.targetId) ||
+        localPatchPublicationGeometryHash(row) !== binding.geometrySha256) return false;
+    try {
+      const j = JSON.parse(row.judgeJson ?? 'null');
+      if (j?.hide !== binding.hideId || j.judgedSha256 !== binding.imageSha256 || j.geometrySha256 !== binding.geometrySha256 ||
+          j.reviewState !== 'pending-board-review' || j.boardReview || j.reviewInterruption ||
+          authoredLocalPatchReviewBinding({ ...binding, authoredReturn: j.authoredReturn,
+            authoredRecovery: j.authoredRecovery }) !== binding.authoredReviewBinding) return false;
+    } catch { return false; }
+    return coversOtherWork(db, ask, audit, !!reserved, async id => find(id));
+  };
+}
+
+
 async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Record<string, unknown>, intent: BackgroundReviewIntent,
     verifySecond?: () => Promise<boolean>): Promise<BackgroundGate | null> {
   if (!roomFor(ctx, CREATE_NEED_MS)) return waiting("too little of this request is left to create the response");
-  const budget = boardWizardBudgetOf(ctx.c, 1, {}, ctx.ownerBudgetAuthorizationSha256);
+  const verify = ctx.verifyOptionalReserve;
+  const budget = verify ? trialComparisonBudgetOf(ctx.c, async tx => {
+    if (!await verify(tx)) throw new TrialComparisonDeferred();
+  }) : boardWizardBudgetOf(ctx.c, 1, {}, ctx.ownerBudgetAuthorizationSha256);
   if (ctx.ownerBudgetAuthorizationSha256 !== undefined && (await budget.audit(ctx.worldId)).held)
     return held("the owner repair ledger is held; nothing was sent");
   // In deletion's inventory before anything is reserved or sent under the key.
@@ -392,6 +544,8 @@ async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Reco
   try {
     await budget.reserve(ctx.worldId, { requestKey: ctx.requestKey, scope: "judge", operationFingerprint: ctx.question.fingerprint, reserveMicroUsd: ctx.reserveMicroUsd });
   } catch (error) {
+    if (error instanceof TrialComparisonDeferred)
+      return { kind: "held", reason: "Continuity question in the background: " + SAME_PIXEL_ADMISSION_DENIED, holdType: "ADMISSION" };
     if (error instanceof WorldBudgetError && error.code === "world_held") return held("the world ledger is held; nothing was sent");
     throw error;
   }
@@ -416,9 +570,13 @@ async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Reco
   catch (error) {
     if (error instanceof BackgroundReviewRefused) {
       const { status, errorType } = error;
-      await writeEvent(ctx, round => round.terminal ? null : { kind: "refused", status, errorType, at: Date.now() });
+      const verifiedRateLimit = isStructuredMediumPolicy(ctx.question.policy) && isKingdomRateLimit(status, errorType)
+        && error.verifiedRateLimit === true && transport.namespace === OPENAI_BACKGROUND_NAMESPACE ? true : undefined;
+      await writeEvent(ctx, round => round.terminal ? null : { kind: "refused", status, errorType, at: Date.now(),
+        ...(verifiedRateLimit ? { verifiedRateLimit } : {}) });
       // Documented as created nothing: zero, from the provider's own refusal. The world still parks for a person.
-      await settleRefusal(ctx, transport.namespace, status, errorType);
+      await settleRefusal(ctx, transport.namespace, status, errorType, verifiedRateLimit);
+      if (verifiedRateLimit) return structuredRefusalGate(ctx);
       // kingdom-rate-limit-recovery/v1: a v6 world waits out a rate limit and asks a new question; it never parks for it.
       if (!isStructuredMediumPolicy(ctx.question.policy) && isKingdomRateLimit(status, errorType) && await kingdomV6RecoveryOf(ctx.c.db, ctx.gameId))
         return waiting(`the create was rate-limited (${status}); nothing was created or billed, and the same pixels are asked again after a backoff`);
@@ -525,23 +683,46 @@ async function reconcileTerminalReceipt(ctx: Ctx, round: BackgroundReviewRound):
   return true;
 }
 
+function validSubmission(submitted: NonNullable<BackgroundReviewRound["submitted"]>, structured: boolean) {
+  return typeof submitted.responseId === "string" && submitted.responseId.length > 0 &&
+    (!structured || (Number.isSafeInteger(submitted.at) && submitted.at > 0 && /^resp_[A-Za-z0-9_-]{1,200}$/.test(submitted.responseId)));
+}
+
+const collectionStopped = waiting("the independent collection window has closed");
 async function poll(ctx: Ctx, transport: BackgroundReviewTransport, responseId: string, cancelDue: boolean,
-  submitted: BackgroundReviewRound["submitted"]): Promise<BackgroundGate | null> {
+  submitted: BackgroundReviewRound["submitted"], current?: () => Promise<boolean>, sweepFaults?: Error[]): Promise<BackgroundGate | null> {
   if (!submitted || submitted.responseId !== responseId) throw Error("BACKGROUND_REVIEW: missing submission proof");
   const structured = isStructuredMediumPolicy(ctx.question.policy);
-  if (structured && (!Number.isSafeInteger(submitted.at) || submitted.at <= 0 || !/^resp_[A-Za-z0-9_-]{1,200}$/.test(responseId)))
+  if (!validSubmission(submitted, structured))
     throw Error("BACKGROUND_REVIEW: invalid structured submission");
   // A result kept by a pass that stopped before recording it is that result: never read twice.
-  const already = await new LocalPatchRetainedPurchaseStore(ctx.c, ctx.gameId, boardWizardBudgetOf(ctx.c)).get(ctx.worldId, ctx.requestKey);
+  const store = new LocalPatchRetainedPurchaseStore(ctx.c, ctx.gameId, boardWizardBudgetOf(ctx.c));
+  let already: RetainedPurchase | null;
+  try { already = await store.get(ctx.worldId, ctx.requestKey); }
+  catch (error) {
+    // Only a local decode error on this first read is independent of other
+    // submitted IDs. Never overwrite the receipt or GET this response again.
+    // Authority, DB, billing and all later writes still fail immediately.
+    if (!sweepFaults || !(error instanceof RetainedPurchaseError) ||
+        (error.code !== "corrupt" && error.code !== "invalid-record")) throw error;
+    sweepFaults.push(error);
+    return null;
+  }
   if (already) { await finishFromKept(ctx, responseId, already); return null; }
   if (!roomFor(ctx, POLL_NEED_MS)) return waiting("too little of this request is left to read the response");
   let state: Awaited<ReturnType<BackgroundReviewTransport["retrieve"]>>;
+  let captured: typeof state | null = null;
+  if (structured && env().APP_ENV === "qa" && process.env.QA_IMAGE26_REVIEW_DIGESTS) {
+    try { captured = await new PrismaRetainedPurchaseStore(ctx.c.db).cachedSubmittedGet(ctx.worldId, ctx.requestKey, responseId); }
+    catch { return waiting("the submitted response could not be read; the same id is polled later"); }
+  }
+  // Receipt/cache checks may outlive the scheduler lease. Recheck authority
+  // immediately before GET, outside transport error handling. A GET already in
+  // flight may still finish retaining its paid reply, but cannot start another.
+  if (current && (!await current() || !roomFor(ctx, POLL_NEED_MS))) return collectionStopped;
   // A failed read is not a failed review and never a reason to ask again: the same response is read later.
   const requestedAt = Date.now();
   try {
-    const captured = structured && env().APP_ENV === "qa" && process.env.QA_IMAGE26_REVIEW_DIGESTS
-      ? await new PrismaRetainedPurchaseStore(ctx.c.db).cachedSubmittedGet(ctx.worldId, ctx.requestKey, responseId)
-      : null;
     state = captured ?? (structured ? await transport.retrieve(responseId, STRUCTURED_MEDIUM_REVIEW) : await transport.retrieve(responseId));
   }
   catch (error) { return structured ? waiting("the submitted response could not be read; the same id is polled later")
@@ -623,19 +804,30 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
         env().GENERATION_ENABLED !== 'on' || env().GENERATION_PROVIDER !== 'openai' || env().PAYMENT_PROVIDER !== 'mock')
       return held('the synthetic review trial is inactive');
     const other = await otherStructuredRounds(c.db, ctx), first = other[0];
-    if (question.prompt.includes(STRUCTURED_SERVER_DIRECTION)) {
-      const verify = other.length === 1 && first && enrolled.version === 13 && enrolled.level === 'detectives'
+    if (question.prompt.includes(STRUCTURED_RATE_LIMIT_DIRECTION)) {
+      const verify = first && other.length === 1 ? await rateLimitVerifier(ctx, ask, first) : null;
+      if (!verify || !first) return held('the refusal is not a verified first structured rate limit');
+      if (first.terminal?.kind === 'refused' && Date.now() < first.terminal.at + RATE_WAIT_MS)
+        return waiting('the structured rate-limit retry is in backoff');
+      if (!await verify(c.db)) return held('the original refusal does not prove a funded zero-charge continuation');
+      ctx.verifyExtraClaim = verify;
+      verifySecond = () => verify(c.db);
+      previous = first.intent.requestKey;
+    } else if (question.prompt.includes(STRUCTURED_SERVER_DIRECTION)) {
+      const verify = other.length === 1 && first && (enrolled.version === 13 || enrolled.version === 12)
         ? await interruptedVerifier(ctx, ask, first) : null;
       if (!verify || !first || !await verify(c.db)) return held('the prior interruption does not authorize another assessment');
       ctx.verifyExtraClaim = verify;
       verifySecond = () => verify(c.db);
       previous = first.intent.requestKey;
     } else if (question.prompt.endsWith(SAME_PIXEL_DIRECTION)) {
-      const { admitSamePixelReview, approvedSiblingReservations26 } = await import('./same-pixel-review');
+      const { admitSamePixelReview, approvedSiblingReservations26, samePixelReservationFits } = await import('./same-pixel-review');
       verifySecond = async () => other.length === 1 && !!first &&
         admitSamePixelReview(c, ask, enrolled, first);
       if (!first || !await verifySecond())
-        return held(SAME_PIXEL_ADMISSION_DENIED);
+        return { kind: "held", reason: "Continuity question in the background: " + SAME_PIXEL_ADMISSION_DENIED, holdType: "ADMISSION" };
+      if (enrolled.source === FACE_CROP)
+        ctx.verifyOptionalReserve = tx => samePixelReservationFits(tx, ask, enrolled);
       ctx.verifyExtraClaim = db => approvedSiblingReservations26(db, ask.gameId, ask.binding);
       previous = first.intent.requestKey;
     } else if (other.length) return held('an assessment already exists for these pixels');
@@ -696,7 +888,9 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
         return { kind: "proceed" };
       }
       // A refusal recorded by a create that stopped before its zero settlement is finished here, never left pending.
-      await settleRefusal(ctx, transport?.namespace ?? OPENAI_BACKGROUND_NAMESPACE, round.terminal.status, round.terminal.errorType);
+      await settleRefusal(ctx, transport?.namespace ?? OPENAI_BACKGROUND_NAMESPACE, round.terminal.status, round.terminal.errorType,
+        round.terminal.verifiedRateLimit);
+      if (isStructuredMediumPolicy(question.policy) && round.terminal.verifiedRateLimit) return structuredRefusalGate(ctx);
       if (!enrolled && isKingdomRateLimit(round.terminal.status, round.terminal.errorType) && await kingdomV6RecoveryOf(c.db, ask.gameId))
         return waiting(`the create was rate-limited (${round.terminal.status}); the same pixels are asked again after a backoff`);
       return held(`the create was refused (${round.terminal.status})`);
@@ -730,33 +924,59 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
  * response further on each time, so one slow every time never keeps the others from their reads.
  */
 export async function advanceContinuityInBackground(c: Container, gameId: string,
-  options: { deadlineAt?: number; running?: Set<string>; turn?: number } = {}): Promise<number> {
-  const { running, turn, ...window } = options;
+  options: { deadlineAt?: number; running?: Set<string>; turn?: number;
+    collection?: { current: () => Promise<boolean>; fence: Fence } } = {}): Promise<number> {
+  const { running, turn, collection, ...window } = options;
   // Prioritise expiring submitted responses over accounting for receipts
   // already on disk. Rotate among the live IDs, not every historical intent.
-  const recorded = (await recordedRounds(c.db, gameId)).sort((a, b) =>
+  // An unreadable round still blocks new work. First preserve answers that
+  // already have their own valid submission, binding and ledger reservation.
+  const faults: Error[] = [];
+  const recorded = (await recordedRounds(c.db, gameId, fault => faults.push(fault))).sort((a, b) =>
     a.at - b.at || a.round.intent.roundId.localeCompare(b.round.intent.roundId));
   const live = recorded.filter(({ round }) => round.submitted && !round.terminal);
   const start = turn !== undefined && live.length ? turn % live.length : 0;
-  const intents = [...live.slice(start), ...live.slice(0, start), ...recorded.filter(({ round }) => !round.submitted || round.terminal)];
+  const intents = [...live.slice(start), ...live.slice(0, start),
+    ...(collection ? [] : recorded.filter(({ round }) => !round.submitted || round.terminal))];
   const worldId = `${gameId}:board-wizard`, budget = boardWizardBudgetOf(c);
   let advanced = 0;
-  for (const { round: { intent } } of intents) {
+  for (const { round: snapshot } of intents) {
     if (!roomFor(window, POLL_NEED_MS)) break;
+    const { intent } = snapshot;
     if (intent.version !== BACKGROUND_REVIEW_ROUND_VERSION || intent.gameId !== gameId || intent.worldId !== worldId
+      || typeof intent.requestKey !== "string" || !intent.binding
       || intent.roundId !== backgroundRoundIdOf(worldId, intent.requestKey) || !/^[a-f0-9]{64}$/.test(intent.fingerprint)
       || !/^[a-f0-9]{64}$/.test(intent.bodySha256) || !intent.requestKey.endsWith(`:${intent.fingerprint}`)
       || (intent.policyVersion !== undefined && !leanReviewPolicyOf(intent.policyVersion))
-      || (intent.binding.authoredReviewBinding !== undefined && !/^[a-f0-9]{64}$/.test(intent.binding.authoredReviewBinding)))
-      throw Error("BACKGROUND_REVIEW: invalid recorded sweep binding");
-    const round = backgroundRoundOf(await readEvents(c.db, gameId, intent.roundId));
-    if (!isDeepStrictEqual(round.intent, intent)) throw Error("BACKGROUND_REVIEW: sweep intent changed");
+      || (intent.binding.authoredReviewBinding !== undefined && !/^[a-f0-9]{64}$/.test(intent.binding.authoredReviewBinding))) {
+      faults.push(Error("BACKGROUND_REVIEW: invalid recorded sweep binding"));
+      continue;
+    }
+    // Do not swallow a failed database read or an accounting/lease error.
+    // Only isolate local evidence validation after the read succeeds.
+    const current = await readRoundRows(c.db, gameId, intent.roundId);
+    let round: BackgroundReviewRound;
+    try {
+      round = backgroundRoundOf(eventsOfRows(current, gameId, intent.roundId));
+    } catch {
+      faults.push(Error("BACKGROUND_REVIEW: a round record cannot be read; refusing to guess"));
+      continue;
+    }
+    if (!isDeepStrictEqual(round.intent, intent) || (snapshot.submitted && !isDeepStrictEqual(snapshot.submitted, round.submitted))) {
+      faults.push(Error("BACKGROUND_REVIEW: sweep intent changed"));
+      continue;
+    }
+    if (round.submitted && !validSubmission(round.submitted, isStructuredMediumPolicy(backgroundPolicyOfIntent(intent)))) {
+      faults.push(Error("BACKGROUND_REVIEW: invalid recorded submission"));
+      continue;
+    }
     const step = nextBackgroundStep(round, Date.now());
+    if (collection && (step.step !== 'poll' || !isStructuredMediumPolicy(backgroundPolicyOfIntent(intent)))) continue;
     // A refusal whose zero settlement a stopped create never wrote: finished here, so its reservation never strands.
     if (round.terminal?.kind === "refused") { await reconcileRefusedBackgroundRound(c, gameId, worldId, intent.requestKey); continue; }
     const ctx: Ctx = { c, gameId, worldId, roundId: intent.roundId, requestKey: intent.requestKey, reserveMicroUsd: intent.reserveMicroUsd,
       binding: intent.binding, question: { fingerprint: intent.fingerprint, policy: backgroundPolicyOfIntent(intent) },
-      fence: async () => {}, ...window };
+      fence: collection?.fence ?? (async () => {}), ...window };
     if (round.terminal) {
       if (await reconcileTerminalReceipt(ctx, round)) advanced++;
       continue;
@@ -765,14 +985,20 @@ export async function advanceContinuityInBackground(c: Container, gameId: string
     if (step.step !== "poll" && step.step !== "lost") continue;
     const reserved = await budget.readRequest(worldId, intent.requestKey);
     if (!reserved || reserved.scope !== "judge" || reserved.operationFingerprint !== intent.fingerprint
-      || reserved.reserveMicroUsd !== intent.reserveMicroUsd || reserved.conflicts.length)
-      throw Error("BACKGROUND_REVIEW: recorded response has no matching reservation");
+      || reserved.reserveMicroUsd !== intent.reserveMicroUsd || reserved.conflicts.length) {
+      faults.push(Error("BACKGROUND_REVIEW: recorded response has no matching reservation"));
+      continue;
+    }
     if (step.step === "lost") await recordLost(ctx, "the create was claimed and its answer never arrived within its grace");
     else {
-      const gate = await poll(ctx, c.backgroundReview, step.responseId, step.cancelDue, round.submitted);
+      if (collection && !await collection.current()) break;
+      const gate = await poll(ctx, c.backgroundReview, step.responseId, !collection && step.cancelDue, round.submitted, collection?.current, faults);
+      if (gate === collectionStopped) break;
       if (running && gate?.kind === "waiting" && gate.running) running.add(`${intent.binding.variantId}:${intent.binding.imageSha256}`);
     }
     advanced++;
   }
+  // Do not let the caller plan a new purchase from incomplete history.
+  if (faults.length) throw faults[0];
   return advanced;
 }

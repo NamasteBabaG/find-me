@@ -1,0 +1,127 @@
+{
+  "version": "spare-placement/v1",
+  "placementId": "sydney-surf-queue-v1",
+  "boardId": "sydney",
+  "hideId": "sydney-detectives-hide-3",
+  "targetId": "hide-3",
+  "difficulty": "hard",
+  "sourceSha256": "34ebb5fe859a3dc046f86269717205ac63209361f0348240eb549180e841ac1c",
+  "originalCrop": {
+    "left": 2860,
+    "top": 270,
+    "width": 512,
+    "height": 768
+  },
+  "replacement": {
+    "left": 2530,
+    "top": 400,
+    "pose": "standing",
+    "mask": {
+      "left": 205,
+      "top": 262,
+      "width": 99,
+      "height": 361
+    },
+    "returnRect": {
+      "left": 45,
+      "top": 250,
+      "width": 272,
+      "height": 405
+    },
+    "hint": {
+      "en": "Look on the sand between the blue surfboard and the green shirt.",
+      "he": "כדאי לחפש בחול בין הגלשן הכחול לחולצה הירוקה."
+    },
+    "wardrobe": "A muted violet cotton top, dull green shorts and simple beach sandals. No hat. Keep the child's reference hair and face visible.",
+    "placement": {
+      "depth": "middle",
+      "standingHeightPx": 325,
+      "support": "Stand on dry sand between the blue surfboard and the green shirt, both sandals touching the same sand level. Look toward the surfing lesson at left in three-quarter view. Keep both hands by the sides.",
+      "lighting": "Soft dry beach daylight. Match the shadows and muted colours of the waiting children.",
+      "occlusion": "Replace the entire orange-capped child in green shorts, including cap, hair, outstretched hand and shoes. Keep the purple-shirted player in front intact, including the full ponytail. Preserve both surfboards and the other children's feet.",
+      "comparators": "Match the scale of the original orange-cap child on the same ground line. The girl in purple is closer to the viewer. The green-shirted boy stands a little farther back."
+    }
+  },
+  "standingHeight": 0.15046296296296297,
+  "visibleFraction": 1,
+  "supportPoint": {
+    "x": 0.7251302083333333,
+    "y": 0.4736111111111111
+  },
+  "occlusionMode": "open",
+  "hintRadius": 0.05026041666666667,
+  "neighbors": [
+    {
+      "sourceId": "surf-queue-child",
+      "head": {
+        "left": 2723,
+        "top": 677,
+        "width": 84,
+        "height": 82
+      }
+    },
+    {
+      "sourceId": "purple-shirt-player",
+      "head": {
+        "left": 2637,
+        "top": 854,
+        "width": 91,
+        "height": 86
+      }
+    },
+    {
+      "sourceId": "surfboard-holder",
+      "head": {
+        "left": 2598,
+        "top": 572,
+        "width": 63,
+        "height": 64
+      }
+    },
+    {
+      "sourceId": "green-shirt-boy",
+      "head": {
+        "left": 2888,
+        "top": 655,
+        "width": 69,
+        "height": 62
+      }
+    },
+    {
+      "sourceId": "picnic-adult",
+      "head": {
+        "left": 2936,
+        "top": 799,
+        "width": 83,
+        "height": 85
+      }
+    },
+    {
+      "sourceId": "blue-shirt-student",
+      "head": {
+        "left": 2808,
+        "top": 426,
+        "width": 44,
+        "height": 53
+      }
+    },
+    {
+      "sourceId": "red-shirt-student",
+      "head": {
+        "left": 2922,
+        "top": 410,
+        "width": 57,
+        "height": 56
+      }
+    },
+    {
+      "sourceId": "back-facing-surfer",
+      "head": {
+        "left": 2980,
+        "top": 486,
+        "width": 53,
+        "height": 57
+      }
+    }
+  ]
+}

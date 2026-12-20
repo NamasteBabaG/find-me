@@ -34,7 +34,7 @@ import { seedApprovedGame } from './local-patch-fixtures';
 
 vi.mock('../../../lib/env', () => ({ env: () => ({ APP_ENV: 'qa', GENERATION_ENABLED: 'on', GENERATION_DAILY_CENTS: 0,
   GENERATION_PROVIDER: 'openai', GENERATION_MODEL: 'gpt-image-2.6-sunburst', GENERATION_QUALITY: 'medium',
-  PAYMENT_PROVIDER: 'mock', QA_IMAGE26_TRIAL: 'syntheticreview26' }),
+  PAYMENT_PROVIDER: 'mock', QA_IMAGE26_TRIAL: 'syntheticreview26', LOCAL_PATCH_IDENTITY_SOURCE: 'full-source-v1' }),
   spendGuard: () => ({ appEnv: 'qa', realGeneration: true, testers: ['synthetic-review-once@example.com'] }),
   flag: () => false, adminEmails: () => [] }));
 const gameId = 'synthetic-review-once', worldId = boardWizardWorldId(gameId), variantId = 'synthetic-variant';

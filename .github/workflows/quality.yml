@@ -93,10 +93,40 @@ jobs:
       - name: No Detective generated source drift
         run: git diff --exit-code
 
+  durable-replay:
+    name: Synthetic scheduler recovery and dispatch accounting
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Prepare isolated PostgreSQL and Temporal tools
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/lab" "$RUNNER_TEMP/receipts"
+          cd "$RUNNER_TEMP/lab"
+          npm install --ignore-scripts --no-audit --no-fund --save-exact pg@8.16.3 @temporalio/client@1.28.0 @temporalio/worker@1.28.0 @temporalio/workflow@1.28.0
+          curl -fsSL --retry 3 https://github.com/temporalio/cli/releases/download/v1.11.0/temporal_cli_1.11.0_linux_amd64.tar.gz -o cli.tar.gz
+          echo 'aa4f18975ef08c367052549568e06f94038a6c3755c4581fa1556f5eb62fa24f  cli.tar.gz' | sha256sum -c -
+          tar -xzf cli.tar.gz temporal
+          docker pull postgres:16
+      - name: Verify 120 fault scenarios plus burst and rollback on both schedulers
+        run: |
+          set -euo pipefail
+          env -i PATH="$PATH" FINDME_LOCAL_TOOLS="$RUNNER_TEMP/lab" node scripts/engine-replay/durable/run.cjs --offline "$RUNNER_TEMP/receipts"
+          node scripts/engine-replay/durable/compare.cjs "$RUNNER_TEMP"/receipts/scheduler-* --current
+          git diff --exit-code
+
   # Preserve the required verify status. A skipped, failed or cancelled part
   # cannot turn the full quality gate green, even when the other job passed.
   verify:
-    needs: [checks, lean-world, detective-world]
+    needs: [checks, lean-world, detective-world, durable-replay]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -105,4 +135,5 @@ jobs:
           CORE_RESULT: ${{ needs.checks.result }}
           LEAN_RESULT: ${{ needs.lean-world.result }}
           DETECTIVE_RESULT: ${{ needs.detective-world.result }}
-        run: test "$CORE_RESULT" = success && test "$LEAN_RESULT" = success && test "$DETECTIVE_RESULT" = success
+          REPLAY_RESULT: ${{ needs.durable-replay.result }}
+        run: test "$CORE_RESULT" = success && test "$LEAN_RESULT" = success && test "$DETECTIVE_RESULT" = success && test "$REPLAY_RESULT" = success

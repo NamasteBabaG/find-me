@@ -20,6 +20,19 @@ import { boardWizardContextKey } from "../board-wizard-review-input";
 import type { BoardPoseObservationRequest } from "../../../infra/generation/board-pose-observer";
 import type { BoardUpperBodyRecoveryRequest } from "../board-upper-body-recovery";
 
+// This retired observer is exercised only against the explicit historical
+// response spy. Keep policy, evidence, timeout and settlement code intact.
+vi.mock("../../../infra/generation/board-pose-observer", async importOriginal => {
+  const actual = await importOriginal<typeof import("../../../infra/generation/board-pose-observer")>();
+  const { historicalTestWire } = await import("./historical-child-wire");
+  class HistoricalObserver extends actual.BudgetedBoardPoseObserver {
+    constructor(...[key, budget, policy, , execution]: ConstructorParameters<typeof actual.BudgetedBoardPoseObserver>) {
+      super(key, budget, policy, historicalTestWire, execution);
+    }
+  }
+  return { ...actual, BudgetedBoardPoseObserver: HistoricalObserver };
+});
+
 const fakes = vi.hoisted(() => ({ catalog: null as unknown, input: null as unknown, png: null as unknown,
   succeed: false, calls: [] as string[], measurementCalls: [] as (1 | 2)[], remeasureBoard: "", remeasureSuccess: false, failFirstSource: false, illegalRepaint: false,
   sourceReadyBoard: "", engineRequests: [] as { boardId: string; measurementAttempt?: 1 | 2; yieldAfterNewSource?: boolean; transportRecoveryApprovalId?: string }[],

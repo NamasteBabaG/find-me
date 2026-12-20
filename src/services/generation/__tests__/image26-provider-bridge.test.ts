@@ -1,4 +1,4 @@
-import { c, db, prepare } from "./image26-fixture";
+import { c, db, prepare, state } from "./image26-fixture";
 import sharp from "sharp";
 import { beforeAll, expect, it, vi } from "vitest";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
@@ -23,6 +23,7 @@ beforeAll(async () => {
 });
 
 async function bridge(outcome: "sheet" | "completed" | "ambiguous" | "refusal" | "overrun" = "sheet") {
+  state.face = true;
   const f = await prepare(photo);
   const crop = { x: .25, y: .25, w: .5, h: .5 };
   await db.childProfile.update({ where: { id: f.claim.childId }, data: { photoCropJson: JSON.stringify(crop) } });
@@ -41,7 +42,7 @@ async function bridge(outcome: "sheet" | "completed" | "ambiguous" | "refusal" |
   });
   vi.stubGlobal("fetch", fetchOnce);
 
-  async function purchase(claim: BoardWizardIdentityClaim, attempt: 1 | 2, revoke = false) {
+  async function purchase(claim: BoardWizardIdentityClaim, attempt: 1 | 2, revoke = false, changeCrop = false) {
     const feedback = JSON.stringify({ checks: { identity: "fail" }, reason: "SYNTHETIC_PRIVATE_TEXT" });
     const provenance = identityProvenanceSchema.parse({ ...f.provenance, crop,
       style: { ...f.provenance.style, atlasSha256: sha256Bytes(atlas) },
@@ -57,7 +58,7 @@ async function bridge(outcome: "sheet" | "completed" | "ambiguous" | "refusal" |
       },
       generate: async () => {
         const result = await ctx.avatars.createCharacter({ ...dispatch.input, originalPhoto: photo, mimeType: "image/png",
-          crop, childName: claim.childName, ageYears: claim.ageYears, qaStyleContract: provenance.style, styleRef: atlas,
+          crop: changeCrop ? { ...crop, x: 0 } : crop, childName: claim.childName, ageYears: claim.ageYears, qaStyleContract: provenance.style, styleRef: atlas,
           ...(attempt === 2 ? { identityRepair: { reason: feedback } } : {}) });
         return { ...result, avatarPng: await avatarDisplayFromSheet(result.sheetPng, result.sheetWidth) };
       },
@@ -67,6 +68,13 @@ async function bridge(outcome: "sheet" | "completed" | "ambiguous" | "refusal" |
     select: { avatarAssetId: true, identityAssetId: true } });
   return { ...f, fetchOnce, purchase, current, world, budget };
 }
+
+it("blocks a different crop of the same approved source between the reservation and the actual multipart send", async () => {
+  const f = await bridge();
+  expect(await f.purchase(f.claim, 1, false, true)).toBe(false);
+  expect(f.fetchOnce).not.toHaveBeenCalled();
+  expect((await f.current()).identityAssetId).toBeNull();
+});
 
 it("settles exactly one purchase per creation and likeness repair, then persists private sheets and game portraits", async () => {
   const f = await bridge();
@@ -85,9 +93,10 @@ it("settles exactly one purchase per creation and likeness repair, then persists
     const form = init!.body as FormData;
     expect(Object.fromEntries(form)).toMatchObject({ model: IMAGE26, complexity: "high", quality: "medium", n: "1" });
     const parts = form.getAll("image[]") as File[];
-    expect(parts.map(file => file.name)).toEqual(["photo.png", "style.png", "full-photo-context.png"]);
+    expect(parts.map(file => file.name)).toEqual(["photo.png", "style.png"]);
     expect(Buffer.from(await parts[1]!.arrayBuffer()).equals(atlas)).toBe(true);
-    expect(Buffer.from(await parts[0]!.arrayBuffer()).equals(Buffer.from(await parts[2]!.arrayBuffer()))).toBe(false);
+    const pixel = await sharp(Buffer.from(await parts[0]!.arrayBuffer())).extract({ left: 0, top: 0, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+    expect([...pixel]).toEqual([0x41, 0xae, 0x78]);
     expect(form.get("prompt")).not.toContain(f.claim.childName);
     expect(form.get("prompt")).not.toContain("SYNTHETIC_PRIVATE_TEXT");
     expect(String(form.get("prompt")).includes("likeness-correction")).toBe(attempt === 2);

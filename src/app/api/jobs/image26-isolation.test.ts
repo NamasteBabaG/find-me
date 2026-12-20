@@ -8,6 +8,7 @@ const f = vi.hoisted(() => ({
   cron: '', trial: '' as string | undefined, app: 'qa',
   denied: vi.fn(), user: vi.fn(), game: vi.fn(), container: vi.fn(), after: vi.fn(), network: vi.fn(),
   scheduled: vi.fn(), heartbeat: vi.fn(), turn: vi.fn(), recovery: vi.fn(), sweep: vi.fn(),
+  deployment: vi.fn(), watch: vi.fn(),
 }));
 vi.mock('next/server', async original => ({ ...await original<typeof import('next/server')>(), after: f.after }));
 vi.mock('@/lib/env', () => ({ env: () => ({ APP_ENV: f.app, QA_IMAGE26_TRIAL: f.trial, CRON_SECRET: f.cron }) }));
@@ -20,6 +21,8 @@ vi.mock('@/services/generation/queue', () => ({ tickGeneration: f.turn, runSched
 vi.mock('@/services/admin-alert.service', () => ({ retryFailedAdminAlerts: f.sweep }));
 vi.mock('@/services/first-play-feedback.service', () => ({ feedbackActivation: () => false, sweepFirstPlayFeedback: f.sweep }));
 vi.mock('@/services/generation-health.service', () => ({ alertStalledGeneration: f.sweep }));
+vi.mock('@/services/generation/qa-worker-gate', () => ({ qaWorkerDeployment: f.deployment }));
+vi.mock('@/services/generation/qa-generation-watch', () => ({ watchQaTrial: f.watch }));
 vi.mock('@/services/generation/capacity-alert', () => ({ alertGenerationCapacity: f.sweep }));
 vi.mock('@/services/generation/kingdom-ceiling-refund', () => ({ resumeKingdomCeilingRefunds: f.sweep }));
 vi.mock('@/services/generation/quality-batch', () => ({ sweepQualityBatches: f.sweep }));
@@ -40,6 +43,8 @@ beforeEach(() => {
   f.app = 'qa';
   f.cron = randomUUID();
   f.trial = 'synthetictrialweb26';
+  f.deployment.mockReturnValue({ mode: 'authorized-qa' });
+  f.watch.mockResolvedValue({ sent: 0, failed: 0 });
   f.denied.mockResolvedValue(null);
   f.user.mockResolvedValue(null);
   f.game.mockResolvedValue({ ownerId: 'synthetic-owner', draftToken: null });
@@ -58,7 +63,7 @@ function noWebWork() {
 }
 
 describe('the independent QA trial worker owns generation, recovery and outbox dispatch', () => {
-  it('keeps scheduled GET and POST traffic idle without producing a heartbeat or sweeping any order', async () => {
+  it('runs only the scoped watch from the independent maintenance clock, with no heartbeat or generation work', async () => {
     for (const response of [
       await tickGet(request('tick', 'GET')), await tick(request('tick')),
       await maintenanceGet(request('maintenance', 'GET')), await maintenance(request('maintenance')),
@@ -69,7 +74,22 @@ describe('the independent QA trial worker owns generation, recovery and outbox d
       expect(info.skipped).toBe('independent-qa-worker');
       expect(JSON.stringify(info)).not.toContain(f.trial!);
     }
+    expect(f.container).toHaveBeenCalledTimes(2);
+    expect(f.watch).toHaveBeenCalledTimes(2);
+    expect(f.deployment).toHaveBeenCalledWith('authorized-qa', true);
+    expect(f.watch.mock.calls[0]![1].deadlineAt - Date.now()).toBeLessThanOrEqual(45_000);
+    noWebWork();
+  });
+  it('reports an unavailable watch, without exposing details, fallback dispatch or a global sweep', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    f.deployment.mockReturnValueOnce(null);
+    expect((await maintenanceGet(request('maintenance', 'GET'))).status).toBe(503);
     expect(f.container).not.toHaveBeenCalled();
+    f.watch.mockRejectedValueOnce(Error('sensitive failure'));
+    const response = await maintenance(request('maintenance'));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ ok: false, failed: 1, skipped: 'independent-qa-worker' });
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain('sensitive failure');
     noWebWork();
   });
   it('never acknowledges a stale direct worker request as accepted, including recovery', async () => {
@@ -90,6 +110,7 @@ describe('the independent QA trial worker owns generation, recovery and outbox d
     }
     expect((await worker(request('worker', 'POST', true, { recovery: true }))).status).toBe(400);
     expect(f.container).not.toHaveBeenCalled();
+    expect(f.watch).not.toHaveBeenCalled();
     noWebWork();
   });
   it('permits an owner status nudge without running a turn or revealing scoped identifiers', async () => {

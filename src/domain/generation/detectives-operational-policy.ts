@@ -26,4 +26,4 @@ export function detectivesOperationalQualified(v: {
     identitySource?: string;
     reviewRelease?: string;
     leanRelease?: string;
-}) { return engineReleaseQualified({ appEnv: v.appEnv, launch: v.launch }) && v.promptRelease === 'v19' && v.identitySource === 'full-source-v1' && v.reviewRelease === 'local-patch-dual-high/v3' && v.leanRelease === 'local-patch-lean/v1'; }
+}) { return engineReleaseQualified({ appEnv: v.appEnv, launch: v.launch }) && v.promptRelease === 'v19' && (v.identitySource === 'full-source-v1' || v.identitySource === 'face-crop-v1') && v.reviewRelease === 'local-patch-dual-high/v3' && v.leanRelease === 'local-patch-lean/v1'; }

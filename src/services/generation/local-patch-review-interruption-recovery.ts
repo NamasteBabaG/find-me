@@ -182,10 +182,10 @@ export async function recoverPreparedLocalPatchReviews(c: Container, prepared: P
   const first = questions[0]!;
   // Only one unanswered, reconstructed first question can enter the separate
   // reserved-transport route. No legacy timeout, operator or overload grants.
-  if (trial && (trial.version !== 13 || !options.admitProviderFailed || options.releaseParkedJob !== false ||
+  if (trial && (![12, 13].includes(trial.version) || !options.admitProviderFailed || options.releaseParkedJob !== false ||
       questions.length !== 1 || first.continued !== 0 || !first.structuredBodySha256 ||
       first.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || first.role !== "quality" || first.strategy !== "standard/v1" ||
-      prepared.evidenceReviewAttempt !== 1 || prepared.scene.sceneVersion !== 13))
+      prepared.evidenceReviewAttempt !== 1 || prepared.scene.sceneVersion !== trial.version))
     return refuse("A structured review needs its original settled receipt or a verified first transport failure. Unknown charges remain reserved.");
   if (prepared.scene.sceneVersion === 13 && !await detectiveAutomaticRecoveryQualified(c.db, prepared.game.id))
     return refuse("Detective continuation requires its original fresh-world recovery receipt and exact whole-family pin");

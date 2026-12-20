@@ -6,6 +6,7 @@ import { z } from "zod";
 import { WorldBudget, WorldBudgetError, type WorldBudgetAudit, type WorldChargeEvidence } from "../../domain/generation/world-budget";
 import { fixedSourceFailureReceipt, fixedSourceProviderErrorPresent, isSafeFixedSourceRequestId, type FixedSourceFailureReceipt, type FixedSourceFailureSink } from "./fixed-source-diagnostics";
 
+import { approvedTrialTransport } from "./child-transport";
 const ENDPOINT = "https://api.openai.com/v1/images/edits";
 /** HIGH is admitted only by the explicit Sunburst profile; historical models
  * retain their original LOW/MEDIUM boundary. AUTO is never purchased. */
@@ -314,9 +315,11 @@ export interface FixedSourceLedger {
 
 export class BudgetedOpenAiFixedSourceProvider {
   private readonly policy: FixedSourcePolicy;
+  private readonly live: boolean;
   constructor(private readonly apiKey: string, private readonly budget: FixedSourceLedger,
     policy: FixedSourcePolicy, private readonly fetchOnce: typeof fetch = fetch, private readonly onFailure?: FixedSourceFailureSink) {
     if (!text(apiKey)) fail("invalid_input", "Existing API key is required");
+    this.live = fetchOnce === fetch;
     this.policy = policyCopy(policy);
   }
 
@@ -325,6 +328,8 @@ export class BudgetedOpenAiFixedSourceProvider {
     if (!safeMetadata(worldId) || !safeMetadata(requestKey) || worldId.length > 500 || requestKey.length > 500) fail("invalid_input", "Nonsecret world and request IDs are required");
     const prepared = await prepareFixedSource(input, this.policy);
     if (prepared.fingerprint !== expectedFingerprint) fail("invalid_input", "Frozen source inputs changed");
+    if (this.live && (prepared.capture.settings.model !== IMAGE26 || !beforeImageSend ||
+        !approvedTrialTransport())) fail("invalid_input", "Image dispatch authority required");
     const form = new FormData();
     for (const [key, value] of Object.entries(prepared.capture.settings)) if (key !== "version") form.append(key, String(value));
     form.append("prompt", prepared.prompt);
@@ -376,6 +381,7 @@ export class BudgetedOpenAiFixedSourceProvider {
       try {
         await beforeImageSend({ identitySha256: prepared.capture.identitySha256, referenceSha256: prepared.capture.referenceSha256 });
         signal.throwIfAborted();
+        if (this.live && !approvedTrialTransport()) fail("invalid_input", "Image dispatch authority expired or changed");
       } catch { fail("invalid_input", "Image dispatch authority expired or changed"); }
     }
     try {

@@ -1,0 +1,311 @@
+import { c, db, draft, photo, prepare, state } from './image26-fixture';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { EmailMessage, EmailProvider } from '@/infra/email/types';
+import { QA_STALL_AFTER_MS, qaGenerationIncident } from '@/domain/generation/qa-generation-watch';
+import { RETAINED_PURCHASE_VERSION, retainedPayloadDigest } from '@/domain/generation/retained-purchase';
+import { PrismaRetainedPurchaseStore, retainedPurchaseKey } from '@/infra/db/prisma-retained-purchase-store';
+import { boardWizardBudgetOf, boardWizardWorldId } from '../board-conditioned-wizard';
+import { bill } from './local-patch-fixtures';
+import * as settings from '@/lib/env';
+import * as collector from '../collect-submitted-reviews';
+import { qaWorkerJobs } from '../qa-generation-worker';
+import { QA_WATCH_SERVICE_ACTION, watchQaTrial } from '../qa-generation-watch';
+import { runQaWorkerLoop, type QaWorkerJobs } from '../qa-worker-loop';
+
+const scope = { mode: 'authorized-qa', commit: 'c'.repeat(40) } as const;
+const ops = 'alerts@example.invalid';
+const minute = 60_000;
+let now: number;
+beforeEach(() => {
+  now = Date.now();
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
+  const baseline = settings.env;
+  vi.spyOn(settings, 'env').mockImplementation(() => ({ ...baseline(), EMAIL_PROVIDER: 'resend' }));
+});
+afterEach(() => vi.restoreAllMocks());
+
+function sender() {
+  // A synthetic provider that accepts by key and can lose the first ACK.
+  const accepted = new Map<string, EmailMessage>();
+  const accept: EmailProvider['send'] = async mail => {
+    const key = mail.idempotencyKey!;
+    if (!key) throw Error('Unkeyed notice');
+    if (accepted.has(key)) expect(accepted.get(key)).toEqual(mail);
+    accepted.set(key, mail);
+    return { id: 'synthetic-' + key };
+  };
+  const send = vi.fn(accept);
+  const ctx = { ...c, email: { id: 'resend' as const, send }, alertEmails: [ops, ops.toUpperCase()], adminEmails: ['not-alerts@example.invalid'] };
+  const watch = () => watchQaTrial(ctx, { deadlineAt: now + 45_000 });
+  const jobs = (current = async () => true) => qaWorkerJobs(ctx, scope, current);
+  const inbox = (tag: EmailMessage['tag']) => [...accepted.values()].filter(mail => mail.tag === tag);
+  return { accept, send, ctx, jobs, watch, inbox };
+}
+
+async function order(locale: 'he' | 'en' = 'he', detectives = true) {
+  const f = await prepare(photo, 'journey', detectives);
+  const paidAt = new Date(now);
+  const where = { id: f.gameId };
+  await db.game.update({ where, data: { paidAt, locale } });
+  await db.order.update({ where, data: { paidAt } });
+  const job = { id: f.claim.jobId };
+  const hold = (step: string) => db.generationJob.update({ where: job, data: {
+    status: 'FAILED', currentStep: step, updatedAt: new Date(now), lastError: 'private provider error NO_PATH' } });
+  const serviceItems = () => db.auditLog.findMany({ where: { action: QA_WATCH_SERVICE_ACTION, entityId: f.gameId } });
+  return { ...f, where, job, hold, serviceItems };
+}
+
+describe('two independent clocks, one durable notification per recipient', () => {
+  it('keeps the service record and one owner notice if alerts disappear after checkout, then catches up the operator', async () => {
+    const f = await order(), m = sender();
+    await f.hold('local-patch:planner-no-path');
+    m.ctx.alertEmails = [];
+    expect(await m.watch()).toEqual({ sent: 1, failed: 1 });
+    expect(await f.serviceItems()).toHaveLength(1);
+    expect(m.inbox('admin-alert')).toHaveLength(0);
+    expect(m.inbox('game-delayed')).toHaveLength(1);
+    m.ctx.alertEmails = [ops];
+    expect(await m.watch()).toEqual({ sent: 1, failed: 0 });
+    expect(m.inbox('admin-alert')).toHaveLength(1);
+    expect(m.inbox('game-delayed')).toHaveLength(1);
+  });
+  it.each(['he', 'en'] as const)('sends once in %s after a genuine stall despite heartbeats and concurrent worker restarts', async locale => {
+    const f = await order(locale, locale === 'he'), m = sender();
+    now += QA_STALL_AFTER_MS - 1;
+    expect(await m.watch()).toEqual({ sent: 0, failed: 0 });
+    await db.generationJob.update({ where: f.job, data: { attempts: { increment: 1 }, updatedAt: new Date(now), lastServedAt: new Date(now) } });
+    now++;
+    const snapshot = await db.generationJob.findUniqueOrThrow({ where: f.job });
+    await Promise.all([m.watch(), m.jobs().watch!(), m.jobs().watch!()]);
+    now += minute * 5;
+    await m.jobs().watch!();
+    expect(m.send).toHaveBeenCalledTimes(2);
+    expect(m.inbox('admin-alert').map(x => x.to)).toEqual([ops]);
+    expect(m.inbox('game-delayed')).toHaveLength(1);
+    const mail = m.inbox('game-delayed')[0]!;
+    expect(mail.to).toBe(f.email);
+    expect(mail.subject).toContain(locale === 'he' ? 'מתעכבת' : 'taking longer');
+    expect(mail.text).toContain(locale === 'he' ? 'אין צורך להזמין שוב' : 'no need to order again');
+    expect(mail.html).toContain(locale === 'he' ? 'dir="rtl"' : 'dir="ltr"');
+    expect(mail.text + mail.html).not.toContain(f.claim.childName);
+    const stored = await db.auditLog.findMany({ where: { entityId: f.gameId, action: { startsWith: 'generation:qa-' } } });
+    expect(JSON.stringify(stored)).not.toContain(f.email);
+    expect(JSON.stringify(stored)).not.toContain(ops);
+    expect(await f.serviceItems()).toHaveLength(1);
+    expect(await db.generationJob.findUnique({ where: f.job })).toEqual(snapshot);
+  });
+
+  it('pages each distinct hold immediately, never infers NO_PATH, and issues one delay for the entire order', async () => {
+    const f = await order(), m = sender();
+    await f.hold('local-patch:needs-release');
+    expect(await m.watch()).toEqual({ sent: 1, failed: 0 });
+    expect(m.inbox('admin-alert')[0]!.subject).toContain('HOLD');
+    expect(JSON.stringify(m.inbox('admin-alert'))).not.toContain('private provider error');
+    expect(m.inbox('game-delayed')).toEqual([]);
+    now += QA_STALL_AFTER_MS;
+    expect(await m.watch()).toEqual({ sent: 1, failed: 0 });
+    await db.generationJob.update({ where: f.job, data: { status: 'QUEUED', currentStep: 'local-patch', lastError: null } });
+    now += minute;
+    await f.hold('local-patch:needs-release');
+    await m.jobs().watch!();
+    await m.watch();
+    expect(m.inbox('admin-alert')).toHaveLength(2);
+    expect(m.inbox('game-delayed')).toHaveLength(1);
+    expect(await f.serviceItems()).toHaveLength(2);
+  });
+
+  it('immediately assigns explicit NO_PATH to order service without spending or issuing a refund', async () => {
+    const f = await order('en'), m = sender();
+    await f.hold('local-patch:planner-no-path');
+    await m.jobs().watch!();
+    expect(m.inbox('admin-alert')).toHaveLength(1);
+    expect(m.inbox('game-delayed')).toHaveLength(1);
+    const [item] = await f.serviceItems();
+    expect(JSON.parse(item!.metaJson!)).toMatchObject({ code: 'NO_PATH', orderId: f.gameId, owner: 'order-service' });
+    expect(await db.order.findUnique({ where: f.where })).toMatchObject({ paymentStatus: 'PAID', refundedAt: null });
+    expect(await db.worldBudgetLedger.findUnique({ where: { worldId: f.gameId + ':board-wizard' } })).toBeNull();
+  });
+
+  it('sends only the operational FAULT when the order has not yet stalled', async () => {
+    const f = await order(), m = sender();
+    await f.hold('local-patch:planner-fault');
+    expect(await m.watch()).toEqual({ sent: 1, failed: 0 });
+    expect(m.inbox('admin-alert')[0]!.subject).toContain('FAULT');
+    expect(m.inbox('game-delayed')).toEqual([]);
+  });
+
+  it('uses exactly the same keys and bytes after both provider acknowledgements were lost', async () => {
+    await order();
+    const m = sender();
+    now += QA_STALL_AFTER_MS;
+    m.send.mockImplementation(async mail => { await m.accept(mail); throw Error('lost ACK'); });
+    expect(await m.watch()).toEqual({ sent: 0, failed: 2 });
+    m.send.mockImplementation(m.accept);
+    await m.jobs().watch!();
+    expect(m.send).toHaveBeenCalledTimes(2);
+    now += minute;
+    await m.jobs().watch!();
+    expect(m.send).toHaveBeenCalledTimes(4);
+    expect(m.inbox('admin-alert')).toHaveLength(1);
+    expect(m.inbox('game-delayed')).toHaveLength(1);
+    await m.watch();
+    expect(m.send).toHaveBeenCalledTimes(4);
+  });
+
+  it('requires reconciliation after the bounded idempotency window instead of issuing new mail', async () => {
+    const f = await order(), m = sender();
+    now += QA_STALL_AFTER_MS;
+    m.send.mockRejectedValue(Error('synthetic network loss'));
+    await m.watch();
+    now += 24 * 60 * minute;
+    expect(await m.watch()).toEqual({ sent: 0, failed: 2 });
+    expect(m.send).toHaveBeenCalledTimes(2);
+    expect(await db.auditLog.count({ where: { entityId: f.gameId, action: 'generation:qa-watch-reconcile/v1' } })).toBe(2);
+  });
+
+  it('distinguishes a later stall after real progress but never sends a second customer delay', async () => {
+    const f = await order(), m = sender();
+    now += QA_STALL_AFTER_MS;
+    await m.watch();
+    const asset = 'ast-sheet-' + f.gameId;
+    now += minute;
+    await db.asset.update({ where: { id: asset }, data: { createdAt: new Date(now) } });
+    await db.childProfile.update({ where: { id: f.claim.childId }, data: { identityAssetId: asset } });
+    expect(await m.watch()).toEqual({ sent: 0, failed: 0 });
+    now += QA_STALL_AFTER_MS;
+    expect(await m.watch()).toEqual({ sent: 1, failed: 0 });
+    expect(m.inbox('admin-alert')).toHaveLength(2);
+    expect(m.inbox('game-delayed')).toHaveLength(1);
+  });
+
+  it('never restarts the clock from a fresh zero-charge pre-creation refusal', async () => {
+    const f = await order(), m = sender();
+    now += QA_STALL_AFTER_MS;
+    const budget = boardWizardBudgetOf(c), worldId = boardWizardWorldId(f.gameId);
+    const operationFingerprint = 'b'.repeat(64), requestKey = 'self-repair:board:sydney:' + operationFingerprint;
+    const bytes = Buffer.from(JSON.stringify({ backgroundState: 'refused', status: 429 }));
+    const evidence = { ...bill('unsent/synthetic', 0), model: 'gpt-6.1-sol', rawUsage: { status: 429 } };
+    await budget.reserve(worldId, { requestKey, operationFingerprint, scope: 'judge', reserveMicroUsd: 50_000 });
+    await new PrismaRetainedPurchaseStore(db).put(worldId, requestKey, { version: RETAINED_PURCHASE_VERSION,
+      worldId, requestKey, scope: 'judge', operationFingerprint, bytes, evidence, unknownReason: null,
+      payloadSha256: retainedPayloadDigest(bytes) });
+    await budget.settle(worldId, requestKey, evidence);
+    await db.fileBlob.update({ where: { key: retainedPurchaseKey(worldId, requestKey) }, data: { createdAt: new Date(now) } });
+    expect(await m.watch()).toEqual({ sent: 2, failed: 0 });
+  });
+
+  it('rechecks fresh ownership and payment after claiming mail and again before a later attempt', async () => {
+    const f = await order(), m = sender();
+    now += QA_STALL_AFTER_MS;
+    let changed = false;
+    await watchQaTrial(m.ctx, { deadlineAt: now + minute, current: async () => {
+      if (!changed && await db.auditLog.count({ where: { entityId: f.gameId, action: 'generation:qa-watch-pending/v1' } })) {
+        changed = true;
+        await db.order.update({ where: f.where, data: { paymentStatus: 'REFUNDED', refundedAt: new Date(now) } });
+      }
+      return true;
+    } });
+    now += 2 * minute;
+    await m.watch();
+    expect(changed).toBe(true);
+    expect(m.send).not.toHaveBeenCalled();
+  });
+
+  it('excludes unverified events, withdrawn testers, altered sources, mismatched ownership, ready and deleted games', async () => {
+    const f = await order(), m = sender();
+    now += QA_STALL_AFTER_MS;
+    state.testers.length = 0;
+    await m.watch();
+    state.testers.push(f.email);
+    const digest = state.source;
+    state.source = 'a'.repeat(64);
+    await m.watch();
+    state.source = digest;
+    await db.childProfile.update({ where: { id: f.claim.childId }, data: { ownerId: null } });
+    await m.watch();
+    await db.childProfile.update({ where: { id: f.claim.childId }, data: { ownerId: f.userId } });
+    await db.game.update({ where: f.where, data: { readyAt: new Date(now) } });
+    await m.watch();
+    await db.game.update({ where: f.where, data: { readyAt: null, deletedAt: new Date(now) } });
+    await m.watch();
+    await db.game.update({ where: f.where, data: { deletedAt: null } });
+    await db.paymentEvent.update({ where: f.where, data: { kind: 'FAILED' } });
+    await m.watch();
+    expect(m.send).not.toHaveBeenCalled();
+    expect(await f.serviceItems()).toHaveLength(0);
+  });
+
+  it('isolates one broken enrollment, excludes historical orders, and reaches every configured inbox', async () => {
+    const f = await order(), m = sender();
+    const other = await draft('watch-broken');
+    await other.checkout();
+    await db.game.update({ where: { id: other.gameId }, data: { status: 'PAID', paidAt: new Date(now) } });
+    await db.order.create({ data: { id: other.gameId, gameId: other.gameId, userId: other.userId, provider: 'mock', packageTier: 'ONE_WORLD',
+      paymentStatus: 'PAID', paidAt: new Date(now), amountAgorot: 3900, events: { create: { id: other.gameId, providerEventId: other.gameId,
+        provider: 'mock', kind: 'PAID', payloadJson: '{}' } } } });
+    await db.auditLog.update({ where: { id: 'aud_image26_' + other.gameId }, data: { metaJson: '{}' } });
+    now += QA_STALL_AFTER_MS;
+    m.ctx.alertEmails.push('ops2@example.invalid');
+    expect(await m.watch()).toEqual({ sent: 3, failed: 1 });
+    expect(m.inbox('game-delayed').map(mail => mail.to)).toEqual([f.email]);
+    state.trial = 'anotheractivetrial';
+    expect(await m.watch()).toEqual({ sent: 0, failed: 0 });
+  });
+});
+
+describe('worker watch and retention clocks', () => {
+  it('sweeps only admitted, paid games on a live trial lease even when the job is parked', async () => {
+    const f = await order(), m = sender();
+    await f.reserve();
+    await db.game.update({ where: f.where, data: { status: 'TARGETS_GENERATING' } });
+    await f.hold('local-patch:needs-release');
+    const collect = vi.spyOn(collector, 'collectSubmittedReviews').mockResolvedValue(1);
+    await m.jobs().collect!();
+    expect(collect).toHaveBeenCalledTimes(1);
+    expect(collect.mock.calls[0]![1]).toBe(f.gameId);
+    expect(collect.mock.calls[0]![2].deadlineAt).toBe(now + 45_000);
+    await m.jobs(async () => false).collect!();
+    await m.jobs(async () => false).watch!();
+    state.testers.length = 0;
+    await m.jobs().collect!();
+    await db.paymentEvent.update({ where: f.where, data: { kind: 'FAILED' } });
+    state.testers.push(f.email);
+    await m.jobs().collect!();
+    expect(collect).toHaveBeenCalledTimes(1);
+    expect(m.send).not.toHaveBeenCalled();
+    const simulation = qaWorkerJobs(m.ctx, { ...scope, mode: 'simulation' }, async () => true);
+    expect(simulation.collect).toBeUndefined();
+    expect(simulation.watch).toBeUndefined();
+  });
+
+  it('keeps both clocks independent of full slots, discovery backoff and a slow collector', async () => {
+    const controller = new AbortController();
+    let elapsed = 0;
+    let release!: () => void;
+    const parked = new Promise<void>(resolve => { release = resolve; });
+    const watch = vi.fn(async () => {}).mockRejectedValueOnce(Error('private diagnostic'));
+    const collect = vi.fn(async () => { await parked; });
+    const jobs: QaWorkerJobs = { watch, collect, run: vi.fn(async () => { await parked; }),
+      deliver: vi.fn(), discover: vi.fn(async () => ({ generation: ['one', 'two', 'three'], recovery: [], notices: [], failures: 1 })) };
+    const report = vi.fn();
+    await runQaWorkerLoop(jobs, { renew: async () => true, release: async () => {} }, controller.signal, report, {
+      now: () => elapsed, async pause(ms) {
+        elapsed += ms;
+        await new Promise<void>(resolve => setImmediate(resolve));
+        if (elapsed >= 180_000) { release(); controller.abort(); }
+      },
+    });
+    expect(jobs.run).toHaveBeenCalledTimes(3);
+    expect(jobs.discover).toHaveBeenCalledTimes(2);
+    expect(watch).toHaveBeenCalledTimes(3);
+    expect(collect).toHaveBeenCalledOnce();
+    expect(report).toHaveBeenCalledWith('watch-failed');
+    expect(JSON.stringify(report.mock.calls)).not.toContain('private diagnostic');
+  });
+
+  it('never treats a waiting job as a terminal planner result', () => {
+    expect(qaGenerationIncident({ gameStatus: 'TARGETS_GENERATING', job: { status: 'QUEUED', currentStep: 'local-patch:planner-no-path' },
+      lastProgressAt: now, now })).toBeNull();
+    expect(qaGenerationIncident({ gameStatus: 'DELIVERED', lastProgressAt: now - QA_STALL_AFTER_MS, now })).toBeNull();
+  });
+});

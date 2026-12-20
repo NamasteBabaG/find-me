@@ -2,6 +2,7 @@ import { describe,it,expect } from 'vitest';
 import { sourcePlacementSha256 as hash } from '../../scene/source-placement-release';
 import { locatedWindowFailure,repeatWindowStopped,windowFailureChargeSettled,REPEAT_WINDOW_STOP_VERSION,windowFailureFactSchema } from '../repeat-window-stop';
 import { TARGET_HEAD_VISIBLE_VERSION } from '../target-head-return';
+import { spareFailure } from '../spare-choice';
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from '../single-visual-review';
 const sha=(n:number)=>String(n).repeat(64),auth=sha(9);
 function receipt(attempt:1|2){const returned={left:80,top:120,width:200,height:400},image=sha(attempt),authoredReturn={local:returned};
@@ -20,6 +21,58 @@ function fact(attempt:1|2){const j=serialize(receipt(attempt)),located=locatedWi
     previousReceiptSha256:attempt===2?hash(serialize(receipt(1))):null,...located});}
 const row=()=>({id:'synthetic-row',status:'FAILED',attempts:2,judgeJson:serialize(receipt(2))});
 describe('two conclusive paid attempts stop only the unchanged next painting',()=>{
+  it('counts only a proven placement fault on the exact game, hide and original render for a spare',()=>{
+    const j=receipt(2),p=j.boardReview.dual;
+    Object.assign(j.qualityDisposition,{faults:["childComplete","pictureWhole"]});
+    Object.assign(j.authoredReturn,{hideId:j.hide});
+    Object.assign(p,{hideId:j.hide,sceneVersion:13,identitySha256:sha(7),geometrySha256:sha(6)});
+    p.quality.headEvidence.sourceRequestKey=j.hide+':standing:render:2';
+    const check=(changes:object={},game='synthetic-game')=>spareFailure({...row(),judgeJson:JSON.stringify({...j,...changes})},game,j.hide,'standing');
+    expect(check()).toMatchObject({attempt:2,kind:'crown'});
+    expect(check({},'another-game')).toBeNull();
+    for (const changes of [{wireFault:'network'},{selfRepair:{}},{evidenceAttempts:[{}]},{propJoinCorrection:{}},
+      {verdict:{...j.verdict,photoLikeness:'fail'}},{hide:'other'},
+      {qualityDisposition:{state:"retry",faults:["childComplete","ageAppropriate"]}}]) expect(check(changes)).toBeNull();
+    p.quality.headEvidence.sourceRequestKey=j.hide+':standing:render:1';
+    expect(check()).toBeNull();
+  });
+  it.each(["neighborsIntact","groundContact","both"])("classifies located pictureWhole + %s only on a conclusive matching assessment", reason => {
+    const j=receipt(2),p=j.boardReview.dual;
+    const faults=["pictureWhole",...(reason==="both" ? ["neighborsIntact","groundContact"] : [reason])];
+    Object.assign(j.qualityDisposition,{faults});
+    Object.assign(j.authoredReturn,{hideId:j.hide});
+    Object.assign(p,{hideId:j.hide,sceneVersion:13,identitySha256:sha(7),geometrySha256:sha(6)});
+    p.quality.headEvidence.sourceRequestKey=j.hide+':standing:render:2';
+    const answer=JSON.parse(p.quality.raw);
+    answer.head.shippingCrown='pass';
+    const fields=["childPresent","childOnlyOnce","childComplete","styleMatch","scaleRight","ageAppropriate","faceLikeness",
+      "faceReadable","lightingMatch","severeSeam","pictureWhole","neighborsIntact","groundContact"];
+    const verdict={...Object.fromEntries(fields.map(k=>[k,faults.includes(k)?"fail":"pass"])),verdict:"fail",
+      faults:faults.map(check=>({check,where:"The visitor's arm crosses the standing child's foot on the sand"}))};
+    Object.assign(j.verdict,verdict);
+    j.verdict.boundaryIntegrity.top.status="pass";
+    const checks=Object.fromEntries(["photoLikeness","canonicalAgreement","faceVisible","perceivedAge","requiredWardrobe"]
+      .map(k=>[k,{status:"pass"}]));
+    answer.assessment={assessment:{quality:{hides:[{hideId:j.hide,verdict}]},subject:{hideId:j.hide,checks,faults:[]}}};
+    const check=(changes:object={},raw=answer)=>{
+      p.quality.raw=JSON.stringify(raw);
+      const judgeJson=JSON.stringify({...j,...changes});
+      expect(locatedWindowFailure(judgeJson)).toBeNull(); // Legacy stop authority never expands.
+      return spareFailure({...row(),judgeJson},'synthetic-game',j.hide,'standing');
+    };
+    expect(check()).toMatchObject({attempt:2,edge:"placement",kind:reason==="both"?"neighbor-ground":reason==="groundContact"?"ground":"neighbor"});
+    for(const changes of [{wireFault:"schema"},{wireFault:"http"},{evidenceAttempts:[{}]},{reviewHistory:[{}]},
+      {qualityDisposition:{state:"unresolved",faults}},{qualityDisposition:{state:"retry",faults:[...faults,"faceLikeness"]}},
+      {verdict:{...j.verdict,childPresent:"unsure"}},{verdict:{...j.verdict,ageAppropriate:"fail"}},
+      {verdict:{...j.verdict,pictureWhole:"pass"}}])expect(check(changes)).toBeNull();
+    for(const mutate of [
+      (a:typeof answer)=>{a.doubt=true;a.doubtReason="Synthetic uncertain observation";},
+      (a:typeof answer)=>{a.assessment.assessment.subject.checks.photoLikeness.status="fail";},
+      (a:typeof answer)=>{a.assessment.assessment.quality.hides[0].verdict.faults[0].where="";},
+      (a:typeof answer)=>{a.assessment.assessment.quality.hides[0].verdict.childOnlyOnce="fail";},
+      (a:typeof answer)=>{a.head.shippingCrown="uncertain";},
+    ]){const copy=structuredClone(answer);mutate(copy);expect(check({},copy)).toBeNull();}
+  });
   it('requires settled matching charge evidence independently for paintings and judgments',()=>{
     const settled={requestKey:'synthetic:review',scope:'judge',state:'settled',operationFingerprint:sha(1),conflicts:[],evidence:{amountMicroUsd:35000}};
     expect(windowFailureChargeSettled(settled,settled.requestKey,sha(1),'judge')).toBe(true);

@@ -189,6 +189,14 @@ export function firstPlayFeedbackEmail(input: {
   };
 }
 
+/** No name, payment detail or capability. A reply reaches the usual support inbox. */
+export function gameDelayedEmail(to: string, locale: Locale): EmailMessage {
+  const m = getDict(locale).email.delayed;
+  return { to, tag: "game-delayed", subject: m.subject,
+    html: layout(locale, m.title, paragraph(m.body, 16) + paragraph(m.next, 16), { preheader: m.subject, align: "start" }),
+    text: [m.title, m.body, m.next].join("\n\n") };
+}
+
 export function magicLinkEmail(input: { to: string; link: string; locale: Locale }): EmailMessage {
   const m = getDict(input.locale).email.magic;
   return {

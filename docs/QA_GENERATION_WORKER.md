@@ -29,9 +29,43 @@ For a provider pilot, obtain explicit approval for the synthetic inputs, recipie
 
 The provider configuration requires the following values.
 
-* Set `GENERATION_MODEL=gpt-image-2.6-sunburst`, `GENERATION_QUALITY=medium`, `LOCAL_PATCH_PROMPT_RELEASE=v19`, `LOCAL_PATCH_IDENTITY_SOURCE=full-source-v1`, `LOCAL_PATCH_PAINTER=sunburst-v1`, `LOCAL_PATCH_VISUAL_REVIEW=dual-high-v3` and `LOCAL_PATCH_LEAN=lean-v1`.
+* Set `GENERATION_MODEL=gpt-image-2.6-sunburst`, `GENERATION_QUALITY=medium`, `LOCAL_PATCH_PROMPT_RELEASE=v19`, `LOCAL_PATCH_IDENTITY_SOURCE=face-crop-v1`, `LOCAL_PATCH_PAINTER=sunburst-v1`, `LOCAL_PATCH_VISUAL_REVIEW=dual-high-v3` and `LOCAL_PATCH_LEAN=lean-v1`. The old full-source pin stays in historical receipts. A new release cannot convert an existing draft or order.
 * Set `KINGDOM_GENERATION_RELEASE=v8`, `SEARCH_LEVEL_CHOICE=on` and `DETECTIVES_WINDOW_RELEASE=v1`. The actual per-game pins still determine the world, search level, review and painter contracts.
 * Configure the approved `QA_TESTER_EMAILS` and a positive `GENERATION_DAILY_CENTS` up to 1800. Supply the existing OpenAI, Anthropic and Resend provider keys and the approved `EMAIL_FROM` sender. Check configured alert recipients as well. Leave special budget overrides and mock photo verdicts unset.
+
+### Preparing synthetic browser uploads
+
+Use only previously authorized synthetic test images. The QA site and the worker must share the same approved trial identifier and one to three distinct lowercase SHA-256 digests in `QA_IMAGE26_SYNTHETIC_SHA256`, separated by commas. The hash covers the exact bytes of the multipart `file` field. The ordinary wizard decodes the local file, downscales images larger than 2048 pixels on either edge and re-encodes to JPEG at quality 0.92. A source-file digest can therefore differ even for a small PNG or JPEG. The crop, consent, multipart boundaries and later provider PNGs are outside the digest.
+
+Before configuring a new authorized trial, measure on the same browser build and device that will run the ordinary wizard. Save this standalone HTML in a private local file and open it offline. It mirrors `forUpload` in `src/app/create/photo/PhotoUploader.tsx`. It displays one digest and sends nothing. If the browser cannot perform one of these steps, stop and fix the local encoder. Never add a second digest to accept an unexplained mismatch.
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'">
+<label>Approved synthetic fixture <input id="source" type="file" accept="image/png,image/jpeg"></label>
+<output id="result"></output>
+<script>
+document.getElementById('source').onchange = async function () {
+  const result = document.getElementById('result')
+  result.textContent = ''
+  if (this.files.length !== 1) return
+  const bitmap = await createImageBitmap(this.files[0])
+  const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bitmap.width * scale)
+  canvas.height = Math.round(bitmap.height * scale)
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
+  const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92))
+  if (!jpeg || jpeg.type !== 'image/jpeg') throw Error('JPEG encoding unavailable')
+  const hash = await crypto.subtle.digest('SHA-256', await jpeg.arrayBuffer())
+  result.textContent = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+</script>
+```
+
+Keep the digest in the authorized QA configuration only. Pick the same original fixture in the wizard. Re-uploading the generated JPEG would encode it again. Confirm the face fits inside the circle and zoom in when the full square is visible. The client requires a proper subregion on the pinned QA draft and replacement form. The server independently verifies the exact bytes, release and normalized selection before screening and stores the original upload privately. Missing or mismatched inputs are refused. The provider receives a separately extracted face image. Keep `PHOTO_SAFETY_MOCK_VERDICT` unset. The mock payment QA container supplies the default simulated screening result. This exercise gives no evidence of real photo moderation, family-data authorization or live delivery.
 
 ## Preparing a separate Node host
 

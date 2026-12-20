@@ -1,0 +1,69 @@
+import { z } from "zod";
+import { locatedSpareFailure, windowFailureChargeSettled, windowFailureFactSchema } from "./repeat-window-stop";
+import { SUNBURST_MIN_CAPACITY_MICRO_USD } from "./sunburst-painter";
+
+export const spareFailureSchema = windowFailureFactSchema.omit({
+  version: true, authorizationSha256: true, previousReceiptSha256: true,
+}).extend({ identitySha256: z.string().regex(/^[a-f0-9]{64}$/),
+  edge:windowFailureFactSchema.shape.edge.or(z.literal("placement")),
+  kind:windowFailureFactSchema.shape.kind.or(z.enum(["neighbor","ground","neighbor-ground"])),
+}).strict().refine(f => (f.edge === "placement") === !["seam","crown"].includes(f.kind));
+export type SpareFailure = z.infer<typeof spareFailureSchema>;
+type Bill = NonNullable<Parameters<typeof windowFailureChargeSettled>[0]> & { unknownReasons?: readonly string[] };
+const placementChecks = new Set(["pictureWhole", "severeSeam", "childComplete", "neighborsIntact", "groundContact"]);
+
+// Reuse the existing high-confidence boundary reader. A free seam check,
+// review of repaired pixels, systemic fault or uncertain reading never qualifies.
+export function spareFailure(row: { id: string; status: string; attempts: number; judgeJson: string | null },
+  gameId: string, hideId: string, pose: string): SpareFailure | null {
+  if (row.status !== "FAILED" || ![1,2].includes(row.attempts)) return null;
+  const fact = locatedSpareFailure(row.judgeJson);
+  const base = [hideId, pose, "render", row.attempts].join(":");
+  if (!fact || fact.renderRequestKey !== base) return null;
+  const j = JSON.parse(row.judgeJson!), proof = j.boardReview.dual;
+  const head = proof.quality.headEvidence;
+  // This release has one dispatch per render. Re-reading old evidence is not a refusal.
+  if (j.reviewHistory !== undefined && (!Array.isArray(j.reviewHistory) || j.reviewHistory.length)) return null;
+  if (head.gameId !== gameId || head.hideId !== hideId || head.identitySha256 !== proof.identitySha256
+    || head.geometrySha256 !== proof.geometrySha256 || j.hide !== hideId || proof.hideId !== hideId
+    || proof.sceneVersion !== 13 || j.authoredReturn.hideId !== hideId
+    || proof.quality.structuredFault || proof.subject?.readFault || proof.continuity?.readFault
+    || proof.subject?.failedChecks?.length || proof.subject?.collectionRefusal
+    || j.selfRepair || j.recoveryComposition || j.propJoinCorrection || j.sourceBodyGapFill || j.crownReturn
+    || j.headPixelCorrection || j.retainedWindow || j.recomposition || j.evidenceAttempts?.length
+    || j.crownTab || j.retainedNormalHead || j.sourceFigureReturn || j.authoredRecovery || j.paidRepair
+    || !Array.isArray(j.qualityDisposition.faults) || !j.qualityDisposition.faults.length
+    || j.qualityDisposition.faults.some((key: string) => !placementChecks.has(key))
+    || Object.entries(j.verdict).some(([key, value]) => value === "unsure" || value === "uncertain" || value === "fail" &&
+      !["verdict","claimedVerdict"].includes(key) && !placementChecks.has(key))) return null;
+  const parsed = spareFailureSchema.safeParse({ ...fact, rowId: row.id, hideId, attempt: row.attempts,
+    identitySha256: proof.identitySha256 });
+  return parsed.success ? parsed.data : null;
+}
+
+export function sameSparePair(a: SpareFailure, b: SpareFailure) {
+  return a.attempt === 1 && b.attempt === 2 && a.hideId === b.hideId && a.rowId === b.rowId
+    && a.identitySha256 === b.identitySha256 && a.contractSha256 === b.contractSha256
+    && (a.edge !== "placement" && b.edge !== "placement" || a.kind === b.kind)
+    && a.imageSha256 !== b.imageSha256 && a.receiptSha256 !== b.receiptSha256
+    && new Set([a.renderRequestKey,b.renderRequestKey,a.reviewRequestKey,b.reviewRequestKey]).size === 4;
+}
+
+export function spareCapacity(room: { held:boolean; capMicroUsd:number; remainingMicroUsd:number }) {
+  return !room.held && room.capMicroUsd === 6_000_000 && Number.isSafeInteger(room.remainingMicroUsd)
+    && room.remainingMicroUsd >= SUNBURST_MIN_CAPACITY_MICRO_USD;
+}
+
+export function canChooseSpare(a: SpareFailure, b: SpareFailure, bills: readonly Bill[]) {
+  if (!sameSparePair(a,b) || bills.some(r => r.requestKey.startsWith(a.hideId + ":")
+    && /:(render:([3-9]|\d{2,})(:send:\d+)?|self-repair:\d+)$/.test(r.requestKey))) return false;
+  const paid = (key: string, fingerprint: string, scope: "image" | "judge") => {
+    const bill = bills.find(x => x.requestKey === key);
+    const evidence = bill?.evidence as { costBasis?: unknown; amountMicroUsd?: number } | undefined;
+    return bill?.state === "settled" && !bill.unknownReasons?.length &&
+      windowFailureChargeSettled(bill, key, fingerprint, scope) && evidence?.costBasis !== "verified-not-dispatched"
+      && Number.isSafeInteger(evidence?.amountMicroUsd) && (evidence?.amountMicroUsd ?? 0) > 0;
+  };
+  return [a,b].every(f => paid(f.renderRequestKey, f.renderFingerprint, "image")
+    && paid(f.reviewRequestKey, f.reviewFingerprint, "judge"));
+}

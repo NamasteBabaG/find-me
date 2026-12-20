@@ -16,7 +16,7 @@ export async function structuredHoldKeys26(c: Pick<Container, "db">, gameId: str
   if (!settings.QA_IMAGE26_TRIAL || settings.APP_ENV !== "qa" || settings.GENERATION_ENABLED !== "on" ||
       settings.GENERATION_PROVIDER !== "openai" || settings.PAYMENT_PROVIDER !== "mock") return null;
   const pin = await image26EnrollmentOf(c.db, gameId);
-  if (!pin || pin.trial !== settings.QA_IMAGE26_TRIAL || pin.version !== 13 || pin.level !== "detectives" ||
+  if (!pin || pin.trial !== settings.QA_IMAGE26_TRIAL || !(pin.version === 13 && pin.level === "detectives" || pin.version === 12 && pin.level === "explorers") ||
       pin.model !== settings.GENERATION_MODEL) return null;
   const game = await c.db.game.findUnique({ where: { id: gameId }, select: {
     status: true, deletedAt: true, paidAt: true, readyAt: true, deliveredAt: true, styleVersion: true, searchLevel: true,

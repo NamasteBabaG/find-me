@@ -2,9 +2,12 @@ import { setTimeout as wait } from 'node:timers/promises';
 
 export type WorkerEvent = 'active' | 'discovery-failed' | 'turn-failed' | 'delivery-failed' |
   'turn-complete' | 'delivery-complete' | 'skipped' | 'lease-lost' | 'draining' | 'stopped' |
-  'standby' | 'unavailable' | 'scope-unverified';
+  'standby' | 'unavailable' | 'scope-unverified' | 'watch-failed' | 'collection-failed';
 export type WorkerReport = (event: WorkerEvent, count?: number) => void;
 export type QaWorkerJobs = {
+  /** Independent, read/reconcile-only lanes. Neither occupies an image turn. */
+  watch?(): Promise<void>;
+  collect?(): Promise<void>;
   discover(): Promise<{ generation: string[]; recovery: string[]; notices: string[]; failures: number }>;
   run(gameId: string, recovery: boolean): Promise<void | false>;
   deliver(gameId: string): Promise<void | false>;
@@ -48,6 +51,15 @@ export async function superviseQaWorker(attempt: () => Promise<SessionResult>, s
 export async function runQaWorkerLoop(jobs: QaWorkerJobs, ownership: Ownership, signal: AbortSignal,
     report: WorkerReport, clock = realTime) {
   const running = new Map<string, Promise<void>>();
+  const checks = new Map<'watch' | 'collect', Promise<void>>();
+  let nextCheck = 0;
+  const check = (lane: 'watch' | 'collect') => {
+    const run = jobs[lane];
+    if (!run || signal.aborted || checks.has(lane)) return;
+    checks.set(lane, Promise.resolve().then(() => signal.aborted ? undefined : run())
+      .catch(() => report(lane === 'watch' ? 'watch-failed' : 'collection-failed'))
+      .finally(() => { checks.delete(lane); }));
+  };
   let next = 0, failures = 0, recoveryCursor = 0;
   const start = (id: string, lane: 'generation' | 'recovery' | 'delivery') => {
     if (signal.aborted || running.has(id) || running.size >= 3) return;
@@ -69,6 +81,13 @@ export async function runQaWorkerLoop(jobs: QaWorkerJobs, ownership: Ownership, 
     while (!signal.aborted) {
       if (!await ownership.renew()) { report('lease-lost'); return 'lease-lost'; }
       if (signal.aborted) break;
+      // A discovery backoff or three occupied slots cannot disable monitoring
+      // or consume the retention window of an already submitted question.
+      if (clock.now() >= nextCheck) {
+        nextCheck = clock.now() + MINUTE;
+        check('watch');
+        check('collect');
+      }
       if (clock.now() >= next) {
         const result = await jobs.discover().catch(() => null);
         if (signal.aborted) break;
@@ -103,7 +122,7 @@ export async function runQaWorkerLoop(jobs: QaWorkerJobs, ownership: Ownership, 
     // Withdraw readiness immediately. Keep the same scheduler fence while a
     // cooperative product turn drains, which can outlast one 120s lease.
     const drained = new AbortController();
-    const pending = Promise.allSettled([...running.values()]).then(() => drained.abort());
+    const pending = Promise.allSettled([...running.values(), ...checks.values()]).then(() => drained.abort());
     while (await ownership.renew({ ok: false, active: [] }).catch(() => false)) {
       if (drained.signal.aborted) break;
       await clock.pause(20_000, drained.signal);
