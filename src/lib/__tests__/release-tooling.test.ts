@@ -6,6 +6,30 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 describe("reviewed release tooling", () => {
+  it("replaces the actual lab process even when it traps graceful shutdown and keeps IPC open", () => {
+    execFileSync(process.execPath, ["-e", `
+      const { spawn } = require('node:child_process')
+      const { once } = require('node:events')
+      const { crashLabChild } = require('./scripts/engine-replay/durable/adapter.cjs')
+      const assert = require('node:assert/strict')
+      const child = spawn(process.execPath, ['-e',
+        "process.on('SIGTERM',()=>{}); process.on('message',()=>{}); process.send('active')"],
+        { windowsHide: true, stdio: ['ignore','ignore','ignore','ipc'] })
+      async function check() {
+        try {
+          await once(child,'message',{signal:AbortSignal.timeout(5000)})
+          await crashLabChild(child)
+          assert.ok(child.exitCode!==null || child.signalCode!==null)
+          if (process.platform==='linux') assert.equal(child.signalCode,'SIGKILL')
+          await crashLabChild(child)
+        } finally {
+          if (child.exitCode===null && child.signalCode===null) child.kill('SIGKILL')
+        }
+      }
+      check().catch(() => { process.exitCode = 1 })
+    `], { env: { ...process.env, FINDME_LOCAL_TOOLS: process.cwd() }, stdio: "pipe", timeout: 18_000 });
+  }, 20_000);
+
   it("requires a writable scheduler after PostgreSQL restart and never retries a permission failure", () => {
     execFileSync(process.execPath, ["-e", `
       const assert = require('node:assert/strict')

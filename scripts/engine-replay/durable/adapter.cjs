@@ -6,6 +6,16 @@ const { join } = require('node:path')
 const fs = require('node:fs')
 const { local, tools, database, until, sleep } = require('./local.cjs')
 const lab = require('./lab.cjs')
+// Crash only a child forked by this isolated lab. On Linux the Temporal
+// runtime handles SIGTERM, and an open IPC listener or DB pool can keep
+// that process alive indefinitely. An unavailable worker must really exit
+// before we start a replacement or restart the database.
+async function crashLabChild(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  const exited = once(child, 'exit', { signal: AbortSignal.timeout(10000) })
+  child.kill('SIGKILL')
+  await exited
+}
 async function bundle(out) {
   const { bundleWorkflowCode, DefaultLogger } = local('@temporalio/worker')
   const source = join(tools, 'fm-workflow.cjs')
@@ -60,7 +70,7 @@ async function adapter(type, config, file, receive) {
     stopping = true
     const children = [...group.values()]
     group.clear()
-    await Promise.all(children.map(async p => { if (p.exitCode !== null) return; const x = once(p,'exit');p.kill();await x }))
+    await Promise.all(children.map(crashLabChild))
     const oldClient=connection, oldDb=store
     connection=store=undefined
     await oldClient?.close()
@@ -86,9 +96,7 @@ async function adapter(type, config, file, receive) {
     replaceIdle: async () => {
       const p = group.get('b')
       group.delete('b')
-      const closed = once(p,'exit')
-      p.kill()
-      await closed
+      await crashLabChild(p)
       await worker('b')
     },
     restart: async () => {
@@ -107,4 +115,4 @@ async function adapter(type, config, file, receive) {
     },
   }
 }
-module.exports = { bundle, adapter }
+module.exports = { bundle, adapter, crashLabChild }
