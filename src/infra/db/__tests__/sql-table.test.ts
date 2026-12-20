@@ -1,7 +1,24 @@
 import { describe, expect, it } from "vitest";
+import { withTransactionRetry, withTrialWriteCoordination } from "../retry-write-conflict";
 import { sqlTable } from "../sql-table";
 
 describe("raw SQL environment isolation", () => {
+  it("takes the trial lock before the Serializable snapshot on every replay and releases the async scope", async () => {
+    const events: string[] = [];
+    const tx = { $executeRaw: (s: { sql: string }) => { events.push(s.sql); return Promise.resolve(0); } };
+    const db = { $transaction: async (run: (value: typeof tx) => Promise<void>) => { await run(tx); } };
+    const coordinate = async (url?: string) => withTrialWriteCoordination(url, () =>
+      withTransactionRetry(db as unknown as Parameters<typeof withTransactionRetry>[0], async () => {
+        events.push("write");
+        if (events.length === 2) throw Object.assign(new Error("rollback"), { code: "40001" });
+      }, { isolationLevel: "Serializable" }));
+    const lock = 'LOCK TABLE "qa_synthetic"."WorldBudgetLedger" IN SHARE UPDATE EXCLUSIVE MODE';
+    await coordinate("postgresql://example.invalid/play?schema=qa_synthetic");
+    await coordinate("file:./fixture.db");
+    await coordinate();
+    await expect(coordinate("postgresql://example.invalid/play?schema=bad.name")).rejects.toThrow("Invalid raw SQL schema");
+    expect(events).toEqual([lock, "write", lock, "write", "write", "write"]);
+  });
   it("pins the QA relation even if a pooled connection has a public search path", () => {
     const url = "postgresql://example.invalid/database?schema=qa&pgbouncer=true";
     for (const table of ["Game", "AdventureAlbumProgress", "PassportShare", "PassportPagePreference"] as const) {

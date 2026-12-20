@@ -7,6 +7,7 @@
 // (3+3+3+1). No scheduler daemon, browser, network provider, mail or visual QA.
 // Synthetic image usage is 10 text + 100 image in, 500 out. The shared daily
 // cap is real. One PG rollback per listed site across the run, not per seat.
+// --split runs the same ten games across two independent worker processes.
 // --checkpoints tests the older source and observation storage separately.
 // --stop deliberately leaves two uncertain reservations in its disposable DB.
 // --smoke, --control, --identity, --writes and --probe are diagnostics only.
@@ -23,7 +24,7 @@ let stage = 'preflight'
 
 async function launch() {
   assert.equal(process.argv[2], '--offline')
-  assert(process.argv.length <= 4 && ['--probe', '--smoke', '--identity', '--control', '--writes', '--stop', '--checkpoints', undefined].includes(process.argv[3]))
+  assert(process.argv.length <= 4 && ['--probe', '--smoke', '--identity', '--control', '--writes', '--stop', '--checkpoints', '--split', undefined].includes(process.argv[3]))
   for (const folder of ['.', 'prisma']) assert(!fs.readdirSync(folder).some(n => n.startsWith('.env') && n !== '.env.example'))
   const env = { TSX_DISABLE_CACHE: '1', npm_config_offline: 'true', CHECKPOINT_DISABLE: '1',
     PRISMA_HIDE_UPDATE_MESSAGE: '1', PRISMA_GENERATE_SKIP_AUTOINSTALL: '1' }
@@ -70,13 +71,17 @@ async function launch() {
     }
     stage = 'paid worlds'
     env.UV_THREADPOOL_SIZE = '12'
-    const status = await new Promise((resolve, reject) => {
+    // Each process has its own connection pool and its own in-memory
+    // coordination. Only the disposable PostgreSQL instance is shared.
+    const mode = process.argv[3]
+    const lanes = mode === '--split' ? [0, 1] : [0]
+    const statuses = await Promise.all(lanes.map(lane => new Promise((resolve, reject) => {
       const worker = fork(__filename, ['--worker'], { env, execArgv: ['--max-old-space-size=4096'] })
       worker.once('error', reject)
       worker.once('exit', resolve)
-      worker.send({ dir, mode: process.argv[3] })
-    })
-    assert.equal(status, 0)
+      worker.send({ dir, mode, lane })
+    })))
+    assert(statuses.every(s => s === 0))
   } finally {
     if (id && /^[a-f0-9]{64}$/.test(id)) docker('rm', '-f', id)
     if (path.dirname(dir) === path.dirname(prefix) && dir.startsWith(prefix) &&
@@ -84,7 +89,34 @@ async function launch() {
   }
 }
 
-async function run({ dir, mode }) {
+// Setup is staggered on purpose. Install the abort triggers only after
+// all ten mock webhooks committed. Both processes start generating together.
+// The private Prisma client directory is created and removed by the parent.
+function splitStart(dir, lane) {
+  assert(lane === 0 || lane === 1)
+  const mark = name => fs.writeFileSync(path.join(dir, name), '', { flag: 'wx' })
+  const wait = async name => {
+    const start = Date.now()
+    while (!fs.existsSync(path.join(dir, name))) {
+      assert(Date.now() - start < 180_000, 'handoff timeout')
+      await sleep(30)
+    }
+  }
+  return {
+    lane,
+    async beforeCheckout() { if (lane === 1) await wait('first-paid') },
+    async paid() {
+      if (lane === 1) mark('all-paid')
+      else { mark('first-paid'); await wait('all-paid') }
+    },
+    async armed() {
+      if (lane === 1) await wait('armed')
+      else mark('armed')
+    }
+  }
+}
+
+async function run({ dir, mode, lane }) {
   stage = 'client'
   assert(process.send && dir.startsWith(prefix) && fs.realpathSync(dir) === dir && path.dirname(dir) === path.dirname(prefix))
   const url = new URL(process.env.DATABASE_URL)
@@ -99,11 +131,12 @@ async function run({ dir, mode }) {
   const db = new PrismaClient()
   try {
     stage = 'abort calibration'
-    await require('./paid-worlds-conflicts.cjs').probe(db)
+    if (lane === 0) await require('./paid-worlds-conflicts.cjs').probe(db)
     if (mode === '--probe') return
     if (mode === '--checkpoints') return await require('./paid-worlds-checkpoints.cjs').verify(db)
     stage = 'synthetic worker'
-    await require('./paid-worlds-exercise.cjs').run(db, ['--smoke','--writes'].includes(mode) ? 1 : mode === '--stop' ? 3 : 10, mode)
+    await require('./paid-worlds-exercise.cjs').run(db, ['--smoke','--writes'].includes(mode) ? 1 : mode === '--stop' ? 3 : 10,
+      mode, mode === '--split' ? splitStart(dir, lane) : null)
   } finally { await db.$disconnect() }
 }
 

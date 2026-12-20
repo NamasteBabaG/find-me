@@ -1,6 +1,28 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Prisma, type PrismaClient } from "@prisma/client";
+import { sqlTable } from "./sql-table";
 import { generationAdmissionTimeout } from "./generation-admission";
+
+// The trial's daily spending check reads other games' ledgers, assets,
+// receipts and proofs. Two independent Node processes cannot coordinate
+// those Serializable sweeps with a JS queue. Keep the configured relation
+// (never the URL) in this worker's async scope. No lock is held by the
+// scope itself, including while it waits for an AI result or an email.
+const trialLedger = new AsyncLocalStorage<Prisma.Sql>();
+
+export function withTrialWriteCoordination<T>(databaseUrl: string | undefined, run: () => Promise<T>): Promise<T> {
+  if (!databaseUrl || databaseUrl.startsWith("file:")) return run();
+  return trialLedger.run(sqlTable("WorldBudgetLedger", databaseUrl), run);
+}
+
+export async function beginTrialWrite(tx: Pick<Prisma.TransactionClient, "$executeRaw">) {
+  const relation = trialLedger.getStore();
+  if (!relation) return;
+  // First statement, before a SELECT or DML fixes the snapshot. This mode
+  // conflicts with itself and some maintenance, but allows ordinary reads,
+  // writes and settlement CAS. Released by PostgreSQL with this transaction.
+  await tx.$executeRaw(Prisma.sql`LOCK TABLE ${relation} IN SHARE UPDATE EXCLUSIVE MODE`);
+}
 
 // First attempts are concurrent. A retry must also wait for transactions
 // that entered *before* the collision. Otherwise a fast writer can exhaust
@@ -162,7 +184,10 @@ export function withTransactionRetry<T>(
         entered = true;
         // A rejected callback never requested COMMIT. Distinguish it from
         // the same error arriving after the callback returned successfully.
-        try { return await work(tx); }
+        try {
+          if (settings?.isolationLevel === "Serializable") await beginTrialWrite(tx);
+          return await work(tx);
+        }
         catch (error) { rejectedInside = error; throw error; }
       }, settings);
     } catch (error) {

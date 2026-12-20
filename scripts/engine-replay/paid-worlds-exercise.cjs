@@ -9,7 +9,7 @@ const log = console.log
 let denied = 0
 function deny() { denied++; throw Error('External service prohibited') }
 
-async function run(db, count, mode) {
+async function run(db, count, mode, split) {
   const sharp = require('sharp')
   sharp.concurrency(1)
   sharp.cache({ memory: 64, files: 0, items: 20 })
@@ -42,7 +42,7 @@ async function run(db, count, mode) {
   const opened = []
   const createCheckout = payment.createCheckout.bind(payment)
   payment.createCheckout = input => { opened.push(input.orderId); return createCheckout(input) }
-  const c = { db, storage: new DbStorage(db), appUrl, payment, analytics: { track() {} }, adminEmails: [],
+  const c = { db, databaseUrl: settings.DATABASE_URL, storage: new DbStorage(db), appUrl, payment, analytics: { track() {} }, adminEmails: [],
     photoSafety: require('../../src/infra/photo-safety/types').mockPhotoSafety, visualReview: { request: deny },
     jobs: { enqueue: deny },
     pinDualVisualReview: true, dualVisualReviewRelease: require('../../src/services/generation/visual-review-release').DUAL_VISUAL_REVIEW_V3,
@@ -66,6 +66,14 @@ async function run(db, count, mode) {
       level: version === 13 ? 'detectives' : 'explorers', version,
       wire: provider(slot, version), errors: {}, sent: 0, stage: 'draft' }
   })
+  if (split) {
+    // Never put different processes in the same three-seat trial.
+    if (split.lane === 0) accounts.splice(6)
+    else accounts.splice(0, 6)
+    count = accounts.length
+    assert.equal(count, split.lane === 0 ? 6 : 4)
+    await split.beforeCheckout()
+  }
   globalThis.fetch = (...args) => context.getStore()?.wire.send(...args) ?? deny()
   Object.assign(c, {
     secret: randomBytes(32).toString('hex'), autoApprove: false, deliverWithProblems: false,
@@ -112,7 +120,8 @@ async function run(db, count, mode) {
       a.stage = 'paid'
     })
     assert.equal(opened.length, count)
-    assert.equal(await db.game.count({ where: { status: 'PAID' } }), count)
+    if (split) await split.paid()
+    assert.equal(await db.game.count({ where: { status: 'PAID' } }), split ? 10 : count)
     const worlds = Object.fromEntries(Object.entries(Object.groupBy(accounts, a => a.world + '/' + a.version))
       .map(([name, assigned]) => [name, assigned.length]))
     log(JSON.stringify({ paid: count, worlds }))
@@ -120,7 +129,11 @@ async function run(db, count, mode) {
       await stopDuringSend(c, accounts, qaWorkerJobs, boardWizardWorldId, PrismaWorldBudgetStore)
       return
     }
-    const evidence = !['--control','--smoke'].includes(mode) ? await require('./paid-worlds-conflicts.cjs').install(db, mode) : null
+    const evidence = !split?.lane && !['--control','--smoke'].includes(mode) ? await require('./paid-worlds-conflicts.cjs').install(db, mode) : null
+    if (split) {
+      await split.armed()
+      log(JSON.stringify({ lane: split.lane, count, start: Date.now() }))
+    }
     const failuresBySite = {}
     const observe = (site, error) => {
       const key = site + ' ' + (error.code ?? error.name) + (error.cause?.code ? '/' + error.cause.code : '')
@@ -179,6 +192,19 @@ async function run(db, count, mode) {
             assert.deepEqual(config.scenes.map(scene => scene.slug).sort(), [...boardsOfWorlds([a.world])].sort())
             assert(config.scenes.every(s => s.targets.length === 3))
             assert.equal(await db.targetVariantAsset.count({ where: { targetInstance: { gameScene: { gameId: a.id } }, status: 'GENERATED' } }), 27)
+            // A stored asset alone is not permission to publish it. The
+            // product already verified the complete immutable proof on use.
+            const variants = await db.targetVariantAsset.findMany({
+              where: { targetInstance: { gameScene: { gameId: a.id } }, variant: 'A', status: 'GENERATED' },
+              select: { id: true, assetId: true, attempts: true }
+            })
+            const approvals = (await db.auditLog.findMany({
+              where: { entityType: 'Game', entityId: a.id, actorType: 'SYSTEM', actorId: null, action: 'local-patch:published-by-policy' },
+              select: { metaJson: true }
+            })).map(row => JSON.parse(row.metaJson))
+            assert.equal(variants.length, 27)
+            for (const v of variants) assert(v.assetId && approvals.some(p => p.decision === 'allowed-by-policy' &&
+              p.gameId === a.id && p.variantId === v.id && p.assetId === v.assetId && p.attempts === v.attempts))
             assert.equal(a.sent, 1)
             const world = boardWizardWorldId(a.id)
             const audit = await boardWizardBudgetOf(c).audit(world)

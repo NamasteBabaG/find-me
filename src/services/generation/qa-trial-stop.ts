@@ -9,9 +9,10 @@ import { PrismaWorldBudgetStore } from '@/infra/db/prisma-world-budget-store';
 import { retryDatabaseWrite } from '@/infra/db/retry-write-conflict';
 import { env, spendGuard } from '@/lib/env';
 import { image26TrialGameIds } from './image26-enrollment';
+import { WORLD_COST_RULE_CEILING_MICRO_USD as trialCap } from './world-cost-rule';
 
 type Db = Prisma.TransactionClient;
-type Stop = { kind: QaGenerationIncident['kind'] | 'AUTHORITY'; gameId?: string };
+type Stop = { kind: QaGenerationIncident['kind'] | 'AUTHORITY' | 'BILLING_CONFLICT' | 'BILLING_OVERRUN' | 'BUDGET_EXCEEDED'; gameId?: string };
 export const QA_TRIAL_STOP = 'generation:trial26-purchases-stopped/v1';
 const stopId = (trial: string) => 'aud_trial26_stop_' + trial;
 const scheduler = new AsyncLocalStorage<{ trial: string; current: () => Promise<boolean> }>();
@@ -58,7 +59,7 @@ async function receipts(db: Db, gameId: string) {
   const worldId = gameId + ':board-wizard';
   const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId);
   if (!ledger || ledger.snapshot.worldId !== worldId) return null;
-  const audit = auditWorldBudget(ledger.snapshot, 6_000_000);
+  const audit = auditWorldBudget(ledger.snapshot, trialCap);
   const settled = ledger.snapshot.requests.filter(r => r.state === 'settled' && r.evidence.amountMicroUsd > 0)
     .map(r => r.requestKey);
   const latest = settled.length && await db.fileBlob.findFirst({
@@ -136,6 +137,18 @@ async function inspectSeats(db: Db, trial: string, requiredId?: string): Promise
     const { progress } = await qaTrialProgress(db, gameId, game.ownerId, child.identityAssetId, paidAt);
     const incident = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now() });
     if (incident) return { kind: incident.kind, gameId };
+  }
+  // A different worker can settle a charge after scheduler admission, even
+  // after this game's financial check. Recheck all sealed wallets immediately
+  // before dispatch. Pending and unknown reserves retain their existing rules.
+  const store = PrismaWorldBudgetStore.forReadOnlyTransaction(db);
+  for (const gameId of ids) {
+    const wallet = await store.read(gameId + ':board-wizard');
+    if (!wallet) continue; // A checkout may not yet have made its first claim.
+    const audit = auditWorldBudget(wallet.snapshot, trialCap);
+    if (audit.conflictRequestKeys.length) return { kind: 'BILLING_CONFLICT', gameId };
+    if (audit.overCapMicroUsd) return { kind: 'BUDGET_EXCEEDED', gameId };
+    if (audit.overrunRequestKeys.length) return { kind: 'BILLING_OVERRUN', gameId };
   }
   return null;
 }

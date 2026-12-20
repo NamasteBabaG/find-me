@@ -151,8 +151,10 @@ export async function backgroundReviewAnswered(db: Pick<Prisma.TransactionClient
 /** Decision and purchase callers must see a complete history or fail. Only the
  * collector may defer a bad group until it has read independent submissions. */
 async function recordedRounds(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string,
-  deferForSweep?: (fault: Error) => void): Promise<{ round: BackgroundReviewRound; at: number }[]> {
-  const rows = await db.auditLog.findMany({ where: { action: SOL_BACKGROUND_ACTION, entityType: "Game", entityId: gameId },
+  deferForSweep?: (fault: Error) => void, pendingRounds?: string[]): Promise<{ round: BackgroundReviewRound; at: number }[]> {
+  if (pendingRounds?.length === 0) return [];
+  const rows = await db.auditLog.findMany({ where: { action: SOL_BACKGROUND_ACTION, entityType: "Game", entityId: gameId,
+    ...(pendingRounds ? { id: { in: pendingRounds.flatMap(id => KIND_ORDER.map(kind => eventId(id, kind))) } } : {}) },
     select: { id: true, actorType: true, actorId: true, metaJson: true, createdAt: true } });
   const byRound = new Map<string, (RoundRow & { createdAt: Date })[]>();
   for (const row of rows) {
@@ -637,7 +639,7 @@ async function finishFromKept(ctx: Ctx, responseId: string, kept: RetainedPurcha
 
 /** A terminal event can commit before its accounting write. Replay only its existing receipt and pending reservation:
  * no provider, event or retained-byte write, and no change to a hold another writer has already bound. */
-async function reconcileTerminalReceipt(ctx: Ctx, round: BackgroundReviewRound): Promise<boolean> {
+async function reconcileTerminalReceipt(ctx: Ctx, round: BackgroundReviewRound, current?: () => Promise<boolean>): Promise<boolean> {
   const terminal = round.terminal;
   if (!terminal || terminal.kind === "refused") return false;
   const budget = boardWizardBudgetOf(ctx.c), request = await budget.readRequest(ctx.worldId, ctx.requestKey);
@@ -680,6 +682,30 @@ async function reconcileTerminalReceipt(ctx: Ctx, round: BackgroundReviewRound):
     unknownReason = missing
       ? `${ctx.requestKey}: background response ${responseId} is no longer available; the charge is unknown and kept in full`
       : `${ctx.requestKey}: background response ${responseId} ended ${providerStatus}${errorCode ? ` (${errorCode})` : ""} without a charge that can be stated`;
+  }
+  if (current) {
+    // The independent collector has no generation claim. It can account only
+    // for a submitted QA response with its original, independently priced bill.
+    if (terminal.kind !== "outcome" || !round.submitted || round.claimAt === null || !Number.isSafeInteger(round.claimAt)
+      || round.claimAt <= 0 || round.claimAt > round.submitted.at || !Number.isSafeInteger(terminal.at)
+      || terminal.at < round.submitted.at || terminal.at > Date.now() || request.origin !== "reserved"
+      || request.unknownReasons.length || !kept.bytes.equals(Buffer.from(JSON.stringify(wire))))
+      throw Error("BACKGROUND_REVIEW: invalid terminal collection proof");
+    if (kept.evidence) {
+      const tier = wire.servedServiceTier;
+      if ((tier !== "flex" && tier !== "default") || !isDeepStrictEqual(wire.usage, kept.evidence.rawUsage)
+        || !["completed", "failed", "cancelled", "incomplete"].includes(terminal.providerStatus))
+        throw Error("BACKGROUND_REVIEW: invalid terminal usage");
+      const price = visualReviewCharge(ctx.question.policy, kept.evidence.model, wire.usage as Record<string, unknown>, tier);
+      if (price.costUnknown || price.costCents <= 0 || kept.evidence.costBasis !== "conservative-upper-estimate"
+        || kept.evidence.amountMicroUsd !== Math.ceil(price.costCents * 10_000))
+        throw Error("BACKGROUND_REVIEW: terminal bill does not match its usage");
+    } else if (wire.costUnknown !== true || kept.unknownReason !== (terminal.state === "missing"
+      ? "The background response expired before its result was read" : "Background review charge could not be verified")) {
+      throw Error("BACKGROUND_REVIEW: terminal unknown receipt differs");
+    }
+    // Recheck after all reads. A concurrent hold is protected by onlyPending.
+    if (!await current()) return false;
   }
   if (kept.evidence) await budget.settle(ctx.worldId, ctx.requestKey, kept.evidence, { onlyPending: true });
   else await budget.markUnknown(ctx.worldId, ctx.requestKey, unknownReason, { onlyPending: true });
@@ -937,13 +963,19 @@ export async function advanceContinuityInBackground(c: Container, gameId: string
   // An unreadable round still blocks new work. First preserve answers that
   // already have their own valid submission, binding and ledger reservation.
   const faults: Error[] = [];
-  const recorded = (await recordedRounds(c.db, gameId, fault => faults.push(fault))).sort((a, b) =>
+  const worldId = `${gameId}:board-wizard`, budget = boardWizardBudgetOf(c);
+  // A stopped trial has no regular turn to finish a terminal event whose
+  // settlement failed. Limit the collector's event reads to open reviews.
+  const pending = collection ? (await PrismaWorldBudgetStore.forReadOnlyTransaction(c.db).read(worldId))?.snapshot.requests
+    .filter(r => r.scope === "judge" && r.state === "pending" && r.requestKey.startsWith("self-repair:board:"))
+    .map(r => backgroundRoundIdOf(worldId, r.requestKey)) ?? [] : undefined;
+  const recorded = (await recordedRounds(c.db, gameId, fault => faults.push(fault), pending)).sort((a, b) =>
     a.at - b.at || a.round.intent.roundId.localeCompare(b.round.intent.roundId));
   const live = recorded.filter(({ round }) => round.submitted && !round.terminal);
   const start = turn !== undefined && live.length ? turn % live.length : 0;
   const intents = [...live.slice(start), ...live.slice(0, start),
-    ...(collection ? [] : recorded.filter(({ round }) => !round.submitted || round.terminal))];
-  const worldId = `${gameId}:board-wizard`, budget = boardWizardBudgetOf(c);
+    ...recorded.filter(({ round }) => collection ? round.submitted && round.terminal?.kind === "outcome"
+      : !round.submitted || round.terminal)];
   let advanced = 0;
   for (const { round: snapshot } of intents) {
     if (!roomFor(window, POLL_NEED_MS)) break;
@@ -976,14 +1008,16 @@ export async function advanceContinuityInBackground(c: Container, gameId: string
       continue;
     }
     const step = nextBackgroundStep(round, Date.now());
-    if (collection && (step.step !== 'poll' || !isStructuredMediumPolicy(backgroundPolicyOfIntent(intent)))) continue;
+    if (collection && (!round.submitted || !isStructuredMediumPolicy(backgroundPolicyOfIntent(intent))
+      || step.step !== "poll" && round.terminal?.kind !== "outcome")) continue;
     // A refusal whose zero settlement a stopped create never wrote: finished here, so its reservation never strands.
     if (round.terminal?.kind === "refused") { await reconcileRefusedBackgroundRound(c, gameId, worldId, intent.requestKey); continue; }
     const ctx: Ctx = { c, gameId, worldId, roundId: intent.roundId, requestKey: intent.requestKey, reserveMicroUsd: intent.reserveMicroUsd,
       binding: intent.binding, question: { fingerprint: intent.fingerprint, policy: backgroundPolicyOfIntent(intent) },
       fence: collection?.fence ?? (async () => {}), ...window };
     if (round.terminal) {
-      if (await reconcileTerminalReceipt(ctx, round)) advanced++;
+      if (collection && !await collection.current()) break;
+      if (await reconcileTerminalReceipt(ctx, round, collection?.current)) advanced++;
       continue;
     }
     if (!c.backgroundReview) continue;

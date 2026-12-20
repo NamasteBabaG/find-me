@@ -62,7 +62,9 @@ afterAll(async () => {
   expect(blockedFetch).not.toHaveBeenCalled();
   vi.unstubAllGlobals();
   if (path.dirname(directory) === realpathSync(tmpdir()) && path.basename(directory).startsWith("fm-qa-26-"))
-    rmSync(directory, { recursive: true });
+    // Windows can retain a SQLite handle briefly after disconnect. A
+    // persistent cleanup failure must still fail the fixture.
+    rmSync(directory, { recursive: true, maxRetries: 6, retryDelay: 100 });
 });
 
 export async function draft(gameId: string, world = "journey", detectives = true) {

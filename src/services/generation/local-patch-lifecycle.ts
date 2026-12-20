@@ -1,4 +1,4 @@
-import { confirmedWriteConflict, retryDatabaseWrite, withTransactionRetry } from "../../infra/db/retry-write-conflict";
+import { beginTrialWrite, confirmedWriteConflict, retryDatabaseWrite, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
@@ -46,6 +46,7 @@ export class LocalPatchRetainedPurchaseStore implements RetainedPurchaseStore {
         entered = false;
         await this.c.db.$transaction(async tx => {
           entered = true;
+          await beginTrialWrite(tx);
           await fenceLocalPatchImages(tx, this.gameId);
           await new PrismaRetainedPurchaseStore(tx).put(worldId, requestKey, value);
         }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait, timeout: Math.min(20_000, remaining - maxWait - 1_000) });

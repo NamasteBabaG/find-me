@@ -23,6 +23,8 @@ import { LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, runLocalPatchWorl
 import * as server from "../structured-server-recovery";
 import * as interruptions from "../subject-upgrade";
 import { qaWorkerJobs } from "../qa-generation-worker";
+import { QA_TRIAL_STOP } from "../qa-trial-stop";
+import { scheduledGenerationGames, scheduledRecoveryGames, tickGeneration } from "../queue";
 import { nextParkedWake, LOCAL_PATCH_PARKED_WAKE_ACTION, PARKED_WAKE_SPACING_MS } from "../local-patch-parked-wake";
 
 afterEach(() => vi.restoreAllMocks());
@@ -114,9 +116,9 @@ async function world(states: State[], version: 12 | 13 = 13, worldName = "journe
   return { ids, variant, run, check, job, reviewed, gameId, where, render, settled, ctx, budget, worldId };
 }
 
-/** The server proof and continuation have their own evidence fixtures. Exercise
- * the actual independent worker, scheduled queue, ledger, parked wake claim,
- * and conditional job transition here, without preparing or sending a review. */
+/** The server proof and continuation have their own evidence fixtures. Keep
+ * the frozen QA worker policy separate from the engine's historical wake
+ * protocol. Neither suite prepares or purchases a new review. */
 async function parkedTrial(additionalPending: string[] = []) {
   const f = await world(["fresh"]);
   const key = "self-repair:board:sydney:" + "c".repeat(64);
@@ -132,30 +134,59 @@ async function parkedTrial(additionalPending: string[] = []) {
   const proof = vi.spyOn(server, "structuredServerFailure26").mockImplementation(async (_, gameId, worldId, requestKey) =>
     gameId === f.gameId && worldId === f.worldId && requestKey === key);
   const poll = vi.spyOn(background, "advanceContinuityInBackground").mockResolvedValue(0);
-  const jobs = qaWorkerJobs(f.ctx, { mode: "authorized-qa", commit: "a".repeat(40) }, async () => true);
   const receipts = () => db.auditLog.count({ where: { action: LOCAL_PATCH_PARKED_WAKE_ACTION, entityId: f.gameId } });
-  return { ...f, key, pending, saved, proof, poll, jobs, receipts };
+  // Test the recovery implementation below worker admission on an isolated
+  // fixture. Use the real paid wake proof, cooldown, claim and write fences.
+  const historicalTurn = async () => {
+    const parkedWake = await nextParkedWake(f.ctx, Date.now(), f.gameId);
+    if (!parkedWake) return;
+    return tickGeneration(f.ctx, f.gameId, 30_000, 270_000, { scheduled: "recovery", parkedWake });
+  };
+  return { ...f, key, pending, saved, proof, poll, historicalTurn, receipts };
 }
 
-it("recovers an old exact trial hold on a bounded worker turn and leaves the next review for ordinary scheduling", async () => {
+it("freezes the entire QA trial on a verified historical HOLD even when the engine knows a recovery", async () => {
+  const f = await parkedTrial();
+  const before = await f.budget.audit(f.worldId);
+  const continueTurn = vi.spyOn(interruptions, "continueAdmittedReviewInterruptions");
+  expect(await nextParkedWake(f.ctx, Date.now(), f.gameId)).toMatchObject({ structured26: [f.key] });
+  for (let restart = 0; restart < 2; restart++) {
+    const jobs = qaWorkerJobs(f.ctx, { mode: "authorized-qa", commit: "a".repeat(40) }, async () => true);
+    expect(await jobs.discover()).toMatchObject({ generation: [], recovery: [], failures: 0 });
+    expect(await jobs.run(f.gameId, false)).toBe(false);
+    expect(await jobs.run(f.gameId, true)).toBe(false);
+  }
+  const stops = await db.auditLog.findMany({ where: { action: QA_TRIAL_STOP, entityId: trialState.trial } });
+  expect(stops).toHaveLength(1);
+  expect(JSON.parse(stops[0]!.metaJson!)).toEqual({ kind: "HOLD", gameId: f.gameId });
+  expect(await f.job()).toEqual(f.saved);
+  expect(await f.budget.audit(f.worldId)).toEqual(before);
+  expect(await f.receipts()).toBe(0);
+  expect(continueTurn).not.toHaveBeenCalled();
+  expect(f.poll).not.toHaveBeenCalled();
+  expect(f.reviewed).not.toHaveBeenCalled();
+  expect(f.render).not.toHaveBeenCalled();
+});
+
+it("recovers an old exact hold in the historical engine and leaves the next review for ordinary scheduling", async () => {
   const f = await parkedTrial();
   const before = await f.budget.audit(f.worldId);
   const continueTurn = vi.spyOn(interruptions, "continueAdmittedReviewInterruptions").mockResolvedValue("done");
   const recorded = vi.spyOn(interruptions, "reviewContinuationRecorded").mockResolvedValue(true);
   vi.spyOn(interruptions, "resumptionAfterContinuation").mockResolvedValue({ action: "release" });
-  expect(await f.jobs.discover()).toMatchObject({ generation: [], recovery: [f.gameId], failures: 0 });
-  await f.jobs.run(f.gameId, false);
+  expect(await scheduledGenerationGames(f.ctx)).toEqual([]);
+  expect(await scheduledRecoveryGames(f.ctx)).toEqual({ games: [f.gameId], discoveryFailed: 0 });
   await f.run();
   expect(await f.receipts()).toBe(0);
   expect(f.poll).not.toHaveBeenCalled();
-  await f.jobs.run(f.gameId, true);
+  await f.historicalTurn();
   expect(f.poll).toHaveBeenCalledTimes(1);
   expect(continueTurn).toHaveBeenCalledTimes(1);
   expect(recorded).toHaveBeenCalledWith(expect.anything(), f.gameId, f.key);
   expect(f.proof).toHaveBeenCalledTimes(2);
   expect(await f.receipts()).toBe(1);
   expect(await f.job()).toMatchObject({ status: "QUEUED", currentStep: "local-patch", attempts: f.saved.attempts, lastError: null });
-  expect((await f.jobs.discover()).generation).toEqual([f.gameId]);
+  expect(await scheduledGenerationGames(f.ctx)).toEqual([f.gameId]);
   expect(await f.budget.audit(f.worldId)).toEqual(before);
   expect(f.reviewed).not.toHaveBeenCalled();
   expect(f.render).not.toHaveBeenCalled();
@@ -163,7 +194,7 @@ it("recovers an old exact trial hold on a bounded worker turn and leaves the nex
 
 it("withholds a parked turn when a proof, paid event, active trial, or retry window changes", async () => {
   const f = await parkedTrial();
-  const discovery = () => f.jobs.discover().then(r => r.recovery);
+  const discovery = () => scheduledRecoveryGames(f.ctx).then(r => r.games);
   expect(await discovery()).toEqual([f.gameId]);
   const token = trialState.trial;
   trialState.trial += "x";
@@ -174,11 +205,11 @@ it("withholds a parked turn when a proof, paid event, active trial, or retry win
   await db.generationJob.update({ where: f.where, data: { nextEligibleAt: null } });
   f.proof.mockResolvedValue(false);
   expect(await discovery()).toEqual([]);
-  await f.jobs.run(f.gameId, true);
+  expect(await f.historicalTurn()).toBeUndefined();
   f.proof.mockResolvedValue(true);
   await db.order.update({ where: { id: f.gameId }, data: { refundedAt: new Date(), paymentStatus: "REFUNDED" } });
   expect(await discovery()).toEqual([]);
-  expect(await f.jobs.run(f.gameId, true)).toBe(false);
+  expect(await f.historicalTurn()).toBeUndefined();
   expect(await f.receipts()).toBe(0);
   expect(f.poll).not.toHaveBeenCalled();
   expect(await f.job()).toMatchObject({ status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: f.saved.lastError });
@@ -191,7 +222,7 @@ it("does not release an unproved late unknown or consume another turn during the
     await f.budget.markUnknown(f.worldId, f.pending, "synthetic unresolved pending response");
     return 1;
   });
-  await f.jobs.run(f.gameId, true);
+  await f.historicalTurn();
   expect(await f.receipts()).toBe(1);
   expect(continueTurn).toHaveBeenCalledTimes(1);
   expect(await continueTurn.mock.results[0]!.value).toBe("blocked");
@@ -199,8 +230,8 @@ it("does not release an unproved late unknown or consume another turn during the
   expect(await nextParkedWake(c, Date.now() + PARKED_WAKE_SPACING_MS, f.gameId)).toBeNull();
   expect(f.proof).toHaveBeenCalledWith(expect.anything(), f.gameId, f.worldId, f.pending);
   f.proof.mockClear().mockResolvedValue(true);
-  expect((await f.jobs.discover()).recovery).toEqual([]);
-  await f.jobs.run(f.gameId, true);
+  expect((await scheduledRecoveryGames(f.ctx)).games).toEqual([]);
+  expect(await f.historicalTurn()).toBeUndefined();
   expect(await f.receipts()).toBe(1);
   expect(f.proof).not.toHaveBeenCalled();
   expect(await nextParkedWake(c, Date.now() + PARKED_WAKE_SPACING_MS, f.gameId)).toMatchObject({ attempt: 2 });
@@ -213,7 +244,7 @@ it("keeps a replacement hold written while the worker was reading pending GETs",
     await db.generationJob.update({ where: f.where, data: { lastError: "synthetic replacement hold" } });
     return 0;
   });
-  await f.jobs.run(f.gameId, true);
+  await f.historicalTurn();
   expect(await f.job()).toMatchObject({ status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: "synthetic replacement hold" });
   expect(continueTurn).not.toHaveBeenCalled();
   expect(await f.receipts()).toBe(1);
@@ -236,7 +267,7 @@ it("reconciles a verified missing sibling and a successful late GET before conti
   });
   vi.spyOn(interruptions, "reviewContinuationRecorded").mockResolvedValue(true);
   vi.spyOn(interruptions, "resumptionAfterContinuation").mockResolvedValue({ action: "release" });
-  await f.jobs.run(f.gameId, true);
+  await f.historicalTurn();
   expect(continued).toHaveBeenCalledTimes(1);
   expect(await f.job()).toMatchObject({ status: "QUEUED", currentStep: "local-patch", lastError: null });
   expect(f.reviewed).not.toHaveBeenCalled();

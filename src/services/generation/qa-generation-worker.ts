@@ -1,3 +1,4 @@
+import { withTrialWriteCoordination } from '@/infra/db/retry-write-conflict';
 import { isDeepStrictEqual } from 'node:util';
 import { auditWorldBudget } from '@/domain/generation/world-budget';
 import { QA_WIZARD_MOCK_STYLE } from '@/domain/generation/qa-wizard-mock';
@@ -192,7 +193,7 @@ export function qaWorkerJobs(c: Container, scope: QaWorkerScope, current: () => 
           // No job-state or retry-window filter. An already paid GET may be
           // due while this world is parked or its regular turn is running.
           if (typeof await authorizedSeat(c, scope, id, false) !== 'string' || !await active() || Date.now() >= deadlineAt) return;
-          await collectSubmittedReviews(c, id, { deadlineAt, current: active });
+          await withTrialWriteCoordination(c.databaseUrl, () => collectSubmittedReviews(c, id, { deadlineAt, current: active }));
         }));
         if (settled.some(result => result.status === 'rejected')) throw Error('QA_COLLECTION_INCOMPLETE');
       },
@@ -224,7 +225,7 @@ export function qaWorkerJobs(c: Container, scope: QaWorkerScope, current: () => 
       admitted?.(id, source);
       const work = () => runScheduledGeneration(c, id, 30_000, 270_000, recovery);
       if (!trial) { await work(); return; }
-      try { await withQaTrialAuthority(trial, current, work); }
+      try { await withTrialWriteCoordination(c.databaseUrl, () => withQaTrialAuthority(trial, current, work)); }
       finally {
         // A terminal job can be saved without throwing. Close the group
         // before the next scan, regardless of watch or notification health.
@@ -233,7 +234,8 @@ export function qaWorkerJobs(c: Container, scope: QaWorkerScope, current: () => 
     },
     async deliver(id) {
       if (!await eligible(c, scope, id, true) || !await current()) return false;
-      const outcome = await deliverLocalPatchNotifications(c, id, { deadlineAt: Date.now() + 20_000 });
+      const send = () => deliverLocalPatchNotifications(c, id, { deadlineAt: Date.now() + 20_000 });
+      const outcome = trial ? await withTrialWriteCoordination(c.databaseUrl, send) : await send();
       if (outcome.failed) throw Error('QA_WORKER_NOTIFICATION_UNCONFIRMED');
       if (!outcome.sent) return false;
     },

@@ -129,6 +129,7 @@ jobs:
           env -i PATH="$PATH" HOME="$HOME" node scripts/engine-replay/paid-worlds-pg.cjs --offline --stop
           env -i PATH="$PATH" HOME="$HOME" node scripts/engine-replay/paid-worlds-pg.cjs --offline --checkpoints
           env -i PATH="$PATH" HOME="$HOME" node scripts/engine-replay/paid-worlds-pg.cjs --offline
+          env -i PATH="$PATH" HOME="$HOME" node scripts/engine-replay/paid-worlds-pg.cjs --offline --split
       - name: Verify 120 fault scenarios plus burst and rollback on both schedulers
         run: |
           set -euo pipefail

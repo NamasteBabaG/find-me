@@ -167,8 +167,8 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
   let reserved = false;
   try {
     demand(enabled(claim.styleVersion) && c.storage.id === "db");
-    await retryWriteConflict(() => c.db.$transaction(tx => fenceBoardWizardIdentityClaim(tx, claim),
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 }));
+    await withTransactionRetry(c.db, tx => fenceBoardWizardIdentityClaim(tx, claim),
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 });
     await retryWriteConflict(deps.reserve);
     reserved = true;
     const character = await deps.generate().catch((error: unknown) => {

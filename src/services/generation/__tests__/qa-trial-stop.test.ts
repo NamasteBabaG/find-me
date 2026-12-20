@@ -16,6 +16,7 @@ import { runScheduledGeneration } from '../queue';
 import { askContinuityInBackground } from '../continuity-background';
 import { prepareVisualReview, visualReviewMaxCharge } from '../visual-review';
 import { syntheticSydneyReview } from './structured-medium-fixture';
+import { bill } from './local-patch-fixtures';
 
 const scope = { mode: 'authorized-qa', commit: 'b'.repeat(40) } as const;
 const current = async () => true;
@@ -233,6 +234,59 @@ it('stops an already reserved identity between its financial transaction and the
     }
     expect(await budget.audit(wallet)).toEqual(before);
   } finally { await otherMachine.$disconnect(); }
+});
+
+it.each([
+  ['BILLING_CONFLICT', 2_000],
+  ['BILLING_OVERRUN', 50_001],
+  ['BUDGET_EXCEEDED', 6_000_001],
+] as const)('stops an authorized send when a sibling commits %s before dispatch', async (kind, cost) => {
+  const f = await prepare(), other = await sibling();
+  const worldId = boardWizardWorldId(other.gameId), receipt = 'synthetic-' + other.gameId;
+  await db.$transaction(tx => PrismaWorldBudgetStore.createEmptyForFirstClaim(tx, boardWizardWorldId(f.gameId)));
+  state.dailyLimit = 1800;
+  await f.reserve();
+  const second = sqliteCheckoutWriter(), post = vi.fn();
+  try {
+    const budget = boardWizardBudgetOf({ ...c, db: second });
+    await budget.reserve(worldId, { scope: 'judge', operationFingerprint: 'd'.repeat(64),
+      requestKey: 'baseline', reserveMicroUsd: 50_000 });
+    if (kind === 'BILLING_CONFLICT') await budget.settle(worldId, 'baseline', bill(receipt, 1_000));
+    expect(await qaTrialPurchasesOpen(db, state.trial, f.gameId)).toBe(true);
+    // Enter after the sending game's financial transaction, while both jobs
+    // still read RUNNING. The other machine can commit before this POST.
+    const afterApproval = async () => {
+      const payment = budget.settle(worldId, 'baseline', bill(receipt, cost));
+      if (kind === 'BILLING_CONFLICT') await expect(payment).rejects.toMatchObject({ code: 'evidence_conflict' });
+      else await payment;
+      return true;
+    };
+    await expect(withQaTrialAuthority(state.trial, afterApproval, async () => {
+      await f.dispatch.input.beforeImageSend!();
+      post();
+    })).rejects.toThrow('QA_TRIAL_PURCHASE_STOPPED');
+    expect(post).not.toHaveBeenCalled();
+    expect(await qaTrialStopped(second, state.trial)).toBe(true);
+    const stops = await markers();
+    expect(stops).toHaveLength(1);
+    expect(JSON.parse(stops[0]!.metaJson!)).toEqual({ kind, gameId: other.gameId });
+  } finally { await second.$disconnect(); }
+});
+
+it.each(['pending', 'unknown'])('allows a healthy sibling send while an ordinary %s reserve is counted', async stateOfBill => {
+  const f = await prepare(), other = await sibling(), post = vi.fn();
+  const worldId = boardWizardWorldId(other.gameId), budget = boardWizardBudgetOf(c);
+  await budget.reserve(worldId, { scope: 'judge', operationFingerprint: 'd'.repeat(64),
+    requestKey: 'baseline', reserveMicroUsd: 50_000 });
+  if (stateOfBill === 'unknown') await budget.markUnknown(worldId, 'baseline', 'unresolved synthetic response');
+  await f.reserve();
+  await withQaTrialAuthority(state.trial, current, async () => {
+    await f.dispatch.input.beforeImageSend!();
+    post();
+  });
+  expect(post).toHaveBeenCalledOnce();
+  expect(await markers()).toHaveLength(0);
+  expect((await budget.audit(worldId)).reservedMicroUsd).toBe(50_000);
 });
 
 it('closes an expired service clock without requiring an operator alert or a polling tick', async () => {

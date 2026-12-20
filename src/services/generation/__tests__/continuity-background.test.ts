@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -5,6 +6,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { applyTestSchema } from "../../../lib/test-schema";
 import { DbStorage } from "../../../infra/storage/db";
+import { PrismaWorldBudgetStore } from "../../../infra/db/prisma-world-budget-store";
 import { retainedPurchaseKey } from "../../../infra/db/prisma-retained-purchase-store";
 import { BackgroundReviewRefused, type BackgroundReviewState, type BackgroundReviewTransport } from "../../../infra/generation/types";
 import type { Container } from "../../container";
@@ -18,27 +20,34 @@ import { LocalPatchRetainedPurchaseStore } from "../local-patch-lifecycle";
 import { purchaseOnce, retainedPayloadDigest } from "../paid-operation";
 import { prepareVisualReview, visualReviewMaxCharge } from "../visual-review";
 import { OpenAiBackgroundReviews } from "../../../infra/generation/openai-background-review";
-import { IMAGE26, IDENTITY26 } from "../../../domain/generation/planner/image26";
+import { IMAGE26 } from "../../../domain/generation/planner/image26";
+import { DETECTIVES_OPERATIONAL_RELEASE } from "../../../domain/generation/detectives-operational-policy";
 import { verifiedDualStage, structuredReceiptMatches, readQualityStage, CURRENT_QUALITY_READER } from "../local-patch-dual-evidence";
 import { syntheticSydneyReview } from "./structured-medium-fixture";
-import * as enrollment26 from "../image26-enrollment";
+import { image26EnrollmentOf, sealImage26 } from "../image26-enrollment";
+import { pinIdentitySourceRelease } from "../identity-source-release";
+import { pinDetectiveSourceScope, sealDetectiveSourceFamily } from "../source-family-scope";
+import { DUAL_VISUAL_REVIEW_V3, pinVisualReviewRelease } from "../visual-review-release";
 import * as interrupted26 from "../structured-server-recovery";
 import { approvedSiblingReservations26 } from "../same-pixel-review";
 import { providerFailureRefusal } from "../local-patch-review-interruption-recovery";
-import { LOCAL_PATCH_LEAN_ACTION, leanReleaseAuditId, leanReleaseReceipt } from "../lean-release";
+import { LOCAL_PATCH_LEAN_ACTION, LOCAL_PATCH_LEAN_RELEASE, leanReleaseAuditId, leanReleaseReceipt, pinLeanRelease } from "../lean-release";
 import { LEAN_REVIEW_RECOVERY_ACTION, leanNewWorldRecoveryReceipt, leanReviewRecoveryAuditId } from "../../../domain/generation/lean-review-recovery";
 import { bill, seedApprovedGame } from "./local-patch-fixtures";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../../domain/generation/single-visual-review";
 import { recordSingleTransportFaults } from "../single-transport-continuation";
-import { localPatchPainterAuditId, LOCAL_PATCH_PAINTER_ACTION, LOCAL_PATCH_SUNBURST_PAINTER, sunburstPainterReceipt } from "../painter-release";
+import { localPatchPainterAuditId, LOCAL_PATCH_PAINTER_ACTION, LOCAL_PATCH_SUNBURST_PAINTER, pinLocalPatchPainter, sunburstPainterReceipt } from "../painter-release";
 import { pinKingdomGenerationRelease } from "../kingdom-generation-release";
 import { boardsOfWorlds } from "../../world-catalog.service";
 import { pinWorldCostRule, WORLD_COST_RULE } from "../world-cost-rule";
 import { KINGDOM_DETECTIVE_SOURCE_PLACEMENT_RELEASE_SHA256 } from "../../../../content/detectives/kingdom/source-placement-release";
 
-const trial = vi.hoisted(() => ({ active: false, testers: [] as string[] }));
+const trial = vi.hoisted(() => ({ active: false, id: "", source: "", testers: [] as string[] }));
 vi.mock("../../../lib/env", () => ({ env: () => ({ APP_ENV: "qa", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: 0, GENERATION_PROVIDER: "openai", KINGDOM_GENERATION_RELEASE: "v2",
-  ...(trial.active ? { GENERATION_MODEL: 'gpt-image-2.6-sunburst', QA_IMAGE26_TRIAL: 'syntheticreview26', LOCAL_PATCH_IDENTITY_SOURCE: 'full-source-v1', PAYMENT_PROVIDER: 'mock' } : {}) }),
+  ...(trial.active ? { GENERATION_MODEL: 'gpt-image-2.6-sunburst', QA_IMAGE26_TRIAL: trial.id, QA_IMAGE26_SYNTHETIC_SHA256: trial.source,
+    LOCAL_PATCH_IDENTITY_SOURCE: 'face-crop-v1', PAYMENT_PROVIDER: 'mock', GENERATION_QUALITY: 'medium', LOCAL_PATCH_PAINTER: 'sunburst-v1',
+    QA_AUTO_APPROVE: 'false', QA_DELIVER_WITH_PROBLEMS: 'false', QA_WIZARD_MOCK: 'off', LOCAL_PATCH_PROMPT_RELEASE: 'v19',
+    ALERT_EMAILS: 'ops@example.invalid', GENERATION_DAILY_CENTS: 1800 } : {}) }),
   spendGuard: () => ({ appEnv: "qa", realGeneration: true, testers: trial.testers }), flag: () => false, adminEmails: () => [] }));
 
 let directory: string, db: PrismaClient, base: Container;
@@ -64,18 +73,46 @@ function transport(create: () => Promise<{ responseId: string }>, polls: (() => 
   return { fake, calls };
 }
 async function setup(gameId: string, fake: BackgroundReviewTransport, prompt = "Synthetic continuity question", tier?: "flex" | "default", paidTrial = false) {
-  if (paidTrial) {
-    const { email, userId } = await seedApprovedGame(base, db, { gameId, styleVersion: "local-patch-world-v1",
-      status: "DRAFT", approved: false, scenes: boardsOfWorlds(["journey"]).map(slug => ({ slug, version: 13 })) });
+  const { email, userId } = await seedApprovedGame(base, db, { gameId, styleVersion: "local-patch-world-v1",
+    ...(paidTrial ? { status: "DRAFT", approved: false, scenes: boardsOfWorlds(["journey"]).map(slug => ({ slug, version: 13 })) }
+      : { status: "TARGETS_GENERATING" }) });
+  // Each case owns a separate synthetic trial. Keep the unsealed draft available
+  // for the negative test, then exercise the real pins, checkout seat and wallet.
+  async function admit() {
+    if (!paidTrial) throw Error("A historical question cannot enroll in this trial");
+    trial.id = "syntheticreview26" + createHash("sha256").update(gameId).digest("hex").slice(0, 16);
+    trial.source = createHash("sha256").update(await base.storage.get("private/photo-" + gameId + ".jpg")).digest("hex");
     trial.testers.push(email);
-    await db.auditLog.create({ data: { id: leanReleaseAuditId(gameId), actorType: 'SYSTEM', action: LOCAL_PATCH_LEAN_ACTION,
-      entityType: 'Game', entityId: gameId, metaJson: JSON.stringify(leanReleaseReceipt(gameId)) } });
-    await pinWorldCostRule(db, gameId, WORLD_COST_RULE);
-    const paidAt = new Date();
-    await db.game.update({ where: { id: gameId }, data: { status: "TARGETS_GENERATING", paidAt, searchLevel: "detectives" } });
-    await db.order.create({ data: { id: gameId, gameId, userId, provider: "mock", packageTier: "ONE_WORLD", amountAgorot: 1,
-      paymentStatus: "PAID", paidAt, events: { create: { id: gameId, kind: "PAID", provider: "mock", providerEventId: gameId, payloadJson: "{}" } } } });
-  } else await seedApprovedGame(base, db, { gameId, styleVersion: "local-patch-world-v1", status: "TARGETS_GENERATING" });
+    trial.active = true;
+    try {
+      const child = { id: "chl-" + gameId };
+      await db.$transaction(async tx => {
+        await tx.childProfile.update({ where: child, data: { originalPhotoAssetId: null, identityAssetId: null } });
+        await tx.game.update({ where: { id: gameId }, data: { searchLevel: "detectives" } });
+        await pinVisualReviewRelease(tx, gameId, DUAL_VISUAL_REVIEW_V3);
+        await pinLeanRelease(tx, gameId, LOCAL_PATCH_LEAN_RELEASE);
+        await pinIdentitySourceRelease(tx, gameId);
+        await pinDetectiveSourceScope(tx, gameId, DETECTIVES_OPERATIONAL_RELEASE, base.storage.id);
+        await pinWorldCostRule(tx, gameId, WORLD_COST_RULE);
+        await pinLocalPatchPainter(tx, gameId, LOCAL_PATCH_SUNBURST_PAINTER);
+        await tx.game.update({ where: { id: gameId }, data: { status: "PACKAGE_SELECTED" } });
+        await tx.childProfile.update({ where: child, data: { originalPhotoAssetId: "ast-photo-" + gameId,
+          photoCropJson: JSON.stringify({ x: .25, y: .25, w: .5, h: .5 }) } });
+      });
+      await db.$transaction(async tx => {
+        await sealDetectiveSourceFamily(tx, gameId);
+        await sealImage26(tx, gameId, "mock");
+        const paidAt = new Date();
+        await tx.game.update({ where: { id: gameId }, data: { status: "TARGETS_GENERATING", paidAt } });
+        await tx.order.create({ data: { id: gameId, gameId, userId, provider: "mock", packageTier: "ONE_WORLD", amountAgorot: 1,
+          paymentStatus: "PAID", paidAt, events: { create: { id: gameId, kind: "PAID", provider: "mock", providerEventId: gameId, payloadJson: "{}" } } } });
+        await tx.generationJob.create({ data: { id: "job_" + gameId, gameId, attempts: 1, currentStep: "local-patch", status: "RUNNING" } });
+        await PrismaWorldBudgetStore.createEmptyForFirstClaim(tx, boardWizardWorldId(gameId));
+      });
+      expect(await image26EnrollmentOf(db, gameId)).toMatchObject({ trial: trial.id, gameId, version: 13, world: "journey",
+        level: "detectives", model: IMAGE26, source: "face-crop-v1", structuredReview: true, samePixelReview: "one-unreadable/v1" });
+    } finally { trial.active = false; }
+  }
   const c = { ...base, backgroundReview: fake } as Container;
   const question = prepareVisualReview({ role: "head-continuity", effort: "high", transport: "responses-background", ...(tier ? { tier } : {}), images: [Buffer.from("synthetic-png")],
     labels: ["CASE newyork-v12-1:people"], prompt: `${prompt}\nImmutable candidate binding: {"hideId":"newyork-v12-1"}. Evidence attempt: 1.` });
@@ -86,7 +123,7 @@ async function setup(gameId: string, fake: BackgroundReviewTransport, prompt = "
   /** The dual review's own replay: it must never dispatch for a background key. */
   const replay = () => purchaseOnce({ ledger: budget, store }, { worldId, requestKey, scope: "judge", operationFingerprint: question.fingerprint,
     reserveMicroUsd: 66_000, buy: async () => { throw Error("a background question was bought synchronously"); } });
-  return { c, ask, budget, store, worldId, requestKey, replay };
+  return { c, ask, budget, store, worldId, requestKey, replay, admit };
 }
 const completed = (raw: string | null, usage: Record<string, unknown> | null = { input_tokens: 2000, output_tokens: 500 }): BackgroundReviewState =>
   ({ status: "completed", reading: { responseId: "resp_synthetic", raw, usage, model: "gpt-6.1-sol", finishReason: "stop", serviceTier: "default" } });
@@ -184,7 +221,7 @@ describe("Sol continuity in the background: one create, polled by id, every char
         usage: { input_tokens: 2000, output_tokens: 500 },
         output: [{ type: "message", status: "completed", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(answer) }] }] });
     });
-    const { c, ask, worldId, budget, store } = await setup(gameId, fake, undefined, undefined, true);
+    const { c, ask, worldId, budget, store, admit } = await setup(gameId, fake, undefined, undefined, true);
     const original = prepareVisualReview({ role: "scene-quality", effort: "medium", transport: "responses-background",
       tier: "flex", judge: "gpt-6.1-sol", combined: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, prompt: "Synthetic MEDIUM assessment",
       images: [Buffer.from("89504e470d0a1a0a0000000d494844520000008000000080", "hex")], labels: ["synthetic-sydney"],
@@ -197,11 +234,7 @@ describe("Sol continuity in the background: one create, polled by id, every char
     };
     const first = prepare(original);
     const retry = prepare(prepareVisualReview({ ...original, tier: "default", prompt: original.prompt + interrupted26.STRUCTURED_SERVER_DIRECTION }));
-    const pin = vi.spyOn(enrollment26, "image26EnrollmentOf").mockResolvedValue({
-      release: "generation:synthetic-image26/v1", trial: "syntheticreview26", gameId, world: "journey", level: "detectives", version: 13,
-      model: IMAGE26, contract: IDENTITY26.version, source: "full-source-v1", painter: LOCAL_PATCH_SUNBURST_PAINTER,
-      kingdomRelease: null, structuredReview: true, samePixelReview: "one-unreadable/v1",
-    });
+    await admit();
     const admission = vi.spyOn(interrupted26, "structuredServerAdmission26");
     const siblingProof = vi.spyOn(interrupted26, "structuredServerReservation26");
     trial.active = true;
@@ -280,7 +313,7 @@ describe("Sol continuity in the background: one create, polled by id, every char
       expect(await askContinuityInBackground(c, third)).toMatchObject({ kind: "held" });
       expect(posts).toEqual(["flex", "default"]);
       expect(await db.auditLog.count({ where: { entityId: gameId, id: { endsWith: "_claim" } } })).toBe(2);
-    } finally { vi.useRealTimers(); trial.active = false; siblingProof.mockRestore(); admission.mockRestore(); pin.mockRestore(); }
+    } finally { vi.useRealTimers(); trial.active = false; siblingProof.mockRestore(); admission.mockRestore(); }
   }, 30_000);
 
   it("rotates between submitted ids before terminal bookkeeping, even with another unknown charge", async () => {
@@ -334,7 +367,7 @@ describe("Sol continuity in the background: one create, polled by id, every char
         { id, status: 'completed', model: 'gpt-6.1-sol', service_tier: 'flex', usage: { input_tokens: 2000, output_tokens: 500 },
           output: [{ type: 'message', role: 'assistant', status: 'completed', content: supplied }] }));
     }) as typeof fetch);
-    const { c, ask, budget, store, worldId } = await setup(gameId, transport, undefined, undefined, mode !== 'old');
+    const { c, ask, budget, store, worldId, admit } = await setup(gameId, transport, undefined, undefined, mode !== 'old');
     const question = prepareVisualReview({ role: 'scene-quality', effort: 'medium', transport: 'responses-background',
       tier: 'flex', judge: 'gpt-6.1-sol', combined: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, prompt: 'Synthetic Sydney MEDIUM JSON',
       images: [Buffer.from('89504e470d0a1a0a0000000d494844520000008000000080', 'hex')], labels: ['synthetic-sydney'],
@@ -348,12 +381,7 @@ describe("Sol continuity in the background: one create, polled by id, every char
       expect(await budget.readRequest(worldId, requestKey)).toBeFalsy();
       expect(requests).toHaveLength(0);
     }
-    // Substitute only the checkout enrollment. The product adapter, background
-    // service, retained bytes and SQLite ledger are exercised together.
-    const pin = vi.spyOn(enrollment26, 'image26EnrollmentOf').mockResolvedValue(mode === 'old' ? null : {
-      release: 'generation:synthetic-image26/v1', trial: 'syntheticreview26', gameId, world: 'journey', level: 'detectives', version: 13,
-      model: IMAGE26, contract: IDENTITY26.version, source: 'full-source-v1', painter: LOCAL_PATCH_SUNBURST_PAINTER,
-      kingdomRelease: null, structuredReview: true, samePixelReview: 'one-unreadable/v1' });
+    if (mode !== 'old') await admit();
     try {
       if (mode !== 'old') {
         await expect(askContinuityInBackground(c, ask)).rejects.toThrow('unbound structured question');
@@ -407,7 +435,7 @@ describe("Sol continuity in the background: one create, polled by id, every char
             expect(structuredReceiptMatches(Buffer.from(JSON.stringify({ ...wire, ...extra })), question.policy, question.fingerprint, id)).toBe(false);
         }
       }
-    } finally { pin.mockRestore(); trial.active = false; }
+    } finally { trial.active = false; }
   }, 30_000);
   it("retries a rolled-back receipt write after create without asking the provider twice", async () => {
     const { fake, calls } = transport(async () => ({ responseId: "resp_synthetic" }), [

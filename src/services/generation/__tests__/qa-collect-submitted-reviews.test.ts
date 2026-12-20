@@ -5,6 +5,7 @@ import * as container from '../../container';
 import * as gate from '../qa-worker-gate';
 import * as loop from '../qa-worker-loop';
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from '@/domain/generation/single-visual-review';
+import { WorldBudget } from '@/domain/generation/world-budget';
 import { PrismaRetainedPurchaseStore, RetainedPurchaseError } from '@/infra/db/prisma-retained-purchase-store';
 import { OpenAiBackgroundReviews } from '@/infra/generation/openai-background-review';
 import { boardWizardBudgetOf, boardWizardWorldId } from '../board-conditioned-wizard';
@@ -12,6 +13,7 @@ import { collectSubmittedReviews } from '../collect-submitted-reviews';
 import { askContinuityInBackground, backgroundRoundOfKey } from '../continuity-background';
 import { LocalPatchRetainedPurchaseStore } from '../local-patch-lifecycle';
 import { qaWorkerJobs, qaWorkerPreflight, startQaGenerationWorker } from '../qa-generation-worker';
+import { qaTrialStopped, stopQaTrial } from '../qa-trial-stop';
 import { bill } from './local-patch-fixtures';
 import { prepareVisualReview, visualReviewMaxCharge } from '../visual-review';
 import { syntheticSydneyReview } from './structured-medium-fixture';
@@ -96,6 +98,119 @@ async function submitted(withBaseline = false) {
   calls.gets.length = 0;
   return { gameId, worldId, ctx, questions, key, job, held, calls, audit, store };
 }
+
+// Interrupt only the ledger write after the paid GET and its terminal event.
+// The next worker has no regular generation turn because this trial is stopped.
+async function terminalWithoutSettlement() {
+  const f = await submitted();
+  await stopQaTrial(db, state.trial, { kind: 'FAULT', gameId: f.gameId });
+  const collect = (current = async () => true) => collectSubmittedReviews(f.ctx, f.gameId, { deadlineAt: Date.now() + 45_000, current });
+  const fault = vi.spyOn(WorldBudget.prototype, 'settle').mockRejectedValueOnce(Error('interrupted settlement'));
+  await expect(collect()).rejects.toThrow('interrupted settlement');
+  fault.mockRestore();
+  expect(f.calls.gets).toHaveLength(1);
+  const first = Number(f.calls.gets[0]!.slice(-1)), key = f.key(first);
+  const round = await backgroundRoundOfKey(db, f.gameId, f.worldId, key);
+  expect(round?.terminal).toMatchObject({ kind: 'outcome', state: 'answered', responseId: f.calls.gets[0] });
+  expect((await f.audit()).pendingRequestKeys).toContain(key);
+  const receipt = await f.store.original(f.worldId, key);
+  if (!receipt?.evidence) throw Error('Expected a synthetic billed reply');
+  return { ...f, collect, first, charged: key, receipt };
+}
+
+it('collects the expiring GET first, then settles the proven terminal bill once on a stopped trial', async () => {
+  const f = await terminalWithoutSettlement();
+  const jobs = qaWorkerJobs(f.ctx, scope, async () => true);
+  expect(await jobs.discover()).toMatchObject({ generation: [], recovery: [] });
+  const settle = vi.spyOn(WorldBudget.prototype, 'settle');
+  await jobs.collect!();
+  expect(settle.mock.calls.map(call => call[1])).toEqual([f.key(3 - f.first), f.charged]);
+  expect(settle.mock.calls[1]?.slice(2)).toEqual([f.receipt.evidence, { onlyPending: true }]);
+  const after = await f.audit();
+  expect(after).toMatchObject({ pendingRequestKeys: [], unknownRequestKeys: [f.key(3)],
+    reservedMicroUsd: f.questions[2]!.ask.reserveMicroUsd });
+  expect(await f.store.original(f.worldId, f.charged)).toEqual(f.receipt);
+  const original = vi.spyOn(PrismaRetainedPurchaseStore.prototype, 'original');
+  await jobs.collect!();
+  expect(original).not.toHaveBeenCalled();
+  expect(settle).toHaveBeenCalledTimes(2);
+  expect(await f.audit()).toEqual(after);
+  expect(await f.job()).toEqual(f.held);
+  expect(await qaTrialStopped(db, state.trial)).toBe(true);
+  expect(f.calls).toEqual({ posts: 3, gets: ['resp_synthetic_' + f.first, 'resp_synthetic_' + (3 - f.first)], unexpected: 0 });
+});
+
+it('keeps the entire reserve after a proven unpriced outcome and never changes an existing unknown', async () => {
+  const f = await submitted(), budget = boardWizardBudgetOf(c);
+  await stopQaTrial(db, state.trial, { kind: 'FAULT', gameId: f.gameId });
+  const prior = await budget.readRequest(f.worldId, f.key(3));
+  let unpriced = '';
+  vi.spyOn(f.ctx.backgroundReview, 'retrieve').mockImplementationOnce(async id => {
+    unpriced = f.key(Number(id.slice(-1)));
+    f.calls.gets.push(id);
+    return { status: 'failed', reading: { responseId: id, model: 'gpt-6.1-sol', serviceTier: 'flex',
+      raw: null, usage: null, finishReason: null, providerError: { code: 'server_error', message: null } } };
+  });
+  const collect = () => collectSubmittedReviews(f.ctx, f.gameId, { deadlineAt: Date.now() + 45_000, current: async () => true });
+  const fault = vi.spyOn(WorldBudget.prototype, 'markUnknown').mockRejectedValueOnce(Error('interrupted accounting'));
+  await expect(collect()).rejects.toThrow('interrupted accounting');
+  fault.mockRestore();
+  const pending = await budget.readRequest(f.worldId, unpriced);
+  expect(pending?.state).toBe('pending');
+  await collect();
+  const held = await budget.readRequest(f.worldId, unpriced);
+  expect(held).toMatchObject({ state: 'unknown', reserveMicroUsd: pending!.reserveMicroUsd });
+  expect(await collect()).toBe(0);
+  expect(await budget.readRequest(f.worldId, unpriced)).toEqual(held);
+  expect(await budget.readRequest(f.worldId, f.key(3))).toEqual(prior);
+  expect((await f.audit()).reservedMicroUsd).toBe(pending!.reserveMicroUsd + prior!.reserveMicroUsd);
+  expect(f.calls.posts).toBe(3);
+  expect(f.calls.gets).toHaveLength(2);
+});
+
+it.each(['missing', 'price', 'usage', 'fingerprint'] as const)('keeps the reserve on a %s receipt fault after polling its sibling', async issue => {
+  const f = await terminalWithoutSettlement();
+  const original = PrismaRetainedPurchaseStore.prototype.original;
+  vi.spyOn(PrismaRetainedPurchaseStore.prototype, 'original').mockImplementation(async function (
+    this: PrismaRetainedPurchaseStore, world, key
+  ) {
+    const kept = await original.call(this, world, key);
+    if (key !== f.charged || !kept?.evidence) return kept;
+    if (issue === 'missing') return null;
+    if (issue === 'fingerprint') return { ...kept, operationFingerprint: 'e'.repeat(64) };
+    return { ...kept, evidence: { ...kept.evidence, ...(issue === 'price' ? { amountMicroUsd: 1 }
+      : { rawUsage: { input_tokens: 1, output_tokens: 1 } }) } };
+  });
+  await expect(f.collect()).rejects.toThrow('BACKGROUND_REVIEW');
+  expect(await f.audit()).toMatchObject({ pendingRequestKeys: [f.charged], unknownRequestKeys: [f.key(3)] });
+  expect(f.calls).toEqual({ posts: 3, gets: ['resp_synthetic_' + f.first, 'resp_synthetic_' + (3 - f.first)], unexpected: 0 });
+});
+
+it.each(['lease', 'refund', 'hold'] as const)('preserves a concurrent %s decision after terminal receipt lookup', async reason => {
+  const f = await terminalWithoutSettlement();
+  const budget = boardWizardBudgetOf(c);
+  let valid = true, checked = false;
+  const original = PrismaRetainedPurchaseStore.prototype.original;
+  vi.spyOn(PrismaRetainedPurchaseStore.prototype, 'original').mockImplementation(async function (
+    this: PrismaRetainedPurchaseStore, world, key
+  ) {
+    const kept = await original.call(this, world, key);
+    if (key === f.charged) {
+      checked = true;
+      if (reason === 'lease') valid = false;
+      if (reason === 'refund') await db.order.update({ where: { id: f.gameId }, data: { paymentStatus: 'REFUNDED', refundedAt: new Date() } });
+      if (reason === 'hold') await budget.markUnknown(world, key, 'synthetic concurrent hold');
+    }
+    return kept;
+  });
+  await f.collect(async () => valid);
+  expect(checked).toBe(true);
+  expect(await budget.readRequest(f.worldId, f.charged)).toMatchObject(reason === 'hold'
+    ? { state: 'unknown', unknownReasons: ['synthetic concurrent hold'] } : { state: 'pending' });
+  expect(await f.job()).toEqual(f.held);
+  expect(f.calls.posts).toBe(3);
+  expect(f.calls.gets).toHaveLength(2);
+});
 
 it('collects two paid replies inside the worker while a third has failed and the job remains parked', async () => {
   const f = await submitted();
