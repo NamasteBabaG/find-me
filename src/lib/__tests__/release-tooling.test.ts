@@ -6,6 +6,31 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 describe("reviewed release tooling", () => {
+  it("requires a writable scheduler after PostgreSQL restart and never retries a permission failure", () => {
+    execFileSync(process.execPath, ["-e", `
+      const assert = require('node:assert/strict')
+      const { writable } = require('./scripts/engine-replay/durable/lab.cjs')
+      const fail = code => Object.assign(Error('postgres'), { code })
+      async function probe() {
+        const calls = [], pauses = []
+        const outcomes = [fail('57P03'), { writable: false }, { writable: true }]
+        const store = { async one(sql) {
+          calls.push(sql)
+          const result = outcomes.shift()
+          if (result instanceof Error) throw result
+          return result
+        } }
+        await writable(store, async ms => pauses.push(ms))
+        assert.equal(calls.length, 3)
+        assert.deepEqual(pauses, [100, 150])
+        assert.ok(calls.every(s => s.startsWith('SELECT ') && s.includes('pg_is_in_recovery') && s.includes('transaction_read_only')))
+        await assert.rejects(writable({ one() { throw fail('28P01') } }, async () => assert.fail('must not retry auth')), {code:'28P01'})
+        await assert.rejects(writable({ one: () => null }), /invalid-postgres-probe/)
+        await assert.rejects(writable({ one() { throw fail('57P03') } }, async () => {}), /postgres-not-writable/)
+      }
+      probe().catch(() => { process.exitCode = 1 })
+    `], { env: { ...process.env, FINDME_LOCAL_TOOLS: process.cwd() }, stdio: "pipe" });
+  });
   it("requires passing evidence for the exact commit and latest quality run", () => {
     const moduleUrl = pathToFileURL(path.resolve("scripts/qa-ci-proof.mjs")).href;
     const evaluate = (runs: unknown) => spawnSync(process.execPath, ["--input-type=module", "-e",

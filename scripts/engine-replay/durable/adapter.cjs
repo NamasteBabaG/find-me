@@ -93,7 +93,7 @@ async function adapter(type, config, file, receive) {
     },
     restart: async () => {
       await shutdown()
-      await lab.restart(type)
+      await lab.restart(type, config.db)
       count.restarts++
       await start()
       return Date.now()

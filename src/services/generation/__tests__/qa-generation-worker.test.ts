@@ -262,6 +262,23 @@ describe('QA process admission', () => {
 });
 
 describe('bounded supervisor', () => {
+  it('re-enters admission after PostgreSQL startup without starting a turn before verification', async () => {
+    const controller = stop(), report = vi.fn(), pauses: number[] = [];
+    const enter = vi.fn<() => Promise<void>>()
+      .mockRejectedValueOnce(Object.assign(Error('starting up'), { code: '57P03' }))
+      .mockRejectedValueOnce(Error('QA_WORKER_SCOPE_UNVERIFIED'))
+      .mockResolvedValueOnce(undefined);
+    const run = vi.fn();
+    expect(await superviseQaWorker(async () => {
+      await enter();
+      run();
+      return 'stopped' as const;
+    }, controller.signal, report, { now: () => 0, async pause(ms) { pauses.push(ms); } })).toBe('stopped');
+    expect(enter).toHaveBeenCalledTimes(3);
+    expect(pauses).toEqual([10_000, 20_000]);
+    expect(report.mock.calls).toEqual([['unavailable', 10], ['scope-unverified', 20]]);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
   it('backs off occupied, lost and unavailable sessions, never retries refusal or exposes raw errors', async () => {
     const controller = stop(), report = vi.fn(), pauses: number[] = [];
     const attempt = vi.fn<() => Promise<'standby' | 'lease-lost' | 'refused'>>()

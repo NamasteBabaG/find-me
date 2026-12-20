@@ -50,18 +50,51 @@ async function ready(p) {
   }
   throw Error('listener-not-ready')
 }
-async function up(k) {
+// A TCP listener exists while the postmaster is still replaying WAL. Probe
+// from the same loopback address, database and role as the next worker.
+// No job, payment, mutation or lease is retried by this startup check.
+async function writable(store, wait = sleep) {
+  const transient = new Set(['57P03', 'ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT'])
+  const deadline = Date.now() + 20_000
+  for (let i = 0; i < 50 && Date.now() < deadline; i++) {
+    try {
+      const row = await store.one("SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off' AS writable")
+      if (row?.writable === true) return
+      if (row?.writable !== false) throw Error('invalid-postgres-probe')
+    } catch (error) {
+      if (!transient.has(error.code)) throw error
+    }
+    await wait(Math.min(500, 100 + 50 * i))
+  }
+  throw Error('postgres-not-writable')
+}
+async function up(k, db) {
   for (let i = 0; i < 35; i++) {
-    try { docker('exec', running.get(k), 'bash', '-c', 'true <>/dev/tcp/127.0.0.1/' + ports[k]);return } catch { await sleep(300) }
+    try {
+      // The Docker proxy can accept and close a socket before the backend
+      // even binds. Wait for the actual service inside the container first.
+      if (k === 'pg') docker('exec', running.get(k), 'pg_isready', '-q', '-t', '1',
+        '-h', '127.0.0.1', '-U', 'postgres', '-d', db.database)
+      else docker('exec', running.get(k), 'bash', '-c', 'true <>/dev/tcp/127.0.0.1/' + ports[k])
+    } catch (error) {
+      if (k === 'pg' && ![1, 2].includes(error.status)) throw error
+      await sleep(300)
+      continue
+    }
+    if (k === 'pg') {
+      const probe = require('./local.cjs').database(db)
+      try { await writable(probe) } finally { await probe.end() }
+    }
+    return
   }
   throw Error('backend-not-ready')
 }
-async function restart(k) {
+async function restart(k, db) {
   const before = port(k)
   docker('restart', '--timeout', '2', running.get(k))
   assert.equal(docker('inspect', '--format', '{{.State.Running}}', running.get(k)), 'true')
   assert.equal(port(k), before)
-  await up(k)
+  await up(k, db)
 }
 async function start() {
   assert.equal(docker('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'),
@@ -93,7 +126,7 @@ async function start() {
   await bridgeControl()
   const temporal = port('temporal')
   await ready(db.port)
-  await up('pg')
+  await up('pg', db)
   await up('temporal')
   return { db, temporal }
 }
@@ -103,4 +136,4 @@ function cleanup() {
   for (const id of running.values()) if (resource(id)) docker('rm', '-f','-v', id)
   if (resource(network)) docker('network','rm', network)
 }
-module.exports = { minimal, start, restart, cleanup, deps }
+module.exports = { minimal, start, restart, cleanup, deps, writable }
