@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
 import sharp from "sharp";
 import { LEAN_WARM_HAT_WARDROBE, SUBJECT_PAINTER_V2, SUBJECT_PAINTER_V3, SUBJECT_PAINTER_V4, locatedDefects, subjectRenderDirectionV2, subjectRenderDirectionV3,
@@ -22,6 +23,7 @@ import { SUBJECT_QUALITY_BUNDLE_VERSION, type SubjectQualityBundleBinding } from
 import type { Image26Enrollment } from "./image26-enrollment";
 import type { LocalPatchRenderInput } from "../../infra/generation/openai-local-patch";
 import { trialSpendConfirmed } from "./image26-financial";
+import { requireQaTrialSend } from "./qa-trial-stop";
 import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from "../../domain/generation/sunburst-painter";
 import { prepareLocalPatchIdentityReferences } from "./local-patch-identity-reference";
 import { FACE_CROP, FACE_IDENTITY26 } from "../../domain/generation/child-image-policy";
@@ -102,7 +104,7 @@ export async function trialPaintGuard(c: Container, pin: Image26Enrollment,
         capture.referenceSha256?.[0] !== sha256Bytes(await subjectPhotoForPaint(source))) throw refuse();
     if (!operationFingerprint) throw refuse();
     await assertGenerationSpendAllowed(c, subject.ownerId, gameId, { requestKey, operationFingerprint });
-    await c.db.$transaction(async tx => {
+    await withTransactionRetry(c.db, async tx => {
       if (JSON.stringify(await subjectUpgradeOf(tx, gameId)) !== JSON.stringify(subject) ||
           !await trialSubjectMatches(tx, pin, subject)) throw refuse();
       if (!/^[a-f0-9]{64}$/.test(operationFingerprint) || !await tx.generationJob.findFirst({ where: { ...step, ...lease } }) ||
@@ -110,6 +112,7 @@ export async function trialPaintGuard(c: Container, pin: Image26Enrollment,
             reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, operationFingerprint }))
         throw refuse();
     }, { isolationLevel: "Serializable", timeout: 15_000 });
+    await requireQaTrialSend(c.db, pin.trial, gameId);
   };
 }
 

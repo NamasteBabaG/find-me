@@ -1,3 +1,4 @@
+import { retryDatabaseWrite, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { Container } from "../container";
@@ -65,7 +66,7 @@ export async function recordCeilingRefund(tx: Prisma.TransactionClient, gameId: 
 }
 
 async function swap(c: Container, id: string, before: string, after: Refund | Notice): Promise<boolean> {
-  return (await c.db.auditLog.updateMany({ where: { id, metaJson: before }, data: { metaJson: JSON.stringify(after) } })).count === 1;
+  return (await retryDatabaseWrite(() => c.db.auditLog.updateMany({ where: { id, metaJson: before }, data: { metaJson: JSON.stringify(after) } }))).count === 1;
 }
 
 async function handOff(c: Container, gameId: string, error: string) {
@@ -145,7 +146,7 @@ export async function advanceCeilingRefund(c: Container, gameId: string, now = D
 }
 
 async function confirm(c: Container, gameId: string, refund: Refund, before: string, providerRefundId: string | null, now: number): Promise<CeilingRefundState> {
-  const confirmed = await c.db.$transaction(async tx => {
+  const confirmed = await withTransactionRetry(c.db, async tx => {
     const done = await tx.auditLog.updateMany({ where: { id: ceilingRefundId(gameId), metaJson: before },
       data: { metaJson: JSON.stringify({ ...refund, state: "confirmed", leaseUntil: 0, providerRefundId, decidedAt: now } satisfies Refund) } });
     if (done.count !== 1) return false;

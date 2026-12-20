@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import sharp from "sharp";
 import type { Prisma } from "@prisma/client";
 import type { Container } from "../container";
@@ -128,7 +129,7 @@ export async function reviewLocalPatchRepair(c: Container, prepared: PreparedLoc
   demand(game.ownerId && !game.deletedAt && game.styleVersion === "local-patch-world-v1"
     && ["GENERATION_FAILED", "TARGETS_GENERATING"].includes(game.status), "Repair game is not live and unpublished");
   const budget = boardWizardBudgetOf(c), worldId = boardWizardWorldId(game.id);
-  const fenced = () => c.db.$transaction(async tx => { await fenceLocalPatchImages(tx, game.id); await deps.fence(tx); });
+  const fenced = () => withTransactionRetry(c.db, async tx => { await fenceLocalPatchImages(tx, game.id); await deps.fence(tx); });
   await fenced();
   await assertGenerationSpendAllowed(c, game.ownerId, game.id);
   const deadlineAt = deps.deadlineAt ?? Date.now() + 270_000;

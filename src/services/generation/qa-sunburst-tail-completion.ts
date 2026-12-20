@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { jobRecoveryEvidence } from "./job-recovery-evidence";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -83,7 +84,7 @@ export async function readQaSunburstTailCompletionBudget(c: Container, worldId: 
   const receipt = await receiptOf(c, gameId);
   if (!receipt) return null;
   demand(!await otherGrantPresent(c.db, gameId), "Sunburst tail authority cannot coexist with another completion grant");
-  let live; try { live = await qaCompletionSourceState(c, gameId); } catch { return null; }
+  let live; try { live = await qaCompletionSourceState(c, gameId); } catch (error) { propagateWriteConflict(error); return null; }
   if (hash(live.state) !== hash(receipt.plan.state)) return null;
   const { readJourneyWallReplacementPin, readJourneyWallProviderRetryPin } = await import('./journey-source-head-recovery');
   const replacement = await readJourneyWallReplacementPin(c.db, gameId);
@@ -233,7 +234,7 @@ export async function authorizeQaSunburstTailCompletion(c: Container, input: {
   }
   const first = await planQaSunburstTailCompletion(c, input.gameId);
   demand(first.plan.state.ownerId === input.operatorId && first.planSha256 === input.expectedPlanSha256, "Stale plan or wrong owner");
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, input.gameId);
     const inside = { ...c, db: tx as unknown as Container["db"], storage: new DbStorage(tx) } as Container;
     const fresh = await planQaSunburstTailCompletion(inside, input.gameId);

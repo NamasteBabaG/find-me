@@ -1,3 +1,5 @@
+import { throwStorageError } from "../../infra/db/private-storage-error";
+import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
 import { localPatchHideForVersion } from "../../domain/scene/local-patch-family-hide";
 import { isCollectionVersion } from "../../domain/scene/local-patch-versions";
@@ -167,7 +169,7 @@ async function allowedRepair(db: Prisma.TransactionClient, input: LocalPatchPubl
         || !equalJson(review.wireHashes, result.wireHashes) || review.model !== wire.model || review.costMicroUsd !== bill.evidence.amountMicroUsd)) return false;
     }
     return batch.reviews.some(r => r.boardId === appearance.boardId);
-  } catch { return false; }
+  } catch (error) { propagateWriteConflict(error); return false; }
 }
 
 function allowed(input: LocalPatchPublicationBinding): boolean {
@@ -223,7 +225,7 @@ export async function recordLocalPatchPublicationPolicy(tx: Prisma.TransactionCl
     } catch (error) {
       const code = (error as { code?: unknown } | null)?.code;
       const reason = code === "P2028" || code === "P2024" || code === "P2034" ? code : "unavailable";
-      throw new Error(`PUBLICATION_DATABASE: ${reason} after ${Date.now() - started}ms checking retained evidence`);
+      throwStorageError(new Error(`PUBLICATION_DATABASE: ${reason} after ${Date.now() - started}ms checking retained evidence`), error);
     }
     throw new Error("Unsupported or unresolved local-patch publication quality policy");
   }
@@ -303,5 +305,5 @@ async function authoredSingleReviewVerified(db: Prisma.TransactionClient, input:
       && wire.raw === review.raw && wire.model === review.model && wire.model === bill.evidence.model
       && wire.requestId === bill.evidence.providerRequestId
       && sameChargeEvidence({ ...bill.evidence, rawUsage: wire.usage }, bill.evidence);
-  } catch { return false; }
+  } catch (error) { propagateWriteConflict(error); return false; }
 }

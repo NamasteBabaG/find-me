@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma, type TargetVariantAsset } from '@prisma/client';
 import { isDeepStrictEqual as same } from 'node:util';
 import { TRIO_SELECTION, TRIO_SNAPSHOT, trioCandidate, trioHash, trioId, trioSchema, trioShot, type TrioRow } from '../../domain/generation/retained-trio';
@@ -136,7 +137,7 @@ export async function recoverTrio(c:Container,gameId:string,rows:readonly TrioRo
     }},set.view);
     const timeout=retainedVerificationTimeout(deadlineAt,Date.now());
     if(timeout===null)return false;
-    const changed=await c.db.$transaction(async tx=>{
+    const changed=await withTransactionRetry(c.db, async tx=>{
       await fenceLocalPatchImages(tx,gameId);await fence(tx);
       if(await tx.auditLog.findUnique({where:{id}}))return false;
       const current=await readSet(tx,gameId,row.id);
@@ -186,5 +187,5 @@ export async function trioMatches(db:DB,gameId:string,rowId:string,receipt:Recor
     return same(m,marker)&&same(await audit(db,gameId,rowId,0),{marker,selection})
       &&same(geometry(set.row),best.shot.geometry)&&set.row.assetId===best.shot.assetId
       &&['compositionPermission','compositionVersion','authoredReturn','pose','headPolicyVersion','seam'].every(k=>same(original[k],receipt[k]));
-  }catch{return false;}
+  }catch (error) { propagateWriteConflict(error); return false;}
 }

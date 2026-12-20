@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import sharp from "sharp";
 import { z } from "zod";
@@ -266,7 +267,7 @@ export async function stageLocalPatchPaidRepair(c: Container, input: { gameId: s
     const prepared = await prepareBoard(c, batch, candidate.boardId, blobs);
     batch.reviews.push({ boardId: candidate.boardId, requestKey: prepared.requestKey, fingerprint: prepared.operationFingerprint, result: null });
   }
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, game.id);
     const tc = { ...c, db: tx as Container["db"] };
     const live = await tx.game.findUniqueOrThrow({ where: { id: game.id } });
@@ -327,7 +328,7 @@ export async function runLocalPatchPaidRepair(c: Container, gameId: string, deps
     const oldJson = JSON.stringify(batch);
     next.result = result;
     if (result.state !== "pass") { batch.state = "blocked"; batch.reason = result.reason ?? "The corrective visual review did not pass"; }
-    await c.db.$transaction(async tx => {
+    await withTransactionRetry(c.db, async tx => {
       await fenceLocalPatchImages(tx, gameId); await deps.fence(tx); await immutableRows({ ...c, db: tx as Container["db"] }, batch);
       await fenceRepairIdentity(tx, batch);
       const saved = await tx.auditLog.updateMany({ where: { id: idOf(gameId), metaJson: oldJson }, data: { metaJson: JSON.stringify(batch) } });
@@ -345,12 +346,12 @@ async function commitLocalPatchPaidRepair(c: Container, batch: PaidRepairBatch, 
   demand(batch.reviews.every(r => r.result?.state === "pass"), "Both corrective reviews must pass");
   const { identitySha256 } = await identityOf(c, batch.gameId);
   demand(identitySha256 === batch.identitySha256, "Canonical identity changed before repair publication");
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, batch.gameId); await fence(tx);
     await fenceRepairIdentity(tx, batch);
     const tc = { ...c, db: tx as Container["db"] }, rows = await immutableRows(tc, batch);
-    const oldJson = JSON.stringify(batch); batch.state = "committed";
-    const saved = await tx.auditLog.updateMany({ where: { id: idOf(batch.gameId), metaJson: oldJson }, data: { metaJson: JSON.stringify(batch) } });
+    const oldJson = JSON.stringify(batch), committed = JSON.stringify({ ...batch, state: "committed" });
+    const saved = await tx.auditLog.updateMany({ where: { id: idOf(batch.gameId), metaJson: oldJson }, data: { metaJson: committed } });
     demand(saved.count === 1, "The repair changed before publication");
     for (const candidate of batch.candidates) {
       const row = rows.find(r => r.id === candidate.rowId)!, reviewed = batch.reviews.find(r => r.boardId === candidate.boardId)!;
@@ -400,4 +401,5 @@ async function commitLocalPatchPaidRepair(c: Container, batch: PaidRepairBatch, 
         imageSha256: sibling.imageSha256, geometrySha256: sibling.geometrySha256, judgeJson });
     }
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
+  batch.state = "committed";
 }

@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../infra/db/retry-write-conflict";
 import sharp from "sharp";
 import { Prisma } from "@prisma/client";
 import { hashToken, hmacSign, newId, newSecretToken, safeEqual } from "@/lib/ids";
@@ -20,7 +21,7 @@ export async function managePassportShare(c: C, ownerId: string, childId: string
     // A capability is displayed once, not recoverable from a hash or session key.
     return { active: active(row), url: null };
   }
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const fenced = await tx.familyChild.updateMany({ where: { id: childId, ownerId, deletedAt: null }, data: { displayName: child.displayName } });
     if (fenced.count !== 1) throw new PassportAccessError();
     const previous = await tx.passportShare.findUnique({ where: { familyChildId: childId } });

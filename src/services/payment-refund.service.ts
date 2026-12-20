@@ -1,3 +1,4 @@
+import { retryDatabaseWrite, withTransactionRetry } from "../infra/db/retry-write-conflict";
 import { Prisma, type Order } from "@prisma/client";
 import { canTransition } from "@/domain/order-state";
 import { audit, type Actor } from "./audit.service";
@@ -54,7 +55,7 @@ const unavailable = (): RefundResult => ({ ok: false, reason: "ההזמנה לא
 export async function runManualRefund(c: Container, orderId: string, actor: Actor): Promise<RefundResult> {
   let claim;
   try {
-    claim = await c.db.$transaction(async tx => {
+    claim = await withTransactionRetry(c.db, async tx => {
       const order = await tx.order.findUnique({ where: { id: orderId } });
       if (!order || order.provider !== c.payment.id || order.paymentStatus !== "PAID" || order.refundedAt
         || (order.provider !== "mock" && !order.providerPaymentId)) return null;
@@ -87,8 +88,8 @@ export async function runManualRefund(c: Container, orderId: string, actor: Acto
     try {
       const answer = await c.payment.refund(order.providerPaymentId ?? "", order.amountAgorot);
       if (!answer.ok) {
-        await c.db.auditLog.updateMany({ where: { id: manualRefundId(orderId), metaJson: claim.metaJson },
-          data: { metaJson: JSON.stringify({ state: "refused", attempt: JSON.parse(claim.metaJson) }) } });
+        await retryDatabaseWrite(() => c.db.auditLog.updateMany({ where: { id: manualRefundId(orderId), metaJson: claim.metaJson },
+          data: { metaJson: JSON.stringify({ state: "refused", attempt: JSON.parse(claim.metaJson) }) } }));
         return { ok: false, reason: "ספק התשלום סירב להחזר." };
       }
       refundId = answer.providerRefundId;
@@ -102,7 +103,7 @@ export async function runManualRefund(c: Container, orderId: string, actor: Acto
       if (await c.payment.refundStatus(order.providerPaymentId) !== "refunded") return unresolved();
     } catch { return unresolved(); }
   }
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     const current = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
     if (current.gameId !== order.gameId || current.provider !== order.provider || current.providerPaymentId !== order.providerPaymentId
       || current.amountAgorot !== order.amountAgorot || current.currency !== order.currency) throw Error("Refund order changed after dispatch");

@@ -1,3 +1,4 @@
+import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import { z } from "zod";
 import type { WorldBudget, WorldBudgetRequest, WorldUnknownContinuationApproval } from "./world-budget";
 import type { Prisma } from "@prisma/client";
@@ -122,7 +123,7 @@ export async function identityRevisionContinuationPublishable(db: Db, budget: Pi
       const { identityGateReceiptSchema } = await import("./board-wizard-identity-gate");
       const { identitySourceRejudgeBinding } = await import("./identity-source-rejudge-binding");
       try { rejudge = await identitySourceRejudgeBinding(db, { gameId, attempt: n,
-        original: identityGateReceiptSchema.parse(JSON.parse(originalRow.metaJson)), originalMetaJson: originalRow.metaJson }); } catch { return false; }
+        original: identityGateReceiptSchema.parse(JSON.parse(originalRow.metaJson)), originalMetaJson: originalRow.metaJson }); } catch (error) { propagateWriteConflict(error); return false; }
     }
     const expected = { version: IDENTITY_SOURCE_REVISION, startSha256: boardConditioningHash(start), attempt: n, requestKey, operationFingerprint: request.operationFingerprint,
       ...(candidate ? { identityAssetId: candidate.identityAssetId, sheetSha256: candidate.sheetSha256 } : {}), ...(rejudge ? { rejudge } : {}) };

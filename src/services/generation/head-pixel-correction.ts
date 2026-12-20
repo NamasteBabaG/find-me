@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma, type GenerationJob } from "@prisma/client";
 import { isDeepStrictEqual as same } from "node:util";
 import type { Container } from "../container";
@@ -165,7 +166,7 @@ async function correctOne(c: Container, gameId: string, candidate: Candidate, cl
     ...(corrected.seam ? { seam: corrected.seam, compositionPermission: 'aligned' } : {}),
     geometryBasis: measured.basis, measuredFraction: Number(measured.measuredFraction.toFixed(4)),
     boardReview: undefined, dualContinuityCheckpoint: undefined, verdict: null, wireFault: null, qualityDisposition: undefined, reviewState: "pending-board-review" };
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId);
     if (typeof claim === 'function') await claim(tx);
     const current = await tx.targetVariantAsset.findUniqueOrThrow({ where: { id: row.id } }), live = await tx.game.findUniqueOrThrow({ where: { id: gameId }, include: { orders: true, childProfile: true } });
@@ -262,5 +263,5 @@ export async function headPixelCorrectionPublicationMatches(db: Prisma.Transacti
     const measured = await localPatchGeometry({ hide, boardPng: art, patchPng: candidate, board: definition.art, contentVersion: input.sceneVersion });
     return localPatchPublicationGeometryHash({ rectJson: JSON.stringify(measured.geometry.rect), hitRectJson: JSON.stringify(measured.geometry.hitRect),
       headAnchorJson: JSON.stringify(measured.geometry.anchor) }) === input.geometrySha256;
-  } catch { return false; }
+  } catch (error) { propagateWriteConflict(error); return false; }
 }

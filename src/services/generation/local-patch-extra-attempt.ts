@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma, type TargetVariantAsset, type Asset } from "@prisma/client";
 import { z } from "zod";
 import sharp from "sharp";
@@ -236,7 +237,7 @@ export async function stageLocalPatchExtraAttempts(c: Container, input: Input): 
     && reviewOnlyIds.length <= 1 && reviewOnlyIds.every(id => id === "amazon-v7-5" && !input.hideIds.includes(id)), "Explicit bounded QA authorization is required");
   const admin = await c.db.user.findUnique({ where: { id: input.operatorId } });
   demand(admin && c.adminEmails?.some(email => email.trim().toLowerCase() === admin.email.toLowerCase()), "Authenticated administrator required");
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const tc = tcOf(c, tx), previous = await readLocalPatchExtraAttemptPlan(tc, input.gameId);
     if (previous) {
       demand(previous.requestedBy === input.operatorId && previous.reason === input.reason.trim()

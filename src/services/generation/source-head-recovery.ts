@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { isDeepStrictEqual as same } from 'node:util';
@@ -86,7 +87,7 @@ export async function resumeSourceHeadRecovery(c:Container,gameId:string,observe
   const refuse=(reason:string)=>{observeRefusal?.(reason);return false;};
   if(env().APP_ENV!=='qa'||c.storage.id!=='db'||await c.db.auditLog.findUnique({where:{id:sourceHeadRecoveryId(gameId)}}))return refuse('scope-or-existing-pin');
   const capacity=await readQaCompletionCapacity(c,gameId+':board-wizard');if(!capacity)return refuse('original-capacity');
-  return c.db.$transaction(async tx=>{
+  return withTransactionRetry(c.db, async tx=>{
     // The lifecycle fence updates Game.updatedAt. Take the protected snapshot
     // after that lock, so our own fence cannot invalidate the final CAS.
     await fenceLocalPatchImages(tx,gameId);
@@ -165,7 +166,7 @@ export async function sourceHeadPublicationAuthorized(db:Db,input:{gameId:string
     if(!p||!m||input.sceneVersion!==12||input.variantId!==p.rowId||input.hideId!==p.hideId||input.attempts!==4||!same(m,sourceHeadRecoveryMarkerFor(p)))return false;
     await (await import('./source-head-join-recovery')).sourceHeadJoinForRow(db,input.gameId,{id:input.variantId,attempts:input.attempts,judgeJson:input.judgeJson},p);
     return true;
-  }catch{return false;}
+  }catch (error) { propagateWriteConflict(error); return false;}
 }
 export async function sourceHeadCompositionEvidenceMatches(db:Db,input:{gameId:string;hideId:string;receipt:Record<string,any>;beforePng?:Buffer},readArt:ReadArt=sourceArt){
   try{
@@ -191,5 +192,5 @@ export async function sourceHeadCompositionEvidenceMatches(db:Db,input:{gameId:s
       ||asset.deletedAt||asset.status!=='READY'||asset.visibility!=='GAME'||asset.type!=='TARGET_SPRITE'||asset.providerRequestId!==game.id)return false;
     return sha(made.png)===input.receipt.judgedSha256&&sha(await new DbStorage(db).get(asset.storagePath))===input.receipt.judgedSha256
       &&same(made.proof,input.receipt.sourceHeadComposition);
-  }catch{return false;}
+  }catch (error) { propagateWriteConflict(error); return false;}
 }

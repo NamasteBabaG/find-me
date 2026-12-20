@@ -1,3 +1,4 @@
+import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import { IDENTITY_SOURCE_REJUDGE_VERSION, IDENTITY_SOURCE_REJUDGE_ACTION, identitySourceRejudgeId, identitySourceRejudgeKey,
   identitySourceRejudgeBindingSchema, identitySourceRejudgeBinding, type IdentitySourceRejudgeBinding } from "./identity-source-rejudge-binding";
 import { FULL_SOURCE_STRICT_RESPONSE_FORMAT } from "../../infra/generation/identity-style-reviewer";
@@ -623,7 +624,7 @@ export async function identityApprovedForDisplay(c: Container, profile: {
     if (reused !== null) return reused;
   }
   let resolved: IdentityGateReceipt | null;
-  try { resolved = await identityGateReceiptOf(c.db, profile.identityAssetId); } catch { return false; }
+  try { resolved = await identityGateReceiptOf(c.db, profile.identityAssetId); } catch (error) { propagateWriteConflict(error); return false; }
   if (!resolved) return false;
   const receipt = { data: resolved };
   const { identityAssetId, provenance } = receipt.data;

@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
 import { TARGET_HEAD_VISIBLE_VERSION } from "../../domain/generation/target-head-return";
 import { Prisma } from "@prisma/client";
@@ -160,7 +161,7 @@ export async function recomposeLocalPatchHide(c: Container, input: {
     recompositionSelection,
     ...(foreground ? { foreground: foregroundRecord(foreground, restoredPixels, imageSha256) } : {}),
   });
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId); await deps.fence(tx);
     const currentGame = await tx.game.findUniqueOrThrow({ where: { id: gameId } });
     const currentChild = await tx.childProfile.findUniqueOrThrow({ where: { id: child.id } });

@@ -1,3 +1,4 @@
+import { propagateWriteConflict, retryDatabaseWrite, withTransactionRetry } from "../infra/db/retry-write-conflict";
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { GameConfig } from "../domain/game/config";
@@ -229,7 +230,7 @@ export async function enqueueLocalPatchNotifications(c: Container, tx: Prisma.Tr
     const receipt = reused?.ageReview ? { approved: reused.ageReview.state === "pass", reason: reused.ageReview.reason }
       : reused?.sourceReceipt ?? await identityGateReceiptOf(tx, game.childProfile.identityAssetId ?? "");
     if (!receipt?.approved) identityConcern = typeof receipt?.reason === "string" ? receipt.reason.slice(0, 800) : "ביקורת הזהות לא אישרה את האיור; התוצר פורסם לפי מדיניות ההתראות";
-  } catch { identityConcern = "ביקורת הזהות אינה זמינה לפענוח"; }
+  } catch (error) { propagateWriteConflict(error); identityConcern = "ביקורת הזהות אינה זמינה לפענוח"; }
   const messages: { kind: Notice["kind"]; message: EmailMessage; viaFallback: boolean }[] = [];
   if (ready) messages.push({ kind: "ready", message: ready.message, viaFallback: ready.viaFallback });
   // team-notices/v1: the concerns go to the alerts inbox (the admins when it is unset).
@@ -257,12 +258,13 @@ export async function enqueueLocalPatchNotifications(c: Container, tx: Prisma.Tr
  * outbox would otherwise send a second copy later. Waiting ones are cancelled; one a sender holds right now keeps its claim. */
 export async function supersedePendingReadyNotices(c: Pick<Container, "db">, gameId: string): Promise<number> {
   const events = await c.db.auditLog.findMany({ where: { action: ACTION, entityType: "Game", entityId: gameId } });
+  const saveNotice = (args: Prisma.AuditLogUpdateManyArgs) => retryDatabaseWrite(() => c.db.auditLog.updateMany(args));
   let cancelled = 0;
   for (const event of events) {
     let notice: Notice;
     try { notice = JSON.parse(event.metaJson ?? "null"); } catch { continue; }
     if (!notice || notice.kind !== "ready" || notice.leaseUntil > Date.now()) continue;
-    cancelled += (await c.db.auditLog.updateMany({ where: { id: event.id, action: ACTION, metaJson: event.metaJson }, data: {
+    cancelled += (await saveNotice({ where: { id: event.id, action: ACTION, metaJson: event.metaJson }, data: {
       action: "local-patch:notification-cancelled",
       metaJson: JSON.stringify({ ...notice, state: "cancelled", leaseUntil: 0, error: "superseded by the owner's resend" }) } })).count;
   }
@@ -273,6 +275,10 @@ export async function deliverLocalPatchNotifications(c: Container, gameId?: stri
   const outcome = { sent: 0, failed: 0 };
   const deadlineAt = Math.min(options.deadlineAt ?? Infinity, Date.now() + 20_000);
   // Keep three seconds for the durable outcome after the provider returns.
+  // A slow claim still needs to be released without sending. Never let the
+  // dispatch deadline prevent a release or an acknowledgement of prior work.
+  const saveNotice = (args: Prisma.AuditLogUpdateManyArgs, until?: number) =>
+    retryDatabaseWrite(() => c.db.auditLog.updateMany(args), { deadlineAt: until });
   const canDispatch = () => deadlineAt - Date.now() >= 4_000;
   if (!canDispatch()) return outcome;
   const events = await c.db.auditLog.findMany({ where: { action: ACTION, actorType: "SYSTEM", actorId: null,
@@ -284,7 +290,7 @@ export async function deliverLocalPatchNotifications(c: Container, gameId?: stri
     if (!notice || notice.nextAttemptAt > Date.now() || notice.leaseUntil > Date.now()) continue;
     const pending = { id: event.id, action: ACTION, actorType: "SYSTEM", actorId: null, entityType: "Game", entityId: event.entityId };
     const finish = async (state: Notice["state"], extra: Partial<Notice> = {}) => {
-      const result = await c.db.auditLog.updateMany({ where: { ...pending, metaJson: event.metaJson }, data: { action: `local-patch:notification-${state}`, metaJson: JSON.stringify({ ...notice, ...extra, state, leaseUntil: 0 }) } });
+      const result = await saveNotice({ where: { ...pending, metaJson: event.metaJson }, data: { action: `local-patch:notification-${state}`, metaJson: JSON.stringify({ ...notice, ...extra, state, leaseUntil: 0 }) } });
       return result.count === 1;
     };
     try {
@@ -315,11 +321,11 @@ export async function deliverLocalPatchNotifications(c: Container, gameId?: stri
       if (!canDispatch()) break;
       const now = Date.now();
       const sending = { ...notice, state: "sending" as const, attempts: notice.attempts + 1, firstAttemptAt: notice.firstAttemptAt ?? now, leaseUntil: now + LEASE_MS };
-      const claim = await c.db.auditLog.updateMany({ where: { ...pending, metaJson: event.metaJson }, data: { metaJson: JSON.stringify(sending) } });
+      const claim = await saveNotice({ where: { ...pending, metaJson: event.metaJson }, data: { metaJson: JSON.stringify(sending) } }, deadlineAt);
       if (claim.count !== 1) continue;
       // Restore this exact claim when authority changed or a slow lookup
       // exhausted the dispatch window. No attempt or new mail key was used.
-      const unclaim = () => c.db.auditLog.updateMany({ where: { ...pending, metaJson: JSON.stringify(sending) },
+      const unclaim = () => saveNotice({ where: { ...pending, metaJson: JSON.stringify(sending) },
         data: { metaJson: event.metaJson } });
       if (!canDispatch()) { await unclaim(); break; }
       if (notice.kind === "ready") {
@@ -335,7 +341,7 @@ export async function deliverLocalPatchNotifications(c: Container, gameId?: stri
       try {
         const receipt = await c.email.send(mail, { deadlineAt: deadlineAt - 3_000 });
         if (typeof receipt?.id !== "string" || !receipt.id.trim()) throw Error("Missing delivery acknowledgement");
-        const saved = await c.db.$transaction(async tx => {
+        const saved = await withTransactionRetry(c.db, async tx => {
           const recorded = await tx.auditLog.updateMany({ where: { ...pending, metaJson: JSON.stringify(sending) }, data: {
             action: "local-patch:notification-sent", metaJson: JSON.stringify({ ...notice, state: "sent", providerId: receipt.id, leaseUntil: 0 }),
           } });
@@ -352,7 +358,7 @@ export async function deliverLocalPatchNotifications(c: Container, gameId?: stri
         // inside its retention window; outside it the event needs reconciliation.
         const failed = { ...notice, state: "failed" as const, nextAttemptAt: Date.now() + 60_000, leaseUntil: 0,
           error: "email-delivery-unconfirmed" };
-        await c.db.auditLog.updateMany({ where: { ...pending, metaJson: JSON.stringify(sending) }, data: { metaJson: JSON.stringify(failed) } });
+        await saveNotice({ where: { ...pending, metaJson: JSON.stringify(sending) }, data: { metaJson: JSON.stringify(failed) } });
         outcome.failed++;
       }
     } catch (err) {

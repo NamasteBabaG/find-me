@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from '@prisma/client';
 import type { Container } from '../container';
 import { DbStorage } from '../../infra/storage/db';
@@ -74,7 +75,7 @@ export async function reconcileVisibleHeadPolicy(c:Container,gameId:string,rows:
   const corrected=await singleReviewHeadEvidence(c.db,{gameId,hide,attempt:row.attempts,receipt:{...j,...visibleHeadPolicyMarker},shipping,
     geometrySha256:j.geometrySha256,identitySha256:authority.state.identitySha256});
   const id='aud_visible_head_'+hash([grant.authorizationSha256,row.id,row.judgeJson,VISIBLE_HEAD_RECOVERY_VERSION]).slice(0,40);
-  const changed=await c.db.$transaction(async tx=>{
+  const changed=await withTransactionRetry(c.db, async tx=>{
    await fenceLocalPatchImages(tx,gameId);await fence(tx);
    const scoped={...c,db:tx as Container['db'],storage:new DbStorage(tx)},active=await readQaCompletionCapacity(scoped,worldId);
    const current=await tx.targetVariantAsset.findUniqueOrThrow({where:{id:row.id}}),game=await tx.game.findUniqueOrThrow({where:{id:gameId}});

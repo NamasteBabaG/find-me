@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { isDeepStrictEqual as same } from 'node:util';
@@ -63,7 +64,7 @@ export async function resumeSourceHeadJoinRecovery(c:Container,gameId:string,obs
   if(env().APP_ENV!=='qa'||c.storage.id!=='db'||await c.db.auditLog.findUnique({where:{id:sourceHeadJoinId(gameId)}}))return refuse('scope-or-existing-pin');
   if(!await readQaCompletionCapacity(c,gameId+':board-wizard'))return refuse('original-completion-capacity');
   const root=await sourceHeadRecoveryPinOf(c.db,gameId);if(!root)return refuse('original-head-authority');
-  return c.db.$transaction(async tx=>{
+  return withTransactionRetry(c.db, async tx=>{
     await fenceLocalPatchImages(tx,gameId);
     const game=await tx.game.findUnique({where:{id:gameId},include:{childProfile:true,orders:true}}),job=await tx.generationJob.findUnique({where:{id:'job_'+gameId}});
     const p=await sourceHeadRecoveryPinOf(tx,gameId),row=p?await tx.targetVariantAsset.findUnique({where:{id:p.rowId}}):null;
@@ -80,7 +81,7 @@ export async function resumeSourceHeadJoinRecovery(c:Container,gameId:string,obs
     const siblings=await tx.targetVariantAsset.findMany({where:{id:{in:p.protectedRows.map(r=>r.id)}}});
     if(siblings.length!==26||!p.protectedRows.every(old=>siblings.some(r=>r.id===old.id&&sourceHeadRecoveryRowHash(r)===old.sha256)))return refuse('protected26-changed');
     let paid:Awaited<ReturnType<typeof readSettledTargetRaw>>;
-    try{paid=await readSettledTargetRaw(tx,gameId,p.requestKey);}catch{return refuse('settled-retained-fourth-required');}
+    try{paid=await readSettledTargetRaw(tx,gameId,p.requestKey);}catch (error) { propagateWriteConflict(error); return refuse('settled-retained-fourth-required');}
     if(!same(paid.wire.sourceHeadRecovery,sourceHeadRecoveryMarkerFor(p)))return refuse('retained-head-authority');
     const context=await resolveLocalPatchBoardsForGame(tx,gameId,12),a=sourceHeadAuthorityForPlacement(sourcePlacementForHide(context,p.hideId));
     if(!a||hash(a)!==p.authoritySha256)return refuse('public-source-permission');

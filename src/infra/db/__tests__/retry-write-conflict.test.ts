@@ -1,0 +1,138 @@
+import { Prisma, type PrismaClient } from "@prisma/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  confirmedWriteConflict, createWriteLane, propagateWriteConflict, retryDatabaseWrite, withTransactionRetry,
+} from "../retry-write-conflict";
+import { PrismaWorldBudgetStore } from "../prisma-world-budget-store";
+
+const dbError = (code: string, meta?: Record<string, unknown>) =>
+  new Prisma.PrismaClientKnownRequestError("synthetic", { code, meta, clientVersion: "test" });
+const sql = () => Object.assign(new Error("synthetic"), { code: "40001" });
+
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+describe("whole database unit replay", () => {
+  it.each([dbError("P2034"), dbError("P2010", { code: "40001" }), sql(),
+    new Error("retention", { cause: new Error("read", { cause: dbError("P2034") }) })])(
+    "repeats the fence, read and write from a fresh snapshot after a rollback", async reason => {
+      const committed: number[] = [], checked: number[] = [];
+      const transaction = vi.fn(async (work: (tx: { id: number }) => Promise<number>, options: { isolationLevel: string }) => {
+        expect(options.isolationLevel).toBe("Serializable");
+        const id = checked.length + 1;
+        const result = await work({ id });
+        if (id === 1) throw reason;
+        committed.push(result);
+        return result;
+      });
+      const db = { $transaction: transaction } as unknown as PrismaClient;
+      expect(await withTransactionRetry(db, async tx => {
+        const id = (tx as unknown as { id: number }).id;
+        checked.push(id);
+        return id;
+      }, { isolationLevel: "Serializable" })).toBe(2);
+      expect(checked).toEqual([1, 2]);
+      expect(committed).toEqual([2]);
+    });
+
+  it("propagates a cancelled evidence read inside a transaction only", async () => {
+    const read = vi.fn().mockRejectedValueOnce(sql()).mockResolvedValueOnce("evidence");
+    const checked = async () => {
+      try { return await read(); }
+      catch (error) { propagateWriteConflict(error); return null; }
+    };
+    expect(await retryDatabaseWrite(checked)).toEqual("evidence");
+    expect(() => propagateWriteConflict(sql())).not.toThrow();
+    read.mockRejectedValueOnce(new Error("invalid evidence"));
+    expect(await retryDatabaseWrite(checked)).toBeNull();
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(["P1008", "P1001", "P2002", "P2024", "P2028", "P1017", "P2010"])(
+    "does not retry a transaction after its callback ran and the outcome is %s", async code => {
+      const work = vi.fn(async () => true);
+      const problem = dbError(code, { code: "08007" });
+      const db = { $transaction: async (run: () => Promise<void>) => { await run(); throw problem; } };
+      await expect(withTransactionRetry(db as unknown as PrismaClient, work)).rejects.toBe(problem);
+      expect(work).toHaveBeenCalledOnce();
+    });
+
+  it("does not classify error text, domain codes, unrelated metadata or a circular chain as a rollback", () => {
+    const circular = new Error("P2034: 40001");
+    circular.cause = circular;
+    for (const problem of [circular, { code: "P2034" }, "40001", dbError("P2028", { code: "40001" })]) {
+      expect(confirmedWriteConflict(problem)).toBe(false);
+    }
+  });
+
+  it("does not multiply nested limits and leaves unrelated games independent", async () => {
+    const failed = vi.fn(async () => { throw sql(); });
+    const done = vi.fn().mockRejectedValueOnce(sql()).mockResolvedValueOnce(true);
+    const both = await Promise.allSettled([
+      retryDatabaseWrite(() => retryDatabaseWrite(failed, { attempts: 5 })),
+      retryDatabaseWrite(done),
+    ]);
+    expect(both.map(r => r.status)).toEqual(["rejected", "fulfilled"]);
+    expect(failed).toHaveBeenCalledTimes(3);
+    expect(done).toHaveBeenCalledTimes(2);
+  });
+
+  it("coordinates competing retries even when the default three attempts are used", async () => {
+    let concurrent = 0, peak = 0;
+    const pass = async () => {
+      peak = Math.max(peak, ++concurrent);
+      await new Promise(resolve => setTimeout(resolve, 4));
+      concurrent--;
+    };
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const writes = Array.from({ length: 10 }, () => vi.fn(pass).mockRejectedValueOnce(sql()));
+    await Promise.all(writes.map(work => retryDatabaseWrite(work)));
+    expect(peak).toBe(1);
+    writes.forEach(work => expect(work).toHaveBeenCalledTimes(2));
+  });
+
+  it("respects the deadline before jitter and after a pending writer releases a local lane", async () => {
+    const problem = sql(), immediate = vi.fn().mockRejectedValue(problem);
+    await expect(retryDatabaseWrite(immediate, { deadlineAt: Date.now() + 10 })).rejects.toBe(problem);
+    expect(immediate).toHaveBeenCalledOnce();
+    vi.useFakeTimers();
+    const lane = createWriteLane();
+    let unlock!: () => void;
+    const first = lane(() => new Promise<void>(resolve => { unlock = resolve; }));
+    const waiting = vi.fn();
+    const blocked = retryDatabaseWrite(waiting, { lane, deadlineAt: Date.now() + 500 });
+    vi.advanceTimersByTime(1_000);
+    unlock();
+    await first;
+    await expect(blocked).rejects.toThrow("deadline");
+    expect(waiting).not.toHaveBeenCalled();
+  });
+
+  it("bounds and randomizes backoff outside the transaction without cutting off a running commit", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.25);
+    const write = vi.fn().mockRejectedValueOnce(sql()).mockRejectedValueOnce(sql())
+      .mockImplementationOnce(() => new Promise<boolean>(r => setTimeout(() => r(true), 1000)));
+    const pending = retryDatabaseWrite(write, { deadlineAt: Date.now() + 200 });
+    await vi.advanceTimersByTimeAsync(44);
+    expect(write).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(90);
+    expect(write).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1001);
+    expect(await pending).toBe(true);
+    expect(write).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("autocommit settlement", () => {
+  it("reuses the exact revision, including when guarded reservations are enabled", async () => {
+    const updateMany = vi.fn().mockRejectedValueOnce(sql()).mockResolvedValueOnce({ count: 0 });
+    const guard = vi.fn();
+    const db = { worldBudgetLedger: { updateMany } } as unknown as PrismaClient;
+    const store = PrismaWorldBudgetStore.withPendingGuard(db, guard);
+    const worldId = "demo:board-wizard";
+    expect(await store.compareAndSwap(worldId, 4, { worldId, requests: [] })).toBe(false);
+    expect(updateMany).toHaveBeenCalledTimes(2);
+    expect(updateMany.mock.calls[0]).toEqual(updateMany.mock.calls[1]);
+    expect(guard).not.toHaveBeenCalled();
+  });
+});

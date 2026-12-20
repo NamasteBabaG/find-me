@@ -1,3 +1,4 @@
+import { createWriteLane, retryDatabaseWrite, withTransactionRetry } from "./retry-write-conflict";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import {
@@ -180,35 +181,48 @@ class WorldBudgetStorageAccess implements AtomicWorldBudgetStore {
   }
 }
 
+// Trial reservations read the same daily aggregate even for unrelated
+// worlds. Queue only those short writes locally. Database fences still
+// arbitrate competing machines, and completed bills never wait here.
+const reservationLane = createWriteLane();
+
 export class PrismaWorldBudgetStore extends WorldBudgetStorageAccess {
   // Normal reservation/dispatch permission requires a primary autocommit client.
   constructor(db: PrismaClient) { super(db); }
 
+  // Autocommit has no enclosing transaction. A serialization abort can be
+  // retried with the SAME expected revision. A lost acknowledgement cannot.
+  // Transaction-scoped stores below use the base class and retry at the fence.
+  override read(worldId: string) {
+    return retryDatabaseWrite(() => super.read(worldId));
+  }
+  override insertIfAbsent(worldId: string, next: WorldBudgetSnapshot) {
+    return retryDatabaseWrite(() => super.insertIfAbsent(worldId, next));
+  }
+  override compareAndSwap(worldId: string, revision: number, next: WorldBudgetSnapshot) {
+    return retryDatabaseWrite(() => super.compareAndSwap(worldId, revision, next));
+  }
+
   /** A trial wallet exists before any dispatch. Validate new pending exposure
    * against other wallets in the same serializable transaction as its CAS.
    * Never block settlement of already incurred costs or swallow uncertain commits.
-   * P2034 is a confirmed rollback, so the repository may recompute from scratch. */
+   * Keep version contention distinct from a repeated database abort. */
   static withPendingGuard(db: PrismaClient, guard: (tx: Prisma.TransactionClient, prior: WorldBudgetSnapshot) => Promise<void>): AtomicWorldBudgetStore {
-    const access = new WorldBudgetStorageAccess(db);
+    const access = new PrismaWorldBudgetStore(db);
     return {
       read: id => access.read(id),
       insertIfAbsent: async () => fail("invalid_ledger", "Trial wallet must exist before reservation"),
       async compareAndSwap(id, revision, next) {
         if (!next.requests.some(r => r.state === "pending")) return access.compareAndSwap(id, revision, next);
-        try {
-          return await db.$transaction(async tx => {
-            const scoped = new WorldBudgetStorageAccess(tx);
-            const prior = await scoped.read(id);
-            if (!prior || prior.revision !== revision) return false;
-            const pending = new Set(prior.snapshot.requests.filter(r => r.state === "pending").map(r => r.requestKey));
-            if (!await scoped.compareAndSwap(id, revision, next)) return false;
-            if (next.requests.some(r => r.state === "pending" && !pending.has(r.requestKey))) await guard(tx, prior.snapshot);
-            return true;
-          }, { isolationLevel: "Serializable", timeout: 15_000 });
-        } catch (error) {
-          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return false;
-          throw error;
-        }
+        return withTransactionRetry(db, async tx => {
+          const scoped = new WorldBudgetStorageAccess(tx);
+          const prior = await scoped.read(id);
+          if (!prior || prior.revision !== revision) return false;
+          const pending = new Set(prior.snapshot.requests.filter(r => r.state === "pending").map(r => r.requestKey));
+          if (!await scoped.compareAndSwap(id, revision, next)) return false;
+          if (next.requests.some(r => r.state === "pending" && !pending.has(r.requestKey))) await guard(tx, prior.snapshot);
+          return true;
+        }, { isolationLevel: "Serializable", timeout: 15_000 }, { attempts: 5, lane: reservationLane });
       },
     };
   }

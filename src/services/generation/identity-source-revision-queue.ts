@@ -1,3 +1,4 @@
+import { retryDatabaseWrite, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { env } from "../../lib/env";
@@ -48,7 +49,7 @@ export async function tickIdentitySourceRevision(c: Container, gameId: string, d
   const runId = newId("aud");
   let claimed = false;
   try {
-    claimed = await c.db.$transaction(async tx => {
+    claimed = await withTransactionRetry(c.db, async tx => {
       await fenceLocalPatchImages(tx, gameId);
       if (!await identityRevisionPending(tx, gameId) || !await available({ ...c, db: tx as unknown as Container["db"] }, gameId, now)) return false;
       await tx.auditLog.create({ data: { id: runId, actorType: "SYSTEM", action: IDENTITY_REVISION_RUN, entityType: "Game", entityId: gameId,
@@ -72,15 +73,15 @@ export async function tickIdentitySourceRevision(c: Container, gameId: string, d
     } else {
       // Bounded service diagnosis only. Never persist provider text/credentials or keep polling an unchangeable failure.
       state = "held";
-      await c.db.auditLog.create({ data: { id: `${identityRevisionHeldId(gameId)}_${runId}`, actorType: "SYSTEM", action: IDENTITY_REVISION_HELD, entityType: "Game", entityId: gameId,
+      await retryDatabaseWrite(() => c.db.auditLog.create({ data: { id: `${identityRevisionHeldId(gameId)}_${runId}`, actorType: "SYSTEM", action: IDENTITY_REVISION_HELD, entityType: "Game", entityId: gameId,
         metaJson: JSON.stringify({ version: "identity-source-revision-queue/v1", runId,
           code: error instanceof IdentitySourceRevisionFailure ? error.code : error instanceof WorldBudgetError ? error.code : "reference-revision-safe-stop",
-          reason: error instanceof IdentitySourceRevisionFailure ? error.message.slice(0, 700) : "Reference repair requires a service decision; all retained evidence stays protected" }) } });
+          reason: error instanceof IdentitySourceRevisionFailure ? error.message.slice(0, 700) : "Reference repair requires a service decision; all retained evidence stays protected" }) } }));
       // Keep the original Job hold byte-for-byte: it is the immutable source fence for a safe service retry.
       // The current diagnosis is surfaced by this record and the admin/creating response.
     }
   }
-  await c.db.auditLog.create({ data: { id: `${runId}_end`, actorType: "SYSTEM", action: `${IDENTITY_REVISION_RUN}-end`, entityType: "Game", entityId: gameId,
-    metaJson: JSON.stringify({ version: "identity-source-revision-queue/v1", state }) } });
+  await retryDatabaseWrite(() => c.db.auditLog.create({ data: { id: `${runId}_end`, actorType: "SYSTEM", action: `${IDENTITY_REVISION_RUN}-end`, entityType: "Game", entityId: gameId,
+    metaJson: JSON.stringify({ version: "identity-source-revision-queue/v1", state }) } }));
   return { pending: state !== "held", attention: state === "held" ? "Reference repair is safely held; historical accounting and the rejected world remain protected" : null };
 }

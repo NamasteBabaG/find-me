@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { nativeDetailQuestion } from "./native-detail-evidence";
 import { isDeepStrictEqual } from "node:util";
 import { correctedStructuredWire, structuredWireHide } from "./structured-wire-replay";
@@ -780,7 +781,7 @@ async function dualReview(c: Container, prepared: Prepared, deps: LocalPatchBoar
     // A background question is only ever replayed here, from what its round kept.
     if (isBackgroundReviewPolicy(question.policy) && !await budget.readRequest(worldId, requestKey))
       throw Error(`${requestKey}: a background question is never bought synchronously`);
-    await c.db.$transaction(async tx => { await fenceLocalPatchImages(tx, game.id); await deps.fence(tx); });
+    await withTransactionRetry(c.db, async tx => { await fenceLocalPatchImages(tx, game.id); await deps.fence(tx); });
     await inventorySelfRepairRequest(c, game.id, requestKey, deps.fence);
     const bought = await purchaseOnce({ ledger: budget, store: new LocalPatchRetainedPurchaseStore(c, game.id, budget) }, {
       worldId, requestKey, operationFingerprint: question.fingerprint, scope: "judge", reserveMicroUsd,
@@ -961,7 +962,7 @@ async function dualReview(c: Container, prepared: Prepared, deps: LocalPatchBoar
     }
   }
   if (!qualityBought.replayed) {
-    await c.db.$transaction(async tx => {
+    await withTransactionRetry(c.db, async tx => {
       await fenceLocalPatchImages(tx, game.id); await deps.fence(tx);
       const saved = await tx.targetVariantAsset.updateMany({ where: { id: entry.row.id, status: entry.row.status,
         assetId: entry.asset.id, attempts: entry.row.attempts, judgeJson: entry.row.judgeJson },
@@ -1080,7 +1081,7 @@ async function dualReview(c: Container, prepared: Prepared, deps: LocalPatchBoar
     if (lean && proof.subject?.combined === SUBJECT_QUALITY_BUNDLE_VERSION) return subjectGate(result);
     // Persist the independently paid continuity before starting a subject question.
     // A waiting batch, unreadable subject answer or interrupted worker must reuse it.
-    await c.db.$transaction(async tx => {
+    await withTransactionRetry(c.db, async tx => {
       await fenceLocalPatchImages(tx, game.id); await deps.fence(tx);
       const saved = await tx.targetVariantAsset.updateMany({ where: { id: entry.row.id, status: entry.row.status,
         assetId: entry.asset.id, attempts: entry.row.attempts, judgeJson: entry.row.judgeJson },

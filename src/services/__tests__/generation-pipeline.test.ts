@@ -215,25 +215,23 @@ describe("a pipeline that loses a status compare-and-set", () => {
     const p = painter();
     const c = container(p);
     const id = await seedGame(c);
-    // Real DB and real CAS. Stage the competing write immediately before the
-    // first status CAS, not by throwing a pretend provider failure.
-    //
-    // Swapped by hand rather than with vi.spyOn: restoring a spy on a Prisma
-    // delegate leaves `updateMany` undefined on Vitest 3.2.7 (this worktree's
-    // shared install), so the second case of this pair died before it began.
-    // Putting the captured function back always leaves a callable delegate.
-    const delegate = db.game as unknown as { updateMany: typeof db.game.updateMany };
-    const update = delegate.updateMany.bind(db.game);
+    // Stage the independent write after transitionGame has read the source
+    // status but before the CAS and its audit open one shared transaction.
+    // Waiting for the UPDATE inside that transaction would lock out the
+    // competing SQLite connection. Exercise the real status and job writes.
     let raced = false;
-    delegate.updateMany = (async (args: Parameters<typeof db.game.updateMany>[0]) => {
-      if (!raced && args.where?.id === id && args.data.status === "AVATAR_GENERATING") {
-        raced = true;
-        await db.game.update({ where: { id }, data: { status: "TARGETS_GENERATING" } });
-        if (takeover) await db.generationJob.update({ where: { id: `job_${id}` }, data: { attempts: { increment: 1 }, currentStep: "targets", lastError: null } });
-      }
-      return update(args);
-    }) as unknown as typeof db.game.updateMany;
-    try { await mod.runGenerationPipeline(c, id); } finally { delegate.updateMany = update; }
+    const racing = db.$extends({ query: { game: {
+      async findUniqueOrThrow({ args, query }) {
+        const snapshot = await query(args);
+        if (!raced && args.where.id === id && args.select?.status && snapshot.status === "PAID") {
+          raced = true;
+          await db.game.update({ where: { id }, data: { status: "TARGETS_GENERATING" } });
+          if (takeover) await db.generationJob.update({ where: { id: `job_${id}` }, data: { attempts: { increment: 1 }, currentStep: "targets", lastError: null } });
+        }
+        return snapshot;
+      },
+    } } });
+    await mod.runGenerationPipeline({ ...c, db: racing as unknown as typeof db }, id);
     expect(raced).toBe(true);
     expect((await gameOf(id)).status).toBe("TARGETS_GENERATING");
     expect((await gameOf(id)).lastError).toBeNull();
@@ -1051,4 +1049,149 @@ describe("the ledger", () => {
     expect(usage.ledger?.unknownCost).toBe(true);
     expect(usage.ledger?.attempts[0]!.outcome).toMatch(/^error: timed out/);
   }, 120_000);
+});
+
+describe("slot purchase retention", () => {
+  type Row = import("@prisma/client").TargetVariantAsset;
+  type Tx = import("@prisma/client").Prisma.TransactionClient;
+  // Keep the real SQLite transaction. A fault before its return rolls back
+  // bytes and links together. A fault after its return loses only the ACK.
+  function faultAt(c: Container, before: (row: Row) => void, after?: (row: Row) => Promise<void>) {
+    c.db = new Proxy(db, {
+      get(target, key) {
+        if (key !== "$transaction") return Reflect.get(target, key);
+        return async (work: (tx: Tx) => Promise<Row>, options?: { timeout?: number }) => {
+          const result = await target.$transaction(async tx => {
+            const row = await work(tx);
+            before(row);
+            return row;
+          }, options);
+          await after?.(result);
+          return result;
+        };
+      },
+    });
+  }
+
+  async function fixture(disk = false) {
+    const { Prisma } = await import("@prisma/client");
+    const { DbStorage } = await import("@/infra/storage/db");
+    const { sceneBySlug } = await import("../scene-catalog.service");
+    const slot = await import("../generation/slot-patches");
+    const { p, count } = mattePainter();
+    const c = container(p);
+    const judge = vi.fn(async () => ({ verdict: "ok" as const, reason: "stub", costCents: 0.25 }));
+    c.judge = { id: "stub", judge };
+    if (!disk) c.storage = new DbStorage(db);
+    const gameId = await seedGame(c);
+    const ownerId = (await gameOf(gameId)).ownerId;
+    const scene = sceneBySlug(SCENE), target = scene.targets[0]!;
+    const gameSceneId = (await db.gameScene.findFirstOrThrow({ where: { gameId } })).id;
+    const targetInstanceId = `tgt_${gameId}`;
+    await db.targetInstance.create({ data: { id: targetInstanceId, targetId: target.id, gameSceneId,
+      targetType: target.targetType, slotAId: target.slots[0].id, slotBId: target.slots[1].id } });
+    const paint = (deadlineAt?: number) => slot.generateSlotPatch(c, { targetInstanceId, target, scene, ownerId, deadlineAt,
+      variant: "A", childName: "Test", reference: Buffer.from("synthetic"), tries: 3 });
+    const read = () => db.targetVariantAsset.findFirstOrThrow({ where: { targetInstanceId } });
+    const abort = () => new Prisma.PrismaClientKnownRequestError("synthetic abort", { code: "P2034", clientVersion: "test" });
+    return { c, p, count, judge, slot, abort, paint, read, ownerId, gameId };
+  }
+
+  it.each([false, true])("retries each DB unit without repeating a purchase or upload (disk=%s)", async disk => {
+    const { c, p, count, judge, slot, abort, paint, read, ownerId } = await fixture(disk);
+    const put = vi.spyOn(c.storage, "put");
+    const conflicts = new Set<string>();
+    faultAt(c, row => {
+      const attempt = slot.readLedger(row.usageJson, 0).attempts[0];
+      const key = row.status === "GENERATED" ? "sprite" : attempt?.matteEvidenceAssetId ? "matte"
+        : attempt?.evidenceAssetId ? "render" : attempt ? "payment" : "reserve";
+      if (!conflicts.has(key)) { conflicts.add(key); throw abort(); }
+    });
+    expect(await paint()).toMatchObject({ status: "GENERATED", attempts: 1, newCostCents: 6.591 });
+    expect([...conflicts]).toEqual(["reserve", "payment", "render", "matte", "sprite"]);
+    expect([p.calls, count(), judge.mock.calls.length]).toEqual([1, 1, 1]);
+    const row = await read(), ledger = slot.readLedger(row.usageJson, 0);
+    expect(row).toMatchObject({ status: "GENERATED", costCents: 7, lastError: null, attempts: 1 });
+    expect(ledger.attempts).toHaveLength(1);
+    expect(ledger.attempts[0]!.matteRequestIds).toEqual(["matte_1"]);
+    const ids = [...ledger.attempts[0]!.evidenceAssetIds!, row.assetId!];
+    const assets = await db.asset.findMany({ where: { ownerId, type: { not: "ORIGINAL_PHOTO" } } });
+    expect(assets.map(a => a.id).sort()).toEqual(ids.sort());
+    if (disk) expect(put).toHaveBeenCalledTimes(ids.length);
+    for (const asset of assets) expect(await c.storage.exists(asset.storagePath)).toBe(true);
+  }, 30_000);
+
+  it.each(["intact", "different bytes", "new owner state"])("verifies a lost final ACK against %s", async state => {
+    const { c, p, count, judge, paint, read, slot } = await fixture();
+    let commits = 0;
+    faultAt(c, () => {}, async row => {
+      if (row.status !== "GENERATED") return;
+      commits++;
+      if (state === "new owner state") await db.targetVariantAsset.update({ where: { id: row.id }, data: { status: "APPROVED" } });
+      if (state === "different bytes") {
+        const asset = await db.asset.findUniqueOrThrow({ where: { id: row.assetId! } });
+        await c.storage.put(asset.storagePath, Buffer.from("different"), asset.mimeType);
+      }
+      throw new Error("lost commit response");
+    });
+    if (state === "intact") expect((await paint()).status).toBe("GENERATED");
+    else await expect(paint()).rejects.toBeInstanceOf(slot.SlotPersistenceError);
+    expect((await read()).status).toBe(state === "new owner state" ? "APPROVED" : "GENERATED");
+    if (state === "different bytes") await expect(paint()).rejects.toBeInstanceOf(slot.SlotPersistenceError);
+    else expect(await paint()).toMatchObject({ status: "SKIPPED", alreadyGenerated: true, newCostCents: 0 });
+    expect([commits, p.calls, count(), judge.mock.calls.length]).toEqual([1, 1, 1, 1]);
+  }, 30_000);
+
+  it.each(["render", "matte", "sprite"])("holds an unsaved %s across ticks without a graphic failure", async stage => {
+    const { c, slot, p, count, judge, paint, read, abort, ownerId } = await fixture();
+    let writes = 0;
+    faultAt(c, row => {
+      const attempt = slot.readLedger(row.usageJson, 0).attempts[0];
+      if (stage === "render" ? attempt?.evidenceAssetId : stage === "matte" ? attempt?.matteEvidenceAssetId : row.status === "GENERATED") {
+        writes++;
+        throw stage === "sprite" ? abort() : new Error("private driver message");
+      }
+    });
+    await expect(paint()).rejects.toThrow(slot.SLOT_PURCHASE_PENDING);
+    c.db = db;
+    await expect(paint()).rejects.toThrow(slot.SLOT_PURCHASE_PENDING);
+    const row = await read(), ledger = slot.readLedger(row.usageJson, 0);
+    expect(row).toMatchObject({ status: "PENDING", lastError: slot.SLOT_PURCHASE_PENDING, attempts: 1, assetId: null });
+    expect(ledger.attempts.map(a => a.outcome)).toEqual(["pending"]);
+    expect(ledger.exactCents).toBe(stage === "render" ? 4 : stage === "matte" ? 6.341 : 6.591);
+    expect(writes).toBe(stage === "sprite" ? 3 : 1);
+    expect(p.calls).toBe(1);
+    expect(count()).toBe(stage === "render" ? 0 : 1);
+    expect(judge).toHaveBeenCalledTimes(stage === "sprite" ? 1 : 0);
+    expect(await db.asset.count({ where: { ownerId, type: "TARGET_SPRITE" } })).toBe(0);
+  }, 30_000);
+
+  it("returns an unspent reservation when a conflict consumes the dispatch window", async () => {
+    const { c, p, paint, read, abort } = await fixture();
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    let first = true;
+    faultAt(c, () => { if (first) { first = false; now += 500; throw abort(); } });
+    try {
+      expect(await paint(now + 60_100)).toMatchObject({ deferred: true, attempts: 0, newCostCents: 0 });
+      expect(await read()).toMatchObject({ attempts: 0, lastError: null });
+      expect(p.calls).toBe(0);
+    } finally { clock.mockRestore(); }
+    expect((await paint()).status).toBe("GENERATED");
+    expect(p.calls).toBe(1);
+  }, 30_000);
+
+  it("blocks changed pending bytes without consuming the last roll and can resume the original", async () => {
+    const { c, p, count, judge, paint, read, slot } = await fixture();
+    expect(await paint(Date.now() + 95_000)).toMatchObject({ deferred: true });
+    const row = await read(), attempt = slot.readLedger(row.usageJson, 0).attempts[0]!;
+    const matte = await db.asset.findUniqueOrThrow({ where: { id: attempt.matteEvidenceAssetId! } });
+    const bytes = await c.storage.get(matte.storagePath);
+    await c.storage.put(matte.storagePath, Buffer.from("changed"), matte.mimeType);
+    await expect(paint()).rejects.toBeInstanceOf(slot.SlotPersistenceError);
+    expect(await read()).toEqual(row);
+    await c.storage.put(matte.storagePath, bytes, matte.mimeType);
+    expect((await paint()).status).toBe("GENERATED");
+    expect([p.calls, count(), judge.mock.calls.length]).toEqual([1, 1, 1]);
+  }, 30_000);
 });

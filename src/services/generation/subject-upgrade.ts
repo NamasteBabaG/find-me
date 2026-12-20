@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { detectiveAutomaticRecoveryQualified } from "./detective-automatic-recovery";
 import { structuredServerProof26, structuredServerReservation26 } from "./structured-server-recovery";
 import { createHash } from "node:crypto";
@@ -211,7 +212,7 @@ export async function applySubjectUpgrade(c: Container, input: { gameId: string;
     authorizationSha256: sha(JSON.stringify({ operatorId: input.operatorId, planSha256: plan.planSha256 })), enrolledAt: new Date().toISOString() });
   const id = subjectUpgradeAuditId(input.gameId), metaJson = JSON.stringify(receipt);
   try {
-    await c.db.$transaction(async tx => {
+    await withTransactionRetry(c.db, async tx => {
       // Same Game -> Job order as deletion and generation's private-write fence.
       const live = await tx.game.updateMany({ where: { id: input.gameId, ownerId: input.ownerId, status: "TARGETS_GENERATING", deletedAt: null,
         configJson: null, readyAt: null, styleVersion: "local-patch-world-v1" }, data: { styleVersion: "local-patch-world-v1" } });

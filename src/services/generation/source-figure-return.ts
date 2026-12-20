@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from '@prisma/client';
 import sharp from 'sharp';
 import type { Container } from '../container';
@@ -107,7 +108,7 @@ export async function correctSourceFigureReturn(c: Container, gameId: string, ro
   readArt: ReadArt = readShippedBoardArt) {
   if (c.storage.id !== 'db') return false;
   for (const candidate of rows.filter(sourceFigureCandidate)) {
-    const changed = await c.db.$transaction(async tx => {
+    const changed = await withTransactionRetry(c.db, async tx => {
       await fenceLocalPatchImages(tx, gameId); await fence(tx);
       const scoped = { ...c, db: tx, storage: new DbStorage(tx) } as unknown as Container, worldId = gameId + ':board-wizard';
       const stored = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(worldId);
@@ -186,5 +187,5 @@ export async function sourceFigurePublicationMatches(db: Prisma.TransactionClien
     if (!asset || asset.id !== saved.assetId || asset.id !== assetId || asset.storagePath !== `game/${assetId}.png` || asset.ownerId !== p.game.ownerId || asset.providerRequestId !== input.gameId
       || asset.provider !== 'local-patch' || asset.type !== 'TARGET_SPRITE' || asset.visibility !== 'GAME' || asset.status !== 'READY' || asset.deletedAt) return false;
     return sha(await c.storage.get(asset.storagePath)) === m.candidateSha256;
-  } catch { return false; }
+  } catch (error) { propagateWriteConflict(error); return false; }
 }

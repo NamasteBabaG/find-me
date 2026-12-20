@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { env, spendGuard } from "../../lib/env";
@@ -59,7 +60,7 @@ export async function pauseLocalPatchForSpendGuard(c: Pick<Container, "db" | "st
   if (!game || game.styleVersion !== "local-patch-world-v1" || !eligible.some(status => status === game.status)
     || game.deletedAt || await localPatchOwnerMaySpend(c, game.ownerId, gameId)) return null;
   try {
-    const paused = await c.db.$transaction(async tx => {
+    const paused = await withTransactionRetry(c.db, async tx => {
       const current = await tx.game.findUnique({ where: { id: gameId }, select });
       if (!current || current.ownerId !== game.ownerId || current.styleVersion !== "local-patch-world-v1"
         || !eligible.some(status => status === current.status) || current.deletedAt

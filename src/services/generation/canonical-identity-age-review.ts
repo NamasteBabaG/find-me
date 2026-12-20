@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import sharp from "sharp";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
@@ -140,7 +141,7 @@ export async function reviewCanonicalIdentityAge(c: Container, input: CanonicalI
     && ["PAID", "AVATAR_GENERATING", "TARGETS_GENERATING", "MANUAL_REVIEW", "GENERATION_FAILED"].includes(game.status), "Canonical age review game is not eligible");
   const ownerId = game.ownerId;
   demand(deps.judge || deps.apiKey?.trim(), "Configured existing judge credential required");
-  const fenced = () => c.db.$transaction(async tx => { await fenceLocalPatchImages(tx, game.id); await deps.fence(tx); });
+  const fenced = () => withTransactionRetry(c.db, async tx => { await fenceLocalPatchImages(tx, game.id); await deps.fence(tx); });
   await fenced();
   await assertGenerationSpendAllowed(c, ownerId);
   const budget = boardWizardBudgetOf(c), worldId = boardWizardWorldId(game.id), deadlineAt = deps.deadlineAt ?? Date.now() + 120_000;

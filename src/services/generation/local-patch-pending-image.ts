@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import type { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { engineEnvironment } from "../../lib/engine-env";
@@ -96,7 +97,7 @@ export async function reconcilePendingLocalPatchImages(c: Container, gameId: str
       // A crash after persisting the response but before marking UNKNOWN is
       // not an abandoned live request. Finish that one missing write. The
       // independently fenced recovery pass must still authorize replacement.
-      await c.db.$transaction(async tx => {
+      await withTransactionRetry(c.db, async tx => {
         await fenceLocalPatchImages(tx, gameId);
         await fence(tx);
       });
@@ -106,7 +107,7 @@ export async function reconcilePendingLocalPatchImages(c: Container, gameId: str
     }
     const id = observationId(gameId, key), observed = await c.db.auditLog.findUnique({ where: { id } });
     if (!observed) {
-      await c.db.$transaction(async tx => {
+      await withTransactionRetry(c.db, async tx => {
         await fenceLocalPatchImages(tx, gameId); await fence(tx);
         const current = await tx.targetVariantAsset.findUnique({ where: { id: row.id } });
         if (!current || current.status !== "PENDING" || current.attempts !== attempt || current.assetId) return;
@@ -131,7 +132,7 @@ export async function reconcilePendingLocalPatchImages(c: Container, gameId: str
       || observation.authorizationSha256 !== authority.authorizationSha256 || observation.identitySha256 !== authority.identitySha256
       || !pendingImageLeaseExpired(observation, claim, Date.now())) continue;
     const closeId = closureId(gameId, key);
-    await c.db.$transaction(async tx => {
+    await withTransactionRetry(c.db, async tx => {
       await fenceLocalPatchImages(tx, gameId); await fence(tx);
       const current = await tx.targetVariantAsset.findUnique({ where: { id: row.id } });
       const live = await tx.game.findUnique({ where: { id: gameId }, include: { orders: true } });

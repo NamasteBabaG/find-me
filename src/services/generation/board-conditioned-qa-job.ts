@@ -1,3 +1,5 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
+import { throwStorageError } from "../../infra/db/private-storage-error";
 import { Prisma } from "@prisma/client";
 import { dailyGenerationSpend } from "./daily-generation-spend";
 import { z } from "zod";
@@ -11,7 +13,7 @@ import { BudgetedOpenAiFixedSourceProvider, type FixedSourcePolicy } from "../..
 import { BudgetedBoardPoseObserver, prepareBoardPoseObservation, type BoardPoseObserverPolicy } from "../../infra/generation/board-pose-observer";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { CasWorldBudgetRepository } from "../../infra/db/world-budget-repository";
-import { PrismaBoardConditionedCheckpointStore } from "../../infra/db/board-conditioned-checkpoints";
+import { BoardConditionedCheckpointError, PrismaBoardConditionedCheckpointStore } from "../../infra/db/board-conditioned-checkpoints";
 import { WorldBudget, WORLD_BUDGET_CAP_MICRO_USD } from "./world-budget";
 import { prepareBoardConditionedSource, boardConditioningHash, type BoardConditioningInput } from "./board-conditioned-source";
 import { generateBoardConditionedWorld, type BoardConditionedCheckpointStore } from "./board-conditioned-generation";
@@ -53,13 +55,15 @@ export function boardQaWorldArtifactPrefix(worldId: string) {
   return `private/board-conditioned-qa/world/${boardConditioningHash(worldId)}/`;
 }
 async function putImmutable(db: BlobDb, key: string, data: Buffer, contentType: string) {
-  const existing = await db.fileBlob.findUnique({ where: { key } });
-  if (existing) { demand(existing.contentType === contentType && Buffer.from(existing.data).equals(data), "integrity", "Private QA artifact changed at an immutable key"); return; }
-  try { await db.fileBlob.create({ data: { key, data: new Uint8Array(data), contentType } }); }
-  catch (error) {
-    const winner = await db.fileBlob.findUnique({ where: { key } });
-    if (!winner) throw error;
-    demand(winner.contentType === contentType && Buffer.from(winner.data).equals(data), "integrity", "Conflicting private QA artifact");
+  try {
+    const existing = await db.fileBlob.findUnique({ where: { key } });
+    if (existing) { demand(existing.contentType === contentType && Buffer.from(existing.data).equals(data), "integrity", "Private QA artifact changed at an immutable key"); return; }
+    await db.fileBlob.create({ data: { key, data: new Uint8Array(data), contentType } });
+  } catch (cause) {
+    if (cause instanceof BoardConditionedQaJobError) throw cause;
+    // Always called inside a fenced transaction. Even a duplicate key aborts
+    // it on PostgreSQL, so reading a winner here could hide the first error.
+    throwStorageError(new BoardConditionedCheckpointError("storage-unavailable", "private QA artifact storage was not confirmed"), cause);
   }
 }
 async function ownedIdentity(tx: Pick<Prisma.TransactionClient, "asset" | "fileBlob" | "childProfile">, childId: string, ownerId: string, assetId: string) {
@@ -86,7 +90,7 @@ export async function registerBoardConditionedQaReference(c: Container, input: {
 }, actor: Actor) {
   await requireAdmin(c, c.db, actor);
   demand(input.attestation === "same-child-illustrated-derivative", "identity", "Explicit same-child derivative attestation required");
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await requireAdmin(c, tx, actor);
     const child = await tx.childProfile.findUnique({ where: { id: input.childProfileId } });
     demand(child && !child.deletedAt && child.ownerId && child.identityAssetId === input.parentIdentityAssetId && input.assetId !== child.identityAssetId, "identity", "Derivative must descend from this child's current canonical identity");
@@ -177,7 +181,7 @@ export async function boardConditionedQaPrivateInventory(db: BlobDb, rawStepsJso
 
 /** Lock order is Game -> GenerationJob, also used by the deletion service. */
 async function withQaClaimWrite<T>(c: Container, record: Record, claim: { jobId: string; attempts: number; stepsJson: string; currentStep: string | null; updatedAt?: Date }, write: (tx: Prisma.TransactionClient) => Promise<T>) {
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const gameFence = await tx.game.updateMany({ where: { id: record.gameId, deletedAt: null, styleVersion: BOARD_CONDITIONED_QA_STYLE, ownerId: record.ownerId, childProfileId: record.childProfileId,
       status: { in: ["QA_PENDING", "MANUAL_REVIEW"] }, configJson: null, paidAt: null, draftToken: null, readyAt: null, deliveredAt: null }, data: { styleVersion: BOARD_CONDITIONED_QA_STYLE } });
     demand(gameFence.count === 1, "conflict", "Deleted or changed QA game cannot receive late image writes");
@@ -206,7 +210,13 @@ async function persistReview(db: BlobDb, record: Record, result: BoardResult) {
       return { __boardQaPng: key };
     }
     if (value === null || typeof value === "boolean" || typeof value === "string" || typeof value === "number" && Number.isFinite(value)) return value;
-    if (Array.isArray(value)) return Promise.all(value.map(v => pack(v, depth + 1)));
+    if (Array.isArray(value)) {
+      // Repeated PNGs share a key. Parallel packers can both observe an
+      // empty slot and abort the entire PostgreSQL transaction with P2002.
+      const packed: unknown[] = [];
+      for (const item of value) packed.push(await pack(item, depth + 1));
+      return packed;
+    }
     demand(value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype && !Object.hasOwn(value, "__boardQaPng"), "integrity", "Review result must be plain finite data");
     const out: { [key: string]: unknown } = {};
     for (const [key, v] of Object.entries(value)) if (v !== undefined) out[key] = await pack(v, depth + 1);
@@ -281,7 +291,7 @@ export async function enrollBoardConditionedQaGame(c: Container, input: BoardCon
   await requireAdmin(c, c.db, actor);
   const boards = await preparedBoards(input.boards, input.sourcePolicy), policyHash = boardConditioningHash(input.sourcePolicy), worldId = `${input.gameId}:board-conditioned`;
   const priorBudget = await new PrismaWorldBudgetStore(c.db).read(worldId);
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await requireAdmin(c, tx, actor);
     const { child, references } = await verifyChildReferences(tx, input.childProfileId, boards);
     const profileFence = await tx.childProfile.updateMany({ where: { id: child.id, ownerId: child.ownerId, deletedAt: null, ageYears: child.ageYears, displayName: child.displayName, identityAssetId: child.identityAssetId }, data: { displayName: child.displayName } });

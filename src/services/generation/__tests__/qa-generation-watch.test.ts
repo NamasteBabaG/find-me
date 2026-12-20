@@ -11,6 +11,7 @@ import * as settings from '@/lib/env';
 import * as collector from '../collect-submitted-reviews';
 import { qaWorkerJobs } from '../qa-generation-worker';
 import { QA_WATCH_SERVICE_ACTION, watchQaTrial } from '../qa-generation-watch';
+import { qaTrialPurchasesOpen } from '../qa-trial-stop';
 import { runQaWorkerLoop, type QaWorkerJobs } from '../qa-worker-loop';
 import { resolveLocalPatchBoardsForGame } from '../source-placement-release';
 
@@ -262,6 +263,27 @@ describe('two independent clocks, one durable notification per recipient', () =>
     expect(await m.watch()).toEqual({ sent: 1, failed: 0 });
     expect(m.inbox('admin-alert')).toHaveLength(2);
     expect(m.inbox('game-delayed')).toHaveLength(1);
+  });
+
+  it.each(['GENERATED', 'APPROVED'])('counts the %s crop once and ignores metadata-only updates for both clocks', async status => {
+    const f = await order(), m = sender();
+    const { gameId } = f, assetId = 'sprite-' + gameId, id = 'variant-' + gameId;
+    const targetInstanceId = 'target-' + gameId;
+    now += QA_STALL_AFTER_MS - minute;
+    await db.asset.create({ data: { id: assetId, type: 'TARGET_SPRITE', visibility: 'GAME', provider: 'local-patch',
+      providerRequestId: gameId, ownerId: f.claim.ownerId, mimeType: 'image/png', storagePath: 'game/' + assetId + '.png',
+      createdAt: new Date(now) } });
+    await db.targetInstance.create({ data: { id: targetInstanceId, gameSceneId: 'gsc-' + gameId + '-sydney',
+      targetId: 'synthetic-child', targetType: 'CHILD', slotAId: 'a', slotBId: 'b', status } });
+    await db.targetVariantAsset.create({ data: { id, targetInstanceId, assetId, slotId: 'a', variant: 'A', status,
+      updatedAt: new Date(now) } });
+    now += QA_STALL_AFTER_MS - 1;
+    expect(await qaTrialPurchasesOpen(db, state.trial, gameId)).toBe(true);
+    expect(await m.watch()).toEqual({ sent: 0, failed: 0 });
+    await db.targetVariantAsset.update({ where: { id }, data: { durationMs: 17, updatedAt: new Date(now) } });
+    now++;
+    expect(await qaTrialPurchasesOpen(db, state.trial, gameId)).toBe(false);
+    expect(await m.watch()).toEqual({ sent: 2, failed: 0 });
   });
 
   it('never restarts the clock from a fresh zero-charge pre-creation refusal', async () => {

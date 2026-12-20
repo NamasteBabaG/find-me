@@ -1,3 +1,4 @@
+import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { boardConditioningHash as hash } from './board-conditioned-source';
@@ -62,7 +63,8 @@ export async function sourceBodyPublicationAuthorized(db: Reader, input: {
         const s = p.selected.find(s => s.rowId === input.variantId && s.hideId === input.hideId);
         return !!s && input.attempts === s.authorizedAttempt && hash(m) === hash(sourceBodyMarkerFor(p, s));
     }
-    catch {
+    catch (error) {
+      propagateWriteConflict(error);
         return false;
     }
 }

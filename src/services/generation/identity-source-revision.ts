@@ -1,3 +1,4 @@
+import { propagateWriteConflict, retryDatabaseWrite, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { identitySourceRejudgeBinding, identitySourceRejudgeKey, IDENTITY_SOURCE_REJUDGE_VERSION,
   type IdentitySourceRejudgeBinding } from "./identity-source-rejudge-binding";
 import { Prisma } from "@prisma/client";
@@ -37,10 +38,8 @@ export function isIdentityRevisionDatabaseTransient(e: unknown): boolean {
   const code = e instanceof Prisma.PrismaClientKnownRequestError ? e.code : e instanceof Prisma.PrismaClientInitializationError ? e.errorCode : null;
   return !!code && ["P2034", "P2024", "P1001", "P1002", "P1008", "P1017"].includes(code);
 }
-async function retainWhileInMemory<T>(work: () => Promise<T>): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try { return await work(); } catch (error) { if (!isIdentityRevisionDatabaseTransient(error) || attempt >= 2) throw error; }
-  }
+function retainWhileInMemory<T>(work: () => Promise<T>): Promise<T> {
+  return retryDatabaseWrite(work);
 }
 
 const inTransaction = (c: Container, tx: Prisma.TransactionClient): Container => ({ ...c,
@@ -141,7 +140,7 @@ export async function beginIdentitySourceRevision(c: Container, input: { gameId:
   demand(plan.planSha256 === input.expectedPlanSha256, "the source or budget changed; read a new plan");
   const record = identityRevisionStartSchema.parse({ version: IDENTITY_SOURCE_REVISION, ...plan.binding, operatorId: input.operatorId,
     planSha256: plan.planSha256, authorizedAt: new Date().toISOString() });
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, input.gameId);
     const live = await source(inTransaction(c, tx), input.gameId);
     demand(parkedHoldSha256(live.job) === record.jobHoldSha256 && live.child.identityAssetId === record.oldIdentityAssetId
@@ -258,7 +257,7 @@ export async function advanceIdentitySourceRevision(c: Container, input: { gameI
   const s = await source(c, input.gameId);
   await assertGenerationSpendAllowed(c, start.ownerId);
   demand(c.avatars.id === "openai" && c.avatars.createCharacter && env().OPENAI_API_KEY?.trim(), "configured existing QA image/review providers required");
-  const write = <T>(work: (tx: Prisma.TransactionClient) => Promise<T>) => c.db.$transaction(async tx => { await fence(c, tx, start); return work(tx); },
+  const write = <T>(work: (tx: Prisma.TransactionClient) => Promise<T>) => withTransactionRetry(c.db, async tx => { await fence(c, tx, start); return work(tx); },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
   await write(async () => undefined);
   // This pin admits only the old review interruptions named in the original plan. Their reserves stay in full.
@@ -323,7 +322,7 @@ export async function advanceIdentitySourceRevision(c: Container, input: { gameI
         const avatar = await avatarDisplayFromSheet(output.sheetPng, output.sheetWidth), identityAssetId = newId("ast"), avatarAssetId = newId("ast");
         candidate = identityRevisionCandidateSchema.parse({ version: IDENTITY_SOURCE_REVISION, gameId: input.gameId, startSha256: hash(start), attempt: n,
           identityAssetId, avatarAssetId, sheetSha256: sha256Bytes(output.sheetPng) });
-        try { await retainWhileInMemory(() => write(async tx => {
+        try { await write(async tx => {
           for (const asset of [{ id: identityAssetId, type: "IDENTITY_SHEET", visibility: "PRIVATE", png: output.sheetPng, width: output.sheetWidth, height: output.sheetHeight },
             { id: avatarAssetId, type: "AVATAR", visibility: "GAME", png: avatar, width: 512, height: 512 }]) {
             const path = `${asset.visibility.toLowerCase()}/${asset.id}.png`;
@@ -339,7 +338,7 @@ export async function advanceIdentitySourceRevision(c: Container, input: { gameI
             metaJson: JSON.stringify({ childId: start.childId, first: { identityAssetId: start.oldIdentityAssetId, avatarAssetId: start.oldAvatarAssetId },
               second: { identityAssetId, avatarAssetId }, sourceRevision: IDENTITY_SOURCE_REVISION }) } });
           await tx.auditLog.create({ data: { id: key, actorType: "SYSTEM", action: "generation:identity-source-revision-candidate", entityType: "Game", entityId: input.gameId, metaJson: JSON.stringify(candidate) } });
-        })); } catch (error) {
+        }); } catch (error) {
           const retained = await c.db.auditLog.findUnique({ where: { id: key } });
           if (retained?.metaJson !== JSON.stringify(candidate) || retained.action !== "generation:identity-source-revision-candidate") throw error;
         }
@@ -436,7 +435,7 @@ export async function retryIdentitySourceRevision(c: Container, input: { gameId:
   const start = await identityRevisionStartOf(c.db, input.gameId);
   demand(start && !await identityRevisionCommitOf(c.db, input.gameId), "only a pending explicit source revision can resume");
   const s = await source(c, input.gameId); await configuredSource(c, s);
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     await fence(c, tx, start);
     const held = await identityRevisionHeldOf(tx, input.gameId);
     demand(held?.id === input.expectedHeldId, "the held diagnosis changed; read it again");
@@ -449,5 +448,5 @@ export async function retryIdentitySourceRevision(c: Container, input: { gameId:
 
 
 export async function identitySourceRevisionSupported(c: Container, gameId: string): Promise<boolean> {
-  try { await source(c, gameId); return true; } catch { return false; }
+  try { await source(c, gameId); return true; } catch (error) { propagateWriteConflict(error); return false; }
 }

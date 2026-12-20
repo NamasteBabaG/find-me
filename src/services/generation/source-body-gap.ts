@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from '@prisma/client';
 import sharp from 'sharp';
 import { isDeepStrictEqual as equal } from 'node:util';
@@ -172,7 +173,7 @@ export async function canResumeSparseBodySeam(db: Prisma.TransactionClient, game
   // Discovery is read-only. An unreadable source or corrupt proof is never
   // permission to reopen a game. The worker itself must propagate errors.
   try { return await diagnoseSparseBodySeam(db, gameId); }
-  catch { return false; }
+  catch (error) { propagateWriteConflict(error); return false; }
 }
 
 async function diagnoseSparseBodySeam(db: Prisma.TransactionClient, gameId: string): Promise<boolean> {
@@ -232,7 +233,7 @@ export async function correctSourceBodyGap(c: Container, gameId: string, rows: r
   // The ordinary worker may buy only a price-bounded comparison, never a re-paint.
   if (!engineEnvironment() || c.storage.id !== 'db') return false;
   for (const candidate of rows.filter(needsPlayerScale)) {
-    if (await c.db.$transaction(async tx=>{
+    if (await withTransactionRetry(c.db, async tx=>{
       await fenceLocalPatchImages(tx,gameId); await fence(tx);
       return prepareLegacyPlayView(tx,gameId,candidate,readArt);
     },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:30000})) return true;
@@ -259,7 +260,7 @@ export async function correctSourceBodyGap(c: Container, gameId: string, rows: r
     }
     const timeout = compare ? retainedVerificationTimeout(deadlineAt, Date.now()) : 30_000;
     if (timeout === null) return false;
-    const changed = await c.db.$transaction(async tx => {
+    const changed = await withTransactionRetry(c.db, async tx => {
       await fenceLocalPatchImages(tx, gameId); await fence(tx);
       const worldId = gameId + ':board-wizard', ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(worldId);
       if (!ledger) return false;
@@ -341,5 +342,5 @@ export async function sourceBodyGapBaseline(db: Prisma.TransactionClient, gameId
       || asset.provider !== 'local-patch' || asset.providerRequestId !== gameId || asset.type !== 'TARGET_SPRITE' || asset.visibility !== 'GAME'
       || sha(await new DbStorage(db).get(asset.storagePath)) !== m.candidateSha256) return null;
     return { previous, previousJudgeJson: meta.previousJudgeJson as string, assetId: asset.id, variantId: m.rowId };
-  } catch { return null; }
+  } catch (error) { propagateWriteConflict(error); return null; }
 }

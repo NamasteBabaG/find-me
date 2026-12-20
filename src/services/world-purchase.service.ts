@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../infra/db/retry-write-conflict";
 import { pinDetectiveSourceScope } from "./generation/source-family-scope";
 import { pinExplorersOperationalPolicy } from "./generation/explorers-operational-policy";
 import { pinDetectivesOperationalPolicy } from "./generation/detectives-operational-policy";
@@ -90,7 +91,7 @@ export async function beginWorldPurchase(c: Container, input: WorldPurchaseInput
   const boards = boardSlugs(world);
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      return await c.db.$transaction(async tx => {
+      return await withTransactionRetry(c.db, async tx => {
         const child = await tx.familyChild.findFirst({ where: { id: input.familyChildId, ownerId: input.ownerId, deletedAt: null } });
         if (!child) return flowError("DRAFT_NOT_FOUND", "הילד לא נמצא.");
         // Serialize all starts/checkouts for this child, including different tabs.

@@ -20,6 +20,7 @@ import { runQaWorkerLoop, superviseQaWorker, type QaWorkerJobs, type WorkerRepor
 import { qaWorkerCommand } from './qa-worker-gate';
 import { watchQaTrial } from './qa-generation-watch';
 import { collectSubmittedReviews } from './collect-submitted-reviews';
+import { qaTrialPurchasesOpen, withQaTrialAuthority, stopQaTrial } from './qa-trial-stop';
 
 const groupCap = 18_000_000;
 const demand = (ok: unknown) => { if (!ok) throw Error('QA_WORKER_SCOPE_UNVERIFIED'); };
@@ -201,9 +202,10 @@ export function qaWorkerJobs(c: Container, scope: QaWorkerScope, current: () => 
         paidAt: { not: null }, deletedAt: null }, select: { id: true } })).map(g => g.id) : (await trialAdmission(c, scope)).usable;
       const allowed = new Set(ids);
       if (!allowed.size) return { generation: [], recovery: [], notices: [], failures: 0 };
+      const spending = !trial || await qaTrialPurchasesOpen(c.db, trial);
       const [normal, held, mail] = await Promise.allSettled([
-        selectWithPoolRetry(() => scheduledGenerationGames(c), Date.now() + 30_000),
-        scheduledRecoveryGames(c),
+        spending ? selectWithPoolRetry(() => scheduledGenerationGames(c), Date.now() + 30_000) : [],
+        spending ? scheduledRecoveryGames(c) : { games: [], discoveryFailed: 0 },
         c.db.auditLog.findMany({ where: { actorType: 'SYSTEM', entityType: 'Game',
           action: 'local-patch:notification-pending', entityId: { in: ids } }, select: { entityId: true } }),
       ]);
@@ -218,8 +220,16 @@ export function qaWorkerJobs(c: Container, scope: QaWorkerScope, current: () => 
     async run(id, recovery) {
       const source = await eligible(c, scope, id, false);
       if (typeof source !== 'string' || !source || !await current()) return false;
+      if (trial && !await qaTrialPurchasesOpen(c.db, trial, id)) return false;
       admitted?.(id, source);
-      await runScheduledGeneration(c, id, 30_000, 270_000, recovery);
+      const work = () => runScheduledGeneration(c, id, 30_000, 270_000, recovery);
+      if (!trial) { await work(); return; }
+      try { await withQaTrialAuthority(trial, current, work); }
+      finally {
+        // A terminal job can be saved without throwing. Close the group
+        // before the next scan, regardless of watch or notification health.
+        await qaTrialPurchasesOpen(c.db, trial);
+      }
     },
     async deliver(id) {
       if (!await eligible(c, scope, id, true) || !await current()) return false;
@@ -260,7 +270,15 @@ export async function startQaGenerationWorker(args: readonly string[], signal: A
       if (!ownership) return 'standby';
       const jobs = qaWorkerJobs(c, scope, async () => !signal.aborted && await ownership.current() && !signal.aborted,
         ownership.admitted);
-      return runQaWorkerLoop(jobs, ownership, signal, report);
+      const active = !trial || scope.mode === 'simulation' ? ownership : {
+        ...ownership,
+        async renew(scan?: Parameters<typeof ownership.renew>[0]) {
+          const valid = await ownership.renew(scan);
+          if (!valid && !signal.aborted) await stopQaTrial(c.db, trial, { kind: 'AUTHORITY' });
+          return valid;
+        },
+      };
+      return runQaWorkerLoop(jobs, active, signal, report);
     }, signal, report);
     return { kind };
   } finally { await c.db.$disconnect(); }

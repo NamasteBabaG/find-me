@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import sharp from "sharp";
 import type { Container } from "../container";
@@ -133,7 +134,7 @@ async function tabOne(c: Container, gameId: string, candidate: Candidate, fence:
   const receipt = { ...j, crownTab: marker, judgedSha256: candidateSha256, geometrySha256: marker.geometrySha256,
     geometryBasis: measured.basis, measuredFraction: Number(measured.measuredFraction.toFixed(4)),
     boardReview: undefined, dualContinuityCheckpoint: undefined, verdict: null, wireFault: null, qualityDisposition: undefined, reviewState: "pending-board-review" };
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId); await fence(tx);
     const current = await tx.targetVariantAsset.findUniqueOrThrow({ where: { id: row.id } }), live = await tx.game.findUniqueOrThrow({ where: { id: gameId }, include: { orders: true, childProfile: true } });
     const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(worldId), held = await tx.asset.findUniqueOrThrow({ where: { id: baselineAsset.id } });
@@ -237,5 +238,5 @@ export async function crownTabPublicationMatches(db: Prisma.TransactionClient, i
     const measured = await localPatchGeometry({ hide, boardPng: art, patchPng: candidate, board: definition.art, contentVersion: input.sceneVersion });
     return localPatchPublicationGeometryHash({ rectJson: JSON.stringify(measured.geometry.rect), hitRectJson: JSON.stringify(measured.geometry.hitRect),
       headAnchorJson: JSON.stringify(measured.geometry.anchor) }) === input.geometrySha256;
-  } catch { return false; }
+  } catch (error) { propagateWriteConflict(error); return false; }
 }

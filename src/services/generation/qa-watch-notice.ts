@@ -1,3 +1,4 @@
+import { retryDatabaseWrite } from '@/infra/db/retry-write-conflict';
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -33,6 +34,8 @@ type Delivery = 'sent' | 'skipped' | 'failed';
 export async function deliverWatchNotice(c: Container, gameId: string, message: QaWatchMessage, deadlineAt: number,
     stillAuthorized: () => Promise<boolean>): Promise<Delivery> {
   if (deadlineAt - Date.now() < 4_000) return 'failed';
+  const saveNotice = (args: Prisma.AuditLogUpdateManyArgs, until?: number) =>
+    retryDatabaseWrite(() => c.db.auditLog.updateMany(args), { deadlineAt: until });
   const id = 'aud_qawatch_' + message.key;
   const identity = { id, actorType: 'SYSTEM', actorId: null, entityType: 'Game', entityId: gameId };
   const mail = { ...message.mail, idempotencyKey: id };
@@ -41,7 +44,7 @@ export async function deliverWatchNotice(c: Container, gameId: string, message: 
   let row = await c.db.auditLog.findUnique({ where: { id } });
   if (!row) {
     try {
-      row = await c.db.auditLog.create({ data: { ...identity, action: PENDING, metaJson: init } });
+      row = await retryDatabaseWrite(() => c.db.auditLog.create({ data: { ...identity, action: PENDING, metaJson: init } }), { deadlineAt });
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
       row = await c.db.auditLog.findUniqueOrThrow({ where: { id } });
@@ -57,12 +60,12 @@ export async function deliverWatchNotice(c: Container, gameId: string, message: 
   if (prior.payloadSha256 !== payloadSha256 || prior.attempts >= MAX_ATTEMPTS ||
       (prior.firstAttemptAt !== null && (prior.firstAttemptAt > now || now - prior.firstAttemptAt >= RETRY_WINDOW_MS)) ||
       (prior.attempts > 0) !== (prior.firstAttemptAt !== null)) {
-    await c.db.auditLog.updateMany({ where: pending, data: { action: RECONCILE } });
+    await saveNotice({ where: pending, data: { action: RECONCILE } });
     return 'failed';
   }
   const lease = { payloadSha256, attempts: prior.attempts + 1, firstAttemptAt: prior.firstAttemptAt ?? now, retryAt: now + LEASE_MS };
   const metaJson = JSON.stringify(lease);
-  if ((await c.db.auditLog.updateMany({ where: pending, data: { metaJson } })).count !== 1) return 'skipped';
+  if ((await saveNotice({ where: pending, data: { metaJson } }, deadlineAt)).count !== 1) return 'skipped';
   // The adopter of a dead worker's lease must independently pass the same
   // checks. Only this lease may acknowledge a send, including a late reply.
   const dispatchUntil = Math.min(deadlineAt, lease.retryAt, lease.firstAttemptAt + RETRY_WINDOW_MS);
@@ -70,7 +73,7 @@ export async function deliverWatchNotice(c: Container, gameId: string, message: 
   try {
     const receipt = await c.email.send(mail, { deadlineAt: dispatchUntil - 3_000 });
     if (!receipt?.id?.trim()) return 'failed';
-    const result = await c.db.auditLog.updateMany({ where: { ...pending, metaJson }, data: {
+    const result = await saveNotice({ where: { ...pending, metaJson }, data: {
       action: SENT, metaJson: JSON.stringify({ ...lease, retryAt: 0, receiptSha256: watchDigest(receipt.id) }),
     } });
     return result.count === 1 ? 'sent' : 'failed';

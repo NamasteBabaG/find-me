@@ -7,6 +7,7 @@ import {
 } from "../../domain/generation/retained-purchase";
 import { WORLD_BUDGET_SCOPES, WorldBudgetError, sameChargeEvidence, validateChargeEvidence } from "../../domain/generation/world-budget";
 import type { WorldChargeEvidence } from "../../domain/generation/world-budget";
+import { isAutocommitClient, storageOperation, throwStorageError } from "./private-storage-error";
 
 /**
  * Where a paid answer lives between being bought and being settled - on disk,
@@ -198,20 +199,24 @@ type Client = Pick<PrismaClient, "fileBlob">;
 export class PrismaRetainedPurchaseStore implements RetainedPurchaseStore {
   constructor(private readonly db: Client) {}
 
-  private async read(worldId: string, requestKey: string): Promise<Buffer | null> {
-    const key = retainedPurchaseKey(worldId, requestKey);
-    let row;
+  private async find(key: string) {
     // A read that did not happen is not a read that found nothing: answering
     // "nothing retained" on a database blip is how a paid render is bought
     // again. The caller sees an error and reconciles.
-    try { row = await this.db.fileBlob.findUnique({ where: { key } }); }
-    catch { fail("storage-unavailable", "the retained purchase could not be read; reconcile before any paid dispatch"); }
+    try { return await storageOperation(this.db, () => this.db.fileBlob.findUnique({ where: { key } })); }
+    catch (cause) {
+      throwStorageError(new RetainedPurchaseError("storage-unavailable", "the retained purchase could not be read; reconcile before any paid dispatch"), cause);
+    }
+  }
+
+  private async read(worldId: string, requestKey: string): Promise<Buffer | null> {
+    const row = await this.find(retainedPurchaseKey(worldId, requestKey));
     if (!row) return null;
     if (row.contentType !== CONTENT_TYPE || row.data.byteLength > RETAINED_PURCHASE_LIMITS.recordBytes) fail("corrupt", "retained record content type or size is invalid");
     return Buffer.from(row.data);
   }
 
-  async put(worldId: string, requestKey: string, value: RetainedPurchase): Promise<void> {
+  private checkedBytes(worldId: string, requestKey: string, value: RetainedPurchase): Buffer {
     if (value?.recoveredFromPayloadSha256 !== undefined) fail("invalid-record", "a reread is not a new purchase");
     const checked = checkedRecord(worldId, requestKey, value);
     const bytes = payloadOf(checked);
@@ -237,6 +242,22 @@ export class PrismaRetainedPurchaseStore implements RetainedPurchaseStore {
       // reopen the hole quietly.
       fail("invalid-record", "this record would not come back the way it went in");
     }
+    return bytes;
+  }
+
+  /** A lost write acknowledgement can only be confirmed from the identical
+   * original envelope, including the bill. No supplemental GET or write. */
+  async confirms(worldId: string, requestKey: string, value: RetainedPurchase): Promise<boolean> {
+    const bytes = this.checkedBytes(worldId, requestKey, value);
+    return (await this.read(worldId, requestKey))?.equals(bytes) ?? false;
+  }
+
+  async put(worldId: string, requestKey: string, value: RetainedPurchase): Promise<void> {
+    const bytes = this.checkedBytes(worldId, requestKey, value);
+    return storageOperation(this.db, () => this.putOriginal(worldId, requestKey, bytes));
+  }
+
+  private async putOriginal(worldId: string, requestKey: string, bytes: Buffer): Promise<void> {
     const existing = await this.read(worldId, requestKey);
     if (existing) {
       // Writing the same answer twice is a restart; writing a different one is
@@ -247,7 +268,9 @@ export class PrismaRetainedPurchaseStore implements RetainedPurchaseStore {
     try {
       await this.db.fileBlob.create({ data: { key: retainedPurchaseKey(worldId, requestKey), contentType: CONTENT_TYPE, data: new Uint8Array(bytes) } });
     } catch (error) {
-      if (!uniqueKeyConflict(error)) fail("storage-unavailable", "the retained purchase was not confirmed; retain the charge and reconcile without redispatch");
+      if (!isAutocommitClient(this.db) || !uniqueKeyConflict(error)) {
+        throwStorageError(new RetainedPurchaseError("storage-unavailable", "the retained purchase was not confirmed; retain the charge and reconcile without redispatch"), error);
+      }
       const winner = await this.read(worldId, requestKey);
       if (!winner || !winner.equals(bytes)) fail("conflict", `${requestKey} was retained concurrently with different content`);
     }
@@ -263,7 +286,7 @@ export class PrismaRetainedPurchaseStore implements RetainedPurchaseStore {
     const original = await this.original(worldId, requestKey);
     if (!original || !permitsReread(original)) return original;
     const key = rereadKey(retainedPurchaseKey(worldId, requestKey));
-    const supplemental = await this.db.fileBlob.findUnique({ where: { key } });
+    const supplemental = await this.find(key);
     if (!supplemental) return original;
     if (supplemental.contentType !== REREAD_TYPE || !trustedReread(Buffer.from(supplemental.data)))
       fail("corrupt", "untrusted review reread");
@@ -288,7 +311,7 @@ export class PrismaRetainedPurchaseStore implements RetainedPurchaseStore {
   async cachedSubmittedGet(worldId: string, requestKey: string, responseId: string) {
     if (!qaRereadsEnabled() || !requestKey.startsWith("self-repair:board:") || !worldId.endsWith(":board-wizard")) return null;
     const key = rereadKey(retainedPurchaseKey(worldId, requestKey));
-    const item = await this.db.fileBlob.findUnique({ where: { key } });
+    const item = await this.find(key);
     if (!item) return null;
     const data = Buffer.from(item.data);
     if (item.contentType !== REREAD_TYPE || !trustedReread(data)) fail("corrupt", "untrusted review response");
@@ -307,12 +330,20 @@ export class PrismaRetainedPurchaseStore implements RetainedPurchaseStore {
 
   private async putSupplement(worldId: string, requestKey: string, data: Buffer) {
     const key = rereadKey(retainedPurchaseKey(worldId, requestKey));
-    const found = await this.db.fileBlob.findUnique({ where: { key } });
+    const snapshot = Buffer.from(data);
+    return storageOperation(this.db, () => this.insertSupplement(key, snapshot));
+  }
+
+  private async insertSupplement(key: string, data: Buffer) {
+    const found = await this.find(key);
     if (found) {
       if (found.contentType !== REREAD_TYPE || !Buffer.from(found.data).equals(data)) fail("conflict", "different reread");
       return;
     }
-    await this.db.fileBlob.create({ data: { key, contentType: REREAD_TYPE, data: new Uint8Array(data) } });
+    try { await this.db.fileBlob.create({ data: { key, contentType: REREAD_TYPE, data: new Uint8Array(data) } }); }
+    catch (cause) {
+      throwStorageError(new RetainedPurchaseError("storage-unavailable", "the supplemental review write was not confirmed; reconcile without redispatch"), cause);
+    }
   }
 }
 

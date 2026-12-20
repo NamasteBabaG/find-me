@@ -1,11 +1,9 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { QA_ACTIVE_GAME_STATES, qaGenerationIncident } from '@/domain/generation/qa-generation-watch';
-import { auditWorldBudget } from '@/domain/generation/world-budget';
 import { spendAllowedFor, verifiedRetryOrder } from '@/domain/spend-policy';
 import { alertRecipients } from '@/domain/team-notices';
-import { retainedPurchaseKeysFor } from '@/infra/db/prisma-retained-purchase-store';
-import { PrismaWorldBudgetStore } from '@/infra/db/prisma-world-budget-store';
+import { retryDatabaseWrite } from '@/infra/db/retry-write-conflict';
 import { env, spendGuard } from '@/lib/env';
 import type { Container } from '../container';
 import { escapeHtml } from '../email/html';
@@ -13,6 +11,7 @@ import { gameDelayedEmail } from '../email/templates';
 import { image26EnrollmentOf, image26Selection, image26TrialGameIds, permittedSyntheticSource } from './image26-enrollment';
 import { parkedHoldSha256 } from './lean-review-recovery-pin';
 import { deliverWatchNotice, watchDigest, type QaWatchMessage } from './qa-watch-notice';
+import { qaTrialProgress, stopQaTrial } from './qa-trial-stop';
 
 export const QA_WATCH_SERVICE_ACTION = 'generation:qa-service-required/v1';
 type WatchOptions = { deadlineAt: number; current?: () => Promise<boolean> };
@@ -23,23 +22,6 @@ function configured(c: Container) {
   return e.APP_ENV === 'qa' && e.QA_WIZARD_MOCK === 'off' && e.QA_IMAGE26_TRIAL &&
     e.GENERATION_PROVIDER === 'openai' && e.PAYMENT_PROVIDER === 'mock' && e.EMAIL_PROVIDER === 'resend' &&
     c.payment.id === 'mock' && c.email.id === 'resend' && c.storage.id === 'db';
-}
-
-// Read only timestamps of settled, retained purchases. A fresh claim, poll,
-// documented zero refusal, unknown bill or backoff must not reset the clock.
-async function receipts(c: Container, gameId: string) {
-  const worldId = gameId + ':board-wizard';
-  const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(c.db).read(worldId);
-  if (!ledger || ledger.snapshot.worldId !== worldId) return null;
-  const audit = auditWorldBudget(ledger.snapshot, 6_000_000);
-  const settled = ledger.snapshot.requests.filter(r => r.state === 'settled' && r.evidence.amountMicroUsd > 0)
-    .map(r => r.requestKey);
-  const latest = settled.length && await c.db.fileBlob.findFirst({
-    where: { key: { in: retainedPurchaseKeysFor(worldId, settled) } },
-    orderBy: { createdAt: 'desc' }, select: { createdAt: true },
-  });
-  return { at: latest ? latest.createdAt.getTime() : 0, unknown: audit.unknownRequestKeys.length,
-    pending: audit.pendingRequestKeys.length, remainingMicroUsd: audit.remainingMicroUsd };
 }
 
 async function paidOwner(c: Container, gameId: string) {
@@ -75,22 +57,11 @@ async function incident(c: Container, gameId: string) {
   if (!pin || pin.trial !== env().QA_IMAGE26_TRIAL) return null;
   const selection = image26Selection(game.scenes, game.searchLevel);
   if (selection.world !== pin.world || selection.level !== pin.level) return null;
-  const [ledger, rows] = await Promise.all([
-    // Missing accounting evidence must never hide an otherwise visible stop.
-    receipts(c, gameId).catch(() => null),
-    c.db.targetVariantAsset.findMany({ where: { targetInstance: { gameScene: { gameId } }, variant: 'A', assetId: { not: null } },
-      select: { updatedAt: true, status: true, assetId: true } }),
-  ]);
-  const assetIds = [child.identityAssetId, ...rows.map(r => r.assetId)].filter((id): id is string => !!id);
-  const newest = assetIds.length && await c.db.asset.findFirst({
-    where: { id: { in: assetIds }, ownerId: game.ownerId, deletedAt: null, status: 'READY' },
-    orderBy: { createdAt: 'desc' }, select: { createdAt: true },
-  });
-  const progress = Math.max(paidAt, ledger?.at ?? 0, newest ? newest.createdAt.getTime() : 0,
-    ...rows.filter(r => r.status === 'APPROVED').map(r => r.updatedAt.getTime()));
+  const { progress, approved, ledger } = await qaTrialProgress(c.db, gameId, child.ownerId!, child.identityAssetId, paidAt, true);
   const job = game.jobs[0];
   const concern = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now() });
   if (!concern) return null;
+  await stopQaTrial(c.db, pin.trial, { kind: concern.kind, gameId });
   // A new parked job is a new incident. A stale running job is keyed by
   // its last output, never by an ever-changing lease or attempt counter.
   const episode = watchDigest(order.id, concern.kind, job?.status === 'FAILED' ? parkedHoldSha256(job) : progress);
@@ -99,7 +70,7 @@ async function incident(c: Container, gameId: string) {
     type: 'ORIGINAL_PHOTO', visibility: 'PRIVATE', status: 'READY' }, select: { storagePath: true } });
   if (!original || !permittedSyntheticSource(await c.storage.get(original.storagePath))) return null;
   return { gameId, episode, concern, authority, orderId: order.id, email, locale: game.locale as 'he' | 'en',
-    progress, approved: rows.filter(r => r.status === 'APPROVED').length, ledger };
+    progress, approved, ledger };
 }
 type Incident = NonNullable<Awaited<ReturnType<typeof incident>>>;
 
@@ -130,12 +101,12 @@ async function requireService(c: Container, issue: Incident) {
     return;
   }
   try {
-    await c.db.auditLog.create({ data: { id, actorType: 'SYSTEM', actorId: null, action: QA_WATCH_SERVICE_ACTION,
+    await retryDatabaseWrite(() => c.db.auditLog.create({ data: { id, actorType: 'SYSTEM', actorId: null, action: QA_WATCH_SERVICE_ACTION,
       entityType: 'Game', entityId: issue.gameId, metaJson: JSON.stringify({
         orderId: issue.orderId, owner: issue.concern.owner, code: issue.concern.kind, episode: issue.episode,
         lastProgressAt: issue.progress, approved: issue.approved, unknown: issue.ledger?.unknown ?? null,
         pending: issue.ledger?.pending ?? null, remainingMicroUsd: issue.ledger?.remainingMicroUsd ?? null,
-      }) } });
+      }) } }));
   } catch (error) {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
   }

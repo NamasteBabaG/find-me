@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { KINGDOM_FALLBACK_PLACEMENT as profile, KINGDOM_FALLBACK_PLACEMENT_SHA256 as placementSha256, KINGDOM_FALLBACK_RECOVERY_ACTION } from '../../../content/detectives/kingdom/fallback-placement-v1';
@@ -107,7 +108,7 @@ export async function enrollKingdomFallbackRecovery(c: Container, gameId: string
     previousJudgeJson: row.judgeJson, previousJudgeSha256: sourcePlacementSha256(row.judgeJson), previousAssetId: row.assetId,
     previousAttempts: row.attempts, authorizedAttempt: 4, ledgerSha256: sourcePlacementSha256(ledger.snapshotJson),
     providerCalls: 0, approvalTransferred: false });
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId);
     const sameWorld = await tx.game.findFirst({ where: { id: gameId, ownerId: game.ownerId, status: 'TARGETS_GENERATING',
       configJson: null, readyAt: null, deliveredAt: null, childProfile: { id: game.childProfile!.id, deletedAt: null,

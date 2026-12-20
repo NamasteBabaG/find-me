@@ -1,3 +1,4 @@
+import { retryDatabaseWrite, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { firstIdentityAttempt } from "./paid-photo-restart";
 import { localPatchFamilyForVersion } from "../../domain/scene/local-patch-family";
 import { DETECTIVES_SCENE_VERSION, isRefreshedCollectionVersion } from "../../domain/scene/local-patch-versions";
@@ -20,7 +21,7 @@ import { SYSTEM, audit } from "../audit.service";
 import { persistGameConfig } from "./scene-composer";
 import { publishGame } from "../publish.service";
 import { sendAdminAlert } from "../admin-alert.service";
-import { generateSlotPatch, slotOf, spotsOutstanding, spotsUnjudged, type PatchOutcome, type Variant } from "./slot-patches";
+import { generateSlotPatch, SLOT_PURCHASE_PENDING, slotOf, spotsOutstanding, spotsUnjudged, type PatchOutcome, type Variant } from "./slot-patches";
 import { styleReference } from "./patch";
 import { loadSceneArt } from "./scene-art";
 import { CHARACTER_PROMPT_VERSION, qaCharacterPromptVersion } from "@/infra/generation/character-prompt";
@@ -158,7 +159,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
   const jobId = `job_${gameId}`;
   const job =
     (await c.db.generationJob.findUnique({ where: { id: jobId } })) ??
-    (await c.db.generationJob.create({ data: { id: jobId, gameId } }).catch(() => c.db.generationJob.findUniqueOrThrow({ where: { id: jobId } })));
+    (await retryDatabaseWrite(() => c.db.generationJob.create({ data: { id: jobId, gameId } })).catch(() => c.db.generationJob.findUniqueOrThrow({ where: { id: jobId } })));
 
   // Claim the lease. The page nudges this on every poll and a cron nudges it
   // every five minutes, so concurrent runs are normal, not exceptional — and
@@ -168,7 +169,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
     where: { id: jobId, attempts: job.attempts, OR: [{ status: { not: "RUNNING" } }, { updatedAt: { lt: new Date(Date.now() - LEASE_MS) } }] },
     data: { status: "RUNNING", attempts: { increment: 1 }, lastError: null },
   });
-  const claimed = !localPatch || !trial ? await claimJob(c.db) : await c.db.$transaction(async tx => {
+  const claimed = !localPatch || !trial ? await retryDatabaseWrite(() => claimJob(c.db)) : await withTransactionRetry(c.db, async tx => {
     const { image26EnrollmentOf } = await import("./image26-enrollment");
     const pin = await image26EnrollmentOf(tx, gameId);
     if (!pin || pin.trial !== trial || env().APP_ENV !== "qa" || c.payment.id !== "mock" ||
@@ -192,18 +193,27 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
   // capsule. The stager refuses RUNNING jobs after this recheck.
   const leasedGame = await c.db.game.findUnique({ where: { id: gameId }, select: { styleVersion: true } });
   if (leasedGame && isFixedWorldStyle(leasedGame.styleVersion)) {
-    await c.db.generationJob.updateMany({ where: { id: jobId, status: "RUNNING" }, data: { status: "DONE", currentStep: null } });
+    await retryDatabaseWrite(() => c.db.generationJob.updateMany({ where: { id: jobId, status: "RUNNING", attempts: job.attempts + 1 }, data: { status: "DONE", currentStep: null } }));
     return;
   }
   // A game that failed and is being retried must not keep wearing the old error:
   // a finished game carrying one makes "did this succeed?" impossible to answer.
-  if (game.lastError) await c.db.game.update({ where: { id: gameId }, data: { lastError: null } });
+  if (game.lastError) {
+    const lastError = game.lastError;
+    await retryDatabaseWrite(() => c.db.game.updateMany({ where: { id: gameId, lastError, deletedAt: null,
+      jobs: { some: { id: jobId, status: "RUNNING", attempts: job.attempts + 1 } } }, data: { lastError: null } }));
+  }
   const steps: Record<string, StepRecord> = JSON.parse(job.stepsJson || "{}");
   if (status === "PAID") c.analytics.track("generation_started", { gameId });
 
+  class LostGenerationClaim extends Error {}
   const mark = async (name: StepName, rec: Partial<StepRecord>) => {
     steps[name] = { ...(steps[name] ?? { status: "running", startedAt: new Date().toISOString() }), ...rec };
-    await c.db.generationJob.update({ where: { id: job.id }, data: { currentStep: name, stepsJson: JSON.stringify(steps) } });
+    const stepsJson = JSON.stringify(steps);
+    const saved = await retryDatabaseWrite(() => c.db.generationJob.updateMany({
+      where: { id: job.id, status: "RUNNING", attempts: job.attempts + 1 }, data: { currentStep: name, stepsJson },
+    }));
+    if (!saved.count) throw new LostGenerationClaim();
   };
 
   let qaIdentityClaim: BoardWizardIdentityClaim | null = null;
@@ -276,7 +286,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
         await transitionGame(c, gameId, "NEEDS_NEW_PHOTO", SYSTEM, { reason: "no original photo" });
         await mark("avatar", { status: "failed", error: "no original photo", finishedAt: new Date().toISOString() });
         await sendAdminAlert(c, { gameId, kind: "needs-new-photo", error: "no original photo" }).catch((e: unknown) => console.error(`[admin-alert] ${gameId}:`, e));
-        await c.db.generationJob.update({ where: { id: job.id }, data: { status: "FAILED", lastError: "no original photo" } });
+        await retryDatabaseWrite(() => c.db.generationJob.updateMany({ where: { id: job.id, status: "RUNNING", attempts: job.attempts + 1 }, data: { status: "FAILED", lastError: "no original photo" } }));
         return;
       }
       const original = await c.db.asset.findUniqueOrThrow({ where: { id: child.originalPhotoAssetId } });
@@ -349,7 +359,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
           providerRequestId: character.providerRequestId,
           costCents: 0,
         });
-        await c.db.childProfile.update({ where: { id: child.id }, data: { avatarAssetId: avatarAsset.id, identityAssetId: sheet.id } });
+        await retryDatabaseWrite(() => c.db.childProfile.update({ where: { id: child.id }, data: { avatarAssetId: avatarAsset.id, identityAssetId: sheet.id } }));
         }
       } else {
         const out = await c.avatars.createAvatar(request);
@@ -365,7 +375,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
           providerRequestId: out.providerRequestId,
           costCents: out.costCents,
         });
-        await c.db.childProfile.update({ where: { id: child.id }, data: { avatarAssetId: avatarAsset.id } });
+        await retryDatabaseWrite(() => c.db.childProfile.update({ where: { id: child.id }, data: { avatarAssetId: avatarAsset.id } }));
       }
     } else if (!qaIdentityClaim && (status === "PAID" || status === "NEEDS_NEW_PHOTO" || status === "GENERATION_FAILED")) {
       await transitionGame(c, gameId, "AVATAR_GENERATING", SYSTEM);
@@ -414,6 +424,12 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
     const reference = canPatch ? await readAssetBuffer(c, refreshedChild.identityAssetId as string) : null;
     const variants: Variant[] = flag("GENERATION_BOTH_VARIANTS") ? ["A", "B"] : ["A"];
     const outcomes: PatchOutcome[] = [];
+    // A legacy worker could have stopped between dispatch and its result.
+    // Reconcile that marker before starting work on any other variant.
+    if (canPatch && await c.db.targetVariantAsset.findFirst({
+      where: { targetInstance: { gameScene: { gameId } }, status: { notIn: ["GENERATED", "APPROVED"] },
+        variant: { in: variants }, lastError: SLOT_PURCHASE_PENDING }, select: { id: true },
+    })) throw new Error(SLOT_PURCHASE_PENDING);
 
     // Spend already booked to this game, across every tick that has run.
     const spentSoFar = (await c.db.targetVariantAsset.aggregate({ where: { targetInstance: { gameScene: { gameId } } }, _sum: { costCents: true } }))._sum.costCents ?? 0;
@@ -436,15 +452,16 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       if (options.deadlineAt && Date.now() > options.deadlineAt) { ranOutOfTime = true; return; }
       const row =
         gs.targets.find((t) => t.targetId === target.id) ??
-        (await c.db.targetInstance.create({
+        (await retryDatabaseWrite(() => c.db.targetInstance.create({
           data: { id: newId("tgt"), gameSceneId: gs.id, targetId: target.id, targetType: target.targetType, slotAId: target.slots[0].id, slotBId: target.slots[1].id },
-        }));
+        })));
       if (row.status === "GENERATED" || row.status === "APPROVED") return;
       if (canPatch && reference) {
         let spent = 0;
         let ok = 0;
         const mine: PatchOutcome[] = [];
         for (const variant of variants) {
+          if (stop) return;
           // Cheap first, careful on the retry. Most hiding spots land on the
           // first roll, and at low quality that roll costs 2 cents instead of
           // 7; the ones that do not are exactly the awkward spots, and those
@@ -457,45 +474,49 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
           outcomes.push(outcome);
           mine.push(outcome);
           spent += outcome.newCostCents;
-          if (outcome.status === "GENERATED") ok++;
+          if (outcome.status === "GENERATED" || outcome.alreadyGenerated) ok++;
           // A pass deferred for lack of time ends the slice: the lease goes
           // back and the next tick resumes from what was kept.
           if (outcome.deferred) ranOutOfTime = true;
         }
         // One good hiding spot is a playable target; none is one a human must look at.
         const deferredOnly = mine.every((o) => o.deferred);
-        await c.db.targetInstance.update({
+        await retryDatabaseWrite(() => c.db.targetInstance.update({
           where: { id: row.id },
           data: { spriteKind: "image", status: ok > 0 ? "GENERATED" : "NEEDS_REGENERATION", attempts: { increment: deferredOnly ? 0 : 1 }, costCents: { increment: Math.round(spent) } },
-        });
+        }));
         // Heartbeat: a minute of painting must not let the lease go stale.
-        await c.db.generationJob.update({ where: { id: jobId }, data: { currentStep: "targets" } });
+        await retryDatabaseWrite(() => c.db.generationJob.updateMany({ where: { id: jobId, status: "RUNNING", attempts: job.attempts + 1 }, data: { currentStep: "targets" } }));
         if (spentNow() >= budgetCents) overBudget = true;
         return;
       }
       const out = await c.avatars.createTargetSprite({ avatarPng, sceneSlug: def.slug, targetType: target.targetType, bodyTemplate: target.bodyTemplate, childName: refreshedChild.displayName });
       if (out.kind === "composed") {
-        await c.db.targetInstance.update({ where: { id: row.id }, data: { spriteKind: "composed", spriteAssetId: null, status: "GENERATED", attempts: { increment: 1 } } });
+        await retryDatabaseWrite(() => c.db.targetInstance.update({ where: { id: row.id }, data: { spriteKind: "composed", spriteAssetId: null, status: "GENERATED", attempts: { increment: 1 } } }));
       } else {
         const sprite = await storeAsset(c, { ownerId: refreshedChild.ownerId, type: "TARGET_SPRITE", visibility: "GAME", buffer: out.png, mimeType: "image/png", width: out.width, height: out.height, provider: c.avatars.id, providerRequestId: out.providerRequestId, costCents: out.costCents });
-        await c.db.targetInstance.update({ where: { id: row.id }, data: { spriteKind: "image", spriteAssetId: sprite.id, status: "GENERATED", attempts: { increment: 1 }, costCents: { increment: out.costCents } } });
+        await retryDatabaseWrite(() => c.db.targetInstance.update({ where: { id: row.id }, data: { spriteKind: "image", spriteAssetId: sprite.id, status: "GENERATED", attempts: { increment: 1 }, costCents: { increment: out.costCents } } }));
       }
     };
     const width = Math.max(1, env().GENERATION_CONCURRENCY);
-    let next = 0;
-    await Promise.all(Array.from({ length: Math.min(width, work.length) }, async () => {
-      while (next < work.length) {
+    let next = 0, stop = false;
+    // Drain any paid answers already arriving before recording a failure.
+    // No sibling starts another item after the first failed persistence.
+    const workers = await Promise.allSettled(Array.from({ length: Math.min(width, work.length) }, async () => {
+      while (!stop && next < work.length) {
         const item = work[next++]!;
-        await paintOne(item);
+        try { await paintOne(item); }
+        catch (error) { stop = true; throw error; }
       }
     }));
+    for (const worker of workers) if (worker.status === "rejected") throw worker.reason;
     // Only once every hiding spot in a world landed. Marking the world
     // GENERATED with a target still missing is what let a board ship with the
     // child absent from it.
     if (!ranOutOfTime && !overBudget) {
       for (const gs of game.scenes) {
         const left = await c.db.targetInstance.count({ where: { gameSceneId: gs.id, status: { notIn: ["GENERATED", "APPROVED"] } } });
-        await c.db.gameScene.update({ where: { id: gs.id }, data: { generationStatus: left === 0 ? "GENERATED" : "NEEDS_REGENERATION" } });
+        await retryDatabaseWrite(() => c.db.gameScene.update({ where: { id: gs.id }, data: { generationStatus: left === 0 ? "GENERATED" : "NEEDS_REGENERATION" } }));
       }
     }
     if (outcomes.length > 0) {
@@ -518,7 +539,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       // minutes instead of continuously. Nothing is lost: the next tick resumes
       // at the next unfinished hiding spot.
       await mark("targets", { status: "running" });
-      await c.db.generationJob.update({ where: { id: job.id }, data: { status: "QUEUED", currentStep: "targets" } });
+      await retryDatabaseWrite(() => c.db.generationJob.updateMany({ where: { id: job.id, status: "RUNNING", attempts: job.attempts + 1 }, data: { status: "QUEUED", currentStep: "targets" } }));
       console.log(`[generate] ${gameId}: out of time, ${outcomes.length} hiding spots done this slice`);
       return;
     }
@@ -530,7 +551,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       console.warn(`[generate] ${gameId}: stopped at ${(spent / 100).toFixed(2)} USD (ceiling ${(budgetCents / 100).toFixed(2)}), ${outstanding.retryable + outstanding.capped} hiding spots unfinished`);
     } else if (outstanding.retryable > 0) {
       await mark("targets", { status: "running" });
-      await c.db.generationJob.update({ where: { id: job.id }, data: { status: "QUEUED", currentStep: "targets" } });
+      await retryDatabaseWrite(() => c.db.generationJob.updateMany({ where: { id: job.id, status: "RUNNING", attempts: job.attempts + 1 }, data: { status: "QUEUED", currentStep: "targets" } }));
       console.log(`[generate] ${gameId}: ${outstanding.retryable} hiding spots still to retry, handing back for the next tick`);
       return;
     }
@@ -554,7 +575,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       ...(unfinished > 0 ? [`${unfinished} hiding spots could not be painted and fell back to a drawn sprite${overBudget ? " (the world reached its spending ceiling)" : ""}`] : []),
       ...(unjudged > 0 ? [`${unjudged} hiding spots were never checked against the child — nothing confirmed the picture is her`] : []),
     ];
-    if (problems.length > 0) await c.db.game.update({ where: { id: gameId }, data: { lastError: problems.join("; ") } });
+    if (problems.length > 0) await retryDatabaseWrite(() => c.db.game.update({ where: { id: gameId }, data: { lastError: problems.join("; ") } }));
     await transitionGame(c, gameId, "QA_PENDING", SYSTEM, problems.length > 0 ? { problems } : undefined);
     await mark("qa", problems.length > 0 ? { status: "done", finishedAt: new Date().toISOString(), error: problems.join("; ") } : { status: "done", finishedAt: new Date().toISOString() });
     const auto = c.autoApprove ?? flag("QA_AUTO_APPROVE");
@@ -570,16 +591,17 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       await transitionGame(c, gameId, "MANUAL_REVIEW", SYSTEM, { problems });
       await sendAdminAlert(c, { gameId, kind: "held-for-review", problems });
     }
-    await c.db.generationJob.update({ where: { id: job.id }, data: { status: "DONE", currentStep: null } });
+    await retryDatabaseWrite(() => c.db.generationJob.updateMany({ where: { id: job.id, status: "RUNNING", attempts: job.attempts + 1 }, data: { status: "DONE", currentStep: null } }));
   } catch (err) {
     // Losing the status CAS is not a failed image. In particular, never let
     // this stale invocation mark the replacement worker's game/job FAILED.
     // Release only our own lease; the next tick re-reads eligibility normally.
+    if (err instanceof LostGenerationClaim) return;
     if (err instanceof GameStatusConflict) {
-      await c.db.generationJob.updateMany({
+      await retryDatabaseWrite(() => c.db.generationJob.updateMany({
         where: { id: job.id, status: "RUNNING", attempts: job.attempts + 1 },
         data: { status: "QUEUED", currentStep: null },
-      });
+      }));
       return;
     }
     // A pause is not a failure, at any stage.
@@ -598,10 +620,10 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       // then failed its own RUNNING fence on the next write. `stepsJson` is
       // deliberately not part of the fence: the outer pipeline rewrites it
       // legitimately while it works.
-      const released = await c.db.generationJob.updateMany({
+      const released = await retryDatabaseWrite(() => c.db.generationJob.updateMany({
         where: { id: job.id, status: "RUNNING", attempts: job.attempts + 1 },
         data: { status: "QUEUED", currentStep: null, lastError: err.message },
-      });
+      }));
       if (!released.count) console.warn(`[generate] ${gameId}: paused, but the job belongs to another worker now - left alone`);
       return;
     }
@@ -610,7 +632,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       // after takeover, so neither the failure row nor the game transition may
       // fall through to the legacy, unfenced catch below.
       const message = err instanceof Error ? err.message : String(err);
-      const recorded = await c.db.$transaction(async tx => {
+      const recorded = await withTransactionRetry(c.db, async tx => {
         const failed = await tx.generationJob.updateMany({ where: {
           id: job.id, gameId, status: "RUNNING", attempts: job.attempts + 1, currentStep: "avatar",
           game: { deletedAt: null, ownerId: game.ownerId, childProfileId: game.childProfile!.id,
@@ -635,11 +657,20 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
     }
     const message = err instanceof Error ? err.message : String(err);
     console.error(`generation pipeline failed for ${gameId}:`, err);
-    await c.db.generationJob.update({ where: { id: job.id }, data: { status: "FAILED", lastError: message } });
-    await c.db.game.update({ where: { id: gameId }, data: { lastError: message } });
-    const now = statusOf(await c.db.game.findUniqueOrThrow({ where: { id: gameId }, select: { status: true } }));
-    if (canTransition(now, "GENERATION_FAILED")) await transitionGame(c, gameId, "GENERATION_FAILED", SYSTEM, { error: message });
-    else if (now === "PAID") await transitionGame(c, gameId, "MANUAL_REVIEW", SYSTEM, { error: message });
+    // A stale worker may report an error after a lease takeover. The status,
+    // the error and its audit must belong to this exact claim or none do.
+    const recorded = await withTransactionRetry(c.db, async tx => {
+      const failed = await tx.generationJob.updateMany({ where: {
+        id: job.id, gameId, status: "RUNNING", attempts: job.attempts + 1,
+        game: { deletedAt: null, status: { notIn: ["READY", "DELIVERED", "DELETED"] } },
+      }, data: { status: "FAILED", lastError: message } });
+      if (!failed.count) return false;
+      const now = statusOf(await tx.game.update({ where: { id: gameId }, data: { lastError: message }, select: { status: true } }));
+      if (canTransition(now, "GENERATION_FAILED")) await transitionGame(c, gameId, "GENERATION_FAILED", SYSTEM, { error: message }, tx);
+      else if (now === "PAID") await transitionGame(c, gameId, "MANUAL_REVIEW", SYSTEM, { error: message }, tx);
+      return true;
+    });
+    if (!recorded) return;
     c.analytics.track("generation_failed", { gameId, reason: message.slice(0, 80) });
     // The admins hear about a crash even when nobody is watching the admin page.
     await sendAdminAlert(c, { gameId, kind: "generation-failed", error: message }).catch((e: unknown) => console.error(`[admin-alert] ${gameId}:`, e));

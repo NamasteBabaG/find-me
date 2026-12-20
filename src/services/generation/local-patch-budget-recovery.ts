@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { Container } from "../container";
@@ -66,7 +67,7 @@ export async function activateLocalPatchEmergencyBudget(c: Container, gameId: st
   if (stage === "identity" && !(error.refusedReservation.scope === "identity"
     && /^wizard:identity:[1-9][0-9]*$/.test(error.refusedReservation.requestKey)
     || error.refusedReservation.scope === "judge" && /^wizard:identity-style:[12]:[^:]+$/.test(error.refusedReservation.requestKey))) return false;
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId); await fence(tx);
     const game = await tx.game.findUniqueOrThrow({ where: { id: gameId }, include: { childProfile: true, scenes: true, orders: true } });
     if (!eligible(game) || game.status !== (stage === "identity" ? "AVATAR_GENERATING" : "TARGETS_GENERATING") || game.configJson || game.readyAt) return false;
@@ -112,7 +113,7 @@ export async function deferLocalPatchIdentityAtAuthorizedCap(c: Container, gameI
     || expected.scope === "judge" && expected.reserveMicroUsd === 40_000 && /^wizard:identity-style:[12]:[^:]+$/.test(expected.requestKey))) return false;
   expected = { ...expected };
   const worldId = `${gameId}:board-wizard`;
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId); await fence(tx);
     const game = await tx.game.findUniqueOrThrow({ where: { id: gameId } });
     if (game.status !== "AVATAR_GENERATING" || game.configJson || game.readyAt) return false;

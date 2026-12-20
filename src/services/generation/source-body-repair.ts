@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from '@prisma/client';
 import type { Container } from '../container';
 import { env } from '../../lib/env';
@@ -54,7 +55,7 @@ export async function resumeSourceBodyGeometryRepair(c: Container, gameId: strin
     if (env().APP_ENV !== 'qa' || c.storage.id !== 'db' || await c.db.auditLog.findUnique({ where: { id: sourceBodyRepairId(gameId) } }))
         return false;
     const p = await planSourceBodyGeometryRepair(c, gameId), receipt = p.receipt;
-    return c.db.$transaction(async (tx) => {
+    return withTransactionRetry(c.db, async (tx) => {
         const scoped = { ...c, db: tx as Container['db'], storage: new DbStorage(tx) }, fresh = await detectivesSourceBodyRepairState(scoped, gameId);
         demand(fresh.job.status === 'FAILED' && fresh.job.attempts === receipt.jobAttempts && parkedHoldSha256(fresh.job) === receipt.holdSha256 && fresh.stored.revision === receipt.ledgerRevision && hash(fresh.stored.snapshot) === receipt.ledgerSha256 && fresh.pin.authorizationSha256 === receipt.tailAuthorizationSha256, 'Live hold, authority or ledger changed');
         demand(fresh.rows.length === 27 && receipt.protectedRows.every(r => fresh.rows.some(f => f.id === r.rowId && sourceBodyRowHash(f) === r.rowSha256)) && receipt.selected.every(r => fresh.rows.some(f => f.id === r.rowId && sourceBodyRowHash(f) === r.sourceRowSha256)), 'Previously reviewed rows changed');

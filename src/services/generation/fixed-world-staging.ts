@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import sharp from "sharp";
 import type { Container } from "../container";
@@ -219,7 +220,7 @@ export async function stageQualifiedFixedWorld(c: Container, raw: FixedWorldMate
     childAgeYears: child.ageYears, worldId: input.budget.worldId, planSha256: input.planSha256, budgetSnapshotSha256: input.budget.snapshotSha256, configSha256: fixedWorldConfigSha256(config), identityAssetId: child.identityAssetId, identitySha256: sha256Bytes(identity), avatarAssetId: child.avatarAssetId, avatarSha256: sha256Bytes(avatar),
     assets: prepared.map(asset => asset.metadata), scenes: config.scenes.map((scene, i) => ({ slug: scene.slug, sceneVersion: input.plan.boards[i]!.sceneVersion, configSha256: fixedStageJsonSha256(scene) })) });
   const budget = await safeBudget(c, record.worldId, record.budgetSnapshotSha256);
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     requireThat(fixedWorldJsonSha256(await checkEnrollment(tx, game.id)) === fixedWorldJsonSha256(enrollment), "conflict", "Enrollment changed during staging");
     const current = await tx.game.findUnique({ where: { id: game.id }, include: { childProfile: true, scenes: { orderBy: { orderIndex: "asc" }, include: { targets: true } } } });
     requireThat(current && current.styleVersion === FIXED_WORLD_STYLE_VERSION && !current.deletedAt && current.ownerId === ownerId && current.childProfileId === child.id && current.childProfile?.avatarAssetId === child.avatarAssetId && current.childProfile.identityAssetId === child.identityAssetId && !current.childProfile.deletedAt && current.childProfile.displayName === child.displayName && current.packageTier === "ONE_WORLD" && ["PAID", "QA_PENDING", "MANUAL_REVIEW"].includes(current.status), "conflict", "Game changed during staging");
@@ -279,7 +280,7 @@ export async function approveFixedWorldForPublication(c: Container, gameId: stri
   requireQaDb(c); await requireAdmin(c, actor);
   const checked = await checkStoredGame(c.db, gameId), { record } = checked;
   const budget = await safeBudget(c, record.worldId, record.budgetSnapshotSha256);
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     const { game, job, record: fresh } = await checkStoredGame(tx, gameId);
     requireThat(fixedWorldJsonSha256(fresh) === fixedWorldJsonSha256(record) && ["QA_PENDING", "MANUAL_REVIEW", "READY", "DELIVERED"].includes(game.status), "conflict", "Fixed world changed or cannot be published");
     const fenced = await tx.game.updateMany({ where: { id: gameId, updatedAt: game.updatedAt, deletedAt: null, styleVersion: FIXED_WORLD_STYLE_VERSION, status: game.status }, data: { updatedAt: new Date() } });
@@ -309,7 +310,7 @@ export async function deleteFixedWorldGame(c: Container, gameId: string, actor: 
   requireQaDb(c);
   if (actor.type === "ADMIN") await requireAdmin(c, actor);
   else requireThat(actor.type === "USER" && userId === actor.id && !!userId, "permission", "Deletion requires the owner or an authenticated administrator");
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const game = await tx.game.findFirst({ where: { id: gameId, ...(userId ? { ownerId: userId } : {}) }, include: { childProfile: true, scenes: { include: { targets: { include: { variants: true } } } } } });
     if (!game || game.status === "DELETED" || game.deletedAt) return false;
     requireThat(isFixedWorldStyle(game.styleVersion), "unsupported", "Not a fixed-engine game");

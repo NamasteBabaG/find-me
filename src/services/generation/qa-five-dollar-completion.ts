@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { jobRecoveryEvidence } from "./job-recovery-evidence";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -87,7 +88,7 @@ export async function readQaFiveCompletionBudget(c: Container, worldId: string):
   const receipt = await receiptOf(c, gameId);
   if (!receipt) return readQaSunburstTailCompletionBudget(c, worldId);
   demand(!await otherGrantPresent(c.db, gameId), "Five-dollar authority cannot coexist with another completion grant");
-  let live; try { live = await qaCompletionSourceState(c, gameId); } catch { return null; }
+  let live; try { live = await qaCompletionSourceState(c, gameId); } catch (error) { propagateWriteConflict(error); return null; }
   return hash(live.state) === hash(receipt.plan.state)
     ? { worldId, capMicroUsd: QA_FIVE_COMPLETION_CAP, authorizationSha256: receipt.authorizationSha256,
       imageAboveBaseOnly: { baseCapMicroUsd: QA_FIVE_COMPLETION_BASE_CAP, requestKey: receipt.plan.nextOperation.requestKey,
@@ -209,7 +210,7 @@ export async function authorizeQaFiveCompletion(c: Container, input: {
   }
   const first = await planQaFiveCompletion(c, input.gameId);
   demand(first.plan.state.ownerId === input.operatorId && first.planSha256 === input.expectedPlanSha256, "Stale plan or wrong owner");
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, input.gameId);
     const inside = { ...c, db: tx as unknown as Container["db"], storage: new DbStorage(tx) } as Container;
     const fresh = await planQaFiveCompletion(inside, input.gameId);

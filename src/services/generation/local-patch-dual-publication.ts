@@ -1,3 +1,4 @@
+import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import { SOURCE_CROWN_COMPOSITION_VERSION } from "../../domain/scene/source-crown-return";
 import { RETAINED_WINDOW_VERSION } from '../../domain/generation/retained-window';
 import { singleReviewHeadEvidenceMatches } from "./single-review-head-evidence";
@@ -110,7 +111,7 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
       && equal(quality, receipt.verdict)
       && localPatchQualityDisposition(quality ?? null, input.sceneVersion, { hideId: input.hideId, reader: qualityStageReader(proof.quality) ?? QUALITY_READER_STRICT }).state === "acceptable"
       && !!continuity && localPatchRuntimeContinuityVerdict(continuity).disposition === "pass";
-  } catch { return false; }
+  } catch (error) { propagateWriteConflict(error); return false; }
 }
 
 /** The subject stage re-read on every publication/protection read: its own settled bill,

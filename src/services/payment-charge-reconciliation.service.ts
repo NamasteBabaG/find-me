@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../infra/db/retry-write-conflict";
 import { Prisma, type Order } from "@prisma/client";
 import type { CheckoutChargeEvidence } from "@/infra/payment/types";
 import type { Container } from "./container";
@@ -38,7 +39,7 @@ export async function payPlusDashboardRefundHeld(db: Pick<Prisma.TransactionClie
 /** Before an out-of-band refund, fence fulfillment against a late signed charge. */
 export async function holdForPayPlusDashboardRefund(c: Container, input: OrderReference, adminId: string): Promise<boolean> {
   if (c.payment.id !== "payplus") return false;
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const game = await tx.game.findUnique({ where: { id: input.gameId }, select: { status: true, updatedAt: true, deletedAt: true } });
     if (!game || game.deletedAt || !["CHECKOUT_PENDING", "PAYMENT_FAILED"].includes(game.status)) return false;
     const order = await tx.order.findFirst({ where: { id: input.orderId, gameId: input.gameId }, select: pendingOrderFields });
@@ -65,7 +66,7 @@ export async function recordPayPlusDashboardRefund(c: Container, input: OrderRef
   if (!canCheckPayPlusCharge(order)) return false;
   if (!await c.payment.confirmCheckoutCancellation({ orderId: order.id, amountAgorot: order.amountAgorot, currency: order.currency })) return false;
 
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const current = await tx.order.findFirst({ where, select: { ...pendingOrderFields, gameId: true } });
     if (!current || !await payPlusDashboardRefundHeld(tx, current.id)) return false;
     if (current.paymentStatus === "REFUNDED") return true;

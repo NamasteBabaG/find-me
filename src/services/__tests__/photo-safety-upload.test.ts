@@ -651,6 +651,20 @@ describe("Codex's third review", () => {
   describe("on storage that cannot join a transaction", () => {
     const disk = () => new LocalDiskStorage(mkdtempSync(path.join(scratch, "disk-")));
 
+    it("sweeps an uncommitted sprite only at the key that belongs to its pending note", async () => {
+      const f = await fixture(clear);
+      const storage = disk(), c = { ...f.c, storage } as unknown as Container;
+      const abandoned = await assets.reservePendingPhoto(c, "GAME", "image/webp");
+      const other = await assets.reservePendingPhoto(c, "GAME", "image/webp");
+      const live = await assets.reservePendingPhoto(c, "GAME", "image/webp");
+      await db.auditLog.updateMany({ where: { entityId: other.id }, data: { metaJson: JSON.stringify({ key: live.key }) } });
+      await db.$transaction(async tx => { expect(await assets.settlePendingPhoto(tx, live.id)).toBe(true); });
+      for (const note of [abandoned, live]) await c.storage.put(note.key, Buffer.from("test"), "image/webp");
+      expect(await assets.sweepPendingPhotos(c, new Date(Date.now() + assets.pendingPhotoMs + 60_000))).toBe(2);
+      expect(await storage.exists(abandoned.key)).toBe(false);
+      expect(await storage.exists(live.key)).toBe(true);
+    });
+
     it("deletes the copy of an upload that died, on the next maintenance tick", async () => {
       const f = await fixture(clear);
       const storage = disk(), put = vi.spyOn(storage, "put"), remove = vi.spyOn(storage, "delete").mockRejectedValueOnce(Error("synthetic: process gone"));

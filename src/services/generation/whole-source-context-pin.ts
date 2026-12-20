@@ -1,3 +1,4 @@
+import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { env } from "../../lib/env";
@@ -81,7 +82,7 @@ export async function wholeSourceContextPublicationAuthorized(db: Reader, input:
     return !!wake && wake.actorType === "SYSTEM" && wake.actorId === null && wake.action === WHOLE_SOURCE_CONTEXT_WAKE_ACTION
       && wake.entityType === "Game" && wake.entityId === input.gameId && proof.authorizationSha256 === pin.authorizationSha256
       && proof.previousHoldSha256 === pin.jobHoldSha256 && proof.providerCalls === 0;
-  } catch { return false; }
+  } catch (error) { propagateWriteConflict(error); return false; }
 }
 export async function fenceWholeSourceContextPurchase(db: Pick<Prisma.TransactionClient, "auditLog" | "targetVariantAsset">,
   gameId: string, rowId: string, marker: unknown): Promise<void> {

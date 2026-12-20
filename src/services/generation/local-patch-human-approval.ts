@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import sharp from "sharp";
@@ -134,7 +135,7 @@ export async function approveLocalPatchAsIs(c: Container, gameId: string, actor:
     demand(originalIdentity && digest(Buffer.from(originalIdentity.data)) === identitySha256, "The identity bytes changed during approval");
     demand(!await tx.order.count({ where: { gameId, OR: [{ paymentStatus: "REFUNDED" }, { refundedAt: { not: null } }] } }), "The order was refunded during approval");
   };
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     await fence(tx);
     for (const item of prepared) {
       const row = await tx.targetVariantAsset.findUniqueOrThrow({ where: { id: item.rowId } });

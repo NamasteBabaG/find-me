@@ -2,7 +2,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyTestSchema } from "../../../lib/test-schema";
@@ -11,7 +11,7 @@ import type { Container } from "../../container";
 import { nextPendingGame, tickGeneration } from "../queue";
 import { LEASE_MS as PIPELINE_LEASE_MS } from "../pipeline";
 import {
-  LOCAL_PATCH_LEASE_MS, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_STYLE, localPatchBoardBlockedReason,
+  LOCAL_PATCH_LEASE_MS, LOCAL_PATCH_MIN_SLICE_MS, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_STYLE, localPatchBoardBlockedReason,
   LOCAL_PATCH_QUALITY_FAILED,
   localPatchPainterDeps, localPatchPrivateInventory, runLocalPatchWorldSlice,
 } from "../local-patch-world";
@@ -320,6 +320,95 @@ describe("a world of hides, one slice at a time", () => {
     }
   }, 240_000);
 
+  describe("job CAS", () => {
+    const fault = (code = "P2034") => new Prisma.PrismaClientKnownRequestError("synthetic abort", { code, clientVersion: "test" });
+    function inject(stage: "RUNNING" | "FAILED", abort: () => Promise<void>, afterCommit = false) {
+      const attempts = vi.fn(abort);
+      const scoped = db.$extends({ query: { generationJob: {
+        async updateMany({ args, query }) {
+          if (args.data.status !== stage) return query(args);
+          if (!afterCommit) await attempts();
+          const result = await query(args);
+          if (afterCommit) await attempts();
+          return result;
+        },
+      } } });
+      return { attempts, client: { ...c, db: scoped as unknown as PrismaClient } };
+    }
+
+    it("retries a confirmed claim abort once, dispatching only one render and judge", async () => {
+      const { gameId } = await seed(), w = worker();
+      const { client, attempts } = inject("RUNNING", async () => {});
+      attempts.mockRejectedValueOnce(fault());
+      expect(await runLocalPatchWorldSlice(client, w.deps, gameId)).toMatchObject({ claimed: true });
+      expect(attempts).toHaveBeenCalledTimes(2);
+      expect(await jobOf(gameId)).toMatchObject({ attempts: 1, status: "QUEUED" });
+      expect(w.dispatched).toEqual(["sydney-1:standing:render:1", "judge"]);
+    });
+
+    it.each(["rescheduled", "renewed", "cancelled", "deadline"])("drops a claim that became ineligible while retrying (%s)", async reason => {
+      const { gameId } = await seed(), w = worker(), job = await jobOf(gameId);
+      let now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+      try {
+        if (reason === "renewed") await db.generationJob.update({ where: { id: job.id }, data: {
+          status: "RUNNING", currentStep: "local-patch", updatedAt: new Date(now - LOCAL_PATCH_LEASE_MS - 1),
+        } });
+        const { client, attempts } = inject("RUNNING", async () => {});
+        attempts.mockImplementationOnce(async () => {
+          if (reason === "cancelled") await db.game.update({ where: { id: gameId }, data: { status: "DELETED", deletedAt: new Date(now) } });
+          if (reason === "rescheduled") await db.generationJob.update({ where: { id: job.id },
+            data: { updatedAt: job.updatedAt, nextEligibleAt: new Date(now + 60_000) } });
+          if (reason === "renewed") await db.generationJob.update({ where: { id: job.id }, data: { updatedAt: new Date(now) } });
+          if (reason === "deadline") now += 1_000;
+          throw fault();
+        });
+        const result = await runLocalPatchWorldSlice(client, w.deps, gameId, { respectSchedule: true, hardDeadlineAt: now + LOCAL_PATCH_MIN_SLICE_MS });
+        expect(result.claimed).toBe(false);
+        expect(attempts).toHaveBeenCalledTimes(reason === "deadline" ? 1 : 2);
+        expect((await jobOf(gameId)).attempts).toBe(job.attempts);
+        expect(w.dispatched).toEqual([]);
+      } finally { clock.mockRestore(); }
+    });
+
+    it.each(["P2034", "P2028"])("bounds retries and does not dispatch after %s", async code => {
+      const { gameId } = await seed(), w = worker(), error = fault(code);
+      const { client, attempts } = inject("RUNNING", async () => { throw error; });
+      await expect(runLocalPatchWorldSlice(client, w.deps, gameId)).rejects.toBe(error);
+      expect(attempts).toHaveBeenCalledTimes(code === "P2034" ? 3 : 1);
+      expect(w.dispatched).toEqual([]);
+    });
+
+    it("does not reclaim a live job whose committed claim lost its acknowledgement", async () => {
+      const { gameId } = await seed(), w = worker(), error = fault("P2028");
+      const { client, attempts } = inject("RUNNING", async () => { throw error; }, true);
+      await expect(runLocalPatchWorldSlice(client, w.deps, gameId)).rejects.toBe(error);
+      expect(attempts).toHaveBeenCalledTimes(1);
+      expect(await runLocalPatchWorldSlice(c, w.deps, gameId)).toMatchObject({ claimed: false });
+      expect(await jobOf(gameId)).toMatchObject({ attempts: 1, status: "RUNNING", currentStep: "local-patch" });
+      expect(w.dispatched).toEqual([]);
+    });
+
+    it.each(["live", "replacement", "expired"])("retries only a failure write and respects the claim (%s)", async state => {
+      const { gameId } = await seed(), w = worker();
+      const read = vi.fn(async () => { throw Error("synthetic art read failure"); });
+      const { client, attempts } = inject("FAILED", async () => {});
+      attempts.mockImplementationOnce(async () => {
+        if (state === "replacement") await db.generationJob.update({ where: { id: "job_" + gameId },
+          data: { attempts: { increment: 1 }, lastError: "replacement" } });
+        if (state === "expired") await db.generationJob.update({ where: { id: "job_" + gameId },
+          data: { updatedAt: new Date(Date.now() - LOCAL_PATCH_LEASE_MS - 1), lastError: "expired" } });
+        throw fault();
+      });
+      await expect(runLocalPatchWorldSlice(client, { ...w.deps, readBoardArt: read }, gameId)).rejects.toThrow("synthetic art read failure");
+      expect(attempts).toHaveBeenCalledTimes(2);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(w.dispatched).toEqual([]);
+      expect(await jobOf(gameId)).toMatchObject(state === "live" ? { status: "FAILED", lastError: "synthetic art read failure" }
+        : { status: "RUNNING", lastError: state });
+    });
+  });
+
   it("will not let a second worker in while the first holds the work", async () => {
     const { gameId } = await seed();
     await db.generationJob.update({ where: { id: `job_${gameId}` }, data: { status: "RUNNING" } });
@@ -449,7 +538,7 @@ describe("a world of hides, one slice at a time", () => {
     expect(await db.fileBlob.findUnique({ where: { key: sprite.storagePath } })).not.toBeNull();
   }, 180_000);
 
-  it("keeps the patch and leaves the judging for the next tick when time runs out", async () => {
+  it.each([250_000, 290_000, 300_000])("keeps the patch and leaves the judging for the next tick when time runs out (%i ms)", async elapsed => {
     // Each paid phase is allowed four minutes and the request declares five, so
     // a render that used most of its allowance and a judgement that then started
     // at all could not both finish. The render is kept; the judge waits.
@@ -458,10 +547,8 @@ describe("a world of hides, one slice at a time", () => {
     const clock = { now: started };
     const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => clock.now);
     try {
-      const slow = worker();
-      // Painting eats almost the whole request.
-      const paint = slow.deps.render;
-      slow.deps = { ...slow.deps, render: async input => { clock.now += 250_000; return paint(input); } } as typeof slow.deps;
+      // The application deadline can pass while an already paid reply arrives.
+      const slow = worker({ beforeAnswering: async () => { clock.now += elapsed; } });
 
       const first = await runLocalPatchWorldSlice(c, slow.deps, gameId, { hardDeadlineAt: started + 290_000 });
       expect(slow.dispatched, "the judge must not be dispatched with no time to finish").toEqual(["sydney-1:standing:render:1"]);
@@ -472,6 +559,9 @@ describe("a world of hides, one slice at a time", () => {
       expect(row?.status).toBe("PENDING");
       expect(row?.attempts).toBe(1);
       expect((await jobOf(gameId)).status).toBe("QUEUED");
+      const ledger = boardWizardBudgetOf(c), worldId = boardWizardWorldId(gameId);
+      expect(await ledger.readRequest(worldId, "sydney-1:standing:render:1")).toMatchObject({ state: "settled" });
+      expect(await ledger.readRequest(worldId, "sydney-1:standing:judge:1")).toBeNull();
 
       // A fresh tick with a whole request in front of it: the patch is replayed
       // and only the judgement is bought.

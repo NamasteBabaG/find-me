@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { nativeMaskTailCandidate, nativeMaskTailMarker, nativeMaskTailMarkerSchema, nativeMaskTailEditRegion } from "../../domain/generation/native-mask-tail";
 import { detectiveTailBindingSchema, detectiveTailReceiptBodySchema, detectiveTailReceiptSchema, detectivesTailId, detectivesTailResumeId, DETECTIVES_TAIL_BUDGET, DETECTIVES_TAIL_CAP, DETECTIVES_TAIL_ACTION, DETECTIVES_TAIL_RESUMED, type DetectiveTailReceipt } from "../../domain/generation/detectives-completion-budget";
 import { guidedFrameCandidate, GUIDED_FRAME_MIN_CAPACITY_MICRO_USD } from "../../domain/generation/guided-frame-recovery";
@@ -122,7 +123,7 @@ export async function readDetectivesCompletionBudget(c: Container, worldId: stri
   if (!pin) return null;
   // Corrupt immutable authority throws. Live deletion/refund/source changes withdraw capacity.
   let state;
-  try { state = await current(c, pin.gameId); } catch { return null; }
+  try { state = await current(c, pin.gameId); } catch (error) { propagateWriteConflict(error); return null; }
   if (!await matches(c, pin, state)) return null;
   const extension = await extensionReceiptOf(c, pin.gameId);
   if (extension && extension.previousAuthorizationSha256 === pin.authorizationSha256
@@ -194,7 +195,7 @@ export async function authorizeDetectivesCompletionBudget(c: Container, input: {
   }
   const plan = await planDetectivesCompletionBudget(c, gameId);
   demand(plan.planSha256 === expected && plan.binding.ownerId === operatorId, "Owner administrator or capacity plan changed");
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const scoped = transactionContainer(c, tx), fresh = await planDetectivesCompletionBudget(scoped, gameId);
     await administrator(scoped, operatorId);
     demand(fresh.planSha256 === expected && fresh.binding.ownerId === operatorId, "Source, authority, hold or ledger changed");
@@ -218,7 +219,7 @@ export async function resumeDetectivesCompletionBudget(c: Container, gameId: str
   if (!pin || await c.db.auditLog.findUnique({ where: { id: detectivesCompletionResumeId(gameId) } })) return false;
   const job = await c.db.generationJob.findUnique({ where: { id: pin.jobId } });
   if (!job || job.status !== "FAILED" || job.currentStep !== EXHAUSTED || job.attempts !== pin.jobAttempts || parkedHoldSha256(job) !== pin.holdSha256) return false;
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const scoped = transactionContainer(c, tx), state = await current(scoped, gameId);
     demand(await matches(scoped, pin, state) && state.game.status === "TARGETS_GENERATING" && !state.game.readyAt && !state.game.configJson
       && !await identityRevisionPending(tx, gameId), "Current paid source world required for resumption");
@@ -261,7 +262,7 @@ export async function resumeDetectivesApplyingRepair(c: Container, gameId: strin
   if (env().APP_ENV !== "qa" || c.storage.id !== "db") return false;
   const pin = await receiptOf(c, gameId);
   if (!pin) return false;
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const initial = await tx.auditLog.findUnique({where:{id:detectivesCompletionResumeId(gameId)}});
     let initialMeta: {version?:unknown;authorizationSha256?:unknown;holdSha256?:unknown};
     try { initialMeta=JSON.parse(initial?.metaJson ?? "null"); } catch { return false; }
@@ -393,7 +394,7 @@ export async function authorizeDetectivesCompletionExtension(c: Container, input
   }
   const plan = await planDetectivesCompletionExtension(c, gameId);
   demand(plan.planSha256 === expected && plan.binding.ownerId === operatorId, "Owner administrator or extension plan changed");
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const scoped = transactionContainer(c, tx), fresh = await planDetectivesCompletionExtension(scoped, gameId);
     await administrator(scoped, operatorId);
     demand(fresh.planSha256 === expected && fresh.binding.ownerId === operatorId, "Source, authority, hold or ledger changed");
@@ -417,7 +418,7 @@ export async function resumeDetectivesCompletionExtension(c: Container, gameId: 
   if (!pin || await c.db.auditLog.findUnique({ where: { id: detectivesExtensionResumeId(gameId) } })) return false;
   const job = await c.db.generationJob.findUnique({ where: { id: pin.jobId } });
   if (!job || job.status !== "FAILED" || job.currentStep !== EXHAUSTED || job.attempts !== pin.jobAttempts || parkedHoldSha256(job) !== pin.holdSha256) return false;
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const scoped = transactionContainer(c, tx), state = await current(scoped, gameId), prior = await receiptOf(scoped, gameId);
     demand(prior && prior.authorizationSha256 === pin.previousAuthorizationSha256 && await originalCompletionResumed(scoped, prior)
       && await matches(scoped, prior, state) && await matches(scoped, pin, state) && state.game.status === "TARGETS_GENERATING"
@@ -452,7 +453,7 @@ export async function detectivesSingleReviewAuthorization(db: Pick<Prisma.Transa
 /** One software-repair wake per exact release mode, without capacity or attempt changes. */
 export async function resumeDetectivesLowEngineRecovery(c: Container, gameId: string): Promise<boolean> {
   if (env().APP_ENV !== "qa" || c.storage.id !== "db") return false;
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const scoped = transactionContainer(c, tx), pin = await extensionReceiptOf(scoped, gameId), prior = await receiptOf(scoped, gameId);
     if (!pin || !prior || !await originalCompletionResumed(scoped, prior)) return false;
     const state = await current(scoped, gameId);
@@ -503,7 +504,7 @@ export async function resumeDetectivesLowEngineRecovery(c: Container, gameId: st
         if (!authored || authored !== binding.authoredReviewBinding) continue;
         const asset = await tx.asset.findUnique({ where: { id: row.assetId } });
         if (!asset || asset.ownerId !== pin.ownerId || asset.type !== "TARGET_SPRITE" || asset.visibility !== "GAME" || asset.status !== "READY") continue;
-        try { if (sha256Bytes(await scoped.storage.get(asset.storagePath)) !== binding.imageSha256) continue; } catch { continue; }
+        try { if (sha256Bytes(await scoped.storage.get(asset.storagePath)) !== binding.imageSha256) continue; } catch (error) { propagateWriteConflict(error); continue; }
         for (const imageRound of await backgroundRoundsOnImage(tx, gameId, binding)) {
           if (imageRound.requestKey === approval.requestKey || imageRound.tier !== "default" || !roundAnswered(imageRound)) continue;
           const request = stored.snapshot.requests.find(q => q.requestKey === imageRound.requestKey);
@@ -701,7 +702,7 @@ export async function authorizeDetectivesCompletionTail(c:Container,input:{gameI
   if(old){demand(old.operatorId===operatorId && old.planSha256===expected && old.ownerAuthorizationSha256===evidence,"Existing finite-tail authorization differs");
     const authority=await readDetectivesCompletionBudget(c,worldOf(gameId));demand(authority?.capMicroUsd===DETECTIVES_TAIL_CAP && authority.authorizationSha256===old.authorizationSha256,"Finite-tail authority is no longer current");return old;}
   const plan=await planDetectivesCompletionTail(c,gameId);demand(plan.planSha256===expected && plan.binding.ownerId===operatorId,"Owner administrator or finite-tail plan changed");
-  return c.db.$transaction(async tx=>{const scoped=transactionContainer(c,tx),fresh=await planDetectivesCompletionTail(scoped,gameId);await administrator(scoped,operatorId);
+  return withTransactionRetry(c.db, async tx=>{const scoped=transactionContainer(c,tx),fresh=await planDetectivesCompletionTail(scoped,gameId);await administrator(scoped,operatorId);
     demand(fresh.planSha256===expected && fresh.binding.ownerId===operatorId,"Source, tail rows, hold or ledger changed");
     const locked=await tx.game.updateMany({where:{id:gameId,updatedAt:fresh.state.game.updatedAt,status:"TARGETS_GENERATING",deletedAt:null,ownerId:operatorId,childProfileId:fresh.binding.childId},data:{updatedAt:new Date()}});
     const ledger=await tx.worldBudgetLedger.updateMany({where:{worldId:fresh.binding.worldId,revision:fresh.stored.revision},data:{revision:{increment:1}}});demand(locked.count===1 && ledger.count===1,"Concurrent finite-tail plan changed");
@@ -714,7 +715,7 @@ export async function resumeDetectivesCompletionTail(c:Container,gameId:string):
   if(env().APP_ENV!=="qa" || c.storage.id!=="db")return false;
   const pin=await tailReceiptOf(c,gameId);if(!pin || await c.db.auditLog.findUnique({where:{id:detectivesTailResumeId(gameId)}}))return false;
   const job=await c.db.generationJob.findUnique({where:{id:pin.jobId}});if(!job || job.status!=="FAILED" || job.currentStep!==EXHAUSTED || job.attempts!==pin.jobAttempts || parkedHoldSha256(job)!==pin.holdSha256)return false;
-  return c.db.$transaction(async tx=>{const scoped=transactionContainer(c,tx),state=await current(scoped,gameId),prior=await extensionReceiptOf(scoped,gameId);
+  return withTransactionRetry(c.db, async tx=>{const scoped=transactionContainer(c,tx),state=await current(scoped,gameId),prior=await extensionReceiptOf(scoped,gameId);
     demand(prior && prior.authorizationSha256===pin.previousAuthorizationSha256 && await extensionResumed(scoped,prior) && await matches(scoped,pin,state)
       && state.game.status==="TARGETS_GENERATING" && !state.game.readyAt && !state.game.configJson && !await identityRevisionPending(tx,gameId),"Current paid source and prior extension required");
     demand(hash(await tailRowsOf(scoped,gameId))===pin.allRowsSha256,"Authorized finite-tail rows changed before wake");
@@ -775,7 +776,7 @@ export async function nativeMaskTailPublicationAuthorized(db:Pick<Prisma.Transac
     return !!wake && wake.actorType==="SYSTEM" && wake.actorId===null && wake.action===DETECTIVES_TAIL_RESUMED && wake.entityType==="Game"
       && wake.entityId===input.gameId && proof?.version===DETECTIVES_TAIL_BUDGET && proof.authorizationSha256===pin.authorizationSha256
       && proof.previousAuthorizationSha256===base.authorizationSha256 && proof.holdSha256===pin.holdSha256;
-  }catch{return false;}
+  }catch (error) { propagateWriteConflict(error); return false;}
 }
 
 /** Existing ten-dollar authority for a qualified SOURCE repair. It adds no capacity, receipt or question. */

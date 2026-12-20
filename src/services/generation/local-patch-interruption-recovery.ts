@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { abandonedLocalPatchImageProof } from "./local-patch-pending-image";
 import { detectiveAutomaticRecoveryQualified } from "./detective-automatic-recovery";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
@@ -171,7 +172,7 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
       if (error instanceof WorldBudgetError && ["invalid_snapshot", "world_held", "invalid_input"].includes(error.code)) continue;
       throw error;
     }
-    const replaced = await c.db.$transaction(async tx => {
+    const replaced = await withTransactionRetry(c.db, async tx => {
       await fenceLocalPatchImages(tx, gameId); await fence?.(tx);
       const live = await tx.game.findUniqueOrThrow({ where: { id: gameId }, include: { orders: { include: { events: true } } } });
       if (live.status !== "TARGETS_GENERATING" || live.ownerId !== game.ownerId || live.configJson
@@ -197,7 +198,7 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
     if (replaced) { recovered++; options.onRecovered?.(hide.id); }
   }
   if (reconciled && !(await budget.audit(worldId)).held) {
-    await c.db.$transaction(async tx => {
+    await withTransactionRetry(c.db, async tx => {
       await fenceLocalPatchImages(tx, gameId); await fence?.(tx);
       await tx.generationJob.updateMany({ where: { id: `job_${gameId}`, status: "FAILED", currentStep: "local-patch:needs-release",
         lastError: "local-patch: the world ledger is held; reconcile its unresolved charge before continuing" },

@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { singleMediumReviewPolicyOf } from "./single-medium-policy";
 import { STRUCTURED_SERVER_RETRY } from "./structured-server-marker";
 import { structuredServerProof26 } from "./structured-server-recovery";
@@ -475,7 +476,7 @@ async function recordInterruptions(c: Container, prepared: Prepared, planned: re
   const authorized = planned.map(one => one.authorized);
   const { game, request } = prepared, selected = prepared.entries.find(e => e.hide.id === request.hides[0]!.hideId)!, first = authorized[0]!;
   const structured = first.proof.structuredServer === STRUCTURED_SERVER_RETRY;
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, game.id); await fence?.(tx);
     // The trial may never unlock the ledger separately from recording which
     // exact candidate can use the one new key. Recheck under the same fence.

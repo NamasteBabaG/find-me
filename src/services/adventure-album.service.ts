@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../infra/db/retry-write-conflict";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { sqlTable } from "@/infra/db/sql-table";
 import { parseGameConfig, type GameConfig } from "@/domain/game/config";
@@ -18,7 +19,7 @@ type AlbumRow = { revision: number; snapshotJson: string };
 export async function ownerAdventureAlbum(db: Database, ownerId: string, gameId: string, event?: AdventureEvent, databaseUrl?: string) {
   const parsedEvent = event === undefined ? undefined : AdventureEventSchema.parse(event);
   const albumTable = sqlTable("AdventureAlbumProgress", databaseUrl), gameTable = sqlTable("Game", databaseUrl);
-  return db.$transaction(async tx => {
+  return withTransactionRetry(db, async tx => {
     const game = await tx.game.findUnique({ where: { id: gameId }, select: { ownerId: true, deletedAt: true, status: true, configJson: true } });
     if (!ownerId || !game || game.ownerId !== ownerId || game.deletedAt || !["READY", "DELIVERED"].includes(game.status) || !game.configJson) throw new AdventureError("not-owned");
     const config = parseGameConfig(game.configJson);

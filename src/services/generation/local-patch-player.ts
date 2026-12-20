@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { singleLowContinuationPublishable } from "./detectives-completion-budget";
 import { detectiveAutomaticRecoveryQualified } from "./detective-automatic-recovery";
 import { detectiveFamilyForBoard } from "../../../content/detectives/families";
@@ -225,7 +226,7 @@ export async function finishLocalPatchGame(c: Container, gameId: string, fence: 
   }
   const assetIds = [config.child.avatarUrl, ...config.scenes.flatMap(s => s.targets.map(t => t.sprite.kind === "image" ? t.sprite.url : ""))]
     .map(url => /\/api\/assets\/([^?]+)/.exec(url)?.[1]).filter((id): id is string => !!id);
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     await fence(tx);
     demand(!await identityRevisionPending(tx, gameId), "reference revision blocks publication");
     const game = await tx.game.findUniqueOrThrow({ where: { id: gameId }, include: { childProfile: true } });

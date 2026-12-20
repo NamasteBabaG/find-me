@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -154,7 +155,7 @@ export async function publishLocalPatchPartialGame(c: Container, raw: LocalPatch
     const normalizedBody = body.version === 2 ? collectionBodySchema.parse(body) : bodySchema.parse(body);
     record = recordSchema.parse({ ...normalizedBody, authorizationSha256: hash(normalizedBody) });
     const staged = record;
-    await c.db.$transaction(async tx => {
+    await withTransactionRetry(c.db, async tx => {
       const lock = await tx.game.updateMany({ where: { id: input.gameId, status: "GENERATION_FAILED", configJson: null, readyAt: null, deliveredAt: null, deletedAt: null }, data: { status: "GENERATION_FAILED" } });
       const job = await tx.generationJob.updateMany({ where: { id: frozen.job.id, status: "DONE", currentStep: TERMINAL, attempts: frozen.job.attempts }, data: { status: "DONE" } });
       demand(lock.count === 1 && job.count === 1, "The terminal game or worker changed");

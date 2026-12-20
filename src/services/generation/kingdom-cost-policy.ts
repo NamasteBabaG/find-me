@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import type { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { SYSTEM } from "../audit.service";
@@ -53,7 +54,7 @@ export async function closeKingdomWorldAtCeiling(c: Container, gameId: string, j
   const closing = `${reason} ${policy.version}: the world ${hold ? "stopped" : "closed"} at its ${usd(policy.ceilingMicroUsd)} ceiling `
     + `(${usd(budget.committedMicroUsd)} committed${unknown ? `, ${unknown} of unknown outcome kept in full for supplier reconciliation` : ""}); `
     + (hold ? "held for a person: no automatic refund." : "the order is refunded automatically.");
-  const owed = await c.db.$transaction(async tx => {
+  const owed = await withTransactionRetry(c.db, async tx => {
     await fence(tx);
     await transitionGame({ ...c, db: tx as Container["db"] }, gameId, "GENERATION_FAILED", SYSTEM, { reason: closing });
     // A held world keeps whatever it has, so a person can still save it; a refunded one is gone.

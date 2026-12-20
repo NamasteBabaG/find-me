@@ -114,7 +114,12 @@ export async function sweepPendingPhotos(c: Container, now: Date): Promise<numbe
     else {
       // The bytes may have been written without their row.
       const key = (JSON.parse(note.metaJson ?? "{}") as { key?: unknown }).key;
-      if (typeof key === "string" && key.startsWith("private/")) await c.storage.delete(key);
+      // A legacy sprite can have reached disk before the asset and its
+      // variant committed. Never follow arbitrary GAME paths from metadata.
+      const orphanSprite = note.entityType === "Asset" && note.actorType === "SYSTEM" &&
+        /^ast_[a-z0-9]{20}$/i.test(note.entityId) && note.id === pendingId(note.entityId) &&
+        key === assetKey("GAME", note.entityId, "image/webp");
+      if (typeof key === "string" && (key.startsWith("private/") || orphanSprite)) await c.storage.delete(key);
     }
     await c.db.auditLog.deleteMany({ where: { id: note.id } });
     swept++;

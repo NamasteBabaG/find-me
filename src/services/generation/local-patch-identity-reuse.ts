@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import sharp from "sharp";
@@ -162,7 +163,7 @@ export async function createCanonicalIdentityReuse(c: Container, input: CreateCa
   const amount = priceFor("ONE_WORLD", "ILS");
   const checkout = await c.payment.createCheckout({ orderId, customerEmail: current.source.owner!.email, amountAgorot: amount, currency: "ILS", description: "איפה אני? — QA",
     successUrl: `${c.appUrl}/creating/${gameId}`, cancelUrl: `${c.appUrl}/admin/orders/${input.sourceGameId}` });
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     const sourceFence = await tx.game.updateMany({ where: { id: current.source.id, status: current.source.status, updatedAt: current.source.updatedAt,
       ownerId: current.source.ownerId, childProfileId: current.child.id, deletedAt: null }, data: { updatedAt: current.source.updatedAt } });
     demand(sourceFence.count === 1, "Source changed before adoption");
@@ -259,7 +260,7 @@ export async function finishCanonicalIdentityReuse(c: Container, claim: { gameId
     if (reviewed.state === "pending") throw new LocalPatchIdentityDeferred();
     demand(reviewed.state === "pass", `Canonical age review is not approved: ${reviewed.reason}`);
   }
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     const game = await tx.game.updateMany({ where: { id: record.gameId, ownerId: record.ownerId, childProfileId: record.childId, deletedAt: null,
       styleVersion: "local-patch-world-v1", status: { in: ["PAID", "AVATAR_GENERATING", "GENERATION_FAILED"] } }, data: { styleVersion: "local-patch-world-v1" } });
     const job = await tx.generationJob.findUniqueOrThrow({ where: { id: claim.jobId } });
@@ -289,5 +290,5 @@ export async function canonicalIdentityApprovedForDisplay(c: Container, profile:
   if (!asset.providerRequestId || profile.originalPhotoAssetId !== null || !profile.ageYears) return false;
   try { return !!await requireCanonicalIdentityReuse(c, { gameId: asset.providerRequestId, identityAssetId: profile.identityAssetId,
     photoAssetId: profile.originalPhotoAssetId, ageYears: profile.ageYears, contentVersion }); }
-  catch { return false; }
+  catch (error) { propagateWriteConflict(error); return false; }
 }

@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { exhaustedHeadReturnWorker, pendingSparsePublication, SPARSE_PUBLICATION_WORKER_EXHAUSTED } from "../../domain/generation/head-return-worker-recovery";
@@ -79,7 +80,7 @@ export async function resumeHeadReturnWorker(c: Container, gameId: string, obser
     : await (await import("./source-body-gap")).canResumeSparseBodySeam(c.db, gameId);
   if (proven !== true) return false;
   try {
-    return await c.db.$transaction(async tx => {
+    return await withTransactionRetry(c.db, async tx => {
       const live = await tx.game.updateMany({ where: { id: gameId, updatedAt: plan.gameUpdatedAt,
         status: "TARGETS_GENERATING", styleVersion: LOCAL_PATCH_STYLE, deletedAt: null }, data: { updatedAt: plan.gameUpdatedAt } });
       if (live.count !== 1) return false;

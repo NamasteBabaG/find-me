@@ -1,3 +1,4 @@
+import { retryDatabaseWrite } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { LOCAL_PATCH_CONTINUE_IN_SLICE, LOCAL_PATCH_INTERRUPTION_HOLD, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_STYLE, STRUCTURED_REVIEW_HOLD_26 } from "./local-patch-world";
@@ -115,10 +116,10 @@ async function* eligibleParkedWakes(c: Pick<Container, "db">, now: number, gameI
 /** Takes this turn, once: false when another tick already took it. */
 export async function claimParkedWake(c: Pick<Container, "db">, wake: ParkedWake): Promise<boolean> {
   try {
-    await c.db.auditLog.create({ data: { id: `${receiptPrefix(wake.holdSha256, wake.operatorPlanSha256)}${wake.attempt}`, actorType: "SYSTEM", actorId: null,
+    await retryDatabaseWrite(() => c.db.auditLog.create({ data: { id: `${receiptPrefix(wake.holdSha256, wake.operatorPlanSha256)}${wake.attempt}`, actorType: "SYSTEM", actorId: null,
       action: LOCAL_PATCH_PARKED_WAKE_ACTION, entityType: "Game", entityId: wake.gameId,
       metaJson: JSON.stringify({ policy: LOCAL_PATCH_PARKED_WAKE_POLICY, jobId: wake.jobId, holdSha256: wake.holdSha256, attempt: wake.attempt,
-        ...(wake.operatorPlanSha256 ? { operatorPlanSha256: wake.operatorPlanSha256 } : {}) }) } });
+        ...(wake.operatorPlanSha256 ? { operatorPlanSha256: wake.operatorPlanSha256 } : {}) }) } }));
     return true;
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return false;

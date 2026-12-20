@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -110,7 +111,7 @@ export async function resumeKingdomNeighborReview(c: Container, gameId: string):
     attempts: row.attempts, reviewEvidence: KINGDOM_GAMEPLAY_NEIGHBOR_REVIEW, worldCapMicroUsd: 4_000_000,
     maxAdditionalReviewMicroUsd: 250_000, originalRequestsSha256: hash(ledger.snapshotJson), providerCalls: 0, approvalTransferred: false });
   const metaJson = JSON.stringify(pin);
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId);
     const live = await tx.game.findUniqueOrThrow({ where: { id: gameId }, include: { childProfile: true, orders: true } });
     if (live.status !== 'TARGETS_GENERATING' || live.configJson || live.readyAt || live.deliveredAt
@@ -132,11 +133,12 @@ export async function resumeKingdomNeighborReview(c: Container, gameId: string):
     const changed = await tx.generationJob.updateMany({ where: { id: job.id, status: 'FAILED', currentStep: EXHAUSTED,
       attempts: job.attempts, updatedAt: job.updatedAt }, data: { status: 'QUEUED', currentStep: 'local-patch', lastError: null } });
     if (changed.count !== 1) return false;
-    receipt.reviewHistory = [...(receipt.reviewHistory ?? []), { kind: VERSION, judgeJson: row.judgeJson }];
-    for (const key of ['boardReview', 'verdict', 'qualityDisposition']) delete receipt[key];
-    receipt.reviewState = 'pending-board-review';
-    receipt.kingdomNeighborReview = hash(metaJson);
-    await tx.targetVariantAsset.update({ where: { id: row.id }, data: { status: 'GENERATED', judgeJson: JSON.stringify(receipt) } });
+    const updated = structuredClone(receipt);
+    updated.reviewHistory = [...(updated.reviewHistory ?? []), { kind: VERSION, judgeJson: row.judgeJson }];
+    for (const key of ['boardReview', 'verdict', 'qualityDisposition']) delete updated[key];
+    updated.reviewState = 'pending-board-review';
+    updated.kingdomNeighborReview = hash(metaJson);
+    await tx.targetVariantAsset.update({ where: { id: row.id }, data: { status: 'GENERATED', judgeJson: JSON.stringify(updated) } });
     await tx.auditLog.create({ data: { id: auditId(gameId), action: ACTION, actorType: 'SYSTEM', entityType: 'Game', entityId: gameId, metaJson } });
     return true;
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });

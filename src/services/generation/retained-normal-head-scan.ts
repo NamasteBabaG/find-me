@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import type { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { retainedNormalHeadRecoveryCandidate } from "../../domain/generation/retained-normal-head";
@@ -49,7 +50,7 @@ export async function restoreRetainedNormalHeadOnce(c: Container, gameId: string
   const stored = await PrismaWorldBudgetStore.forReadOnlyTransaction(c.db).read(gameId + ":board-wizard");
   const audit = stored ? auditWorldBudget(stored.snapshot, QA_COMPLETION_CAP) : null;
   if (!audit || audit.held || audit.overCapMicroUsd || audit.pendingRequestKeys.length || audit.conflictRequestKeys.length || audit.overrunRequestKeys.length) return false;
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     await fence(tx);
     if (await tx.auditLog.findUnique({ where: { id }, select: { id: true } })) return;
     await tx.auditLog.create({ data: { id, actorType: "SYSTEM", action: RETAINED_NORMAL_HEAD_SCAN_ACTION, entityType: "Game", entityId: gameId,

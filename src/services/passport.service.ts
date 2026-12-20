@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../infra/db/retry-write-conflict";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { boundedArray } from "@/domain/bounded-array";
@@ -49,7 +50,7 @@ export const PassportChoiceSchema = z.discriminatedUnion("kind", [
 
 export async function updatePassportPage(db: PrismaClient, ownerId: string, childId: string, gameId: string, boardSlug: string, raw: unknown) {
   const choice = PassportChoiceSchema.parse(raw);
-  return db.$transaction(async tx => {
+  return withTransactionRetry(db, async tx => {
     const { sources } = await passportSources(tx, ownerId, childId);
     const source = sources.find(s => s.game.id === gameId);
     if (!source) throw new PassportAccessError("not-found");

@@ -91,16 +91,18 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
     throw new LocalPatchIdentityDeferred();
   };
   const review = async (ids: z.infer<typeof idsSchema>, compare = false) => {
+    const trial = env().QA_IMAGE26_TRIAL;
     const painted = await c.db.auditLog.findFirst({ where: { action: "sheet:painted", entityType: "Asset", entityId: ids.identityAssetId }, orderBy: { createdAt: "desc" } });
     const provenance = identityProvenanceSchema.parse(JSON.parse(painted?.metaJson ?? "{}").identityProvenance);
     try {
       return await reviewBoardWizardIdentity({ db: c.db, apiKey: env().OPENAI_API_KEY!, budget,
-      ...(env().QA_IMAGE26_TRIAL ? { beforeTrialReviewSend: async (request: WorldReservationInput) => {
+      ...(trial ? { beforeTrialReviewSend: async (request: WorldReservationInput) => {
         const { trialSpendConfirmed } = await import("./image26-financial");
         await withBoardWizardIdentityClaim(c, claim, async tx => {
           demand(await trialSpendConfirmed(tx, claim.gameId, "AVATAR_GENERATING", request),
             "Trial identity review financial authority changed");
         });
+        await (await import('./qa-trial-stop')).requireQaTrialSend(c.db, trial, claim.gameId);
       } } : {}),
       beforeDispatch: async () => { await input.preflight(); requireLocalPatchIdentityTime(input.deadlineAt, provenance.style.version === "board-matched-identity/v6" ? 205_000 : 115_000);
         await withBoardWizardIdentityClaim(c, claim, async () => undefined); },

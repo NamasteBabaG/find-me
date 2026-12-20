@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { jobRecoveryEvidence } from "./job-recovery-evidence";
 import { ONE_HIDE_AWAITING_OWNER } from "./one-hide-owner-record";
 import { Prisma } from "@prisma/client";
@@ -72,7 +73,7 @@ async function authenticRefusal(db:Prisma.TransactionClient,gameId:string,row:{j
   const authoredReviewBinding=authoredLocalPatchReviewBinding({hideId:contract.hideId,imageSha256:j.judgedSha256,geometrySha256:j.geometrySha256,
    identitySha256:ctx.authority.identitySha256,authoredReturn:ctx.expected});
   return !!await verifiedDualStage(db,gameId+":board-wizard",p.quality,"scene-quality",{allowLean:true,allowSingle:true,authoredReviewBinding});
- }catch{return false;}
+ }catch (error) { propagateWriteConflict(error); return false;}
 }
 
 /** Read the exact existing R3 authority before choosing how to park the job. */
@@ -111,7 +112,7 @@ export async function resumePropJoinRepair(c:Container,gameId:string):Promise<bo
   && !(env().APP_ENV==="qa"&&job.currentStep===ONE_HIDE_AWAITING_OWNER))return false;
  const available=await availablePropJoin(c,gameId);if(!available)return false;
  const {ctx,row}=available;
- return c.db.$transaction(async tx=>{
+ return withTransactionRetry(c.db, async tx=>{
   await fenceLocalPatchImages(tx,gameId);
   const live=await context(tx,gameId),current=await tx.targetVariantAsset.findUnique({where:{id:row.id}});
   if(!live||live.authority.authorizationSha256!==ctx.authority.authorizationSha256||!current||current.judgeJson!==row.judgeJson||!candidate(current,false)||!await authenticRefusal(tx,gameId,current,live))return false;
@@ -163,7 +164,7 @@ export async function applyPropJoinRepair(c:Container,gameId:string,hideId:strin
  const judgeJson=JSON.stringify({...base,verdict:null,wireFault:null,renderFault:null,reviewState:"pending-board-review",seam:result.report,
   compositionPermission:result.compositionPermission,judgedSha256:proof.imageSha256,geometrySha256:proof.geometrySha256,
   geometryBasis:measured.basis,measuredFraction:Number(measured.measuredFraction.toFixed(4)),propJoinCorrection:proof});
- await c.db.$transaction(async tx=>{
+ await withTransactionRetry(c.db, async tx=>{
   await fenceLocalPatchImages(tx,gameId);await deps.fence(tx);
   const live=await context(tx,gameId),current=await tx.targetVariantAsset.findUniqueOrThrow({where:{id:row.id}}),checked=await paidRaw(tx,gameId,requestKey);
   if(!live||live.authority.identitySha256!==proof.identitySha256||live.authority.authorizationSha256!==proof.authorizationSha256
@@ -204,5 +205,5 @@ export async function propJoinPublicationMatches(db:Prisma.TransactionClient,inp
   if(!result||!Object.entries(result.proof).every(([k,v])=>(proof as unknown as Record<string,unknown>)[k]===v))return false;
   const asset=await db.asset.findUnique({where:{id:input.assetId??row.assetId}}),blob=asset?await db.fileBlob.findUnique({where:{key:asset.storagePath}}):null;
   return !!asset&&asset.ownerId===ctx.ownerId&&asset.providerRequestId===input.gameId&&asset.status==="READY"&&!asset.deletedAt&&!!blob&&sha(Buffer.from(blob.data))===proof.imageSha256;
- }catch{return false;}
+ }catch (error) { propagateWriteConflict(error); return false;}
 }

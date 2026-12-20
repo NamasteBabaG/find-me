@@ -73,6 +73,7 @@ export type BackgroundAsk = {
   readonly ownerBudgetAuthorizationSha256?: string;
 };
 type Ctx = Omit<BackgroundAsk, "question"> & {
+  readonly trial?: string;
   readonly question: Pick<PreparedVisualReview, "policy" | "fingerprint">;
   readonly c: Container; readonly roundId: string;
   verifyExtraClaim?: (db: Prisma.TransactionClient) => Promise<boolean>;
@@ -566,6 +567,8 @@ async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Reco
     throw error;
   }
   let responseId: string;
+  if (ctx.trial && !await (await import('./qa-trial-stop')).qaTrialPurchasesOpen(ctx.c.db, ctx.trial, ctx.gameId))
+    return held('the QA trial was stopped before submission');
   try { ({ responseId } = await transport.create(body)); }
   catch (error) {
     if (error instanceof BackgroundReviewRefused) {
@@ -793,7 +796,7 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
         !bound.ok || bound.microUsd !== ask.reserveMicroUsd || bound.microUsd > 250_000)
       throw Error('BACKGROUND_REVIEW: unbound structured question');
   }
-  const ctx: Ctx = { ...ask, c, roundId: backgroundRoundIdOf(ask.worldId, ask.requestKey) };
+  const ctx: Ctx = { ...ask, c, trial: enrolled?.trial, roundId: backgroundRoundIdOf(ask.worldId, ask.requestKey) };
   const body = solBackgroundReviewBody(question);
   let events = await readEvents(c.db, ask.gameId, ctx.roundId);
   let previous: string | undefined;
@@ -803,6 +806,8 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
     if (env().APP_ENV !== 'qa' || env().QA_IMAGE26_TRIAL !== enrolled.trial || env().GENERATION_MODEL !== IMAGE26 ||
         env().GENERATION_ENABLED !== 'on' || env().GENERATION_PROVIDER !== 'openai' || env().PAYMENT_PROVIDER !== 'mock')
       return held('the synthetic review trial is inactive');
+    if (!await (await import('./qa-trial-stop')).qaTrialPurchasesOpen(c.db, enrolled.trial, ask.gameId))
+      return held('the QA trial was stopped before reservation');
     const other = await otherStructuredRounds(c.db, ctx), first = other[0];
     if (question.prompt.includes(STRUCTURED_RATE_LIMIT_DIRECTION)) {
       const verify = first && other.length === 1 ? await rateLimitVerifier(ctx, ask, first) : null;

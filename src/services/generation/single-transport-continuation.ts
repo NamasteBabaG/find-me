@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { DEFAULT_TRANSPORT_AFTER_FLEX, SINGLE_TRANSPORT_CONTINUATION, SINGLE_TRANSPORT_CONTINUATION_ACTION, singleTransportCandidate, singleTransportFaultOf, singleTransportChargeSettled,
@@ -40,7 +41,7 @@ export async function recordSingleTransportFaults(c: Container, gameId: string, 
       at: new Date(round.terminal.at).toISOString(), imageSha256: candidate.imageSha256, single: candidate.single };
     const judgeJson = JSON.stringify({ ...receipt, evidenceAttempts: [...(Array.isArray(receipt.evidenceAttempts) ? receipt.evidenceAttempts : []), entry] });
     const auditId = "aud_single_transport_" + sha256Bytes(Buffer.from(JSON.stringify([gameId, row.id, candidate.imageSha256, candidate.requestKey, candidate.attempt]))).slice(0, 40);
-    changed = await c.db.$transaction(async tx => {
+    changed = await withTransactionRetry(c.db, async tx => {
       await fenceLocalPatchImages(tx, gameId); await fence(tx);
       const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(worldId);
       if (!singleTransportChargeSettled(ledger?.snapshot.requests.find(r => r.requestKey === candidate.requestKey), round)) return false;

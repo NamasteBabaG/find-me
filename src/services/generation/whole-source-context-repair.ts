@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { env } from "../../lib/env";
@@ -124,7 +125,7 @@ export async function stageWholeSourceContextRepair(c:Container,input:{gameId:st
   const preview = await planWholeSourceContextRepair(c,input.gameId,input.operatorId);
   demand(preview.planSha256 === input.expectedPlanSha256,"Preview changed; nothing was staged");
   const body = {...preview.body,createdAt:new Date().toISOString()},pin = wholeSourceContextPinSchema.parse({...body,authorizationSha256:hash(body)});
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx,input.gameId);
     demand(!await tx.auditLog.findUnique({where:{id:wholeSourceContextPinId(input.gameId)}}),"Only one exception is allowed");
     await validateFrozenContextState(tx,pin,true);
@@ -164,13 +165,13 @@ export async function nextWholeSourceContextWake(c:Container):Promise<string|nul
   const records=await c.db.auditLog.findMany({where:{action:WHOLE_SOURCE_CONTEXT_ACTION,actorType:"ADMIN"},orderBy:{createdAt:"asc"},select:{entityId:true}});
   for(const {entityId} of records)try { const pin=await readWholeSourceContextPin(c.db,entityId);if(pin&&!await c.db.auditLog.findUnique({where:{id:wholeSourceContextWakeId(entityId)}})) {
     await validateFrozenContextState(c.db,pin,true);return entityId;
-  }}catch{/* Invalid or consumed authority cannot starve other worlds. */}
+  }}catch (error) { propagateWriteConflict(error); /* Invalid or consumed authority cannot starve other worlds. */}
   return null;
 }
 export async function resumeWholeSourceContextRepair(c:Container,gameId:string):Promise<boolean> {
   if(env().APP_ENV!=="qa"||c.storage.id!=="db")return false;
   const pin=await readWholeSourceContextPin(c.db,gameId);if(!pin||await c.db.auditLog.findUnique({where:{id:wholeSourceContextWakeId(gameId)}}))return false;
-  try{return await c.db.$transaction(async tx=>{
+  try{return await withTransactionRetry(c.db, async tx=>{
     await fenceLocalPatchImages(tx,gameId);
     if(await tx.auditLog.findUnique({where:{id:wholeSourceContextWakeId(gameId)}}))return false;
     const current=await tx.generationJob.findUnique({where:{id:pin.jobId}});

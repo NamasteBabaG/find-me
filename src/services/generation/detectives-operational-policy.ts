@@ -1,3 +1,4 @@
+import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import type { Prisma } from '@prisma/client';
 import { journeyWindowReleaseOf } from './journey-window-release';
 import { detectiveSourceScopeOf, DETECTIVE_FAMILY_V2 } from './source-family-scope';
@@ -57,7 +58,8 @@ export async function sourceBodyBirthPublicationAuthorized(db: Reader, input: {
     const j = JSON.parse(input.judgeJson ?? 'null');
     return j?.sourceBodyRepair === undefined && hash(j?.sourceBodyBirth) === hash(sourceBodyBirthMarkerFor(p, input.variantId, input.hideId, input.attempts)) && !!await subjectUpgradeOf(db, input.gameId);
 }
-catch {
+catch (error) {
+  propagateWriteConflict(error);
     return false;
 } }
 export function sourceBodyBirthRequestKey(marker: SourceBodyBirthMarker) { const g = SOURCE_BODY_REPAIR_MANIFEST.entries.find(g => g.hideId === marker.hideId); demand(g, 'Unknown from-birth footprint'); return marker.hideId + ':' + (g!.boardId === 'paris' ? 'crouching' : 'standing') + ':render:' + marker.attempt; }

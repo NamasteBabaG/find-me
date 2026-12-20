@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { WorldBudgetError } from "./world-budget";
 import { bindBookImage, gameAssetId } from "../../domain/adventure/image-binding";
 import sharp from "sharp";
@@ -95,7 +96,7 @@ export async function publishedCrownRepairOf(db:Prisma.TransactionClient,gameId:
    ||!game.orders.some(o=>o.userId===p.ownerId&&o.paymentStatus==='PAID'&&o.paidAt&&!o.refundedAt)||game.orders.some(o=>o.refundedAt||o.paymentStatus==='REFUNDED'))return null;
   const state=await stateOf(db,p);if(!state||sha(Buffer.from(game.configJson??''))!==(state.phase==='committed'?state.configSha256:p.originalConfigSha256))return null;
   return{pin:p,state,game,child};
- }catch{return null;}
+ }catch (error) { propagateWriteConflict(error); return null;}
 }
 
 /** Reviewable software plan. Exactly two diagnosed public-source windows, no
@@ -126,7 +127,7 @@ export async function stagePublishedCrownRepair(c:Container,input:{gameId:string
  const prior=await publishedCrownRepairOf(c.db,input.gameId);if(prior){const {authorizationSha256,createdAt:_clock,...stable}=prior.pin;demand(prior.pin.operatorId===input.operatorId&&hash(stable)===input.expectedPlanSha256,"idempotent replay requires the same authenticated owner and original software plan");return authorizationSha256;}
  const p=await planPublishedCrownRepair(c,input.gameId);demand(p.pin.operatorId===input.operatorId&&p.planSha256===input.expectedPlanSha256,'owner and displayed software plan must match');
  await ensureSingleMediumReviewPolicy(c,input.gameId,async()=>{});
- await c.db.$transaction(async tx=>{await fenceLocalPatchImages(tx,input.gameId);
+ await withTransactionRetry(c.db, async tx=>{await fenceLocalPatchImages(tx,input.gameId);
   const game=await tx.game.findUniqueOrThrow({where:{id:input.gameId}}),job=await tx.generationJob.findUniqueOrThrow({where:{id:'job_'+input.gameId}}),rows=await rowsOf(tx,input.gameId);
   demand(game.ownerId===input.operatorId&&['READY','DELIVERED'].includes(game.status)&&sha(Buffer.from(game.configJson??''))===p.pin.originalConfigSha256&&jobHash(job)===p.pin.jobStateSha256,'publication changed before staging');
   demand(rows.length===27&&p.pin.protectedRows.every(s=>rows.some(r=>r.id===s.rowId&&sourceCrownRowHash(r)===s.rowSha256)),'unchanged siblings must remain exact');
@@ -218,7 +219,7 @@ export async function tickPublishedCrownRepair(c:Container,gameId:string,deadlin
   // speculative second reservation or arbitrary smaller reserve is made.
   return{gameId,status:live.game.status,pending:true,...(reviewed.reason?{attention:reviewed.reason}:{})};
  }
- await c.db.$transaction(async tx=>{await crownFence(tx,p);const current=await tx.game.findUniqueOrThrow({where:{id:gameId}}),config=parseGameConfig(current.configJson!);
+ await withTransactionRetry(c.db, async tx=>{await crownFence(tx,p);const current=await tx.game.findUniqueOrThrow({where:{id:gameId}}),config=parseGameConfig(current.configJson!);
   for(const s of p.selected){const row=await tx.targetVariantAsset.findUniqueOrThrow({where:{id:s.rowId}}),asset=await tx.asset.findUniqueOrThrow({where:{id:s.candidateAssetId}});
    demand(row.assetId===asset.id&&row.status==='GENERATED'&&localPatchPublicationGeometryHash(row)===localPatchPublicationGeometryHash(s.candidateGeometry),'reviewed candidate changed');
    demand(await hasLocalPatchPublicationPolicy({db:tx as Container['db']},{gameId,sceneVersion:13,hideId:s.hideId,variantId:row.id,attempts:row.attempts,identityAssetId:p.identityAssetId,identitySha256:p.identitySha256,assetId:asset.id,imageSha256:s.candidateImageSha256,geometrySha256:localPatchPublicationGeometryHash(row),judgeJson:row.judgeJson}),'fresh MEDIUM publication proof required');

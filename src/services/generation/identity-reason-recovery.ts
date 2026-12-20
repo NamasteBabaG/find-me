@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { CasWorldBudgetRepository } from "../../infra/db/world-budget-repository";
@@ -58,7 +59,7 @@ export async function resumeIdentityReasonHold(c: Container, requestedGameId: st
       const budget = boardWizardBudgetOf(c), audit = await budget.audit(boardWizardWorldId(game.id));
       // The world's own pinned ceiling (kingdom v6/v7, world-cost-rule/v1), else four dollars.
       if (audit.capMicroUsd !== (await worldCeilingMicroUsdOf(c.db, game.id) ?? 4_000_000) || audit.held || audit.pendingRequestKeys.length || audit.unknownRequestKeys.length) continue;
-      const restored = await c.db.$transaction(async tx => {
+      const restored = await withTransactionRetry(c.db, async tx => {
         // Game -> Job -> Child, the same order used by deletion and identity claims.
         if (production) {
           const orders = await tx.order.findMany({ where: { gameId: game.id },
@@ -108,7 +109,8 @@ export async function resumeIdentityReasonHold(c: Container, requestedGameId: st
         return game.id;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
       if (restored) return restored;
-    } catch {
+    } catch (error) {
+      propagateWriteConflict(error);
       // A changed/deleted source, bill, hold or concurrent winner stays closed.
       // No exception text or private provider output is logged or retried here.
     }

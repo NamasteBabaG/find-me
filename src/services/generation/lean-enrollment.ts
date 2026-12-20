@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -117,7 +118,7 @@ export async function enrollLeanWorld(c: Container, gameId: string, fence: (tx: 
   if (trial && (!pin || pin.trial !== trial || c.storage.id !== "db" || c.payment.id !== "mock"))
     return refused("the current QA trial is unavailable");
   try {
-    const accepted = await c.db.$transaction(async tx => {
+    const accepted = await withTransactionRetry(c.db, async tx => {
       await fenceLocalPatchImages(tx, gameId); await fence(tx);
       if (sceneVersion === 13) {
         const pinned = await resolveLocalPatchBoardsForGame(tx, gameId, sceneVersion);

@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../infra/db/retry-write-conflict";
 import { hashToken, hmacSign, newId, safeEqual } from "@/lib/ids";
 import type { Prisma } from "@prisma/client";
 import { isPlayable } from "@/domain/order-state";
@@ -86,7 +87,7 @@ export async function rotatePlayerLink(c: Container, gameId: string, actor: Acto
  * here: owner/admin rotation callers keep their existing authentication gate.
  */
 async function fixedPlayerLink(c: Container, gameId: string, rotateActor?: Actor) {
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const game = await tx.game.findUnique({ where: { id: gameId } });
     fixedStageAssert(game && game.styleVersion === FIXED_WORLD_STYLE_VERSION, "unsupported", "Unsupported fixed-world link version");
     fixedStageAssert(!game.deletedAt && (game.status === "READY" || game.status === "DELIVERED") && game.configJson, "permission", "A fixed world needs a live manually published config before links can be issued");

@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -208,10 +209,10 @@ export async function applyUnknownReviewRecovery(c: Container, input: { gameId: 
     await tx.auditLog.create({ data: { id: auditId(binding, planSha256), createdAt, actorType: "ADMIN", actorId: input.operatorId,
       action: ACTION, entityType: "Game", entityId: input.gameId, metaJson: JSON.stringify(receipt) } });
   };
-  const transaction = () => c.db.$transaction(apply, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
+  const transaction = () => withTransactionRetry(c.db, apply, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
   try { await transaction(); }
   catch (error) {
-    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || !["P2002", "P2034"].includes(error.code)) throw error;
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
     await transaction();
   }
 }

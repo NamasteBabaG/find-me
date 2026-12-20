@@ -1,3 +1,4 @@
+import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { sourceBodyBirthMarkerSchema } from "../../domain/generation/detectives-operational-policy";
@@ -80,7 +81,8 @@ export async function authorizedMissingPaint(db: Prisma.TransactionClient, gameI
       || await localPatchPainterRelease(db, gameId) !== LOCAL_PATCH_SUNBURST_PAINTER
       || await worldCeilingMicroUsdOf(db, gameId) !== 6_000_000) return null;
     return digest;
-  } catch {
+  } catch (error) {
+    propagateWriteConflict(error);
     // Missing or corrupt proof cannot relax the caller's settled-painting gate.
     return null;
   }

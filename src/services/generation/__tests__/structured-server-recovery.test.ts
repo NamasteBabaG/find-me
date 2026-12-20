@@ -12,9 +12,9 @@ import { backgroundRoundOfKey } from "../continuity-background";
 import { reviewLocalPatchBoard } from "../local-patch-board-review";
 import { hasLocalPatchPublicationPolicy } from "../local-patch-publication-policy";
 import { localPatchEvidenceRecovery } from "../local-patch-review-recovery";
-import { localPatchPainterForGame, runLocalPatchWorldSlice, LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26 } from "../local-patch-world";
+import { localPatchPainterForGame, runLocalPatchWorldSlice } from "../local-patch-world";
 import { continueAdmittedReviewInterruptions, openAdmittedInterruptions } from "../subject-upgrade";
-import { qaWorkerJobs, qaWorkerPreflight } from "../qa-generation-worker";
+import { qaWorkerPreflight } from "../qa-generation-worker";
 import { approvedSiblingReservations26 } from "../same-pixel-review";
 import { STRUCTURED_SERVER_DIRECTION, structuredServerAdmission26, structuredServerFailure26, structuredServerReservation26, structuredServerRetry26 } from "../structured-server-recovery";
 import { syntheticImage26Wire } from "./image26-complete-wire";
@@ -48,7 +48,6 @@ it.each([["journey", "server_error", 13], ["kingdom", "missing", 13],
         usage: null, raw: null, providerError: { code: "server_error", message: "Synthetic server failure" } } };
     });
     const where = { id: claim.jobId }, worldId = boardWizardWorldId(gameId);
-    const job = () => db.generationJob.findUniqueOrThrow({ where });
     await db.game.update({ where: { id: gameId }, data: { status: "PAID" } });
     await db.generationJob.update({ where, data: { status: "QUEUED", attempts: 0, currentStep: null } });
     await runGenerationPipeline(ctx, gameId, { hardDeadlineAt: Date.now() + 290_000 });
@@ -108,16 +107,9 @@ it.each([["journey", "server_error", 13], ["kingdom", "missing", 13],
       ...saved!, bytes: Buffer.from(JSON.stringify({ ...JSON.parse(saved!.bytes.toString()), raw: "An existing assessment" })) });
     try { expect(await structuredServerFailure26(ctx, gameId, worldId, key)).toBe(false); }
     finally { wrong.mockRestore(); }
-    if (failure === "server_error") {
-      // The historical worker parked this proven failure without naming its
-      // key. The regular scheduled worker must be able to discover and resume.
-      await db.generationJob.update({ where, data: { status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE,
-        lastError: STRUCTURED_REVIEW_HOLD_26 } });
-      const jobs = qaWorkerJobs(ctx, { mode: "authorized-qa", commit: "a".repeat(40) }, async () => true);
-      expect((await jobs.discover()).recovery).toContain(gameId);
-      await jobs.run(gameId, true);
-      expect(await job()).toMatchObject({ status: "QUEUED", currentStep: "local-patch", lastError: null });
-    } else expect(await recover()).toBe("done");
+    // The admitted recovery runs before a terminal job failure. The QA
+    // worker's separate FAILED boundary is covered by qa-trial-stop.test.ts.
+    expect(await recover()).toBe("done");
     expect(await recover()).toBe("none");
     const marked = await current();
     expect(structuredServerRetry26(marked)).toBe(true);

@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import {Prisma} from '@prisma/client';
 import sharp from 'sharp';
 import type {Container} from '../container';
@@ -120,7 +121,7 @@ export async function restoreRetainedNormalHead(c:Container,gameId:string,rows:r
     const marker=retainedNormalHeadSchema.parse({version:RETAINED_NORMAL_HEAD_VERSION,auditId,authorizationSha256:grant.authorizationSha256,
      sourceRequestKey:sourceKey,sourceFingerprint:raw.kept.operationFingerprint,sourcePayloadSha256:raw.kept.payloadSha256,normalizedRawSha256:sha256Bytes(raw.normalized),
      shippingSha256:imageSha256,geometrySha256,identitySha256:authority.state.identitySha256,originalAttempt,sourceReviewRequestKey:key,sourceReviewFingerprint:kept.operationFingerprint});
-    const changed=await c.db.$transaction(async tx=>{
+    const changed=await withTransactionRetry(c.db, async tx=>{
      await fenceLocalPatchImages(tx,gameId);await fence(tx);
      const scoped={...c,db:tx as Container['db'],storage:new DbStorage(tx)},active=await readQaCompletionCapacity(scoped,worldId),current=await tx.targetVariantAsset.findUniqueOrThrow({where:{id:row.id}});
      const game=await tx.game.findUniqueOrThrow({where:{id:gameId}}),ledger=await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(worldId),owned=await tx.asset.findUniqueOrThrow({where:{id:asset.id}}),blob=await tx.fileBlob.findUnique({where:{key:asset.storagePath}});

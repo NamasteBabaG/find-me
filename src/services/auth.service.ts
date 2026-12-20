@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "@/infra/db/retry-write-conflict";
 import type { Prisma } from "@prisma/client";
 import { hashToken, newId, newSecretToken } from "@/lib/ids";
 import type { Container } from "./container";
@@ -79,7 +80,7 @@ export async function inspectMagicLink(c: Container, token: string): Promise<{ e
 export async function consumeMagicLink(c: Container, token: string): Promise<{ sessionToken: string; userId: string; expiresAt: Date } | null> {
   const record = await c.db.magicLinkToken.findUnique({ where: { tokenHash: hashToken(token) } });
   if (!record || record.usedAt || record.expiresAt.getTime() < Date.now()) return null;
-  return c.db.$transaction(async (tx) => {
+  return withTransactionRetry(c.db, async (tx) => {
     const now = new Date();
     const claimed = await tx.magicLinkToken.updateMany({ where: { id: record.id, usedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
     if (claimed.count !== 1) return null;

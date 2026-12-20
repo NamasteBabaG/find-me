@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "@/infra/db/retry-write-conflict";
 import type { Prisma } from "@prisma/client";
 import { assertTransition, isGameStatus, type GameStatus } from "@/domain/order-state";
 import type { Container } from "./container";
@@ -55,17 +56,23 @@ export async function transitionGame(c: Container, gameId: string, to: GameStatu
   const from = statusOf(game);
   if (from === to) return;
   assertTransition(from, to);
-  const now = new Date();
-  const moved = await db.game.updateMany({
-    where: { id: gameId, status: from },
-    data: {
-      status: to,
-      ...(to === "PAID" ? { paidAt: now } : {}),
-      ...(to === "READY" ? { readyAt: now } : {}),
-      ...(to === "DELIVERED" ? { deliveredAt: now } : {}),
-      ...(to === "DELETED" ? { deletedAt: now } : {}),
-    },
-  });
-  if (moved.count !== 1) throw new GameStatusConflict(gameId, from, to);
-  await audit(c, actor, `status:${from}->${to}`, "Game", gameId, meta, db);
+  const write = async (target: GameStatusDb) => {
+    const now = new Date();
+    const moved = await target.game.updateMany({
+      where: { id: gameId, status: from },
+      data: {
+        status: to,
+        ...(to === "PAID" ? { paidAt: now } : {}),
+        ...(to === "READY" ? { readyAt: now } : {}),
+        ...(to === "DELIVERED" ? { deliveredAt: now } : {}),
+        ...(to === "DELETED" ? { deletedAt: now } : {}),
+      },
+    });
+    if (moved.count !== 1) throw new GameStatusConflict(gameId, from, to);
+    await audit(c, actor, `status:${from}->${to}`, "Game", gameId, meta, target);
+  };
+  // Preserve the expected source status across retries. An explicit client
+  // already belongs to its caller's transaction.
+  if (db === c.db && typeof c.db.$transaction === "function") return withTransactionRetry(c.db, write);
+  return write(db);
 }

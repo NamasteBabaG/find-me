@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { Container } from "../container";
@@ -99,7 +100,7 @@ export async function authorizeBoardWizardTransportRecovery(c: Container, actor:
     retainedUnknownMicroUsd: state.request.reserveMicroUsd, maximumNewObservations: 1, newImageGeneration: false,
     worldCapMicroUsd: BOARD_WIZARD_CAP_MICRO_USD, operatorId: actor.id, authorizedAt };
   const authorizationSha256 = boardConditioningHash(authority), approvalId = `wizard-recovery:${authorizationSha256}`;
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const gameFence = await tx.game.updateMany({ where: { id: state.game.id, updatedAt: state.game.updatedAt, deletedAt: null,
       status: "MANUAL_REVIEW", styleVersion: BOARD_WIZARD_STYLE, ownerId: state.record.ownerId, childProfileId: state.record.childProfileId }, data: { updatedAt: new Date() } });
     const jobFence = await tx.generationJob.updateMany({ where: { id: state.job.id, status: "DONE", attempts: state.job.attempts, stepsJson: state.job.stepsJson }, data: { updatedAt: new Date() } });
@@ -118,11 +119,13 @@ export async function authorizeBoardWizardTransportRecovery(c: Container, actor:
       operationFingerprint: state.request.operationFingerprint, reserveMicroUsd: state.request.reserveMicroUsd, unknownReasons: [...state.request.unknownReasons],
       operatorId: actor.id, authorizationSha256, authorizedAt });
     demand(approved.acquired && !approved.audit.held && approved.audit.committedMicroUsd === state.audit.committedMicroUsd, "conflict", "Continuation changed accounting or remains held");
-    state.board.attempts = state.sourceAttempt;
-    state.board.awaitingMeasurement = false;
-    state.board.remeasurements = [...(state.board.remeasurements ?? []), { sourceAttempt: state.sourceAttempt, state: "pending", kind: "transport-recovery", approvalId }];
-    state.record.state = "running";
-    const stepsJson = JSON.stringify({ ...JSON.parse(state.job.stepsJson), boardWizard: state.record });
+    const record = structuredClone(state.record);
+    const board = record.boards.find(b => b.boardId === state.boardId)!;
+    board.attempts = state.sourceAttempt;
+    board.awaitingMeasurement = false;
+    board.remeasurements = [...(board.remeasurements ?? []), { sourceAttempt: state.sourceAttempt, state: "pending", kind: "transport-recovery", approvalId }];
+    record.state = "running";
+    const stepsJson = JSON.stringify({ ...JSON.parse(state.job.stepsJson), boardWizard: record });
     readBoardWizard(stepsJson);
     await tx.auditLog.create({ data: { id: `aud_bwr_${authorizationSha256}`, actorType: "ADMIN", actorId: actor.id,
       action: "board-wizard:transport-recovery-authorized", entityType: "Game", entityId: input.gameId, metaJson: JSON.stringify({ ...authority, authorizationSha256, approvalId }) } });

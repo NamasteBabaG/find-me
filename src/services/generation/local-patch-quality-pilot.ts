@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma, type TargetVariantAsset } from "@prisma/client";
 import { z } from "zod";
 import type { Container } from "../container";
@@ -120,7 +121,7 @@ async function savePlan(tx: Prisma.TransactionClient, old: Plan, next: Plan) {
  * image attempt is authorized; no judge or ordinary world continuation follows. */
 export async function stageLocalPatchQualityPilot(c: Container, input: OperatorInput & { hideId: string; expectedAssetId: string; expectedSha256: string }) {
   await operator(c, input);
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const tc = tcOf(c, tx), previous = await readPlan(tc, input.gameId);
     if (previous) {
       await identity(tc, input.gameId);
@@ -193,7 +194,7 @@ export async function runLocalPatchQualityPilot(c: Container, gameId: string, de
   }
   const reason = candidateAssetId ? "One-hide pilot candidate retained; explicit inspection and resume required. No visual approval was granted."
     : outcome?.reason ?? row.lastError ?? "One-hide pilot did not yield a usable candidate; no further attempt authorized";
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     await deps.fence(tx); await sameOthers(tcOf(c, tx), plan);
     const fresh = await tx.targetVariantAsset.findUniqueOrThrow({ where: { id: row.id } });
     demand(hash(fresh) === hash(row), "Pilot result changed before parking");
@@ -207,7 +208,7 @@ export async function runLocalPatchQualityPilot(c: Container, gameId: string, de
  * failures become candidates again; actual image failures remain FAILED. */
 export async function resumeLocalPatchAfterQualityPilot(c: Container, input: OperatorInput & { pilotId: string; expectedCandidateSha256: string }) {
   await operator(c, input);
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const locked = await tx.game.updateMany({ where: { id: input.gameId, status: "TARGETS_GENERATING", deletedAt: null, styleVersion: STYLE }, data: { styleVersion: STYLE } });
     demand(locked.count === 1, "Pilot game is no longer awaiting continuation");
     const tc = tcOf(c, tx), plan = await readPlan(tc, input.gameId);

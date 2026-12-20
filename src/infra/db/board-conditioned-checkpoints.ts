@@ -5,6 +5,7 @@ import { fixedSourceFailureReceiptSchema, type FixedSourceFailureReceipt } from 
 import { boardObserverFailureSchema, type BoardObserverFailure } from "../generation/board-observer-diagnostics";
 import type { BoardConditionedCheckpointStore, BoardMeasurement } from "../generation/board-checkpoint-types";
 import { sha256Bytes } from "../../services/generation/fixed-sprite";
+import { isAutocommitClient, storageOperation, throwStorageError } from "./private-storage-error";
 
 type GeneratedSource = Extract<FixedSourceResult, { kind: "generated" }>;
 type Kind = "source" | "measurement" | "source-failure" | "observation-failure";
@@ -245,8 +246,10 @@ export class PrismaBoardConditionedCheckpointStore implements BoardConditionedCh
   private async read(worldId: string, boardId: string, kind: Kind): Promise<Buffer | null> {
     const storageKey = key(worldId, boardId, kind);
     let row;
-    try { row = await this.db.fileBlob.findUnique({ where: { key: storageKey } }); }
-    catch { fail("storage-unavailable", "checkpoint read was not confirmed; reconcile before any paid dispatch"); }
+    try { row = await storageOperation(this.db, () => this.db.fileBlob.findUnique({ where: { key: storageKey } })); }
+    catch (cause) {
+      throwStorageError(new BoardConditionedCheckpointError("storage-unavailable", "checkpoint read was not confirmed; reconcile before any paid dispatch"), cause);
+    }
     if (!row) return null;
     const limit = kind === "source" ? BOARD_CHECKPOINT_LIMITS.sourceRecordBytes : BOARD_CHECKPOINT_LIMITS.measurementRecordBytes;
     if (row.contentType !== CONTENT_TYPE || row.data.byteLength > limit) fail("corrupt-checkpoint", "checkpoint content type or size is invalid");
@@ -260,7 +263,10 @@ export class PrismaBoardConditionedCheckpointStore implements BoardConditionedCh
       return JSON.parse(parsed.data.payload);
     } catch { fail("corrupt-checkpoint", "checkpoint content is corrupt or belongs to another scope"); }
   }
-  private async put(worldId: string, boardId: string, kind: Kind, bytes: Buffer) {
+  private put(worldId: string, boardId: string, kind: Kind, bytes: Buffer) {
+    return storageOperation(this.db, () => this.putOnce(worldId, boardId, kind, bytes));
+  }
+  private async putOnce(worldId: string, boardId: string, kind: Kind, bytes: Buffer) {
     const storageKey = key(worldId, boardId, kind), existing = await this.read(worldId, boardId, kind);
     if (existing) {
       if (!existing.equals(bytes)) fail("checkpoint-conflict", "immutable checkpoint already contains different content");
@@ -268,7 +274,9 @@ export class PrismaBoardConditionedCheckpointStore implements BoardConditionedCh
     }
     try { await this.db.fileBlob.create({ data: { key: storageKey, contentType: CONTENT_TYPE, data: new Uint8Array(bytes) } }); }
     catch (error) {
-      if (!uniqueKeyConflict(error)) fail("storage-unavailable", "checkpoint commit outcome is unresolved; retain the charge and reconcile without redispatch");
+      if (!isAutocommitClient(this.db) || !uniqueKeyConflict(error)) {
+        throwStorageError(new BoardConditionedCheckpointError("storage-unavailable", "checkpoint commit outcome is unresolved; retain the charge and reconcile without redispatch"), error);
+      }
       const winner = await this.read(worldId, boardId, kind);
       if (!winner || !winner.equals(bytes)) fail("checkpoint-conflict", "a concurrent writer stored different immutable content");
     }

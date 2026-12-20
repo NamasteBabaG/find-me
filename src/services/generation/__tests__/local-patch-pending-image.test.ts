@@ -262,6 +262,18 @@ describe("parallel database admission keeps the paid answer in memory until reta
     expect(await purchaseOnce({ ledger: f.budget, store: f.store }, { worldId: f.worldId, ...key, buy })).toMatchObject({ kind: "in-progress" });
     expect(buy).toHaveBeenCalledTimes(1);
   });
+  it("retains an already returned image across a conflict after the purchase deadline", async () => {
+    const f = await seed("retention-late"), original = db.$transaction.bind(db);
+    const store = new LocalPatchRetainedPurchaseStore(c, f.id, f.budget, Date.now() - 10_000);
+    const tx = vi.spyOn(db, "$transaction").mockRejectedValueOnce(dbError("P2034"));
+    tx.mockImplementation(original as typeof db.$transaction);
+    const buy = vi.fn(async () => ({ bytes: Buffer.from("late-answer"), evidence: knownBill(f.id) }));
+    const key = { ...f.requests[0]!, requestKey: "late-image" };
+    expect(await purchaseOnce({ ledger: f.budget, store }, { worldId: f.worldId, ...key, buy })).toMatchObject({ kind: "bought" });
+    expect(tx).toHaveBeenCalledTimes(2);
+    expect(buy).toHaveBeenCalledOnce();
+    expect((await store.get(f.worldId, key.requestKey))?.bytes.toString()).toBe("late-answer");
+  });
   it("does not retry past the request's retention deadline", async () => {
     const f = await seed("retention-deadline"), original = db.$transaction.bind(db);
     vi.useFakeTimers({ toFake: ["Date"] }); const start = Date.now();

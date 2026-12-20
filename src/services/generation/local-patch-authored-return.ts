@@ -1,3 +1,4 @@
+import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import { SOURCE_CROWN_COMPOSITION_VERSION, sourceCrownReturned, sourceCrownCorrectionSchema } from "../../domain/scene/source-crown-return";
 import { crownTabSchema } from "../../domain/generation/crown-tab";
 import { headPixelExtendedReturn } from "../../domain/generation/head-pixel-correction";
@@ -277,7 +278,7 @@ export async function authoredLocalPatchRecoveryEvidenceMatches(db: Prisma.Trans
       crop: recovery.crop, returnWindow: recovery.returnWindow, protectedCore: recovery.protectedCore, faceRect: recovery.faceRect,
       boardSize: composer.paidPatchJoinBoardSize(parent.source), ...(foreground ? { foreground } : {}) });
     return joined.candidateSha256 === receipt.judgedSha256 && equal(joined.audit, receipt.recoveryComposition) && equal(joined.foreground, receipt.foreground);
-  } catch { return false; }
+  } catch (error) { propagateWriteConflict(error); return false; }
 }
 
 /** Both publication routes resolve game authority afresh. No base-catalog
@@ -341,7 +342,7 @@ export async function authoredLocalPatchPublicationMatches(db: Prisma.Transactio
     const row = input.variantId ? await db.targetVariantAsset.findUnique({ where: { id: input.variantId }, select: { promptVersion: true } }) : null;
     return !!row && await authoredLocalPatchRecoveryEvidenceMatches(db, { gameId: input.gameId, board, hide, sceneVersion: input.sceneVersion,
       receipt:receipt!, placementContext, promptVersion: row.promptVersion });
-  } catch { return false; }
+  } catch (error) { propagateWriteConflict(error); return false; }
 }
 
 /** Only prospective v4 answers carry this attestation in immutable paid bytes.

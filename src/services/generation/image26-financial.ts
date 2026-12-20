@@ -7,6 +7,7 @@ import { env, spendGuard } from '../../lib/env';
 import { dailyGenerationSpend } from './daily-generation-spend';
 import { image26EnrollmentOf, image26Selection } from './image26-enrollment';
 import { worldCeilingMicroUsdOf } from './world-cost-rule';
+import { qaTrialStopped } from './qa-trial-stop';
 
 /** Final financial check for a new trial POST. Run in the same transaction as
  * the stage's ownership/claim check, never while polling or settling a charge.
@@ -41,6 +42,7 @@ export async function trialSpendConfirmed(tx: Prisma.TransactionClient, gameId: 
     ? await (await import('./isolated-failures')).countIsolated(tx, snapshot, request) : undefined;
   const audit = auditWorldBudget(snapshot, 6_000_000, excluded);
   if (audit.held || audit.overCapMicroUsd || audit.overrunRequestKeys.length) return false;
-  return settings.GENERATION_DAILY_CENTS === 0 ||
-    (await dailyGenerationSpend(tx)).totalCents <= settings.GENERATION_DAILY_CENTS;
+  return (settings.GENERATION_DAILY_CENTS === 0 ||
+    (await dailyGenerationSpend(tx)).totalCents <= settings.GENERATION_DAILY_CENTS) &&
+    !await qaTrialStopped(tx, pin.trial);
 }

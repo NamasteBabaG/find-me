@@ -1,3 +1,4 @@
+import { propagateWriteConflict, retryDatabaseWrite } from "../infra/db/retry-write-conflict";
 import { Prisma, type GuestParticipant, type GuestShare } from "@prisma/client";
 import { hashToken, hmacSign, newSecretToken, safeEqual } from "@/lib/ids";
 import { gameAssetId } from "@/domain/adventure/image-binding";
@@ -81,14 +82,9 @@ async function fenceShare(tx: Tx, share: GuestShare) {
   if (locked.count !== 1) throw unavailable();
 }
 async function transaction<T>(c: C, work: (tx: Tx) => Promise<T>): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try { return await c.db.$transaction(work, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5_000, timeout: 10_000 }); }
-    catch (error) {
-      const code = (error as { code?: string }).code;
-      if (attempt < 2 && ["P2034", "P2002"].includes(code ?? "")) continue;
-      throw error;
-    }
-  }
+  return retryDatabaseWrite(() => c.db.$transaction(work, {
+    isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5_000, timeout: 10_000,
+  }), { retryAdditional: error => (error as { code?: string } | null)?.code === "P2002" });
 }
 function assetIds(config: GameConfig): string[] {
   return [...new Set([...JSON.stringify(config).matchAll(personalUrl)].map(match => match[1]!))];
@@ -147,7 +143,7 @@ export async function guestSession(c: C, token: string, participantToken: string
         const parsed = splitToken(participantToken, "gpt");
         const row = await tx.guestParticipant.findFirst({ where: { id: parsed.id, shareId: share.id, removedAt: null } });
         if (row && safeEqual(row.tokenHash, hashToken(parsed.secret))) participant = row;
-      } catch { /* A missing/old local credential never reveals another participant. */ }
+      } catch (error) { propagateWriteConflict(error); /* A missing/old local credential never reveals another participant. */ }
     }
     if (input.operation === "resume" && (!participant || participant.id !== input.participantId)) throw new GuestSharingError("conflict");
     if (input.operation === "another" || input.operation === "start" && !participant) {

@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { Container } from "../container";
@@ -119,7 +120,7 @@ export async function prepareBoardWizardBudgetExtension(c: Container, raw: unkno
  * rows, original unknown reservations, source attempts and paid assets stay put. */
 export async function authorizeBoardWizardBudgetExtension(c: Container, raw: unknown, authority: BoardWizardBudgetExtensionAuthority) {
   const plan = await prepareBoardWizardBudgetExtension(c, raw, authority);
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const gameFence = await tx.game.updateMany({ where: { id: plan.game.id, updatedAt: plan.game.updatedAt, status: plan.game.status,
       deletedAt: null, ownerId: plan.game.ownerId, childProfileId: plan.game.childProfileId, styleVersion: plan.game.styleVersion }, data: { updatedAt: new Date() } });
     const jobFence = await tx.generationJob.updateMany({ where: { id: plan.job.id, status: "DONE", currentStep: null, attempts: plan.job.attempts, stepsJson: plan.job.stepsJson }, data: { updatedAt: new Date() } });

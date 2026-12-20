@@ -1,3 +1,4 @@
+import { retryDatabaseWrite, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { QA_PLANNER_STOPS, isQaPlannerStop } from "../../domain/generation/qa-generation-watch";
 import { nextWholeSourceContextWake, resumeWholeSourceContextRepair } from "./whole-source-context-repair";
 import type { Prisma } from "@prisma/client";
@@ -187,6 +188,15 @@ export async function scheduledGenerationGames(c: Container): Promise<string[]> 
     || a.id.localeCompare(b.id)).map(game => game.id);
 }
 
+// A cron wake must not turn FAILED back into QUEUED before a trial stop
+// has been observed. Ordinary and historical orders keep their own rules.
+async function stoppedTrial(c: Container, gameId: string | null) {
+  const trial = env().QA_IMAGE26_TRIAL;
+  if (!trial || env().APP_ENV !== 'qa') return false;
+  if (gameId && !(await (await import('./image26-enrollment')).image26TrialGameIds(c.db)).includes(gameId)) return false;
+  return !await (await import('./qa-trial-stop')).qaTrialPurchasesOpen(c.db, trial);
+}
+
 /** Recheck the paid world and its retry window after dispatch. The engine still owns the provider lease. */
 export async function runScheduledGeneration(c: Container, gameId: string, budgetMs: number, hardMs: number,
   recovery = false): Promise<TickResult> {
@@ -202,6 +212,7 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
   if (!before || !recovery && !RESUMABLE_STATUSES.includes(statusOf(before)))
     return { gameId, status: before ? statusOf(before) : null, pending: false };
   const status = statusOf(before);
+  if (await stoppedTrial(c, gameId)) return { gameId, status, pending: false };
   const job = before.jobs[0];
   const parked = job?.currentStep === LOCAL_PATCH_NEEDS_RELEASE || isOneHideWaitStep(job?.currentStep);
   if (job) {
@@ -216,14 +227,14 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
       return { gameId, status, pending: true };
     // Scheduling records the turn without refreshing the engine's lease.
     // This single-row update never acquires a Game lock after a Job lock.
-    const served = await c.db.generationJob.updateMany({ where: {
+    const served = await retryDatabaseWrite(() => c.db.generationJob.updateMany({ where: {
       id: job.id, status: job.status, currentStep: job.currentStep,
       updatedAt: job.updatedAt, lastServedAt: job.lastServedAt, nextEligibleAt: job.nextEligibleAt,
       game: { status: before.status, ...paidGameWhere },
-    }, data: { lastServedAt: servedAt, updatedAt: job.updatedAt } });
+    }, data: { lastServedAt: servedAt, updatedAt: job.updatedAt } }));
     if (served.count !== 1) return { gameId, status, pending: true };
   } else if (!recovery) {
-    const created = await c.db.$transaction(async tx => {
+    const created = await withTransactionRetry(c.db, async tx => {
       // Creating the deterministic job follows Game → Job and leaves the
       // game's observed activity timestamp unchanged.
       const locked = await tx.game.updateMany({ where: { id: gameId, status: before.status,
@@ -275,16 +286,16 @@ async function backOffUnclaimedWorldTurn(c: Container, gameId: string, servedAt:
   if (!job) return;
   const now = Date.now();
   const inFlight = c.backgroundReview
-    && (await backgroundReviewWaiting(c.db, gameId, { inFlightOnly: true, withinDeadlineAt: now }).catch(() => null))?.size;
+    && (await retryDatabaseWrite(() => backgroundReviewWaiting(c.db, gameId, { inFlightOnly: true, withinDeadlineAt: now })))?.size;
   const stall = localPatchStallAfterClaim(job, now, false, true);
   const { exhausted, ...checkpoint } = inFlight ? keepLocalPatchPolling(stall, now) : stall;
-  await c.db.generationJob.updateMany({
+  await retryDatabaseWrite(() => c.db.generationJob.updateMany({
     where: { ...where, updatedAt: job.updatedAt, attempts: job.attempts, noProgressClaims: job.noProgressClaims },
     data: { ...checkpoint, ...(exhausted ? {
       status: "FAILED", currentStep: LOCAL_PATCH_RECOVERY_EXHAUSTED,
       lastError: LOCAL_PATCH_WORKER_ERRORS,
     } : { status: "QUEUED" }) },
-  });
+  }));
 }
 
 async function resumeScheduledHold(c: Container, gameId: string): Promise<boolean | ParkedWake> {
@@ -377,6 +388,7 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
   }
   // A named ordinary turn also handles this world's owed ceiling refund and delivery notice.
   if (gameId && !control.scheduled) await runNamedTickMaintenance(c, gameId, now + hardMs);
+  if (!control.scheduled && await stoppedTrial(c, gameId)) return { gameId, status: null, pending: false };
   if (gameId && control.scheduled !== "generation" && qaOwnerRecoveryConfigured(c)) {
     const job = await c.db.generationJob.findUnique({ where: { id: `job_${gameId}` },
       select: { status: true, currentStep: true, lastError: true, game: { select: { status: true } } } });
@@ -500,7 +512,8 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
  * request. The paid game resumes its original rows/identity/ledger, not generation
  * from scratch. No admin action or fabricated quality approval is involved. */
 export async function resumeAutomaticLocalPatchRecovery(c: Container, gameId: string): Promise<void> {
-  await c.db.$transaction(async tx => {
+  if (await stoppedTrial(c, gameId)) return;
+  await withTransactionRetry(c.db, async tx => {
     const game = await tx.game.findUniqueOrThrow({ where: { id: gameId }, include: { scenes: true, orders: true } });
     const job = await tx.generationJob.findUniqueOrThrow({ where: { id: `job_${gameId}` } });
     if (game.status !== "GENERATION_FAILED" || game.deletedAt || game.configJson || game.readyAt || game.styleVersion !== LOCAL_PATCH_STYLE

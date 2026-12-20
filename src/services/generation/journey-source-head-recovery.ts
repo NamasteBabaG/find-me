@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { jobRecoveryEvidence } from "./job-recovery-evidence";
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -409,7 +410,7 @@ export async function authorizeJourneyWallReplacement(c: Container, input: {
   check(actor && c.adminEmails?.some(email => email.trim().toLowerCase() === actor.email.trim().toLowerCase()),
     'replacement requires an owner administrator');
   digest.parse(input.ownerAuthorizationSha256);
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId);
     const cc = { ...c, db: tx, storage: new DbStorage(tx) } as unknown as Container;
     const existing = await readWallSupplement(tx, gameId, retry);
@@ -476,7 +477,7 @@ async function enrollJourneyHead(c: Container, gameId: string, hideId: string, s
   // its stored pixels and ordinary verdict. Keep those reads under the same
   // game fence with room for remote DB latency, inside the 300s QA tick.
   const timeout = tailMode && hideId === JOURNEY_SUNBURST_HEAD_HIDE_ID ? 180_000 : 60_000;
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId);
     const cc = { ...c, db: tx, storage: new DbStorage(tx) } as unknown as Container;
     const job = await tx.generationJob.findUnique({ where: { id: 'job_' + gameId } });
@@ -591,7 +592,7 @@ export async function restoreJourneyHeadProviderFrame(c: Container, gameId: stri
   readArt: ReadArt = readShippedBoardArt, observeRefusal?: (why: string) => void) {
   const refuse = (why: string) => { observeRefusal?.(why); return false; };
   if (env().APP_ENV !== 'qa' || c.storage.id !== 'db') return refuse('qa-only');
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId);
     const cc = { ...c, db: tx, storage: new DbStorage(tx) } as unknown as Container;
     const pin = (await journeyHeadPinsOf(tx, gameId)).find(x => x.hideId === hideId);
@@ -707,7 +708,7 @@ async function restoreJourneyRetainedJoin(c: Container, gameId: string, ownerId:
   const hideId = chair ? JOURNEY_SUNBURST_HEAD_HIDE_ID : JOURNEY_WALL_REPLACEMENT_HIDE;
   const capacity = chair ? SUNBURST_REVIEW_COVERAGE_MICRO_USD : wallCoatCapacity;
   const faults = chair ? ['pictureWhole', 'severeSeam'] : ['childComplete', 'pictureWhole', 'severeSeam'];
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId);
     const storage = new DbStorage(tx), cc = { ...c, db: tx, storage } as unknown as Container;
     const auditId = chair ? parisChairAuditId(gameId) : wallCoatAuditId(gameId);
@@ -797,7 +798,7 @@ export async function journeyHeadPublicationAuthorized(db: Db, input: { gameId: 
   try {
     const pin = (await journeyHeadPinsOf(db, input.gameId)).find(p => p.rowId === input.variantId), marker = journeyHeadMarker(input);
     return !!pin && input.sceneVersion === 13 && input.hideId === pin.hideId && input.attempts === pin.authorizedAttempt && hash(marker) === hash(journeyHeadMarkerFor(pin));
-  } catch { return false; }
+  } catch (error) { propagateWriteConflict(error); return false; }
 }
 
 /** A transport interruption changes the review state, not the paid pixels.
@@ -884,5 +885,5 @@ export async function journeyHeadCompositionMatches(db: Db, input: { gameId: str
       && localPatchPublicationGeometryHash(geometry) === input.receipt.geometrySha256 && localPatchPublicationGeometryHash(row) === input.receipt.geometrySha256
       && input.receipt.geometryBasis === measured.basis && input.receipt.measuredFraction === Number(measured.measuredFraction.toFixed(4))
       && hash(input.receipt.selfRepair) === hash(previous.selfRepair) && hash(input.receipt.guidedFrameRecovery) === hash(previous.guidedFrameRecovery);
-  } catch { return false; }
+  } catch (error) { propagateWriteConflict(error); return false; }
 }

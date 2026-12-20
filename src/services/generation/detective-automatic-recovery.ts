@@ -1,3 +1,4 @@
+import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import type { Prisma } from "@prisma/client";
 import { leanReviewRecoveryOf } from "./lean-review-recovery-pin";
 import { resolveLocalPatchBoardsForGame } from "./source-placement-release";
@@ -10,5 +11,5 @@ export async function detectiveAutomaticRecoveryQualified(db: Pick<Prisma.Transa
     if ((await leanReviewRecoveryOf(db, gameId))?.mode !== "new-world") return false;
     const context = await resolveLocalPatchBoardsForGame(db, gameId, 13);
     return context.sceneVersion === 13 && context.release?.baseSceneVersion === 13;
-  } catch { return false; }
+  } catch (error) { propagateWriteConflict(error); return false; }
 }

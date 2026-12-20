@@ -1,3 +1,4 @@
+import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import type { NativeDetailEvidence } from "../../domain/generation/native-detail";
 import { BOUND_SUBJECT_QUALITY_ENVELOPE_READER, BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2, readBoundSubjectQualityEnvelopeV2, readExactOuterPair,
   readSubjectQualityEnvelopeWith, type BoundSubjectQualityEnvelopeReader } from "../../domain/generation/bound-subject-quality-envelope";
@@ -123,7 +124,7 @@ export async function sourceNeighborPublicationMatches(db: Prisma.TransactionCli
     return !!reading?.ok && (reading.sourceNeighbors.disposition === "pass" ||
       stage.scaleReading?.version===SCALE_READER&&targetPaintSpeck(expected.contract,reading.sourceNeighbors,stage.headEvidence,stage.raw)
         &&readQualityStage(stage,input.hideId,input.sceneVersion)?.verdict==='pass');
-  } catch { return false; }
+  } catch (error) { propagateWriteConflict(error); return false; }
 }
 /** A later reading of the SAME retained answer: recorded beside the original,
  * never in place of it, and bound to its request, fingerprint and exact text. */

@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from '@prisma/client';
 import { isDeepStrictEqual as same } from 'node:util';
 import sharp from 'sharp';
@@ -130,7 +131,7 @@ export async function restoreRetainedWindow(c: Container, gameId: string, hideId
   // A prospective window is the ordinary worker's own free recovery, pinned by the Kingdom release (QA or the
   // launched engine, engine-launch/v1). Every operator restore (no `prospective`) stays QA's.
   if ((prospective ? !engineEnvironment() : env().APP_ENV !== 'qa') || c.storage.id !== 'db' || !freeWindowHide(hideId)) return refuse('qa-scope-or-intrinsic-placement');
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId);
     await prospective?.fence(tx);
     const scoped = { ...c, db: tx, storage: new DbStorage(tx) } as unknown as Container, worldId = gameId + ':board-wizard';
@@ -174,7 +175,7 @@ export async function restoreRetainedWindow(c: Container, gameId: string, hideId
         const joined = await composeRetainedWindowPng(p.authority, before, paid.normalized);
         if (!p.authority.sourceErase && sha(joined.png) === old.judgedSha256) continue;
         selected = { paid, joined, key: bill.requestKey }; break;
-      } catch { /* No purchase on missing, unbound or geometrically unsafe RAW. */ }
+      } catch (error) { propagateWriteConflict(error); /* No purchase on missing, unbound or geometrically unsafe RAW. */ }
     }
     if (!selected) return refuse('no-authenticated-safe-paid-window');
     const { paid, joined, key } = selected, candidateSha256 = sha(joined.png);
@@ -326,5 +327,5 @@ export async function retainedWindowEvidenceMatches(db: Db, input: { gameId: str
       && asset.storagePath === `game/${assetId}.png` && asset.type === 'TARGET_SPRITE' && asset.visibility === 'GAME' && asset.status === 'READY'
       && asset.width === 512 && asset.height === 768 && asset.mimeType === 'image/png' && asset.bytes === made.png.length
       && !asset.deletedAt && asset.provider === 'local-patch' && asset.providerRequestId === m.gameId && sha(await c.storage.get(asset.storagePath)) === m.candidateSha256;
-  } catch { return refuse(); }
+  } catch (error) { propagateWriteConflict(error); return refuse(); }
 }

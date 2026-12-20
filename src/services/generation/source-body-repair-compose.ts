@@ -1,3 +1,4 @@
+import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import sharp from 'sharp';
 import { sourceBodyBirthMarkerSchema } from '../../domain/generation/detectives-operational-policy';
 import { sourceBodyBirthPublicationAuthorized, sourceBodyBirthRequestKey } from './detectives-operational-policy';
@@ -57,7 +58,8 @@ export async function sourceBodyCompositionEvidenceMatches(db: Prisma.Transactio
             return false;
         return sha256Bytes(await sharp(joined.candidate).extract(g.crop).png().toBuffer()) === r.judgedSha256;
     }
-    catch {
+    catch (error) {
+      propagateWriteConflict(error);
         return false;
     }
 }

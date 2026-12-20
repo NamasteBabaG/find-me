@@ -1,3 +1,4 @@
+import { retryDatabaseWrite, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { createHmac, randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { QA_WIZARD_MOCK_STYLE } from '@/domain/generation/qa-wizard-mock';
@@ -112,7 +113,7 @@ async function admissionTime(tx: Prisma.TransactionClient, sqlite: boolean) {
 /** Occupancy alone does not indicate healthy work. This read-only check
  * neither acquires a lease nor refreshes a stopped process. */
 export function qaWorkerRuntimeStatus(c: Pick<Container, 'db' | 'databaseUrl'>, scope?: QaWorkerScope) {
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const now = await admissionTime(tx, c.databaseUrl?.startsWith('file:') === true);
     if (!now) return { scheduler: 'tick-blocked', workerReady: false };
     const row = await tx.auditLog.findUnique({ where: { id: identity.id } });
@@ -144,7 +145,7 @@ export async function acquireQaWorkerLease(c: Pick<Container, 'db' | 'databaseUr
   let discoveredAt: number | null = null;
 
   async function refresh(initial: boolean, scan?: DiscoveryHealth) {
-    return c.db.$transaction(async tx => {
+    const savedLease = await withTransactionRetry(c.db, async tx => {
       if (initial) await tx.auditLog.upsert({ where: { id: identity.id }, update: {}, create: identity });
       const row = await tx.auditLog.findFirst({ where: { ...identity, actorId: null }, select: { metaJson: true } });
       if (!row || (!initial && (!held || row.metaJson !== held))) return null;
@@ -155,27 +156,46 @@ export async function acquireQaWorkerLease(c: Pick<Container, 'db' | 'databaseUr
         if (!validLease(prior) || prior.at > now ||
             (initial ? prior.expiresAt > now : prior.owner !== owner || prior.expiresAt <= now)) return null;
       }
-      if (scan) {
-        discoveredAt = scan.ok ? now : null;
-        for (const id of covered.keys()) if (!scan.ok || !scan.active.includes(id)) covered.delete(id);
-      }
+      const nextDiscovery = scan ? (scan.ok ? now : null) : discoveredAt;
+      const games = nextDiscovery === null ? [] : [...covered]
+        .filter(([id]) => !scan || scan.active.includes(id)).map(([, tag]) => tag);
       const metaJson = JSON.stringify({ version: 1, owner, ...scope, trial, sourceTag: gameTag(owner, '', ''), at: now, expiresAt: now + ttl,
-        discoveredAt, games: discoveredAt === null ? [] : [...covered.values()] });
+        discoveredAt: nextDiscovery, games });
       const saved = await tx.auditLog.updateMany({ where: { ...identity, metaJson: row.metaJson }, data: { metaJson } });
-      return saved.count === 1 ? metaJson : null;
+      return saved.count === 1 ? { metaJson, nextDiscovery } : null;
     });
+    if (!savedLease) return null;
+    if (scan) {
+      discoveredAt = savedLease.nextDiscovery;
+      for (const id of covered.keys()) if (!scan.ok || !scan.active.includes(id)) covered.delete(id);
+    }
+    return savedLease.metaJson;
   }
 
   held = await refresh(true);
   if (!held) return null;
+  // A heartbeat changes the exact CAS token even for the same owner.
+  // Serialize local reads and renewals until COMMIT and the in-memory
+  // handoff both finish. Other processes must still match the full token.
+  let closed = false;
+  let tail = Promise.resolve();
+  function ordered<T>(work: () => Promise<T>) {
+    const next = tail.then(work);
+    tail = next.then(() => undefined, () => undefined);
+    return next;
+  }
   return {
     async current() {
-      if (!held) return false;
-      const snapshot = held;
-      return c.db.$transaction(async tx => {
-        const row = await tx.auditLog.findFirst({ where: { ...identity, metaJson: snapshot }, select: { metaJson: true } });
-        const now = await admissionTime(tx, sqlite);
-        return !!row && !!now && held === snapshot && JSON.parse(snapshot).expiresAt > now;
+      if (closed || !held) return false;
+      return ordered(async () => {
+        if (closed || !held) return false;
+        const snapshot = held;
+        const valid = await withTransactionRetry(c.db, async tx => {
+          const row = await tx.auditLog.findFirst({ where: { ...identity, metaJson: snapshot }, select: { metaJson: true } });
+          const now = await admissionTime(tx, sqlite);
+          return !!row && !!now && JSON.parse(snapshot).expiresAt > now;
+        });
+        return !closed && held === snapshot && valid;
       });
     },
     admitted(id: string, source: string) {
@@ -183,15 +203,21 @@ export async function acquireQaWorkerLease(c: Pick<Container, 'db' | 'databaseUr
     },
     forget(id: string) { covered.delete(id); },
     async renew(scan?: DiscoveryHealth) {
-      if (!held) return false;
-      held = await refresh(false, scan);
-      return held !== null;
+      if (closed || !held) return false;
+      return ordered(async () => {
+        if (closed || !held) return false;
+        held = await refresh(false, scan);
+        return !closed && held !== null;
+      });
     },
     async release() {
-      if (!held) return;
-      const metaJson = held;
-      held = null;
-      await c.db.auditLog.updateMany({ where: { ...identity, metaJson }, data: { metaJson: null } });
+      closed = true;
+      return ordered(async () => {
+        if (!held) return;
+        const metaJson = held;
+        held = null;
+        await retryDatabaseWrite(() => c.db.auditLog.updateMany({ where: { ...identity, metaJson }, data: { metaJson: null } }));
+      });
     },
   };
 }

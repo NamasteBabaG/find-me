@@ -16,7 +16,7 @@ import { engineEnvironment } from "../../lib/engine-env";
 import { newId } from "../../lib/ids";
 import { CasWorldBudgetRepository } from "../../infra/db/world-budget-repository";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
-import { retryWriteConflict } from "../../infra/db/retry-write-conflict";
+import { retryDatabaseWrite, retryWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { generationAdmissionTimeout } from "../../infra/db/generation-admission";
 import { boardWizardBudget } from "./board-wizard-budget";
 import { boardConditioningHash } from "./board-conditioned-source";
@@ -53,14 +53,14 @@ export async function fenceBoardWizardIdentityClaim(tx: Prisma.TransactionClient
 
 export async function withBoardWizardIdentityClaim<T>(c: Container, claim: BoardWizardIdentityClaim, work: (tx: Prisma.TransactionClient) => Promise<T>) {
   demand(enabled(claim.styleVersion) && c.storage.id === "db");
-  return c.db.$transaction(async tx => { await fenceBoardWizardIdentityClaim(tx, claim); return work(tx); },
+  return withTransactionRetry(c.db, async tx => { await fenceBoardWizardIdentityClaim(tx, claim); return work(tx); },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
 }
 
 /** A classified stop is consumed by the QA branch; never put it back into the legacy retry queue. */
 export async function holdBoardWizardIdentity(c: Container, claim: BoardWizardIdentityClaim, reason: "unresolved-identity" | "identity-enrollment-failed" | "identity-style-review-required") {
   try {
-    await c.db.$transaction(async tx => {
+    await withTransactionRetry(c.db, async tx => {
       // References may have been atomically published already. Deletion, owner
       // and lease must still match; another runner's state is never overwritten.
       const game = await tx.game.updateMany({ where: { id: claim.gameId, ownerId: claim.ownerId, childProfileId: claim.childId,
@@ -142,14 +142,8 @@ export async function recoveredFirstAttempt(c: Container, gameId: string, photoI
 
 /** Only the response already in memory may be retried, on a confirmed abort
  * or failure to acquire a connection. Never retry a provider or uncertain commit. */
-async function retainIdentityWrite<T>(write: () => Promise<T>): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try { return await write(); } catch (error) {
-      if (attempt >= 2 || !(generationAdmissionTimeout(error)
-        || error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034")) throw error;
-      await new Promise(resolve => setTimeout(resolve, (50 + Math.floor(Math.random() * 50)) * (attempt + 1)));
-    }
-  }
+function retainIdentityWrite<T>(write: () => Promise<T>): Promise<T> {
+  return retryDatabaseWrite(write, { retryAdditional: generationAdmissionTimeout });
 }
 
 /** One paid call at most. Billing survives a lost/deleted image publication. */
@@ -223,7 +217,7 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
 
     // If two unrelated games collide during storage, reuse the in-memory
     // provider response. Neither purchase nor settlement is in this closure.
-    await retainIdentityWrite(() => c.db.$transaction(async tx => {
+    await withTransactionRetry(c.db, async tx => {
       await fenceBoardWizardIdentityClaim(tx, claim);
       const sheetId = newId("ast"), avatarId = newId("ast");
       for (const asset of [
@@ -242,7 +236,7 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
           identityProvenance: deps.provenance ?? null }) } });
       await tx.childProfile.update({ where: { id: claim.childId }, data: { identityAssetId: sheetId, avatarAssetId: avatarId } });
       await deps.onPersisted?.(tx, { identityAssetId: sheetId, avatarAssetId: avatarId });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 }));
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
     if (!known) { await holdBoardWizardIdentity(c, claim, "unresolved-identity"); return false; }
     return true;
   } catch (error) {
@@ -274,7 +268,7 @@ export async function deleteBoardWizardIdentityGame(c: Container, gameId: string
   // Turning off generation must not switch an in-flight identity's deletion
   // back to the unfenced legacy path. The durable reservation pins its engine.
   if (!enabled() && !await c.db.worldBudgetLedger.findUnique({ where: { worldId: scope(gameId) }, select: { worldId: true } })) return null;
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const game = await tx.game.findUnique({ where: { id: gameId } });
     if (game?.styleVersion === LOCAL_PATCH_STYLE || game?.styleVersion.startsWith("fixed-sprite-")) return { rerouteFixedStyle: game.styleVersion };
     if (!game || game.packageTier !== "ONE_WORLD" ||

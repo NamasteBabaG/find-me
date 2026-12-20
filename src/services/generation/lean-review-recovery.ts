@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
@@ -157,7 +158,7 @@ export async function applyLeanReviewRecovery(c: Container, input: { gameId: str
         action: LEAN_REVIEW_RECOVERY_ACTION, entityType: "Game", entityId: input.gameId, metaJson: JSON.stringify(receipt) } });
     };
     if (transaction) await retain(transaction);
-    else await c.db.$transaction(retain, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
+    else await withTransactionRetry(c.db, retain, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
   } catch (error) {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
     const winner = await leanReviewRecoveryOf(c.db, input.gameId);

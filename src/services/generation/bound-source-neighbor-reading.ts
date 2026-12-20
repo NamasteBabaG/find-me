@@ -1,3 +1,4 @@
+import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Prisma } from '@prisma/client';
@@ -56,5 +57,5 @@ export async function authenticateBoundSourceNeighborReading(db: Prisma.Transact
     return { version: reader, sourceRequestKey: stage.requestKey, sourceFingerprint: stage.fingerprint,
       sourcePayloadSha256: hash(paid.bytes), rawSha256: hash(stage.raw!), questionBodySha256: round.intent.bodySha256,
       questionBindingSha256: hash(JSON.stringify(canonicalBinding(binding))), roundId: round.intent.roundId };
-  } catch { return null; }
+  } catch (error) { propagateWriteConflict(error); return null; }
 }

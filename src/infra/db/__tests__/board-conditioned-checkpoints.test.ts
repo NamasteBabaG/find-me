@@ -1,6 +1,7 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { inspect } from "node:util";
 import { Prisma, PrismaClient } from "@prisma/client";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -98,6 +99,43 @@ function raceInitialReads(...connections: PrismaClient[]) {
 }
 
 describe("private immutable board-conditioned checkpoints in real disposable SQLite", () => {
+  it.each(["findUnique", "create"] as const)("preserves a private FileBlob %s abort after three autocommit attempts", async method => {
+    const id = world(), c = connection(), store = new PrismaBoardConditionedCheckpointStore(c);
+    const cause = new Prisma.PrismaClientKnownRequestError("synthetic-driver-details", {
+      code: "P2034", clientVersion: "test", meta: { detail: "synthetic-driver-details" },
+    });
+    const failed = vi.spyOn(c.fileBlob, method).mockRejectedValue(cause);
+    const error = await store.putSource(id, board, source(id)).catch((e: Error) => e);
+    expect(failed).toHaveBeenCalledTimes(3);
+    expect(error).toMatchObject({ code: "storage-unavailable" });
+    expect(error && error.cause).toBe(cause);
+    expect([String(error), JSON.stringify(error), inspect(error), inspect(structuredClone(error))].join()).not.toContain("synthetic-driver-details");
+    expect(await c.fileBlob.count({ where: { key: storageKey(id) } })).toBe(0);
+  });
+
+  it("rechecks the immutable slot before a second autocommit insert", async () => {
+    const id = world(), c = connection(), store = new PrismaBoardConditionedCheckpointStore(c), s = source(id);
+    const reads = vi.spyOn(c.fileBlob, "findUnique");
+    const writes = vi.spyOn(c.fileBlob, "create").mockRejectedValueOnce(Object.assign(new Error("fixture"), { code: "40001" }));
+    await store.putSource(id, board, s);
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(writes).toHaveBeenCalledTimes(2);
+    expect(await store.getSource(id, board)).toEqual(s);
+  });
+
+  it.each(["P2002", "P2034"])("does not retry or search for a winner inside an aborted %s transaction", async code => {
+    const id = world(), reads = vi.fn(), cause = new Prisma.PrismaClientKnownRequestError("fixture", {
+      code, clientVersion: "test", meta: { modelName: "FileBlob", target: ["key"] },
+    });
+    const scoped = db.$extends({ query: { fileBlob: {
+      async findUnique({ args, query }) { reads(); return query(args); },
+      async create() { throw cause; },
+    } } }) as unknown as PrismaClient;
+    await expect(scoped.$transaction(tx => new PrismaBoardConditionedCheckpointStore(tx).putSource(id, board, source(id))))
+      .rejects.toMatchObject({ code: "storage-unavailable", cause });
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+
   it("retains bounded observer failures by exact source/measurement attempt without rewriting the paid source", async () => {
     const id = world(), s = source(id), store = new PrismaBoardConditionedCheckpointStore(db);
     const diagnostic = boardObserverFailureSchema.parse({ version: "board-observer-failure/v1", worldId: id, requestKey: `board:${board}:measure:1`,

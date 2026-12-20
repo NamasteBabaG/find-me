@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../infra/db/retry-write-conflict";
 import { createHash } from "node:crypto";
 import { Prisma, type Game, type Order } from "@prisma/client";
 import type { Actor } from "./audit.service";
@@ -34,7 +35,7 @@ export function canCloseUnissuedPayPlusOrder(order: Pick<Order, "provider" | "ch
 export async function closeUnissuedPayPlusCheckout(c: Container, input: { gameId: string; orderId: string },
   actor: { type: "ADMIN"; id: string }): Promise<boolean> {
   if (c.payment.id !== "payplus" || c.payment.checkoutRetryLeavesUnreachableSale !== true) return false;
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const game = await tx.game.findUnique({ where: { id: input.gameId },
       select: { id: true, status: true, deletedAt: true, ownerId: true, updatedAt: true } });
     if (!game || game.deletedAt || !game.ownerId || !["CHECKOUT_PENDING", "PACKAGE_SELECTED", "PAYMENT_FAILED"].includes(game.status)) return false;
@@ -65,7 +66,7 @@ export async function closeDraftCheckout(c: Container, input: { ownerId: string;
   const now = new Date(), lease = new Date(now.getTime() + 120_000);
   let claim;
   try {
-    claim = await c.db.$transaction(async tx => {
+    claim = await withTransactionRetry(c.db, async tx => {
       const game = await tx.game.findFirst({ where: { id: input.gameId, ownerId: input.ownerId } });
       if (!game) return { state: "missing" as const };
       const fenced = await tx.game.updateMany({ where: { id: game.id, ownerId: input.ownerId, updatedAt: game.updatedAt, status: game.status, deletedAt: game.deletedAt }, data: { updatedAt: new Date(Math.max(Date.now(), game.updatedAt.getTime() + 1)) } });
@@ -101,7 +102,7 @@ export async function closeDraftCheckout(c: Container, input: { ownerId: string;
   try { result = await c.payment.closeCheckout!({ orderId: claim.order.id, providerPaymentId: claim.order.providerPaymentId, idempotencyKey: claim.order.id }); }
   catch { result = { state: "unknown" }; }
   try {
-    return await c.db.$transaction(async tx => {
+    return await withTransactionRetry(c.db, async tx => {
       const game = await tx.game.findFirst({ where: { id: input.gameId, ownerId: input.ownerId } });
       if (!game) return busy();
       if ((await tx.game.updateMany({ where: { id: game.id, ownerId: input.ownerId, updatedAt: game.updatedAt, status: game.status, deletedAt: game.deletedAt }, data: { updatedAt: new Date(Math.max(Date.now(), game.updatedAt.getTime() + 1)) } })).count !== 1) return busy();

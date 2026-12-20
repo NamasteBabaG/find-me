@@ -6,7 +6,7 @@ import { isSearchLevel, storedSearchLevel, type SearchLevel } from "@/domain/sea
 import { normalizeChildName } from "@/lib/copy";
 import { newDraftToken, newId } from "@/lib/ids";
 import { flowError, type FlowResult } from "@/i18n/errors";
-import { retryWriteConflict } from "@/infra/db/retry-write-conflict";
+import { retryWriteConflict, withTransactionRetry } from "@/infra/db/retry-write-conflict";
 import { assertNoOutstandingCheckout, DraftCheckoutInProgress } from "./draft-checkout-lock";
 import { localPatchSourceSelectionAllowed } from "./generation/source-placement-release";
 
@@ -84,7 +84,7 @@ export async function reconcilePaidFamilyChildren(db: PrismaClient, ownerId: str
     ...(gameId ? { id: gameId } : {}), status: { notIn: ["CANCELLED", "REFUNDED", "DELETED"] },
     orders: { some: { userId: ownerId, paymentStatus: "PAID" } } }, select: { id: true } });
   for (const game of games) {
-    await db.$transaction(async tx => {
+    await withTransactionRetry(db, async tx => {
       const current = await tx.game.findFirst({ where: { id: game.id, ownerId, familyChildId: null, deletedAt: null,
         status: { notIn: ["CANCELLED", "REFUNDED", "DELETED"] }, orders: { some: { userId: ownerId, paymentStatus: "PAID" } } }, include: { childProfile: true } });
       if (!current?.childProfile || current.childProfile.ownerId !== ownerId || current.childProfile.deletedAt) return;
@@ -109,7 +109,7 @@ export async function chooseDraftChild(db: PrismaClient, input: {
   // still claim the original empty draft, never overwrite a newer selection.
   let firstClaim: Prisma.GameWhereInput | undefined;
   try {
-    const select = () => db.$transaction<FlowResult>(async tx => {
+    const select = () => withTransactionRetry<FlowResult>(db, async tx => {
       const game = await tx.game.findUnique({ where: { id: input.gameId } });
       if (!game || game.deletedAt || !isEditableDraft(game.status as GameStatus)
         || !(input.draftToken && input.draftToken === game.draftToken || input.actorId && input.actorId === game.ownerId)) {

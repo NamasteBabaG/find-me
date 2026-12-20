@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { Container } from "../container";
@@ -112,7 +113,7 @@ export async function authorizeLeanCompletionBudget(c: Container, input: { gameI
   }
   const plan = await planLeanCompletionBudget(c, gameId);
   demand(plan.planSha256 === expected && plan.start.operatorId === operatorId, "The current capacity plan or authorized operator changed");
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const scoped = { ...c, db: tx as unknown as Container["db"] };
     const fresh = await planLeanCompletionBudget(scoped, gameId);
     const actor = await tx.user.findUnique({ where: { id: operatorId } });

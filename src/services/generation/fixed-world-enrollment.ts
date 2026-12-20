@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import sharp from "sharp";
 import { z } from "zod";
@@ -87,7 +88,7 @@ export async function enrollFixedWorld(c: Container, raw: FixedWorldEnrollmentIn
   // Strict primary-ledger decoding without an unsafe cast of a transaction to
   // the paid-dispatch store. The exact revision/snapshot is rechecked below.
   const priorBudget = await new PrismaWorldBudgetStore(c.db).read(worldId);
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await requireAdmin(tx, operator, whitelist);
     const child = await tx.childProfile.findUnique({ where: { id: input.childProfileId } });
     requireThat(child && !child.deletedAt && child.ownerId && child.ageYears !== null && Number.isInteger(child.ageYears) && child.ageYears >= 2 && child.ageYears <= 10 && child.identityAssetId && child.avatarAssetId, "identity", "A live owned child with known age 2–10 and ready identity/avatar is required");

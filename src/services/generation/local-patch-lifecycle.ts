@@ -1,3 +1,4 @@
+import { confirmedWriteConflict, retryDatabaseWrite, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
@@ -30,31 +31,50 @@ export class LocalPatchRetainedPurchaseStore implements RetainedPurchaseStore {
 
   async put(worldId: string, requestKey: string, value: RetainedPurchase) {
     this.checkWorld(worldId);
+    // The provider already answered. Give the receipt a bounded drain
+    // window even on a late return. This cannot extend a provider deadline,
+    // a worker lease or permission for another purchase.
+    const now = Date.now();
+    const until = Math.max(now + 10_000, Math.min(now + 25_000, this.retentionDeadlineAt ?? Infinity));
+    let entered = false;
     try {
-      // Retry ONLY the immutable answer's idempotent put. Parallel worlds can
-      // contend for a transaction connection; dropping a paid answer at P2028
-      // left its reservation pending forever. No provider is called here.
-      const until = Math.min(Date.now() + 25_000, this.retentionDeadlineAt ?? Infinity);
-      let previous: unknown;
-      for (let attempt = 0; ; attempt++) {
+      // Only retry the immutable envelope. A provider call is never part of this closure.
+      await retryDatabaseWrite(async () => {
         const remaining = until - Date.now();
-        if (remaining < 2_000) throw previous ?? new Error("LOCAL_PATCH_RETAIN: no retention window remains");
+        if (remaining < 2_000) throw new Error("LOCAL_PATCH_RETAIN: no retention window remains");
         const maxWait = Math.min(5_000, Math.floor(remaining / 3));
-        try {
-          await this.c.db.$transaction(async tx => {
-            await fenceLocalPatchImages(tx, this.gameId);
-            await new PrismaRetainedPurchaseStore(tx).put(worldId, requestKey, value);
-          }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait, timeout: Math.min(20_000, remaining - maxWait - 1_000) });
-          break;
-        } catch (error) {
-          const transient = error instanceof Prisma.PrismaClientKnownRequestError
-            && ["P2028", "P2024", "P2034"].includes(error.code);
-          if (!transient || attempt >= 2) throw error;
-          previous = error;
-        }
-      }
+        entered = false;
+        await this.c.db.$transaction(async tx => {
+          entered = true;
+          await fenceLocalPatchImages(tx, this.gameId);
+          await new PrismaRetainedPurchaseStore(tx).put(worldId, requestKey, value);
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait, timeout: Math.min(20_000, remaining - maxWait - 1_000) });
+      }, {
+        deadlineAt: until,
+        // No callback ran, so this attempt made no writes.
+        retryAdditional: error => !entered && error instanceof Prisma.PrismaClientKnownRequestError &&
+          (error.code === "P2028" || error.code === "P2024"),
+      });
     } catch (error) {
-      if (!(error instanceof LocalPatchDeleted)) throw error;
+      if (!(error instanceof LocalPatchDeleted)) {
+        // A lost acknowledgement may hide a successful COMMIT. Only a full
+        // match (owner world, request, pixels, operation and bill) proves success.
+        // Never replay an ambiguous write. Fail closed on a missing receipt.
+        const remaining = until - Date.now();
+        if (entered && remaining >= 2_000 && !confirmedWriteConflict(error) &&
+            (error instanceof Prisma.PrismaClientKnownRequestError ||
+              (error instanceof Error && "code" in error && error.code === "storage-unavailable"))) {
+          const maxWait = Math.min(5_000, Math.floor(remaining / 3));
+          const confirmed = await withTransactionRetry(this.c.db, async tx => {
+            const game = await tx.game.findUnique({ where: { id: this.gameId }, select: { status: true, deletedAt: true } });
+            if (game?.deletedAt || game?.status === "DELETED") return "deleted" as const;
+            return !!game && new PrismaRetainedPurchaseStore(tx).confirms(worldId, requestKey, value);
+          }, { maxWait, timeout: Math.min(20_000, remaining - maxWait - 1_000) }, { deadlineAt: until }).catch(() => false);
+          if (confirmed === true) return;
+          if (confirmed === "deleted") error = new LocalPatchDeleted();
+        }
+        if (!(error instanceof LocalPatchDeleted)) throw error;
+      }
       if (value.evidence) await this.ledger.settle(worldId, requestKey, value.evidence);
       else await this.ledger.markUnknown(worldId, requestKey, value.unknownReason ?? "deleted game received an unpriceable reply");
       throw error;

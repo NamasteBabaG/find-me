@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import type { Container } from "../container";
 import type { IdentitySendProof } from "../../infra/generation/types";
 import type { BoardWizardIdentityClaim } from "./board-wizard-identity-lifecycle";
@@ -7,6 +8,7 @@ import { verifiedRetryOrder, spendAllowedFor } from "../../domain/spend-policy";
 import { IDENTITY26, IMAGE26, identity26Route } from "../../domain/generation/planner/image26";
 import { FACE_CROP, FACE_IDENTITY26, validFaceSelection } from "../../domain/generation/child-image-policy";
 import { trialSpendConfirmed } from "./image26-financial";
+import { requireQaTrialSend } from "./qa-trial-stop";
 import { worldCeilingMicroUsdOf } from "./world-cost-rule";
 import { image26EnrollmentOf, image26Selection, permittedSyntheticSource } from "./image26-enrollment";
 import { boardConditioningHash } from "./board-conditioned-source";
@@ -63,7 +65,7 @@ export async function identityDispatch(c: Container, claim: BoardWizardIdentityC
         artworkPin: pin.model, identityPin: pin.contract, identityModel: pin.model, prior: null,
         atlas: provenance.style.atlasSha256, catalog: provenance.style.catalogSha256 }) === "CREATE");
     if (!dispatch) return;
-    await c.db.$transaction(async tx => {
+    await withTransactionRetry(c.db, async tx => {
       demand(JSON.stringify(await image26EnrollmentOf(tx, gameId)) === JSON.stringify(pin));
       const job = await tx.generationJob.findUnique({ where: { id: claim.jobId } });
       demand(job && job.gameId === gameId && job.status === "RUNNING" && job.currentStep === "avatar" && job.attempts === claim.jobAttempt);
@@ -78,6 +80,7 @@ export async function identityDispatch(c: Container, claim: BoardWizardIdentityC
       proof.atlasSha256 === provenance.style.atlasSha256 && proof.catalogSha256 === provenance.style.catalogSha256 &&
       proof.repair === !!provenance.repair);
     await check(true);
+    await requireQaTrialSend(c.db, pin.trial, gameId);
   };
   return { model: IMAGE26, fingerprint, input: { imageModel: IMAGE26,
     ...(face ? { faceCrop26: FACE_CROP } as const : { allowFullSource26: true } as const), beforeImageSend } as const };

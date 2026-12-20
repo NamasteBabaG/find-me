@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import type { Actor } from "../audit.service";
@@ -20,7 +21,7 @@ export async function deleteBoardConditionedQaGame(c: Container, gameId: string,
   demand(c.storage.id === "db", "unsupported", "Board-conditioned deletion requires DB-backed private storage");
   demand(/^[A-Za-z0-9_-]{1,120}$/.test(gameId), "integrity", "Canonical game ID required");
   if (actor.type !== "ADMIN") demand(actor.type === "USER" && !!userId && actor.id === userId, "permission", "Deletion requires its owner or an authenticated administrator");
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     if (actor.type === "ADMIN") {
       const administrator = await tx.user.findUnique({ where: { id: actor.id }, select: { email: true } });
       demand(administrator && (c.adminEmails ?? []).some(email => email.trim().toLowerCase() === administrator.email.trim().toLowerCase()), "permission", "Administrator is not authorized");

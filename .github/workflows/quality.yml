@@ -96,7 +96,7 @@ jobs:
   durable-replay:
     name: Synthetic scheduler recovery and dispatch accounting
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 105
     steps:
       - uses: actions/checkout@v4
         with:
@@ -106,6 +106,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Reject unreviewed raw transactions
+        run: node scripts/engine-replay/check-write-boundaries.cjs
       - name: Prepare isolated PostgreSQL and Temporal tools
         run: |
           set -euo pipefail
@@ -121,6 +123,12 @@ jobs:
           set -euo pipefail
           env -i PATH="$PATH" node scripts/engine-replay/select-worlds-pg.cjs --offline 3 double
           env -i PATH="$PATH" node scripts/engine-replay/select-worlds-pg.cjs --offline 10 double --full --split
+      - name: Race ten paid worlds, receipts, checkpoints and a whole-trial stop
+        run: |
+          set -euo pipefail
+          env -i PATH="$PATH" HOME="$HOME" node scripts/engine-replay/paid-worlds-pg.cjs --offline --stop
+          env -i PATH="$PATH" HOME="$HOME" node scripts/engine-replay/paid-worlds-pg.cjs --offline --checkpoints
+          env -i PATH="$PATH" HOME="$HOME" node scripts/engine-replay/paid-worlds-pg.cjs --offline
       - name: Verify 120 fault scenarios plus burst and rollback on both schedulers
         run: |
           set -euo pipefail

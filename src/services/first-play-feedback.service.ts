@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { feedbackChoices, firstPlayFeedbackWindow, likenessInput, type FeedbackAnswers, type Likeness } from "@/domain/feedback";
@@ -66,7 +67,7 @@ export async function saveFeedback(c: Container, token: string, values?: Feedbac
   const likeness = values?.likeness ?? capability.choice;
   if (!likeness) return false;
   const now = new Date();
-  const changed = await c.db.$transaction(async tx => {
+  const changed = await withTransactionRetry(c.db, async tx => {
     // Use the same parent row as the soft-delete fence before storing a response.
     const game = await tx.game.updateMany({ where: playableGame(capability.gameId), data: { deletedAt: null } });
     if (!game.count) return null;
@@ -135,7 +136,7 @@ export async function sweepFirstPlayFeedback(c: Container, options: {
   for (const { id } of games) {
     const at = clock();
     if (+at + 7000 > options.deadlineAt || !firstPlayFeedbackWindow(at)) break;
-    const game = await c.db.$transaction(async tx => {
+    const game = await withTransactionRetry(c.db, async tx => {
       // Claim the current eligibility, including recent activity and opt-out.
       const where = { ...eligibleFeedback(options.earliestPlay, at, options.excludedEmails), id };
       const locked = await tx.game.updateMany({ where, data: { deletedAt: null } });

@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { chooseAfterReview } from "./spare-choice";
 import { publishedCrownRepairOf } from "./published-crown-repair";
 import { recordWindowFailure } from './repeat-window-stop';
@@ -464,7 +465,7 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
     // Unlike a replay, a new dispatch must consult the current kill switch/owner.
     await assertGenerationSpendAllowed(c, game.ownerId, game.id);
   }
-  await c.db.$transaction(async tx => { await fenceLocalPatchImages(tx, game.id); await deps.fence(tx); });
+  await withTransactionRetry(c.db, async tx => { await fenceLocalPatchImages(tx, game.id); await deps.fence(tx); });
   if (!dual && (recovering || request.reviewScope === "ready-only/v1")) await inventorySelfRepairRequest(c, game.id, requestKey, deps.fence);
   const authoredReviewBindings = !dual ? entries.filter(e => e.hide.returnRect && request.hides.some(h => h.hideId === e.hide.id))
     .map(e => ({ hideId: e.hide.id, binding: authoredLocalPatchReviewBinding({ hideId: e.hide.id, imageSha256: e.imageSha256,
@@ -533,7 +534,7 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
   const timeout = reconstruct ? retainedVerificationTimeout(input.deadlineAt, Date.now()) : 30_000;
   if (timeout === null)
     return { state: "pending", reason: "Retained evidence needs a fresh worker window", replayed: bought.replayed, costCents: 0 };
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, game.id); await deps.fence(tx);
     if (extraPlan) await fenceLocalPatchExtraReview(tx, { gameId: game.id, sceneId: scene.id, authorizationId: extraPlan.authorizationId });
     for (const [index, e] of committedEntries.entries()) {

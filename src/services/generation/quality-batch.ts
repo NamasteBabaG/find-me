@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
@@ -134,7 +135,8 @@ async function writeFromRound(ctx: Pick<Context, "c" | "gameId" | "fence">, roun
   build: (round: QualityBatchRound) => QualityBatchEvent | null, read = true): Promise<{ event: QualityBatchEvent; won: boolean } | null> {
   const built: { event: QualityBatchEvent | null } = { event: null };
   try {
-    await ctx.c.db.$transaction(async tx => {
+    await withTransactionRetry(ctx.c.db, async tx => {
+      built.event = null;
       await lockRound(tx, roundId);
       if (ctx.fence) { await fenceLocalPatchImages(tx, ctx.gameId); await ctx.fence(tx); }
       let round: QualityBatchRound | null = null;

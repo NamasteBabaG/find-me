@@ -1,7 +1,7 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyTestSchema } from "../../../lib/test-schema";
@@ -73,6 +73,36 @@ async function fixture(boardCount = 1) {
   return { input, c, gameId, childId, ownerId, identityId, boards, worldId, ledger, forbidden, fetchOnce, options: { sourcePolicy, observerPolicy, fetch: fetchOnce as typeof fetch } };
 }
 describe("board-conditioned QA operator job on disposable SQLite", () => {
+  it("restarts a rolled-back manifest transaction without reading from the failed transaction or repeating either provider", async () => {
+    const f = await fixture(); await enrollBoardConditionedQaGame(f.c, f.input, admin);
+    const reviews = boardQaWorldArtifactPrefix(f.worldId) + "review/";
+    let aborted = false, writes = 0, staleReads = 0, duplicateInserts = 0;
+    const seen = new Set<string>();
+    const scoped = db.$extends({ query: {
+      game: { async updateMany({ args, query }) { aborted = false; seen.clear(); return query(args); } },
+      fileBlob: {
+        async findUnique({ args, query }) {
+          if (aborted) { staleReads++; throw Error("25P02 synthetic aborted transaction"); }
+          return query(args);
+        },
+        async create({ args, query }) {
+          if (seen.has(args.data.key)) duplicateInserts++;
+          seen.add(args.data.key);
+          const row = await query(args);
+          if (args.data.key.startsWith(reviews) && ++writes === 1) {
+            aborted = true;
+            throw new Prisma.PrismaClientKnownRequestError("fixture", { code: "P2034", clientVersion: "test" });
+          }
+          return row;
+        },
+      },
+    } }) as unknown as PrismaClient;
+    await runBoardConditionedQaSlice({ ...f.c, db: scoped, storage: new DbStorage(scoped) }, f.gameId, f.boards, admin, f.options);
+    expect({ writes, staleReads, duplicateInserts }).toEqual({ writes: 2, staleReads: 0, duplicateInserts: 0 });
+    expect((await readBoardConditionedQaReview(f.c, f.gameId, admin)).reviews).toHaveLength(1);
+    expect(f.fetchOnce).toHaveBeenCalledTimes(2);
+  });
+
   it("enrolls a separate frozen nonplayable game without commerce or paid work", async () => {
     const f = await fixture(); expect(await enrollBoardConditionedQaGame(f.c, f.input, admin)).toMatchObject({ reused: false, status: "QA_PENDING", automaticRelease: false });
     expect(await db.game.findUniqueOrThrow({ where: { id: f.gameId } })).toMatchObject({ styleVersion: BOARD_CONDITIONED_QA_STYLE, status: "QA_PENDING", configJson: null, paidAt: null, draftToken: null });

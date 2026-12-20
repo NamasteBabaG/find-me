@@ -1,3 +1,4 @@
+import { retryDatabaseWrite, withTransactionRetry } from "../infra/db/retry-write-conflict";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -101,8 +102,8 @@ async function seedTerminal(c: Container, input: AdminAlertInput, to: string, st
     payloadKey: null, payloadSha256: null, recipientSha256: sha(to), attempts: 0,
     firstAttemptAt: null, nextAttemptAt: 0, leaseUntil: 0 };
   try {
-    return await c.db.auditLog.create({ data: { id, actorType: "SYSTEM", action: `admin-alert:notification-${state}`,
-      entityType: "Game", entityId: input.gameId, metaJson: JSON.stringify(notice) } });
+    return await retryDatabaseWrite(() => c.db.auditLog.create({ data: { id, actorType: "SYSTEM", action: `admin-alert:notification-${state}`,
+      entityType: "Game", entityId: input.gameId, metaJson: JSON.stringify(notice) } }));
   } catch (error) {
     if ((error as { code?: string }).code !== "P2002") throw error;
     return c.db.auditLog.findUniqueOrThrow({ where: { id } });
@@ -136,7 +137,7 @@ async function ensureNotice(c: Container, input: AdminAlertInput, to: string): P
     payloadKey, payloadSha256: sha(bytes), recipientSha256: sha(to), attempts: 0,
     firstAttemptAt: null, nextAttemptAt: 0, leaseUntil: 0 };
   try {
-    return await c.db.$transaction(async tx => {
+    return await withTransactionRetry(c.db, async tx => {
       // Deletion acquires this same game row before purging private blobs.
       // Hold its lock through intent publication so a stale context cannot
       // insert private email bytes after deletion has finished its purge.
@@ -160,8 +161,8 @@ async function deliverNotice(c: Container, event: Event, to: string, deadlineAt:
   if (event.action !== ADMIN_ALERT_PENDING_ACTION || !["pending", "sending"].includes(notice.state)
     || notice.nextAttemptAt > Date.now() || notice.leaseUntil > Date.now() || deadlineAt - Date.now() < 4_000) return "skipped";
   const finish = async (state: "unknown" | "cancelled") => {
-    await c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: JSON.stringify(notice) },
-      data: { action: `admin-alert:notification-${state}`, metaJson: JSON.stringify({ ...notice, state, leaseUntil: 0 }) } });
+    await retryDatabaseWrite(() => c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: JSON.stringify(notice) },
+      data: { action: `admin-alert:notification-${state}`, metaJson: JSON.stringify({ ...notice, state, leaseUntil: 0 }) } }));
   };
   if (!recipients(c, notice.kind).includes(to)) { await finish("cancelled"); return "skipped"; }
   if (notice.attempts >= MAX_ATTEMPTS || (notice.firstAttemptAt !== null && Date.now() - notice.firstAttemptAt >= RETRY_WINDOW_MS)) {
@@ -178,10 +179,10 @@ async function deliverNotice(c: Container, event: Event, to: string, deadlineAt:
   }
   const sending: Notice = { ...notice, state: "sending", attempts: notice.attempts + 1,
     firstAttemptAt: notice.firstAttemptAt ?? Date.now(), leaseUntil: Date.now() + LEASE_MS };
-  const claim = await c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: event.metaJson }, data: { metaJson: JSON.stringify(sending) } });
+  const claim = await retryDatabaseWrite(() => c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: event.metaJson }, data: { metaJson: JSON.stringify(sending) } }));
   if (claim.count !== 1) return "skipped";
   if (deadlineAt - Date.now() < 4_000) {
-    await c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: JSON.stringify(sending) }, data: { metaJson: event.metaJson } });
+    await retryDatabaseWrite(() => c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: JSON.stringify(sending) }, data: { metaJson: event.metaJson } }));
     return "skipped";
   }
   notice = sending;
@@ -193,16 +194,16 @@ async function deliverNotice(c: Container, event: Event, to: string, deadlineAt:
       // The customer notification can still be pending after publication. Keep
       // the report until delivery without spending a transport retry attempt.
       const waiting: Notice = { ...parsed.data, state: "pending", nextAttemptAt: Date.now() + 60_000, leaseUntil: 0 };
-      await c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: JSON.stringify(sending) }, data: { metaJson: JSON.stringify(waiting) } });
+      await retryDatabaseWrite(() => c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: JSON.stringify(sending) }, data: { metaJson: JSON.stringify(waiting) } }));
       return "skipped";
     }
     if (deadlineAt - Date.now() < 4_000) {
-      await c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: JSON.stringify(sending) }, data: { metaJson: event.metaJson } });
+      await retryDatabaseWrite(() => c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: JSON.stringify(sending) }, data: { metaJson: event.metaJson } }));
       return "skipped";
     }
     const receipt = await c.email.send(mail, { deadlineAt: deadlineAt - 3_000 });
-    const recorded = await c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: JSON.stringify(sending) },
-      data: { action: "admin-alert:notification-sent", metaJson: JSON.stringify({ ...notice, state: "sent", leaseUntil: 0, providerId: receipt.id }) } });
+    const recorded = await retryDatabaseWrite(() => c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: JSON.stringify(sending) },
+      data: { action: "admin-alert:notification-sent", metaJson: JSON.stringify({ ...notice, state: "sent", leaseUntil: 0, providerId: receipt.id }) } }));
     if (recorded.count !== 1) return "skipped";
     // Losing the secondary historical audit cannot undo this durable receipt.
     await audit(c, SYSTEM, `admin-alert:${notice.kind}`, "Game", event.entityId, { sentTo: [to], failedTo: [], noticeId: event.id }).catch(() => {
@@ -211,7 +212,7 @@ async function deliverNotice(c: Container, event: Event, to: string, deadlineAt:
     return "sent";
   } catch {
     const pending: Notice = { ...notice, state: "pending", nextAttemptAt: Date.now() + 60_000, leaseUntil: 0 };
-    await c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: JSON.stringify(sending) }, data: { metaJson: JSON.stringify(pending) } });
+    await retryDatabaseWrite(() => c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: JSON.stringify(sending) }, data: { metaJson: JSON.stringify(pending) } }));
     await audit(c, SYSTEM, `admin-alert:${notice.kind}:failed`, "Game", event.entityId, { sentTo: [], failedTo: [to], noticeId: event.id }).catch(() => undefined);
     return "failed";
   }
@@ -257,8 +258,8 @@ export async function retryFailedAdminAlerts(c: Container, options: { deadlineAt
       if (!row.notice.success) continue;
       const notice = row.notice.data, to = admins.find(to => sha(to) === notice.recipientSha256);
       if (!to) {
-        await c.db.auditLog.updateMany({ where: { id: row.event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: row.event.metaJson },
-          data: { action: "admin-alert:notification-cancelled", metaJson: JSON.stringify({ ...notice, state: "cancelled", leaseUntil: 0 }) } });
+        await retryDatabaseWrite(() => c.db.auditLog.updateMany({ where: { id: row.event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: row.event.metaJson },
+          data: { action: "admin-alert:notification-cancelled", metaJson: JSON.stringify({ ...notice, state: "cancelled", leaseUntil: 0 }) } }));
         continue;
       }
       const result = await deliverNotice(c, row.event, to, deadlineAt);

@@ -1,3 +1,4 @@
+import { confirmedWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { nativeDetailRepairOf } from "./native-detail-evidence";
 import { sunburstRequiredPaintCapacity } from "./sunburst-review-capacity";
 import { FACE_CROP } from "../../domain/generation/child-image-policy";
@@ -146,7 +147,7 @@ export type SelfRepairDeps = LocalPatchHideDeps & { fence(tx: Prisma.Transaction
 export async function inventorySelfRepairRequest(c: Pick<Container, "db">, gameId: string, requestKey: string,
   fence: (tx: Prisma.TransactionClient) => Promise<void>) {
   const id = `aud_lpsr_${hash([gameId, requestKey]).slice(0, 28)}`, metaJson = JSON.stringify({ version: SELF_REPAIR_VERSION, requestKey });
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId); await fence(tx);
     const saved = await tx.auditLog.upsert({ where: { id }, update: {}, create: { id, actorType: "SYSTEM", action: SELF_REPAIR_REQUEST_ACTION,
       entityType: "Game", entityId: gameId, metaJson } });
@@ -295,7 +296,7 @@ export async function runLocalPatchSelfRepair(c: Container, input: { gameId: str
       demand(live && JSON.stringify(live) === JSON.stringify(guidedContextTransition), "Guided completion context changed");
     }
   };
-  const save = async (changes: Partial<State>, costCents = 0) => c.db.$transaction(async tx => {
+  const save = async (changes: Partial<State>, costCents = 0) => withTransactionRetry(c.db, async tx => {
     await fenced(tx);
     if (guidedContextTransition) await tx.auditLog.create({ data: {
       id: "aud_qa_guided_ctx_" + hash([gameId, row.id, row.judgeJson, contextSha256]).slice(0, 32), actorType: "SYSTEM",
@@ -439,7 +440,7 @@ export async function runLocalPatchSelfRepair(c: Container, input: { gameId: str
       buy: async ({ timeoutMs }) => {
         if (trial) {
           const { trialSpendConfirmed } = await import("./image26-financial");
-          await c.db.$transaction(async tx => {
+          await withTransactionRetry(c.db, async tx => {
             await fenced(tx);
             if (trial.source === FACE_CROP) demand(upgrade &&
               await (await import("./lean-enrollment")).trialSubjectMatches(tx, trial, upgrade),
@@ -447,6 +448,7 @@ export async function runLocalPatchSelfRepair(c: Container, input: { gameId: str
             demand(await trialSpendConfirmed(tx, gameId, "TARGETS_GENERATING", { requestKey, scope: "judge",
               operationFingerprint: fingerprint, reserveMicroUsd: 250_000 }), "Trial diagnosis financial authority changed");
           }, { isolationLevel: "Serializable", timeout: 15_000 });
+          await (await import('./qa-trial-stop')).requireQaTrialSend(c.db, trial.trial, gameId);
         }
         const wire = { prompt, images, imageLabels: labels, settings, timeoutMs: Math.min(timeoutMs ?? 90_000, 90_000) };
         demand(deps.diagnose || deps.apiKey, "Existing diagnostic provider credential is required");
@@ -510,7 +512,13 @@ export async function runLocalPatchSelfRepair(c: Container, input: { gameId: str
     demand(board.hides.filter(h => h.id !== hide.id).every(other => { const b = cropOf(other);
       return world.left + world.width <= b.left || b.left + b.width <= world.left || world.top + world.height <= b.top || b.top + b.height <= world.top;
     }), "Proposed authored repair overlaps another hide");
-  } catch (error) { authoredConflict = String(error); }
+  } catch (error) {
+    // A read failure is not a rejected composition. A later turn may still
+    // verify this exact plan from the retained diagnosis.
+    if (confirmedWriteConflict(error) || error instanceof Prisma.PrismaClientKnownRequestError ||
+        (error instanceof Error && "code" in error && error.code === "storage-unavailable")) throw error;
+    authoredConflict = String(error);
+  }
   const conflict = authoredConflict ?? (foreground ? foregroundPlanConflict(foreground, decision) : null);
   if (conflict) {
     await save({ phase: "rejected", feedback: conflict.slice(0, 1200),
@@ -606,7 +614,7 @@ export async function runLocalPatchSelfRepair(c: Container, input: { gameId: str
   }
   const assetId = `ast_lpsr_${hash([gameId, hide.id, joined.candidateSha256]).slice(0, 24)}`, key = `game/${assetId}.png`;
   const geometry = { rectJson: JSON.stringify(joined.geometry.rect), hitRectJson: JSON.stringify(joined.geometry.hitRect), headAnchorJson: JSON.stringify(joined.geometry.anchor) };
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     await fenced(tx);
     const asset = await tx.asset.upsert({ where: { id: assetId }, update: {}, create: { id: assetId, ownerId: game.ownerId,
       type: "TARGET_SPRITE", visibility: "GAME", storagePath: key, mimeType: "image/png", width: 512, height: 768,

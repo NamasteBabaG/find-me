@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import type { Actor } from "../audit.service";
@@ -107,7 +108,7 @@ export async function resumeLocalPatchUncertainty(c: Container, gameId: string, 
   }
   demand(changes.length === failed.length, "Every unresolved appearance must have authentic explicit uncertainty");
   const id = `aud_lpur_${hash([gameId, changes]).slice(0, 32)}`;
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const locked = await tx.game.updateMany({ where: { id: gameId, status: "GENERATION_FAILED", deletedAt: null, updatedAt: proof.game.updatedAt }, data: { status: "GENERATION_FAILED" } });
     demand(locked.count === 1, "Game changed before continuation");
     const tc: Container = { ...c, db: tx as Container["db"], storage: new DbStorage(tx as Container["db"]) };

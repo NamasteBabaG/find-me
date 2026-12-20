@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { DbStorage } from "../../infra/storage/db";
@@ -66,7 +67,7 @@ export async function reconcileLegacyPaidJoinHead(c: Container, gameId: string, 
     const oldReturn = oldHead?.returned ?? localPatchReturnRegion(cropOf(hide), maskForHide(hide), hide.returnRect).local;
     if (oldKey === corrected.evidence.sourceRequestKey && hash(oldReturn) === hash(corrected.evidence.returned)) continue;
     const id = "aud_legacy_head_" + hash([grant.authorizationSha256, row.id, row.judgeJson, LEGACY_PAID_JOIN_HEAD_VERSION]).slice(0, 40);
-    result.changed = await c.db.$transaction(async tx => {
+    result.changed = await withTransactionRetry(c.db, async tx => {
       await fenceLocalPatchImages(tx, gameId); await fence(tx);
       const scoped = { ...c, db: tx as Container["db"], storage: new DbStorage(tx) };
       const active = await readQaCompletionCapacity(scoped, worldId), current = await tx.targetVariantAsset.findUniqueOrThrow({ where: { id: row.id } });

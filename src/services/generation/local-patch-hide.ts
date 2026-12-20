@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { sourcePlacementSha256 } from "../../domain/scene/source-placement-release";
 import { readSpareChoice, rememberFirstRefusal } from "./spare-choice";
 import { nativeDetailRepairOf } from "./native-detail-evidence";
@@ -181,7 +182,7 @@ async function keepHidePicture(c: Container, input: {
 }) {
   const key = `${input.visibility.toLowerCase()}/${input.id}.png`;
   demand(c.storage.id === "db", "local-patch imagery requires DB-backed private storage");
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, input.gameId);
     const existing = await tx.asset.findUnique({ where: { id: input.id } });
     if (existing) {
@@ -302,19 +303,30 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     : boardDrawn ? LOCAL_PATCH_BOARD_DRAWN_PROMPT_VERSION : LOCAL_PATCH_PROMPT_VERSION;
 
   // ── The rows that make this restartable ──
-  const instance = await c.db.targetInstance.findUnique({ where: { gameSceneId_targetId: { gameSceneId: scene.id, targetId: target.id } } })
-    ?? await c.db.targetInstance.create({ data: {
-      id: newId("tgt"), gameSceneId: scene.id, targetId: target.id, targetType: target.targetType,
-      spriteKind: "image", slotAId: target.slots[0].id, slotBId: target.slots[1].id,
-    } });
-  const existingRow = await c.db.targetVariantAsset.findUnique({ where: { targetInstanceId_variant: { targetInstanceId: instance.id, variant: LOCAL_PATCH_VARIANT } } });
-  // A fresh row takes the release chosen for new questions; a stored one keeps its own.
-  const promptVersion = pinnedLocalPatchPromptVersion(existingRow, legacyPromptVersion, scene.sceneVersion, env().LOCAL_PATCH_PROMPT_RELEASE);
-  const row = existingRow ?? await c.db.targetVariantAsset.create({ data: {
+  // Open both restart records together. Re-read them under the game fence
+  // so a concurrent creator, a retry and deletion all respect the same owner.
+  const { instance, row, promptVersion } = await withTransactionRetry(c.db, async tx => {
+    const key = { gameSceneId_targetId: { gameSceneId: scene.id, targetId: target.id } };
+    const variantKey = (targetInstanceId: string) => ({ targetInstanceId_variant: { targetInstanceId, variant: LOCAL_PATCH_VARIANT } });
+    let instance = await tx.targetInstance.findUnique({ where: key });
+    let existingRow = instance && await tx.targetVariantAsset.findUnique({ where: variantKey(instance.id) });
+    if (!instance || !existingRow) {
+      await fenceLocalPatchImages(tx, gameId);
+      instance = await tx.targetInstance.findUnique({ where: key }) ?? await tx.targetInstance.create({ data: {
+        id: newId("tgt"), gameSceneId: scene.id, targetId: target.id, targetType: target.targetType,
+        spriteKind: "image", slotAId: target.slots[0].id, slotBId: target.slots[1].id,
+      } });
+      existingRow = await tx.targetVariantAsset.findUnique({ where: variantKey(instance.id) });
+    }
+    // A fresh row takes the release chosen for new questions. A stored one keeps its own.
+    const promptVersion = pinnedLocalPatchPromptVersion(existingRow, legacyPromptVersion, scene.sceneVersion, env().LOCAL_PATCH_PROMPT_RELEASE);
+    const row = existingRow ?? await tx.targetVariantAsset.create({ data: {
       id: newId("tva"), targetInstanceId: instance.id, variant: LOCAL_PATCH_VARIANT, slotId: target.slots[0].id,
       provider: LOCAL_PATCH_PROVIDER, promptVersion,
       ...(isLocalPatchStrictVersion(scene.sceneVersion) ? { judgeJson: JSON.stringify({ adaptiveRecovery: initialAdaptiveRecovery() }) } : {}),
     } });
+    return { instance, row, promptVersion };
+  });
   const fallback = isKingdomAlternate(placementContext, hide.id) ? kingdomFallbackRecoveryFrom(placementContext) : null;
   const enrollment = placementContext.spares?.find(item => item.release.profile.hideId === hide.id);
   const spare = selectedSpare(placementContext,hide.id)?.choice;
@@ -512,7 +524,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   });
   if (adaptiveRecovery?.plan?.strategies.includes("evidence-hold")) {
     // Persist the diagnosis without spending or consuming a new attempt.
-    await c.db.$transaction(async tx => {
+    await withTransactionRetry(c.db, async tx => {
       await fenceLocalPatchImages(tx, gameId); await deps.fence?.(tx);
       await tx.targetVariantAsset.update({ where: { id: row.id }, data: {
         judgeJson: JSON.stringify({ ...JSON.parse(row.judgeJson ?? "{}"), adaptiveRecovery }),
@@ -525,7 +537,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   // between here and an answer resumes this same number rather than being handed
   // a fresh allowance - and resuming the number is what lets the retained render
   // answer instead of a second one being bought.
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId);
     await deps.fence?.(tx);
     if(bodyRepair)await fenceSourceBodyPurchase(tx,gameId,row.id,bodyRepair.marker);
@@ -616,7 +628,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
         width: crop.width, height: crop.height, costCents: 0 })
       : null;
     const rejectedIds = [...readIds(row.rejectedAssetIdsJson), ...(rejected ? [rejected.id] : [])];
-    await c.db.$transaction(async tx => {
+    await withTransactionRetry(c.db, async tx => {
       await fenceLocalPatchImages(tx, gameId);
       await deps.fence?.(tx);
       if(bodyRepair)await fenceSourceBodyPurchase(tx,gameId,row.id,bodyRepair.marker);
@@ -663,7 +675,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     width: crop.width, height: crop.height, costCents: money.renderCents,
   });
 
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     // Still ours? Everything below this line puts a child into a playable game.
     await fenceLocalPatchImages(tx, gameId);
     await deps.fence?.(tx);

@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { env } from "../../lib/env";
@@ -105,7 +106,7 @@ export function oneHideCandidateIds(row: { assetId: string | null; rejectedAsset
 export async function isOneHideOwnerCandidateAsset(c: Container, gameId: string, assetId: string): Promise<boolean> {
   // A submit writes the plan and advances the job together. Read both sides
   // of the transition from one snapshot, including the failed inventory.
-  return c.db.$transaction(tx => {
+  return withTransactionRetry(c.db, tx => {
     const scoped = c.storage.id === "db" ? transactionContainer(c, tx) : { ...c, db: tx as Container["db"] };
     return classifyOwnerCandidate(scoped, gameId, assetId);
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -183,7 +184,8 @@ async function supportsBoundedOwnerEdit(c: Container, gameId: string) {
   try {
     const { localPatchPainterForGame } = await import("./local-patch-world");
     return typeof (await localPatchPainterForGame(c, gameId, 13))?.prepareBoundedRender === "function";
-  } catch {
+  } catch (error) {
+    propagateWriteConflict(error);
     return false;
   }
 }
@@ -213,7 +215,7 @@ export async function oneHideOwnerOptions(c: Container, gameId: string, operator
     }));
     const budget = { committedMicroUsd: audit.committedMicroUsd, capMicroUsd: audit.capMicroUsd };
     return hides.every(hide => hide.candidates.length || hide.canRepair) ? { hides, budget } : null;
-  } catch { return null; }
+  } catch (error) { propagateWriteConflict(error); return null; }
 }
 
 export type OneHideSelection = { mode: "saved"; assetId: string; reason: string } | { mode: "repair"; capMicroUsd: number };
@@ -314,7 +316,7 @@ export async function stageOneHideOwnerRecovery(c: Container, gameId: string, op
   const pin = ownerHideSetRecord.parse(worldCeilingMicroUsd || audit.unknownRequestKeys.length ? {
     ...record, budgetAuthorization: ownerHideBudgetAuthorization(record, audit.baselineLedgerSha256, audit.capMicroUsd),
   } : record);
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId);
     const scoped = transactionContainer(c, tx);
     const fresh = await oneHideState(scoped, gameId);

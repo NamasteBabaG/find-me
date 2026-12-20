@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import { DbStorage } from "@/infra/storage/db";
 import { AVATAR_REPAIR_LINEAGE_ACTION } from "./generation/avatar-repair-lineage";
@@ -439,7 +440,7 @@ export async function recutAvatar(c: Container, gameId: string, actor: Actor): P
   const previous = child.avatarAssetId;
   let asset: Awaited<ReturnType<typeof storeAsset>>;
   try {
-    asset = await c.db.$transaction(async tx => {
+    asset = await withTransactionRetry(c.db, async tx => {
       // The stager fences each Game row. Claim every sibling before changing
       // the shared child, so a concurrent stage either wins or sees this edit.
       const games = await tx.game.findMany({ where: { childProfileId: child.id, deletedAt: null }, select: { id: true, ownerId: true, styleVersion: true, updatedAt: true, configJson: true } });

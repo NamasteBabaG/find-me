@@ -3,7 +3,7 @@ import { pinExplorersOperationalPolicy } from "./generation/explorers-operationa
 import { pinDetectivesOperationalPolicy } from "./generation/detectives-operational-policy";
 import { pinWorldCostRule } from "./generation/world-cost-rule";
 import { Prisma } from "@prisma/client";
-import { retryWriteConflict } from "@/infra/db/retry-write-conflict";
+import { retryWriteConflict, withTransactionRetry } from "@/infra/db/retry-write-conflict";
 import { DbStorage } from "@/infra/storage/db";
 import { newDraftToken, newId } from "@/lib/ids";
 import { normalizeChildName } from "@/lib/copy";
@@ -81,7 +81,7 @@ export async function createDraft(c: Container, ownerId: string | null, locale: 
   // Pin the QA engine before the first generated preview. Existing games and
   // production drafts retain their own engine; no later flag can change this one.
   if (c.pinDualVisualReview && !c.visualReview) throw Error("Dual visual review credentials are not configured");
-  const game = await c.db.$transaction(async tx => {
+  const game = await withTransactionRetry(c.db, async tx => {
     const created = await tx.game.create({ data: { id: newId("game"), draftToken, ownerId, status: "DRAFT", locale,
       ...(styleVersion ? { styleVersion } : {}), ...(options.searchLevel === undefined ? {} : { searchLevel: options.searchLevel }) } });
     // A lean draft (local-patch-lean/v1) takes its own painter, judges and four-dollar ceiling instead.

@@ -1,3 +1,4 @@
+import { propagateWriteConflict, retryDatabaseWrite, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { readWholeSourceContextPin, wholeSourceContextCandidate } from "./whole-source-context-pin";
 import { windowStoppedRows } from './repeat-window-stop';
 import { QA_PLANNER_STOPS, QA_PLANNER_FAULT, QA_PLANNER_NO_PATH } from '../../domain/generation/qa-generation-watch';
@@ -213,7 +214,7 @@ async function resumeParkedInterruption(c: Container, gameId: string, observed: 
   deps: Pick<LocalPatchBoardReviewDeps, "readBoardArt">, deadlineAt: number, structuredKeys?: readonly string[]): Promise<void> {
   if (await identityRevisionPending(c.db, gameId)) return;
   const unchanged = { id: observed.id, attempts: observed.attempts, status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: observed.lastError, updatedAt: observed.updatedAt };
-  const writeUnrevisedHold = async (data: { lastError: string | null; status?: string; currentStep?: string }) => c.db.$transaction(async tx => {
+  const writeUnrevisedHold = async (data: { lastError: string | null; status?: string; currentStep?: string }) => withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId);
     if (!await identityRevisionPending(tx, gameId)) await tx.generationJob.updateMany({ where: unchanged, data });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -518,21 +519,37 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       select: { id: true, status: true, assetId: true, judgeJson: true },
     }));
   const milestonesAtStart = observeProgress ? await readMilestones(c.db) : null;
-  const claimed = await c.db.generationJob.updateMany({
-    where: { id: job.id, attempts: job.attempts,
-      // Both halves written as explicit alternatives, because `not` on a
-      // nullable column does NOT match a null one - SQL compares a null to
-      // anything as unknown, so a fresh job whose step is null would have been
-      // unclaimable and nothing would ever have been painted again.
-      AND: [
-        { OR: [{ currentStep: null }, { currentStep: { notIn: [...PARKED_STEPS, ONE_HIDE_STEP] } }] },
-        { OR: [{ status: { not: "RUNNING" } }, { updatedAt: { lt: new Date(Date.now() - LOCAL_PATCH_LEASE_MS) } }] },
-        ...(respectSchedule ? [{ OR: [{ nextEligibleAt: null }, { nextEligibleAt: { lte: eligibleAt } }] }] : []),
+  const liveGame = { status: "TARGETS_GENERATING", deletedAt: null, styleVersion: LOCAL_PATCH_STYLE,
+    ...(publicationOnly ? { ownerId: options.publicationOwnerId } : {}) } satisfies Prisma.GameWhereInput;
+  // Preserve the exact eligible job observed above, including a null step.
+  // A retry cannot adopt a new schedule, a renewed lease or a different job.
+  const observed = { id: job.id, gameId, attempts: job.attempts, status: job.status, currentStep: job.currentStep,
+    updatedAt: job.updatedAt, nextEligibleAt: job.nextEligibleAt, game: liveGame } satisfies Prisma.GenerationJobWhereInput;
+  const claimed = await retryDatabaseWrite(async () => {
+    const now = Date.now();
+    if (options.hardDeadlineAt !== undefined && options.hardDeadlineAt - now < minHideMs) return { count: 0 };
+    return c.db.generationJob.updateMany({
+      where: { ...observed, AND: [
+        { OR: [{ status: { not: "RUNNING" } }, { updatedAt: { lt: new Date(now - LOCAL_PATCH_LEASE_MS) } }] },
+        ...(respectSchedule ? [{ OR: [{ nextEligibleAt: null }, { nextEligibleAt: { lte: new Date(now) } }] }] : []),
       ] },
-    data: { status: "RUNNING", attempts: { increment: 1 }, currentStep: "local-patch", lastError: null, nextEligibleAt: null },
+      data: { status: "RUNNING", attempts: { increment: 1 }, currentStep: "local-patch", lastError: null, nextEligibleAt: null },
+    });
   });
   if (!claimed.count) return { ...empty, pending: true, claimed: false, paused: false };
   const claim = job.attempts + 1;
+  // Retry just this compare-and-set. A stopped game, a replacement worker or
+  // another decision on the same attempt keeps its own state.
+  const claimWhere = { id: job.id, gameId, attempts: claim, currentStep: "local-patch", game: liveGame };
+  const updateClaim = (data: Prisma.GenerationJobUpdateManyArgs["data"], includeFailed = false) =>
+    retryDatabaseWrite(() => c.db.generationJob.updateMany({
+      where: { ...claimWhere, status: includeFailed ? { in: ["RUNNING", "FAILED"] } : "RUNNING",
+        updatedAt: { gte: new Date(Date.now() - LOCAL_PATCH_LEASE_MS) } },
+      data,
+    }));
+  const failClaim = (error: unknown) => updateClaim({
+    status: "FAILED", lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500),
+  });
   let imageHoldReason: string | null = null;
   const retryCheckpoint = async (db: Pick<Prisma.TransactionClient, "targetVariantAsset" | "auditLog">,
     { retryAt, pollAt, verifiedWait = false, failure }: LocalPatchRetry) => {
@@ -546,24 +563,22 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     // Keep reading a purchased background reply while it can still settle.
     // Image recovery independently enforces its own purchase retry time.
     if (observeProgress && c.backgroundReview && (checkpoint.nextEligibleAt || checkpoint.exhausted)
-      && (await backgroundReviewWaiting(db, gameId, { inFlightOnly: true, withinDeadlineAt: now }).catch(() => null))?.size)
+      && (await backgroundReviewWaiting(db, gameId, { inFlightOnly: true, withinDeadlineAt: now }).catch(error => { propagateWriteConflict(error); return null; }))?.size)
       return keepLocalPatchPolling(checkpoint, now);
     return checkpoint;
   };
   if (automatic) watchClaim(async error => {
     // The token names this particular claim, even if it already marked itself
     // FAILED on a transient error. A replaced or parked claim is left alone.
-    const where = { id: job.id, attempts: claim, currentStep: "local-patch", status: { in: ["RUNNING", "FAILED"] },
-      game: { status: "TARGETS_GENERATING", deletedAt: null, styleVersion: LOCAL_PATCH_STYLE } };
+    const where = { ...claimWhere, status: { in: ["RUNNING", "FAILED"] } };
     if (imageHoldReason) {
       // A failure during recovery or board bookkeeping must preserve the
       // original parking reason, even if reading the milestones would fail.
-      await c.db.generationJob.updateMany({ where,
-        data: { status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: imageHoldReason } });
+      await updateClaim({ status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: imageHoldReason }, true);
       return;
     }
     if (!observeProgress) return;
-    await c.db.$transaction(async tx => {
+    await withTransactionRetry(c.db, async tx => {
       const failure = (error instanceof Error ? error.message : String(error)).slice(0, 500);
       const { exhausted, ...checkpoint } = await retryCheckpoint(tx, { verifiedWait: error instanceof GenerationPaused, failure });
       await tx.generationJob.updateMany({
@@ -599,7 +614,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     let renewedAt = Date.now();
     const renewLease = publicationOnly ? async () => {
       if (Date.now() - renewedAt < 60_000) return;
-      await c.db.$transaction(fence);
+      await withTransactionRetry(c.db, fence);
       renewedAt = Date.now();
     } : undefined;
     try {
@@ -612,9 +627,9 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       const reason = (error instanceof Error ? error.message : String(error)).slice(0, 500);
       const timedOut = error instanceof LocalPatchPublicationDeadline;
       const refused = reason.startsWith("LOCAL_PATCH_PLAYER:") && !timedOut;
-      await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: "RUNNING", currentStep: "local-patch" }, data: {
+      await updateClaim({
         status: timedOut ? "QUEUED" : "FAILED", currentStep: refused ? LOCAL_PATCH_NEEDS_RELEASE : "local-patch", lastError: reason,
-      } });
+      });
       if (timedOut) return { ...empty, claimed: true, pending: true, paused: false };
       if (!refused) throw error;
       return { ...empty, claimed: true, pending: false, paused: false, attention: reason };
@@ -623,7 +638,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       .catch(error => console.error("[local-patch] ready; Sunburst completion notification unavailable", error));
     return { ...empty, claimed: true, pending: false, paused: false };
   }
-  const failStrictQuality = async (reason: string) => c.db.$transaction(async tx => {
+  const failStrictQuality = async (reason: string) => withTransactionRetry(c.db, async tx => {
     await fence(tx);
     await transitionGame({ ...c, db: tx as Container["db"] }, gameId, "GENERATION_FAILED", SYSTEM, { reason });
     await tx.game.update({ where: { id: gameId }, data: { lastError: reason, configJson: null } });
@@ -639,7 +654,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     } });
   };
   const parkExhausted = async (reason: string, rests?: readonly VerifiedRest26[], kind: "NO_PATH" | "FAULT" = "FAULT",
-      alternatives?: ReturnType<typeof routeInventory26>[]) => c.db.$transaction(async tx => {
+      alternatives?: ReturnType<typeof routeInventory26>[]) => withTransactionRetry(c.db, async tx => {
     await fence(tx);
     await saveRestDiagnostics(tx, reason, rests, false, alternatives);
     const held = await tx.generationJob.update({ where: { id: job.id }, data: {
@@ -652,7 +667,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     if (currentStep !== held.currentStep) await tx.generationJob.update({ where: { id: job.id }, data: { currentStep, updatedAt: held.updatedAt } });
   }, env().APP_ENV === "qa" ? { timeout: 30_000 } : undefined);
   const yieldToContinue = async (options: LocalPatchRetry & { rests?: readonly LocalPatchRest[] } = {}) => {
-    const attention = await c.db.$transaction(async tx => {
+    const attention = await withTransactionRetry(c.db, async tx => {
       await fence(tx);
       const { exhausted, ...checkpoint } = await retryCheckpoint(tx, options);
       const exhaustedReason = options.failure !== undefined ? LOCAL_PATCH_WORKER_ERRORS
@@ -682,7 +697,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         const outcome = await yieldToContinue({ pollAt: Date.now() + LEAN_RECOVERY_BACKOFF_MS });
         return { parked: outcome.attention };
       }
-      await c.db.$transaction(async tx => {
+      await withTransactionRetry(c.db, async tx => {
         await fence(tx);
         await tx.generationJob.update({ where: { id: job.id }, data: { ...NO_LOCAL_PATCH_STALL, status: "QUEUED", currentStep: LOCAL_PATCH_RECOVERY_BUDGET_WAIT,
           lastError: "Automatic recovery needs service budget capacity; no parent quality approval is required. " + error.message } });
@@ -749,8 +764,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     let enrollment: Awaited<ReturnType<typeof enrollLeanWorld>>;
     try { enrollment = await enrollLeanWorld(c, gameId, fence); }
     catch (error) {
-      await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: "RUNNING" },
-        data: { status: "FAILED", lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
+      await failClaim(error);
       throw error;
     }
     if (enrollment.state === "refused") {
@@ -767,7 +781,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       ? await runLocalPatchQualityPilot(c, gameId, { ...deps, fence }, options.hardDeadlineAt, workMode)
       : await runLocalPatchQualityPilot(c, gameId, { ...deps, fence }, options.hardDeadlineAt);
     if (pilot) {
-      if (pilot.pending) await c.db.$transaction(async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id },
+      if (pilot.pending) await withTransactionRetry(c.db, async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id },
         data: { status: "QUEUED", currentStep: "local-patch", lastError: null } }); });
       return { ...empty, claimed: true, paused: false, ...pilot };
     }
@@ -778,7 +792,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         await finishLocalPatchGame(c, gameId, fence);
         await deliverLocalPatchNotifications(c, gameId, { deadlineAt: options.hardDeadlineAt }).catch(error => console.error("[local-patch] ready; repair notification unavailable", error));
       } else if (repair.state === "blocked") await failStrictQuality(repair.reason ?? "The paid-image correction did not pass visual review");
-      else await c.db.$transaction(async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id }, data: {
+      else await withTransactionRetry(c.db, async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id }, data: {
         status: repair.state === "held" ? "FAILED" : "QUEUED", currentStep: repair.state === "held" ? LOCAL_PATCH_NEEDS_RELEASE : "local-patch",
         lastError: repair.reason } }); });
       return { ...empty, claimed: true, pending: repair.state === "pending", paused: false,
@@ -788,8 +802,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     const reason = (error instanceof Error ? error.message : String(error)).slice(0, 500);
     const refused = error instanceof LocalPatchPaidRepairError || /^LOCAL_PATCH_(PLAYER|REPAIR_REVIEW|QUALITY_PILOT):/.test(reason);
     if (observeProgress && !refused && !(error instanceof GenerationPaused)) return yieldToContinue({ failure: reason });
-    await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: "RUNNING", currentStep: "local-patch" },
-      data: { status: "FAILED", currentStep: refused ? LOCAL_PATCH_NEEDS_RELEASE : "local-patch", lastError: reason } });
+    await updateClaim({ status: "FAILED", currentStep: refused ? LOCAL_PATCH_NEEDS_RELEASE : "local-patch", lastError: reason });
     if (error instanceof GenerationPaused) return { ...empty, claimed: true, pending: false, paused: true, attention: null };
     // A transient DB write/lost acknowledgement does not authorize a fresh
     // image or require an operator: the same durable repair branch replays.
@@ -852,7 +865,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       }
     } catch (error) {
       const attention = (error instanceof Error ? error.message : String(error)).slice(0, 500);
-      await c.db.$transaction(async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id },
+      await withTransactionRetry(c.db, async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id },
         data: { status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: attention } }); });
       return { ...empty, pending: false, claimed: true, paused: false, attention };
     }
@@ -1054,7 +1067,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         // free work runnable. The next tick starts here again, before anything
         // paid, and nothing is parked for a reason a later tick resolves.
         if (!reviewFits()) {
-          await c.db.$transaction(async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id },
+          await withTransactionRetry(c.db, async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id },
             data: { status: "QUEUED", currentStep: "local-patch", lastError: null } }); });
           return { ...empty, claimed: true, pending: true, paused: false };
         }
@@ -1064,8 +1077,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
             { fence, apiKey: deps.apiKey, judge: options.boardJudge, readBoardArt: deps.readBoardArt },
             { decideRetained: true, ...(wireHide ? { onlyHideId: wireHide } : {}) }));
         } catch (error) {
-          await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: "RUNNING" },
-            data: { status: "FAILED", lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
+          await failClaim(error);
           throw error;
         }
         if (!decided.decidedRetained) {
@@ -1073,7 +1085,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
           break;
         }
         scene.generationStatus = decided.state === "done" ? "GENERATED" : "NEEDS_REGENERATION";
-        await c.db.$transaction(async tx => { await fence(tx); await tx.gameScene.update({ where: { id: scene.id },
+        await withTransactionRetry(c.db, async tx => { await fence(tx); await tx.gameScene.update({ where: { id: scene.id },
           data: { generationStatus: scene.generationStatus } }); });
         await reload();
         // A newly adopted bound source-neighbor reading is one free unit of
@@ -1099,8 +1111,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
           && await (await import('./retained-trio')).recoverTrio(c,gameId,correctable,fence,options.hardDeadlineAt)) return yieldToContinue();
       }
       catch (error) {
-        await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: 'RUNNING' },
-          data: { status: 'FAILED', lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
+        await failClaim(error);
         throw error;
       }
     }
@@ -1110,8 +1121,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       if (!reviewFits()) return yieldToContinue();
       try { if (await correctSourceFigureReturn(c, gameId, correctable, fence, deps.readBoardArt)) return yieldToContinue(); }
       catch (error) {
-        await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: 'RUNNING' },
-          data: { status: 'FAILED', lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
+        await failClaim(error);
         throw error;
       }
     }
@@ -1121,19 +1131,18 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     // later needs a fresh ordinary MEDIUM with its full unchanged time window.
     if (dual && correctable.some(headPixelCorrectionCandidate)) {
       if (!reviewFits()) {
-        await c.db.$transaction(async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id },
+        await withTransactionRetry(c.db, async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id },
           data: { status: "QUEUED", currentStep: "local-patch", lastError: null } }); });
         return { ...empty, claimed: true, pending: true, paused: false };
       }
       let corrected;
       try { corrected = await correctHeadPixels(c, gameId, correctable, fence, deps.readBoardArt); }
       catch (error) {
-        await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: "RUNNING" },
-          data: { status: "FAILED", lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
+        await failClaim(error);
         throw error;
       }
       if (corrected) {
-        await c.db.$transaction(async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id },
+        await withTransactionRetry(c.db, async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id },
           data: { status: "QUEUED", currentStep: "local-patch", lastError: null } }); });
         return { ...empty, claimed: true, pending: true, paused: false };
       }
@@ -1145,8 +1154,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       let tabbed;
       try { tabbed = await correctCrownTabs(c, gameId, correctable, fence, deps.readBoardArt); }
       catch (error) {
-        await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: "RUNNING" },
-          data: { status: "FAILED", lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
+        await failClaim(error);
         throw error;
       }
       if (tabbed) return yieldToContinue();
@@ -1158,8 +1166,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       try { await advanceQualityBatches(c, gameId, fence, options.hardDeadlineAt, { running: stillRunning, turn: claim,
         ...(pollDeadlineAt === undefined ? {} : { pollDeadlineAt }) }); }
       catch (error) {
-        await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: "RUNNING" },
-          data: { status: "FAILED", lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
+        await failClaim(error);
         throw error;
       }
     }
@@ -1184,8 +1191,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         review = await timedReview(scene.sceneSlug, "settled", () => reviewLocalPatchBoard(c, { gameId, sceneId: scene.id, deadlineAt: options.hardDeadlineAt },
           { fence, apiKey: deps.apiKey, judge: options.boardJudge, readBoardArt: deps.readBoardArt }, { onlyHideId: next.hideId, replayOnly: true }));
       } catch (error) {
-        await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: "RUNNING" },
-          data: { status: "FAILED", lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
+        await failClaim(error);
         throw error;
       }
       await reload();
@@ -1194,7 +1200,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       reviewedScenes.add(scene.id);
       if (review.state !== "done" && review.state !== "pending") settledLeadsToPurchase = true;
       scene.generationStatus = review.state === "done" ? "GENERATED" : "NEEDS_REGENERATION";
-      await c.db.$transaction(async tx => { await fence(tx); await tx.gameScene.update({ where: { id: scene.id },
+      await withTransactionRetry(c.db, async tx => { await fence(tx); await tx.gameScene.update({ where: { id: scene.id },
         data: { generationStatus: scene.generationStatus } }); });
     }
     if (settledLeadsToPurchase) return yieldToContinue();
@@ -1297,12 +1303,12 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         if (review.state === "held") {
           if (await continuable()) return yieldToContinue();
           const attention = parkReason(review.reason ?? "Review charge requires reconciliation");
-          await c.db.$transaction(async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id },
+          await withTransactionRetry(c.db, async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id },
             data: { status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: attention } }); });
           return { ...empty, claimed: true, pending: false, paused: false, attention };
         }
         scene.generationStatus = review.state === "done" ? "GENERATED" : "NEEDS_REGENERATION";
-        await c.db.$transaction(async tx => { await fence(tx); await tx.gameScene.update({ where: { id: scene.id },
+        await withTransactionRetry(c.db, async tx => { await fence(tx); await tx.gameScene.update({ where: { id: scene.id },
           data: { generationStatus: scene.generationStatus } }); });
         // A completed free reading changes which appearances still owe a first answer.
         // Re-read these rows before deciding whether an already-paid continuation may run.
@@ -1313,12 +1319,11 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       } catch (error) {
         if (error instanceof WorldBudgetError && error.code === "cap_exceeded") { deferredBudgetError = error; continue; }
         if (error instanceof GenerationPaused) {
-          await c.db.$transaction(async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id },
+          await withTransactionRetry(c.db, async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id },
             data: { status: "QUEUED", currentStep: "local-patch" } }); });
           return { ...empty, claimed: true, pending: false, paused: true };
         }
-        await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: "RUNNING" },
-          data: { status: "FAILED", lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
+        await failClaim(error);
         throw error;
       }
     }
@@ -1543,8 +1548,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         // Legacy worlds have no automatic image recovery, so park before any
         // subsequent board read. Automatic worlds keep the fence during the
         // recovery check and the claim handler parks them if the check fails.
-        await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: "RUNNING", currentStep: "local-patch" },
-          data: { lastError: imageHoldReason, ...(!automatic ? { status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE } : {}) } });
+        await updateClaim({ lastError: imageHoldReason, ...(!automatic ? { status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE } : {}) });
         break;
       }
       // A world that cannot buy anything is not a world to keep buying in.
@@ -1560,7 +1564,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     if (error instanceof GenerationPaused) paused = true;
     else if (deferred) return { ...empty, pending: !deferred.parked, claimed: true, paused: false, attention: deferred.parked, outcomes, blocked };
     else {
-      await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim }, data: { status: "FAILED", lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
+      await failClaim(error);
       throw error;
     }
   }
@@ -1611,7 +1615,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         }
         if (reviewed.state === "blocked") {
           if (automatic) {
-            await c.db.$transaction(async tx => { await fence(tx); await tx.gameScene.update({ where: { id: scene.id }, data: { generationStatus: "NEEDS_REGENERATION" } }); });
+            await withTransactionRetry(c.db, async tx => { await fence(tx); await tx.gameScene.update({ where: { id: scene.id }, data: { generationStatus: "NEEDS_REGENERATION" } }); });
             continue;
           }
           attention = `local-patch: ${reviewed.reason ?? "required quality evidence unavailable"}`;
@@ -1619,7 +1623,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
           return { gameId, pending: false, claimed: true, paused: false, attention, outcomes, blocked };
         }
         if (reviewed.state === "retry") {
-          await c.db.$transaction(async tx => { await fence(tx); await tx.gameScene.update({ where: { id: scene.id }, data: { generationStatus: "NEEDS_REGENERATION" } }); });
+          await withTransactionRetry(c.db, async tx => { await fence(tx); await tx.gameScene.update({ where: { id: scene.id }, data: { generationStatus: "NEEDS_REGENERATION" } }); });
           continue;
         }
         if (reviewed.state === "done") good = true;
@@ -1634,7 +1638,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
               return { ...await yieldToContinue({ pollAt: Date.now() + 60_000 }), outcomes, blocked };
             }
             attention = parkReason(reviewed.reason ?? "local-patch: grouped review requires charge reconciliation");
-            await c.db.$transaction(async tx => {
+            await withTransactionRetry(c.db, async tx => {
               await fence(tx);
               await tx.generationJob.update({ where: { id: job.id }, data: {
                 status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: attention,
@@ -1647,12 +1651,11 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       } catch (error) {
         if (error instanceof GenerationPaused) { paused = true; pendingReviews++; continue; }
         if (automatic && error instanceof WorldBudgetError && error.code === "cap_exceeded") { deferredBudgetError = error; pendingReviews++; continue; }
-        await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: "RUNNING" },
-          data: { status: "FAILED", lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) } });
+        await failClaim(error);
         throw error;
       }
     }
-    if (!attention) await c.db.$transaction(async tx => {
+    if (!attention) await withTransactionRetry(c.db, async tx => {
       await fence(tx);
       await tx.gameScene.update({ where: { id: scene.id }, data: { generationStatus: good ? "GENERATED" : "NEEDS_REGENERATION" } });
     });
@@ -1726,7 +1729,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       return { gameId, claimed: true, pending: false, paused, attention, outcomes, blocked };
     }
     attention = parkReason(attention ?? "local-patch: the world ledger is held; reconcile its unresolved charge before continuing");
-    await c.db.$transaction(async tx => {
+    await withTransactionRetry(c.db, async tx => {
       await fence(tx);
       await tx.generationJob.update({ where: { id: job.id }, data: {
         status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: attention,
@@ -1749,7 +1752,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         let renewed = Date.now();
         const renewLease = async () => {
           if (Date.now() - renewed < 60_000) return;
-          await c.db.$transaction(fence);
+          await withTransactionRetry(c.db, fence);
           renewed = Date.now();
         };
         try { await finishLocalPatchGame(c, gameId, fence, { ordinary: { deadlineAt, renewLease } }); }
@@ -1768,7 +1771,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       await failStrictQuality(attention);
       return { gameId, pending: false, claimed: true, paused: false, attention, outcomes, blocked };
     }
-    await c.db.$transaction(async tx => {
+    await withTransactionRetry(c.db, async tx => {
       await fence(tx);
       await tx.game.update({ where: { id: gameId }, data: { status: "MANUAL_REVIEW", lastError: attention, configJson: null } });
       await tx.generationJob.update({ where: { id: job.id }, data: { status: "DONE", currentStep: null, lastError: attention } });
@@ -1859,7 +1862,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     }
     const rest = trial || pendingReviews ? null : localPatchRestDecision(rests);
     if (rest?.action === "wait") {
-      await c.db.$transaction(async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id }, data: {
+      await withTransactionRetry(c.db, async tx => { await fence(tx); await tx.generationJob.update({ where: { id: job.id }, data: {
         ...NO_LOCAL_PATCH_STALL, status: "QUEUED", currentStep: LOCAL_PATCH_EVIDENCE_RETRY_WAIT,
         lastError: "Judge evidence is waiting out a provider outage; automatic retry follows service backoff within its fixed question limit. No image redraw or parent approval.",
       } }); });
@@ -1878,8 +1881,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         ...(trial && providerWait ? { pollAt: Date.now() + 60_000 } : {}), rests });
       return { ...continuation, pending: continuation.pending && !paused, paused, outcomes, blocked };
     }
-    await c.db.generationJob.updateMany({ where: { id: job.id, attempts: claim, status: "RUNNING", currentStep: "local-patch" },
-      data: { status: "DONE", currentStep: null } });
+    await updateClaim({ status: "DONE", currentStep: null });
   }
 
   return { gameId, pending: (left.length > 0 || pendingReviews > 0) && !paused && !held && !attention, claimed: true, paused, attention, outcomes, blocked };

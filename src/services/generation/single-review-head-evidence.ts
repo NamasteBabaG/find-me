@@ -1,3 +1,4 @@
+import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import { wholeSourceContextMarkerSchema } from "../../domain/generation/whole-source-context-purchase";
 import { readWholeSourceContextPin, wholeSourceContextMarkerFor, wholeSourceContextPublicationAuthorized } from "./whole-source-context-pin";
 import { extractWholeSourceContextShipping } from "./whole-source-context-pixels";
@@ -327,5 +328,5 @@ export async function singleReviewHeadEvidenceMatches(db:Prisma.TransactionClien
   // bytes; a copied, stale or edited reading cannot admit or refuse a target.
   const shipping=await authenticatedShipping(db,input);
   return !!shipping&&JSON.stringify(await headRetentionOf(await windowRetentionRaw(j,paid.normalized),shipping,returned))===JSON.stringify(p.retention);
- }catch{return false;}
+ }catch (error) { propagateWriteConflict(error); return false;}
 }

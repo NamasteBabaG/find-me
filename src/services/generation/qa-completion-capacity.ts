@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { jobRecoveryEvidence } from "./job-recovery-evidence";
 import { Prisma } from "@prisma/client";
 import { DbStorage } from "../../infra/storage/db";
@@ -125,7 +126,7 @@ async function effectiveReceipt(db: ReceiptDb, gameId: string) {
 export async function readQaCompletionCapacity(c: Container, worldId: string): Promise<BoardWizardBudgetGrant|null> {
   if(!qualified(c)||!/^[A-Za-z0-9_-]{1,160}:board-wizard$/.test(worldId))return null;
   const gameId=worldId.slice(0,-":board-wizard".length),receipt=await effectiveReceipt(c.db,gameId);if(!receipt)return null;
-  let live;try{live=await stateOf(c,gameId);}catch{return null;}
+  let live;try{live=await stateOf(c,gameId);}catch (error) { propagateWriteConflict(error); return null;}
   return JSON.stringify(live.state)===JSON.stringify(receipt.state)
     && (receipt.version === QA_COMPLETION_CAPACITY || live.kingdomAgeEight)
     ?{worldId,capMicroUsd:receipt.capMicroUsd,
@@ -231,7 +232,7 @@ export async function authorizeQaCompletionCapacity(c: Container,input:{gameId:s
   demand(plan.planSha256===input.expectedPlanSha256&&plan.binding.state.ownerId===input.operatorId,"Owner or completion plan changed");
   demand((input.confirmation ?? qaCompletionConfirmation(QA_COMPLETION_CAP)) === qaCompletionConfirmation(plan.binding.capMicroUsd),
     "Confirmation must bind the planned budget");
-  return c.db.$transaction(async tx=>{
+  return withTransactionRetry(c.db, async tx=>{
     await fenceLocalPatchImages(tx,input.gameId);
     const scoped={...c,db:tx as Container["db"],storage:new DbStorage(tx)},fresh=await planQaCompletionCapacity(scoped,input.gameId);
     demand(fresh.planSha256===plan.planSha256,"Concurrent completion state changed");
@@ -257,7 +258,7 @@ export async function planQaCompletionRecovery(c: Container, gameId: string) {
   if (!job || job.gameId !== gameId || job.status !== "FAILED" || !isOneHideWaitStep(job.currentStep)
     || !qaCompletionEngineRest(job.lastError)) return null;
   const receipt = await effectiveReceipt(c.db, gameId); if (!receipt) return null;
-  let live; try { live = await stateOf(c, gameId); } catch { return null; }
+  let live; try { live = await stateOf(c, gameId); } catch (error) { propagateWriteConflict(error); return null; }
   if (live.game.status !== "TARGETS_GENERATING" || live.game.configJson || live.game.readyAt
     || JSON.stringify(live.state) !== JSON.stringify(receipt.state)) return null;
   const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(c.db).read(receipt.state.worldId);
@@ -289,7 +290,7 @@ class CompletionRecoveryChanged extends Error {}
 export async function resumeQaCompletionRecovery(c: Container, gameId: string): Promise<boolean> {
   const plan = await planQaCompletionRecovery(c, gameId); if (!plan) return false;
   try {
-    return await c.db.$transaction(async tx => {
+    return await withTransactionRetry(c.db, async tx => {
       await fenceLocalPatchImages(tx, gameId);
       const scoped = { ...c, db: tx as Container["db"], storage: new DbStorage(tx) };
       const fresh = await planQaCompletionRecovery(scoped, gameId);

@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { SPARE_FIRST, SPARE_CHOICE } from "./spare-choice";
 import { Prisma } from "@prisma/client";
 import { deleteAdventureAlbum } from "../adventure-album.service";
@@ -47,7 +48,7 @@ async function sharedElsewhere(tx: Prisma.TransactionClient, asset: { id: string
  * The separate metadata-only budget deliberately survives the deletion. */
 export async function deleteLocalPatchGame(c: Container, gameId: string, actor: Actor, userId?: string): Promise<boolean> {
   demand(c.storage.id === "db", "DB-backed private storage required");
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const game = await tx.game.findUnique({ where: { id: gameId }, include: { childProfile: true } });
     if (!game || game.deletedAt || game.status === "DELETED" || userId && userId !== game.ownerId) return false;
     demand(game.styleVersion === LOCAL_PATCH_STYLE, "Wrong deletion engine");

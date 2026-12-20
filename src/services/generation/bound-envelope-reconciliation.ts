@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { jobRecoveryEvidence } from "./job-recovery-evidence";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -82,7 +83,7 @@ export async function nextBoundEnvelopeReconciliation(c:Container):Promise<strin
 export async function resumeBoundEnvelopeReconciliation(c:Container,gameId:string):Promise<boolean>{
   const candidate=await eligible(c,gameId);if(!candidate)return false;
   const {job,row,ledger,id,original}=candidate;
-  return c.db.$transaction(async tx=>{
+  return withTransactionRetry(c.db, async tx=>{
     await fenceLocalPatchImages(tx,gameId);
     const currentWorld=await originalWorld(tx,gameId),currentRow=await tx.targetVariantAsset.findUnique({where:{id:row.id}});
     const currentLedger=await tx.worldBudgetLedger.findUnique({where:{worldId:ledger.worldId}});

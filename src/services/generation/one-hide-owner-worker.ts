@@ -1,3 +1,4 @@
+import { retryDatabaseWrite, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
 import { DbStorage } from "../../infra/storage/db";
@@ -32,12 +33,12 @@ export async function tickOneHideOwnerRecovery(c: Container, gameId: string, har
   if (job.status === "RUNNING" && Date.now() - job.updatedAt.getTime() <= PENDING_IMAGE_LEASE_MS) return { pending: true };
   const mode = job.lastError;
   const claim = job.attempts + 1;
-  const claimed = await c.db.generationJob.updateMany({ where: { id: job.id, status: job.status, currentStep: ONE_HIDE_STEP,
-    attempts: job.attempts, updatedAt: job.updatedAt }, data: { status: "RUNNING", attempts: claim } });
+  const claimed = await retryDatabaseWrite(() => c.db.generationJob.updateMany({ where: { id: job.id, status: job.status, currentStep: ONE_HIDE_STEP,
+    attempts: job.attempts, updatedAt: job.updatedAt }, data: { status: "RUNNING", attempts: claim } }));
   if (!claimed.count) return { pending: true };
   const where = { id: job.id, status: "RUNNING", currentStep: ONE_HIDE_STEP, attempts: claim };
   const wait = async () => {
-    await c.db.generationJob.updateMany({ where, data: { status: "QUEUED" } });
+    await retryDatabaseWrite(() => c.db.generationJob.updateMany({ where, data: { status: "QUEUED" } }));
     return { pending: true };
   };
   try {
@@ -198,7 +199,7 @@ export async function tickOneHideOwnerRecovery(c: Container, gameId: string, har
           const imageCost = ownerRepairCost(await ledger.readRequest(worldId, choice.imageRequestKey));
           requireOneHide(!budget.pendingRequestKeys.length && budget.capMicroUsd === authority.worldCapMicroUsd
             && oneHideRoom(budget, budget.committedMicroUsd - imageCost, choice.extraCapMicroUsd, reserve), "judgment-cap-unavailable");
-          await c.db.$transaction(async tx => {
+          await withTransactionRetry(c.db, async tx => {
             await fence(tx);
             const oldKey = await readOwnerReviewKey(tx, plan);
             requireOneHide(!oldKey || oldKey === key, "second-judgment-forbidden");
@@ -260,7 +261,7 @@ export async function tickOneHideOwnerRecovery(c: Container, gameId: string, har
       return { pending: true };
     }
     console.warn("[owner-one-hide] parked", { code: error instanceof Error && /^ONE_HIDE: [a-z-]+$/.test(error.message) ? error.message : "recovery-held" });
-    await c.db.generationJob.updateMany({ where, data: { status: "FAILED", currentStep: ONE_HIDE_HOLD, lastError: ONE_HIDE_FINAL_HOLD } });
+    await retryDatabaseWrite(() => c.db.generationJob.updateMany({ where, data: { status: "FAILED", currentStep: ONE_HIDE_HOLD, lastError: ONE_HIDE_FINAL_HOLD } }));
     return { pending: false, attention: ONE_HIDE_FINAL_HOLD };
   }
 }

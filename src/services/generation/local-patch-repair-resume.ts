@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { env } from "../../lib/env";
@@ -103,7 +104,7 @@ export async function resumeLocalPatchRepairs(c: Container, input: LocalPatchRep
   demand(env().APP_ENV === "qa" && c.storage.id === "db", "Only durable QA games may be resumed");
   demand(/^[A-Za-z0-9_-]{1,160}$/.test(input.gameId) && /^[A-Za-z0-9_:@.-]{1,160}$/.test(input.operatorId), "An explicit game and operator are required");
   demand(input.authorizationReason.trim().length >= 10 && input.authorizationReason.length <= 1000, "Record the explicit user authorization");
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     // Lock in the same Game -> Job order as deletion; concurrent resumes cannot
     // both pass the old MANUAL_REVIEW snapshot and each grant a new allowance.
     const locked = await tx.game.updateMany({ where: { id: input.gameId, styleVersion: LOCAL_PATCH_STYLE,

@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import type { Prisma } from '@prisma/client';
 import sharp from 'sharp';
 import { PLAYER_CHOICE_PROMPT, PLAYER_CHOICE_VERSION, playerChoice, playerChoiceFits } from '../../domain/generation/player-choice';
@@ -46,7 +47,7 @@ export async function requestPlayerChoice({c,ownerId,gameId,owed,deadlineAt,fenc
   if(!bill && (budget.held || !playerChoiceFits(budget.capMicroUsd,budget.remainingMicroUsd,owed,
     SUNBURST_REVIEW_COVERAGE_MICRO_USD,bound.microUsd))) return;
   if(!bill)await assertGenerationSpendAllowed(c,ownerId,gameId);
-  const safe=await c.db.$transaction(async tx=>{
+  const safe=await withTransactionRetry(c.db, async tx=>{
     await fenceLocalPatchImages(tx,gameId);
     await fence(tx);
     return unchanged(tx);
@@ -76,6 +77,7 @@ export async function requestPlayerChoice({c,ownerId,gameId,owed,deadlineAt,fenc
     worldId,requestKey,operationFingerprint:question.fingerprint,scope:'judge',reserveMicroUsd:bound.microUsd,
     ...(deadlineAt===undefined?{}:{dispatchWindow:{deadlineAt,needMs:60_000,retainMs:15_000}}),
     buy:async({timeoutMs})=>{
+      if (trial) await (await import('./qa-trial-stop')).requireQaTrialSend(c.db, trial, gameId);
       const reply=await judge.request(question,Math.min(40_000,timeoutMs??40_000));
       const charge=visualReviewCharge(question.policy,reply.model,reply.usage);
       const choice=reply.wireFault || reply.finishReason!=='stop'?null:playerChoice(reply.raw);

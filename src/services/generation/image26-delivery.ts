@@ -1,3 +1,4 @@
+import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import { env } from "../../lib/env";
 import type { Container } from "../container";
 import { identityApprovedForDisplay, identityGateReceiptOf } from "./board-wizard-identity-gate";
@@ -35,5 +36,5 @@ export async function image26PurgedDelivery(c: Container, gameId: string, ownerI
   try {
     const proof = JSON.parse(ready.metaJson ?? "null");
     return proof?.boards === 9 && proof.targets === 27 && await verifyLocalPatchNoticeConfig(c.db, gameId, proof.configSha256, configJson);
-  } catch { return false; }
+  } catch (error) { propagateWriteConflict(error); return false; }
 }

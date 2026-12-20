@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import { DbStorage } from "../infra/storage/db";
 import { sqlTable } from "@/infra/db/sql-table";
@@ -80,7 +81,7 @@ export async function updateGift(c: Container, gameId: string, userId: string, g
     // with the edit, or roll both back when an active sender owns the notice.
     const conflict = new Error("Gift edit lost its notification fence");
     try {
-      return await c.db.$transaction(async tx => {
+      return await withTransactionRetry(c.db, async tx => {
         if ((await tx.game.updateMany(change)).count !== 1) return false;
         if (!await rebindLocalPatchNotificationGift(tx, { gameId, previousConfig, nextConfig: configJson })) throw conflict;
         return true;
@@ -213,7 +214,7 @@ async function deleteGameByEngine(c: Container, gameId: string, actor: Actor, us
   // the config away and removing the album are ONE serializable step: the
   // account's save is guarded by the config it read, so a save landing between
   // two separate statements could re-create the album after the game was gone.
-  await c.db.$transaction(async (tx) => {
+  await withTransactionRetry(c.db, async (tx) => {
     const fenced = await tx.game.updateMany({ where: { id: gameId, ownerId: g.ownerId, deletedAt: null,
       styleVersion: g.styleVersion, updatedAt: g.updatedAt }, data: { configJson: null } });
     if (fenced.count !== 1) throw new GameStatusConflict(gameId, statusOf(g), "DELETED");
@@ -232,7 +233,7 @@ async function deleteGameByEngine(c: Container, gameId: string, actor: Actor, us
 async function deleteLegacyAvatarLineageGame(c: Container, gameId: string, actor: Actor, userId: string | undefined,
   expectedStyle: string): Promise<boolean> {
   if (c.storage.id !== "db") throw Error("Display repair lineage requires transactional private storage");
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const g = await tx.game.findFirst({ where: { id: gameId, ...(userId ? { ownerId: userId } : {}), deletedAt: null },
       include: { childProfile: true, scenes: { include: { targets: { include: { variants: true } } } } } });
     if (!g) return false;

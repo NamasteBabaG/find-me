@@ -1,14 +1,18 @@
 import sharp from "sharp";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import type { Asset, TargetVariantAsset } from "@prisma/client";
+import { confirmedWriteConflict, retryDatabaseWrite, withTransactionRetry } from "@/infra/db/retry-write-conflict";
+import { throwStorageError } from "@/infra/db/private-storage-error";
+import { DbStorage } from "@/infra/storage/db";
 import { newId } from "@/lib/ids";
 import type { SceneDefinition, Slot, Target as SceneTarget } from "@/domain/scene/schema";
 import { BODY_TEMPLATES } from "../../../content/body-templates";
 import type { Container } from "../container";
-import { storeAsset } from "../asset.service";
+import { readAssetBuffer, reservePendingPhoto, settlePendingPhoto, storeAsset } from "../asset.service";
 import type { JudgeRecipe, PatchJudgement, SlotPatchResponse } from "@/infra/generation/types";
 import { childProblem, contractPx, matteHint, modelSpaceHeight, occlusionMode, paintMask, slotContext, expressionFor, slotPrompt, visibleGeometry, visibleFraction, PROMPT_VERSION, type PatchGeometry } from "./patch";
 import { extractChild } from "./extract";
-import { readAssetBuffer } from "../asset.service";
 import { loadSceneArt } from "./scene-art";
 import { boardComposite } from "./board-composite";
 import { BOARD_JUDGE_VERSION, BOARD_CHECKS } from "@/infra/generation/board-verdict";
@@ -30,6 +34,7 @@ export interface PatchOutcome {
   targetId: string;
   variant: Variant;
   status: "GENERATED" | "FAILED" | "SKIPPED";
+  alreadyGenerated?: true;
   /** What this hiding spot has cost in total, across every tick. For display. */
   costCents: number;
   /**
@@ -84,6 +89,67 @@ export const JUDGE_MIN_MS = 145_000;
  * child that nothing findable is left: no face to tap, no head for a bubble.
  */
 export const HIDDEN_LIMIT = 0.85;
+
+// The old slot provider has no request lookup. If the process dies between a
+// purchase and its durable checkpoint, a fresh tick cannot assume it was free.
+export const SLOT_PURCHASE_PENDING = "slot_purchase_pending_reconciliation";
+export class SlotPersistenceError extends Error {
+  constructor() { super(SLOT_PURCHASE_PENDING); }
+}
+
+async function retain<T>(work: () => Promise<T>): Promise<T> {
+  try { return await work(); }
+  catch (error) { throwStorageError(new SlotPersistenceError(), error); }
+}
+
+type SlotChange = Partial<TargetVariantAsset>;
+type SlotAsset = Omit<Parameters<typeof storeAsset>[1], "id">;
+
+/** The bytes, asset and its owner link commit together on DB storage. For
+ * external storage the established pending note supplies the same key as
+ * storeAsset. Upload once, outside any transaction or conflict retry. */
+async function saveSlot(c: Container, row: TargetVariantAsset, change: SlotChange | {
+  asset: SlotAsset; link: (id: string) => SlotChange;
+}): Promise<TargetVariantAsset> {
+  return retain(async () => {
+    const input = "asset" in change ? change.asset : null;
+    const note = input && c.storage.id !== "db"
+      ? await retryDatabaseWrite(() => reservePendingPhoto(c, input.visibility, input.mimeType)) : null;
+    const id = note?.id ?? (input ? newId("ast") : "");
+    const data = "asset" in change ? change.link(id) : change;
+    const where = { id: row.id, updatedAt: row.updatedAt, status: row.status, attempts: row.attempts, lastError: row.lastError, usageJson: row.usageJson };
+    if (note && input) await c.storage.put(note.key, input.buffer, input.mimeType);
+    let saved: Asset | undefined;
+    let result: TargetVariantAsset | undefined;
+    try {
+      return await withTransactionRetry(c.db, async tx => {
+        saved = result = undefined;
+        if (input) {
+          if (note && !await settlePendingPhoto(tx, id)) throw new SlotPersistenceError();
+          const storage = note ? { ...c.storage, put: async (key: string) => {
+            if (key !== note.key) throw new SlotPersistenceError();
+          } } : new DbStorage(tx);
+          saved = await storeAsset({ ...c, db: tx as Container["db"], storage }, { ...input, id });
+        }
+        result = await tx.targetVariantAsset.update({ where, data });
+        return result;
+      });
+    } catch (error) {
+      // A lost COMMIT acknowledgement is not permission to write again.
+      // Only accept the exact returned row and any linked bytes on reread.
+      if (!result || confirmedWriteConflict(error) || !isDeepStrictEqual(result, await c.db.targetVariantAsset.findUnique({ where: { id: row.id } }))) throw error;
+      if (input && (!saved || !isDeepStrictEqual(saved, await c.db.asset.findUnique({ where: { id } }))
+        || !(await c.storage.get(saved.storagePath)).equals(input.buffer))) throw error;
+      return result;
+    }
+  });
+}
+
+// New slots bind the generated asset to the winning variant even after a
+// restart. Earlier games have no stamp and keep their historical read path.
+function spriteStamp(row: TargetVariantAsset, id: string, buffer: Buffer): string {
+  return hash(Buffer.from(JSON.stringify([row.id, row.targetInstanceId, row.variant, row.slotId, id, hash(buffer)])));
+}
 
 export function slotOf(target: SceneTarget, variant: Variant) {
   return variant === "A" ? target.slots[0] : target.slots[1];
@@ -147,18 +213,30 @@ export async function generateSlotPatch(
   if (!c.avatars.editSlotCrop) return { ...base, error: `${c.avatars.id} cannot paint slot patches` };
 
   const existing = await c.db.targetVariantAsset.findUnique({ where: { targetInstanceId_variant: { targetInstanceId: input.targetInstanceId, variant } } });
-  if (existing && (existing.status === "GENERATED" || existing.status === "APPROVED")) return { ...base, costCents: existing.costCents, attempts: existing.attempts };
   const savedLedger = readLedger(existing?.usageJson, existing?.costCents ?? 0);
+  if (existing && (existing.status === "GENERATED" || existing.status === "APPROVED")) {
+    const stamp = savedLedger.attempts.at(-1)?.spriteStamp;
+    if (stamp !== undefined) await retain(async () => {
+      const id = existing.assetId;
+      if (!id || existing.slotId !== slot.id) throw new SlotPersistenceError();
+      const asset = await c.db.asset.findUniqueOrThrow({ where: { id, ownerId: input.ownerId, type: "TARGET_SPRITE",
+        status: "READY", deletedAt: null, mimeType: "image/webp", visibility: "GAME" } });
+      if (asset.storagePath !== `game/${id}.webp` || spriteStamp(existing, id, await c.storage.get(asset.storagePath)) !== stamp) throw new SlotPersistenceError();
+    });
+    return { ...base, alreadyGenerated: true, costCents: existing.costCents, attempts: existing.attempts };
+  }
+  if (existing?.lastError === SLOT_PURCHASE_PENDING) throw new SlotPersistenceError();
   const hasPending = savedLedger.attempts.some(a => a.outcome.startsWith("pending") && a.evidenceAssetId);
   if (savedLedger.unknownCost) return { ...base, costCents: existing?.costCents ?? 0, capped: true, error: "unknown charge requires reconciliation before another request" };
   if (existing && existing.attempts >= MAX_ATTEMPTS_PER_SPOT && !hasPending) {
     return { ...base, costCents: existing.costCents, attempts: existing.attempts, capped: true, error: `gave up after ${existing.attempts} attempts: ${existing.lastError ?? "no reason recorded"}` };
   }
-  const row =
+  const rowId = existing?.id ?? newId("tva");
+  let row =
     existing ??
-    (await c.db.targetVariantAsset.create({
-      data: { id: newId("tva"), targetInstanceId: input.targetInstanceId, variant, slotId: slot.id, provider: c.avatars.id, promptVersion: PROMPT_VERSION },
-    }));
+    (await retryDatabaseWrite(() => c.db.targetVariantAsset.create({
+      data: { id: rowId, targetInstanceId: input.targetInstanceId, variant, slotId: slot.id, provider: c.avatars.id, promptVersion: PROMPT_VERSION },
+    })));
 
   const art = { width: scene.art.width, height: scene.art.height };
   const ctx = slotContext(art, slot);
@@ -222,14 +300,17 @@ export async function generateSlotPatch(
   const pendingIndex = attemptLog.findIndex((a) => a.outcome.startsWith("pending") && a.evidenceAssetId);
   const resume = pendingIndex >= 0 ? attemptLog[pendingIndex]! : null;
   const remaining = () => (input.deadlineAt === undefined ? Number.POSITIVE_INFINITY : input.deadlineAt - Date.now());
-  const checkpoint = () => c.db.targetVariantAsset.update({ where: { id: row.id }, data: {
+  const ledgerData = () => ({
     usageJson: JSON.stringify(withLedger(usage, ledger, spent, attemptLog, ledger.unknownCost)),
     costCents: Math.round(ledger.exactCents + spent),
-  } });
+    rejectedAssetIdsJson: rejected.length ? JSON.stringify(rejected) : null,
+  });
+  const checkpoint = async (release = false) => {
+    row = await saveSlot(c, row, { ...ledgerData(), ...(release ? { lastError: null } : {}) });
+  };
   const deferred = (): PatchOutcome => ({ ...base, status: "SKIPPED", deferred: true, costCents: (existing?.costCents ?? 0) + spent, newCostCents: spent, attempts, durationMs: elapsed, model });
   /**
-   * Private evidence beside the attempt. A failure to write it is logged,
-   * never fatal, and never silently a missing picture: the id stays absent.
+   * Private evidence beside the attempt. A failed save holds this purchase.
    *
    * Every id is also appended to `evidenceAssetIds`, which nothing ever
    * overwrites, and the ledger is written before this returns. The pointers
@@ -242,29 +323,40 @@ export async function generateSlotPatch(
    * retention walk, so an overwritten pointer or a crash between the store
    * and the next checkpoint can no longer orphan a picture.
    */
-  const keepEvidence = async (attempt: LedgerAttempt, buffer: Buffer, mimeType: string, requestId?: string): Promise<string | null> => {
-    const stored = await storeAsset(c, { ownerId: input.ownerId, type: "PATCH_EVIDENCE", visibility: "PRIVATE", buffer, mimeType, provider: c.avatars.id, providerRequestId: requestId, costCents: 0 })
-      .catch((err: unknown) => { console.warn(`[patch] ${label}: cannot keep evidence:`, err instanceof Error ? err.message : err); return null; });
-    if (!stored) return null;
-    attempt.evidenceAssetIds = [...(attempt.evidenceAssetIds ?? []), stored.id];
-    await checkpoint();
-    return stored.id;
+  const keepEvidence = async (attempt: LedgerAttempt, buffer: Buffer, mimeType: string, requestId?: string, link?: (id: string) => void): Promise<string> => {
+    let assetId = "";
+    row = await saveSlot(c, row, {
+      asset: { ownerId: input.ownerId, type: "PATCH_EVIDENCE", visibility: "PRIVATE", buffer, mimeType, provider: c.avatars.id, providerRequestId: requestId, costCents: 0 },
+      link(id) {
+        assetId = id;
+        attempt.evidenceAssetIds = [...(attempt.evidenceAssetIds ?? []), id];
+        link?.(id);
+        return ledgerData();
+      },
+    });
+    return assetId;
   };
 
   for (let attempt = 1; attempt <= Math.max(tries, resume ? 1 : 0); attempt++) {
     const resuming = attempt === 1 && resume !== null;
-    if (!resuming && remaining() < PASS_ONE_MIN_MS) return deferred();
+    if (!resuming && remaining() < PASS_ONE_MIN_MS) {
+      if (attempt > 1) await checkpoint(true);
+      return deferred();
+    }
+    const before = row;
     if (!resuming) {
+      row = await saveSlot(c, row, { lastError: SLOT_PURCHASE_PENDING, attempts: row.attempts + 1, promptVersion: PROMPT_VERSION });
+      // Conflict backoff can consume the remaining dispatch window. No call
+      // has left this process, so give the unused attempt back.
+      if (remaining() < PASS_ONE_MIN_MS) {
+        await saveSlot(c, row, { ...ledgerData(), attempts: before.attempts, lastError: null, promptVersion: before.promptVersion });
+        return deferred();
+      }
       // One roll, one attempt — counted here so every way out of this iteration
       // counts the same. Adding the provider's own retry count and then adding
       // another on the way through the catch charged two attempts for one call,
       // and quietly halved the budget a spot was allowed.
       attempts += 1;
-      // Reserve the attempt before spending. A process killed between the render
-      // and final checkpoint must not get six fresh attempts on the next tick.
-      await c.db.targetVariantAsset.update({ where: { id: row.id }, data: {
-        attempts: { increment: 1 }, promptVersion: PROMPT_VERSION,
-      } });
     }
     try {
       let edit: SlotPatchResponse;
@@ -273,15 +365,18 @@ export async function generateSlotPatch(
       if (resuming && resume) {
         const saved = resume as LedgerAttempt & { cropHash?: string; referenceHash?: string; sceneHash?: string };
         if (saved.cropHash !== hash(crop) || saved.referenceHash !== hash(input.reference) || saved.sceneHash !== hash(Buffer.from(JSON.stringify(scene)))) {
-          throw new Error("pending render inputs changed; do not reuse it against another scene/reference");
+          throw new SlotPersistenceError();
         }
         // The render that was paid for in an earlier slice, fitted back to the crop.
-        const raw = await readAssetBuffer(c, resume.evidenceAssetId!);
-        const png = await sharp(raw).resize(ctx.rect.w, ctx.rect.h, { kernel: "lanczos3" }).png().toBuffer();
+        const raw = await retain(() => readAssetBuffer(c, resume.evidenceAssetId!));
+        if (resume.rawHash !== undefined && hash(raw) !== resume.rawHash) throw new SlotPersistenceError();
+        const png = await retain(() => sharp(raw).resize(ctx.rect.w, ctx.rect.h, { kernel: "lanczos3" }).png().toBuffer());
         edit = { png, rawPng: raw, costCents: 0, model: resume.model ?? "resumed", durationMs: 0, attempts: 0, providerRequestId: resume.requestId ?? undefined };
         currentAttempt = resume;
         currentAttempt.resumedAt = new Date().toISOString();
-        if (resume.matteEvidenceAssetId) priorMatte = await readAssetBuffer(c, resume.matteEvidenceAssetId);
+        if (resume.matteEvidenceAssetId) priorMatte = await retain(() => readAssetBuffer(c, resume.matteEvidenceAssetId!));
+        if (resume.matteRawHash !== undefined && (!priorMatte || hash(priorMatte) !== resume.matteRawHash)) throw new SlotPersistenceError();
+        row = await saveSlot(c, row, { lastError: SLOT_PURCHASE_PENDING });
         model = model ?? resume.model ?? undefined;
       } else {
         edit = await c.avatars.editSlotCrop({ crop, paintMask: mask, reference: input.reference, prompt, label, quality: input.quality, deadlineAt: input.deadlineAt });
@@ -296,15 +391,10 @@ export async function generateSlotPatch(
         // Keep accepted inputs too. Otherwise a face hole cannot be re-extracted
         // without buying another render. Private; deletion + 14-day retention apply.
         const raw = edit.rawPng ?? edit.png;
-        const evidence = await storeAsset(c, {
-          ownerId: input.ownerId, type: "PATCH_EVIDENCE", visibility: "PRIVATE",
-          buffer: raw, mimeType: "image/png", provider: c.avatars.id,
-          providerRequestId: edit.providerRequestId, costCents: 0,
-        });
-        Object.assign(currentAttempt, { evidenceAssetId: evidence.id, evidenceAssetIds: [...(currentAttempt.evidenceAssetIds ?? []), evidence.id], rawHash: hash(raw), fittedHash: hash(edit.png), cropHash: hash(crop), referenceHash: hash(input.reference), sceneHash: hash(Buffer.from(JSON.stringify(scene))), wireVersion: SLOT_WIRE_VERSION, promptSent: edit.promptSent ?? prompt });
-        // Link before processing/judging: even an interrupted extraction remains
-        // discoverable by privacy deletion, and its known render charge survives.
+        Object.assign(currentAttempt, { rawHash: hash(raw), fittedHash: hash(edit.png), cropHash: hash(crop), referenceHash: hash(input.reference), sceneHash: hash(Buffer.from(JSON.stringify(scene))), wireVersion: SLOT_WIRE_VERSION, promptSent: edit.promptSent ?? prompt });
+        // The charge survives even if the storage backend cannot take the bytes.
         await checkpoint();
+        await keepEvidence(currentAttempt, raw, "image/png", edit.providerRequestId, id => { currentAttempt.evidenceAssetId = id; });
       }
       // The child is cut out of the render by the provider's own matte when it
       // has one (pass two), and by the colour difference otherwise. Pass two is
@@ -313,28 +403,22 @@ export async function generateSlotPatch(
       const recordMatte = async (matte: import("@/infra/generation/types").SlotMatteResponse) => {
         const ids: string[] = currentAttempt.matteEvidenceAssetIds ?? [];
         const requestIds: Array<string | null> = currentAttempt.matteRequestIds ?? [];
-          spent += matte.costCents;
-          if (matte.costUnknown) ledger.unknownCost = true;
-          elapsed += matte.durationMs ?? 0;
-          // Book the known charge even if writing the image subsequently fails.
-          currentAttempt.matteCents = (currentAttempt.matteCents ?? 0) + matte.costCents;
-          requestIds.push(matte.providerRequestId ?? null);
-          currentAttempt.matteRequestIds = requestIds;
-          currentAttempt.matteCalls = [...currentAttempt.matteCalls ?? [], { requestId: matte.providerRequestId ?? null, costCents: matte.costCents, usage: matte.usage, problem: matte.problem }];
-          await checkpoint();
-          const matteEvidence = await storeAsset(c, {
-            ownerId: input.ownerId, type: "PATCH_EVIDENCE", visibility: "PRIVATE",
-            buffer: matte.rawPng ?? matte.png, mimeType: "image/png", provider: c.avatars.id,
-            providerRequestId: matte.providerRequestId, costCents: 0,
-          });
-          ids.push(matteEvidence.id);
-          currentAttempt.evidenceAssetIds = [...(currentAttempt.evidenceAssetIds ?? []), matteEvidence.id];
-        Object.assign(currentAttempt, {
-          matteRequestId: matte.providerRequestId ?? null, matteRequestIds: requestIds,
-          matteEvidenceAssetId: ids[ids.length - 1], matteEvidenceAssetIds: ids,
-          matteHash: hash(matte.png), matteWireVersion: MATTE_WIRE_VERSION, mattePromptSent: matte.promptSent,
-        });
+        spent += matte.costCents;
+        if (matte.costUnknown) ledger.unknownCost = true;
+        elapsed += matte.durationMs ?? 0;
+        // Book the known charge even if writing the image subsequently fails.
+        currentAttempt.matteCents = (currentAttempt.matteCents ?? 0) + matte.costCents;
+        requestIds.push(matte.providerRequestId ?? null);
+        currentAttempt.matteRequestIds = requestIds;
+        currentAttempt.matteCalls = [...currentAttempt.matteCalls ?? [], { requestId: matte.providerRequestId ?? null, costCents: matte.costCents, usage: matte.usage, problem: matte.problem }];
         await checkpoint();
+        await keepEvidence(currentAttempt, matte.rawPng ?? matte.png, "image/png", matte.providerRequestId, id => {
+          Object.assign(currentAttempt, {
+            matteRequestId: matte.providerRequestId ?? null, matteRequestIds: requestIds,
+            matteEvidenceAssetId: id, matteEvidenceAssetIds: [...ids, id],
+            matteHash: hash(matte.png), matteRawHash: hash(matte.rawPng ?? matte.png), matteWireVersion: MATTE_WIRE_VERSION, mattePromptSent: matte.promptSent,
+          });
+        });
       };
       const extracted = await extractChild({ provider: c.avatars, originalCrop: crop, editedCrop: edit.png, ctx, art, slot, hint: matteHint(slot), label, reference: input.reference, quality: input.matteQuality ?? input.quality, deadlineAt: input.deadlineAt === undefined ? undefined : input.deadlineAt - 5000, minPassTwoMs: PASS_TWO_MIN_MS, priorMatte, onMatte: recordMatte, maxNewMatteAttempts: Math.max(0, 2 - (currentAttempt.matteRequestIds?.length ?? 0)) });
       const patch = extracted.patch;
@@ -343,7 +427,7 @@ export async function generateSlotPatch(
         // Out of time before pass two: the render is kept, the next tick cuts it.
         currentAttempt.outcome = "pending: pass two deferred (out of time)";
         currentAttempt.stage = "painted";
-        await checkpoint();
+        await checkpoint(true);
         return deferred();
       }
       // Store WHY a roll was rejected, not a generic summary. "too small",
@@ -372,23 +456,26 @@ export async function generateSlotPatch(
       }
       // The extracted patch itself, whatever happens next: the one picture that
       // says what was cut out, as opposed to what was painted.
-      if (patch.width > 0) currentAttempt.patchAssetId = (await keepEvidence(currentAttempt, patch.webp, "image/webp", edit.providerRequestId)) ?? undefined;
+      if (patch.width > 0) await keepEvidence(currentAttempt, patch.webp, "image/webp", edit.providerRequestId, id => { currentAttempt.patchAssetId = id; });
       if (!shape && remaining() < JUDGE_MIN_MS) {
         // Out of time before judging: the render and its matte are kept.
         currentAttempt.outcome = "pending: judging deferred (out of time)";
         currentAttempt.stage = "matted";
-        await checkpoint();
+        await checkpoint(true);
         return deferred();
       }
       const boardCrop = shape ? undefined : await boardComposite({
         base: sceneArt, foreground,
         art, patch: patch.webp, rect: patch.geometry.rect, layer: slot.layer, flip: slot.flip,
       });
-      if (boardCrop) currentAttempt.compositeAssetId = (await keepEvidence(currentAttempt, boardCrop, "image/png", edit.providerRequestId)) ?? undefined;
+      if (boardCrop) await keepEvidence(currentAttempt, boardCrop, "image/png", edit.providerRequestId, id => { currentAttempt.compositeAssetId = id; });
       judged = shape ? null : await judgeOf(c, patch.webp, input, label, boardCrop!, recipe);
       if (judged) {
         spent += judged.costCents;
         if (judged.costUnknown) ledger.unknownCost = true;
+        currentAttempt.judgeCents = judged.costCents;
+        currentAttempt.judgement = judgementForJson(judged);
+        await checkpoint();
         // The exact images the judge was shown, each with its own hash beside
         // it. Two parallel arrays cannot be trusted here: the judge sends
         // three images (board, patch, identity sheet) and only the first two
@@ -404,7 +491,6 @@ export async function generateSlotPatch(
           images.push({ role: roles[i] ?? "unknown", sha256, assetId: image ? (await keepEvidence(currentAttempt, image, "image/png")) : null });
         }
         if (images.length) currentAttempt.judgeImages = images;
-        currentAttempt.judgement = judgementForJson(judged);
       }
       const last = currentAttempt;
       last.judgeCents = judged?.costCents ?? 0;
@@ -416,7 +502,7 @@ export async function generateSlotPatch(
       delete last.stage;
       if (problem) {
         lastError = problem;
-        const keep = await storeAsset(c, {
+        row = await saveSlot(c, row, { asset: {
           ownerId: input.ownerId,
           type: "REJECTED_PATCH",
           visibility: "PRIVATE",
@@ -425,14 +511,11 @@ export async function generateSlotPatch(
           provider: c.avatars.id,
           providerRequestId: edit.providerRequestId,
           costCents: edit.costCents,
-        }).catch((err: unknown) => {
-          console.warn(`[patch] ${label}: cannot keep the rejected render:`, err instanceof Error ? err.message : err);
-          return null;
-        });
-        if (keep) rejected.push(keep.id);
+        }, link(id) { rejected.push(id); return ledgerData(); } });
+        if (ledger.unknownCost) break;
         continue;
       }
-      const asset = await storeAsset(c, {
+      await saveSlot(c, row, { asset: {
         ownerId: input.ownerId,
         type: "TARGET_SPRITE",
         visibility: "GAME",
@@ -443,28 +526,26 @@ export async function generateSlotPatch(
         provider: c.avatars.id,
         providerRequestId: edit.providerRequestId,
         costCents: edit.costCents,
-      });
-      await c.db.targetVariantAsset.update({
-        where: { id: row.id },
-        data: {
-          assetId: asset.id,
+      }, link(id) {
+        last.spriteStamp = spriteStamp(row, id, patch.webp);
+        return {
+          ...ledgerData(),
+          assetId: id,
           rectJson: JSON.stringify(geometry.rect),
           hitRectJson: JSON.stringify(geometry.hitRect),
           headAnchorJson: JSON.stringify(geometry.anchor),
           provider: c.avatars.id,
           model,
           promptVersion: PROMPT_VERSION,
-          costCents: Math.round(ledger.exactCents + spent),
-          usageJson: JSON.stringify(withLedger(usage, ledger, spent, attemptLog, false)),
-          rejectedAssetIdsJson: rejected.length > 0 ? JSON.stringify(rejected) : null,
           judgeJson: judged ? JSON.stringify(judgementForJson(judged)) : null,
-          durationMs: { increment: elapsed },
+          durationMs: row.durationMs + elapsed,
           status: "GENERATED",
           lastError: null,
-        },
-      });
+        };
+      } });
       return { ...base, status: "GENERATED", costCents: (existing?.costCents ?? 0) + spent, newCostCents: spent, attempts, durationMs: elapsed, model };
     } catch (err) {
+      if (err instanceof SlotPersistenceError) throw err;
       lastError = err instanceof Error ? err.message : String(err);
       // A request that timed out may or may not have been billed. That is not
       // zero; it is unknown, and the ledger says so.
@@ -472,24 +553,18 @@ export async function generateSlotPatch(
       const last = attemptLog[attemptLog.length - 1];
       if (last && last.outcome.startsWith("pending")) { last.outcome = `error: ${lastError.slice(0, 80)}`; last.problem = lastError; last.failedAt = "error"; }
       else attemptLog.push({ at: new Date().toISOString(), model: model ?? null, rollCents: 0, judgeCents: 0, durationMs: 0, requestId: null, outcome: `error: ${lastError.slice(0, 80)}`, problem: lastError, failedAt: "error" });
+      if (ledger.unknownCost) break;
     }
   }
 
   const totalAttempts = (existing?.attempts ?? 0) + attempts;
-  await c.db.targetVariantAsset.update({
-    where: { id: row.id },
-    data: {
-      status: "FAILED",
-      lastError: lastError.slice(0, 500),
-      costCents: Math.round(ledger.exactCents + spent),
-      // A failed roll's usage and verdict used to be dropped with it, which
-      // left the most expensive rows in a game the least explained.
-      usageJson: JSON.stringify(withLedger(usage, ledger, spent, attemptLog, ledger.unknownCost)),
-      judgeJson: judged ? JSON.stringify(judgementForJson(judged)) : null,
-      rejectedAssetIdsJson: rejected.length > 0 ? JSON.stringify(rejected) : null,
-      durationMs: { increment: elapsed },
-      model,
-    },
+  await saveSlot(c, row, {
+    ...ledgerData(),
+    status: "FAILED",
+    lastError: lastError.slice(0, 500),
+    judgeJson: judged ? JSON.stringify(judgementForJson(judged)) : null,
+    durationMs: row.durationMs + elapsed,
+    model,
   });
   return {
     ...base,
@@ -548,6 +623,9 @@ export interface LedgerAttempt {
   requestId: string | null;
   outcome: string;
   evidenceAssetId?: string;
+  rawHash?: string;
+  matteRawHash?: string;
+  spriteStamp?: string;
   /** How the child was cut out of the render, and what pass two cost — over every answer it gave. */
   extraction?: "matte" | "diff" | "deferred";
   matteCents?: number;

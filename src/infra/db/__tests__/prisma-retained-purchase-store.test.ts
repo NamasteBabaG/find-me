@@ -73,6 +73,25 @@ function record(worldId: string, requestKey: string, over: Partial<RetainedPurch
 }
 
 describe("retained purchases on disk", () => {
+  it("confirms only the exact canonical original and never inserts, replaces or accepts a recovered envelope", async () => {
+    const w = world(), key = "sydney-2:render:1", store = new PrismaRetainedPurchaseStore(db);
+    const paid = record(w, key);
+    expect(await store.confirms(w, key, paid)).toBe(false);
+    const raw = () => db.fileBlob.findUnique({ where: { key: retainedPurchaseKey(w, key) } });
+    expect(await raw()).toBeNull();
+    await store.put(w, key, paid);
+    const original = await raw();
+    expect(await store.confirms(w, key, paid)).toBe(true);
+    for (const different of [
+      { bytes: Buffer.from("other image") }, { operationFingerprint: "b".repeat(64) },
+      { evidence: bill("req-1", 48_801) }, { evidence: bill("req-2") },
+      { evidence: null, unknownReason: "no usage" }, { scope: "judge" as const },
+    ]) expect(await store.confirms(w, key, record(w, key, different))).toBe(false);
+    await expect(store.confirms(w, key, { ...paid, recoveredFromPayloadSha256: paid.payloadSha256 }))
+      .rejects.toMatchObject({ code: "invalid-record" });
+    expect(await raw()).toEqual(original);
+  });
+
   it("rejects an unstorable new request before any reservation or provider dispatch", async () => {
     const w = world();
     const ledger = new WorldBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(db)));
@@ -319,7 +338,10 @@ describe("retained purchases on disk", () => {
     for (const [name, length] of cases) {
       const key = `hide:judge:${length}`;
       const bytes = Buffer.from(`the answer behind a ${length} character reason`);
-      await store.put(w, key, { ...record(w, key, { bytes }), evidence: null, unknownReason: "x".repeat(length) });
+      const purchase = { ...record(w, key, { bytes }), evidence: null, unknownReason: "x".repeat(length) };
+      await store.put(w, key, purchase);
+      expect(await store.confirms(w, key, purchase)).toBe(true);
+      expect(await store.confirms(w, key, { ...purchase, unknownReason: "different" })).toBe(false);
       const back = await store.get(w, key);
       expect(back?.bytes.equals(bytes), name).toBe(true);
       expect(back?.unknownReason?.length, name).toBeLessThanOrEqual(2000);

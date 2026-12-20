@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from "@prisma/client";
 import { DbStorage } from "../../infra/storage/db";
 import type { Container } from "../container";
@@ -167,7 +168,7 @@ export async function authorizeLeanCapacityRecovery(c: Container, input: { gameI
   }
   const plan = await planLeanCapacityRecovery(c, gameId);
   demand(plan.planSha256 === expectedPlanSha256 && plan.start.operatorId === operatorId, "Plan or authorized operator changed");
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const scoped = { ...c, db: tx as unknown as Container["db"], storage: new DbStorage(tx) }, fresh = await planLeanCapacityRecovery(scoped, gameId);
     const actor = await tx.user.findUnique({ where: { id: operatorId }, select: { email: true } });
     demand(actor && (c.adminEmails ?? []).some(email => email.trim().toLowerCase() === actor.email.trim().toLowerCase())

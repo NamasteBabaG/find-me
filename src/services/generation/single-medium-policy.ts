@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -53,7 +54,7 @@ export async function ensureSingleMediumReviewPolicy(c: Container, gameId: strin
   if (original.capMicroUsd !== await pinnedCap(c.db, gameId) || budget.overCapMicroUsd || budget.conflictRequestKeys.length
     || budget.overrunRequestKeys.length || (ownerBudgetAuthorizationSha256 && budget.held))
     throw Error("SINGLE_MEDIUM: original four-dollar ledger must remain intact");
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId); await fence(tx);
     const receipt = await expected(tx, gameId);
     await tx.auditLog.upsert({ where: { id: keyOf(gameId) }, update: {}, create: { id: keyOf(gameId), actorType: "SYSTEM",

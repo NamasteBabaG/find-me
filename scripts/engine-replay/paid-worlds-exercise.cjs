@@ -1,0 +1,282 @@
+'use strict'
+const assert = require('node:assert/strict')
+const { createHash, randomBytes } = require('node:crypto')
+const { AsyncLocalStorage } = require('node:async_hooks')
+const { setTimeout: sleep } = require('node:timers/promises')
+const { provider } = require('./paid-worlds-provider.cjs')
+const context = new AsyncLocalStorage()
+const log = console.log
+let denied = 0
+function deny() { denied++; throw Error('External service prohibited') }
+
+async function run(db, count, mode) {
+  const sharp = require('sharp')
+  sharp.concurrency(1)
+  sharp.cache({ memory: 64, files: 0, items: 20 })
+  const photo = await sharp({ create: { width: 480, height: 480, channels: 3, background: '#335599' } }).png().toBuffer()
+  const testers = Array.from({ length: count }, (_, i) => 'load' + i + '@example.invalid')
+  // The existing fixture imports vi for an unrelated mock. Do not execute it.
+  require.cache[require.resolve('vitest')] = { loaded: true, exports: { vi: Object.freeze({}) } }
+  const settings = { APP_ENV: 'qa', OPENAI_API_KEY: 'synthetic-never-live', DATABASE_URL: process.env.DATABASE_URL, SEARCH_LEVEL_CHOICE: 'on', GENERATION_ENABLED: 'on', GENERATION_DAILY_CENTS: 1800,
+    QA_AUTO_APPROVE: 'false', QA_DELIVER_WITH_PROBLEMS: 'false', PAYMENT_PROVIDER: 'mock', QA_WIZARD_MOCK: 'off',
+    GENERATION_PROVIDER: 'openai', GENERATION_MODEL: 'gpt-image-2.6-sunburst', GENERATION_QUALITY: 'medium',
+    LOCAL_PATCH_VISUAL_REVIEW: 'dual-high-v3', LOCAL_PATCH_LEAN: 'lean-v1', LOCAL_PATCH_PAINTER: 'sunburst-v1',
+    LOCAL_PATCH_SPARE_SPOTS: 'v1', DETECTIVES_WINDOW_RELEASE: 'v1', STORAGE_PROVIDER: 'db',
+    LOCAL_PATCH_PROMPT_RELEASE: 'v19', LOCAL_PATCH_IDENTITY_SOURCE: 'face-crop-v1', KINGDOM_GENERATION_RELEASE: 'v8',
+    ALERT_EMAILS: 'ops@example.invalid', QA_IMAGE26_SYNTHETIC_SHA256: createHash('sha256').update(photo).digest('hex') }
+  // Same synthetic release as image26-wizard-product.test.ts. Larger batches model
+  // concurrent independent three-seat cohorts in one DB, never a wider trial.
+  require.cache[require.resolve('../../src/lib/env.ts')] = { loaded: true, exports: {
+    env: () => ({ ...settings, QA_IMAGE26_TRIAL: context.getStore()?.trial }), flag: () => false, adminEmails: () => [],
+    spendGuard: () => ({ appEnv: 'qa', realGeneration: true, testers }) } }
+  const flow = require('../../src/services/create-flow.service')
+  const { boardsOfWorlds } = require('../../src/services/world-catalog.service')
+  const { chooseDraftChild } = require('../../src/services/family.service')
+  const { DbStorage } = require('../../src/infra/storage/db')
+  const { startCheckout, handlePaymentWebhook } = require('../../src/services/order.service')
+  const { MockPaymentProvider } = require('../../src/infra/payment/mock')
+  const { LEGAL_VERSION } = require('../../src/domain/legal')
+  const { image26EnrollmentOf } = require('../../src/services/generation/image26-enrollment')
+  const appUrl = 'http://localhost:3000'
+  const payment = new MockPaymentProvider(appUrl, randomBytes(32).toString('hex'))
+  const opened = []
+  const createCheckout = payment.createCheckout.bind(payment)
+  payment.createCheckout = input => { opened.push(input.orderId); return createCheckout(input) }
+  const c = { db, storage: new DbStorage(db), appUrl, payment, analytics: { track() {} }, adminEmails: [],
+    photoSafety: require('../../src/infra/photo-safety/types').mockPhotoSafety, visualReview: { request: deny },
+    jobs: { enqueue: deny },
+    pinDualVisualReview: true, dualVisualReviewRelease: require('../../src/services/generation/visual-review-release').DUAL_VISUAL_REVIEW_V3,
+    leanRelease: require('../../src/services/generation/lean-release').LOCAL_PATCH_LEAN_RELEASE,
+    localPatchPainter: require('../../src/services/generation/painter-release').LOCAL_PATCH_SUNBURST_PAINTER,
+    detectivesWindowRelease: require('../../content/detectives/journey-window-release-v1').JOURNEY_WINDOW_RELEASE,
+    detectivesOperationalRelease: require('../../src/domain/generation/detectives-operational-policy').DETECTIVES_OPERATIONAL_RELEASE,
+    explorersOperationalRelease: require('../../src/domain/generation/explorers-operational-policy').EXPLORERS_OPERATIONAL_RELEASE,
+    worldCostRule: require('../../src/services/generation/world-cost-rule').WORLD_COST_RULE }
+
+  const { OpenAiAvatarProvider } = require('../../src/infra/generation/openai')
+  const { OpenAiBackgroundReviews } = require('../../src/infra/generation/openai-background-review')
+  const { qaWorkerJobs } = require('../../src/services/generation/qa-generation-worker')
+  const { boardWizardBudgetOf, boardWizardWorldId } = require('../../src/services/generation/board-conditioned-wizard')
+  const { PrismaWorldBudgetStore } = require('../../src/infra/db/prisma-world-budget-store')
+  // First ten seats alternate version. Matrix totals are 3 / 2 / 2 / 3.
+  const accounts = testers.map((email, slot) => {
+    const version = slot % 2 ? 13 : 12
+    return { email, slot, trial: 'syntheticpaidworlds' + Math.floor(slot / 3),
+      world: slot % 4 === 0 || slot % 4 === 3 ? 'journey' : 'kingdom',
+      level: version === 13 ? 'detectives' : 'explorers', version,
+      wire: provider(slot, version), errors: {}, sent: 0, stage: 'draft' }
+  })
+  globalThis.fetch = (...args) => context.getStore()?.wire.send(...args) ?? deny()
+  Object.assign(c, {
+    secret: randomBytes(32).toString('hex'), autoApprove: false, deliverWithProblems: false,
+    opsEmails: [], financeEmails: [], emailFallbackTo: null,
+    email: { id: 'resend', send: async m => {
+      const user = context.getStore()
+      assert(user && m.idempotencyKey)
+      user.sent++
+      return { id: 'offline' + user.slot }
+    } },
+    avatars: new OpenAiAvatarProvider(settings.OPENAI_API_KEY, { model: settings.GENERATION_MODEL, quality: 'medium' }),
+    backgroundReview: new OpenAiBackgroundReviews(settings.OPENAI_API_KEY, globalThis.fetch)
+  })
+  const crop = { x: .2, y: .2, w: .6, h: .6 }
+  const warning = console.warn
+  console.warn = () => {}
+  console.info = () => {}
+  console.error = () => {}
+  try {
+    // Before the measured phase: regular service calls, signed synthetic webhook,
+    // distinct three-seat cohorts on a single database. No direct order writes.
+    for (const a of accounts) await context.run(a, async () => {
+      const draft = await flow.createDraft(c, null, 'he', { askSearchLevel: true, searchLevel: a.level })
+      const { gameId, draftToken } = draft
+      a.id = gameId
+      assert((await chooseDraftChild(db, { ...draft, actorId: null, familyChildId: null,
+        name: 'Asterfixture', ageYears: 8, searchLevel: a.level })).ok)
+      assert((await flow.attachPhoto(c, gameId, { buffer: photo, mimeType: 'image/png', crop })).ok)
+      assert((await flow.selectWorlds(c, gameId, [a.world])).ok)
+      a.stage = 'checkout'
+      const checkout = await startCheckout(c, { gameId, email: a.email, currency: 'ILS', legalVersion: LEGAL_VERSION,
+        access: { draftToken, userId: null } })
+      assert(checkout.ok)
+      const order = await db.order.findFirstOrThrow({ where: { gameId } })
+      const raw = JSON.stringify({ eventId: 'paid-' + order.id, orderId: order.id, kind: 'PAID',
+        amountAgorot: order.amountAgorot, currency: order.currency })
+      const paid = await handlePaymentWebhook(c, raw, { 'x-mock-signature': payment.sign(raw) })
+      assert.deepEqual(paid, { status: 200, body: 'ok' })
+      const pin = await image26EnrollmentOf(db, gameId)
+      assert(pin?.trial === a.trial && pin.source === 'face-crop-v1')
+      assert(pin.level === a.level && pin.version === a.version && pin.world === a.world)
+      assert.equal(pin.kingdomRelease, a.world === 'kingdom' && a.version === 13 ? 'kingdom-generation/v8' : null)
+      assert.equal(await db.gameScene.count({ where: { gameId, sceneVersion: a.version } }), 9)
+      a.stage = 'paid'
+    })
+    assert.equal(opened.length, count)
+    assert.equal(await db.game.count({ where: { status: 'PAID' } }), count)
+    const worlds = Object.fromEntries(Object.entries(Object.groupBy(accounts, a => a.world + '/' + a.version))
+      .map(([name, assigned]) => [name, assigned.length]))
+    log(JSON.stringify({ paid: count, worlds }))
+    if (mode === '--stop') {
+      await stopDuringSend(c, accounts, qaWorkerJobs, boardWizardWorldId, PrismaWorldBudgetStore)
+      return
+    }
+    const evidence = !['--control','--smoke'].includes(mode) ? await require('./paid-worlds-conflicts.cjs').install(db, mode) : null
+    const failuresBySite = {}
+    const observe = (site, error) => {
+      const key = site + ' ' + (error.code ?? error.name) + (error.cause?.code ? '/' + error.cause.code : '')
+      failuresBySite[key] = (failuresBySite[key] ?? 0) + 1
+      const a = context.getStore()
+      if (a) { a.errors[key] = (a.errors[key] ?? 0) + 1; a.lastDb = key }
+    }
+    const monitored = db.$extends({ query: { $allModels: { async $allOperations({ model, operation, args, query }) {
+      try { return await query(args) }
+      catch (e) {
+        const subtype = model === 'AuditLog' ? args.data?.action : model === 'Asset' ? args.data?.type : undefined
+        observe(model + '.' + operation + (subtype ? '.' + subtype : ''), e)
+        throw e
+      }
+    } } } })
+    c.db = new Proxy(monitored, { get(target, key) {
+      if (key !== '$transaction') return Reflect.get(target, key)
+      return async (...args) => {
+        const site = (new Error().stack ?? '').replaceAll('\\','/').split('\n')
+          .find(line => line.includes('/src/') && !line.includes('retry-write-conflict'))?.split('/').pop()
+        try { return await target.$transaction(...args) }
+        catch (e) { observe(site ?? 'transaction', e); throw e }
+      }
+    } })
+    const start = Date.now()
+    const summary = () => ({ seconds: Math.round((Date.now() - start) / 1000),
+      stages: accounts.map(a => a.stage), charges: accounts.map(a => a.wire.charges.length) })
+    const clock = setInterval(() => log(JSON.stringify(summary())), 30_000)
+    try {
+      const results = await Promise.allSettled(accounts.map(a => context.run(a, async () => {
+        const jobs = qaWorkerJobs(c, { mode: 'authorized-qa', commit: 'a'.repeat(40) }, async () => true)
+        for (let turn = 0; turn < 150; turn++) {
+          a.stage = 'run'
+          try { await jobs.run(a.id, false) }
+          catch (error) {
+            a.stage = 'exception'
+            const trace = (error.stack ?? '').replaceAll('\\','/').split('\n')
+              .filter(l => l.includes('/src/')).slice(0, 4).map(l => l.split('/').pop())
+            log(JSON.stringify({ slot: a.slot, turn, stage: a.stage, trace,
+              code: error.code ?? error.name, cause: error.cause?.code, errors: a.errors }))
+            throw error
+          }
+          const g = await db.game.findUniqueOrThrow({ where: { id: a.id }, include: { jobs: true, childProfile: true } })
+          a.stage = g.status
+          if (mode === '--control' || mode === '--identity') {
+            log(JSON.stringify({ slot: a.slot, stage: g.status, job: g.jobs[0]?.status, reason: g.jobs[0]?.lastError?.match(/^board-wizard: [a-z-]+/)?.[0],
+              charges: a.wire.charges.length, errors: a.errors, lastDb: a.lastDb }))
+            assert.equal(g.status, 'TARGETS_GENERATING')
+            return
+          }
+          if (g.status === 'READY') await jobs.deliver(a.id)
+          if (g.status === 'DELIVERED') {
+            assert.equal(g.childProfile.originalPhotoAssetId, null)
+            const config = JSON.parse(g.configJson)
+            assert.equal(config.scenes.length, 9)
+            assert.deepEqual(config.scenes.map(scene => scene.slug).sort(), [...boardsOfWorlds([a.world])].sort())
+            assert(config.scenes.every(s => s.targets.length === 3))
+            assert.equal(await db.targetVariantAsset.count({ where: { targetInstance: { gameScene: { gameId: a.id } }, status: 'GENERATED' } }), 27)
+            assert.equal(a.sent, 1)
+            const world = boardWizardWorldId(a.id)
+            const audit = await boardWizardBudgetOf(c).audit(world)
+            assert.equal(audit.reservedMicroUsd, 0)
+            assert.equal(audit.held, false)
+            assert.equal(audit.overCapMicroUsd, 0)
+            a.wire.check((await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(world)).snapshot)
+            return
+          }
+          const job = g.jobs[0]
+          if (turn < 4 || job?.status === 'FAILED' || a.wire.stats().errors.length)
+            log(JSON.stringify({ slot: a.slot, turn, stage: g.status, job: job?.status,
+              step: job?.currentStep, reason: job?.lastError?.match(/^board-wizard: [a-z-]+/)?.[0], counts: a.wire.stats(), delay: (job?.nextEligibleAt?.getTime() ?? Date.now()) - Date.now() }))
+          assert(!a.wire.stats().errors.length && job?.status !== 'FAILED' && !['GENERATION_FAILED','MANUAL_REVIEW'].includes(g.status))
+          await sleep(Math.max(50, (job?.nextEligibleAt?.getTime() ?? Date.now()) - Date.now() + 5))
+        }
+        throw Error('turn limit')
+      })))
+      const failures = results.flatMap((r, i) => r.status === 'fulfilled' ? [] : [{
+        slot: i, code: r.reason.code ?? r.reason.name,
+        trace: String(r.reason.stack ?? '').split('\n').filter(l => l.includes('/src/') || l.includes('paid-worlds-')).slice(0, 5)
+          .map(l => l.replaceAll('\\', '/').split('/').pop()) }])
+      const triggers = await db.auditLog.findMany({ where: {action: 'generation:trial26-purchases-stopped/v1'},select:{metaJson:true} })
+      const stops = triggers.map(r => {
+        const {kind, gameId} = JSON.parse(r.metaJson)
+        return { kind, slot: accounts.findIndex(item => item.id === gameId) }
+      })
+      const points = evidence && await evidence()
+      log(JSON.stringify({ ...summary(), failuresBySite, failures, stops, ...points }))
+      if (points && mode !== '--identity') assert.deepEqual(points.missing, [])
+      assert.equal(stops.length, 0)
+      assert.equal(failures.length, 0)
+      assert.equal(denied, 0)
+      if (!['--identity','--control'].includes(mode)) {
+        const receipts = accounts.flatMap(item => item.wire.charges.map(charge => charge.receipt))
+        assert.equal(new Set(receipts).size, 56 * count)
+        log(JSON.stringify({ pass: true, worlds, delivered: count, approvedHides: count * 27, paidReceipts: receipts.length,
+          pending: 0, unknown: 0, reservedMicroUsd: 0, duplicatePosts: 0, blockedCalls: denied }))
+      }
+    } finally { clearInterval(clock) }
+  } finally {
+    console.warn = warning
+    console.error = warning
+  }
+}
+
+// A deliberately interrupted, separate trial. A hold is committed to one
+// seat after both siblings acquired a real pending reservation. Neither image
+// request has reached the mock provider. Do not release uncertain reservations.
+async function stopDuringSend(c, accounts, qaWorkerJobs, worldId, BudgetStore) {
+  const [a, b, trigger] = accounts
+  const db = c.db
+  const read = async seat => (await BudgetStore.forReadOnlyTransaction(db).read(worldId(seat.id))).snapshot.requests
+  const original = c.avatars.createCharacter.bind(c.avatars)
+  const waiting = new Set()
+  const { promise, resolve, reject } = Promise.withResolvers()
+  const timeout = setTimeout(() => reject(Error('Missing second pending request')), 90_000)
+  let pending = 0
+  c.avatars.createCharacter = async input => {
+    const seat = context.getStore()
+    assert(seat === a || seat === b)
+    assert(!waiting.has(seat))
+    waiting.add(seat)
+    if (waiting.size === 2) {
+      try {
+        for (const account of waiting) {
+          const rows = await read(account)
+          assert.equal(rows.length, 1)
+          assert(rows[0].state === 'pending' && rows[0].scope === 'identity')
+          pending++
+        }
+        // This is the only injected state; all other evidence is product-owned.
+        await db.game.update({ where: { id: trigger.id }, data: { status: 'MANUAL_REVIEW' } })
+        resolve()
+      } catch (e) { reject(e) }
+    }
+    await promise
+    return original(input)
+  }
+  const run = item => context.run(item, () =>
+    qaWorkerJobs(c, { mode: 'authorized-qa', commit: 'a'.repeat(40) }, async () => true).run(item.id, false))
+  try { await Promise.all([run(a), run(b)]) } finally { clearTimeout(timeout) }
+  assert.equal(pending, 2)
+  const stops = await db.auditLog.findMany({ where: { action: 'generation:trial26-purchases-stopped/v1' } })
+  assert.equal(stops.length, 1)
+  const reason = JSON.parse(stops[0].metaJson)
+  assert.equal(reason.kind, 'HOLD')
+  assert.equal(reason.gameId, trigger.id)
+  for (const item of [a,b]) {
+    const rows = await read(item)
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].state, 'unknown')
+    assert(rows[0].reserveMicroUsd > 0)
+  }
+  const charges = accounts.reduce((sum, item) => sum + item.wire.charges.length, 0)
+  assert.equal(charges, 0)
+  assert.equal(denied, 0)
+  log(JSON.stringify({ simulatedHold: true, pendingBeforeStop: pending, charges, conservativelyHeld: 2 }))
+}
+
+module.exports = { run }

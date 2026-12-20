@@ -1,3 +1,4 @@
+import { propagateWriteConflict, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from '@prisma/client';
 import { engineEnvironment } from '../../lib/engine-env';
 import type { Container } from '../container';
@@ -81,7 +82,7 @@ export async function applySourceCrownReturn(c:Container,gameId:string,hideId:st
  if(c.storage.id!=='db')return null;const p=await planSourceCrownCandidate(c,gameId,hideId,deps);
  if(!p||p.game.status!=='TARGETS_GENERATING')return null;const j=JSON.parse(p.row.judgeJson!);
  if(j.reviewState!=='pending-board-review'||j.boardReview!==undefined)return null;
- await c.db.$transaction(async tx=>{await fenceLocalPatchImages(tx,gameId);await deps.fence(tx);await commitSourceCrownCandidate(tx,p);
+ await withTransactionRetry(c.db, async tx=>{await fenceLocalPatchImages(tx,gameId);await deps.fence(tx);await commitSourceCrownCandidate(tx,p);
   await tx.gameScene.update({where:{id:p.scene.id},data:{generationStatus:'NEEDS_REGENERATION',configJson:null}});
  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:30000});return p.assetId;
 }
@@ -103,5 +104,5 @@ export async function sourceCrownCompositionMatches(db:Prisma.TransactionClient,
   const asset=input.assetId?await db.asset.findUnique({where:{id:input.assetId}}):null,blob=asset?await db.fileBlob.findUnique({where:{key:asset.storagePath}}):null;
   return !!old&&old.type==='TARGET_SPRITE'&&old.visibility==='GAME'&&old.status==='READY'&&!old.deletedAt&&old.providerRequestId===input.gameId&&!!oldBlob&&sha(Buffer.from(oldBlob.data))===p.baselineImageSha256
    &&!!asset&&asset.type==='TARGET_SPRITE'&&asset.visibility==='GAME'&&asset.provider==='local-patch'&&asset.providerRequestId===input.gameId&&asset.ownerId===old.ownerId&&asset.status==='READY'&&!asset.deletedAt&&!!blob&&sha(Buffer.from(blob.data))===p.imageSha256;
- }catch{return false;}
+ }catch (error) { propagateWriteConflict(error); return false;}
 }

@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { readDetectivesCompletionBudget } from "./detectives-completion-budget";
 import { readQaCompletionCapacity } from "./qa-completion-capacity";
 import { readQaFiveCompletionBudget } from "./qa-five-dollar-completion";
@@ -138,14 +139,23 @@ export async function readBoardWizardBudgetAuthority(c: Container, worldId: stri
 type PendingGuard = Parameters<typeof PrismaWorldBudgetStore.withPendingGuard>[1];
 function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, ownerBudgetAuthorizationSha256?: string, pendingGuard?: PendingGuard) {
   const ceiling = env().GENERATION_DAILY_CENTS;
-  const store = pendingGuard || env().QA_IMAGE26_TRIAL && ceiling > 0
+  const trial = env().QA_IMAGE26_TRIAL;
+  const store = pendingGuard || trial && ceiling > 0
     ? PrismaWorldBudgetStore.withPendingGuard(c.db, async (tx, prior) => {
+      // Only a new pending entry passes through this callback. Retention
+      // and settlement of already submitted work must remain possible.
+      if (trial && (trial !== env().QA_IMAGE26_TRIAL || await (await import('./qa-trial-stop')).qaTrialStopped(tx, trial)))
+        throw Error('QA_TRIAL_PURCHASE_STOPPED');
       if (pendingGuard) await pendingGuard(tx, prior);
       if (ceiling > 0 && (await dailyGenerationSpend(tx)).totalCents > ceiling) throw new GenerationPaused("daily-ceiling");
     })
     : new PrismaWorldBudgetStore(c.db);
   return boardWizardBudget(new CasWorldBudgetRepository(store), attempt, options,
-    worldId => readBoardWizardBudgetAuthority(c, worldId), (worldId, request, snapshot) => oneHideReservationCap(c.db, worldId, request, snapshot),
+    worldId => readBoardWizardBudgetAuthority(c, worldId), async (worldId, request, snapshot) => {
+      if (trial && await (await import('./qa-trial-stop')).qaTrialStopped(c.db, trial))
+        throw Error('QA_TRIAL_PURCHASE_STOPPED');
+      return oneHideReservationCap(c.db, worldId, request, snapshot);
+    },
     ownerBudgetAuthorizationSha256 === undefined ? undefined : (snapshot, baseCap) => readOwnerHideBudgetGrant(c.db, snapshot, ownerBudgetAuthorizationSha256, baseCap),
     env().APP_ENV === "qa" && env().QA_IMAGE26_TRIAL ? async (snapshot, request) =>
       (await import("./isolated-failures")).countIsolated(c.db, snapshot, request) : undefined);
@@ -270,7 +280,7 @@ export async function enrollBoardConditionedWizard(c: Container, gameId: string,
     model: receipt.model, amountMicroUsd: Math.ceil(receipt.costCents * 10_000), costBasis: "conservative-upper-estimate" as const };
   if (await budget.readRequest(scope(gameId), "wizard:identity:1")) await budget.settle(scope(gameId), "wizard:identity:1", evidence);
   else await budget.importSettled(scope(gameId), { scope: "identity", operationFingerprint: boardConditioningHash([identity.id, record.identitySha256]), evidence });
-  await c.db.$transaction(async tx => {
+  await withTransactionRetry(c.db, async tx => {
     const job = await tx.generationJob.findUniqueOrThrow({ where: { id: claimedJobId } });
     const current = await tx.childProfile.findUniqueOrThrow({ where: { id: child.id } });
     demand(current.identityAssetId === identity.id && !current.deletedAt && current.ownerId === record.ownerId, "Child changed during enrollment");
@@ -310,7 +320,7 @@ export async function runBoardConditionedWizardSlice(c: Container, gameId: strin
   demand(g.ownerId === record.ownerId && g.childProfileId === record.childProfileId && g.childProfile.ageYears === record.ageYears && g.childProfile.displayName === record.childName && g.childProfile.identityAssetId === record.identityAssetId && !g.childProfile.deletedAt, "Uploaded child identity changed; do not use another child's cache");
   const claimed = await c.db.generationJob.updateMany({ where: { id: job.id, stepsJson: job.stepsJson, OR: [{ status: { not: "RUNNING" } }, { updatedAt: { lt: new Date(Date.now() - 6 * 60_000) } }] }, data: { status: "RUNNING", attempts: { increment: 1 }, currentStep: "board-wizard", lastError: null } });
   if (!claimed.count) return { pending: true };
-  const write = async <T>(action: (tx: Prisma.TransactionClient) => Promise<T>) => c.db.$transaction(async tx => {
+  const write = async <T>(action: (tx: Prisma.TransactionClient) => Promise<T>) => withTransactionRetry(c.db, async tx => {
     const gameFence = await tx.game.updateMany({ where: { id: gameId, status: "TARGETS_GENERATING", deletedAt: null, styleVersion: BOARD_WIZARD_STYLE, ownerId: record.ownerId, childProfileId: record.childProfileId }, data: { styleVersion: BOARD_WIZARD_STYLE } });
     const jobFence = await tx.generationJob.updateMany({ where: { id: job.id, attempts: job.attempts + 1, status: "RUNNING", currentStep: "board-wizard", stepsJson: job.stepsJson }, data: { currentStep: "board-wizard" } });
     demand(gameFence.count === 1 && jobFence.count === 1, "Stale/deleted QA job cannot write child imagery");
@@ -536,7 +546,7 @@ export { boardConditionedCheckpointKeys };
 /** Exact private lifecycle inventory. The same Game -> Job fence blocks late provider writes. */
 export async function deleteBoardConditionedWizard(c: Container, gameId: string, actor: Actor, userId?: string) {
   demand(env().APP_ENV === "qa" && c.storage.id === "db", "Wizard cleanup is restricted to durable QA storage");
-  return c.db.$transaction(async tx => {
+  return withTransactionRetry(c.db, async tx => {
     const g = await tx.game.findUnique({ where: { id: gameId }, include: { childProfile: true } });
     if (!g || g.deletedAt || userId && userId !== g.ownerId) return false;
     demand(g.styleVersion === BOARD_WIZARD_STYLE, "Wrong cleanup engine");

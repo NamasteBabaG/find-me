@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { Prisma } from '@prisma/client';
 import { isDeepStrictEqual } from 'node:util';
 import type { Container } from '../container';
@@ -17,7 +18,7 @@ export async function readRankedAppearance(c:Container,gameId:string,rows:readon
   for(const candidate of rows.filter(pendingScaleReading)){
     const timeout=retainedVerificationTimeout(deadlineAt,Date.now());
     if(timeout===null)return false;
-    const changed=await c.db.$transaction(async tx=>{
+    const changed=await withTransactionRetry(c.db, async tx=>{
       await fenceLocalPatchImages(tx,gameId);await fence(tx);
       const row=await tx.targetVariantAsset.findUnique({where:{id:candidate.id},include:{targetInstance:{include:{gameScene:true}}}});
       const game=await tx.game.findUnique({where:{id:gameId},include:{childProfile:true,orders:true}});
