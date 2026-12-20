@@ -30,7 +30,11 @@ export async function retryWriteConflict<T>(write: () => Promise<T>, attempts: 3
     try { return await (attempts === 5 ? serializeConflictRetry(write, n > 0) : write()); }
     catch (error) {
       if (n + 1 >= attempts || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2034") throw error;
-      await new Promise(resolve => setTimeout(resolve, (30 + Math.floor(Math.random() * 60)) * (n + 1)));
+      // Independent application instances cannot share a local queue. Spread
+      // wizard retries over an expanding window, bounded to < 1.7s total sleep.
+      const wait = attempts === 5 ? 30 + Math.floor(Math.random() * 100 * 2 ** n)
+        : (30 + Math.floor(Math.random() * 60)) * (n + 1);
+      await new Promise(resolve => setTimeout(resolve, wait));
     }
   }
 }

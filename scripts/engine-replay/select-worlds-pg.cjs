@@ -1,5 +1,6 @@
 'use strict'
 // Node 24: node scripts/engine-replay/select-worlds-pg.cjs --offline [3|10|50] [single|double]
+// --offline 10 double --full also races creation, profile selection and upload in separate bursts.
 // Add --split to 10 single or 10 double for two independent Node app processes.
 // Requires an already cached local postgres:16. Never accepts a connection URL.
 // Like pg-run.cjs, generate a separate Prisma client, run only against tmpfs,
@@ -15,13 +16,17 @@ const root = path.resolve(__dirname, '../..')
 assert.equal(process.cwd(), root)
 const prefix = path.join(root, 'node_modules', '.fm-wizard-pg-')
 let stage = 'preflight'
+const full = process.argv.includes('--full')
 
 async function launch() {
   assert.equal(process.argv[2], '--offline')
-  assert(process.argv.length === 3 || (process.argv.length <= 6 && ['3', '10', '50'].includes(process.argv[3])))
-  assert(['single', 'double', undefined].includes(process.argv[4]))
+  const split = process.argv.includes('--split')
+  const args = process.argv.slice(3).filter(arg => !['--full', '--split'].includes(arg))
+  const [count = full ? '10' : undefined, mode] = args
+  assert(args.length <= 2 && ['3', '10', '50', undefined].includes(count))
+  assert(['single', 'double', undefined].includes(mode))
+  assert(!(split || full) || count === '10')
   for (const folder of ['.', 'prisma']) assert(!fs.readdirSync(folder).some(n => n.startsWith('.env') && n !== '.env.example'))
-  assert(process.argv.length < 6 || process.argv[3] === '10' && process.argv[5] === '--split')
   const env = { TSX_DISABLE_CACHE: '1', npm_config_offline: 'true', CHECKPOINT_DISABLE: '1',
     PRISMA_HIDE_UPDATE_MESSAGE: '1', PRISMA_GENERATE_SKIP_AUTOINSTALL: '1' }
   for (const [k,v] of Object.entries(process.env))
@@ -66,9 +71,8 @@ async function launch() {
     }
     // A separate process releases the native Prisma DLL before cleanup on Windows.
     stage = 'wizard regression'
-    const split = process.argv[5] === '--split'
-    const sizes = split ? [5] : process.argv[3] ? [Number(process.argv[3])] : [3, 10, 50]
-    const workers = Array.from({ length: split ? 2 : 1 }, () => fork(__filename, ['--worker'], { env }))
+    const sizes = split ? [5] : count ? [Number(count)] : [3, 10, 50]
+    const workers = Array.from({ length: split ? 2 : 1 }, () => fork(__filename, full ? ['--worker', '--full'] : ['--worker'], { env }))
     const waiting = new Map()
     const statuses = await Promise.all(workers.map((worker, index) => new Promise((resolve, reject) => {
       worker.once('error', reject)
@@ -83,7 +87,7 @@ async function launch() {
           for (const other of workers) other.send(phase)
         }
       })
-      worker.send({ dir, sizes, mode: process.argv[4], lane: split ? String(index + 1) : '' })
+      worker.send({ dir, sizes, mode, lane: split ? String(index + 1) : '' })
     })))
     assert(statuses.every(code => code === 0))
   } finally {
@@ -185,7 +189,6 @@ async function exercise(db, size, lane, testers, photo, double) {
     explorersOperationalRelease: require('../../src/domain/generation/explorers-operational-policy').EXPLORERS_OPERATIONAL_RELEASE,
     worldCostRule: require('../../src/services/generation/world-cost-rule').WORLD_COST_RULE }
   const drafts = []
-  // Isolate the selection race from upload timing. No direct draft, scene or order writes.
   for (let i = 0; i < size; i++) {
     const cohort = 'syntheticwizardpg' + lane + (double ? 'd' : 's') + size + 'x' + Math.floor(i / 3)
     const email = 'fixture' + lane + (double ? 'd' : 's') + size + '-' + (size === 3 ? 'shared' : i) + '@example.invalid'
@@ -193,20 +196,10 @@ async function exercise(db, size, lane, testers, photo, double) {
     const name = ['Asterfixture', 'Cobaltfixture', 'Juniperfixture'][i % 3]
     const level = size === 3 || i % 2 === 0 ? 'detectives' : 'explorers'
     const world = size === 3 || i % 4 < 2 ? 'journey' : 'kingdom'
-    await trial.run(cohort, async () => {
-      stage = 'draft'
-      const draft = await flow.createDraft(c, null, 'he', { askSearchLevel: true, searchLevel: level })
-      stage = 'child'
-      assert((await chooseDraftChild(db, { ...draft, actorId: null, familyChildId: null, name, ageYears: 8, searchLevel: level })).ok)
-      stage = 'photo'
-      assert((await flow.attachPhoto(c, draft.gameId, { buffer: photo, mimeType: 'image/png', crop: { x: .2, y: .2, w: .6, h: .6 } })).ok)
-      drafts.push({ ...draft, cohort, email, name, level, world })
-    })
+    drafts.push({ cohort, email, name, level, world })
   }
   const batch = fn => Promise.all(drafts.map(d => trial.run(d.cohort, () => fn(d))))
-  const ids = drafts.map(d => d.gameId)
-  const group = { gameId: { in: ids } }
-  const summary = { lane, drafts: size, double, accounts: new Set(drafts.map(d => d.email)).size, cohorts: new Set(drafts.map(d => d.cohort)).size, createManyP2034: 0 }
+  const summary = { lane, drafts: size, double, full, accounts: new Set(drafts.map(d => d.email)).size, cohorts: new Set(drafts.map(d => d.cohort)).size, createManyP2034: 0 }
   const seen = new Set()
   const errors = {}
   const observed = db.$extends({ query: { $allModels: { async $allOperations({ model, operation, args, query }) {
@@ -225,6 +218,56 @@ async function exercise(db, size, lane, testers, photo, double) {
     catch (error) { if (error.code === 'P2034') summary.createManyP2034++; throw error }
   } } } })
   summary.errors = errors
+  const setup = full ? { ...c, db: observed } : c
+  const create = async d => Object.assign(d, await flow.createDraft(setup, null, 'he', { askSearchLevel: true, searchLevel: d.level }))
+  const choose = d => chooseDraftChild(setup.db, { gameId: d.gameId, draftToken: d.draftToken, actorId: null,
+    familyChildId: null, name: d.name, ageYears: 8, searchLevel: d.level })
+  const crop = { x: .2, y: .2, w: .6, h: .6 }
+  const upload = d => flow.attachPhoto(setup, d.gameId, { buffer: photo, mimeType: 'image/png', crop })
+  if (!full) {
+    // Preserve the isolated selection race, with setup of one draft at a time.
+    for (const d of drafts) await trial.run(d.cohort, async () => {
+      stage = 'draft'
+      await create(d)
+      stage = 'child'
+      assert((await choose(d)).ok)
+      stage = 'photo'
+      assert((await upload(d)).ok)
+    })
+  } else {
+    // Each wave finishes before the next. Read durable state without invoking a
+    // repair path. A rolled-back ChildProfile.create must never look successful.
+    for (const [phase, work] of [['draft', create], ['child', choose], ['photo', upload]]) {
+      await start(phase)
+      const at = Date.now()
+      const replies = await batch(d => work(d).catch(e => ({ ok: false, code: e.code ?? 'THROWN' })))
+      const games = await db.game.findMany({ where: { id: { in: drafts.map(d => d.gameId).filter(Boolean) } },
+        include: { childProfile: true } })
+      const linked = new Set(games.map(g => g.childProfileId).filter(Boolean))
+      const photos = [...new Set(games.map(g => g.childProfile?.originalPhotoAssetId).filter(Boolean))]
+      const denied = replies.filter(r => r.ok === false).map(r => r.code)
+      summary[phase] = { ms: Date.now() - at, denied, games: games.length, profiles: linked.size, photos: photos.length }
+      console.log(JSON.stringify({ lane, phase, ...summary[phase], errors }))
+      assert.equal(denied.length, 0)
+      assert.equal(games.length, size)
+      assert.equal(linked.size, phase === 'draft' ? 0 : size)
+      assert.equal(photos.length, phase === 'photo' ? size : 0)
+      for (const d of drafts) {
+        const g = games.find(game => game.id === d.gameId)
+        assert(g && !g.ownerId && !g.familyChildId && g.draftToken === d.draftToken && g.searchLevel === d.level)
+        assert.equal(g.status, phase === 'photo' ? 'PHOTO_APPROVED' : 'DRAFT')
+        if (phase === 'draft') continue
+        const child = g.childProfile
+        assert(child && !child.deletedAt && child.displayName === d.name && child.ageYears === 8)
+        if (phase === 'child') d.profileId = child.id
+        else assert(child.id === d.profileId && child.photoCropJson === JSON.stringify(crop))
+      }
+      if (phase === 'photo') assert.equal(await db.asset.count({ where: { id: { in: photos },
+        type: 'ORIGINAL_PHOTO', ownerId: null, visibility: 'PRIVATE', status: 'READY' } }), size)
+    }
+  }
+  const ids = drafts.map(d => d.gameId)
+  const group = { gameId: { in: ids } }
   await start('selection')
   const selectionAt = Date.now()
   const result = await batch(d => flow.selectWorlds({ ...c, db: observed }, d.gameId, [d.world]))
@@ -335,6 +378,7 @@ async function exercise(db, size, lane, testers, photo, double) {
     const game = await db.game.findUniqueOrThrow({ where: { id: d.gameId }, include: {
       owner: { select: { email: true } }, childProfile: true, familyChild: true } })
     assert(game.ownerId === order.userId && game.owner.email === d.email)
+    if (full) assert.equal(game.childProfileId, d.profileId)
     for (const child of [game.childProfile, game.familyChild])
       assert(child && !child.deletedAt && child.ownerId === order.userId && child.displayName === d.name)
     assert.equal(game.familyChildId, 'fam_' + createHash('md5').update('passport-family:' + d.gameId).digest('hex').slice(0, 20))

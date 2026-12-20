@@ -51,6 +51,29 @@ it("lets three unrelated drafts save once each when one transaction is rolled ba
   expect(cases[1]!.findFirst).toHaveBeenCalledTimes(3);
 });
 
+it("spaces out ten aborted first-profile transactions without replaying the initial writes", async () => {
+  const cases = Array.from({ length: 10 }, (_, i) => draft("batch-" + i, [abort("P2034")]));
+  let active = 0, peak = 0;
+  for (const f of cases) {
+    const original = f.transaction.getMockImplementation()!;
+    let calls = 0;
+    f.transaction.mockImplementation(async (work, options) => {
+      if (!calls++) return original(work, options);
+      peak = Math.max(peak, ++active);
+      try {
+        await new Promise(resolve => setTimeout(resolve, 12));
+        return await original(work, options);
+      } finally { active--; }
+    });
+  }
+  expect(await Promise.all(cases.map(f => f.save()))).toEqual(cases.map(() => ({ ok: true })));
+  expect(peak).toBe(1);
+  for (const f of cases) {
+    expect(f.transaction).toHaveBeenCalledTimes(2);
+    expect(f.committed).toHaveLength(1);
+  }
+});
+
 it("preserves a concurrent checkout and rolls back the tentative game update", async () => {
   const f = draft("checkout", [abort("P2034")]);
   f.race.onAbort = () => { f.race.checkout = true; };
@@ -75,10 +98,10 @@ it.each(["owner", "token", "profile", "revision", "deleted", "paid"])("does not 
   expect(f.committed).toEqual([]);
 });
 
-it("stops at three confirmed rollbacks and never retries a real lost claim", async () => {
-  const f = draft("busy", [abort("P2034"), abort("P2034"), abort("P2034")]);
-  await expect(f.save()).resolves.toMatchObject({ ok: false, code: "DRAFT_LOCKED" });
-  expect(f.transaction).toHaveBeenCalledTimes(3);
+it("stops at five confirmed rollbacks and never retries a real lost claim", async () => {
+  const f = draft("busy", Array.from({ length: 5 }, () => abort("P2034")));
+  await expect(f.save()).resolves.toMatchObject({ ok: false, code: "DRAFT_SAVE_BUSY" });
+  expect(f.transaction).toHaveBeenCalledTimes(5);
   expect(f.committed).toEqual([]);
   const stale = draft("stale");
   stale.race.lostClaim = true;

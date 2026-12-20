@@ -167,11 +167,15 @@ export async function chooseDraftChild(db: PrismaClient, input: {
     return await retryWriteConflict(() => {
       if (firstClaim && (firstClaim.status !== "DRAFT" || firstClaim.childProfileId !== null || firstClaim.familyChildId !== null))
         throw new ChildSelectionConflict();
+      // Only a new profile may be retried under the original draft fence.
       return select();
-    });
+    }, 5);
   } catch (error) {
     if (error instanceof DraftCheckoutInProgress) return flowError("CHECKOUT_IN_PROGRESS", "התשלום כבר התחיל. חזרו למסך התשלום כדי להמשיך.");
-    if (error instanceof ChildSelectionConflict || error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+      return flowError("DRAFT_SAVE_BUSY", "לא הצלחנו לשמור את השלב הזה. אפשר לנסות שוב.");
+    }
+    if (error instanceof ChildSelectionConflict) {
       return flowError("DRAFT_LOCKED", "הטיוטה השתנתה. נסו שוב.");
     }
     throw error;
