@@ -6,7 +6,7 @@ import { FACE_CROP, FACE_IDENTITY26, validFaceSelection } from "../../domain/gen
 import { boardSlugs } from "../../domain/world";
 import { worldOfBoard } from "../../../content/worlds";
 import { env } from "../../lib/env";
-import { serializeConflictRetry } from "../../infra/db/retry-write-conflict";
+import { retryWriteConflict, serializeConflictRetry } from "../../infra/db/retry-write-conflict";
 import { readIdentitySourcePin } from "./identity-source-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease } from "./painter-release";
 
@@ -130,7 +130,9 @@ class SeatConflict extends Error {}
  * a serialization abort means this transaction did not commit. Nothing here
  * retries an unknown connection failure, webhook or call to a payment provider. */
 export async function retryImage26Checkout<T>(work: () => Promise<T>): Promise<T> {
-  if (!env().QA_IMAGE26_TRIAL) return work();
+  // Ordinary orders need the same protection against a confirmed DB abort,
+  // but must never retry a trial-specific seat allocation or a PSP request.
+  if (!env().QA_IMAGE26_TRIAL) return retryWriteConflict(work, 5);
   for (let attempt = 0; ; attempt++) {
     // Fresh claims can run immediately unless retries are already queued.
     // Seat uniqueness and Serializable still arbitrate between instances.

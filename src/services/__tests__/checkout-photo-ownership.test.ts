@@ -52,6 +52,24 @@ async function unchangedOwners(f: Awaited<ReturnType<typeof fixture>>) {
 }
 
 describe("checkout adopts only its proven draft's private child photo", () => {
+  it.each([4, 5])("bounds ordinary order claim retries after %i aborted inserts without an extra provider call", async aborts => {
+    const f = await fixture();
+    let attempts = 0;
+    const fault = db.$extends({ query: { order: { async create({ args, query }) {
+      const row = await query(args);
+      if (++attempts <= aborts) throw new Prisma.PrismaClientKnownRequestError("fixture rollback", { code: "P2034", clientVersion: "test" });
+      return row;
+    } } } });
+    const result = await startCheckout({ ...f.c, db: fault as unknown as PrismaClient }, { ...f.input, legalVersion: LEGAL_VERSION });
+    expect(attempts).toBe(5);
+    expect(result.ok).toBe(aborts < 5);
+    expect(f.pay).toHaveBeenCalledTimes(aborts < 5 ? 1 : 0);
+    const orders = await db.order.findMany({ where: { gameId: f.game.id } });
+    expect(orders).toHaveLength(aborts < 5 ? 1 : 0);
+    if (orders.length) {
+      expect(await db.auditLog.count({ where: { action: "checkout:terms-accepted", entityId: orders[0]!.id } })).toBe(1);
+    }
+  });
   it("records current terms against the exact priced order before opening payment", async () => {
     const f = await fixture();
     const result = await startCheckout(f.c, { ...f.input, legalVersion: LEGAL_VERSION });

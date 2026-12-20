@@ -87,11 +87,13 @@ export function startOrdinaryCheckout(c: Container, input: CheckoutClaimInput): 
 
 /** One immutable provider attempt, durable before dispatch and recoverable by key. */
 async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, requireWorldIntent: boolean): Promise<CheckoutClaimResult> {
-  const now = new Date(), leaseUntil = new Date(now.getTime() + 120_000);
+  let revision: number | undefined;
   const key = `world-checkout:${input.gameId}`;
   let claimed;
   try {
     claimed = await retryImage26Checkout(() => c.db.$transaction(async tx => {
+      // A rolled-back attempt cannot consume the next claim's dispatch lease.
+      const now = new Date(), leaseUntil = new Date(now.getTime() + 120_000);
       const game = await tx.game.findUnique({ where: { id: input.gameId }, include: { childProfile: true, scenes: true } });
       const intent = await tx.childWorldPurchase.findUnique({ where: { activeGameId: input.gameId } });
       if (!game || requireWorldIntent && !intent || game.ownerId !== input.userId
@@ -99,6 +101,8 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
         || !game.packageTier || !isPackageTier(game.packageTier) || game.scenes.length !== boardsFor(game.packageTier)
         || game.deletedAt || !["PACKAGE_SELECTED", "CHECKOUT_PENDING", "PAYMENT_FAILED"].includes(game.status)
         || !game.childProfile?.originalPhotoAssetId || game.childProfile.ownerId !== input.userId) return { state: "locked" as const };
+      revision ??= game.updatedAt.getTime();
+      if (game.updatedAt.getTime() !== revision) return { state: "busy" as const };
       if (!await localPatchSourceSelectionAllowed(tx, game, storedSearchLevel(game.searchLevel), game.scenes)) return { state: "locked" as const };
       // Match ordinary checkout's Game -> FamilyChild fence order, avoiding
       // deadlocks between a refresh and an in-flight child checkout claim.
@@ -181,7 +185,7 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
         action: "checkout:terms-accepted", entityType: "Order", entityId: order.id,
         metaJson: JSON.stringify({ version: input.legalVersion, locale: input.locale, gameId: input.gameId, amountAgorot: order.amountAgorot, currency: order.currency }) } });
       await transitionGame(c, input.gameId, "CHECKOUT_PENDING", { type: "USER", id: input.userId }, { orderId: order.id }, tx);
-      return { state: "claimed" as const, order, familyChildId: game.familyChildId };
+      return { state: "claimed" as const, order, familyChildId: game.familyChildId, leaseUntil };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 }));
   } catch (error) {
     if (error instanceof Image26TrialFull) return flowError("SERVICE_UNAVAILABLE", "אין מקום נוסף בסבב הבדיקה.");
@@ -194,6 +198,7 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
   if (claimed.state === "busy") return checkoutClaimConflict(c, input.gameId);
   if (claimed.state === "unsupported") return flowError("SERVICE_UNAVAILABLE", "ספק התשלום עדיין אינו תומך ברכישה בטוחה.");
   if (claimed.state !== "claimed") return flowError("DRAFT_LOCKED", "ההזמנה השתנתה. פתחו שוב את העולם.");
+  const { leaseUntil } = claimed;
   const stillApplicable = await c.db.order.findFirst({ where: { id: claimed.order.id, checkoutKey: key, paymentStatus: "PENDING", checkoutUrl: null, checkoutClaimUntil: leaseUntil,
     game: { ownerId: input.userId, deletedAt: null, status: "CHECKOUT_PENDING", familyChildId: claimed.familyChildId,
       ...(claimed.familyChildId ? { familyChild: { is: { ownerId: input.userId, deletedAt: null } } } : {}) } }, select: { id: true } }).catch(() => undefined);
