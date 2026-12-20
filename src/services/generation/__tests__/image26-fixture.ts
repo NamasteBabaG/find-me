@@ -39,7 +39,9 @@ vi.mock("../../../lib/env", () => ({
 export { state };
 export const photo = Buffer.from("synthetic-image26-fixture");
 const directory = realpathSync(mkdtempSync(path.join(realpathSync(tmpdir()), "fm-qa-26-")));
-export const db = new PrismaClient({ datasources: { db: { url: "file:" + path.join(directory, "test.db").replaceAll("\\", "/") } } });
+const testUrl = "file:" + path.join(directory, "test.db").replaceAll("\\", "/");
+export const db = new PrismaClient({ datasources: { db: { url: testUrl } } });
+export const sqliteCheckoutWriter = () => new PrismaClient({ datasources: { db: { url: testUrl + "?connection_limit=1" } } });
 export const c = { db, storage: new DbStorage(db), payment: { id: "mock" }, adminEmails: [], analytics: { track: vi.fn() } } as unknown as Container;
 let n = 0;
 const blockedFetch = vi.fn(async () => { throw Error("Network prohibited"); });

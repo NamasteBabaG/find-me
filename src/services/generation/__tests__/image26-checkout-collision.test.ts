@@ -1,4 +1,4 @@
-import { c, db, draft, state } from './image26-fixture';
+import { c, db, draft, state, sqliteCheckoutWriter } from './image26-fixture';
 import { Prisma } from '@prisma/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LEGAL_VERSION } from '@/domain/legal';
@@ -205,7 +205,12 @@ it('admits three concurrent checkouts for one account, keeps each verified mock 
   const { ctx, payment, create } = checkoutContext();
   const email = 'parallel@example.invalid';
   const inputs = [await anonymousDraft(1, email), await anonymousDraft(2, email.toUpperCase(), true), await anonymousDraft(3, email)];
-  const pairs = await Promise.all(inputs.map(input => Promise.all([startCheckout(ctx, input), startCheckout(ctx, input)])));
+  // Race all six callers through SQLite's single writer. Parallel writers
+  // and actual transaction aborts run against PostgreSQL in the CI replay.
+  const writer = sqliteCheckoutWriter();
+  const checkout = { ...ctx, db: writer };
+  const pairs = await Promise.all(inputs.map(input => Promise.all([startCheckout(checkout, input), startCheckout(checkout, input)])))
+    .finally(() => writer.$disconnect());
   for (const pair of pairs) {
     expect(pair.some(r => r.ok)).toBe(true);
     for (const r of pair) if (!r.ok) expect(['DRAFT_LOCKED', 'DRAFT_NOT_FOUND', 'CHECKOUT_IN_PROGRESS']).toContain(r.code);

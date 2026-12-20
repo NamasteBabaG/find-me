@@ -116,6 +116,11 @@ jobs:
           echo 'aa4f18975ef08c367052549568e06f94038a6c3755c4581fa1556f5eb62fa24f  cli.tar.gz' | sha256sum -c -
           tar -xzf cli.tar.gz temporal
           docker pull postgres:16
+      - name: Race same-account and two-process wizard checkouts on PostgreSQL
+        run: |
+          set -euo pipefail
+          env -i PATH="$PATH" node scripts/engine-replay/select-worlds-pg.cjs --offline 3 double
+          env -i PATH="$PATH" node scripts/engine-replay/select-worlds-pg.cjs --offline 10 double --full --split
       - name: Verify 120 fault scenarios plus burst and rollback on both schedulers
         run: |
           set -euo pipefail
