@@ -280,6 +280,37 @@ describe('two independent clocks, one durable notification per recipient', () =>
     expect(await m.watch()).toEqual({ sent: 2, failed: 0 });
   });
 
+  it('does not let the owner notice overtake an in-flight authorization for the same refunded order', async () => {
+    const f = await order(), m = sender();
+    now += QA_STALL_AFTER_MS;
+    let checking = false, refunded = false, overlap = false;
+    await watchQaTrial(m.ctx, { deadlineAt: now + minute, current: async () => {
+      if (checking) { overlap = true; return true; }
+      if (refunded) return true;
+      const where = { entityId: f.gameId, action: 'generation:qa-watch-pending/v1' };
+      const active = await db.auditLog.count({ where });
+      if (!active) return true;
+      if (checking || refunded) { overlap = true; return true; }
+      checking = true;
+      // Both recipients may claim their notices. The second authorization
+      // must wait for the previous check even if its notice is already leased.
+      await vi.waitFor(async () => {
+        const rows = await db.auditLog.findMany({ where, select: { metaJson: true } });
+        expect(rows.filter(r => JSON.parse(r.metaJson!).attempts === 1)).toHaveLength(2);
+      }, { timeout: 5_000, interval: 10 });
+      await db.order.update({ where: f.where, data: { paymentStatus: 'REFUNDED', refundedAt: new Date(now) } });
+      checking = false;
+      refunded = true;
+      return true;
+    } });
+    expect(refunded).toBe(true);
+    expect(overlap).toBe(false);
+    expect(m.send).not.toHaveBeenCalled();
+    now += 2 * minute;
+    await m.watch();
+    expect(m.send).not.toHaveBeenCalled();
+  });
+
   it('rechecks fresh ownership and payment after claiming mail and again before a later attempt', async () => {
     const f = await order(), m = sender();
     now += QA_STALL_AFTER_MS;

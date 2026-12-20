@@ -160,12 +160,22 @@ export async function watchQaTrial(c: Container, options: WatchOptions) {
       if (!issue || !await current()) return;
       await requireService(c, issue);
       const items = messages(c, issue);
-      const outcomes = await Promise.allSettled(items.map(item => deliverWatchNotice(c, gameId, item, options.deadlineAt, async () => {
+      // The operator and the owner can claim their own notices concurrently.
+      // Do not overtake a pending authority check for this order (e.g. while
+      // it observes a refund). Re-read for each recipient. No mail transport
+      // and no other game waits in this queue.
+      let checking = Promise.resolve();
+      const authorized = async (item: QaWatchMessage) => {
         if (!await current()) return false;
         const latest = await incident(c, gameId);
         return !!latest && latest.authority === issue.authority && latest.episode === issue.episode &&
           messages(c, latest).some(candidate => candidate.key === item.key && candidate.mail.to === item.mail.to) &&
           await current() && (await paidOwner(c, gameId))?.authority === issue.authority;
+      };
+      const outcomes = await Promise.allSettled(items.map(item => deliverWatchNotice(c, gameId, item, options.deadlineAt, () => {
+        const decision = checking.then(() => authorized(item));
+        checking = decision.then(() => undefined, () => undefined);
+        return decision;
       })));
       for (const outcome of outcomes) {
         if (outcome.status === 'rejected' || outcome.value === 'failed') failed++;
