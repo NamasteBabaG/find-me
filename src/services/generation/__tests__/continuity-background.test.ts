@@ -11,7 +11,8 @@ import type { Container } from "../../container";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import { askContinuityInBackground, advanceContinuityInBackground, backgroundReviewWaiting, permanentFailureOnImage, reconcileRefusedBackgroundRound } from "../continuity-background";
 import { WITHHELD_PROVIDER_ERROR_CODE } from "../../../domain/generation/background-provider-error";
-import { BACKGROUND_CANCEL_AFTER_MS } from "../../../domain/generation/background-review-round";
+import { BACKGROUND_CANCEL_AFTER_MS, MEDIUM_MISSING_GRACE_MS } from "../../../domain/generation/background-review-round";
+import { SUNBURST_MIN_CAPACITY_MICRO_USD } from "../../../domain/generation/sunburst-painter";
 import { WorldBudget } from "../world-budget";
 import { LocalPatchRetainedPurchaseStore } from "../local-patch-lifecycle";
 import { purchaseOnce, retainedPayloadDigest } from "../paid-operation";
@@ -21,6 +22,8 @@ import { IMAGE26, IDENTITY26 } from "../../../domain/generation/planner/image26"
 import { verifiedDualStage, structuredReceiptMatches, readQualityStage, CURRENT_QUALITY_READER } from "../local-patch-dual-evidence";
 import { syntheticSydneyReview } from "./structured-medium-fixture";
 import * as enrollment26 from "../image26-enrollment";
+import * as interrupted26 from "../structured-server-recovery";
+import { approvedSiblingReservations26 } from "../same-pixel-review";
 import { providerFailureRefusal } from "../local-patch-review-interruption-recovery";
 import { LOCAL_PATCH_LEAN_ACTION, leanReleaseAuditId, leanReleaseReceipt } from "../lean-release";
 import { LEAN_REVIEW_RECOVERY_ACTION, leanNewWorldRecoveryReceipt, leanReviewRecoveryAuditId } from "../../../domain/generation/lean-review-recovery";
@@ -89,6 +92,161 @@ const completed = (raw: string | null, usage: Record<string, unknown> | null = {
   ({ status: "completed", reading: { responseId: "resp_synthetic", raw, usage, model: "gpt-6.1-sol", finishReason: "stop", serviceTier: "default" } });
 
 describe("Sol continuity in the background: one create, polled by id, every charge kept", () => {
+  it.each(["server_error", "expired"] as const)("protects the original %s hold across a single independently claimed structured retry", async mode => {
+    const gameId = "qa-interrupted-sydney-" + mode;
+    const { answer, target } = syntheticSydneyReview(gameId);
+    const posts: string[] = [], gets: string[] = [];
+    const fake = new OpenAiBackgroundReviews("synthetic", async (url, init) => {
+      if (init?.method === "POST") {
+        posts.push(JSON.parse(String(init.body)).service_tier);
+        return Response.json({ id: "resp_trial_" + posts.length, status: "queued" });
+      }
+      const id = String(url).split("/").at(-1);
+      if (init?.method !== "GET" || !id) throw Error("unexpected transport operation");
+      gets.push(id);
+      if (id === "resp_trial_1") {
+        if (mode === "expired") return Response.json({ error: { type: "invalid_request_error", param: "response_id",
+          message: "No response found for resp_trial_1" } }, { status: 404 });
+        return Response.json({ id, status: "failed", model: "gpt-6.1-sol", service_tier: "flex", usage: null, output: [],
+          error: { code: "server_error", message: "synthetic" } });
+      }
+      return Response.json({ id, status: "completed", model: "gpt-6.1-sol", service_tier: "default",
+        usage: { input_tokens: 2000, output_tokens: 500 },
+        output: [{ type: "message", status: "completed", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(answer) }] }] });
+    });
+    const { c, ask, worldId, budget, store } = await setup(gameId, fake, undefined, undefined, true);
+    const original = prepareVisualReview({ role: "scene-quality", effort: "medium", transport: "responses-background",
+      tier: "flex", judge: "gpt-6.1-sol", combined: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, prompt: "Synthetic MEDIUM assessment",
+      images: [Buffer.from("89504e470d0a1a0a0000000d494844520000008000000080", "hex")], labels: ["synthetic-sydney"],
+      structured: target });
+    const prepare = (question: typeof original) => {
+      const bound = visualReviewMaxCharge(question);
+      if (!bound.ok) throw Error("unbounded synthetic question");
+      return { ...ask, binding: { ...ask.binding, hideId: target.hideId, authoredReviewBinding: "7".repeat(64) }, question,
+        requestKey: "self-repair:board:sydney:" + question.fingerprint, reserveMicroUsd: bound.microUsd };
+    };
+    const first = prepare(original);
+    const retry = prepare(prepareVisualReview({ ...original, tier: "default", prompt: original.prompt + interrupted26.STRUCTURED_SERVER_DIRECTION }));
+    const pin = vi.spyOn(enrollment26, "image26EnrollmentOf").mockResolvedValue({
+      release: "generation:synthetic-image26/v1", trial: "syntheticreview26", gameId, world: "journey", level: "detectives", version: 13,
+      model: IMAGE26, contract: IDENTITY26.version, source: "full-source-v1", painter: LOCAL_PATCH_SUNBURST_PAINTER,
+      kingdomRelease: null, structuredReview: true, samePixelReview: "one-unreadable/v1",
+    });
+    const admission = vi.spyOn(interrupted26, "structuredServerAdmission26");
+    const siblingProof = vi.spyOn(interrupted26, "structuredServerReservation26");
+    trial.active = true;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      expect(await askContinuityInBackground(c, retry)).toMatchObject({ kind: "held" });
+      const gate = await askContinuityInBackground(c, first);
+      if (mode === "expired") {
+        expect(gate).toMatchObject({ kind: "waiting", running: true });
+        expect(await askContinuityInBackground(c, retry)).toMatchObject({ kind: "held" });
+        await vi.advanceTimersByTimeAsync(MEDIUM_MISSING_GRACE_MS - 1);
+        await advanceContinuityInBackground(c, gameId);
+        expect(await budget.readRequest(worldId, first.requestKey)).toMatchObject({ state: "pending" });
+        await vi.advanceTimersByTimeAsync(1);
+        expect(await advanceContinuityInBackground(c, gameId)).toBe(1);
+        expect(gets).toEqual(["resp_trial_1", "resp_trial_1", "resp_trial_1"]);
+      } else expect(gate).toEqual({ kind: "proceed" });
+      const held = (await budget.readRequest(worldId, first.requestKey))!;
+      expect(held).toMatchObject({ state: "unknown", reserveMicroUsd: first.reserveMicroUsd });
+      expect(await askContinuityInBackground(c, retry)).toMatchObject({ kind: "held" });
+      expect(await budget.readRequest(worldId, retry.requestKey)).toBeFalsy();
+      const kept = (await store.get(worldId, first.requestKey))!;
+      expect(kept.evidence).toBeNull();
+      const sibling = { hideId: "sydney-detectives-hide-2", variantId: "other-row", imageSha256: "8".repeat(64) };
+      expect(await approvedSiblingReservations26(db, gameId, sibling)).toBe(false);
+      // Stand in only for the separate marker proof. Exercise durable v5
+      // approval, original reservation, admission, claim and polling together.
+      const ledger = boardWizardBudgetOf(c, 1, { authorizeAutomaticReviewRecoveryV5: async () => true });
+      await ledger.authorizeAutomaticReviewRecoveryV5(worldId, {
+        approvalId: "synthetic-retry-" + mode, requestKey: first.requestKey, operationFingerprint: original.fingerprint,
+        scope: "judge", reserveMicroUsd: first.reserveMicroUsd, unknownReasons: held.unknownReasons,
+        grantSha256: "8".repeat(64), authorizationSha256: "9".repeat(64), authorizedAt: new Date().toISOString(),
+        variantId: first.binding.variantId, imageSha256: first.binding.imageSha256, policyId: "single-sol-medium-transport-recovery/v1",
+      });
+      const audit = await budget.audit(worldId);
+      // Even a matching ledger approval requires a verified, immutable SYSTEM record.
+      expect(await approvedSiblingReservations26(db, gameId, sibling, audit)).toBe(false);
+      siblingProof.mockResolvedValue(true);
+      expect(await approvedSiblingReservations26(db, gameId, sibling, audit)).toBe(true);
+      expect(siblingProof).toHaveBeenLastCalledWith({ db }, gameId, worldId, first.requestKey);
+      for (const change of [{ variantId: first.binding.variantId }, { hideId: first.binding.hideId }, { imageSha256: first.binding.imageSha256 }])
+        expect(await approvedSiblingReservations26(db, gameId, { ...sibling, ...change }, audit)).toBe(false);
+      expect(await approvedSiblingReservations26(db, gameId, sibling, { ...audit, unknownRequestKeys: [] })).toBe(false);
+      admission.mockResolvedValue(true);
+      for (const changed of [
+        { ...retry, binding: { ...retry.binding, authoredReviewBinding: "5".repeat(64) } },
+        prepare(prepareVisualReview({ ...retry.question, tier: "flex" })),
+        prepare(prepareVisualReview({ ...retry.question, prompt: "changed " + retry.question.prompt })),
+        prepare(prepareVisualReview({ ...retry.question, labels: ["different"] })),
+      ]) expect(await askContinuityInBackground(c, changed)).toMatchObject({ kind: "held" });
+      if (mode === "expired") {
+        // A single micro-dollar short of covering the next hide. Free just
+        // that unit by settling unrelated work and keep the entire first hold.
+        const fill = (await budget.audit(worldId)).remainingMicroUsd - SUNBURST_MIN_CAPACITY_MICRO_USD - retry.reserveMicroUsd + 1;
+        await budget.reserve(worldId, { requestKey: "synthetic-filler", operationFingerprint: "6".repeat(64), scope: "image", reserveMicroUsd: fill });
+        expect(await askContinuityInBackground(c, retry)).toMatchObject({ kind: "held" });
+        expect(await budget.readRequest(worldId, retry.requestKey)).toBeFalsy();
+        await budget.settle(worldId, "synthetic-filler", bill("synthetic-filler", fill - 1));
+      }
+      // Revocation after reservation but before the immutable claim.
+      admission.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      expect(await askContinuityInBackground(c, retry)).toMatchObject({ kind: "held" });
+      expect(await budget.readRequest(worldId, retry.requestKey)).toMatchObject({ state: "pending" });
+      expect(posts).toEqual(["flex"]);
+      await Promise.all([askContinuityInBackground(c, retry), askContinuityInBackground(c, retry)]);
+      expect(await askContinuityInBackground(c, retry)).toEqual({ kind: "proceed" });
+      expect(await askContinuityInBackground(c, first)).toEqual({ kind: "proceed" });
+      expect(await advanceContinuityInBackground(c, gameId)).toBe(0);
+      expect(await budget.readRequest(worldId, first.requestKey)).toEqual(held);
+      expect(await store.get(worldId, first.requestKey)).toEqual(kept);
+      expect(await budget.readRequest(worldId, retry.requestKey)).toMatchObject({ state: "settled", evidence: {
+        providerRequestId: "resp_trial_2", amountMicroUsd: 10000 } });
+      expect(await budget.audit(worldId)).toMatchObject({ reservedMicroUsd: first.reserveMicroUsd,
+        pendingRequestKeys: [], unknownRequestKeys: [first.requestKey] });
+      const third = prepare(prepareVisualReview({ ...retry.question, prompt: retry.question.prompt + interrupted26.STRUCTURED_SERVER_DIRECTION }));
+      expect(await askContinuityInBackground(c, third)).toMatchObject({ kind: "held" });
+      expect(posts).toEqual(["flex", "default"]);
+      expect(await db.auditLog.count({ where: { entityId: gameId, id: { endsWith: "_claim" } } })).toBe(2);
+    } finally { vi.useRealTimers(); trial.active = false; siblingProof.mockRestore(); admission.mockRestore(); pin.mockRestore(); }
+  }, 30_000);
+
+  it("rotates between submitted ids before terminal bookkeeping, even with another unknown charge", async () => {
+    const reads: string[] = [];
+    let creates = 0, slow = false;
+    const fake: BackgroundReviewTransport = {
+      namespace: "openai:find-me-existing", create: async () => ({ responseId: "resp_rotate_" + ++creates }),
+      retrieve: async id => {
+        reads.push(id);
+        if (id === "resp_rotate_1") return { status: "completed", reading: { responseId: id, raw: "{}", model: "gpt-6.1-sol",
+          usage: { input_tokens: 2000, output_tokens: 500 }, serviceTier: "default", finishReason: "stop" } };
+        if (id === "resp_rotate_4") return { status: "missing" };
+        if (slow) vi.setSystemTime(Date.now() + 5_000);
+        return { status: "in_progress" };
+      },
+      cancel: async () => { throw Error("unexpected cancellation"); },
+    };
+    const { c, ask, budget, worldId } = await setup("bg-live-before-accounting", fake);
+    for (let i = 0; i < 4; i++) {
+      const question = prepareVisualReview({ ...ask.question, prompt: ask.question.prompt + i });
+      const requestKey = "self-repair:board:newyork:" + question.fingerprint;
+      await askContinuityInBackground(c, { ...ask, question, requestKey, binding: { ...ask.binding, variantId: "row-" + i } });
+    }
+    expect(await budget.audit(worldId)).toMatchObject({ held: true, reservedMicroUsd: 3 * 66_000 });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      reads.length = 0;
+      slow = true;
+      for (const turn of [0, 1]) {
+        expect(await advanceContinuityInBackground(c, ask.gameId, { deadlineAt: Date.now() + 36_000, turn })).toBe(1);
+      }
+      expect(reads.sort()).toEqual(["resp_rotate_2", "resp_rotate_3"]);
+      expect(creates).toBe(4);
+    } finally { vi.useRealTimers(); }
+  });
+
   it.each(['old', 'strict', 'refusal', 'revoked'] as const)('resumes the pinned %s MEDIUM wire and proves the retained bill once', async mode => {
     const gameId = 'qa-synthetic-sydney-' + mode, hideId = 'sydney-detectives-hide-1', id = 'resp_syd_' + mode;
     const { answer, target, proof } = syntheticSydneyReview(gameId);

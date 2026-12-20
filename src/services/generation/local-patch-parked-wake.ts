@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
-import { LOCAL_PATCH_CONTINUE_IN_SLICE, LOCAL_PATCH_INTERRUPTION_HOLD, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_STYLE } from "./local-patch-world";
+import { LOCAL_PATCH_CONTINUE_IN_SLICE, LOCAL_PATCH_INTERRUPTION_HOLD, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_STYLE, STRUCTURED_REVIEW_HOLD_26 } from "./local-patch-world";
+import { structuredHoldKeys26 } from "./structured-parked-wake";
 import { subjectUpgradeOf } from "./subject-enrollment";
 import { boundLeanRecoveryHold, parkedHoldSha256 } from "./lean-review-recovery-pin";
 import { boundUnknownReviewRecoveryHold } from "./unknown-review-recovery";
@@ -63,7 +64,7 @@ async function holdsEmptyImage(c: Pick<Container, "db">, gameId: string, reason:
 }
 
 export type ParkedWake = { readonly gameId: string; readonly jobId: string; readonly holdSha256: string; readonly attempt: number;
-  readonly operatorPlanSha256?: string; readonly requiresPaidRetry?: true };
+  readonly operatorPlanSha256?: string; readonly requiresPaidRetry?: true; readonly structured26?: readonly string[] };
 
 const receiptPrefix = (holdSha256: string, operatorPlanSha256?: string) => operatorPlanSha256
   ? `aud_wake_operator_${holdSha256.slice(0, 40)}_${operatorPlanSha256}_` : `aud_wake_${holdSha256.slice(0, 40)}_`;
@@ -86,21 +87,26 @@ async function* eligibleParkedWakes(c: Pick<Container, "db">, now: number, gameI
       OR: [{ lastError: { startsWith: "self-repair:board:", contains: " its charge cannot be stated (" } },
         { lastError: { startsWith: `${LOCAL_PATCH_CONTINUE_IN_SLICE}: ` } }],
       game: { status: "TARGETS_GENERATING", deletedAt: null, styleVersion: LOCAL_PATCH_STYLE } },
-    orderBy: { updatedAt: "desc" }, select: { id: true, gameId: true, attempts: true, lastError: true, updatedAt: true } });
+    orderBy: { updatedAt: "desc" }, select: { id: true, gameId: true, attempts: true, lastError: true, updatedAt: true, nextEligibleAt: true } });
   for (const job of jobs) {
     // A pin that cannot be read is the world's own slice to refuse; it never stops the scheduled tick for every other world.
-    const emptyImage = await holdsEmptyImage(c, job.gameId, job.lastError).catch(() => false);
+    const structured = job.lastError === STRUCTURED_REVIEW_HOLD_26;
+    if (structured && (job.id !== "job_" + job.gameId || (job.nextEligibleAt?.getTime() ?? 0) > now)) continue;
+    const emptyImage = !structured && await holdsEmptyImage(c, job.gameId, job.lastError).catch(() => false);
     const ordinary = LOCAL_PATCH_INTERRUPTION_HOLD.test(job.lastError ?? "") || emptyImage
-      || !!await boundLeanRecoveryHold(c.db, job.gameId, job).catch(() => null);
-    const operator = ordinary ? null : await boundUnknownReviewRecoveryHold(c.db, job.gameId, job).catch(() => null);
-    if (!ordinary && !operator
+      || !structured && !!await boundLeanRecoveryHold(c.db, job.gameId, job).catch(() => null);
+    const operator = ordinary || structured ? null : await boundUnknownReviewRecoveryHold(c.db, job.gameId, job).catch(() => null);
+    if (!ordinary && !operator && !structured
       && !await verifiedExpiredReviewHold(c, job.gameId, job.lastError, LOCAL_PATCH_CONTINUE_IN_SLICE).catch(() => null)) continue;
-    if (!await subjectUpgradeOf(c.db, job.gameId).catch(() => null)) continue;
     const holdSha256 = parkedHoldSha256(job);
     const turns = await c.db.auditLog.findMany({ where: { id: { startsWith: receiptPrefix(holdSha256, operator?.planSha256) }, action: LOCAL_PATCH_PARKED_WAKE_ACTION },
       select: { createdAt: true } });
     if (turns.length >= PARKED_WAKE_ATTEMPTS || turns.some(turn => now - turn.createdAt.getTime() < PARKED_WAKE_SPACING_MS)) continue;
+    if (!await subjectUpgradeOf(c.db, job.gameId).catch(() => null)) continue;
+    const keys = structured ? await structuredHoldKeys26(c, job.gameId).catch(() => null) : null;
+    if (structured && !keys?.length) continue;
     yield { gameId: job.gameId, jobId: job.id, holdSha256, attempt: turns.length + 1,
+      ...(keys ? { structured26: keys } : {}),
       ...(emptyImage || !ordinary && !operator ? { requiresPaidRetry: true as const } : {}),
       ...(operator ? { operatorPlanSha256: operator.planSha256 } : {}) };
   }

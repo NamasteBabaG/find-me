@@ -36,12 +36,18 @@ const checked = (responseId: string) => {
 
 /** A proxy, route, model, permission or project 404 cannot establish the
  * absence of the particular response we paid for. Do not log the body. */
-function responseMissing(error: unknown, id: string): boolean {
+function responseMissing(body: Record<string, unknown> | null, id: string, structured: boolean): boolean {
+  const error = body?.error;
   if (!error || typeof error !== "object" || Array.isArray(error)) return false;
-  const { code, type, param, message } = error as Record<string, unknown>;
+  const { code, type, param, message, response_id } = error as Record<string, unknown>;
   if (type !== "invalid_request_error" && type !== "not_found_error") return false;
   if (param != null && param !== "response_id" && param !== "id") return false;
   if (code != null && code !== "response_not_found" && code !== "not_found") return false;
+  // Only the checked response endpoint can attest to a missing submission.
+  // Do not turn a contradictory 404 or a truncated identifier into a new POST.
+  if (structured && (!body || body.id != null && body.id !== id || response_id != null && response_id !== id ||
+      body.response_id != null && body.response_id !== id || body.output != null || body.usage != null ||
+      body.status != null || message != null && (typeof message !== "string" || message.length > 1024))) return false;
   const line = typeof message === "string" ? message.slice(0, 1024) : "";
   if ((line.match(/resp_[A-Za-z0-9_-]+/g) ?? []).some(value => value !== id)) return false;
   return code === "response_not_found" || /^(?:no response found\b|response (?:with (?:id|ID) )?(?:['"]?resp_[\w-]+['"]? )?(?:was )?not found\b)/i.test(line);
@@ -161,7 +167,7 @@ function readBackgroundResponse(answer: { text: string; status: number; ok: bool
   structured?: typeof STRUCTURED_MEDIUM_REVIEW, recoverEmptyReasoning = false): BackgroundReviewState {
     const body = parse(answer.text);
     if (structured && body && duplicates(answer.text)) throw Error('BACKGROUND_REVIEW: ambiguous structured response');
-    if (answer.status === 404 && responseMissing(body?.error, responseId)) return { status: "missing" };
+    if (answer.status === 404 && responseMissing(body, responseId, !!structured)) return { status: "missing" };
     if (!answer.ok || !body || body.id !== responseId) throw Error(`BACKGROUND_REVIEW: ${responseId} answered ${answer.status} without its record`);
     if (recoverEmptyReasoning && !emptyReasoningPrefix(body.output))
       throw Error("BACKGROUND_REVIEW: not an empty reasoning prefix");

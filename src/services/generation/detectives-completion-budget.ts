@@ -1,7 +1,7 @@
 import { nativeMaskTailCandidate, nativeMaskTailMarker, nativeMaskTailMarkerSchema, nativeMaskTailEditRegion } from "../../domain/generation/native-mask-tail";
 import { detectiveTailBindingSchema, detectiveTailReceiptBodySchema, detectiveTailReceiptSchema, detectivesTailId, detectivesTailResumeId, DETECTIVES_TAIL_BUDGET, DETECTIVES_TAIL_CAP, DETECTIVES_TAIL_ACTION, DETECTIVES_TAIL_RESUMED, type DetectiveTailReceipt } from "../../domain/generation/detectives-completion-budget";
 import { guidedFrameCandidate, GUIDED_FRAME_MIN_CAPACITY_MICRO_USD } from "../../domain/generation/guided-frame-recovery";
-import { isSingleLowReviewPolicy } from "../../domain/generation/visual-review-policy";
+import { isSingleLowReviewPolicy, isStructuredMediumPolicy, leanReviewPolicyOf } from "../../domain/generation/visual-review-policy";
 import { backgroundRoundOfKey, providerEndedFailed, backgroundRoundsOnImage, roundAnswered, backgroundPolicyOfIntent } from "./continuity-background";
 import { expiredMediumRound } from "../../domain/generation/background-review-round";
 import { DEFAULT_OVERLOAD_AFTER_FLEX, OVERLOAD_CONTINUATION, isDefaultOverload, failedFlexOverload } from "../../domain/generation/review-overload";
@@ -583,13 +583,18 @@ export async function singleLowContinuationPublishable(db: Pick<Prisma.Transacti
   let proof: Record<string,unknown>; try { proof=JSON.parse(row?.metaJson ?? "null"); } catch { return false; }
   if (proof?.expiredResponse || approval.unknownReasons.some(reason => reason.endsWith(" is no longer available; the charge is unknown and kept in full"))) {
     const round = await backgroundRoundOfKey(db, gameId, approval.worldId, approval.requestKey);
+    const policy = round?.intent.policyVersion && leanReviewPolicyOf(round.intent.policyVersion);
+    const pin = policy && isStructuredMediumPolicy(policy) && env().APP_ENV === "qa" && env().PAYMENT_PROVIDER === "mock"
+      ? await (await import("./image26-enrollment")).image26EnrollmentOf(db, gameId) : null;
+    const allowStructured = !!pin?.structuredReview && pin.trial === env().QA_IMAGE26_TRIAL
+      && pin.level === "detectives" && pin.version === 13;
     if (!round || proof?.expiredResponse !== true || !medium || overload || grant.kind !== "from-birth"
       || approval.completionGrantSha256 !== undefined || proof.responseId !== round.submitted?.responseId
       || round.intent.binding.variantId !== approval.variantId || round.intent.binding.imageSha256 !== approval.imageSha256
       || round.intent.binding.identitySha256 !== proof.identitySha256 || round.intent.binding.geometrySha256 !== proof.geometrySha256
       || round.intent.binding.hideId !== proof.hideId || !expiredMediumRound(round, { gameId, worldId: approval.worldId,
         requestKey: approval.requestKey, fingerprint: approval.operationFingerprint, reserveMicroUsd: approval.reserveMicroUsd,
-        unknownReasons: approval.unknownReasons })) return false;
+        unknownReasons: approval.unknownReasons }, allowStructured)) return false;
   }
   if (overload) {
     const round = await backgroundRoundOfKey(db, gameId, approval.worldId, approval.requestKey);

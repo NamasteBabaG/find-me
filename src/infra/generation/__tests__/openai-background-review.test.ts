@@ -172,6 +172,18 @@ describe("OpenAI background Responses transport, no network", () => {
     const transport = new OpenAiBackgroundReviews("synthetic", (async () => reply(404, { error })) as typeof fetch);
     await expect(transport.retrieve("resp_expected")).rejects.toThrow("without its record");
   });
+  it("only accepts a consistent response-specific missing result for a structured submission", async () => {
+    const error = { type: "invalid_request_error", param: "response_id", code: "response_not_found",
+      message: "Response with id 'resp_synthetic' not found." };
+    const read = (data: unknown) => new OpenAiBackgroundReviews("synthetic", async () => reply(404, data))
+      .retrieve("resp_synthetic", STRUCTURED_MEDIUM_REVIEW);
+    await expect(read({ error })).resolves.toEqual({ status: "missing" });
+    for (const changes of [
+      { id: "resp_other" }, { response_id: "resp_other" }, { usage: { input_tokens: 1 } }, { status: "completed" },
+      { output: [] }, { error: { ...error, response_id: "resp_other" } },
+      { error: { ...error, message: "No response found " + " ".repeat(1100) + "for resp_other" } },
+    ]) await expect(read({ error, ...changes })).rejects.toThrow();
+  });
   it("reads running, finished, cut and expired responses by id, from the documented path only", async () => {
     const answers = [reply(200, { id: "resp_a", status: "in_progress" }),
       reply(200, { id: "resp_a", status: "completed", model: "gpt-6.1-sol", service_tier: "default", usage: { input_tokens: 2000, output_tokens: 500 },

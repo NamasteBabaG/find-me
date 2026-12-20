@@ -1,4 +1,5 @@
 import { detectiveAutomaticRecoveryQualified } from "./detective-automatic-recovery";
+import { structuredServerProof26, structuredServerReservation26 } from "./structured-server-recovery";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { Container } from "../container";
@@ -265,6 +266,7 @@ export async function openAdmittedInterruptions(c: Container, gameId: string, wh
   // Not a world this continuation serves: nothing of it is blocked, so no reason replaces the world's own.
   if (!await subjectUpgradeOf(c.db, gameId)) return "blocked";
   const budget = boardWizardBudgetOf(c), worldId = boardWizardWorldId(gameId), audit = await budget.audit(worldId);
+  const trial = audit.unknownRequestKeys.length && await (await import("./image26-enrollment")).image26EnrollmentOf(c.db, gameId);
   if (audit.unknownRequestKeys.length) {
     const selected = await c.db.game.findUnique({ where: { id: gameId }, include: { scenes: true } });
     if (selected?.scenes.some(scene => scene.sceneVersion === 13) && !await detectiveAutomaticRecoveryQualified(c.db, gameId))
@@ -277,10 +279,17 @@ export async function openAdmittedInterruptions(c: Container, gameId: string, wh
   const open = new Map<string, { binding: BackgroundReviewBinding; requestKeys: string[] }>();
   for (const requestKey of audit.unknownRequestKeys) {
     const approval = await budget.readContinuationApproval(worldId, requestKey);
+    if (trial && approval) {
+      if (!await structuredServerReservation26(c, gameId, worldId, requestKey))
+        return blocked("The prior reserved structured review has no matching automatic authorization.");
+      continue;
+    }
     if (approval && (!isAutomaticReviewApproval(approval) || await continuationRecorded(c, gameId, approval))) continue;
     const retained = requestKey.startsWith("self-repair:board:") ? await store.get(worldId, requestKey) : null;
     const round = retained ? await backgroundRoundOfKey(c.db, gameId, worldId, requestKey) : null;
-    const ordinary = retained && !retained.evidence && round ? await admittedInterruption(c, gameId, worldId, requestKey, retained) : null;
+    const ordinary = trial ? await structuredServerProof26(c, gameId, worldId, requestKey)
+      : retained && !retained.evidence && round ? await admittedInterruption(c, gameId, worldId, requestKey, retained) : null;
+    if (trial && !ordinary) return blocked("A structured review needs its original settled receipt or a verified first transport failure. Unknown charges remain reserved.");
     const request = !ordinary && retained && !retained.evidence && round ? await budget.readRequest(worldId, requestKey) : null;
     const admitted = ordinary ?? (request && retained && round
       ? expiredReviewInterruption(gameId, worldId, requestKey, request, retained, round)

@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import type { Prisma } from '@prisma/client';
 import { env } from '../../lib/env';
 import { IMAGE26 } from '../../domain/generation/planner/image26';
 import { BOARDS_PER_WORLD, MISSIONS_PER_BOARD } from '../../domain/package';
@@ -8,11 +9,12 @@ import { SUNBURST_REVIEW_COVERAGE_MICRO_USD, sunburstPaintRequiredCapacity } fro
 import { SAME_PIXEL_DIRECTION, SAME_PIXEL_REVIEW, noStructuredVerdict } from '../../domain/generation/structured-medium-review';
 import { isStructuredMediumPolicy } from '../../domain/generation/visual-review-policy';
 import type { BackgroundReviewRound } from '../../domain/generation/background-review-round';
-import type { WorldBudgetAudit, WorldBudgetRequest } from '../../domain/generation/world-budget';
+import { auditWorldBudget, type WorldBudgetAudit, type WorldBudgetRequest } from '../../domain/generation/world-budget';
 import { RETAINED_PURCHASE_VERSION, retainedPayloadDigest, type RetainedPurchase } from '../../domain/generation/retained-purchase';
 import { solBackgroundReviewBody } from '../../infra/generation/openai-background-review';
 import { visualReviewCharge } from '../../infra/generation/visual-review-pricing';
 import { PrismaRetainedPurchaseStore } from '../../infra/db/prisma-retained-purchase-store';
+import { PrismaWorldBudgetStore } from '../../infra/db/prisma-world-budget-store';
 import type { Container } from '../container';
 import type { Image26Enrollment } from './image26-enrollment';
 import { boardWizardBudgetOf, assertGenerationSpendAllowed } from './board-conditioned-wizard';
@@ -27,12 +29,37 @@ import { sha256Bytes } from './fixed-sprite';
 
 const sha = (v: unknown) => sha256Bytes(Buffer.from(JSON.stringify(v)));
 
+/** A different hide's approved, fully reserved structured interruption may
+ * coexist with a paid first answer here. Never discount it from capacity. */
+export async function approvedSiblingReservations26(db: Prisma.TransactionClient, gameId: string,
+    target: Pick<BackgroundAsk['binding'], 'hideId' | 'variantId' | 'imageSha256'>, supplied?: WorldBudgetAudit) {
+  const worldId = gameId + ':board-wizard';
+  if (!target.hideId || !target.variantId || !/^[0-9a-f]{64}$/.test(target.imageSha256)) return false;
+  const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId);
+  if (!ledger) return false;
+  const audit = auditWorldBudget(ledger.snapshot, 6_000_000);
+  if (supplied && !isDeepStrictEqual(audit, supplied) || audit.held || audit.overCapMicroUsd ||
+      audit.overrunRequestKeys.length || audit.conflictRequestKeys.length) return false;
+  if (!audit.unknownRequestKeys.length) return true;
+  const { structuredServerReservation26 } = await import('./structured-server-recovery');
+  for (const key of audit.unknownRequestKeys) {
+    const round = await backgroundRoundOfKey(db, gameId, worldId, key);
+    const sibling = round?.intent.binding;
+    if (!sibling || sibling.hideId === target.hideId || sibling.variantId === target.variantId ||
+        sibling.imageSha256 === target.imageSha256 || !await structuredServerReservation26({ db }, gameId, worldId, key)) return false;
+  }
+  return true;
+}
+
+// Only the live reader below can attest to the audit it just authenticated.
+const siblingProof = Symbol('verified-sibling-reservations');
+
 /** This is a paid evidence question. Never use an unknown-charge disposition,
  * a second image, or a score inferred from a partial document to qualify it.
  * Removing the single suffix must restore the very same paid request. */
 export function samePixelPurchaseProof(ask: BackgroundAsk, pin: Image26Enrollment, prior: BackgroundReviewRound,
     request: WorldBudgetRequest | null, retained: RetainedPurchase | null, audit: WorldBudgetAudit,
-    reserved: WorldBudgetRequest | null = null) {
+    reserved: WorldBudgetRequest | null = null, siblings?: typeof siblingProof) {
   try {
     const { gameId, worldId, question, binding } = ask;
     if (pin.gameId !== gameId || pin.model !== IMAGE26 || !pin.structuredReview || pin.samePixelReview !== SAME_PIXEL_REVIEW ||
@@ -80,7 +107,8 @@ export function samePixelPurchaseProof(ask: BackgroundAsk, pin: Image26Enrollmen
     const additional = reserved ? 0 : next.microUsd;
     if (audit.worldId !== worldId || audit.held || !reserved && !audit.canReserve || audit.capMicroUsd !== 6_000_000 ||
         audit.overCapMicroUsd || audit.conflictRequestKeys.length || audit.overrunRequestKeys.length ||
-        audit.unknownRequestKeys.length || audit.remainingMicroUsd < additional ||
+        audit.unknownRequestKeys.length && (siblings !== siblingProof || pin.version !== 13 || pin.level !== 'detectives') ||
+        audit.remainingMicroUsd < additional ||
         audit.committedMicroUsd + additional > audit.capMicroUsd) return null;
     return { key, fingerprint: original.fingerprint, raw: wire.raw as string };
   } catch { return null; }
@@ -89,9 +117,10 @@ export function samePixelPurchaseProof(ask: BackgroundAsk, pin: Image26Enrollmen
 /** Protect the other paid sprites' outstanding reviews and the next ordinary
  * painting with its assessment when a hide still needs one. A sibling's
  * pending reservation already covers only its own exact bound question. */
-async function coversOtherWork(c: Container, ask: BackgroundAsk, audit: WorldBudgetAudit, pendingSelf: boolean) {
+export async function coversOtherWork(db: Prisma.TransactionClient, ask: BackgroundAsk, audit: WorldBudgetAudit,
+    pendingSelf: boolean, readRequest: (key: string) => Promise<WorldBudgetRequest | null | undefined>) {
   const { gameId, worldId, binding } = ask;
-  const rows = await c.db.targetVariantAsset.findMany({ where: {
+  const rows = await db.targetVariantAsset.findMany({ where: {
     id: { not: binding.variantId }, variant: 'A', provider: 'local-patch', targetInstance: { gameScene: { gameId } } },
     select: { id: true, assetId: true, status: true, judgeJson: true, lastError: true, rectJson: true, hitRectJson: true, headAnchorJson: true } });
   const other = BOARDS_PER_WORLD * MISSIONS_PER_BOARD - 1;
@@ -101,7 +130,7 @@ async function coversOtherWork(c: Container, ask: BackgroundAsk, audit: WorldBud
     localPatchReadyReviewOwed(row, { required: true, identitySha256: binding.identitySha256 })).map(row => [row.id, row]));
   for (const key of audit.pendingRequestKeys) {
     if (key === ask.requestKey || !owed.size) continue;
-    const round = await backgroundRoundOfKey(c.db, gameId, worldId, key), intent = round?.intent;
+    const round = await backgroundRoundOfKey(db, gameId, worldId, key), intent = round?.intent;
     if (!intent || round?.terminal || intent.requestKey !== key || intent.worldId !== worldId ||
         !intent.policyVersion || !isStructuredMediumPolicy({ version: intent.policyVersion })) continue;
     const row = owed.get(intent.binding.variantId);
@@ -109,7 +138,7 @@ async function coversOtherWork(c: Container, ask: BackgroundAsk, audit: WorldBud
         intent.binding.geometrySha256 !== localPatchPublicationGeometryHash(row)) continue;
     try { if (JSON.parse(row.judgeJson ?? 'null')?.judgedSha256 !== intent.binding.imageSha256) continue; }
     catch { continue; }
-    const pending = await boardWizardBudgetOf(c).readRequest(worldId, key);
+    const pending = await readRequest(key);
     if (pending?.scope === 'judge' && pending.state === 'pending' && pending.operationFingerprint === intent.fingerprint &&
         pending.reserveMicroUsd === intent.reserveMicroUsd && !pending.conflicts.length) owed.delete(row.id);
   }
@@ -138,14 +167,16 @@ export async function admitSamePixelReview(c: Container, ask: BackgroundAsk, pin
       include: { targetInstance: { select: { targetId: true, gameScene: { select: { gameId: true, sceneVersion: true, sceneSlug: true } } } } } }),
     budget.readRequest(worldId, ask.requestKey),
   ]);
-  const proof = samePixelPurchaseProof(ask, pin, prior, request, retained, audit, reserved);
+  const verifiedSiblings = audit.unknownRequestKeys.length &&
+    await approvedSiblingReservations26(c.db, gameId, binding, audit) ? siblingProof : undefined;
+  const proof = samePixelPurchaseProof(ask, pin, prior, request, retained, audit, reserved, verifiedSiblings);
   const board = ask.requestKey.split(':')[2];
   const hide = board && localPatchBoardForVersion(board, pin.version)?.hides.find(h => h.id === binding.hideId);
   if (!proof || !row?.judgeJson || !row.assetId || row.variant !== 'A' || row.provider !== 'local-patch' || row.attempts < 1 ||
       !hide || row.targetInstance.gameScene.sceneSlug !== board || row.targetInstance.targetId !== hide.targetId ||
       localPatchPublicationGeometryHash(row) !== binding.geometrySha256 || row.targetInstance.gameScene.gameId !== gameId ||
       row.targetInstance.gameScene.sceneVersion !== pin.version || !localPatchEvidenceRecovery(row)?.retry) return false;
-  if (!await coversOtherWork(c, ask, audit, !!reserved)) return false;
+  if (!await coversOtherWork(c.db, ask, audit, !!reserved, key => budget.readRequest(worldId, key))) return false;
   const asset = await c.db.asset.findUnique({ where: { id: row.assetId } });
   if (!asset || asset.ownerId !== game.ownerId || asset.providerRequestId !== gameId || asset.type !== 'TARGET_SPRITE' ||
       asset.provider !== 'local-patch' || asset.status !== 'READY' || asset.deletedAt || asset.visibility !== 'GAME' ||

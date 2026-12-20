@@ -1,4 +1,6 @@
 import { singleMediumReviewPolicyOf } from "./single-medium-policy";
+import { STRUCTURED_SERVER_RETRY } from "./structured-server-marker";
+import { structuredServerProof26 } from "./structured-server-recovery";
 import { OVERLOAD_CONTINUATION, OVERLOAD_WORLD_BOUND, DEFAULT_OVERLOAD, DEFAULT_OVERLOAD_AFTER_FLEX, isDefaultOverload, eligibleOverload, failedFlexOverload } from "../../domain/generation/review-overload";
 import { overloadWorld, firstFlexFault } from "./review-overload-proof";
 import { singleTransportChargeSettled } from "../../domain/generation/single-transport-continuation";
@@ -176,10 +178,15 @@ export async function recoverPreparedLocalPatchReviews(c: Container, prepared: P
   const refuse = (reason: string) => { if (options.why) options.why.reason = reason; return false; };
   if (!questions.length || new Set(questions.map(q => q.requestKey)).size !== questions.length) return refuse("no distinct interrupted questions to continue");
   if (options.admitProviderFailed && options.releaseParkedJob !== false) return refuse("a provider-declared failure is continued only without releasing the job");
-  // The trial authorizes one *settled* unreadable result on unchanged pixels.
-  // An unknown bill cannot borrow a historical continuation or mutate the row.
-  if (await (await import('./image26-enrollment')).image26EnrollmentOf(c.db, prepared.game.id))
-    return refuse("A structured review needs its original settled receipt. Unknown charges remain reserved.");
+  const trial = await (await import('./image26-enrollment')).image26EnrollmentOf(c.db, prepared.game.id);
+  const first = questions[0]!;
+  // Only one unanswered, reconstructed first question can enter the separate
+  // reserved-transport route. No legacy timeout, operator or overload grants.
+  if (trial && (trial.version !== 13 || !options.admitProviderFailed || options.releaseParkedJob !== false ||
+      questions.length !== 1 || first.continued !== 0 || !first.structuredBodySha256 ||
+      first.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || first.role !== "quality" || first.strategy !== "standard/v1" ||
+      prepared.evidenceReviewAttempt !== 1 || prepared.scene.sceneVersion !== 13))
+    return refuse("A structured review needs its original settled receipt or a verified first transport failure. Unknown charges remain reserved.");
   if (prepared.scene.sceneVersion === 13 && !await detectiveAutomaticRecoveryQualified(c.db, prepared.game.id))
     return refuse("Detective continuation requires its original fresh-world recovery receipt and exact whole-family pin");
   const upgrade = await subjectUpgradeOf(c.db, prepared.game.id);
@@ -191,6 +198,9 @@ export async function recoverPreparedLocalPatchReviews(c: Container, prepared: P
   const singleGrant = await detectivesSingleReviewAuthorization(c.db, prepared.game.id);
   const singleAuthorized = singleGrant && await hasDetectivesLowCapacity(c, prepared.game.id);
   const singleCount = counts[REVIEW_APPROVAL_V5] ?? 0;
+  if (trial && (!enrolled || !pinned || !singleAuthorized || singleGrant.kind !== "from-birth" ||
+      singleCount >= WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT))
+    return refuse("The structured world has no available MEDIUM transport continuation");
   const tail = singleAuthorized && singleCount >= WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT && prepared.scene.sceneVersion === 13
     && questions.some(q => q.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION)
     ? await (await import("./qa-completion-capacity")).readQaKingdomTailReceipt(c.db, prepared.game.id) : null;
@@ -225,7 +235,7 @@ export async function recoverPreparedLocalPatchReviews(c: Container, prepared: P
       + `${pinned ? `, ${counts[REVIEW_APPROVAL_V3] ?? 0}/${WORLD_AUTOMATIC_REVIEW_RECOVERY_V3_LIMIT} under v3` : ""}`
       + `${capacity ? `, ${counts[REVIEW_APPROVAL_V4] ?? 0}/${capacity.maxContinuations} under v4` : ""}); ${question.requestKey} stays reserved in full`
       + " until a person reconciles or authorizes it");
-    const one = await checkInterruption(c, prepared, question, release, !!options.admitProviderFailed, options.roundCandidates ?? questions, tailReview, overload);
+    const one = await checkInterruption(c, prepared, question, release, !!options.admitProviderFailed, options.roundCandidates ?? questions, tailReview, overload, !!trial);
     if (!one) return refuse(`${question.requestKey}: its record no longer matches an interruption this continuation admits on these pixels`);
     // A failure of a kind never asked again, or past its image's bound: refused with exactly why, nothing written.
     if ("refused" in one) return refuse(one.refused);
@@ -235,7 +245,7 @@ export async function recoverPreparedLocalPatchReviews(c: Container, prepared: P
     return refuse("The operator reviewed one isolated interruption and its ledger has changed");
   // Every permanent ledger refusal (over its cap, a conflict, an overrun, spent limits) was refused above, from what this
   // pass read; one here means the ledger moved under it (a concurrent continuation), so another turn decides.
-  for (const one of planned) if (!one.authorized.operator && !await writeApproval(c, prepared, one)) {
+  for (const one of planned) if (!trial && !one.authorized.operator && !await writeApproval(c, prepared, one)) {
     if (options.why) options.why.transient = true;
     return refuse(`${one.authorized.question.requestKey}: the world ledger refused its continuation`);
   }
@@ -247,7 +257,7 @@ export async function recoverPreparedLocalPatchReviews(c: Container, prepared: P
   return refuse(`${questions.map(q => q.requestKey).join(", ")}: the image changed while its continuation was recorded`);
 }
 
-export type InterruptedQuestion = Question & { readonly requestKey: string; readonly fingerprint: string; readonly single?: SingleVisualReviewVersion; readonly reserveMicroUsd?: number; readonly continued?: number };
+export type InterruptedQuestion = Question & { readonly requestKey: string; readonly fingerprint: string; readonly single?: SingleVisualReviewVersion; readonly reserveMicroUsd?: number; readonly continued?: number; readonly structuredBodySha256?: string };
 type Authorized = { question: InterruptedQuestion; policyId: string; approvalId: string; proof: Record<string, unknown>;
   reserveMicroUsd: number; shape: "timeout" | "provider-failed" | "expired"; wireFault: "timeout" | "http";
   operator?: Pick<NonNullable<Awaited<ReturnType<typeof admittedUnknownReviewRecovery>>>, "hold" | "ledgerRevision"> };
@@ -295,7 +305,8 @@ async function writeApproval(c: Container, prepared: Prepared, { recovery }: Pla
 /** Everything one question's continuation must satisfy, and the approval it would write. Reads only. `refused`: an
  * interruption of a kind, or past a bound, that is never continued automatically, and exactly why. */
 async function checkInterruption(c: Container, prepared: Prepared, question: InterruptedQuestion, release: "v1" | "v2" | "v3" | "v4" | "v5",
-  admitProviderFailed: boolean, roundCandidates: readonly InterruptedQuestion[], tail: QaCompletionReceipt | null, overload: boolean): Promise<Planned | { refused: string } | null> {
+  admitProviderFailed: boolean, roundCandidates: readonly InterruptedQuestion[], tail: QaCompletionReceipt | null, overload: boolean,
+  trial: boolean): Promise<Planned | { refused: string } | null> {
   const overloadRound = overload ? await backgroundRoundOfKey(c.db, prepared.game.id, prepared.worldId, question.requestKey) : null;
   const tier = overloadRound && backgroundPolicyOfIntent(overloadRound.intent).serviceTier === "default" ? "default" : "flex";
   const afterFlex = overload && question.continued === 1;
@@ -324,9 +335,15 @@ async function checkInterruption(c: Container, prepared: Prepared, question: Int
     || held.operationFingerprint !== fingerprint || !(release === "v5" ? held.reserveMicroUsd === question.reserveMicroUsd : dualReviewReserves(question.role).includes(held.reserveMicroUsd)) || held.conflicts.length) return null;
   const retained = await new LocalPatchRetainedPurchaseStore(c, game.id, budget).get(worldId, requestKey);
   if (!retained || retained.evidence || retained.operationFingerprint !== fingerprint) return null;
+  const structured = trial ? await structuredServerProof26(c, game.id, worldId, requestKey) : null;
+  if (trial && (!structured || structured.approved || release !== "v5" || overload || tail || !single ||
+      structured.intent.bodySha256 !== question.structuredBodySha256 || structured.intent.binding.variantId !== selected.row.id ||
+      structured.intent.binding.hideId !== selected.hide.id || structured.intent.binding.imageSha256 !== selected.imageSha256 ||
+      structured.intent.binding.geometrySha256 !== selected.geometrySha256 ||
+      structured.intent.binding.identitySha256 !== sha256Bytes(prepared.sheet))) return null;
   // HTTP errors, authentication/quota refusals, unpriced usable answers, wrong
   // models and malformed successful replies are not transport interruptions.
-  const ordinary = await admittedInterruption(c, game.id, worldId, requestKey, retained);
+  const ordinary = structured ?? await admittedInterruption(c, game.id, worldId, requestKey, retained);
   const recorded = !ordinary && admitProviderFailed && release === "v5" && single?.kind === "from-birth"
     && single.sceneVersion === scene.sceneVersion && (scene.sceneVersion === 12 || scene.sceneVersion === 13)
     && question.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
@@ -418,6 +435,7 @@ async function checkInterruption(c: Container, prepared: Prepared, question: Int
     geometrySha256: selected.geometrySha256, identitySha256: sha256Bytes(prepared.sheet), attempts: selected.row.attempts,
     evidenceReviewAttempt: prepared.evidenceReviewAttempt, requestKey, operationFingerprint: fingerprint,
     unknownReasons: held.unknownReasons, retainedPayloadSha256: retained.payloadSha256, wireFault,
+    ...(structured ? { structuredServer: STRUCTURED_SERVER_RETRY, bodySha256: structured.intent.bodySha256 } : {}),
     ...(shape === "provider-failed" ? { providerFailed: PROVIDER_FAILED_SHAPE, responseId: reply.requestId } : {}),
     ...(shape === "expired" ? { expiredResponse: true, responseId: reply.requestId } : {}),
     // Only a v3 proof names what the provider's own record said; every v1 and v2 proof is built exactly as before.
@@ -456,14 +474,24 @@ async function recordInterruptions(c: Container, prepared: Prepared, planned: re
   fence: ((tx: Prisma.TransactionClient) => Promise<void>) | undefined, keepProof: boolean, releaseParkedJob: boolean): Promise<boolean> {
   const authorized = planned.map(one => one.authorized);
   const { game, request } = prepared, selected = prepared.entries.find(e => e.hide.id === request.hides[0]!.hideId)!, first = authorized[0]!;
+  const structured = first.proof.structuredServer === STRUCTURED_SERVER_RETRY;
   return c.db.$transaction(async tx => {
     await fenceLocalPatchImages(tx, game.id); await fence?.(tx);
-    const operatorStore = first.operator ? PrismaWorldBudgetStore.forContinuationApprovalTransaction(tx) : null;
-    if (first.operator && operatorStore) {
+    // The trial may never unlock the ledger separately from recording which
+    // exact candidate can use the one new key. Recheck under the same fence.
+    const atomicStore = first.operator || structured ? PrismaWorldBudgetStore.forContinuationApprovalTransaction(tx) : null;
+    if (structured) {
+      const current = await structuredServerProof26({ db: tx }, game.id, prepared.worldId, first.question.requestKey);
+      if (!current || current.approved || current.intent.bodySha256 !== first.proof.bodySha256 ||
+          current.payloadSha256 !== first.proof.retainedPayloadSha256 ||
+          current.shape !== first.shape || current.reply.responseId !== first.proof.responseId ||
+          await identityRevisionPending(tx, game.id)) return false;
+    }
+    if (first.operator && atomicStore) {
       if (planned.length !== 1 || releaseParkedJob || await identityRevisionPending(tx, game.id)) return false;
       const { hold, ledgerRevision } = first.operator;
       const matched = await tx.generationJob.updateMany({ where: hold, data: { updatedAt: hold.updatedAt } });
-      if (matched.count !== 1 || (await operatorStore.read(prepared.worldId))?.revision !== ledgerRevision) return false;
+      if (matched.count !== 1 || (await atomicStore.read(prepared.worldId))?.revision !== ledgerRevision) return false;
     }
     const currentGame = await tx.game.findUniqueOrThrow({ where: { id: game.id }, include: { scenes: true, orders: { include: { events: true } } } });
     if (currentGame.status !== "TARGETS_GENERATING" || currentGame.ownerId !== game.ownerId || currentGame.configJson
@@ -496,20 +524,25 @@ async function recordInterruptions(c: Container, prepared: Prepared, planned: re
             evidenceReviewedAt: at, raw: null, model: null, costUnknown: true,
             ...(keepProof && prior.boardReview?.dual ? { dual: prior.boardReview.dual } : {}) } }) } });
     if (changed.count !== 1) return false;
-    if (operatorStore) {
+    if (atomicStore) {
       const recovery = planned[0]!.recovery;
       if (recovery.version !== REVIEW_APPROVAL_V5) throw Error("Operator review continuation requires the existing MEDIUM transport policy");
       const tc = { ...c, db: tx as unknown as Container["db"] };
-      const budget = boardWizardBudget(new CasWorldBudgetRepository(operatorStore), 1,
+      const budget = boardWizardBudget(new CasWorldBudgetRepository(atomicStore), 1,
         { authorizeAutomaticReviewRecoveryV5: async captured => JSON.stringify(captured) === JSON.stringify(recovery) },
         worldId => readBoardWizardBudgetAuthority(tc, worldId));
       await budget.authorizeAutomaticReviewRecoveryV5(prepared.worldId, recovery);
     }
     await tx.targetInstance.update({ where: { id: selected.row.targetInstanceId }, data: { status: "FAILED" } });
-    for (const one of authorized) await tx.auditLog.upsert({ where: { id: one.approvalId }, update: {}, create: { id: one.approvalId, actorType: "SYSTEM",
-      action: one.policyId, entityType: "Game", entityId: game.id, metaJson: JSON.stringify(one.proof) } });
+    for (const one of authorized) {
+      const entry = await tx.auditLog.upsert({ where: { id: one.approvalId }, update: {}, create: { id: one.approvalId, actorType: "SYSTEM",
+        action: one.policyId, entityType: "Game", entityId: game.id, metaJson: JSON.stringify(one.proof) } });
+      if (structured && (entry.actorType !== "SYSTEM" || entry.actorId !== null || entry.action !== one.policyId ||
+          entry.entityType !== "Game" || entry.entityId !== game.id || entry.metaJson !== JSON.stringify(one.proof)))
+        throw Error("Structured review continuation conflicts with an existing authorization");
+    }
     if (releaseParkedJob) await tx.generationJob.updateMany({ where: { id: `job_${game.id}`, status: "FAILED", currentStep: "local-patch:needs-release" },
       data: { status: "QUEUED", currentStep: "local-patch", lastError: null } });
     return true;
-  }, { timeout: 30_000, ...(first.operator ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable } : {}) });
+  }, { timeout: 30_000, ...(first.operator || structured ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable } : {}) });
 }

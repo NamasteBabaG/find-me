@@ -27,6 +27,23 @@ describe("one background question, one create, polled by its id", () => {
     const structured = structuredMediumPolicy(tier, false);
     expect(expiredMediumResponse({ ...round, intent: { ...round.intent, policyVersion: structured.version } },
       request, { ...reply, policy: structured })).toBe(false);
+    const authoredReviewBinding = "d".repeat(64);
+    const exactRound = { ...round, intent: { ...round.intent, policyVersion: structured.version,
+      binding: { ...round.intent.binding, authoredReviewBinding } } };
+    const exactReply = { verdict: null, raw: null, usage: null, requestId: responseId, model: null, finishReason: null,
+      wireFault: "timeout", costUnknown: true, policy: structured, fingerprint: source.fingerprint,
+      transport: BACKGROUND_REVIEW_TRANSPORT, authoredReviewBinding, backgroundState: "missing", responseId };
+    expect(expiredMediumResponse(exactRound, request, exactReply)).toBe(false);
+    expect(expiredMediumResponse(exactRound, request, exactReply, true)).toBe(true);
+    expect(expiredMediumResponse({ ...exactRound, intent: { ...exactRound.intent, binding: round.intent.binding } },
+      request, { ...reply, policy: structured }, true)).toBe(false);
+    for (const edit of [{ authoredReviewBinding: "f".repeat(64) }, { raw: "no" }, { usage: {} }, { verdict: false },
+      { responseId: "resp_other" }, { costUnknown: false }]) {
+      expect(expiredMediumResponse(exactRound, request, { ...exactReply, ...edit }, true)).toBe(false);
+    }
+    expect(expiredMediumResponse({ ...exactRound, terminal: { ...terminal, at: T + 599_999 } }, request, exactReply, true)).toBe(false);
+    expect(expiredMediumResponse({ ...exactRound, cancelAt: T }, request, exactReply, true)).toBe(false);
+    expect(expiredMediumResponse(exactRound, { ...request, unknownReasons: [] }, exactReply, true)).toBe(false);
     for (const edit of [{ terminal: null }, { submitted: null }, { cancelAt: T + 1 }, { terminal: { ...terminal, at: T + 599_999 } },
       { terminal: { ...terminal, responseId: "resp_other" } }, { terminal: { ...terminal, errorCode: "safety" } },
       { terminal: { ...terminal, state: "unpriced" as const } }, { terminal: { ...terminal, providerStatus: "failed" } }])

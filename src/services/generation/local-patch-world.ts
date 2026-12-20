@@ -2,6 +2,8 @@ import { readWholeSourceContextPin, wholeSourceContextCandidate } from "./whole-
 import { windowStoppedRows } from './repeat-window-stop';
 import { restDecision26, reviewTargets26, unresolved26 } from '../../domain/generation/planner/local-patch26';
 import { image26EnrollmentOf, image26Selection } from './image26-enrollment';
+import { structuredServerRetry26 } from "./structured-server-marker";
+import { approvedSiblingReservations26 } from "./same-pixel-review";
 import { generationWorkMode, REVIEW_EXISTING_WORK_MODE, type GenerationWorkMode } from '../../domain/generation/work-mode';
 import { QA_SUNBURST_TAIL_CAP } from '../../domain/generation/qa-sunburst-tail-completion';
 import { boardConditioningHash } from "./board-conditioned-source";
@@ -99,7 +101,7 @@ import { continueAdmittedReviewInterruptions, openAdmittedInterruptions, recover
 import { advanceContinuityInBackground, backgroundReviewAnswered, backgroundReviewWaiting, kingdomFlexOutage, SAME_PIXEL_ADMISSION_DENIED } from "./continuity-background";
 import { enrollLeanWorld } from "./lean-enrollment";
 import { isLeanWorld } from "./lean-release";
-import { boundLeanRecoveryHold } from "./lean-review-recovery-pin";
+import { boundLeanRecoveryHold, parkedHoldSha256 } from "./lean-review-recovery-pin";
 import { boundUnknownReviewRecoveryHold } from "./unknown-review-recovery";
 import { leanSubjectOnlyRefusal } from "./lean-repair";
 import { kingdomPaintLimit } from '../../domain/generation/kingdom-generation';
@@ -172,6 +174,8 @@ export const LOCAL_PATCH_IMAGE_REPLACEMENT_WAIT = "local-patch:image-replacement
 export const LOCAL_PATCH_RECOVERY_EXHAUSTED = "local-patch:recovery-exhausted";
 const PARKED_STEPS = [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_CEILING_CLOSED, ONE_HIDE_AWAITING_OWNER];
 export const LOCAL_PATCH_CONTINUE_IN_SLICE = "local-patch-continue-in-slice/v1";
+export const STRUCTURED_REVIEW_HOLD_26 = LOCAL_PATCH_CONTINUE_IN_SLICE +
+  ": A structured review needs its original settled receipt. Unknown charges remain reserved.";
 /**
  * The hold the engine itself writes when a review answer's charge cannot be stated (`paid-operation.ts`):
  * `<requestKey>: the result is kept but its charge cannot be stated (…)`, or `…: the provider answered and its charge
@@ -200,15 +204,27 @@ export const LOCAL_PATCH_INTERRUPTION_HOLD = /^self-repair:board:[a-z0-9-]+:[0-9
  * job, reason and moment they read) is resumed the same way, on the held requests their release names.
  */
 async function resumeParkedInterruption(c: Container, gameId: string, observed: { id: string; attempts: number; lastError: string | null; updatedAt: Date },
-  deps: Pick<LocalPatchBoardReviewDeps, "readBoardArt">, deadlineAt: number): Promise<void> {
+  deps: Pick<LocalPatchBoardReviewDeps, "readBoardArt">, deadlineAt: number, structuredKeys?: readonly string[]): Promise<void> {
   if (await identityRevisionPending(c.db, gameId)) return;
   const unchanged = { id: observed.id, attempts: observed.attempts, status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: observed.lastError, updatedAt: observed.updatedAt };
-  const bound = await boundLeanRecoveryHold(c.db, gameId, observed) ?? await boundUnknownReviewRecoveryHold(c.db, gameId, observed);
-  const expiredKey = bound ? null : await verifiedExpiredReviewHold(c, gameId, observed.lastError, LOCAL_PATCH_CONTINUE_IN_SLICE);
   const writeUnrevisedHold = async (data: { lastError: string | null; status?: string; currentStep?: string }) => c.db.$transaction(async tx => {
     await fenceLocalPatchImages(tx, gameId);
     if (!await identityRevisionPending(tx, gameId)) await tx.generationJob.updateMany({ where: unchanged, data });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  if (observed.lastError === STRUCTURED_REVIEW_HOLD_26) {
+    if (!structuredKeys?.length) return;
+    // The worker proved the original keys immediately before the wake. The
+    // continuation rereads ALL open charges after polling, including any new
+    // terminal 404s. Do not repeat that scan or release from a stale key list.
+    const continued = await continueAdmittedReviewInterruptions(c, gameId, deps, deadlineAt);
+    if (continued !== "done" && continued !== "none") return;
+    for (const key of structuredKeys) if (!await reviewContinuationRecorded(c, gameId, key)) return;
+    if ((await resumptionAfterContinuation(c, gameId)).action === "release")
+      await writeUnrevisedHold({ status: "QUEUED", currentStep: "local-patch", lastError: null });
+    return;
+  }
+  const bound = await boundLeanRecoveryHold(c.db, gameId, observed) ?? await boundUnknownReviewRecoveryHold(c.db, gameId, observed);
+  const expiredKey = bound ? null : await verifiedExpiredReviewHold(c, gameId, observed.lastError, LOCAL_PATCH_CONTINUE_IN_SLICE);
   const explain = async (reason: string) => { if (bound || expiredKey || LOCAL_PATCH_INTERRUPTION_HOLD.test(observed.lastError ?? "")) {
     const lastError = `${LOCAL_PATCH_CONTINUE_IN_SLICE}: ${reason}`.slice(0, 500);
     // An unchanged explanation is the same hold; preserve its identity and finite wake budget.
@@ -277,6 +293,8 @@ type LocalPatchSliceOptions = {
   readonly maxHides?: number;
   /** Job entry points apply scheduling; the engine also supports a single controlled slice. */
   readonly respectSchedule?: boolean;
+  /** Exact engine hold claimed by the scheduled recovery lane. */
+  readonly structuredWake?: { readonly holdSha256: string; readonly keys: readonly string[] };
   /** Ordinary reviews and free retained recovery only; no render or diagnosis. */
   readonly workMode?: GenerationWorkMode;
   /** Explicit owner-authenticated publication. Never enters provider work. */
@@ -370,6 +388,11 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     : options.hardDeadlineAt - LOCAL_PATCH_BOARD_REVIEW_MIN_MS - LOCAL_PATCH_PHASE_MARGIN_MS;
   const ahead = await c.db.generationJob.findUnique({ where: { id: `job_${gameId}` } });
   if (!ahead) return { ...empty, pending: false, claimed: false, paused: false };
+  const retryHold26 = ahead.currentStep === LOCAL_PATCH_NEEDS_RELEASE && ahead.lastError === STRUCTURED_REVIEW_HOLD_26;
+  if ((retryHold26 || options.structuredWake) && (!retryHold26 || !trial || !options.structuredWake?.keys.length ||
+      ahead.status !== "FAILED" || options.structuredWake.holdSha256 !== parkedHoldSha256(ahead) ||
+      (ahead.nextEligibleAt?.getTime() ?? 0) > Date.now()))
+    return { ...empty, pending: false, claimed: false, paused: false, attention: ahead.lastError };
   if (ahead.currentStep === ONE_HIDE_STEP) return { ...empty, pending: true, claimed: false, paused: false };
   if (await isOneHideAwaitingOwner(c, gameId, ahead))
     return { ...empty, pending: false, claimed: false, paused: false, attention: ahead.lastError ?? ahead.currentStep };
@@ -397,9 +420,18 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
 
   // local-patch-continue-in-slice/v1: a world the engine parked on one of its own interruptions that is now admitted.
   if (!finalizingTail && automatic && job.currentStep === LOCAL_PATCH_NEEDS_RELEASE && await subjectUpgradeOf(c.db, gameId)) {
+    if (retryHold26 && (job.status !== "FAILED" || job.attempts !== ahead.attempts ||
+        parkedHoldSha256(job) !== options.structuredWake?.holdSha256 || (job.nextEligibleAt?.getTime() ?? 0) > Date.now()))
+      return { ...empty, pending: false, claimed: false, paused: false, attention: job.lastError };
     await resumeParkedInterruption(c, gameId, job, { readBoardArt: deps.readBoardArt },
-      (options.hardDeadlineAt ?? Date.now() + 270_000) - LOCAL_PATCH_PHASE_MARGIN_MS);
+      (options.hardDeadlineAt ?? Date.now() + 270_000) - LOCAL_PATCH_PHASE_MARGIN_MS, options.structuredWake?.keys);
     job = await c.db.generationJob.findUniqueOrThrow({ where: { id: job.id } });
+  }
+  if (retryHold26) {
+    // A wake only records the continuation and releases its exact hold. A
+    // fresh ordinary turn must claim the job and authorize the next question.
+    const pending = job.status === "QUEUED" && job.currentStep === "local-patch";
+    return { ...empty, pending, claimed: false, paused: false, attention: pending ? null : job.lastError };
   }
   if (!finalizingTail && automatic && job.currentStep === LOCAL_PATCH_NEEDS_RELEASE) {
     await recoverLocalPatchImageInterruptions(c, gameId);
@@ -676,7 +708,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       if (!receipt || typeof receipt.judgedSha256 !== "string" || typeof receipt.hide !== "string") continue;
       const waitingForFirstAnswer = row.status === "GENERATED" && receipt.reviewState === "pending-board-review";
       if (!waitingForFirstAnswer && !(kingdomContinuation && localPatchEvidenceRecovery(row)?.retry
-        && (!trial || unresolved26(row, true) === "same-pixels"))) continue;
+        && (!trial || structuredServerRetry26(row) || unresolved26(row, true) === "same-pixels"))) continue;
       const key = `${row.id}:${receipt.judgedSha256}`;
       if (unreplayable.has(key)) continue;
       for (const requestKey of answered.get(key) ?? []) {
@@ -788,7 +820,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       const row = stateOf(item.sceneId, item.hide.targetId);
       // A missing review receipt on current trial pixels does not identify a
       // historical v3 composition to migrate. Keep the original for diagnosis.
-      if (trial && row && unresolved26(row, false)) return false;
+      if (trial && row && (structuredServerRetry26(row) || unresolved26(row, false))) return false;
       return row && localPatchNeedsRecomposition(row, game.scenes.find(scene => scene.id === item.sceneId)!.sceneVersion, playerReviewEnabled());
     });
     const refreshLimit = Math.max(1, options.maxHides ?? 5);
@@ -840,15 +872,23 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     const continued = await continueAdmittedReviewInterruptions(c, gameId, { readBoardArt: deps.readBoardArt },
       (options.hardDeadlineAt ?? Date.now() + 270_000) - LOCAL_PATCH_PHASE_MARGIN_MS, fence, blockedWhy);
     if (continued === "partial") return yieldToContinue();
+    if (trial && continued === "done") rows = await c.db.targetVariantAsset.findMany({
+      where: { variant: LOCAL_PATCH_VARIANT, targetInstance: { gameScene: { gameId } } },
+      include: { targetInstance: { select: { targetId: true, gameSceneId: true } } },
+    });
     continuationBlocked = continued === "blocked";
   }
   const reviewedScenes = new Set<string>();
   // A refused pre-reservation attempt is local to the selected pixels. Never
   // treat a ledger hold, post-reservation failure or provider refusal this way.
   const deniedReviews = new Set<string>();
-  const evidence26 = (row: (typeof rows)[number]) => trial
-    ? deniedReviews.has(row.id) ? 'admission-denied' : unresolved26(row, localPatchEvidenceRecovery(row)?.retry === true)
-    : null;
+  const evidence26 = (row: (typeof rows)[number]) => {
+    if (!trial) return null;
+    if (deniedReviews.has(row.id)) return 'admission-denied';
+    const retry = localPatchEvidenceRecovery(row)?.retry === true;
+    if (structuredServerRetry26(row)) return retry ? "same-pixels" : "invalid-evidence";
+    return unresolved26(row, retry);
+  };
   let deferredBudgetError: WorldBudgetError | null = null;
   // local-patch-slice-pacing/v1. A free decision asks no provider, and a review may only send a question, but neither is
   // free of time: each rebuilds one board's evidence (identity, original art, the patch and its panels) and commits it.
@@ -1190,8 +1230,13 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
           target ? { onlyHideId: target.hideId } : undefined));
         if (target?.retry && review.state === "held" && review.costCents === 0 &&
           review.reason === "Continuity question in the background: " + SAME_PIXEL_ADMISSION_DENIED) {
-          const audit = await boardWizardBudgetOf(c).audit(boardWizardWorldId(gameId));
-          if (!audit.held && !audit.unknownRequestKeys.length) {
+          const worldId = boardWizardWorldId(gameId);
+          const audit = await boardWizardBudgetOf(c).audit(worldId);
+          const row = rows.find(candidate => candidate.id === target.rowId);
+          const imageSha256 = row && sentKey(row)?.slice(row.id.length + 1);
+          if (!audit.held && (!audit.unknownRequestKeys.length || trial?.version === 13 &&
+              imageSha256 && /^[a-f0-9]{64}$/.test(imageSha256) && await approvedSiblingReservations26(c.db, gameId,
+                { variantId: target.rowId, hideId: target.hideId, imageSha256 }, audit))) {
             deniedReviews.add(target.rowId);
             continue;
           }

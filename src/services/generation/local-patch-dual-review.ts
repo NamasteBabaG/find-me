@@ -1,6 +1,7 @@
 import { nativeDetailQuestion } from "./native-detail-evidence";
 import { isDeepStrictEqual } from "node:util";
 import { correctedStructuredWire, structuredWireHide } from "./structured-wire-replay";
+import { STRUCTURED_SERVER_DIRECTION, structuredServerRetry26 } from "./structured-server-marker";
 import { KINGDOM_UNREADABLE_DIRECTION, KINGDOM_UNREADABLE_LOG_CODE } from "../../domain/generation/kingdom-unreadable-recovery";
 import { isKingdomRateLimit, kingdomRateLimitDirection } from "../../domain/generation/kingdom-rate-limit";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
@@ -518,6 +519,7 @@ export async function dualReviewQuestionCandidates(c: Pick<Container, "db" | "st
     const photoPng = await loadSubjectPhoto(c, prepared, upgrade);
     const one = await prepareSingleLowQuestion(c, asked, version, { upgrade, plan, photoPng });
     return [...found, { requestKey: one.requestKey, fingerprint: one.question.fingerprint, role: "quality" as const, strategy: STANDARD, form: "single" as const,
+      ...(one.question.structured ? { structuredBodySha256: sha256Bytes(Buffer.from(JSON.stringify(solBackgroundReviewBody(one.question)))) } : {}),
       single: one.singleVersion, reserveMicroUsd: one.bound.microUsd, continued: one.continued }];
   }
   return found;
@@ -1137,12 +1139,17 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     || lowContinued > 0 || receipt.boardReview?.dual?.single === SINGLE_VISUAL_REVIEW_VERSION
       && receipt.boardReview.dual.imageSha256 === binding.imageSha256;
   const singleVersion = authority?.kind === 'from-birth' && !hasLow ? SINGLE_MEDIUM_VISUAL_REVIEW_VERSION : SINGLE_VISUAL_REVIEW_VERSION;
-  const continued = singleVersion === SINGLE_VISUAL_REVIEW_VERSION ? lowContinued
+  const serverRetry = structuredServerRetry26(entry.row);
+  // Reconstruct the exact first question, including compact Kingdom's
+  // attempt number. The new key changes only its tier and one transport line.
+  const continued = serverRetry ? 0 : singleVersion === SINGLE_VISUAL_REVIEW_VERSION ? lowContinued
     : (Array.isArray(receipt.evidenceAttempts) ? receipt.evidenceAttempts : []).filter((v: {single?:unknown;imageSha256?:unknown}) => v.single === singleVersion && v.imageSha256 === binding.imageSha256).length;
   const attempt = continued + 1;
   const sourceRelease = prepared.placementContext.release;
   const enrollment = await (await import('./image26-enrollment')).image26EnrollmentOf(c.db, prepared.game.id);
-  const samePixels = !!enrollment && localPatchEvidenceRecovery(entry.row)?.retry === true;
+  if (serverRetry && (enrollment?.version !== 13 || prepared.evidenceReviewAttempt !== 2))
+    throw Error("SINGLE_REVIEW: unbound structured transport continuation");
+  const samePixels = !!enrollment && !serverRetry && localPatchEvidenceRecovery(entry.row)?.retry === true;
   if (rounds.some(r => !!r.structured !== !!enrollment) || enrollment && (!enrollment.structuredReview ||
       continued !== 0 || samePixels && (enrollment.samePixelReview !== SAME_PIXEL_REVIEW || prepared.evidenceReviewAttempt !== 2) ||
       singleVersion !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || prepared.scene.sceneVersion !== enrollment.version ||
@@ -1203,7 +1210,8 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     if (!enrollment) return q;
     if (!head || head.evidence.shippingSha256 !== binding.imageSha256 || enrollment.version === 13 && !sourceNeighbors)
       throw Error('SINGLE_REVIEW: structured question missing bound head or source evidence');
-    return prepareVisualReview({ ...q, prompt: samePixels ? q.prompt + SAME_PIXEL_DIRECTION : q.prompt,
+    return prepareVisualReview({ ...q, ...(serverRetry ? { tier: "default" as const } : {}),
+      prompt: q.prompt + (serverRetry ? STRUCTURED_SERVER_DIRECTION : samePixels ? SAME_PIXEL_DIRECTION : ""),
       structured: structuredMediumTarget(hideId, head.evidence, version === DUAL_VISUAL_REVIEW_V2, sourceNeighbors) });
   };
   if (kingdomReviewEvidence) {
@@ -1241,7 +1249,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     if (!bound.ok || bound.microUsd > 250_000) throw Error('KINGDOM_REVIEW: exact request exceeds its qualified maximum');
     return { binding, hideId, entry, receipt, sourceNeighbors, combined, question, bound,
       requestKey: 'self-repair:board:' + prepared.board.board + ':' + question.fingerprint,
-      attempt: samePixels ? 2 : attempt, continued: samePixels ? 1 : continued, singleVersion, head, anchor, nativeDetailEvidence: evidence };
+      attempt: samePixels || serverRetry ? 2 : attempt, continued: samePixels || serverRetry ? 1 : continued, singleVersion, head, anchor, nativeDetailEvidence: evidence };
   }
   const shared = singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? await singleMediumEvidence(assessment,anatomy,hideId) : undefined;
   const kingdomNewDefault = shared && sourceRelease?.baseSceneVersion === 13 && sourceRelease.worldSlug === 'kingdom'
@@ -1287,7 +1295,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
   if(receipt.journeyHeadRecovery!==undefined&&bound.microUsd>journeyReviewCoverage)
     throw Error('JOURNEY_HEAD: full actual prepared MEDIUM maximum '+bound.microUsd+' input '+bound.inputTokens+' tier '+question.tier+' exceeds prospective coverage');
   return { binding, hideId, entry, receipt, sourceNeighbors, combined, question, requestKey, bound,
-    attempt: samePixels ? 2 : attempt, continued: samePixels ? 1 : continued, singleVersion, head, anchor, nativeDetailEvidence };
+    attempt: samePixels || serverRetry ? 2 : attempt, continued: samePixels || serverRetry ? 1 : continued, singleVersion, head, anchor, nativeDetailEvidence };
 }
 
 /** Read all roles from one existing settled question, without a reservation,

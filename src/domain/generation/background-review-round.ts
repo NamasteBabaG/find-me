@@ -99,10 +99,14 @@ type MissingReviewRequest = {
   gameId: string; worldId: string; requestKey: string; fingerprint: string;
   reserveMicroUsd: number; unknownReasons: readonly string[];
 };
-export function expiredMediumRound(round: BackgroundReviewRound, request: MissingReviewRequest) {
+export function expiredMediumRound(round: BackgroundReviewRound, request: MissingReviewRequest, allowStructured = false) {
   const { intent, submitted, terminal } = round;
   const policy = intent.policyVersion && leanReviewPolicyOf(intent.policyVersion);
-  if (!policy || !isSingleMediumReviewPolicy(policy) || isStructuredMediumPolicy(policy) || !submitted || round.cancelAt !== null
+  // A structured recovery additionally requires the caller's pinned enrollment
+  // and a bound authored question. Existing readers retain their old contract.
+  if (!policy || !isSingleMediumReviewPolicy(policy)
+    || (isStructuredMediumPolicy(policy) && (allowStructured !== true || !/^[a-f0-9]{64}$/.test(intent.binding.authoredReviewBinding ?? "")))
+    || !submitted || round.cancelAt !== null
     || round.claimAt === null || !Number.isSafeInteger(round.claimAt) || round.claimAt > submitted.at
     || terminal?.kind !== "outcome" || terminal.state !== "missing" || terminal.providerStatus !== "missing"
     || terminal.errorCode !== undefined || terminal.responseId !== submitted.responseId
@@ -114,8 +118,8 @@ export function expiredMediumRound(round: BackgroundReviewRound, request: Missin
     || request.unknownReasons[0] !== `${intent.requestKey}: background response ${submitted.responseId} is no longer available; the charge is unknown and kept in full`) return false;
   return { policy, submitted };
 }
-export function expiredMediumResponse(round: BackgroundReviewRound, request: MissingReviewRequest, reply: Record<string, unknown>) {
-  const checked = expiredMediumRound(round, request);
+export function expiredMediumResponse(round: BackgroundReviewRound, request: MissingReviewRequest, reply: Record<string, unknown>, allowStructured = false) {
+  const checked = expiredMediumRound(round, request, allowStructured);
   if (!checked) return false;
   const { policy, submitted } = checked, { intent } = round;
   const expected = { verdict: null, raw: null, usage: null, requestId: submitted.responseId,

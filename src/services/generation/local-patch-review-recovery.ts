@@ -1,6 +1,7 @@
 import { DEFAULT_OVERLOAD_AFTER_FLEX } from "../../domain/generation/review-overload";
 import { isSingleVisualReviewVersion } from "../../domain/generation/single-visual-review";
 import { singleTransportContinuation } from "../../domain/generation/single-transport-continuation";
+import { STRUCTURED_SERVER_RETRY, structuredServerRetry26 } from "./structured-server-marker";
 import { isStructuredMediumPolicy } from "../../domain/generation/visual-review-policy";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../domain/generation/single-visual-review";
 import { KINGDOM_UNREADABLE_QUESTIONS_PER_IMAGE, KINGDOM_UNREADABLE_RECOVERY } from "../../domain/generation/kingdom-unreadable-recovery";
@@ -70,6 +71,12 @@ export function localPatchEvidenceRecovery(row: { status: string; lastError?: st
       || receipt?.reviewState !== "board-review-complete" || !receipt.boardReview
       || !(receipt.wireFault || receipt.verdict === null)) return null;
     const review = receipt.boardReview, proof = review.dual, q = proof?.quality;
+    if (receipt.reviewInterruption?.structuredServer === STRUCTURED_SERVER_RETRY) {
+      const retry = structuredServerRetry26(row);
+      const attempt = retry ? 1 : 2;
+      return { attempt, nextAttempt: attempt + 1, retry, waiting: false, exhausted: !retry,
+        retryAt: retry ? now : Infinity, role: retry ? "quality" : null, strategy: retry ? "standard/v1" : null, step: null };
+    }
     if (q?.policy && isStructuredMediumPolicy(q.policy)) {
       // Scheduling only. A fresh paid request still replays and proves the
       // settled original purchase, its exact body, authorization and budget.

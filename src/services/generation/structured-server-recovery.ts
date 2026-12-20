@@ -1,0 +1,148 @@
+import type { Prisma } from "@prisma/client";
+import { isDeepStrictEqual } from "node:util";
+import { sanitizeProviderError } from "../../domain/generation/background-provider-error";
+import { BACKGROUND_REVIEW_TRANSPORT, expiredMediumResponse, type BackgroundReviewRound } from "../../domain/generation/background-review-round";
+import { IMAGE26 } from "../../domain/generation/planner/image26";
+import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../domain/generation/single-visual-review";
+import { isStructuredMediumPolicy } from "../../domain/generation/visual-review-policy";
+import { auditWorldBudget, getMatchingUnknownContinuationApproval, WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT } from "../../domain/generation/world-budget";
+import { verifiedRetryOrder } from "../../domain/spend-policy";
+import { localPatchBoardForVersion } from "../../domain/scene/local-patch-catalog";
+import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
+import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
+import { env } from "../../lib/env";
+import { backgroundPolicyOfIntent, backgroundRoundOfKey, backgroundRoundsOnImage } from "./continuity-background";
+import { sha256Bytes } from "./fixed-sprite";
+import { image26EnrollmentOf, image26Selection } from "./image26-enrollment";
+import { authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
+import { localPatchPublicationGeometryHash } from "./local-patch-publication-policy";
+import { singleMediumReviewPolicyOf } from "./single-medium-policy";
+import { STRUCTURED_SERVER_RETRY, structuredServerRetry26 } from "./structured-server-marker";
+export { STRUCTURED_SERVER_DIRECTION, structuredServerRetry26 } from "./structured-server-marker";
+
+type Reader = { db: Prisma.TransactionClient };
+const v5 = "world-automatic-review-recovery/v5";
+const digest = /^[0-9a-f]{64}$/;
+
+function failedWithoutAnswer(round: BackgroundReviewRound, wire: Record<string, unknown>, reasons: readonly string[]) {
+  const { intent, terminal, submitted } = round, policy = backgroundPolicyOfIntent(intent);
+  if (!submitted || terminal?.kind !== "outcome" || terminal.state !== "unpriced" || terminal.providerStatus !== "failed" ||
+      terminal.errorCode !== "server_error" || reasons.length !== 1 ||
+      reasons[0] !== intent.requestKey + ": background response " + submitted.responseId + " ended failed (server_error) without a charge that can be stated") return false;
+  const providerError = sanitizeProviderError(wire.providerError);
+  if (providerError?.code !== "server_error" || wire.servedServiceTier !== "flex" && wire.servedServiceTier !== "default") return false;
+  return isDeepStrictEqual(wire, {
+    verdict: null, raw: null, usage: null, requestId: submitted.responseId, model: policy.model,
+    finishReason: "failed", wireFault: "http", costUnknown: true, policy, fingerprint: intent.fingerprint,
+    transport: BACKGROUND_REVIEW_TRANSPORT, authoredReviewBinding: intent.binding.authoredReviewBinding,
+    responseId: submitted.responseId, providerStatus: "failed", servedServiceTier: wire.servedServiceTier, providerError,
+  });
+}
+
+/** A first unanswered structured MEDIUM request on a paid Detective trial.
+ * Read-only, including when called inside the dispatch transaction. A paid
+ * answer, cancellation, second failure or unrelated hold grants nothing. */
+async function readProof({ db }: Reader, gameId: string, worldId: string, requestKey: string, reservationOnly: boolean) {
+  const settings = env(), pin = await image26EnrollmentOf(db, gameId);
+  if (!pin?.structuredReview || pin.version !== 13 || pin.trial !== settings.QA_IMAGE26_TRIAL ||
+      settings.APP_ENV !== "qa" || settings.PAYMENT_PROVIDER !== "mock" || settings.GENERATION_MODEL !== IMAGE26 ||
+      worldId !== gameId + ":board-wizard") return null;
+  const round = await backgroundRoundOfKey(db, gameId, worldId, requestKey);
+  if (!round || !round.submitted || round.claimAt === null || round.cancelAt !== null || round.terminal?.kind !== "outcome") return null;
+  const { intent, terminal, submitted } = round, { binding } = intent;
+  const board = /^self-repair:board:([a-z]+):[0-9a-f]{64}$/.exec(requestKey)?.[1];
+  if (!board || !isStructuredMediumPolicy(backgroundPolicyOfIntent(intent)) ||
+      intent.gameId !== gameId || intent.worldId !== worldId || intent.requestKey !== requestKey ||
+      !requestKey.endsWith(":" + intent.fingerprint) || !digest.test(intent.bodySha256) ||
+      !digest.test(binding.authoredReviewBinding ?? "") || intent.reserveMicroUsd > 250_000 ||
+      !/^resp_[A-Za-z0-9_-]{1,200}$/.test(submitted.responseId) || submitted.responseId !== terminal.responseId ||
+      ![round.claimAt, submitted.at, terminal.at].every(at => Number.isSafeInteger(at) && at > 0) ||
+      round.claimAt > submitted.at || submitted.at > terminal.at) return null;
+  const record = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId);
+  if (!record) return null;
+  const { snapshot } = record, held = snapshot.requests.find(r => r.requestKey === requestKey);
+  const audit = auditWorldBudget(snapshot, 6_000_000);
+  if (snapshot.worldId !== worldId || audit.conflictRequestKeys.length || audit.overrunRequestKeys.length || audit.overCapMicroUsd ||
+      held?.state !== "unknown" || held.origin !== "reserved" || held.scope !== "judge" || "evidence" in held ||
+      held.reserveMicroUsd !== intent.reserveMicroUsd || held.operationFingerprint !== intent.fingerprint) return null;
+  const saved = await new PrismaRetainedPurchaseStore(db).original(worldId, requestKey);
+  if (!saved || saved.evidence !== null || saved.scope !== "judge" || saved.operationFingerprint !== intent.fingerprint) return null;
+  let wire: Record<string, unknown>;
+  try { wire = JSON.parse(saved.bytes.toString()); } catch { return null; }
+  if (!saved.bytes.equals(Buffer.from(JSON.stringify(wire)))) return null;
+  const shape = saved.unknownReason === "Background review charge could not be verified" && failedWithoutAnswer(round, wire, held.unknownReasons)
+    ? "provider-failed" as const : saved.unknownReason === "The background response expired before its result was read" &&
+      expiredMediumResponse(round, { ...held, gameId, worldId, fingerprint: held.operationFingerprint }, wire, true)
+      ? "expired" as const : null;
+  if (!shape) return null;
+  const game = await db.game.findUnique({ where: { id: gameId }, include: { scenes: true, orders: { include: { events: true } } } });
+  if (!game?.ownerId || game.status !== "TARGETS_GENERATING" || !game.paidAt || game.readyAt || game.deletedAt ||
+      game.configJson || game.deliveredAt || game.styleVersion !== "local-patch-world-v1" ||
+      !verifiedRetryOrder(game.orders, game.ownerId, "mock") || image26Selection(game.scenes, game.searchLevel).world !== pin.world) return null;
+  const policy = await singleMediumReviewPolicyOf(db, gameId);
+  if (!policy || policy.worldCapMicroUsd !== 6_000_000 || policy.sceneVersion !== 13 || policy.identitySha256 !== binding.identitySha256) return null;
+  const row = await db.targetVariantAsset.findUnique({ where: { id: binding.variantId }, include: { targetInstance: true } });
+  const scene = game.scenes.find(s => s.sceneSlug === board && s.sceneVersion === 13);
+  if (!scene || !row?.assetId || row.variant !== "A" || row.provider !== "local-patch" || row.targetInstance.gameSceneId !== scene.id ||
+      !localPatchBoardForVersion(board, 13)?.hides.some(h => h.id === binding.hideId && h.targetId === row.targetInstance.targetId) ||
+      !reservationOnly && localPatchPublicationGeometryHash(row) !== binding.geometrySha256) return null;
+  let j;
+  if (!reservationOnly) try {
+    j = JSON.parse(row.judgeJson ?? "null");
+    if (j?.hide !== binding.hideId || j.judgedSha256 !== binding.imageSha256 || j.geometrySha256 !== binding.geometrySha256 ||
+        authoredLocalPatchReviewBinding({ ...binding, authoredReturn: j.authoredReturn, authoredRecovery: j.authoredRecovery }) !== binding.authoredReviewBinding) return null;
+  } catch { return null; }
+  const approval = getMatchingUnknownContinuationApproval(snapshot, requestKey);
+  if (!approval) {
+    if (reservationOnly) return null;
+    const approvals = snapshot.unknownContinuationApprovals?.filter(a => a.version === v5) ?? [];
+    if (approvals.length >= WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT ||
+        approvals.some(a => a.variantId === row.id && a.imageSha256 === binding.imageSha256) ||
+        row.status !== "GENERATED" || j.reviewState !== "pending-board-review" || j.boardReview || j.reviewInterruption ||
+        (await backgroundRoundsOnImage(db, gameId, binding)).length !== 1) return null;
+  } else {
+    if (approval.version !== v5 || approval.policyId !== "single-sol-medium-transport-recovery/v1" ||
+        approval.approvalId !== "auto-review-v5-" + approval.authorizationSha256 ||
+        approval.grantSha256 !== policy.priorAuthorizationSha256 || approval.imageSha256 !== binding.imageSha256 ||
+        approval.variantId !== row.id || !reservationOnly && !structuredServerRetry26(row)) return null;
+    const log = await db.auditLog.findUnique({ where: { id: approval.approvalId } });
+    if (!log || log.actorType !== "SYSTEM" || log.actorId !== null || log.action !== approval.policyId ||
+        log.entityType !== "Game" || log.entityId !== gameId || !log.metaJson ||
+        sha256Bytes(Buffer.from(log.metaJson)) !== approval.authorizationSha256) return null;
+    let proof;
+    try { proof = JSON.parse(log.metaJson); } catch { return null; }
+    if (proof?.structuredServer !== STRUCTURED_SERVER_RETRY || proof.policyId !== approval.policyId ||
+        proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || proof.evidenceReviewAttempt !== 1 ||
+        proof.hideId !== binding.hideId || proof.imageSha256 !== binding.imageSha256 || proof.geometrySha256 !== binding.geometrySha256 ||
+        proof.gameId !== gameId || proof.sceneId !== scene.id || proof.ownerId !== game.ownerId ||
+        proof.variantId !== row.id || proof.requestKey !== requestKey ||
+        proof.operationFingerprint !== intent.fingerprint || proof.identitySha256 !== binding.identitySha256 ||
+        proof.bodySha256 !== intent.bodySha256 || proof.responseId !== submitted.responseId ||
+        proof.retainedPayloadSha256 !== saved.payloadSha256 || proof.grantSha256 !== approval.grantSha256 ||
+        !isDeepStrictEqual(proof.unknownReasons, held.unknownReasons) ||
+        (shape === "expired" ? proof.expiredResponse !== true || proof.wireFault !== "timeout" || proof.providerFailed !== undefined
+          : proof.providerFailed !== "background-provider-failed/v1" || proof.wireFault !== "http" || proof.expiredResponse !== undefined)) return null;
+    if (!reservationOnly && (proof.attempts !== row.attempts || !isDeepStrictEqual(j.reviewInterruption,
+        { ...proof, recoveryId: approval.approvalId, reservedMicroUsd: held.reserveMicroUsd }))) return null;
+  }
+  return { shape, reply: wire, intent, payloadSha256: saved.payloadSha256, approved: !!approval };
+}
+
+export function structuredServerProof26(c: Reader, gameId: string, worldId: string, requestKey: string) {
+  return readProof(c, gameId, worldId, requestKey, false);
+}
+
+/** An already approved reservation stays fully counted when a different hide
+ * is considered. Its immutable evidence survives a later verdict or repaint.
+ * Never use this historical check to authorize a send on the failed request. */
+export async function structuredServerReservation26(c: Reader, gameId: string, worldId: string, requestKey: string) {
+  return (await readProof(c, gameId, worldId, requestKey, true))?.approved === true;
+}
+
+export async function structuredServerFailure26(c: Reader, gameId: string, worldId: string, requestKey: string) {
+  return !!await structuredServerProof26(c, gameId, worldId, requestKey);
+}
+
+export async function structuredServerAdmission26(c: Reader, gameId: string, worldId: string, requestKey: string) {
+  return (await structuredServerProof26(c, gameId, worldId, requestKey))?.approved === true;
+}

@@ -17,7 +17,7 @@ import { BOARD_WIZARD_STYLE, boardWizardEnabled, runBoardConditionedWizardSlice 
 import { isOneHideWaitStep, ONE_HIDE_STEP } from "./one-hide-owner-record";
 import { isOneHideAwaitingOwner, ONE_HIDE_AWAITING_OWNER, qaOwnerRecoveryConfigured } from "./one-hide-owner-hold";
 import { ONE_HIDE_FINAL_HOLD, tickOneHideOwnerRecovery } from "./one-hide-owner-worker";
-import { LOCAL_PATCH_LEASE_MS, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_QUALITY_FAILED, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_RECOVERY_BUDGET_WAIT, LOCAL_PATCH_RECOVERY_BACKOFF_MS, LEAN_RECOVERY_BACKOFF_MS, LOCAL_PATCH_EVIDENCE_RETRY_WAIT, LOCAL_PATCH_STYLE, localPatchPainterForGame, runLocalPatchWorldSlice } from "./local-patch-world";
+import { LOCAL_PATCH_LEASE_MS, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_QUALITY_FAILED, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_RECOVERY_BUDGET_WAIT, LOCAL_PATCH_RECOVERY_BACKOFF_MS, LEAN_RECOVERY_BACKOFF_MS, LOCAL_PATCH_EVIDENCE_RETRY_WAIT, LOCAL_PATCH_STYLE, localPatchPainterForGame, runLocalPatchWorldSlice, STRUCTURED_REVIEW_HOLD_26 } from "./local-patch-world";
 import { generationWorkMode, REVIEW_EXISTING_WORK_MODE, type GenerationWorkMode } from '../../domain/generation/work-mode';
 import { LOCAL_PATCH_EVIDENCE_RETRY_BACKOFF_MS } from "./local-patch-review-recovery";
 import { LOCAL_PATCH_SPEND_PAUSED, LOCAL_PATCH_SPEND_PAUSE_RECHECK_MS, paidRetryProvider, pauseLocalPatchForSpendGuard } from "./local-patch-spend-pause";
@@ -239,7 +239,11 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
     // has no image lease and must not spend the remainder of its turn on a retry.
     if (recovery && job?.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && SPARSE_WORKER_EXHAUSTIONS.some(reason => reason === job.lastError))
       return { gameId, status, pending: await resumeHeadReturnWorker(c, gameId, job) };
-    const resume = recovery && parked ? await resumeScheduledHold(c, gameId) : true;
+    const structuredHold = job?.currentStep === LOCAL_PATCH_NEEDS_RELEASE && job.lastError === STRUCTURED_REVIEW_HOLD_26;
+    const resume = recovery && parked ? structuredHold ? await nextParkedWake(c, Date.now(), gameId)
+      : await resumeScheduledHold(c, gameId) : true;
+    if (structuredHold && (!resume || resume === true || !resume.structured26 || parkedHoldSha256(job) !== resume.holdSha256))
+      return { gameId, status, pending: false };
     if (!resume) return { gameId, status, pending: false };
     const elapsed = Date.now() - startedAt;
     try {
@@ -305,7 +309,9 @@ export async function scheduledRecoveryGames(c: Container): Promise<{ games: str
     }] : []),
     ...(env().APP_ENV === "qa" && c.storage.id === "db" ? [{ status: "TARGETS_GENERATING" as const, searchLevel: "detectives" as const,
       jobs: { some: { status: "FAILED" as const, OR: [
-        { currentStep: LOCAL_PATCH_NEEDS_RELEASE },
+        // The exact historical trial hold is discoverable only when the
+        // bounded parked-wake lane proves its current interruption receipts.
+        { currentStep: LOCAL_PATCH_NEEDS_RELEASE, OR: [{ lastError: null }, { lastError: { not: STRUCTURED_REVIEW_HOLD_26 } }] },
         { currentStep: { in: [LOCAL_PATCH_RECOVERY_EXHAUSTED, ONE_HIDE_AWAITING_OWNER] },
           OR: [{ lastError: null }, { lastError: { not: ONE_HIDE_FINAL_HOLD } }] },
       ] } } }] : []),
@@ -376,9 +382,10 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
     if (job && await isOneHideAwaitingOwner(c, gameId, job))
       return { gameId, status: statusOf(job.game), pending: false, attention: job.lastError };
   }
-  const crownRepair=await nextPublishedCrownRepair(c,gameId);
+  const structuredRecovery = !!gameId && control.scheduled === "recovery" && !!control.parkedWake?.structured26?.length;
+  const crownRepair=structuredRecovery ? null : await nextPublishedCrownRepair(c,gameId);
   if(crownRepair)return tickPublishedCrownRepair(c,crownRepair,now+hardMs);
-  const referenceRepair = await nextIdentitySourceRevision(c, gameId, now);
+  const referenceRepair = structuredRecovery ? null : await nextIdentitySourceRevision(c, gameId, now);
   if (referenceRepair) {
     const result = await tickIdentitySourceRevision(c, referenceRepair, now + hardMs, now);
     const current = await c.db.game.findUnique({ where: { id: referenceRepair }, select: { status: true } });
@@ -387,8 +394,8 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
   // local-patch-parked-wake/v1: a world the engine parked on one of its own review interruptions gets this whole turn, at
   // most three times per hold and ten minutes apart; its own slice decides, compared on the hold it observed.
   const wake = gameId ? null : await nextParkedWake(c, now);
-  const reconciled = await resumeIdentityReasonHold(c, gameId);
-  const capacityWake = await nextDetectivesCompletionWake(c, gameId);
+  const reconciled = structuredRecovery ? null : await resumeIdentityReasonHold(c, gameId);
+  const capacityWake = structuredRecovery ? null : await nextDetectivesCompletionWake(c, gameId);
   const propWake = gameId ? null : await nextPropJoinRepair(c);
   const envelopeWake = gameId ? null : await nextBoundEnvelopeReconciliation(c);
   const completionCandidate = gameId ? null : await nextQaCompletionRecovery(c);
@@ -408,6 +415,9 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
     if (parkedWake && (env().GENERATION_ENABLED !== "on" || parkedWake.gameId !== id || before.status !== "TARGETS_GENERATING"
       || terminal?.id !== parkedWake.jobId || terminal.status !== "FAILED" || terminal.currentStep !== LOCAL_PATCH_NEEDS_RELEASE
       || parkedHoldSha256(terminal) !== parkedWake.holdSha256 || (terminal.nextEligibleAt?.getTime() ?? 0) > now))
+      return { gameId: id, status: statusOf(before), pending: false };
+    if (terminal?.currentStep === LOCAL_PATCH_NEEDS_RELEASE && terminal.lastError === STRUCTURED_REVIEW_HOLD_26 &&
+        (!structuredRecovery || !parkedWake?.requiresPaidRetry))
       return { gameId: id, status: statusOf(before), pending: false };
     if (terminal?.currentStep === ONE_HIDE_STEP) {
       if (control.scheduled !== "generation") return { gameId: id, status: statusOf(before), pending: true };
@@ -463,7 +473,8 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
         return { gameId: id, status: statusOf(before), pending: false };
     }
     if (parkedWake && !await claimParkedWake(c, parkedWake)) return { gameId: id, status: statusOf(before), pending: false };
-    const result = await runLocalPatchWorldSlice(c, painter, id, { hardDeadlineAt: now + hardMs, respectSchedule: true });
+    const result = await runLocalPatchWorldSlice(c, painter, id, { hardDeadlineAt: now + hardMs, respectSchedule: true,
+      ...(parkedWake?.structured26 ? { structuredWake: { holdSha256: parkedWake.holdSha256, keys: parkedWake.structured26 } } : {}) });
     await costNotice(c, id, now + hardMs);
     const after = await c.db.game.findUnique({ where: { id }, select: { status: true } });
     return { gameId: id, status: after ? statusOf(after) : null, pending: result.pending, attention: result.attention };
