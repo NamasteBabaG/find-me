@@ -1177,13 +1177,21 @@ it.each([{ scenario: "all27 after a settled unreadable reference review", loseRe
     choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ checks: { identity: "pass", age: "pass", paintedStyle: "pass", sheetLayout: "pass",
       sourceFaceVisible: "pass", facialVolume: "pass", viewConsistency: "pass" }, reason: "Synthetic source volume and consistency only, not visual acceptance" }) } }] },
     { headers: { "x-request-id": `req_source_revision_review_${gameId}_${sourceReviewCalls}` } }); });
-  vi.stubGlobal("fetch", reviewFetch);
+  // This historical full-source revision has no live child-data grant. Inject
+  // only its synthetic reviewer response and keep global fetch forbidden.
+  const transport = await import("../../../infra/generation/child-transport");
+  const wire = vi.spyOn(transport, "privateProviderFetch").mockImplementation(reviewFetch);
   let result, refusal: unknown;
-  for (let turn = 0; turn < 5; turn++) {
-    try { result = await advanceIdentitySourceRevision(container, { gameId, operatorId }); } catch (error) { refusal = error; break; }
-    if (result.state === "committed") break;
+  try {
+    for (let turn = 0; turn < 5; turn++) {
+      try { result = await advanceIdentitySourceRevision(container, { gameId, operatorId }); } catch (error) { refusal = error; break; }
+      if (result.state === "committed") break;
+    }
+  } finally {
+    wire.mockRestore();
+    styleSpy.mockRestore();
   }
-  styleSpy.mockRestore();
+  expect(fetch).not.toHaveBeenCalled();
   if (capFailure) {
     expect(String(refusal)).toContain("unchanged world cap");
     const audit = await budget.audit(worldId);

@@ -354,8 +354,52 @@ it.each([["window", "NO_PATH"], ["missing", "FAULT"], ["malformed", "FAULT"], ["
     const saved = await db.auditLog.findFirstOrThrow({ where: { entityId: f.gameId, action: "local-patch:rest-diagnostics/v1" } });
     expect(JSON.parse(saved.metaJson!).hides).toMatchObject([{ hideId: f.ids[0], rest: state === "window" ? "window" : "evidence" },
       { hideId: f.ids[1], rest: "window" }]);
+    const inventory = JSON.parse(saved.metaJson!).alternatives;
+    expect(inventory).toHaveLength(2);
+    expect(inventory[0].complete).toBe(state === "window");
+    expect(inventory[1]).toMatchObject({ hideId: f.ids[1], version: 13, attempts: 2, complete: true, maxNewSpendMicroUsd: 0 });
+    expect(inventory[1].options).toMatchObject([
+      { route: "EXISTING", status: "EXCLUDED" }, { route: "RECOMPOSE", status: "EXCLUDED" },
+      { route: "SPARE", status: "EXCLUDED" }, { route: "NEW_STRATEGY", reason: "REPEATED_GEOMETRY_FORBIDDEN" },
+    ]);
     await f.check();
   });
+
+it.each([true, false])("ends Sydney 26/27 only for verified rejected pixels after three spent repairs (verified=%s)", async verified => {
+  const f = await world(["approved", "approved", "fresh"]);
+  const hide = f.ids[2]!;
+  expect(hide).toBe("sydney-detectives-hide-3");
+  const current = await db.targetVariantAsset.findUniqueOrThrow({ where: { id: f.variant(hide) } });
+  // Synthetic visual receipt. The actual scheduler must inventory the paths,
+  // persist the decision and refuse a second paid dispatch after a restart.
+  await db.targetVariantAsset.update({ where: { id: current.id }, data: {
+    attempts: 2, status: "FAILED", rejectedAssetIdsJson: JSON.stringify([current.assetId]),
+    judgeJson: JSON.stringify({ hide, judgedSha256: pixels, geometrySha256: geometry,
+      reviewState: "board-review-complete", qualityDisposition: { state: "retry", faults: ["pictureWhole"] },
+      verdict: { verdict: "fail", pictureWhole: "fail" },
+      boardReview: { dual: { imageSha256: verified ? pixels : "e".repeat(64), geometrySha256: geometry, hideId: hide, sceneVersion: 13 } },
+      selfRepair: { phase: "rejected", cycle: 3, subjectV2Cycles: 3 } }),
+  } });
+  const kind = verified ? "NO_PATH" : "FAULT";
+  expect(await f.run()).toMatchObject({ pending: false, attention: expect.stringMatching("^" + kind + " ") });
+  const diagnostic = await db.auditLog.findFirstOrThrow({ where: { entityId: f.gameId, action: "local-patch:rest-diagnostics/v1" } });
+  const decision = JSON.parse(diagnostic.metaJson!);
+  expect(decision.alternatives).toMatchObject([{ hideId: hide, attempts: 2, version: 13, complete: verified, maxNewSpendMicroUsd: 0 }]);
+  expect(decision.alternatives[0].options.map((o: { route: string }) => o.route))
+    .toEqual(["EXISTING", "RECOMPOSE", "SPARE", "NEW_STRATEGY"]);
+  expect(await f.job()).toMatchObject({ status: "FAILED", currentStep: verified ? "local-patch:planner-no-path" : "local-patch:planner-fault" });
+  const terminal = await f.job();
+  const queue = await import("../queue");
+  expect(await queue.scheduledGenerationGames(f.ctx)).not.toContain(f.gameId);
+  expect((await queue.scheduledRecoveryGames(f.ctx)).games).not.toContain(f.gameId);
+  for (const recovery of [false, true])
+    expect((await queue.runScheduledGeneration(f.ctx, f.gameId, 20_000, 270_000, recovery)).pending).toBe(false);
+  expect((await queue.tickGeneration(f.ctx, f.gameId, 20_000)).pending).toBe(false);
+  expect((await f.run()).claimed).toBe(false);
+  expect(await f.job()).toEqual(terminal);
+  expect(f.reviewed).not.toHaveBeenCalled();
+  await f.check();
+});
 
 it("keeps the second fresh review actionable while a peer is already awaiting the provider", async () => {
   const f = await world(["fresh", "fresh", "first"]);

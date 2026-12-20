@@ -25,7 +25,7 @@ import { LEGACY_QA_CHARACTER_PROMPT_VERSION, QA_CHARACTER_PROMPT_VERSION, qaChar
 import { OpenAiIdentityStyleReviewer, type IdentityStyleReviewer } from "../../infra/generation/identity-style-reviewer";
 import { prepareCharacterPhoto } from "../../infra/generation/openai";
 import { selectedFacePng } from "../../infra/generation/openai-identity26";
-import { FACE_IDENTITY26, validFaceSelection } from "../../domain/generation/child-image-policy";
+import { FACE_CROP, FACE_IDENTITY26, syntheticProviderScope, validFaceSelection } from "../../domain/generation/child-image-policy";
 import type { CropBox } from "../../infra/generation/types";
 import { boardConditioningHash } from "./board-conditioned-source";
 import { sha256Bytes } from "./fixed-sprite";
@@ -203,12 +203,40 @@ export function identityGatePrompt(ageYears: number, version: IdentityGateReceip
 const worldId = (gameId: string) => `${gameId}:board-wizard`;
 type GateInput = { gameId: string; identityAssetId: string; sheet: Buffer; photo: Buffer; atlas: Buffer; provenance: IdentityProvenance; contentVersion?: number; deadlineAt?: number;
   rejudge?: IdentitySourceRejudgeBinding; compareWith?: { identityAssetId: string; sheet: Buffer } };
+type ReviewDb = Pick<Prisma.TransactionClient, "auditLog"> & Partial<Pick<Prisma.TransactionClient, "game" | "asset" | "fileBlob">>;
+
+/** A resumed sheet may predate the current claim. Re-bind its source before a
+ * new reservation and again before the trial's final financial/ownership fence.
+ * Reading an already settled answer needs neither an active trial nor a new bill. */
+async function requireTrialReviewSource(db: ReviewDb, input: GateInput, provenance: IdentityProvenance) {
+  const { image26EnrollmentOf, permittedSyntheticSource } = await import("./image26-enrollment");
+  const settings = (await import("../../lib/env")).env();
+  const pin = await image26EnrollmentOf(db, input.gameId);
+  demand(db.game && db.asset && db.fileBlob && pin?.source === FACE_CROP && pin.version === input.contentVersion &&
+    pin.trial === settings.QA_IMAGE26_TRIAL && syntheticProviderScope(settings) && permittedSyntheticSource(input.photo) &&
+    sha256Bytes(input.photo) === provenance.photoSha256, "Trial identity source is not authorized");
+  const game = await db.game.findUnique({ where: { id: input.gameId }, select: {
+    ownerId: true, deletedAt: true, childProfile: { select: { ownerId: true, deletedAt: true,
+      originalPhotoAssetId: true, ageYears: true, photoCropJson: true } },
+  } });
+  const child = game?.childProfile;
+  let crop: unknown;
+  try { crop = JSON.parse(child?.photoCropJson ?? "null"); } catch { crop = null; }
+  demand(game?.ownerId && !game.deletedAt && child && !child.deletedAt && child.ownerId === game.ownerId &&
+    child.ageYears === provenance.ageYears && child.originalPhotoAssetId === provenance.photoAssetId &&
+    validFaceSelection(crop) && boardConditioningHash(crop) === boardConditioningHash(provenance.crop),
+    "Trial identity selection changed");
+  const asset = await db.asset.findFirst({ where: { id: provenance.photoAssetId, ownerId: game.ownerId,
+    visibility: "PRIVATE", type: "ORIGINAL_PHOTO", status: "READY", deletedAt: null }, select: { storagePath: true } });
+  const blob = asset && await db.fileBlob.findUnique({ where: { key: asset.storagePath }, select: { data: true } });
+  demand(blob && sha256Bytes(Buffer.from(blob.data)) === provenance.photoSha256, "Trial identity source changed");
+}
 
 /** No hidden repair loop: one budgeted request, with exact image/policy hashes.
  * The original images already have private asset owners; the receipt retains
  * metadata only, so deletion need not discover an extra child-image store. */
 export async function reviewBoardWizardIdentity(deps: {
-  db: Pick<Prisma.TransactionClient, "auditLog">; budget: WorldBudget; apiKey: string;
+  db: ReviewDb; budget: WorldBudget; apiKey: string;
   beforeDispatch(): Promise<void>;
   beforeTrialReviewSend?(request: WorldReservationInput): Promise<void>;
   write<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T>;
@@ -220,9 +248,13 @@ export async function reviewBoardWizardIdentity(deps: {
     && sha256Bytes(input.atlas) === provenance.style.atlasSha256, "Source/style provenance differs from actual inputs");
   const fullSource = provenance.style.version === "board-matched-identity/v6";
   const face = provenance.promptVersion === FACE_IDENTITY26.prompt;
-  if (face) {
-    const pin = await (await import("./identity-source-release")).readIdentitySourcePin(deps.db, input.gameId);
-    demand(pin?.face && deps.beforeTrialReviewSend && !input.rejudge,
+  // A stale full-source prompt must never append the original to a face-only
+  // request, even if the caller also omitted the trial callback.
+  const sourcePin = fullSource || deps.beforeTrialReviewSend || input.contentVersion === 12 || input.contentVersion === 13
+    ? await (await import("./identity-source-release")).readIdentitySourcePin(deps.db, input.gameId) : null;
+  if (sourcePin) demand(fullSource && sourcePin.face === face, "Identity source and pinned review policy differ");
+  if (face || deps.beforeTrialReviewSend) {
+    demand(face && sourcePin?.face && typeof deps.beforeTrialReviewSend === "function" && !input.rejudge,
       "Face review requires the original restricted identity enrollment and dispatch authority");
   }
   demand(!fullSource || localPatchFamilyForVersion(input.contentVersion)?.capabilities.fullSourceIdentity, "Full-source identity is qualified only for v12 or the separately pinned Detective family");
@@ -295,12 +327,14 @@ export async function reviewBoardWizardIdentity(deps: {
     demand(!audit.held && !audit.pendingRequestKeys.length && audit.remainingMicroUsd >= 400_000, "Rejudge must fit the existing cap with no in-flight purchase");
     demand(input.deadlineAt === undefined || input.deadlineAt - Date.now() >= 205_000, "Rejudge needs a complete HIGH review window");
   }
+  demand(!sourcePin?.trial || face, "Historical trial source permits retained review reads only");
   if (deps.beforeTrialReviewSend) {
     const bound = fullSource && !rejudge ? fullSourceReviewBound26(prompt, images) : null;
     demand(bound !== null && bound <= identityReviewReserveMicroUsd(provenance, input.contentVersion),
       "Trial identity review exceeds its funded full-source request");
   }
   await deps.beforeDispatch();
+  if (face) await requireTrialReviewSource(deps.db, input, provenance);
   if (fullSource && deps.recordFullSourceIntent) await deps.recordFullSourceIntent({ requestKey, fingerprint });
   demand(deps.apiKey?.trim(), "Configured existing API credential required");
   const reviewRequest = { requestKey, scope: "judge" as const, operationFingerprint: fingerprint, reserveMicroUsd: identityReviewReserveMicroUsd(provenance, input.contentVersion) };
@@ -313,6 +347,7 @@ export async function reviewBoardWizardIdentity(deps: {
   try {
     // Reservation reads/writes can consume the caller's earlier time check.
     // Recompute immediately before HTTP, preserving time to record its bill.
+    if (face) await requireTrialReviewSource(deps.db, input, provenance);
     await deps.beforeTrialReviewSend?.(reviewRequest);
     const ceiling = fullSource ? 180_000 : 90_000;
     const timeoutMs = input.deadlineAt === undefined ? ceiling : Math.min(ceiling, Math.floor(input.deadlineAt - Date.now() - 25_000));

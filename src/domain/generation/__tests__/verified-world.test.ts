@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { reviewedFailure26 } from '../planner/route-inventory26';
 import { chooseSpareRoute, decide, diagnose, type VerifiedSlot, type VerifiedWorld } from '../planner/decide';
 
 const slot: VerifiedSlot = { mode: 'VERIFIED_SLOT', active: true, action: 'REVIEW', hideId: 'sydney',
@@ -38,7 +39,24 @@ describe('actual slot and world decisions from synthetic checkpoints, no provide
       { hideId: 'sydney', rest: null }] })).toMatchObject({ kind: 'RUN', runnable: ['sydney'] });
   });
   it('26/27 reports a proved exhaustion only on a pinned route with verified accounting', () => {
-    const remaining = [{ hideId: 'sydney', rest: 'spent' as const }];
+    const spent = { hideId: 'sydney', rest: 'spent' } as const;
+    const routeProof = { version: 13, attempts: 2, historical: true, qualityRejected: true,
+      noReviewOwed: true, noRepairLeft: true, spare: 'NOT_ENROLLED' } as const;
+    const remaining = [{ ...spent, routeProof }];
+    expect(decide({ ...world, remaining: [spent] })).toMatchObject({ kind: 'FAULT',
+      alternatives: [{ complete: false }] });
+    for (const change of [{ noRepairLeft: false }, { noReviewOwed: false }, { attempts: 1 },
+      { qualityRejected: false }, { spare: 'UNVERIFIED' as const }, { spare: 'USED' as const }])
+      expect(decide({ ...world, remaining: [{ ...spent, routeProof: { ...routeProof, ...change } }] }).kind).toBe('FAULT');
+    const resolved = decide({ ...world, remaining });
+    expect(resolved.alternatives[0]?.options.map(option => option.reason)).toEqual([
+      'REVIEWED_REJECTION_NO_SAVED_PASS', 'NO_REMAINING_AUTHORIZED_TRANSFORM', 'NO_SPARE_IN_PINNED_RELEASE', 'NO_DISTINCT_REMAINING_RECIPE'
+    ]);
+    expect(resolved.alternatives[0]?.maxNewSpendMicroUsd).toBe(0);
+    const used = { ...routeProof, historical: false, attempts: 3, spare: 'USED' as const };
+    for (const version of [12, 13] as const)
+      expect(decide({ ...world, remaining: [{ ...spent, routeProof: { ...used, version } }] }).kind)
+        .toBe(version === 13 ? 'NO_PATH' : 'FAULT');
     expect(chooseSpareRoute({ ...refusal, enabled: false })).toBe(false);
     expect(decide({ ...world, remaining })).toMatchObject({ kind: 'NO_PATH', owner: 'order-service' });
     expect(decide({ ...world, remaining, ledger: { ...world.ledger, held: true } })).toMatchObject({
@@ -46,6 +64,21 @@ describe('actual slot and world decisions from synthetic checkpoints, no provide
     expect(decide({ ...world, remaining: [{ hideId: 'sydney', rest: 'evidence' }] }).kind).toBe('FAULT');
     expect(chooseSpareRoute(refusal)).toBe(true);
     expect(decide({ ...slot, action: 'PAINT' }).kind).toBe('RUN');
+  });
+  it('requires the reviewed pixels, rejected asset, geometry and slot before declaring a quality refusal', () => {
+    const dual = { imageSha256: 'a'.repeat(64), geometrySha256: 'b'.repeat(64), hideId: 'sydney', sceneVersion: 13 };
+    const receipt = { hide: 'sydney', reviewState: 'board-review-complete', boardReview: { dual },
+      verdict: { verdict: 'fail' }, qualityDisposition: { state: 'retry' },
+      judgedSha256: dual.imageSha256, geometrySha256: dual.geometrySha256 };
+    const row = { assetId: 'a', status: 'FAILED', rejectedAssetIdsJson: '["a"]', judgeJson: JSON.stringify(receipt) };
+    expect(reviewedFailure26(row, 'sydney', 13)).toBe(true);
+    expect(reviewedFailure26(row, 'sydney', 12)).toBe(false);
+    expect(reviewedFailure26(row, 'other', 13)).toBe(false);
+    for (const change of [{ assetId: 'b' }, { judgeJson: '{' }, { status: 'APPROVED' }, { rejectedAssetIdsJson: '[]' }])
+      expect(reviewedFailure26({ ...row, ...change }, 'sydney', 13)).toBe(false);
+    for (const change of [{ wireFault: 'schema' }, { verdict: null }, { judgedSha256: 'b'.repeat(64) },
+      { geometrySha256: 'a'.repeat(64) }, { boardReview: { dual: { ...dual, quality: { structuredFault: {} } } } }])
+      expect(reviewedFailure26({ ...row, judgeJson: JSON.stringify({ ...receipt, ...change }) }, 'sydney', 13)).toBe(false);
   });
   it('never repurchases an accepted, disabled, or waiting slot', () => {
     expect(decide({ ...slot, active: false }).kind).toBe('STOP');

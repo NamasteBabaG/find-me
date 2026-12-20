@@ -9,6 +9,13 @@ export function qaTrialOperatorsConfigured(value: string | undefined) {
   return addresses.length > 0 && addresses.every(s => mailbox.safeParse(s).success);
 }
 
+// A normal claim cannot erase a terminal planner diagnosis. Independent
+// collection and the watch may still visit these jobs without buying work.
+export const QA_PLANNER_NO_PATH = 'local-patch:planner-no-path';
+export const QA_PLANNER_FAULT = 'local-patch:planner-fault';
+export const QA_PLANNER_STOPS = [QA_PLANNER_NO_PATH, QA_PLANNER_FAULT] as const;
+export const isQaPlannerStop = (step: string | null | undefined) => QA_PLANNER_STOPS.some(value => value === step);
+
 /** Leave five minutes for the independent minute clock, a failed delivery and
  * a short claim takeover. A heartbeat, job claim or pending bill is not work
  * completed for the family. Only the designated planner steps assert a stop. */
@@ -29,8 +36,8 @@ export function qaGenerationIncident(input: {
       lastProgressAt <= 0 || lastProgressAt > now) return null;
   const stalled = now - lastProgressAt >= QA_STALL_AFTER_MS;
   const failed = job?.status === 'FAILED';
-  const kind = failed && job.currentStep === 'local-patch:planner-no-path' ? 'NO_PATH'
-    : failed && job.currentStep === 'local-patch:planner-fault' ? 'FAULT'
+  const kind = failed && job.currentStep === QA_PLANNER_NO_PATH ? 'NO_PATH'
+    : failed && job.currentStep === QA_PLANNER_FAULT ? 'FAULT'
     : failed || gameStatus === 'MANUAL_REVIEW' || gameStatus === 'GENERATION_FAILED' ? 'HOLD'
     : stalled ? 'STALLED' : null;
   return kind ? { kind, notifyOwner: stalled || kind === 'NO_PATH',

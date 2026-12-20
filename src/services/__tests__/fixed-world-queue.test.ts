@@ -11,6 +11,7 @@ import { nextPendingGame, tickGeneration } from "../generation/queue";
 import { FIXED_WORLD_STYLE_PREFIX, FIXED_WORLD_STYLE_VERSION } from "../generation/fixed-world-stage-record";
 import { LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_QUALITY_FAILED, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_STYLE } from "@/services/generation/local-patch-world";
 import { ONE_HIDE_AWAITING_OWNER } from "../generation/one-hide-owner-hold";
+import { QA_PLANNER_FAULT, QA_PLANNER_NO_PATH } from "@/domain/generation/qa-generation-watch";
 import { LOCAL_PATCH_CEILING_CLOSED } from "@/domain/generation/kingdom-ceiling";
 
 function setup(styleVersion = FIXED_WORLD_STYLE_VERSION, status = "PAID") {
@@ -28,7 +29,7 @@ describe("fixed worlds never occupy the legacy painter queue", () => {
     try {
       expect(await tickGeneration(s.c, "local", 30_000, 270_000)).toMatchObject({ gameId: "local", status: "PAID", pending: true });
       expect(spendPause).toHaveBeenCalledExactlyOnceWith(s.c, "local", 6 * 60_000,
-        [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED], ["PAID", "AVATAR_GENERATING", "GENERATION_FAILED"]);
+        [QA_PLANNER_NO_PATH, QA_PLANNER_FAULT, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED], ["PAID", "AVATAR_GENERATING", "GENERATION_FAILED"]);
       expect(run).toHaveBeenCalledExactlyOnceWith(s.c, "local", { deadlineAt: 1_030_000, hardDeadlineAt: 1_270_000 });
       expect(wizard.run).not.toHaveBeenCalled();
     } finally { clock.mockRestore(); }
@@ -38,7 +39,7 @@ describe("fixed worlds never occupy the legacy painter queue", () => {
     spendPause.mockResolvedValue(attention);
     expect(await tickGeneration(s.c, "local", 30_000, 270_000)).toEqual({ gameId: "local", status, pending: false, attention });
     expect(spendPause).toHaveBeenCalledExactlyOnceWith(s.c, "local", 6 * 60_000,
-      [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED], ["PAID", "AVATAR_GENERATING", "GENERATION_FAILED"]);
+      [QA_PLANNER_NO_PATH, QA_PLANNER_FAULT, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED], ["PAID", "AVATAR_GENERATING", "GENERATION_FAILED"]);
     expect(run).not.toHaveBeenCalled();
     expect(wizard.run).not.toHaveBeenCalled();
   });
@@ -74,7 +75,7 @@ describe("fixed worlds never occupy the legacy painter queue", () => {
         // the job while the game keeps its status, so without this the oldest
         // parked game is chosen forever and everything behind it waits. A world
         // whose automatic recovery is exhausted is parked the same way.
-        jobs: { none: { currentStep: { in: [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_CEILING_CLOSED, ONE_HIDE_AWAITING_OWNER] } } },
+        jobs: { none: { currentStep: { in: [QA_PLANNER_NO_PATH, QA_PLANNER_FAULT, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_CEILING_CLOSED, ONE_HIDE_AWAITING_OWNER] } } },
         AND: expect.arrayContaining([
           { NOT: { styleVersion: LOCAL_PATCH_STYLE, status: "TARGETS_GENERATING", jobs: { some: {
             status: "RUNNING", updatedAt: { gte: expect.any(Date) },

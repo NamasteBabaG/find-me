@@ -2,6 +2,7 @@ import { c, db, draft, photo, prepare, state } from './image26-fixture';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EmailMessage, EmailProvider } from '@/infra/email/types';
 import { QA_STALL_AFTER_MS, qaGenerationIncident } from '@/domain/generation/qa-generation-watch';
+import { decide } from '@/domain/generation/planner/decide';
 import { RETAINED_PURCHASE_VERSION, retainedPayloadDigest } from '@/domain/generation/retained-purchase';
 import { PrismaRetainedPurchaseStore, retainedPurchaseKey } from '@/infra/db/prisma-retained-purchase-store';
 import { boardWizardBudgetOf, boardWizardWorldId } from '../board-conditioned-wizard';
@@ -11,6 +12,7 @@ import * as collector from '../collect-submitted-reviews';
 import { qaWorkerJobs } from '../qa-generation-worker';
 import { QA_WATCH_SERVICE_ACTION, watchQaTrial } from '../qa-generation-watch';
 import { runQaWorkerLoop, type QaWorkerJobs } from '../qa-worker-loop';
+import { resolveLocalPatchBoardsForGame } from '../source-placement-release';
 
 const scope = { mode: 'authorized-qa', commit: 'c'.repeat(40) } as const;
 const ops = 'alerts@example.invalid';
@@ -124,6 +126,90 @@ describe('two independent clocks, one durable notification per recipient', () =>
     expect(JSON.parse(item!.metaJson!)).toMatchObject({ code: 'NO_PATH', orderId: f.gameId, owner: 'order-service' });
     expect(await db.order.findUnique({ where: f.where })).toMatchObject({ paymentStatus: 'PAID', refundedAt: null });
     expect(await db.worldBudgetLedger.findUnique({ where: { worldId: f.gameId + ':board-wizard' } })).toBeNull();
+  });
+
+  it('stops at Sydney 26/27 only after reconciliation and proven exhaustion, then alerts both recipients once across restart', async () => {
+    const f = await order(), gameId = f.gameId, hideId = 'sydney-detectives-hide-3';
+    const worldId = boardWizardWorldId(gameId), budget = boardWizardBudgetOf(c);
+    // Synthetic reviewed rows, no artwork. This v13 order has no spare pin.
+    const placement = await resolveLocalPatchBoardsForGame(db, gameId, 13);
+    expect(placement.spares ?? []).toHaveLength(0);
+    const scenes = await db.gameScene.findMany({ where: { gameId } });
+    const targets = scenes.flatMap(scene => placement.boards.find(board => board.board === scene.sceneSlug)!.hides
+      .map(hide => ({ id: gameId + '-' + hide.id, gameSceneId: scene.id, targetId: hide.targetId,
+        targetType: 'CHILD', slotAId: 'a', slotBId: 'b', status: hide.id === hideId ? 'FAILED' : 'APPROVED',
+        attempts: hide.id === hideId ? 2 : 1 })));
+    expect(targets).toHaveLength(27);
+    await db.game.update({ where: f.where, data: { status: 'TARGETS_GENERATING' } });
+    await db.targetInstance.createMany({ data: targets });
+    await db.targetVariantAsset.createMany({ data: targets.map(t => ({ id: 'variant-' + t.id, targetInstanceId: t.id,
+      slotId: 'a', variant: 'A', assetId: 'synthetic-' + t.id, status: t.status, attempts: t.attempts, updatedAt: new Date(now) })) });
+
+    // Reproduce aggregate exposure, then model a *hypothetical* full bill
+    // for the hold. A reservation cannot be silently treated as settled.
+    await budget.reserve(worldId, { requestKey: 'prior', reserveMicroUsd: 4_530_218,
+      scope: 'image', operationFingerprint: 'a'.repeat(64) });
+    await budget.settle(worldId, 'prior', bill('synthetic-prior', 4_530_218));
+    await budget.reserve(worldId, { requestKey: 'held', reserveMicroUsd: 454_803,
+      scope: 'judge', operationFingerprint: 'b'.repeat(64) });
+    await budget.markUnknown(worldId, 'held', 'synthetic unresolved receipt');
+    // The terminal review and exhausted repair inventory are fixture inputs,
+    // not judgments of artwork. The planner must account for each option.
+    const remaining = [{ hideId, rest: 'spent', routeProof: { version: 13, attempts: 2, spare: 'NOT_ENROLLED',
+      historical: false, qualityRejected: true, noReviewOwed: true, noRepairLeft: true } }] as const;
+    const plan = async () => decide({ mode: 'VERIFIED_WORLD', active: true, now, remaining, pendingReviews: 0,
+      ledger: await budget.audit(worldId) });
+    expect(await budget.audit(worldId)).toMatchObject({ settledMicroUsd: 4_530_218, reservedMicroUsd: 454_803,
+      remainingMicroUsd: 1_014_979 });
+    expect(await plan()).toMatchObject({ kind: 'FAULT', reason: 'FAULT UNBOUND_RESERVATION' });
+    await budget.settle(worldId, 'held', bill('synthetic-held', 454_803));
+    const decision = await plan();
+    expect(decision).toMatchObject({ kind: 'NO_PATH', owner: 'order-service', runnable: [],
+      reason: expect.stringMatching(/^NO_PATH EXHAUSTED_APPROVED_ROUTES/) });
+    expect(decision.alternatives).toMatchObject([{ hideId, complete: true, maxNewSpendMicroUsd: 0,
+      options: [
+        { route: 'EXISTING', status: 'EXCLUDED', reason: 'REVIEWED_REJECTION_NO_SAVED_PASS' },
+        { route: 'RECOMPOSE', status: 'EXCLUDED', reason: 'NO_REMAINING_AUTHORIZED_TRANSFORM' },
+        { route: 'SPARE', status: 'EXCLUDED', reason: 'NO_SPARE_IN_PINNED_RELEASE' },
+        { route: 'NEW_STRATEGY', status: 'EXCLUDED', reason: 'NO_DISTINCT_REMAINING_RECIPE' },
+      ] }]);
+    // Model only the scheduler's terminal write. Discovery, watch, durable
+    // SQLite outbox and worker loop are real. Lease, clock and mail are fake.
+    const stopped = await db.generationJob.update({ where: f.job, data: { status: 'FAILED',
+      currentStep: 'local-patch:planner-no-path', lastError: decision.reason, updatedAt: new Date(now) } });
+    const ledger = () => db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId } });
+    const before = await ledger();
+    async function oneScan() {
+      const m = sender(), jobs = m.jobs(), stop = new AbortController(), report = vi.fn();
+      const run = vi.spyOn(jobs, 'run').mockRejectedValue(Error('No new generation turn is authorized'));
+      await runQaWorkerLoop(jobs, { renew: async () => true, release: async () => {} }, stop.signal, report, {
+        now: () => now, async pause(_ms, signal) {
+          if (!stop.signal.aborted) stop.abort();
+          else if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+        },
+      });
+      expect(report.mock.calls.map(([event]) => event)).toEqual(['active', 'draining', 'stopped']);
+      expect(run).not.toHaveBeenCalled();
+      return m;
+    }
+    const first = await oneScan();
+    expect(first.send).toHaveBeenCalledTimes(2);
+    expect(first.inbox('admin-alert')).toEqual([expect.objectContaining({ to: ops, subject: expect.stringContaining('NO_PATH') })]);
+    expect(first.inbox('game-delayed')).toEqual([expect.objectContaining({ to: f.email })]);
+    const items = await f.serviceItems();
+    expect(items).toHaveLength(1);
+    expect(JSON.parse(items[0]!.metaJson!)).toMatchObject({ orderId: gameId, code: 'NO_PATH', owner: 'order-service',
+      approved: 26, remainingMicroUsd: 1_014_979, pending: 0, unknown: 0 });
+    await db.$disconnect(); // next worker has a new sender, no in-memory deduplication
+    now += QA_STALL_AFTER_MS + minute;
+    const restarted = await oneScan();
+    expect(restarted.send).not.toHaveBeenCalled();
+    expect(await f.serviceItems()).toEqual(items);
+    expect(await db.auditLog.count({ where: { entityId: gameId, action: 'generation:qa-watch-sent/v1' } })).toBe(2);
+    expect(await db.generationJob.findUnique({ where: f.job })).toEqual(stopped);
+    expect(await ledger()).toEqual(before);
+    expect(await db.order.findUnique({ where: f.where })).toMatchObject({ paymentStatus: 'PAID', refundedAt: null });
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('sends only the operational FAULT when the order has not yet stalled', async () => {

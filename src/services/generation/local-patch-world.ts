@@ -1,5 +1,7 @@
 import { readWholeSourceContextPin, wholeSourceContextCandidate } from "./whole-source-context-pin";
 import { windowStoppedRows } from './repeat-window-stop';
+import { QA_PLANNER_STOPS, QA_PLANNER_FAULT, QA_PLANNER_NO_PATH } from '../../domain/generation/qa-generation-watch';
+import { reviewedFailure26, routeInventory26, type VerifiedRest26 } from '../../domain/generation/planner/route-inventory26';
 import { decide, type Incident } from '../../domain/generation/planner/decide';
 import { approvedSiblingReservations26 } from "./same-pixel-review";
 import { isolatedByGame } from './isolated-failures';
@@ -176,7 +178,7 @@ export const LOCAL_PATCH_IMAGE_REPLACEMENT_WAIT = "local-patch:image-replacement
  * cannot change it. Nothing is deleted, approved or handed to the parent.
  */
 export const LOCAL_PATCH_RECOVERY_EXHAUSTED = "local-patch:recovery-exhausted";
-const PARKED_STEPS = [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_CEILING_CLOSED, ONE_HIDE_AWAITING_OWNER];
+const PARKED_STEPS = [...QA_PLANNER_STOPS, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_CEILING_CLOSED, ONE_HIDE_AWAITING_OWNER];
 export const LOCAL_PATCH_CONTINUE_IN_SLICE = "local-patch-continue-in-slice/v1";
 export const STRUCTURED_REVIEW_HOLD_26 = LOCAL_PATCH_CONTINUE_IN_SLICE +
   ": A structured review needs its original settled receipt. Unknown charges remain reserved.";
@@ -568,7 +570,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         where,
         data: { ...checkpoint, status: "FAILED",
           lastError: exhausted ? ((trial ? "FAULT " : "") + [LOCAL_PATCH_WORKER_ERRORS, failure].join(" ")).slice(0, 500) : failure,
-          ...(exhausted ? { currentStep: trial ? "local-patch:planner-fault" : LOCAL_PATCH_RECOVERY_EXHAUSTED } : {}) },
+          ...(exhausted ? { currentStep: trial ? QA_PLANNER_FAULT : LOCAL_PATCH_RECOVERY_EXHAUSTED } : {}) },
       });
     });
   });
@@ -627,19 +629,21 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     await tx.game.update({ where: { id: gameId }, data: { lastError: reason, configJson: null } });
     await tx.generationJob.update({ where: { id: job.id }, data: { status: "DONE", currentStep: LOCAL_PATCH_QUALITY_FAILED, lastError: reason } });
   });
-  const saveRestDiagnostics = async (tx: Prisma.TransactionClient, reason: string, rests?: readonly LocalPatchRest[], stalled = false) => {
+  const saveRestDiagnostics = async (tx: Prisma.TransactionClient, reason: string, rests?: readonly VerifiedRest26[], stalled = false, alternatives?: ReturnType<typeof routeInventory26>[]) => {
     if (rests?.length) await tx.auditLog.create({ data: {
       id: "aud_rest_" + boardConditioningHash([gameId, job.id, claim, rests]).slice(0, 40), actorType: "SYSTEM",
       action: "local-patch:rest-diagnostics/v1", entityType: "Game", entityId: gameId,
       metaJson: JSON.stringify({ version: "local-patch-rest-diagnostics/v1", reason, hides: rests,
-        ...(stalled ? { additionalProviderCallsAtDecision: 0 } : { providerCalls: 0 }) }),
+        ...(alternatives?.length ? { alternatives } : {}),
+        ...(stalled || alternatives?.length ? { additionalProviderCallsAtDecision: 0 } : { providerCalls: 0 }) }),
     } });
   };
-  const parkExhausted = async (reason: string, rests?: readonly LocalPatchRest[], kind: "NO_PATH" | "FAULT" = "FAULT") => c.db.$transaction(async tx => {
+  const parkExhausted = async (reason: string, rests?: readonly VerifiedRest26[], kind: "NO_PATH" | "FAULT" = "FAULT",
+      alternatives?: ReturnType<typeof routeInventory26>[]) => c.db.$transaction(async tx => {
     await fence(tx);
-    await saveRestDiagnostics(tx, reason, rests);
+    await saveRestDiagnostics(tx, reason, rests, false, alternatives);
     const held = await tx.generationJob.update({ where: { id: job.id }, data: {
-      status: "FAILED", currentStep: trial ? kind === "NO_PATH" ? "local-patch:planner-no-path" : "local-patch:planner-fault"
+      status: "FAILED", currentStep: trial ? kind === "NO_PATH" ? QA_PLANNER_NO_PATH : QA_PLANNER_FAULT
         : LOCAL_PATCH_RECOVERY_EXHAUSTED, lastError: reason.slice(0, 500),
     } });
     if (trial) return;
@@ -659,7 +663,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       await tx.generationJob.update({ where: { id: job.id }, data: {
         ...(observeProgress ? checkpoint : options.retryAt ? { nextEligibleAt: checkpoint.nextEligibleAt } : {}),
         status: reason ? "FAILED" : "QUEUED",
-        currentStep: reason ? trial ? "local-patch:planner-fault" : LOCAL_PATCH_RECOVERY_EXHAUSTED : options.retryAt ? LOCAL_PATCH_IMAGE_REPLACEMENT_WAIT : "local-patch",
+        currentStep: reason ? trial ? QA_PLANNER_FAULT : LOCAL_PATCH_RECOVERY_EXHAUSTED : options.retryAt ? LOCAL_PATCH_IMAGE_REPLACEMENT_WAIT : "local-patch",
         lastError,
       } });
       return reason;
@@ -1806,7 +1810,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     // and its reason; nothing more is bought for them.
     // local-patch-no-route-rest/v1: the painter's own "no attempt left" for an appearance this slice asked it to paint.
     const gaveUp = new Set(outcomes.filter(outcome => outcome.state === "gave-up").map(outcome => outcome.hideId));
-    const rests: LocalPatchRest[] = left.map(item => {
+    const rests: VerifiedRest26[] = left.map((item): VerifiedRest26 => {
       const row = after.find(r => r.targetInstance.gameSceneId === item.sceneId && r.targetInstance.targetId === item.hide.targetId);
       const evidenceKind = row && evidence26(row);
       if (trial) {
@@ -1815,7 +1819,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         if (choice.kind === "FAULT") return { hideId: item.hide.id, rest: "evidence", evidenceKind: evidenceKind ?? choice.reason };
       }
       const recovery = automatic && row ? localPatchEvidenceRecovery(row) : null, diagnosis = recovery?.step?.diagnosis;
-      return localPatchRestOf({ hideId: item.hide.id,
+      const rest = localPatchRestOf({ hideId: item.hide.id,
         windowStopped:!!row&&finalWindowStops.has(row.id),
         finalSpareStatus: row && spareRow(row) && row.attempts === LOCAL_PATCH_MAX_ATTEMPTS ? row.status : undefined,
         evidence: recovery ? { retry: recovery.retry, waiting: recovery.waiting, exhausted: recovery.exhausted,
@@ -1826,12 +1830,29 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         noRoute: automatic && (gaveUp.has(item.hide.id) || !!neighborReview && neighborReview.rowId === row?.id && row.status === 'FAILED'
           || !!fallback && !!row && fallbackRow(row) && row.status === 'FAILED' && !kingdomFallbackPainting(fallback, row)),
         repairSpent: !legacyReviewOwed(row) && (journeyExhausted(row) || headExhausted(row) || contextExhausted(row) || progress && !!row && !journeyPainting(row) && !headPainting(row) && !contextPainting(row) && !bodyPainting(row) && !nativeFourthPainting(row) && (bodyExhausted(row) || !!sourceBodyBirthMarker(row) && row.attempts>=LOCAL_PATCH_MAX_ATTEMPTS || guidedFrameExhausted(row) && !completionRepair(row) && !mechanicalRepair(row) || nativeMaskTailExhausted(row) || needsSelfRepair(row) && selfRepairProgress(selfRepairOf(row), row.attempts).exhausted && !mechanicalRepair(row))) });
+      if (!trial || !row || rest.rest !== "spent" && rest.rest !== "window") return rest;
+      // All saved-answer, local transform and signed geometry passes have
+      // run above. A counter alone cannot justify closing the order.
+      const entry = spares.find(s => s.release.profile.hideId === item.hide.id);
+      const reviewed = row.status === "FAILED" && (finalWindowStops.has(row.id)
+        || reviewedFailure26(row, item.hide.id, trial.version));
+      const noRepairLeft = !journeyPainting(row) && !headPainting(row) && !contextPainting(row)
+        && !bodyPainting(row) && !nativeFourthPainting(row) && !guidedThirdPainting(row)
+        && !completionRepair(row) && !mechanicalRepair(row);
+      return { ...rest, routeProof: {
+        version: trial.version, attempts: row.attempts, historical: false, qualityRejected: reviewed,
+        noReviewOwed: !evidenceKind && !recovery?.waiting && !recovery?.retry && !readyReviewOwed(row)
+          && !localPatchBoundEnvelopeUndecided(row) && !headPixelCorrectionCandidate(row),
+        noRepairLeft,
+        spare: !entry ? "NOT_ENROLLED" : !entry.choice ? "NOT_GRANTED"
+          : entry.choice.second.rowId === row.id ? "USED" : "UNVERIFIED",
+      } };
     });
     if (trial) {
       const decision = decide({ mode: "VERIFIED_WORLD", active: true, remaining: rests,
         pendingReviews, ledger: currentBudget, now: Date.now() });
       if (decision.kind === "FAULT" || decision.kind === "NO_PATH") {
-        await parkExhausted(decision.reason, rests, decision.kind);
+        await parkExhausted(decision.reason, rests, decision.kind, decision.alternatives);
         return { gameId, pending: false, claimed: true, paused: false, attention: decision.reason, outcomes, blocked };
       }
       if (decision.kind === "WAIT") return { ...await yieldToContinue({ pollAt: Math.min(decision.checkAt, ...cooldowns.values()), rests }), outcomes, blocked };

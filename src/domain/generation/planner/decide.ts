@@ -2,7 +2,7 @@ import type { Assignment } from './paths';
 import type { Choice, Decision, Proposal, Revisions, Snapshot, Step, Wake } from './model';
 import { checks, costValid, grant, exclude, invalidRoute, keyOf, matchBoards } from './paths';
 
-import type { LocalPatchRest } from '../../scene/local-patch-progress';
+import { routeInventory26, type VerifiedRest26 } from './route-inventory26';
 import type { WorldBudgetAudit } from '../world-budget';
 
 export type Incident = 'NO_ACK' | 'PARTIAL' | 'TEMPORARY' | 'TERMINAL' | 'SAFETY' | 'MISSING' | 'NO_VERDICT' | 'QUALITY';
@@ -50,13 +50,14 @@ function planSlot(s: VerifiedSlot) {
 
 export type VerifiedWorld = {
   mode: 'VERIFIED_WORLD'; active: boolean; now: number;
-  remaining: readonly LocalPatchRest[]; pendingReviews: number;
+  remaining: readonly VerifiedRest26[]; pendingReviews: number;
   ledger: Pick<WorldBudgetAudit, 'pendingRequestKeys' | 'held' | 'overCapMicroUsd' | 'conflictRequestKeys' | 'overrunRequestKeys'>;
 };
 function planWorld(input: VerifiedWorld) {
   const { remaining, ledger, now } = input;
-  const result = (kind: 'DONE' | 'STOP' | 'RUN' | 'WAIT' | 'FAULT' | 'NO_PATH', reason: string, runnable: string[] = []) =>
-    ({ kind, reason: kind + ' ' + reason, runnable, owner: kind === 'FAULT' ? 'generation-operations'
+  const result = (kind: 'DONE' | 'STOP' | 'RUN' | 'WAIT' | 'FAULT' | 'NO_PATH', reason: string, runnable: string[] = [],
+    alternatives: ReturnType<typeof routeInventory26>[] = []) =>
+    ({ kind, reason: kind + ' ' + reason, runnable, alternatives, owner: kind === 'FAULT' ? 'generation-operations'
       : kind === 'NO_PATH' ? 'order-service' : 'worker', checkAt: kind === 'WAIT' ? now + 60_000 : now });
   if (!input.active) return result('STOP', 'INACTIVE');
   if (!number(now) || !number(input.pendingReviews) || remaining.some(r => !r.hideId) ||
@@ -77,9 +78,10 @@ function planWorld(input: VerifiedWorld) {
   // These states are produced only AFTER evaluating versioned alternative
   // routes. No unanswered review is evidence of a bad illustration.
   const proof = remaining.map(r => r.hideId + '=' + (r.evidenceKind ?? r.rest)).join(',');
-  return remaining.every(r => r.rest === 'window' || r.rest === 'spent')
-    ? result('NO_PATH', 'EXHAUSTED_APPROVED_ROUTES ' + proof)
-    : result('FAULT', 'UNRESOLVED_EVIDENCE ' + proof);
+  const alternatives = remaining.map(routeInventory26);
+  return alternatives.every(record => record.complete)
+    ? result('NO_PATH', 'EXHAUSTED_APPROVED_ROUTES ' + proof, [], alternatives)
+    : result('FAULT', 'UNRESOLVED_EVIDENCE ' + proof, [], alternatives);
 }
 
 /** Applies only to a new selection. Previously pinned placements are read by their versioned adapter. */

@@ -1,3 +1,4 @@
+import { QA_PLANNER_STOPS, isQaPlannerStop } from "../../domain/generation/qa-generation-watch";
 import { nextWholeSourceContextWake, resumeWholeSourceContextRepair } from "./whole-source-context-repair";
 import type { Prisma } from "@prisma/client";
 import { nextBoundEnvelopeReconciliation, resumeBoundEnvelopeReconciliation } from "./bound-envelope-reconciliation";
@@ -129,7 +130,7 @@ async function pendingGameWhere(c: Container, now: number, notIn: readonly strin
   // Fixed worlds use their qualified import. Persistently held worlds only
   // enter the separate recovery lane under their existing wake policies.
   return { status: { in: [...RESUMABLE_STATUSES] }, deletedAt: null, ...(notIn.length ? { id: { notIn: [...notIn] } } : {}),
-      jobs: { none: { currentStep: { in: [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_CEILING_CLOSED, ONE_HIDE_AWAITING_OWNER] } } },
+      jobs: { none: { currentStep: { in: [...QA_PLANNER_STOPS, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_CEILING_CLOSED, ONE_HIDE_AWAITING_OWNER] } } },
       // A minute cron must not spend its turn nudging a healthy paid render
       // already held by another worker. Match the world claimant's strict
       // takeover boundary; queued/released jobs remain immediately runnable.
@@ -210,7 +211,7 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
       return { gameId, status, pending: false };
     const leaseMs = before.styleVersion === LOCAL_PATCH_STYLE && before.status === "TARGETS_GENERATING"
       ? LOCAL_PATCH_LEASE_MS : PIPELINE_LEASE_MS;
-    if (job.currentStep === LOCAL_PATCH_CEILING_CLOSED || !recovery && parked) return { gameId, status, pending: false };
+    if (isQaPlannerStop(job.currentStep) || job.currentStep === LOCAL_PATCH_CEILING_CLOSED || !recovery && parked) return { gameId, status, pending: false };
     if ((job.nextEligibleAt?.getTime() ?? 0) > startedAt || job.status === "RUNNING" && job.updatedAt.getTime() >= startedAt - leaseMs)
       return { gameId, status, pending: true };
     // Scheduling records the turn without refreshing the engine's lease.
@@ -366,7 +367,7 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
     const painter = await localPatchPainterForGame(c, gameId, before.scenes[0]?.sceneVersion);
     if (!painter) return { gameId, status: statusOf(before), pending: false };
     const paused = await pauseLocalPatchForSpendGuard(c, gameId, LOCAL_PATCH_LEASE_MS,
-      [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED, ONE_HIDE_STEP]);
+      [...QA_PLANNER_STOPS, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED, ONE_HIDE_STEP]);
     if (paused) return { gameId, status: statusOf(before), pending: false, attention: paused };
     const result = await runLocalPatchWorldSlice(c, painter, gameId, { hardDeadlineAt: now + hardMs, respectSchedule: true, workMode,
       ...(control.publicationOwnerId === undefined ? {} : { publicationOwnerId: control.publicationOwnerId }) });
@@ -412,6 +413,8 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
     const terminal = await c.db.generationJob.findUnique({ where: { id: `job_${id}` }, select: {
       id: true, status: true, currentStep: true, lastError: true, updatedAt: true, nextEligibleAt: true,
     } });
+    if (isQaPlannerStop(terminal?.currentStep))
+      return { gameId: id, status: statusOf(before), pending: false, attention: terminal?.lastError };
     if (parkedWake && (env().GENERATION_ENABLED !== "on" || parkedWake.gameId !== id || before.status !== "TARGETS_GENERATING"
       || terminal?.id !== parkedWake.jobId || terminal.status !== "FAILED" || terminal.currentStep !== LOCAL_PATCH_NEEDS_RELEASE
       || parkedHoldSha256(terminal) !== parkedWake.holdSha256 || (terminal.nextEligibleAt?.getTime() ?? 0) > now))
@@ -445,7 +448,7 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
     if (["PAID", "AVATAR_GENERATING", "GENERATION_FAILED"].includes(before.status)) {
       // An identity declined before its first lease must yield cron turns too.
       const paused = await pauseLocalPatchForSpendGuard(c, id, PIPELINE_LEASE_MS,
-        [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED], ["PAID", "AVATAR_GENERATING", "GENERATION_FAILED"]);
+        [...QA_PLANNER_STOPS, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED], ["PAID", "AVATAR_GENERATING", "GENERATION_FAILED"]);
       if (paused) return { gameId: id, status: statusOf(before), pending: false, attention: paused };
       // The pinned engine owns its identity contract from the first preview.
       // The pipeline returns after approval; it never paints legacy targets.
@@ -461,7 +464,7 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
     // An owner this deployment may not spend for parks the world, unclaimed (local-patch-spend-pause/v1).
     if (before.status === "TARGETS_GENERATING") {
       const paused = await pauseLocalPatchForSpendGuard(c, id, LOCAL_PATCH_LEASE_MS,
-        [LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED, ONE_HIDE_STEP]);
+        [...QA_PLANNER_STOPS, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_QUALITY_FAILED, ONE_HIDE_STEP]);
       if (paused) return { gameId: id, status: statusOf(before), pending: false, attention: paused };
     }
     // Both cron entry points claim a finite turn only once the painter and spend guard are ready.
