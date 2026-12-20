@@ -6,6 +6,7 @@ import { FACE_CROP, FACE_IDENTITY26, validFaceSelection } from "../../domain/gen
 import { boardSlugs } from "../../domain/world";
 import { worldOfBoard } from "../../../content/worlds";
 import { env } from "../../lib/env";
+import { serializeConflictRetry } from "../../infra/db/retry-write-conflict";
 import { readIdentitySourcePin } from "./identity-source-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease } from "./painter-release";
 
@@ -131,9 +132,11 @@ class SeatConflict extends Error {}
 export async function retryImage26Checkout<T>(work: () => Promise<T>): Promise<T> {
   if (!env().QA_IMAGE26_TRIAL) return work();
   for (let attempt = 0; ; attempt++) {
-    try { return await work(); }
+    // Fresh claims can run immediately unless retries are already queued.
+    // Seat uniqueness and Serializable still arbitrate between instances.
+    try { return await serializeConflictRetry(work, attempt > 0); }
     catch (error) {
-      if (attempt >= 3 || (!(error instanceof SeatConflict) &&
+      if (attempt >= 4 || (!(error instanceof SeatConflict) &&
         !(error instanceof Error && "code" in error && error.code === "P2034"))) throw error;
       await new Promise(resolve => setTimeout(resolve, (25 + Math.floor(Math.random() * 55)) * (attempt + 1)));
     }

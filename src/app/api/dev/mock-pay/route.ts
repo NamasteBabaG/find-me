@@ -32,7 +32,10 @@ export async function POST(req: Request) {
   if (payment.id !== "mock" || typeof payment.sign !== "function") return NextResponse.json({ ok: false, body: "PAYMENT_PROVIDER is not mock" }, { status: 400 });
   const { orderId, kind } = (await req.json()) as { orderId?: string; kind?: "PAID" | "FAILED" | "REFUNDED" | "CANCELLED" };
   if (!orderId || !kind) return NextResponse.json({ ok: false, body: "missing fields" }, { status: 400 });
-  const order = await c.db.order.findUnique({ where: { id: orderId }, include: { game: { select: { ownerId: true, draftToken: true } }, user: { select: { email: true } } } });
+  const order = await c.db.order.findUnique({ where: { id: orderId }, include: {
+    game: { select: { ownerId: true, draftToken: true } }, user: { select: { email: true } },
+    events: { where: { kind: "PAID" }, select: { provider: true, providerEventId: true, payloadJson: true }, take: 2 },
+  } });
   if (!order) return NextResponse.json({ ok: false, body: "unknown order" }, { status: 404 });
   if (!(await ownsOrder(order))) return NextResponse.json({ ok: false, body: "not your order" }, { status: 403 });
   if (kind === "CANCELLED") {
@@ -43,7 +46,23 @@ export async function POST(req: Request) {
   // Owning the order is not enough on a QA box with a real painter: this is
   // the click that makes a game PAID, which is the click that starts spending.
   if (!spendAllowedFor(spendGuard(), order.user.email)) return NextResponse.json({ ok: false, body: "testers only" }, { status: 403 });
-  const rawBody = JSON.stringify({ eventId: `evt_${orderId}_${kind}_${Date.now()}`, orderId, kind, amountAgorot: order.amountAgorot, currency: order.currency });
+  // The mock till has one sale per order. A retry after a lost browser ACK
+  // must deliver the same event, including checkouts from the timestamp era.
+  let eventId = kind === "PAID" ? `evt_${orderId}_PAID` : `evt_${orderId}_${kind}_${Date.now()}`;
+  if (kind === "PAID" && order.events.length) {
+    const previous = order.events[0]!;
+    const conflict = () => NextResponse.json({ ok: false, body: "payment history requires reconciliation" }, { status: 409 });
+    if (order.events.length !== 1 || order.provider !== "mock" || previous.provider !== "mock" ||
+        order.paymentStatus !== "PAID" || !order.paidAt || order.refundedAt ||
+        order.providerPaymentId !== `mockpay_${orderId}` || !previous.providerEventId.trim()) return conflict();
+    try {
+      const prior = JSON.parse(previous.payloadJson);
+      if (prior?.eventId !== previous.providerEventId || prior.orderId !== orderId || prior.kind !== "PAID" ||
+          prior.amountAgorot !== order.amountAgorot || prior.currency !== order.currency) return conflict();
+    } catch { return conflict(); }
+    eventId = previous.providerEventId;
+  }
+  const rawBody = JSON.stringify({ eventId, orderId, kind, amountAgorot: order.amountAgorot, currency: order.currency });
   const outcome = await handlePaymentWebhook(c, rawBody, { "x-mock-signature": payment.sign(rawBody) });
   return NextResponse.json({ ok: outcome.status === 200, body: outcome.body }, { status: outcome.status });
 }

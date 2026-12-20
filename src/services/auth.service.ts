@@ -20,7 +20,16 @@ export function isValidEmail(email: string): boolean {
 export async function ensureUser(c: Container, rawEmail: string) {
   const email = normalizeEmail(rawEmail);
   if (!isValidEmail(email)) throw new Error("invalid email");
-  return c.db.user.upsert({ where: { email }, create: { id: newId("usr"), email }, update: {} });
+  try {
+    return await c.db.user.upsert({ where: { email }, create: { id: newId("usr"), email }, update: {} });
+  } catch (error) {
+    // Concurrent first checkouts can race on the same normalized address.
+    // Only an actual matching account resolves that unique-key conflict.
+    if (!(error instanceof Error && "code" in error && error.code === "P2002")) throw error;
+    const existing = await c.db.user.findUnique({ where: { email } });
+    if (!existing || existing.email !== email) throw error;
+    return existing;
+  }
 }
 
 export async function createMagicLink(c: Container, userId: string, next = "/library"): Promise<string> {

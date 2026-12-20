@@ -134,9 +134,11 @@ export async function startCheckout(c: Container, input: { gameId: string; email
   // All three mutations share a transaction, and the draft proof is rechecked
   // under the Game -> Child -> Asset fence before any payment call.
   const locale: Locale = game.locale === "he" ? "he" : "en";
-  let continuation = false;
+  let continuation: boolean;
   try {
-    await c.db.$transaction(async tx => {
+    // Only this DB-only adoption can restart after a confirmed rollback.
+    // The order claim and the payment provider remain outside the retry.
+    continuation = await retryWriteConflict(() => c.db.$transaction(async tx => {
       const current = await tx.game.findUnique({ where: { id: game.id } });
       requireCheckoutDraft(current && !current.deletedAt && current.ownerId === game.ownerId && current.childProfileId === game.childProfile!.id
         && current.status === game.status && current.familyChildId === game.familyChildId && current.draftToken === game.draftToken && draftBelongsTo(current, input.access.draftToken, input.access.userId));
@@ -170,9 +172,10 @@ export async function startCheckout(c: Container, input: { gameId: string; email
       }
       if (current.familyChildId) requireCheckoutDraft(await bindCheckoutFamilyChild(tx, { gameId: game.id, familyChildId: current.familyChildId, ownerId: user.id, displayName: child.displayName }));
       if (current.familyChildId) requireCheckoutDraft(await claimChildWorldForCheckout(tx, { gameId: game.id, ownerId: user.id, familyChildId: current.familyChildId, scenes: game.scenes }));
-      continuation = await childHasPaidWorld(tx, { ownerId: user.id, familyChildId: current.familyChildId, excludeGameId: game.id });
-      await tx.user.update({ where: { id: user.id }, data: { locale } });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 });
+      const hasWorld = await childHasPaidWorld(tx, { ownerId: user.id, familyChildId: current.familyChildId, excludeGameId: game.id });
+      await tx.user.updateMany({ where: { id: user.id, locale: { not: locale } }, data: { locale } });
+      return hasWorld;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 }), 5);
   } catch (error) {
     if (error instanceof DraftCheckoutInProgress) return flowError("CHECKOUT_IN_PROGRESS", "צריך לסיים את התשלום הקיים לפני פתיחת עולם נוסף.");
     if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2034", "P1008"].includes(error.code)) return checkoutClaimConflict(c, input.gameId);
@@ -249,6 +252,8 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
   // next delivery starts again from the true state.
   let applied: Applied;
   try {
+    // Only a confirmed DB rollback can re-enter this transaction. Signature
+    // parsing and any provider confirmation above are performed once.
     applied = await retryWriteConflict(() => c.db.$transaction<Applied>(async (tx) => {
       // Checkout, cancellation and payment all acquire Game -> FamilyChild.
       // The row write serializes close receipts and the sibling's price quote
@@ -289,7 +294,7 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
         data: { id: newId("pev"), orderId: order.id, provider: c.payment.id, providerEventId: ev.providerEventId, kind: ev.kind, payloadJson: JSON.stringify(ev.raw) },
       });
       return result;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 }));
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 }), 5);
   } catch (err) {
     // Only a unique-key collision is a duplicate — two deliveries racing, and
     // the loser's writes have just been rolled back with it. Any other error
@@ -306,7 +311,10 @@ export async function handlePaymentWebhook(c: Container, rawBody: string, header
   if (ev.kind === "PAID" && !applied.rejectionStatus) {
     try {
       const game = await c.db.game.findUnique({ where: { id: order.gameId }, select: { ownerId: true } });
-      if (game?.ownerId) await reconcilePaidFamilyChildren(c.db, game.ownerId, order.gameId);
+      // The payment transaction and its retry queue have already finished.
+      // With this exact game ID reconciliation has at most one DB transaction.
+      const ownerId = game?.ownerId;
+      if (ownerId) await retryWriteConflict(() => reconcilePaidFamilyChildren(c.db, ownerId, order.gameId), 5);
     } catch {
       console.warn("[passport] post-payment family reconciliation deferred", { gameId: order.gameId });
     }
