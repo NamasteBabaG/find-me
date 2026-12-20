@@ -42,7 +42,7 @@ function setup(row = game()) {
   const db = {
     $executeRaw: vi.fn().mockResolvedValue(0),
     game: { findUnique: vi.fn().mockResolvedValue(row), findUniqueOrThrow: vi.fn().mockResolvedValue(row), findFirst: vi.fn().mockResolvedValue(row), findMany: vi.fn().mockResolvedValue([row]), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), count: vi.fn().mockResolvedValue(1) },
-    generationJob: { findUnique: vi.fn().mockResolvedValue({ id: "job_game", gameId: "game", status: "DONE", stepsJson: "{}" }), create: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    generationJob: { findUnique: vi.fn().mockResolvedValue({ id: "job_game", gameId: "game", status: "DONE", attempts: 0, stepsJson: "{}" }), create: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     childProfile: { findUniqueOrThrow: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     targetInstance: { findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "target", gameSceneId: "scene", gameScene: { gameId: "game" } }), update: vi.fn() },
     targetVariantAsset: { updateMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]), aggregate: vi.fn().mockResolvedValue({ _sum: { costCents: 0 } }) },
@@ -85,16 +85,30 @@ describe("fixed-world legacy generation guards (no providers or database)", () =
     expect(calls.approve).not.toHaveBeenCalled();
   });
 
-  it("rechecks after a stale legacy lease claim without rewriting fixed steps", async () => {
+  it.each([0, 4])("only returns its own legacy lease after attempt %i without rewriting fixed steps", async attempts => {
     const legacy = game("collage-v1", "PAID"), s = setup(legacy);
     s.db.game.findUnique.mockResolvedValueOnce(legacy).mockResolvedValueOnce(game());
-    s.db.generationJob.findUnique.mockResolvedValue({ id: "job_game", gameId: "game", status: "DONE", stepsJson: '{"fixedWorld":"untouched-capsule"}' });
+    s.db.generationJob.findUnique.mockResolvedValue({ id: "job_game", gameId: "game", status: "DONE", attempts, stepsJson: '{"fixedWorld":"untouched-capsule"}' });
     await runGenerationPipeline(s.c, "game");
     expect(s.db.generationJob.updateMany).toHaveBeenCalledTimes(2);
-    expect(s.db.generationJob.updateMany).toHaveBeenLastCalledWith({ where: { id: "job_game", status: "RUNNING" }, data: { status: "DONE", currentStep: null } });
+    expect(s.db.generationJob.updateMany).toHaveBeenNthCalledWith(1, {
+      where: expect.objectContaining({ id: "job_game", attempts }),
+      data: { status: "RUNNING", attempts: { increment: 1 }, lastError: null },
+    });
+    expect(s.db.generationJob.updateMany).toHaveBeenLastCalledWith({ where: { id: "job_game", status: "RUNNING", attempts: attempts + 1 }, data: { status: "DONE", currentStep: null } });
     expect(s.db.generationJob.update).not.toHaveBeenCalled();
     expect(s.db.game.update).not.toHaveBeenCalled();
     expect(s.db.childProfile.findUniqueOrThrow).not.toHaveBeenCalled();
+    expect(s.avatars.createCharacter).not.toHaveBeenCalled();
+  });
+
+  it("does not release a newer lease if a stale caller loses the claim", async () => {
+    const s = setup(game("collage-v1", "PAID"));
+    s.db.generationJob.updateMany.mockResolvedValueOnce({ count: 0 });
+    await runGenerationPipeline(s.c, "game");
+    expect(s.db.generationJob.updateMany).toHaveBeenCalledTimes(1);
+    expect(s.db.generationJob.update).not.toHaveBeenCalled();
+    expect(s.db.game.updateMany).not.toHaveBeenCalled();
     expect(s.avatars.createCharacter).not.toHaveBeenCalled();
   });
 
