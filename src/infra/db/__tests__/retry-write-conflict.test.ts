@@ -90,6 +90,57 @@ describe("whole database unit replay", () => {
     writes.forEach(work => expect(work).toHaveBeenCalledTimes(2));
   });
 
+  it("drains first attempts before a recovery and admits later work only after the recovery", async () => {
+    const gate = createWriteLane();
+    const events: string[] = [];
+    let release!: () => void, finish!: () => void;
+    const held = gate(async () => { events.push("live"); await new Promise<void>(r => { release = r; }); }, false);
+    await gate(async () => { events.push("parallel"); }, false);
+    const retry = gate(async () => { events.push("retry"); await new Promise<void>(r => { finish = r; }); });
+    const third = gate(async () => { events.push("new"); }, false);
+    await Promise.resolve();
+    expect(events).toEqual(["live", "parallel"]);
+    release();
+    await held;
+    expect(events).toEqual(["live", "parallel", "retry"]);
+    finish();
+    await Promise.all([retry, third]);
+    expect(events).toEqual(["live", "parallel", "retry", "new"]);
+  });
+
+  it("does not run expired work later or let it release a slot it never owned", async () => {
+    vi.useFakeTimers();
+    const gate = createWriteLane();
+    let release!: () => void;
+    const held = gate(() => new Promise<void>(r => { release = r; }));
+    const expired = vi.fn(), next = vi.fn(async () => true);
+    const timed = expect(gate(expired, true, Date.now() + 9_000)).rejects.toThrow("deadline");
+    const queued = gate(next);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await timed;
+    expect(next).not.toHaveBeenCalled();
+    release();
+    await held;
+    await expect(queued).resolves.toBe(true);
+    expect(expired).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it("includes private reservation turns in the global drain without nesting the same queue", async () => {
+    vi.useFakeTimers();
+    const lane = createWriteLane();
+    let release!: () => void;
+    const held = retryDatabaseWrite(() => retryDatabaseWrite(() => new Promise<void>(r => { release = r; }), { lane }), { lane });
+    const save = vi.fn().mockRejectedValueOnce(sql()).mockResolvedValueOnce("stored");
+    const answer = retryDatabaseWrite(save);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(save).toHaveBeenCalledOnce();
+    release();
+    await held;
+    await expect(answer).resolves.toBe("stored");
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
   it("respects the deadline before jitter and after a pending writer releases a local lane", async () => {
     const problem = sql(), immediate = vi.fn().mockRejectedValue(problem);
     await expect(retryDatabaseWrite(immediate, { deadlineAt: Date.now() + 10 })).rejects.toBe(problem);

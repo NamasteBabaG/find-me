@@ -2,27 +2,61 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { generationAdmissionTimeout } from "./generation-admission";
 
-// A burst of Serializable aborts can repeat when all writers immediately
-// try the same indexes again. Wait outside the connection pool. During a
-// retry, let new writes join the same queue instead of overtaking it.
-// This is local load control. DB fences and attempt limits still apply.
+// First attempts are concurrent. A retry must also wait for transactions
+// that entered *before* the collision. Otherwise a fast writer can exhaust
+// every attempt against the same slow transaction. Wait outside the pool.
+// This gate only coordinates one process. Database fences are authoritative.
+class WriteAdmissionExpired extends Error {
+  constructor() { super("Database retry deadline expired"); }
+}
+
 export function createWriteLane() {
-  let localRetry: Promise<void> | undefined;
-  return async function serializeConflictRetry<T>(work: () => Promise<T>, retry = true): Promise<T> {
-    const previous = localRetry;
-    if (!retry && !previous) return work();
-    let release!: () => void;
-    const current = new Promise<void>(resolve => { release = resolve; });
-    localRetry = current;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+  type Waiter = { exclusive: boolean; grant: () => void };
+  const waiting: Waiter[] = [];
+  let running = 0, exclusive = false;
+
+  function admit() {
+    // FIFO. Consecutive ordinary requests can run together. Once an
+    // exclusive turn is waiting, newcomers cannot overtake it.
+    while (!exclusive && waiting.length) {
+      const next = waiting[0]!;
+      if (next.exclusive && running) break;
+      waiting.shift();
+      running++;
+      exclusive = next.exclusive;
+      next.grant();
+    }
+  }
+
+  return async function coordinate<T>(work: () => Promise<T>, retry = true, until = Date.now() + 25_000): Promise<T> {
+    const ms = until - Date.now();
+    if (ms <= 0) throw new WriteAdmissionExpired();
+    if (!waiting.length && !exclusive && (!retry || !running)) {
+      running++;
+      exclusive = retry;
+    } else {
+      await new Promise<void>((resolve, reject) => {
+        const next: Waiter = { exclusive: retry, grant: () => { clearTimeout(timer); resolve(); } };
+        // An expired waiter must disappear without starting a write or
+        // releasing another writer's slot. Never race an in-flight COMMIT.
+        const timer = setTimeout(() => {
+          const index = waiting.indexOf(next);
+          if (index < 0) return;
+          waiting.splice(index, 1);
+          reject(new WriteAdmissionExpired());
+          admit();
+        }, ms);
+        waiting.push(next);
+        admit();
+      });
+    }
     try {
-      if (previous) await Promise.race([previous, new Promise<void>(resolve => { timer = setTimeout(resolve, 8_000); })]);
-      // The queue holds only a signal, never a callback that might fire again.
-      clearTimeout(timer);
+      if (Date.now() >= until) throw new WriteAdmissionExpired();
       return await work();
     } finally {
-      if (localRetry === current) localRetry = undefined;
-      release();
+      running--;
+      if (retry) exclusive = false;
+      admit();
     }
   };
 }
@@ -49,7 +83,7 @@ export function confirmedWriteConflict(error: unknown): boolean {
 
 // A transaction boundary nested in a wizard or ledger retry cannot multiply
 // that caller's attempt budget. The outermost DB-only unit owns the retry.
-const active = new AsyncLocalStorage<{ until: number }>();
+const active = new AsyncLocalStorage<{ until: number; lane?: ReturnType<typeof createWriteLane> }>();
 
 /** Keep validation failures local, but do not mistake a cancelled DB read
  * for missing proof while a transaction can still be rolled back and retried. */
@@ -65,20 +99,26 @@ type RetryPolicy = {
   lane?: ReturnType<typeof createWriteLane>;
 };
 export async function retryDatabaseWrite<T>(write: () => Promise<T>, policy: RetryPolicy = {}): Promise<T> {
-  if (active.getStore()) return policy.lane ? policy.lane(write) : write();
+  const parent = active.getStore();
+  if (parent) return policy.lane && parent.lane !== policy.lane
+    ? policy.lane(() => active.run({ ...parent, lane: policy.lane }, write), true, parent.until)
+    : write();
   const until = Math.min(Date.now() + 25_000, policy.deadlineAt ?? Infinity);
   const attempts = policy.attempts ?? 3;
   let previous: unknown;
   const run = () => {
     if (Date.now() >= until) throw previous ?? new Error("Database retry deadline expired");
-    return active.run({ until }, write);
+    return active.run({ until, lane: policy.lane }, write);
   };
   for (let n = 0; ; n++) {
     try {
-      if (policy.lane) return await policy.lane(run);
-      return await serializeConflictRetry(run, n > 0);
+      // Always enter the shared gate first. A separate reservation queue
+      // must never bypass a recovery or hold a connection while waiting.
+      const enter = policy.lane ? () => policy.lane!(run, true, until) : run;
+      return await serializeConflictRetry(enter, n > 0, until);
     }
     catch (error) {
+      if (error instanceof WriteAdmissionExpired && previous) throw previous;
       if (n + 1 >= attempts || !(confirmedWriteConflict(error) || policy.retryAdditional?.(error))) throw error;
       previous = error;
       const wait = attempts === 5 ? 30 + Math.floor(Math.random() * 100 * 2 ** n)
