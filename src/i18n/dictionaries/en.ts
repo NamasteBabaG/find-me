@@ -877,6 +877,7 @@ export const en = {
     },
   },
   errors: {
+    DRAFT_SAVE_BUSY: "We couldn’t save this step. Your draft is still here. Please try again.",
     CHECKOUT_IN_PROGRESS: "An earlier payment is still open. Finish it or close it before starting another payment.",
     CHECKOUT_OPEN_FAILED: "We couldn’t open the payment page. You can try again.",
     CHECKOUT_STATUS_UNAVAILABLE: "We can’t check the order status right now. If the payment has already been made, there’s no need to pay again.",

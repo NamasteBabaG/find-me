@@ -3,6 +3,7 @@ import { pinExplorersOperationalPolicy } from "./generation/explorers-operationa
 import { pinDetectivesOperationalPolicy } from "./generation/detectives-operational-policy";
 import { pinWorldCostRule } from "./generation/world-cost-rule";
 import { Prisma } from "@prisma/client";
+import { retryWriteConflict } from "@/infra/db/retry-write-conflict";
 import { DbStorage } from "@/infra/storage/db";
 import { newDraftToken, newId } from "@/lib/ids";
 import { normalizeChildName } from "@/lib/copy";
@@ -45,6 +46,8 @@ import { detectiveRelease, isSearchLevel, storedSearchLevel, type SearchLevel } 
 import { DETECTIVE_RELEASES } from "../../content/worlds/detective-releases";
 import { pinSearchLevelChoice, searchLevelAsked } from "./search-level-policy";
 
+const saveBusy = () => flowError("DRAFT_SAVE_BUSY", "לא הצלחנו לשמור את השלב הזה. אפשר לנסות שוב.");
+const saveConflict = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && ["P2034", "P1008"].includes(error.code);
 const paymentEditingError = () => flowError("CHECKOUT_IN_PROGRESS", "צריך לסיים את התשלום הקיים לפני שינוי הטיוטה.");
 
 /**
@@ -116,10 +119,14 @@ export async function setChildName(c: Container, gameId: string, rawName: string
   const name = normalizeChildName(rawName);
   if (name.length < 2) return flowError("NAME_TOO_SHORT", "כתבו שם של לפחות שתי אותיות.");
   if (ageYears !== undefined && !newChildAgeAllowed(ageYears)) return flowError("INVALID_CHILD_AGE", "בחרו את גיל הדמות במשחק, בין 4 ל־10.");
+  let version: Date | undefined;
   try {
-    return await c.db.$transaction(async tx => {
+    return await retryWriteConflict(() => c.db.$transaction<FlowResult>(async tx => {
       const game = await tx.game.findUnique({ where: { id: gameId }, include: { childProfile: true } });
       if (!game || game.deletedAt || !isEditableDraft(statusOf(game))) return flowError("DRAFT_LOCKED", "הטיוטה כבר לא ניתנת לעריכה.");
+      // A retry must not apply a stale form over a newer edit.
+      version ??= game.updatedAt;
+      if (game.updatedAt.getTime() !== version.getTime()) return flowError("DRAFT_LOCKED", "הטיוטה השתנתה.");
       const fenced = await tx.game.updateMany({ where: { id: game.id, updatedAt: game.updatedAt, status: game.status, deletedAt: null },
         data: { updatedAt: new Date(Math.max(Date.now(), game.updatedAt.getTime() + 1)) } });
       if (fenced.count !== 1) return flowError("DRAFT_LOCKED", "הטיוטה השתנתה.");
@@ -135,9 +142,10 @@ export async function setChildName(c: Container, gameId: string, rawName: string
       }
       await tx.game.update({ where: { id: gameId }, data: { title: pick({ en: `Where's ${name}?`, he: `איפה ${name}?` }, gameLocale(game)) } });
       return { ok: true } as const;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }), 5);
   } catch (error) {
-    if (error instanceof DraftCheckoutInProgress || error instanceof Prisma.PrismaClientKnownRequestError && ["P2034", "P1008"].includes(error.code)) return paymentEditingError();
+    if (error instanceof DraftCheckoutInProgress) return paymentEditingError();
+    if (saveConflict(error)) return saveBusy();
     throw error;
   }
 }
@@ -158,7 +166,7 @@ export async function attachPhoto(c: Container, gameId: string, input: { buffer:
   // share the game write fence; no payment attempt can appear in the gap.
   let photoClaim: Date;
   try {
-    const claimed = await c.db.$transaction(async tx => {
+    const claimed = await retryWriteConflict(() => c.db.$transaction(async tx => {
       const locked = await tx.game.updateMany({ where: { id: gameId, status: game.status, updatedAt: game.updatedAt, childProfileId: game.childProfileId, ownerId: game.ownerId, deletedAt: null },
         data: { updatedAt: new Date(Math.max(Date.now(), game.updatedAt.getTime() + 1)) } });
       if (locked.count !== 1) return null;
@@ -168,11 +176,12 @@ export async function attachPhoto(c: Container, gameId: string, input: { buffer:
       await transitionGame(c, gameId, "PHOTO_UPLOADED", SYSTEM, undefined, tx);
       await transitionGame(c, gameId, "PHOTO_VALIDATING", SYSTEM, undefined, tx);
       return (await tx.game.findUniqueOrThrow({ where: { id: gameId }, select: { updatedAt: true } })).updatedAt;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }), 5);
     if (!claimed) return flowError("DRAFT_LOCKED", "הטיוטה השתנתה לפני העלאת התמונה.");
     photoClaim = claimed;
   } catch (error) {
-    if (error instanceof DraftCheckoutInProgress || error instanceof Prisma.PrismaClientKnownRequestError && ["P2034", "P1008"].includes(error.code)) return paymentEditingError();
+    if (error instanceof DraftCheckoutInProgress) return paymentEditingError();
+    if (saveConflict(error)) return saveBusy();
     if (error instanceof GameStatusConflict) return flowError("DRAFT_LOCKED", "הטיוטה השתנתה.");
     throw error;
   }
@@ -425,9 +434,13 @@ const levelUnavailable = () => flowError("SEARCH_LEVEL_UNAVAILABLE", "מסלול
 
 export async function selectPackage(c: Container, gameId: string, tierRaw: string): Promise<FlowResult> {
   if (!isPackageTier(tierRaw)) return flowError("UNKNOWN_PACKAGE", "חבילה לא מוכרת.");
-  const tier: PackageTier = tierRaw;
   const game = await loadDraft(c, gameId);
   if (!game || game.deletedAt || !isEditableDraft(statusOf(game))) return flowError("DRAFT_LOCKED", "הטיוטה כבר לא ניתנת לעריכה.");
+  return savePackage(c, game, tierRaw);
+}
+
+async function savePackage(c: Container, game: DraftGame, tier: PackageTier, requested?: string[]): Promise<FlowResult> {
+  const gameId = game.id;
   const status = statusOf(game);
   if (!purchasableTiers(WORLDS_PER_ORDER).some(p => p.tier === tier)) return flowError("PACKAGE_UNAVAILABLE", "בכל הזמנה עולם אחד. עולם נוסף לאותו ילד נקנה בהזמנה נפרדת.");
   if (status === "DRAFT" || status === "PHOTO_UPLOADED" || status === "PHOTO_VALIDATING" || status === "PHOTO_REJECTED") return flowError("PHOTO_FIRST", "קודם צריך להעלות תמונה.");
@@ -442,7 +455,7 @@ export async function selectPackage(c: Container, gameId: string, tierRaw: strin
   const purchase = await c.db.childWorldPurchase.findUnique({ where: { activeGameId: gameId } });
   if (purchase) {
     const world = worlds.find(w => w.slug === purchase.worldSlug);
-    if (tier !== "ONE_WORLD" || !world || purchase.ownerId !== game.ownerId || purchase.familyChildId !== game.familyChildId) return flowError("DRAFT_LOCKED", "העולם נשמר להזמנה הזאת.");
+    if (tier !== "ONE_WORLD" || !world || (requested && requested[0] !== purchase.worldSlug) || purchase.ownerId !== game.ownerId || purchase.familyChildId !== game.familyChildId) return flowError("DRAFT_LOCKED", "העולם נשמר להזמנה הזאת.");
     const pinned = boardSlugs(world);
     if (game.scenes.length !== pinned.length || !pinned.every(slug => game.scenes.some(s => s.sceneSlug === slug && s.sceneVersion === sceneBySlug(slug, version).version))) {
       return flowError("DRAFT_LOCKED", "בחירת העולם השתנתה.");
@@ -458,11 +471,13 @@ export async function selectPackage(c: Container, gameId: string, tierRaw: strin
   // catalog order is presentation, never an ownership or difficulty prerequisite.
   const held = new Set(game.scenes.map(s => s.sceneSlug));
   const chosen = worlds.filter(w => boardSlugs(w).every(slug => held.has(slug))).map(w => w.slug);
-  const selection = [...chosen, ...worlds.map(w => w.slug).filter(slug => !chosen.includes(slug))].slice(0, PACKAGES[tier].worldCount);
+  if (requested && !requested.every(slug => worlds.some(w => w.slug === slug))) return flowError("SCENE_UNAVAILABLE", "אחד העולמות אינו זמין.");
+  const selection = requested ?? [...chosen, ...worlds.map(w => w.slug).filter(slug => !chosen.includes(slug))].slice(0, PACKAGES[tier].worldCount);
   const boards = boardsOfWorlds(worlds.filter(w => selection.includes(w.slug)).map(w => w.slug));
   const replaced = await replaceDraftSelection(c, game, boards, tier);
   if (!replaced.ok) return replaced;
   c.analytics.track("package_selected", { packageTier: tier, sceneCount: boards.length });
+  if (requested) c.analytics.track("scenes_selected", { sceneCount: boards.length });
   return { ok: true };
 }
 
@@ -566,26 +581,20 @@ export async function replacePhotoForPaidGame(c: Container, gameId: string, inpu
  * keeps it.
  */
 export async function selectWorlds(c: Container, gameId: string, slugs: string[]): Promise<FlowResult> {
-  let game = await loadDraft(c, gameId);
+  const game = await loadDraft(c, gameId);
   if (!game || game.deletedAt || !isEditableDraft(statusOf(game))) return flowError("DRAFT_LOCKED", "הטיוטה כבר לא ניתנת לעריכה.");
   const tier = game.packageTier && isPackageTier(game.packageTier) ? game.packageTier : null;
   const want = PACKAGES[tier ?? "ONE_WORLD"].worldCount;
   const unique = Array.from(new Set(slugs));
   if (unique.length !== want) return flowError("WRONG_SCENE_COUNT", `בחרו בדיוק ${want} עולמות.`, { want });
+  // Validate and commit the chosen world and its package together.
+  if (!tier) return savePackage(c, game, "ONE_WORLD", unique);
   const level = storedSearchLevel(game.searchLevel);
   if (sceneVersionForLevel(game.styleVersion, level) === null || !await localPatchSourceSelectionAllowed(c.db, game, level)) return levelUnavailable();
   const offered = await worldsForDraft(c, game.styleVersion, level);
   if (level === "detectives" && !offered.length) return levelUnavailable();
   const available = new Set(offered.map((w) => w.slug));
   if (!unique.every((s) => available.has(s))) return flowError("SCENE_UNAVAILABLE", "אחד העולמות אינו זמין.");
-  // Only a choice that can stand takes the package: nothing is written for a refused one.
-  if (!tier) {
-    const started = await selectPackage(c, gameId, "ONE_WORLD");
-    if (!started.ok) return started;
-    // The package write moved the draft's fence; the selection below writes against the new one.
-    game = await loadDraft(c, gameId);
-    if (!game || game.deletedAt || !isEditableDraft(statusOf(game))) return flowError("DRAFT_LOCKED", "הטיוטה כבר לא ניתנת לעריכה.");
-  }
   const purchase = await c.db.childWorldPurchase.findUnique({ where: { activeGameId: gameId } });
   if (purchase) return fencedDraftEdit(c, game, async () => purchase.worldSlug === unique[0] && unique.length === 1 && purchase.ownerId === game.ownerId && purchase.familyChildId === game.familyChildId
     ? { ok: true } : flowError("DRAFT_LOCKED", "העולם נשמר להזמנה הזאת."));
@@ -596,20 +605,32 @@ export async function selectWorlds(c: Container, gameId: string, slugs: string[]
   return { ok: true };
 }
 
+/** Report an open checkout only for the same draft and only with a real outstanding attempt. */
+async function draftWriteFailure(db: Pick<Prisma.TransactionClient, "game" | "order">, game: DraftGame, busy: boolean): Promise<FlowResult> {
+  const current = await db.game.findFirst({ where: { id: game.id, deletedAt: null, ownerId: game.ownerId,
+    draftToken: game.draftToken, childProfileId: game.childProfileId, familyChildId: game.familyChildId }, select: { updatedAt: true, status: true } });
+  if (current && await hasOutstandingCheckout(db, game.id)) return paymentEditingError();
+  if (busy && current?.updatedAt.getTime() === game.updatedAt.getTime() && current.status === game.status) return saveBusy();
+  return flowError("DRAFT_LOCKED", "הטיוטה השתנתה. רעננו ונסו שוב.");
+}
+
 /** Metadata, scene versions and status are one fenced write, never delete-then-hope. */
 async function fencedDraftEdit(c: Container, game: DraftGame, work: (tx: Prisma.TransactionClient) => Promise<FlowResult>): Promise<FlowResult> {
   try {
-    return await c.db.$transaction(async tx => {
+    // Reacquire the original fence on each confirmed rollback. No uploads,
+    // analytics, payments or other external effects are inside this callback.
+    return await retryWriteConflict(() => c.db.$transaction<FlowResult>(async tx => {
       const claimed = await tx.game.updateMany({ where: { id: game.id, status: game.status, updatedAt: game.updatedAt, deletedAt: null,
         ownerId: game.ownerId, draftToken: game.draftToken, childProfileId: game.childProfileId, familyChildId: game.familyChildId,
         orders: { none: { paymentStatus: { in: ["PAID", "REFUNDED"] } } } },
         data: { updatedAt: new Date(Math.max(Date.now(), game.updatedAt.getTime() + 1)) } });
-      if (claimed.count !== 1) return flowError("DRAFT_LOCKED", "הטיוטה השתנתה. רעננו ונסו שוב.");
+      if (claimed.count !== 1) return draftWriteFailure(tx, game, false);
       await assertNoOutstandingCheckout(tx, game.id);
       return work(tx);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }), 5);
   } catch (error) {
-    if (error instanceof DraftCheckoutInProgress || error instanceof Prisma.PrismaClientKnownRequestError && ["P2034", "P1008"].includes(error.code)) return paymentEditingError();
+    if (error instanceof DraftCheckoutInProgress) return paymentEditingError();
+    if (saveConflict(error)) return draftWriteFailure(c.db, game, true);
     if (error instanceof GameStatusConflict) return flowError("DRAFT_LOCKED", "הטיוטה השתנתה. רעננו ונסו שוב.");
     throw error;
   }
@@ -624,8 +645,16 @@ async function replaceDraftSelection(c: Container, game: DraftGame, slugs: strin
   return fencedDraftEdit(c, game, async tx => {
       if (!await localPatchSourceSelectionAllowed(tx, game, storedSearchLevel(game.searchLevel), data)) return levelUnavailable();
       await tx.game.update({ where: { id: game.id }, data: { sceneCount: data.length, ...(tier ? { packageTier: tier } : {}) } });
-      await tx.gameScene.deleteMany({ where: { gameId: game.id } });
-      await tx.gameScene.createMany({ data });
+      // Avoid a predicate read/delete on an empty table for every new draft.
+      // Repeated submits of the same selection also preserve the scene IDs.
+      const same = data.length === game.scenes.length && data.every((row, i) => {
+        const saved = game.scenes[i];
+        return saved?.sceneSlug === row.sceneSlug && saved.sceneVersion === row.sceneVersion && saved.orderIndex === i;
+      });
+      if (!same) {
+        if (game.scenes.length) await tx.gameScene.deleteMany({ where: { gameId: game.id } });
+        await tx.gameScene.createMany({ data });
+      }
       if (tier) {
         if (game.status === "PAYMENT_FAILED") await transitionGame(c, game.id, "CHECKOUT_PENDING", SYSTEM, { reason: "package change" }, tx);
         await transitionGame(c, game.id, "PACKAGE_SELECTED", SYSTEM, { tier }, tx);

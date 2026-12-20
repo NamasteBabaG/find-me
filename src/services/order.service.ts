@@ -75,7 +75,7 @@ export async function startCheckout(c: Container, input: { gameId: string; email
   if (!game || !game.childProfile || game.deletedAt || !input.access || !draftBelongsTo(game, input.access.draftToken, input.access.userId)) return flowError("DRAFT_NOT_FOUND", "הטיוטה לא נמצאה.");
   if (game.status === "PHOTO_APPROVED" && game.familyChildId && await c.db.childWorldPurchase.findUnique({ where: { activeGameId: game.id } })) {
     const selected = await selectPackage(c, game.id, "ONE_WORLD");
-    if (!selected.ok) return selected.code === "CHECKOUT_IN_PROGRESS" ? checkoutClaimConflict(c, game.id) : selected;
+    if (!selected.ok) return selected.code === "CHECKOUT_IN_PROGRESS" || selected.code === "DRAFT_SAVE_BUSY" ? checkoutClaimConflict(c, game.id) : selected;
     game = await loadDraft(c, input.gameId);
     if (!game?.childProfile) return flowError("DRAFT_NOT_FOUND", "הטיוטה לא נמצאה.");
   } else if (game.status === "PHOTO_APPROVED" && game.packageTier && isPackageTier(game.packageTier) && game.scenes.length === boardsFor(game.packageTier)) {
@@ -84,7 +84,7 @@ export async function startCheckout(c: Container, input: { gameId: string; email
     // (selectPackage re-checks it) instead of answering "finish the previous steps" in a loop
     // (two stuck Detectives drafts, a parent on a Galaxy S26, 2026-12-14).
     const selected = await selectPackage(c, game.id, game.packageTier);
-    if (!selected.ok) return selected.code === "CHECKOUT_IN_PROGRESS" ? checkoutClaimConflict(c, game.id) : selected;
+    if (!selected.ok) return selected.code === "CHECKOUT_IN_PROGRESS" || selected.code === "DRAFT_SAVE_BUSY" ? checkoutClaimConflict(c, game.id) : selected;
     game = await loadDraft(c, input.gameId);
     if (!game?.childProfile) return flowError("DRAFT_NOT_FOUND", "הטיוטה לא נמצאה.");
   }
