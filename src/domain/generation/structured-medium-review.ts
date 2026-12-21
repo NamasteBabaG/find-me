@@ -81,7 +81,11 @@ const boundary = z.strictObject({ status, observation: observation(600) });
 const rect = z.strictObject({ left: z.int().nonnegative(), top: z.int().nonnegative(), width: z.int().positive(), height: z.int().positive() });
 const crown = z.enum(['pass', 'fail', 'uncertain']);
 const face = z.strictObject({ newFace: rect, sourceFace: rect, observation: observation(600) });
-const located = (max: number) => z.strictObject({ check: z.string().trim().min(1).max(40), where: z.string().trim().min(1).max(max) });
+// A label has no length bound here (fault-labels/v1): the quality and subject
+// readers of this same text read a long label as a fault, so the gate must not
+// refuse it. The `where` and row bounds stay identical to those readers'.
+// One instance per use, as before, so the provider schema keeps its bytes.
+const located = (max: number) => z.strictObject({ check: z.string().trim().min(1), where: z.string().trim().min(1).max(max) });
 const verdict = z.strictObject({
   childPresent: status, childOnlyOnce: status, childComplete: status, pictureWhole: status, styleMatch: status,
   scaleRight: status, groundContact: status, faceLikeness: status, faceReadable: status, severeSeam: status,

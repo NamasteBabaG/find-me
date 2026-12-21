@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { validChildAge } from "../child-appearance";
 import type { LocalPatchBoard, LocalPatchHide, LocalPatchPose } from "../scene/local-patch-hides";
+import { withNamedFaultRows } from "./fault-labels";
 
 /**
  * Who the painted child is, how old they look and what they are doing, for a
@@ -256,7 +257,8 @@ const answerSchemaV2 = z.object({
   }).strict(),
   appearance: z.object({ head: word(SUBJECT_HEADS_V2), expression: word(SUBJECT_EXPRESSIONS_V2), engagement: word(SUBJECT_ENGAGEMENTS_V2),
     portraitCopy: z.boolean() }).strict(),
-  faults: z.array(z.object({ check: z.string().trim().min(1).max(40), where: z.string().trim().min(1).max(800) }).strict()).max(16),
+  // A label of any length (fault-labels/v1); the bounds of `where` and of the answer's own rows are unchanged.
+  faults: z.array(z.object({ check: z.string().trim().min(1), where: z.string().trim().min(1).max(800) }).strict()).max(16),
 }).strict();
 
 /** What v1 called a requirement and v2 only suggests: a fault naming one of these decides nothing. */
@@ -289,7 +291,8 @@ export function readSubjectAnswerV2(raw: string | null, expected: { readonly hid
   if (answer.hideId !== expected.hideId || expected.plan.hideId !== expected.hideId) return { ok: false, fault: { code: "ids", path: "hideId" } };
   const { estimatedMinYears: min, estimatedMaxYears: max } = answer.checks.perceivedAge;
   if (min > max) return { ok: false, fault: { code: "shape", path: "checks.perceivedAge.estimatedMaxYears" } };
-  const faults = [...answer.faults], derived: string[] = [];
+  // A longer label listing subject checks also locates each of them; the row itself stays unclassified.
+  const faults: { check: string; where: string }[] = withNamedFaultRows(answer.faults, SUBJECT_CHECKS_V2), derived: string[] = [];
   const checks = {} as Record<SubjectCheckV2, "pass" | "fail" | "unsure">;
   for (const key of SUBJECT_CHECKS_V2) {
     const claimed = answer.checks[key].status;

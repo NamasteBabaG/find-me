@@ -1,6 +1,7 @@
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
 import { childBodyDirection } from "../../domain/child-body";
 import { REFRESHED_COLLECTION_VERSION } from "../../domain/scene/local-patch-versions";
+import { FAULT_LABEL_MAX, QUALITY_FAULT_CHECKS, withNamedFaultRows, withoutDerivedFaultRows } from "../../domain/generation/fault-labels";
 import { INTEGRATION_CHECKS, INTEGRATION_REVIEW_DIRECTION } from "./local-patch-integration";
 import { PLAYER_REVIEW_MODE, LEGACY_PLAYER_REVIEW_MODE, boundaryReviewInstructions, leanBoundaryReviewInstructions, objectJoinInstructions, playerReviewInstructions } from "./local-patch-player-review";
 import { NEIGHBOR_QUADRANTS, RETURN_EDGES, type NeighborComparison, type BoundaryComparison, type JoinDetail } from "./local-patch-integration-evidence";
@@ -122,8 +123,10 @@ const localPatchVerdictWireSchema = z.object({
    */
   faults: z.array(faultEntry(300)).max(8).prefault([]),
 }).strict();
-/** One located fault, its location bounded by the reader that reads it. */
-function faultEntry(whereMax: number) {
+/** One located fault, its location bounded by the reader that reads it. A label
+ * is bounded at FAULT_LABEL_MAX characters unless the reader reads longer labels
+ * (fault-labels/v1); `Infinity` then leaves only the non-empty rule. */
+function faultEntry(whereMax: number, labelMax: number = FAULT_LABEL_MAX) {
   return z.preprocess(raw => {
     // The model answers this field in several shapes across runs: a sentence, an
     // object keyed `where`, an object keyed `location`. All three are the same
@@ -138,7 +141,7 @@ function faultEntry(whereMax: number) {
     }
     return raw;
   }, z.object({
-    check: z.string().trim().min(1).max(40),
+    check: Number.isFinite(labelMax) ? z.string().trim().min(1).max(labelMax) : z.string().trim().min(1),
     where: z.string().trim().min(1).max(whereMax).describe("where in the AFTER image, in plain words"),
   }).strict());
 }
@@ -295,13 +298,18 @@ const integratedVerdictSchema = (reader: QualityReader) => localPatchVerdictWire
   faceLikeness: check, faceReadable: check, severeSeam: check, ageAppropriate: check,
   lightingMatch: check, neighborsIntact: check, integrationEvidence: integrationEvidenceSchema,
   boundaryIntegrity: boundaryIntegritySchema.optional(),
-  faults: z.array(faultEntry(QUALITY_FAULT_LOCATION_MAX[reader])).max(16).prefault([]),
+  // The located readers read a label of any length (fault-labels/v1): the structured
+  // gate admits one, and refusing it here stopped a paid game on a readable failure.
+  // The strict historical reader keeps its bound. The row bound counts the answer's
+  // own rows; rows derived from a longer label are added after it.
+  faults: z.array(faultEntry(QUALITY_FAULT_LOCATION_MAX[reader], reader === QUALITY_READER_STRICT ? FAULT_LABEL_MAX : Infinity)).max(16).prefault([]),
 }).strict().transform(v => {
   // Thirteen checks can produce thirteen legitimate faults. The legacy parser's
   // eight-fault limit must not discard an otherwise actionable v12 diagnosis.
   const known = new Set<string>(INTEGRATED_REQUIRED_CHECKS);
-  const result = { ...v, faults: [...v.faults], downgraded: [] as string[], contradicted: [] as string[],
-    unclassified: v.faults.filter(f => !known.has(f.check)).map(f => f.where),
+  const faults = withNamedFaultRows(v.faults, QUALITY_FAULT_CHECKS);
+  const result = { ...v, faults, downgraded: [] as string[], contradicted: [] as string[],
+    unclassified: faults.filter(f => !known.has(f.check)).map(f => f.where),
     claimedVerdict: v.verdict, verdictOverridden: false };
   if (v.boundaryIntegrity) for (const edge of RETURN_EDGES) {
     const observation = v.boundaryIntegrity[edge];
@@ -445,9 +453,13 @@ export function localPatchQualityDisposition(verdict: LocalPatchVerdict | null, 
  * pictureWhole fault the parser appends for each failed return boundary. */
 function answerFaults(wire: Record<string, unknown>): unknown {
   const boundary = wire.boundaryIntegrity as Record<string, { status?: unknown; observation?: unknown } | undefined> | undefined;
-  if (!Array.isArray(wire.faults) || !boundary || typeof boundary !== "object") return wire.faults;
+  if (!Array.isArray(wire.faults)) return wire.faults;
+  // Rows the parser derived from a longer label (fault-labels/v1) are derived again too.
+  const rows = wire.faults.every((f: unknown) => !!f && typeof f === "object" && typeof (f as { check?: unknown }).check === "string"
+    && typeof (f as { where?: unknown }).where === "string") ? withoutDerivedFaultRows(wire.faults as { check: string; where: string }[], QUALITY_FAULT_CHECKS) : wire.faults;
+  if (!boundary || typeof boundary !== "object") return rows;
   const derived = new Set(RETURN_EDGES.filter(edge => boundary[edge]?.status === "fail").map(edge => `Return boundary ${edge}: ${boundary[edge]!.observation}`));
-  return wire.faults.filter((f: { check?: unknown; where?: unknown } | null) => !(f?.check === "pictureWhole" && derived.has(String(f.where))));
+  return rows.filter((f: { check?: unknown; where?: unknown } | null) => !(f?.check === "pictureWhole" && derived.has(String(f.where))));
 }
 
 /** Require the complete normalized result, including the new observed evidence.
