@@ -1,0 +1,188 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  FEATURE_SALIENCE, IDENTITY_FEATURES, REQUIRED_IDENTITY_FEATURES, SHEET_CHECKS, SOFT_IDENTITY_MAX_REPAINTS, SOFT_IDENTITY_MAX_SHEETS,
+  SOFT_IDENTITY_POLICY, SOFT_IDENTITY_RESPONSE_FORMAT, decideIdentitySheet, decideIdentitySheetFromRaw, decisionChecks,
+  softIdentityAnswerSchema, softIdentityPrompt, type SoftIdentityAnswer,
+} from "../identity-sheet-decision";
+
+type Patch = { visibility?: "clear" | "partial" | "unusable"; features?: Partial<Record<string, string>>; checks?: Partial<Record<string, string>>; fixes?: string[] };
+function answer(patch: Patch = {}): SoftIdentityAnswer {
+  return softIdentityAnswerSchema.parse({
+    sourcePhoto: { visibility: patch.visibility ?? "clear", note: "Synthetic: whole face visible." },
+    features: Object.fromEntries(IDENTITY_FEATURES.map(f => [f, { source: "synthetic source " + f, sheet: "synthetic sheet " + f,
+      match: patch.features?.[f] ?? "same" }])),
+    checks: Object.fromEntries(SHEET_CHECKS.map(k => [k, { severity: patch.checks?.[k] ?? "none", note: "synthetic " + k }])),
+    fixes: patch.fixes ?? [],
+    reason: "Synthetic correspondence summary; no visual quality claim.",
+  });
+}
+const majorFeatures = IDENTITY_FEATURES.filter(f => FEATURE_SALIENCE[f] === "major");
+const minorFeatures = IDENTITY_FEATURES.filter(f => FEATURE_SALIENCE[f] === "minor");
+
+describe("identity sheet decision (pure, no provider)", () => {
+  it("approves a sheet with no problems and maps every check to pass", () => {
+    const d = decideIdentitySheet(answer(), 1);
+    expect(d).toMatchObject({ policy: SOFT_IDENTITY_POLICY, attempt: 1, kind: "approve", cause: "approvable", fixes: [] });
+    expect(Object.values(decisionChecks(d)!)).toEqual(Array(7).fill("pass"));
+  });
+
+  it("approves with minor problems and non-critical doubt; records them as findings", () => {
+    const d = decideIdentitySheet(answer({
+      features: { hairColour: "close", faceShape: "close", hairstyle: "different", marks: "different", eyeColour: "unsure" },
+      checks: { facialVolume: "major", paintedStyle: "minor", sheetLayout: "unsure", viewConsistency: "unsure" },
+    }), 1);
+    expect(d.kind).toBe("approve");
+    expect(d.severity).toMatchObject({ identity: "minor", facialVolume: "minor", paintedStyle: "minor", sheetLayout: "none", viewConsistency: "none" });
+    expect(d.findings).toEqual(expect.arrayContaining(["identity:hairColour:close", "identity:hairstyle:different", "facialVolume:major-capped-minor", "sheetLayout:unsure"]));
+  });
+
+  it("treats softening/beautifying (close on every feature) as minor, never as a mismatch", () => {
+    const close = Object.fromEntries(IDENTITY_FEATURES.map(f => [f, "close"]));
+    expect(decideIdentitySheet(answer({ features: close }), 1)).toMatchObject({ kind: "approve", severity: { identity: "minor" } });
+  });
+
+  it.each(majorFeatures)("a clear %s mismatch is major and never approves at any attempt", feature => {
+    for (let attempt = 1; attempt <= SOFT_IDENTITY_MAX_SHEETS; attempt++) {
+      const d = decideIdentitySheet(answer({ features: { [feature]: "different" } }), attempt);
+      expect(d.kind).not.toBe("approve");
+      expect(d.severity!.identity).toBe("major");
+      expect(decisionChecks(d)!.identity).toBe("fail");
+      expect(d.kind).toBe(attempt <= SOFT_IDENTITY_MAX_REPAINTS ? "repaint" : "hold");
+    }
+  });
+
+  // Representative negatives, as the judge would read them under this prompt.
+  it.each([
+    ["a different child (face outline, hair and age read differently)", { faceShape: "different", hairColour: "different", hairLength: "different", ageBand: "different" }],
+    ["a different child with only the face outline clearly different", { faceShape: "different", hairstyle: "close", eyeColour: "close" }],
+    ["a different hair colour (black drawn blond)", { hairColour: "different" }],
+    ["glasses added or removed", { glasses: "different" }],
+    ["a clearly different age band", { ageBand: "different" }],
+    ["a different skin tone", { skinTone: "different" }],
+    ["long hair drawn short", { hairLength: "different" }],
+  ] as const)("negative: %s never approves, even on the last allowed sheet", (_name, features) => {
+    for (let attempt = 1; attempt <= SOFT_IDENTITY_MAX_SHEETS; attempt++) {
+      const d = decideIdentitySheet(answer({ features: { ...features } }), attempt);
+      expect(d.kind).not.toBe("approve");
+      expect(decisionChecks(d)!.identity).toBe("fail");
+    }
+  });
+
+  it("negative: a clearly different body age blocks independently of the face", () => {
+    const d = decideIdentitySheet(answer({ checks: { age: "major" } }), 1);
+    expect(d.kind).toBe("repaint");
+    expect(decisionChecks(d)!.age).toBe("fail");
+  });
+
+  it.each(minorFeatures)("a %s difference alone is minor", feature => {
+    expect(decideIdentitySheet(answer({ features: { [feature]: "different" } }), 1).kind).toBe("approve");
+  });
+
+  it.each(["age", "paintedStyle", "sheetLayout", "viewConsistency"] as const)("a major %s blocks and asks for a repaint", check => {
+    const d = decideIdentitySheet(answer({ checks: { [check]: "major" } }), 2);
+    expect(d).toMatchObject({ kind: "repaint", cause: "blocking-findings" });
+    expect(d.severity![check]).toBe("major");
+    expect(d.fixes.length).toBeGreaterThan(0);
+  });
+
+  it("age doubt is critical: unresolved, not approved", () => {
+    const d = decideIdentitySheet(answer({ checks: { age: "unsure" } }), 1);
+    expect(d).toMatchObject({ kind: "repaint", severity: { age: "unresolved" } });
+    expect(decisionChecks(d)!.age).toBe("uncertain");
+  });
+
+  it("a doubtful required feature on a clear photo blocks; doubt on every required feature is a declined judgement, not a repaint", () => {
+    expect(decideIdentitySheet(answer({ features: { hairLength: "unsure" } }), 1)).toMatchObject({ kind: "repaint", severity: { identity: "unresolved" } });
+    const all = Object.fromEntries(REQUIRED_IDENTITY_FEATURES.map(f => [f, "unsure"]));
+    expect(decideIdentitySheet(answer({ features: all }), 1)).toMatchObject({ kind: "hold", cause: "judge-declined" });
+  });
+
+  it("an unusable source photo asks for a new photo, never another paint", () => {
+    for (const attempt of [1, 2, 4]) expect(decideIdentitySheet(answer({ visibility: "unusable" }), attempt)).toMatchObject({ kind: "needs-new-photo", cause: "source-photo-unclear" });
+    expect(decideIdentitySheet(answer({ visibility: "partial", features: { faceShape: "unsure" } }), 1)).toMatchObject({ kind: "needs-new-photo" });
+    expect(decideIdentitySheet(answer({ visibility: "partial" }), 1)).toMatchObject({ kind: "approve", severity: { sourceFaceVisible: "minor" } });
+  });
+
+  it("stops after three repaints: the fourth sheet with a blocking problem holds and is never approved", () => {
+    const bad = answer({ features: { hairColour: "different" } });
+    expect([1, 2, 3, 4].map(n => decideIdentitySheet(bad, n).kind)).toEqual(["repaint", "repaint", "repaint", "hold"]);
+    expect(decideIdentitySheet(bad, 4)).toMatchObject({ cause: "attempt-limit", fixes: [] });
+    expect(decideIdentitySheet(answer(), 4).kind).toBe("approve");
+    for (const attempt of [0, 5, 1.5, -1, Number.NaN]) expect(decideIdentitySheet(answer(), attempt)).toMatchObject({ kind: "hold", cause: "attempt-out-of-range" });
+  });
+
+  it.each([null, undefined, "", "   ", "not json", "null", "[]", '{"refusal":"I cannot help with identifying people."}',
+    JSON.stringify({ checks: { identity: "pass" }, reason: "old seven-check format" }),
+    JSON.stringify({ ...answer(), features: { ...answer().features, hairColour: { source: "a", sheet: "b", match: "maybe" } } })])(
+    "a refusal, empty or malformed answer never approves: %s", raw => {
+      const d = decideIdentitySheetFromRaw(raw as string | null, 1);
+      expect(d).toMatchObject({ kind: "hold", cause: "no-usable-answer" });
+      expect(decisionChecks(d)).toBeNull();
+    });
+
+  it("refuses an answer with duplicated keys instead of guessing which one counts", () => {
+    const raw = JSON.stringify(answer()).replace('"reason":', '"reason":"first","reason":');
+    expect(decideIdentitySheetFromRaw(raw, 1).cause).toBe("no-usable-answer");
+  });
+
+  it("is derived again, byte for byte, from the saved raw judge text", () => {
+    const a = answer({ features: { hairColour: "different", eyeColour: "close" }, checks: { paintedStyle: "minor" }, fixes: ["Paint the hair dark brown as in the photo."] });
+    const raw = JSON.stringify(a);
+    for (const attempt of [1, 2, 3, 4]) {
+      expect(JSON.stringify(decideIdentitySheetFromRaw(raw, attempt))).toBe(JSON.stringify(decideIdentitySheet(a, attempt)));
+      expect(JSON.stringify(decideIdentitySheetFromRaw(raw, attempt))).toBe(JSON.stringify(decideIdentitySheetFromRaw(raw, attempt)));
+    }
+  });
+
+  it("asks for concrete, bounded fixes: blocking problems first, then the judge's own", () => {
+    const d = decideIdentitySheet(answer({ features: { hairColour: "different", hairstyle: "close" }, checks: { age: "major" },
+      fixes: Array.from({ length: 12 }, (_, i) => `Judge fix ${i} ` + "x".repeat(400)) }), 1);
+    expect(d.kind).toBe("repaint");
+    expect(d.fixes[0]).toContain("hair colour");
+    expect(d.fixes.some(f => f.startsWith("age"))).toBe(true);
+    expect(d.fixes.length).toBeLessThanOrEqual(8);
+    expect(d.fixes.every(f => f.length <= 240)).toBe(true);
+  });
+
+  it("keeps explanatory text unbounded locally, so no local limit can reject what the provider schema allows", () => {
+    const long = { ...answer(), reason: "x".repeat(25_000) };
+    long.features.hairColour.source = "y".repeat(5000);
+    expect(softIdentityAnswerSchema.safeParse(long).success).toBe(true);
+  });
+
+  it("sends a strict provider schema with exactly the local keys and enums", () => {
+    const f = SOFT_IDENTITY_RESPONSE_FORMAT.json_schema;
+    expect(f.strict).toBe(true);
+    const root = f.schema;
+    expect(root.required).toEqual(["sourcePhoto", "features", "checks", "fixes", "reason"]);
+    expect(root.properties.features.required).toEqual([...IDENTITY_FEATURES]);
+    expect(root.properties.checks.required).toEqual([...SHEET_CHECKS]);
+    expect(root.properties.features.properties.hairColour.properties.match.enum).toEqual(["same", "close", "different", "unsure"]);
+    expect(root.properties.checks.properties.age.properties.severity.enum).toEqual(["none", "minor", "major", "unsure"]);
+    expect(root.properties.sourcePhoto.properties.visibility.enum).toEqual(["clear", "partial", "unusable"]);
+    const walk = (node: unknown): void => {
+      if (!node || typeof node !== "object") return;
+      const o = node as Record<string, unknown>;
+      if (o.type === "object") expect(o.additionalProperties).toBe(false);
+      for (const key of ["minLength", "maxLength", "maxItems", "minItems", "pattern"]) expect(o).not.toHaveProperty(key);
+      Object.values(o).forEach(walk);
+    };
+    walk(root);
+  });
+
+  it("asks for observable correspondences, never whether the photo and drawing are the same person, and never calls a real photo fictional", () => {
+    const p = softIdentityPrompt(8);
+    for (const f of IDENTITY_FEATURES) expect(p).toContain(f);
+    expect(p).toContain("Do not decide or state whether the photograph and the drawing show the same person");
+    expect(p).not.toMatch(/fictional|synthetic|character design|design reference/i);
+    expect(p).not.toContain("All seven checks require explicit pass");
+    expect(p).toContain("Parent-stated target age: 8");
+  });
+
+  it("stays pure TypeScript: no React, Prisma or Next", () => {
+    const source = readFileSync(path.join(__dirname, "..", "identity-sheet-decision.ts"), "utf8");
+    expect(source).not.toMatch(/from ["'](react|next|@prisma\/client)|from ["'][^"']*(services|infra|app)\//);
+  });
+});
