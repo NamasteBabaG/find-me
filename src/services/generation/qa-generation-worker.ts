@@ -1,6 +1,5 @@
 import { withTrialWriteCoordination } from '@/infra/db/retry-write-conflict';
 import { isDeepStrictEqual } from 'node:util';
-import { auditWorldBudget } from '@/domain/generation/world-budget';
 import { QA_WIZARD_MOCK_STYLE } from '@/domain/generation/qa-wizard-mock';
 import { qaTrialOperatorsConfigured } from '@/domain/generation/qa-generation-watch';
 import { parseGameConfig, type SpriteRef } from '@/domain/game/config';
@@ -21,9 +20,9 @@ import { runQaWorkerLoop, superviseQaWorker, type QaWorkerJobs, type WorkerRepor
 import { qaWorkerCommand } from './qa-worker-gate';
 import { watchQaTrial } from './qa-generation-watch';
 import { collectSubmittedReviews } from './collect-submitted-reviews';
-import { qaTrialPurchasesOpen, withQaTrialAuthority, stopQaTrial } from './qa-trial-stop';
+import { QA_TRIAL_CAP_MICRO_USD as groupCap, qaTrialPurchasesOpen, qaTrialStopped,
+  qaTrialWalletAudit, withQaTrialAuthority } from './qa-trial-stop';
 
-const groupCap = 18_000_000;
 const demand = (ok: unknown) => { if (!ok) throw Error('QA_WORKER_SCOPE_UNVERIFIED'); };
 
 /** Read only. Count every seat, including withdrawn orders. A deleted world's
@@ -43,14 +42,15 @@ async function verifyTrial(c: Container, scope: QaWorkerScope) {
     const ledger = await store.read(worldId);
     let blocked = false;
     if (ledger) {
-      const audit = auditWorldBudget(ledger.snapshot, cap);
-      demand(audit.worldId === worldId && audit.overCapMicroUsd === 0);
-      // A proven conflict forbids new dispatch across the group. Preserve
-      // the complete accounting and do not collect even a GET on this seat.
-      blocked = !!(audit.conflictRequestKeys.length || audit.overrunRequestKeys.length);
+      const { audit, hold, additionalMicroUsd } = qaTrialWalletAudit(ledger.snapshot);
+      demand(audit.worldId === worldId);
+      // Count the whole wallet even if this seat cannot accept a new turn
+      // or an ordinary collection. Sibling wallets retain their own limits.
+      blocked = !!hold;
       if (blocked) conflict = true;
       settled += audit.settledMicroUsd;
       reserved += audit.reservedMicroUsd;
+      unavailable += additionalMicroUsd;
     }
     if (!game || game.deletedAt || ['REFUNDED', 'CANCELLED', 'DELETED'].includes(game.status)) {
       if (!ledger) unavailable += cap;
@@ -79,8 +79,8 @@ async function verifyTrial(c: Container, scope: QaWorkerScope) {
     }
     if (!blocked) usable.push(id);
   }
-  demand(settled + reserved + unavailable <= groupCap);
-  return { usable, conflict, proof: { mode: scope.mode, commit: scope.commit, generationEnabled: env().GENERATION_ENABLED === 'on',
+  const exceeded = settled + reserved + unavailable > groupCap;
+  return { usable, conflict, exceeded, proof: { mode: scope.mode, commit: scope.commit, generationEnabled: env().GENERATION_ENABLED === 'on',
     seats: ids.length, verified: usable.length, invalidSelection,
     worldCapMicroUsd: simulation ? 0 : cap, groupCapMicroUsd: simulation ? 0 : groupCap,
     settledMicroUsd: settled, reservedMicroUsd: reserved, unavailableMicroUsd: unavailable } };
@@ -93,15 +93,11 @@ async function trialInspection(c: Container, scope: QaWorkerScope) {
   catch { throw Error('QA_WORKER_SCOPE_UNVERIFIED'); }
 }
 
-async function trialAdmission(c: Container, scope: QaWorkerScope) {
-  const result = await trialInspection(c, scope);
-  demand(!result.conflict);
-  return result;
-}
-
 export async function qaWorkerPreflight(c: Container, scope: QaWorkerScope) {
   demand(scope.mode === 'simulation' || qaTrialOperatorsConfigured(env().ALERT_EMAILS));
-  return (await trialAdmission(c, scope)).proof;
+  const result = await trialInspection(c, scope);
+  demand(!result.exceeded);
+  return result.proof;
 }
 
 // A later read can re-sign the same GAME asset. Compare the asset and all
@@ -115,7 +111,10 @@ function publishedImage(sprite?: SpriteRef) {
 /** The scheduler only offers work. Verify the tester, paid event and current
  * trial again immediately before using the regular scheduled queue entry. */
 async function eligible(c: Container, scope: QaWorkerScope, id: string, delivery: boolean) {
-  if (scope.mode !== 'simulation' && !(await trialAdmission(c, scope)).usable.includes(id)) return false;
+  if (scope.mode !== 'simulation') {
+    const result = await trialInspection(c, scope);
+    if (!result.usable.includes(id) || !delivery && result.exceeded) return false;
+  }
   return authorizedSeat(c, scope, id, delivery);
 }
 
@@ -199,14 +198,20 @@ export function qaWorkerJobs(c: Container, scope: QaWorkerScope, current: () => 
       },
     }),
     async discover() {
-      const ids = simulation ? (await c.db.game.findMany({ where: { styleVersion: QA_WIZARD_MOCK_STYLE,
-        paidAt: { not: null }, deletedAt: null }, select: { id: true } })).map(g => g.id) : (await trialAdmission(c, scope)).usable;
+      const inspection = simulation ? null : await trialInspection(c, scope);
+      const ids = inspection?.usable ?? (await c.db.game.findMany({ where: { styleVersion: QA_WIZARD_MOCK_STYLE,
+        paidAt: { not: null }, deletedAt: null }, select: { id: true } })).map(g => g.id);
+      // Record every new HOLD before filtering the purchase lanes. A durable
+      // stop never suppresses an owed delivery or independent collection.
+      const spending = (!trial || await qaTrialPurchasesOpen(c.db, trial)) && !inspection?.exceeded;
+      if (!ids.length) return { generation: [], recovery: [], notices: [], failures: 0 };
       const allowed = new Set(ids);
-      if (!allowed.size) return { generation: [], recovery: [], notices: [], failures: 0 };
-      const spending = !trial || await qaTrialPurchasesOpen(c.db, trial);
+      if (spending && trial) for (const id of ids) {
+        if (await qaTrialStopped(c.db, trial, id)) allowed.delete(id);
+      }
       const [normal, held, mail] = await Promise.allSettled([
-        spending ? selectWithPoolRetry(() => scheduledGenerationGames(c), Date.now() + 30_000) : [],
-        spending ? scheduledRecoveryGames(c) : { games: [], discoveryFailed: 0 },
+        spending && allowed.size ? selectWithPoolRetry(() => scheduledGenerationGames(c), Date.now() + 30_000) : [],
+        spending && allowed.size ? scheduledRecoveryGames(c) : { games: [], discoveryFailed: 0 },
         c.db.auditLog.findMany({ where: { actorType: 'SYSTEM', entityType: 'Game',
           action: 'local-patch:notification-pending', entityId: { in: ids } }, select: { entityId: true } }),
       ]);
@@ -227,7 +232,7 @@ export function qaWorkerJobs(c: Container, scope: QaWorkerScope, current: () => 
       if (!trial) { await work(); return; }
       try { await withTrialWriteCoordination(c.databaseUrl, () => withQaTrialAuthority(trial, current, work)); }
       finally {
-        // A terminal job can be saved without throwing. Close the group
+        // A terminal job can be saved without throwing. Close its seat
         // before the next scan, regardless of watch or notification health.
         await qaTrialPurchasesOpen(c.db, trial);
       }
@@ -264,23 +269,18 @@ export async function startQaGenerationWorker(args: readonly string[], signal: A
       // A restart with an audited conflict can still monitor and collect
       // submitted replies on other seats. Discovery and each actual turn
       // require a fresh, successful full-group admission before dispatch.
-      const { proof, conflict } = await trialInspection(c, scope);
-      if (conflict) report('scope-unverified');
+      const { proof, conflict, exceeded } = await trialInspection(c, scope);
+      if (conflict || exceeded) report('scope-unverified');
       if (scope.mode !== 'simulation' && !proof.seats && !qaTrialOperatorsConfigured(env().ALERT_EMAILS)) return 'refused';
       if (signal.aborted) return 'stopped';
       const ownership = await acquireQaWorkerLease(c, scope);
       if (!ownership) return 'standby';
       const jobs = qaWorkerJobs(c, scope, async () => !signal.aborted && await ownership.current() && !signal.aborted,
         ownership.admitted);
-      const active = !trial || scope.mode === 'simulation' ? ownership : {
-        ...ownership,
-        async renew(scan?: Parameters<typeof ownership.renew>[0]) {
-          const valid = await ownership.renew(scan);
-          if (!valid && !signal.aborted) await stopQaTrial(c.db, trial, { kind: 'AUTHORITY' });
-          return valid;
-        },
-      };
-      return runQaWorkerLoop(jobs, active, signal, report);
+      // A stale scheduler withdraws its own readiness and drains. An
+      // in-flight send on a lost lease stops its game at the final fence.
+      // The successor can still serve independently authorized siblings.
+      return runQaWorkerLoop(jobs, ownership, signal, report);
     }, signal, report);
     return { kind };
   } finally { await c.db.$disconnect(); }

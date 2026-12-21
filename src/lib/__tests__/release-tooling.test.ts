@@ -88,9 +88,14 @@ describe("reviewed release tooling", () => {
       [{ name: "", file: "/synthetic/" + WORLD_TEST_FILE }]]) expect(() => planWorldShard(invalid, 1)).toThrow();
     for (const invalid of [0, 5, 1.5]) expect(() => planWorldShard(inventory, invalid)).toThrow();
   });
-  it("requires core, lean and all isolated Detective world jobs before the quality gate can pass", () => {
+  it("requires core, lean, Detective, replay and strict judge jobs before the quality gate can pass", () => {
     const workflow = readFileSync(".github/workflows/quality.yml", "utf8");
-    expect(workflow).toContain("needs: [checks, lean-world, detective-world, durable-replay]");
+    expect(workflow).toContain("needs: [checks, lean-world, detective-world, durable-replay, strict-judges]");
+    expect(workflow).toContain('test "$STRICT_RESULT" = success');
+    expect(workflow).toContain("STRICT_RESULT: ${{ needs.strict-judges.result }}");
+    expect(workflow).toContain("scenario: [strict-identities, strict-hides, strict-fifth, repeat]");
+    expect(workflow).toContain('paid-worlds-pg.cjs --offline --"$SCENARIO"');
+    expect(workflow).toContain("paid-worlds-pg.cjs --offline --outage");
     expect(workflow).toContain('test "$REPLAY_RESULT" = success');
     expect(workflow).toContain('scripts/engine-replay/durable/compare.cjs "$RUNNER_TEMP"/receipts/scheduler-* --current');
     expect(workflow).toContain("shard: [1, 2, 3, 4]");expect(workflow).toContain("fail-fast: false");

@@ -471,11 +471,12 @@ describe('real queue, isolated SQLite and synthetic checkouts', () => {
     current.mockResolvedValue(true);
     await db.generationJob.update({ where, data: { nextEligibleAt: new Date(Date.now() + 60_000) } });
     await jobs.run(id, false);
-    expect(current).toHaveBeenCalledTimes(2);
+    // The named scheduled queue gate checks ownership around its slow reads.
+    expect(current).toHaveBeenCalledTimes(4);
     expect((await jobs.discover()).generation).toEqual([]);
     await db.paymentEvent.delete({ where: { id } });
     await jobs.run(id, false);
-    expect(current).toHaveBeenCalledTimes(2);
+    expect(current).toHaveBeenCalledTimes(4);
     expect(await db.generationJob.findUnique({ where })).toMatchObject({ attempts: 1, lastServedAt: null });
   });
   it('dispatches a real product turn in the isolated simulation lane', async () => {

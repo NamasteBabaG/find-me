@@ -10,6 +10,7 @@ let denied = 0
 function deny() { denied++; throw Error('External service prohibited') }
 
 async function run(db, count, mode, split) {
+  const strict = mode?.startsWith('--strict-')
   const sharp = require('sharp')
   sharp.concurrency(1)
   sharp.cache({ memory: 64, files: 0, items: 20 })
@@ -17,7 +18,7 @@ async function run(db, count, mode, split) {
   const testers = Array.from({ length: count }, (_, i) => 'load' + i + '@example.invalid')
   // The existing fixture imports vi for an unrelated mock. Do not execute it.
   require.cache[require.resolve('vitest')] = { loaded: true, exports: { vi: Object.freeze({}) } }
-  const settings = { APP_ENV: 'qa', OPENAI_API_KEY: 'synthetic-never-live', DATABASE_URL: process.env.DATABASE_URL, SEARCH_LEVEL_CHOICE: 'on', GENERATION_ENABLED: 'on', GENERATION_DAILY_CENTS: 1800,
+  const settings = { APP_ENV: 'qa', EMAIL_PROVIDER: 'resend', OPENAI_API_KEY: 'synthetic-never-live', DATABASE_URL: process.env.DATABASE_URL, SEARCH_LEVEL_CHOICE: 'on', GENERATION_ENABLED: 'on', GENERATION_DAILY_CENTS: 1800,
     QA_AUTO_APPROVE: 'false', QA_DELIVER_WITH_PROBLEMS: 'false', PAYMENT_PROVIDER: 'mock', QA_WIZARD_MOCK: 'off',
     GENERATION_PROVIDER: 'openai', GENERATION_MODEL: 'gpt-image-2.6-sunburst', GENERATION_QUALITY: 'medium',
     LOCAL_PATCH_VISUAL_REVIEW: 'dual-high-v3', LOCAL_PATCH_LEAN: 'lean-v1', LOCAL_PATCH_PAINTER: 'sunburst-v1',
@@ -125,11 +126,22 @@ async function run(db, count, mode, split) {
     const worlds = Object.fromEntries(Object.entries(Object.groupBy(accounts, a => a.world + '/' + a.version))
       .map(([name, assigned]) => [name, assigned.length]))
     log(JSON.stringify({ paid: count, worlds }))
+    if (mode === '--outage') {
+      assert.equal(denied, 0)
+      return await context.run(accounts[0], () => require('./paid-worlds-outage.cjs').verify(c, accounts[0], settings))
+    }
     if (mode === '--stop') {
       await stopDuringSend(c, accounts, qaWorkerJobs, boardWizardWorldId, PrismaWorldBudgetStore)
       return
     }
-    const evidence = !split?.lane && !['--control','--smoke'].includes(mode) ? await require('./paid-worlds-conflicts.cjs').install(db, mode) : null
+    if (mode === '--repeat') {
+      await context.run(accounts[0], () => require('./paid-worlds-repeat.cjs').verify(c, accounts[0], qaWorkerJobs))
+      assert.equal(denied, 0)
+      return
+    }
+    const drill = strict ? await require('./paid-worlds-strict.cjs').begin({ c, context, accounts, mode, qaWorkerJobs }) : null
+    const active = drill ? accounts.filter(a => a !== drill.target) : accounts
+    const evidence = !strict && !split?.lane && !['--control','--smoke'].includes(mode) ? await require('./paid-worlds-conflicts.cjs').install(db, mode) : null
     if (split) {
       await split.armed()
       log(JSON.stringify({ lane: split.lane, count, start: Date.now() }))
@@ -160,10 +172,10 @@ async function run(db, count, mode, split) {
     } })
     const start = Date.now()
     const summary = () => ({ seconds: Math.round((Date.now() - start) / 1000),
-      stages: accounts.map(a => a.stage), charges: accounts.map(a => a.wire.charges.length) })
+      stages: active.map(a => a.stage), charges: active.map(a => a.wire.charges.length) })
     const clock = setInterval(() => log(JSON.stringify(summary())), 30_000)
     try {
-      const results = await Promise.allSettled(accounts.map(a => context.run(a, async () => {
+      const results = await Promise.allSettled(active.map(a => context.run(a, async () => {
         const jobs = qaWorkerJobs(c, { mode: 'authorized-qa', commit: 'a'.repeat(40) }, async () => true)
         for (let turn = 0; turn < 150; turn++) {
           a.stage = 'run'
@@ -224,7 +236,7 @@ async function run(db, count, mode, split) {
         throw Error('turn limit')
       })))
       const failures = results.flatMap((r, i) => r.status === 'fulfilled' ? [] : [{
-        slot: i, code: r.reason.code ?? r.reason.name,
+        slot: active[i].slot, code: r.reason.code ?? r.reason.name,
         trace: String(r.reason.stack ?? '').split('\n').filter(l => l.includes('/src/') || l.includes('paid-worlds-')).slice(0, 5)
           .map(l => l.replaceAll('\\', '/').split('/').pop()) }])
       const triggers = await db.auditLog.findMany({ where: {action: 'generation:trial26-purchases-stopped/v1'},select:{metaJson:true} })
@@ -235,13 +247,14 @@ async function run(db, count, mode, split) {
       const points = evidence && await evidence()
       log(JSON.stringify({ ...summary(), failuresBySite, failures, stops, ...points }))
       if (points && mode !== '--identity') assert.deepEqual(points.missing, [])
-      assert.equal(stops.length, 0)
+      if (drill) await drill.finish(stops)
+      else assert.equal(stops.length, 0)
       assert.equal(failures.length, 0)
       assert.equal(denied, 0)
       if (!['--identity','--control'].includes(mode)) {
-        const receipts = accounts.flatMap(item => item.wire.charges.map(charge => charge.receipt))
-        assert.equal(new Set(receipts).size, 56 * count)
-        log(JSON.stringify({ pass: true, worlds, delivered: count, approvedHides: count * 27, paidReceipts: receipts.length,
+        const receipts = active.flatMap(item => item.wire.charges.map(charge => charge.receipt))
+        assert.equal(new Set(receipts).size, 56 * active.length)
+        log(JSON.stringify({ pass: true, worlds, delivered: active.length, approvedHides: active.length * 27, paidReceipts: receipts.length,
           pending: 0, unknown: 0, reservedMicroUsd: 0, duplicatePosts: 0, blockedCalls: denied }))
       }
     } finally { clearInterval(clock) }
@@ -251,11 +264,11 @@ async function run(db, count, mode, split) {
   }
 }
 
-// A deliberately interrupted, separate trial. A hold is committed to one
-// seat after both siblings acquired a real pending reservation. Neither image
-// request has reached the mock provider. Do not release uncertain reservations.
+// Inject a shared loss of spending authority at the final send boundary.
+// The strict suites separately exercise a per-game HOLD.
 async function stopDuringSend(c, accounts, qaWorkerJobs, worldId, BudgetStore) {
-  const [a, b, trigger] = accounts
+  const [a, b] = accounts
+  const { stopQaTrial, qaTrialStopped } = require('../../src/services/generation/qa-trial-stop')
   const db = c.db
   const read = async seat => (await BudgetStore.forReadOnlyTransaction(db).read(worldId(seat.id))).snapshot.requests
   const original = c.avatars.createCharacter.bind(c.avatars)
@@ -276,8 +289,9 @@ async function stopDuringSend(c, accounts, qaWorkerJobs, worldId, BudgetStore) {
           assert(rows[0].state === 'pending' && rows[0].scope === 'identity')
           pending++
         }
-        // This is the only injected state; all other evidence is product-owned.
-        await db.game.update({ where: { id: trigger.id }, data: { status: 'MANUAL_REVIEW' } })
+        await stopQaTrial(db, a.trial, { kind: 'AUTHORITY' })
+        assert(await qaTrialStopped(db, a.trial))
+        for (const item of accounts) assert(await qaTrialStopped(db, a.trial, item.id))
         resolve()
       } catch (e) { reject(e) }
     }
@@ -289,10 +303,14 @@ async function stopDuringSend(c, accounts, qaWorkerJobs, worldId, BudgetStore) {
   try { await Promise.all([run(a), run(b)]) } finally { clearTimeout(timeout) }
   assert.equal(pending, 2)
   const stops = await db.auditLog.findMany({ where: { action: 'generation:trial26-purchases-stopped/v1' } })
-  assert.equal(stops.length, 1)
-  const reason = JSON.parse(stops[0].metaJson)
-  assert.equal(reason.kind, 'HOLD')
-  assert.equal(reason.gameId, trigger.id)
+  const reasons = stops.map(row => JSON.parse(row.metaJson))
+  assert.deepEqual(reasons.filter(r => r.gameId === null), [{ kind: 'AUTHORITY', gameId: null }])
+  // Explicit per-seat holds can coexist with the prior global stop if a worker
+  // records its unresolved reservation after losing the right to send.
+  for (const reason of reasons.filter(r => r.gameId !== null))
+    assert(reason.kind === 'HOLD' && [a.id, b.id].includes(reason.gameId))
+  assert.equal(await run(accounts[2]), false)
+  assert.equal(await BudgetStore.forReadOnlyTransaction(db).read(worldId(accounts[2].id)), null)
   for (const item of [a,b]) {
     const rows = await read(item)
     assert.equal(rows.length, 1)
@@ -302,7 +320,7 @@ async function stopDuringSend(c, accounts, qaWorkerJobs, worldId, BudgetStore) {
   const charges = accounts.reduce((sum, item) => sum + item.wire.charges.length, 0)
   assert.equal(charges, 0)
   assert.equal(denied, 0)
-  log(JSON.stringify({ simulatedHold: true, pendingBeforeStop: pending, charges, conservativelyHeld: 2 }))
+  log(JSON.stringify({ simulatedHold: true, scope: 'trial', cause: 'AUTHORITY', pendingBeforeStop: pending, charges, conservativelyHeld: 2 }))
 }
 
 module.exports = { run }

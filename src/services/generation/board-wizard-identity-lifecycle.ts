@@ -5,6 +5,7 @@ import type { Actor } from "../audit.service";
 import { purgeAdminAlertNotifications } from "../admin-alert-deletion";
 import { deleteAdventureAlbum } from "../adventure-album.service";
 import { IMAGE26, usage26 } from "../../domain/generation/planner/image26";
+import { IDENTITY26_LIMIT } from "../../domain/generation/identity-recovery26";
 import { Identity26Error } from "../../infra/generation/openai-identity26";
 import type { CharacterOutput, ImageModel } from "../../infra/generation/types";
 import { env, spendGuard } from "../../lib/env";
@@ -58,7 +59,7 @@ export async function withBoardWizardIdentityClaim<T>(c: Container, claim: Board
 }
 
 /** A classified stop is consumed by the QA branch; never put it back into the legacy retry queue. */
-export async function holdBoardWizardIdentity(c: Container, claim: BoardWizardIdentityClaim, reason: "unresolved-identity" | "identity-enrollment-failed" | "identity-style-review-required") {
+export async function holdBoardWizardIdentity(c: Container, claim: BoardWizardIdentityClaim, reason: "unresolved-identity" | "identity-enrollment-failed" | "identity-style-review-required" | "identity-attempt-limit") {
   try {
     await withTransactionRetry(c.db, async tx => {
       // References may have been atomically published already. Deletion, owner
@@ -72,6 +73,15 @@ export async function holdBoardWizardIdentity(c: Container, claim: BoardWizardId
         stepsJson: JSON.stringify({ ...JSON.parse(job.stepsJson), boardWizardIdentity: { version: "board-wizard-identity-lifecycle/v1", state: "held", reason } }),
       } });
       demand(changed.count === 1);
+      const trial = env().QA_IMAGE26_TRIAL;
+      if (trial && env().APP_ENV === "qa" && claim.styleVersion === LOCAL_PATCH_STYLE) {
+        const { image26EnrollmentOf } = await import("./image26-enrollment");
+        const pin = await image26EnrollmentOf(tx, claim.gameId);
+        if (pin?.trial === trial) {
+          const { stopQaGameInTransaction } = await import("./qa-trial-stop");
+          await stopQaGameInTransaction(tx, trial, claim.gameId, "HOLD");
+        }
+      }
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   } catch {
     // Deletion or a replacement lease wins. Never rewrite that game/child or
@@ -157,6 +167,10 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
 }): Promise<boolean> {
   const budget = budgetFor(c);
   if (deps.attempt !== undefined && (!Number.isSafeInteger(deps.attempt) || deps.attempt < 1)) throw Error("Invalid identity attempt");
+  if (deps.model === IMAGE26 && (deps.attempt ?? 1) > IDENTITY26_LIMIT) {
+    await holdBoardWizardIdentity(c, claim, "identity-attempt-limit");
+    return false;
+  }
   if ((deps.attempt ?? 1) > 2) {
     const scenes = await c.db.gameScene.findMany({ where: { gameId: claim.gameId }, select: { sceneVersion: true } });
     demand(scenes.length === 9 && scenes.every(s => localPatchFamilyForVersion(s.sceneVersion)?.capabilities.refreshedIdentity));

@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { QA_ACTIVE_GAME_STATES, qaGenerationIncident } from '@/domain/generation/qa-generation-watch';
+import { QA_ACTIVE_GAME_STATES, qaGenerationIncident, qaPaidAt } from '@/domain/generation/qa-generation-watch';
 import { spendAllowedFor, verifiedRetryOrder } from '@/domain/spend-policy';
 import { alertRecipients } from '@/domain/team-notices';
 import { retryDatabaseWrite } from '@/infra/db/retry-write-conflict';
@@ -9,9 +9,8 @@ import type { Container } from '../container';
 import { escapeHtml } from '../email/html';
 import { gameDelayedEmail } from '../email/templates';
 import { image26EnrollmentOf, image26Selection, image26TrialGameIds, permittedSyntheticSource } from './image26-enrollment';
-import { parkedHoldSha256 } from './lean-review-recovery-pin';
 import { deliverWatchNotice, watchDigest, type QaWatchMessage } from './qa-watch-notice';
-import { qaTrialProgress, stopQaTrial } from './qa-trial-stop';
+import { qaTrialProgress, qaTrialStopReason, stopQaTrial } from './qa-trial-stop';
 
 export const QA_WATCH_SERVICE_ACTION = 'generation:qa-service-required/v1';
 type WatchOptions = { deadlineAt: number; current?: () => Promise<boolean> };
@@ -43,7 +42,8 @@ async function paidOwner(c: Container, gameId: string) {
       !email || !mailbox.safeParse(email).success || !spendAllowedFor(spendGuard(), email) ||
       !order?.paidAt || !verifiedRetryOrder(game.orders, game.ownerId, 'mock') ||
       (game.locale !== 'he' && game.locale !== 'en')) return null;
-  const paidAt = Math.max(game.paidAt.getTime(), order.paidAt.getTime());
+  const paidAt = qaPaidAt(game.paidAt, order.paidAt, Date.now());
+  if (paidAt === null) return null;
   const authority = watchDigest(gameId, env().QA_IMAGE26_TRIAL, order.id, game.ownerId, email, game.locale, child.id,
     child.originalPhotoAssetId, paidAt, order.events.find(event => event.kind === 'PAID')?.providerEventId);
   return { game, child, email, order, paidAt, authority };
@@ -55,22 +55,31 @@ async function incident(c: Container, gameId: string) {
   const { game, child, email, order, paidAt, authority } = bound;
   const pin = await image26EnrollmentOf(c.db, gameId);
   if (!pin || pin.trial !== env().QA_IMAGE26_TRIAL) return null;
-  const selection = image26Selection(game.scenes, game.searchLevel);
-  if (selection.world !== pin.world || selection.level !== pin.level) return null;
-  const { progress, approved, ledger } = await qaTrialProgress(c.db, gameId, child.ownerId!, child.identityAssetId, paidAt, true);
+  let selection;
+  try { selection = image26Selection(game.scenes, game.searchLevel); } catch { selection = null; }
+  const validWorld = selection?.world === pin.world && selection.level === pin.level;
+  // The seal and payment are valid but a damaged selection cannot be
+  // serviced automatically. Escalate to operations without mailing the owner.
+  if (!validWorld) await stopQaTrial(c.db, pin.trial, { kind: 'FAULT', gameId });
+  const { progress, approved, ledger, identityApproved } =
+    await qaTrialProgress(c.db, gameId, child.ownerId!, paidAt, true);
   const job = game.jobs[0];
-  const concern = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now() });
-  if (!concern) return null;
-  await stopQaTrial(c.db, pin.trial, { kind: concern.kind, gameId });
-  // A new parked job is a new incident. A stale running job is keyed by
-  // its last output, never by an ever-changing lease or attempt counter.
-  const episode = watchDigest(order.id, concern.kind, job?.status === 'FAILED' ? parkedHoldSha256(job) : progress);
+  const observed = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now() });
+  // A pre-dispatch guard can close the seat before either notifier wakes
+  // up. A late provider result or a lease change cannot cancel that alert.
+  if (observed) await stopQaTrial(c.db, pin.trial, { kind: observed.kind, gameId });
+  const kind = await qaTrialStopReason(c.db, pin.trial, gameId) ?? await qaTrialStopReason(c.db, pin.trial);
+  if (!kind) return null;
+  const concern = { kind, notifyOwner: validWorld, owner: kind === 'NO_PATH' ? 'order-service' : 'generation-operations' };
+  // A frozen trial never reopens a seat. Use one incident across retries
+  // and both clocks, even if the job subsequently enters a different state.
+  const episode = watchDigest(order.id, pin.trial, 'closed');
   if (!child.originalPhotoAssetId) return null;
   const original = await c.db.asset.findFirst({ where: { id: child.originalPhotoAssetId, deletedAt: null, ownerId: game.ownerId,
     type: 'ORIGINAL_PHOTO', visibility: 'PRIVATE', status: 'READY' }, select: { storagePath: true } });
   if (!original || !permittedSyntheticSource(await c.storage.get(original.storagePath))) return null;
   return { gameId, episode, concern, authority, orderId: order.id, email, locale: game.locale as 'he' | 'en',
-    progress, approved, ledger };
+    progress, approved, ledger, identityApproved };
 }
 type Incident = NonNullable<Awaited<ReturnType<typeof incident>>>;
 
@@ -104,7 +113,8 @@ async function requireService(c: Container, issue: Incident) {
     await retryDatabaseWrite(() => c.db.auditLog.create({ data: { id, actorType: 'SYSTEM', actorId: null, action: QA_WATCH_SERVICE_ACTION,
       entityType: 'Game', entityId: issue.gameId, metaJson: JSON.stringify({
         orderId: issue.orderId, owner: issue.concern.owner, code: issue.concern.kind, episode: issue.episode,
-        lastProgressAt: issue.progress, approved: issue.approved, unknown: issue.ledger?.unknown ?? null,
+        lastProgressAt: issue.progress, identityApproved: issue.identityApproved, approved: issue.approved,
+        unknown: issue.ledger?.unknown ?? null,
         pending: issue.ledger?.pending ?? null, remainingMicroUsd: issue.ledger?.remainingMicroUsd ?? null,
       }) } }));
   } catch (error) {

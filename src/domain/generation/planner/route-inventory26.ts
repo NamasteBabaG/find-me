@@ -1,4 +1,5 @@
 import type { LocalPatchRest } from '../../scene/local-patch-progress';
+import { placementGuideSchema } from '../placement-guide';
 
 /** Facts from the fenced, version-bound scheduling pass. A count of failed
  * repair cycles on its own cannot establish that a slot has no other path. */
@@ -12,17 +13,23 @@ export type VerifiedRest26 = LocalPatchRest & { readonly routeProof?: RouteProof
 /** A failed status, free-form message or an incomplete technical response is
  * not evidence of a rejected picture. The window guard independently checks
  * its pair of settled refusals. This reader cannot authorize paid work. */
-export function reviewedFailure26(row: { status: string; assetId: string | null; rejectedAssetIdsJson: string | null; judgeJson: string | null }, hideId: string, version: 12 | 13) {
+export function reviewedFailure26(row: { status: string; attempts?: number; assetId: string | null; rejectedAssetIdsJson: string | null; judgeJson: string | null }, hideId: string, version: 12 | 13) {
   if (row.status !== 'FAILED' || !row.judgeJson) return false;
   try {
     const j = JSON.parse(row.judgeJson), dual = j?.boardReview?.dual;
+    // Only Detective receipts carry dual.sceneVersion. An Explorer receipt
+    // must instead bind the exact guide to this version, slot and attempt.
+    if (version === 12) {
+      const guide = placementGuideSchema.safeParse(j?.placementGuide).data;
+      if (guide?.sceneVersion !== 12 || guide.hideId !== hideId || guide.attempt !== row.attempts) return false;
+    }
     const rejected: unknown = JSON.parse(row.rejectedAssetIdsJson ?? 'null');
     if (!row.assetId || !Array.isArray(rejected) || !rejected.includes(row.assetId) ||
       !rejected.every(id => typeof id === 'string' && id.length > 0)) return false;
     return j?.hide === hideId && j.reviewState === 'board-review-complete' &&
       j.qualityDisposition?.state === 'retry' && j.verdict?.verdict === 'fail' &&
       !j.wireFault && !dual?.quality?.structuredFault && !dual?.subject?.readFault && !dual?.continuity?.readFault &&
-      dual?.hideId === hideId && dual.sceneVersion === version &&
+      dual?.hideId === hideId && dual.sceneVersion === (version === 13 ? 13 : undefined) &&
       typeof dual.imageSha256 === 'string' && /^[0-9a-f]{64}$/.test(dual.imageSha256) &&
       dual.imageSha256 === j.judgedSha256 && typeof dual.geometrySha256 === 'string' &&
       /^[0-9a-f]{64}$/.test(dual.geometrySha256) && dual.geometrySha256 === j.geometrySha256;

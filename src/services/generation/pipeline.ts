@@ -118,6 +118,10 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
     const { image26EnrollmentOf } = await import("./image26-enrollment");
     const admission = await image26EnrollmentOf(c.db, gameId);
     if (admission?.trial !== trial || c.avatars?.requiresImage26 && admission.source !== FACE_CROP) return;
+    // A direct invocation has the same stop and deadline checks as discovery.
+    // Refuse a frozen seat before creating a job or starting another turn.
+    const { qaTrialPurchasesOpen } = await import("./qa-trial-stop");
+    if (!await qaTrialPurchasesOpen(c.db, trial, gameId)) return;
   }
   const localPatchStep = localPatch ? (await c.db.generationJob.findUnique({ where: { id: `job_${gameId}` }, select: { currentStep: true } }))?.currentStep : null;
   // A quality stop, or a v6 world closed at its ceiling, is never re-entered through the identity stage.
@@ -175,6 +179,9 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
     if (!pin || pin.trial !== trial || env().APP_ENV !== "qa" || c.payment.id !== "mock" ||
       !verifiedRetryOrder(await tx.order.findMany({ where: { gameId }, include: { events: true } }), game.ownerId, "mock"))
       return { count: 0 };
+    // The independent clock can stop this seat after the initial scan.
+    const { qaTrialStopped } = await import("./qa-trial-stop");
+    if (await qaTrialStopped(tx, trial, gameId)) return { count: 0 };
     const claimed = await claimJob(tx);
     if (!claimed.count) return claimed;
     const wallet = gameId + ":board-wizard";

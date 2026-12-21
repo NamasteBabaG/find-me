@@ -8,6 +8,7 @@ import { approvedSiblingReservations26 } from "./same-pixel-review";
 import { isolatedByGame } from './isolated-failures';
 import { reviewTargets26, unresolved26 } from '../../domain/generation/planner/local-patch26';
 import { image26EnrollmentOf, image26Selection } from './image26-enrollment';
+import { qaTrialStopped } from './qa-trial-stop';
 import { structuredServerRetry26 } from "./structured-server-marker";
 import { generationWorkMode, REVIEW_EXISTING_WORK_MODE, type GenerationWorkMode } from '../../domain/generation/work-mode';
 import { QA_SUNBURST_TAIL_CAP } from '../../domain/generation/qa-sunburst-tail-completion';
@@ -356,8 +357,14 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // A fully reviewed finite tail needs only the strict publisher. The ordinary
   // slice also walks old purchases and repair plans, which can consume the
   // entire hosted request before publication on a remote database.
-  const trial = automatic && !publicationOnly && workMode !== REVIEW_EXISTING_WORK_MODE
+  const trialPin = automatic && !publicationOnly && (workMode !== REVIEW_EXISTING_WORK_MODE || env().QA_IMAGE26_TRIAL)
     ? await image26EnrollmentOf(c.db, gameId) : null;
+  const trial = workMode === REVIEW_EXISTING_WORK_MODE ? null : trialPin;
+  const stoppedSeat = { ...empty, claimed: false, pending: false, paused: true, attention: "QA_TRIAL_PURCHASE_STOPPED" };
+  // Do not let a direct slice reopen a persisted hold. The worker's separate
+  // collection lane still retrieves and settles previously submitted answers
+  // without cancellation or a new job claim.
+  if (trialPin && await qaTrialStopped(c.db, trialPin.trial, gameId)) return stoppedSeat;
   if (trial) {
     const selection = image26Selection(game.scenes, game.searchLevel);
     if (env().APP_ENV !== "qa" || env().QA_IMAGE26_TRIAL !== trial.trial)
@@ -425,6 +432,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     const refreshed = await c.db.generationJob.findUnique({ where: { id: ahead.id } });
     if (!refreshed) return { ...empty, pending: false, claimed: false, paused: false };
     job = refreshed;
+    // The independent clock may have stopped the game while the GET ran.
+    if (trialPin && await qaTrialStopped(c.db, trialPin.trial, gameId)) return stoppedSeat;
   }
   if (respectSchedule && job.nextEligibleAt && job.nextEligibleAt.getTime() > Date.now())
     return { ...empty, pending: true, claimed: false, paused: false };
@@ -525,17 +534,22 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // A retry cannot adopt a new schedule, a renewed lease or a different job.
   const observed = { id: job.id, gameId, attempts: job.attempts, status: job.status, currentStep: job.currentStep,
     updatedAt: job.updatedAt, nextEligibleAt: job.nextEligibleAt, game: liveGame } satisfies Prisma.GenerationJobWhereInput;
-  const claimed = await retryDatabaseWrite(async () => {
+  const claimJob = async (db: Pick<Prisma.TransactionClient, "generationJob">) => {
     const now = Date.now();
     if (options.hardDeadlineAt !== undefined && options.hardDeadlineAt - now < minHideMs) return { count: 0 };
-    return c.db.generationJob.updateMany({
+    return db.generationJob.updateMany({
       where: { ...observed, AND: [
         { OR: [{ status: { not: "RUNNING" } }, { updatedAt: { lt: new Date(now - LOCAL_PATCH_LEASE_MS) } }] },
         ...(respectSchedule ? [{ OR: [{ nextEligibleAt: null }, { nextEligibleAt: { lte: new Date(now) } }] }] : []),
       ] },
       data: { status: "RUNNING", attempts: { increment: 1 }, currentStep: "local-patch", lastError: null, nextEligibleAt: null },
     });
-  });
+  };
+  const claimed = trialPin
+    ? await withTransactionRetry(c.db, async tx => await qaTrialStopped(tx, trialPin.trial, gameId) ? null : claimJob(tx),
+      { isolationLevel: "Serializable" })
+    : await retryDatabaseWrite(() => claimJob(c.db));
+  if (claimed === null) return stoppedSeat;
   if (!claimed.count) return { ...empty, pending: true, claimed: false, paused: false };
   const claim = job.attempts + 1;
   // Retry just this compare-and-set. A stopped game, a replacement worker or
@@ -1822,6 +1836,14 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         if (choice.kind === "FAULT") return { hideId: item.hide.id, rest: "evidence", evidenceKind: evidenceKind ?? choice.reason };
       }
       const recovery = automatic && row ? localPatchEvidenceRecovery(row) : null, diagnosis = recovery?.step?.diagnosis;
+      // A generic gave-up is unroutable, never proof of a final refusal.
+      // This slice has compared the exact paid recipe at the previous
+      // attempt. Bind that result to the still-rejected asset before
+      // classifying the guided repair as spent. Review debt takes priority.
+      const repeatedGuide = trial?.version === 12 && !!row && row.attempts === 2 &&
+        outcomes.some(result => result.state === "gave-up" && result.duplicateGuideRow === row.id &&
+          result.hideId === item.hide.id && result.assetId === row.assetId) &&
+        reviewedFailure26(row, item.hide.id, 12);
       const rest = localPatchRestOf({ hideId: item.hide.id,
         windowStopped:!!row&&finalWindowStops.has(row.id),
         finalSpareStatus: row && spareRow(row) && row.attempts === LOCAL_PATCH_MAX_ATTEMPTS ? row.status : undefined,
@@ -1832,7 +1854,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         // a normal-phase gave-up there must not park them before that pass.
         noRoute: automatic && (gaveUp.has(item.hide.id) || !!neighborReview && neighborReview.rowId === row?.id && row.status === 'FAILED'
           || !!fallback && !!row && fallbackRow(row) && row.status === 'FAILED' && !kingdomFallbackPainting(fallback, row)),
-        repairSpent: !legacyReviewOwed(row) && (journeyExhausted(row) || headExhausted(row) || contextExhausted(row) || progress && !!row && !journeyPainting(row) && !headPainting(row) && !contextPainting(row) && !bodyPainting(row) && !nativeFourthPainting(row) && (bodyExhausted(row) || !!sourceBodyBirthMarker(row) && row.attempts>=LOCAL_PATCH_MAX_ATTEMPTS || guidedFrameExhausted(row) && !completionRepair(row) && !mechanicalRepair(row) || nativeMaskTailExhausted(row) || needsSelfRepair(row) && selfRepairProgress(selfRepairOf(row), row.attempts).exhausted && !mechanicalRepair(row))) });
+        repairSpent: !legacyReviewOwed(row) && (repeatedGuide || journeyExhausted(row) || headExhausted(row) || contextExhausted(row) || progress && !!row && !journeyPainting(row) && !headPainting(row) && !contextPainting(row) && !bodyPainting(row) && !nativeFourthPainting(row) && (bodyExhausted(row) || !!sourceBodyBirthMarker(row) && row.attempts>=LOCAL_PATCH_MAX_ATTEMPTS || guidedFrameExhausted(row) && !completionRepair(row) && !mechanicalRepair(row) || nativeMaskTailExhausted(row) || needsSelfRepair(row) && selfRepairProgress(selfRepairOf(row), row.attempts).exhausted && !mechanicalRepair(row))) });
       if (!trial || !row || rest.rest !== "spent" && rest.rest !== "window") return rest;
       // All saved-answer, local transform and signed geometry passes have
       // run above. A counter alone cannot justify closing the order.
@@ -1840,7 +1862,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       const reviewed = row.status === "FAILED" && (finalWindowStops.has(row.id)
         || reviewedFailure26(row, item.hide.id, trial.version));
       const noRepairLeft = !journeyPainting(row) && !headPainting(row) && !contextPainting(row)
-        && !bodyPainting(row) && !nativeFourthPainting(row) && !guidedThirdPainting(row)
+        && !bodyPainting(row) && !nativeFourthPainting(row) && (!guidedThirdPainting(row) || repeatedGuide)
         && !completionRepair(row) && !mechanicalRepair(row);
       return { ...rest, routeProof: {
         version: trial.version, attempts: row.attempts, historical: false, qualityRejected: reviewed,

@@ -136,6 +136,15 @@ export async function deleteLocalPatchGame(c: Container, gameId: string, actor: 
       privateKeysPurged += (await tx.fileBlob.deleteMany({ where: { key: { in: batch } } })).count;
     }
     for (const batch of bindListBatches(ids)) {
+      // The split review can be interrupted after its first private answer.
+      // Scrub both copies for deleted sheets, never a shared candidate or the
+      // independent cost ledger. Older, unrelated audit actions are untouched.
+      const direct = await tx.auditLog.findMany({ where: { entityType: "Asset", entityId: { in: batch },
+        action: "board-wizard:identity-direct-likeness" }, select: { entityId: true } });
+      if (direct.length) await tx.auditLog.updateMany({ where: { entityType: "Asset",
+        entityId: { in: direct.map(r => r.entityId) },
+        action: { in: ["board-wizard:identity-direct-likeness", "board-wizard:identity-style-reviewed"] } },
+        data: { metaJson: null } });
       await tx.asset.updateMany({ where: { id: { in: batch } }, data: { status: "DELETED", deletedAt: now } });
     }
     await tx.targetVariantAsset.updateMany({ where: { targetInstance: { gameScene: { gameId } } }, data: {

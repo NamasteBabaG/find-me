@@ -23,7 +23,7 @@ import { LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, runLocalPatchWorl
 import * as server from "../structured-server-recovery";
 import * as interruptions from "../subject-upgrade";
 import { qaWorkerJobs } from "../qa-generation-worker";
-import { QA_TRIAL_STOP } from "../qa-trial-stop";
+import { QA_TRIAL_STOP, qaTrialStopped, stopQaTrial } from "../qa-trial-stop";
 import { scheduledGenerationGames, scheduledRecoveryGames, tickGeneration } from "../queue";
 import { nextParkedWake, LOCAL_PATCH_PARKED_WAKE_ACTION, PARKED_WAKE_SPACING_MS } from "../local-patch-parked-wake";
 
@@ -145,7 +145,7 @@ async function parkedTrial(additionalPending: string[] = []) {
   return { ...f, key, pending, saved, proof, poll, historicalTurn, receipts };
 }
 
-it("freezes the entire QA trial on a verified historical HOLD even when the engine knows a recovery", async () => {
+it("freezes only the game on a verified historical HOLD even when the engine knows a recovery", async () => {
   const f = await parkedTrial();
   const before = await f.budget.audit(f.worldId);
   const continueTurn = vi.spyOn(interruptions, "continueAdmittedReviewInterruptions");
@@ -159,6 +159,10 @@ it("freezes the entire QA trial on a verified historical HOLD even when the engi
   const stops = await db.auditLog.findMany({ where: { action: QA_TRIAL_STOP, entityId: trialState.trial } });
   expect(stops).toHaveLength(1);
   expect(JSON.parse(stops[0]!.metaJson!)).toEqual({ kind: "HOLD", gameId: f.gameId });
+  expect(await qaTrialStopped(db, trialState.trial)).toBe(false);
+  expect(await qaTrialStopped(db, trialState.trial, f.gameId)).toBe(true);
+  await f.historicalTurn();
+  expect(await f.run()).toMatchObject({ claimed: false, pending: false, paused: true, attention: "QA_TRIAL_PURCHASE_STOPPED" });
   expect(await f.job()).toEqual(f.saved);
   expect(await f.budget.audit(f.worldId)).toEqual(before);
   expect(await f.receipts()).toBe(0);
@@ -474,4 +478,33 @@ it("rotates unchanged peers and keeps a pending purchase or missing route out of
   expect(engine.decide({ ...checkpoint, ledger: { ...ledger, held: true } }).kind).toBe("FAULT");
   expect(engine.decide({ ...checkpoint, remaining: [{ hideId: "a", rest: "unroutable" }] }).kind).toBe("FAULT");
   expect(engine.decide({ ...checkpoint, remaining: [{ hideId: "a", rest: null }] }).kind).toBe("RUN");
+});
+
+it.each([12, 13] as const)("refuses direct v%s generation on an already frozen game", async version => {
+  const f = await world(["fresh"], version);
+  const before = await f.job();
+  await stopQaTrial(db, trialState.trial, { kind: "HOLD", gameId: f.gameId });
+  expect(await f.run()).toMatchObject({ claimed: false, pending: false, paused: true, attention: "QA_TRIAL_PURCHASE_STOPPED" });
+  expect(await f.job()).toEqual(before);
+  expect(f.reviewed).not.toHaveBeenCalled();
+  await f.check();
+});
+
+it("closes direct recovery if a durable stop lands while an existing GET is running", async () => {
+  const f = await parkedTrial();
+  const resume = vi.spyOn(interruptions, "continueAdmittedReviewInterruptions");
+  f.poll.mockImplementationOnce(async () => {
+    // The wake was already recorded. Keep that receipt and refuse to
+    // resume the held work after the in-flight collection completes.
+    expect(await f.receipts()).toBe(1);
+    await stopQaTrial(db, trialState.trial, { kind: "STALLED", gameId: f.gameId });
+    return 1;
+  });
+  await f.historicalTurn();
+  expect(f.poll).toHaveBeenCalledOnce();
+  expect(resume).not.toHaveBeenCalled();
+  expect(await f.job()).toEqual(f.saved);
+  expect(await f.receipts()).toBe(1);
+  expect(f.render).not.toHaveBeenCalled();
+  expect(f.reviewed).not.toHaveBeenCalled();
 });

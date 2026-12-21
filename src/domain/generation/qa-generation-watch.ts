@@ -20,6 +20,13 @@ export const isQaPlannerStop = (step: string | null | undefined) => QA_PLANNER_S
  * a short claim takeover. A heartbeat, job claim or pending bill is not work
  * completed for the family. Only the designated planner steps assert a stop. */
 export const QA_STALL_AFTER_MS = 15 * 60_000;
+
+/** Require both verified paid timestamps. Replaying the later write must
+ * never buy more time for an identity that still has not been selected. */
+export function qaPaidAt(gamePaid: Date, orderPaid: Date, now: number): number | null {
+  const times = [gamePaid.getTime(), orderPaid.getTime()];
+  return times.every(t => Number.isSafeInteger(t) && t > 0 && t <= now) ? Math.min(...times) : null;
+}
 export const QA_ACTIVE_GAME_STATES = [
   'PAID', 'AVATAR_GENERATING', 'TARGETS_GENERATING', 'SCENES_COMPOSING', 'NEEDS_REGENERATION',
   'GENERATION_FAILED', 'QA_PENDING', 'MANUAL_REVIEW', 'APPROVED',
@@ -40,7 +47,9 @@ export function qaGenerationIncident(input: {
     : failed && job.currentStep === QA_PLANNER_FAULT ? 'FAULT'
     : failed || gameStatus === 'MANUAL_REVIEW' || gameStatus === 'GENERATION_FAILED' ? 'HOLD'
     : stalled ? 'STALLED' : null;
-  return kind ? { kind, notifyOwner: stalled || kind === 'NO_PATH',
+  // A terminal stop already prevents delivery. Notify the owner once at
+  // that point even if the last milestone was only a minute ago.
+  return kind ? { kind, notifyOwner: true,
     owner: kind === 'NO_PATH' ? 'order-service' : 'generation-operations' } as const : null;
 }
 

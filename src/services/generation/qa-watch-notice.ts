@@ -69,7 +69,16 @@ export async function deliverWatchNotice(c: Container, gameId: string, message: 
   // The adopter of a dead worker's lease must independently pass the same
   // checks. Only this lease may acknowledge a send, including a late reply.
   const dispatchUntil = Math.min(deadlineAt, lease.retryAt, lease.firstAttemptAt + RETRY_WINDOW_MS);
-  if (!await stillAuthorized() || dispatchUntil - Date.now() < 4_000) return 'failed';
+  const authorized = await stillAuthorized().catch(() => false);
+  if (!authorized || dispatchUntil - Date.now() < 4_000) {
+    // This code path cannot have reached send. Return only our own claim.
+    // Keep the cooldown so a stale claimant cannot recreate the same lease,
+    // and retain all earlier, potentially ambiguous transport attempts.
+    await saveNotice({ where: { ...pending, metaJson }, data: {
+      metaJson: JSON.stringify({ ...prior, retryAt: lease.retryAt }),
+    } });
+    return 'failed';
+  }
   try {
     const receipt = await c.email.send(mail, { deadlineAt: dispatchUntil - 3_000 });
     if (!receipt?.id?.trim()) return 'failed';

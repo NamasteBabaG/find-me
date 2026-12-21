@@ -1,4 +1,7 @@
 import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
+import { DIRECT_IDENTITY26, directIdentityPrompts26, IDENTITY26_LIMIT, identityChecks as checksSchema,
+  fullSourceChecks as fullSourceChecksSchema } from "../../domain/generation/identity-recovery26";
+import { duplicates } from "../../domain/generation/planner/evidence";
 import { IDENTITY_SOURCE_REJUDGE_VERSION, IDENTITY_SOURCE_REJUDGE_ACTION, identitySourceRejudgeId, identitySourceRejudgeKey,
   identitySourceRejudgeBindingSchema, identitySourceRejudgeBinding, type IdentitySourceRejudgeBinding } from "./identity-source-rejudge-binding";
 import { FULL_SOURCE_STRICT_RESPONSE_FORMAT } from "../../infra/generation/identity-style-reviewer";
@@ -67,10 +70,6 @@ export const identityProvenanceSchema = z.object({
   ? p.style.version === FACE_IDENTITY26.style && validFaceSelection(p.crop)
   : p.promptVersion === qaCharacterPromptVersion(p.style.version), "Identity prompt/style versions differ");
 export type IdentityProvenance = z.infer<typeof identityProvenanceSchema>;
-const checksSchema = z.object({ identity: z.enum(["pass", "fail", "uncertain"]), age: z.enum(["pass", "fail", "uncertain"]),
-  paintedStyle: z.enum(["pass", "fail", "uncertain"]), sheetLayout: z.enum(["pass", "fail", "uncertain"]) }).strict();
-const fullSourceChecksSchema = checksSchema.extend({ sourceFaceVisible: z.enum(["pass", "fail", "uncertain"]),
-  facialVolume: z.enum(["pass", "fail", "uncertain"]), viewConsistency: z.enum(["pass", "fail", "uncertain"]) }).strict();
 const identityReviewOutcomeSchema = z.object({
   version: z.literal("identity-review-outcome/v1"),
   state: z.enum(["decision", "budget-held", "http-error", "choice-count", "finish-reason", "refusal", "output-limit",
@@ -108,19 +107,33 @@ const isFullSourceGate = (version: string) => version === FULL_SOURCE_IDENTITY_G
 // Explanation length is not a visual quality check. The provider request already
 // has a priced token/output ceiling; retain its complete explanation.
 const fullSourceAnswerSchema = z.object({ checks: fullSourceChecksSchema, reason: z.string().trim().min(1) }).strict();
+const directLikeness = fullSourceAnswerSchema.extend({ checks: fullSourceChecksSchema.omit({ paintedStyle: true, sheetLayout: true }) });
+const directStyle = fullSourceAnswerSchema.extend({ checks: fullSourceChecksSchema.pick({ paintedStyle: true, sheetLayout: true }) });
+const directSchema = z.object({
+  policy: z.literal(DIRECT_IDENTITY26), contentVersion: z.union([z.literal(12), z.literal(13)]),
+  attempt: z.number().int().min(4).max(IDENTITY26_LIMIT),
+  style: z.object({ prompt: z.string(), fingerprint: digest, requestId: z.string().nullable(),
+    costMicroUsd: z.number().int().nonnegative(), usage: z.record(z.string(), z.number()).nullable(),
+    outcome: identityReviewOutcomeSchema }).strict().optional(),
+}).strict();
+const directAction = "board-wizard:identity-direct-likeness";
+const directId = (assetId: string) => "aud_direct_likeness_" + assetId;
+const directStyleKey = (assetId: string) => "wizard:identity-direct-style:" + assetId;
 const answerSchema = z.object({ checks: checksSchema, reason: z.string().trim().min(1).max(1200) }).strict();
-export const identityGateReceiptSchema = z.object({ version: z.enum([LEGACY_IDENTITY_GATE_VERSION, IDENTITY_GATE_VERSION, ADVISORY_IDENTITY_GATE_VERSION, AGE_IDENTITY_GATE_VERSION, FULL_SOURCE_IDENTITY_GATE_VERSION, IDENTITY_SOURCE_REJUDGE_VERSION]), fingerprint: digest,
+const receiptFields = z.object({ version: z.enum([LEGACY_IDENTITY_GATE_VERSION, IDENTITY_GATE_VERSION, ADVISORY_IDENTITY_GATE_VERSION, AGE_IDENTITY_GATE_VERSION, FULL_SOURCE_IDENTITY_GATE_VERSION, IDENTITY_SOURCE_REJUDGE_VERSION]), fingerprint: digest,
   identityAssetId: z.string(), sheetSha256: digest, provenance: identityProvenanceSchema,
   imageHashes: z.array(digest).min(3).max(5), approved: z.boolean(), checks: z.union([checksSchema, fullSourceChecksSchema]).nullable(), reason: z.string(),
   comparison: z.object({ firstIdentityAssetId: z.string(), firstSheetSha256: digest,
     preferredCandidate: z.enum(["first", "second"]).nullable() }).strict().optional(),
   automaticSelection: z.object({ policy: z.literal(IDENTITY_SELECTION_POLICY), sourceFingerprint: digest,
     candidates: z.array(z.string()).min(1).max(2), selectedIdentityAssetId: z.string(),
-    reason: z.enum(["first-sufficient", "best-of-two", "budget-fallback"]) }).strict().optional(),
+    reason: z.enum(["first-sufficient", "best-of-two", "budget-fallback", "direct-repair"]) }).strict().optional(),
   requestId: z.string().nullable(), costMicroUsd: z.number().int().nonnegative(), usage: z.record(z.string(), z.number()).nullable(),
   model: z.enum([BOARD_JUDGE_MODEL, "gpt-5.6-luna", "gpt-6.1-sol"]), effort: z.enum(["high", "low"]), prompt: z.string(),
   outcome: identityReviewOutcomeSchema.optional(), rejudge: identitySourceRejudgeBindingSchema.optional(),
-}).strict().refine(r => isFullSourceGate(r.version)
+  direct: directSchema.optional(),
+}).strict();
+export const identityGateReceiptSchema = receiptFields.refine(r => isFullSourceGate(r.version)
   ? r.provenance.style.version === "board-matched-identity/v6" && r.model === fullSourceSettings.model && r.effort === "high"
   : r.version === ADVISORY_IDENTITY_GATE_VERSION || r.version === AGE_IDENTITY_GATE_VERSION
   ? ["board-matched-identity/v2", "board-matched-identity/v3", "board-matched-identity/v4", "board-matched-identity/v5"].includes(r.provenance.style.version) && r.model === advisorySettings.model && r.effort === "low"
@@ -135,6 +148,7 @@ export const identityGateReceiptSchema = z.object({ version: z.enum([LEGACY_IDEN
   .refine(r => !r.automaticSelection || (r.version === AGE_IDENTITY_GATE_VERSION || r.version === FULL_SOURCE_IDENTITY_GATE_VERSION)
     && r.automaticSelection.sourceFingerprint === r.fingerprint
     && r.automaticSelection.selectedIdentityAssetId === r.identityAssetId
+    && (r.automaticSelection.reason === "direct-repair") === !!r.direct
     && r.automaticSelection.candidates.includes(r.identityAssetId)
     && new Set(r.automaticSelection.candidates).size === r.automaticSelection.candidates.length
     && r.automaticSelection.candidates.length === (r.automaticSelection.reason === "best-of-two" ? 2 : 1)
@@ -143,12 +157,72 @@ export const identityGateReceiptSchema = z.object({ version: z.enum([LEGACY_IDEN
   .refine(r => r.version === IDENTITY_SOURCE_REJUDGE_VERSION
     ? !!r.rejudge && !r.comparison && !r.automaticSelection
     : !r.rejudge, "Rejudge must have its own bound policy")
-  .refine(r => !r.outcome || (r.outcome.state === "decision" ? r.checks !== null : r.checks === null && !r.approved),
+  .refine(r => !!r.direct || !r.outcome || (r.outcome.state === "decision" ? r.checks !== null : r.checks === null && !r.approved),
     "Diagnostic outcome must agree with the retained visual decision")
-  .refine(r => r.version !== IDENTITY_SOURCE_REJUDGE_VERSION || !!r.outcome, "Rejudge requires retained response diagnostics");
+  .refine(r => r.version !== IDENTITY_SOURCE_REJUDGE_VERSION || !!r.outcome, "Rejudge requires retained response diagnostics")
+  .refine(validDirectReceipt, "Direct review requires both bound questions and all seven original checks");
 const receiptSchema = identityGateReceiptSchema;
 export type IdentityGateReceipt = z.infer<typeof receiptSchema>;
 function demand(ok: unknown, message: string): asserts ok { if (!ok) throw new Error(`IDENTITY_STYLE: ${message}`); }
+
+type ReceiptFields = z.infer<typeof receiptFields>;
+type Direct = z.infer<typeof directSchema>;
+function directFingerprint(subject: Pick<ReceiptFields, "identityAssetId" | "sheetSha256" | "imageHashes" | "provenance">,
+    direct: Direct, role: "likeness" | "style") {
+  const { identityAssetId, sheetSha256, imageHashes, provenance } = subject;
+  return boardConditioningHash({
+    version: FULL_SOURCE_IDENTITY_GATE_VERSION, policy: direct.policy, attempt: direct.attempt, role,
+    identityAssetId, sheetSha256, provenance, contentVersion: direct.contentVersion,
+    settings: fullSourceSettings, serviceTier: "default", pricingVersion: fullSourcePolicy.pricingVersion,
+    timeoutPolicy: "full-source-v1", prompt: directIdentityPrompts26(provenance.ageYears)[role],
+    imageHashes: role === "likeness" ? imageHashes : imageHashes.slice(1),
+  });
+}
+
+/** Decode the actual private outputs again on resume and publication. A paid
+ * question alone, missing evidence or a split check in the wrong answer is
+ * never sufficient for display or for spending on a board. */
+function directAnswer<T>(part: Pick<ReceiptFields, "outcome" | "requestId" | "costMicroUsd" | "usage">, schema: z.ZodType<T>) {
+  const o = part.outcome, raw = o?.rawContent;
+  if (!part.requestId || !part.usage || part.costMicroUsd <= 0 || !o?.dispatchAttempted || o.state !== "decision"
+    || o.httpStatus !== 200 || o.bodyFormat !== "json" || o.choiceCount !== 1 || o.finishReason !== "stop" || o.refusal
+    || o.schemaIssues.length || !raw || raw.length !== o.contentLength || Buffer.byteLength(raw) !== o.contentBytes
+    || sha256Bytes(Buffer.from(raw)) !== o.contentSha256) return null;
+  try { return duplicates(raw) ? null : schema.parse(JSON.parse(raw)); } catch { return null; }
+}
+function validDirectReceipt(r: ReceiptFields) {
+  const direct = r.direct;
+  if (!direct) return !r.prompt.startsWith("IDENTITY26_DIRECT_");
+  const prompts = directIdentityPrompts26(r.provenance.ageYears);
+  if (r.comparison || r.rejudge || r.version !== FULL_SOURCE_IDENTITY_GATE_VERSION || !r.provenance.repair ||
+      r.provenance.promptVersion !== FACE_IDENTITY26.prompt || !r.outcome || r.prompt !== prompts.likeness ||
+      r.fingerprint !== directFingerprint(r, direct, "likeness")) return false;
+  const likeness = directAnswer(r, directLikeness);
+  if (!direct.style) return !r.checks && !r.approved && !r.automaticSelection && (r.outcome.state !== "decision" || !!likeness);
+  const style = direct.style;
+  if (!likeness || style.prompt !== prompts.style || style.fingerprint !== directFingerprint(r, direct, "style") ||
+      style.requestId === r.requestId) return false;
+  const art = directAnswer(style, directStyle);
+  if (!art) return style.outcome.state !== "decision" && !r.checks && !r.approved && !r.automaticSelection;
+  const checks = { ...likeness.checks, ...art.checks };
+  return r.checks !== null && boardConditioningHash(checks) === boardConditioningHash(r.checks)
+    && r.approved === Object.values(checks).every(check => check === "pass")
+    && r.reason === [likeness.reason, art.reason].join("\n");
+}
+
+/** Rebuild the streak only from actual, unambiguous judge outputs. In
+ * particular a missing or uncertain verdict must never count as a fail. */
+export function verifiedTrialIdentityAnswer(receipt: IdentityGateReceipt) {
+  if (receipt.provenance.promptVersion !== FACE_IDENTITY26.prompt || !receipt.checks ||
+      receipt.version !== FULL_SOURCE_IDENTITY_GATE_VERSION || receipt.rejudge) return false;
+  if (receipt.direct) return validDirectReceipt(receipt);
+  const answer = receipt.comparison
+    ? directAnswer(receipt, fullSourceAnswerSchema.extend({ preferredCandidate: z.enum(["first", "second"]) }))
+    : directAnswer(receipt, fullSourceAnswerSchema);
+  return !!answer && boardConditioningHash(answer.checks) === boardConditioningHash(receipt.checks)
+    && answer.reason === receipt.reason && receipt.approved === Object.values(answer.checks).every(check => check === "pass")
+    && (!receipt.comparison || "preferredCandidate" in answer && answer.preferredCandidate === receipt.comparison.preferredCandidate);
+}
 
 export function identityGatePrompt(ageYears: number, version: IdentityGateReceipt["version"] = IDENTITY_GATE_VERSION, face = false) {
   if (version === FULL_SOURCE_IDENTITY_GATE_VERSION) return [
@@ -203,7 +277,7 @@ export function identityGatePrompt(ageYears: number, version: IdentityGateReceip
 }
 const worldId = (gameId: string) => `${gameId}:board-wizard`;
 type GateInput = { gameId: string; identityAssetId: string; sheet: Buffer; photo: Buffer; atlas: Buffer; provenance: IdentityProvenance; contentVersion?: number; deadlineAt?: number;
-  rejudge?: IdentitySourceRejudgeBinding; compareWith?: { identityAssetId: string; sheet: Buffer } };
+  directAttempt?: number; retainedOnly?: boolean; rejudge?: IdentitySourceRejudgeBinding; compareWith?: { identityAssetId: string; sheet: Buffer } };
 type ReviewDb = Pick<Prisma.TransactionClient, "auditLog"> & Partial<Pick<Prisma.TransactionClient, "game" | "asset" | "fileBlob">>;
 
 /** A resumed sheet may predate the current claim. Re-bind its source before a
@@ -233,7 +307,7 @@ async function requireTrialReviewSource(db: ReviewDb, input: GateInput, provenan
   demand(blob && sha256Bytes(Buffer.from(blob.data)) === provenance.photoSha256, "Trial identity source changed");
 }
 
-/** No hidden repair loop: one budgeted request, with exact image/policy hashes.
+/** No retries: one budgeted request per question with exact image/policy hashes.
  * The original images already have private asset owners; the receipt retains
  * metadata only, so deletion need not discover an extra child-image store. */
 export async function reviewBoardWizardIdentity(deps: {
@@ -301,9 +375,15 @@ export async function reviewBoardWizardIdentity(deps: {
     await validateIdentityGateBill(deps.budget, input.gameId, original);
     demand((await deps.budget.readRequest(worldId(input.gameId), rejudge.originalRequestKey))?.state === "settled", "Only a settled original review is rejudge eligible");
   }
-  const requestKey = rejudge ? identitySourceRejudgeKey(input.identityAssetId) : identityReviewRequestKey({ identityAssetId: input.identityAssetId, provenance, comparison });
+  const direct = input.directAttempt === undefined ? undefined : directSchema.parse({
+    policy: DIRECT_IDENTITY26, attempt: input.directAttempt, contentVersion: input.contentVersion,
+  });
+  if (direct) demand(face && fullSource && provenance.repair && !comparison && !rejudge && deps.beforeTrialReviewSend,
+    "Direct recovery requires a new authorized face-only repair, without another candidate");
+  const requestKey = rejudge ? identitySourceRejudgeKey(input.identityAssetId) : identityReviewRequestKey({ identityAssetId: input.identityAssetId, provenance, comparison, direct });
   const sheetSha256 = sha256Bytes(input.sheet);
-  const fingerprint = boardConditioningHash({ version, identityAssetId: input.identityAssetId, sheetSha256, provenance,
+  const subject = { identityAssetId: input.identityAssetId, sheetSha256, provenance, imageHashes };
+  const fingerprint = direct ? directFingerprint(subject, direct, "likeness") : boardConditioningHash({ version, identityAssetId: input.identityAssetId, sheetSha256, provenance,
     model: settings.model, effort: settings.effort, maxTokens: settings.maxOutputTokens, serviceTier: "default", prompt, imageHashes,
     ...(fullSource ? { contentVersion: input.contentVersion, pricingVersion: fullSourcePolicy.pricingVersion, timeoutPolicy: "full-source-v1" }
       : advisory ? { contentVersion: input.contentVersion, pricingVersion: CURRENT_JUDGE_PRICING_VERSION } : {}),
@@ -313,15 +393,16 @@ export async function reviewBoardWizardIdentity(deps: {
     : await deps.db.auditLog.findFirst({ where: { action: IDENTITY_GATE_ACTION, entityType: "Asset", entityId: input.identityAssetId }, orderBy: { createdAt: "desc" } });
   if (saved) {
     const receipt = receiptSchema.parse(JSON.parse(saved.metaJson!));
-    demand(receipt.fingerprint === fingerprint, "Retained approval refers to different pixels or policy");
+    demand(receipt.fingerprint === fingerprint && !!receipt.direct === !!direct, "Retained approval refers to different pixels or policy");
     await validateIdentityGateBill(deps.budget, input.gameId, receipt);
-    if (!rejudge && receipt.version === FULL_SOURCE_IDENTITY_GATE_VERSION && receipt.checks === null) {
+    if (!rejudge && !direct && receipt.version === FULL_SOURCE_IDENTITY_GATE_VERSION && receipt.checks === null) {
       const resolved = await identityGateReceiptOf(deps.db, input.identityAssetId);
       demand(!resolved || resolved.fingerprint === receipt.fingerprint, "Reconciled question differs");
       if (resolved) return resolved;
     }
     return receipt;
   }
+  demand(!input.retainedOnly, "Prior paid trial verdict is missing");
   if (rejudge) {
     demand(deps.recordFullSourceIntent, "Rejudge must retain its exact dispatch intent before reservation");
     const audit = await deps.budget.audit(worldId(input.gameId));
@@ -329,92 +410,146 @@ export async function reviewBoardWizardIdentity(deps: {
     demand(input.deadlineAt === undefined || input.deadlineAt - Date.now() >= 205_000, "Rejudge needs a complete HIGH review window");
   }
   demand(!sourcePin?.trial || face, "Historical trial source permits retained review reads only");
-  if (deps.beforeTrialReviewSend) {
-    const bound = fullSource && !rejudge ? fullSourceReviewBound26(prompt, images) : null;
-    demand(bound !== null && bound <= identityReviewReserveMicroUsd(provenance, input.contentVersion),
-      "Trial identity review exceeds its funded full-source request");
-  }
-  await deps.beforeDispatch();
-  if (face) await requireTrialReviewSource(deps.db, input, provenance);
-  if (fullSource && deps.recordFullSourceIntent) await deps.recordFullSourceIntent({ requestKey, fingerprint });
-  demand(deps.apiKey?.trim(), "Configured existing API credential required");
-  const reviewRequest = { requestKey, scope: "judge" as const, operationFingerprint: fingerprint, reserveMicroUsd: identityReviewReserveMicroUsd(provenance, input.contentVersion) };
-  const reservation = await deps.budget.reserve(worldId(input.gameId), reviewRequest);
-  demand(reservation.acquired, "Identity review already dispatched; reconcile the retained response, never repurchase");
-  const receipt: IdentityGateReceipt = { version, fingerprint, identityAssetId: input.identityAssetId, sheetSha256, provenance, imageHashes,
-    approved: false, checks: null, reason: "Identity style review did not complete", requestId: null, costMicroUsd: 0, usage: null, model: settings.model, effort: settings.effort, prompt,
-    ...(comparison ? { comparison } : {}), ...(rejudge ? { rejudge } : {}) };
-  let billingSettled = false, dispatched = false;
-  try {
-    // Reservation reads/writes can consume the caller's earlier time check.
-    // Recompute immediately before HTTP, preserving time to record its bill.
+  // Both questions use the same source, claim and financial fences. A second
+  // unaudited invocation of the provider cannot bypass the reservation.
+  const ask = async (requestKey: string, fingerprint: string, prompt: string, images: Buffer[],
+    role?: "likeness" | "style"): Promise<IdentityGateReceipt> => {
+    if (deps.beforeTrialReviewSend) {
+      const bound = fullSource && !rejudge ? fullSourceReviewBound26(prompt, images) : null;
+      demand(bound !== null && bound <= identityReviewReserveMicroUsd(provenance, input.contentVersion),
+        "Trial identity review exceeds its funded full-source request");
+    }
+    await deps.beforeDispatch();
     if (face) await requireTrialReviewSource(deps.db, input, provenance);
-    await deps.beforeTrialReviewSend?.(reviewRequest);
-    const ceiling = fullSource ? 180_000 : 90_000;
-    const timeoutMs = input.deadlineAt === undefined ? ceiling : Math.min(ceiling, Math.floor(input.deadlineAt - Date.now() - 25_000));
-    if (timeoutMs <= 0) {
-      receipt.reason = "Identity review reserved but never dispatched: request deadline expired; operator reconciliation required";
-      if (fullSource) receipt.outcome = reviewOutcome("deadline-before-dispatch", false);
-      await deps.budget.markUnknown(worldId(input.gameId), requestKey, receipt.reason);
-    } else {
-    dispatched = true;
-    const response = await (deps.reviewer ?? new OpenAiIdentityStyleReviewer(deps.apiKey)).review({ prompt, images, timeoutMs, ...(advisory || fullSource ? { settings } : {}), ...(fullSource ? { timeoutPolicy: "full-source-v1" as const } : {}), ...(rejudge ? { responseFormatPolicy: "full-source-strict-v1" as const } : {}) });
-    if (fullSource) receipt.outcome = reviewOutcome(!response.httpOk ? "http-error"
-      : response.bodyFormat === "non-json" ? "json-invalid" : "response-invalid", true, response);
-    // Read as unknown: malformed/billable responses must never turn into approval.
-    const raw = z.object({ model: z.string(), service_tier: z.string().nullish(),
-      usage: z.object({ prompt_tokens: z.number().int().positive(), completion_tokens: z.number().int().positive(), total_tokens: z.number().int().optional() }).passthrough(),
-      choices: z.array(z.object({ finish_reason: z.string().nullish(), message: z.object({ content: z.string().nullish(), refusal: z.unknown().optional() }).passthrough() }).passthrough()),
-    }).passthrough().parse(response.body);
-    const requestId = response.requestId;
-    demand((advisory || fullSource ? isTheModelWeAsked(raw.model, settings.model) : raw.model === BOARD_JUDGE_MODEL) && /^req[-_][A-Za-z0-9_-]{1,160}$/.test(requestId ?? "") && !requestId?.includes("sk-"), "Unverifiable response identity");
-    demand(raw.service_tier == null || raw.service_tier === "default", "Unpriced service tier");
-    demand(raw.usage.total_tokens === undefined || raw.usage.total_tokens === raw.usage.prompt_tokens + raw.usage.completion_tokens, "Inconsistent usage");
-    const tokenDetails = raw.usage.prompt_tokens_details as Record<string, unknown> | undefined;
-    const usage = { prompt_tokens: raw.usage.prompt_tokens, completion_tokens: raw.usage.completion_tokens,
-      ...((advisory || fullSource) && typeof tokenDetails?.cached_tokens === "number" ? { cached_tokens: tokenDetails.cached_tokens } : {}),
-      ...((advisory || fullSource) && typeof tokenDetails?.cache_write_tokens === "number" ? { cache_write_tokens: tokenDetails.cache_write_tokens } : {}) };
-    const charge = fullSource ? visualReviewCharge(fullSourcePolicy, raw.model, raw.usage)
-      : judgeCharge(raw.model, raw.usage, advisory ? CURRENT_JUDGE_PRICING_VERSION : undefined);
-    demand(!charge.costUnknown && charge.costCents > 0, "Unknown review charge");
-    receipt.requestId = requestId; receipt.usage = usage; receipt.costMicroUsd = Math.ceil(charge.costCents * 10_000);
-    const settled = await deps.budget.settle(worldId(input.gameId), requestKey, { providerNamespace: "openai:find-me-existing", providerRequestId: requestId!,
-      usageId: boardConditioningHash(usage), rawUsage: usage as BudgetJson, model: raw.model, amountMicroUsd: receipt.costMicroUsd, costBasis: "conservative-upper-estimate" });
-    billingSettled = true;
-    const choice = raw.choices[0];
-    const failed: IdentityReviewOutcome["state"] | null = settled.audit.held ? "budget-held" : !response.httpOk ? "http-error"
-      : raw.choices.length !== 1 ? "choice-count" : choice?.finish_reason !== "stop" ? "finish-reason"
-      : choice.message.refusal ? "refusal" : usage.completion_tokens > settings.maxOutputTokens ? "output-limit" : null;
-    if (failed) {
-      if (receipt.outcome) receipt.outcome.state = failed;
-    } else {
-      if (receipt.outcome) receipt.outcome.state = "json-invalid";
-      const rawAnswer = JSON.parse(choice!.message.content ?? "");
-      const schema = fullSource ? fullSourceAnswerSchema : answerSchema;
-      const parsed = comparison ? schema.extend({ preferredCandidate: z.enum(["first", "second"]) }).safeParse(rawAnswer) : schema.safeParse(rawAnswer);
-      if (!parsed.success) {
-        if (receipt.outcome) {
-          receipt.outcome.state = "schema-invalid";
-          receipt.outcome.schemaIssues = parsed.error.issues.slice(0, 8).map(issue => ({
-            path: issue.path.join(".").slice(0, 160), code: issue.code.slice(0, 64) }));
-        }
+    if (fullSource && deps.recordFullSourceIntent) await deps.recordFullSourceIntent({ requestKey, fingerprint });
+    demand(deps.apiKey?.trim(), "Configured existing API credential required");
+    const reviewRequest = { requestKey, scope: "judge" as const, operationFingerprint: fingerprint, reserveMicroUsd: identityReviewReserveMicroUsd(provenance, input.contentVersion) };
+    const reservation = await deps.budget.reserve(worldId(input.gameId), reviewRequest);
+    demand(reservation.acquired, "Identity review already dispatched; reconcile the retained response, never repurchase");
+    const receipt: IdentityGateReceipt = { version, fingerprint, identityAssetId: input.identityAssetId, sheetSha256, provenance,
+      imageHashes: role === "style" ? imageHashes.slice(1) : imageHashes,
+      approved: false, checks: null, reason: "Identity style review did not complete", requestId: null, costMicroUsd: 0, usage: null, model: settings.model, effort: settings.effort, prompt,
+      ...(comparison ? { comparison } : {}), ...(rejudge ? { rejudge } : {}) };
+    let billingSettled = false, dispatched = false;
+    try {
+      // Reservation reads/writes can consume the caller's earlier time check.
+      // Recompute immediately before HTTP, preserving time to record its bill.
+      if (face) await requireTrialReviewSource(deps.db, input, provenance);
+      await deps.beforeTrialReviewSend?.(reviewRequest);
+      const ceiling = fullSource ? 180_000 : 90_000;
+      const timeoutMs = input.deadlineAt === undefined ? ceiling : Math.min(ceiling, Math.floor(input.deadlineAt - Date.now() - 25_000));
+      if (timeoutMs <= 0) {
+        receipt.reason = "Identity review reserved but never dispatched: request deadline expired; operator reconciliation required";
+        if (fullSource) receipt.outcome = reviewOutcome("deadline-before-dispatch", false);
+        await deps.budget.markUnknown(worldId(input.gameId), requestKey, receipt.reason);
       } else {
-        const answer = parsed.data;
-        receipt.checks = answer.checks; receipt.reason = answer.reason;
-        if (receipt.comparison) receipt.comparison.preferredCandidate = z.enum(["first", "second"]).parse(rawAnswer.preferredCandidate);
-        receipt.approved = Object.values(answer.checks).every(check => check === "pass");
-        if (receipt.outcome) receipt.outcome.state = "decision";
+        dispatched = true;
+        const response = await (deps.reviewer ?? new OpenAiIdentityStyleReviewer(deps.apiKey)).review({ prompt, images, timeoutMs, ...(advisory || fullSource ? { settings } : {}), ...(fullSource ? { timeoutPolicy: "full-source-v1" as const } : {}), ...(rejudge ? { responseFormatPolicy: "full-source-strict-v1" as const } : {}) });
+        if (fullSource) receipt.outcome = reviewOutcome(!response.httpOk ? "http-error"
+          : response.bodyFormat === "non-json" ? "json-invalid" : "response-invalid", true, response);
+        // Read as unknown: malformed/billable responses must never turn into approval.
+        const raw = z.object({ model: z.string(), service_tier: z.string().nullish(),
+          usage: z.object({ prompt_tokens: z.number().int().positive(), completion_tokens: z.number().int().positive(), total_tokens: z.number().int().optional() }).passthrough(),
+          choices: z.array(z.object({ finish_reason: z.string().nullish(), message: z.object({ content: z.string().nullish(), refusal: z.unknown().optional() }).passthrough() }).passthrough()),
+        }).passthrough().parse(response.body);
+        const requestId = response.requestId;
+        demand((advisory || fullSource ? isTheModelWeAsked(raw.model, settings.model) : raw.model === BOARD_JUDGE_MODEL) && /^req[-_][A-Za-z0-9_-]{1,160}$/.test(requestId ?? "") && !requestId?.includes("sk-"), "Unverifiable response identity");
+        demand(raw.service_tier == null || raw.service_tier === "default", "Unpriced service tier");
+        demand(raw.usage.total_tokens === undefined || raw.usage.total_tokens === raw.usage.prompt_tokens + raw.usage.completion_tokens, "Inconsistent usage");
+        const tokenDetails = raw.usage.prompt_tokens_details as Record<string, unknown> | undefined;
+        const usage = { prompt_tokens: raw.usage.prompt_tokens, completion_tokens: raw.usage.completion_tokens,
+          ...((advisory || fullSource) && typeof tokenDetails?.cached_tokens === "number" ? { cached_tokens: tokenDetails.cached_tokens } : {}),
+          ...((advisory || fullSource) && typeof tokenDetails?.cache_write_tokens === "number" ? { cache_write_tokens: tokenDetails.cache_write_tokens } : {}) };
+        const charge = fullSource ? visualReviewCharge(fullSourcePolicy, raw.model, raw.usage)
+          : judgeCharge(raw.model, raw.usage, advisory ? CURRENT_JUDGE_PRICING_VERSION : undefined);
+        demand(!charge.costUnknown && charge.costCents > 0, "Unknown review charge");
+        receipt.requestId = requestId; receipt.usage = usage; receipt.costMicroUsd = Math.ceil(charge.costCents * 10_000);
+        const settled = await deps.budget.settle(worldId(input.gameId), requestKey, { providerNamespace: "openai:find-me-existing", providerRequestId: requestId!,
+          usageId: boardConditioningHash(usage), rawUsage: usage as BudgetJson, model: raw.model, amountMicroUsd: receipt.costMicroUsd, costBasis: "conservative-upper-estimate" });
+        billingSettled = true;
+        const choice = raw.choices[0];
+        const failed: IdentityReviewOutcome["state"] | null = settled.audit.held ? "budget-held" : !response.httpOk ? "http-error"
+          : raw.choices.length !== 1 ? "choice-count" : choice?.finish_reason !== "stop" ? "finish-reason"
+          : choice.message.refusal ? "refusal" : usage.completion_tokens > settings.maxOutputTokens ? "output-limit"
+          : face && (response.httpStatus !== 200 || response.bodyFormat !== "json" || raw.error != null ||
+              raw.refusal != null || choice.message.error != null || choice.message.refusal != null ||
+              settled.request.state !== "settled" || !receipt.outcome?.rawContent) ? "response-invalid" : null;
+        if (failed) {
+          if (receipt.outcome) receipt.outcome.state = failed;
+        } else {
+          if (receipt.outcome) receipt.outcome.state = "json-invalid";
+          const rawContent = choice!.message.content ?? "";
+          if (face) demand(!duplicates(rawContent), "Ambiguous trial identity answer");
+          const rawAnswer = JSON.parse(rawContent);
+          const schema = fullSource ? fullSourceAnswerSchema : answerSchema;
+          const parsed = role ? (role === "likeness" ? directLikeness : directStyle).safeParse(rawAnswer)
+            : comparison ? schema.extend({ preferredCandidate: z.enum(["first", "second"]) }).safeParse(rawAnswer) : schema.safeParse(rawAnswer);
+          if (!parsed.success) {
+            if (receipt.outcome) {
+              receipt.outcome.state = "schema-invalid";
+              receipt.outcome.schemaIssues = parsed.error.issues.slice(0, 8).map(issue => ({
+                path: issue.path.join(".").slice(0, 160), code: issue.code.slice(0, 64) }));
+            }
+          } else {
+            const answer = parsed.data;
+            receipt.reason = answer.reason;
+            if (!role) {
+              receipt.checks = schema.parse({ checks: answer.checks, reason: answer.reason }).checks;
+              if (receipt.comparison) receipt.comparison.preferredCandidate = z.enum(["first", "second"]).parse(rawAnswer.preferredCandidate);
+              receipt.approved = Object.values(answer.checks).every(check => check === "pass");
+            }
+            if (receipt.outcome) receipt.outcome.state = "decision";
+          }
+        }
       }
+    } catch {
+      // Retain the genuine bill and bounded PRIVATE output evidence. No exception,
+      // credential, image payload or generated text is emitted to runtime logs.
+      if (fullSource && !receipt.outcome) receipt.outcome = reviewOutcome("transport-unresolved", dispatched);
+      if (!billingSettled) await deps.budget.markUnknown(worldId(input.gameId), requestKey, "Identity style review response/charge unresolved; no automatic retry");
     }
+    if (fullSource && !role && receipt.checks === null && receipt.outcome && receipt.reason === "Identity style review did not complete")
+      receipt.reason = "Identity review produced no usable decision: " + receipt.outcome.state;
+    return receipt;
+  };
+  let receipt: IdentityGateReceipt;
+  if (!direct) receipt = await ask(requestKey, fingerprint, prompt, images);
+  else {
+    const prompts = directIdentityPrompts26(provenance.ageYears);
+    const id = directId(input.identityAssetId);
+    const retained = await deps.db.auditLog.findUnique({ where: { id } });
+    if (retained) {
+      receipt = receiptSchema.parse(JSON.parse(retained.metaJson ?? "null"));
+      demand(retained.actorType === "SYSTEM" && retained.actorId === null && retained.action === directAction
+        && retained.entityType === "Asset" && retained.entityId === input.identityAssetId
+        && receipt.fingerprint === fingerprint && receipt.direct && !receipt.direct.style,
+      "Retained likeness question differs from this repair");
+      await validateIdentityGateBill(deps.budget, input.gameId, receipt);
+    } else {
+      const audit = await deps.budget.audit(worldId(input.gameId));
+      demand(!audit.held && !audit.pendingRequestKeys.length &&
+        audit.remainingMicroUsd >= 2 * identityReviewReserveMicroUsd(provenance, input.contentVersion),
+      "Both direct questions must fit the authorized world budget");
+      receipt = receiptSchema.parse({ ...await ask(requestKey, fingerprint, prompts.likeness, images, "likeness"), direct });
+      // A short worker slice may end before the second question. Retain the
+      // first answer independently, including its bill, without approving it.
+      await deps.write(tx => tx.auditLog.create({ data: { id, actorType: "SYSTEM", action: directAction,
+        entityType: "Asset", entityId: input.identityAssetId, metaJson: JSON.stringify(receipt) } }));
     }
-  } catch {
-    // Retain the genuine bill and bounded PRIVATE output evidence. No exception,
-    // credential, image payload or generated text is emitted to runtime logs.
-    if (fullSource && !receipt.outcome) receipt.outcome = reviewOutcome("transport-unresolved", dispatched);
-    if (!billingSettled) await deps.budget.markUnknown(worldId(input.gameId), requestKey, "Identity style review response/charge unresolved; no automatic retry");
+    const likeness = directAnswer(receipt, directLikeness);
+    if (likeness) {
+      const style = await ask(directStyleKey(input.identityAssetId), directFingerprint(subject, direct, "style"),
+        prompts.style, images.slice(1), "style");
+      demand(style.outcome, "Direct style review lacks a retained response");
+      const art = directAnswer(style, directStyle);
+      const checks = art ? { ...likeness.checks, ...art.checks } : null;
+      receipt = receiptSchema.parse({ ...receipt, direct: { ...direct, style: {
+        prompt: style.prompt, fingerprint: style.fingerprint, requestId: style.requestId,
+        costMicroUsd: style.costMicroUsd, usage: style.usage, outcome: style.outcome,
+      } }, checks, approved: !!checks && Object.values(checks).every(check => check === "pass"),
+        reason: art ? [likeness.reason, art.reason].join("\n") : "No usable direct style verdict" });
+    }
   }
-  if (fullSource && receipt.checks === null && receipt.outcome && receipt.reason === "Identity style review did not complete")
-    receipt.reason = "Identity review produced no usable decision: " + receipt.outcome.state;
   await deps.write(tx => tx.auditLog.create({ data: { id: rejudge ? identitySourceRejudgeId(input.identityAssetId) : newId("aud"), actorType: "SYSTEM", action: rejudge ? IDENTITY_SOURCE_REJUDGE_ACTION : IDENTITY_GATE_ACTION,
     entityType: "Asset", entityId: input.identityAssetId, metaJson: JSON.stringify(receipt) } }));
   return receipt;
@@ -520,6 +655,17 @@ export async function identityGateReceiptOf(db: Pick<Prisma.TransactionClient, "
 }
 
 export async function validateIdentityGateBill(budget: WorldBudget, gameId: string, receipt: IdentityGateReceipt) {
+  if (receipt.direct) {
+    demand(identityGateReceiptSchema.safeParse(receipt).success, "Direct review evidence changed");
+    const style = receipt.direct.style;
+    if (style) {
+      const charge = await budget.readRequest(worldId(gameId), directStyleKey(receipt.identityAssetId));
+      demand(charge?.state === "settled" && charge.scope === "judge" && !charge.conflicts.length &&
+        charge.operationFingerprint === style.fingerprint && charge.evidence.providerRequestId === style.requestId &&
+        charge.evidence.amountMicroUsd === style.costMicroUsd && isTheModelWeAsked(charge.evidence.model, receipt.model) &&
+        charge.evidence.usageId === boardConditioningHash(style.usage), "Direct style billing does not match");
+    }
+  }
   if (receipt.rejudge) {
     const original = await budget.readRequest(worldId(gameId), receipt.rejudge.originalRequestKey);
     demand(original?.state === "settled" && original.operationFingerprint === receipt.rejudge.originalFingerprint
@@ -530,6 +676,8 @@ export async function validateIdentityGateBill(budget: WorldBudget, gameId: stri
   }
   const charge = await budget.readRequest(worldId(gameId), identityReviewRequestKey(receipt));
   demand(charge?.operationFingerprint === receipt.fingerprint, "Review reservation does not match its receipt");
+  if (receipt.direct) demand(charge.state === "settled" && charge.scope === "judge" && !charge.conflicts.length,
+    "Direct likeness billing does not match");
   if (charge.state === "settled" || charge.state === "linked") {
     demand(charge.evidence.providerRequestId === receipt.requestId && charge.evidence.amountMicroUsd === receipt.costMicroUsd
       && isTheModelWeAsked(charge.evidence.model, receipt.model) && charge.evidence.usageId === boardConditioningHash(receipt.usage), "Review billing does not match");
@@ -585,6 +733,7 @@ export function identityReceiptReadyForPublication(value: unknown, contentVersio
   const parsed = identityGateReceiptSchema.safeParse(value);
   if (!parsed.success) return false;
   const receipt = parsed.data;
+  if (receipt.direct && receipt.direct.contentVersion !== contentVersion) return false;
   // A bounded automated choice is not a fabricated visual pass. Keep the raw
   // verdict, but do not ask a parent to resolve subjective likeness/age doubt.
   // v12 accepts its integrated style (v4) and the same style with the reference's own hair (v5).
@@ -684,7 +833,8 @@ export async function requireBoardWizardIdentityApproval(c: Container, budget: W
   return receipt;
 }
 
-export function identityReviewRequestKey(receipt: Pick<IdentityGateReceipt, "identityAssetId" | "provenance" | "comparison"> & { rejudge?: IdentitySourceRejudgeBinding }) {
+export function identityReviewRequestKey(receipt: Pick<IdentityGateReceipt, "identityAssetId" | "provenance" | "comparison" | "direct"> & { rejudge?: IdentitySourceRejudgeBinding }) {
+  if (receipt.direct) return "wizard:identity-direct-likeness:" + receipt.identityAssetId;
   if (receipt.rejudge) return identitySourceRejudgeKey(receipt.identityAssetId);
   const key = receipt.comparison ? "wizard:identity-style:2" : IDENTITY_GATE_KEY;
   return ["board-matched-identity/v3", "board-matched-identity/v4", "board-matched-identity/v5", "board-matched-identity/v6"].includes(receipt.provenance.style.version) ? key + ":" + receipt.identityAssetId : key;

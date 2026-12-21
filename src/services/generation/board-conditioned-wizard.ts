@@ -120,6 +120,11 @@ export function readBoardWizard(raw: string): Capsule {
   return record;
 }
 const scope = (gameId: string) => `${gameId}:board-wizard`;
+function trialGameId(worldId: string) {
+  const suffix = scope('');
+  if (!worldId.endsWith(suffix) || worldId.length === suffix.length) throw Error('QA_TRIAL_PURCHASE_STOPPED');
+  return worldId.slice(0, -suffix.length);
+}
 const assetId = (gameId: string, key: string) => `ast_bcw_${boardConditioningHash([gameId, key])}`;
 const assetPath = (id: string) => `private/board-wizard/${id}.png`;
 /** Exact authority precedence shared by purchases and display. Only explicitly
@@ -144,7 +149,7 @@ function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, o
     ? PrismaWorldBudgetStore.withPendingGuard(c.db, async (tx, prior) => {
       // Only a new pending entry passes through this callback. Retention
       // and settlement of already submitted work must remain possible.
-      if (trial && (trial !== env().QA_IMAGE26_TRIAL || await (await import('./qa-trial-stop')).qaTrialStopped(tx, trial)))
+      if (trial && !await (await import('./qa-trial-stop')).qaTrialReservationOpen(tx, trial, trialGameId(prior.worldId)))
         throw Error('QA_TRIAL_PURCHASE_STOPPED');
       if (pendingGuard) await pendingGuard(tx, prior);
       if (ceiling > 0 && (await dailyGenerationSpend(tx)).totalCents > ceiling) throw new GenerationPaused("daily-ceiling");
@@ -152,7 +157,7 @@ function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, o
     : new PrismaWorldBudgetStore(c.db);
   return boardWizardBudget(new CasWorldBudgetRepository(store), attempt, options,
     worldId => readBoardWizardBudgetAuthority(c, worldId), async (worldId, request, snapshot) => {
-      if (trial && await (await import('./qa-trial-stop')).qaTrialStopped(c.db, trial))
+      if (trial && await (await import('./qa-trial-stop')).qaTrialStopped(c.db, trial, trialGameId(worldId)))
         throw Error('QA_TRIAL_PURCHASE_STOPPED');
       return oneHideReservationCap(c.db, worldId, request, snapshot);
     },

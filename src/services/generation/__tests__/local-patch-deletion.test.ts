@@ -198,6 +198,19 @@ describe("local-patch deletion through the owner/admin game action", () => {
     expect(await db.auditLog.count({ where: { action: "local_patch.deleted" } })).toBe(1);
   }, 180_000);
 
+  it.each([false, true])("protects the two direct identity answers through deletion (shared: %s)", async shared => {
+    const { gameId, userId } = await seed();
+    if (shared) await db.game.create({ data: { id: "active-sibling", ownerId: userId, childProfileId: `chl-${gameId}`, status: "PAID" } });
+    const entityId = `ast-sheet-${gameId}`;
+    const ids = ["synthetic-likeness", "synthetic-combined"];
+    await db.auditLog.createMany({ data: ids.map((id, i) => ({
+      id, actorType: "SYSTEM", entityType: "Asset", entityId, metaJson: "{}",
+      action: i === 0 ? "board-wizard:identity-direct-likeness" : "board-wizard:identity-style-reviewed",
+    })) });
+    expect(await remove(gameId, userId)).toBe(true);
+    expect(await db.auditLog.count({ where: { id: { in: ids }, metaJson: shared ? "{}" : null } })).toBe(2);
+  });
+
   it("preserves a child still used by another live game", async () => {
     const { gameId, userId } = await seed();
     await db.game.create({ data: { id: "other-game", ownerId: userId, childProfileId: `chl-${gameId}`, status: "PAID" } });

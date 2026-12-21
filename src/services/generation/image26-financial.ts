@@ -44,5 +44,5 @@ export async function trialSpendConfirmed(tx: Prisma.TransactionClient, gameId: 
   if (audit.held || audit.overCapMicroUsd || audit.overrunRequestKeys.length) return false;
   return (settings.GENERATION_DAILY_CENTS === 0 ||
     (await dailyGenerationSpend(tx)).totalCents <= settings.GENERATION_DAILY_CENTS) &&
-    !await qaTrialStopped(tx, pin.trial);
+    !await qaTrialStopped(tx, pin.trial, gameId);
 }

@@ -80,6 +80,26 @@ describe('actual slot and world decisions from synthetic checkpoints, no provide
       { geometrySha256: 'a'.repeat(64) }, { boardReview: { dual: { ...dual, quality: { structuredFault: {} } } } }])
       expect(reviewedFailure26({ ...row, judgeJson: JSON.stringify({ ...receipt, ...change }) }, 'sydney', 13)).toBe(false);
   });
+  it('binds the historical v12 review to its own guide, without accepting a missing Detective version', () => {
+    const hash = 'a'.repeat(64), hideId = 'explorer-slot';
+    const dual = { imageSha256: hash, geometrySha256: hash, hideId };
+    const guide = { version: 'local-patch-placement-guide/v2', hideId, attempt: 2, sceneVersion: 12,
+      sourceSha256: hash, geometrySha256: hash, reviewAuthorizationSha256: hash };
+    const receipt = { hide: hideId, reviewState: 'board-review-complete', boardReview: { dual },
+      placementGuide: guide, verdict: { verdict: 'fail' }, qualityDisposition: { state: 'retry' },
+      judgedSha256: hash, geometrySha256: hash };
+    const row = { assetId: 'a', status: 'FAILED', attempts: 2, rejectedAssetIdsJson: '["a"]',
+      judgeJson: JSON.stringify(receipt) };
+    expect(reviewedFailure26(row, hideId, 12)).toBe(true);
+    expect(reviewedFailure26(row, hideId, 13)).toBe(false);
+    expect(reviewedFailure26({ ...row, attempts: 3 }, hideId, 12)).toBe(false);
+    for (const placementGuide of [null, {}, { ...guide, hideId: 'other' }, { ...guide, sceneVersion: 13 },
+        { ...guide, attempt: 1 }, { ...guide, sourceSha256: 'missing' }])
+      expect(reviewedFailure26({ ...row, judgeJson: JSON.stringify({ ...receipt, placementGuide }) }, hideId, 12)).toBe(false);
+    for (const sceneVersion of [null, 12, 13])
+      expect(reviewedFailure26({ ...row, judgeJson: JSON.stringify({ ...receipt,
+        boardReview: { dual: { ...dual, sceneVersion } } }) }, hideId, 12)).toBe(false);
+  });
   it('never repurchases an accepted, disabled, or waiting slot', () => {
     expect(decide({ ...slot, active: false }).kind).toBe('STOP');
     expect(decide({ ...slot, approved: true }).kind).toBe('DONE');

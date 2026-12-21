@@ -231,7 +231,8 @@ describe('settled same-pixel evidence allowance', () => {
       await revoked.paymentEvent.update({ where: { id: 'synthetic-event' }, data: { kind: 'FAILED' } });
       await expect(admitSamePixelReview(subject.c, ask(second), subject.pin, prior)).rejects.toThrow('payment authority');
       expect(await askContinuityInBackground(subject.c, ask(second))).toMatchObject({ kind: 'held', reason: expect.stringContaining('trial was stopped') });
-      expect(await qaTrialStopped(revoked, subject.pin.trial)).toBe(true);
+      expect(await qaTrialStopped(revoked, subject.pin.trial)).toBe(false);
+      expect(await qaTrialStopped(revoked, subject.pin.trial, subject.pin.gameId)).toBe(true);
       await revoked.paymentEvent.update({ where: { id: 'synthetic-event' }, data: { kind: 'PAID' } });
       expect(await askContinuityInBackground(subject.c, ask(second))).toMatchObject({ kind: 'held' });
       expect(await boardWizardBudgetOf(subject.c).readRequest(worldId, ask(second).requestKey)).toBeNull();

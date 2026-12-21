@@ -123,9 +123,10 @@ jobs:
           set -euo pipefail
           env -i PATH="$PATH" node scripts/engine-replay/select-worlds-pg.cjs --offline 3 double
           env -i PATH="$PATH" node scripts/engine-replay/select-worlds-pg.cjs --offline 10 double --full --split
-      - name: Race ten paid worlds, receipts, checkpoints and a whole-trial stop
+      - name: Verify worker outage, global stop, checkpoints and ten paid worlds
         run: |
           set -euo pipefail
+          env -i PATH="$PATH" HOME="$HOME" node scripts/engine-replay/paid-worlds-pg.cjs --offline --outage
           env -i PATH="$PATH" HOME="$HOME" node scripts/engine-replay/paid-worlds-pg.cjs --offline --stop
           env -i PATH="$PATH" HOME="$HOME" node scripts/engine-replay/paid-worlds-pg.cjs --offline --checkpoints
           env -i PATH="$PATH" HOME="$HOME" node scripts/engine-replay/paid-worlds-pg.cjs --offline
@@ -137,10 +138,38 @@ jobs:
           node scripts/engine-replay/durable/compare.cjs "$RUNNER_TEMP"/receipts/scheduler-* --current
           git diff --exit-code
 
+  strict-judges:
+    name: Scoped refusal and delivery (${{ matrix.scenario }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [strict-identities, strict-hides, strict-fifth, repeat]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: docker pull postgres:16
+      - name: Verify the stopped order, bounded charges and delay notification
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          set -euo pipefail
+          env -i PATH="$PATH" HOME="$HOME" node scripts/engine-replay/paid-worlds-pg.cjs --offline --"$SCENARIO"
+          git diff --exit-code
+
   # Preserve the required verify status. A skipped, failed or cancelled part
   # cannot turn the full quality gate green, even when the other job passed.
   verify:
-    needs: [checks, lean-world, detective-world, durable-replay]
+    needs: [checks, lean-world, detective-world, durable-replay, strict-judges]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -150,4 +179,5 @@ jobs:
           LEAN_RESULT: ${{ needs.lean-world.result }}
           DETECTIVE_RESULT: ${{ needs.detective-world.result }}
           REPLAY_RESULT: ${{ needs.durable-replay.result }}
-        run: test "$CORE_RESULT" = success && test "$LEAN_RESULT" = success && test "$DETECTIVE_RESULT" = success && test "$REPLAY_RESULT" = success
+          STRICT_RESULT: ${{ needs.strict-judges.result }}
+        run: test "$CORE_RESULT" = success && test "$LEAN_RESULT" = success && test "$DETECTIVE_RESULT" = success && test "$REPLAY_RESULT" = success && test "$STRICT_RESULT" = success

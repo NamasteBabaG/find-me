@@ -140,6 +140,8 @@ export type LocalPatchHideOutcome = {
   readonly costUnknown: boolean;
   readonly replayed: boolean;
   readonly waitingForPurchase?: boolean;
+  /** Only the unchanged, rejected row whose final guided recipe was proved identical. */
+  readonly duplicateGuideRow?: string;
 };
 
 export type LocalPatchHideDeps = Pick<LocalPatchRenderDeps, "render" | "judge" | "renderPolicySha256" | "prepareBoundedRender"> & {
@@ -537,7 +539,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   // between here and an answer resumes this same number rather than being handed
   // a fresh allowance - and resuming the number is what lets the retained render
   // answer instead of a second one being bought.
-  await withTransactionRetry(c.db, async tx => {
+  const pinRecipe = () => withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId);
     await deps.fence?.(tx);
     if(bodyRepair)await fenceSourceBodyPurchase(tx,gameId,row.id,bodyRepair.marker);
@@ -559,6 +561,34 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
       === spare?.choiceSha256, "Placement changed since this slice resolved its boards");
     if (!ownerResume) await recordWindowAttemptSource(tx,gameId,row,attempt);
   });
+  // A reviewed Explorer failure can produce the exact same request on
+  // attempts two and three. A different request key alone is not a repair.
+  // Leave the reviewed row intact so the planner can evaluate all remaining
+  // options. Never interfere with replay of a purchase already in flight.
+  const trial = env().QA_IMAGE26_TRIAL;
+  let duplicateRepair = false;
+  let claimDistinctRepair: LocalPatchRenderDeps["claimDistinctRepair"];
+  if (trial && env().APP_ENV === "qa" && scene.sceneVersion === 12 && input.finalRepair &&
+      attempt === 3 && row.attempts === 2 && !ownerRepair && !extra && !fallback &&
+      guidedFrame && placementGuide?.version === PLACEMENT_GUIDE_V2_VERSION &&
+      priorGuide?.version === placementGuide.version && priorGuide.attempt === 2 && row.status === "FAILED") {
+    const pin = await (await import("./image26-enrollment")).image26EnrollmentOf(c.db, gameId);
+    if (pin?.trial === trial && pin.world === "journey" && pin.level === "explorers") {
+      claimDistinctRepair = async fingerprint => {
+        const key = (n: number) => [hide.id, hide.pose, "render", n].join(":");
+        const prior = await budget.readRequest(worldId, key(2));
+        if (prior?.state === "settled" && prior.scope === "image" && !prior.conflicts.length &&
+            prior.evidence.amountMicroUsd > 0 && prior.operationFingerprint === fingerprint &&
+            !await budget.readRequest(worldId, key(3))) {
+          duplicateRepair = true;
+          return false;
+        }
+        await pinRecipe();
+        return true;
+      };
+    }
+  }
+  if (!claimDistinctRepair) await pinRecipe();
   const started = { ...base, attempts: attempt };
 
   const identityReferences = await prepareLocalPatchIdentityReferences(sheet, scene.sceneVersion);
@@ -567,6 +597,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     { basePolicySha256: paint.renderPolicySha256, attemptNumber: attempt, placement: placementContext }));
   const nativeDetailRepair=!journeyRecovery&&repairChecks?.includes('styleMatch') ? nativeDetailRepairOf(row.judgeJson,hide.id,scene.sceneVersion) : undefined;
   const attemptResult = await renderLocalPatchHide({
+    ...(claimDistinctRepair ? { claimDistinctRepair } : {}),
     ledger: budget, store: new LocalPatchRetainedPurchaseStore(c, gameId, budget, input.deadlineAt),
     renderPolicySha256: paint.renderPolicySha256, render: paint.render, ...(deps.judge ? { judge: deps.judge } : {}),
     ...(paint.prepareBoundedRender ? { prepareBoundedRender: paint.prepareBoundedRender } : {}),
@@ -595,6 +626,8 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     ...(subjectDirection ? { subjectDirection } : {}),
   });
 
+  if (duplicateRepair) return { ...base, state: "gave-up", attempt: row.attempts, duplicateGuideRow: row.id,
+    reason: attemptResult.stoppedReason };
   const money = {
     // The concluded v1 refusal already recorded the fourth painting's cost.
     // A free join replay preserves that row total and the real ledger bill.

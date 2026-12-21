@@ -190,11 +190,15 @@ export async function scheduledGenerationGames(c: Container): Promise<string[]> 
 
 // A cron wake must not turn FAILED back into QUEUED before a trial stop
 // has been observed. Ordinary and historical orders keep their own rules.
-async function stoppedTrial(c: Container, gameId: string | null) {
+async function stoppedTrial(c: Container, gameId: string | null, admitted = false) {
   const trial = env().QA_IMAGE26_TRIAL;
   if (!trial || env().APP_ENV !== 'qa') return false;
   if (gameId && !(await (await import('./image26-enrollment')).image26TrialGameIds(c.db)).includes(gameId)) return false;
-  return !await (await import('./qa-trial-stop')).qaTrialPurchasesOpen(c.db, trial);
+  const guard = await import('./qa-trial-stop');
+  // A previously admitted turn can still lose authority while waiting
+  // for a wake. Do not record the wake or replay recovery on a frozen seat.
+  if (admitted) return guard.qaTrialStopped(c.db, trial, gameId ?? undefined);
+  return !await guard.qaTrialPurchasesOpen(c.db, trial, gameId ?? undefined);
 }
 
 /** Recheck the paid world and its retry window after dispatch. The engine still owns the provider lease. */
@@ -388,7 +392,7 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
   }
   // A named ordinary turn also handles this world's owed ceiling refund and delivery notice.
   if (gameId && !control.scheduled) await runNamedTickMaintenance(c, gameId, now + hardMs);
-  if (!control.scheduled && await stoppedTrial(c, gameId)) return { gameId, status: null, pending: false };
+  if (await stoppedTrial(c, gameId, !!control.scheduled)) return { gameId, status: null, pending: false };
   if (gameId && control.scheduled !== "generation" && qaOwnerRecoveryConfigured(c)) {
     const job = await c.db.generationJob.findUnique({ where: { id: `job_${gameId}` },
       select: { status: true, currentStep: true, lastError: true, game: { select: { status: true } } } });
@@ -419,6 +423,7 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
   const parkedWake = preferred ? control.parkedWake : wake;
   const id = preferred ?? parkedWake?.gameId ?? (await nextPendingGame(c, control.exclude ? { exclude: control.exclude } : {}));
   if (!id) return { gameId: null, status: null, pending: false };
+  if (!gameId && await stoppedTrial(c, id)) return { gameId: id, status: null, pending: false };
   const before = await c.db.game.findUnique({ where: { id }, select: { status: true, styleVersion: true, scenes: { select: { sceneVersion: true } } } });
   if (!before) return { gameId: id, status: null, pending: false };
   if (before.styleVersion === LOCAL_PATCH_STYLE) {

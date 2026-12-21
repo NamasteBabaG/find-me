@@ -103,6 +103,9 @@ function boundedRenderCharge({ usageCeiling, rateCard }: PreparedBoundedRender):
 }
 
 export type LocalPatchRenderDeps = {
+  /** Compare the final QA repair with the paid recipe after all pixels and
+   * instructions are known, before claiming an attempt or reserving funds. */
+  readonly claimDistinctRepair?: (fingerprintAtTwo: string) => Promise<boolean>;
   readonly ledger: PurchaseLedger;
   readonly store: RetainedPurchaseStore;
   /**
@@ -710,7 +713,7 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
   const renderKey = input.selfRepair ? `${hide.id}:${hide.pose}:self-repair:${input.selfRepair.cycle}` : `${hide.id}:${hide.pose}:render:${attempt}`;
   // Everything that decides what is being bought. A different photograph,
   // prompt, mask or crop is a different purchase and must never replay this one.
-  const fingerprintFor = (prompt: string, plan: SubjectRenderDirection | undefined) => fingerprintOf({
+  const fingerprintFor = (prompt: string, plan: SubjectRenderDirection | undefined, compareAtTwo = false) => fingerprintOf({
     version: promptVersion, hide: hide.id, pose: hide.pose, crop,
     prompt: sha(Buffer.from(prompt)), style: sha(stylePng), identity: sha(renderIdentityPng), mask: sha(maskPng),
     ...(restyling ? { canonicalGeometry: sha(input.identityPng) } : {}),
@@ -738,8 +741,8 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
     ...(input.sourceBodyBirth ? {sourceBodyBirth:input.sourceBodyBirth}:{}),
     ...(sourceHead ? {sourceHeadRecovery:sourceHead.marker,sourceHeadAuthoritySha256:sourceHeadHash(sourceHead.authority)}:{}),
     ...(journeyHead ? {journeyHeadRecovery:journeyHead.marker,journeyHeadAuthoritySha256:journeyHeadHash(journeyHead.authority)}:{}),
-    ...(input.placementGuide ? { placementGuide: input.placementGuide } : {}),
-    ...(placementGuidePng ? { guidedFrameRecovery: input.guidedFrameRecovery, placementGuideSha256:sha(placementGuidePng) } : {}),
+    ...(input.placementGuide ? { placementGuide: compareAtTwo ? { ...input.placementGuide, attempt: 2 } : input.placementGuide } : {}),
+    ...(placementGuidePng ? { guidedFrameRecovery: compareAtTwo ? undefined : input.guidedFrameRecovery, placementGuideSha256:sha(placementGuidePng) } : {}),
     ...(plan ? { subject: plan.sha256 } : {}),
   });
   // A started purchase keeps its exact v1 subject or pre-enrollment fingerprint.
@@ -752,6 +755,16 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
   }
   const prompt = promptWith(subject);
   const renderFingerprint = fingerprintFor(prompt, subject);
+  if (deps.claimDistinctRepair) {
+    // The v2 placement image already includes the guide. The third attempt
+    // additionally records a recovery grant which is never sent to the artist.
+    // Reconstruct only the *comparison* at attempt two. All actual purchase
+    // and replay hashes above still bind the original grant and attempt.
+    if (!sunburst || !guideV2 || !input.guidedFrameRecovery || attempt !== 3 || input.contentVersion !== 12 || started)
+      throw Error("A distinct-repair check requires an unstarted guided Explorer repair");
+    if (!await deps.claimDistinctRepair(fingerprintFor(prompt, subject, true)))
+      return stopped("Final repair duplicates a settled rejected painting", 0, false);
+  }
   const renderInput = { worldId, requestKey: renderKey, prompt, stylePng, identityPng: renderIdentityPng, maskPng,
     ...(sunburst ? { operationFingerprint: renderFingerprint } : {}),
     ...(placementGuidePng ? { placementGuidePng, placementGuideVersion:input.placementGuide?input.placementGuide.version:input.wholeSourceContext?WHOLE_SOURCE_CONTEXT_VERSION:bodyGeometry?SOURCE_BODY_REPAIR_VERSION:GUIDED_FRAME_RECOVERY_VERSION } : {}),

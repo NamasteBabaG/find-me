@@ -12,6 +12,7 @@ import { boardWizardBudgetOf, boardWizardWorldId } from '../board-conditioned-wi
 import { collectSubmittedReviews } from '../collect-submitted-reviews';
 import { askContinuityInBackground, backgroundRoundOfKey } from '../continuity-background';
 import { LocalPatchRetainedPurchaseStore } from '../local-patch-lifecycle';
+import { runLocalPatchWorldSlice } from '../local-patch-world';
 import { qaWorkerJobs, qaWorkerPreflight, startQaGenerationWorker } from '../qa-generation-worker';
 import { qaTrialStopped, stopQaTrial } from '../qa-trial-stop';
 import { bill } from './local-patch-fixtures';
@@ -122,6 +123,12 @@ it('collects the expiring GET first, then settles the proven terminal bill once 
   const f = await terminalWithoutSettlement();
   const jobs = qaWorkerJobs(f.ctx, scope, async () => true);
   expect(await jobs.discover()).toMatchObject({ generation: [], recovery: [] });
+  const forbidden = vi.fn(async () => { throw Error('unexpected generation'); });
+  const slice = await runLocalPatchWorldSlice(f.ctx, { renderPolicySha256: 'b'.repeat(64),
+    render: forbidden, readBoardArt: forbidden }, f.gameId);
+  expect(slice).toMatchObject({ claimed: false, paused: true, pending: false, attention: 'QA_TRIAL_PURCHASE_STOPPED' });
+  expect(forbidden).not.toHaveBeenCalled();
+  expect(f.calls.gets).toHaveLength(1);
   const settle = vi.spyOn(WorldBudget.prototype, 'settle');
   await jobs.collect!();
   expect(settle.mock.calls.map(call => call[1])).toEqual([f.key(3 - f.first), f.charged]);
@@ -136,7 +143,8 @@ it('collects the expiring GET first, then settles the proven terminal bill once 
   expect(settle).toHaveBeenCalledTimes(2);
   expect(await f.audit()).toEqual(after);
   expect(await f.job()).toEqual(f.held);
-  expect(await qaTrialStopped(db, state.trial)).toBe(true);
+  expect(await qaTrialStopped(db, state.trial)).toBe(false);
+  expect(await qaTrialStopped(db, state.trial, f.gameId)).toBe(true);
   expect(f.calls).toEqual({ posts: 3, gets: ['resp_synthetic_' + f.first, 'resp_synthetic_' + (3 - f.first)], unexpected: 0 });
 });
 
@@ -237,7 +245,7 @@ it('collects two paid replies inside the worker while a third has failed and the
   expect(await f.store.original(f.worldId, f.key(3))).toEqual(original);
 });
 
-it('restarts with a conflicting V12 seat, collects only healthy V13 GETs and never arms a turn until clean preflight', async () => {
+it('restarts with a conflicting V12 seat and continues healthy V13 GETs while both seats are held', async () => {
   const f = await submitted();
   const sibling = await draft('sibling-' + state.trial, 'journey', false);
   await sibling.checkout();
@@ -260,14 +268,16 @@ it('restarts with a conflicting V12 seat, collects only healthy V13 GETs and nev
     expect(result).toBe('stopped');
     return 'stopped';
   });
-  const failed = 'QA_WORKER_SCOPE_UNVERIFIED';
-  await expect(qaWorkerPreflight(c, scope)).rejects.toThrow(failed);
+  expect(await qaWorkerPreflight(c, scope)).toMatchObject({ seats: 2, verified: 1 });
   const run = vi.spyOn(loop, 'runQaWorkerLoop').mockImplementationOnce(async (jobs, lease) => {
     try {
-      await expect(jobs.discover()).rejects.toThrow(failed);
-      await expect(jobs.run(f.gameId, false)).rejects.toThrow(failed);
-      await expect(jobs.run(sibling.gameId, true)).rejects.toThrow(failed);
-      await expect(jobs.deliver(f.gameId)).rejects.toThrow(failed);
+      expect(await jobs.discover()).toMatchObject({ generation: [], recovery: [] });
+      expect(await qaTrialStopped(db, state.trial)).toBe(false);
+      expect(await qaTrialStopped(db, state.trial, f.gameId)).toBe(true);
+      expect(await qaTrialStopped(db, state.trial, sibling.gameId)).toBe(true);
+      expect(await jobs.run(f.gameId, false)).toBe(false);
+      expect(await jobs.run(sibling.gameId, true)).toBe(false);
+      expect(await jobs.deliver(f.gameId)).toBe(false);
       await jobs.collect!();
       expect(f.calls.gets.sort()).toEqual(['resp_synthetic_1', 'resp_synthetic_2']);
       expect(await ledger()).toEqual(held);
@@ -275,6 +285,7 @@ it('restarts with a conflicting V12 seat, collects only healthy V13 GETs and nev
       // Synthetic reconciliation from the known clean snapshot only.
       await db.worldBudgetLedger.update({ where, data: { snapshotJson: clean.snapshotJson, revision: { increment: 1 } } });
       expect(await qaWorkerPreflight(c, scope)).toMatchObject({ seats: 2, verified: 2 });
+      expect(await qaTrialStopped(db, state.trial, sibling.gameId)).toBe(true);
       await expect(jobs.discover()).resolves.toHaveProperty('generation');
       await jobs.collect!();
     } finally { await lease.release(); }

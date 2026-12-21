@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { validChildAge } from "../../domain/child-appearance";
 import { CROP26, IDENTITY26 as pin, IMAGE26, usage26 } from "../../domain/generation/planner/image26";
 import { FACE_CROP, validFaceSelection } from "../../domain/generation/child-image-policy";
+import { DIRECT_IDENTITY26 } from "../../domain/generation/identity-recovery26";
 import { approvedTrialTransport } from "./child-transport";
 import { AVATAR_SIZE, avatarFromSheet } from "./avatar-cut";
 import { characterPrompt } from "./character-prompt";
@@ -72,17 +73,27 @@ export async function selectedFacePng(bytes: Buffer, crop: unknown) {
   return photo(bytes, crop, false);
 }
 
-function repairPrompt(reason: string): string {
+function repairPrompt(reason: string, face: boolean): string {
   // Only known check names can enter the request. A free-text review can contain private text or instructions.
   const fields = ["identity", "age", "paintedStyle", "sheetLayout", "sourceFaceVisible", "facialVolume", "viewConsistency"];
   let issues: string[] = [];
+  let focus: string | undefined;
   try {
     const report: unknown = JSON.parse(reason);
     const checks = isObject(report) && report.checks;
     if (isObject(checks)) issues = fields.filter(k => checks[k] === "fail" || checks[k] === "uncertain");
+    if (face && isObject(report) && report.policy === DIRECT_IDENTITY26) {
+      // Only literal instructions can reach the painter. Each replaces the
+      // longer legacy repair sentence; the image count and bounds stay fixed.
+      if (report.attempt === 4) focus = "outline and jaw";
+      if (report.attempt === 5) focus = "eyes and spacing";
+      if (report.attempt === 6) focus = "nose and smile";
+    }
   } catch { /* Older repairs have no structured checks. */ }
-  return "\nThis is a likeness-correction attempt. Correct the child's facial proportions, hairline and age while preserving " +
-    "the illustrated style, one consistent identity across all views and the required 2x2 layout." +
+  return (focus
+    ? "\nRebuild directly from Image 1. Anchor the " + focus + " first. Preserve face geometry, hairline and age in all four views, then apply the same painted style. Keep the 2x2 layout."
+    : "\nThis is a likeness-correction attempt. Correct the child's facial proportions, hairline and age while preserving " +
+      "the illustrated style, one consistent identity across all views and the required 2x2 layout.") +
     (issues.length ? " Recheck these visual details: " + issues.join(", ") + "." : "");
 }
 
@@ -101,7 +112,7 @@ async function requestForm(input: CharacterInput): Promise<FormData> {
   const source = Buffer.from(input.originalPhoto), box = input.crop && { ...input.crop };
   const prompt = characterPrompt({ styled: true, ageYears: input.ageYears, qaStyleContractVersion: face ? CROP26.style : contract.version })
     + (face ? "\nUse only the selected face in image 1 for likeness. Keep the child's cheek, forehead, nose, jaw, hairline and age consistent in every view. Use matte painted volume, not flat icons. Image 2 provides drawing style only." : "")
-    + (input.identityRepair ? repairPrompt(input.identityRepair.reason) : "");
+    + (input.identityRepair ? repairPrompt(input.identityRepair.reason, face) : "");
   await squarePng(atlas); // Send the exact, hash-pinned board atlas after validating its raster.
   const form = new FormData();
   const append = (bytes: Buffer, name: string) =>

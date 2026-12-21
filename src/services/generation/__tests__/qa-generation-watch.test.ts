@@ -11,7 +11,9 @@ import * as settings from '@/lib/env';
 import * as collector from '../collect-submitted-reviews';
 import { qaWorkerJobs } from '../qa-generation-worker';
 import { QA_WATCH_SERVICE_ACTION, watchQaTrial } from '../qa-generation-watch';
-import { qaTrialPurchasesOpen } from '../qa-trial-stop';
+import { deliverWatchNotice, watchDigest } from '../qa-watch-notice';
+import { qaTrialProgress, qaTrialPurchasesOpen, stopQaTrial } from '../qa-trial-stop';
+import { QA_HIDE_PUBLICATION, QA_IDENTITY_SELECTION } from '@/domain/generation/qa-progress';
 import { runQaWorkerLoop, type QaWorkerJobs } from '../qa-worker-loop';
 import { resolveLocalPatchBoardsForGame } from '../source-placement-release';
 
@@ -58,6 +60,31 @@ async function order(locale: 'he' | 'en' = 'he', detectives = true) {
   return { ...f, where, job, hold, serviceItems };
 }
 
+type Fixture = Awaited<ReturnType<typeof order>>;
+const digest = 'f'.repeat(64);
+const sheetId = (f: Fixture) => 'ast-sheet-' + f.gameId;
+async function selectIdentity(f: Fixture, at = now) {
+  const id = sheetId(f);
+  await db.childProfile.update({ where: { id: f.claim.childId }, data: { identityAssetId: id } });
+  await db.auditLog.create({ data: { id: 'select-' + id, actorType: 'SYSTEM', entityType: 'Asset',
+    action: QA_IDENTITY_SELECTION, entityId: id, createdAt: new Date(at), metaJson: JSON.stringify({
+      approved: true, checks: { identity: 'pass', age: 'pass', sheetLayout: 'pass', paintedStyle: 'pass',
+        facialVolume: 'pass', viewConsistency: 'pass', sourceFaceVisible: 'pass' },
+      identityAssetId: id, fingerprint: digest, sheetSha256: digest, provenance: { photoAssetId: f.claim.photoAssetId },
+      automaticSelection: { policy: 'identity-best-of-two/v1', candidates: [id],
+        selectedIdentityAssetId: id, sourceFingerprint: digest },
+    }) } });
+}
+
+function approvedReceipt(f: Fixture, variantId: string, assetId: string, attempts = 1) {
+  return { id: 'release-' + variantId, actorType: 'SYSTEM', entityType: 'Game',
+    entityId: f.gameId, action: QA_HIDE_PUBLICATION, createdAt: new Date(now), metaJson: JSON.stringify({
+      gameId: f.gameId, decision: 'allowed-by-policy', policy: 'synthetic-review', hideId: 'hide-' + variantId,
+      identityAssetId: sheetId(f), identitySha256: digest, imageSha256: digest, judgeSha256: digest, geometrySha256: digest,
+      sceneVersion: 13, variantId, assetId, attempts,
+    }) };
+}
+
 describe('two independent clocks, one durable notification per recipient', () => {
   it('keeps the service record and one owner notice if alerts disappear after checkout, then catches up the operator', async () => {
     const f = await order(), m = sender();
@@ -98,23 +125,23 @@ describe('two independent clocks, one durable notification per recipient', () =>
     expect(await db.generationJob.findUnique({ where: f.job })).toEqual(snapshot);
   });
 
-  it('pages each distinct hold immediately, never infers NO_PATH, and issues one delay for the entire order', async () => {
+  it('immediately pages a frozen seat, never infers NO_PATH and keeps one delay across job churn', async () => {
     const f = await order(), m = sender();
     await f.hold('local-patch:needs-release');
-    expect(await m.watch()).toEqual({ sent: 1, failed: 0 });
+    expect(await m.watch()).toEqual({ sent: 2, failed: 0 });
     expect(m.inbox('admin-alert')[0]!.subject).toContain('HOLD');
     expect(JSON.stringify(m.inbox('admin-alert'))).not.toContain('private provider error');
-    expect(m.inbox('game-delayed')).toEqual([]);
+    expect(m.inbox('game-delayed')).toHaveLength(1);
     now += QA_STALL_AFTER_MS;
-    expect(await m.watch()).toEqual({ sent: 1, failed: 0 });
+    expect(await m.watch()).toEqual({ sent: 0, failed: 0 });
     await db.generationJob.update({ where: f.job, data: { status: 'QUEUED', currentStep: 'local-patch', lastError: null } });
     now += minute;
     await f.hold('local-patch:needs-release');
     await m.jobs().watch!();
     await m.watch();
-    expect(m.inbox('admin-alert')).toHaveLength(2);
+    expect(m.inbox('admin-alert')).toHaveLength(1);
     expect(m.inbox('game-delayed')).toHaveLength(1);
-    expect(await f.serviceItems()).toHaveLength(2);
+    expect(await f.serviceItems()).toHaveLength(1);
   });
 
   it('immediately assigns explicit NO_PATH to order service without spending or issuing a refund', async () => {
@@ -133,6 +160,7 @@ describe('two independent clocks, one durable notification per recipient', () =>
     const f = await order(), gameId = f.gameId, hideId = 'sydney-detectives-hide-3';
     const worldId = boardWizardWorldId(gameId), budget = boardWizardBudgetOf(c);
     // Synthetic reviewed rows, no artwork. This v13 order has no spare pin.
+    await selectIdentity(f);
     const placement = await resolveLocalPatchBoardsForGame(db, gameId, 13);
     expect(placement.spares ?? []).toHaveLength(0);
     const scenes = await db.gameScene.findMany({ where: { gameId } });
@@ -145,6 +173,12 @@ describe('two independent clocks, one durable notification per recipient', () =>
     await db.targetInstance.createMany({ data: targets });
     await db.targetVariantAsset.createMany({ data: targets.map(t => ({ id: 'variant-' + t.id, targetInstanceId: t.id,
       slotId: 'a', variant: 'A', assetId: 'synthetic-' + t.id, status: t.status, attempts: t.attempts, updatedAt: new Date(now) })) });
+
+    const passed = targets.filter(t => t.status === 'APPROVED');
+    await db.asset.createMany({ data: passed.map(t => ({ id: 'synthetic-' + t.id, type: 'TARGET_SPRITE', visibility: 'GAME',
+      providerRequestId: gameId, ownerId: f.claim.ownerId, storagePath: 'test/' + t.id, mimeType: 'image/png' })) });
+    await db.auditLog.createMany({ data: passed.map(t =>
+      approvedReceipt(f, 'variant-' + t.id, 'synthetic-' + t.id, t.attempts)) });
 
     // Reproduce aggregate exposure, then model a *hypothetical* full bill
     // for the hold. A reservation cannot be silently treated as settled.
@@ -213,12 +247,44 @@ describe('two independent clocks, one durable notification per recipient', () =>
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('sends only the operational FAULT when the order has not yet stalled', async () => {
+  it('sends an operational FAULT and one delay on immediate terminal failure', async () => {
     const f = await order(), m = sender();
     await f.hold('local-patch:planner-fault');
-    expect(await m.watch()).toEqual({ sent: 1, failed: 0 });
+    expect(await m.watch()).toEqual({ sent: 2, failed: 0 });
     expect(m.inbox('admin-alert')[0]!.subject).toContain('FAULT');
-    expect(m.inbox('game-delayed')).toEqual([]);
+    expect(m.inbox('game-delayed')).toHaveLength(1);
+  });
+
+  it('pages operations for a damaged world in a verified paid seat without granting customer mail access', async () => {
+    const f = await order(), m = sender();
+    await db.gameScene.deleteMany({ where: { gameId: f.gameId, sceneSlug: 'sydney' } });
+    expect(await m.watch()).toEqual({ sent: 1, failed: 0 });
+    expect(m.inbox('admin-alert')[0]?.subject).toContain('FAULT');
+    expect(m.inbox('game-delayed')).toHaveLength(0);
+    expect(await f.serviceItems()).toHaveLength(1);
+    expect(await m.watch()).toEqual({ sent: 0, failed: 0 });
+    expect(await qaTrialPurchasesOpen(db, state.trial, f.gameId)).toBe(false);
+  });
+
+  it('does not exhaust transport retries when authorization fails before send', async () => {
+    const f = await order(), m = sender();
+    const message = { key: watchDigest(f.gameId, 'ops'), mail: {
+      tag: 'admin-alert' as const, to: ops, subject: 'Test', text: 'Test', html: '<p>Test</p>',
+    } };
+    const attempt = (allowed: () => Promise<boolean>) =>
+      deliverWatchNotice(m.ctx, f.gameId, message, now + 45_000, allowed);
+    for (let i = 0; i < 6; ++i) {
+      expect(await attempt(async () => {
+        if (i === 0) throw Error('Unavailable before transport');
+        if (i === 1) { now += 44_000; return true; }
+        return false;
+      })).toBe('failed');
+      now += minute;
+    }
+    expect(m.send).not.toHaveBeenCalled();
+    expect(await attempt(async () => true)).toBe('sent');
+    expect(await attempt(async () => true)).toBe('skipped');
+    expect(m.send).toHaveBeenCalledTimes(1);
   });
 
   it('uses exactly the same keys and bytes after both provider acknowledgements were lost', async () => {
@@ -250,23 +316,53 @@ describe('two independent clocks, one durable notification per recipient', () =>
     expect(await db.auditLog.count({ where: { entityId: f.gameId, action: 'generation:qa-watch-reconcile/v1' } })).toBe(2);
   });
 
-  it('distinguishes a later stall after real progress but never sends a second customer delay', async () => {
+  it.each(['HOLD', 'BILLING_CONFLICT', 'AUTHORITY'] as const)('catches a committed %s even if the worker died before reporting it', async kind => {
     const f = await order(), m = sender();
-    now += QA_STALL_AFTER_MS;
-    await m.watch();
-    const asset = 'ast-sheet-' + f.gameId;
-    now += minute;
-    await db.asset.update({ where: { id: asset }, data: { createdAt: new Date(now) } });
-    await db.childProfile.update({ where: { id: f.claim.childId }, data: { identityAssetId: asset } });
-    expect(await m.watch()).toEqual({ sent: 0, failed: 0 });
-    now += QA_STALL_AFTER_MS;
-    expect(await m.watch()).toEqual({ sent: 1, failed: 0 });
-    expect(m.inbox('admin-alert')).toHaveLength(2);
+    await stopQaTrial(db, state.trial, { gameId: f.gameId, kind });
+    await db.$disconnect();
+    expect(await m.watch()).toEqual({ sent: 2, failed: 0 });
+    expect(m.inbox('admin-alert')[0]?.subject).toContain(kind);
     expect(m.inbox('game-delayed')).toHaveLength(1);
+    now += QA_STALL_AFTER_MS;
+    expect(await m.watch()).toEqual({ sent: 0, failed: 0 });
   });
 
-  it.each(['GENERATED', 'APPROVED'])('counts the %s crop once and ignores metadata-only updates for both clocks', async status => {
-    const f = await order(), m = sender();
+  it('charges and rejected sheets leave the original deadline in force even if a later approval arrives before the next scan', async () => {
+    const f = await order(), m = sender(), start = now;
+    const id = sheetId(f);
+    const worldId = boardWizardWorldId(f.gameId), budget = boardWizardBudgetOf(c);
+    now += QA_STALL_AFTER_MS - 1;
+    await db.asset.update({ where: { id }, data: { createdAt: new Date(now) } });
+    await db.childProfile.update({ where: { id: f.claim.childId }, data: { identityAssetId: id } });
+    await db.auditLog.create({ data: { id: 'rejected-' + id, actorType: 'SYSTEM', entityType: 'Asset',
+      entityId: id, action: QA_IDENTITY_SELECTION, createdAt: new Date(now),
+      metaJson: JSON.stringify({ identityAssetId: id, approved: false, checks: { identity: 'fail' } }) } });
+    const requestKey = 'synthetic:rejected', operationFingerprint = 'c'.repeat(64);
+    const bytes = Buffer.from('refused artwork'), evidence = bill('synthetic-rejected', 12_000);
+    await budget.reserve(worldId, { requestKey, operationFingerprint, scope: 'image', reserveMicroUsd: 50_000 });
+    await new PrismaRetainedPurchaseStore(db).put(worldId, requestKey, { version: RETAINED_PURCHASE_VERSION,
+      worldId, requestKey, scope: 'image', operationFingerprint, bytes, evidence, unknownReason: null,
+      payloadSha256: retainedPayloadDigest(bytes) });
+    await budget.settle(worldId, requestKey, evidence);
+    await db.fileBlob.update({ where: { key: retainedPurchaseKey(worldId, requestKey) }, data: { createdAt: new Date(now) } });
+    await db.game.update({ where: f.where, data: { paidAt: new Date(now) } });
+    expect(await qaTrialProgress(db, f.gameId, f.claim.ownerId, start, true))
+      .toMatchObject({ identityApproved: false, progress: start, approved: 0 });
+    expect(await m.watch()).toEqual({ sent: 0, failed: 0 });
+    now++;
+    expect(await qaTrialPurchasesOpen(db, state.trial, f.gameId)).toBe(false);
+    now += minute;
+    await selectIdentity(f);
+    expect(await m.watch()).toEqual({ sent: 2, failed: 0 });
+    expect(JSON.parse((await f.serviceItems())[0]!.metaJson!))
+      .toMatchObject({ code: 'STALLED', identityApproved: false, lastProgressAt: start });
+  });
+
+  it.each(['GENERATED', 'APPROVED'])('counts policy-authorized %s once and ignores metadata and duplicate approvals', async status => {
+    const f = await order(), m = sender(), start = now;
+    now += QA_STALL_AFTER_MS - minute;
+    await selectIdentity(f);
+    const identityAt = now;
     const { gameId } = f, assetId = 'sprite-' + gameId, id = 'variant-' + gameId;
     const targetInstanceId = 'target-' + gameId;
     now += QA_STALL_AFTER_MS - minute;
@@ -277,7 +373,14 @@ describe('two independent clocks, one durable notification per recipient', () =>
       targetId: 'synthetic-child', targetType: 'CHILD', slotAId: 'a', slotBId: 'b', status } });
     await db.targetVariantAsset.create({ data: { id, targetInstanceId, assetId, slotId: 'a', variant: 'A', status,
       updatedAt: new Date(now) } });
+    const read = () => qaTrialProgress(db, f.gameId, f.claim.ownerId, start);
+    expect(await read()).toMatchObject({ identityApproved: true, progress: identityAt, approved: 0 });
+    const approval = approvedReceipt(f, id, assetId, 0);
+    await db.auditLog.create({ data: approval });
+    const approvedAt = now;
     now += QA_STALL_AFTER_MS - 1;
+    await db.auditLog.create({ data: { ...approval, id: 'again-' + id, createdAt: new Date(now) } });
+    expect(await read()).toMatchObject({ identityApproved: true, progress: approvedAt, approved: 1 });
     expect(await qaTrialPurchasesOpen(db, state.trial, gameId)).toBe(true);
     expect(await m.watch()).toEqual({ sent: 0, failed: 0 });
     await db.targetVariantAsset.update({ where: { id }, data: { durationMs: 17, updatedAt: new Date(now) } });

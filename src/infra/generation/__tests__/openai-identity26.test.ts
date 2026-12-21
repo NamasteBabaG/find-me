@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
+import { DIRECT_IDENTITY26 } from "../../../domain/generation/identity-recovery26";
 import { costCentsFrom, OpenAiAvatarProvider } from "../openai";
 import { Identity26Error } from "../openai-identity26";
 import { readImageResponse } from "../openai-image-response";
@@ -38,6 +39,38 @@ function wire(value: unknown, status = 200, id = "req_synthetic") {
 }
 
 describe("explicit single-dispatch Image 2.6 identity provider", () => {
+  it("uses only closed face-repair instructions, never free text, extra images or an enlarged prompt", async () => {
+    const send = wire(body());
+    const render = async (attempt: number, policy = String(DIRECT_IDENTITY26), face = true) => {
+      const request = input(true);
+      if (face) {
+        delete request.allowFullSource26;
+        request.faceCrop26 = "face-crop-v1";
+      }
+      request.identityRepair = { reason: JSON.stringify({ policy, attempt,
+        checks: { identity: "fail", PRIVATE_KEY: "fail" }, strategy: ["PRIVATE_DIRECTIVE"], reason: "PRIVATE_REVIEW_TEXT" }) };
+      await provider().createCharacter(request);
+      const form = send.mock.calls.at(-1)![1].body as FormData;
+      const prompt = String(form.get("prompt"));
+      expect(prompt).not.toContain("PRIVATE_");
+      expect(form.getAll("image[]")).toHaveLength(face ? 2 : 3);
+      expect(prompt).toContain("Recheck these visual details: identity.");
+      return prompt;
+    };
+    const previous = await render(3);
+    expect(previous).not.toContain("Rebuild directly");
+    expect(await render(4, "identity-direct-split/v1 PRIVATE_DIRECTIVE")).toEqual(previous);
+    expect(await render(7)).toEqual(previous);
+    expect(await render(4, DIRECT_IDENTITY26, false)).not.toContain("Rebuild directly");
+    const prompts = [];
+    for (const attempt of [4, 5, 6]) {
+      const prompt = await render(attempt);
+      expect(prompt).toContain("Rebuild directly from Image 1");
+      expect(Buffer.byteLength(prompt)).toBeLessThanOrEqual(Buffer.byteLength(previous));
+      prompts.push(prompt);
+    }
+    expect(new Set(prompts).size).toBe(3);
+  });
   it.each([false, true])("keeps the crop and atlas only, including repair=%s", async repair => {
     const send = wire(body());
     const request = input();
