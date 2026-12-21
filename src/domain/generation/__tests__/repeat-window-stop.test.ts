@@ -36,6 +36,24 @@ describe('two conclusive paid attempts stop only the unchanged next painting',()
     p.quality.headEvidence.sourceRequestKey=j.hide+':standing:render:1';
     expect(check()).toBeNull();
   });
+  it('records every located seam edge for a spare while the window stop still needs exactly one',()=>{
+    const j=receipt(2),p=j.boardReview.dual;
+    Object.assign(j.qualityDisposition,{faults:["childComplete","pictureWhole","severeSeam"]});
+    Object.assign(j.authoredReturn,{hideId:j.hide});
+    Object.assign(p,{hideId:j.hide,sceneVersion:13,identitySha256:sha(7),geometrySha256:sha(6)});
+    p.quality.headEvidence.sourceRequestKey=j.hide+':standing:render:2';
+    j.verdict.boundaryIntegrity.left.status='fail';
+    const check=(verdict:object={})=>{const judgeJson=JSON.stringify({...j,verdict:{...j.verdict,...verdict}});
+      if(j.verdict.boundaryIntegrity.left.status==='fail')expect(locatedWindowFailure(judgeJson)).toBeNull();
+      return spareFailure({...row(),judgeJson},'synthetic-game',j.hide,'standing');};
+    expect(check()).toMatchObject({attempt:2,kind:'seam',edge:'top',edges:['top','left']});
+    // Only a conclusive severe seam that breaks the picture qualifies; a crown cut names one edge.
+    expect(check({severeSeam:'pass'})).toBeNull();
+    expect(check({pictureWhole:'pass'})).toBeNull();
+    j.verdict.boundaryIntegrity.left.status='pass';
+    expect(check()).toMatchObject({attempt:2,kind:'crown',edge:'top'});
+    expect(check()).not.toHaveProperty('edges');
+  });
   it.each(["neighborsIntact","groundContact","both"])("classifies located pictureWhole + %s only on a conclusive matching assessment", reason => {
     const j=receipt(2),p=j.boardReview.dual;
     const faults=["pictureWhole",...(reason==="both" ? ["neighborsIntact","groundContact"] : [reason])];

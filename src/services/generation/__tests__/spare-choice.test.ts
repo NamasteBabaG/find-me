@@ -46,6 +46,20 @@ describe("immutable spare decision after a restart",()=>{
       await expect(reopen()).rejects.toThrow(/SPARE/);
     }
   });
+  it("reopens a stored single-edge seam pair unchanged and a repeated edge within wider seam refusals",async()=>{
+    const {body:b}=snapshot();
+    for (const [first,second,valid] of [
+      [{edge:"top",kind:"crown"},{edge:"left",kind:"seam"},true], // recorded before wider refusals existed
+      [{edge:"top",kind:"seam",edges:["top","left"]},{edge:"left",kind:"seam",edges:["left","right"]},true],
+      [{edge:"top",kind:"seam",edges:["top","bottom"]},{edge:"left",kind:"seam",edges:["left","right"]},false],
+    ] as const) {
+      const {reopen,rows}=snapshot(), body={...b,first:{...b.first,...first},second:{...b.second,...second}};
+      rows[0]!.metaJson=canonical(body.first);
+      rows[1]!.metaJson=canonical({...body,choiceSha256:hash(body)});
+      if(valid) expect(await reopen()).toMatchObject({first:body.first,second:body.second});
+      else await expect(reopen()).rejects.toThrow(/SPARE/);
+    }
+  });
   it("rejects rehashed mixed evidence, duplicate pixels, another mission and a fourth paint",async()=>{
     const {body:b}=snapshot();
     for (const change of [

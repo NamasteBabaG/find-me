@@ -42,6 +42,10 @@ function locatedFailure(judgeJson:string|null, allowPlacement:boolean){try{
   const outside={top:head.top<r.top+12,bottom:head.top+head.height>r.top+r.height-12,
     left:head.left<r.left+12,right:head.left+head.width>r.left+r.width-12};
   const edgesFailed=edges.filter(edge=>object(v.boundaryIntegrity?.[edge])?.status==='fail');
+  // A spare may follow a severe seam named together with other edges; it then
+  // records every edge so a pair can require one to recur. The window stop never widens.
+  if(allowPlacement&&edgesFailed.length>1)return v.severeSeam==='fail'&&v.pictureWhole==='fail'
+    ?{...bound,edge:edgesFailed[0]!,kind:'seam' as const,edges:edgesFailed}:null;
   if(edgesFailed.length!==1)return null;const edge=edgesFailed[0]!;
   const kind=h.data.shippingCrown==='fail'&&outside[edge]&&v.childComplete==='fail'?'crown' as const
     :v.severeSeam==='fail'&&v.pictureWhole==='fail'?'seam' as const:null;

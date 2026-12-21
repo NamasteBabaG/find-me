@@ -2,12 +2,17 @@ import { z } from "zod";
 import { locatedSpareFailure, windowFailureChargeSettled, windowFailureFactSchema } from "./repeat-window-stop";
 import { SUNBURST_MIN_CAPACITY_MICRO_USD } from "./sunburst-painter";
 
+const EDGE_ORDER = windowFailureFactSchema.shape.edge.options;
 export const spareFailureSchema = windowFailureFactSchema.omit({
   version: true, authorizationSha256: true, previousReceiptSha256: true,
 }).extend({ identitySha256: z.string().regex(/^[a-f0-9]{64}$/),
   edge:windowFailureFactSchema.shape.edge.or(z.literal("placement")),
   kind:windowFailureFactSchema.shape.kind.or(z.enum(["neighbor","ground","neighbor-ground"])),
-}).strict().refine(f => (f.edge === "placement") === !["seam","crown"].includes(f.kind));
+  // Only a severe seam named on several edges, in canonical order; edge is the first.
+  edges:z.array(windowFailureFactSchema.shape.edge).min(2).max(4).optional(),
+}).strict().refine(f => (f.edge === "placement") === !["seam","crown"].includes(f.kind))
+  .refine(f => !f.edges || f.kind === "seam" && f.edge === f.edges[0] &&
+    f.edges.every((e, i) => i === 0 || EDGE_ORDER.indexOf(f.edges![i - 1]!) < EDGE_ORDER.indexOf(e)));
 export type SpareFailure = z.infer<typeof spareFailureSchema>;
 type Bill = NonNullable<Parameters<typeof windowFailureChargeSettled>[0]> & { unknownReasons?: readonly string[] };
 const placementChecks = new Set(["pictureWhole", "severeSeam", "childComplete", "neighborsIntact", "groundContact"]);
@@ -41,10 +46,15 @@ export function spareFailure(row: { id: string; status: string; attempts: number
   return parsed.success ? parsed.data : null;
 }
 
+// Two single-edge boundary refusals keep their original rule. A refusal that
+// named several edges counts only as a seam, and only if one edge recurs.
+const repeatedBoundary = (a: SpareFailure, b: SpareFailure) => !a.edges && !b.edges ||
+  a.kind === "seam" && b.kind === "seam" && (a.edges ?? [a.edge]).some(edge => (b.edges ?? [b.edge]).includes(edge));
+
 export function sameSparePair(a: SpareFailure, b: SpareFailure) {
   return a.attempt === 1 && b.attempt === 2 && a.hideId === b.hideId && a.rowId === b.rowId
     && a.identitySha256 === b.identitySha256 && a.contractSha256 === b.contractSha256
-    && (a.edge !== "placement" && b.edge !== "placement" || a.kind === b.kind)
+    && (a.edge !== "placement" && b.edge !== "placement" ? repeatedBoundary(a, b) : a.kind === b.kind)
     && a.imageSha256 !== b.imageSha256 && a.receiptSha256 !== b.receiptSha256
     && new Set([a.renderRequestKey,b.renderRequestKey,a.reviewRequestKey,b.reviewRequestKey]).size === 4;
 }
