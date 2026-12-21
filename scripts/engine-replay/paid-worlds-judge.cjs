@@ -21,8 +21,8 @@ function identityJudge(passAt) {
       assert(p.image_url.url.startsWith('data:image/png;base64,'))
       return createHash('sha256').update(p.image_url.url).digest('hex')
     })
-    const likeness = text.includes('IDENTITY26_DIRECT_LIKENESS_V1')
-    const style = text.includes('IDENTITY26_DIRECT_STYLE_V1')
+    const likeness = text.startsWith('IDENTITY26_DIRECT_LIKENESS_V2_SYNTHETIC.')
+    const style = text.startsWith('IDENTITY26_DIRECT_STYLE_V2.')
     assert(attempt > 0 && attempt <= 6 && !(likeness && style))
     const compare = attempt === 2 || attempt === 3
     assert.equal(likeness || style, attempt >= 4)
@@ -30,7 +30,9 @@ function identityJudge(passAt) {
     if (attempt === 1) [face, , atlas] = images
     if (style) {
       assert.deepEqual(images, [candidate, atlas])
+      assert(text.includes('facialVolume') && !text.includes('sourceFaceVisible'))
     } else {
+      if (likeness) assert(text.includes('sourceFaceVisible') && !text.includes('facialVolume'))
       assert(images[0] === face && images[2] === atlas)
       candidate = images[1]
       candidates.add(candidate)
@@ -42,8 +44,8 @@ function identityJudge(passAt) {
     questions.push({ attempt, kind, fail })
     const checks = {
       ...(!style ? { identity: fail ? 'fail' : 'pass', age: 'pass', sourceFaceVisible: 'pass',
-        facialVolume: 'pass', viewConsistency: 'pass' } : {}),
-      ...(!likeness ? { paintedStyle: 'pass', sheetLayout: 'pass' } : {})
+        viewConsistency: 'pass' } : {}),
+      ...(!likeness ? { paintedStyle: 'pass', sheetLayout: 'pass', facialVolume: 'pass' } : {})
     }
     const content = JSON.stringify({ checks, ...(compare ? { preferredCandidate: 'second' } : {}),
       reason: fail ? 'The synthetic candidate has wider eye spacing and a different jaw.' : 'Synthetic checks passed.' })
