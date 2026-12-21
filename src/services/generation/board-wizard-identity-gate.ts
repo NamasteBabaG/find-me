@@ -1,5 +1,6 @@
 import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
-import { DIRECT_IDENTITY26, directIdentityPrompts26, IDENTITY26_LIMIT, identityChecks as checksSchema,
+import { DIRECT_IDENTITY26, directIdentityPrompts26, SYNTHETIC_DIRECT_REVIEW26, syntheticDirectPrompts26,
+  IDENTITY26_LIMIT, identityChecks as checksSchema,
   fullSourceChecks as fullSourceChecksSchema } from "../../domain/generation/identity-recovery26";
 import { duplicates } from "../../domain/generation/planner/evidence";
 import { IDENTITY_SOURCE_REJUDGE_VERSION, IDENTITY_SOURCE_REJUDGE_ACTION, identitySourceRejudgeId, identitySourceRejudgeKey,
@@ -107,10 +108,20 @@ const isFullSourceGate = (version: string) => version === FULL_SOURCE_IDENTITY_G
 // Explanation length is not a visual quality check. The provider request already
 // has a priced token/output ceiling; retain its complete explanation.
 const fullSourceAnswerSchema = z.object({ checks: fullSourceChecksSchema, reason: z.string().trim().min(1) }).strict();
-const directLikeness = fullSourceAnswerSchema.extend({ checks: fullSourceChecksSchema.omit({ paintedStyle: true, sheetLayout: true }) });
-const directStyle = fullSourceAnswerSchema.extend({ checks: fullSourceChecksSchema.pick({ paintedStyle: true, sheetLayout: true }) });
+const directQuestions = {
+  [DIRECT_IDENTITY26]: {
+    prompts: directIdentityPrompts26,
+    likeness: fullSourceAnswerSchema.extend({ checks: fullSourceChecksSchema.omit({ paintedStyle: true, sheetLayout: true }) }),
+    style: fullSourceAnswerSchema.extend({ checks: fullSourceChecksSchema.pick({ paintedStyle: true, sheetLayout: true }) }),
+  },
+  [SYNTHETIC_DIRECT_REVIEW26]: {
+    prompts: syntheticDirectPrompts26,
+    likeness: fullSourceAnswerSchema.extend({ checks: fullSourceChecksSchema.omit({ paintedStyle: true, sheetLayout: true, facialVolume: true }) }),
+    style: fullSourceAnswerSchema.extend({ checks: fullSourceChecksSchema.pick({ paintedStyle: true, sheetLayout: true, facialVolume: true }) }),
+  },
+} as const;
 const directSchema = z.object({
-  policy: z.literal(DIRECT_IDENTITY26), contentVersion: z.union([z.literal(12), z.literal(13)]),
+  policy: z.enum([DIRECT_IDENTITY26, SYNTHETIC_DIRECT_REVIEW26]), contentVersion: z.union([z.literal(12), z.literal(13)]),
   attempt: z.number().int().min(4).max(IDENTITY26_LIMIT),
   style: z.object({ prompt: z.string(), fingerprint: digest, requestId: z.string().nullable(),
     costMicroUsd: z.number().int().nonnegative(), usage: z.record(z.string(), z.number()).nullable(),
@@ -174,7 +185,7 @@ function directFingerprint(subject: Pick<ReceiptFields, "identityAssetId" | "she
     version: FULL_SOURCE_IDENTITY_GATE_VERSION, policy: direct.policy, attempt: direct.attempt, role,
     identityAssetId, sheetSha256, provenance, contentVersion: direct.contentVersion,
     settings: fullSourceSettings, serviceTier: "default", pricingVersion: fullSourcePolicy.pricingVersion,
-    timeoutPolicy: "full-source-v1", prompt: directIdentityPrompts26(provenance.ageYears)[role],
+    timeoutPolicy: "full-source-v1", prompt: directQuestions[direct.policy].prompts(provenance.ageYears)[role],
     imageHashes: role === "likeness" ? imageHashes : imageHashes.slice(1),
   });
 }
@@ -182,27 +193,28 @@ function directFingerprint(subject: Pick<ReceiptFields, "identityAssetId" | "she
 /** Decode the actual private outputs again on resume and publication. A paid
  * question alone, missing evidence or a split check in the wrong answer is
  * never sufficient for display or for spending on a board. */
-function directAnswer<T>(part: Pick<ReceiptFields, "outcome" | "requestId" | "costMicroUsd" | "usage">, schema: z.ZodType<T>) {
+function directAnswer<S extends z.ZodType>(part: Pick<ReceiptFields, "outcome" | "requestId" | "costMicroUsd" | "usage">, schema: S): z.output<S> | null {
   const o = part.outcome, raw = o?.rawContent;
   if (!part.requestId || !part.usage || part.costMicroUsd <= 0 || !o?.dispatchAttempted || o.state !== "decision"
     || o.httpStatus !== 200 || o.bodyFormat !== "json" || o.choiceCount !== 1 || o.finishReason !== "stop" || o.refusal
     || o.schemaIssues.length || !raw || raw.length !== o.contentLength || Buffer.byteLength(raw) !== o.contentBytes
     || sha256Bytes(Buffer.from(raw)) !== o.contentSha256) return null;
-  try { return duplicates(raw) ? null : schema.parse(JSON.parse(raw)); } catch { return null; }
+  try { return duplicates(raw) ? null : z.parse(schema, JSON.parse(raw)); } catch { return null; }
 }
 function validDirectReceipt(r: ReceiptFields) {
   const direct = r.direct;
   if (!direct) return !r.prompt.startsWith("IDENTITY26_DIRECT_");
-  const prompts = directIdentityPrompts26(r.provenance.ageYears);
+  const questions = directQuestions[direct.policy];
+  const prompts = questions.prompts(r.provenance.ageYears);
   if (r.comparison || r.rejudge || r.version !== FULL_SOURCE_IDENTITY_GATE_VERSION || !r.provenance.repair ||
       r.provenance.promptVersion !== FACE_IDENTITY26.prompt || !r.outcome || r.prompt !== prompts.likeness ||
       r.fingerprint !== directFingerprint(r, direct, "likeness")) return false;
-  const likeness = directAnswer(r, directLikeness);
+  const likeness = directAnswer(r, questions.likeness);
   if (!direct.style) return !r.checks && !r.approved && !r.automaticSelection && (r.outcome.state !== "decision" || !!likeness);
   const style = direct.style;
   if (!likeness || style.prompt !== prompts.style || style.fingerprint !== directFingerprint(r, direct, "style") ||
       style.requestId === r.requestId) return false;
-  const art = directAnswer(style, directStyle);
+  const art = directAnswer(style, questions.style);
   if (!art) return style.outcome.state !== "decision" && !r.checks && !r.approved && !r.automaticSelection;
   const checks = { ...likeness.checks, ...art.checks };
   return r.checks !== null && boardConditioningHash(checks) === boardConditioningHash(r.checks)
@@ -375,10 +387,18 @@ export async function reviewBoardWizardIdentity(deps: {
     await validateIdentityGateBill(deps.budget, input.gameId, original);
     demand((await deps.budget.readRequest(worldId(input.gameId), rejudge.originalRequestKey))?.state === "settled", "Only a settled original review is rejudge eligible");
   }
+  const saved = rejudge ? await deps.db.auditLog.findUnique({ where: { id: identitySourceRejudgeId(input.identityAssetId) } })
+    : await deps.db.auditLog.findFirst({ where: { action: IDENTITY_GATE_ACTION, entityType: "Asset", entityId: input.identityAssetId }, orderBy: { createdAt: "desc" } });
+  // Resume both halves with their original prompt and field partition. A new
+  // question can only use the synthetic contract behind the pinned QA checks.
+  const retained = input.directAttempt !== undefined && !saved
+    ? await deps.db.auditLog.findUnique({ where: { id: directId(input.identityAssetId) } }) : null;
+  const prior = saved ?? retained;
   const direct = input.directAttempt === undefined ? undefined : directSchema.parse({
-    policy: DIRECT_IDENTITY26, attempt: input.directAttempt, contentVersion: input.contentVersion,
+    policy: prior ? receiptSchema.parse(JSON.parse(prior.metaJson ?? "null")).direct?.policy : SYNTHETIC_DIRECT_REVIEW26,
+    attempt: input.directAttempt, contentVersion: input.contentVersion,
   });
-  if (direct) demand(face && fullSource && provenance.repair && !comparison && !rejudge && deps.beforeTrialReviewSend,
+  if (direct) demand(face && sourcePin?.trial && fullSource && provenance.repair && !comparison && !rejudge && deps.beforeTrialReviewSend,
     "Direct recovery requires a new authorized face-only repair, without another candidate");
   const requestKey = rejudge ? identitySourceRejudgeKey(input.identityAssetId) : identityReviewRequestKey({ identityAssetId: input.identityAssetId, provenance, comparison, direct });
   const sheetSha256 = sha256Bytes(input.sheet);
@@ -389,8 +409,6 @@ export async function reviewBoardWizardIdentity(deps: {
       : advisory ? { contentVersion: input.contentVersion, pricingVersion: CURRENT_JUDGE_PRICING_VERSION } : {}),
     ...(comparison ? { comparison } : {}),
     ...(rejudge ? { rejudge, responseFormatPolicy: "full-source-strict-v1", responseFormatSha256: boardConditioningHash(FULL_SOURCE_STRICT_RESPONSE_FORMAT) } : {}) });
-  const saved = rejudge ? await deps.db.auditLog.findUnique({ where: { id: identitySourceRejudgeId(input.identityAssetId) } })
-    : await deps.db.auditLog.findFirst({ where: { action: IDENTITY_GATE_ACTION, entityType: "Asset", entityId: input.identityAssetId }, orderBy: { createdAt: "desc" } });
   if (saved) {
     const receipt = receiptSchema.parse(JSON.parse(saved.metaJson!));
     demand(receipt.fingerprint === fingerprint && !!receipt.direct === !!direct, "Retained approval refers to different pixels or policy");
@@ -482,7 +500,7 @@ export async function reviewBoardWizardIdentity(deps: {
           if (face) demand(!duplicates(rawContent), "Ambiguous trial identity answer");
           const rawAnswer = JSON.parse(rawContent);
           const schema = fullSource ? fullSourceAnswerSchema : answerSchema;
-          const parsed = role ? (role === "likeness" ? directLikeness : directStyle).safeParse(rawAnswer)
+          const parsed = role && direct ? directQuestions[direct.policy][role].safeParse(rawAnswer)
             : comparison ? schema.extend({ preferredCandidate: z.enum(["first", "second"]) }).safeParse(rawAnswer) : schema.safeParse(rawAnswer);
           if (!parsed.success) {
             if (receipt.outcome) {
@@ -515,9 +533,9 @@ export async function reviewBoardWizardIdentity(deps: {
   let receipt: IdentityGateReceipt;
   if (!direct) receipt = await ask(requestKey, fingerprint, prompt, images);
   else {
-    const prompts = directIdentityPrompts26(provenance.ageYears);
+    const questions = directQuestions[direct.policy];
+    const prompts = questions.prompts(provenance.ageYears);
     const id = directId(input.identityAssetId);
-    const retained = await deps.db.auditLog.findUnique({ where: { id } });
     if (retained) {
       receipt = receiptSchema.parse(JSON.parse(retained.metaJson ?? "null"));
       demand(retained.actorType === "SYSTEM" && retained.actorId === null && retained.action === directAction
@@ -536,12 +554,12 @@ export async function reviewBoardWizardIdentity(deps: {
       await deps.write(tx => tx.auditLog.create({ data: { id, actorType: "SYSTEM", action: directAction,
         entityType: "Asset", entityId: input.identityAssetId, metaJson: JSON.stringify(receipt) } }));
     }
-    const likeness = directAnswer(receipt, directLikeness);
+    const likeness = directAnswer(receipt, questions.likeness);
     if (likeness) {
       const style = await ask(directStyleKey(input.identityAssetId), directFingerprint(subject, direct, "style"),
         prompts.style, images.slice(1), "style");
       demand(style.outcome, "Direct style review lacks a retained response");
-      const art = directAnswer(style, directStyle);
+      const art = directAnswer(style, questions.style);
       const checks = art ? { ...likeness.checks, ...art.checks } : null;
       receipt = receiptSchema.parse({ ...receipt, direct: { ...direct, style: {
         prompt: style.prompt, fingerprint: style.fingerprint, requestId: style.requestId,

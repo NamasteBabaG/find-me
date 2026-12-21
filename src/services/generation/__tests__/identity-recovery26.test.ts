@@ -2,7 +2,7 @@ import { c, db, prepare, state } from "./image26-fixture";
 import sharp from "sharp";
 import { afterEach, expect, it, vi } from "vitest";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
-import { identityRecovery26 } from "../../../domain/generation/identity-recovery26";
+import { directIdentityPrompts26, identityRecovery26, syntheticDirectPrompts26 } from "../../../domain/generation/identity-recovery26";
 import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import { identityGateReceiptOf, identityReceiptReadyForPublication, validateIdentityGateBill } from "../board-wizard-identity-gate";
@@ -17,6 +17,14 @@ it("switches once on three consecutive explicit likeness failures and counts a m
   expect(identityRecovery26(1, ["fail", "uncertain", "fail", "fail"])).toEqual({ attempt: 5, direct: false, exhausted: false });
   expect(identityRecovery26(2, ["fail", "fail", "fail", "pass"])).toEqual({ attempt: 6, direct: true, exhausted: false });
   expect(identityRecovery26(2, ["pass", "pass", "pass", "pass", "pass"]).exhausted).toBe(true);
+});
+
+it("pins the two calibrated questions and preserves the original paid questions", () => {
+  const digest = (value: ReturnType<typeof directIdentityPrompts26>) => sha256Bytes(Buffer.from(JSON.stringify(value)));
+  expect(digest(directIdentityPrompts26(8))).toBe("ad8fb711b698d8f09de8b2d8c9a3b9b6ed3b3e0a4ff6504c773b3cc5d4471f05");
+  expect(digest(syntheticDirectPrompts26(8))).toBe("ef5fdc5dcf60c94418d2ca63d0b66c039e34635aa464fc399a8037b3da5ba962");
+  expect(syntheticDirectPrompts26(6).likeness).toContain("stated age of 6 years");
+  expect(syntheticDirectPrompts26(6).style).toBe(syntheticDirectPrompts26(8).style);
 });
 
 // Use real signed synthetic seats, payment proof, claims, storage, world
@@ -40,17 +48,22 @@ async function exercise(version: 12 | 13, approveAt: 5 | 6 | null, interruption 
     if (!String(url).endsWith("/chat/completions") || init?.method !== "POST") throw Error("Unexpected provider operation");
     const body = JSON.parse(String(init.body));
     const [question, ...pictures] = body.messages[0].content;
-    const role = question.text.startsWith("IDENTITY26_DIRECT_LIKENESS_V1") ? "likeness"
-      : question.text.startsWith("IDENTITY26_DIRECT_STYLE_V1") ? "style"
+    const role = question.text.startsWith("IDENTITY26_DIRECT_LIKENESS_V2_SYNTHETIC") ? "likeness"
+      : question.text.startsWith("IDENTITY26_DIRECT_STYLE_V2") ? "style"
       : question.text.includes("preferredCandidate") ? "pair" : "initial";
     trace.push({ attempt: images, role, evidence: pictures.map((item: { image_url: { url: string } }) => sha256Bytes(Buffer.from(item.image_url.url))),
       settings: [body.model, body.reasoning_effort, body.max_completion_tokens, body.store] });
     if (interruption && role === "likeness" && images === 4) offset = 100_000;
-    const likeness = { identity: images === approveAt || ((approveAt || malformedStyle) && images === 4) ? "pass" : "fail", age: "pass", facialVolume: "pass",
+    const likeness = { identity: images === approveAt || ((approveAt || malformedStyle) && images === 4) ? "pass" : "fail", age: "pass",
       sourceFaceVisible: "pass", viewConsistency: "pass" };
     // A style failure after the strategy changes must remain a failure even
     // with a perfect likeness, and cannot restore first-candidate comparison.
-    const style = { paintedStyle: approveAt && images === 4 ? "fail" : "pass", sheetLayout: "pass" };
+    if (role === "likeness") {
+      expect(question.text).toContain("Completely disregard clothing, costume, accessories");
+      expect(question.text).not.toContain("facialVolume");
+    }
+    if (role === "style") expect(question.text).toContain("facialVolume");
+    const style = { facialVolume: "pass", paintedStyle: approveAt && images === 4 ? "fail" : "pass", sheetLayout: "pass" };
     const checks = role === "likeness" ? likeness : role === "style" ? style : { ...likeness, ...style };
     const answer = { checks, reason: "Synthetic routing only", ...(role === "pair" ? { preferredCandidate: "second" } : {}) };
     return Response.json({ model: body.model, usage: { prompt_tokens: 2000, completion_tokens: 400 },
@@ -103,7 +116,7 @@ async function exercise(version: 12 | 13, approveAt: 5 | 6 | null, interruption 
   expect(new Set(rows.map((r: { evidence: { providerRequestId: string } }) => r.evidence.providerRequestId)).size).toBe(rows.length);
   expect(await budget.audit(world)).toMatchObject({ held: false, pendingRequestKeys: [], unknownRequestKeys: [] });
   const receipt = await identityGateReceiptOf(db, game.childProfile!.identityAssetId!);
-  expect(receipt?.direct).toMatchObject({ attempt: target, contentVersion: version, policy: "identity-direct-split/v1" });
+  expect(receipt?.direct).toMatchObject({ attempt: target, contentVersion: version, policy: "identity-direct-synthetic/v2" });
   expect(identityReceiptReadyForPublication(receipt, version)).toBe(!!approveAt);
   await validateIdentityGateBill(budget, gameId, receipt!);
   if (approveAt) {
@@ -112,6 +125,8 @@ async function exercise(version: 12 | 13, approveAt: 5 | 6 | null, interruption 
     expect(identityReceiptReadyForPublication({ ...receipt, direct: { ...receipt!.direct, style: undefined } }, version)).toBe(false);
     expect(identityReceiptReadyForPublication({ ...receipt, checks: { ...receipt!.checks, paintedStyle: "fail" } }, version)).toBe(false);
     expect(identityReceiptReadyForPublication({ ...receipt, direct: { ...receipt!.direct, attempt: 4 } }, version)).toBe(false);
+    expect(identityReceiptReadyForPublication({ ...receipt, direct: { ...receipt!.direct, policy: "identity-direct-split/v1" } }, version)).toBe(false);
+    expect(identityReceiptReadyForPublication({ ...receipt, checks: { ...receipt!.checks, facialVolume: "uncertain" } }, version)).toBe(false);
     const changedBill = structuredClone(receipt!);
     changedBill.direct!.style!.costMicroUsd++;
     await expect(validateIdentityGateBill(budget, gameId, changedBill)).rejects.toThrow("Direct style billing");
