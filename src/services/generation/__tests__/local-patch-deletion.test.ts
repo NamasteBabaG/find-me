@@ -7,7 +7,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { applyTestSchema } from "../../../lib/test-schema";
 import { DbStorage } from "../../../infra/storage/db";
 import { LOCAL_PATCH_SCENE_VERSION } from "../../../../content/scenes/local-patch-release";
-import { PrismaRetainedPurchaseStore } from "../../../infra/db/prisma-retained-purchase-store";
+import { PrismaRetainedPurchaseStore, retainedPurchaseKey } from "../../../infra/db/prisma-retained-purchase-store";
+import { QA_FLOWERS_SHA256, registeredPrimary } from "../../../../content/detectives/spare-release";
+import { LOCAL_PATCH_MAX_ATTEMPTS } from "../../../domain/scene/local-patch-attempts";
 import { buyLocalPatch, localPatchRenderPolicySha256 } from "../../../infra/generation/openai-local-patch";
 import type { Container } from "../../container";
 import { deleteGame, updateGift } from "../../game.service";
@@ -305,6 +307,16 @@ describe("local-patch deletion through the owner/admin game action", () => {
     expect(await db.fileBlob.count()).toBe(0);
     expect(await db.worldBudgetLedger.count()).toBe(1);
   }, 180_000);
+
+  it("lists every attempt's paint and judge at the pinned flowers first placement", async () => {
+    const { profile } = registeredPrimary(QA_FLOWERS_SHA256)!;
+    const gameId = "flowers-deletion-inventory", worldId = boardWizardWorldId(gameId);
+    const { retainedPurchaseKeys } = await localPatchPrivateInventory(c, gameId);
+    for (let attempt = 1; attempt <= LOCAL_PATCH_MAX_ATTEMPTS; attempt++) for (const stage of ["render", "judge"]) {
+      const requestKey = [profile.hideId, profile.replacement.pose, stage, attempt].join(":");
+      expect(retainedPurchaseKeys, requestKey).toContain(retainedPurchaseKey(worldId, requestKey));
+    }
+  });
 
   it("refuses a corrupted pointer to another resource without widening the purge", async () => {
     const { gameId, userId } = await seed();

@@ -2036,10 +2036,14 @@ export async function localPatchPrivateInventory(c: { db: Pick<Prisma.Transactio
       }
     }
   }
-  // Deletion must also cover early paints at the pinned flowers placement.
+  // Deletion must also cover every paint and judge at the pinned flowers
+  // placement, including an ordinary final-repair third attempt.
   const primary = registeredPrimary(QA_FLOWERS_SHA256)!.profile;
-  for (const attempt of [1, 2]) {
-    for (const stage of ["render", "judge"]) requestKeys.push([primary.hideId, primary.replacement.pose, stage, attempt].join(":"));
+  for (let attempt = 1; attempt <= LOCAL_PATCH_MAX_ATTEMPTS; attempt++) {
+    for (const stage of ["render", "judge"]) {
+      const key = [primary.hideId, primary.replacement.pose, stage, attempt].join(":");
+      if (!requestKeys.includes(key)) requestKeys.push(key);
+    }
   }
   for (const { profile } of QA_SPARES) {
     const alternate = [profile.hideId,profile.replacement.pose,"render",3].join(":");
