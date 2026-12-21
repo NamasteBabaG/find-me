@@ -2,7 +2,8 @@ import type { Prisma } from "@prisma/client";
 import { IDENTITY26 } from "../../domain/generation/planner/image26";
 import { FACE_CROP, FACE_IDENTITY26 } from "../../domain/generation/child-image-policy";
 import { env } from "../../lib/env";
-import { engineEnvironment } from "../../lib/engine-env";
+import { engineEnvironment, newDraftAuthority } from "../../lib/engine-env";
+import { PRODUCTION_IMAGE26, type EnrollmentAuthority } from "../../domain/generation/enrollment-authority";
 import { SOFT_IDENTITY_GATE_VERSION, SOFT_IDENTITY_MAX_REPAINTS, SOFT_IDENTITY_POLICY } from "../../domain/generation/identity-sheet-decision";
 
 /** Prospective source contract. Never inferred from a flag for an existing paid identity. */
@@ -24,13 +25,25 @@ export const identityReviewPolicyReceipt = (gameId: string) => ({ version: "iden
 const identitySource26Receipt = (gameId: string, trial: string) => ({ ...identitySourceReceipt(gameId), identityContract: IDENTITY26, trial });
 const faceReceipt = (gameId: string, trial: string) => ({ ...identitySourceReceipt(gameId), source: FACE_CROP,
   promptVersion: FACE_IDENTITY26.prompt, identityContract: FACE_IDENTITY26, trial });
+/** image26-production/v1: the face-crop receipt with no trial, under the child-provider grant it was enrolled with.
+ * Always written with the soft-v1 review policy row; a production pin without that row is refused on read. */
+const productionFaceReceipt = (gameId: string, grant: string) => ({ ...identitySourceReceipt(gameId), source: FACE_CROP,
+  promptVersion: FACE_IDENTITY26.prompt, identityContract: FACE_IDENTITY26, trial: null, authority: "production" as const,
+  release: PRODUCTION_IMAGE26, grant });
+/** The grant version's shape (child-provider-grant.ts). Whether it is still the active grant is authorityLive's question. */
+const GRANT_VERSION = /^[a-z0-9][a-z0-9._/-]{2,79}$/;
 
 /** Called inside fresh-draft creation, never by an identity retry or an operator release. */
 export async function pinIdentitySourceRelease(tx: Prisma.TransactionClient, gameId: string) {
   const image26 = !!env().QA_IMAGE26_SYNTHETIC_SHA256;
   if (image26 !== !!env().QA_IMAGE26_TRIAL) throw Error("IMAGE26: incomplete QA trial settings");
   const face = env().LOCAL_PATCH_IDENTITY_SOURCE === FACE_CROP;
-  if (face && !image26) throw Error("IMAGE26: no approved provider authority for family data");
+  // Family data on the face-crop engine: only the production enrollment authority, decided here once (the QA trial
+  // keeps its own settings below). Its requirements include the soft-v1 review, so its policy row is always written.
+  const authority = face && !image26 ? newDraftAuthority() : null;
+  const production = authority?.kind === "production" ? authority : null;
+  if (face && !image26 && !production) throw Error("IMAGE26: no approved provider authority for family data");
+  if (production && env().LOCAL_PATCH_IDENTITY_REVIEW !== "soft-v1") throw Error("IMAGE26: a production pin requires the soft-v1 review");
   if (image26 && (env().APP_ENV !== "qa" || (!face && env().LOCAL_PATCH_IDENTITY_SOURCE !== "full-source-v1") ||
     env().GENERATION_MODEL !== IDENTITY26.model || env().LOCAL_PATCH_PAINTER !== "sunburst-v1" || env().PAYMENT_PROVIDER !== "mock" ||
     env().GENERATION_PROVIDER !== "openai" || env().GENERATION_QUALITY !== "medium" ||
@@ -43,7 +56,8 @@ export async function pinIdentitySourceRelease(tx: Prisma.TransactionClient, gam
     || await tx.order.findFirst({ where: { gameId } }) || await tx.generationJob.findFirst({ where: { gameId } }))
     throw Error("Only an unstarted local-patch draft may receive the full-source identity contract");
   await tx.auditLog.create({ data: { id: identitySourceAuditId(gameId), actorType: "SYSTEM", action: IDENTITY_SOURCE_ACTION,
-    entityType: "Game", entityId: gameId, metaJson: JSON.stringify(face ? faceReceipt(gameId, env().QA_IMAGE26_TRIAL!)
+    entityType: "Game", entityId: gameId, metaJson: JSON.stringify(production ? productionFaceReceipt(gameId, production.grant)
+      : face ? faceReceipt(gameId, env().QA_IMAGE26_TRIAL!)
       : image26 ? identitySource26Receipt(gameId, env().QA_IMAGE26_TRIAL!) : identitySourceReceipt(gameId)) } });
   // The soft policy is selected per draft. A QA synthetic trial takes it too, so QA asks exactly the
   // question production will ask (it compares features only); a soft-pinned draft never reaches the
@@ -63,19 +77,27 @@ export async function readIdentityReviewPolicy(db: Pick<Prisma.TransactionClient
   return "soft-v1";
 }
 
-export async function readIdentitySourcePin(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string) {
+export async function readIdentitySourcePin(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string): Promise<{
+  source: typeof IDENTITY_SOURCE_RELEASE; trial: string | null; face: boolean; authority: EnrollmentAuthority | null } | null> {
   const row = await db.auditLog.findUnique({ where: { id: identitySourceAuditId(gameId) } });
   if (!row) return null;
-  let trial: unknown;
-  try { trial = JSON.parse(row.metaJson ?? "null")?.trial; }
+  let trial: unknown, grant: unknown;
+  try { ({ trial, grant } = JSON.parse(row.metaJson ?? "null") ?? {}); }
   catch { throw Error("Pinned identity source release is invalid; refusing a fallback"); }
-  const face = typeof trial === "string" && row.metaJson === JSON.stringify(faceReceipt(gameId, trial));
+  const production = trial === null && typeof grant === "string" && GRANT_VERSION.test(grant) &&
+    row.metaJson === JSON.stringify(productionFaceReceipt(gameId, grant));
+  const face = production || typeof trial === "string" && row.metaJson === JSON.stringify(faceReceipt(gameId, trial));
   const synthetic = typeof trial === "string" && /^[a-z0-9]{16,48}$/.test(trial) &&
     (face || row.metaJson === JSON.stringify(identitySource26Receipt(gameId, trial)));
   if (row.actorType !== "SYSTEM" || row.actorId !== null || row.action !== IDENTITY_SOURCE_ACTION || row.entityType !== "Game"
-    || row.entityId !== gameId || (!synthetic && row.metaJson !== JSON.stringify(identitySourceReceipt(gameId))))
+    || row.entityId !== gameId || (!synthetic && !production && row.metaJson !== JSON.stringify(identitySourceReceipt(gameId))))
     throw Error("Pinned identity source release is invalid; refusing a fallback");
-  return { source: IDENTITY_SOURCE_RELEASE, trial: synthetic && typeof trial === "string" ? trial : null, face };
+  if (production && await readIdentityReviewPolicy(db, gameId) !== "soft-v1")
+    throw Error("A production identity pin requires its soft-v1 review policy; refusing a fallback");
+  const authority: EnrollmentAuthority | null = production && typeof grant === "string"
+    ? { kind: "production", release: PRODUCTION_IMAGE26, grant, payment: "payplus" }
+    : synthetic && typeof trial === "string" ? { kind: "qa-trial", trial } : null;
+  return { source: IDENTITY_SOURCE_RELEASE, trial: synthetic && typeof trial === "string" ? trial : null, face, authority };
 }
 
 export async function identitySourceReleaseOf(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string): Promise<typeof IDENTITY_SOURCE_RELEASE | null> {

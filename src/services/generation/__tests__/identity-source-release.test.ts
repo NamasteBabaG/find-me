@@ -1,9 +1,12 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Prisma } from "@prisma/client";
 const config = vi.hoisted(() => ({ APP_ENV: "qa", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_IDENTITY_REVIEW: "strict-v5" } as Record<string, string>));
 vi.mock("../../../lib/env", () => ({ env: () => config }));
 import { IDENTITY_REVIEW_POLICY_ACTION, IDENTITY_SOURCE_ACTION, IDENTITY_SOURCE_RELEASE, identityReviewPolicyAuditId, identityReviewPolicyReceipt,
-  identitySourceAuditId, identitySourceReceipt, identitySourceReleaseOf, pinIdentitySourceRelease, readIdentityReviewPolicy } from "../identity-source-release";
+  identitySourceAuditId, identitySourceReceipt, identitySourceReleaseOf, pinIdentitySourceRelease, readIdentityReviewPolicy, readIdentitySourcePin } from "../identity-source-release";
+import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
+import { FACE_IDENTITY26 } from "../../../domain/generation/child-image-policy";
+import { PRODUCTION_IMAGE26 } from "../../../domain/generation/enrollment-authority";
 
 function fixture(patch = {}, order: unknown = null, job: unknown = null) {
   const create = vi.fn(), tx = { game: { findUniqueOrThrow: vi.fn(async () => ({ status: "DRAFT", styleVersion: "local-patch-world-v1", ...patch })) },
@@ -75,5 +78,83 @@ describe("prospective full-source identity pin", () => {
   it("never pins the soft review on a legacy (unpinned) draft", async () => {
     config.LOCAL_PATCH_IDENTITY_SOURCE = "legacy"; config.LOCAL_PATCH_IDENTITY_REVIEW = "soft-v1";
     const f = fixture(); await pinIdentitySourceRelease(f.tx, "legacy-draft"); expect(f.create).not.toHaveBeenCalled();
+  });
+});
+
+const QA_TRIAL = { LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", QA_IMAGE26_TRIAL: "synthetictrial00001", QA_IMAGE26_SYNTHETIC_SHA256: "1".repeat(64),
+  GENERATION_MODEL: "gpt-image-2.6-sunburst", LOCAL_PATCH_PAINTER: "sunburst-v1", PAYMENT_PROVIDER: "mock", GENERATION_PROVIDER: "openai",
+  GENERATION_QUALITY: "medium", QA_AUTO_APPROVE: "false", QA_DELIVER_WITH_PROBLEMS: "false", QA_WIZARD_MOCK: "off" };
+/** image26-production/v1 under the approved child grant: every launchImage26Gaps requirement, synthetic values only. */
+const PRODUCTION = { APP_ENV: "production", ENGINE_RELEASE: "launch-v1", ENGINE_IMAGE26_RELEASE: "prod-v1", PAYMENT_PROVIDER: "payplus",
+  PAYPLUS_ENVIRONMENT: "live", LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", LOCAL_PATCH_IDENTITY_REVIEW: "soft-v1", GENERATION_PROVIDER: "openai",
+  GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_ENABLED: "on", STORAGE_PROVIDER: "db" };
+const reset = () => { for (const key of Object.keys(config)) delete config[key];
+  Object.assign(config, { APP_ENV: "qa", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_IDENTITY_REVIEW: "strict-v5" }); vi.unstubAllEnvs(); };
+/** Reads back exactly the rows a fixture wrote. */
+const rowsOf = (create: ReturnType<typeof vi.fn>) => ({ auditLog: { findUnique: async ({ where }: { where: { id: string } }) => {
+  const row = create.mock.calls.map(call => call[0].data).find(data => data.id === where.id);
+  return row ? { ...row, actorId: null } : null;
+} } }) as unknown as Prisma.TransactionClient;
+
+describe("QA trial receipts stay byte-identical (image26-production/v1)", () => {
+  afterEach(reset);
+  it("writes the exact QA face-trial and full-source receipts it always wrote", async () => {
+    Object.assign(config, QA_TRIAL);
+    const face = fixture(); await pinIdentitySourceRelease(face.tx, "trial-pinned");
+    expect(face.create.mock.calls[0]![0].data.metaJson).toMatchInlineSnapshot(`"{"version":"full-source-identity/v1","gameId":"trial-pinned","styleVersion":"board-matched-identity/v6","promptVersion":"character-face-crop/v1","reviewVersion":"board-wizard-identity-source-sol-high/v5","source":"face-crop-v1","mandatoryChecks":["identity","age","paintedStyle","sheetLayout","sourceFaceVisible","facialVolume","viewConsistency"],"identityContract":{"version":"identity-sheet/sunburst-2.6/face-v1","model":"gpt-image-2.6-sunburst","quality":"medium","complexity":"high","size":"1024x1024","style":"board-matched-identity/v6","endpoint":"/v1/images/edits","rateCard":"sunburst-2.6-standard-5-8-30-20261109-v1","holdMicroUsd":500000,"source":"face-crop-v1","sources":2,"prompt":"character-face-crop/v1","review":"identity-face-crop-seven/v1"},"trial":"synthetictrial00001"}"`);
+    reset();
+    const plain = fixture(); await pinIdentitySourceRelease(plain.tx, "plain-pinned");
+    expect(plain.create.mock.calls[0]![0].data.metaJson).toMatchInlineSnapshot(`"{"version":"full-source-identity/v1","gameId":"plain-pinned","styleVersion":"board-matched-identity/v6","promptVersion":"character-v8-full-source-volume-identity","reviewVersion":"board-wizard-identity-source-sol-high/v5","source":"selection-and-full-photo","mandatoryChecks":["identity","age","paintedStyle","sheetLayout","sourceFaceVisible","facialVolume","viewConsistency"]}"`);
+    expect(await readIdentitySourcePin(rowsOf(plain.create), "plain-pinned")).toEqual({ source: IDENTITY_SOURCE_RELEASE, trial: null, face: false, authority: null });
+    Object.assign(config, QA_TRIAL);
+    expect(await readIdentitySourcePin(rowsOf(face.create), "trial-pinned")).toEqual({ source: IDENTITY_SOURCE_RELEASE, trial: "synthetictrial00001",
+      face: true, authority: { kind: "qa-trial", trial: "synthetictrial00001" } });
+  });
+});
+
+describe("the production pin (image26-production/v1)", () => {
+  beforeEach(() => { Object.assign(config, PRODUCTION); vi.stubEnv("CHILD_PROVIDER_GRANT", CHILD_PROVIDER_GRANT.version); });
+  afterEach(reset);
+  const authority = { kind: "production", release: PRODUCTION_IMAGE26, grant: CHILD_PROVIDER_GRANT.version, payment: "payplus" };
+  const receipt = (gameId: string) => ({ ...identitySourceReceipt(gameId), source: "face-crop-v1", promptVersion: FACE_IDENTITY26.prompt,
+    identityContract: FACE_IDENTITY26, trial: null, authority: "production", release: PRODUCTION_IMAGE26, grant: CHILD_PROVIDER_GRANT.version });
+
+  it("is a face-crop receipt with no trial, written together with the mandatory soft-v1 review row", async () => {
+    const f = fixture(); await pinIdentitySourceRelease(f.tx, "prod-draft");
+    expect(f.create).toHaveBeenCalledTimes(2);
+    expect(f.create.mock.calls[0]![0].data).toEqual({ id: identitySourceAuditId("prod-draft"), actorType: "SYSTEM", action: IDENTITY_SOURCE_ACTION,
+      entityType: "Game", entityId: "prod-draft", metaJson: JSON.stringify(receipt("prod-draft")) });
+    expect(f.create.mock.calls[1]![0].data).toEqual({ id: identityReviewPolicyAuditId("prod-draft"), actorType: "SYSTEM",
+      action: IDENTITY_REVIEW_POLICY_ACTION, entityType: "Game", entityId: "prod-draft", metaJson: JSON.stringify(identityReviewPolicyReceipt("prod-draft")) });
+    expect(await readIdentitySourcePin(rowsOf(f.create), "prod-draft")).toEqual({ source: IDENTITY_SOURCE_RELEASE, trial: null, face: true, authority });
+    expect(await identitySourceReleaseOf(rowsOf(f.create), "prod-draft")).toBe(IDENTITY_SOURCE_RELEASE);
+  });
+
+  it("is refused on read without its soft-v1 review row", async () => {
+    const f = fixture(); await pinIdentitySourceRelease(f.tx, "prod-draft");
+    f.create.mock.calls.splice(1, 1);
+    await expect(readIdentitySourcePin(rowsOf(f.create), "prod-draft")).rejects.toThrow("soft-v1");
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a trial", { trial: "synthetictrial00001" }], ["another authority", { authority: "qa-trial" }], ["another release", { release: "image26-production/v2" }],
+    ["an empty grant", { grant: "" }], ["the full photo", { source: "selection-and-full-photo" }], ["an extra key", { payment: "payplus" }],
+  ])("refuses a production receipt with %s", async (_, patch) => {
+    const f = fixture(); await pinIdentitySourceRelease(f.tx, "prod-draft");
+    const data = f.create.mock.calls[0]![0].data;
+    data.metaJson = JSON.stringify({ ...receipt("prod-draft"), ...patch });
+    await expect(readIdentitySourcePin(rowsOf(f.create), "prod-draft")).rejects.toThrow("invalid");
+  });
+
+  it.each<[string, () => void]>([
+    ["the switch off", () => { config.ENGINE_IMAGE26_RELEASE = "off"; }],
+    ["no grant", () => { vi.stubEnv("CHILD_PROVIDER_GRANT", ""); }],
+    ["a PayPlus sandbox", () => { config.PAYPLUS_ENVIRONMENT = "sandbox"; }],
+    ["the strict review", () => { config.LOCAL_PATCH_IDENTITY_REVIEW = "strict-v5"; }],
+  ])("never writes a production pin with %s", async (_, change) => {
+    change();
+    const f = fixture();
+    await expect(pinIdentitySourceRelease(f.tx, "prod-draft")).rejects.toThrow("no approved provider authority");
+    expect(f.create).not.toHaveBeenCalled();
   });
 });

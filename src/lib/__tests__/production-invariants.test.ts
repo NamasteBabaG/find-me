@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CHILD_PROVIDER_GRANT } from "@/domain/generation/child-provider-grant";
 
 /**
  * What a real shop refuses to boot with, and what a QA box is allowed.
@@ -202,6 +203,42 @@ describe("the engine launch (engine-launch/v1)", () => {
     const sandbox = { PAYMENT_PROVIDER: "payplus", PAYPLUS_API_KEY: "synthetic-key", PAYPLUS_SECRET_KEY: "synthetic-secret",
       PAYPLUS_PAYMENT_PAGE_UID: "synthetic-page", PAYPLUS_ENVIRONMENT: "sandbox" };
     expect(await envWith({ ...launch, ...sandbox })).toThrow(/is missing: PAYMENT_PROVIDER \(a real provider\)\. /);
+  });
+});
+
+describe("the production image26 switch (image26-production/v1)", () => {
+  /** Synthetic keys: never real ones. The grant version is the shipped record's public name, not a secret. */
+  const live = { PAYMENT_PROVIDER: "payplus", PAYPLUS_API_KEY: "synthetic-key", PAYPLUS_SECRET_KEY: "synthetic-secret",
+    PAYPLUS_PAYMENT_PAGE_UID: "synthetic-page", PAYPLUS_ENVIRONMENT: "live" };
+  const enrolled = { ...launch, ...live, LOCAL_PATCH_IDENTITY_REVIEW: "soft-v1", CHILD_PROVIDER_GRANT: CHILD_PROVIDER_GRANT.version };
+
+  it("is off by default, and a launched production boots without it exactly as before", async () => {
+    const read = await envWith({ ...launch, ...live });
+    expect(read).not.toThrow();
+    expect(read().ENGINE_IMAGE26_RELEASE).toBe("off");
+  });
+
+  it.each(["qa", "development"])("is refused on %s", async appEnv => {
+    expect(await envWith({ APP_ENV: appEnv, GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock", ENGINE_IMAGE26_RELEASE: "prod-v1" }))
+      .toThrow(/ENGINE_IMAGE26_RELEASE=prod-v1 is for production only/);
+  });
+
+  it("boots a production that meets every requirement", async () => {
+    const read = await envWith({ ...enrolled, ENGINE_IMAGE26_RELEASE: "prod-v1" });
+    expect(read).not.toThrow();
+    expect(read().ENGINE_IMAGE26_RELEASE).toBe("prod-v1");
+  });
+
+  it("names every gap of a launched production, never a value", async () => {
+    const read = await envWith({ ...launch, ...live, ENGINE_IMAGE26_RELEASE: "prod-v1", CHILD_PROVIDER_GRANT: "synthetic-wrong-grant" });
+    expect(read).toThrow(/ENGINE_IMAGE26_RELEASE=prod-v1 is missing: CHILD_PROVIDER_GRANT=prod-parity-77e5c20c\/v1, LOCAL_PATCH_IDENTITY_REVIEW=soft-v1\. /);
+    expect(read).not.toThrow(/synthetic-wrong-grant/);
+  });
+
+  it("refuses a production that did not launch the engine, and an unknown value", async () => {
+    expect(await envWith({ APP_ENV: "production", GENERATION_PROVIDER: "mock", PAYMENT_PROVIDER: "mock", ENGINE_IMAGE26_RELEASE: "prod-v1" }))
+      .toThrow(/ENGINE_IMAGE26_RELEASE=prod-v1 is missing: ENGINE_RELEASE=launch-v1, /);
+    expect(await envWith({ ...enrolled, ENGINE_IMAGE26_RELEASE: "prod-v2" })).toThrow(/Invalid environment: ENGINE_IMAGE26_RELEASE/);
   });
 });
 

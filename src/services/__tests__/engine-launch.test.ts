@@ -21,6 +21,7 @@ import { detectivesOperationalQualified } from "@/domain/generation/detectives-o
 import { readBoardWizardBudgetAuthority } from "../generation/board-conditioned-wizard";
 import { DUAL_VISUAL_REVIEW_V3 } from "../generation/visual-review-release";
 import type { SpendOrder } from "@/domain/spend-policy";
+import { CHILD_PROVIDER_GRANT } from "@/domain/generation/child-provider-grant";
 
 const PRODUCTION_OFF = { APP_ENV: "production", ENGINE_RELEASE: "off" };
 const LAUNCHED = { APP_ENV: "production", ENGINE_RELEASE: "launch-v1" };
@@ -42,8 +43,21 @@ describe("the switch, read at the service boundary", () => {
   it("gives a new draft the engine only on QA or a launched production; otherwise none, and nothing is sold", () => {
     expect(newDraftStyleVersion()).toBe("");
     f.settings = { APP_ENV: "development" }; expect(newDraftStyleVersion()).toBe("");
-    f.settings = LAUNCHED; expect(newDraftStyleVersion()).toBe(LOCAL_PATCH_STYLE);
     f.settings = { APP_ENV: "qa" }; expect(newDraftStyleVersion()).toBe(LOCAL_PATCH_STYLE);
+  });
+
+  it("gives a launched production draft the engine only under the production enrollment authority (image26-production/v1)", () => {
+    // The face-crop launch without the authority would have thrown at the identity pin: it now sells no engine instead.
+    f.settings = LAUNCHED; expect(newDraftStyleVersion()).toBe("");
+    const enrolled = { ...LAUNCHED, ENGINE_IMAGE26_RELEASE: "prod-v1", PAYMENT_PROVIDER: "payplus", PAYPLUS_ENVIRONMENT: "live",
+      LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", LOCAL_PATCH_IDENTITY_REVIEW: "soft-v1", GENERATION_PROVIDER: "openai",
+      GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_ENABLED: "on", STORAGE_PROVIDER: "db" };
+    try {
+      vi.stubEnv("CHILD_PROVIDER_GRANT", CHILD_PROVIDER_GRANT.version);
+      f.settings = enrolled; expect(newDraftStyleVersion()).toBe(LOCAL_PATCH_STYLE);
+      f.settings = { ...enrolled, ENGINE_IMAGE26_RELEASE: "off" }; expect(newDraftStyleVersion()).toBe("");
+      f.settings = enrolled; vi.stubEnv("CHILD_PROVIDER_GRANT", ""); expect(newDraftStyleVersion()).toBe("");
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it("qualifies the lean release, Sunburst and the operational policies for a launch, and LOW never", () => {
@@ -115,6 +129,8 @@ describe("operator isolation", () => {
     "app/api/games/[gameId]/status/route.ts",
     "app/api/health/route.ts",
     "domain/generation/detectives-operational-policy.ts",
+    // image26-production/v1: the enrollment authority reads the image26 switch requirements (pure domain).
+    "domain/generation/enrollment-authority.ts",
     "lib/engine-env.ts",
     "services/container.ts",
     "services/create-flow.service.ts",

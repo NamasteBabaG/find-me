@@ -3,7 +3,7 @@ import { assertPaymentActivationQualified } from "@/domain/payment-readiness";
 import type { SpendGuard } from "@/domain/spend-policy";
 import { envValue, normaliseEnvValue } from "./env-value";
 import { QA_WIZARD_MOCK_SCHEMA } from "@/domain/generation/qa-wizard-mock";
-import { ENGINE_LAUNCH_RELEASE, launchEngineGaps } from "@/domain/generation/engine-release";
+import { ENGINE_LAUNCH_RELEASE, launchEngineGaps, launchImage26Gaps } from "@/domain/generation/engine-release";
 
 /**
  * Server-side environment, validated once. Everything defaults to a mock
@@ -45,6 +45,10 @@ const EnvSchema = z.object({
    * configuration (src/domain/generation/engine-release.ts). Refused anywhere but production; QA ignores it.
    * Independent of PURCHASING_ENABLED: closing purchases stops new drafts while paid worlds finish. */
   ENGINE_RELEASE: z.enum(["off", "launch-v1"]).prefault("off"),
+  /** image26-production/v1: lets NEW production drafts enroll in the image26 engine under the approved child-provider
+   * grant (src/domain/generation/enrollment-authority.ts). Refused anywhere but production; a production with any
+   * launchImage26Gaps does not boot. Turning it off stops new drafts only: an enrolled game keeps its authority. */
+  ENGINE_IMAGE26_RELEASE: z.enum(["off", "prod-v1"]).prefault("off"),
   GENERATION_PROVIDER: z.enum(["mock", "replicate", "openai"]).prefault("mock"),
   QA_WIZARD_MOCK: z.enum(["on", "off"]).prefault("off"),
   /** Exact synthetic wizard input files for the isolated 2.6 QA release. No implicit opt-in. */
@@ -284,6 +288,14 @@ export function env(): Env {
       dailyCents: settings.GENERATION_DAILY_CENTS, adminEmails: settings.ADMIN_EMAILS, qaWizardMock: settings.QA_WIZARD_MOCK,
       qaDeliverWithProblems: settings.QA_DELIVER_WITH_PROBLEMS, qaBoardConditionedWizard: process.env.QA_BOARD_CONDITIONED_WIZARD === "true" });
     if (gaps.length) throw new Error(`ENGINE_RELEASE=${ENGINE_LAUNCH_RELEASE} is missing: ${gaps.join(", ")}. Fix these or set ENGINE_RELEASE=off.`);
+  }
+  // image26-production/v1: names only, never values. CHILD_PROVIDER_GRANT is read where the provider transport reads it,
+  // and every QA_IMAGE26_* name counts, known to the schema or not.
+  if (settings.ENGINE_IMAGE26_RELEASE !== "off") {
+    if (appEnv !== "production") throw new Error(`ENGINE_IMAGE26_RELEASE=${settings.ENGINE_IMAGE26_RELEASE} is for production only. Unset it here.`);
+    const gaps = launchImage26Gaps({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("QA_IMAGE26_"))),
+      ...settings, APP_ENV: appEnv, CHILD_PROVIDER_GRANT: process.env.CHILD_PROVIDER_GRANT });
+    if (gaps.length) throw new Error(`ENGINE_IMAGE26_RELEASE=${settings.ENGINE_IMAGE26_RELEASE} is missing: ${gaps.join(", ")}. Fix these or set ENGINE_IMAGE26_RELEASE=off.`);
   }
   // A launched production runs the $6 stop-and-hold Kingdom releases (the gaps above allow v7 or v8 only).
   if (settings.KINGDOM_GENERATION_RELEASE !== "v1" && !launched && (appEnv !== "qa" || settings.QA_WIZARD_MOCK === "on")) {
