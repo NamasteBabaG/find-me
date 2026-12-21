@@ -4,7 +4,7 @@ import { validChildAge } from "../../domain/child-appearance";
 import { CROP26, IDENTITY26 as pin, IMAGE26, usage26 } from "../../domain/generation/planner/image26";
 import { FACE_CROP, validFaceSelection } from "../../domain/generation/child-image-policy";
 import { DIRECT_IDENTITY26 } from "../../domain/generation/identity-recovery26";
-import { approvedTrialTransport } from "./child-transport";
+import { approvedTrialTransport, childImageEditGranted } from "./child-transport";
 import { AVATAR_SIZE, avatarFromSheet } from "./avatar-cut";
 import { characterPrompt } from "./character-prompt";
 import { isSafeFixedSourceRequestId } from "./fixed-source-diagnostics";
@@ -211,7 +211,8 @@ export async function createIdentity26(input: CharacterInput, settings: Settings
   } catch { throw new Identity26Error(signal.aborted ? "DEADLINE" : "AUTHORITY"); }
   if (signal.aborted || Date.now() >= deadline) throw new Identity26Error("DEADLINE");
   if (!settings.transport && (!face || input.allowFullSource26 ||
-      form.getAll("image[]").length !== 2 || !approvedTrialTransport(source))) throw new Identity26Error("AUTHORITY");
+      form.getAll("image[]").length !== 2 || !(approvedTrialTransport(source) || childImageEditGranted(form))))
+    throw new Identity26Error("AUTHORITY");
   const sent = performance.now();
   let response: Response;
   try {

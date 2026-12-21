@@ -6,7 +6,7 @@ import { z } from "zod";
 import { WorldBudget, WorldBudgetError, type WorldBudgetAudit, type WorldChargeEvidence } from "../../domain/generation/world-budget";
 import { fixedSourceFailureReceipt, fixedSourceProviderErrorPresent, isSafeFixedSourceRequestId, type FixedSourceFailureReceipt, type FixedSourceFailureSink } from "./fixed-source-diagnostics";
 
-import { approvedTrialTransport } from "./child-transport";
+import { approvedTrialTransport, childImageEditGranted } from "./child-transport";
 const ENDPOINT = "https://api.openai.com/v1/images/edits";
 /** HIGH is admitted only by the explicit Sunburst profile; historical models
  * retain their original LOW/MEDIUM boundary. AUTO is never purchased. */
@@ -328,8 +328,6 @@ export class BudgetedOpenAiFixedSourceProvider {
     if (!safeMetadata(worldId) || !safeMetadata(requestKey) || worldId.length > 500 || requestKey.length > 500) fail("invalid_input", "Nonsecret world and request IDs are required");
     const prepared = await prepareFixedSource(input, this.policy);
     if (prepared.fingerprint !== expectedFingerprint) fail("invalid_input", "Frozen source inputs changed");
-    if (this.live && (prepared.capture.settings.model !== IMAGE26 || !beforeImageSend ||
-        !approvedTrialTransport())) fail("invalid_input", "Image dispatch authority required");
     const form = new FormData();
     for (const [key, value] of Object.entries(prepared.capture.settings)) if (key !== "version") form.append(key, String(value));
     form.append("prompt", prepared.prompt);
@@ -340,6 +338,10 @@ export class BudgetedOpenAiFixedSourceProvider {
       form.append("image[]", new Blob([new Uint8Array(png)], { type: "image/png" }), `reference-${index + 1}.png`);
     }
     if (prepared.maskPng) form.append("mask", new Blob([new Uint8Array(prepared.maskPng)], { type: "image/png" }), "mask.png");
+    // A live send needs the synthetic QA trial or the approved production grant for this exact form.
+    const authorized = () => approvedTrialTransport() || childImageEditGranted(form);
+    if (this.live && (prepared.capture.settings.model !== IMAGE26 || !beforeImageSend ||
+        !authorized())) fail("invalid_input", "Image dispatch authority required");
     let reservation;
     try {
       reservation = await this.budget.reserve(worldId, {
@@ -381,7 +383,7 @@ export class BudgetedOpenAiFixedSourceProvider {
       try {
         await beforeImageSend({ identitySha256: prepared.capture.identitySha256, referenceSha256: prepared.capture.referenceSha256 });
         signal.throwIfAborted();
-        if (this.live && !approvedTrialTransport()) fail("invalid_input", "Image dispatch authority expired or changed");
+        if (this.live && !authorized()) fail("invalid_input", "Image dispatch authority expired or changed");
       } catch { fail("invalid_input", "Image dispatch authority expired or changed"); }
     }
     try {

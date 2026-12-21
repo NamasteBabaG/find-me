@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { retiredChildTransport } from "../generation/child-transport";
+import { grantedChildTransport } from "../generation/child-transport";
 import { z } from "zod";
 import type { CropBox } from "../generation/types";
 import { blockingPhotoCategories, type PhotoFace, type PhotoSafetyProvider, type PhotoSafetyRequest, type PhotoSafetyVerdict, type PreparedPhoto } from "./types";
@@ -60,9 +60,9 @@ class Prepared implements PreparedPhoto {
 }
 
 export class OpenAiPhotoSafety implements PhotoSafetyProvider {
-  // Never silently switch to a clear verdict. Without a verified moderation
-  // grant the normal safety flow returns its existing unavailable verdict.
-  constructor(private readonly apiKey: string, private readonly transport: typeof fetch = retiredChildTransport) {}
+  // Never silently switch to a clear verdict. Without the approved production
+  // grant (child-provider-grant.ts) the normal safety flow returns its existing unavailable verdict.
+  constructor(private readonly apiKey: string, private readonly transport: typeof fetch = grantedChildTransport) {}
 
   /** Null, and nothing sent, once `notAfter` has come: a request is never started on another day's paid slot. */
   private async request(endpoint: "moderations" | "chat/completions", body: object, deadline: number, notAfter: number): Promise<unknown> {
