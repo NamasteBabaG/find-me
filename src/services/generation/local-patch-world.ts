@@ -1991,7 +1991,7 @@ export async function localPatchPainterForGame(c: Container, gameId: string, con
  *
  * Called inside the deletion transaction, after its Game -> Job fence.
  */
-export async function localPatchPrivateInventory(c: { db: Pick<Prisma.TransactionClient, "gameScene" | "targetInstance" | "targetVariantAsset" | "asset" | "auditLog"> }, gameId: string): Promise<{
+export async function localPatchPrivateInventory(c: { db: Pick<Prisma.TransactionClient, "gameScene" | "targetInstance" | "targetVariantAsset" | "asset" | "auditLog" | "worldBudgetLedger"> }, gameId: string): Promise<{
   readonly assetIds: string[];
   readonly storagePaths: string[];
   readonly retainedPurchaseKeys: string[];
@@ -2076,6 +2076,25 @@ export async function localPatchPrivateInventory(c: { db: Pick<Prisma.Transactio
     if (typeof value?.requestKey !== "string" || value.requestKey.length > 250
       || !(value.requestKey.startsWith("self-repair:") || value.requestKey.includes(":self-repair:"))) throw Error("Invalid automatic recovery deletion inventory");
     requestKeys.push(value.requestKey);
+  }
+  // Every paid purchase reserves its key in this world's ledger before its
+  // bytes are kept (purchaseOnce: reserve, buy, then retain), and the ledger
+  // never drops a request. Recovery paints beyond the ordinary bounds
+  // (source-head, whole-source and native-mask fourths, a corrected body's
+  // fifth, the Great Wall retry) are therefore listed without another bound.
+  const ledger = await c.db.worldBudgetLedger.findUnique({ where: { worldId }, select: { snapshotJson: true } });
+  if (ledger) {
+    let reserved: unknown;
+    try { reserved = JSON.parse(ledger.snapshotJson)?.requests; } catch { reserved = null; }
+    if (!Array.isArray(reserved)) throw new Error("LOCAL_PATCH_WORLD: ledger deletion inventory is corrupt");
+    const listed = new Set(requestKeys);
+    for (const request of reserved) {
+      const key: unknown = request?.requestKey;
+      if (typeof key !== "string") throw new Error("LOCAL_PATCH_WORLD: ledger deletion inventory is corrupt");
+      // A key the store cannot address was never retained.
+      try { retainedPurchaseKeysFor(worldId, [key]); } catch { continue; }
+      if (!listed.has(key)) { listed.add(key); requestKeys.push(key); }
+    }
   }
   return {
     assetIds: [...assetIds],

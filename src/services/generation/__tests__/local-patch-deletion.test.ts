@@ -10,6 +10,7 @@ import { LOCAL_PATCH_SCENE_VERSION } from "../../../../content/scenes/local-patc
 import { PrismaRetainedPurchaseStore, retainedPurchaseKey } from "../../../infra/db/prisma-retained-purchase-store";
 import { QA_FLOWERS_SHA256, registeredPrimary } from "../../../../content/detectives/spare-release";
 import { LOCAL_PATCH_MAX_ATTEMPTS } from "../../../domain/scene/local-patch-attempts";
+import { JOURNEY_WALL_PROVIDER_RETRY_KEY } from "../../../domain/generation/journey-source-head";
 import { buyLocalPatch, localPatchRenderPolicySha256 } from "../../../infra/generation/openai-local-patch";
 import type { Container } from "../../container";
 import { deleteGame, updateGift } from "../../game.service";
@@ -306,6 +307,24 @@ describe("local-patch deletion through the owner/admin game action", () => {
     expect(await remove(gameId, userId)).toBe(true);
     expect(await db.fileBlob.count()).toBe(0);
     expect(await db.worldBudgetLedger.count()).toBe(1);
+  }, 180_000);
+
+  it("purges retained fourth and fifth recovery paints that no authored attempt bound or plan names", async () => {
+    const { gameId, userId } = await seed();
+    await run(gameId);
+    const worldId = boardWizardWorldId(gameId), store = new PrismaRetainedPurchaseStore(db), ledger = boardWizardBudgetOf(c);
+    // Source-head, whole-source context and native-mask tails paint render:4; a
+    // corrected source body may paint render:5; the Great Wall provider retry is its own fourth key.
+    const keys = [`${HIDE.id}:${HIDE.pose}:render:4`, `${HIDE.id}:${HIDE.pose}:render:5`, JOURNEY_WALL_PROVIDER_RETRY_KEY];
+    for (const requestKey of keys) {
+      await purchaseOnce({ ledger, store }, { worldId, requestKey, scope: "image", operationFingerprint: `synthetic-${requestKey}`,
+        reserveMicroUsd: 150_000, buy: async () => ({ bytes: Buffer.from(`synthetic child image ${requestKey}`), evidence: bill(`req-${requestKey}`) }) });
+      expect(await store.get(worldId, requestKey)).not.toBeNull();
+    }
+    const before = await ledger.audit(worldId);
+    expect(await remove(gameId, userId)).toBe(true);
+    for (const requestKey of keys) expect(await store.get(worldId, requestKey), requestKey).toBeNull();
+    expect(await ledger.audit(worldId)).toEqual(before);
   }, 180_000);
 
   it("lists every attempt's paint and judge at the pinned flowers first placement", async () => {
