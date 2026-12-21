@@ -174,6 +174,74 @@ describe("whole database unit replay", () => {
   });
 });
 
+describe("opt-in replay of a transaction that expired inside its own callback", () => {
+  const expired = () => dbError("P2028", { error: "Transaction already closed: A query cannot be executed on an expired transaction." });
+  // The first query runs past the interactive timeout and the engine refuses it.
+  const expiringDb = (failures: unknown[]) => {
+    const transaction = vi.fn(async (run: (tx: object) => Promise<unknown>) => run({}));
+    const query = vi.fn(async () => { const next = failures.shift(); if (next) throw next; return { count: 1 }; });
+    return { db: { $transaction: transaction } as unknown as PrismaClient, query, transaction };
+  };
+
+  it("replays once when the callback itself was refused with P2028", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const { db, query, transaction } = expiringDb([expired()]);
+    await expect(withTransactionRetry(db, async () => { await query(); return "fenced"; }, undefined,
+      { retryExpiredInCallback: true })).resolves.toBe("fenced");
+    expect(transaction).toHaveBeenCalledTimes(2);
+    expect(query).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps P2028 terminal for every caller that did not opt in", async () => {
+    const problem = expired();
+    const { db, query } = expiringDb([problem]);
+    await expect(withTransactionRetry(db, async () => { await query(); })).rejects.toBe(problem);
+    expect(query).toHaveBeenCalledOnce();
+  });
+
+  it("does not replay a P2028 that the callback did not throw", async () => {
+    const work = vi.fn(async () => true);
+    const atCommit = expired();
+    const committing = { $transaction: async (run: () => Promise<void>) => { await run(); throw atCommit; } };
+    await expect(withTransactionRetry(committing as unknown as PrismaClient, work, undefined,
+      { retryExpiredInCallback: true })).rejects.toBe(atCommit);
+    expect(work).toHaveBeenCalledOnce();
+    // A different P2028 instance than the one rejected inside is not the same proof.
+    const inside = expired(), outside = expired();
+    const swapped = { $transaction: async (run: () => Promise<void>) => { try { await run(); } catch { throw outside; } } };
+    const refused = vi.fn(async () => { throw inside; });
+    await expect(withTransactionRetry(swapped as unknown as PrismaClient, refused, undefined,
+      { retryExpiredInCallback: true })).rejects.toBe(outside);
+    expect(refused).toHaveBeenCalledOnce();
+  });
+
+  it("fails on a second expiry after its single replay", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const second = expired();
+    const { db, query } = expiringDb([expired(), second, expired()]);
+    await expect(withTransactionRetry(db, async () => { await query(); }, undefined,
+      { attempts: 5, retryExpiredInCallback: true })).rejects.toBe(second);
+    expect(query).toHaveBeenCalledTimes(2);
+  });
+
+  it("is enabled at the pre-purchase review fence only", async () => {
+    const { readFileSync, readdirSync, statSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const root = join(__dirname, "..", "..", "..");
+    const users: string[] = [];
+    const walk = (dir: string) => readdirSync(dir).forEach(name => {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) { if (name !== "__tests__") walk(path); return; }
+      if (!/\.tsx?$/.test(name)) return;
+      const text = readFileSync(path, "utf8");
+      for (const line of text.split("\n")) if (line.includes("retryExpiredInCallback")) users.push(`${path.slice(root.length + 1).replace(/\\/g, "/")}: ${line.trim()}`);
+    });
+    walk(root);
+    const callers = users.filter(line => !line.startsWith("infra/db/retry-write-conflict.ts"));
+    expect(callers).toEqual([expect.stringMatching(/^services\/generation\/local-patch-board-review\.ts: await withTransactionRetry\(c\.db, async tx => \{ await fenceLocalPatchImages\(tx, game\.id\); await deps\.fence\(tx\); \}, undefined, \{ retryExpiredInCallback: true \}\);$/)]);
+  });
+});
+
 describe("autocommit settlement", () => {
   it("reuses the exact revision, including when guarded reservations are enabled", async () => {
     const updateMany = vi.fn().mockRejectedValueOnce(sql()).mockResolvedValueOnce({ count: 0 });

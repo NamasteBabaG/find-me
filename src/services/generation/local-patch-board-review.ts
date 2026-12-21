@@ -465,7 +465,9 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
     // Unlike a replay, a new dispatch must consult the current kill switch/owner.
     await assertGenerationSpendAllowed(c, game.ownerId, game.id);
   }
-  await withTransactionRetry(c.db, async tx => { await fenceLocalPatchImages(tx, game.id); await deps.fence(tx); });
+  // Nothing is bought yet and both fences are no-op updates: a CPU-starved
+  // expiry inside this callback may be replayed once (never at COMMIT).
+  await withTransactionRetry(c.db, async tx => { await fenceLocalPatchImages(tx, game.id); await deps.fence(tx); }, undefined, { retryExpiredInCallback: true });
   if (!dual && (recovering || request.reviewScope === "ready-only/v1")) await inventorySelfRepairRequest(c, game.id, requestKey, deps.fence);
   const authoredReviewBindings = !dual ? entries.filter(e => e.hide.returnRect && request.hides.some(h => h.hideId === e.hide.id))
     .map(e => ({ hideId: e.hide.id, binding: authoredLocalPatchReviewBinding({ hideId: e.hide.id, imageSha256: e.imageSha256,

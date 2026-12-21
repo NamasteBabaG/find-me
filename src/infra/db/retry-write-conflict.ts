@@ -157,6 +157,16 @@ export function retryWriteConflict<T>(write: () => Promise<T>, attempts: 3 | 5 =
 
 type Options = { isolationLevel?: Prisma.TransactionIsolationLevel; maxWait?: number; timeout?: number };
 
+type TransactionPolicy = Pick<RetryPolicy, "attempts" | "lane" | "deadlineAt"> & {
+  /** Opt-in for a write-free fence only: a P2028 that the callback itself was
+   * refused with proves COMMIT was never requested. Replayed exactly once. */
+  retryExpiredInCallback?: boolean;
+};
+
+function expiredTransaction(error: unknown) {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2028";
+}
+
 /** Repeat the entire transaction on a fresh connection, including all fences.
  * The original isolation level and first attempt's timeouts are preserved.
  * Never include provider calls, mail, refunds or nontransactional file writes.
@@ -166,9 +176,14 @@ export function withTransactionRetry<T>(
   db: Pick<PrismaClient, "$transaction">,
   work: (tx: Prisma.TransactionClient) => Promise<T>,
   options?: Options,
-  policy: Pick<RetryPolicy, "attempts" | "lane" | "deadlineAt"> = {},
+  { retryExpiredInCallback, ...policy }: TransactionPolicy = {},
 ): Promise<T> {
-  let entered = false, rejectedInside: unknown, prior: unknown;
+  let entered = false, rejectedInside: unknown, prior: unknown, expiredReplayed = false;
+  const replayExpired = (error: unknown) => {
+    if (!retryExpiredInCallback || expiredReplayed || !entered || error !== rejectedInside || !expiredTransaction(error)) return false;
+    expiredReplayed = true;
+    return true;
+  };
   return retryDatabaseWrite(async () => {
     let settings = options;
     if (prior) {
@@ -194,5 +209,5 @@ export function withTransactionRetry<T>(
       prior = error;
       throw error;
     }
-  }, { ...policy, retryAdditional: error => (!entered || error === rejectedInside) && generationAdmissionTimeout(error) });
+  }, { ...policy, retryAdditional: error => (!entered || error === rejectedInside) && generationAdmissionTimeout(error) || replayExpired(error) });
 }
