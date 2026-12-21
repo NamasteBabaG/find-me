@@ -49,6 +49,34 @@ export function verifiedRetryOrder(orders: (SpendOrder & { events: { kind: strin
     && (provider === "mock" || !!order.providerPaymentId);
 }
 
+type EventedOrder = SpendOrder & { events: readonly { kind: string; provider: string; providerEventId: string }[] };
+
+/**
+ * The paid-order rule for a game enrolled under the production image26 authority (enrollment-authority.ts).
+ *
+ * `verifiedRetryOrder` requires exactly one order, but checkout replaces a declined order with a new one
+ * (world-purchase-checkout.service.ts): with PayPlus, "declined, then paid" leaves two orders and would strand
+ * the game. Here exactly one order is the sale: PAID, unrefunded, with exactly one PAID webhook event. Every other
+ * order on the game is FAILED or CANCELLED and was never paid: no paidAt, no refund, no PAID or REFUNDED event.
+ * Every order belongs to the owner and to PayPlus, and no webhook event id appears twice across them.
+ * The QA rule (`verifiedRetryOrder`) is unchanged.
+ */
+export function productionPaidOrder(orders: readonly EventedOrder[], ownerId: string | null): boolean {
+  const provider = "payplus";
+  if (!ownerId || !orders.length) return false;
+  const sales = orders.filter(o => o.paymentStatus === "PAID");
+  if (sales.length !== 1) return false;
+  const sale = sales[0]!;
+  const events = orders.flatMap(o => o.events);
+  const sound = orders.every(o => o.userId === ownerId && o.provider === provider && !o.refundedAt
+    && o.events.every(e => e.provider === provider && !!e.providerEventId.trim() && (e.kind === "PAID" || e.kind === "FAILED")))
+    && new Set(events.map(e => e.providerEventId)).size === events.length;
+  const saleVerified = !!sale.paidAt && !!sale.providerPaymentId && sale.events.filter(e => e.kind === "PAID").length === 1;
+  const othersNeverPaid = orders.every(o => o === sale || ((o.paymentStatus === "FAILED" || o.paymentStatus === "CANCELLED")
+    && !o.paidAt && o.events.every(e => e.kind === "FAILED")));
+  return sound && saleVerified && othersNeverPaid;
+}
+
 /**
  * The real shop's spend rule for a world, once the engine is launched there (engine-launch/v1): the world's owner
  * paid for it, the payment is confirmed, and nothing on it was refunded. There is no tester list in production; the

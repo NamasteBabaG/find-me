@@ -10,6 +10,8 @@
  *
  * Pure: no environment, no database. `src/lib/env.ts` reads the settings and refuses to boot with a gap.
  */
+import { CHILD_PROVIDER_GRANT, grantActive } from "./child-provider-grant";
+
 export const ENGINE_LAUNCH_RELEASE = "launch-v1" as const;
 export type EngineRelease = "off" | typeof ENGINE_LAUNCH_RELEASE;
 
@@ -102,4 +104,62 @@ export function launchEngineQualified(s: EngineLaunchSettings): boolean {
  */
 export function engineReleaseQualified(input: { appEnv?: string; launch?: boolean }): boolean {
   return input.appEnv === "qa" || (input.appEnv === "production" && input.launch === true);
+}
+
+/**
+ * image26-production/v1 (2026-12-22): the switch that lets NEW production drafts enroll in the image26 engine
+ * (face-crop identity, soft review, local-patch v12/v13) under the approved real-child provider grant. It only
+ * decides draft creation (enrollment-authority.ts `prospectiveAuthority`); a game already enrolled is never
+ * stranded by turning it off. The launch checks above are unchanged and still apply through ENGINE_RELEASE.
+ */
+export const ENGINE_IMAGE26_PROD_RELEASE = "prod-v1" as const;
+
+/** The raw deployment settings the image26 switch is checked against. A plain object: never the environment. */
+export type Image26LaunchSettings = Readonly<{
+  APP_ENV?: string;
+  ENGINE_RELEASE?: string;
+  ENGINE_IMAGE26_RELEASE?: string;
+  CHILD_PROVIDER_GRANT?: string;
+  PAYMENT_PROVIDER?: string;
+  PAYPLUS_ENVIRONMENT?: string;
+  GENERATION_PROVIDER?: string;
+  GENERATION_MODEL?: string;
+  GENERATION_ENABLED?: string;
+  LOCAL_PATCH_IDENTITY_SOURCE?: string;
+  LOCAL_PATCH_IDENTITY_REVIEW?: string;
+  STORAGE_PROVIDER?: string;
+  QA_IMAGE26_TRIAL?: string;
+  QA_IMAGE26_SYNTHETIC_SHA256?: string;
+}>;
+
+const setValue = (v: unknown) => v !== undefined && v !== null && v !== "" && v !== false;
+
+/**
+ * The names of every requirement the production image26 switch does not meet. Names only, never secret values.
+ * Empty means a new production draft may enroll. This is the one list `prospectiveAuthority` uses.
+ */
+export function launchImage26Gaps(s: Image26LaunchSettings): string[] {
+  const gaps: string[] = [];
+  const need = (ok: boolean, name: string) => { if (!ok) gaps.push(name); };
+  // Production, launched (env() refuses to boot a launch with any launchEngineGaps).
+  need(s.APP_ENV === "production", "APP_ENV=production");
+  need(s.ENGINE_RELEASE === ENGINE_LAUNCH_RELEASE, `ENGINE_RELEASE=${ENGINE_LAUNCH_RELEASE}`);
+  need(s.ENGINE_IMAGE26_RELEASE === ENGINE_IMAGE26_PROD_RELEASE, `ENGINE_IMAGE26_RELEASE=${ENGINE_IMAGE26_PROD_RELEASE}`);
+  // The owner's approval, active for the exact version this deployment names.
+  need(grantActive(CHILD_PROVIDER_GRANT, { appEnv: s.APP_ENV, grantVersion: s.CHILD_PROVIDER_GRANT }),
+    `CHILD_PROVIDER_GRANT=${CHILD_PROVIDER_GRANT.version}`);
+  // A real, live till: the webhook is the truth for payment.
+  need(s.PAYMENT_PROVIDER === "payplus", "PAYMENT_PROVIDER=payplus");
+  need(s.PAYPLUS_ENVIRONMENT === "live", "PAYPLUS_ENVIRONMENT=live");
+  // The engine the grant was written for: a face crop, never the full photo, and the soft review.
+  need(s.LOCAL_PATCH_IDENTITY_SOURCE === "face-crop-v1", "LOCAL_PATCH_IDENTITY_SOURCE=face-crop-v1");
+  need(s.LOCAL_PATCH_IDENTITY_REVIEW === "soft-v1", "LOCAL_PATCH_IDENTITY_REVIEW=soft-v1");
+  need(s.GENERATION_PROVIDER === "openai", "GENERATION_PROVIDER=openai");
+  need(s.GENERATION_MODEL === "gpt-image-2.6-sunburst", "GENERATION_MODEL=gpt-image-2.6-sunburst");
+  need(s.GENERATION_ENABLED === "on", "GENERATION_ENABLED=on");
+  // The same storage every live gate requires, so a new draft can never be born unpaintable.
+  need(s.STORAGE_PROVIDER === "db", "STORAGE_PROVIDER=db");
+  // The synthetic trial never rides along, under any QA_IMAGE26_* name.
+  need(!Object.entries(s).some(([k, v]) => k.startsWith("QA_IMAGE26_") && setValue(v)), "QA_IMAGE26_* unset");
+  return gaps;
 }

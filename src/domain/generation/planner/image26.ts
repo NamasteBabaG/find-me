@@ -31,7 +31,7 @@ export type Selection26 = Readonly<{
   x: number; y: number; w: number; h: number; ageYears: number;
   safety: 'pass'; faces: 1; completeFace: true; grantVersion: string; project: string;
 }>;
-export function validSelection26(s: Image26Scope) {
+export function validSelection26(s: Pick<Image26Scope, 'selection' | 'worldId' | 'epoch'>) {
   const r = s.selection;
   return !!r && r.worldId === s.worldId && r.epoch === s.epoch && r.safety === 'pass' &&
     r.faces === 1 && r.completeFace === true && digest(r.sourceSha256) && digest(r.normalizedSha256) &&
@@ -54,9 +54,15 @@ export type Image26Scope = Readonly<{
 export function kingdomRelease26(world: Image26Scope['world'], level: Image26Scope['level']): string | undefined {
   return world === 'kingdom' && level === 'detectives' ? 'kingdom-generation/v8' : undefined;
 }
+/** A production family source (enrollment-authority.ts, `production`). The grant covers the face crop only:
+ * never the full source photo (IDENTITY26) and never the CROP26 selection contract. */
+export type Family26Scope = Readonly<Omit<Image26Scope, 'source' | 'trial'> & { source: 'family'; trial: 'production' }>;
+const family26 = (s: Image26Scope | Family26Scope) => s.source === 'family' && s.trial === 'production' &&
+  s.identityPin === FACE_IDENTITY26.version && s.selection === undefined;
 const digest = (x: string) => typeof x === 'string' && /^[a-f0-9]{64}$/.test(x);
-export function identity26Route(s: Image26Scope): 'STOP' | 'REUSE' | 'CREATE' | 'FAULT' {
-  if (s.source !== 'synthetic' || s.trial !== 'authorized-copy' || s.verified !== true || s.permitted !== true ||
+export function identity26Route(s: Image26Scope | Family26Scope): 'STOP' | 'REUSE' | 'CREATE' | 'FAULT' {
+  if (!(s.source === 'synthetic' && s.trial === 'authorized-copy') && !family26(s)) return 'STOP';
+  if (s.verified !== true || s.permitted !== true ||
       !/^[a-zA-Z0-9_-]{1,80}$/.test(s.worldId) || !Number.isSafeInteger(s.epoch) || s.epoch < 1 ||
       !['explorers', 'detectives'].includes(s.level) || !['journey','kingdom'].includes(s.world) ||
       s.version !== (s.level === 'explorers' ? INTEGRATED_COLLECTION_VERSION : DETECTIVES_SCENE_VERSION) ||
