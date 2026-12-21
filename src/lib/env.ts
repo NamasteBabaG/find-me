@@ -70,6 +70,8 @@ const EnvSchema = z.object({
   /** Explicit QA opt-in, pinned before the photo. Never changes an existing game. */
   DETECTIVES_WINDOW_RELEASE: z.enum(["off", "v1"]).prefault("off"),
   LOCAL_PATCH_SPARE_SPOTS: z.enum(["off", "v1", "v2"]).prefault("off"),
+  /** paint-width/v1: hides one NEW draft may paint at once, pinned at draft creation. "1" keeps every game serial. */
+  LOCAL_PATCH_PAINT_WIDTH: z.enum(["1", "3"]).prefault("1"),
   /** Prospective Kingdom-only release, selected at checkout in real QA. */
   KINGDOM_GENERATION_RELEASE: z.enum(["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"]).prefault("v1"),
   /** One fresh Kingdom draft can prove the v8 pipeline at a hard four-dollar ceiling. */

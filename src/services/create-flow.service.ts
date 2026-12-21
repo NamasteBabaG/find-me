@@ -40,6 +40,7 @@ import { pinQualityChannel } from "./generation/quality-channel";
 import { pinLeanRelease, LOCAL_PATCH_LEAN_RELEASE } from "./generation/lean-release";
 import { wizardSourceAllowed } from "./generation/image26-enrollment";
 import { pinIdentitySourceRelease } from "./generation/identity-source-release";
+import { pinPaintWidth } from "./generation/paint-width-release";
 import { paidPhotoRestartPlan, paidPhotoRestartSteps } from "./generation/paid-photo-restart";
 import { localPatchSourceSelectionAllowed, pinLocalPatchSourceFamily } from "./generation/source-placement-release";
 import { detectiveRelease, isSearchLevel, storedSearchLevel, type SearchLevel } from "@/domain/search-level";
@@ -95,6 +96,7 @@ export async function createDraft(c: Container, ownerId: string | null, locale: 
       await pinQualityChannel(tx, created.id, lean ? undefined : c.qualityChannel);
       await pinLeanRelease(tx, created.id, lean);
       await pinIdentitySourceRelease(tx, created.id);
+      await pinPaintWidth(tx, created.id);
       if (lean || selectedLevel === "detectives") {
         if (selectedVersion === null || selectedVersion === undefined) throw Error("A local-patch source family requires its exact scene version");
         const scoped = selectedVersion === 13 && await pinDetectiveSourceScope(tx, created.id, c.detectivesOperationalRelease, c.storage.id);
