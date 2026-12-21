@@ -45,6 +45,10 @@ export interface BoardWizardOwnerRepairBudgetGrant {
   countedUnknownRequestKeys: ReadonlySet<string>;
 }
 type OwnerRepairBudgetResolver = (snapshot: WorldBudgetSnapshot, baseCapMicroUsd: BoardWizardOwnerRepairBudgetGrant["capMicroUsd"]) => Promise<BoardWizardOwnerRepairBudgetGrant>;
+/** paint-width/v1: money a NEW reservation must leave untouched beside its own hold, evaluated against
+ * the very ledger revision the reservation commits on (a lost CAS replays it on the fresh snapshot). */
+export type BoardWizardReservationHeadroom = (worldId: string, request: { scope: string; requestKey: string; reserveMicroUsd: number },
+  snapshot: WorldBudgetSnapshot) => Promise<number>;
 const ledgerCap = (cap: BoardWizardOwnerRepairBudgetGrant["capMicroUsd"]) => cap === 4_000_000 ? 5_000_000 : cap;
 /** Narrower commercial cap, enforced INSIDE the same serializable transaction.
  * Actual settlements/imports are never discarded, including provider overruns. */
@@ -52,7 +56,8 @@ export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1
   resolveExtension?: BoardWizardBudgetExtensionResolver, additionalReservationCap?:
     (worldId: string, request: { scope: string; requestKey: string }, snapshot: WorldBudgetSnapshot) => Promise<number | null>,
   resolveOwnerRepair?: OwnerRepairBudgetResolver,
-  isolate?: (snapshot: WorldBudgetSnapshot, request?: WorldReservationInput) => Promise<ReadonlySet<string>>) {
+  isolate?: (snapshot: WorldBudgetSnapshot, request?: WorldReservationInput) => Promise<ReadonlySet<string>>,
+  reservationHeadroom?: BoardWizardReservationHeadroom) {
   if (attempt !== 1 && attempt !== 2) throw new Error("Only two board attempts are authorized");
   const authorityFor = async (worldId: string) => {
     const extension = await resolveExtension?.(worldId);
@@ -100,9 +105,19 @@ export function boardWizardBudget(repository: WorldBudgetRepository, attempt = 1
     createRequest: async request => {
       // Only a new reservation asks for capacity. A linked alias's charge is the canonical row's, counted once;
       // an unknown charge recorded as spent (`recordUnknown`) grants no dispatch and must be counted whatever the room.
-      if (!resolveOwnerRepair && request.origin === "reserved" && request.state === "pending" && auditWorldBudget(tx.snapshot).committedMicroUsd + request.reserveMicroUsd > Math.min(await reservationCapFor(worldId, request),
-        await additionalReservationCap?.(worldId, request, tx.snapshot) ?? Infinity)) {
+      const fresh = !resolveOwnerRepair && request.origin === "reserved" && request.state === "pending";
+      const committed = fresh ? auditWorldBudget(tx.snapshot).committedMicroUsd : 0;
+      const ceiling = fresh ? Math.min(await reservationCapFor(worldId, request),
+        await additionalReservationCap?.(worldId, request, tx.snapshot) ?? Infinity) : Infinity;
+      if (fresh && committed + request.reserveMicroUsd > ceiling) {
         throw new WorldBudgetError("cap_exceeded", "Reservation exceeds the inclusive authorized QA world ceiling",
+          { worldId, requestKey: request.requestKey, scope: request.scope, operationFingerprint: request.operationFingerprint,
+            reserveMicroUsd: request.reserveMicroUsd });
+      }
+      const headroom = fresh && reservationHeadroom ? await reservationHeadroom(worldId, request, tx.snapshot) : 0;
+      if (!Number.isSafeInteger(headroom) || headroom < 0) throw new WorldBudgetError("invalid_input", "Reservation headroom must be a nonnegative integer");
+      if (headroom && committed + request.reserveMicroUsd + headroom > ceiling) {
+        throw new WorldBudgetError("cap_exceeded", "Reservation leaves too little for the reviews already owed in this world",
           { worldId, requestKey: request.requestKey, scope: request.scope, operationFingerprint: request.operationFingerprint,
             reserveMicroUsd: request.reserveMicroUsd });
       }

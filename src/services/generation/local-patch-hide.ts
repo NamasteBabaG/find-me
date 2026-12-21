@@ -2,7 +2,7 @@ import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { sourcePlacementSha256 } from "../../domain/scene/source-placement-release";
 import { readSpareChoice, rememberFirstRefusal } from "./spare-choice";
 import { nativeDetailRepairOf } from "./native-detail-evidence";
-import { sunburstRequiredPaintCapacity } from "./sunburst-review-capacity";
+import { sunburstRequiredPaintCapacity, sunburstReservationHeadroom } from "./sunburst-review-capacity";
 import { LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256 } from "../../infra/generation/openai-local-patch";
 import { nativeDetailSubjectDirection } from "./native-detail-painter";
 import { requireWholeSourceContextPurchase } from "./whole-source-context-repair";
@@ -252,6 +252,8 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   readonly sourceHeadRecovery?: boolean;
   readonly journeyHeadRecovery?: boolean;
   readonly wholeSourceContext?: boolean;
+  /** paint-width/v1: started beside other paintings of this world; its new hold also checks the daily ceiling in-CAS. */
+  readonly parallel?: boolean;
 }): Promise<LocalPatchHideOutcome> {
   const { gameId, board, hide } = input;
   const { identityRevisionPending } = await import("./identity-source-revision-state");
@@ -596,9 +598,22 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   const subjectDirection = nativeDetailSubjectDirection(await subjectDirectionFor(c, gameId, hide.id, scene.sceneVersion, fallback || spare ? null : row.judgeJson,
     { basePolicySha256: paint.renderPolicySha256, attemptNumber: attempt, placement: placementContext }));
   const nativeDetailRepair=!journeyRecovery&&repairChecks?.includes('styleMatch') ? nativeDetailRepairOf(row.judgeJson,hide.id,scene.sceneVersion) : undefined;
+  // paint-width/v1: the Sunburst floor above is an early refusal only. The binding check runs again inside the
+  // reservation's own ledger CAS and counts sibling paintings already reserved; a parallel paint also holds the
+  // daily ceiling in that transaction. A width-1 world keeps its ordinary ledger for every other request.
+  const sunburstPaint = paint.renderPolicySha256 === localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY);
+  const renderKeyOf = (other: { sceneSlug: string; targetId: string; attempts: number }) => {
+    const found = placementContext.boards.find(item => item.board === other.sceneSlug)?.hides.find(item => item.targetId === other.targetId);
+    return found ? `${found.id}:${found.pose}:render:${other.attempts}` : null;
+  };
+  const paintLedger = sunburstPaint || input.parallel ? boardWizardBudgetOf(c, 1, {}, input.ownerBudgetAuthorizationSha256, {
+    ...(sunburstPaint ? { reservationHeadroom: sunburstReservationHeadroom(c, gameId,
+      { rowId: row.id, requestKey: `${hide.id}:${hide.pose}:render:${attempt}` }, renderKeyOf) } : {}),
+    ...(input.parallel ? { guardDailyCeiling: true } : {}),
+  }) : budget;
   const attemptResult = await renderLocalPatchHide({
     ...(claimDistinctRepair ? { claimDistinctRepair } : {}),
-    ledger: budget, store: new LocalPatchRetainedPurchaseStore(c, gameId, budget, input.deadlineAt),
+    ledger: paintLedger, store: new LocalPatchRetainedPurchaseStore(c, gameId, budget, input.deadlineAt),
     renderPolicySha256: paint.renderPolicySha256, render: paint.render, ...(deps.judge ? { judge: deps.judge } : {}),
     ...(paint.prepareBoundedRender ? { prepareBoundedRender: paint.prepareBoundedRender } : {}),
   }, {

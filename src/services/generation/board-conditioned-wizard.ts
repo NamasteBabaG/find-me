@@ -27,7 +27,7 @@ import { boardConditionedCatalogSchema, readBoardConditionedCatalog, loadBoardCo
 import { boardConditioningHash, prepareBoardConditionedSource } from "./board-conditioned-source";
 import { generateBoardConditionedAppearances, type BoardConditionedCheckpointStore } from "./board-conditioned-generation";
 import { prepareBoardConditionedPlayerBoard, bindBoardConditionedPlayerGame, type BoardConditionedPrivateAsset } from "./board-conditioned-player";
-import { boardWizardBudget, BOARD_WIZARD_CAP_MICRO_USD } from "./board-wizard-budget";
+import { boardWizardBudget, BOARD_WIZARD_CAP_MICRO_USD, type BoardWizardReservationHeadroom } from "./board-wizard-budget";
 import { oneHideReservationCap, readOwnerHideBudgetGrant } from "./one-hide-owner-record";
 import { type BudgetJson, type WorldBudgetOptions } from "./world-budget";
 import { sha256Bytes } from "./fixed-sprite";
@@ -142,9 +142,14 @@ export async function readBoardWizardBudgetAuthority(c: Container, worldId: stri
     ?? (env().APP_ENV === "qa" ? readBoardWizardBudgetExtension(c, worldId) : null);
 }
 type PendingGuard = Parameters<typeof PrismaWorldBudgetStore.withPendingGuard>[1];
-function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, ownerBudgetAuthorizationSha256?: string, pendingGuard?: PendingGuard) {
+/** paint-width/v1, for one new paint: `reservationHeadroom` is checked inside the ledger CAS;
+ * `guardDailyCeiling` puts the daily ceiling in the same serializable transaction as the new hold. */
+export type BoardWizardPaintGuards = { readonly reservationHeadroom?: BoardWizardReservationHeadroom; readonly guardDailyCeiling?: boolean };
+function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, ownerBudgetAuthorizationSha256?: string, explicitGuard?: PendingGuard,
+  paint: BoardWizardPaintGuards = {}) {
   const ceiling = env().GENERATION_DAILY_CENTS;
   const trial = env().QA_IMAGE26_TRIAL;
+  const pendingGuard: PendingGuard | undefined = explicitGuard ?? (paint.guardDailyCeiling ? async () => {} : undefined);
   const store = pendingGuard || trial && ceiling > 0
     ? PrismaWorldBudgetStore.withPendingGuard(c.db, async (tx, prior) => {
       // Only a new pending entry passes through this callback. Retention
@@ -163,7 +168,8 @@ function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, o
     },
     ownerBudgetAuthorizationSha256 === undefined ? undefined : (snapshot, baseCap) => readOwnerHideBudgetGrant(c.db, snapshot, ownerBudgetAuthorizationSha256, baseCap),
     env().APP_ENV === "qa" && env().QA_IMAGE26_TRIAL ? async (snapshot, request) =>
-      (await import("./isolated-failures")).countIsolated(c.db, snapshot, request) : undefined);
+      (await import("./isolated-failures")).countIsolated(c.db, snapshot, request) : undefined,
+    paint.reservationHeadroom);
 }
 
 type PendingSpend = { requestKey: string; operationFingerprint: string; scope?: "image" | "judge" };
@@ -223,8 +229,8 @@ async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" 
  * switch somebody has to remember to turn off too.
  */
 export const boardWizardWorldId = (gameId: string) => scope(gameId);
-export const boardWizardBudgetOf = (c: Container, attempt = 1, options: WorldBudgetOptions = {}, ownerBudgetAuthorizationSha256?: string) =>
-  budgetOf(c, attempt, options, ownerBudgetAuthorizationSha256);
+export const boardWizardBudgetOf = (c: Container, attempt = 1, options: WorldBudgetOptions = {}, ownerBudgetAuthorizationSha256?: string,
+  paint?: BoardWizardPaintGuards) => budgetOf(c, attempt, options, ownerBudgetAuthorizationSha256, undefined, paint);
 /** A fresh optional comparison has a second, narrower floor in the same CAS
  * as its pending hold. Real settlements and replays do not re-run it. */
 export const trialComparisonBudgetOf = (c: Container, guard: PendingGuard) => budgetOf(c, 1, {}, undefined, guard);
