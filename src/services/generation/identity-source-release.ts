@@ -3,6 +3,7 @@ import { IDENTITY26 } from "../../domain/generation/planner/image26";
 import { FACE_CROP, FACE_IDENTITY26 } from "../../domain/generation/child-image-policy";
 import { env } from "../../lib/env";
 import { engineEnvironment } from "../../lib/engine-env";
+import { SOFT_IDENTITY_GATE_VERSION, SOFT_IDENTITY_MAX_REPAINTS, SOFT_IDENTITY_POLICY } from "../../domain/generation/identity-sheet-decision";
 
 /** Prospective source contract. Never inferred from a flag for an existing paid identity. */
 export const IDENTITY_SOURCE_RELEASE = "full-source-identity/v1" as const;
@@ -12,6 +13,13 @@ export const identitySourceReceipt = (gameId: string) => ({ version: IDENTITY_SO
   styleVersion: "board-matched-identity/v6", promptVersion: "character-v8-full-source-volume-identity",
   reviewVersion: "board-wizard-identity-source-sol-high/v5", source: "selection-and-full-photo",
   mandatoryChecks: ["identity", "age", "paintedStyle", "sheetLayout", "sourceFaceVisible", "facialVolume", "viewConsistency"] });
+
+/** identity-sheet-soft/v1: a separate immutable row, written beside a real-photo source pin
+ * at draft creation only. A game without it keeps the strict v5 review it always had. */
+export const IDENTITY_REVIEW_POLICY_ACTION = "generation:identity-review-policy";
+export const identityReviewPolicyAuditId = (gameId: string) => `aud_identity_review_policy_${gameId}`;
+export const identityReviewPolicyReceipt = (gameId: string) => ({ version: "identity-review-policy/v1", gameId,
+  reviewVersion: SOFT_IDENTITY_GATE_VERSION, policy: SOFT_IDENTITY_POLICY, maxRepaints: SOFT_IDENTITY_MAX_REPAINTS });
 
 const identitySource26Receipt = (gameId: string, trial: string) => ({ ...identitySourceReceipt(gameId), identityContract: IDENTITY26, trial });
 const faceReceipt = (gameId: string, trial: string) => ({ ...identitySourceReceipt(gameId), source: FACE_CROP,
@@ -37,6 +45,20 @@ export async function pinIdentitySourceRelease(tx: Prisma.TransactionClient, gam
   await tx.auditLog.create({ data: { id: identitySourceAuditId(gameId), actorType: "SYSTEM", action: IDENTITY_SOURCE_ACTION,
     entityType: "Game", entityId: gameId, metaJson: JSON.stringify(face ? faceReceipt(gameId, env().QA_IMAGE26_TRIAL!)
       : image26 ? identitySource26Receipt(gameId, env().QA_IMAGE26_TRIAL!) : identitySourceReceipt(gameId)) } });
+  // Synthetic trials keep their own calibrated review; only a real-photo draft may take the soft policy.
+  if (!face && !image26 && env().LOCAL_PATCH_IDENTITY_REVIEW === "soft-v1")
+    await tx.auditLog.create({ data: { id: identityReviewPolicyAuditId(gameId), actorType: "SYSTEM", action: IDENTITY_REVIEW_POLICY_ACTION,
+      entityType: "Game", entityId: gameId, metaJson: JSON.stringify(identityReviewPolicyReceipt(gameId)) } });
+}
+
+/** Null keeps the strict v5 review. Anything other than the exact receipt refuses a fallback. */
+export async function readIdentityReviewPolicy(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string): Promise<"soft-v1" | null> {
+  const row = await db.auditLog.findUnique({ where: { id: identityReviewPolicyAuditId(gameId) } });
+  if (!row) return null;
+  if (row.actorType !== "SYSTEM" || row.actorId !== null || row.action !== IDENTITY_REVIEW_POLICY_ACTION || row.entityType !== "Game"
+    || row.entityId !== gameId || row.metaJson !== JSON.stringify(identityReviewPolicyReceipt(gameId)))
+    throw Error("Pinned identity review policy is invalid; refusing a fallback");
+  return "soft-v1";
 }
 
 export async function readIdentitySourcePin(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string) {
