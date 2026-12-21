@@ -59,7 +59,8 @@ export async function withBoardWizardIdentityClaim<T>(c: Container, claim: Board
 }
 
 /** A classified stop is consumed by the QA branch; never put it back into the legacy retry queue. */
-export async function holdBoardWizardIdentity(c: Container, claim: BoardWizardIdentityClaim, reason: "unresolved-identity" | "identity-enrollment-failed" | "identity-style-review-required" | "identity-attempt-limit") {
+export async function holdBoardWizardIdentity(c: Container, claim: BoardWizardIdentityClaim, reason: "unresolved-identity" | "identity-enrollment-failed" | "identity-style-review-required" | "identity-attempt-limit"
+  | "identity-new-photo-needed") {
   try {
     await withTransactionRetry(c.db, async tx => {
       // References may have been atomically published already. Deletion, owner

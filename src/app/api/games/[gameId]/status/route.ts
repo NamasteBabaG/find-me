@@ -199,7 +199,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ gameId: string 
     try {
       const marker = (JSON.parse(job?.stepsJson ?? "{}") as { boardWizardIdentity?: { version?: unknown; state?: unknown; reason?: unknown } } | null)?.boardWizardIdentity;
       if (job?.gameId === gameId && job.status === "DONE" && marker?.version === "board-wizard-identity-lifecycle/v1" && marker.state === "held"
-        && ["unresolved-identity", "identity-enrollment-failed", "identity-style-review-required"].includes(String(marker.reason))) {
+        && ["unresolved-identity", "identity-enrollment-failed", "identity-style-review-required", "identity-attempt-limit", "identity-new-photo-needed"].includes(String(marker.reason))) {
         boardWizardState = "held"; fixedAssemblyReady = false;
         spotsDone = 0; spotsTotal = 27; place = null;
       }

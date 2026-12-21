@@ -21,6 +21,8 @@ import { boardConditioningHash } from "./board-conditioned-source";
 import { image26EnrollmentOf } from "./image26-enrollment";
 import { activateLocalPatchEmergencyBudget, deferLocalPatchIdentityAtAuthorizedCap } from "./local-patch-budget-recovery";
 import { WorldBudgetError, type WorldReservationInput } from "./world-budget";
+import { SOFT_IDENTITY_MAX_REPAINTS, SOFT_IDENTITY_MAX_SHEETS, SOFT_IDENTITY_POLICY, type IdentitySheetDecision } from "../../domain/generation/identity-sheet-decision";
+import { readIdentityReviewPolicy } from "./identity-source-release";
 
 /** v16 identity feedback: the repair strategy, then the check codes, then the
  * reviewers' evidence, sized for the provider's 1,200-character feedback window.
@@ -28,8 +30,10 @@ import { WorldBudgetError, type WorldReservationInput } from "./world-budget";
 export const IDENTITY_FEEDBACK_ORDER = "strategy-first/v1";
 export const IDENTITY_FEEDBACK_MAX = 1200;
 const idsSchema = z.object({ identityAssetId: z.string().min(1), avatarAssetId: z.string().min(1) }).strict();
+/** identity-sheet-soft/v1: every sheet painted for this game, in order; the last one is under review. */
+const softSheetsSchema = z.object({ policy: z.literal(SOFT_IDENTITY_POLICY), sheets: z.array(idsSchema).min(1).max(SOFT_IDENTITY_MAX_SHEETS) }).strict();
 const checkpointSchema = z.object({ policy: z.literal(IDENTITY_SELECTION_POLICY), first: idsSchema,
-  second: idsSchema.optional(), selected: idsSchema.optional(),
+  second: idsSchema.optional(), selected: idsSchema.optional(), soft: softSheetsSchema.optional(),
   /** Chosen when the checkpoint is created and kept for every later attempt. */
   feedback: z.literal(IDENTITY_FEEDBACK_ORDER).optional(),
   recovery: z.object({ nextAttempt: z.number().int().min(3), current: idsSchema, diagnosis: z.string(), failedIdentityIds: z.array(z.string()) }).strict().optional() }).strict();
@@ -107,14 +111,21 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
     policy: IDENTITY_SELECTION_POLICY, first: { identityAssetId: claim.identityAssetId, avatarAssetId: claim.avatarAssetId },
     ...(localPatchFamilyForVersion(input.contentVersion)?.capabilities.integratedQuality && isAgeBodyPromptRelease(env().LOCAL_PATCH_PROMPT_RELEASE) ? { feedback: IDENTITY_FEEDBACK_ORDER } : {}),
   };
-  const expectedCurrent = checkpoint.selected ?? checkpoint.second ?? checkpoint.recovery?.current ?? checkpoint.first;
+  // identity-sheet-soft/v1 is pinned per game at draft creation; without the pin nothing below changes.
+  const soft = (input.contentVersion === 12 || input.contentVersion === 13) && await readIdentityReviewPolicy(c.db, claim.gameId) === "soft-v1";
+  if (soft) {
+    demand(!checkpoint.second && !checkpoint.recovery, "Soft identity keeps no pairwise history");
+    checkpoint = { ...checkpoint, soft: checkpoint.soft ?? { policy: SOFT_IDENTITY_POLICY, sheets: [checkpoint.first] } };
+    demand(checkpoint.soft!.sheets[0]!.identityAssetId === checkpoint.first.identityAssetId, "Soft sheets must start at the first sheet");
+  } else demand(!checkpoint.soft, "Soft identity history without its pinned policy");
+  const expectedCurrent = checkpoint.selected ?? checkpoint.soft?.sheets.at(-1) ?? checkpoint.second ?? checkpoint.recovery?.current ?? checkpoint.first;
   demand(expectedCurrent.identityAssetId === claim.identityAssetId && expectedCurrent.avatarAssetId === claim.avatarAssetId, "Checkpoint/child differ");
   if (checkpoint.selected) return claim; // Enrollment rechecks selection, pixels and billing.
   const trial = await retainedTrialAttempts(c, claim, checkpoint, firstAttempt, input.contentVersion);
   if (trial && trial.attempt > IDENTITY26_LIMIT) {
     await holdBoardWizardIdentity(c, claim, "identity-attempt-limit"); return null;
   }
-  if (!saved) await withBoardWizardIdentityClaim(c, claim, tx => saveCheckpoint(tx, claim.jobId, checkpoint));
+  if (!saved || soft && !saved.soft) await withBoardWizardIdentityClaim(c, claim, tx => saveCheckpoint(tx, claim.jobId, checkpoint));
 
   const photo = await readAssetBuffer(c, claim.photoAssetId);
   const firstSheet = await readAssetBuffer(c, checkpoint.first.identityAssetId);
@@ -131,10 +142,10 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
     // review. Preserve the existing deferred policy without inventing a grant.
     throw new LocalPatchIdentityDeferred();
   };
-  const review = async (identityAssetId: string, repair: boolean, retainedOnly: boolean, directAttempt?: number) => {
+  const review = async (identityAssetId: string, repair: boolean, retainedOnly: boolean, directAttempt?: number, identityAttempt?: number) => {
     const activeTrial = env().QA_IMAGE26_TRIAL;
     const painted = await c.db.auditLog.findFirst({ where: { action: "sheet:painted", entityType: "Asset", entityId: identityAssetId }, orderBy: { createdAt: "desc" } });
-    const compare = repair && !directAttempt;
+    const compare = repair && !directAttempt && identityAttempt === undefined;
     const provenance = identityProvenanceSchema.parse(JSON.parse(painted?.metaJson ?? "{}").identityProvenance);
     if (trial) demand(painted?.actorType === "SYSTEM" && painted.actorId === null &&
       JSON.parse(painted.metaJson!).gameId === claim.gameId && provenance.photoAssetId === claim.photoAssetId &&
@@ -154,7 +165,7 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
         await withBoardWizardIdentityClaim(c, claim, async () => undefined); },
       write: work => withBoardWizardIdentityClaim(c, claim, work),
     }, { gameId: claim.gameId, identityAssetId, sheet: repair ? await readAssetBuffer(c, identityAssetId) : firstSheet,
-      retainedOnly, ...(directAttempt ? { directAttempt } : {}),
+      retainedOnly, ...(directAttempt ? { directAttempt } : {}), ...(identityAttempt !== undefined ? { identityAttempt } : {}),
       photo, atlas: input.atlas, provenance, contentVersion: input.contentVersion, deadlineAt: input.deadlineAt,
       ...(compare ? { compareWith: { identityAssetId: checkpoint.first.identityAssetId, sheet: firstSheet } } : {}) });
     } catch (error) {
@@ -163,6 +174,63 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
       throw error;
     }
   };
+  if (soft) {
+    demand(!trial, "A synthetic trial never takes the soft identity review");
+    // One sheet at a time, at most three repaints. Every step is retained, so a
+    // later worker slice resumes on the last sheet without paying twice.
+    for (;;) {
+      const sheets = checkpoint.soft!.sheets, index = sheets.length, current = sheets[index - 1]!;
+      demand(current.identityAssetId === claim.identityAssetId && current.avatarAssetId === claim.avatarAssetId, "Soft sheet/child differ");
+      const reviewed = await review(current.identityAssetId, index > 1, false, undefined, index);
+      if (!reviewed) return null;
+      demand(reviewed.soft && reviewed.soft.attempt === index, "Soft review receipt required");
+      const decision = reviewed.soft.decision;
+      if ((await budget.audit(worldId)).held) return holdSoftIdentity(c, claim, "unresolved-identity", decision, index);
+      if (decision.kind === "approve") {
+        const receipt = identityGateReceiptSchema.parse({ ...reviewed, automaticSelection: { policy: IDENTITY_SELECTION_POLICY,
+          sourceFingerprint: reviewed.fingerprint, candidates: [current.identityAssetId], selectedIdentityAssetId: current.identityAssetId, reason: "soft-decision" } });
+        demand(identityReceiptReadyForPublication(receipt, input.contentVersion), "Approved soft sheet is not publishable");
+        await withBoardWizardIdentityClaim(c, claim, async tx => {
+          await tx.auditLog.create({ data: { id: newId("aud"), actorType: "SYSTEM", action: IDENTITY_GATE_ACTION,
+            entityType: "Asset", entityId: current.identityAssetId, metaJson: JSON.stringify(receipt) } });
+          await tx.childProfile.update({ where: { id: claim.childId }, data: current });
+          checkpoint = { ...checkpoint, selected: current };
+          await saveCheckpoint(tx, claim.jobId, checkpoint);
+        });
+        return { ...claim, ...current };
+      }
+      if (decision.kind !== "repaint" || index > SOFT_IDENTITY_MAX_REPAINTS)
+        return holdSoftIdentity(c, claim, decision.kind === "needs-new-photo" ? "identity-new-photo-needed"
+          : decision.cause === "attempt-limit" || index > SOFT_IDENTITY_MAX_REPAINTS ? "identity-attempt-limit" : "unresolved-identity", decision, index);
+      await input.preflight(); requireLocalPatchIdentityTime(input.deadlineAt, 175_000);
+      const attempt = firstAttempt + index, feedback = softRepairFeedback(decision.fixes, index + 1);
+      const provenance = identityProvenanceSchema.parse({ ...reviewed.provenance,
+        repair: { policy: IDENTITY_SELECTION_POLICY, feedbackSha256: boardConditioningHash(feedback) } });
+      const dispatch = await (await import("./image26-dispatch")).identityDispatch(c, claim, provenance, photo, attempt,
+        { policy: SOFT_IDENTITY_POLICY, sheet: index + 1, firstIdentityAssetId: checkpoint.first.identityAssetId });
+      const ok = await generateBoardWizardIdentity(c, claim, { attempt, provenance, model: dispatch.model,
+        deferReservation: error => deferReservation(error, { requestKey: `wizard:identity:${attempt}`, scope: "identity", reserveMicroUsd: 500_000 }),
+        reserve: () => reserveBoardWizardIdentity(c, claim.gameId, dispatch.fingerprint, attempt),
+        generate: async () => {
+          const character = await c.avatars.createCharacter!({ ...dispatch.input, originalPhoto: photo, mimeType: "image/png",
+            crop: provenance.crop as CropBox | null, childName: claim.childName, ageYears: claim.ageYears,
+            styleRef: input.atlas, qaStyleContract: provenance.style, identityRepair: { reason: feedback },
+            ...(input.deadlineAt === undefined ? {} : { deadlineAt: input.deadlineAt - 25_000 }) });
+          return { ...character, avatarPng: await avatarDisplayFromSheet(character.sheetPng, character.sheetWidth), avatarWidth: 512, avatarHeight: 512 };
+        },
+        onPersisted: async (tx, ids) => {
+          checkpoint = { ...checkpoint, soft: { policy: SOFT_IDENTITY_POLICY, sheets: [...checkpoint.soft!.sheets, ids] } };
+          await saveCheckpoint(tx, claim.jobId, checkpoint);
+          await tx.auditLog.create({ data: { id: newId("aud"), actorType: "SYSTEM", action: IDENTITY_CANDIDATE_ACTION,
+            // The deletion inventory reads {first, second}: each repaint names the sheet it replaced and itself.
+            entityType: "Game", entityId: claim.gameId, metaJson: JSON.stringify({ childId: claim.childId, first: current, second: ids, policy: SOFT_IDENTITY_POLICY, sheet: index + 1 }) } });
+        },
+      });
+      if (!ok) return null;
+      demand(checkpoint.soft!.sheets.length === index + 1, "Repainted sheet was not retained");
+      claim = { ...claim, ...idsSchema.parse(checkpoint.soft!.sheets.at(-1)) };
+    }
+  }
   const first = await review(checkpoint.first.identityAssetId, false, !!trial && !!(checkpoint.recovery || checkpoint.second));
   if (!first) return null;
   // Known subjective findings are a reason to improve, not an operator hold.
@@ -275,6 +343,30 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
     await saveCheckpoint(tx, claim.jobId, checkpoint);
   });
   return { ...claim, ...selected };
+}
+
+export const SOFT_FEEDBACK_ORDER = "soft-fixes/v1";
+/** The judge's concrete fixes, blocking ones first, whole fixes only, inside the provider's 1,200-character window. */
+export function softRepairFeedback(fixes: readonly string[], attempt: number): string {
+  const out = { order: SOFT_FEEDBACK_ORDER, attempt, fixes: [] as string[] };
+  for (const fix of fixes) {
+    if (JSON.stringify({ ...out, fixes: [...out.fixes, fix] }).length > IDENTITY_FEEDBACK_MAX) break;
+    out.fixes.push(fix);
+  }
+  return JSON.stringify(out);
+}
+
+/** Stop spending and tell the team. A hold is never an approval; nothing is shown to the parent as ready. */
+async function holdSoftIdentity(c: Container, claim: BoardWizardIdentityClaim,
+    reason: "unresolved-identity" | "identity-attempt-limit" | "identity-new-photo-needed", decision: IdentitySheetDecision, sheet: number): Promise<null> {
+  await holdBoardWizardIdentity(c, claim, reason);
+  // Team notice only: codes and feature names, never the child's name, photo or the judge's free text.
+  const { sendAdminAlert } = await import("../admin-alert.service");
+  await sendAdminAlert(c, { gameId: claim.gameId, kind: "held-for-review", problems: [
+    `${SOFT_IDENTITY_POLICY}: ${reason} at sheet ${sheet} of ${SOFT_IDENTITY_MAX_SHEETS} (${decision.kind}, ${decision.cause})`,
+    ...(decision.findings.length ? [`findings: ${decision.findings.join(", ")}`] : []),
+  ] }).catch((e: unknown) => console.error(`[admin-alert] ${claim.gameId}:`, e));
+  return null;
 }
 
 /** Both visual reviews feed a durable changed strategy, never a false pass. */
