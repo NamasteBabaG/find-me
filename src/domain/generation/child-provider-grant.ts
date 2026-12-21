@@ -122,17 +122,22 @@ export const PRODUCTION_PARITY_ROUTES: readonly ChildProviderRoute[] = Object.fr
 ]);
 
 /**
- * The shipped grant. `approvedAt: null` means NO route is allowed, whatever the
- * environment says. Only the product owner may change approvedBy, approvedAt
+ * The shipped grant. `approvedAt: null` would mean NO route is allowed, whatever
+ * the environment says. Only the product owner may change approvedBy, approvedAt
  * and decision. Enabling also needs CHILD_PROVIDER_GRANT=<version> in production.
+ *
+ * TEMPORARY: approved on 2026-12-22 until OpenAI answers the ZDR request filed on
+ * 2026-12-21. When that answer arrives (or the new privacy rules land), replace
+ * this record with a new version; never widen this one.
  */
 export const CHILD_PROVIDER_GRANT: ChildProviderGrant = Object.freeze({
   version: "prod-parity-77e5c20c/v1",
-  approvedBy: null,
-  approvedAt: null,
-  decision: null,
-  scope: "Proposed: the provider routes the live production engine (77e5c20c) uses today, no more. " +
-    "Not approved. No DPA or active ZDR is recorded (docs/PROVIDER_PRIVACY_QUESTIONS_HE.md).",
+  approvedBy: "Guy (product owner)",
+  approvedAt: "2026-12-22",
+  decision: "\"מאשר את המסלולים כמו בפרודקשן היום\" (I approve the routes as in production today.) " +
+    "Temporary, pending OpenAI's answer to the ZDR request; the new privacy rules come later.",
+  scope: "Temporary: only the provider routes the live production engine (77e5c20c) uses today, no more, until OpenAI answers " +
+    "the ZDR request. No DPA or active ZDR is recorded (docs/PROVIDER_PRIVACY_QUESTIONS_HE.md).",
   routes: PRODUCTION_PARITY_ROUTES,
 });
 

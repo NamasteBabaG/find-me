@@ -6,12 +6,24 @@ const approved: ChildProviderGrant = { ...CHILD_PROVIDER_GRANT, approvedBy: 'tes
 const prod = { appEnv: 'production', grantVersion: CHILD_PROVIDER_GRANT.version };
 
 describe('the shipped real-child provider grant', () => {
-  it('is not approved, so no route is open whatever the deployment says', () => {
-    expect(CHILD_PROVIDER_GRANT.approvedAt).toBeNull();
-    expect(CHILD_PROVIDER_GRANT.approvedBy).toBeNull();
-    expect(CHILD_PROVIDER_GRANT.decision).toBeNull();
-    expect(grantApproved(CHILD_PROVIDER_GRANT)).toBe(false);
-    expect(grantActive(CHILD_PROVIDER_GRANT, prod)).toBe(false);
+  it('records the product owner\'s temporary approval, and opens nothing without the exact production version', () => {
+    expect(CHILD_PROVIDER_GRANT.approvedBy).toBe('Guy (product owner)');
+    expect(CHILD_PROVIDER_GRANT.approvedAt).toBe('2026-12-22');
+    expect(CHILD_PROVIDER_GRANT.decision).toContain('מאשר את המסלולים כמו בפרודקשן היום');
+    expect(CHILD_PROVIDER_GRANT.decision).toContain('Temporary, pending OpenAI');
+    expect(grantApproved(CHILD_PROVIDER_GRANT)).toBe(true);
+    expect(grantActive(CHILD_PROVIDER_GRANT, prod)).toBe(true);
+    expect(grantActive(CHILD_PROVIDER_GRANT, { appEnv: 'production' })).toBe(false);
+    expect(grantActive(CHILD_PROVIDER_GRANT, { ...prod, appEnv: 'qa' })).toBe(false);
+  });
+
+  it('opens no route once its approval is removed', () => {
+    const removed = { ...CHILD_PROVIDER_GRANT, approvedBy: null, approvedAt: null, decision: null };
+    expect(grantApproved(removed)).toBe(false);
+    const call = { url: 'https://api.openai.com/v1/moderations', method: 'POST', kind: 'json' as const,
+      body: { model: 'omni-moderation-latest', input: [] } };
+    expect(grantedRoute(CHILD_PROVIDER_GRANT, prod, call)?.id).toBe('openai-moderations-photo-safety');
+    expect(grantedRoute(removed, prod, call)).toBeNull();
   });
 
   it('lists only the production-parity routes, frozen', () => {
@@ -41,7 +53,7 @@ describe('grant activation', () => {
     expect(grantActive(approved, { ...prod, appEnv: 'qa' })).toBe(false);
     expect(grantActive(approved, { ...prod, grantVersion: undefined })).toBe(false);
     expect(grantActive(approved, { ...prod, grantVersion: 'prod-parity-77e5c20c/v0' })).toBe(false);
-    expect(grantActive(CHILD_PROVIDER_GRANT, prod)).toBe(false);
+    expect(grantActive({ ...approved, approvedAt: null }, prod)).toBe(false);
     expect(grantActive({ ...approved, version: 'BAD VERSION' }, { ...prod, grantVersion: 'BAD VERSION' })).toBe(false);
   });
 
