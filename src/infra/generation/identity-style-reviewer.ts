@@ -1,5 +1,6 @@
 import { BOARD_JUDGE_MODEL, BOARD_JUDGE_MAX_TOKENS } from "./board-verdict";
 import { privateProviderFetch } from "./child-transport";
+import { SOFT_IDENTITY_RESPONSE_FORMAT } from "../../domain/generation/identity-sheet-decision";
 
 export const FULL_SOURCE_STRICT_RESPONSE_FORMAT = {
   type: "json_schema", json_schema: { name: "full_source_identity_checks_v1", strict: true,
@@ -12,7 +13,7 @@ export const FULL_SOURCE_STRICT_RESPONSE_FORMAT = {
 } as const;
 
 export type IdentityReviewInput = { prompt: string; images: readonly Buffer[];
-  settings?: { model: string; effort: "low" | "medium" | "high"; maxOutputTokens: number }; timeoutMs?: number; timeoutPolicy?: "full-source-v1"; responseFormatPolicy?: "full-source-strict-v1" };
+  settings?: { model: string; effort: "low" | "medium" | "high"; maxOutputTokens: number }; timeoutMs?: number; timeoutPolicy?: "full-source-v1"; responseFormatPolicy?: "full-source-strict-v1" | "identity-soft-v1" };
 export interface IdentityStyleReviewer {
   review(input: IdentityReviewInput): Promise<{ httpOk: boolean; httpStatus?: number; bodyFormat?: "json" | "non-json"; requestId: string | null; body: unknown }>;
 }
@@ -28,7 +29,7 @@ export class OpenAiIdentityStyleReviewer implements IdentityStyleReviewer {
     const fullSource = input.timeoutPolicy === "full-source-v1";
     if (fullSource && (settings.model !== "gpt-6.1-sol" || settings.effort !== "high" || settings.maxOutputTokens !== 6500))
       throw Error("Full-source review timeout requires its exact Sol HIGH contract");
-    if (input.responseFormatPolicy && (!fullSource || input.responseFormatPolicy !== "full-source-strict-v1"))
+    if (input.responseFormatPolicy && (!fullSource || !["full-source-strict-v1", "identity-soft-v1"].includes(input.responseFormatPolicy)))
       throw Error("Strict identity output requires the full-source HIGH contract");
     const ceiling = fullSource ? 180_000 : 90_000;
     const timeoutMs = Math.min(ceiling, input.timeoutMs ?? ceiling);
@@ -37,7 +38,8 @@ export class OpenAiIdentityStyleReviewer implements IdentityStyleReviewer {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(timeoutMs),
       headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model: settings.model, reasoning_effort: settings.effort, max_completion_tokens: settings.maxOutputTokens,
-        service_tier: "default", store: false, response_format: input.responseFormatPolicy ? FULL_SOURCE_STRICT_RESPONSE_FORMAT : { type: "json_object" },
+        service_tier: "default", store: false, response_format: input.responseFormatPolicy === "identity-soft-v1" ? SOFT_IDENTITY_RESPONSE_FORMAT
+          : input.responseFormatPolicy ? FULL_SOURCE_STRICT_RESPONSE_FORMAT : { type: "json_object" },
         messages: [{ role: "user", content: [{ type: "text", text: input.prompt }, ...input.images.map(png => ({ type: "image_url", image_url: { url: `data:image/png;base64,${png.toString("base64")}`, detail: "high" } }))] }] }),
     });
     let body: unknown;
