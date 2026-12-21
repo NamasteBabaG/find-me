@@ -7,7 +7,7 @@ import { OVERLOAD_CONTINUATION, OVERLOAD_WORLD_BOUND, DEFAULT_OVERLOAD, DEFAULT_
  * This is NOT a production atomicity claim. An adapter must implement the
  * serializable/durable transaction contract below before callers may rely on it.
  */
-import { interruptedLocalPatchImageRequest } from "../scene/local-patch-image-request";
+import { registeredInterruptionKey } from "../scene/local-patch-image-request";
 import { interruptedLocalPatchReviewRequest } from "../scene/local-patch-review-request";
 import { DUAL_REVIEW_RESERVES_MICRO_USD } from "./dual-review-reserve";
 import { KINGDOM_IMAGE_INTERRUPTION_LIMIT, KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT, KINGDOM_IMAGE_INTERRUPTION_POLICY } from "./kingdom-image-interruption";
@@ -340,8 +340,8 @@ export function validateUnknownContinuationApproval(value: WorldContinuationReco
   if (!automatic && value.version !== "world-unknown-continuation/v1") fail("invalid_input", "Unknown continuation approval version");
   if (value.version === "world-automatic-image-recovery/v1" && (value.policyId !== "local-patch-image-interruption/v1" && value.policyId !== KINGDOM_IMAGE_INTERRUPTION_POLICY
     || value.scope !== "image" || value.reserveMicroUsd < 120_000 || value.reserveMicroUsd > 150_000
-    || !interruptedLocalPatchImageRequest(value.requestKey)
-    || value.policyId === KINGDOM_IMAGE_INTERRUPTION_POLICY && interruptedLocalPatchImageRequest(value.requestKey)!.attempt > KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT))
+    || !registeredInterruptionKey(value.requestKey)
+    || value.policyId === KINGDOM_IMAGE_INTERRUPTION_POLICY && registeredInterruptionKey(value.requestKey)!.attempt > KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT))
     fail("invalid_input", "Automatic recovery is limited to a bounded collection image interruption");
   if (value.version === "world-automatic-review-recovery/v1" && (value.policyId !== "local-patch-review-interruption/v1"
     || value.scope !== "judge" || !DUAL_REVIEW_RESERVES_MICRO_USD.includes(value.reserveMicroUsd)

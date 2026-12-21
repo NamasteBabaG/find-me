@@ -10,7 +10,7 @@ import { RETAINED_RENDER_VERSION } from "./local-patch-render";
 import { sha256Bytes } from "./fixed-sprite";
 import { WorldBudgetError, type WorldAutomaticImageRecovery, type WorldBudget, type WorldUnknownContinuationApproval, type WorldAutomaticReviewRecoveryV4, type WorldAutomaticReviewRecoveryV5 } from "./world-budget";
 import type { Prisma } from "@prisma/client";
-import { interruptedLocalPatchImageRequest } from "../../domain/scene/local-patch-image-request";
+import { pinnedImageRequest } from "./pinned-image-request";
 import { KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT, KINGDOM_IMAGE_INTERRUPTION_POLICY, kingdomImageInterruptionBackoffMs } from "../../domain/generation/kingdom-image-interruption";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
 import { verifiedEmptyImage } from "./local-patch-empty-image";
@@ -80,7 +80,7 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
   let admitted = kingdom ? (await budget.countContinuationApprovals(worldId))["world-automatic-image-recovery/v1"] ?? 0 : 0;
   let recovered = 0, reconciled = 0;
   for (const requestKey of audit.unknownRequestKeys) {
-    const authored = interruptedLocalPatchImageRequest(requestKey);
+    const authored = await pinnedImageRequest(c.db, gameId, requestKey);
     if (!authored || (kingdom ? authored.attempt < 1 || authored.attempt > KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT : authored.attempt !== 1)) continue;
     const scene = game.scenes.find(s => s.sceneSlug === authored.board.board);
     const hide = authored.hide;

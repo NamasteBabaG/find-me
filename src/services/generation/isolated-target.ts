@@ -1,7 +1,8 @@
 import type { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { QA_SPARES_SHA256, registeredSpares } from '../../../content/detectives/spare-release';
+import { primaryImageDigest } from './pinned-image-request';
+import { isQaPlacementSet, registeredPrimary, registeredSpares } from '../../../content/detectives/spare-release';
 import { canChooseSpare } from '../../domain/generation/spare-choice';
 import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from '../../domain/generation/sunburst-painter';
 import { retainedPayloadDigest } from '../../domain/generation/retained-purchase';
@@ -100,7 +101,8 @@ export async function isolatedTarget(db: Reader, snapshot: WorldBudgetSnapshot, 
   }
   if (diagnosis ? next.reserveMicroUsd !== diagnosisReserve :
       next.scope !== 'image' || next.reserveMicroUsd !== SUNBURST_IMAGE_RESERVE_MICRO_USD) return null;
-  const regular = interruptedLocalPatchImageRequest(key);
+  const releaseDigest = await primaryImageDigest(db, gameId, key.startsWith('self-repair:') ? key.split(':')[1]! : key.split(':')[0]!);
+  const regular = interruptedLocalPatchImageRequest(key, releaseDigest);
   const redraw = /^([a-z0-9-]+):([^:]+):self-repair:([1-9]\d*)$/.exec(key);
   const spare = /^([a-z0-9-]+):([^:]+):render:3$/.exec(key);
   const hideId = regular?.hide.id ?? (diagnosis || redraw || spare)?.[1];
@@ -109,7 +111,9 @@ export async function isolatedTarget(db: Reader, snapshot: WorldBudgetSnapshot, 
   if (!pin?.structuredReview || pin.gameId !== gameId) return null;
   const placement = localPatchHideForVersion(hideId, pin.version);
   if (!placement) return null;
-  const { board, hide } = placement;
+  const { board } = placement;
+  const primary = releaseDigest && registeredPrimary(releaseDigest)?.profile;
+  const hide = primary && primary.hideId === hideId ? { id: hideId, targetId: primary.targetId, ...primary.replacement } : placement.hide;
   const row = await db.targetVariantAsset.findFirst({ where: { variant: 'A', provider: 'local-patch', targetInstance: {
     targetId: hide.targetId, gameScene: { gameId, sceneSlug: board.board, sceneVersion: pin.version } } } });
   if (!row) return null;
@@ -121,11 +125,13 @@ export async function isolatedTarget(db: Reader, snapshot: WorldBudgetSnapshot, 
   try { j = JSON.parse(row.judgeJson); } catch { return null; }
   if (j?.hide !== hideId || !digest.test(j.judgedSha256)) return null;
   target.imageSha256 = j.judgedSha256;
+  // A primary gets the ordinary render policy. A third attempt is never a spare grant here.
+  if (spare && primary) return null;
   if (spare) {
     if (pin.version !== 13 || pin.world !== 'journey' || pin.level !== 'detectives' ||
         row.status !== 'PENDING' || row.attempts !== 3 || !digest.test(j.spareChoiceSha256)) return null;
     const family = await detectiveFamilyV2Of(db, gameId);
-    if (family.worldSlug !== pin.world || family.sparePlacementSha256 !== QA_SPARES_SHA256) return null;
+    if (family.worldSlug !== pin.world || !isQaPlacementSet(family.sparePlacementSha256)) return null;
     const release = registeredSpares(family.sparePlacementSha256).find(({ profile: p }) => p.hideId === hideId &&
       p.boardId === board.board && p.targetId === hide.targetId && p.replacement.pose === spare[2]);
     if (!release) return null;
@@ -146,7 +152,7 @@ export async function isolatedTarget(db: Reader, snapshot: WorldBudgetSnapshot, 
       (pin.version === 13 || state.authoredContext !== undefined) && !authoredRecoveryContextSchema.safeParse(state.authoredContext).success ||
       !Array.isArray(state.sourceKeys) || !state.sourceKeys.length || state.sourceKeys.some((source: string) => {
         if (typeof source !== 'string' || !paidSource(snapshot, source)) return true;
-        const original = interruptedLocalPatchImageRequest(source);
+        const original = interruptedLocalPatchImageRequest(source, releaseDigest);
         if (original?.hide.id === hideId && original.attempt <= row.attempts) return false;
         if (row.attempts === 3 && source === hideId + ':' + hide.pose + ':render:3') return false;
         return !Array.from({ length: cycle - 1 }, (_, i) => hideId + ':' + hide.pose + ':self-repair:' + (i + 1)).includes(source);

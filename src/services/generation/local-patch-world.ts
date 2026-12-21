@@ -50,7 +50,7 @@ import { reconcileVisibleHeadPolicy } from "./visible-head-policy-recovery";
 import { restoreRetainedNormalHeadOnce } from "./retained-normal-head-scan";
 import { correctHeadPixels, resumeKingdomHeadEdge } from "./head-pixel-correction";
 import { readSpareChoice } from "./spare-choice";
-import { QA_SPARES } from "../../../content/detectives/spare-release";
+import { QA_FLOWERS_SHA256, QA_SPARES, registeredPrimary } from "../../../content/detectives/spare-release";
 import { correctCrownTabs } from "./crown-tab";
 import { recordSingleTransportFaults } from "./single-transport-continuation";
 import { singleTransportCandidate } from "../../domain/generation/single-transport-continuation";
@@ -2035,6 +2035,11 @@ export async function localPatchPrivateInventory(c: { db: Pick<Prisma.Transactio
         requestKeys.push(`${hide.id}:${hide.pose}:render:${attempt}`, `${hide.id}:${hide.pose}:judge:${attempt}`);
       }
     }
+  }
+  // Deletion must also cover early paints at the pinned flowers placement.
+  const primary = registeredPrimary(QA_FLOWERS_SHA256)!.profile;
+  for (const attempt of [1, 2]) {
+    for (const stage of ["render", "judge"]) requestKeys.push([primary.hideId, primary.replacement.pose, stage, attempt].join(":"));
   }
   for (const { profile } of QA_SPARES) {
     const alternate = [profile.hideId,profile.replacement.pose,"render",3].join(":");

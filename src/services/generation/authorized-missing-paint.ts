@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { sourceBodyBirthMarkerSchema } from "../../domain/generation/detectives-operational-policy";
 import { missingSunburstImage } from "../../domain/generation/sunburst-painter";
-import { interruptedLocalPatchImageRequest } from "../../domain/scene/local-patch-image-request";
+import { pinnedImageRequest } from "./pinned-image-request";
 import { verifiedRetryOrder } from "../../domain/spend-policy";
 import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
@@ -17,7 +17,7 @@ import { worldCeilingMicroUsdOf } from "./world-cost-rule";
  * paid RAW of a real candidate, authorize spending or transfer a verdict. */
 export async function authorizedMissingPaint(db: Prisma.TransactionClient, gameId: string,
   rowId: string, requestKey: string): Promise<string | null> {
-  const authored = interruptedLocalPatchImageRequest(requestKey);
+  const authored = await pinnedImageRequest(db, gameId, requestKey);
   if (!authored || authored.attempt !== 1) return null;
   const worldId = gameId + ":board-wizard";
   try {

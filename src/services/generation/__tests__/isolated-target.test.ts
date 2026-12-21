@@ -13,6 +13,7 @@ import { PrismaRetainedPurchaseStore } from '@/infra/db/prisma-retained-purchase
 import { CURRENT_JUDGE_PRICING_VERSION, judgeCharge } from '@/infra/generation/judge';
 import { QA_SPARES } from '../../../../content/detectives/spare-release';
 import { backgroundRoundIdOf, SOL_BACKGROUND_ACTION } from '../continuity-background';
+import { pinnedImageRequest } from "../pinned-image-request";
 import { isolatedTarget } from '../isolated-target';
 import { inventorySelfRepairRequest } from '../local-patch-self-repair';
 import * as medium from '../single-medium-policy';
@@ -31,18 +32,18 @@ const paid = (input: WorldReservationInput) => ({
     rawUsage: {}, usageId: hash({}), amountMicroUsd: 111, costBasis: 'conservative-upper-estimate' }
 } as const);
 
-async function fixture(version: 12 | 13 = 13, spare = false) {
+async function fixture(version: 12 | 13 = 13, spare: boolean | "v2" = false, which = release) {
   if (spare) {
     const env = settings.env;
-    vi.spyOn(settings, 'env').mockImplementation(() => ({ ...env(), LOCAL_PATCH_SPARE_SPOTS: 'v1' }));
+    vi.spyOn(settings, 'env').mockImplementation(() => ({ ...env(), LOCAL_PATCH_SPARE_SPOTS: spare === 'v2' ? 'v2' : 'v1' }));
   }
   const { gameId } = await prepare(undefined, 'journey', version === 13);
   const worldId = gameId + ':board-wizard';
-  const board = localPatchBoardForVersion('sydney', version)!;
-  const hide = board.hides.find(h => h.targetId === release.profile.targetId)!;
+  const board = localPatchBoardForVersion(which.profile.boardId, version)!;
+  const hide = board.hides.find(h => h.targetId === which.profile.targetId)!;
   const id = 'target-' + gameId, variantId = 'row-' + gameId;
   await db.game.update({ where: { id: gameId }, data: { status: 'TARGETS_GENERATING' } });
-  await db.targetInstance.create({ data: { id, targetId: hide.targetId, gameSceneId: 'gsc-' + gameId + '-sydney',
+  await db.targetInstance.create({ data: { id, targetId: hide.targetId, gameSceneId: 'gsc-' + gameId + '-' + which.profile.boardId,
     targetType: 'CHILD', slotAId: 'a', slotBId: 'b', variants: { create: {
       id: variantId, provider: 'local-patch', slotId: 'a', variant: 'A', attempts: 1, status: 'PENDING' } } } });
   const set = async (status: string, attempts: number, value: unknown) =>
@@ -54,6 +55,22 @@ async function fixture(version: 12 | 13 = 13, spare = false) {
   const inventory = (key: string) => inventorySelfRepairRequest(c, gameId, key, async () => {});
   return { read, worldId, gameId, set, inventory, expected, hide, base, variantId };
 }
+
+it.each([true, "v2"] as const)("recovers only the pose sealed in the Paris draft %s", async flag => {
+  const f = await fixture(13, flag, QA_SPARES[0]!);
+  const standing = f.hide.id + ":standing:render:";
+  const [allowed, wrong] = flag === "v2" ? [standing, f.base] : [f.base, standing];
+  expect(allowed).not.toEqual(wrong);
+  for (const attempt of [1, 2]) {
+    if (attempt === 2) await f.set("PENDING", 2, {});
+    expect(await f.read(request(allowed + attempt, "image"))).toEqual({ ...f.expected, imageSha256: "" });
+    expect(await f.read(request(wrong + attempt, "image"))).toBeNull();
+    expect((await pinnedImageRequest(db, f.gameId, allowed + attempt))?.attempt).toBe(attempt);
+    expect(await pinnedImageRequest(db, f.gameId, wrong + attempt)).toBeNull();
+  }
+  expect(await pinnedImageRequest(db, f.gameId, allowed + "3")).toBeNull();
+  expect(await f.read(request(allowed + 3, "image"))).toBeNull();
+});
 
 it.each([12, 13] as const)('binds the exact pending render, row and structured round v%i', async version => {
   const f = await fixture(version);

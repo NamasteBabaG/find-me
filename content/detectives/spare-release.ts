@@ -19,7 +19,27 @@ export const QA_SPARES: readonly SpareRelease[] = Object.freeze([
   { profile: spareProfileSchema.parse(giza), sha256: "d5e43765c1e0576987baa0f7caff4a3765ddc48234b0b05bea38205d7c6f99a4" },
 ]);
 
+// A new scope only. Paris is a normal first paint, never a third-paint grant.
+// Keep its manifest distinct from the historical Paris fallback receipt.
+export const QA_FLOWERS_SHA256 = "4c4607a7a1799b1b33d7d790a1f66b6c294a73fa5f3faaa380b57d714007c9e1";
+export function isQaPlacementSet(digest: string | undefined): digest is typeof QA_SPARES_SHA256 | typeof QA_FLOWERS_SHA256 {
+  return digest === QA_SPARES_SHA256 || digest === QA_FLOWERS_SHA256;
+}
+
+export function registeredPrimary(digest: string): SpareRelease | null {
+  if (digest !== QA_FLOWERS_SHA256) return null;
+  const [primary, ...spares] = registeredSpares(QA_SPARES_SHA256);
+  if (!primary || sourcePlacementSha256({
+    version: "journey-flowers-qa/v2", primary: primary.sha256, spares: spares.map(s => s.sha256),
+  }) !== digest) throw Error("SPARE: changed first placement");
+  return primary;
+}
+
 export function registeredSpares(digest: string): readonly SpareRelease[] {
+  if (digest === QA_FLOWERS_SHA256) {
+    registeredPrimary(digest);
+    return QA_SPARES.slice(1);
+  }
   const releases = digest === v1.sha256 ? [v1] : digest === QA_SPARES_SHA256 ? QA_SPARES : [];
   if (!releases.length || releases.some(r => sourcePlacementSha256(r.profile) !== r.sha256) ||
       new Set(releases.map(r => r.profile.boardId)).size !== releases.length ||

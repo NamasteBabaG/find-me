@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { QA_SPARES_SHA256 } from "../../../content/detectives/spare-release";
+import { isQaPlacementSet } from "../../../content/detectives/spare-release";
 import { placementGuideSchema, PLACEMENT_GUIDE_V2_VERSION } from "../../domain/generation/placement-guide";
 import { IMAGE26 } from "../../domain/generation/planner/image26";
 import { RETAINED_PURCHASE_VERSION, retainedPayloadDigest, type RetainedPurchase } from "../../domain/generation/retained-purchase";
@@ -150,15 +150,17 @@ export async function isolatedThirdImage(db: Reader, snapshot: WorldBudgetSnapsh
       retainedPayloadDigest(kept.bytes) !== kept.payloadSha256 || !verifiedEmptyImage(request, kept)) return null;
   const original = localPatchHideForVersion(key.split(":")[0]!, version);
   if (!original || await localPatchPainterRelease(db, gameId) !== pin.painter) return null;
-  const { board: { board: boardId }, hide: { id: hideId, targetId, pose } } = original;
+  const { board: { board: boardId }, hide: { id: hideId, targetId, pose: originalPose } } = original;
   const { board, context } = await resolveLocalPatchBoardForGame(db, gameId, boardId, version);
+  const pose = context.primaryPlacement?.profile.hideId === hideId
+    ? context.primaryPlacement.profile.replacement.pose : originalPose;
   const selected = selectedSpare(context, hideId), choice = selected?.choice ?? undefined;
   const hide = board?.hides.find(h => h.id === hideId && h.targetId === targetId);
   if (!board || !hide || key !== [hideId, hide.pose, "render", 3].join(":") ||
       isKingdomAlternate(context, hideId) || kingdomGenerationWindowForHide(context, hideId)?.authority.sourceErase) return null;
   if (selected) {
     if (pin.world !== "journey" || version !== 13 || context.release?.version !== DETECTIVE_FAMILY_V2 ||
-        context.release.worldSlug !== "journey" || context.release.sparePlacementSha256 !== QA_SPARES_SHA256 ||
+        context.release.worldSlug !== "journey" || !isQaPlacementSet(context.release.sparePlacementSha256) ||
         !choice || choice.requestKey !== key || choice.second.identitySha256 !== policy.identitySha256 ||
         !canChooseSpare(choice.first, choice.second, snapshot.requests.filter(r => r.requestKey !== key))) return null;
   } else if (pin.source !== "face-crop-v1" || hide.pose !== pose || !await isLeanWorld(db, gameId)) return null;

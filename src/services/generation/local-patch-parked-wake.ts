@@ -7,7 +7,7 @@ import { subjectUpgradeOf } from "./subject-enrollment";
 import { boundLeanRecoveryHold, parkedHoldSha256 } from "./lean-review-recovery-pin";
 import { boundUnknownReviewRecoveryHold } from "./unknown-review-recovery";
 import { verifiedExpiredReviewHold } from "./local-patch-review-interruption-recovery";
-import { interruptedLocalPatchImageRequest } from "../../domain/scene/local-patch-image-request";
+import { registeredInterruptionKey } from "../../domain/scene/local-patch-image-request";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
 import { verifiedEmptyImage } from "./local-patch-empty-image";
@@ -50,12 +50,12 @@ export function parkedImageRequest(reason: string | null): string | null {
   const end = " is an unknown charge the automatic continuation does not admit (no retained review answer); a person reconciles or authorizes it";
   if (!reason?.startsWith(prefix) || !reason.endsWith(end)) return null;
   const key = reason.slice(prefix.length, -end.length);
-  return interruptedLocalPatchImageRequest(key) ? key : null;
+  return registeredInterruptionKey(key) ? key : null;
 }
 
 async function holdsEmptyImage(c: Pick<Container, "db">, gameId: string, reason: string | null) {
   const key = parkedImageRequest(reason);
-  if (!key) return false;
+  if (!key || !await (await import("./pinned-image-request")).pinnedImageRequest(c.db, gameId, key)) return false;
   const worldId = gameId + ":board-wizard";
   const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(c.db).read(worldId);
   const request = ledger?.snapshot.requests.find(r => r.requestKey === key);

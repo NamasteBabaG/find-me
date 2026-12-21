@@ -4,7 +4,7 @@ import type { Container } from "../container";
 import { engineEnvironment } from "../../lib/engine-env";
 import { abandonedImageProofSchema, pendingImageObservationSchema, pendingImageLeaseExpired,
   PENDING_IMAGE_LEASE_VERSION } from "../../domain/generation/pending-image-lease";
-import { interruptedLocalPatchImageRequest } from "../../domain/scene/local-patch-image-request";
+import { pinnedImageRequest } from "./pinned-image-request";
 import { boardWizardBudgetOf, boardWizardWorldId } from "./board-conditioned-wizard";
 import { boardConditioningHash as hash } from "./board-conditioned-source";
 import { LocalPatchRetainedPurchaseStore, fenceLocalPatchImages } from "./local-patch-lifecycle";
@@ -78,7 +78,7 @@ export async function reconcilePendingLocalPatchImages(c: Container, gameId: str
   const store = new LocalPatchRetainedPurchaseStore(c, gameId, budget);
   let closed = 0;
   for (const key of audit.pendingRequestKeys) {
-    const authored = interruptedLocalPatchImageRequest(key), request = await budget.readRequest(worldId, key);
+    const authored = await pinnedImageRequest(c.db, gameId, key), request = await budget.readRequest(worldId, key);
     if (!authored || (kingdom ? authored.attempt < 1 || authored.attempt > KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT : authored.attempt !== 1)
       || (authored.sceneVersion ?? 12) !== authority.sceneVersion
       || !request || request.state !== "pending" || request.scope !== "image" || request.origin !== "reserved"

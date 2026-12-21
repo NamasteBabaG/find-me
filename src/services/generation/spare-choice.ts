@@ -3,7 +3,7 @@ import { z } from "zod";
 import { canChooseSpare, sameSparePair, spareCapacity, spareFailure, spareFailureSchema } from "../../domain/generation/spare-choice";
 import { chooseSpareRoute } from "../../domain/generation/planner/decide";
 import { auditWorldBudget } from "../../domain/generation/world-budget";
-import { QA_SPARES_SHA256, registeredSpares } from "../../../content/detectives/spare-release";
+import { isQaPlacementSet, registeredSpares } from "../../../content/detectives/spare-release";
 import { cropOf } from "../../domain/scene/local-patch-hides";
 import { sourcePlacementCanonical as canonical, sourcePlacementSha256 as hash } from "../../domain/scene/source-placement-release";
 import type { SpareRelease } from "../../domain/scene/spare-placement";
@@ -85,7 +85,7 @@ export async function chooseAfterReview(tx: Prisma.TransactionClient, gameId: st
   const room = auditWorldBudget(ledger.snapshot, policy.worldCapMicroUsd, counted);
   const { profile } = release;
   if (!chooseSpareRoute({
-    enabled: digest === QA_SPARES_SHA256 && family.worldSlug === "journey",
+    enabled: isQaPlacementSet(digest) && family.worldSlug === "journey",
     authorized: pin?.world === "journey" && pin.level === "detectives" && pin.version === 13 &&
       spareCapacity(room) &&
       registeredSpares(digest).some(entry => entry.sha256 === release.sha256 && entry.sha256 === hash(profile)),

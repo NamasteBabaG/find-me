@@ -9,7 +9,7 @@ import { isStructuredMediumPolicy } from '../../domain/generation/visual-review-
 import { auditWorldBudget, getMatchingUnknownContinuationApproval, WorldBudgetError, type WorldBudgetSnapshot,
   type WorldReservationInput } from '../../domain/generation/world-budget';
 import { verifiedRetryOrder } from '../../domain/spend-policy';
-import { interruptedLocalPatchImageRequest } from '../../domain/scene/local-patch-image-request';
+import { pinnedImageRequest } from "./pinned-image-request";
 import { localPatchBoardForVersion } from '../../domain/scene/local-patch-catalog';
 import { PrismaRetainedPurchaseStore } from '../../infra/db/prisma-retained-purchase-store';
 import { env } from '../../lib/env';
@@ -86,7 +86,7 @@ export async function isolatedFailures(db: Reader, snapshot: WorldBudgetSnapshot
         if (subject) holds.set(key, { subject, diagnosis: diagnose('PARTIAL', 'RESERVED', false) });
         continue;
       }
-      const image = interruptedLocalPatchImageRequest(key);
+      const image = await pinnedImageRequest(db, gameId, key);
       if (!image || (image.sceneVersion ?? 12) !== pin.version) continue;
       const scene = game.scenes.find(s => s.sceneSlug === image.board.board && s.sceneVersion === pin.version);
       if (!scene) continue;

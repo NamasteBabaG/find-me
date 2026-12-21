@@ -4,7 +4,7 @@ import { RETAINED_WINDOW_VERSION } from '../../domain/generation/retained-window
 import { singleReviewHeadEvidenceMatches } from "./single-review-head-evidence";
 import { TARGET_HEAD_VISIBLE_VERSION } from "../../domain/generation/target-head-return";
 import { singleMediumReviewPolicyOf } from "./single-medium-policy";
-import { QA_SPARES } from "../../../content/detectives/spare-release";
+import { QA_FLOWERS_SHA256, QA_SPARES } from "../../../content/detectives/spare-release";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, isSingleVisualReviewVersion, singleVisualReviewEffort, readSingleVisualReviewVersion, readSingleVisualReview } from "../../domain/generation/single-visual-review";
 import { isSingleReviewPolicy, isStructuredMediumPolicy } from "../../domain/generation/visual-review-policy";
 import { DUAL_VISUAL_REVIEW_V2 } from "./visual-review-release";
@@ -123,8 +123,11 @@ export async function allowedDualSubject(db: Prisma.TransactionClient, worldId: 
   const { KINGDOM_FALLBACK_PLACEMENT_SHA256 } = await import('../../../content/detectives/kingdom/fallback-placement-v1');
   const release = QA_SPARES.find(r => r.sha256 === proof.authoredReturn?.sourcePlacement?.manifestSha256);
   const isSpare = !!release;
-  const placement = isSpare || proof.authoredReturn?.sourcePlacement?.manifestSha256 === KINGDOM_FALLBACK_PLACEMENT_SHA256
+  const primary = proof.authoredReturn?.sourcePlacement?.manifestSha256 === QA_FLOWERS_SHA256;
+  const placement = isSpare || primary || proof.authoredReturn?.sourcePlacement?.manifestSha256 === KINGDOM_FALLBACK_PLACEMENT_SHA256
     ? await (await import('./source-placement-release')).resolveLocalPatchBoardsForGame(db, input.gameId, input.sceneVersion) : undefined;
+  if (primary && (placement?.primaryPlacement?.profile.hideId !== input.hideId ||
+    JSON.parse(input.judgeJson ?? "null")?.spareChoiceSha256 !== undefined)) return false;
   if (isSpare) {
     const choice = placement?.spares?.find(s => s.release.sha256 === release.sha256)?.choice;
     if (!choice || choice.second.rowId !== input.variantId || choice.second.hideId !== input.hideId

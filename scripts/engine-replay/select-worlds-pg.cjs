@@ -131,7 +131,7 @@ async function run({ dir, sizes, mode, lane }) {
       QA_AUTO_APPROVE: 'false', QA_DELIVER_WITH_PROBLEMS: 'false', PAYMENT_PROVIDER: 'mock', QA_WIZARD_MOCK: 'off',
       GENERATION_PROVIDER: 'openai', GENERATION_MODEL: 'gpt-image-2.6-sunburst', GENERATION_QUALITY: 'medium',
       LOCAL_PATCH_VISUAL_REVIEW: 'dual-high-v3', LOCAL_PATCH_LEAN: 'lean-v1', LOCAL_PATCH_PAINTER: 'sunburst-v1',
-      LOCAL_PATCH_SPARE_SPOTS: 'v1', DETECTIVES_WINDOW_RELEASE: 'v1', STORAGE_PROVIDER: 'db',
+      LOCAL_PATCH_SPARE_SPOTS: full ? 'v2' : 'v1', DETECTIVES_WINDOW_RELEASE: 'v1', STORAGE_PROVIDER: 'db',
       LOCAL_PATCH_PROMPT_RELEASE: 'v19', LOCAL_PATCH_IDENTITY_SOURCE: 'face-crop-v1', KINGDOM_GENERATION_RELEASE: 'v8',
       ALERT_EMAILS: 'ops@example.invalid', QA_IMAGE26_SYNTHETIC_SHA256: digest(photo) }
     // Same synthetic release as image26-wizard-product.test.ts. Larger batches model
@@ -366,10 +366,15 @@ async function exercise(db, size, lane, testers, photo, double) {
     const pin = await image26EnrollmentOf(db, d.gameId)
     if (d.level === 'detectives') {
       const { detectiveSourceScopeOf, detectiveFamilyV2Of } = require('../../src/services/generation/source-family-scope')
-      const { QA_SPARES_SHA256 } = require('../../content/detectives/spare-release')
-      assert.equal((await detectiveSourceScopeOf(db, d.gameId))?.sparePlacementSha256, QA_SPARES_SHA256)
+      const { QA_SPARES_SHA256, QA_FLOWERS_SHA256 } = require('../../content/detectives/spare-release')
+      const expected = full ? QA_FLOWERS_SHA256 : QA_SPARES_SHA256
+      assert.equal((await detectiveSourceScopeOf(db, d.gameId))?.sparePlacementSha256, expected)
       const selected = await detectiveFamilyV2Of(db, d.gameId)
-      assert.equal(selected.sparePlacementSha256, d.world === 'journey' ? QA_SPARES_SHA256 : undefined)
+      assert.equal(selected.sparePlacementSha256, d.world === 'journey' ? expected : undefined)
+      const { resolveLocalPatchBoardsForGame } = require('../../src/services/generation/source-placement-release')
+      const context = await resolveLocalPatchBoardsForGame(db, d.gameId, 13)
+      assert.equal(context.primaryPlacement?.profile.placementId,
+        full && d.world === 'journey' ? 'paris-flowers-v1' : undefined)
     }
     assert(pin?.trial === d.cohort && pin.world === d.world && pin.level === d.level && pin.source === 'face-crop-v1')
     const order = await db.order.findFirstOrThrow({ where: { gameId: d.gameId }, include: { events: true } })

@@ -36,7 +36,8 @@ import { nextPendingGame } from "../queue";
 import { DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
 import { WORLD_COST_RULE, worldCeilingMicroUsdOf } from "../world-cost-rule";
 
-import { QA_SPARES } from "../../../../content/detectives/spare-release";
+import { spareSlot } from "../../../domain/scene/spare-placement";
+import { QA_SPARES, QA_FLOWERS_SHA256 } from "../../../../content/detectives/spare-release";
 import { resolveLocalPatchBoardsForGame } from "../source-placement-release";
 import { SPARE_CHOICE, SPARE_FIRST } from "../spare-choice";
 const state = vi.hoisted(() => ({ spares: "off", source: "", email: "synthetic-wizard@example.invalid", trial: "syntheticwizardtrial26" }));
@@ -317,13 +318,21 @@ it("takes a paid Image 2.6 wizard order through the automatic scheduler and retr
   } finally { vi.useRealTimers(); }
 }, 900_000);
 
-it("selects three independent spare spots only on the ordinary third paints of a complete synthetic Detectives game", async () => {
-  state.spares = "v1";
+it.each(["v1", "v2"])("keeps pinned Detectives placements through simulated delivery, release %s", async releaseName => {
+  state.spares = releaseName;
   const { gameId } = await paidWizard("journey", "detectives").finally(() => { state.spares = "off"; });
   const initial = await resolveLocalPatchBoardsForGame(db,gameId,13);
-  expect(initial.spares).toHaveLength(3);
+  const first = releaseName === "v2" ? QA_SPARES[0] : undefined;
+  const reserves = QA_SPARES.filter(r => r !== first);
+  expect(initial.primaryPlacement).toEqual(first);
+  expect(initial.spares?.map(r => r.release)).toEqual(reserves);
+  if (first) {
+    const { profile: p } = first;
+    const board = initial.boards.find(b => b.board === p.boardId)!;
+    expect(board.hides.find(h => h.id === p.hideId)).toEqual({ id: p.hideId, targetId: p.targetId, ...p.replacement });
+  }
   expect(initial.spares?.every(s => !s.choice)).toBe(true);
-  const wire = syntheticImage26Wire(13, QA_SPARES.map(s => s.profile.hideId));
+  const wire = syntheticImage26Wire(13, reserves.map(s => s.profile.hideId));
   vi.stubGlobal("fetch", wire.send);
   const send = vi.fn(async () => ({ id: "synthetic-mail-receipt" }));
   const ctx = { ...c, avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }),
@@ -349,12 +358,31 @@ it("selects three independent spare spots only on the ordinary third paints of a
       vi.setSystemTime(Date.now() + 65_000);
     }
     const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
-    expect(wire.stats()).toEqual({ images: 34, portraits: 1, portraitChecks: 1, reviews: 33, errors: [] });
+    expect(wire.stats()).toEqual({ images: 28 + reserves.length * 2, portraits: 1, portraitChecks: 1, reviews: 27 + reserves.length * 2, errors: [] });
     expect(game.status).toBe("DELIVERED");
     const config = JSON.parse(game.configJson!);
     expect(config.scenes).toHaveLength(9);
     expect(config.scenes.every((scene: {targets:unknown[]}) => scene.targets.length === 3)).toBe(true);
     const reopened = await resolveLocalPatchBoardsForGame(db,gameId,13);
+    expect(reopened.primaryPlacement).toEqual(first);
+    if (first) {
+      const p = first.profile;
+      const scene = config.scenes.find((s:{slug:string}) => s.slug === p.boardId);
+      const target = scene.targets.find((t:{id:string}) => t.id === p.targetId);
+      const { x,y,scale,hintZone } = spareSlot(p);
+      expect(target.slots).toHaveLength(2);
+      for (const slot of target.slots) expect(slot).toMatchObject({x,y,scale,hintZone,hintText:p.replacement.hint.he});
+      const row = await db.targetVariantAsset.findFirstOrThrow({ where: { variant: "A",
+        targetInstance: { targetId: p.targetId, gameScene: { gameId, sceneSlug: p.boardId } } } });
+      expect(row.attempts).toBe(1);
+      const receipt = JSON.parse(row.judgeJson!);
+      expect(receipt.spareChoiceSha256).toBeUndefined();
+      expect(receipt.authoredReturn.sourcePlacement.manifestSha256).toBe(QA_FLOWERS_SHA256);
+      const keys = JSON.parse((await db.worldBudgetLedger.findUniqueOrThrow({
+        where: { worldId: boardWizardWorldId(gameId) }
+      })).snapshotJson).requests.map((r:{requestKey:string}) => r.requestKey);
+      expect(keys.filter((key:string) => key.startsWith(p.hideId + ":"))).toEqual([p.hideId + ":standing:render:1"]);
+    }
     for (const {release, choice} of reopened.spares!) {
       const p = release.profile;
       expect(choice?.first.attempt).toBe(1);
@@ -370,7 +398,7 @@ it("selects three independent spare spots only on the ordinary third paints of a
       const target = scene.targets.find((t:{id:string}) => t.id === p.targetId);
       expect(target.slots.map((s:{hintText:string})=>s.hintText)).toEqual([p.replacement.hint.he,p.replacement.hint.he]);
     }
-    for (const action of [SPARE_CHOICE, SPARE_FIRST]) expect(await db.auditLog.count({where:{entityId:gameId,action}})).toBe(3);
+    for (const action of [SPARE_CHOICE, SPARE_FIRST]) expect(await db.auditLog.count({where:{entityId:gameId,action}})).toBe(reserves.length);
     const audit = await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId));
     expect(audit.reservedMicroUsd).toBe(0);
     expect(audit.committedMicroUsd).toBeLessThanOrEqual(6_000_000);

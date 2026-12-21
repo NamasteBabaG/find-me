@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { QA_SPARES_SHA256, registeredSpares } from '../../../content/detectives/spare-release';
+import { QA_FLOWERS_SHA256, QA_SPARES_SHA256, registeredSpares } from '../../../content/detectives/spare-release';
 import { z } from 'zod';
 import { detectivePlacementFamily } from '../../../content/detectives/family-releases';
 import { DETECTIVE_FAMILIES, type DetectiveWorld } from '../../../content/detectives/families';
@@ -60,9 +60,11 @@ export async function pinDetectiveSourceScope(tx:Prisma.TransactionClient,gameId
     &&!await tx.worldBudgetLedger.findUnique({where:{worldId:gameId+':board-wizard'}})
     &&!await tx.auditLog.findUnique({where:{id:'aud_source_family_'+gameId}})&&!await tx.auditLog.findUnique({where:{id:'aud_source_placement_'+gameId}}),'existing work cannot gain scope');
   const prior = await detectiveSourceScopeOf(tx,gameId);
-  const enroll = e.LOCAL_PATCH_SPARE_SPOTS==='v1' && e.APP_ENV==='qa' && e.PAYMENT_PROVIDER==='mock' &&
+  const selected = e.LOCAL_PATCH_SPARE_SPOTS==='v2' ? QA_FLOWERS_SHA256 :
+    e.LOCAL_PATCH_SPARE_SPOTS==='v1' ? QA_SPARES_SHA256 : undefined;
+  const enroll = e.APP_ENV==='qa' && e.PAYMENT_PROVIDER==='mock' &&
     e.GENERATION_MODEL==='gpt-image-2.6-sunburst' && !!e.QA_IMAGE26_TRIAL && !!e.QA_IMAGE26_SYNTHETIC_SHA256;
-  const receipt=prior ?? await expectedScope(tx,gameId,enroll ? QA_SPARES_SHA256 : undefined),metaJson=canonical(receipt);
+  const receipt=prior ?? await expectedScope(tx,gameId,enroll ? selected : undefined),metaJson=canonical(receipt);
   const row=await tx.auditLog.upsert({where:{id:detectiveScopeId(gameId)},update:{},create:{id:detectiveScopeId(gameId),actorType:'SYSTEM',action:'generation:source-family-scope/v1',entityType:'Game',entityId:gameId,metaJson}});
   demand(row.metaJson===metaJson,'conflicting source scope');await detectiveSourceScopeOf(tx,gameId);return true;
 }

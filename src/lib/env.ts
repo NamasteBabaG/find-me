@@ -67,7 +67,7 @@ const EnvSchema = z.object({
   LOCAL_PATCH_PROMPT_RELEASE: z.enum(["v15", "v16", "v17", "v18", "v19"]).prefault("v15"),
   /** Explicit QA opt-in, pinned before the photo. Never changes an existing game. */
   DETECTIVES_WINDOW_RELEASE: z.enum(["off", "v1"]).prefault("off"),
-  LOCAL_PATCH_SPARE_SPOTS: z.enum(["off", "v1"]).prefault("off"),
+  LOCAL_PATCH_SPARE_SPOTS: z.enum(["off", "v1", "v2"]).prefault("off"),
   /** Prospective Kingdom-only release, selected at checkout in real QA. */
   KINGDOM_GENERATION_RELEASE: z.enum(["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"]).prefault("v1"),
   /** One fresh Kingdom draft can prove the v8 pipeline at a hard four-dollar ceiling. */

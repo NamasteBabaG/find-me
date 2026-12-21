@@ -10,7 +10,7 @@ import { Prisma } from "@prisma/client";
 import { GameConfigSchema, SpriteRefSchema, type GameConfig, type PlayWorld } from "../../domain/game/config";
 import { composeGame, composeScene, composeWorld } from "../../domain/game/compose";
 import { isLocalPatchAdvisoryVersion } from "../../domain/scene/local-patch-catalog";
-import { isKingdomAlternate, resolveLocalPatchBoardsForGame, selectedSpare } from "./source-placement-release";
+import { effectiveReplacement, isKingdomAlternate, resolveLocalPatchBoardsForGame, selectedSpare } from "./source-placement-release";
 import { spareAdventure, spareSlot } from "../../domain/scene/spare-placement";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../domain/generation/single-visual-review";
 import { newId } from "../../lib/ids";
@@ -178,9 +178,9 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
     composed.art = { ...composed.art, foreground: undefined };
     for (const target of composed.targets) {
       const alternate = includedHides.find(hide => hide.targetId === target.id &&
-        (isKingdomAlternate(placements, hide.id) || selectedSpare(placements, hide.id)));
-      const replacement = alternate && selectedSpare(placements,alternate.id);
-      const authored = replacement && spareSlot(replacement.release.profile);
+        (isKingdomAlternate(placements, hide.id) || effectiveReplacement(placements, hide.id)));
+      const replacement = alternate && effectiveReplacement(placements, alternate.id);
+      const authored = replacement && spareSlot(replacement.profile);
       for (const slot of target.slots) {
         slot.flip = false; slot.rotation = 0; slot.layer = "front";
         if (authored) Object.assign(slot, { x:authored.x, y:authored.y, scale:authored.scale, hintZone:authored.hintZone });
@@ -203,8 +203,9 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
   const catalog = version === 13 ? detectiveFamilyForBoard(game.scenes[0]!.sceneSlug).adventure
     : version === INTEGRATED_COLLECTION_VERSION ? INTEGRATED_WIZARD_CATALOG
       : version === REFRESHED_COLLECTION_VERSION ? REFRESHED_WIZARD_CATALOG : WIZARD_ADVENTURE_CATALOG;
+  const base = placements.primaryPlacement ? spareAdventure(catalog, placements.primaryPlacement) : catalog;
   const adventure = (placements.spares ?? []).reduce((result, entry) =>
-    entry.choice ? spareAdventure(result, entry.release) : result, catalog);
+    entry.choice ? spareAdventure(result, entry.release) : result, base);
   return attachAdventureBook(config, isKingdomAlternate(placements, KINGDOM_FALLBACK_PLACEMENT.hideId)
     ? kingdomFallbackAdventure(catalog) : adventure,
     scenes.map(scene => scene.slug), partialRelease?.version === 2 ? { verifiedSubset: Object.fromEntries(scenes.filter(scene => scene.targets.length === 2)

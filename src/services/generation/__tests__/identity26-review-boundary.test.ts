@@ -6,7 +6,8 @@ import type { IdentityStyleReviewer } from "../../../infra/generation/identity-s
 import type { WorldReservationInput } from "../../../domain/generation/world-budget";
 import { FACE_IDENTITY26 } from "../../../domain/generation/child-image-policy";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
-import { reviewBoardWizardIdentity, type IdentityProvenance } from "../board-wizard-identity-gate";
+import * as pins from "../identity-source-release";
+import { IDENTITY_SELECTION_POLICY, reviewBoardWizardIdentity, type IdentityProvenance } from "../board-wizard-identity-gate";
 import { trialSpendConfirmed } from "../image26-financial";
 import { sha256Bytes } from "../fixed-sprite";
 
@@ -68,6 +69,23 @@ it.each([false, true])("sends only the selected face in a synthetic review, comp
   expect(f.reserve).toHaveBeenCalledTimes(1);
   expect(f.deps.beforeTrialReviewSend).toHaveBeenCalledTimes(1);
   expect(f.deps.reviewer.review).toHaveBeenCalledTimes(1);
+});
+
+it("never sends the fictional-character prompt without the synthetic trial pin, even on attempt four", async () => {
+  const { input, deps, noPurchase } = await fixture();
+  const pin = await pins.readIdentitySourcePin(db, input.gameId);
+  expect(pin?.face).toBe(true);
+  expect(pin?.trial).toBeTruthy();
+  // Simulate a future non-trial face grant. Every other dispatch prerequisite is present.
+  const read = vi.spyOn(pins, "readIdentitySourcePin").mockResolvedValue({ ...pin!, trial: null });
+  try {
+    const provenance: IdentityProvenance = { ...input.provenance,
+      repair: { policy: IDENTITY_SELECTION_POLICY, feedbackSha256: "b".repeat(64) } };
+    await expect(reviewBoardWizardIdentity(deps, { ...input, provenance, directAttempt: 4 }))
+      .rejects.toThrow("Direct recovery requires");
+    expect(deps.beforeDispatch).not.toHaveBeenCalled();
+    await noPurchase();
+  } finally { read.mockRestore(); }
 });
 
 it("rejects a retained full-photo or legacy prompt even when the caller drops the trial callback", async () => {
