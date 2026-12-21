@@ -149,7 +149,7 @@ function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, o
   paint: BoardWizardPaintGuards = {}) {
   const ceiling = env().GENERATION_DAILY_CENTS;
   const trial = env().QA_IMAGE26_TRIAL;
-  const pendingGuard: PendingGuard | undefined = explicitGuard ?? (paint.guardDailyCeiling ? async () => {} : undefined);
+  const pendingGuard: PendingGuard | undefined = explicitGuard ?? (paint.guardDailyCeiling && ceiling > 0 ? async () => {} : undefined);
   const store = pendingGuard || trial && ceiling > 0
     ? PrismaWorldBudgetStore.withPendingGuard(c.db, async (tx, prior) => {
       // Only a new pending entry passes through this callback. Retention

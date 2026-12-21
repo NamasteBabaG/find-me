@@ -20,6 +20,8 @@ import { resumeKingdomNeighborReview, kingdomNeighborReviewOf } from './kingdom-
 import { closeKingdomWorldAtCeiling } from './kingdom-cost-policy';
 import { LOCAL_PATCH_CEILING_CLOSED } from '../../domain/generation/kingdom-ceiling';
 import { keepLocalPatchPolling, localPatchMilestones, localPatchStallAfterClaim, LOCAL_PATCH_WORKER_ERRORS, NO_LOCAL_PATCH_STALL } from "../../domain/generation/local-patch-stall";
+import { paintOverloadBackoffMs, paintOverloadNote, paintOverloadStreak, providerOverloaded, slicePaintWidth } from "../../domain/generation/paint-width";
+import { paintShareForSlice, readPaintWidth } from "./paint-width-release";
 import { applySourceCrownReturn } from "./source-crown-pixels";
 import { correctSourceFigureReturn, sourceFigureCandidate } from './source-figure-return';
 import { isOneHideWaitStep, ONE_HIDE_STEP, readOneHideRecord, readOwnerHideSet, readOwnerReviewKey } from "./one-hide-owner-record";
@@ -532,6 +534,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     ...(publicationOnly ? { ownerId: options.publicationOwnerId } : {}) } satisfies Prisma.GameWhereInput;
   // Preserve the exact eligible job observed above, including a null step.
   // A retry cannot adopt a new schedule, a renewed lease or a different job.
+  // paint-width/v1: the previous slice's overload note, read before the claim clears it.
+  const overloadStreak = paintOverloadStreak(job.lastError);
   const observed = { id: job.id, gameId, attempts: job.attempts, status: job.status, currentStep: job.currentStep,
     updatedAt: job.updatedAt, nextEligibleAt: job.nextEligibleAt, game: liveGame } satisfies Prisma.GenerationJobWhereInput;
   const claimJob = async (db: Pick<Prisma.TransactionClient, "generationJob">) => {
@@ -680,7 +684,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     const currentStep = await oneHideExhaustedStep(scoped, gameId);
     if (currentStep !== held.currentStep) await tx.generationJob.update({ where: { id: job.id }, data: { currentStep, updatedAt: held.updatedAt } });
   }, env().APP_ENV === "qa" ? { timeout: 30_000 } : undefined);
-  const yieldToContinue = async (options: LocalPatchRetry & { rests?: readonly LocalPatchRest[] } = {}) => {
+  const yieldToContinue = async (options: LocalPatchRetry & { rests?: readonly LocalPatchRest[]; holdUntil?: number } = {}) => {
     const attention = await withTransactionRetry(c.db, async tx => {
       await fence(tx);
       const { exhausted, ...checkpoint } = await retryCheckpoint(tx, options);
@@ -690,7 +694,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       if (reason) await saveRestDiagnostics(tx, reason, options.rests, true);
       const lastError = [reason, options.failure].filter(Boolean).join(" ").slice(0, 500) || null;
       await tx.generationJob.update({ where: { id: job.id }, data: {
-        ...(observeProgress ? checkpoint : options.retryAt ? { nextEligibleAt: checkpoint.nextEligibleAt } : {}),
+        ...(observeProgress ? checkpoint : options.retryAt ? { nextEligibleAt: checkpoint.nextEligibleAt } : options.holdUntil ? { nextEligibleAt: new Date(options.holdUntil) } : {}),
         status: reason ? "FAILED" : "QUEUED",
         currentStep: reason ? trial ? QA_PLANNER_FAULT : LOCAL_PATCH_RECOVERY_EXHAUSTED : options.retryAt ? LOCAL_PATCH_IMAGE_REPLACEMENT_WAIT : "local-patch",
         lastError,
@@ -1452,7 +1456,17 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // The review-existing turn reaches the same ordinary readers and free pixel
   // corrections above, then skips BOTH paid diagnosis/repair and render queues.
   // maxHides:0 cannot express this: the historical image limit clamps to one.
+  // paint-width/v1, pinned per game at draft creation. Never for Kingdom (one paint between its reviews), an
+  // extra-attempt plan, journey pins, a fallback, an advisory world, publication or a review-only turn. A wide
+  // world paints its fair share of three slots, one after provider overload, and one until its wallet exists
+  // (a parallel hold checks the daily ceiling in a transaction that cannot create the wallet).
+  const wide = workMode !== REVIEW_EXISTING_WORK_MODE && !publicationOnly && !kingdomPlacement && !kingdomRelease && !extraPlan
+    && !journeyPins.length && !fallback && !advisory && !neighborReview && await readPaintWidth(c.db, gameId) > 1;
+  const sliceWidth = wide && await c.db.worldBudgetLedger.findUnique({ where: { worldId: boardWizardWorldId(gameId) }, select: { worldId: true } })
+    ? slicePaintWidth((await paintShareForSlice(c.db, gameId)).width, overloadStreak) : 1;
+  let overloaded: unknown = null;
   const limit = workMode === REVIEW_EXISTING_WORK_MODE || neighborReview ? 0
+    : wide ? sliceWidth
     : kingdomRelease ? kingdomPaintLimit(rows.some(row => {
       const evidenceState = evidence26(row);
       if (evidenceState && evidenceState !== "same-pixels") return false;
@@ -1464,6 +1478,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       return readyReviewOwed(row) || rejudgePending(row) || localPatchContinuityPending(row)
         || !!(evidence?.retry || evidence?.waiting);
     })) : Math.max(1, options.maxHides ?? (advisory ? 5 : LOCAL_PATCH_HIDES_PER_SLICE));
+  // Paid repairs stay one per slice in a wide world, as before; only paintings widen.
+  const repairLimit = wide ? Math.min(limit, LOCAL_PATCH_HIDES_PER_SLICE) : limit;
   let paused = false;
   let attention: string | null = null;
   if (limit > 0 && (todo.length || automaticWork.length) && kingdomRelease && kingdomRelease.version === KINGDOM_GENERATION_V2
@@ -1513,12 +1529,92 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     };
     // Historical order: every repair first, then the renders.
     for (const item of ordered ? [] : automaticWork) {
-      if (repairsStarted >= limit) break;
+      if (repairsStarted >= repairLimit) break;
       if (options.hardDeadlineAt !== undefined && options.hardDeadlineAt - Date.now() < minHideMs) break;
       await repairOne(item);
     }
+    // paint-width/v1: a world pinned wide paints up to its fair share of ordinary first paintings together.
+    // Every other world runs the serial loop below unchanged.
+    if (wide) {
+      const special = (row: ReturnType<typeof stateOf>) => spareRow(row) || journeyPainting(row) || headPainting(row) || contextPainting(row)
+        || bodyPainting(row) || plan.finalRepair || leanThirdPainting(row) || guidedThirdPainting(row) || nativeFourthPainting(row);
+      let batch: (typeof work)[number][] = [];
+      let stop = false;
+      const flush = async () => {
+        const items = batch; batch = [];
+        if (!items.length) return;
+        const parallel = items.length > 1;
+        const settled = await Promise.allSettled(items.map(item => {
+          const row = stateOf(item.sceneId, item.hide.targetId);
+          return runLocalPatchHide(c, { ...deps, fence }, { gameId, board: item.board, hide: item.hide,
+            ...(spareRow(row) ? { finalRepair: true } : {
+              finalRepair: journeyPainting(row) || headPainting(row) || contextPainting(row) || bodyPainting(row) || plan.finalRepair || leanThirdPainting(row) || guidedThirdPainting(row) || nativeFourthPainting(row),
+              ...(headPainting(row) ? { sourceHeadRecovery: true } : {}),
+              ...(journeyPainting(row) ? { journeyHeadRecovery: true } : {}),
+              ...(guidedThirdPainting(row) ? { guidedFrame: true } : {}),
+              ...(nativeFourthPainting(row) ? { nativeMaskTail: true } : {}),
+              ...(bodyPainting(row) ? { sourceBodyRepair: true } : {}),
+              ...(contextPainting(row) ? { wholeSourceContext: true } : {}),
+            }),
+            ...(parallel ? { parallel: true } : {}),
+            ...(options.hardDeadlineAt === undefined ? {} : { deadlineAt: options.hardDeadlineAt }) });
+        }));
+        // Results in the world's own order, with the serial loop's bookkeeping; then the first refusal.
+        let thrown: unknown = null;
+        for (const [index, result] of settled.entries()) {
+          if (result.status === "rejected") {
+            const error = result.reason;
+            if (automatic && error instanceof WorldBudgetError && error.code === "cap_exceeded") { deferredBudgetError = error; continue; }
+            if (!(error instanceof GenerationPaused) && providerOverloaded(error instanceof Error ? error.message : String(error))) {
+              overloaded ??= error; continue;
+            }
+            thrown ??= error; continue;
+          }
+          const item = items[index]!;
+          let outcome = result.value;
+          if (outcome.state === "generated") {
+            const corrected = await applyPropJoinRepair(c, gameId, item.hide.id, { fence, readBoardArt: deps.readBoardArt });
+            if (corrected) outcome = { ...outcome, assetId: corrected };
+            const crown = await applySourceCrownReturn(c, gameId, item.hide.id, { fence, readBoardArt: deps.readBoardArt });
+            if (crown) outcome = { ...outcome, assetId: crown };
+          }
+          outcomes.push(outcome);
+          if (outcome.state === "held" && !imageHoldReason) {
+            imageHoldReason = (outcome.reason ?? LOCAL_PATCH_NEEDS_RELEASE).slice(0, 500);
+            attention = imageHoldReason;
+            await updateClaim({ lastError: imageHoldReason, ...(!automatic ? { status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE } : {}) });
+          }
+          if (outcome.state === "held" || outcome.state === "stopped") stop = true;
+        }
+        if (thrown !== null) throw thrown;
+        // Overload backs off: nothing new is started in this slice, and nothing is marked failed.
+        if (overloaded) stop = true;
+      };
+      for (const entry of ordered ?? todo.map(item => ({ item, kind: "render" as const }))) {
+        if (stop) break;
+        const item = entry.item;
+        const current = stateOf(item.sceneId, item.hide.targetId);
+        if (trial && proposal(item.hide.id, entry.kind === "repair" ? "REPAIR" : "PAINT", current,
+          false, !!current && windowStops.has(current.id) && !spareRow(current)).kind !== "RUN") continue;
+        if (entry.kind === "repair") {
+          // Repairs stay one at a time, after the paintings already started.
+          await flush(); if (stop) break;
+          if (repairsStarted >= repairLimit) continue;
+          if (options.hardDeadlineAt !== undefined && options.hardDeadlineAt - Date.now() < minHideMs) break;
+          await repairOne(item);
+          continue;
+        }
+        if (outcomes.length + batch.length >= limit) { if (ordered) continue; break; }
+        if (options.hardDeadlineAt !== undefined && options.hardDeadlineAt - Date.now() < minHideMs) break;
+        if (await tabbedInstead(item)) continue;
+        if (special(current)) { await flush(); if (stop) break; batch.push(item); await flush(); continue; }
+        batch.push(item);
+        if (batch.length >= sliceWidth) await flush();
+      }
+      if (!stop) await flush();
+    }
     // local-patch-progress/v1 takes repairs and renders as one ordered list.
-    for (const entry of ordered ?? todo.map(item => ({ item, kind: "render" as const }))) {
+    for (const entry of wide ? [] : ordered ?? todo.map(item => ({ item, kind: "render" as const }))) {
       const item = entry.item;
       const current = stateOf(item.sceneId, item.hide.targetId);
       if (trial && proposal(item.hide.id, entry.kind === "repair" ? "REPAIR" : "PAINT", current,
@@ -1581,6 +1677,15 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       await failClaim(error);
       throw error;
     }
+  }
+  // paint-width/v1: the provider refused for load. No hide is failed and the world is not parked; it waits,
+  // longer each time, and the next slice paints one hide as a probe. A held image keeps its own recovery.
+  if (overloaded && !imageHoldReason && !paused) {
+    const streak = overloadStreak + 1;
+    const detail = overloaded instanceof Error ? overloaded.message : String(overloaded);
+    const until = Date.now() + paintOverloadBackoffMs(streak);
+    return { ...await yieldToContinue({ pollAt: until, holdUntil: until, verifiedWait: true,
+      failure: paintOverloadNote(streak, detail) }), outcomes, blocked };
   }
 
   // Per board, once its three hides have all come to rest. Written whether they

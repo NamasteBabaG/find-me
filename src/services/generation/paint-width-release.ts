@@ -43,9 +43,11 @@ export async function paintShareForSlice(db: Pick<Prisma.TransactionClient, "aud
   const own = await readPaintWidth(db, gameId);
   if (own === 1) return { width: 1, competitors: 1 };
   const jobs = await db.generationJob.findMany({
-    where: { status: { in: ["QUEUED", "RUNNING"] }, currentStep: "local-patch",
+    where: { status: { in: ["QUEUED", "RUNNING"] },
       game: { status: "TARGETS_GENERATING", deletedAt: null, styleVersion: LOCAL_PATCH_STYLE },
-      OR: [{ nextEligibleAt: null }, { nextEligibleAt: { lte: new Date(now + 60_000) } }] },
+      // A world not yet claimed has no step; a parked or specially waiting one has another step and holds no slot.
+      AND: [{ OR: [{ currentStep: "local-patch" }, { currentStep: null }] },
+        { OR: [{ nextEligibleAt: null }, { nextEligibleAt: { lte: new Date(now + 60_000) } }] }] },
     select: { gameId: true, status: true, updatedAt: true, createdAt: true }, orderBy: [{ createdAt: "asc" }, { gameId: "asc" }],
   });
   // An abandoned claim is no competitor until somebody takes it over.
