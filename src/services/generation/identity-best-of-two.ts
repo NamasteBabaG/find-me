@@ -75,11 +75,14 @@ async function retainedTrialAttempts(c: Container, claim: BoardWizardIdentityCla
     pin.version === version && pin.model === IMAGE26 && (first === 1 || first === 2), "No matching active identity trial");
   const history = checkpoint.recovery?.failedIdentityIds ?? [];
   const repairs = history.filter((_, i) => i % 2 === 1);
-  const attempt = first + repairs.length + 1;
+  // soft-v1 keeps one ordered list of sheets instead of [first, rejected repair] pairs; each is one purchase.
+  const softIds = checkpoint.soft?.sheets.map(sheet => sheet.identityAssetId);
+  demand(!softIds || !history.length && !checkpoint.second, "Soft trial sheets cannot mix with pairwise history");
+  const attempt = softIds ? first + softIds.length : first + repairs.length + 1;
   demand(history.length === 2 * repairs.length && history.every((id, i) => i % 2 || id === checkpoint.first.identityAssetId) &&
     (!checkpoint.recovery || checkpoint.recovery.nextAttempt === attempt &&
       checkpoint.recovery.current.identityAssetId === repairs.at(-1)), "Invalid trial recovery order");
-  const ids = [checkpoint.first.identityAssetId, ...repairs, ...(checkpoint.second ? [checkpoint.second.identityAssetId] : [])];
+  const ids = softIds ?? [checkpoint.first.identityAssetId, ...repairs, ...(checkpoint.second ? [checkpoint.second.identityAssetId] : [])];
   demand(new Set(ids).size === ids.length, "An image was counted twice");
   const wallet = await new PrismaWorldBudgetStore(c.db).read(boardWizardWorldId(claim.gameId));
   const purchases = wallet?.snapshot.requests.filter(row => row.scope === "identity");
@@ -175,9 +178,10 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
     }
   };
   if (soft) {
-    demand(!trial, "A synthetic trial never takes the soft identity review");
     // One sheet at a time, at most three repaints. Every step is retained, so a
-    // later worker slice resumes on the last sheet without paying twice.
+    // later worker slice resumes on the last sheet without paying twice. A QA trial
+    // runs this same loop (its ledger already bound each sheet above); it never
+    // reaches the trial's split or fictional-character questions below.
     for (;;) {
       const sheets = checkpoint.soft!.sheets, index = sheets.length, current = sheets[index - 1]!;
       demand(current.identityAssetId === claim.identityAssetId && current.avatarAssetId === claim.avatarAssetId, "Soft sheet/child differ");

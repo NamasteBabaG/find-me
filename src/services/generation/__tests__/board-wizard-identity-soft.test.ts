@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { Prisma } from "@prisma/client";
 import { CasWorldBudgetRepository, type AtomicWorldBudgetStore } from "../../../infra/db/world-budget-repository";
 import { OpenAiIdentityStyleReviewer } from "../../../infra/generation/identity-style-reviewer";
-import { IDENTITY_FEATURES, SHEET_CHECKS, SOFT_IDENTITY_GATE_VERSION, SOFT_IDENTITY_RESPONSE_FORMAT } from "../../../domain/generation/identity-sheet-decision";
+import { IDENTITY_FEATURES, SHEET_CHECKS, SOFT_IDENTITY_GATE_VERSION, SOFT_IDENTITY_RESPONSE_FORMAT, softIdentityPrompt } from "../../../domain/generation/identity-sheet-decision";
+import { FACE_CROP, FACE_IDENTITY26 } from "../../../domain/generation/child-image-policy";
+import { directIdentityPrompts26, syntheticDirectPrompts26 } from "../../../domain/generation/identity-recovery26";
 import type { WorldBudgetSnapshot } from "../world-budget";
 import { boardWizardBudget } from "../board-wizard-budget";
 import { identityGateReceiptSchema, identityReceiptReadyForPublication, reviewBoardWizardIdentity, type IdentityProvenance } from "../board-wizard-identity-gate";
@@ -24,7 +26,11 @@ const v5Answer = (identity = "pass") => ({ checks: { identity, age: "pass", pain
 const body = (content: unknown, message: Record<string, unknown> = {}) => ({ model: "gpt-6.1-sol", service_tier: "default", usage: { prompt_tokens: 2000, completion_tokens: 400, total_tokens: 2400 },
   choices: [{ finish_reason: "stop", message: { content: typeof content === "string" ? content : JSON.stringify(content), ...message } }] });
 
-async function fixture(opts: { soft?: boolean; content?: unknown; message?: Record<string, unknown>; pinRow?: Record<string, unknown> } = {}) {
+const TRIAL = "synthetictrial00001";
+/** The exact face-crop trial pin pinIdentitySourceRelease writes (same key order). */
+const faceSourceReceipt = (gameId: string) => ({ ...identitySourceReceipt(gameId), source: FACE_CROP, promptVersion: FACE_IDENTITY26.prompt,
+  identityContract: FACE_IDENTITY26, trial: TRIAL });
+async function fixture(opts: { soft?: boolean; face?: boolean; content?: unknown; message?: Record<string, unknown>; pinRow?: Record<string, unknown> } = {}) {
   let snapshot: { revision: number; snapshot: WorldBudgetSnapshot } | null = null;
   const store: AtomicWorldBudgetStore = {
     read: async () => structuredClone(snapshot),
@@ -36,16 +42,17 @@ async function fixture(opts: { soft?: boolean; content?: unknown; message?: Reco
   const policyRow = { id: identityReviewPolicyAuditId(GAME), actorType: "SYSTEM", actorId: null, action: IDENTITY_REVIEW_POLICY_ACTION,
     entityType: "Game", entityId: GAME, metaJson: JSON.stringify(identityReviewPolicyReceipt(GAME)), ...opts.pinRow };
   const sourceRow = { id: identitySourceAuditId(GAME), actorType: "SYSTEM", actorId: null, action: IDENTITY_SOURCE_ACTION,
-    entityType: "Game", entityId: GAME, metaJson: JSON.stringify(identitySourceReceipt(GAME)) };
+    entityType: "Game", entityId: GAME, metaJson: JSON.stringify(opts.face ? faceSourceReceipt(GAME) : identitySourceReceipt(GAME)) };
   const db = { auditLog: {
-    findUnique: async ({ where }: { where: { id: string } }) => opts.soft && where.id === policyRow.id ? policyRow : opts.soft && where.id === sourceRow.id ? sourceRow : null,
+    findUnique: async ({ where }: { where: { id: string } }) => opts.soft && where.id === policyRow.id ? policyRow : (opts.soft || opts.face) && where.id === sourceRow.id ? sourceRow : null,
     findFirst: async () => rows.at(-1) ?? null, create: async ({ data }: { data: { metaJson: string } }) => { rows.push(data); return data; } } } as unknown as Prisma.TransactionClient;
   const fetchOnce = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify(body(opts.content ?? (opts.soft ? softAnswer() : v5Answer()), opts.message)),
     { headers: { "x-request-id": "req_synthetic_soft_identity" } }));
   const deps = { db, budget, apiKey: "never-live", beforeDispatch: vi.fn(async () => undefined), reviewer: new OpenAiIdentityStyleReviewer("synthetic-never-live", fetchOnce as typeof fetch),
-    write: async <T>(work: (tx: Prisma.TransactionClient) => Promise<T>) => work(db) };
-  const provenance: IdentityProvenance = { promptVersion: "character-v8-full-source-volume-identity", quality: "medium", photoAssetId: "synthetic-photo",
-    photoSha256: sha256Bytes(png), ageYears: 8, crop: { x: 0, y: 0, w: 1, h: .4 },
+    write: async <T>(work: (tx: Prisma.TransactionClient) => Promise<T>) => work(db),
+    ...(opts.face ? { beforeTrialReviewSend: vi.fn(async () => undefined) } : {}) };
+  const provenance: IdentityProvenance = { promptVersion: opts.face ? FACE_IDENTITY26.prompt : "character-v8-full-source-volume-identity", quality: "medium", photoAssetId: "synthetic-photo",
+    photoSha256: sha256Bytes(png), ageYears: 8, crop: opts.face ? { x: .25, y: .25, w: .5, h: .5 } : { x: 0, y: 0, w: 1, h: .4 },
     style: { version: "board-matched-identity/v6", catalogSha256: "a".repeat(64), atlasSha256: sha256Bytes(png) } };
   const input = { gameId: GAME, identityAssetId: "synthetic-sheet", photo: png, sheet: png, atlas: png, provenance, contentVersion: 12 as const };
   return { deps, input, fetchOnce, rows, budget };
@@ -133,6 +140,43 @@ describe("soft identity review (identity-sheet-soft/v1; synthetic transport, zer
     await expect(reviewBoardWizardIdentity(f.deps, { ...f.input, provenance, identityAttempt: 4, directAttempt: 4 })).rejects.toThrow(soft ? "soft identity review" : "Direct recovery requires");
     expect(f.fetchOnce).not.toHaveBeenCalled(); expect(f.deps.beforeDispatch).not.toHaveBeenCalled();
     expect((await f.budget.audit(GAME + ":board-wizard")).reservedMicroUsd).toBe(0);
+  });
+
+  it.each([[true, true], [true, false], [false, true], [false, false]])(
+    "a soft-pinned draft never reaches the synthetic or split prompt (face trial %s, repair %s), before any reservation", async (face, repair) => {
+      const f = await fixture({ soft: true, face });
+      const provenance = repair ? { ...f.input.provenance, repair: { policy: "identity-best-of-two/v1" as const, feedbackSha256: "b".repeat(64) } } : f.input.provenance;
+      for (const directAttempt of [4, 5, 6]) {
+        await expect(reviewBoardWizardIdentity(f.deps, { ...f.input, provenance, identityAttempt: 4, directAttempt })).rejects.toThrow("soft identity review judges one sheet");
+        await expect(reviewBoardWizardIdentity(f.deps, { ...f.input, provenance, identityAttempt: 2, directAttempt, compareWith: { identityAssetId: "first", sheet: f.input.sheet } }))
+          .rejects.toThrow("soft identity review");
+      }
+      expect(f.fetchOnce).not.toHaveBeenCalled(); expect(f.deps.beforeDispatch).not.toHaveBeenCalled();
+      expect((await f.budget.audit(GAME + ":board-wizard")).reservedMicroUsd).toBe(0);
+    });
+
+  it("asks a face trial the same soft question about its only photograph, never the fictional-character wording", () => {
+    const full = softIdentityPrompt(8), face = softIdentityPrompt(8, "face-crop");
+    expect(full).toBe(softIdentityPrompt(8, "full-photo"));
+    expect(face.startsWith("IDENTITY_SHEET_SOFT_V1.")).toBe(true);
+    expect(face).not.toMatch(/Image4|COMPLETE photograph|fictional|synthetic|character design|IDENTITY26_DIRECT/i);
+    expect(face).toContain("Image1 is the selected face");
+    // Everything except the sentence naming the images is the production question, word for word.
+    const sentences = (s: string) => s.split(". ").filter(x => !/^Image[14] /.test(x));
+    expect(sentences(face)).toEqual(sentences(full));
+    for (const prompts of [syntheticDirectPrompts26(8), directIdentityPrompts26(8)]) for (const text of Object.values(prompts)) {
+      expect(text).not.toBe(face); expect(text).not.toContain("IDENTITY_SHEET_SOFT_V1");
+    }
+  });
+
+  it("a soft receipt carrying any other prompt is never valid or publishable", async () => {
+    const f = await fixture({ soft: true });
+    const r = await reviewBoardWizardIdentity(f.deps, { ...f.input, identityAttempt: 1 });
+    expect(identityGateReceiptSchema.safeParse(r).success).toBe(true);
+    for (const prompt of [syntheticDirectPrompts26(8).likeness, syntheticDirectPrompts26(8).style, directIdentityPrompts26(8).likeness, softIdentityPrompt(8, "face-crop"), softIdentityPrompt(9)]) {
+      expect(identityGateReceiptSchema.safeParse({ ...r, prompt }).success).toBe(false);
+      expect(identityReceiptReadyForPublication({ ...r, prompt }, 12)).toBe(false);
+    }
   });
 
   it("refuses an altered policy pin rather than falling back to either review", async () => {

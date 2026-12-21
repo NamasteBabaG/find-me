@@ -14,8 +14,8 @@ export const identitySourceReceipt = (gameId: string) => ({ version: IDENTITY_SO
   reviewVersion: "board-wizard-identity-source-sol-high/v5", source: "selection-and-full-photo",
   mandatoryChecks: ["identity", "age", "paintedStyle", "sheetLayout", "sourceFaceVisible", "facialVolume", "viewConsistency"] });
 
-/** identity-sheet-soft/v1: a separate immutable row, written beside a real-photo source pin
- * at draft creation only. A game without it keeps the strict v5 review it always had. */
+/** identity-sheet-soft/v1: a separate immutable row, written beside the source pin at draft
+ * creation only. A game without it keeps the review it always had (strict v5, or a trial's own). */
 export const IDENTITY_REVIEW_POLICY_ACTION = "generation:identity-review-policy";
 export const identityReviewPolicyAuditId = (gameId: string) => `aud_identity_review_policy_${gameId}`;
 export const identityReviewPolicyReceipt = (gameId: string) => ({ version: "identity-review-policy/v1", gameId,
@@ -45,8 +45,10 @@ export async function pinIdentitySourceRelease(tx: Prisma.TransactionClient, gam
   await tx.auditLog.create({ data: { id: identitySourceAuditId(gameId), actorType: "SYSTEM", action: IDENTITY_SOURCE_ACTION,
     entityType: "Game", entityId: gameId, metaJson: JSON.stringify(face ? faceReceipt(gameId, env().QA_IMAGE26_TRIAL!)
       : image26 ? identitySource26Receipt(gameId, env().QA_IMAGE26_TRIAL!) : identitySourceReceipt(gameId)) } });
-  // Synthetic trials keep their own calibrated review; only a real-photo draft may take the soft policy.
-  if (!face && !image26 && env().LOCAL_PATCH_IDENTITY_REVIEW === "soft-v1")
+  // The soft policy is selected per draft. A QA synthetic trial takes it too, so QA asks exactly the
+  // question production will ask (it compares features only); a soft-pinned draft never reaches the
+  // fictional-character questions. Drafts created without the flag keep their review unchanged.
+  if (env().LOCAL_PATCH_IDENTITY_REVIEW === "soft-v1")
     await tx.auditLog.create({ data: { id: identityReviewPolicyAuditId(gameId), actorType: "SYSTEM", action: IDENTITY_REVIEW_POLICY_ACTION,
       entityType: "Game", entityId: gameId, metaJson: JSON.stringify(identityReviewPolicyReceipt(gameId)) } });
 }

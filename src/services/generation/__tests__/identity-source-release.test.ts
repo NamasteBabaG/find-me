@@ -54,6 +54,24 @@ describe("prospective full-source identity pin", () => {
     row.metaJson = JSON.stringify({ ...identityReviewPolicyReceipt("soft-draft"), maxRepaints: 9 });
     await expect(readIdentityReviewPolicy(db, "soft-draft")).rejects.toThrow("invalid");
   });
+  it("pins the soft review on a QA synthetic face trial draft only when selected, so QA runs the production question", async () => {
+    Object.assign(config, { LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", QA_IMAGE26_TRIAL: "synthetictrial00001", QA_IMAGE26_SYNTHETIC_SHA256: "1".repeat(64),
+      GENERATION_MODEL: "gpt-image-2.6-sunburst", LOCAL_PATCH_PAINTER: "sunburst-v1", PAYMENT_PROVIDER: "mock", GENERATION_PROVIDER: "openai",
+      GENERATION_QUALITY: "medium", QA_AUTO_APPROVE: "false", QA_DELIVER_WITH_PROBLEMS: "false", QA_WIZARD_MOCK: "off" });
+    try {
+      const strict = fixture(); await pinIdentitySourceRelease(strict.tx, "trial-strict");
+      expect(strict.create).toHaveBeenCalledOnce();
+      expect(JSON.parse(strict.create.mock.calls[0]![0].data.metaJson)).toMatchObject({ source: "face-crop-v1", trial: "synthetictrial00001" });
+      config.LOCAL_PATCH_IDENTITY_REVIEW = "soft-v1";
+      const soft = fixture(); await pinIdentitySourceRelease(soft.tx, "trial-soft");
+      expect(soft.create).toHaveBeenCalledTimes(2);
+      expect(soft.create.mock.calls[1]![0].data).toEqual({ id: identityReviewPolicyAuditId("trial-soft"), actorType: "SYSTEM",
+        action: IDENTITY_REVIEW_POLICY_ACTION, entityType: "Game", entityId: "trial-soft", metaJson: JSON.stringify(identityReviewPolicyReceipt("trial-soft")) });
+    } finally {
+      for (const key of ["QA_IMAGE26_TRIAL", "QA_IMAGE26_SYNTHETIC_SHA256", "GENERATION_MODEL", "LOCAL_PATCH_PAINTER", "PAYMENT_PROVIDER", "GENERATION_PROVIDER",
+        "GENERATION_QUALITY", "QA_AUTO_APPROVE", "QA_DELIVER_WITH_PROBLEMS", "QA_WIZARD_MOCK"]) delete config[key];
+    }
+  });
   it("never pins the soft review on a legacy (unpinned) draft", async () => {
     config.LOCAL_PATCH_IDENTITY_SOURCE = "legacy"; config.LOCAL_PATCH_IDENTITY_REVIEW = "soft-v1";
     const f = fixture(); await pinIdentitySourceRelease(f.tx, "legacy-draft"); expect(f.create).not.toHaveBeenCalled();

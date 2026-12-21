@@ -26,12 +26,12 @@ import { sha256Bytes } from "../fixed-sprite";
 import { sealImage26 } from "../image26-enrollment";
 import { identityDispatch } from "../image26-dispatch";
 
-const state = vi.hoisted(() => ({ testers: [] as string[], trial: "", source: "", app: "qa", dailyLimit: 0, face: false }));
+const state = vi.hoisted(() => ({ testers: [] as string[], trial: "", source: "", app: "qa", dailyLimit: 0, face: false, review: "strict-v5" }));
 vi.mock("../../../lib/env", () => ({
   env: () => ({ APP_ENV: state.app, SESSION_SECRET: "isolated-test-worker-lease", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: state.dailyLimit, QA_AUTO_APPROVE: "false",
     QA_DELIVER_WITH_PROBLEMS: "false", PAYMENT_PROVIDER: "mock", QA_WIZARD_MOCK: "off", LOCAL_PATCH_PAINTER: "sunburst-v1",
     GENERATION_PROVIDER: "openai", OPENAI_API_KEY: "synthetic-never-live", GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_QUALITY: "medium", LOCAL_PATCH_PROMPT_RELEASE: "v19",
-    LOCAL_PATCH_IDENTITY_SOURCE: state.face ? "face-crop-v1" : "full-source-v1", KINGDOM_GENERATION_RELEASE: "v8", QA_IMAGE26_TRIAL: state.trial || undefined,
+    LOCAL_PATCH_IDENTITY_SOURCE: state.face ? "face-crop-v1" : "full-source-v1", LOCAL_PATCH_IDENTITY_REVIEW: state.review, KINGDOM_GENERATION_RELEASE: "v8", QA_IMAGE26_TRIAL: state.trial || undefined,
     ALERT_EMAILS: "ops@example.invalid", QA_IMAGE26_SYNTHETIC_SHA256: state.source || undefined }),
   spendGuard: () => ({ appEnv: "qa", realGeneration: true, testers: state.testers }), flag: () => false, adminEmails: () => [],
 }));
@@ -54,6 +54,7 @@ beforeEach(() => {
   state.source = sha256Bytes(photo);
   state.app = "qa";
   state.face = false;
+  state.review = "strict-v5";
   state.dailyLimit = 0;
   state.testers.length = 0;
 });
