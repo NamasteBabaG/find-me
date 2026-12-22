@@ -822,7 +822,10 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
         !bound.ok || bound.microUsd !== ask.reserveMicroUsd || bound.microUsd > 250_000)
       throw Error('BACKGROUND_REVIEW: unbound structured question');
   }
-  const ctx: Ctx = { ...ask, c, trial: enrolled?.trial, roundId: backgroundRoundIdOf(ask.worldId, ask.requestKey) };
+  // image26-production/v1: a production enrollment has no trial. Until its own spend gates exist it is never read as an
+  // ordinary (trial-free) background question.
+  if (enrolled && enrolled.trial === null) throw Error('BACKGROUND_REVIEW: a production enrollment is not admitted here yet');
+  const ctx: Ctx = { ...ask, c, trial: enrolled?.trial ?? undefined, roundId: backgroundRoundIdOf(ask.worldId, ask.requestKey) };
   const body = solBackgroundReviewBody(question);
   let events = await readEvents(c.db, ask.gameId, ctx.roundId);
   let previous: string | undefined;

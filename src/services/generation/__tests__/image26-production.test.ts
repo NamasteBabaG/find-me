@@ -1,9 +1,16 @@
-import { c, db, draft, photo, state } from "./image26-fixture";
+import { c, db, draft, photo, sqliteCheckoutWriter, state } from "./image26-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
+import { FACE_IDENTITY26 } from "../../../domain/generation/child-image-policy";
 import { PRODUCTION_IMAGE26 } from "../../../domain/generation/enrollment-authority";
+import { IMAGE26 } from "../../../domain/generation/planner/image26";
+import { productionPaidOrder } from "../../../domain/spend-policy";
 import { attachPhoto, createDraft } from "../../create-flow.service";
-import { wizardRequiresFaceCrop, wizardSourceAllowed } from "../image26-enrollment";
+import { startOrdinaryCheckout } from "../../world-purchase-checkout.service";
+import { image26EnrollmentOf, sealImage26, wizardRequiresFaceCrop, wizardSourceAllowed } from "../image26-enrollment";
+import { LOCAL_PATCH_SUNBURST_PAINTER } from "../painter-release";
+import { sealDetectiveSourceFamily } from "../source-family-scope";
+import { qaTrialStopped, requireQaTrialSend } from "../qa-trial-stop";
 import { beginWorldPurchase } from "../../world-purchase.service";
 import { identitySourceAuditId, readIdentityReviewPolicy, readIdentitySourcePin } from "../identity-source-release";
 import { LOCAL_PATCH_STYLE } from "../local-patch-world";
@@ -111,5 +118,164 @@ describe("photo intake (step 3)", () => {
     await db.auditLog.deleteMany({ where: { entityId: f.gameId, action: { in: ["generation:identity-source-release", "generation:identity-review-policy"] } } });
     expect(await wizardSourceAllowed(db, f.gameId, real, face)).toBe(false);
     expect(await wizardRequiresFaceCrop(db, localPatch(f.gameId))).toBe(false);
+  });
+});
+
+const PRODUCTION_SEAL = "generation:production-image26/v1";
+const QA_SEAL = "generation:synthetic-image26/v1";
+const sealId = (gameId: string) => "aud_image26_" + gameId;
+const seal = (gameId: string, payment = "payplus", client: typeof db = db) => client.$transaction(async tx => {
+  await sealDetectiveSourceFamily(tx, gameId);
+  await sealImage26(tx, gameId, payment);
+});
+const receipt = (gameId: string, world = "journey", level = "detectives") => ({ release: PRODUCTION_SEAL, gameId, trial: null, world, level,
+  version: level === "detectives" ? 13 : 12, model: IMAGE26, contract: FACE_IDENTITY26.version, source: "face-crop-v1", structuredReview: true,
+  samePixelReview: "one-unreadable/v1", painter: LOCAL_PATCH_SUNBURST_PAINTER,
+  kingdomRelease: world === "kingdom" && level === "detectives" ? "kingdom-generation/v8" : null,
+  authority: "production", grant: CHILD_PROVIDER_GRANT.version, payment: "payplus" });
+/** QA trial seats held by these games (another test in this file holds one for its own QA game). */
+const seatRows = (...gameIds: string[]) => db.auditLog.count({ where: { action: "generation:trial26-seat/v1",
+  metaJson: { in: gameIds.map(gameId => JSON.stringify({ gameId })) } } });
+
+/** A PayPlus stand-in: the checkout service sees a provider id, an idempotency contract and a hosted page. No network. */
+function payplus() {
+  const createCheckout = vi.fn(async (request: { orderId: string }) => ({ checkoutUrl: "https://pay.example.invalid/" + request.orderId,
+    providerPaymentId: "pp_" + request.orderId }));
+  return { ctx: { ...c, appUrl: "https://shop.example.invalid", payment: { id: "payplus", supportsCheckoutIdempotency: true, createCheckout } } as unknown as typeof c,
+    createCheckout };
+}
+const checkoutInput = (f: { gameId: string; userId: string; email: string }) => ({ gameId: f.gameId, userId: f.userId, email: f.email,
+  currency: "ILS" as const, amount: 2900, description: "Synthetic world", locale: "en" as const });
+
+describe("the checkout seal (step 4)", () => {
+  it.each([["journey", true], ["journey", false], ["kingdom", true], ["kingdom", false]] as const)(
+    "seals a %s world (detectives %s) under the production authority: same id, no seat, no hash", async (world, detectives) => {
+      const f = await draft("prod-seal-" + world + detectives, world, detectives);
+      await seal(f.gameId);
+      const row = await db.auditLog.findUniqueOrThrow({ where: { id: sealId(f.gameId) } });
+      const level = detectives ? "detectives" : "explorers";
+      expect(row).toMatchObject({ action: PRODUCTION_SEAL, actorType: "SYSTEM", actorId: null, entityType: "Game", entityId: f.gameId,
+        metaJson: JSON.stringify(receipt(f.gameId, world, level)) });
+      expect(row.metaJson).not.toMatch(/[a-f0-9]{64}/);
+      expect(await seatRows(f.gameId)).toBe(0);
+      const enrolled = await image26EnrollmentOf(db, f.gameId);
+      expect(enrolled).toMatchObject({ release: PRODUCTION_SEAL, gameId: f.gameId, trial: null, world, level, source: "face-crop-v1",
+        contract: FACE_IDENTITY26.version, painter: LOCAL_PATCH_SUNBURST_PAINTER });
+      expect(enrolled!.authority).toEqual(authority);
+    });
+
+  it("is refused when the authority does not hold, and writes nothing", async () => {
+    const f = await draft("prod-seal-refused");
+    vi.stubEnv("CHILD_PROVIDER_GRANT", "");
+    await expect(seal(f.gameId)).rejects.toThrow("IMAGE26");
+    vi.stubEnv("CHILD_PROVIDER_GRANT", CHILD_PROVIDER_GRANT.version);
+    await expect(seal(f.gameId, "mock")).rejects.toThrow("IMAGE26");
+    await db.childProfile.update({ where: { id: f.claim.childId }, data: { photoCropJson: null } });
+    await expect(seal(f.gameId)).rejects.toThrow("IMAGE26");
+    expect(await db.auditLog.findUnique({ where: { id: sealId(f.gameId) } })).toBeNull();
+  });
+
+  it("is not stranded by the release switch: an enrolled draft still checks out with it off", async () => {
+    const f = await draft("prod-seal-switch");
+    state.image26Release = "off";
+    await seal(f.gameId);
+    expect((await image26EnrollmentOf(db, f.gameId))!.authority).toEqual(authority);
+  });
+
+  it("never reads a QA seal as production, nor a production seal as QA", async () => {
+    state.production = false;
+    const qa = await draft("qa-seal-cross");
+    await qa.checkout();
+    state.production = true;
+    const read = await image26EnrollmentOf(db, qa.gameId);
+    expect(read).toMatchObject({ release: QA_SEAL, trial: state.trial });
+    expect(read!.authority).toEqual({ kind: "qa-trial", trial: state.trial });
+    expect(JSON.stringify(read)).not.toContain("authority");
+    // The QA seal is byte-identical to before image26-production/v1, and so is its enrollment's JSON.
+    const qaRow = await db.auditLog.findUniqueOrThrow({ where: { id: sealId(qa.gameId) } });
+    expect(qaRow.metaJson).toBe(JSON.stringify({ release: QA_SEAL, gameId: qa.gameId, trial: state.trial, world: "journey", level: "detectives",
+      version: 13, model: IMAGE26, contract: FACE_IDENTITY26.version, source: "face-crop-v1", structuredReview: true,
+      samePixelReview: "one-unreadable/v1", painter: LOCAL_PATCH_SUNBURST_PAINTER, kingdomRelease: null }));
+    expect(JSON.stringify(read)).toBe(qaRow.metaJson);
+    expect(Object.keys(read!)).not.toContain("authority");
+    await expect(seal(qa.gameId)).rejects.toThrow("IMAGE26");
+
+    const prod = await draft("prod-seal-cross");
+    await seal(prod.gameId);
+    const row = await db.auditLog.findUniqueOrThrow({ where: { id: sealId(prod.gameId) } });
+    await db.auditLog.update({ where: { id: row.id }, data: { action: QA_SEAL } });
+    await expect(image26EnrollmentOf(db, prod.gameId)).rejects.toThrow("IMAGE26");
+    await db.auditLog.update({ where: { id: row.id }, data: { action: PRODUCTION_SEAL,
+      metaJson: JSON.stringify({ ...receipt(prod.gameId), trial: state.trial }) } });
+    await expect(image26EnrollmentOf(db, prod.gameId)).rejects.toThrow("IMAGE26");
+    // The primary key: a game holds one seal, so a QA seal can never be written beside a production one.
+    await db.auditLog.update({ where: { id: row.id }, data: { metaJson: row.metaJson } });
+    await expect(db.auditLog.create({ data: { id: sealId(prod.gameId), actorType: "SYSTEM", action: QA_SEAL, entityType: "Game",
+      entityId: prod.gameId, metaJson: "{}" } })).rejects.toThrow();
+    // A production seal on a QA-pinned game is refused too.
+    await db.auditLog.delete({ where: { id: sealId(qa.gameId) } });
+    await db.auditLog.create({ data: { ...row, id: sealId(qa.gameId), entityId: qa.gameId, metaJson: JSON.stringify(receipt(qa.gameId)) } });
+    await expect(image26EnrollmentOf(db, qa.gameId)).rejects.toThrow("IMAGE26");
+  });
+
+  it("reseals an existing order without a second row, and refuses a changed seal", async () => {
+    const f = await draft("prod-reseal");
+    await seal(f.gameId);
+    await db.order.create({ data: { id: "ord-" + f.gameId, gameId: f.gameId, userId: f.userId, provider: "payplus", packageTier: "ONE_WORLD",
+      paymentStatus: "PENDING", amountAgorot: 2900 } });
+    await seal(f.gameId);
+    expect(await db.auditLog.count({ where: { id: sealId(f.gameId) } })).toBe(1);
+    const row = await db.auditLog.findUniqueOrThrow({ where: { id: sealId(f.gameId) } });
+    await db.auditLog.update({ where: { id: row.id }, data: { metaJson: JSON.stringify({ ...receipt(f.gameId), level: "explorers" }) } });
+    await expect(seal(f.gameId)).rejects.toThrow("IMAGE26");
+    await db.auditLog.delete({ where: { id: row.id } });
+    await expect(seal(f.gameId)).rejects.toThrow("IMAGE26");
+  });
+
+  it("seals inside the checkout claim: concurrent checkouts of one world give one seal and one order; three worlds three", async () => {
+    const { ctx, createCheckout } = payplus();
+    const drafts = [await draft("prod-race-1"), await draft("prod-race-2", "kingdom"), await draft("prod-race-3", "journey", false)];
+    const writer = sqliteCheckoutWriter();
+    const results = await Promise.all(drafts.flatMap(f => [startOrdinaryCheckout({ ...ctx, db: writer }, checkoutInput(f)),
+      startOrdinaryCheckout({ ...ctx, db: writer }, checkoutInput(f))])).finally(() => writer.$disconnect());
+    for (const [i, f] of drafts.entries()) {
+      expect(results.slice(i * 2, i * 2 + 2).some(r => r.ok)).toBe(true);
+      expect(await db.order.count({ where: { gameId: f.gameId } })).toBe(1);
+      expect(await db.auditLog.count({ where: { id: sealId(f.gameId), action: PRODUCTION_SEAL } })).toBe(1);
+      expect((await image26EnrollmentOf(db, f.gameId))!.authority).toEqual(authority);
+    }
+    expect(createCheckout).toHaveBeenCalledTimes(3);
+    expect(await seatRows(...drafts.map(f => f.gameId))).toBe(0);
+  });
+
+  it("keeps the seal through a declined card and a second, paid order", async () => {
+    const { ctx, createCheckout } = payplus();
+    const f = await draft("prod-declined");
+    expect(await startOrdinaryCheckout(ctx, checkoutInput(f))).toMatchObject({ ok: true });
+    const first = await db.order.findFirstOrThrow({ where: { gameId: f.gameId } });
+    const sealed = await image26EnrollmentOf(db, f.gameId);
+    // PayPlus declined it and the hosted page closed: the attempt holds nothing open any more.
+    await db.order.update({ where: { id: first.id }, data: { paymentStatus: "FAILED", checkoutUrl: null, providerPaymentId: null,
+      events: { create: { id: "evt-declined", provider: "payplus", providerEventId: "pp-declined", kind: "FAILED", payloadJson: "{}" } } } });
+    await db.game.update({ where: { id: f.gameId }, data: { status: "PAYMENT_FAILED" } });
+    expect(await startOrdinaryCheckout(ctx, checkoutInput(f))).toMatchObject({ ok: true });
+    const orders = await db.order.findMany({ where: { gameId: f.gameId }, orderBy: { createdAt: "asc" } });
+    expect(orders).toHaveLength(2);
+    expect(createCheckout).toHaveBeenCalledTimes(2);
+    expect(await db.auditLog.count({ where: { id: sealId(f.gameId) } })).toBe(1);
+    expect(await image26EnrollmentOf(db, f.gameId)).toEqual(sealed);
+    const second = orders.find(o => o.id !== first.id)!;
+    await db.order.update({ where: { id: second.id }, data: { paymentStatus: "PAID", paidAt: new Date(),
+      events: { create: { id: "evt-paid", provider: "payplus", providerEventId: "pp-paid", kind: "PAID", payloadJson: "{}" } } } });
+    expect(productionPaidOrder(await db.order.findMany({ where: { gameId: f.gameId }, include: { events: true } }), f.userId)).toBe(true);
+    expect(await seatRows(f.gameId)).toBe(0);
+  });
+});
+
+describe("trial-only gates read a production enrollment as closed", () => {
+  it("never finds a trial seat open for an enrollment without a trial", async () => {
+    expect(await qaTrialStopped(db, null)).toBe(true);
+    expect(await qaTrialStopped(db, null, "any-game")).toBe(true);
+    await expect(requireQaTrialSend(db, null, "any-game")).rejects.toThrow("QA_TRIAL_PURCHASE_STOPPED");
   });
 });

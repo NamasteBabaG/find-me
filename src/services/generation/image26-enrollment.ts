@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { Prisma } from "@prisma/client";
 import { IMAGE26, IDENTITY26, kingdomRelease26 } from "../../domain/generation/planner/image26";
 import { qaTrialOperatorsConfigured } from "../../domain/generation/qa-generation-watch";
@@ -7,6 +8,7 @@ import { boardSlugs } from "../../domain/world";
 import { worldOfBoard } from "../../../content/worlds";
 import { env } from "../../lib/env";
 import { enrolledAuthorityLive } from "../../lib/engine-env";
+import type { EnrollmentAuthority } from "../../domain/generation/enrollment-authority";
 import { retryDatabaseWrite } from "../../infra/db/retry-write-conflict";
 import { readIdentitySourcePin } from "./identity-source-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease } from "./painter-release";
@@ -99,13 +101,40 @@ function receipt(gameId: string, trial: string, world: "journey" | "kingdom", le
     structuredReview: true, samePixelReview: "one-unreadable/v1",
     painter: LOCAL_PATCH_SUNBURST_PAINTER, kingdomRelease: kingdomRelease26(world, level) ?? null } as const;
 }
-export type Image26Enrollment = ReturnType<typeof receipt>;
+/** image26-production/v1: the same seal id (the primary key makes a QA and a production seal mutually exclusive),
+ * its own action, no trial, no seat and no hash of the photo. */
+const productionAction = "generation:production-image26/v1" as const;
+function productionReceipt(gameId: string, world: "journey" | "kingdom", level: "explorers" | "detectives", grant: string) {
+  return { ...receipt(gameId, "", world, level, true), release: productionAction, trial: null,
+    authority: "production" as const, grant, payment: "payplus" as const };
+}
+/** Either seal, read back. `authority` is the enrolled authority. On a QA enrollment it is not enumerable, so the
+ * enrollment's JSON and every fingerprint made from it stay byte-identical to the QA seal. */
+export type Image26Enrollment = Omit<ReturnType<typeof receipt>, "release" | "trial"> & {
+  readonly release: typeof action | typeof productionAction; readonly trial: string | null; readonly authority: EnrollmentAuthority };
+const qaEnrollment = (expected: ReturnType<typeof receipt>): Image26Enrollment =>
+  Object.defineProperty({ ...expected }, "authority", { value: { kind: "qa-trial", trial: expected.trial }, enumerable: false }) as Image26Enrollment;
 
 /** Both the initial source contract and the checkout seal are required after payment.
  * A flag change can suspend a dispatch but cannot upgrade or downgrade a paid job. */
 export async function image26EnrollmentOf(db: Reader, gameId: string): Promise<Image26Enrollment | null> {
   const seal = await db.auditLog.findUnique({ where: { id: id(gameId) } });
   const source = await readIdentitySourcePin(db, gameId);
+  const production = source?.authority?.kind === "production" ? source.authority : null;
+  if (production) {
+    // Never the QA seal, and never a trial: the production pin admits only the production seal.
+    require26(seal && seal.entityId === gameId && seal.entityType === "Game" && seal.actorType === "SYSTEM"
+      && seal.actorId === null && seal.action === productionAction && seal.metaJson && !source!.trial);
+    let body: unknown;
+    try { body = JSON.parse(seal.metaJson); }
+    catch { throw Error("IMAGE26: invalid checkout seal"); }
+    require26(body && typeof body === "object" && "world" in body && "level" in body);
+    const { world, level } = body;
+    require26((world === "kingdom" || world === "journey") && (level === "detectives" || level === "explorers"));
+    const expected = productionReceipt(gameId, world, level, production.grant);
+    require26(seal.metaJson === JSON.stringify(expected) && await localPatchPainterRelease(db, gameId) === expected.painter);
+    return { ...expected, authority: production };
+  }
   const selected = source?.trial;
   if (!selected && !seal) return null;
   require26(selected && seal && seal.entityId === gameId && seal.entityType === "Game" && seal.actorType === "SYSTEM"
@@ -119,7 +148,7 @@ export async function image26EnrollmentOf(db: Reader, gameId: string): Promise<I
   require26((world === "kingdom" || world === "journey") && (level === "detectives" || level === "explorers"));
   const expected = receipt(gameId, selected, world, level, source.face);
   require26(seal.metaJson === JSON.stringify(expected) && await localPatchPainterRelease(db, gameId) === expected.painter);
-  return expected;
+  return qaEnrollment(expected);
 }
 
 export function image26Selection(scenes: readonly { sceneSlug: string; sceneVersion: number }[], searchLevel: string | null) {
@@ -152,6 +181,7 @@ export async function retryImage26Checkout<T>(work: () => Promise<T>): Promise<T
 
 export async function sealImage26(tx: Prisma.TransactionClient, gameId: string, payment: string) {
   const source = await readIdentitySourcePin(tx, gameId);
+  if (source?.authority?.kind === "production") return sealProductionImage26(tx, gameId, payment, source.authority);
   const draftTrial = source?.trial;
   if (!draftTrial) {
     require26(env().LOCAL_PATCH_IDENTITY_SOURCE !== FACE_CROP && !env().QA_IMAGE26_SYNTHETIC_SHA256 &&
@@ -196,5 +226,43 @@ export async function sealImage26(tx: Prisma.TransactionClient, gameId: string, 
     throw error;
   }
   await tx.auditLog.create({ data: { id: id(gameId), actorType: "SYSTEM", action, entityType: "Game",
+    entityId: gameId, metaJson: JSON.stringify(expected) } });
+}
+
+/**
+ * image26-production/v1: the production checkout seal, written inside the checkout claim transaction. It needs the
+ * enrolled authority to hold on this deployment (the provider and storage the claim runs on, the live grant), the
+ * whole unstarted draft with its private photo and a valid face selection, and every pin it was born with. No seat
+ * (production is not a three-seat trial) and no hash of the photo. The primary key of the seal arbitrates
+ * concurrent claims; an existing order reseals only to the same bytes.
+ */
+async function sealProductionImage26(tx: Prisma.TransactionClient, gameId: string, payment: string,
+  authority: Extract<EnrollmentAuthority, { kind: "production" }>) {
+  require26(payment === "payplus" && enrolledAuthorityLive(authority, { paymentId: payment, storageId: env().STORAGE_PROVIDER }));
+  const game = await tx.game.findUniqueOrThrow({ where: { id: gameId }, include: { childProfile: true, scenes: true } });
+  const child = game.childProfile;
+  require26(game.styleVersion === "local-patch-world-v1" && !game.deletedAt && !game.paidAt && !game.readyAt && !game.configJson &&
+    game.ownerId && child && child.ownerId === game.ownerId && !child.deletedAt && child.originalPhotoAssetId &&
+    !child.identityAssetId && !child.avatarAssetId && !await tx.generationJob.findFirst({ where: { gameId } }));
+  let crop: unknown;
+  try { crop = JSON.parse(child.photoCropJson ?? "null"); }
+  catch { crop = null; }
+  require26(validFaceSelection(crop));
+  const { world, level } = image26Selection(game.scenes, game.searchLevel);
+  const expected = productionReceipt(gameId, world, level, authority.grant);
+  const { worldCeilingMicroUsdOf } = await import("./world-cost-rule");
+  require26(await worldCeilingMicroUsdOf(tx, gameId) === 6_000_000);
+  const { kingdomGenerationReleaseOf } = await import("./kingdom-generation-release");
+  const { sourcePlacementReleaseOf } = await import("./source-placement-release");
+  require26((await sourcePlacementReleaseOf(tx, gameId))?.baseSceneVersion === expected.version &&
+    ((await kingdomGenerationReleaseOf(tx, gameId))?.version ?? null) === expected.kingdomRelease);
+  const photo = await tx.asset.findUniqueOrThrow({ where: { id: child.originalPhotoAssetId } });
+  require26(photo.type === "ORIGINAL_PHOTO" && photo.visibility === "PRIVATE" && photo.status === "READY" && photo.ownerId === game.ownerId);
+  if (await tx.order.findFirst({ where: { gameId } })) {
+    require26(isDeepStrictEqual(await image26EnrollmentOf(tx, gameId), { ...expected, authority }));
+    return;
+  }
+  require26(await localPatchPainterRelease(tx, gameId) === expected.painter && !await tx.auditLog.findUnique({ where: { id: id(gameId) } }));
+  await tx.auditLog.create({ data: { id: id(gameId), actorType: "SYSTEM", action: productionAction, entityType: "Game",
     entityId: gameId, metaJson: JSON.stringify(expected) } });
 }

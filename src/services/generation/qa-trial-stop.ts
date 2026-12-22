@@ -32,7 +32,9 @@ export function withQaTrialAuthority<T>(trial: string, current: () => Promise<bo
 // The original hold is immutable and survives takeover, notification failure,
 // a later successful GET, a repaired job and the removal of a single game.
 // An unreadable or conflicting record also closes admission.
-export async function qaTrialStopped(db: Pick<Db, 'auditLog'>, trial: string, gameId?: string) {
+export async function qaTrialStopped(db: Pick<Db, 'auditLog'>, trial: string | null, gameId?: string) {
+  // image26-production/v1: an enrollment without a trial holds no trial seat, so every trial-only path stays closed.
+  if (trial === null) return true;
   const global = stopId(trial), seat = stopId(trial, gameId);
   const closed = () => !!(stopping.get(db)?.has(global) || stopping.get(db)?.has(seat));
   if (closed() || gameId !== undefined && !gameId) return true;
@@ -298,6 +300,6 @@ export async function qaTrialPurchasesOpen(db: Db, trial: string, gameId?: strin
   return false;
 }
 
-export async function requireQaTrialSend(db: Db, trial: string, gameId: string) {
-  if (!await qaTrialPurchasesOpen(db, trial, gameId)) throw Error('QA_TRIAL_PURCHASE_STOPPED');
+export async function requireQaTrialSend(db: Db, trial: string | null, gameId: string) {
+  if (trial === null || !await qaTrialPurchasesOpen(db, trial, gameId)) throw Error('QA_TRIAL_PURCHASE_STOPPED');
 }
