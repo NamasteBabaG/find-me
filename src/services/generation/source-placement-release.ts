@@ -2,7 +2,9 @@ import { detectiveSourceScopeOf, detectiveSelectionWorld, detectiveFamilyV2Of, D
 import { detectivePlacementFamily } from "../../../content/detectives/family-releases";
 import { detectiveFamilyForBoard } from "../../../content/detectives/families";
 import { QA_FLOWERS_SHA256, registeredPrimary, registeredSpares } from "../../../content/detectives/spare-release";
-import { spareAdventure, sparePlacement, type SpareRelease } from "../../domain/scene/spare-placement";
+import { spareAdventure, sparePlacement, spareSceneVersion, type SpareRelease } from "../../domain/scene/spare-placement";
+import { INTEGRATED_WIZARD_CATALOG } from "../../../content/adventures/wizard-integrated-release";
+import { boardSpareReleasesOf } from "./board-spare-release";
 import { readSpareChoice, type SpareChoice } from "./spare-choice";
 import { createHash } from "node:crypto";
 import { detectivesOperationalPolicyOf } from "./detectives-operational-policy";
@@ -328,12 +330,15 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
     boards = freeze(boards.map(item => item === parent ? board : item));
     contracts.set(kingdomAlternate.hideId, freeze(contract));
   }
+  const boardSpares = release ? (await boardSpareReleasesOf(db, gameId)).filter(entry =>
+    spareSceneVersion(entry.profile) === sceneVersion && contracts.has(entry.profile.hideId)) : [];
+  const boardsWithAuthoredSpares = new Set(boardSpares.map(entry => entry.profile.boardId));
   let primaryPlacement: SpareRelease | null = null;
   const spares: { release: SpareRelease; choice: SpareChoice | null }[] = [];
   if (release?.version === DETECTIVE_FAMILY_V2 && release.sparePlacementSha256) {
     if (release.worldSlug !== "journey") throw Error("SPARE: unknown placement family");
     primaryPlacement = registeredPrimary(release.sparePlacementSha256);
-    const candidates = registeredSpares(release.sparePlacementSha256);
+    const candidates = registeredSpares(release.sparePlacementSha256).filter(entry => !boardsWithAuthoredSpares.has(entry.profile.boardId));
     for (const registered of primaryPlacement ? [primaryPlacement, ...candidates] : candidates) {
       const primary = registered === primaryPlacement;
       const choice = primary ? null : await readSpareChoice(db, gameId, registered);
@@ -345,6 +350,20 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
       if (!primary && !choice) continue;
       boards = freeze(boards.map(b => b === parent ? board : b));
       contracts.set(hideId, freeze(contract));
+      bodies.delete(hideId);
+    }
+  }
+  const beforeBoardSpares = boards;
+  for (const registered of boardSpares) {
+    const { boardId, hideId } = registered.profile, parent = beforeBoardSpares.find(board => board.board === boardId);
+    demand(parent, "Authored spare requires its original board");
+    const projected = sparePlacement(parent!, contracts.get(hideId)!, registered);
+    spareAdventure(sceneVersion === 12 ? INTEGRATED_WIZARD_CATALOG : detectiveFamilyForBoard(boardId).adventure, registered);
+    const choice = await readSpareChoice(db, gameId, registered);
+    spares.push({ release: registered, choice });
+    if (choice) {
+      boards = freeze(boards.map(board => board.board === boardId ? projected.board : board));
+      contracts.set(hideId, freeze(projected.contract));
       bodies.delete(hideId);
     }
   }

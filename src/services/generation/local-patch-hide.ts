@@ -563,7 +563,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     const claimed = await tx.targetVariantAsset.updateMany({ where: { id: row.id, status: row.status, attempts: row.attempts, judgeJson: row.judgeJson }, data: {
       attempts: attempt, status: "PENDING", lastError: null,
       provider: LOCAL_PATCH_PROVIDER, promptVersion, slotId: target.slots[0].id,
-      ...((ownerRepair || adaptiveRecovery || journeyRecovery || headRecovery || wholeContext || guidedFrame || placementGuide || bodyRepair || bodyBirth) ? { judgeJson: JSON.stringify({ ...JSON.parse(row.judgeJson ?? "{}"), ...guidedHistory, ...(adaptiveRecovery ? { adaptiveRecovery } : {}) }) } : {}),
+      ...((spare || ownerRepair || adaptiveRecovery || journeyRecovery || headRecovery || wholeContext || guidedFrame || placementGuide || bodyRepair || bodyBirth) ? { judgeJson: JSON.stringify({ ...JSON.parse(row.judgeJson ?? "{}"), ...guidedHistory, ...(adaptiveRecovery ? { adaptiveRecovery } : {}) }) } : {}),
     } });
     demand(claimed.count === 1, "Painting row changed before its recipe could be pinned");
     if (enrollment && attempt === 2) await rememberFirstRefusal(tx,gameId,enrollment.release,row,hide);

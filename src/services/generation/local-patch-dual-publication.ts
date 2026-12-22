@@ -29,6 +29,7 @@ import { poseOnlyV1Refusal, readSubjectAnswer, readSubjectAnswerV2, SUBJECT_POLI
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from "../../domain/generation/subject-quality-bundle";
 import { subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf, type SubjectUpgradeReceipt } from "./subject-enrollment";
 import { isLeanWorld } from "./lean-release";
+import { AUTHORED_BOARD_SPARES } from "./board-spare-release";
 import { PLAYER_ART_FAULT_SEVERITY } from "../../domain/generation/player-art-faults";
 import { playerArtReviewOf } from "./identity-source-release";
 
@@ -126,7 +127,7 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
 export async function allowedDualSubject(db: Prisma.TransactionClient, worldId: string, upgrade: SubjectUpgradeReceipt, proof: DualReviewProof,
   input: LocalPatchPublicationBinding, lean = false, single = false): Promise<boolean> {
   const { KINGDOM_FALLBACK_PLACEMENT_SHA256 } = await import('../../../content/detectives/kingdom/fallback-placement-v1');
-  const release = QA_SPARES.find(r => r.sha256 === proof.authoredReturn?.sourcePlacement?.manifestSha256);
+  const release = [...QA_SPARES, ...AUTHORED_BOARD_SPARES].find(r => r.sha256 === proof.authoredReturn?.sourcePlacement?.manifestSha256);
   const isSpare = !!release;
   const primary = proof.authoredReturn?.sourcePlacement?.manifestSha256 === QA_FLOWERS_SHA256;
   const placement = isSpare || primary || proof.authoredReturn?.sourcePlacement?.manifestSha256 === KINGDOM_FALLBACK_PLACEMENT_SHA256

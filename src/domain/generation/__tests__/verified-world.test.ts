@@ -57,6 +57,13 @@ describe('actual slot and world decisions from synthetic checkpoints, no provide
     for (const version of [12, 13] as const)
       expect(decide({ ...world, remaining: [{ ...spent, routeProof: { ...used, version } }] }).kind)
         .toBe(version === 13 ? 'NO_PATH' : 'FAULT');
+    const exhaustedExplorer = { ...spent, routeProof: { ...used, version: 12 as const, twoPaint: true as const } };
+    const runningSibling = { hideId: "another", rest: null };
+    expect(decide({ ...world, remaining: [exhaustedExplorer, runningSibling] })).toMatchObject({
+      kind: "NO_PATH", reason: "NO_PATH SPARE_ALREADY_REJECTED " + exhaustedExplorer.hideId,
+    });
+    expect(decide({ ...world, remaining: [{ ...exhaustedExplorer,
+      routeProof: { ...exhaustedExplorer.routeProof, noReviewOwed: false } }, runningSibling] }).kind).toBe("RUN");
     expect(chooseSpareRoute({ ...refusal, enabled: false })).toBe(false);
     expect(decide({ ...world, remaining })).toMatchObject({ kind: 'NO_PATH', owner: 'order-service' });
     expect(decide({ ...world, remaining, ledger: { ...world.ledger, held: true } })).toMatchObject({

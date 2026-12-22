@@ -7,10 +7,13 @@ const hideId = "synthetic-hide";
 const minor = { check: "pictureWhole", where: "Tiny join in a secondary brush below the target.",
   severity: "cosmetic", kind: "incidental-prop-detail" };
 
-function decide(check: string, fault: Record<string, string>, boundary = "pass") {
+function decide(check: string, fault: Record<string, string>, boundary = "pass", cosmeticEdge = false) {
   const verdict = { ...GOOD_V12_VERDICT, [check]: "fail", verdict: "fail", faults: [fault],
-    boundaryIntegrity: { ...GOOD_V12_VERDICT.boundaryIntegrity,
-      left: { status: boundary, observation: "Controlled boundary observation on the returned art." } } };
+    boundaryIntegrity: { ...Object.fromEntries(Object.entries(GOOD_V12_VERDICT.boundaryIntegrity).map(([key, value]) =>
+      [key, { ...value, severity: "none", kind: "other" }])),
+      left: { status: boundary, observation: "Controlled boundary observation on the returned art.",
+        severity: cosmeticEdge ? "cosmetic" : boundary === "pass" ? "none" : "glaring",
+        kind: cosmeticEdge ? "incidental-prop-detail" : "other" } } };
   const raw = JSON.stringify({ hides: [{ hideId, verdict }] });
   const effective = readPlayerArtQuality(raw, hideId);
   const result = effective && parseLocalPatchVerdict(JSON.parse(effective).hides[0].verdict, 12, QUALITY_READER_LOCATED_V2);
@@ -19,6 +22,7 @@ function decide(check: string, fault: Record<string, string>, boundary = "pass")
 
 it("accepts a small incidental prop defect without abandoning the paid candidate", () => {
   expect(decide("pictureWhole", minor)).toBe("acceptable");
+  expect(decide("neighborsIntact", { ...minor, check: "neighborsIntact" }, "fail", true)).toBe("acceptable");
 });
 
 it("keeps a visible break, identity failure, and unverified boundary out of publication", () => {

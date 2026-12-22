@@ -147,8 +147,17 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     if (!ground) verdict.boundaryIntegrity.top = { status:"fail", observation:where };
   } else if (severity && hideId === "greatwall-v12-3") {
     const where = "Tiny registration difference in an incidental brush in the lower foreground.";
-    Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", reason: where,
-      faults: [{ check: "pictureWhole", where, severity: "cosmetic", kind: "incidental-prop-detail" }] });
+    const faults = ["severeSeam", "pictureWhole", "neighborsIntact"];
+    Object.assign(verdict, { verdict: "fail", reason: where, ...Object.fromEntries(faults.map(check => [check, "fail"])),
+      faults: faults.map(check => ({ check, where, severity: "cosmetic", kind: "incidental-prop-detail" })) });
+    verdict.boundaryIntegrity.bottom = { status: "fail", observation: where };
+  }
+  if (severity) for (const [edge, observation] of Object.entries(verdict.boundaryIntegrity)) {
+    const cosmetic = hideId === "greatwall-v12-3" && edge === "bottom";
+    Object.assign(observation, {
+      severity: observation.status === "pass" ? "none" : cosmetic ? "cosmetic" : "glaring",
+      kind: cosmetic ? "incidental-prop-detail" : "other",
+    });
   }
   const answer = {
     version: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, doubt: false, doubtReason: null,

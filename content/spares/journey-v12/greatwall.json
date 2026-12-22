@@ -1,0 +1,259 @@
+{
+  "place": {
+    "replaces": "bamboo-pot-girl",
+    "bodyShown": 0.9,
+    "why": "One kneeling girl on open paving. No other head inside the return, and only paving, a stool and table legs at its edges."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "greatwall-v12-fish-paving-hide-1-v1",
+      "boardId": "greatwall",
+      "hideId": "greatwall-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "67876316bb8a356f3a6121c68cb679dd82539b3f6ecfdf25fd578d08934fd0bc",
+      "originalCrop": {
+        "left": 986,
+        "top": 442,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2740,
+        "top": 1364,
+        "pose": "kneeling",
+        "wardrobe": "A muted brick-red cotton jacket with a stand collar and simple frog closures, dark grey-green trousers and plain cloth shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 193,
+          "top": 162,
+          "width": 243,
+          "height": 442
+        },
+        "returnRect": {
+          "left": 157,
+          "top": 126,
+          "width": 303,
+          "height": 554
+        },
+        "hint": {
+          "en": "Look on the stone paving near the big red fish.",
+          "he": "חפשו על הרצפה, ליד הדג האדום הגדול."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 422,
+          "support": "Kneel on the courtyard paving behind the bamboo pot, both knees on the stone. Both hands hold the loose cords just above the rim of the pot. Face three quarters to the viewer with both eyes readable, looking down at the cords.",
+          "lighting": "Bright Chinese courtyard daylight with a warm bounce from the paving and a soft shadow under the knees. Match the original ink contours and economical matte painted shapes.",
+          "occlusion": "Replace the entire kneeling girl in the rose jacket, including the ponytail, both sleeves, hands, trousers and shoe. Keep the bamboo pot, the cords inside it, the carved lid, the red spool and the table and stool legs exactly where they are. Keep the child in purple on the right, with the ponytail and sleeve, and the child in mustard on the left untouched.",
+          "comparators": "Match the head and hand size of the kneeling girl being replaced. The child in purple beside the fish kneels at the same depth and has the same head size."
+        }
+      },
+      "standingHeight": 0.19537037037037036,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.7954427083333333,
+        "y": 0.9111111111111111
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.07083333333333333,
+      "neighbors": [
+        {
+          "sourceId": "bamboo-pot-girl",
+          "head": {
+            "left": 2964,
+            "top": 1539,
+            "width": 151,
+            "height": 157
+          }
+        },
+        {
+          "sourceId": "purple-jacket-child",
+          "head": {
+            "left": 3201,
+            "top": 1589,
+            "width": 160,
+            "height": 156
+          }
+        },
+        {
+          "sourceId": "mustard-jacket-child",
+          "head": {
+            "left": 2667,
+            "top": 1701,
+            "width": 134,
+            "height": 169
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "greatwall-v12-fish-paving-hide-2-v1",
+      "boardId": "greatwall",
+      "hideId": "greatwall-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "67876316bb8a356f3a6121c68cb679dd82539b3f6ecfdf25fd578d08934fd0bc",
+      "originalCrop": {
+        "left": 1424,
+        "top": 794,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2740,
+        "top": 1364,
+        "pose": "kneeling",
+        "wardrobe": "A muted brick-red cotton jacket with a stand collar and simple frog closures, dark grey-green trousers and plain cloth shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 193,
+          "top": 162,
+          "width": 243,
+          "height": 442
+        },
+        "returnRect": {
+          "left": 157,
+          "top": 126,
+          "width": 303,
+          "height": 554
+        },
+        "hint": {
+          "en": "Look on the stone paving near the big red fish.",
+          "he": "חפשו על הרצפה, ליד הדג האדום הגדול."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 422,
+          "support": "Kneel on the courtyard paving behind the bamboo pot, both knees on the stone. Both hands hold the loose cords just above the rim of the pot. Face three quarters to the viewer with both eyes readable, looking down at the cords.",
+          "lighting": "Bright Chinese courtyard daylight with a warm bounce from the paving and a soft shadow under the knees. Match the original ink contours and economical matte painted shapes.",
+          "occlusion": "Replace the entire kneeling girl in the rose jacket, including the ponytail, both sleeves, hands, trousers and shoe. Keep the bamboo pot, the cords inside it, the carved lid, the red spool and the table and stool legs exactly where they are. Keep the child in purple on the right, with the ponytail and sleeve, and the child in mustard on the left untouched.",
+          "comparators": "Match the head and hand size of the kneeling girl being replaced. The child in purple beside the fish kneels at the same depth and has the same head size."
+        }
+      },
+      "standingHeight": 0.19537037037037036,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.7954427083333333,
+        "y": 0.9111111111111111
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.07708333333333334,
+      "neighbors": [
+        {
+          "sourceId": "bamboo-pot-girl",
+          "head": {
+            "left": 2964,
+            "top": 1539,
+            "width": 151,
+            "height": 157
+          }
+        },
+        {
+          "sourceId": "purple-jacket-child",
+          "head": {
+            "left": 3201,
+            "top": 1589,
+            "width": 160,
+            "height": 156
+          }
+        },
+        {
+          "sourceId": "mustard-jacket-child",
+          "head": {
+            "left": 2667,
+            "top": 1701,
+            "width": 134,
+            "height": 169
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "greatwall-v12-fish-paving-hide-3-v1",
+      "boardId": "greatwall",
+      "hideId": "greatwall-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "67876316bb8a356f3a6121c68cb679dd82539b3f6ecfdf25fd578d08934fd0bc",
+      "originalCrop": {
+        "left": 2682,
+        "top": 368,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2740,
+        "top": 1364,
+        "pose": "kneeling",
+        "wardrobe": "A muted brick-red cotton jacket with a stand collar and simple frog closures, dark grey-green trousers and plain cloth shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 193,
+          "top": 162,
+          "width": 243,
+          "height": 442
+        },
+        "returnRect": {
+          "left": 157,
+          "top": 126,
+          "width": 303,
+          "height": 554
+        },
+        "hint": {
+          "en": "Look on the stone paving near the big red fish.",
+          "he": "חפשו על הרצפה, ליד הדג האדום הגדול."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 422,
+          "support": "Kneel on the courtyard paving behind the bamboo pot, both knees on the stone. Both hands hold the loose cords just above the rim of the pot. Face three quarters to the viewer with both eyes readable, looking down at the cords.",
+          "lighting": "Bright Chinese courtyard daylight with a warm bounce from the paving and a soft shadow under the knees. Match the original ink contours and economical matte painted shapes.",
+          "occlusion": "Replace the entire kneeling girl in the rose jacket, including the ponytail, both sleeves, hands, trousers and shoe. Keep the bamboo pot, the cords inside it, the carved lid, the red spool and the table and stool legs exactly where they are. Keep the child in purple on the right, with the ponytail and sleeve, and the child in mustard on the left untouched.",
+          "comparators": "Match the head and hand size of the kneeling girl being replaced. The child in purple beside the fish kneels at the same depth and has the same head size."
+        }
+      },
+      "standingHeight": 0.19537037037037036,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.7954427083333333,
+        "y": 0.9111111111111111
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06927083333333334,
+      "neighbors": [
+        {
+          "sourceId": "bamboo-pot-girl",
+          "head": {
+            "left": 2964,
+            "top": 1539,
+            "width": 151,
+            "height": 157
+          }
+        },
+        {
+          "sourceId": "purple-jacket-child",
+          "head": {
+            "left": 3201,
+            "top": 1589,
+            "width": 160,
+            "height": 156
+          }
+        },
+        {
+          "sourceId": "mustard-jacket-child",
+          "head": {
+            "left": 2667,
+            "top": 1701,
+            "width": 134,
+            "height": 169
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

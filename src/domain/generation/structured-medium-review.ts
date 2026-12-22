@@ -9,7 +9,7 @@ import { SUBJECT_ENGAGEMENTS_V2, SUBJECT_EXPRESSIONS_V2, SUBJECT_HEADS_V2, SUBJE
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from './subject-quality-bundle';
 import { TARGET_HEAD_RETURN_VERSION, TARGET_HEAD_VISIBLE_VERSION, type TargetHeadEvidence } from './target-head-return';
 import { STRUCTURED_MEDIUM_REVIEW } from './visual-review-policy';
-import { playerArtFault } from './player-art-faults';
+import { playerArtBoundary, playerArtFault } from './player-art-faults';
 
 type Neighbors = { binding: SourceNeighborQualityBundleBinding; contract: SourceNeighborContract };
 export type StructuredMediumTarget = Readonly<{
@@ -133,7 +133,9 @@ function document(t: StructuredMediumTarget) {
       requiredWardrobe: observed.extend({ status: z.enum(['pass', 'fail', 'unsure', 'not-required']) }) }),
     appearance: z.strictObject({ head: z.enum(SUBJECT_HEADS_V2), expression: z.enum(SUBJECT_EXPRESSIONS_V2),
       engagement: z.enum(SUBJECT_ENGAGEMENTS_V2), portraitCopy: z.boolean() }), faults: z.array(located(800)).max(16) });
-  const qualityVerdict = t.severity ? verdict.extend({ faults: z.array(playerArtFault).max(16) }) : verdict;
+  const qualityVerdict = t.severity ? verdict.extend({ faults: z.array(playerArtFault).max(16),
+    boundaryIntegrity: z.strictObject({ left: playerArtBoundary, top: playerArtBoundary, right: playerArtBoundary, bottom: playerArtBoundary }),
+  }) : verdict;
   const quality = z.strictObject({ hides: z.array(z.strictObject({ hideId, evidenceIds: z.array(evidence).length(2), verdict: qualityVerdict })).length(1) });
   const bundle = z.strictObject({ version: z.enum([SUBJECT_QUALITY_BUNDLE_VERSION]), quality, subject });
   const assessment = t.neighbors ? z.strictObject({ version: z.enum([SOURCE_NEIGHBOR_BUNDLE_VERSION]),

@@ -1,13 +1,14 @@
 import type { Prisma } from "@prisma/client";
 import { playerArtReviewOf } from "./identity-source-release";
 import { z } from "zod";
-import { canChooseSpare, DISTINCT_SPARE_PAIR, sameSparePair, spareCapacity, spareFailure, spareFailureSchema } from "../../domain/generation/spare-choice";
+import { boardSpareFailure, canChooseSpare, DISTINCT_SPARE_PAIR, sameSparePair, spareCapacity, spareFailure, spareFailureSchema } from "../../domain/generation/spare-choice";
 import { chooseSpareRoute } from "../../domain/generation/planner/decide";
 import { auditWorldBudget } from "../../domain/generation/world-budget";
 import { isQaPlacementSet, registeredSpares } from "../../../content/detectives/spare-release";
 import { cropOf } from "../../domain/scene/local-patch-hides";
 import { sourcePlacementCanonical as canonical, sourcePlacementSha256 as hash } from "../../domain/scene/source-placement-release";
-import type { SpareRelease } from "../../domain/scene/spare-placement";
+import { spareSceneVersion, type SpareRelease } from "../../domain/scene/spare-placement";
+import { boardSpareReleasesOf } from "./board-spare-release";
 import type { LocalPatchHide } from "../../domain/scene/local-patch-hides";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 
@@ -15,6 +16,10 @@ export const SPARE_FIRST = "local-patch:spare-first/v1", SPARE_CHOICE = "local-p
 const actionId = (gameId: string, action: string, release: SpareRelease) =>
   "aud_spare_" + hash([gameId, action, release.sha256, release.profile.hideId]);
 type Reader = Pick<Prisma.TransactionClient, "auditLog">;
+const BOARD_SPARE_CHOICE = "local-patch:board-spare-used/v1";
+const boardClaimId = (gameId: string, release: SpareRelease) => "aud_board_spare_used_" +
+  hash([gameId, spareSceneVersion(release.profile), release.profile.boardId]);
+const claimMeta = (choice: SpareChoice) => canonical({ digest: choice.choiceSha256 });
 type Row = { id:string; status:string; attempts:number; judgeJson:string|null };
 const choiceSchema = z.object({ first: spareFailureSchema, second: spareFailureSchema, requestKey: z.string(),
   placementId: z.string(), gameId: z.string(), releaseSha256: z.string(), choiceSha256: z.string(),
@@ -43,7 +48,9 @@ const replacementKey = ({profile:p}: SpareRelease) => [p.hideId,p.replacement.po
 // that paint can count. Never search past reviews for a convenient pair.
 export async function rememberFirstRefusal(tx: Reader, gameId: string, release: SpareRelease,
   row: Row, hide: LocalPatchHide) {
-  const first = spareFailure(row, gameId, hide.id, hide.pose);
+  const first = release.profile.version === "spare-placement/v2"
+    ? boardSpareFailure(row, gameId, hide.id, hide.pose, release.profile.sceneVersion)
+    : spareFailure(row, gameId, hide.id, hide.pose);
   if (first?.attempt === 1 && hide.id === release.profile.hideId) await immutable(tx,gameId,SPARE_FIRST,release,first);
 }
 
@@ -58,6 +65,12 @@ export async function readSpareChoice(db: Reader, gameId: string, release: Spare
     || body.releaseSha256 !== release.sha256 || hash(release.profile) !== release.sha256
     || body.requestKey !== replacementKey(release) || hash(first) !== hash(await read(db,gameId,SPARE_FIRST,release)))
     throw Error("SPARE: invalid immutable choice");
+  if (release.profile.version === "spare-placement/v2") {
+    const claim = await db.auditLog.findUnique({ where: { id: boardClaimId(gameId, release) } });
+    if (claim?.actorType !== "SYSTEM" || claim.actorId !== null || claim.entityType !== "Game" ||
+      claim.entityId !== gameId || claim.action !== BOARD_SPARE_CHOICE || claim.metaJson !== claimMeta(choice))
+      throw Error("SPARE: missing exact board claim");
+  }
   return choice;
 }
 
@@ -67,7 +80,9 @@ export async function readSpareChoice(db: Reader, gameId: string, release: Spare
 export async function chooseAfterReview(tx: Prisma.TransactionClient, gameId: string, release: SpareRelease,
   row: Row, hide: LocalPatchHide) {
   if (row.attempts !== 2 || hide.id !== release.profile.hideId) return;
-  const second = spareFailure(row,gameId,hide.id,hide.pose);
+  const generic = release.profile.version === "spare-placement/v2";
+  const second = generic ? boardSpareFailure(row,gameId,hide.id,hide.pose,spareSceneVersion(release.profile))
+    : spareFailure(row,gameId,hide.id,hide.pose);
   if (!second) return;
   const raw = await read(tx,gameId,SPARE_FIRST,release);
   if (!raw) return;
@@ -75,13 +90,16 @@ export async function chooseAfterReview(tx: Prisma.TransactionClient, gameId: st
   const { singleMediumReviewPolicyOf } = await import("./single-medium-policy");
   const { detectiveFamilyV2Of } = await import("./source-family-scope");
   const { image26EnrollmentOf } = await import("./image26-enrollment");
-  const family = await detectiveFamilyV2Of(tx,gameId);
+  const family = generic ? null : await detectiveFamilyV2Of(tx,gameId);
   const pin = await image26EnrollmentOf(tx,gameId);
-  const digest = family.sparePlacementSha256;
+  const digest = family?.sparePlacementSha256;
+  const genericAuthorized = generic && pin && await boardSpareReleasesOf(tx, gameId).then(entries =>
+    entries.some(entry => entry.sha256 === release.sha256));
   const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(gameId + ":board-wizard");
   const policy = await singleMediumReviewPolicyOf(tx,gameId);
-  if (!ledger || !digest || policy?.identitySha256 !== second.identitySha256 || policy.worldCapMicroUsd !== 6_000_000 ||
-      policy.sceneVersion !== 13 || policy.worldId !== ledger.snapshot.worldId) return;
+  if (!ledger || !(generic ? genericAuthorized : digest) || policy?.identitySha256 !== second.identitySha256 ||
+      policy.worldCapMicroUsd !== 6_000_000 || policy.sceneVersion !== spareSceneVersion(release.profile) ||
+      pin?.version !== policy.sceneVersion || policy.worldId !== ledger.snapshot.worldId) return;
   const { countIsolated } = await import("./isolated-failures");
   const counted = await countIsolated(tx, ledger.snapshot,
     { hideId: hide.id, variantId: row.id, imageSha256: second.imageSha256 });
@@ -89,10 +107,10 @@ export async function chooseAfterReview(tx: Prisma.TransactionClient, gameId: st
   const { profile } = release;
   const pairPolicy = await playerArtReviewOf(tx, gameId) ? DISTINCT_SPARE_PAIR : undefined;
   if (!chooseSpareRoute({
-    enabled: isQaPlacementSet(digest) && family.worldSlug === "journey",
-    authorized: pin?.world === "journey" && pin.level === "detectives" && pin.version === 13 &&
-      spareCapacity(room) &&
-      registeredSpares(digest).some(entry => entry.sha256 === release.sha256 && entry.sha256 === hash(profile)),
+    enabled: generic ? genericAuthorized === true : isQaPlacementSet(digest) && family?.worldSlug === "journey",
+    authorized: spareCapacity(room) && (generic ? genericAuthorized === true :
+      pin?.world === "journey" && pin.level === "detectives" && pin.version === 13 && !!digest &&
+      registeredSpares(digest).some(entry => entry.sha256 === release.sha256 && entry.sha256 === hash(profile))),
     refused: new Set([first.imageSha256,second.imageSha256]).size,
     differentGeometry: hash(cropOf(hide)) === hash(profile.originalCrop) &&
       (hide.left !== profile.replacement.left || hide.top !== profile.replacement.top),
@@ -102,5 +120,14 @@ export async function chooseAfterReview(tx: Prisma.TransactionClient, gameId: st
   })) return;
   const body = { gameId, releaseSha256:release.sha256, placementId:release.profile.placementId,
     first, second, requestKey:replacementKey(release), ...(pairPolicy ? { pairPolicy } : {}) };
-  await immutable(tx,gameId,SPARE_CHOICE,release,{ ...body, choiceSha256:hash(body) });
+  const choice = { ...body, choiceSha256: hash(body) };
+  if (generic) {
+    const id = boardClaimId(gameId, release), metaJson = claimMeta(choice);
+    const claim = await tx.auditLog.upsert({ where: { id }, update: {}, create: { id, actorType: "SYSTEM",
+      entityType: "Game", entityId: gameId, action: BOARD_SPARE_CHOICE, metaJson } });
+    if (claim.actorType !== "SYSTEM" || claim.actorId !== null || claim.entityType !== "Game" ||
+      claim.entityId !== gameId || claim.action !== BOARD_SPARE_CHOICE) throw Error("SPARE: invalid board claim");
+    if (claim.metaJson !== metaJson) return;
+  }
+  await immutable(tx,gameId,SPARE_CHOICE,release,choice);
 }

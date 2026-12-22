@@ -1,4 +1,8 @@
 import { z } from "zod";
+import { sourcePlacementSha256 } from "../scene/source-placement-release";
+import { PLAYER_ART_FAULT_SEVERITY } from "./player-art-faults";
+import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, readSingleVisualReview } from "./single-visual-review";
+import { targetHeadEvidenceSchema } from "./target-head-return";
 import { locatedSpareFailure, windowFailureChargeSettled, windowFailureFactSchema } from "./repeat-window-stop";
 import { SUNBURST_MIN_CAPACITY_MICRO_USD } from "./sunburst-painter";
 
@@ -7,7 +11,7 @@ export const spareFailureSchema = windowFailureFactSchema.omit({
   version: true, authorizationSha256: true, previousReceiptSha256: true,
 }).extend({ identitySha256: z.string().regex(/^[a-f0-9]{64}$/),
   edge:windowFailureFactSchema.shape.edge.or(z.literal("placement")),
-  kind:windowFailureFactSchema.shape.kind.or(z.enum(["neighbor","ground","neighbor-ground"])),
+  kind:windowFailureFactSchema.shape.kind.or(z.enum(["neighbor","ground","neighbor-ground","placement-defect"])),
   // Only a severe seam named on several edges, in canonical order; edge is the first.
   edges:z.array(windowFailureFactSchema.shape.edge).min(2).max(4).optional(),
 }).strict().refine(f => (f.edge === "placement") === !["seam","crown"].includes(f.kind))
@@ -44,6 +48,34 @@ export function spareFailure(row: { id: string; status: string; attempts: number
   const parsed = spareFailureSchema.safeParse({ ...fact, rowId: row.id, hideId, attempt: row.attempts,
     identitySha256: proof.identitySha256 });
   return parsed.success ? parsed.data : null;
+}
+
+/** New catalog facts can bind ordinary v12 paints by the retained return
+ * evidence, even if the primary did not have an explicit authored window. */
+export function boardSpareFailure(row: { id: string; status: string; attempts: number; judgeJson: string | null },
+  gameId: string, hideId: string, pose: string, version: 12 | 13): SpareFailure | null {
+  if (row.status !== "FAILED" || ![1, 2].includes(row.attempts)) return null;
+  try {
+    const j = JSON.parse(row.judgeJson ?? "null"), proof = j?.boardReview?.dual, q = proof?.quality;
+    const head = targetHeadEvidenceSchema.safeParse(q?.headEvidence);
+    const key = [hideId, pose, "render", row.attempts].join(":");
+    if (!head.success || head.data.gameId !== gameId || head.data.hideId !== hideId || head.data.sourceRequestKey !== key ||
+      head.data.identitySha256 !== proof.identitySha256 || head.data.geometrySha256 !== proof.geometrySha256 ||
+      head.data.shippingSha256 !== proof.imageSha256 || j.judgedSha256 !== proof.imageSha256 || j.geometrySha256 !== proof.geometrySha256 ||
+      j.hide !== hideId || j.pose !== pose || proof.hideId !== hideId || proof.sceneVersion !== (version === 13 ? 13 : undefined) ||
+      j.reviewState !== "board-review-complete" || j.wireFault !== null || j.renderFault ||
+      j.qualityDisposition?.state !== "retry" || j.verdict?.verdict !== "fail" ||
+      proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || q.faultSeverity !== PLAYER_ART_FAULT_SEVERITY ||
+      q.wireFault !== null || q.structuredFault || proof.subject?.readFault || proof.continuity?.readFault ||
+      readSingleVisualReview(q.raw)?.doubt !== false ||
+      !Array.isArray(j.qualityDisposition.faults) || !j.qualityDisposition.faults.some((f: string) => placementChecks.has(f)) ||
+      j.selfRepair || j.evidenceAttempts?.length || j.spareChoiceSha256) return null;
+    const parsed = spareFailureSchema.safeParse({ rowId: row.id, hideId, attempt: row.attempts, identitySha256: proof.identitySha256,
+      edge: "placement", kind: "placement-defect", imageSha256: proof.imageSha256, receiptSha256: sourcePlacementSha256(row.judgeJson),
+      contractSha256: sourcePlacementSha256({ gameId, hideId, pose, version, returned: head.data.returned, authored: j.authoredReturn }),
+      reviewRequestKey: q.requestKey, reviewFingerprint: q.fingerprint, renderRequestKey: key, renderFingerprint: head.data.sourceFingerprint });
+    return parsed.success ? parsed.data : null;
+  } catch { return null; }
 }
 
 // Two single-edge boundary refusals keep their original rule. A refusal that

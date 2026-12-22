@@ -69,6 +69,11 @@ function planWorld(input: VerifiedWorld) {
   // GETs on other responses always run independently of this decision.
   if (ledger.held) return ledger.pendingRequestKeys.length
     ? result('WAIT', 'COLLECT_BEFORE_RECONCILIATION') : result('FAULT', 'UNBOUND_RESERVATION');
+  // One confirmed final substitute rules out delivery of this world. Its
+  // already-submitted answers are collected independently of new purchases.
+  const failedSpare = remaining.filter(row => row.routeProof?.twoPaint && row.routeProof.spare === 'USED')
+    .map(routeInventory26).find(route => route.complete);
+  if (failedSpare) return result('NO_PATH', 'SPARE_ALREADY_REJECTED ' + failedSpare.hideId, [], [failedSpare]);
   const runnable = remaining.filter(r => r.rest === null).map(r => r.hideId);
   if (runnable.length) return result('RUN', 'INDEPENDENT_WORK', runnable);
   if (remaining.some(r => r.rest === 'waiting') || ledger.pendingRequestKeys.length)

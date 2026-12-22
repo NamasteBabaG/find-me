@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { PlacementContractSchema, SlotSchema } from "./schema";
 import { AdventureCatalogSchema, contains, overlaps, type AdventureCatalog } from "../adventure/content";
-import { assertPlaceable, cropOf, LocalPatchBoardSchema, LocalPatchHideSchema, maskForHide, type LocalPatchBoard } from "./local-patch-hides";
+import { assertPlaceable, cropOf, LocalPatchBoardSchema, LocalPatchHideSchema, LOW_POSES, maskForHide, type LocalPatchBoard } from "./local-patch-hides";
 import { localPatchReturnRegion, rectanglesIntersect } from "./local-patch-return-region";
 import { prepareSourceNeighborContract, SOURCE_NEIGHBOR_CONTRACT_VERSION, sourceNeighborContractSchema } from "./local-patch-source-neighbors";
 import { sourcePlacementContractSchema, sourcePlacementSha256 as hash, type SourcePlacementHideContract } from "./source-placement-release";
@@ -31,8 +31,12 @@ export function spareSlot(p: SpareProfile) {
   const { standingHeight, visibleFraction, supportPoint, replacement } = p;
   const { support, occlusion, lighting, comparators } = replacement.placement;
   const x = supportPoint.x, y = supportPoint.y - standingHeight * visibleFraction / 2;
+  const pose = p.version === "spare-placement/v1" ? replacement.pose
+    : replacement.pose === "walking" ? "standing"
+    : replacement.pose === "kneeling" ? "crouching"
+    : replacement.pose === "sitting-cross-legged" ? "seated" : replacement.pose;
   return SlotSchema.parse({ id:p.placementId, x, y, scale:standingHeight, hintText:replacement.hint,
-    hintZone:{ x,y,r:p.hintRadius }, placement:{ pose:replacement.pose, support, occlusion, instructions:lighting,
+    hintZone:{ x,y,r:p.hintRadius }, placement:{ pose, support, occlusion, instructions:lighting,
       contract:{ standingHeight, visibleFraction, supportPoint, comparators } } });
 }
 
@@ -52,8 +56,10 @@ export function sparePlacement(parent: LocalPatchBoard, original: SourcePlacemen
   if (Math.abs(p.standingHeight * source.height - hide.placement!.standingHeightPx) > 1
     || Math.abs(p.supportPoint.y * source.height - (crop.top + child.top + child.height)) > 1
     || Math.abs(p.supportPoint.x * source.width - (crop.left + child.left + child.width / 2)) > 1
-    || p.visibleFraction < 0.85 || hide.placement!.standingHeightPx < 0.9 * primary.placement!.standingHeightPx
-    || p.difficulty === "hard" && hide.placement!.standingHeightPx > primary.placement!.standingHeightPx)
+    || p.visibleFraction < 0.85 && (p.version === "spare-placement/v1" || !LOW_POSES.includes(hide.pose))
+    || p.version === "spare-placement/v1" && (
+      hide.placement!.standingHeightPx < 0.9 * primary.placement!.standingHeightPx
+      || p.difficulty === "hard" && hide.placement!.standingHeightPx > primary.placement!.standingHeightPx))
     throw Error("SPARE: invalid support, visibility or size for the mission");
   const board = LocalPatchBoardSchema.parse({ ...parent, hides: parent.hides.map(h => h === primary ? hide : h) });
   assertPlaceable(board, source);
@@ -79,12 +85,22 @@ export function spareAdventure(catalog: AdventureCatalog, release: SpareRelease)
   const postcard = parent.postcard.crop;
   const wholeBoardPostcard = p.version === "spare-placement/v2" && p.sceneVersion === 12 &&
     postcard.x === 0 && postcard.y === 0 && postcard.w === 1 && postcard.h === 1;
+  const followsTarget = p.version === "spare-placement/v2" && parent.postcard.targetId === p.targetId &&
+    !wholeBoardPostcard && !contains(postcard, after);
+  const moveCrop = (prior: number, span: number, start: number, length: number) =>
+    Math.max(0, Math.min(1 - span, Math.min(start, Math.max(prior, start + length - span))));
+  const newPostcard = followsTarget ? {
+    x: moveCrop(postcard.x, postcard.w, after.x, after.w),
+    y: moveCrop(postcard.y, postcard.h, after.y, after.h),
+    w: postcard.w, h: postcard.h,
+  } : postcard;
   const cutsPostcard = wholeBoardPostcard || parent.postcard.targetId === p.targetId
-    ? !contains(postcard, after)
+    ? !contains(newPostcard, after)
     : overlaps(after, postcard);
   if (cutsPostcard || parent.discoveries.some(d=>overlaps(after,d.hitRect)))
     throw Error("SPARE: replacement overlaps a postcard or discovery");
   if (parent.personalZones.filter(z => hash(z) === before).length !== 1) throw Error("SPARE: missing original personal zone");
   return AdventureCatalogSchema.parse({ ...catalog, boards: catalog.boards.map(b => b !== parent ? b : { ...parent,
+    postcard: followsTarget ? { ...parent.postcard, crop: newPostcard } : parent.postcard,
     personalZones: parent.personalZones.map(z => hash(z) === before ? after : z) }) });
 }

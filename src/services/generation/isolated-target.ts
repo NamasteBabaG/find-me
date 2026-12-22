@@ -19,6 +19,8 @@ import { image26EnrollmentOf } from './image26-enrollment';
 import { isTheModelWeAsked } from './local-patch-judge';
 import { singleMediumReviewPolicyOf } from './single-medium-policy';
 import { detectiveFamilyV2Of } from './source-family-scope';
+import { boardSpareReleasesOf } from "./board-spare-release";
+import { spareSceneVersion } from "../../domain/scene/spare-placement";
 import { readSpareChoice } from './spare-choice';
 
 type Reader = Prisma.TransactionClient;
@@ -128,12 +130,16 @@ export async function isolatedTarget(db: Reader, snapshot: WorldBudgetSnapshot, 
   // A primary gets the ordinary render policy. A third attempt is never a spare grant here.
   if (spare && primary) return null;
   if (spare) {
-    if (pin.version !== 13 || pin.world !== 'journey' || pin.level !== 'detectives' ||
-        row.status !== 'PENDING' || row.attempts !== 3 || !digest.test(j.spareChoiceSha256)) return null;
-    const family = await detectiveFamilyV2Of(db, gameId);
-    if (family.worldSlug !== pin.world || !isQaPlacementSet(family.sparePlacementSha256)) return null;
-    const release = registeredSpares(family.sparePlacementSha256).find(({ profile: p }) => p.hideId === hideId &&
-      p.boardId === board.board && p.targetId === hide.targetId && p.replacement.pose === spare[2]);
+    if (row.status !== 'PENDING' || row.attempts !== 3 || !digest.test(j.spareChoiceSha256)) return null;
+    const matches = ({ profile: p }: { profile: import("../../domain/scene/spare-placement").SpareProfile }) =>
+      p.hideId === hideId && p.boardId === board.board && p.targetId === hide.targetId &&
+      p.replacement.pose === spare[2] && spareSceneVersion(p) === pin.version;
+    let release = (await boardSpareReleasesOf(db, gameId)).find(matches);
+    if (!release && pin.version === 13 && pin.world === 'journey' && pin.level === 'detectives') {
+      const family = await detectiveFamilyV2Of(db, gameId);
+      if (family.worldSlug === pin.world && isQaPlacementSet(family.sparePlacementSha256))
+        release = registeredSpares(family.sparePlacementSha256).find(matches);
+    }
     if (!release) return null;
     const choice = await readSpareChoice(db, gameId, release);
     if (!choice || choice.requestKey !== key || choice.choiceSha256 !== j.spareChoiceSha256 ||

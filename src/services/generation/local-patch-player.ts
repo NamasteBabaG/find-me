@@ -207,7 +207,7 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
   const adventure = (placements.spares ?? []).reduce((result, entry) =>
     entry.choice ? spareAdventure(result, entry.release) : result, base);
   return attachAdventureBook(config, isKingdomAlternate(placements, KINGDOM_FALLBACK_PLACEMENT.hideId)
-    ? kingdomFallbackAdventure(catalog) : adventure,
+    ? kingdomFallbackAdventure(adventure) : adventure,
     scenes.map(scene => scene.slug), partialRelease?.version === 2 ? { verifiedSubset: Object.fromEntries(scenes.filter(scene => scene.targets.length === 2)
       .map(scene => [scene.slug, scene.targets.map(target => target.id)])) } : {});
 }

@@ -7,25 +7,33 @@ export const PLAYER_ART_FAULT_DIRECTION = [
   "Use cosmetic only for a secondary prop detail or a tiny texture or registration difference that is unobtrusive at normal play and the game's supported zoom.",
   "Cosmetic never applies to the target's identity, face, age category or anatomy, broken people, a conspicuous join, missing evidence or a wrong play position.",
   "Anything visible enough to disrupt the scene or harm play is glaring; use other when the fault is outside the two cosmetic kinds.",
-  "Keep the separate ancestry, head, subject, continuity and boundary checks. An uncertain boundary is still uncertain.",
+  "For each boundary add severity none (a pass), cosmetic (only a located incidental prop or micro texture/registration detail), or glaring (a real break or uncertainty about one); fill kind as well.",
+  "A minor brush or prop may legitimately touch several checks. Use the same cosmetic kind throughout, including neighborsIntact if every person remains whole.",
+  "Keep the separate ancestry, head, subject and continuity checks. Unknown continuity or visibility is never a cosmetic doubt.",
 ].join(" ");
 
+const kind = z.enum(["incidental-prop-detail", "micro-texture-or-registration", "other"]);
 export const playerArtFault = z.strictObject({
   check: z.string().trim().min(1),
   where: z.string().trim().min(1).max(600),
   severity: z.enum(["cosmetic", "glaring"]),
-  kind: z.enum(["incidental-prop-detail", "micro-texture-or-registration", "other"]),
+  kind,
 });
 
-const cosmeticChecks = new Set(["pictureWhole", "severeSeam"]);
-const boundary = z.strictObject({ status: z.string(), observation: z.string() });
+const cosmeticChecks = new Set(["pictureWhole", "severeSeam", "neighborsIntact"]);
+export const playerArtBoundary = z.strictObject({
+  status: z.enum(["pass", "fail", "unsure"]),
+  observation: z.string().trim().min(12).max(600),
+  severity: z.enum(["none", "cosmetic", "glaring"]),
+  kind,
+});
 const quality = z.object({
   hides: z.array(z.object({
     hideId: z.string(),
     verdict: z.object({
       faults: z.array(playerArtFault),
       boundaryIntegrity: z.object({
-        top: boundary, bottom: boundary, left: boundary, right: boundary,
+        top: playerArtBoundary, bottom: playerArtBoundary, left: playerArtBoundary, right: playerArtBoundary,
       }),
     }).passthrough(),
   }).passthrough()).length(1),
@@ -41,7 +49,13 @@ export function readPlayerArtQuality(raw: string | null, hideId: string): string
     const row = parsed.success ? parsed.data.hides[0] : undefined;
     if (!parsed.success || !row || row.hideId !== hideId) return null;
     const verdict = row.verdict;
-    const clearBoundaries = Object.values(verdict.boundaryIntegrity).every(edge => edge.status === "pass");
+    const effectiveBoundary = Object.fromEntries(Object.entries(verdict.boundaryIntegrity).map(([key, edge]) => {
+      const pass = edge.status === "pass" && edge.severity === "none" || edge.severity === "cosmetic" &&
+        edge.kind !== "other" && verdict.faults.some(fault => cosmeticChecks.has(fault.check) &&
+          fault.severity === "cosmetic" && fault.kind === edge.kind);
+      return [key, { status: pass ? "pass" : edge.status === "pass" ? "unsure" : edge.status, observation: edge.observation }];
+    }));
+    const clearBoundaries = Object.values(effectiveBoundary).every(edge => edge.status === "pass");
     const cosmetic = (fault: z.infer<typeof playerArtFault>) => clearBoundaries &&
       fault.severity === "cosmetic" && fault.kind !== "other" && cosmeticChecks.has(fault.check);
     const faults = verdict.faults.filter(fault => !cosmetic(fault));
@@ -51,7 +65,7 @@ export function readPlayerArtQuality(raw: string | null, hideId: string): string
         && !faults.some(fault => fault.check === check)) effective[check] = "pass";
     }
     return JSON.stringify({ ...parsed.data, hides: [{ ...row, verdict: {
-      ...effective, faults: faults.map(({ check, where }) => ({ check, where })),
+      ...effective, boundaryIntegrity: effectiveBoundary, faults: faults.map(({ check, where }) => ({ check, where })),
     } }] });
   } catch { return null; }
 }

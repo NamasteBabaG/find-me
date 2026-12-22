@@ -2,7 +2,7 @@ import { propagateWriteConflict, retryDatabaseWrite, withTransactionRetry } from
 import { readWholeSourceContextPin, wholeSourceContextCandidate } from "./whole-source-context-pin";
 import { windowStoppedRows } from './repeat-window-stop';
 import { QA_PLANNER_STOPS, QA_PLANNER_FAULT, QA_PLANNER_NO_PATH } from '../../domain/generation/qa-generation-watch';
-import { reviewedFailure26, routeInventory26, type VerifiedRest26 } from '../../domain/generation/planner/route-inventory26';
+import { reviewedFailure26, routeInventory26, type RouteProof26, type VerifiedRest26 } from '../../domain/generation/planner/route-inventory26';
 import { decide, type Incident } from '../../domain/generation/planner/decide';
 import { approvedSiblingReservations26 } from "./same-pixel-review";
 import { isolatedByGame } from './isolated-failures';
@@ -51,6 +51,7 @@ import { legacyHeadCorrectionCandidate } from "../../domain/generation/legacy-pa
 import { reconcileVisibleHeadPolicy } from "./visible-head-policy-recovery";
 import { restoreRetainedNormalHeadOnce } from "./retained-normal-head-scan";
 import { correctHeadPixels, resumeKingdomHeadEdge } from "./head-pixel-correction";
+import { AUTHORED_BOARD_SPARES } from "./board-spare-release";
 import { readSpareChoice } from "./spare-choice";
 import { QA_FLOWERS_SHA256, QA_SPARES, registeredPrimary } from "../../../content/detectives/spare-release";
 import { correctCrownTabs } from "./crown-tab";
@@ -97,7 +98,9 @@ import { PENDING_IMAGE_LEASE_MS } from "../../domain/generation/pending-image-le
 import { recoverPreparedLocalPatchReview, verifiedExpiredReviewHold } from "./local-patch-review-interruption-recovery";
 import { activateLocalPatchEmergencyBudget } from "./local-patch-budget-recovery";
 import { localPatchEvidenceRecovery, LOCAL_PATCH_EVIDENCE_RETRY_BACKOFF_MS } from "./local-patch-review-recovery";
-import { localPatchRetainedAnswerUndecided, localPatchContinuityPending, localPatchBoundEnvelopeUndecided } from "./local-patch-dual-evidence";
+import { localPatchRetainedAnswerUndecided, localPatchContinuityPending, localPatchBoundEnvelopeUndecided, readQualityStage, verifiedDualStage, type DualReviewProof } from "./local-patch-dual-evidence";
+import { authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
+import { PLAYER_ART_FAULT_SEVERITY } from "../../domain/generation/player-art-faults";
 import { structuredWireHide } from "./structured-wire-replay";
 import { hasDualVisualReview } from "./visual-review-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease, painterReleasePolicy, type LocalPatchPainterRelease } from "./painter-release";
@@ -947,6 +950,39 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     if (trial) for (const failure of (await isolatedByGame(c.db, gameId)).values())
       deniedReviews.set(failure.subject.variantId, failure.diagnosis.incident);
   };
+  const confirmedPlayerArtRejection = async (row: { status: string; attempts: number; assetId: string | null;
+    rejectedAssetIdsJson: string | null; judgeJson: string | null }, hideId: string, version: 12 | 13) => {
+    if (!twoPrimaryPaints || row.attempts < LOCAL_PATCH_NORMAL_ATTEMPTS ||
+      !reviewedFailure26(row, hideId, version, true)) return false;
+    const receipt = JSON.parse(row.judgeJson!);
+    const proof = receipt.boardReview.dual as DualReviewProof;
+    const head = proof.quality?.headEvidence;
+    if (proof.quality?.faultSeverity !== PLAYER_ART_FAULT_SEVERITY || head?.gameId !== gameId || head.hideId !== hideId ||
+      head.shippingSha256 !== proof.imageSha256 || head.geometrySha256 !== proof.geometrySha256 ||
+      head.identitySha256 !== proof.identitySha256 || readQualityStage(proof.quality, hideId, version)?.verdict !== "fail") return false;
+    return !!await verifiedDualStage(c.db, boardWizardWorldId(gameId), proof.quality, "scene-quality", { allowSingle: true,
+      authoredReviewBinding: authoredLocalPatchReviewBinding(proof) });
+  };
+  const stopRefusedSpare = async (rows: readonly { id: string; status: string; attempts: number; assetId: string | null;
+    rejectedAssetIdsJson: string | null; judgeJson: string | null }[]) => {
+    if (!twoPrimaryPaints || !trial) return null;
+    for (const { release, choice } of spares) {
+      if (!choice) continue;
+      const row = rows.find(candidate => candidate.id === choice.second.rowId);
+      if (!row || row.attempts !== LOCAL_PATCH_MAX_ATTEMPTS || row.status !== "FAILED") continue;
+      if (JSON.parse(row.judgeJson ?? "null")?.spareChoiceSha256 !== choice.choiceSha256) continue;
+      const hideId = release.profile.hideId;
+      if (!await confirmedPlayerArtRejection(row, hideId, trial.version)) continue;
+      const rest: VerifiedRest26 = { hideId, rest: "spent", routeProof: { version: trial.version, attempts: row.attempts,
+        historical: false, qualityRejected: true, noReviewOwed: true, noRepairLeft: true, spare: "USED", twoPaint: true } };
+      const terminal = decide({ mode: "VERIFIED_WORLD", active: true, remaining: [rest], pendingReviews: 0,
+        ledger: await boardWizardBudgetOf(c).audit(boardWizardWorldId(gameId)), now: Date.now() });
+      if (terminal.kind !== "NO_PATH") continue;
+      await parkExhausted(terminal.reason, [rest], terminal.kind, terminal.alternatives);
+      return terminal.reason;
+    }
+    return null;
+  };
   await refreshFailures();
   if (trial) {
     const limits = await structuredRateLimit26(c.db, gameId);
@@ -1357,6 +1393,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       }
     }
     if (reviewedScenes.size) await reload();
+    const rejectedSpare = await stopRefusedSpare(rows);
+    if (rejectedSpare) return { ...empty, claimed: true, pending: false, paused: false, attention: rejectedSpare };
     if (dual && (newKingdomHeadEdge(rows) || newBodyJoin(rows))) return yieldToContinue();
   }
   const unresolvedQuality = strict && rows.find(row => row.status === "FAILED" && row.lastError?.startsWith("quality-unresolved:"));
@@ -1822,12 +1860,15 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // slice's todo. The final normal completion must queue the repair pass.
   // A complete-board pass above can itself have recorded the second located
   // refusal. Use only fresh, settled and independently bound window facts.
+  const rejectedSpare = await stopRefusedSpare(after);
+  if (rejectedSpare) return { ...empty, claimed: true, pending: false, paused: false, attention: rejectedSpare, outcomes, blocked };
   if (spares.length && await newlySelectedSpare()) return { ...await yieldToContinue(), outcomes, blocked };
   const finalWindowStops = trial || twoPrimaryPaints ? await windowStoppedRows(c.db, gameId, after) : windowStops;
   for (const spare of spares) if (spare.choice) finalWindowStops.delete(spare.choice.second.rowId);
   const left = work.filter(item => {
     const row = after.find(r => r.targetInstance.gameSceneId === item.sceneId && r.targetInstance.targetId === item.hide.targetId);
-    if (trial && row && (finalWindowStops.has(row.id) || evidence26(row))) return true;
+    if (trial && row && (finalWindowStops.has(row.id) || evidence26(row) || twoPrimaryPaints && row.status === "FAILED"
+      && row.attempts >= LOCAL_PATCH_NORMAL_ATTEMPTS)) return true;
     return !settledHide(row) || automatic && !extraPlan && (legacyReviewOwed(row) || needsSelfRepair(row) || !!row && (progress && readyReviewOwed(row) || !!localPatchEvidenceRecovery(row)));
   });
   // A world the ledger is holding cannot authorise anything, so another tick
@@ -1952,7 +1993,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     // and its reason; nothing more is bought for them.
     // local-patch-no-route-rest/v1: the painter's own "no attempt left" for an appearance this slice asked it to paint.
     const gaveUp = new Set(outcomes.filter(outcome => outcome.state === "gave-up").map(outcome => outcome.hideId));
-    const rests: VerifiedRest26[] = left.map((item): VerifiedRest26 => {
+    const rests = await Promise.all(left.map(async (item): Promise<VerifiedRest26> => {
       const row = after.find(r => r.targetInstance.gameSceneId === item.sceneId && r.targetInstance.targetId === item.hide.targetId);
       const evidenceKind = row && evidence26(row);
       if (trial) {
@@ -1987,7 +2028,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       // run above. A counter alone cannot justify closing the order.
       const entry = spares.find(s => s.release.profile.hideId === item.hide.id);
       const reviewed = row.status === "FAILED" && (finalWindowStops.has(row.id)
-        || reviewedFailure26(row, item.hide.id, trial.version));
+        || (twoPrimaryPaints ? await confirmedPlayerArtRejection(row, item.hide.id, trial.version)
+          : reviewedFailure26(row, item.hide.id, trial.version)));
       const noRepairLeft = !journeyPainting(row) && !headPainting(row) && !contextPainting(row)
         && !bodyPainting(row) && !nativeFourthPainting(row) && (!guidedThirdPainting(row) || repeatedGuide)
         && (twoPrimaryPaints || !completionRepair(row) && !mechanicalRepair(row));
@@ -1996,10 +2038,11 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         noReviewOwed: !evidenceKind && !recovery?.waiting && !recovery?.retry && !readyReviewOwed(row)
           && !localPatchBoundEnvelopeUndecided(row) && !headPixelCorrectionCandidate(row),
         noRepairLeft,
-        spare: !entry ? "NOT_ENROLLED" : !entry.choice ? "NOT_GRANTED"
-          : entry.choice.second.rowId === row.id ? "USED" : "UNVERIFIED",
+        ...(twoPrimaryPaints ? { twoPaint: true as const } : {}),
+        spare: (!entry ? "NOT_ENROLLED" : !entry.choice ? "NOT_GRANTED"
+          : entry.choice.second.rowId === row.id ? "USED" : "UNVERIFIED") satisfies RouteProof26["spare"],
       } };
-    });
+    }));
     if (trial) {
       const decision = decide({ mode: "VERIFIED_WORLD", active: true, remaining: rests,
         pendingReviews, ledger: currentBudget, now: Date.now() });
@@ -2177,7 +2220,7 @@ export async function localPatchPrivateInventory(c: { db: Pick<Prisma.Transactio
       if (!requestKeys.includes(key)) requestKeys.push(key);
     }
   }
-  for (const { profile } of QA_SPARES) {
+  for (const { profile } of [...QA_SPARES, ...AUTHORED_BOARD_SPARES]) {
     const alternate = [profile.hideId,profile.replacement.pose,"render",3].join(":");
     if (!requestKeys.includes(alternate)) requestKeys.push(alternate);
   }

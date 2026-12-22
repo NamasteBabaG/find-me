@@ -7,19 +7,20 @@ export type RouteProof26 = {
   version: 12 | 13; attempts: number; historical: boolean;
   qualityRejected: boolean; noReviewOwed: boolean; noRepairLeft: boolean;
   spare: 'NOT_ENROLLED' | 'NOT_GRANTED' | 'USED' | 'UNVERIFIED';
+  twoPaint?: true;
 };
 export type VerifiedRest26 = LocalPatchRest & { readonly routeProof?: RouteProof26 };
 
 /** A failed status, free-form message or an incomplete technical response is
  * not evidence of a rejected picture. The window guard independently checks
  * its pair of settled refusals. This reader cannot authorize paid work. */
-export function reviewedFailure26(row: { status: string; attempts?: number; assetId: string | null; rejectedAssetIdsJson: string | null; judgeJson: string | null }, hideId: string, version: 12 | 13) {
+export function reviewedFailure26(row: { status: string; attempts?: number; assetId: string | null; rejectedAssetIdsJson: string | null; judgeJson: string | null }, hideId: string, version: 12 | 13, authenticatedPlayerArt = false) {
   if (row.status !== 'FAILED' || !row.judgeJson) return false;
   try {
     const j = JSON.parse(row.judgeJson), dual = j?.boardReview?.dual;
     // Only Detective receipts carry dual.sceneVersion. An Explorer receipt
     // must instead bind the exact guide to this version, slot and attempt.
-    if (version === 12) {
+    if (version === 12 && !authenticatedPlayerArt) {
       const guide = placementGuideSchema.safeParse(j?.placementGuide).data;
       if (guide?.sceneVersion !== 12 || guide.hideId !== hideId || guide.attempt !== row.attempts) return false;
     }
@@ -48,8 +49,8 @@ export function routeInventory26(row: VerifiedRest26) {
   const rejected = inspected?.qualityRejected === true && inspected.noReviewOwed === true;
   const noRepair = rejected && inspected?.noRepairLeft === true;
   const spare = inspected?.spare === 'NOT_ENROLLED' ? 'NO_SPARE_IN_PINNED_RELEASE'
-    : inspected?.version === 13 && !inspected.historical && inspected.spare === 'USED' && inspected.attempts === 3 && rejected ? 'SPARE_ALREADY_REJECTED'
-    : inspected?.version === 13 && !inspected.historical && inspected.spare === 'NOT_GRANTED' && rejected ? 'NO_GRANT_AT_SECOND_REFUSAL'
+    : (inspected?.version === 13 || inspected?.twoPaint === true) && !inspected.historical && inspected.spare === 'USED' && inspected.attempts === 3 && rejected ? 'SPARE_ALREADY_REJECTED'
+    : (inspected?.version === 13 || inspected?.twoPaint === true) && !inspected.historical && inspected.spare === 'NOT_GRANTED' && rejected ? 'NO_GRANT_AT_SECOND_REFUSAL'
     : undefined;
   const options = [
     ['EXISTING', rejected ? 'REVIEWED_REJECTION_NO_SAVED_PASS' : undefined],

@@ -13,12 +13,13 @@ async function run(db, count, mode, split) {
   const strict = mode?.startsWith('--strict-')
   const playerArt = ['--player-art-three', '--player-art-three-serial'].includes(mode)
   const serialPlayerArt = mode === '--player-art-three-serial'
-  const spare = 'giza-detectives-hide-1'
+  const spares = ['greatwall-v12-1', 'giza-detectives-hide-1']
   const painters = { active: 0, peak: 0, allWorldsAtFullWidth: false }
   // Simulate a provider whose first responses take time. The worker must
   // dispatch all nine itself. The latch never creates or advances a request.
   const firstBatch = Promise.withResolvers()
   const firstBatchTimeoutMs = 20_000
+  let peakRssBytes = process.memoryUsage().rss
   const sharp = require('sharp')
   sharp.concurrency(1)
   sharp.cache({ memory: 64, files: 0, items: 20 })
@@ -77,7 +78,7 @@ async function run(db, count, mode, split) {
     return { email, slot, trial: 'syntheticpaidworlds' + Math.floor(slot / 3),
       world: playerArt ? slot === 2 ? 'kingdom' : 'journey' : slot % 4 === 0 || slot % 4 === 3 ? 'journey' : 'kingdom',
       level: version === 13 ? 'detectives' : 'explorers', version,
-      wire: provider(slot, version, playerArt ? { refusals: slot === 1 ? [spare] : [], softPortrait } : undefined),
+      wire: provider(slot, version, playerArt ? { refusals: spares[slot] ? [spares[slot]] : [], softPortrait } : undefined),
       errors: {}, sent: 0, stage: 'draft', activePaints: 0, peakPaints: 0, paintStarts: 0 }
   })
   if (split) {
@@ -96,6 +97,7 @@ async function run(db, count, mode, split) {
       painters.peak = Math.max(painters.peak, ++painters.active)
       account.peakPaints = Math.max(account.peakPaints, ++account.activePaints)
       account.paintStarts++
+      peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss)
       if (accounts.every(item => item.activePaints === 3)) {
         painters.allWorldsAtFullWidth = true
         firstBatch.resolve()
@@ -264,7 +266,7 @@ async function run(db, count, mode, split) {
             assert.equal(audit.held, false)
             assert.equal(audit.overCapMicroUsd, 0)
             const ledger = (await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(world)).snapshot
-            if (playerArt && a.slot === 1) {
+            if (playerArt && spares[a.slot]) {
               assert.equal(variants.filter(v => v.attempts === 3).length, 1)
               assert(variants.every(v => v.attempts <= 3))
               const choices = await db.auditLog.findMany({ where: { entityId: a.id, action: 'local-patch:spare-choice/v1' },
@@ -272,8 +274,12 @@ async function run(db, count, mode, split) {
               assert.equal(choices.length, 1)
               const decision = JSON.parse(choices[0].metaJson)
               assert.equal(decision.pairPolicy, 'distinct-material-spare-pair/v1')
-              assert.notEqual(decision.first.kind, decision.second.kind)
-              assert.equal(ledger.requests.filter(r => r.scope === 'image' && r.requestKey.startsWith(spare + ':')).length, 3)
+              if (a.slot === 1) assert.notEqual(decision.first.kind, decision.second.kind)
+              if (a.slot === 0) {
+                assert.equal(await db.auditLog.count({ where: { entityId: a.id, action: 'local-patch:board-spare-used/v1' } }), 1)
+                assert.equal(variants.find(v => v.attempts === 3).id, decision.second.rowId)
+              }
+              assert.equal(ledger.requests.filter(r => r.scope === 'image' && r.requestKey.startsWith(spares[a.slot] + ':')).length, 3)
               a.wire.checkReceipts(ledger)
             } else a.wire.check(ledger)
             return
@@ -309,11 +315,11 @@ async function run(db, count, mode, split) {
       assert.equal(denied, 0)
       if (!['--identity','--control'].includes(mode)) {
         const receipts = active.flatMap(item => item.wire.charges.map(charge => charge.receipt))
-        assert.equal(new Set(receipts).size, 56 * active.length + (playerArt ? 4 : 0))
+        assert.equal(new Set(receipts).size, 56 * active.length + (playerArt ? 8 : 0))
         if (playerArt) {
           const peakPerGame = active.map(account => account.peakPaints)
           log(JSON.stringify({ playerArt: true, sequence: serialPlayerArt ? 'serial' : 'parallel',
-            peakPaints: painters.peak, peakPerGame, allWorldsAtFullWidth: painters.allWorldsAtFullWidth, selectedSpares: 1, syntheticProvider: true }))
+            peakPaints: painters.peak, peakPerGame, allWorldsAtFullWidth: painters.allWorldsAtFullWidth, selectedSpares: 2, peakRssBytes, syntheticProvider: true }))
           assert.deepEqual(peakPerGame, [3, 3, 3])
           if (serialPlayerArt) assert.equal(painters.peak, 3)
           else assert.equal(painters.allWorldsAtFullWidth, true, 'all three games must paint three hides at the same time')
