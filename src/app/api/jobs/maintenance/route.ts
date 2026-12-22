@@ -14,6 +14,7 @@ import { sweepQualityBatches } from "@/services/generation/quality-batch";
 import { scheduledRecoveryGames } from "@/services/generation/queue";
 import { dispatchGenerationWorkers, jobCronAuthorized } from "@/services/generation/worker-dispatch";
 import { deliverLocalPatchNotifications } from "@/services/local-patch-notifications";
+import { watchProductionHolds } from "@/services/generation/production-holds";
 import { alertStuckPayPlusCharges } from "@/services/payment-stuck-charge.service";
 import { runRetentionIfDue } from "@/services/retention.service";
 
@@ -71,6 +72,11 @@ export async function POST(request: Request) {
   });
   await maintain("generation-health", 15_000, options => alertStalledGeneration(c, options));
   await maintain("generation-capacity", 15_000, options => alertGenerationCapacity(c, options));
+  // image26-production/v1 (enrollment step 9): every held production world of the new engine, recorded and told once
+  // per hold episode. Production only; it buys, claims and changes nothing in a world.
+  await maintain("production-holds", 20_000, async options => {
+    if ((await watchProductionHolds(c, options)).failed) throw new Error("Incomplete production hold watch");
+  });
   await maintain("payment-stuck-scan", 25_000, options => alertStuckPayPlusCharges(c, options));
   await maintain("quality-batch-sweep", 90_000, options => sweepQualityBatches(c, options));
   if (hardDeadline - Date.now() >= 30_000) await maintain("retention", 30_000, () => runRetentionIfDue(c));

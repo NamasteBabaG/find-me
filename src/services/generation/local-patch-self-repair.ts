@@ -332,7 +332,7 @@ export async function runLocalPatchSelfRepair(c: Container, input: { gameId: str
   const trial = deps.renderPolicySha256 === localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY)
     ? await (await import("./image26-enrollment")).image26EnrollmentOf(c.db, gameId) : null;
   if (trial) demand(trial.version === scene.sceneVersion && upgrade && plan && active.subjectV2Cycles
-    && await (await import("./lean-enrollment")).trialSubjectMatches(c.db, trial, upgrade), "Trial repair needs its pinned subject");
+    && await (await import("./lean-enrollment")).trialSubjectMatches(c.db, trial, upgrade, (await import("./image26-financial")).image26Runtime(c)), "Trial repair needs its pinned subject");
   const savedRestyle = trial && active.phase === "applying" && active.decision?.action === "restyle-retained"
     ? active.decision : null;
   if (active.phase === "diagnosing" || savedRestyle) {
@@ -439,16 +439,18 @@ export async function runLocalPatchSelfRepair(c: Container, input: { gameId: str
       reserveMicroUsd: 250_000, ...(input.deadlineAt ? { dispatchWindow: { deadlineAt: input.deadlineAt, needMs: 90_000, retainMs: 15_000 } } : {}),
       buy: async ({ timeoutMs }) => {
         if (trial) {
-          const { trialSpendConfirmed } = await import("./image26-financial");
+          // image26-production/v1: the trial rule beside a QA trial, the production rule without one (enrollment step 7).
+          const { image26Runtime, image26SpendConfirmed, requireImage26Send } = await import("./image26-financial");
+          const rt = image26Runtime(c);
           await withTransactionRetry(c.db, async tx => {
             await fenced(tx);
             if (trial.source === FACE_CROP) demand(upgrade &&
-              await (await import("./lean-enrollment")).trialSubjectMatches(tx, trial, upgrade),
+              await (await import("./lean-enrollment")).trialSubjectMatches(tx, trial, upgrade, rt),
               "Trial diagnosis no longer matches the approved source");
-            demand(await trialSpendConfirmed(tx, gameId, "TARGETS_GENERATING", { requestKey, scope: "judge",
-              operationFingerprint: fingerprint, reserveMicroUsd: 250_000 }), "Trial diagnosis financial authority changed");
+            demand(await image26SpendConfirmed(tx, gameId, "TARGETS_GENERATING", { requestKey, scope: "judge",
+              operationFingerprint: fingerprint, reserveMicroUsd: 250_000 }, rt), "Trial diagnosis financial authority changed");
           }, { isolationLevel: "Serializable", timeout: 15_000 });
-          await (await import('./qa-trial-stop')).requireQaTrialSend(c.db, trial.trial, gameId);
+          await requireImage26Send(c.db, trial, gameId, rt);
         }
         const wire = { prompt, images, imageLabels: labels, settings, timeoutMs: Math.min(timeoutMs ?? 90_000, 90_000) };
         demand(deps.diagnose || deps.apiKey, "Existing diagnostic provider credential is required");

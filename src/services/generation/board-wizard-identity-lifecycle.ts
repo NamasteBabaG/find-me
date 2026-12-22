@@ -9,7 +9,7 @@ import { IDENTITY26_LIMIT } from "../../domain/generation/identity-recovery26";
 import { Identity26Error } from "../../infra/generation/openai-identity26";
 import type { CharacterOutput, ImageModel } from "../../infra/generation/types";
 import { env, spendGuard } from "../../lib/env";
-import { spendAllowedFor, verifiedRetryOrder } from "../../domain/spend-policy";
+import { paidRetryOrder, spendAllowedFor } from "../../domain/spend-policy";
 import { paidRetryProvider } from "./local-patch-spend-pause";
 import { missingIdentityPlan } from "../../domain/generation/first-identity-recovery";
 import { worldCeilingMicroUsdOf } from "./world-cost-rule";
@@ -106,7 +106,7 @@ async function deferMissingFirstIdentity(c: Container, claim: BoardWizardIdentit
       scenes: { select: { sceneVersion: true, _count: { select: { targets: true } } } },
     } });
     if (!g || g.status !== "AVATAR_GENERATING" || !g.paidAt || g.configJson || g.readyAt || g.deliveredAt
-      || !spendAllowedFor(spendGuard(), g.owner?.email) || !verifiedRetryOrder(g.orders, claim.ownerId, provider)
+      || !spendAllowedFor(spendGuard(), g.owner?.email) || !paidRetryOrder(g.orders, claim.ownerId, provider)
       || g.scenes.length !== 9 || !g.scenes.every(s => s.sceneVersion === (g.searchLevel === "detectives" ? 13 : 12) && !s._count.targets)
       || await worldCeilingMicroUsdOf(tx, g.id) !== 6_000_000) return false;
     const job = await tx.generationJob.findUniqueOrThrow({ where: { id: claim.jobId } });
@@ -142,7 +142,7 @@ export async function recoveredFirstAttempt(c: Container, gameId: string, photoI
   const game = await c.db.game.findUnique({ where: { id: gameId }, include: { orders: { include: { events: true } },
     owner: { select: { email: true } } } });
   demand(game && !game.deletedAt && !game.readyAt && !game.deliveredAt && game.paidAt && game.styleVersion === LOCAL_PATCH_STYLE
-    && spendAllowedFor(spendGuard(), game.owner?.email) && verifiedRetryOrder(game.orders, game.ownerId, paidRetryProvider(c))
+    && spendAllowedFor(spendGuard(), game.owner?.email) && paidRetryOrder(game.orders, game.ownerId, paidRetryProvider(c))
     && row?.entityId === gameId && row.entityType === "Game"
     && row.actorType === "SYSTEM" && row.action === RETRY_ACTION && row.metaJson === JSON.stringify(marker));
   const proof = JSON.parse(row.metaJson);

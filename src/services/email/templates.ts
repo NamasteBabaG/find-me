@@ -283,6 +283,8 @@ const ALERT_HEAD: Record<AdminAlertKind, { subject: string; lead: string }> = {
   // payment-stuck/v1 (Keren, 2026-12-08): the parent may have paid while the order here is still unpaid. No name, no email.
   "payment-callback-rejected": { subject: "⚠️ אישור תשלום נדחה: הזמנה {order}", lead: "PayPlus שלחו אישור חתום על חיוב, והאתר דחה אותו. ייתכן שההורה חויב וההזמנה עדיין לא שולמה אצלנו. לבדוק בדשבורד של PayPlus ובאדמין." },
   "payment-stuck-charged": { subject: "⚠️ חיוב בלי הזמנה משולמת: הזמנה {order}", lead: "ההזמנה ממתינה לתשלום כבר זמן רב, ו־PayPlus מראים עבורה חיוב. ההורה כנראה חויב והעולם לא נכנס להכנה. לבדוק בדשבורד של PayPlus ובאדמין." },
+  // production-hold/v1 (enrollment step 9): a paid production world of the new engine is held. Game id and codes only.
+  "production-held": { subject: "🛑 עולם בייצור עצור: {order}", lead: "עולם ששולם בייצור, במנוע החדש, עצור ולא יתקדם לבד. הסיבה רשומה למטה. לא נקנה בשבילו דבר עד שהסיבה תיפתר. לפתוח באדמין ולטפל; אין לבקש מההורה אישור." },
 };
 
 /**

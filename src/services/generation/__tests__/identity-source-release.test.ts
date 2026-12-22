@@ -65,6 +65,9 @@ describe("prospective full-source identity pin", () => {
       const strict = fixture(); await pinIdentitySourceRelease(strict.tx, "trial-strict");
       expect(strict.create).toHaveBeenCalledOnce();
       expect(JSON.parse(strict.create.mock.calls[0]![0].data.metaJson)).toMatchObject({ source: "face-crop-v1", trial: "synthetictrial00001" });
+      config.LOCAL_PATCH_IDENTITY_REVIEW = "soft-v2";
+      const second = fixture(); await pinIdentitySourceRelease(second.tx, "trial-soft-v2");
+      expect(await readIdentityReviewPolicy(rowsOf(second.create), "trial-soft-v2")).toBe("soft-v2");
       config.LOCAL_PATCH_IDENTITY_REVIEW = "soft-v1";
       const soft = fixture(); await pinIdentitySourceRelease(soft.tx, "trial-soft");
       expect(soft.create).toHaveBeenCalledTimes(2);
@@ -86,7 +89,7 @@ const QA_TRIAL = { LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", QA_IMAGE26_TRIAL
   GENERATION_QUALITY: "medium", QA_AUTO_APPROVE: "false", QA_DELIVER_WITH_PROBLEMS: "false", QA_WIZARD_MOCK: "off" };
 /** image26-production/v1 under the approved child grant: every launchImage26Gaps requirement, synthetic values only. */
 const PRODUCTION = { APP_ENV: "production", ENGINE_RELEASE: "launch-v1", ENGINE_IMAGE26_RELEASE: "prod-v1", PAYMENT_PROVIDER: "payplus",
-  PAYPLUS_ENVIRONMENT: "live", LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", LOCAL_PATCH_IDENTITY_REVIEW: "soft-v1", GENERATION_PROVIDER: "openai",
+  PAYPLUS_ENVIRONMENT: "live", LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", LOCAL_PATCH_IDENTITY_REVIEW: "soft-v2", GENERATION_PROVIDER: "openai",
   GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_ENABLED: "on", STORAGE_PROVIDER: "db" };
 const reset = () => { for (const key of Object.keys(config)) delete config[key];
   Object.assign(config, { APP_ENV: "qa", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_IDENTITY_REVIEW: "strict-v5" }); vi.unstubAllEnvs(); };
@@ -131,21 +134,29 @@ describe("the production pin (image26-production/v1)", () => {
   const receipt = (gameId: string) => ({ ...identitySourceReceipt(gameId), source: "face-crop-v1", promptVersion: FACE_IDENTITY26.prompt,
     identityContract: FACE_IDENTITY26, trial: null, authority: "production", release: PRODUCTION_IMAGE26, grant: CHILD_PROVIDER_GRANT.version });
 
-  it("is a face-crop receipt with no trial, written together with the mandatory soft-v1 review row", async () => {
+  it("is a face-crop receipt with no trial, written together with the mandatory soft-v2 review row", async () => {
     const f = fixture(); await pinIdentitySourceRelease(f.tx, "prod-draft");
     expect(f.create).toHaveBeenCalledTimes(2);
     expect(f.create.mock.calls[0]![0].data).toEqual({ id: identitySourceAuditId("prod-draft"), actorType: "SYSTEM", action: IDENTITY_SOURCE_ACTION,
       entityType: "Game", entityId: "prod-draft", metaJson: JSON.stringify(receipt("prod-draft")) });
     expect(f.create.mock.calls[1]![0].data).toEqual({ id: identityReviewPolicyAuditId("prod-draft"), actorType: "SYSTEM",
-      action: IDENTITY_REVIEW_POLICY_ACTION, entityType: "Game", entityId: "prod-draft", metaJson: JSON.stringify(identityReviewPolicyReceipt("prod-draft")) });
+      action: IDENTITY_REVIEW_POLICY_ACTION, entityType: "Game", entityId: "prod-draft", metaJson: JSON.stringify(identityReviewPolicyReceipt("prod-draft", "soft-v2")) });
+    expect(await readIdentityReviewPolicy(rowsOf(f.create), "prod-draft")).toBe("soft-v2");
     expect(await readIdentitySourcePin(rowsOf(f.create), "prod-draft")).toEqual({ source: IDENTITY_SOURCE_RELEASE, trial: null, face: true, authority });
     expect(await identitySourceReleaseOf(rowsOf(f.create), "prod-draft")).toBe(IDENTITY_SOURCE_RELEASE);
   });
 
-  it("is refused on read without its soft-v1 review row", async () => {
+  it("is refused on read without its soft review row", async () => {
     const f = fixture(); await pinIdentitySourceRelease(f.tx, "prod-draft");
     f.create.mock.calls.splice(1, 1);
-    await expect(readIdentitySourcePin(rowsOf(f.create), "prod-draft")).rejects.toThrow("soft-v1");
+    await expect(readIdentitySourcePin(rowsOf(f.create), "prod-draft")).rejects.toThrow("soft identity review");
+  });
+
+  it("still reads a production game that was already pinned to soft-v1", async () => {
+    const f = fixture(); await pinIdentitySourceRelease(f.tx, "prod-draft");
+    f.create.mock.calls[1]![0].data.metaJson = JSON.stringify(identityReviewPolicyReceipt("prod-draft", "soft-v1"));
+    expect(await readIdentityReviewPolicy(rowsOf(f.create), "prod-draft")).toBe("soft-v1");
+    expect(await readIdentitySourcePin(rowsOf(f.create), "prod-draft")).toEqual({ source: IDENTITY_SOURCE_RELEASE, trial: null, face: true, authority });
   });
 
   it.each<[string, Record<string, unknown>]>([
@@ -163,6 +174,7 @@ describe("the production pin (image26-production/v1)", () => {
     ["no grant", () => { vi.stubEnv("CHILD_PROVIDER_GRANT", ""); }],
     ["a PayPlus sandbox", () => { config.PAYPLUS_ENVIRONMENT = "sandbox"; }],
     ["the strict review", () => { config.LOCAL_PATCH_IDENTITY_REVIEW = "strict-v5"; }],
+    ["the soft-v1 review", () => { config.LOCAL_PATCH_IDENTITY_REVIEW = "soft-v1"; }],
   ])("never writes a production pin with %s", async (_, change) => {
     change();
     const f = fixture();

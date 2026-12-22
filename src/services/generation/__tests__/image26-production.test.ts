@@ -14,6 +14,7 @@ import { qaTrialStopped, requireQaTrialSend } from "../qa-trial-stop";
 import { beginWorldPurchase } from "../../world-purchase.service";
 import { identitySourceAuditId, readIdentityReviewPolicy, readIdentitySourcePin } from "../identity-source-release";
 import { LOCAL_PATCH_STYLE } from "../local-patch-world";
+import { RETENTION_DAYS, runRetention } from "../../retention.service";
 
 /**
  * image26-production/v1 at the service boundary: a launched production under the approved child grant, with synthetic
@@ -28,17 +29,18 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("draft creation (step 2: pins)", () => {
-  it("enrolls a new launched-production draft under the production authority, with its mandatory soft-v1 review", async () => {
+  it("enrolls a new launched-production draft under the production authority, with its mandatory soft-v2 review", async () => {
     const { gameId } = await createDraft(c, null, "en");
     expect(await db.game.findUniqueOrThrow({ where: { id: gameId } })).toMatchObject({ styleVersion: LOCAL_PATCH_STYLE, status: "DRAFT" });
     expect(await readIdentitySourcePin(db, gameId)).toMatchObject({ trial: null, face: true, authority });
-    expect(await readIdentityReviewPolicy(db, gameId)).toBe("soft-v1");
+    expect(await readIdentityReviewPolicy(db, gameId)).toBe("soft-v2");
   });
 
   it.each<[string, () => void]>([
     ["the switch off", () => { state.image26Release = "off"; }],
     ["no grant", () => { vi.stubEnv("CHILD_PROVIDER_GRANT", ""); }],
     ["another grant version", () => { vi.stubEnv("CHILD_PROVIDER_GRANT", "prod-parity-77e5c20c/v0"); }],
+    ["the soft-v1 review, which failed calibration", () => { state.productionReview = "soft-v1"; }],
   ])("keeps today's production path with %s: no engine, no pin, and no throw", async (_, change) => {
     change();
     const { gameId } = await createDraft(c, null, "en");
@@ -269,6 +271,45 @@ describe("the checkout seal (step 4)", () => {
       events: { create: { id: "evt-paid", provider: "payplus", providerEventId: "pp-paid", kind: "PAID", payloadJson: "{}" } } } });
     expect(productionPaidOrder(await db.order.findMany({ where: { gameId: f.gameId }, include: { events: true } }), f.userId)).toBe(true);
     expect(await seatRows(f.gameId)).toBe(0);
+  });
+});
+
+describe("retention of an unpaid production draft (step 10)", () => {
+  it("purges the real photo and face selection of a sealed, declined production draft nobody came back to; a paid world is untouched", async () => {
+    const { ctx } = payplus();
+    const f = await draft("prod-retention-declined");
+    expect(await startOrdinaryCheckout(ctx, checkoutInput(f))).toMatchObject({ ok: true });
+    const order = await db.order.findFirstOrThrow({ where: { gameId: f.gameId } });
+    await db.order.update({ where: { id: order.id }, data: { paymentStatus: "FAILED", checkoutUrl: null, providerPaymentId: null,
+      events: { create: { id: "evt-retention-declined", provider: "payplus", providerEventId: "pp-retention-declined", kind: "FAILED", payloadJson: "{}" } } } });
+    await db.game.update({ where: { id: f.gameId }, data: { status: "PAYMENT_FAILED" } });
+    expect((await image26EnrollmentOf(db, f.gameId))!.authority).toEqual(authority);
+    // A sealed production world that was paid for is never a draft to retention.
+    const paid = await draft("prod-retention-paid");
+    await seal(paid.gameId);
+    await db.order.create({ data: { id: "ord-retention-paid", gameId: paid.gameId, userId: paid.userId, provider: "payplus", packageTier: "ONE_WORLD",
+      paymentStatus: "PAID", paidAt: new Date(), providerPaymentId: "pp-sale-retention", amountAgorot: 2900,
+      events: { create: { id: "evt-retention-paid", provider: "payplus", providerEventId: "pp-retention-paid", kind: "PAID", payloadJson: "{}" } } } });
+    await db.game.update({ where: { id: paid.gameId }, data: { status: "PAID", paidAt: new Date() } });
+    const photoKey = (gameId: string) => "private/photo-" + gameId + ".jpg";
+    expect(await db.fileBlob.count({ where: { key: photoKey(f.gameId) } })).toBe(1);
+
+    const report = await runRetention({ ...c, email: { id: "console", send: vi.fn() } } as unknown as typeof c,
+      new Date(Date.now() + (RETENTION_DAYS.abandonedDraft + 1) * 24 * 60 * 60 * 1000));
+    expect(report.draftsPurged).toBeGreaterThanOrEqual(1);
+
+    expect(await db.game.findUniqueOrThrow({ where: { id: f.gameId } })).toMatchObject({ status: "CANCELLED" });
+    expect(await db.childProfile.findUniqueOrThrow({ where: { id: f.claim.childId } }))
+      .toMatchObject({ originalPhotoAssetId: null, identityAssetId: null, avatarAssetId: null, photoCropJson: null });
+    expect(await db.asset.findUniqueOrThrow({ where: { id: f.claim.photoAssetId } })).toMatchObject({ status: "DELETED" });
+    expect(await db.fileBlob.count({ where: { key: photoKey(f.gameId) } })).toBe(0);
+    expect(await db.auditLog.count({ where: { entityType: "Game", entityId: f.gameId, action: "retention:draft-purged" } })).toBe(1);
+    // The seal names no child data and stays, as a QA seal does.
+    expect((await db.auditLog.findUniqueOrThrow({ where: { id: sealId(f.gameId) } })).metaJson).not.toMatch(/[a-f0-9]{64}/);
+
+    expect(await db.game.findUniqueOrThrow({ where: { id: paid.gameId } })).toMatchObject({ status: "PAID" });
+    expect(await db.fileBlob.count({ where: { key: photoKey(paid.gameId) } })).toBe(1);
+    expect(await db.childProfile.findUniqueOrThrow({ where: { id: paid.claim.childId } })).toMatchObject({ originalPhotoAssetId: paid.claim.photoAssetId });
   });
 });
 

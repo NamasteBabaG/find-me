@@ -39,9 +39,11 @@ function orderLines(orders: ReadonlyArray<{ id: string; amountAgorot?: number | 
       ...(dates.length ? dates : [ORDER_STATE[o.paymentStatus] ?? o.paymentStatus])].join(" · ");
   });
 }
-const noticeId = (gameId: string, kind: AdminAlertKind, to: string) => {
+/** `dedupeKey` (production-hold/v1) makes one notice per hold episode instead of one per game and kind. Without it the
+ * key is exactly as before. */
+const noticeId = (gameId: string, kind: AdminAlertKind, to: string, dedupeKey?: string) => {
   if (!/^[A-Za-z0-9_-]{1,160}$/.test(gameId)) throw Error("ADMIN_ALERT: canonical game id required");
-  return `aud_aan_${sha(JSON.stringify([gameId, kind, to])).slice(0, 40)}`;
+  return `aud_aan_${sha(JSON.stringify(dedupeKey === undefined ? [gameId, kind, to] : [gameId, kind, to, dedupeKey])).slice(0, 40)}`;
 };
 
 const noticeSchema = z.object({
@@ -52,11 +54,14 @@ const noticeSchema = z.object({
   attempts: z.number().int().min(0).max(MAX_ATTEMPTS), firstAttemptAt: z.number().int().min(0).nullable(),
   nextAttemptAt: z.number().int().min(0), leaseUntil: z.number().int().min(0),
   providerId: z.string().min(1).max(256).optional(),
+  dedupeKey: z.string().regex(/^[a-z0-9:#=_-]{1,120}$/).optional(),
 }).strict();
 type Notice = z.infer<typeof noticeSchema>;
 type Event = { id: string; action: string; entityId: string; metaJson: string | null };
 
-export interface AdminAlertInput { gameId: string; kind: AdminAlertKind; problems?: string[]; error?: string; orderId?: string }
+export interface AdminAlertInput { gameId: string; kind: AdminAlertKind; problems?: string[]; error?: string; orderId?: string;
+  /** production-hold/v1: one notice per episode (a code such as `planner-stop#0`). Only the production-held kind uses it. */
+  dedupeKey?: string }
 export interface AdminAlertOutcome { sent: string[]; failed: string[]; skipped: string[] }
 interface AlertMeta { sentTo: string[]; failedTo: string[]; noticeId?: string }
 
@@ -82,6 +87,8 @@ function relevant(input: AdminAlertInput, current: Awaited<ReturnType<typeof con
     && game.orders.some(order => order.provider === "payplus" && ["PENDING", "FAILED"].includes(order.paymentStatus) && !order.paidAt && !order.refundedAt);
   if (game.deletedAt || ["DELETED", "REFUNDED", "CANCELLED"].includes(game.status)
     || game.orders.some(order => order.paymentStatus === "REFUNDED" || order.refundedAt)) return false;
+  // production-hold/v1: a hold stays worth telling while the world is live, READY included (its ready mail can be held).
+  if (input.kind === "production-held") return true;
   if (input.kind === "delivered-with-problems") return (game.status === "DELIVERED" || (allowReadyIntent && game.status === "READY"))
     && (!!game.lastError?.trim() || failedSpots.length > 0);
   // Above $5 the world keeps going; the notice is information and stays true after it is ready.
@@ -117,9 +124,12 @@ async function historicalState(c: Container, input: AdminAlertInput, to: string)
   return rows.some(row => parseMeta(row.metaJson).failedTo.includes(to)) ? "unknown" : null;
 }
 async function ensureNotice(c: Container, input: AdminAlertInput, to: string): Promise<Event | null> {
-  const id = noticeId(input.gameId, input.kind, to), existing = await c.db.auditLog.findUnique({ where: { id } });
+  const dedupeKey = input.kind === "production-held" ? input.dedupeKey : undefined;
+  if (input.kind === "production-held" && dedupeKey === undefined) return null;
+  const id = noticeId(input.gameId, input.kind, to, dedupeKey), existing = await c.db.auditLog.findUnique({ where: { id } });
   if (existing) return existing;
-  const historical = await historicalState(c, input, to);
+  // An episode key is new by construction: no notice from before the keyed format can stand for it.
+  const historical = dedupeKey === undefined ? await historicalState(c, input, to) : null;
   if (historical) return seedTerminal(c, input, to, historical);
   const current = await context(c, input);
   if (!relevant(input, current, true)) return null;
@@ -135,7 +145,7 @@ async function ensureNotice(c: Container, input: AdminAlertInput, to: string): P
   const bytes = Buffer.from(JSON.stringify(message)), payloadKey = `${adminAlertNotificationPrefix(input.gameId)}${id}.json`;
   const notice: Notice = { version: "admin-alert-notification/v1", kind: input.kind, state: "pending",
     payloadKey, payloadSha256: sha(bytes), recipientSha256: sha(to), attempts: 0,
-    firstAttemptAt: null, nextAttemptAt: 0, leaseUntil: 0 };
+    firstAttemptAt: null, nextAttemptAt: 0, leaseUntil: 0, ...(dedupeKey === undefined ? {} : { dedupeKey }) };
   try {
     return await withTransactionRetry(c.db, async tx => {
       // Deletion acquires this same game row before purging private blobs.
@@ -155,7 +165,7 @@ async function ensureNotice(c: Container, input: AdminAlertInput, to: string): P
 }
 async function deliverNotice(c: Container, event: Event, to: string, deadlineAt: number): Promise<"sent" | "failed" | "skipped"> {
   const parsed = noticeSchema.safeParse(parseJson(event.metaJson));
-  if (!parsed.success || event.id !== noticeId(event.entityId, parsed.data.kind, to)
+  if (!parsed.success || event.id !== noticeId(event.entityId, parsed.data.kind, to, parsed.data.dedupeKey)
     || parsed.data.recipientSha256 !== sha(to)) return "skipped";
   let notice = parsed.data;
   if (event.action !== ADMIN_ALERT_PENDING_ACTION || !["pending", "sending"].includes(notice.state)

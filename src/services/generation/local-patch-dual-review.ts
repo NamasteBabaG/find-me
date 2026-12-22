@@ -783,6 +783,12 @@ async function dualReview(c: Container, prepared: Prepared, deps: LocalPatchBoar
     // A background question is only ever replayed here, from what its round kept.
     if (isBackgroundReviewPolicy(question.policy) && !await budget.readRequest(worldId, requestKey))
       throw Error(`${requestKey}: a background question is never bought synchronously`);
+    // image26-production/v1 (enrollment step 7): the synchronous question goes out on the platform fetch, outside the
+    // child grant's transport (and Anthropic is not in the grant). A production enrollment never reserves or buys it.
+    // A background question (asked under the grant, replayed here) is not affected.
+    if (!isBackgroundReviewPolicy(question.policy) &&
+        (await (await import("./image26-enrollment")).image26EnrollmentOf(c.db, game.id))?.authority.kind === "production")
+      throw Error(`${requestKey}: a production enrollment never buys a synchronous visual review (outside the child grant)`);
     await withTransactionRetry(c.db, async tx => { await fenceLocalPatchImages(tx, game.id); await deps.fence(tx); });
     await inventorySelfRepairRequest(c, game.id, requestKey, deps.fence);
     const bought = await purchaseOnce({ ledger: budget, store: new LocalPatchRetainedPurchaseStore(c, game.id, budget) }, {

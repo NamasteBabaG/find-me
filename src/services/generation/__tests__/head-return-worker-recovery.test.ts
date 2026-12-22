@@ -6,11 +6,14 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { DETECTIVE_PATCH_BOARDS } from "../../../../content/detectives/runtime-release";
 import { HEAD_RETURN_WORKER_EXHAUSTED, SPARSE_PUBLICATION_WORKER_EXHAUSTED } from "../../../domain/generation/head-return-worker-recovery";
 import { BODY_SEAM_VERSION, PLAYER_SCALE } from "../../../domain/generation/source-body-seam";
+import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
+import { PrismaWorldBudgetStore } from "../../../infra/db/prisma-world-budget-store";
 import { DbStorage } from "../../../infra/storage/db";
 import { applyTestSchema } from "../../../lib/test-schema";
 import type { Container } from "../../container";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import { HEAD_RETURN_RESUME_ACTION, SPARSE_PUBLICATION_RESUME_ACTION } from "../head-return-worker-recovery";
+import { image26EnrollmentOf, sealImage26 } from "../image26-enrollment";
 import { pinIdentitySourceRelease } from "../identity-source-release";
 import { LOCAL_PATCH_LEAN_RELEASE, pinLeanRelease } from "../lean-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER, pinLocalPatchPainter } from "../painter-release";
@@ -23,12 +26,19 @@ import { DUAL_VISUAL_REVIEW_V3, pinVisualReviewRelease } from "../visual-review-
 import { WORLD_COST_RULE, pinWorldCostRule } from "../world-cost-rule";
 import { bill, seedApprovedGame } from "./local-patch-fixtures";
 
-const state = vi.hoisted(() => ({ production: false, launch: true, testers: [] as string[],
+const state = vi.hoisted(() => ({ production: false, launch: true, legacy: false, testers: [] as string[],
   proof: vi.fn(async () => true), publication: vi.fn(async () => false) }));
+// A production world is enrolled the only way this build admits one (image26-production/v1): the launched engine,
+// the image26 switch, the child grant (stubbed below), live PayPlus, face crop + soft review and a daily ceiling.
+// `legacy` is the old launch env a pre-switchover draft was pinned under (full source, no image26 switch); such a
+// world is drained at switchover (owner decision 22.12, no legacy lane) and may not reserve new spend on this build.
 vi.mock("../../../lib/env", () => ({
   env: () => ({ APP_ENV: state.production ? "production" : "qa", GENERATION_ENABLED: "on", GENERATION_PROVIDER: "openai",
     OPENAI_API_KEY: "synthetic-never-live", LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1",
-    ...(state.production ? { ENGINE_RELEASE: state.launch ? "launch-v1" : undefined, PAYMENT_PROVIDER: "payplus", PAYPLUS_ENVIRONMENT: "live" } : {}) }),
+    ...(state.production ? { ENGINE_RELEASE: state.launch ? "launch-v1" : undefined, PAYMENT_PROVIDER: "payplus", PAYPLUS_ENVIRONMENT: "live",
+      ...(state.legacy ? {} : { ENGINE_IMAGE26_RELEASE: "prod-v1", STORAGE_PROVIDER: "db", GENERATION_MODEL: "gpt-image-2.6-sunburst",
+        GENERATION_QUALITY: "medium", LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", LOCAL_PATCH_IDENTITY_REVIEW: "soft-v2",
+        GENERATION_DAILY_CENTS: 15_000 }) } : {}) }),
   spendGuard: () => ({ appEnv: state.production ? "production" : "qa", realGeneration: true, testers: state.testers }),
 }));
 // Only the expensive retained-pixel diagnosis is stubbed. Real pins, billing,
@@ -49,14 +59,18 @@ beforeEach(() => {
   state.production = false; state.launch = true;
   state.proof.mockReset().mockResolvedValue(true);
   state.publication.mockReset().mockResolvedValue(false);
+  vi.stubEnv("CHILD_PROVIDER_GRANT", CHILD_PROVIDER_GRANT.version);
 });
 afterAll(async () => {
-  vi.unstubAllGlobals(); await db.$disconnect();
+  vi.unstubAllGlobals(); vi.unstubAllEnvs(); await db.$disconnect();
   if (path.dirname(directory) === realpathSync(tmpdir()) && path.basename(directory).startsWith("findme-seam-wake-"))
     rmSync(directory, { recursive: true });
 });
 
-async function held(spend = 66_500) {
+/** In production the world is sealed at checkout and gets its empty wallet at the first claim, as a real enrolled
+ * production world does. `enroll: false` is a pre-switchover draft: pinned under the old launch env and never
+ * sealed. It still gets a wallet, so only the reservation guard can refuse it. */
+async function held(spend = 66_500, { enroll = true } = {}) {
   const id = "synthetic-seam-" + ++sequence, provider = state.production ? "payplus" : "mock";
   const c = { db, storage: new DbStorage(db), payment: { id: provider } } as unknown as Container;
   const { userId, email } = await seedApprovedGame(c, db, { gameId: id, status: "DRAFT", styleVersion: "local-patch-world-v1",
@@ -65,6 +79,8 @@ async function held(spend = 66_500) {
   await db.game.update({ where: { id }, data: { searchLevel: "detectives" } });
   const child = { id: "chl-" + id };
   await db.childProfile.update({ where: child, data: { originalPhotoAssetId: null, identityAssetId: null } });
+  const enrolled = state.production && enroll;
+  state.legacy = state.production && !enroll;
   await db.$transaction(async tx => {
     await pinVisualReviewRelease(tx, id, DUAL_VISUAL_REVIEW_V3);
     await pinLeanRelease(tx, id, LOCAL_PATCH_LEAN_RELEASE);
@@ -74,9 +90,16 @@ async function held(spend = 66_500) {
     await pinJourneyWindowRelease(tx, id, JOURNEY_WINDOW_RELEASE);
     await pinWorldCostRule(tx, id, WORLD_COST_RULE);
     await tx.game.update({ where: { id }, data: { status: "PACKAGE_SELECTED" } });
-    await tx.childProfile.update({ where: child, data: { originalPhotoAssetId: "ast-photo-" + id } });
+    await tx.childProfile.update({ where: child, data: { originalPhotoAssetId: "ast-photo-" + id,
+      ...(enrolled ? { photoCropJson: JSON.stringify({ x: .25, y: .25, w: .5, h: .5 }) } : {}) } });
     await sealDetectiveSourceFamily(tx, id);
-  });
+    if (enrolled) await sealImage26(tx, id, "payplus");
+  }).finally(() => { state.legacy = false; });
+  if (state.production) {
+    // The checkout's own seal and pin, read back the way every production gate reads them.
+    if (enrolled) expect(await image26EnrollmentOf(db, id)).toMatchObject({ gameId: id, trial: null, authority: { kind: "production" } });
+    await db.$transaction(tx => PrismaWorldBudgetStore.createEmptyForFirstClaim(tx, boardWizardWorldId(id)));
+  }
   await db.childProfile.update({ where: child, data: { identityAssetId: "ast-sheet-" + id } });
   await db.game.update({ where: { id }, data: { status: "TARGETS_GENERATING", paidAt: new Date() } });
   await db.order.create({ data: { id, gameId: id, userId, paymentStatus: "PAID", paidAt: new Date(), packageTier: "ONE_WORLD",
@@ -232,6 +255,18 @@ it("does not wake on unlaunched production or with the wrong payment provider", 
   expect(state.proof).not.toHaveBeenCalled();
   expect(await f.receipts()).toBe(0);
   expect((await f.job()).status).toBe("FAILED");
+});
+
+it("refuses new spend for an unenrolled production world (drained at switchover) and writes nothing", async () => {
+  state.production = true;
+  // A pre-switchover draft on the old launch path: pinned full-source, never sealed. Its wallet exists, so the
+  // refusal is the production reservation guard itself, inside the reservation transaction.
+  await expect(held(66_500, { enroll: false })).rejects.toThrow("a production reservation requires a production enrollment");
+  const id = "synthetic-seam-" + sequence, worldId = boardWizardWorldId(id);
+  expect(await image26EnrollmentOf(db, id)).toBeNull();
+  const wallet = await new PrismaWorldBudgetStore(db).read(worldId);
+  expect(wallet).toMatchObject({ revision: 0, snapshot: { requests: [] } });
+  expect(await db.generationJob.count({ where: { gameId: id } })).toBe(0);
 });
 
 it("refuses a different reason, premature exhaustion, active lease, explicit owner hold or missing proof", async () => {

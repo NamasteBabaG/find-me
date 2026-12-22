@@ -8,7 +8,7 @@ import { env, flag, spendGuard } from "@/lib/env";
 import { engineEnvironment } from "@/lib/engine-env";
 import { QA_WIZARD_MOCK_STYLE } from "@/domain/generation/qa-wizard-mock";
 import { isAgeBodyPromptRelease } from "./local-patch-prompt";
-import { spendAllowedFor, underDailyCeiling, verifiedRetryOrder } from "@/domain/spend-policy";
+import { productionPaidOrder, spendAllowedFor, underDailyCeiling, verifiedRetryOrder } from "@/domain/spend-policy";
 import { canTransition, type GameStatus } from "@/domain/order-state";
 import { BOARDS_PER_WORLD } from "@/domain/package";
 import { GameConfigSchema } from "@/domain/game/config";
@@ -93,6 +93,23 @@ export interface PipelineOptions {
   hardDeadlineAt?: number;
 }
 
+/**
+ * image26-production/v1: the admission of a world with no QA trial on this deployment. Only a production enrollment
+ * on the face crop whose authority holds on this container's runtime is admitted. A production enrollment whose
+ * authority does not hold is a named, resumable hold: nothing is claimed or spent, and the next tick after the
+ * grant returns carries on. Any other world is not an image26 production world and is left as before.
+ */
+async function productionAdmission(c: Container, gameId: string) {
+  const { image26EnrollmentOf } = await import("./image26-enrollment");
+  const { PRODUCTION_AUTHORITY_HOLD, productionAuthorityLive, productionEnrollment } = await import("./image26-financial");
+  const pin = productionEnrollment(await image26EnrollmentOf(c.db, gameId));
+  if (!pin || pin.source !== FACE_CROP) return null;
+  if (productionAuthorityLive(pin, { paymentId: c.payment.id, storageId: c.storage.id })) return pin;
+  // Enrollment step 9: the minute watch (production-holds.ts) records this hold and alerts once per episode.
+  console.warn(`[generate] ${gameId}: ${PRODUCTION_AUTHORITY_HOLD} - leaving the job untouched until the authority returns`);
+  return null;
+}
+
 export async function runGenerationPipeline(c: Container, gameId: string, options: PipelineOptions = {}): Promise<void> {
   // The kill switch. Spend is the one thing here that cannot be undone by a
   // rollback, so stopping it must not need a deploy: flipping GENERATION_ENABLED
@@ -110,7 +127,10 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
   // QA, or a production that launched the engine (engine-launch/v1). Anything else never paints a local-patch world.
   if (localPatch && !engineEnvironment()) return;
   const trial = env().QA_IMAGE26_TRIAL;
-  if (c.avatars?.requiresImage26 && !trial) return;
+  // image26-production/v1: without a trial, the image26 provider paints only a production enrollment whose
+  // authority holds on this runtime. Anything else is left exactly where it is.
+  const production = c.avatars?.requiresImage26 && !trial && localPatch && env().APP_ENV === "production" ? await productionAdmission(c, gameId) : null;
+  if (c.avatars?.requiresImage26 && !trial && !production) return;
   if (trial) {
     // A direct job can bypass queue selection. Refuse before creating a job
     // or entering the legacy wizard, including when a ready avatar skips identity.
@@ -173,15 +193,30 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
     where: { id: jobId, attempts: job.attempts, OR: [{ status: { not: "RUNNING" } }, { updatedAt: { lt: new Date(Date.now() - LEASE_MS) } }] },
     data: { status: "RUNNING", attempts: { increment: 1 }, lastError: null },
   });
-  const claimed = !localPatch || !trial ? await retryDatabaseWrite(() => claimJob(c.db)) : await withTransactionRetry(c.db, async tx => {
+  const claimed = !localPatch || !trial && !production ? await retryDatabaseWrite(() => claimJob(c.db)) : await withTransactionRetry(c.db, async tx => {
     const { image26EnrollmentOf } = await import("./image26-enrollment");
     const pin = await image26EnrollmentOf(tx, gameId);
-    if (!pin || pin.trial !== trial || env().APP_ENV !== "qa" || c.payment.id !== "mock" ||
-      !verifiedRetryOrder(await tx.order.findMany({ where: { gameId }, include: { events: true } }), game.ownerId, "mock"))
-      return { count: 0 };
-    // The independent clock can stop this seat after the initial scan.
-    const { qaTrialStopped } = await import("./qa-trial-stop");
-    if (await qaTrialStopped(tx, trial, gameId)) return { count: 0 };
+    if (trial) {
+      if (!pin || pin.trial !== trial || env().APP_ENV !== "qa" || c.payment.id !== "mock" ||
+        !verifiedRetryOrder(await tx.order.findMany({ where: { gameId }, include: { events: true } }), game.ownerId, "mock"))
+        return { count: 0 };
+      // The independent clock can stop this seat after the initial scan.
+      const { qaTrialStopped } = await import("./qa-trial-stop");
+      if (await qaTrialStopped(tx, trial, gameId)) return { count: 0 };
+    } else {
+      // image26-production/v1: the same claim, under the enrolled authority and the webhook's PayPlus sale
+      // (a declined card then a paid order holds). No seat and no QA stop ledger.
+      const { PRODUCTION_AUTHORITY_HOLD, productionAuthorityLive, productionEnrollment } = await import("./image26-financial");
+      const enrolled = productionEnrollment(pin);
+      if (!enrolled || !productionAuthorityLive(enrolled, { paymentId: c.payment.id, storageId: c.storage.id })) {
+        console.warn(`[generate] ${gameId}: ${PRODUCTION_AUTHORITY_HOLD} at the claim - leaving the job for later`);
+        return { count: 0 };
+      }
+      if (!productionPaidOrder(await tx.order.findMany({ where: { gameId }, include: { events: true } }), game.ownerId)) {
+        console.warn(`[generate] ${gameId}: no verified PayPlus sale at the claim - leaving the job for later`);
+        return { count: 0 };
+      }
+    }
     const claimed = await claimJob(tx);
     if (!claimed.count) return claimed;
     const wallet = gameId + ":board-wizard";
@@ -307,7 +342,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       if (c.avatars.createCharacter) {
         if (qaIdentityClaim) {
           if (localPatch) requireLocalPatchIdentityTime(options.hardDeadlineAt, 175_000);
-          const provenance = identityProvenanceSchema.parse({ promptVersion: trial && env().LOCAL_PATCH_IDENTITY_SOURCE === FACE_CROP
+          const provenance = identityProvenanceSchema.parse({ promptVersion: (trial || production) && env().LOCAL_PATCH_IDENTITY_SOURCE === FACE_CROP
             ? FACE_IDENTITY26.prompt : qaCharacterPromptVersion(qaStyleContract!.version), quality: "medium", photoAssetId: original.id,
             photoSha256: sha256Bytes(photo), crop, ageYears: child.ageYears, style: qaStyleContract });
           const dispatch = await identityDispatch(c, qaIdentityClaim, provenance, photo, initialIdentityAttempt,

@@ -12,7 +12,7 @@ import sharp from "sharp";
 import type { Container } from "../container";
 import { env, spendGuard } from "../../lib/env";
 import { IMAGE26 } from "../../domain/generation/planner/image26";
-import { verifiedRetryOrder, paidOrderPermitsSpend, spendAllowedFor, underDailyCeiling } from "../../domain/spend-policy";
+import { verifiedRetryOrder, paidOrderPermitsSpend, productionPaidOrder, spendAllowedFor, underDailyCeiling } from "../../domain/spend-policy";
 import { engineEnvironment } from "../../lib/engine-env";
 import { composeGame, composeScene, composeWorld } from "../../domain/game/compose";
 import { GameConfigSchema } from "../../domain/game/config";
@@ -30,6 +30,7 @@ import { prepareBoardConditionedPlayerBoard, bindBoardConditionedPlayerGame, typ
 import { boardWizardBudget, BOARD_WIZARD_CAP_MICRO_USD, type BoardWizardReservationHeadroom } from "./board-wizard-budget";
 import { oneHideReservationCap, readOwnerHideBudgetGrant } from "./one-hide-owner-record";
 import { type BudgetJson, type WorldBudgetOptions } from "./world-budget";
+import { auditWorldBudget } from "../../domain/generation/world-budget";
 import { sha256Bytes } from "./fixed-sprite";
 import type { Actor } from "../audit.service";
 import { purgeAdminAlertNotifications } from "../admin-alert-deletion";
@@ -108,7 +109,7 @@ function demand(value: unknown, message: string): asserts value { if (!value) th
  * A pause returns the lease and leaves everything exactly where it was.
  */
 export class GenerationPaused extends Error {
-  constructor(readonly why: "kill-switch" | "daily-ceiling") {
+  constructor(readonly why: "kill-switch" | "daily-ceiling" | "production-authority") {
     super(`BOARD_WIZARD: generation is paused (${why})`);
     this.name = "GenerationPaused";
   }
@@ -149,13 +150,17 @@ function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, o
   paint: BoardWizardPaintGuards = {}) {
   const ceiling = env().GENERATION_DAILY_CENTS;
   const trial = env().QA_IMAGE26_TRIAL;
+  // image26-production/v1: production has no trial seat. Every new pending entry in production is guarded instead
+  // by the enrolled authority, the $6 world and the daily ceiling, all inside the same serializable reservation.
+  const production = !trial && env().APP_ENV === "production";
   const pendingGuard: PendingGuard | undefined = explicitGuard ?? (paint.guardDailyCeiling && ceiling > 0 ? async () => {} : undefined);
-  const store = pendingGuard || trial && ceiling > 0
+  const store = pendingGuard || trial && ceiling > 0 || production
     ? PrismaWorldBudgetStore.withPendingGuard(c.db, async (tx, prior) => {
       // Only a new pending entry passes through this callback. Retention
       // and settlement of already submitted work must remain possible.
       if (trial && !await (await import('./qa-trial-stop')).qaTrialReservationOpen(tx, trial, trialGameId(prior.worldId)))
         throw Error('QA_TRIAL_PURCHASE_STOPPED');
+      if (production) await productionReservationOpen(c, tx, prior.worldId);
       if (pendingGuard) await pendingGuard(tx, prior);
       if (ceiling > 0 && (await dailyGenerationSpend(tx)).totalCents > ceiling) throw new GenerationPaused("daily-ceiling");
     })
@@ -172,6 +177,32 @@ function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, o
     paint.reservationHeadroom);
 }
 
+/**
+ * image26-production/v1, inside the reservation transaction of a new pending entry (the production twin of
+ * `qaTrialReservationOpen`, with no seat and no $18 group cap): the world is a production enrollment whose authority
+ * holds on this container's runtime, the ledger as written by this transaction is within the $6 world, and today's
+ * spend, this entry included, is within GENERATION_DAILY_CENTS as read now (a production must have one: zero is
+ * closed, not unlimited). A withdrawn authority or an exhausted or missing ceiling is a pause, so the pending entry
+ * rolls back and the world resumes when they return.
+ */
+async function productionReservationOpen(c: Container, tx: Prisma.TransactionClient, worldId: string) {
+  const gameId = trialGameId(worldId);
+  const { image26EnrollmentOf } = await import("./image26-enrollment");
+  const { PRODUCTION_AUTHORITY_HOLD, productionAuthorityLive, productionEnrollment } = await import("./image26-financial");
+  const pin = productionEnrollment(await image26EnrollmentOf(tx, gameId));
+  demand(pin && pin.gameId === gameId, "IMAGE26: a production reservation requires a production enrollment");
+  if (!productionAuthorityLive(pin, { paymentId: c.payment.id, storageId: c.storage.id })) {
+    console.warn(`[generate] ${gameId}: ${PRODUCTION_AUTHORITY_HOLD} - reservation refused`);
+    throw new GenerationPaused("production-authority");
+  }
+  const ceiling = env().GENERATION_DAILY_CENTS;
+  if (!(ceiling > 0) || (await dailyGenerationSpend(tx)).totalCents > ceiling) throw new GenerationPaused("daily-ceiling");
+  const { worldCeilingMicroUsdOf } = await import("./world-cost-rule");
+  const written = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(worldId);
+  demand(written && await worldCeilingMicroUsdOf(tx, gameId) === 6_000_000 && !auditWorldBudget(written.snapshot, 6_000_000).overCapMicroUsd,
+    "IMAGE26: a production reservation must stay within its $6 world");
+}
+
 type PendingSpend = { requestKey: string; operationFingerprint: string; scope?: "image" | "judge" };
 
 async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" | "local-patch" = "board-wizard", gameId?: string, held?: PendingSpend) {
@@ -179,9 +210,28 @@ async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" 
   // A pause, not a fault: see GenerationPaused.
   if (env().GENERATION_ENABLED !== "on") throw new GenerationPaused("kill-switch");
   const trial = env().QA_IMAGE26_TRIAL;
-  demand(!c.avatars?.requiresImage26 || trial && engine === "local-patch", "Image purchases require an enrolled synthetic trial");
-  demand(env().GENERATION_PROVIDER === "openai" && env().GENERATION_MODEL === (trial ? IMAGE26 : "gpt-image-2")
+  // image26-production/v1: without a trial, a production deployment admits a production enrollment instead.
+  const production = !trial && env().APP_ENV === "production" && engine === "local-patch" && gameId
+    ? (await import("./image26-financial")).productionEnrollment(await (await import("./image26-enrollment")).image26EnrollmentOf(c.db, gameId)) : null;
+  demand(!c.avatars?.requiresImage26 || trial && engine === "local-patch" || production, "Image purchases require an enrolled synthetic trial");
+  demand(env().GENERATION_PROVIDER === "openai" && env().GENERATION_MODEL === (trial || production ? IMAGE26 : "gpt-image-2")
     && env().GENERATION_QUALITY === "medium", "The wizard requires its exact enrolled MEDIUM identity model");
+  if (production) {
+    // The enrolled authority on this container's runtime; a withdrawn grant pauses the world, it never fails it.
+    const { PRODUCTION_AUTHORITY_HOLD, productionAuthorityLive } = await import("./image26-financial");
+    if (!productionAuthorityLive(production, { paymentId: c.payment.id, storageId: c.storage.id })) {
+      console.warn(`[generate] ${gameId}: ${PRODUCTION_AUTHORITY_HOLD} - no spending`);
+      throw new GenerationPaused("production-authority");
+    }
+    // A production has a daily ceiling; zero is closed, not unlimited.
+    if (!(env().GENERATION_DAILY_CENTS > 0)) throw new GenerationPaused("daily-ceiling");
+    const { image26Selection } = await import("./image26-enrollment");
+    const g = await c.db.game.findUniqueOrThrow({ where: { id: gameId }, select: { ownerId: true, deletedAt: true,
+      searchLevel: true, scenes: { select: { sceneSlug: true, sceneVersion: true } }, orders: { include: { events: true } } } });
+    const selection = image26Selection(g.scenes, g.searchLevel);
+    demand(production.world === selection.world && production.level === selection.level &&
+      !g.deletedAt && g.ownerId === ownerId && productionPaidOrder(g.orders, ownerId), "IMAGE26: invalid game or payment authority");
+  }
   if (trial) {
     demand(env().APP_ENV === "qa" && engine === "local-patch" && gameId && c.payment.id === "mock", "IMAGE26: isolated QA only");
     const { image26EnrollmentOf, image26Selection } = await import("./image26-enrollment");
@@ -208,7 +258,7 @@ async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" 
     if (underDailyCeiling(cents, env().GENERATION_DAILY_CENTS)) return;
     // At the exact limit the existing pending reservation is already counted.
     // Never grant a *new* request here. The caller's final dispatch fence checks this key again.
-    if (trial && held && gameId && cents === env().GENERATION_DAILY_CENTS) {
+    if ((trial || production) && held && gameId && cents === env().GENERATION_DAILY_CENTS) {
       const row = await new PrismaWorldBudgetStore(c.db).read(scope(gameId));
       if (row?.snapshot.requests.some(r => r.state === "pending" && r.scope === (held.scope ?? "image") &&
         r.requestKey === held.requestKey && r.operationFingerprint === held.operationFingerprint &&

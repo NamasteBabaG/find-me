@@ -34,6 +34,7 @@ import { kingdomFlexCreateAllowed, kingdomFlexOverloaded } from '../../domain/ge
 import { KINGDOM_GENERATION_V2, kingdomGenerationReleaseOf, kingdomV6RecoveryOf } from './kingdom-generation-release';
 import { isKingdomRateLimit, kingdomRateLimitDecision } from '../../domain/generation/kingdom-rate-limit';
 import { kingdomDefaultTail } from './kingdom-default-tail';
+import type { Image26Enrollment } from './image26-enrollment';
 
 /**
  * A new Sol continuity question of an enrolled world, asked once as an OpenAI
@@ -74,6 +75,8 @@ export type BackgroundAsk = {
 };
 type Ctx = Omit<BackgroundAsk, "question"> & {
   readonly trial?: string;
+  /** image26-production/v1: the production enrollment of the world, when it is one (it has no trial). */
+  readonly production?: Image26Enrollment;
   readonly question: Pick<PreparedVisualReview, "policy" | "fingerprint">;
   readonly c: Container; readonly roundId: string;
   verifyExtraClaim?: (db: Prisma.TransactionClient) => Promise<boolean>;
@@ -255,12 +258,14 @@ async function writeRoundEventOnce(ctx: Ctx, build: (round: BackgroundReviewRoun
       const event = build(round);
       if (!event) return;
       if (event.kind === "claim" && isStructuredMediumPolicy(ctx.question.policy)) {
-        const { trialSpendConfirmed } = await import("./image26-financial");
+        // image26-production/v1: the trial's rule beside a QA trial, the production rule (enrolled authority, PayPlus
+        // sale, $6 world, daily ceiling) without one.
+        const { image26Runtime, image26SpendConfirmed } = await import("./image26-financial");
         if (round.intent.worldId !== ctx.worldId || round.intent.requestKey !== ctx.requestKey ||
             round.intent.fingerprint !== ctx.question.fingerprint || round.intent.reserveMicroUsd !== ctx.reserveMicroUsd ||
             (ctx.verifyExtraClaim && !await ctx.verifyExtraClaim(tx)) ||
-            !await trialSpendConfirmed(tx, ctx.gameId, "TARGETS_GENERATING", { scope: "judge", requestKey: ctx.requestKey,
-              operationFingerprint: ctx.question.fingerprint, reserveMicroUsd: ctx.reserveMicroUsd })) throw new TrialReviewClaimDenied();
+            !await image26SpendConfirmed(tx, ctx.gameId, "TARGETS_GENERATING", { scope: "judge", requestKey: ctx.requestKey,
+              operationFingerprint: ctx.question.fingerprint, reserveMicroUsd: ctx.reserveMicroUsd }, image26Runtime(ctx.c))) throw new TrialReviewClaimDenied();
       }
       const name = built.name = backgroundEventName(event);
       await tx.auditLog.create({ data: { id: eventId(ctx.roundId, name), actorType: "SYSTEM", action: SOL_BACKGROUND_ACTION,
@@ -445,7 +450,9 @@ type RateLimitRest = { kind: 'wait'; retryAt: number } | { kind: 'exhausted' };
 export async function structuredRateLimit26(db: Prisma.TransactionClient, gameId: string) {
   const result = new Map<string, RateLimitRest>();
   const pin = await (await import('./image26-enrollment')).image26EnrollmentOf(db, gameId);
-  if (!pin?.structuredReview || pin.trial !== env().QA_IMAGE26_TRIAL || env().APP_ENV !== 'qa') return result;
+  // image26-production/v1: a production enrollment reads its own rate-limit history the same way (no trial).
+  if (!pin?.structuredReview || (pin.authority.kind === 'production' ? !!env().QA_IMAGE26_TRIAL || env().APP_ENV !== 'production'
+    : pin.trial !== env().QA_IMAGE26_TRIAL || env().APP_ENV !== 'qa')) return result;
   const history = (await recordedRounds(db, gameId)).map(item => item.round)
     .sort((a, b) => (a.claimAt ?? Infinity) - (b.claimAt ?? Infinity));
   const refused = history.filter(r => r.terminal?.kind === 'refused' && r.terminal.verifiedRateLimit === true);
@@ -571,6 +578,11 @@ async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Reco
   let responseId: string;
   if (ctx.trial && !await (await import('./qa-trial-stop')).qaTrialPurchasesOpen(ctx.c.db, ctx.trial, ctx.gameId))
     return held('the QA trial was stopped before submission');
+  // image26-production/v1: the enrolled authority again, just before the create (a resumable pause, never a fault).
+  if (ctx.production) {
+    const { image26Runtime, requireImage26Send } = await import('./image26-financial');
+    await requireImage26Send(ctx.c.db, ctx.production, ctx.gameId, image26Runtime(ctx.c));
+  }
   try { ({ responseId } = await transport.create(body)); }
   catch (error) {
     if (error instanceof BackgroundReviewRefused) {
@@ -822,21 +834,32 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
         !bound.ok || bound.microUsd !== ask.reserveMicroUsd || bound.microUsd > 250_000)
       throw Error('BACKGROUND_REVIEW: unbound structured question');
   }
-  // image26-production/v1: a production enrollment has no trial. Until its own spend gates exist it is never read as an
-  // ordinary (trial-free) background question.
-  if (enrolled && enrolled.trial === null) throw Error('BACKGROUND_REVIEW: a production enrollment is not admitted here yet');
-  const ctx: Ctx = { ...ask, c, trial: enrolled?.trial ?? undefined, roundId: backgroundRoundIdOf(ask.worldId, ask.requestKey) };
+  // image26-production/v1 (enrollment step 7): a production enrollment has no trial. It is a structured question like
+  // the trial's, under its own spend gates: its enrolled authority before the reservation and the create, the
+  // production rule at the claim, and the production reservation guard (authority, $6 world, daily ceiling).
+  const production = enrolled?.authority.kind === 'production' ? enrolled : undefined;
+  if (enrolled && enrolled.trial === null && !production) throw Error('BACKGROUND_REVIEW: an enrollment without a trial must be a production one');
+  const ctx: Ctx = { ...ask, c, trial: enrolled?.trial ?? undefined, ...(production ? { production } : {}),
+    roundId: backgroundRoundIdOf(ask.worldId, ask.requestKey) };
   const body = solBackgroundReviewBody(question);
   let events = await readEvents(c.db, ask.gameId, ctx.roundId);
   let previous: string | undefined;
   let verifySecond: (() => Promise<boolean>) | undefined;
   if (enrolled && (!events.length || backgroundRoundOf(events).claimAt === null)) {
+    if (production) {
+      // A withdrawn authority may still poll and settle prior responses, never create: a resumable pause.
+      if (env().APP_ENV !== 'production' || env().GENERATION_MODEL !== IMAGE26 || env().GENERATION_PROVIDER !== 'openai')
+        return held('the production review authority is inactive');
+      const { image26Runtime, requireImage26Send } = await import('./image26-financial');
+      await requireImage26Send(c.db, production, ask.gameId, image26Runtime(c));
+    } else {
     // A disabled trial may still poll and settle prior responses, never create.
     if (env().APP_ENV !== 'qa' || env().QA_IMAGE26_TRIAL !== enrolled.trial || env().GENERATION_MODEL !== IMAGE26 ||
         env().GENERATION_ENABLED !== 'on' || env().GENERATION_PROVIDER !== 'openai' || env().PAYMENT_PROVIDER !== 'mock')
       return held('the synthetic review trial is inactive');
-    if (!await (await import('./qa-trial-stop')).qaTrialPurchasesOpen(c.db, enrolled.trial, ask.gameId))
+    if (!await (await import('./qa-trial-stop')).qaTrialPurchasesOpen(c.db, enrolled.trial!, ask.gameId))
       return held('the QA trial was stopped before reservation');
+    }
     const other = await otherStructuredRounds(c.db, ctx), first = other[0];
     if (question.prompt.includes(STRUCTURED_RATE_LIMIT_DIRECTION)) {
       const verify = first && other.length === 1 ? await rateLimitVerifier(ctx, ask, first) : null;
@@ -861,7 +884,8 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
       if (!first || !await verifySecond())
         return { kind: "held", reason: "Continuity question in the background: " + SAME_PIXEL_ADMISSION_DENIED, holdType: "ADMISSION" };
       if (enrolled.source === FACE_CROP)
-        ctx.verifyOptionalReserve = tx => samePixelReservationFits(tx, ask, enrolled);
+        ctx.verifyOptionalReserve = async tx => samePixelReservationFits(tx, ask, enrolled,
+          (await import('./image26-financial')).image26Runtime(c));
       ctx.verifyExtraClaim = db => approvedSiblingReservations26(db, ask.gameId, ask.binding);
       previous = first.intent.requestKey;
     } else if (other.length) return held('an assessment already exists for these pixels');

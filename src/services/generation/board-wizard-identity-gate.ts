@@ -338,8 +338,12 @@ async function requireTrialReviewSource(db: ReviewDb, input: GateInput, provenan
   const { image26EnrollmentOf, permittedSyntheticSource } = await import("./image26-enrollment");
   const settings = (await import("../../lib/env")).env();
   const pin = await image26EnrollmentOf(db, input.gameId);
+  // image26-production/v1: a production enrollment re-binds a real family photo under its live authority, never a
+  // trial's synthetic list; a QA trial enrollment is checked exactly as before.
+  const production = pin?.authority.kind === "production" && !settings.QA_IMAGE26_TRIAL
+    ? (await import("../../lib/engine-env")).enrolledAuthorityLive(pin.authority) : null;
   demand(db.game && db.asset && db.fileBlob && pin?.source === FACE_CROP && pin.version === input.contentVersion &&
-    pin.trial === settings.QA_IMAGE26_TRIAL && syntheticProviderScope(settings) && permittedSyntheticSource(input.photo) &&
+    (production ?? (pin.trial === settings.QA_IMAGE26_TRIAL && syntheticProviderScope(settings) && permittedSyntheticSource(input.photo))) &&
     sha256Bytes(input.photo) === provenance.photoSha256, "Trial identity source is not authorized");
   const game = await db.game.findUnique({ where: { id: input.gameId }, select: {
     ownerId: true, deletedAt: true, childProfile: { select: { ownerId: true, deletedAt: true,
@@ -383,7 +387,7 @@ export async function reviewBoardWizardIdentity(deps: {
   // A soft-pinned draft, trial or not, asks only the soft question: never the fictional-character
   // (synthetic split) or strict split questions, a comparison or a rejudge.
   const reviewPolicy = fullSource && sourcePin ? await (await import("./identity-source-release")).readIdentityReviewPolicy(deps.db, input.gameId) : null;
-  if (reviewPolicy === "soft-v2") demand(sourcePin?.face && sourcePin.authority?.kind === "qa-trial", "Soft identity v2 requires a synthetic QA face-crop pin");
+  if (reviewPolicy === "soft-v2") demand(sourcePin?.face && sourcePin.authority, "Soft identity v2 requires an enrolled face-crop pin");
   const soft = reviewPolicy ? SOFT_IDENTITY_CONTRACTS[reviewPolicy] : null;
   if (soft) {
     demand(sourcePin!.face === face && (!sourcePin!.trial || face), "soft identity review requires the source it was pinned with");

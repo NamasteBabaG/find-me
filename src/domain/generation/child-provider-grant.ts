@@ -79,7 +79,7 @@ export const PRODUCTION_PARITY_ROUTES: readonly ChildProviderRoute[] = Object.fr
     required: Object.freeze({ store: false, service_tier: "default" }),
     oneOf: Object.freeze({ reasoning_effort: Object.freeze(["high", "medium"]), "response_format.type": Object.freeze(["json_object", "json_schema"]) }),
     keys: CHAT_KEYS,
-    childData: "Identity review (strict v5 and soft v1): face crop or photo, the new identity sheet, board art. " +
+    childData: "Identity review (strict v5, soft v1 and soft v2, the same images): face crop or photo, the new identity sheet, board art. " +
       "Structured judge and player choice: board crops with the painted child, the identity portrait.",
     production: "Full-source identity review, Sol HIGH, store:false (identity-style-reviewer.ts); player choice, Sol MEDIUM.",
   }),

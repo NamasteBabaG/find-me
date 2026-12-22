@@ -1,0 +1,361 @@
+import { c, db, draft, state } from "./image26-fixture";
+import { createHash, randomUUID } from "node:crypto";
+import type { EmailMessage } from "../../../infra/email/types";
+import { deleteGame } from "../../game.service";
+import { identityGateReceiptOf } from "../board-wizard-identity-gate";
+import { image26PublicationAllowed } from "../image26-publication";
+import sharp from "sharp";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CHILD_PROVIDER_GRANT, grantedRoute, type GrantCall } from "../../../domain/generation/child-provider-grant";
+import { IMAGE26 } from "../../../domain/generation/planner/image26";
+import { IDENTITY_FEATURES, SHEET_CHECKS, SOFT_IDENTITY_POLICY_V2, softIdentityPrompt } from "../../../domain/generation/identity-sheet-decision";
+import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
+import { OpenAiBackgroundReviews } from "../../../infra/generation/openai-background-review";
+import { grantedChildRouteId } from "../../../infra/generation/child-transport";
+import { DETECTIVES_OPERATIONAL_RELEASE } from "../../../domain/generation/detectives-operational-policy";
+import { EXPLORERS_OPERATIONAL_RELEASE } from "../../../domain/generation/explorers-operational-policy";
+import type { Container } from "../../container";
+import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
+import { image26EnrollmentOf, sealImage26 } from "../image26-enrollment";
+import { LOCAL_PATCH_LEAN_RELEASE } from "../lean-release";
+import { LOCAL_PATCH_SUNBURST_PAINTER } from "../painter-release";
+import { runScheduledGeneration, scheduledGenerationGames, scheduledRecoveryGames } from "../queue";
+import { sealDetectiveSourceFamily } from "../source-family-scope";
+import { DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
+import { WORLD_COST_RULE } from "../world-cost-rule";
+import { syntheticImage26Wire } from "./image26-complete-wire";
+
+/**
+ * image26-production/v1, enrollment steps 6 and 7 (painting, reviews and recovery): a production world sealed at
+ * checkout under PayPlus, PAID through the webhook after a declined card, runs on the scheduled worker turn (the
+ * Vercel cron's `runScheduledGeneration`) through its identity sheet, all 27 paintings and their structured reviews,
+ * and stops at the publication boundary that enrollment step 8 opens. Synthetic ids, photos and orders only. Every
+ * provider POST must match an approved route of the child grant; Anthropic and the plain-fetch visual review are
+ * never reached.
+ */
+const face = { x: .25, y: .25, w: .5, h: .5 };
+beforeEach(() => {
+  state.production = true;
+  state.face = true;
+  state.dailyLimit = 15_000;
+  vi.stubEnv("CHILD_PROVIDER_GRANT", CHILD_PROVIDER_GRANT.version);
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+async function paidProduction(name: string, image: Buffer) {
+  const f = await draft(name, "journey", true);
+  // The shared seed also stores a sheet for an already approved game; a draft never links it, and this engine paints
+  // its own. Removed so that every private byte this world leaves in the database is one the engine itself wrote.
+  await db.asset.delete({ where: { id: "ast-sheet-" + name } });
+  await db.fileBlob.delete({ where: { key: "private/sheet-" + name + ".png" } });
+  await db.fileBlob.update({ where: { key: "private/photo-" + f.gameId + ".jpg" }, data: { data: new Uint8Array(image) } });
+  await db.asset.update({ where: { id: f.claim.photoAssetId }, data: { bytes: image.length } });
+  await db.childProfile.update({ where: { id: f.claim.childId }, data: { photoCropJson: JSON.stringify(face) } });
+  await db.$transaction(async tx => { await sealDetectiveSourceFamily(tx, f.gameId); await sealImage26(tx, f.gameId, "payplus"); });
+  const order = (id: string, status: "FAILED" | "PAID") => db.order.create({ data: { id: "ord-" + id + "-" + f.gameId, gameId: f.gameId,
+    userId: f.userId, provider: "payplus", packageTier: "ONE_WORLD", paymentStatus: status, amountAgorot: 2900,
+    ...(status === "PAID" ? { paidAt: new Date(), providerPaymentId: "pp-sale-" + f.gameId } : {}),
+    events: { create: { id: "evt-" + id + "-" + f.gameId, provider: "payplus", providerEventId: "pp-" + id + "-" + f.gameId,
+      kind: status, payloadJson: "{}" } } } });
+  await order("declined", "FAILED");
+  await order("paid", "PAID");
+  await db.game.update({ where: { id: f.gameId }, data: { status: "PAID", paidAt: new Date() } });
+  return f;
+}
+
+/** Trial seats and QA stop records that name this game: a production world holds none. */
+const qaRows = (gameId: string) => db.auditLog.count({ where: { action: { in: ["generation:trial26-seat/v1",
+  "generation:trial26-purchases-stopped/v1"] }, metaJson: { contains: gameId } } });
+
+const softAnswer = JSON.stringify({ sourcePhoto: { visibility: "clear", note: "Synthetic routing only." },
+  features: Object.fromEntries(IDENTITY_FEATURES.map(k => [k, { source: "synthetic " + k, sheet: "synthetic " + k, match: "same" }])),
+  checks: Object.fromEntries(SHEET_CHECKS.map(k => [k, { severity: "none", note: "synthetic " + k }])), fixes: [], reason: "Synthetic routing only." });
+/** The same answer with the hair colour read as different: a major feature, so the soft decision repaints the sheet. */
+const repaintAnswer = JSON.stringify({ ...JSON.parse(softAnswer), features: { ...JSON.parse(softAnswer).features,
+  hairColour: { source: "synthetic hairColour", sheet: "synthetic other hairColour", match: "different" } },
+  fixes: ["Paint the hair colour as in the photo."] });
+
+/**
+ * A declined-then-paid production world, from the scheduled worker turn to the parent's ready mail (enrollment steps 6
+ * to 8): every provider POST is matched against the grant, the mailer is the mock Resend sender.
+ */
+async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[] } = {}) {
+    const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
+    const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
+    const f = await paidProduction(name, image);
+    const gameId = f.gameId;
+    const wire = syntheticImage26Wire(13);
+    const routes = new Map<string, number>(), ungranted: string[] = [];
+    /** Every outbound request, exactly as the platform fetch received it (enrollment step 11). */
+    const calls: { url: string; init?: RequestInit }[] = [];
+    let softReviews = 0;
+    const send = vi.fn<typeof fetch>(async (url, init) => {
+      calls.push({ url: url instanceof Request ? url.url : String(url), init });
+      if (init?.method === "POST" || init?.body != null) {
+        const route = grantedChildRouteId(url, init);
+        if (!route) ungranted.push(String(url));
+        else routes.set(route, (routes.get(route) ?? 0) + 1);
+      }
+      if (String(url).endsWith("/chat/completions")) {
+        const body = JSON.parse(String(init?.body));
+        // Production asks the soft question, never the synthetic "fictional character" one.
+        expect(body.messages[0].content[0].text).toBe(softIdentityPrompt(8, "face-crop", SOFT_IDENTITY_POLICY_V2));
+        softReviews++;
+        // An identity retry: the first sheet's hair colour is read as different (a major feature), so a second is painted.
+        const content = options.repaintFirstSheet && softReviews === 1 ? repaintAnswer : softAnswer;
+        return Response.json({ model: body.model, usage: { prompt_tokens: 2000, completion_tokens: 400 },
+          choices: [{ finish_reason: "stop", message: { content } }] }, { headers: { "x-request-id": "req_synthetic_prod_" + softReviews } });
+      }
+      return wire.send(url, init);
+    });
+    vi.stubGlobal("fetch", send);
+    const forbidden = vi.fn(async () => { throw Error("Not in the production grant"); });
+    const mail = vi.fn(async (_message: unknown) => ({ id: "synthetic-mail-receipt" }));
+    const ctx = { ...c, payment: { id: "payplus" },
+      avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }),
+      backgroundReview: new OpenAiBackgroundReviews("synthetic-never-live"),
+      // Anthropic is not in the grant: neither the batch channel nor the plain-fetch visual review may be reached.
+      qualityBatch: { create: forbidden, retrieve: forbidden, results: forbidden, cancel: forbidden },
+      visualReview: { request: forbidden },
+      secret: randomUUID(), email: { id: "resend", send: mail }, deliverWithProblems: false, autoApprove: false,
+      alertEmails: options.alertEmails ?? [], financeEmails: [], emailFallbackTo: null, appUrl: "https://production.invalid",
+      pinDualVisualReview: true, dualVisualReviewRelease: DUAL_VISUAL_REVIEW_V3, leanRelease: LOCAL_PATCH_LEAN_RELEASE,
+      localPatchPainter: LOCAL_PATCH_SUNBURST_PAINTER, detectivesOperationalRelease: DETECTIVES_OPERATIONAL_RELEASE,
+      explorersOperationalRelease: EXPLORERS_OPERATIONAL_RELEASE, worldCostRule: WORLD_COST_RULE } as unknown as Container;
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let idle = 0, failure: unknown = null;
+    for (let turn = 0; turn < 120; turn++) {
+      const generation = await scheduledGenerationGames(ctx);
+      const recovery = (await scheduledRecoveryGames(ctx)).games;
+      if (generation.includes(gameId) || recovery.includes(gameId)) {
+        idle = 0;
+        try { await runScheduledGeneration(ctx, gameId, 30_000, 270_000, !generation.includes(gameId)); }
+        catch (error) { failure = error; break; }
+      } else if (++idle >= 8) break;
+      if (wire.stats().errors.length || ungranted.length) break;
+      if ((await db.game.findUniqueOrThrow({ where: { id: gameId } })).status === "DELIVERED") break;
+      vi.setSystemTime(Date.now() + 65_000);
+    }
+    vi.useRealTimers();
+    return { f, gameId, image, ctx, wire, routes, ungranted, calls, softReviews: () => softReviews, forbidden, mail, failure, blobsBefore };
+}
+
+/** The request as the child grant reads it (the same canonical form `grantedChildRouteId` takes), or null. */
+function grantCallOf(url: string, init?: RequestInit): GrantCall | null {
+  const method = init?.method ?? "GET";
+  if (typeof init?.body === "string") {
+    try {
+      const body = JSON.parse(init.body);
+      return JSON.stringify(body) === init.body ? { url, method, kind: "json", body } : null;
+    } catch { return null; }
+  }
+  if (init?.body instanceof FormData) return { url, method, kind: "multipart",
+    fields: [...init.body.entries()].map(([field, value]) => ({ name: field, value: typeof value === "string" ? value : null })) };
+  return null;
+}
+
+/**
+ * Enrollment step 11's golden check of a production world's wire: every outbound request carrying a body matches
+ * exactly one route of CHILD_PROVIDER_GRANT (provider, method, endpoint, model and body kind), carries store:false
+ * wherever the route requires it, and went through the child transport (which pins redirect:"error"); the only
+ * bodiless request is the retrieval of a submitted background review. Anything else is listed.
+ */
+function goldenWire(calls: readonly { url: string; init?: RequestInit }[]) {
+  const deployment = { appEnv: "production", grantVersion: CHILD_PROVIDER_GRANT.version };
+  const outcome = { foreign: [] as string[], plain: [] as string[], unmatched: [] as string[], ambiguous: [] as string[],
+    store: [] as string[], routes: new Map<string, number>(), retrievals: 0 };
+  for (const { url, init } of calls) {
+    const method = init?.method ?? "GET", where = method + " " + url;
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" || parsed.hostname !== "api.openai.com") { outcome.foreign.push(where); continue; }
+    if (init?.redirect !== "error") outcome.plain.push(where);
+    if (init?.body == null) {
+      if (method === "GET" && /^\/v1\/responses\/[A-Za-z0-9_-]+$/.test(parsed.pathname) && !parsed.search) outcome.retrievals++;
+      else outcome.unmatched.push(where);
+      continue;
+    }
+    const call = grantCallOf(url, init);
+    const matches = call ? CHILD_PROVIDER_GRANT.routes.filter(route =>
+      grantedRoute({ ...CHILD_PROVIDER_GRANT, routes: [route] }, deployment, call) !== null) : [];
+    if (matches.length !== 1) { (matches.length ? outcome.ambiguous : outcome.unmatched).push(where); continue; }
+    const route = matches[0]!;
+    const model = call!.kind === "json" ? (call!.body as { model?: unknown }).model : call!.fields.find(field => field.name === "model")?.value;
+    if (route.provider !== "openai" || route.method !== method || route.endpoint !== url || route.body !== call!.kind || route.model !== model)
+      outcome.unmatched.push(where + " (" + route.id + ")");
+    if (route.required.store === false && (call!.kind !== "json" || (call!.body as { store?: unknown }).store !== false))
+      outcome.store.push(where + " (" + route.id + ")");
+    outcome.routes.set(route.id, (outcome.routes.get(route.id) ?? 0) + 1);
+  }
+  return outcome;
+}
+
+describe("painting, reviews and delivery of a production world (enrollment steps 6 to 8)", () => {
+  it("paints, reviews, publishes and delivers a declined-then-paid production world, on granted routes only", async () => {
+    // Enrollment step 11: the golden run takes the identity retry too (the first sheet is read as different hair colour).
+    const { f, gameId, ctx, wire, routes, ungranted, calls, softReviews, forbidden, mail, failure } =
+      await deliveredProductionWorld("prod-paint-run", { repaintFirstSheet: true });
+    // Enrollment step 11, the golden wire: every request the world sent, read at the platform fetch.
+    const golden = goldenWire(calls);
+    expect.soft({ foreign: golden.foreign, plain: golden.plain, unmatched: golden.unmatched, ambiguous: golden.ambiguous,
+      store: golden.store }).toEqual({ foreign: [], plain: [], unmatched: [], ambiguous: [], store: [] });
+    expect.soft(Object.fromEntries(golden.routes)).toEqual({ "openai-images-edits-sunburst": 29, "openai-chat-sol61-review": 2,
+      "openai-responses-sol61-background-review": 27 });
+    expect.soft(golden.retrievals).toBeGreaterThanOrEqual(27);
+    const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    const job = await db.generationJob.findUniqueOrThrow({ where: { id: f.claim.jobId } });
+    const rows = await db.targetVariantAsset.findMany({ where: { variant: "A", targetInstance: { gameScene: { gameId } } },
+      select: { status: true, assetId: true, judgeJson: true } });
+    const reviewed = rows.filter(row => {
+      const receipt = JSON.parse(row.judgeJson ?? "null");
+      return row.status === "GENERATED" && row.assetId && receipt?.reviewState === "board-review-complete" &&
+        receipt.qualityDisposition?.state === "acceptable";
+    });
+    expect({ status: game.status, error: game.lastError, job: [job.status, job.currentStep, job.lastError],
+      errors: wire.stats().errors, ungranted, reviewed: reviewed.length, failure: failure ? String(failure) : null })
+      .toMatchObject({ status: "DELIVERED", errors: [], ungranted: [], reviewed: 27, failure: null });
+    expect(wire.stats()).toMatchObject({ images: 29, reviews: 27, errors: [] });
+    expect(softReviews()).toBe(2);
+    expect([...routes.keys()].sort()).toEqual(["openai-chat-sol61-review", "openai-images-edits-sunburst",
+      "openai-responses-sol61-background-review"]);
+    expect(forbidden).not.toHaveBeenCalled();
+    // Enrollment step 8: published and delivered on the same outbox path as a production world of the old engine.
+    expect(game.readyAt).not.toBeNull();
+    expect(game.deliveredAt).not.toBeNull();
+    expect(JSON.parse(game.configJson!).scenes.flatMap((s: { targets: unknown[] }) => s.targets)).toHaveLength(27);
+    const sent = mail.mock.calls.map(([message]) => message as EmailMessage);
+    const ready = sent.filter(message => message.tag === "game-ready");
+    expect(ready).toHaveLength(1);
+    expect(ready[0]!.to).toBe(f.email);
+    expect(ready[0]!.text).toContain("https://production.invalid/play/");
+    expect(sent.map(message => message.subject).filter(subject => subject.includes("[Find Me QA]"))).toEqual([]);
+    expect(await db.auditLog.count({ where: { entityType: "Game", entityId: gameId, action: "local-patch:notification-sent" } }))
+      .toBeGreaterThanOrEqual(1);
+    // Enrollment step 10: the private source photo is gone after delivery, in the publication commit.
+    const child = await db.childProfile.findUniqueOrThrow({ where: { id: f.claim.childId } });
+    expect(child.originalPhotoAssetId).toBeNull();
+    expect(await db.asset.findUniqueOrThrow({ where: { id: f.claim.photoAssetId } })).toMatchObject({ status: "DELETED" });
+    expect(await db.fileBlob.count({ where: { key: "private/photo-" + gameId + ".jpg" } })).toBe(0);
+    expect(await db.auditLog.count({ where: { entityType: "Asset", entityId: child.identityAssetId!,
+      action: "local-patch:photo-purged-after-approval" } })).toBe(1);
+    const audit = await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId));
+    expect(audit.reservedMicroUsd).toBe(0);
+    expect(audit.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
+    expect((await image26EnrollmentOf(db, gameId))!.authority.kind).toBe("production");
+    expect(await qaRows(gameId)).toBe(0);
+  }, 900_000);
+
+  it("deletes everything child-derived the engine wrote when the parent deletes a delivered production world", async () => {
+    const { f, gameId, image, ctx, failure, blobsBefore } = await deliveredProductionWorld("prod-delete-run");
+    expect(failure).toBeNull();
+    expect((await db.game.findUniqueOrThrow({ where: { id: gameId } })).status).toBe("DELIVERED");
+    // Fingerprints of the child, read before the deletion: the photo, the identity sheet and every shipped patch.
+    const profile = await db.childProfile.findUniqueOrThrow({ where: { id: f.claim.childId } });
+    const receipt = await identityGateReceiptOf(db, profile.identityAssetId!);
+    const patches = (await db.targetVariantAsset.findMany({ where: { targetInstance: { gameScene: { gameId } } }, select: { judgeJson: true } }))
+      .map(row => JSON.parse(row.judgeJson ?? "null")?.judgedSha256).filter((value): value is string => typeof value === "string");
+    expect(patches.length).toBeGreaterThanOrEqual(27);
+    const fingerprints = new Set([createHash("sha256").update(image).digest("hex"), receipt!.sheetSha256, receipt!.provenance.photoSha256, ...patches]);
+    const written = (await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key).filter(key => !blobsBefore.has(key));
+    expect(written.length).toBeGreaterThan(27);
+
+    // The ready-mail boundary fails closed. Rewound to READY (the mail not yet sent), it admits exactly the owner's mail.
+    const delivered = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    await db.game.update({ where: { id: gameId }, data: { status: "READY", deliveredAt: null } });
+    const readyMail = (over: Partial<{ recipient: string; viaFallback: boolean }> = {}) => image26PublicationAllowed(ctx, db, gameId,
+      { kind: "ready-mail", ownerId: f.userId, recipient: f.email, viaFallback: false, configJson: delivered.configJson!, ...over });
+    expect(await readyMail()).toBe(true);
+    expect(await readyMail({ viaFallback: true })).toBe(false);
+    expect(await readyMail({ recipient: "someone-else@example.invalid" })).toBe(false);
+    expect(await image26PublicationAllowed(ctx, db, gameId, { kind: "publish", ownerId: f.userId })).toBe(false);
+    vi.stubEnv("CHILD_PROVIDER_GRANT", "");
+    expect(await readyMail()).toBe(false);
+    vi.stubEnv("CHILD_PROVIDER_GRANT", CHILD_PROVIDER_GRANT.version);
+    expect(await image26PublicationAllowed({ ...ctx, payment: { id: "mock" } } as unknown as Container, db, gameId,
+      { kind: "ready-mail", ownerId: f.userId, recipient: f.email, viaFallback: false, configJson: delivered.configJson! })).toBe(false);
+    const refund = await db.order.findFirstOrThrow({ where: { gameId, paymentStatus: "PAID" } });
+    await db.order.update({ where: { id: refund.id }, data: { refundedAt: new Date() } });
+    expect(await readyMail()).toBe(false);
+    await db.order.update({ where: { id: refund.id }, data: { refundedAt: null } });
+    expect(await readyMail()).toBe(true);
+    await db.game.update({ where: { id: gameId }, data: { status: delivered.status, deliveredAt: delivered.deliveredAt } });
+
+    const ownTargets = new Set((await db.targetInstance.findMany({ where: { gameScene: { gameId } }, select: { id: true } })).map(t => t.id));
+    expect(ownTargets.size).toBe(27);
+    expect(await deleteGame(ctx, gameId, { type: "USER", id: f.userId }, f.userId)).toBe(true);
+
+    expect.soft(await db.game.findUniqueOrThrow({ where: { id: gameId } })).toMatchObject({ status: "DELETED", configJson: null });
+    expect.soft((await db.fileBlob.findMany({ where: { key: { in: written } }, select: { key: true } })).map(b => b.key)).toEqual([]);
+    expect.soft(await db.asset.findMany({ where: { ownerId: f.userId, status: { not: "DELETED" } }, select: { id: true, type: true } })).toEqual([]);
+    expect.soft(await db.childProfile.findUniqueOrThrow({ where: { id: f.claim.childId } })).toMatchObject({
+      identityAssetId: null, avatarAssetId: null, originalPhotoAssetId: null, photoCropJson: null });
+    expect.soft(await db.targetVariantAsset.count({ where: { targetInstance: { gameScene: { gameId } },
+      OR: [{ assetId: { not: null } }, { judgeJson: { not: null } }, { usageJson: { not: null } }, { rejectedAssetIdsJson: { not: null } }] } })).toBe(0);
+    expect.soft(await db.shareLink.count({ where: { gameId, active: true } })).toBe(0);
+    // No row anywhere still names the photo, the sheet or a patch by its bytes. The synthetic wire paints the same bytes
+    // for every world, so a row of another game in this database (an earlier test's world) is not this world's.
+    const tables = await db.$queryRawUnsafe<{ name: string }[]>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_prisma%' AND name <> 'FileBlob'");
+    const assetOwners = new Map((await db.asset.findMany({ select: { id: true, ownerId: true } })).map(a => [a.id, a.ownerId]));
+    const foreign = (name: string, row: Record<string, unknown>) =>
+      name === "TargetVariantAsset" ? !ownTargets.has(String(row.targetInstanceId))
+      : row.entityType === "Game" ? row.entityId !== gameId
+      : row.entityType === "Asset" ? assetOwners.has(String(row.entityId)) && assetOwners.get(String(row.entityId)) !== f.userId
+      : typeof row.gameId === "string" ? row.gameId !== gameId
+      : typeof row.ownerId === "string" ? row.ownerId !== f.userId : false;
+    const hits: string[] = [];
+    for (const { name } of tables) {
+      for (const row of await db.$queryRawUnsafe<Record<string, unknown>[]>(`SELECT * FROM "${name}"`)) {
+        if (foreign(name, row)) continue;
+        const text = JSON.stringify(row, (_key, value) => typeof value === "bigint" ? String(value) : value instanceof Uint8Array ? null : value);
+        for (const fingerprint of fingerprints) if (text.includes(fingerprint)) hits.push(name + ":" + String(row.action ?? row.id ?? row.worldId ?? "?"));
+      }
+    }
+    expect.soft([...new Set(hits)].sort()).toEqual([]);
+  }, 900_000);
+
+  it("pauses painting with a named hold, and spends nothing, while the authority is withdrawn; resumes when it returns", async () => {
+    const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
+    const f = await paidProduction("prod-paint-withdrawn", image);
+    const wire = syntheticImage26Wire(13);
+    const send = vi.fn<typeof fetch>(async (url, init) => {
+      if (String(url).endsWith("/chat/completions")) {
+        const body = JSON.parse(String(init?.body));
+        return Response.json({ model: body.model, usage: { prompt_tokens: 2000, completion_tokens: 400 },
+          choices: [{ finish_reason: "stop", message: { content: softAnswer } }] }, { headers: { "x-request-id": "req_synthetic_prod_w" } });
+      }
+      return wire.send(url, init);
+    });
+    vi.stubGlobal("fetch", send);
+    const forbidden = vi.fn(async () => { throw Error("Not in the production grant"); });
+    const ctx = { ...c, payment: { id: "payplus" },
+      avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }),
+      backgroundReview: new OpenAiBackgroundReviews("synthetic-never-live"),
+      qualityBatch: { create: forbidden, retrieve: forbidden, results: forbidden, cancel: forbidden }, visualReview: { request: forbidden },
+      secret: randomUUID(), email: { id: "resend", send: vi.fn() }, deliverWithProblems: false, autoApprove: false,
+      alertEmails: [], financeEmails: [], emailFallbackTo: null, appUrl: "https://production.invalid",
+      pinDualVisualReview: true, dualVisualReviewRelease: DUAL_VISUAL_REVIEW_V3, leanRelease: LOCAL_PATCH_LEAN_RELEASE,
+      localPatchPainter: LOCAL_PATCH_SUNBURST_PAINTER, detectivesOperationalRelease: DETECTIVES_OPERATIONAL_RELEASE,
+      explorersOperationalRelease: EXPLORERS_OPERATIONAL_RELEASE, worldCostRule: WORLD_COST_RULE } as unknown as Container;
+    const turn = () => runScheduledGeneration(ctx, f.gameId, 30_000, 270_000, false);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    for (let i = 0; i < 6 && (await db.game.findUniqueOrThrow({ where: { id: f.gameId } })).status !== "TARGETS_GENERATING"; i++) {
+      await turn(); vi.setSystemTime(Date.now() + 65_000);
+    }
+    expect((await db.game.findUniqueOrThrow({ where: { id: f.gameId } })).status).toBe("TARGETS_GENERATING");
+    const warn = vi.spyOn(console, "warn");
+    vi.stubEnv("CHILD_PROVIDER_GRANT", "");
+    const sent = send.mock.calls.length, painted = wire.stats().images;
+    for (let i = 0; i < 2; i++) { await turn(); vi.setSystemTime(Date.now() + 65_000); }
+    expect(send).toHaveBeenCalledTimes(sent);
+    expect(warn.mock.calls.some(([m]) => String(m).includes("production-authority-not-live"))).toBe(true);
+    expect(await db.game.findUniqueOrThrow({ where: { id: f.gameId } })).toMatchObject({ status: "TARGETS_GENERATING", configJson: null });
+    expect((await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(f.gameId))).reservedMicroUsd).toBe(0);
+    vi.stubEnv("CHILD_PROVIDER_GRANT", CHILD_PROVIDER_GRANT.version);
+    await turn();
+    vi.useRealTimers();
+    expect(wire.stats().images).toBeGreaterThan(painted);
+    expect(wire.stats().errors).toEqual([]);
+    expect(await qaRows(f.gameId)).toBe(0);
+  }, 300_000);
+});

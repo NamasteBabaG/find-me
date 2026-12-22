@@ -50,7 +50,7 @@ describe("the switch, read at the service boundary", () => {
     // The face-crop launch without the authority would have thrown at the identity pin: it now sells no engine instead.
     f.settings = LAUNCHED; expect(newDraftStyleVersion()).toBe("");
     const enrolled = { ...LAUNCHED, ENGINE_IMAGE26_RELEASE: "prod-v1", PAYMENT_PROVIDER: "payplus", PAYPLUS_ENVIRONMENT: "live",
-      LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", LOCAL_PATCH_IDENTITY_REVIEW: "soft-v1", GENERATION_PROVIDER: "openai",
+      LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", LOCAL_PATCH_IDENTITY_REVIEW: "soft-v2", GENERATION_PROVIDER: "openai",
       GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_ENABLED: "on", STORAGE_PROVIDER: "db" };
     try {
       vi.stubEnv("CHILD_PROVIDER_GRANT", CHILD_PROVIDER_GRANT.version);
@@ -142,6 +142,10 @@ describe("operator isolation", () => {
     "services/generation/identity-source-release.ts",
     // image26-production/v1: photo intake and the checkout seal ask whether the enrolled authority still holds.
     "services/generation/image26-enrollment.ts",
+    // image26-production/v1 (enrollment step 5): the production admission's final financial check and the identity
+    // review's re-bind ask whether the enrolled authority still holds. No spend grant, no operator capability.
+    "services/generation/board-wizard-identity-gate.ts",
+    "services/generation/image26-financial.ts",
     "services/generation/kingdom-generation-release.ts",
     "services/generation/lean-release.ts",
     "services/generation/local-patch-pending-image.ts",

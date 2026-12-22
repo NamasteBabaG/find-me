@@ -26,9 +26,23 @@ import { QA_SUNBURST_TAIL_COMPLETION_ACTION } from '../../domain/generation/qa-s
 import { RETAINED_WINDOW_ACTION } from '../../domain/generation/retained-window';
 import { KINGDOM_FALLBACK_RECOVERY_ACTION } from '../../../content/detectives/kingdom/fallback-placement-v1';
 import { ONE_HIDE_ACTION, ONE_HIDE_REVIEW_ACTION, OWNER_HIDE_SET } from "./one-hide-owner-record";
+import { readIdentitySourcePin } from "./identity-source-release";
 
 function demand(value: unknown, message: string): asserts value {
   if (!value) throw new Error(`LOCAL_PATCH_DELETE: ${message}`);
+}
+
+/** image26-production/v1: the world's own records that carry a digest of the child's photo, sheet or paintings. */
+const PRODUCTION_GAME_DIGESTS = ["generation:subject-upgrade", "generation:sol-background-review", "generation:single-medium-policy",
+  "generation:source-crown-pixels/v1", "local-patch:published-by-policy"];
+/** The same, for an identity sheet or avatar this deletion removes (never one another game still uses). */
+const PRODUCTION_ASSET_DIGESTS = ["board-wizard:identity-style-reviewed", "board-wizard:identity-direct-likeness", "sheet:painted",
+  "local-patch:photo-purged-after-approval"];
+
+/** A production enrollment; an unreadable pin is read as one, so it can never keep a child's digests. */
+async function productionWorld(tx: Prisma.TransactionClient, gameId: string): Promise<boolean> {
+  try { return (await readIdentitySourcePin(tx, gameId))?.authority?.kind === "production"; }
+  catch { return true; }
 }
 
 /** Preserve aliases and other games'/children's assets, even for one owner. */
@@ -47,8 +61,25 @@ async function sharedElsewhere(tx: Prisma.TransactionClient, asset: { id: string
  * exact private graph, including retained replies and unlinked late-worker rows.
  * The separate metadata-only budget deliberately survives the deletion. */
 export async function deleteLocalPatchGame(c: Container, gameId: string, actor: Actor, userId?: string): Promise<boolean> {
+  const progress = { authorized: false, fenced: false };
+  try { return await deleteLocalPatchGameOnce(c, gameId, actor, progress, userId); }
+  catch (error) {
+    // image26-production/v1 (enrollment step 9): an authorized deletion that failed after its fence (a corrupt or foreign
+    // inventory) leaves a production world and its child's data in place: a named hold, told once. A refused caller or
+    // a lost race is not one. Production enrollments only; the deletion's own error stands.
+    if (progress.authorized && progress.fenced) {
+      const code = /^([A-Z0-9_]{3,40}):/.exec(error instanceof Error ? error.message : "")?.[1] ?? "error";
+      await (await import("./production-holds")).recordProductionHold(c, gameId, { reason: "deletion-failed", detail: code });
+    }
+    throw error;
+  }
+}
+
+async function deleteLocalPatchGameOnce(c: Container, gameId: string, actor: Actor,
+    progress: { authorized: boolean; fenced: boolean }, userId?: string): Promise<boolean> {
   demand(c.storage.id === "db", "DB-backed private storage required");
   return withTransactionRetry(c.db, async tx => {
+    progress.authorized = progress.fenced = false; // each retried attempt proves its own
     const game = await tx.game.findUnique({ where: { id: gameId }, include: { childProfile: true } });
     if (!game || game.deletedAt || game.status === "DELETED" || userId && userId !== game.ownerId) return false;
     demand(game.styleVersion === LOCAL_PATCH_STYLE, "Wrong deletion engine");
@@ -56,11 +87,13 @@ export async function deleteLocalPatchGame(c: Container, gameId: string, actor: 
       const administrator = await tx.user.findUnique({ where: { id: actor.id }, select: { email: true } });
       demand(administrator && (c.adminEmails ?? []).some(email => email.trim().toLowerCase() === administrator.email.trim().toLowerCase()), "Administrator not authorized");
     } else demand(actor.type === "USER" && actor.id === game.ownerId && userId === game.ownerId, "Owner authorization required");
+    progress.authorized = true;
 
     const now = new Date();
     const fenced = await tx.game.updateMany({ where: { id: gameId, updatedAt: game.updatedAt, deletedAt: null, styleVersion: LOCAL_PATCH_STYLE },
       data: { status: "DELETED", deletedAt: now, configJson: null, title: null, giftJson: null, lastError: null, draftToken: null } });
     demand(fenced.count === 1, "Deletion lost its game fence");
+    progress.fenced = true;
     // Revoking the numeric claim also defeats a worker's delayed catch/release.
     await tx.generationJob.updateMany({ where: { gameId }, data: {
       status: "DONE", attempts: { increment: 1 }, currentStep: null, stepsJson: "{}", lastError: null,
@@ -146,6 +179,15 @@ export async function deleteLocalPatchGame(c: Container, gameId: string, actor: 
         action: { in: ["board-wizard:identity-direct-likeness", "board-wizard:identity-style-reviewed"] } },
         data: { metaJson: null } });
       await tx.asset.updateMany({ where: { id: { in: batch } }, data: { status: "DELETED", deletedAt: now } });
+    }
+    if (await productionWorld(tx, gameId)) {
+      // image26-production/v1 (enrollment step 10): a production world was drawn from a real family photo, so the
+      // records that name the photo, the sheet or a painted hide by its digest (and the child's age) keep their event
+      // and lose that text, as the pilot's assessments do above. The seal and the pins hold no child data and stay.
+      await tx.auditLog.updateMany({ where: { entityType: "Game", entityId: gameId, action: { in: PRODUCTION_GAME_DIGESTS } },
+        data: { metaJson: null } });
+      for (const batch of bindListBatches(ids)) await tx.auditLog.updateMany({ where: { entityType: "Asset", entityId: { in: batch },
+        action: { in: PRODUCTION_ASSET_DIGESTS } }, data: { metaJson: null } });
     }
     await tx.targetVariantAsset.updateMany({ where: { targetInstance: { gameScene: { gameId } } }, data: {
       assetId: null, rejectedAssetIdsJson: null, judgeJson: null, usageJson: null, lastError: null,

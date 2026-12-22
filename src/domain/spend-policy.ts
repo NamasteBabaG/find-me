@@ -78,6 +78,16 @@ export function productionPaidOrder(orders: readonly EventedOrder[], ownerId: st
 }
 
 /**
+ * The paid-order rule by the provider the deployment retries with (`paidRetryProvider`). PayPlus is the production
+ * authority's till, so it reads `productionPaidOrder` (a declined card then a paid order holds). Every other provider,
+ * the QA mock above all, is exactly `verifiedRetryOrder`.
+ */
+export function paidRetryOrder(orders: readonly EventedOrder[], ownerId: string | null, provider: string | null): boolean {
+  return provider === "payplus" ? productionPaidOrder(orders, ownerId)
+    : verifiedRetryOrder(orders as (SpendOrder & { events: { kind: string; provider: string; providerEventId: string }[] })[], ownerId, provider);
+}
+
+/**
  * The real shop's spend rule for a world, once the engine is launched there (engine-launch/v1): the world's owner
  * paid for it, the payment is confirmed, and nothing on it was refunded. There is no tester list in production; the
  * order is the permission. Any refund on the world ends it, as everywhere else in the engine.

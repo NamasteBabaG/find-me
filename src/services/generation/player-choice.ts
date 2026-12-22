@@ -40,6 +40,11 @@ type Context={ c:Container; ownerId:string; gameId:string; owed:number; deadline
 export async function requestPlayerChoice({c,ownerId,gameId,owed,deadlineAt,fence,unchanged}:Context, view:View){
   const {question,requestKey,bound}=view;
   if(!bound.ok || !c.visualReview) return;
+  // image26-production/v1 (enrollment step 7, class QA): a production enrollment never asks the player comparison.
+  // Its judge is c.visualReview, which sends on the platform fetch outside the child grant's transport, and opening
+  // it in production is an owner decision not yet taken. Nothing is reserved or sent; no acceptance depends on it.
+  const enrolled = await (await import('./image26-enrollment')).image26EnrollmentOf(c.db, gameId);
+  if (enrolled?.authority.kind === 'production') return;
   const worldId=gameId+':board-wizard',ledger=boardWizardBudgetOf(c);
   const bill=await ledger.readRequest(worldId,requestKey);
   if(bill && bill.state!=='pending')return;

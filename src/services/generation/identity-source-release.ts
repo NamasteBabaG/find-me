@@ -42,7 +42,8 @@ const identitySource26Receipt = (gameId: string, trial: string) => ({ ...identit
 const faceReceipt = (gameId: string, trial: string) => ({ ...identitySourceReceipt(gameId), source: FACE_CROP,
   promptVersion: FACE_IDENTITY26.prompt, identityContract: FACE_IDENTITY26, trial });
 /** image26-production/v1: the face-crop receipt with no trial, under the child-provider grant it was enrolled with.
- * Always written with the soft-v1 review policy row; a production pin without that row is refused on read. */
+ * Always written with the soft-v2 review policy row (soft-v1 failed calibration on 2026-12-22: 12 of 28 wrong characters
+ * approved). A game already pinned to soft-v1 stays readable; a pin without a soft row is refused on read. */
 const productionFaceReceipt = (gameId: string, grant: string) => ({ ...identitySourceReceipt(gameId), source: FACE_CROP,
   promptVersion: FACE_IDENTITY26.prompt, identityContract: FACE_IDENTITY26, trial: null, authority: "production" as const,
   release: PRODUCTION_IMAGE26, grant });
@@ -55,14 +56,14 @@ export async function pinIdentitySourceRelease(tx: Prisma.TransactionClient, gam
   if (image26 !== !!env().QA_IMAGE26_TRIAL) throw Error("IMAGE26: incomplete QA trial settings");
   const face = env().LOCAL_PATCH_IDENTITY_SOURCE === FACE_CROP;
   const review = env().LOCAL_PATCH_IDENTITY_REVIEW;
-  if (review === "soft-v2" && (!image26 || !face || env().APP_ENV !== "qa"))
-    throw Error("Soft identity v2 requires a synthetic QA face-crop draft");
   // Family data on the face-crop engine: only the production enrollment authority, decided here once (the QA trial
-  // keeps its own settings below). Its requirements include the soft-v1 review, so its policy row is always written.
+  // keeps its own settings below). Its requirements include the soft-v2 review, so its policy row is always written.
   const authority = face && !image26 ? newDraftAuthority() : null;
   const production = authority?.kind === "production" ? authority : null;
   if (face && !image26 && !production) throw Error("IMAGE26: no approved provider authority for family data");
-  if (production && env().LOCAL_PATCH_IDENTITY_REVIEW !== "soft-v1") throw Error("IMAGE26: a production pin requires the soft-v1 review");
+  if (production && review !== "soft-v2") throw Error("IMAGE26: a production pin requires the soft-v2 review");
+  if (review === "soft-v2" && !production && (!image26 || !face || env().APP_ENV !== "qa"))
+    throw Error("Soft identity v2 requires a face-crop draft of the synthetic QA trial or the production authority");
   if (image26 && (env().APP_ENV !== "qa" || (!face && env().LOCAL_PATCH_IDENTITY_SOURCE !== "full-source-v1") ||
     env().GENERATION_MODEL !== IDENTITY26.model || env().LOCAL_PATCH_PAINTER !== "sunburst-v1" || env().PAYMENT_PROVIDER !== "mock" ||
     env().GENERATION_PROVIDER !== "openai" || env().GENERATION_QUALITY !== "medium" ||
@@ -115,8 +116,8 @@ export async function readIdentitySourcePin(db: Pick<Prisma.TransactionClient, "
   if (row.actorType !== "SYSTEM" || row.actorId !== null || row.action !== IDENTITY_SOURCE_ACTION || row.entityType !== "Game"
     || row.entityId !== gameId || (!synthetic && !production && row.metaJson !== JSON.stringify(identitySourceReceipt(gameId))))
     throw Error("Pinned identity source release is invalid; refusing a fallback");
-  if (production && await readIdentityReviewPolicy(db, gameId) !== "soft-v1")
-    throw Error("A production identity pin requires its soft-v1 review policy; refusing a fallback");
+  if (production && !await readIdentityReviewPolicy(db, gameId))
+    throw Error("A production identity pin requires its soft identity review policy; refusing a fallback");
   const authority: EnrollmentAuthority | null = production && typeof grant === "string"
     ? { kind: "production", release: PRODUCTION_IMAGE26, grant, payment: "payplus" }
     : synthetic && typeof trial === "string" ? { kind: "qa-trial", trial } : null;

@@ -1,6 +1,6 @@
 import { localPatchFamilyForVersion } from "../../domain/scene/local-patch-family";
 import { FACE_CROP } from "../../domain/generation/child-image-policy";
-import { IMAGE26 } from "../../domain/generation/planner/image26";
+import { FACE_IDENTITY26, IMAGE26 } from "../../domain/generation/planner/image26";
 import { identityRecovery26, DIRECT_IDENTITY26, IDENTITY26_LIMIT, type Likeness26 } from "../../domain/generation/identity-recovery26";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { z } from "zod";
@@ -75,7 +75,7 @@ async function retainedTrialAttempts(c: Container, claim: BoardWizardIdentityCla
     pin.version === version && pin.model === IMAGE26 && (first === 1 || first === 2), "No matching active identity trial");
   const history = checkpoint.recovery?.failedIdentityIds ?? [];
   const repairs = history.filter((_, i) => i % 2 === 1);
-  // soft-v1 keeps one ordered list of sheets instead of [first, rejected repair] pairs; each is one purchase.
+  // The soft review keeps one ordered list of sheets instead of [first, rejected repair] pairs; each is one purchase.
   const softIds = checkpoint.soft?.sheets.map(sheet => sheet.identityAssetId);
   demand(!softIds || !history.length && !checkpoint.second, "Soft trial sheets cannot mix with pairwise history");
   const attempt = softIds ? first + softIds.length : first + repairs.length + 1;
@@ -127,6 +127,7 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
   demand(expectedCurrent.identityAssetId === claim.identityAssetId && expectedCurrent.avatarAssetId === claim.avatarAssetId, "Checkpoint/child differ");
   if (checkpoint.selected) return claim; // Enrollment rechecks selection, pixels and billing.
   const trial = await retainedTrialAttempts(c, claim, checkpoint, firstAttempt, input.contentVersion);
+  const productionIdentity = !env().QA_IMAGE26_TRIAL && (await image26EnrollmentOf(c.db, claim.gameId))?.authority.kind === "production";
   if (trial && trial.attempt > IDENTITY26_LIMIT) {
     await holdBoardWizardIdentity(c, claim, "identity-attempt-limit"); return null;
   }
@@ -152,7 +153,8 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
     const painted = await c.db.auditLog.findFirst({ where: { action: "sheet:painted", entityType: "Asset", entityId: identityAssetId }, orderBy: { createdAt: "desc" } });
     const compare = repair && !directAttempt && identityAttempt === undefined;
     const provenance = identityProvenanceSchema.parse(JSON.parse(painted?.metaJson ?? "{}").identityProvenance);
-    if (trial) demand(painted?.actorType === "SYSTEM" && painted.actorId === null &&
+    // image26-production/v1 (enrollment step 7): a production enrollment proves its sheet the same way (it has no trial).
+    if (trial || productionIdentity) demand(painted?.actorType === "SYSTEM" && painted.actorId === null &&
       JSON.parse(painted.metaJson!).gameId === claim.gameId && provenance.photoAssetId === claim.photoAssetId &&
       !!provenance.repair === repair && provenance.ageYears === claim.ageYears,
     "Trial identity sheet evidence changed");
@@ -165,6 +167,13 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
             "Trial identity review financial authority changed");
         });
         await (await import('./qa-trial-stop')).requireQaTrialSend(c.db, activeTrial, claim.gameId);
+      } } : env().APP_ENV === "production" && provenance.promptVersion === FACE_IDENTITY26.prompt ? { beforeTrialReviewSend: async (request: WorldReservationInput) => {
+        // image26-production/v1: the same final fence under the production authority. No trial seat to re-check.
+        const { productionSpendConfirmed } = await import("./image26-financial");
+        await withBoardWizardIdentityClaim(c, claim, async tx => {
+          demand(await productionSpendConfirmed(tx, claim.gameId, "AVATAR_GENERATING", request,
+            { paymentId: c.payment.id, storageId: c.storage.id }), "Production identity review financial authority changed");
+        });
       } } : {}),
       beforeDispatch: async () => { await input.preflight(); requireLocalPatchIdentityTime(input.deadlineAt, provenance.style.version === "board-matched-identity/v6" ? 205_000 : 115_000);
         await withBoardWizardIdentityClaim(c, claim, async () => undefined); },
