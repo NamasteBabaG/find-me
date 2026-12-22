@@ -8,7 +8,7 @@ import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHILD_PROVIDER_GRANT, grantedRoute, type GrantCall } from "../../../domain/generation/child-provider-grant";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
-import { IDENTITY_FEATURES, SHEET_CHECKS, softIdentityPrompt } from "../../../domain/generation/identity-sheet-decision";
+import { IDENTITY_FEATURES, SHEET_CHECKS, SOFT_IDENTITY_POLICY_V2, softIdentityPrompt } from "../../../domain/generation/identity-sheet-decision";
 import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
 import { OpenAiBackgroundReviews } from "../../../infra/generation/openai-background-review";
 import { grantedChildRouteId } from "../../../infra/generation/child-transport";
@@ -99,7 +99,7 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
       if (String(url).endsWith("/chat/completions")) {
         const body = JSON.parse(String(init?.body));
         // Production asks the soft question, never the synthetic "fictional character" one.
-        expect(body.messages[0].content[0].text).toBe(softIdentityPrompt(8, "face-crop"));
+        expect(body.messages[0].content[0].text).toBe(softIdentityPrompt(8, "face-crop", SOFT_IDENTITY_POLICY_V2));
         softReviews++;
         // An identity retry: the first sheet's hair colour is read as different (a major feature), so a second is painted.
         const content = options.repaintFirstSheet && softReviews === 1 ? repaintAnswer : softAnswer;

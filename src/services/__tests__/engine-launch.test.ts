@@ -50,7 +50,7 @@ describe("the switch, read at the service boundary", () => {
     // The face-crop launch without the authority would have thrown at the identity pin: it now sells no engine instead.
     f.settings = LAUNCHED; expect(newDraftStyleVersion()).toBe("");
     const enrolled = { ...LAUNCHED, ENGINE_IMAGE26_RELEASE: "prod-v1", PAYMENT_PROVIDER: "payplus", PAYPLUS_ENVIRONMENT: "live",
-      LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", LOCAL_PATCH_IDENTITY_REVIEW: "soft-v1", GENERATION_PROVIDER: "openai",
+      LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", LOCAL_PATCH_IDENTITY_REVIEW: "soft-v2", GENERATION_PROVIDER: "openai",
       GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_ENABLED: "on", STORAGE_PROVIDER: "db" };
     try {
       vi.stubEnv("CHILD_PROVIDER_GRANT", CHILD_PROVIDER_GRANT.version);

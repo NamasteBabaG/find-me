@@ -151,9 +151,10 @@ export function launchImage26Gaps(s: Image26LaunchSettings): string[] {
   // A real, live till: the webhook is the truth for payment.
   need(s.PAYMENT_PROVIDER === "payplus", "PAYMENT_PROVIDER=payplus");
   need(s.PAYPLUS_ENVIRONMENT === "live", "PAYPLUS_ENVIRONMENT=live");
-  // The engine the grant was written for: a face crop, never the full photo, and the soft review.
+  // The engine the grant was written for: a face crop, never the full photo, and the soft review that passed
+  // calibration on 2026-12-22 (soft-v2: 0 of 42 wrong characters approved; soft-v1 approved 12 of 28).
   need(s.LOCAL_PATCH_IDENTITY_SOURCE === "face-crop-v1", "LOCAL_PATCH_IDENTITY_SOURCE=face-crop-v1");
-  need(s.LOCAL_PATCH_IDENTITY_REVIEW === "soft-v1", "LOCAL_PATCH_IDENTITY_REVIEW=soft-v1");
+  need(s.LOCAL_PATCH_IDENTITY_REVIEW === "soft-v2", "LOCAL_PATCH_IDENTITY_REVIEW=soft-v2");
   need(s.GENERATION_PROVIDER === "openai", "GENERATION_PROVIDER=openai");
   need(s.GENERATION_MODEL === "gpt-image-2.6-sunburst", "GENERATION_MODEL=gpt-image-2.6-sunburst");
   need(s.GENERATION_ENABLED === "on", "GENERATION_ENABLED=on");

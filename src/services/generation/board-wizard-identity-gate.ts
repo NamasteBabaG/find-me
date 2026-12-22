@@ -387,7 +387,7 @@ export async function reviewBoardWizardIdentity(deps: {
   // A soft-pinned draft, trial or not, asks only the soft question: never the fictional-character
   // (synthetic split) or strict split questions, a comparison or a rejudge.
   const reviewPolicy = fullSource && sourcePin ? await (await import("./identity-source-release")).readIdentityReviewPolicy(deps.db, input.gameId) : null;
-  if (reviewPolicy === "soft-v2") demand(sourcePin?.face && sourcePin.authority?.kind === "qa-trial", "Soft identity v2 requires a synthetic QA face-crop pin");
+  if (reviewPolicy === "soft-v2") demand(sourcePin?.face && sourcePin.authority, "Soft identity v2 requires an enrolled face-crop pin");
   const soft = reviewPolicy ? SOFT_IDENTITY_CONTRACTS[reviewPolicy] : null;
   if (soft) {
     demand(sourcePin!.face === face && (!sourcePin!.trial || face), "soft identity review requires the source it was pinned with");

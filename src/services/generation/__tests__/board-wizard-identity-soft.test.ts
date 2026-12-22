@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { Prisma } from "@prisma/client";
 import { CasWorldBudgetRepository, type AtomicWorldBudgetStore } from "../../../infra/db/world-budget-repository";
 import { OpenAiIdentityStyleReviewer } from "../../../infra/generation/identity-style-reviewer";
-import { IDENTITY_FEATURES, SHEET_CHECKS, SOFT_IDENTITY_GATE_VERSION, SOFT_IDENTITY_RESPONSE_FORMAT, softIdentityPrompt } from "../../../domain/generation/identity-sheet-decision";
+import { IDENTITY_FEATURES, SHEET_CHECKS, SOFT_IDENTITY_GATE_VERSION, SOFT_IDENTITY_POLICY_V2, SOFT_IDENTITY_RESPONSE_FORMAT, softIdentityPrompt } from "../../../domain/generation/identity-sheet-decision";
 import { FACE_CROP, FACE_IDENTITY26 } from "../../../domain/generation/child-image-policy";
+import { PRODUCTION_IMAGE26 } from "../../../domain/generation/enrollment-authority";
+import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
 import { directIdentityPrompts26, syntheticDirectPrompts26 } from "../../../domain/generation/identity-recovery26";
 import type { WorldBudgetSnapshot } from "../world-budget";
 import { boardWizardBudget } from "../board-wizard-budget";
@@ -30,7 +32,10 @@ const TRIAL = "synthetictrial00001";
 /** The exact face-crop trial pin pinIdentitySourceRelease writes (same key order). */
 const faceSourceReceipt = (gameId: string) => ({ ...identitySourceReceipt(gameId), source: FACE_CROP, promptVersion: FACE_IDENTITY26.prompt,
   identityContract: FACE_IDENTITY26, trial: TRIAL });
-async function fixture(opts: { soft?: boolean; v2?: boolean; face?: boolean; content?: unknown; message?: Record<string, unknown>; pinRow?: Record<string, unknown> } = {}) {
+/** The exact production pin (same key order): a face crop, no trial, under the child-provider grant. */
+const productionSourceReceipt = (gameId: string) => ({ ...identitySourceReceipt(gameId), source: FACE_CROP, promptVersion: FACE_IDENTITY26.prompt,
+  identityContract: FACE_IDENTITY26, trial: null, authority: "production", release: PRODUCTION_IMAGE26, grant: CHILD_PROVIDER_GRANT.version });
+async function fixture(opts: { soft?: boolean; v2?: boolean; face?: boolean; production?: boolean; content?: unknown; message?: Record<string, unknown>; pinRow?: Record<string, unknown> } = {}) {
   let snapshot: { revision: number; snapshot: WorldBudgetSnapshot } | null = null;
   const store: AtomicWorldBudgetStore = {
     read: async () => structuredClone(snapshot),
@@ -42,7 +47,7 @@ async function fixture(opts: { soft?: boolean; v2?: boolean; face?: boolean; con
   const policyRow = { id: identityReviewPolicyAuditId(GAME), actorType: "SYSTEM", actorId: null, action: IDENTITY_REVIEW_POLICY_ACTION,
     entityType: "Game", entityId: GAME, metaJson: JSON.stringify(identityReviewPolicyReceipt(GAME, opts.v2 ? "soft-v2" : "soft-v1")), ...opts.pinRow };
   const sourceRow = { id: identitySourceAuditId(GAME), actorType: "SYSTEM", actorId: null, action: IDENTITY_SOURCE_ACTION,
-    entityType: "Game", entityId: GAME, metaJson: JSON.stringify(opts.face ? faceSourceReceipt(GAME) : identitySourceReceipt(GAME)) };
+    entityType: "Game", entityId: GAME, metaJson: JSON.stringify(opts.production ? productionSourceReceipt(GAME) : opts.face ? faceSourceReceipt(GAME) : identitySourceReceipt(GAME)) };
   const db = { auditLog: {
     findUnique: async ({ where }: { where: { id: string } }) => opts.soft && where.id === policyRow.id ? policyRow : (opts.soft || opts.face) && where.id === sourceRow.id ? sourceRow : null,
     findFirst: async () => rows.at(-1) ?? null, create: async ({ data }: { data: { metaJson: string } }) => { rows.push(data); return data; } } } as unknown as Prisma.TransactionClient;
@@ -60,9 +65,18 @@ async function fixture(opts: { soft?: boolean; v2?: boolean; face?: boolean; con
 const sentBody = (f: Awaited<ReturnType<typeof fixture>>) => JSON.parse(String(f.fetchOnce.mock.calls[0]![1]!.body));
 
 describe("soft v2 through the pinned identity review", () => {
-  it("stops a v2 receipt without synthetic face-crop enrollment before calling the judge", async () => {
+  it("accepts v2 for a production face-crop pin, still needs its sealed enrollment, and never asks the fictional-character question", async () => {
+    // The whole production wire, prompt included, is proved in image26-production-paint.test.ts; no seal exists here.
+    const f = await fixture({ soft: true, v2: true, face: true, production: true });
+    await expect(reviewBoardWizardIdentity(f.deps, { ...f.input, identityAttempt: 1 })).rejects.toThrow("IMAGE26: missing or inconsistent");
+    expect(softIdentityPrompt(8, "face-crop", SOFT_IDENTITY_POLICY_V2)).not.toMatch(/fictional|synthetic|character design|IDENTITY26_DIRECT/i);
+    const provenance = { ...f.input.provenance, repair: { policy: "identity-best-of-two/v1" as const, feedbackSha256: "b".repeat(64) } };
+    await expect(reviewBoardWizardIdentity(f.deps, { ...f.input, provenance, identityAttempt: 4, directAttempt: 4 })).rejects.toThrow("soft identity review judges one sheet");
+    expect(f.fetchOnce).not.toHaveBeenCalled();
+  });
+  it("stops a v2 receipt without an enrolled face crop before calling the judge", async () => {
     const f = await fixture({ soft: true, v2: true });
-    await expect(reviewBoardWizardIdentity(f.deps, { ...f.input, identityAttempt: 1 })).rejects.toThrow("synthetic QA face-crop pin");
+    await expect(reviewBoardWizardIdentity(f.deps, { ...f.input, identityAttempt: 1 })).rejects.toThrow("enrolled face-crop pin");
     expect(f.fetchOnce).not.toHaveBeenCalled();
   });
 });

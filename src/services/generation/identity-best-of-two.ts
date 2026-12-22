@@ -75,7 +75,7 @@ async function retainedTrialAttempts(c: Container, claim: BoardWizardIdentityCla
     pin.version === version && pin.model === IMAGE26 && (first === 1 || first === 2), "No matching active identity trial");
   const history = checkpoint.recovery?.failedIdentityIds ?? [];
   const repairs = history.filter((_, i) => i % 2 === 1);
-  // soft-v1 keeps one ordered list of sheets instead of [first, rejected repair] pairs; each is one purchase.
+  // The soft review keeps one ordered list of sheets instead of [first, rejected repair] pairs; each is one purchase.
   const softIds = checkpoint.soft?.sheets.map(sheet => sheet.identityAssetId);
   demand(!softIds || !history.length && !checkpoint.second, "Soft trial sheets cannot mix with pairwise history");
   const attempt = softIds ? first + softIds.length : first + repairs.length + 1;

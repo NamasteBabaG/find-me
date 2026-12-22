@@ -210,7 +210,7 @@ describe("the production image26 switch (image26-production/v1)", () => {
   /** Synthetic keys: never real ones. The grant version is the shipped record's public name, not a secret. */
   const live = { PAYMENT_PROVIDER: "payplus", PAYPLUS_API_KEY: "synthetic-key", PAYPLUS_SECRET_KEY: "synthetic-secret",
     PAYPLUS_PAYMENT_PAGE_UID: "synthetic-page", PAYPLUS_ENVIRONMENT: "live" };
-  const enrolled = { ...launch, ...live, LOCAL_PATCH_IDENTITY_REVIEW: "soft-v1", CHILD_PROVIDER_GRANT: CHILD_PROVIDER_GRANT.version };
+  const enrolled = { ...launch, ...live, LOCAL_PATCH_IDENTITY_REVIEW: "soft-v2", CHILD_PROVIDER_GRANT: CHILD_PROVIDER_GRANT.version };
 
   it("is off by default, and a launched production boots without it exactly as before", async () => {
     const read = await envWith({ ...launch, ...live });
@@ -231,7 +231,7 @@ describe("the production image26 switch (image26-production/v1)", () => {
 
   it("names every gap of a launched production, never a value", async () => {
     const read = await envWith({ ...launch, ...live, ENGINE_IMAGE26_RELEASE: "prod-v1", CHILD_PROVIDER_GRANT: "synthetic-wrong-grant" });
-    expect(read).toThrow(/ENGINE_IMAGE26_RELEASE=prod-v1 is missing: CHILD_PROVIDER_GRANT=prod-parity-77e5c20c\/v1, LOCAL_PATCH_IDENTITY_REVIEW=soft-v1\. /);
+    expect(read).toThrow(/ENGINE_IMAGE26_RELEASE=prod-v1 is missing: CHILD_PROVIDER_GRANT=prod-parity-77e5c20c\/v1, LOCAL_PATCH_IDENTITY_REVIEW=soft-v2\. /);
     expect(read).not.toThrow(/synthetic-wrong-grant/);
   });
 

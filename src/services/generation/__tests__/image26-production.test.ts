@@ -29,17 +29,18 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("draft creation (step 2: pins)", () => {
-  it("enrolls a new launched-production draft under the production authority, with its mandatory soft-v1 review", async () => {
+  it("enrolls a new launched-production draft under the production authority, with its mandatory soft-v2 review", async () => {
     const { gameId } = await createDraft(c, null, "en");
     expect(await db.game.findUniqueOrThrow({ where: { id: gameId } })).toMatchObject({ styleVersion: LOCAL_PATCH_STYLE, status: "DRAFT" });
     expect(await readIdentitySourcePin(db, gameId)).toMatchObject({ trial: null, face: true, authority });
-    expect(await readIdentityReviewPolicy(db, gameId)).toBe("soft-v1");
+    expect(await readIdentityReviewPolicy(db, gameId)).toBe("soft-v2");
   });
 
   it.each<[string, () => void]>([
     ["the switch off", () => { state.image26Release = "off"; }],
     ["no grant", () => { vi.stubEnv("CHILD_PROVIDER_GRANT", ""); }],
     ["another grant version", () => { vi.stubEnv("CHILD_PROVIDER_GRANT", "prod-parity-77e5c20c/v0"); }],
+    ["the soft-v1 review, which failed calibration", () => { state.productionReview = "soft-v1"; }],
   ])("keeps today's production path with %s: no engine, no pin, and no throw", async (_, change) => {
     change();
     const { gameId } = await createDraft(c, null, "en");

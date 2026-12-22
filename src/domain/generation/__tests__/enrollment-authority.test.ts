@@ -11,7 +11,7 @@ const prod: AuthoritySettings = Object.freeze({
   APP_ENV: "production", ENGINE_RELEASE: "launch-v1", ENGINE_IMAGE26_RELEASE: "prod-v1",
   CHILD_PROVIDER_GRANT: CHILD_PROVIDER_GRANT.version, PAYMENT_PROVIDER: "payplus", PAYPLUS_ENVIRONMENT: "live",
   GENERATION_PROVIDER: "openai", GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_ENABLED: "on",
-  LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", LOCAL_PATCH_IDENTITY_REVIEW: "soft-v1", STORAGE_PROVIDER: "db",
+  LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", LOCAL_PATCH_IDENTITY_REVIEW: "soft-v2", STORAGE_PROVIDER: "db",
 });
 const qa: AuthoritySettings = Object.freeze({
   APP_ENV: "qa", PAYMENT_PROVIDER: "mock", GENERATION_PROVIDER: "openai", GENERATION_MODEL: "gpt-image-2.6-sunburst",
@@ -40,7 +40,8 @@ describe("prospectiveAuthority (draft creation)", () => {
     ["PAYPLUS_ENVIRONMENT=live", { PAYPLUS_ENVIRONMENT: "sandbox" }],
     ["PAYPLUS_ENVIRONMENT=live", { PAYPLUS_ENVIRONMENT: undefined }],
     ["LOCAL_PATCH_IDENTITY_SOURCE=face-crop-v1", { LOCAL_PATCH_IDENTITY_SOURCE: "full-source" }],
-    ["LOCAL_PATCH_IDENTITY_REVIEW=soft-v1", { LOCAL_PATCH_IDENTITY_REVIEW: "strict-v5" }],
+    ["LOCAL_PATCH_IDENTITY_REVIEW=soft-v2", { LOCAL_PATCH_IDENTITY_REVIEW: "strict-v5" }],
+    ["LOCAL_PATCH_IDENTITY_REVIEW=soft-v2", { LOCAL_PATCH_IDENTITY_REVIEW: "soft-v1" }],
     ["GENERATION_MODEL=gpt-image-2.6-sunburst", { GENERATION_MODEL: "gpt-image-2" }],
     ["GENERATION_PROVIDER=openai", { GENERATION_PROVIDER: "mock" }],
     ["GENERATION_ENABLED=on", { GENERATION_ENABLED: "off" }],

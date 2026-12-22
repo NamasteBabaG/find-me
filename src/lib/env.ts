@@ -68,7 +68,8 @@ const EnvSchema = z.object({
    * stored hide row or identity checkpoint keeps the release it started with. */
   /** Full original photo, painted facial volume and strict HIGH reference review; pinned only on fresh QA drafts. */
   LOCAL_PATCH_IDENTITY_SOURCE: z.enum(["legacy", "full-source-v1", "face-crop-v1"]).prefault("legacy"),
-  /** Identity-sheet judge for NEW real-photo drafts (identity-sheet-soft/v1), pinned per game; strict-v5 is unchanged. */
+  /** Identity-sheet judge for NEW drafts, pinned per game; strict-v5 is unchanged. A production enrollment requires
+   * soft-v2 (launchImage26Gaps); soft-v1 failed calibration and serves synthetic QA drafts and already pinned games. */
   LOCAL_PATCH_IDENTITY_REVIEW: z.enum(["strict-v5", "soft-v1", "soft-v2"]).prefault("strict-v5"),
   LOCAL_PATCH_PROMPT_RELEASE: z.enum(["v15", "v16", "v17", "v18", "v19"]).prefault("v15"),
   /** Explicit QA opt-in, pinned before the photo. Never changes an existing game. */

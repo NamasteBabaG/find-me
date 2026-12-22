@@ -13,7 +13,7 @@ export const PRODUCTION_HOLD_REASONS = [
   "production-authority-not-live",
   /** The planner parked the world: local-patch:planner-no-path or local-patch:planner-fault. */
   "planner-stop",
-  /** The identity stage parked the world in MANUAL_REVIEW (soft-v1's four sheets, a new photo needed, ...). */
+  /** The identity stage parked the world in MANUAL_REVIEW (the soft review's four sheets, a new photo needed, ...). */
   "identity-held",
   /** Any other MANUAL_REVIEW or GENERATION_FAILED. */
   "world-stopped",

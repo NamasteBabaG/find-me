@@ -37,7 +37,7 @@ vi.mock("../../../lib/env", () => ({
     OPENAI_API_KEY: "synthetic-never-live", LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1",
     ...(state.production ? { ENGINE_RELEASE: state.launch ? "launch-v1" : undefined, PAYMENT_PROVIDER: "payplus", PAYPLUS_ENVIRONMENT: "live",
       ...(state.legacy ? {} : { ENGINE_IMAGE26_RELEASE: "prod-v1", STORAGE_PROVIDER: "db", GENERATION_MODEL: "gpt-image-2.6-sunburst",
-        GENERATION_QUALITY: "medium", LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", LOCAL_PATCH_IDENTITY_REVIEW: "soft-v1",
+        GENERATION_QUALITY: "medium", LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", LOCAL_PATCH_IDENTITY_REVIEW: "soft-v2",
         GENERATION_DAILY_CENTS: 15_000 }) } : {}) }),
   spendGuard: () => ({ appEnv: state.production ? "production" : "qa", realGeneration: true, testers: state.testers }),
 }));
