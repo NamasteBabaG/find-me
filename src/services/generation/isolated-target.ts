@@ -2,14 +2,14 @@ import type { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { primaryImageDigest } from './pinned-image-request';
-import { isQaPlacementSet, registeredPrimary, registeredSpares } from '../../../content/detectives/spare-release';
+import { isQaPlacementSet, registeredSpares } from '../../../content/detectives/spare-release';
 import { canChooseSpare } from '../../domain/generation/spare-choice';
 import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from '../../domain/generation/sunburst-painter';
 import { retainedPayloadDigest } from '../../domain/generation/retained-purchase';
 import { sameChargeEvidence, type WorldBudgetSnapshot, type WorldReservationInput } from '../../domain/generation/world-budget';
 import { authoredRecoveryContextSchema } from '../../domain/scene/local-patch-authored-recovery';
 import { localPatchHideForVersion } from '../../domain/scene/local-patch-family-hide';
-import { interruptedLocalPatchImageRequest } from '../../domain/scene/local-patch-image-request';
+import { initialDetectivePlacement, interruptedLocalPatchImageRequest } from '../../domain/scene/local-patch-image-request';
 import { SUBJECT_V2_REPAIR_CYCLES } from '../../domain/scene/local-patch-progress';
 import { SELF_REPAIR_VERSION, selfRepairDecisionSchema } from '../../domain/scene/local-patch-self-repair';
 import { PrismaRetainedPurchaseStore } from '../../infra/db/prisma-retained-purchase-store';
@@ -111,11 +111,9 @@ export async function isolatedTarget(db: Reader, snapshot: WorldBudgetSnapshot, 
   if (!hideId) return null;
   const pin = await image26EnrollmentOf(db, gameId);
   if (!pin?.structuredReview || pin.gameId !== gameId) return null;
-  const placement = localPatchHideForVersion(hideId, pin.version);
+  const placement = pin.version === 13 ? initialDetectivePlacement(hideId, releaseDigest) : localPatchHideForVersion(hideId, pin.version);
   if (!placement) return null;
-  const { board } = placement;
-  const primary = releaseDigest && registeredPrimary(releaseDigest)?.profile;
-  const hide = primary && primary.hideId === hideId ? { id: hideId, targetId: primary.targetId, ...primary.replacement } : placement.hide;
+  const { board, hide } = placement;
   const row = await db.targetVariantAsset.findFirst({ where: { variant: 'A', provider: 'local-patch', targetInstance: {
     targetId: hide.targetId, gameScene: { gameId, sceneSlug: board.board, sceneVersion: pin.version } } } });
   if (!row) return null;
@@ -127,8 +125,6 @@ export async function isolatedTarget(db: Reader, snapshot: WorldBudgetSnapshot, 
   try { j = JSON.parse(row.judgeJson); } catch { return null; }
   if (j?.hide !== hideId || !digest.test(j.judgedSha256)) return null;
   target.imageSha256 = j.judgedSha256;
-  // A primary gets the ordinary render policy. A third attempt is never a spare grant here.
-  if (spare && primary) return null;
   if (spare) {
     if (row.status !== 'PENDING' || row.attempts !== 3 || !digest.test(j.spareChoiceSha256)) return null;
     const matches = ({ profile: p }: { profile: import("../../domain/scene/spare-placement").SpareProfile }) =>

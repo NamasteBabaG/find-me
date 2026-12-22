@@ -1,4 +1,4 @@
-import { c, db, prepare } from './image26-fixture';
+import { c, db, prepare, state } from './image26-fixture';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as settings from '@/lib/env';
 import { BACKGROUND_REVIEW_ROUND_VERSION } from '@/domain/generation/background-review-round';
@@ -11,13 +11,17 @@ import { localPatchBoardForVersion } from '@/domain/scene/local-patch-catalog';
 import { sourcePlacementCanonical as canonical, sourcePlacementSha256 as hash } from '@/domain/scene/source-placement-release';
 import { PrismaRetainedPurchaseStore } from '@/infra/db/prisma-retained-purchase-store';
 import { CURRENT_JUDGE_PRICING_VERSION, judgeCharge } from '@/infra/generation/judge';
+import { DISTINCT_SPARE_PAIR } from "@/domain/generation/spare-choice";
+import { cropOf } from "@/domain/scene/local-patch-hides";
+import { KINGDOM_FALLBACK_PLACEMENT } from "../../../../content/detectives/kingdom/fallback-placement-v1";
+import { AUTHORED_BOARD_SPARES, pinBoardSpareRelease } from "../board-spare-release";
 import { QA_SPARES } from '../../../../content/detectives/spare-release';
 import { backgroundRoundIdOf, SOL_BACKGROUND_ACTION } from '../continuity-background';
 import { pinnedImageRequest } from "../pinned-image-request";
 import { isolatedTarget } from '../isolated-target';
 import { inventorySelfRepairRequest } from '../local-patch-self-repair';
 import * as medium from '../single-medium-policy';
-import { SPARE_CHOICE, SPARE_FIRST } from '../spare-choice';
+import { BOARD_SPARE_CHOICE, SPARE_CHOICE, SPARE_FIRST } from '../spare-choice';
 
 afterEach(() => vi.restoreAllMocks());
 const h = (n: number) => n.toString(16).repeat(64);
@@ -32,12 +36,12 @@ const paid = (input: WorldReservationInput) => ({
     rawUsage: {}, usageId: hash({}), amountMicroUsd: 111, costBasis: 'conservative-upper-estimate' }
 } as const);
 
-async function fixture(version: 12 | 13 = 13, spare: boolean | "v2" = false, which = release) {
+async function fixture(version: 12 | 13 = 13, spare: boolean | "v2" = false, which = release, world = "journey") {
   if (spare) {
     const env = settings.env;
     vi.spyOn(settings, 'env').mockImplementation(() => ({ ...env(), LOCAL_PATCH_SPARE_SPOTS: spare === 'v2' ? 'v2' : 'v1' }));
   }
-  const { gameId } = await prepare(undefined, 'journey', version === 13);
+  const { gameId } = await prepare(undefined, world, version === 13);
   const worldId = gameId + ':board-wizard';
   const board = localPatchBoardForVersion(which.profile.boardId, version)!;
   const hide = board.hides.find(h => h.targetId === which.profile.targetId)!;
@@ -96,8 +100,21 @@ it.each([12, 13] as const)('binds the exact pending render, row and structured r
   expect(await f.read(next, [pending(next)])).toBeNull();
 });
 
-it('maps only the selected spare on the original slot with all four original charges before and after reservation', async () => {
-  const f = await fixture(13, true);
+it.each(["historical Sydney", "Paris stall", "Sweet Workshop tray"] as const)("maps only the selected spare from %s", async mode => {
+  const isLegacy = mode === "historical Sydney";
+  const kingdom = mode === "Sweet Workshop tray";
+  const hideId = kingdom ? KINGDOM_FALLBACK_PLACEMENT.hideId : QA_SPARES[0]!.profile.hideId;
+  const releaseForTest = isLegacy ? release : AUTHORED_BOARD_SPARES.find(entry => entry.profile.hideId === hideId)!;
+  if (!isLegacy) {
+    state.face = true;
+    state.review = "soft-v2";
+  }
+  const f = await fixture(13, isLegacy, releaseForTest, kingdom ? "kingdom" : "journey");
+  if (!isLegacy) await db.$transaction(tx => pinBoardSpareRelease(tx, f.gameId));
+  const primaryPose = isLegacy ? f.hide.pose : kingdom ? KINGDOM_FALLBACK_PLACEMENT.fallback.pose : QA_SPARES[0]!.profile.replacement.pose;
+  const primaryKey = [f.hide.id, primaryPose, "render", 1].join(":");
+  expect(cropOf((await pinnedImageRequest(db, f.gameId, primaryKey))!.hide)).toEqual(releaseForTest.profile.originalCrop);
+  if (!isLegacy) expect(await pinnedImageRequest(db, f.gameId, f.base + "1")).toBeNull();
   const identity = h(7);
   vi.spyOn(medium, 'singleMediumReviewPolicyOf').mockResolvedValue({ version: 'single-medium-policy/v1', gameId: f.gameId,
     worldId: f.worldId, sceneVersion: 13, priorAuthorizationSha256: h(8), identitySha256: identity,
@@ -106,12 +123,13 @@ it('maps only the selected spare on the original slot with all four original cha
   const failure = (attempt: 1 | 2) => ({
     hideId: f.hide.id, rowId: f.variantId, attempt, contractSha256: h(6), edge: 'top', kind: 'seam',
     imageSha256: h(3 - attempt), receiptSha256: h(3 + attempt), identitySha256: identity,
-    renderRequestKey: f.base + attempt, renderFingerprint: h(9 + attempt), reviewFingerprint: h(11 + attempt),
-    reviewRequestKey: 'self-repair:board:sydney:' + h(11 + attempt) });
+    renderRequestKey: [f.hide.id, primaryPose, "render", attempt].join(":"), renderFingerprint: h(9 + attempt), reviewFingerprint: h(11 + attempt),
+    reviewRequestKey: 'self-repair:board:' + releaseForTest.profile.boardId + ':' + h(11 + attempt) });
   const first = failure(1), second = failure(2);
-  const next = request(f.hide.id + ':' + release.profile.replacement.pose + ':render:3', 'image');
+  const next = request(f.hide.id + ':' + releaseForTest.profile.replacement.pose + ':render:3', 'image');
   const body = { first, second, gameId: f.gameId, requestKey: next.requestKey,
-    placementId: release.profile.placementId, releaseSha256: release.sha256 };
+    placementId: releaseForTest.profile.placementId, releaseSha256: releaseForTest.sha256,
+    ...(isLegacy ? {} : { pairPolicy: DISTINCT_SPARE_PAIR }) };
   const choice = { ...body, choiceSha256: hash(body) };
   const bills = [first, second].flatMap(row => [
     paid(request(row.renderRequestKey, 'image', row.renderFingerprint)),
@@ -120,8 +138,11 @@ it('maps only the selected spare on the original slot with all four original cha
   const receipt = { hide: f.hide.id, judgedSha256: h(1), spareChoiceSha256: choice.choiceSha256 };
   await f.set('PENDING', 3, receipt);
   expect(await f.read(next, bills)).toBeNull();
+  if (!isLegacy) await db.auditLog.create({ data: { id: "aud_board_spare_used_" + hash([f.gameId, 13, releaseForTest.profile.boardId]),
+    actorType: "SYSTEM", entityType: "Game", entityId: f.gameId, action: BOARD_SPARE_CHOICE,
+    metaJson: canonical({ digest: choice.choiceSha256 }) } });
   for (const [action, value] of [[SPARE_FIRST, first], [SPARE_CHOICE, choice]] as const) {
-    await db.auditLog.create({ data: { id: 'aud_spare_' + hash([f.gameId, action, release.sha256, f.hide.id]),
+    await db.auditLog.create({ data: { id: 'aud_spare_' + hash([f.gameId, action, releaseForTest.sha256, f.hide.id]),
       actorType: 'SYSTEM', entityType: 'Game', entityId: f.gameId, action, metaJson: canonical(value) } });
   }
   expect(await f.read(next, bills)).toEqual(f.expected);
