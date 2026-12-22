@@ -70,6 +70,9 @@ describe("one background question, one create, polled by its id", () => {
     expect(terminal.intent.reserveMicroUsd).toBe(66_000);
     expect(kingdomPaintLimit(true)).toBe(0);
     expect(kingdomPaintLimit(false)).toBe(1);
+    expect(kingdomPaintLimit(false, 3)).toBe(3);
+    expect(kingdomPaintLimit(true, 3)).toBe(0);
+    expect(() => kingdomPaintLimit(false, 4)).toThrow();
   });
   it('stops v2 Flex creation after the first exact Flex overload without stopping polls or legacy creates', () => {
     const submitted = { kind: 'submitted', responseId: 'resp_kingdom', at: T } as const;

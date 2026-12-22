@@ -74,7 +74,7 @@ async function run(db, count, mode, split) {
       world: playerArt ? slot === 2 ? 'kingdom' : 'journey' : slot % 4 === 0 || slot % 4 === 3 ? 'journey' : 'kingdom',
       level: version === 13 ? 'detectives' : 'explorers', version,
       wire: provider(slot, version, playerArt ? { refusals: slot === 1 ? [spare] : [], softPortrait } : undefined),
-      errors: {}, sent: 0, stage: 'draft' }
+      errors: {}, sent: 0, stage: 'draft', activePaints: 0, peakPaints: 0 }
   })
   if (split) {
     // Never put different processes in the same three-seat trial.
@@ -88,11 +88,17 @@ async function run(db, count, mode, split) {
     const account = context.getStore()
     if (!account) return deny()
     const painting = playerArt && init?.body instanceof FormData && init.body.get('quality') === 'high'
-    if (painting) painters.peak = Math.max(painters.peak, ++painters.active)
+    if (painting) {
+      painters.peak = Math.max(painters.peak, ++painters.active)
+      account.peakPaints = Math.max(account.peakPaints, ++account.activePaints)
+    }
     try {
       return await account.wire.send(url, init)
     } finally {
-      if (painting) painters.active--
+      if (painting) {
+        painters.active--
+        account.activePaints--
+      }
     }
   }
   Object.assign(c, {
@@ -120,7 +126,7 @@ async function run(db, count, mode, split) {
       const { gameId, draftToken } = draft
       a.id = gameId
       assert((await chooseDraftChild(db, { ...draft, actorId: null, familyChildId: null,
-        name: 'Asterfixture', ageYears: 8, searchLevel: a.level })).ok)
+        name: playerArt ? ['Tamar', 'Noam', 'Yuval'][a.slot] : 'Asterfixture', ageYears: 8, searchLevel: a.level })).ok)
       assert((await flow.attachPhoto(c, gameId, { buffer: photo, mimeType: 'image/png', crop })).ok)
       assert((await flow.selectWorlds(c, gameId, [a.world])).ok)
       a.stage = 'checkout'
@@ -290,9 +296,10 @@ async function run(db, count, mode, split) {
         assert.equal(new Set(receipts).size, 56 * active.length + (playerArt ? 4 : 0))
         if (playerArt) {
           assert(painters.peak >= 2 && painters.peak <= 3)
-          if (serialPlayerArt) assert.equal(painters.peak, 3)
+          const peakPerGame = active.map(account => account.peakPaints)
+          if (serialPlayerArt) assert.deepEqual(peakPerGame, [3, 3, 3])
           log(JSON.stringify({ playerArt: true, sequence: serialPlayerArt ? 'serial' : 'parallel',
-            peakPaints: painters.peak, selectedSpares: 1, syntheticProvider: true }))
+            peakPaints: painters.peak, peakPerGame, selectedSpares: 1, syntheticProvider: true }))
         }
         log(JSON.stringify({ pass: true, worlds, delivered: active.length, approvedHides: active.length * 27, paidReceipts: receipts.length,
           pending: 0, unknown: 0, reservedMicroUsd: 0, duplicatePosts: 0, blockedCalls: denied }))

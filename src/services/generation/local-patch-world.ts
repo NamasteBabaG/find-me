@@ -1462,29 +1462,27 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // The review-existing turn reaches the same ordinary readers and free pixel
   // corrections above, then skips BOTH paid diagnosis/repair and render queues.
   // maxHides:0 cannot express this: the historical image limit clamps to one.
-  // paint-width/v1, pinned per game at draft creation. Never for Kingdom (one paint between its reviews), an
-  // extra-attempt plan, journey pins, a fallback, publication or a review-only turn. A wide world keeps its fair share of three
-  // slots in flight (one after provider overload, and one until its wallet exists: a parallel hold checks the daily ceiling in a
-  // transaction that cannot create the wallet), and paints that many times its ordinary per-slice number of paintings.
-  const wide = workMode !== REVIEW_EXISTING_WORK_MODE && !publicationOnly && !kingdomPlacement && !kingdomRelease && !extraPlan
+  // Width is fixed at draft creation. The new synthetic Kingdom v8 policy paints
+  // one batch, then drains its reviews. Existing Kingdom pins keep their serial policy.
+  const wideKingdom = twoPrimaryPaints && !!kingdomRelease && kingdomRelease.version === KINGDOM_GENERATION_V8;
+  const wide = workMode !== REVIEW_EXISTING_WORK_MODE && !publicationOnly && (!kingdomPlacement || wideKingdom) && !extraPlan
     && !journeyPins.length && !fallback && !neighborReview && await readPaintWidth(c.db, gameId) > 1;
   const sliceWidth = wide && await c.db.worldBudgetLedger.findUnique({ where: { worldId: boardWizardWorldId(gameId) }, select: { worldId: true } })
     ? slicePaintWidth((await paintShareForSlice(c.db, gameId)).width, overloadStreak) : 1;
   let overloaded: unknown = null;
   const serialLimit = Math.max(1, options.maxHides ?? (advisory ? 5 : LOCAL_PATCH_HIDES_PER_SLICE));
   const limit = workMode === REVIEW_EXISTING_WORK_MODE || neighborReview ? 0
-    : wide ? sliceWidth * serialLimit
     : kingdomRelease ? kingdomPaintLimit(rows.some(row => {
       const evidenceState = evidence26(row);
       if (evidenceState && evidenceState !== "same-pixels") return false;
       const evidence = localPatchEvidenceRecovery(row);
-      // Do not let a deferred transport retry hold Kingdom's one available paint slot.
+      // A deferred transport retry does not hold the next Kingdom paint batch.
       // Unanswered first reviews and in-flight work still keep their original pacing.
       if (kingdomFirstPaintOwed() && evidence?.retry && row.judgeJson
         && JSON.parse(row.judgeJson).reviewInterruption?.providerFailed === "background-provider-failed/v1") return false;
       return readyReviewOwed(row) || rejudgePending(row) || localPatchContinuityPending(row)
         || !!(evidence?.retry || evidence?.waiting);
-    })) : Math.max(1, options.maxHides ?? (advisory ? 5 : LOCAL_PATCH_HIDES_PER_SLICE));
+    }), sliceWidth) : wide ? sliceWidth * serialLimit : serialLimit;
   // Paid repairs keep their serial number per slice in a wide world; only paintings widen.
   const repairLimit = wide ? serialLimit : limit;
   let paused = false;
