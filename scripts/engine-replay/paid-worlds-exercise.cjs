@@ -116,15 +116,26 @@ async function run(db, count, mode, split) {
       }
     }
   }
+  const sentMail = new Map()
   Object.assign(c, {
     secret: randomBytes(32).toString('hex'), autoApprove: false, deliverWithProblems: false,
     opsEmails: [], alertEmails: spareStop ? ['ops@example.invalid'] : [], financeEmails: [], emailFallbackTo: null,
     email: { id: 'resend', send: async m => {
-      const user = context.getStore()
+      const user = playerArt ? accounts.find(a => m.tag === 'admin-alert' ? m.subject.endsWith(a.id) : m.to === a.email)
+        : context.getStore()
       assert(user && m.idempotencyKey)
+      // An outbox write can retry after the mail was accepted. Model the mail
+      // provider's contract and verify that one key always has the same body.
+      const prior = playerArt && sentMail.get(m.idempotencyKey)
+      if (prior) {
+        assert.deepEqual(prior.message, m)
+        return prior.receipt
+      }
       user.sent++
       user.mailTags.push(m.tag)
-      return { id: 'offline' + user.slot + '_' + user.sent }
+      const receipt = { id: 'offline' + user.slot + '_' + user.sent }
+      if (playerArt) sentMail.set(m.idempotencyKey, { message: m, receipt })
+      return receipt
     } },
     avatars: new OpenAiAvatarProvider(settings.OPENAI_API_KEY, { model: settings.GENERATION_MODEL, quality: 'medium' }),
     backgroundReview: new OpenAiBackgroundReviews(settings.OPENAI_API_KEY, globalThis.fetch)
@@ -271,7 +282,8 @@ async function run(db, count, mode, split) {
             assert.equal(variants.length, 27)
             for (const v of variants) assert(v.assetId && approvals.some(p => p.decision === 'allowed-by-policy' &&
               p.gameId === a.id && p.variantId === v.id && p.assetId === v.assetId && p.attempts === v.attempts))
-            assert.equal(a.sent, 1)
+            if (playerArt) assert.deepEqual(a.mailTags, ['game-ready'])
+            else assert.equal(a.sent, 1)
             const world = boardWizardWorldId(a.id)
             const audit = await boardWizardBudgetOf(c).audit(world)
             assert.equal(audit.reservedMicroUsd, 0)
@@ -286,7 +298,16 @@ async function run(db, count, mode, split) {
               assert.equal(choices.length, 1)
               const decision = JSON.parse(choices[0].metaJson)
               assert.equal(decision.pairPolicy, 'distinct-material-spare-pair/v1')
-              if (a.slot === 1) assert.notEqual(decision.first.kind, decision.second.kind)
+              if (a.slot === 1) {
+                const { PrismaRetainedPurchaseStore } = require('../../src/infra/db/prisma-retained-purchase-store')
+                const retained = new PrismaRetainedPurchaseStore(db)
+                const verdicts = await Promise.all([decision.first, decision.second].map(async refusal => {
+                  const bill = await retained.original(world, refusal.reviewRequestKey)
+                  return JSON.parse(JSON.parse(bill.bytes.toString()).raw).assessment.quality.hides[0].verdict
+                }))
+                assert.equal(verdicts[0].severeSeam, 'fail')
+                assert.equal(verdicts[1].groundContact, 'fail')
+              }
               assert.equal(await db.auditLog.count({ where: { entityId: a.id, action: 'local-patch:board-spare-used/v1' } }), 1)
               assert.equal(variants.find(v => v.attempts === 3).id, decision.second.rowId)
               if (a.slot === 0) {
@@ -298,7 +319,12 @@ async function run(db, count, mode, split) {
                 assert(variants.some(v => v.attempts === 2 && v.assetId === pair.first.assetId))
               }
               assert.equal(ledger.requests.filter(r => r.scope === 'image' && r.requestKey.startsWith(spares[a.slot] + ':')).length, 3)
-              if (a.slot === 2) assert.equal(ledger.requests.filter(r => r.scope === 'image' && r.requestKey.startsWith('dragoncave-detectives-hide-1:')).length, 1)
+              if (a.slot === 2) {
+                assert.equal(ledger.requests.filter(r => r.scope === 'image' && r.requestKey.startsWith('dragoncave-detectives-hide-1:')).length, 1)
+                const retainedWindow = await db.targetVariantAsset.findFirst({ where: { variant: 'A', targetInstance: {
+                  targetId: 'hide-1', gameScene: { gameId: a.id, sceneSlug: 'dragoncave' } } }, select: { judgeJson: true } })
+                assert(JSON.parse(retainedWindow?.judgeJson ?? 'null')?.retainedWindow)
+              }
               a.wire.checkReceipts(ledger)
             } else a.wire.check(ledger)
             return
@@ -332,7 +358,7 @@ async function run(db, count, mode, split) {
         for (const account of active) results.push((await Promise.allSettled([runAccount(account)]))[0])
       } else results.push(...await Promise.allSettled(active.map(runAccount)))
       const failures = results.flatMap((r, i) => r.status === 'fulfilled' ? [] : [{
-        slot: active[i].slot, code: r.reason.code ?? r.reason.name,
+        slot: active[i].slot, code: r.reason.code ?? r.reason.name, mailTags: active[i].mailTags,
         trace: String(r.reason.stack ?? '').split('\n').filter(l => l.includes('/src/') || l.includes('paid-worlds-')).slice(0, 5)
           .map(l => l.replaceAll('\\', '/').split('/').pop()) }])
       const triggers = await db.auditLog.findMany({ where: {action: 'generation:trial26-purchases-stopped/v1'},select:{metaJson:true} })
