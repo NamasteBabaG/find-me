@@ -1,4 +1,5 @@
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
+import { PLAYER_ART_FAULT_SEVERITY } from "../../domain/generation/player-art-faults";
 import { chooseAfterReview } from "./spare-choice";
 import { publishedCrownRepairOf } from "./published-crown-repair";
 import { recordWindowFailure } from './repeat-window-stop';
@@ -619,6 +620,24 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
       const rejected = disposition.state !== "acceptable";
       const retainedIds: unknown = JSON.parse(current.rejectedAssetIdsJson ?? "[]");
       demand(Array.isArray(retainedIds) && retainedIds.every(id => typeof id === "string"), "Rejected image inventory is malformed");
+      if (rejected && evaluated?.proof.quality.faultSeverity === PLAYER_ART_FAULT_SEVERITY &&
+        !reviewOnly && !evidenceOnly && !retainedOnly && !prior.boardReview) {
+        const scope = { gameId: game.id, variantId: current.id, hideId: e.hide.id, sceneVersion: scene.sceneVersion, identitySha256: sha256Bytes(sheet) };
+        const paired = await (await import("./player-art-pair")).choosePlayerArtPair(tx, scope, current, judgeJson);
+        if (paired) {
+          const { imageSha256, geometrySha256, ...appearance } = paired;
+          await tx.targetVariantAsset.update({ where: { id: current.id }, data: {
+            ...appearance, status: "GENERATED", lastError: null,
+            rejectedAssetIdsJson: JSON.stringify([...new Set([...retainedIds, e.asset.id])].filter(id => id !== paired.assetId)),
+          } });
+          await tx.targetInstance.update({ where: { id: current.targetInstanceId },
+            data: { status: "GENERATED", spriteKind: "image", spriteAssetId: paired.assetId } });
+          await recordLocalPatchPublicationPolicy(tx, { ...scope, attempts: current.attempts, identityAssetId: identity.id,
+            assetId: paired.assetId, imageSha256, geometrySha256, judgeJson: paired.judgeJson });
+          dispositions[index] = { state: "acceptable", faults: [] };
+          continue;
+        }
+      }
       // Codes and JSON paths only: the reviewer's text is private evidence.
       const a = evidence?.attempt, next = evidence?.diagnosis?.next;
       const note = a ? `; evidence ${a.role} ${a.kind}${a.code && a.code !== a.kind ? `:${a.code}` : ""}${a.path ? ` at ${a.path}` : ""}, round ${a.attempt}`

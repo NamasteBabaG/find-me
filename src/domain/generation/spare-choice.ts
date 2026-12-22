@@ -64,11 +64,11 @@ export function boardSpareFailure(row: { id: string; status: string; attempts: n
       head.data.shippingSha256 !== proof.imageSha256 || j.judgedSha256 !== proof.imageSha256 || j.geometrySha256 !== proof.geometrySha256 ||
       j.hide !== hideId || j.pose !== pose || proof.hideId !== hideId || proof.sceneVersion !== (version === 13 ? 13 : undefined) ||
       j.reviewState !== "board-review-complete" || j.wireFault !== null || j.renderFault ||
-      j.qualityDisposition?.state !== "retry" || j.verdict?.verdict !== "fail" ||
+      j.qualityDisposition?.state !== "retry" || !["fail", "unsure"].includes(j.verdict?.verdict) ||
       proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || q.faultSeverity !== PLAYER_ART_FAULT_SEVERITY ||
       q.wireFault !== null || q.structuredFault || proof.subject?.readFault || proof.continuity?.readFault ||
-      readSingleVisualReview(q.raw)?.doubt !== false ||
-      !Array.isArray(j.qualityDisposition.faults) || !j.qualityDisposition.faults.some((f: string) => placementChecks.has(f)) ||
+      !readSingleVisualReview(q.raw) ||
+      !Array.isArray(j.qualityDisposition.faults) || !j.qualityDisposition.faults.length ||
       j.selfRepair || j.evidenceAttempts?.length || j.spareChoiceSha256) return null;
     const parsed = spareFailureSchema.safeParse({ rowId: row.id, hideId, attempt: row.attempts, identitySha256: proof.identitySha256,
       edge: "placement", kind: "placement-defect", imageSha256: proof.imageSha256, receiptSha256: sourcePlacementSha256(row.judgeJson),

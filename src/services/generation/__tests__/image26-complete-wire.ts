@@ -123,7 +123,7 @@ async function targetPixels(content: Block[], prompt: string, hideId: string, fi
 
 const observed = (status = "pass") => ({ status, observation: "Controlled observation of a synthetic candidate." });
 async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, figures: Map<string, Figure>, seams: Map<string,number>) {
-  const prompt = content[0]?.text ?? "", { hideId } = boundHide(prompt);
+  const prompt = content[0]?.text ?? "", { hideId, attempts } = boundHide(prompt);
   const plan = subjectPlanOfHide(hideId, sceneVersion);
   const index = localPatchBoardsForVersion(sceneVersion).flatMap(board => board.hides).findIndex(h => h.id === hideId);
   if (!plan || index < 0) throw Error("Missing versioned subject binding");
@@ -145,6 +145,12 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     Object.assign(verdict, { verdict:"fail", ...Object.fromEntries(faults.map(k => [k,"fail"])), reason:where,
       faults:faults.map(check => ({ check, where, ...(severity ? { severity: "glaring", kind: "other" } : {}) })) });
     if (!ground) verdict.boundaryIntegrity.top = { status:"fail", observation:where };
+  } else if (severity && hideId === "greatwall-v12-2") {
+    const where = "Discernible texture on a secondary pot that remains intact and playable.";
+    const faults = [{ check: "pictureWhole", where, severity: "noticeable", kind: "incidental-prop-detail" }];
+    if (attempts === 2) faults.push({ check: "severeSeam", where: "Slightly shifted texture on a secondary stool leg.",
+      severity: "noticeable", kind: "micro-texture-or-registration" });
+    Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", ...(attempts === 2 ? { severeSeam: "fail" } : {}), reason: where, faults });
   } else if (severity && hideId === "greatwall-v12-3") {
     const where = "Tiny registration difference in an incidental brush in the lower foreground.";
     const faults = ["severeSeam", "pictureWhole", "neighborsIntact"];

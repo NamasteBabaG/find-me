@@ -202,7 +202,7 @@ export function qualityStageReader(stage: Pick<QualityStage, "reader" | "reading
 
 /** A retained quality answer read exactly as its decision was made, or null. A
  * re-reading must still describe this exact answer and agree with itself. */
-export function readQualityStage(stage: QualityStage, hideId: string, sceneVersion = 12): LocalPatchVerdict | null {
+export function readQualityStage(stage: QualityStage, hideId: string, sceneVersion = 12, acceptNoticeable = false): LocalPatchVerdict | null {
   const reader = qualityStageReader(stage);
   if (!reader || !visualStageReadable(stage) ||
     stage.faultSeverity !== undefined && (stage.faultSeverity !== PLAYER_ART_FAULT_SEVERITY || !isStructuredMediumPolicy(stage.policy))) return null;
@@ -215,7 +215,7 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
     } catch { return null; }
   }
   const raw = qualityStageRaw(stage);
-  const quality = stage.faultSeverity === PLAYER_ART_FAULT_SEVERITY ? readPlayerArtQuality(raw, hideId) : raw;
+  const quality = stage.faultSeverity === PLAYER_ART_FAULT_SEVERITY ? readPlayerArtQuality(raw, hideId, acceptNoticeable) : raw;
   let verdict = parseVisualSceneVerdicts(quality, [hideId], sceneVersion, "ready-only/v1", PLAYER_REVIEW_MODE, reader)[hideId] ?? null;
   const neighbors = readSourceNeighborQualityStage(stage);
   if (neighbors && (!neighbors.ok || neighbors.sourceNeighbors.disposition === "unresolved")) return null;

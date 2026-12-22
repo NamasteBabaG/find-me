@@ -278,6 +278,12 @@ async function run(db, count, mode, split) {
               if (a.slot === 0) {
                 assert.equal(await db.auditLog.count({ where: { entityId: a.id, action: 'local-patch:board-spare-used/v1' } }), 1)
                 assert.equal(variants.find(v => v.attempts === 3).id, decision.second.rowId)
+                const pairs = await db.auditLog.findMany({ where: { entityId: a.id, action: 'local-patch:player-art-pair/v1' },
+                  select: { metaJson: true } })
+                assert.equal(pairs.length, 1)
+                const pair = JSON.parse(pairs[0].metaJson)
+                assert.equal(pair.selectedAttempt, 1)
+                assert(variants.some(v => v.attempts === 2 && v.assetId === pair.first.assetId))
               }
               assert.equal(ledger.requests.filter(r => r.scope === 'image' && r.requestKey.startsWith(spares[a.slot] + ':')).length, 3)
               a.wire.checkReceipts(ledger)
@@ -315,7 +321,7 @@ async function run(db, count, mode, split) {
       assert.equal(denied, 0)
       if (!['--identity','--control'].includes(mode)) {
         const receipts = active.flatMap(item => item.wire.charges.map(charge => charge.receipt))
-        assert.equal(new Set(receipts).size, 56 * active.length + (playerArt ? 8 : 0))
+        assert.equal(new Set(receipts).size, 56 * active.length + (playerArt ? 10 : 0))
         if (playerArt) {
           const peakPerGame = active.map(account => account.peakPaints)
           log(JSON.stringify({ playerArt: true, sequence: serialPlayerArt ? 'serial' : 'parallel',

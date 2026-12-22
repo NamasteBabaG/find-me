@@ -76,7 +76,11 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
     // one is first re-read for free (localPatchHeadRetentionUnread), never waived.
     if (proof.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION && proof.quality.headEvidence?.version === TARGET_HEAD_VISIBLE_VERSION
       && proof.quality.headEvidence.retention === undefined) return false;
-    if (proof.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION && !await singleReviewHeadEvidenceMatches(db,input,proof.quality.headEvidence)) return false;
+    const selectedAttempt = receipt.playerArtPair === undefined ? undefined
+      : await (await import("./player-art-pair")).playerArtPairAttempt(db, input);
+    if (selectedAttempt === null) return false;
+    if (proof.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION && !await singleReviewHeadEvidenceMatches(db,
+      selectedAttempt === undefined ? input : { ...input, attempts: selectedAttempt }, proof.quality.headEvidence)) return false;
     // A free head pixel correction publishes only as the exact reproduction of its paid sources.
     if (receipt.headPixelCorrection !== undefined && (proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
       || !await (await import("./head-pixel-correction")).headPixelCorrectionPublicationMatches(db, input))) return false;
@@ -111,7 +115,7 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
       ? PLAYER_ART_FAULT_SEVERITY : undefined;
     if (proof.quality.faultSeverity !== faultSeverity) return false;
     // Each answer is read by the reader its decision names, never a newer one.
-    const quality = readQualityStage(proof.quality, input.hideId, input.sceneVersion);
+    const quality = readQualityStage(proof.quality, input.hideId, input.sceneVersion, selectedAttempt !== undefined);
     const continuity = readContinuityStage(proof.continuity, input.hideId, version);
     return review.raw === proof.quality.raw && review.model === proof.quality.model
       && equal(quality, receipt.verdict)

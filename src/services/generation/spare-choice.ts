@@ -16,7 +16,7 @@ export const SPARE_FIRST = "local-patch:spare-first/v1", SPARE_CHOICE = "local-p
 const actionId = (gameId: string, action: string, release: SpareRelease) =>
   "aud_spare_" + hash([gameId, action, release.sha256, release.profile.hideId]);
 type Reader = Pick<Prisma.TransactionClient, "auditLog">;
-const BOARD_SPARE_CHOICE = "local-patch:board-spare-used/v1";
+export const BOARD_SPARE_CHOICE = "local-patch:board-spare-used/v1";
 const boardClaimId = (gameId: string, release: SpareRelease) => "aud_board_spare_used_" +
   hash([gameId, spareSceneVersion(release.profile), release.profile.boardId]);
 const claimMeta = (choice: SpareChoice) => canonical({ digest: choice.choiceSha256 });

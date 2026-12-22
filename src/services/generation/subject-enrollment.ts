@@ -83,8 +83,9 @@ export const subjectPlanSha256 = (plan: SubjectPlan) => sha(subjectPlanCanonical
 export function subjectPlanOfHide(hideId: string, sceneVersion = 12, placement?: TrustedSourcePlacementContext): SubjectPlan | null {
   const replacement = placement && effectiveReplacement(placement, hideId);
   if (placement && replacement) {
-    if (sceneVersion !== 13 || placement.sceneVersion !== sceneVersion) throw Error("SPARE: subject plan version changed");
     const profile = replacement.profile;
+    const expectedVersion = profile.version === "spare-placement/v2" ? profile.sceneVersion : 13;
+    if (sceneVersion !== expectedVersion || placement.sceneVersion !== sceneVersion) throw Error("SPARE: subject plan version changed");
     const board = placement.boards.find(item => item.board === profile.boardId)!;
     return { ...subjectPlanFor(board, hideId), action: profile.replacement.placement.support };
   }
