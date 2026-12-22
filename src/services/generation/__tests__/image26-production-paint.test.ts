@@ -1,5 +1,6 @@
 import { c, db, draft, state } from "./image26-fixture";
 import { randomUUID } from "node:crypto";
+import type { EmailMessage } from "../../../infra/email/types";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
@@ -40,6 +41,10 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); 
 
 async function paidProduction(name: string, image: Buffer) {
   const f = await draft(name, "journey", true);
+  // The shared seed also stores a sheet for an already approved game; a draft never links it, and this engine paints
+  // its own. Removed so that every private byte this world leaves in the database is one the engine itself wrote.
+  await db.asset.delete({ where: { id: "ast-sheet-" + name } });
+  await db.fileBlob.delete({ where: { key: "private/sheet-" + name + ".png" } });
   await db.fileBlob.update({ where: { key: "private/photo-" + f.gameId + ".jpg" }, data: { data: new Uint8Array(image) } });
   await db.asset.update({ where: { id: f.claim.photoAssetId }, data: { bytes: image.length } });
   await db.childProfile.update({ where: { id: f.claim.childId }, data: { photoCropJson: JSON.stringify(face) } });
@@ -63,10 +68,14 @@ const softAnswer = JSON.stringify({ sourcePhoto: { visibility: "clear", note: "S
   features: Object.fromEntries(IDENTITY_FEATURES.map(k => [k, { source: "synthetic " + k, sheet: "synthetic " + k, match: "same" }])),
   checks: Object.fromEntries(SHEET_CHECKS.map(k => [k, { severity: "none", note: "synthetic " + k }])), fixes: [], reason: "Synthetic routing only." });
 
-describe("painting and reviews of a production world (enrollment steps 6 and 7)", () => {
-  it("paints and reviews a declined-then-paid production world to the publication boundary, on granted routes only", async () => {
+/**
+ * A declined-then-paid production world, from the scheduled worker turn to the parent's ready mail (enrollment steps 6
+ * to 8): every provider POST is matched against the grant, the mailer is the mock Resend sender.
+ */
+async function deliveredProductionWorld(name: string) {
     const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
-    const f = await paidProduction("prod-paint-run", image);
+    const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
+    const f = await paidProduction(name, image);
     const gameId = f.gameId;
     const wire = syntheticImage26Wire(13);
     const routes = new Map<string, number>(), ungranted: string[] = [];
@@ -103,22 +112,27 @@ describe("painting and reviews of a production world (enrollment steps 6 and 7)"
       explorersOperationalRelease: EXPLORERS_OPERATIONAL_RELEASE, worldCostRule: WORLD_COST_RULE } as unknown as Container;
 
     vi.useFakeTimers({ toFake: ["Date"] });
-    let idle = 0, boundary: unknown = null;
+    let idle = 0, failure: unknown = null;
     for (let turn = 0; turn < 120; turn++) {
       const generation = await scheduledGenerationGames(ctx);
       const recovery = (await scheduledRecoveryGames(ctx)).games;
       if (generation.includes(gameId) || recovery.includes(gameId)) {
         idle = 0;
-        // The publication of a production world is enrollment step 8: until then the publish transaction refuses
-        // (and rolls back) after every painting and review is done.
         try { await runScheduledGeneration(ctx, gameId, 30_000, 270_000, !generation.includes(gameId)); }
-        catch (error) { boundary = error; break; }
+        catch (error) { failure = error; break; }
       } else if (++idle >= 8) break;
       if (wire.stats().errors.length || ungranted.length) break;
+      if ((await db.game.findUniqueOrThrow({ where: { id: gameId } })).status === "DELIVERED") break;
       vi.setSystemTime(Date.now() + 65_000);
     }
     vi.useRealTimers();
+    return { f, gameId, image, ctx, wire, routes, ungranted, softReviews: () => softReviews, forbidden, mail, failure, blobsBefore };
+}
 
+describe("painting, reviews and delivery of a production world (enrollment steps 6 to 8)", () => {
+  it("paints, reviews, publishes and delivers a declined-then-paid production world, on granted routes only", async () => {
+    const { f, gameId, ctx, wire, routes, ungranted, softReviews, forbidden, mail, failure } =
+      await deliveredProductionWorld("prod-paint-run");
     const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
     const job = await db.generationJob.findUniqueOrThrow({ where: { id: f.claim.jobId } });
     const rows = await db.targetVariantAsset.findMany({ where: { variant: "A", targetInstance: { gameScene: { gameId } } },
@@ -129,17 +143,32 @@ describe("painting and reviews of a production world (enrollment steps 6 and 7)"
         receipt.qualityDisposition?.state === "acceptable";
     });
     expect({ status: game.status, error: game.lastError, job: [job.status, job.currentStep, job.lastError],
-      errors: wire.stats().errors, ungranted, reviewed: reviewed.length })
-      .toMatchObject({ errors: [], ungranted: [], reviewed: 27 });
-    expect(String(boundary)).toContain("LOCAL_PATCH_PLAYER: this trial no longer authorizes publication for the paid owner");
+      errors: wire.stats().errors, ungranted, reviewed: reviewed.length, failure: failure ? String(failure) : null })
+      .toMatchObject({ status: "DELIVERED", errors: [], ungranted: [], reviewed: 27, failure: null });
     expect(wire.stats()).toMatchObject({ images: 28, reviews: 27, errors: [] });
-    expect(softReviews).toBe(1);
+    expect(softReviews()).toBe(1);
     expect([...routes.keys()].sort()).toEqual(["openai-chat-sol61-review", "openai-images-edits-sunburst",
       "openai-responses-sol61-background-review"]);
     expect(forbidden).not.toHaveBeenCalled();
-    // The boundary with enrollment step 8: publication and delivery stay closed to a production world.
-    expect(game).toMatchObject({ status: "TARGETS_GENERATING", readyAt: null, deliveredAt: null, configJson: null });
-    expect(mail).not.toHaveBeenCalled();
+    // Enrollment step 8: published and delivered on the same outbox path as a production world of the old engine.
+    expect(game.readyAt).not.toBeNull();
+    expect(game.deliveredAt).not.toBeNull();
+    expect(JSON.parse(game.configJson!).scenes.flatMap((s: { targets: unknown[] }) => s.targets)).toHaveLength(27);
+    const sent = mail.mock.calls.map(([message]) => message as EmailMessage);
+    const ready = sent.filter(message => message.tag === "game-ready");
+    expect(ready).toHaveLength(1);
+    expect(ready[0]!.to).toBe(f.email);
+    expect(ready[0]!.text).toContain("https://production.invalid/play/");
+    expect(sent.map(message => message.subject).filter(subject => subject.includes("[Find Me QA]"))).toEqual([]);
+    expect(await db.auditLog.count({ where: { entityType: "Game", entityId: gameId, action: "local-patch:notification-sent" } }))
+      .toBeGreaterThanOrEqual(1);
+    // Enrollment step 10: the private source photo is gone after delivery, in the publication commit.
+    const child = await db.childProfile.findUniqueOrThrow({ where: { id: f.claim.childId } });
+    expect(child.originalPhotoAssetId).toBeNull();
+    expect(await db.asset.findUniqueOrThrow({ where: { id: f.claim.photoAssetId } })).toMatchObject({ status: "DELETED" });
+    expect(await db.fileBlob.count({ where: { key: "private/photo-" + gameId + ".jpg" } })).toBe(0);
+    expect(await db.auditLog.count({ where: { entityType: "Asset", entityId: child.identityAssetId!,
+      action: "local-patch:photo-purged-after-approval" } })).toBe(1);
     const audit = await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId));
     expect(audit.reservedMicroUsd).toBe(0);
     expect(audit.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
