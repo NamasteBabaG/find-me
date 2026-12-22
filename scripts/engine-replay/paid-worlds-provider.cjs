@@ -9,6 +9,7 @@ function provider(slot, version, judge) {
   const { syntheticImage26Wire } = require('../../src/services/generation/__tests__/image26-complete-wire')
   const wire = syntheticImage26Wire(version, judge?.refusals)
   const receipts = new Map(), submissions = new Map(), charges = []
+  let receiptOrdinal = 0
   async function send(url, init) {
     const target = new URL(String(url))
     assert.equal(target.origin, 'https://api.openai.com')
@@ -26,7 +27,7 @@ function provider(slot, version, judge) {
     const form = init.body instanceof FormData ? init.body : null
     const role = form ? form.get('quality') === 'medium' ? 'portrait' : 'paint'
       : path === '/v1/responses' ? 'review' : 'likeness'
-    const receipt = (role === 'review' ? 'resp_' : 'req_') + 'local' + slot + '_' + (charges.length + 1)
+    const receipt = (role === 'review' ? 'resp_' : 'req_') + 'local' + slot + '_' + ++receiptOrdinal
     const h = createHash('sha256').update(role)
     if (form) {
       for (const [key, item] of form.entries()) {
