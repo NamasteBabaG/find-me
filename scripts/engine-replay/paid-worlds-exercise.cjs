@@ -300,10 +300,23 @@ async function run(db, count, mode, split) {
               assert.equal(decision.pairPolicy, 'distinct-material-spare-pair/v1')
               if (a.slot === 1) {
                 const { PrismaRetainedPurchaseStore } = require('../../src/infra/db/prisma-retained-purchase-store')
+                const { readSingleVisualReview } = require('../../src/domain/generation/single-visual-review')
+                const { readSubjectQualityBundle } = require('../../src/domain/generation/subject-quality-bundle')
+                const { SOURCE_NEIGHBOR_BUNDLE_VERSION } = require('../../src/domain/scene/local-patch-source-neighbors')
                 const retained = new PrismaRetainedPurchaseStore(db)
                 const verdicts = await Promise.all([decision.first, decision.second].map(async refusal => {
                   const bill = await retained.original(world, refusal.reviewRequestKey)
-                  return JSON.parse(JSON.parse(bill.bytes.toString()).raw).assessment.quality.hides[0].verdict
+                  assert(bill)
+                  const answer = readSingleVisualReview(JSON.parse(bill.bytes.toString()).raw)
+                  assert(answer, 'retained Paris review has no readable assessment')
+                  const sourceEnvelope = JSON.parse(answer.assessment)
+                  assert.equal(sourceEnvelope.version, SOURCE_NEIGHBOR_BUNDLE_VERSION)
+                  const bundle = readSubjectQualityBundle(JSON.stringify(sourceEnvelope.assessment))
+                  assert(bundle, 'retained Paris review has no bound quality bundle')
+                  const { hides } = JSON.parse(bundle.quality)
+                  assert.equal(hides.length, 1)
+                  assert.equal(hides[0].hideId, refusal.hideId)
+                  return hides[0].verdict
                 }))
                 assert.equal(verdicts[0].severeSeam, 'fail')
                 assert.equal(verdicts[1].groundContact, 'fail')
