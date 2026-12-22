@@ -1,6 +1,6 @@
 import { localPatchFamilyForVersion } from "../../domain/scene/local-patch-family";
 import { FACE_CROP } from "../../domain/generation/child-image-policy";
-import { IMAGE26 } from "../../domain/generation/planner/image26";
+import { FACE_IDENTITY26, IMAGE26 } from "../../domain/generation/planner/image26";
 import { identityRecovery26, DIRECT_IDENTITY26, IDENTITY26_LIMIT, type Likeness26 } from "../../domain/generation/identity-recovery26";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { z } from "zod";
@@ -163,6 +163,13 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
             "Trial identity review financial authority changed");
         });
         await (await import('./qa-trial-stop')).requireQaTrialSend(c.db, activeTrial, claim.gameId);
+      } } : env().APP_ENV === "production" && provenance.promptVersion === FACE_IDENTITY26.prompt ? { beforeTrialReviewSend: async (request: WorldReservationInput) => {
+        // image26-production/v1: the same final fence under the production authority. No trial seat to re-check.
+        const { productionSpendConfirmed } = await import("./image26-financial");
+        await withBoardWizardIdentityClaim(c, claim, async tx => {
+          demand(await productionSpendConfirmed(tx, claim.gameId, "AVATAR_GENERATING", request,
+            { paymentId: c.payment.id, storageId: c.storage.id }), "Production identity review financial authority changed");
+        });
       } } : {}),
       beforeDispatch: async () => { await input.preflight(); requireLocalPatchIdentityTime(input.deadlineAt, provenance.style.version === "board-matched-identity/v6" ? 205_000 : 115_000);
         await withBoardWizardIdentityClaim(c, claim, async () => undefined); },
