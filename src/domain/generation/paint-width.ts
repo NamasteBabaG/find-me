@@ -13,6 +13,9 @@ export const PAINT_WIDTHS = [1, 3] as const;
 export type PaintWidth = (typeof PAINT_WIDTHS)[number];
 /** Paint slots shared by all generating worlds (the QA worker already runs at most three worlds). */
 export const PAINT_SLOTS = 3;
+export const MAX_PAINT_WIDTH = 3;
+/** Three enrolled worlds can each use their full pinned width. Legacy worlds retain their original pool. */
+export const PLAYER_ART_PAINT_SLOTS = 3 * MAX_PAINT_WIDTH;
 
 export function paintWidthReceipt(gameId: string, width: PaintWidth) {
   return { version: PAINT_WIDTH_VERSION, gameId, width };

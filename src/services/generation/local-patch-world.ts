@@ -1471,9 +1471,9 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // The review-existing turn reaches the same ordinary readers and free pixel
   // corrections above, then skips BOTH paid diagnosis/repair and render queues.
   // maxHides:0 cannot express this: the historical image limit clamps to one.
-  // Width is fixed at draft creation. The new synthetic Kingdom v8 policy paints
+  // Width is fixed at draft creation. The enrolled Kingdom v8 policy paints
   // one batch, then drains its reviews. Existing Kingdom pins keep their serial policy.
-  const wideKingdom = twoPrimaryPaints && !!kingdomRelease && kingdomRelease.version === KINGDOM_GENERATION_V8;
+  const wideKingdom = twoPrimaryPaints && !!kingdomPlacement && !!kingdomRelease && kingdomRelease.version === KINGDOM_GENERATION_V8;
   const wide = workMode !== REVIEW_EXISTING_WORK_MODE && !publicationOnly && (!kingdomPlacement || wideKingdom) && !extraPlan
     && !journeyPins.length && !fallback && !neighborReview && await readPaintWidth(c.db, gameId) > 1;
   const sliceWidth = wide && await c.db.worldBudgetLedger.findUnique({ where: { worldId: boardWizardWorldId(gameId) }, select: { worldId: true } })
@@ -1817,7 +1817,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // A complete-board pass above can itself have recorded the second located
   // refusal. Use only fresh, settled and independently bound window facts.
   if (spares.length && await newlySelectedSpare()) return { ...await yieldToContinue(), outcomes, blocked };
-  const finalWindowStops = trial ? await windowStoppedRows(c.db, gameId, after) : windowStops;
+  const finalWindowStops = trial || twoPrimaryPaints ? await windowStoppedRows(c.db, gameId, after) : windowStops;
   for (const spare of spares) if (spare.choice) finalWindowStops.delete(spare.choice.second.rowId);
   const left = work.filter(item => {
     const row = after.find(r => r.targetInstance.gameSceneId === item.sceneId && r.targetInstance.targetId === item.hide.targetId);

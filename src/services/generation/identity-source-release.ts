@@ -27,13 +27,13 @@ const PLAYER_ART_REVIEW_ACTION = "generation:player-art-review";
 const playerArtReviewId = (gameId: string) => "aud_player_art_review_" + gameId;
 const playerArtReviewReceipt = (gameId: string) => JSON.stringify({ gameId, policy: PLAYER_ART_REVIEW });
 
-/** Only fresh synthetic drafts opt in. Historical paid questions keep their original reading. */
+/** Only a fresh face-crop draft under either enrollment authority can opt in. */
 export async function playerArtReviewOf(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string) {
   const row = await db.auditLog.findUnique({ where: { id: playerArtReviewId(gameId) } });
   if (!row) return undefined;
   if (row.actorType !== "SYSTEM" || row.actorId !== null || row.action !== PLAYER_ART_REVIEW_ACTION ||
       row.entityType !== "Game" || row.entityId !== gameId || row.metaJson !== playerArtReviewReceipt(gameId) ||
-      await readIdentityReviewPolicy(db, gameId) !== "soft-v2")
+      !(await readIdentitySourcePin(db, gameId))?.authority || await readIdentityReviewPolicy(db, gameId) !== "soft-v2")
     throw Error("Pinned player art review policy is invalid");
   return PLAYER_ART_REVIEW;
 }

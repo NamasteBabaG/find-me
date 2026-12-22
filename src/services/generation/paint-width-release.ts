@@ -1,7 +1,9 @@
 import type { Prisma } from "@prisma/client";
 import { env } from "../../lib/env";
 import { PENDING_IMAGE_LEASE_MS } from "../../domain/generation/pending-image-lease";
-import { fairPaintShares, paintWidthReceipt, PAINT_WIDTH_VERSION, type PaintWidth } from "../../domain/generation/paint-width";
+import { fairPaintShares, paintWidthReceipt, PAINT_WIDTH_VERSION, PLAYER_ART_PAINT_SLOTS, type PaintWidth } from "../../domain/generation/paint-width";
+
+import { playerArtReviewOf } from "./identity-source-release";
 
 /** paint-width/v1: a separate immutable row written at draft creation only, like the identity review pin.
  * A game without it (every existing and in-flight game) paints one hide at a time, as before. */
@@ -57,6 +59,7 @@ export async function paintShareForSlice(db: Pick<Prisma.TransactionClient, "aud
   const cap = (id: string) => id === gameId ? own : pins.some(row => row.id === paintWidthAuditId(id) && exact(row, id)) ? 3 : 1;
   const ordered = [...new Set(live.map(job => job.gameId))];
   if (!ordered.includes(gameId)) ordered.push(gameId);
-  const shares = fairPaintShares(ordered.map(id => ({ id, cap: cap(id) })));
+  const gamePolicy = await playerArtReviewOf(db, gameId);
+  const shares = fairPaintShares(ordered.map(id => ({ id, cap: cap(id) })), gamePolicy ? PLAYER_ART_PAINT_SLOTS : undefined);
   return { width: shares.get(gameId)!, competitors: ordered.length };
 }

@@ -1,5 +1,5 @@
 import type { BackgroundReviewRound } from './background-review-round';
-import { PAINT_SLOTS } from './paint-width';
+import { MAX_PAINT_WIDTH } from './paint-width';
 import { SUNBURST_MIN_CAPACITY_MICRO_USD, SUNBURST_REVIEW_COVERAGE_MICRO_USD } from './sunburst-painter';
 import { leanReviewPolicyOf } from './visual-review-policy';
 
@@ -17,7 +17,7 @@ export function kingdomFlexOverloaded(rounds: readonly BackgroundReviewRound[]) 
 /** Finish an earlier batch's reviews before admitting another batch. Each paint
  * in the batch still independently reserves capacity for its full review. */
 export function kingdomPaintLimit(owesReview: boolean, share = 1): number {
-  if (!Number.isSafeInteger(share) || share < 1 || share > PAINT_SLOTS)
+  if (!Number.isSafeInteger(share) || share < 1 || share > MAX_PAINT_WIDTH)
     throw Error('Invalid Kingdom paint share');
   return owesReview ? 0 : share;
 }

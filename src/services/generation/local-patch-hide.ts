@@ -412,7 +412,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     && ownerRepair.choice.imageRequestKey === `${hide.id}:${hide.pose}:render:${ownerRepair.attemptsBefore + 1}`
     && !fallback && !bodyRepair && !headRecovery && !journeyRecovery && !wholeContext && !guidedFrame && !input.nativeMaskTail && !extra,
   "only the owner-authorized next painting is allowed");
-  const twoPrimaryPaints = !ownerRepair && env().APP_ENV === "qa" && !!await playerArtReviewOf(c.db, gameId);
+  const twoPrimaryPaints = !ownerRepair && !!await playerArtReviewOf(c.db, gameId);
   // Admission rechecks the bound spare separately. Its row's third ordinal is
   // the first paint of a different position, never a third paint of the primary.
   if (twoPrimaryPaints && !spare && !fallback)

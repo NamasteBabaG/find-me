@@ -101,7 +101,7 @@ const rowsOf = (create: ReturnType<typeof vi.fn>) => ({ auditLog: { findUnique: 
 
 describe("QA trial receipts stay byte-identical (image26-production/v1)", () => {
   afterEach(reset);
-  it("pins player-art decisions only for new synthetic soft v2 drafts", async () => {
+  it("pins player-art decisions for a fresh synthetic soft v2 draft", async () => {
     Object.assign(config, QA_TRIAL, { LOCAL_PATCH_IDENTITY_REVIEW: "soft-v2" });
     const game = fixture();
     await pinIdentitySourceRelease(game.tx, "new-soft-draft");
@@ -134,9 +134,10 @@ describe("the production pin (image26-production/v1)", () => {
   const receipt = (gameId: string) => ({ ...identitySourceReceipt(gameId), source: "face-crop-v1", promptVersion: FACE_IDENTITY26.prompt,
     identityContract: FACE_IDENTITY26, trial: null, authority: "production", release: PRODUCTION_IMAGE26, grant: CHILD_PROVIDER_GRANT.version });
 
-  it("is a face-crop receipt with no trial, written together with the mandatory soft-v2 review row", async () => {
+  it("pins the same player-art policy alongside the mandatory soft-v2 review on a fresh production draft", async () => {
     const f = fixture(); await pinIdentitySourceRelease(f.tx, "prod-draft");
-    expect(f.create).toHaveBeenCalledTimes(2);
+    expect(f.create).toHaveBeenCalledTimes(3);
+    expect(await playerArtReviewOf(rowsOf(f.create), "prod-draft")).toBe("player-art-review/v1");
     expect(f.create.mock.calls[0]![0].data).toEqual({ id: identitySourceAuditId("prod-draft"), actorType: "SYSTEM", action: IDENTITY_SOURCE_ACTION,
       entityType: "Game", entityId: "prod-draft", metaJson: JSON.stringify(receipt("prod-draft")) });
     expect(f.create.mock.calls[1]![0].data).toEqual({ id: identityReviewPolicyAuditId("prod-draft"), actorType: "SYSTEM",
