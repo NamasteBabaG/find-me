@@ -53,7 +53,7 @@ import { restoreRetainedNormalHeadOnce } from "./retained-normal-head-scan";
 import { correctHeadPixels, resumeKingdomHeadEdge } from "./head-pixel-correction";
 import { AUTHORED_BOARD_SPARES } from "./board-spare-release";
 import { boardSpareFailure } from "../../domain/generation/spare-choice";
-import { readSpareChoice, verifiedClosedSpareReview } from "./spare-choice";
+import { readSpareChoices, verifiedClosedSpareReview } from "./spare-choice";
 import { QA_FLOWERS_SHA256, QA_SPARES, registeredPrimary } from "../../../content/detectives/spare-release";
 import { correctCrownTabs } from "./crown-tab";
 import { recordSingleTransportFaults } from "./single-transport-continuation";
@@ -411,10 +411,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const spareRow = (row: { id:string } | undefined) => !!row && spares.some(s => s.choice?.second.rowId === row.id);
   // Another review in this slice may have atomically replaced a primary window.
   // Resume with the newly authenticated board before planning another purchase.
-  const newlySelectedSpare = async () => {
-    for (const entry of spares) if (!entry.choice && await readSpareChoice(c.db,gameId,entry.release)) return true;
-    return false;
-  };
+  const newlySelectedSpare = async () =>
+    (await readSpareChoices(c.db, gameId, spares.filter(entry => !entry.choice).map(entry => entry.release))).size > 0;
   const kingdomPlacement = placementContexts.find(context => context.release?.baseSceneVersion === 13 && context.release.worldSlug === 'kingdom');
   const fallback = kingdomPlacement ? kingdomFallbackRecoveryFrom(kingdomPlacement) : null;
   const boardFor = (slug: string, version: number) => placementContexts.find(context => context.sceneVersion === version)
@@ -1423,8 +1421,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   for (const spare of spares) if (spare.choice) windowStops.delete(spare.choice.second.rowId);
   if (twoPrimaryPaints && trial) for (const item of work) {
     const row = stateOf(item.sceneId, item.hide.targetId);
-    if (!row || row.status !== "FAILED" || row.attempts !== 1 || !localPatchEvidenceRecovery(row)?.exhausted ||
-      !spares.some(entry => entry.release.profile.version === "spare-placement/v2" && entry.release.profile.hideId === item.hide.id)) continue;
+    if (!row || row.status !== "FAILED" || row.attempts !== 1 || !localPatchEvidenceRecovery(row)?.exhausted) continue;
     const proof = boardSpareFailure(row, gameId, item.hide.id, item.hide.pose, trial.version);
     if (proof?.kind === "exhausted-review" && await verifiedClosedSpareReview(c.db, gameId, row))
       paintAfterUnusableReview.add(row.id);

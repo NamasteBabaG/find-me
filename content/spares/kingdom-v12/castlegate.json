@@ -1,0 +1,232 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 1,
+    "why": "Clear ground: open courtyard paving in front of the flower box by the puppet theatre, where a child can crouch whole with nothing in front. Nobody has any part of the body or clothes inside the return region. The edges run through paving, wood, a hanging cloth and the tip of a toy tower."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "castlegate-v12-flower-box-hide-1-v1",
+      "boardId": "castlegate",
+      "hideId": "castlegate-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "822c8ae9a2d7fe325685feb97702349e29a74f56d73c6f45b8135aac8876b55a",
+      "originalCrop": {
+        "left": 680,
+        "top": 300,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2960,
+        "top": 968,
+        "pose": "crouching",
+        "wardrobe": "A muted brick-red linen tunic with cream cuffs, a plain cord belt, dusty blue trousers and soft brown boots. No hat or crown. Keep the face and hair visible.",
+        "mask": {
+          "left": 212,
+          "top": 52,
+          "width": 150,
+          "height": 342
+        },
+        "returnRect": {
+          "left": 184,
+          "top": 16,
+          "width": 220,
+          "height": 414
+        },
+        "hint": {
+          "en": "Look near the box of purple and blue flowers.",
+          "he": "חפשו ליד הארגז עם הפרחים הסגולים והכחולים."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 340,
+          "support": "Crouch on the sunny paving just in front of the right end of the wooden flower box, both boots flat on the stone and the knees bent. One hand rests on a knee and the other gently touches a flower. Face three quarters to the viewer, both eyes readable, with a small smile.",
+          "lighting": "Soft warm courtyard daylight with a warm bounce from the paving and a soft contact shadow under the boots. Match the original ink contours; matte cloth, skin and hair with no shine.",
+          "occlusion": "Nobody is replaced. Paint one new crouching child in front of the right end of the flower box and the wooden post behind it. Keep the left part of the flower box, the flowers, the post, the hanging blue cloths, the big flower basket, the paving and the red and gold top and purple top of the toy towers in place. Leave the girl in the pink dress on the left and the child in green by the toy castle untouched.",
+          "comparators": "Match the head and hand size of the girl in the pink dress, who stands on the same paving just to the left. A crouching child reaches about two thirds of her height."
+        }
+      },
+      "standingHeight": 0.1574074074074074,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.8455729166666667,
+        "y": 0.6305555555555555
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06432291666666666,
+      "neighbors": [
+        {
+          "sourceId": "pink-dress-girl",
+          "head": {
+            "left": 2876,
+            "top": 936,
+            "width": 162,
+            "height": 256
+          }
+        },
+        {
+          "sourceId": "green-tower-builder",
+          "head": {
+            "left": 3428,
+            "top": 1220,
+            "width": 162,
+            "height": 156
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "castlegate-v12-flower-box-hide-2-v1",
+      "boardId": "castlegate",
+      "hideId": "castlegate-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "822c8ae9a2d7fe325685feb97702349e29a74f56d73c6f45b8135aac8876b55a",
+      "originalCrop": {
+        "left": 2360,
+        "top": 340,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2960,
+        "top": 968,
+        "pose": "crouching",
+        "wardrobe": "A muted brick-red linen tunic with cream cuffs, a plain cord belt, dusty blue trousers and soft brown boots. No hat or crown. Keep the face and hair visible.",
+        "mask": {
+          "left": 212,
+          "top": 52,
+          "width": 150,
+          "height": 342
+        },
+        "returnRect": {
+          "left": 184,
+          "top": 16,
+          "width": 220,
+          "height": 414
+        },
+        "hint": {
+          "en": "Look near the box of purple and blue flowers.",
+          "he": "חפשו ליד הארגז עם הפרחים הסגולים והכחולים."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 340,
+          "support": "Crouch on the sunny paving just in front of the right end of the wooden flower box, both boots flat on the stone and the knees bent. One hand rests on a knee and the other gently touches a flower. Face three quarters to the viewer, both eyes readable, with a small smile.",
+          "lighting": "Soft warm courtyard daylight with a warm bounce from the paving and a soft contact shadow under the boots. Match the original ink contours; matte cloth, skin and hair with no shine.",
+          "occlusion": "Nobody is replaced. Paint one new crouching child in front of the right end of the flower box and the wooden post behind it. Keep the left part of the flower box, the flowers, the post, the hanging blue cloths, the big flower basket, the paving and the red and gold top and purple top of the toy towers in place. Leave the girl in the pink dress on the left and the child in green by the toy castle untouched.",
+          "comparators": "Match the head and hand size of the girl in the pink dress, who stands on the same paving just to the left. A crouching child reaches about two thirds of her height."
+        }
+      },
+      "standingHeight": 0.1574074074074074,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.8455729166666667,
+        "y": 0.6305555555555555
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.061197916666666664,
+      "neighbors": [
+        {
+          "sourceId": "pink-dress-girl",
+          "head": {
+            "left": 2876,
+            "top": 936,
+            "width": 162,
+            "height": 256
+          }
+        },
+        {
+          "sourceId": "green-tower-builder",
+          "head": {
+            "left": 3428,
+            "top": 1220,
+            "width": 162,
+            "height": 156
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "castlegate-v12-flower-box-hide-3-v1",
+      "boardId": "castlegate",
+      "hideId": "castlegate-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "822c8ae9a2d7fe325685feb97702349e29a74f56d73c6f45b8135aac8876b55a",
+      "originalCrop": {
+        "left": 1800,
+        "top": 1300,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2960,
+        "top": 968,
+        "pose": "crouching",
+        "wardrobe": "A muted brick-red linen tunic with cream cuffs, a plain cord belt, dusty blue trousers and soft brown boots. No hat or crown. Keep the face and hair visible.",
+        "mask": {
+          "left": 212,
+          "top": 52,
+          "width": 150,
+          "height": 342
+        },
+        "returnRect": {
+          "left": 184,
+          "top": 16,
+          "width": 220,
+          "height": 414
+        },
+        "hint": {
+          "en": "Look near the box of purple and blue flowers.",
+          "he": "חפשו ליד הארגז עם הפרחים הסגולים והכחולים."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 340,
+          "support": "Crouch on the sunny paving just in front of the right end of the wooden flower box, both boots flat on the stone and the knees bent. One hand rests on a knee and the other gently touches a flower. Face three quarters to the viewer, both eyes readable, with a small smile.",
+          "lighting": "Soft warm courtyard daylight with a warm bounce from the paving and a soft contact shadow under the boots. Match the original ink contours; matte cloth, skin and hair with no shine.",
+          "occlusion": "Nobody is replaced. Paint one new crouching child in front of the right end of the flower box and the wooden post behind it. Keep the left part of the flower box, the flowers, the post, the hanging blue cloths, the big flower basket, the paving and the red and gold top and purple top of the toy towers in place. Leave the girl in the pink dress on the left and the child in green by the toy castle untouched.",
+          "comparators": "Match the head and hand size of the girl in the pink dress, who stands on the same paving just to the left. A crouching child reaches about two thirds of her height."
+        }
+      },
+      "standingHeight": 0.1574074074074074,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.8455729166666667,
+        "y": 0.6305555555555555
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06484375,
+      "neighbors": [
+        {
+          "sourceId": "pink-dress-girl",
+          "head": {
+            "left": 2876,
+            "top": 936,
+            "width": 162,
+            "height": 256
+          }
+        },
+        {
+          "sourceId": "green-tower-builder",
+          "head": {
+            "left": 3428,
+            "top": 1220,
+            "width": 162,
+            "height": 156
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

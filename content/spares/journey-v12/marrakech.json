@@ -1,0 +1,232 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 1,
+    "why": "Open woven rug in front of the children who make paper kites, so the child joins their game. No person or animal is inside the return: only flat rug and paper kites reach its edges, and the hides are in other parts of the square."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "marrakech-v12-kite-rug-hide-1-v1",
+      "boardId": "marrakech",
+      "hideId": "marrakech-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "d00cbfd4ce64d80bce8f03a7b2584bc24a7c39c7759c0fdaa33341da783878d9",
+      "originalCrop": {
+        "left": 490,
+        "top": 930,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2396,
+        "top": 1392,
+        "pose": "crouching",
+        "wardrobe": "A plain sage green cotton tunic with a cream collar, dark indigo trousers and bare feet. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 144,
+          "top": 362,
+          "width": 250,
+          "height": 376
+        },
+        "returnRect": {
+          "left": 68,
+          "top": 328,
+          "width": 362,
+          "height": 440
+        },
+        "hint": {
+          "en": "Look near the colourful paper kites.",
+          "he": "חפשו ליד עפיפוני הנייר הצבעוניים."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 368,
+          "support": "Crouch on the flat rug at the white and blue paper kite, both bare feet flat on the rug, knees bent and the back upright. Both hands hold a small ball of cream kite string in front of the chest. Face three quarters to the viewer with both eyes readable, smiling.",
+          "lighting": "Warm late afternoon sunlight from the left with a rosy bounce from the rug and a soft contact shadow under the feet. Match the original ink contours and textured painted shapes.",
+          "occlusion": "Nobody is replaced: the child covers only the rug and the middle of the white and blue paper kite lying on it. Continue every visible kite edge, tassel, rug stripe and woven pattern around the child exactly as drawn. Keep the girl in the straw hat, the girl in yellow and the girl in purple with all their hands, and both big baskets, exactly where they are.",
+          "comparators": "The child is a little younger than the three girls making the kites just behind: match their face and hand size, or slightly smaller, never larger."
+        }
+      },
+      "standingHeight": 0.17037037037037037,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.6940104166666666,
+        "y": 0.9861111111111112
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.051041666666666666,
+      "neighbors": [
+        {
+          "sourceId": "straw-hat-girl",
+          "head": {
+            "left": 2246,
+            "top": 1360,
+            "width": 220,
+            "height": 202
+          }
+        },
+        {
+          "sourceId": "yellow-shirt-girl",
+          "head": {
+            "left": 2455,
+            "top": 1272,
+            "width": 182,
+            "height": 142
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "marrakech-v12-kite-rug-hide-2-v1",
+      "boardId": "marrakech",
+      "hideId": "marrakech-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "d00cbfd4ce64d80bce8f03a7b2584bc24a7c39c7759c0fdaa33341da783878d9",
+      "originalCrop": {
+        "left": 1754,
+        "top": 570,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2396,
+        "top": 1392,
+        "pose": "crouching",
+        "wardrobe": "A plain sage green cotton tunic with a cream collar, dark indigo trousers and bare feet. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 144,
+          "top": 362,
+          "width": 250,
+          "height": 376
+        },
+        "returnRect": {
+          "left": 68,
+          "top": 328,
+          "width": 362,
+          "height": 440
+        },
+        "hint": {
+          "en": "Look near the colourful paper kites.",
+          "he": "חפשו ליד עפיפוני הנייר הצבעוניים."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 368,
+          "support": "Crouch on the flat rug at the white and blue paper kite, both bare feet flat on the rug, knees bent and the back upright. Both hands hold a small ball of cream kite string in front of the chest. Face three quarters to the viewer with both eyes readable, smiling.",
+          "lighting": "Warm late afternoon sunlight from the left with a rosy bounce from the rug and a soft contact shadow under the feet. Match the original ink contours and textured painted shapes.",
+          "occlusion": "Nobody is replaced: the child covers only the rug and the middle of the white and blue paper kite lying on it. Continue every visible kite edge, tassel, rug stripe and woven pattern around the child exactly as drawn. Keep the girl in the straw hat, the girl in yellow and the girl in purple with all their hands, and both big baskets, exactly where they are.",
+          "comparators": "The child is a little younger than the three girls making the kites just behind: match their face and hand size, or slightly smaller, never larger."
+        }
+      },
+      "standingHeight": 0.17037037037037037,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.6940104166666666,
+        "y": 0.9861111111111112
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04583333333333333,
+      "neighbors": [
+        {
+          "sourceId": "straw-hat-girl",
+          "head": {
+            "left": 2246,
+            "top": 1360,
+            "width": 220,
+            "height": 202
+          }
+        },
+        {
+          "sourceId": "yellow-shirt-girl",
+          "head": {
+            "left": 2455,
+            "top": 1272,
+            "width": 182,
+            "height": 142
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "marrakech-v12-kite-rug-hide-3-v1",
+      "boardId": "marrakech",
+      "hideId": "marrakech-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "d00cbfd4ce64d80bce8f03a7b2584bc24a7c39c7759c0fdaa33341da783878d9",
+      "originalCrop": {
+        "left": 2480,
+        "top": 734,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2396,
+        "top": 1392,
+        "pose": "crouching",
+        "wardrobe": "A plain sage green cotton tunic with a cream collar, dark indigo trousers and bare feet. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 144,
+          "top": 362,
+          "width": 250,
+          "height": 376
+        },
+        "returnRect": {
+          "left": 68,
+          "top": 328,
+          "width": 362,
+          "height": 440
+        },
+        "hint": {
+          "en": "Look near the colourful paper kites.",
+          "he": "חפשו ליד עפיפוני הנייר הצבעוניים."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 368,
+          "support": "Crouch on the flat rug at the white and blue paper kite, both bare feet flat on the rug, knees bent and the back upright. Both hands hold a small ball of cream kite string in front of the chest. Face three quarters to the viewer with both eyes readable, smiling.",
+          "lighting": "Warm late afternoon sunlight from the left with a rosy bounce from the rug and a soft contact shadow under the feet. Match the original ink contours and textured painted shapes.",
+          "occlusion": "Nobody is replaced: the child covers only the rug and the middle of the white and blue paper kite lying on it. Continue every visible kite edge, tassel, rug stripe and woven pattern around the child exactly as drawn. Keep the girl in the straw hat, the girl in yellow and the girl in purple with all their hands, and both big baskets, exactly where they are.",
+          "comparators": "The child is a little younger than the three girls making the kites just behind: match their face and hand size, or slightly smaller, never larger."
+        }
+      },
+      "standingHeight": 0.17037037037037037,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.6940104166666666,
+        "y": 0.9861111111111112
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05625,
+      "neighbors": [
+        {
+          "sourceId": "straw-hat-girl",
+          "head": {
+            "left": 2246,
+            "top": 1360,
+            "width": 220,
+            "height": 202
+          }
+        },
+        {
+          "sourceId": "yellow-shirt-girl",
+          "head": {
+            "left": 2455,
+            "top": 1272,
+            "width": 182,
+            "height": 142
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

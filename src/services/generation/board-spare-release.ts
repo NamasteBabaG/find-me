@@ -1,20 +1,44 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { localPatchBoardsForVersion } from "../../domain/scene/local-patch-catalog";
+import amazon from "../../../content/spares/journey-v12/amazon.json";
+import antarctica from "../../../content/spares/journey-v12/antarctica.json";
+import giza from "../../../content/spares/journey-v12/giza.json";
 import greatWall from "../../../content/spares/journey-v12/greatwall.json";
+import marrakech from "../../../content/spares/journey-v12/marrakech.json";
+import newYork from "../../../content/spares/journey-v12/newyork.json";
+import paris from "../../../content/spares/journey-v12/paris.json";
+import sydney from "../../../content/spares/journey-v12/sydney.json";
+import tokyo from "../../../content/spares/journey-v12/tokyo.json";
+import castleGate from "../../../content/spares/kingdom-v12/castlegate.json";
+import cloudCity from "../../../content/spares/kingdom-v12/cloudcity.json";
+import dragonCave from "../../../content/spares/kingdom-v12/dragoncave.json";
+import fairyForest from "../../../content/spares/kingdom-v12/fairyforest.json";
+import giantLibrary from "../../../content/spares/kingdom-v12/giantlibrary.json";
+import icePalace from "../../../content/spares/kingdom-v12/icepalace.json";
+import nightCarnival from "../../../content/spares/kingdom-v12/nightcarnival.json";
+import sweetWorkshop from "../../../content/spares/kingdom-v12/sweetworkshop.json";
+import underwater from "../../../content/spares/kingdom-v12/underwater.json";
+import { GREAT_WALL_PRIMARY_HEADS_SHA256 } from "../../../content/adventures/greatwall-primary-heads";
 import { spareProfileSchema, type SpareRelease } from "../../domain/scene/spare-placement";
 import { sourcePlacementCanonical, sourcePlacementSha256 } from "../../domain/scene/source-placement-release";
 import { playerArtReviewOf, readIdentitySourcePin } from "./identity-source-release";
 
 export const BOARD_SPARE_RELEASE_ACTION = "generation:board-spare-release/v1";
 const auditId = (gameId: string) => "aud_board_spare_catalog_" + gameId;
-export const AUTHORED_BOARD_SPARES: readonly SpareRelease[] = greatWall.records.map(raw => {
+const authoredPlaces = [
+  amazon, antarctica, giza, greatWall, marrakech, newYork, paris, sydney, tokyo,
+  castleGate, cloudCity, dragonCave, fairyForest, giantLibrary, icePalace, nightCarnival, sweetWorkshop, underwater,
+];
+export const AUTHORED_BOARD_SPARES: readonly SpareRelease[] = authoredPlaces.flatMap(place => place.records).map(raw => {
   const profile = spareProfileSchema.parse(raw);
   if (profile.version !== "spare-placement/v2") throw Error("BOARD_SPARE: invalid authored record");
   return { profile, sha256: sourcePlacementSha256(profile) };
 });
-const listSchema = z.strictObject({ gameId: z.string(), records: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1) });
-const metadata = (gameId: string, records: readonly string[]) => sourcePlacementCanonical({ gameId, records });
+const listSchema = z.strictObject({ gameId: z.string(), records: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1),
+  greatWallPrimarySha256: z.literal(GREAT_WALL_PRIMARY_HEADS_SHA256).optional() });
+const metadata = (gameId: string, records: readonly string[], greatWallPrimarySha256?: string) =>
+  sourcePlacementCanonical({ gameId, records, ...(greatWallPrimarySha256 ? { greatWallPrimarySha256 } : {}) });
 const hashes = AUTHORED_BOARD_SPARES.map(record => record.sha256);
 const required = [12, 13].flatMap(version => localPatchBoardsForVersion(version).flatMap(board =>
   board.hides.map(hide => [version, board.board, hide.id].join(":"))));
@@ -43,17 +67,23 @@ export async function pinBoardSpareRelease(tx: Prisma.TransactionClient, gameId:
   if (pin?.authority?.kind === "production" && authoredBoardSpareGaps().length)
     throw Error("BOARD_SPARE: incomplete catalog for a new production draft");
   await tx.auditLog.create({ data: { id: auditId(gameId), actorType: "SYSTEM", action: BOARD_SPARE_RELEASE_ACTION, entityType: "Game",
-    entityId: gameId, metaJson: metadata(gameId, hashes) } });
+    entityId: gameId, metaJson: metadata(gameId, hashes, GREAT_WALL_PRIMARY_HEADS_SHA256) } });
 }
 
-export async function boardSpareReleasesOf(db: Reader, gameId: string): Promise<readonly SpareRelease[]> {
+export async function boardSpareSelectionOf(db: Reader, gameId: string): Promise<{
+  releases: readonly SpareRelease[]; greatWallPrimarySha256?: string;
+}> {
   const row = await db.auditLog.findUnique({ where: { id: auditId(gameId) } });
-  if (!row) return [];
+  if (!row) return { releases: [] };
   if (row.actorType !== "SYSTEM" || row.actorId !== null || row.action !== BOARD_SPARE_RELEASE_ACTION || row.entityType !== "Game" ||
     row.entityId !== gameId || !row.metaJson || !await playerArtReviewOf(db, gameId))
     throw Error("BOARD_SPARE: authored release does not match the original draft");
   const saved = listSchema.safeParse(JSON.parse(row.metaJson));
-  if (!saved.success || saved.data.gameId !== gameId || row.metaJson !== metadata(gameId, saved.data.records))
+  if (!saved.success || saved.data.gameId !== gameId || row.metaJson !== metadata(gameId, saved.data.records, saved.data.greatWallPrimarySha256))
     throw Error("BOARD_SPARE: invalid authored record list");
-  return pinnedBoardSpareSubset(AUTHORED_BOARD_SPARES, saved.data.records);
+  return { releases: pinnedBoardSpareSubset(AUTHORED_BOARD_SPARES, saved.data.records),
+    greatWallPrimarySha256: saved.data.greatWallPrimarySha256 };
+}
+export async function boardSpareReleasesOf(db: Reader, gameId: string): Promise<readonly SpareRelease[]> {
+  return (await boardSpareSelectionOf(db, gameId)).releases;
 }

@@ -1,0 +1,286 @@
+{
+  "place": {
+    "replaces": "garden-path-woman",
+    "bodyShown": 1,
+    "why": "One standing figure alone at the quiet left edge, on the path beside the front garden. No other person, animal or vehicle is inside the return: only leaves, paving and a step reach its edges."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "newyork-v12-garden-path-hide-1-v1",
+      "boardId": "newyork",
+      "hideId": "newyork-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "fc810bf9aa266357b5ce9f5852922e54838879dc759fba2fce30ea137c77ce89",
+      "originalCrop": {
+        "left": 560,
+        "top": 0,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 0,
+        "top": 480,
+        "pose": "standing",
+        "wardrobe": "A muted plum quilted jacket over a cream sweater, dark olive trousers and plain brown ankle boots. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 34,
+          "top": 180,
+          "width": 108,
+          "height": 310
+        },
+        "returnRect": {
+          "left": 0,
+          "top": 54,
+          "width": 176,
+          "height": 470
+        },
+        "hint": {
+          "en": "Look near the yellow leaves by the stairs.",
+          "he": "חפשו ליד העלים הצהובים שעל יד המדרגות."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 300,
+          "support": "Stand upright on the stone path beside the garden, both boots flat on the paving. Both hands hold one large yellow maple leaf in front of the chest, elbows close to the body. Face three quarters to the viewer, turned a little right toward the street, with both eyes readable.",
+          "lighting": "Soft autumn daylight with a warm bounce from the yellow leaves and a soft contact shadow on the paving under the boots. Match the original dark ink contours and richly textured painted surfaces.",
+          "occlusion": "Replace the entire standing woman, including the long brown hair, blue jacket, both hands, blue cup, jeans and shoes, and fill the space around the smaller child with the same garden leaves, low step and paving. Keep the black iron bollard, the fallen leaves, the yellow branch above and the person in the purple jacket with the dark backpack exactly where they are.",
+          "comparators": "The child is about the size of the small boys standing near the violin player farther along the street, and much smaller than the person in the purple jacket."
+        }
+      },
+      "standingHeight": 0.1388888888888889,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.022916666666666665,
+        "y": 0.44907407407407407
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.044270833333333336,
+      "neighbors": [
+        {
+          "sourceId": "garden-path-woman",
+          "head": {
+            "left": 28,
+            "top": 549,
+            "width": 110,
+            "height": 110
+          }
+        },
+        {
+          "sourceId": "purple-jacket-person",
+          "head": {
+            "left": 263,
+            "top": 745,
+            "width": 92,
+            "height": 90
+          }
+        },
+        {
+          "sourceId": "blue-cap-child",
+          "head": {
+            "left": 363,
+            "top": 568,
+            "width": 89,
+            "height": 89
+          }
+        },
+        {
+          "sourceId": "stroller-child",
+          "head": {
+            "left": 497,
+            "top": 607,
+            "width": 65,
+            "height": 95
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "newyork-v12-garden-path-hide-2-v1",
+      "boardId": "newyork",
+      "hideId": "newyork-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "fc810bf9aa266357b5ce9f5852922e54838879dc759fba2fce30ea137c77ce89",
+      "originalCrop": {
+        "left": 1300,
+        "top": 1240,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 0,
+        "top": 480,
+        "pose": "standing",
+        "wardrobe": "A muted plum quilted jacket over a cream sweater, dark olive trousers and plain brown ankle boots. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 34,
+          "top": 180,
+          "width": 108,
+          "height": 310
+        },
+        "returnRect": {
+          "left": 0,
+          "top": 54,
+          "width": 176,
+          "height": 470
+        },
+        "hint": {
+          "en": "Look near the yellow leaves by the stairs.",
+          "he": "חפשו ליד העלים הצהובים שעל יד המדרגות."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 300,
+          "support": "Stand upright on the stone path beside the garden, both boots flat on the paving. Both hands hold one large yellow maple leaf in front of the chest, elbows close to the body. Face three quarters to the viewer, turned a little right toward the street, with both eyes readable.",
+          "lighting": "Soft autumn daylight with a warm bounce from the yellow leaves and a soft contact shadow on the paving under the boots. Match the original dark ink contours and richly textured painted surfaces.",
+          "occlusion": "Replace the entire standing woman, including the long brown hair, blue jacket, both hands, blue cup, jeans and shoes, and fill the space around the smaller child with the same garden leaves, low step and paving. Keep the black iron bollard, the fallen leaves, the yellow branch above and the person in the purple jacket with the dark backpack exactly where they are.",
+          "comparators": "The child is about the size of the small boys standing near the violin player farther along the street, and much smaller than the person in the purple jacket."
+        }
+      },
+      "standingHeight": 0.1388888888888889,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.022916666666666665,
+        "y": 0.44907407407407407
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.053385416666666664,
+      "neighbors": [
+        {
+          "sourceId": "garden-path-woman",
+          "head": {
+            "left": 28,
+            "top": 549,
+            "width": 110,
+            "height": 110
+          }
+        },
+        {
+          "sourceId": "purple-jacket-person",
+          "head": {
+            "left": 263,
+            "top": 745,
+            "width": 92,
+            "height": 90
+          }
+        },
+        {
+          "sourceId": "blue-cap-child",
+          "head": {
+            "left": 363,
+            "top": 568,
+            "width": 89,
+            "height": 89
+          }
+        },
+        {
+          "sourceId": "stroller-child",
+          "head": {
+            "left": 497,
+            "top": 607,
+            "width": 65,
+            "height": 95
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "newyork-v12-garden-path-hide-3-v1",
+      "boardId": "newyork",
+      "hideId": "newyork-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "fc810bf9aa266357b5ce9f5852922e54838879dc759fba2fce30ea137c77ce89",
+      "originalCrop": {
+        "left": 2800,
+        "top": 350,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 0,
+        "top": 480,
+        "pose": "standing",
+        "wardrobe": "A muted plum quilted jacket over a cream sweater, dark olive trousers and plain brown ankle boots. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 34,
+          "top": 180,
+          "width": 108,
+          "height": 310
+        },
+        "returnRect": {
+          "left": 0,
+          "top": 54,
+          "width": 176,
+          "height": 470
+        },
+        "hint": {
+          "en": "Look near the yellow leaves by the stairs.",
+          "he": "חפשו ליד העלים הצהובים שעל יד המדרגות."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 300,
+          "support": "Stand upright on the stone path beside the garden, both boots flat on the paving. Both hands hold one large yellow maple leaf in front of the chest, elbows close to the body. Face three quarters to the viewer, turned a little right toward the street, with both eyes readable.",
+          "lighting": "Soft autumn daylight with a warm bounce from the yellow leaves and a soft contact shadow on the paving under the boots. Match the original dark ink contours and richly textured painted surfaces.",
+          "occlusion": "Replace the entire standing woman, including the long brown hair, blue jacket, both hands, blue cup, jeans and shoes, and fill the space around the smaller child with the same garden leaves, low step and paving. Keep the black iron bollard, the fallen leaves, the yellow branch above and the person in the purple jacket with the dark backpack exactly where they are.",
+          "comparators": "The child is about the size of the small boys standing near the violin player farther along the street, and much smaller than the person in the purple jacket."
+        }
+      },
+      "standingHeight": 0.1388888888888889,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.022916666666666665,
+        "y": 0.44907407407407407
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "garden-path-woman",
+          "head": {
+            "left": 28,
+            "top": 549,
+            "width": 110,
+            "height": 110
+          }
+        },
+        {
+          "sourceId": "purple-jacket-person",
+          "head": {
+            "left": 263,
+            "top": 745,
+            "width": 92,
+            "height": 90
+          }
+        },
+        {
+          "sourceId": "blue-cap-child",
+          "head": {
+            "left": 363,
+            "top": 568,
+            "width": 89,
+            "height": 89
+          }
+        },
+        {
+          "sourceId": "stroller-child",
+          "head": {
+            "left": 497,
+            "top": 607,
+            "width": 65,
+            "height": 95
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

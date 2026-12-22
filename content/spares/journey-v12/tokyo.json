@@ -1,0 +1,205 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 1,
+    "why": "Open wet paving in the foreground between the toy race track and the book stand. No person or animal is inside the return: only paving, a cloth bag and the side of the wooden stand reach its edges."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "tokyo-v12-race-track-paving-hide-1-v1",
+      "boardId": "tokyo",
+      "hideId": "tokyo-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "84eb745d3ffb69f08024d5f1052b7b49efd46601b3f3b58eb14f9c04baea7d0b",
+      "originalCrop": {
+        "left": 810,
+        "top": 1030,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2104,
+        "top": 1392,
+        "pose": "crouching",
+        "wardrobe": "A muted mustard cotton jacket over a cream shirt, dark brown trousers and simple grey sneakers. No hat and no lettering. Keep the face and hair visible.",
+        "mask": {
+          "left": 246,
+          "top": 322,
+          "width": 226,
+          "height": 410
+        },
+        "returnRect": {
+          "left": 210,
+          "top": 286,
+          "width": 298,
+          "height": 482
+        },
+        "hint": {
+          "en": "Look near the toy race track.",
+          "he": "חפשו ליד מסלול מכוניות הצעצוע."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 400,
+          "support": "Crouch on the paving in front of the big blue cloth bag, both sneakers flat on the ground, knees bent and the back upright. Both hands rest together on the knees, holding a small plain wooden toy car. Face three quarters to the viewer, turned a little left toward the race track, with both eyes readable, smiling.",
+          "lighting": "Night market light: a warm glow from the stalls behind, a cool blue and violet reflection from the wet paving and a soft dark contact shadow under the sneakers. Match the original dark ink contours and muted textured painting, and keep the face clearly lit.",
+          "occlusion": "Nobody is replaced: the child covers only the paving and part of the big blue cloth bag with white flowers. Keep every visible part of the bag, its cord and red charm, the wooden stand, the paving joints and the reflections exactly as drawn. Keep the kneeling boy in the white shirt with his shoe on the left, and the crouching man's shoe above, untouched.",
+          "comparators": "The child is clearly younger than the boy in the white shirt kneeling at the race track: the head is a little smaller than his, and the crouching body lower than his kneeling body."
+        }
+      },
+      "standingHeight": 0.18518518518518517,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.64140625,
+        "y": 0.9833333333333333
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.08958333333333333,
+      "neighbors": [
+        {
+          "sourceId": "white-shirt-boy",
+          "head": {
+            "left": 1983,
+            "top": 1316,
+            "width": 172,
+            "height": 191
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "tokyo-v12-race-track-paving-hide-2-v1",
+      "boardId": "tokyo",
+      "hideId": "tokyo-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "84eb745d3ffb69f08024d5f1052b7b49efd46601b3f3b58eb14f9c04baea7d0b",
+      "originalCrop": {
+        "left": 1396,
+        "top": 686,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2104,
+        "top": 1392,
+        "pose": "crouching",
+        "wardrobe": "A muted mustard cotton jacket over a cream shirt, dark brown trousers and simple grey sneakers. No hat and no lettering. Keep the face and hair visible.",
+        "mask": {
+          "left": 246,
+          "top": 322,
+          "width": 226,
+          "height": 410
+        },
+        "returnRect": {
+          "left": 210,
+          "top": 286,
+          "width": 298,
+          "height": 482
+        },
+        "hint": {
+          "en": "Look near the toy race track.",
+          "he": "חפשו ליד מסלול מכוניות הצעצוע."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 400,
+          "support": "Crouch on the paving in front of the big blue cloth bag, both sneakers flat on the ground, knees bent and the back upright. Both hands rest together on the knees, holding a small plain wooden toy car. Face three quarters to the viewer, turned a little left toward the race track, with both eyes readable, smiling.",
+          "lighting": "Night market light: a warm glow from the stalls behind, a cool blue and violet reflection from the wet paving and a soft dark contact shadow under the sneakers. Match the original dark ink contours and muted textured painting, and keep the face clearly lit.",
+          "occlusion": "Nobody is replaced: the child covers only the paving and part of the big blue cloth bag with white flowers. Keep every visible part of the bag, its cord and red charm, the wooden stand, the paving joints and the reflections exactly as drawn. Keep the kneeling boy in the white shirt with his shoe on the left, and the crouching man's shoe above, untouched.",
+          "comparators": "The child is clearly younger than the boy in the white shirt kneeling at the race track: the head is a little smaller than his, and the crouching body lower than his kneeling body."
+        }
+      },
+      "standingHeight": 0.18518518518518517,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.64140625,
+        "y": 0.9833333333333333
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.07291666666666667,
+      "neighbors": [
+        {
+          "sourceId": "white-shirt-boy",
+          "head": {
+            "left": 1983,
+            "top": 1316,
+            "width": 172,
+            "height": 191
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "tokyo-v12-race-track-paving-hide-3-v1",
+      "boardId": "tokyo",
+      "hideId": "tokyo-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "84eb745d3ffb69f08024d5f1052b7b49efd46601b3f3b58eb14f9c04baea7d0b",
+      "originalCrop": {
+        "left": 946,
+        "top": 266,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2104,
+        "top": 1392,
+        "pose": "crouching",
+        "wardrobe": "A muted mustard cotton jacket over a cream shirt, dark brown trousers and simple grey sneakers. No hat and no lettering. Keep the face and hair visible.",
+        "mask": {
+          "left": 246,
+          "top": 322,
+          "width": 226,
+          "height": 410
+        },
+        "returnRect": {
+          "left": 210,
+          "top": 286,
+          "width": 298,
+          "height": 482
+        },
+        "hint": {
+          "en": "Look near the toy race track.",
+          "he": "חפשו ליד מסלול מכוניות הצעצוע."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 400,
+          "support": "Crouch on the paving in front of the big blue cloth bag, both sneakers flat on the ground, knees bent and the back upright. Both hands rest together on the knees, holding a small plain wooden toy car. Face three quarters to the viewer, turned a little left toward the race track, with both eyes readable, smiling.",
+          "lighting": "Night market light: a warm glow from the stalls behind, a cool blue and violet reflection from the wet paving and a soft dark contact shadow under the sneakers. Match the original dark ink contours and muted textured painting, and keep the face clearly lit.",
+          "occlusion": "Nobody is replaced: the child covers only the paving and part of the big blue cloth bag with white flowers. Keep every visible part of the bag, its cord and red charm, the wooden stand, the paving joints and the reflections exactly as drawn. Keep the kneeling boy in the white shirt with his shoe on the left, and the crouching man's shoe above, untouched.",
+          "comparators": "The child is clearly younger than the boy in the white shirt kneeling at the race track: the head is a little smaller than his, and the crouching body lower than his kneeling body."
+        }
+      },
+      "standingHeight": 0.18518518518518517,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.64140625,
+        "y": 0.9833333333333333
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.0515625,
+      "neighbors": [
+        {
+          "sourceId": "white-shirt-boy",
+          "head": {
+            "left": 1983,
+            "top": 1316,
+            "width": 172,
+            "height": 191
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

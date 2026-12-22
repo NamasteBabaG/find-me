@@ -4,8 +4,9 @@ import { detectiveFamilyForBoard } from "../../../content/detectives/families";
 import { QA_FLOWERS_SHA256, registeredPrimary, registeredSpares } from "../../../content/detectives/spare-release";
 import { spareAdventure, sparePlacement, spareSceneVersion, type SpareRelease } from "../../domain/scene/spare-placement";
 import { INTEGRATED_WIZARD_CATALOG } from "../../../content/adventures/wizard-integrated-release";
-import { boardSpareReleasesOf } from "./board-spare-release";
-import { readSpareChoice, type SpareChoice } from "./spare-choice";
+import { GREAT_WALL_PRIMARY_HEADS, GREAT_WALL_PRIMARY_HEADS_SHA256 } from "../../../content/adventures/greatwall-primary-heads";
+import { boardSpareSelectionOf } from "./board-spare-release";
+import { readSpareChoices, type SpareChoice } from "./spare-choice";
 import { createHash } from "node:crypto";
 import { detectivesOperationalPolicyOf } from "./detectives-operational-policy";
 import type { DetectivesOperationalReceipt } from "../../domain/generation/detectives-operational-policy";
@@ -22,7 +23,7 @@ import { readSourceBodyRepairPin } from './source-body-repair-pin';
 import { SOURCE_BODY_REPAIR_MANIFEST, SOURCE_BODY_REPAIR_MANIFEST_SHA256 } from '../../../content/detectives/source-body-repair';
 import { validateSourceBodyGeometry, type SourceBodyGeometry } from '../../domain/scene/source-body-repair';
 import { authoredLocalPatchReturnContract } from '../../domain/scene/local-patch-return-region';
-import { prepareSourceNeighborContract } from '../../domain/scene/local-patch-source-neighbors';
+import { prepareSourceNeighborContract, SOURCE_NEIGHBOR_CONTRACT_VERSION } from '../../domain/scene/local-patch-source-neighbors';
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { SOURCE_PLACEMENT_BASE, SOURCE_PLACEMENT_RELEASE, SOURCE_PLACEMENT_RELEASE_ID,
@@ -220,6 +221,7 @@ export type TrustedSourcePlacementContext = {
   readonly boards: readonly LocalPatchBoard[];
   readonly release: SourcePlacementReleasePin | null;
   readonly primaryPlacement?: SpareRelease;
+  readonly greatWallPrimarySha256?: string;
   readonly spares?: readonly { readonly release: SpareRelease; readonly choice: SpareChoice | null }[];
   readonly manifestSha256: string | null;
 };
@@ -235,7 +237,7 @@ function freeze<T>(value: T): T {
 }
 function contextDigest(c: TrustedSourcePlacementContext) {
   return sourcePlacementSha256({ gameId: c.gameId, sceneVersion: c.sceneVersion,
-    boards: c.boards, release: c.release, manifestSha256: c.manifestSha256, primary: c.primaryPlacement, spares: c.spares });
+    boards: c.boards, release: c.release, manifestSha256: c.manifestSha256, primary: c.primaryPlacement, greatWallPrimarySha256: c.greatWallPrimarySha256, spares: c.spares });
 }
 
 /** Resolves catalog authority, not proof that source image bytes were loaded.
@@ -330,8 +332,29 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
     boards = freeze(boards.map(item => item === parent ? board : item));
     contracts.set(kingdomAlternate.hideId, freeze(contract));
   }
-  const boardSpares = release ? (await boardSpareReleasesOf(db, gameId)).filter(entry =>
-    spareSceneVersion(entry.profile) === sceneVersion && contracts.has(entry.profile.hideId)) : [];
+  const authored = release ? await boardSpareSelectionOf(db, gameId) : null;
+  const greatWallPrimarySha256 = sceneVersion === 12 ? authored?.greatWallPrimarySha256 : undefined;
+  if (greatWallPrimarySha256) {
+    const { hideId, boardId, parentSha256, returnRect, neighbors } = GREAT_WALL_PRIMARY_HEADS;
+    const parent = contracts.get(hideId);
+    demand(parent && release?.manifestSha256 === parentSha256 && greatWallPrimarySha256 === GREAT_WALL_PRIMARY_HEADS_SHA256,
+      "Great Wall heads need their original source release");
+    const context = { boardId, hideId, source: parent!.source, crop: parent!.effective.crop, returnRect };
+    const prepared = prepareSourceNeighborContract({ ...context, version: SOURCE_NEIGHBOR_CONTRACT_VERSION, neighbors }, context);
+    if (!prepared.ok) throw Error("Great Wall source heads cross the returned boundaries");
+    contracts.set(hideId, freeze({ ...parent!, effective: { ...parent!.effective, returnRect },
+      sourceNeighbors: { contract: prepared.contract, contractSha256: prepared.contractSha256 },
+      recovery: { ...parent!.recovery, sourceHeads: "intact-at-boundary" } }));
+    boards = freeze(boards.map(board => board.board === boardId ? LocalPatchBoardSchema.parse({ ...board,
+      hides: board.hides.map(hide => hide.id === hideId ? { ...hide, returnRect } : hide) }) : board));
+  }
+  // Explorer source manifests cover both worlds; consider only the purchased
+  // scenes when reading the additional catalog.
+  const savedBoards = authored && sceneVersion === 12 && db.game ? await db.game.findUnique({ where: { id: gameId },
+    select: { scenes: { select: { sceneSlug: true, sceneVersion: true } } } }) : null;
+  const worldBoards = new Set(savedBoards?.scenes.filter(scene => scene.sceneVersion === sceneVersion).map(scene => scene.sceneSlug));
+  const boardSpares = authored?.releases.filter(entry => spareSceneVersion(entry.profile) === sceneVersion &&
+    contracts.has(entry.profile.hideId) && (sceneVersion !== 12 || worldBoards.has(entry.profile.boardId))) ?? [];
   const boardsWithAuthoredSpares = new Set(boardSpares.map(entry => entry.profile.boardId));
   let primaryPlacement: SpareRelease | null = null;
   const spares: { release: SpareRelease; choice: SpareChoice | null }[] = [];
@@ -339,9 +362,10 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
     if (release.worldSlug !== "journey") throw Error("SPARE: unknown placement family");
     primaryPlacement = registeredPrimary(release.sparePlacementSha256);
     const candidates = registeredSpares(release.sparePlacementSha256).filter(entry => !boardsWithAuthoredSpares.has(entry.profile.boardId));
+    const choices = await readSpareChoices(db, gameId, candidates);
     for (const registered of primaryPlacement ? [primaryPlacement, ...candidates] : candidates) {
       const primary = registered === primaryPlacement;
-      const choice = primary ? null : await readSpareChoice(db, gameId, registered);
+      const choice = primary ? null : choices.get(registered.sha256) ?? null;
       const { boardId, hideId } = registered.profile;
       const parent = boards.find(b => b.board === boardId);
       const { board, contract } = sparePlacement(parent!, contracts.get(hideId)!, registered);
@@ -354,12 +378,13 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
     }
   }
   const beforeBoardSpares = boards;
+  const authoredChoices = await readSpareChoices(db, gameId, boardSpares);
   for (const registered of boardSpares) {
     const { boardId, hideId } = registered.profile, parent = beforeBoardSpares.find(board => board.board === boardId);
     demand(parent, "Authored spare requires its original board");
     const projected = sparePlacement(parent!, contracts.get(hideId)!, registered);
     spareAdventure(sceneVersion === 12 ? INTEGRATED_WIZARD_CATALOG : detectiveFamilyForBoard(boardId).adventure, registered);
-    const choice = await readSpareChoice(db, gameId, registered);
+    const choice = authoredChoices.get(registered.sha256) ?? null;
     spares.push({ release: registered, choice });
     if (choice) {
       boards = freeze(boards.map(board => board.board === boardId ? projected.board : board));
@@ -369,6 +394,7 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
   }
   const context: TrustedSourcePlacementContext = Object.freeze({ [contextBrand]: true as const, gameId, sceneVersion,
     ...(primaryPlacement ? { primaryPlacement: freeze(primaryPlacement) } : {}),
+    ...(greatWallPrimarySha256 ? { greatWallPrimarySha256 } : {}),
     ...(spares.length ? { spares: freeze(spares) } : {}), boards, release: release ? freeze(release) : null, manifestSha256: release?.manifestSha256 ?? null });
   const kingdomGeneration = kingdomPin?.windowsSha256 ?? null;
   const neighborReview = kingdomPin && await (await import('./kingdom-neighbor-review')).kingdomNeighborReviewOf(db, gameId);
@@ -418,6 +444,7 @@ export function sourcePlacementManifestForHide(context:TrustedSourcePlacementCon
  if (context.primaryPlacement?.profile.hideId === hideId) return QA_FLOWERS_SHA256;
  const selected = selectedSpare(context,hideId);
  if (selected) return selected.release.sha256;
+ if (hideId === GREAT_WALL_PRIMARY_HEADS.hideId && context.greatWallPrimarySha256) return context.greatWallPrimarySha256;
  if (isKingdomAlternate(context, hideId)) return KINGDOM_FALLBACK_PLACEMENT_SHA256;
  return sourceBodyForHide(context,hideId)?pin?.bodyManifestSha256??SOURCE_BODY_REPAIR_MANIFEST_SHA256
    :pin&&JOURNEY_WINDOW_MANIFEST.entries.some(e=>e.hideId===hideId)?pin.manifestSha256:context.manifestSha256;}

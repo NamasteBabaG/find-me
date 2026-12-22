@@ -1,0 +1,259 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 1,
+    "why": "Clear ground: the free floor between the round rug and the low shelves of the big desk, where a child can stand whole with nothing in front. Nobody has any part of the body or clothes inside the return region. The edges run through books, wood, rug and floor."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "giantlibrary-v12-desk-shelves-hide-1-v1",
+      "boardId": "giantlibrary",
+      "hideId": "giantlibrary-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "1d2b5586f7fcc59fd310904bd01c4f7ed06f10c9e47725fbfc8486a86068e415",
+      "originalCrop": {
+        "left": 1450,
+        "top": 470,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2812,
+        "top": 760,
+        "pose": "standing",
+        "wardrobe": "A muted mustard knitted jumper, dark olive trousers and plain grey canvas shoes. No hat or glasses. Keep the face and hair visible.",
+        "mask": {
+          "left": 286,
+          "top": 324,
+          "width": 144,
+          "height": 362
+        },
+        "returnRect": {
+          "left": 266,
+          "top": 302,
+          "width": 186,
+          "height": 400
+        },
+        "hint": {
+          "en": "Look near the low shelves under the big desk.",
+          "he": "חפשו ליד המדפים הנמוכים שמתחת לדלפק הגדול."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 358,
+          "support": "Stand on the wooden floor at the right edge of the round purple rug, just in front of the low shelves of the big desk, with both shoes flat on the floor. Both hands hold a small closed book against the waist. Face three quarters to the viewer and to the left, toward the story circle, both eyes readable, with a small smile.",
+          "lighting": "Diffused warm indoor lamps with a soft window fill and a gentle contact shadow on the rug. The face is readable and matte, with no outdoor sunlight or glossy skin. Match the original ink contours.",
+          "occlusion": "Nobody is replaced. Paint one new standing child on the empty floor beside the rug, in front of the low shelves and the edge of the desk top. Keep the rug border, the wooden floor, the teal cabinet with the metal jar, the desk, its shelves, the books and the brass pencil cup in place. Leave the teacher in the green cardigan on the left and the hair of the girl with black curls below untouched.",
+          "comparators": "Match the head and hand size of the girl with the long ponytail, who sits on a cushion just to the left at almost the same depth. Do not match the much larger readers in the foreground."
+        }
+      },
+      "standingHeight": 0.16574074074074074,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.8255208333333334,
+        "y": 0.6694444444444444
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.0421875,
+      "neighbors": [
+        {
+          "sourceId": "story-teacher",
+          "head": {
+            "left": 2790,
+            "top": 794,
+            "width": 199,
+            "height": 157
+          }
+        },
+        {
+          "sourceId": "ponytail-listener",
+          "head": {
+            "left": 2822,
+            "top": 1168,
+            "width": 169,
+            "height": 234
+          }
+        },
+        {
+          "sourceId": "black-curls-reader",
+          "head": {
+            "left": 2924,
+            "top": 1475,
+            "width": 332,
+            "height": 247
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "giantlibrary-v12-desk-shelves-hide-2-v1",
+      "boardId": "giantlibrary",
+      "hideId": "giantlibrary-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "1d2b5586f7fcc59fd310904bd01c4f7ed06f10c9e47725fbfc8486a86068e415",
+      "originalCrop": {
+        "left": 1820,
+        "top": 900,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2812,
+        "top": 760,
+        "pose": "standing",
+        "wardrobe": "A muted mustard knitted jumper, dark olive trousers and plain grey canvas shoes. No hat or glasses. Keep the face and hair visible.",
+        "mask": {
+          "left": 286,
+          "top": 324,
+          "width": 144,
+          "height": 362
+        },
+        "returnRect": {
+          "left": 266,
+          "top": 302,
+          "width": 186,
+          "height": 400
+        },
+        "hint": {
+          "en": "Look near the low shelves under the big desk.",
+          "he": "חפשו ליד המדפים הנמוכים שמתחת לדלפק הגדול."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 358,
+          "support": "Stand on the wooden floor at the right edge of the round purple rug, just in front of the low shelves of the big desk, with both shoes flat on the floor. Both hands hold a small closed book against the waist. Face three quarters to the viewer and to the left, toward the story circle, both eyes readable, with a small smile.",
+          "lighting": "Diffused warm indoor lamps with a soft window fill and a gentle contact shadow on the rug. The face is readable and matte, with no outdoor sunlight or glossy skin. Match the original ink contours.",
+          "occlusion": "Nobody is replaced. Paint one new standing child on the empty floor beside the rug, in front of the low shelves and the edge of the desk top. Keep the rug border, the wooden floor, the teal cabinet with the metal jar, the desk, its shelves, the books and the brass pencil cup in place. Leave the teacher in the green cardigan on the left and the hair of the girl with black curls below untouched.",
+          "comparators": "Match the head and hand size of the girl with the long ponytail, who sits on a cushion just to the left at almost the same depth. Do not match the much larger readers in the foreground."
+        }
+      },
+      "standingHeight": 0.16574074074074074,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.8255208333333334,
+        "y": 0.6694444444444444
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.059895833333333336,
+      "neighbors": [
+        {
+          "sourceId": "story-teacher",
+          "head": {
+            "left": 2790,
+            "top": 794,
+            "width": 199,
+            "height": 157
+          }
+        },
+        {
+          "sourceId": "ponytail-listener",
+          "head": {
+            "left": 2822,
+            "top": 1168,
+            "width": 169,
+            "height": 234
+          }
+        },
+        {
+          "sourceId": "black-curls-reader",
+          "head": {
+            "left": 2924,
+            "top": 1475,
+            "width": 332,
+            "height": 247
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "giantlibrary-v12-desk-shelves-hide-3-v1",
+      "boardId": "giantlibrary",
+      "hideId": "giantlibrary-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "1d2b5586f7fcc59fd310904bd01c4f7ed06f10c9e47725fbfc8486a86068e415",
+      "originalCrop": {
+        "left": 3270,
+        "top": 935,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2812,
+        "top": 760,
+        "pose": "standing",
+        "wardrobe": "A muted mustard knitted jumper, dark olive trousers and plain grey canvas shoes. No hat or glasses. Keep the face and hair visible.",
+        "mask": {
+          "left": 286,
+          "top": 324,
+          "width": 144,
+          "height": 362
+        },
+        "returnRect": {
+          "left": 266,
+          "top": 302,
+          "width": 186,
+          "height": 400
+        },
+        "hint": {
+          "en": "Look near the low shelves under the big desk.",
+          "he": "חפשו ליד המדפים הנמוכים שמתחת לדלפק הגדול."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 358,
+          "support": "Stand on the wooden floor at the right edge of the round purple rug, just in front of the low shelves of the big desk, with both shoes flat on the floor. Both hands hold a small closed book against the waist. Face three quarters to the viewer and to the left, toward the story circle, both eyes readable, with a small smile.",
+          "lighting": "Diffused warm indoor lamps with a soft window fill and a gentle contact shadow on the rug. The face is readable and matte, with no outdoor sunlight or glossy skin. Match the original ink contours.",
+          "occlusion": "Nobody is replaced. Paint one new standing child on the empty floor beside the rug, in front of the low shelves and the edge of the desk top. Keep the rug border, the wooden floor, the teal cabinet with the metal jar, the desk, its shelves, the books and the brass pencil cup in place. Leave the teacher in the green cardigan on the left and the hair of the girl with black curls below untouched.",
+          "comparators": "Match the head and hand size of the girl with the long ponytail, who sits on a cushion just to the left at almost the same depth. Do not match the much larger readers in the foreground."
+        }
+      },
+      "standingHeight": 0.16574074074074074,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.8255208333333334,
+        "y": 0.6694444444444444
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.08723958333333333,
+      "neighbors": [
+        {
+          "sourceId": "story-teacher",
+          "head": {
+            "left": 2790,
+            "top": 794,
+            "width": 199,
+            "height": 157
+          }
+        },
+        {
+          "sourceId": "ponytail-listener",
+          "head": {
+            "left": 2822,
+            "top": 1168,
+            "width": 169,
+            "height": 234
+          }
+        },
+        {
+          "sourceId": "black-curls-reader",
+          "head": {
+            "left": 2924,
+            "top": 1475,
+            "width": 332,
+            "height": 247
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

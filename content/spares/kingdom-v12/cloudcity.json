@@ -1,0 +1,232 @@
+{
+  "place": {
+    "replaces": "garden-hat-child",
+    "bodyShown": 0.95,
+    "why": "One kneeling child alone on a quiet stone ledge, with a clear three-quarter face and the whole body in view. No other person is inside the return region, and its edges run through the plain teal wall, the door frame, pots and pale stone."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "cloudcity-v12-garden-ledge-hide-1-v1",
+      "boardId": "cloudcity",
+      "hideId": "cloudcity-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "2ea78eb265a299e850479cc00c66b0f9f73ad620577ed3c2b3bf28321e15edef",
+      "originalCrop": {
+        "left": 692,
+        "top": 384,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 0,
+        "top": 0,
+        "pose": "kneeling",
+        "wardrobe": "A cream cotton shirt with rolled sleeves, dusty blue dungarees, a small faded rose neckerchief tied close at the neck and soft brown boots. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 124,
+          "top": 262,
+          "width": 260,
+          "height": 322
+        },
+        "returnRect": {
+          "left": 82,
+          "top": 226,
+          "width": 374,
+          "height": 392
+        },
+        "hint": {
+          "en": "Look near the flower pots under the rain cloud.",
+          "he": "חפשו ליד העציצים שמתחת לענן הגשם."
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 318,
+          "support": "Kneel on the pale stone ledge to the left of the big clay pot, one knee down and the boots tucked behind. Both hands press the soil at the rim of the pot. Face three quarters to the viewer and slightly down to the right, both eyes readable, with a small smile.",
+          "lighting": "Bright high-altitude daylight, soft cloud fill and a gentle shadow under the knees. Match the original ink contours and flat matte colour. The sky does not bleach the hair or skin.",
+          "occlusion": "Replace the entire kneeling child, including the pale hat, the curls, the long rose scarf that blows to the left, both sleeves and hands, the blue dungarees and both boots. Keep the clay pot with its soil, the pale blue plant, the leafy bush, the glass door and its frame, the teal wall, the round window, the wooden stick, the lavender pot on the left, the brown cloth on the ledge and the stone ledge exactly where they are.",
+          "comparators": "Match the head and hand size of the kneeling child being replaced, measured without the hat. The child at the weather vane on the same ledge is at the same depth and has the same head size."
+        }
+      },
+      "standingHeight": 0.14722222222222223,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.06614583333333333,
+        "y": 0.27037037037037037
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.065625,
+      "neighbors": [
+        {
+          "sourceId": "garden-hat-child",
+          "head": {
+            "left": 172,
+            "top": 264,
+            "width": 178,
+            "height": 137
+          }
+        },
+        {
+          "sourceId": "scooter-child",
+          "head": {
+            "left": 418,
+            "top": 619,
+            "width": 140,
+            "height": 110
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "cloudcity-v12-garden-ledge-hide-2-v1",
+      "boardId": "cloudcity",
+      "hideId": "cloudcity-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "2ea78eb265a299e850479cc00c66b0f9f73ad620577ed3c2b3bf28321e15edef",
+      "originalCrop": {
+        "left": 2012,
+        "top": 872,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 0,
+        "top": 0,
+        "pose": "kneeling",
+        "wardrobe": "A cream cotton shirt with rolled sleeves, dusty blue dungarees, a small faded rose neckerchief tied close at the neck and soft brown boots. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 124,
+          "top": 262,
+          "width": 260,
+          "height": 322
+        },
+        "returnRect": {
+          "left": 82,
+          "top": 226,
+          "width": 374,
+          "height": 392
+        },
+        "hint": {
+          "en": "Look near the flower pots under the rain cloud.",
+          "he": "חפשו ליד העציצים שמתחת לענן הגשם."
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 318,
+          "support": "Kneel on the pale stone ledge to the left of the big clay pot, one knee down and the boots tucked behind. Both hands press the soil at the rim of the pot. Face three quarters to the viewer and slightly down to the right, both eyes readable, with a small smile.",
+          "lighting": "Bright high-altitude daylight, soft cloud fill and a gentle shadow under the knees. Match the original ink contours and flat matte colour. The sky does not bleach the hair or skin.",
+          "occlusion": "Replace the entire kneeling child, including the pale hat, the curls, the long rose scarf that blows to the left, both sleeves and hands, the blue dungarees and both boots. Keep the clay pot with its soil, the pale blue plant, the leafy bush, the glass door and its frame, the teal wall, the round window, the wooden stick, the lavender pot on the left, the brown cloth on the ledge and the stone ledge exactly where they are.",
+          "comparators": "Match the head and hand size of the kneeling child being replaced, measured without the hat. The child at the weather vane on the same ledge is at the same depth and has the same head size."
+        }
+      },
+      "standingHeight": 0.14722222222222223,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.06614583333333333,
+        "y": 0.27037037037037037
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.049479166666666664,
+      "neighbors": [
+        {
+          "sourceId": "garden-hat-child",
+          "head": {
+            "left": 172,
+            "top": 264,
+            "width": 178,
+            "height": 137
+          }
+        },
+        {
+          "sourceId": "scooter-child",
+          "head": {
+            "left": 418,
+            "top": 619,
+            "width": 140,
+            "height": 110
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "cloudcity-v12-garden-ledge-hide-3-v1",
+      "boardId": "cloudcity",
+      "hideId": "cloudcity-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "2ea78eb265a299e850479cc00c66b0f9f73ad620577ed3c2b3bf28321e15edef",
+      "originalCrop": {
+        "left": 740,
+        "top": 1300,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 0,
+        "top": 0,
+        "pose": "kneeling",
+        "wardrobe": "A cream cotton shirt with rolled sleeves, dusty blue dungarees, a small faded rose neckerchief tied close at the neck and soft brown boots. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 124,
+          "top": 262,
+          "width": 260,
+          "height": 322
+        },
+        "returnRect": {
+          "left": 82,
+          "top": 226,
+          "width": 374,
+          "height": 392
+        },
+        "hint": {
+          "en": "Look near the flower pots under the rain cloud.",
+          "he": "חפשו ליד העציצים שמתחת לענן הגשם."
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 318,
+          "support": "Kneel on the pale stone ledge to the left of the big clay pot, one knee down and the boots tucked behind. Both hands press the soil at the rim of the pot. Face three quarters to the viewer and slightly down to the right, both eyes readable, with a small smile.",
+          "lighting": "Bright high-altitude daylight, soft cloud fill and a gentle shadow under the knees. Match the original ink contours and flat matte colour. The sky does not bleach the hair or skin.",
+          "occlusion": "Replace the entire kneeling child, including the pale hat, the curls, the long rose scarf that blows to the left, both sleeves and hands, the blue dungarees and both boots. Keep the clay pot with its soil, the pale blue plant, the leafy bush, the glass door and its frame, the teal wall, the round window, the wooden stick, the lavender pot on the left, the brown cloth on the ledge and the stone ledge exactly where they are.",
+          "comparators": "Match the head and hand size of the kneeling child being replaced, measured without the hat. The child at the weather vane on the same ledge is at the same depth and has the same head size."
+        }
+      },
+      "standingHeight": 0.14722222222222223,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.06614583333333333,
+        "y": 0.27037037037037037
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.0578125,
+      "neighbors": [
+        {
+          "sourceId": "garden-hat-child",
+          "head": {
+            "left": 172,
+            "top": 264,
+            "width": 178,
+            "height": 137
+          }
+        },
+        {
+          "sourceId": "scooter-child",
+          "head": {
+            "left": 418,
+            "top": 619,
+            "width": 140,
+            "height": 110
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

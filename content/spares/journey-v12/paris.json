@@ -1,0 +1,232 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 1,
+    "why": "Clear cobbles on the hopscotch court, the emptiest ground on the board. No figure or prop is inside the return: only stone and chalk lines cross its edges, and all three hides are far away."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "paris-v12-hopscotch-chalk-hide-1-v1",
+      "boardId": "paris",
+      "hideId": "paris-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "a0d00b53f678fb3791180f05b4282603f3acb80fee9130dd09fbb4934349c80a",
+      "originalCrop": {
+        "left": 460,
+        "top": 642,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2684,
+        "top": 1388,
+        "pose": "crouching",
+        "wardrobe": "A muted sage green knitted cardigan over a cream shirt, dark brick-red trousers and plain canvas shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 152,
+          "top": 358,
+          "width": 254,
+          "height": 354
+        },
+        "returnRect": {
+          "left": 116,
+          "top": 322,
+          "width": 326,
+          "height": 426
+        },
+        "hint": {
+          "en": "Look near the chalk numbers on the ground.",
+          "he": "חפשו ליד המספרים שמצוירים בגיר."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 340,
+          "support": "Crouch on the cobbles at the hopscotch court with both shoes flat on the stone and knees bent. One hand holds a short piece of white chalk against a chalk line, the other rests on a knee. Face three quarters to the viewer with both eyes readable, looking up from the drawing with a smile.",
+          "lighting": "Warm spring afternoon sunlight with soft tree shade on the cobbles and a soft contact shadow under the shoes. Match the original fine ink contours and stippled painted texture.",
+          "occlusion": "Nobody is replaced: the child sits on clear ground and covers only cobbles and part of the chalk grid. Continue every visible chalk line, number and cobble around the child exactly as drawn. Keep the girl in the yellow shirt at the fountain, the boy in the brown jacket on the left and the hopping girl on the right untouched.",
+          "comparators": "The child is the age of the boy in the brown jacket and the girl in the denim jacket standing just to the left at the same depth: match their head and hand size, folded down into a crouch."
+        }
+      },
+      "standingHeight": 0.1574074074074074,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.7716145833333333,
+        "y": 0.9722222222222222
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04114583333333333,
+      "neighbors": [
+        {
+          "sourceId": "yellow-shirt-girl",
+          "head": {
+            "left": 2756,
+            "top": 1387,
+            "width": 156,
+            "height": 181
+          }
+        },
+        {
+          "sourceId": "green-jacket-woman",
+          "head": {
+            "left": 2884,
+            "top": 1266,
+            "width": 166,
+            "height": 160
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "paris-v12-hopscotch-chalk-hide-2-v1",
+      "boardId": "paris",
+      "hideId": "paris-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "a0d00b53f678fb3791180f05b4282603f3acb80fee9130dd09fbb4934349c80a",
+      "originalCrop": {
+        "left": 2016,
+        "top": 468,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2684,
+        "top": 1388,
+        "pose": "crouching",
+        "wardrobe": "A muted sage green knitted cardigan over a cream shirt, dark brick-red trousers and plain canvas shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 152,
+          "top": 358,
+          "width": 254,
+          "height": 354
+        },
+        "returnRect": {
+          "left": 116,
+          "top": 322,
+          "width": 326,
+          "height": 426
+        },
+        "hint": {
+          "en": "Look near the chalk numbers on the ground.",
+          "he": "חפשו ליד המספרים שמצוירים בגיר."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 340,
+          "support": "Crouch on the cobbles at the hopscotch court with both shoes flat on the stone and knees bent. One hand holds a short piece of white chalk against a chalk line, the other rests on a knee. Face three quarters to the viewer with both eyes readable, looking up from the drawing with a smile.",
+          "lighting": "Warm spring afternoon sunlight with soft tree shade on the cobbles and a soft contact shadow under the shoes. Match the original fine ink contours and stippled painted texture.",
+          "occlusion": "Nobody is replaced: the child sits on clear ground and covers only cobbles and part of the chalk grid. Continue every visible chalk line, number and cobble around the child exactly as drawn. Keep the girl in the yellow shirt at the fountain, the boy in the brown jacket on the left and the hopping girl on the right untouched.",
+          "comparators": "The child is the age of the boy in the brown jacket and the girl in the denim jacket standing just to the left at the same depth: match their head and hand size, folded down into a crouch."
+        }
+      },
+      "standingHeight": 0.1574074074074074,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.7716145833333333,
+        "y": 0.9722222222222222
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.0578125,
+      "neighbors": [
+        {
+          "sourceId": "yellow-shirt-girl",
+          "head": {
+            "left": 2756,
+            "top": 1387,
+            "width": 156,
+            "height": 181
+          }
+        },
+        {
+          "sourceId": "green-jacket-woman",
+          "head": {
+            "left": 2884,
+            "top": 1266,
+            "width": 166,
+            "height": 160
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "paris-v12-hopscotch-chalk-hide-3-v1",
+      "boardId": "paris",
+      "hideId": "paris-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "a0d00b53f678fb3791180f05b4282603f3acb80fee9130dd09fbb4934349c80a",
+      "originalCrop": {
+        "left": 3036,
+        "top": 554,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2684,
+        "top": 1388,
+        "pose": "crouching",
+        "wardrobe": "A muted sage green knitted cardigan over a cream shirt, dark brick-red trousers and plain canvas shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 152,
+          "top": 358,
+          "width": 254,
+          "height": 354
+        },
+        "returnRect": {
+          "left": 116,
+          "top": 322,
+          "width": 326,
+          "height": 426
+        },
+        "hint": {
+          "en": "Look near the chalk numbers on the ground.",
+          "he": "חפשו ליד המספרים שמצוירים בגיר."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 340,
+          "support": "Crouch on the cobbles at the hopscotch court with both shoes flat on the stone and knees bent. One hand holds a short piece of white chalk against a chalk line, the other rests on a knee. Face three quarters to the viewer with both eyes readable, looking up from the drawing with a smile.",
+          "lighting": "Warm spring afternoon sunlight with soft tree shade on the cobbles and a soft contact shadow under the shoes. Match the original fine ink contours and stippled painted texture.",
+          "occlusion": "Nobody is replaced: the child sits on clear ground and covers only cobbles and part of the chalk grid. Continue every visible chalk line, number and cobble around the child exactly as drawn. Keep the girl in the yellow shirt at the fountain, the boy in the brown jacket on the left and the hopping girl on the right untouched.",
+          "comparators": "The child is the age of the boy in the brown jacket and the girl in the denim jacket standing just to the left at the same depth: match their head and hand size, folded down into a crouch."
+        }
+      },
+      "standingHeight": 0.1574074074074074,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.7716145833333333,
+        "y": 0.9722222222222222
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.057291666666666664,
+      "neighbors": [
+        {
+          "sourceId": "yellow-shirt-girl",
+          "head": {
+            "left": 2756,
+            "top": 1387,
+            "width": 156,
+            "height": 181
+          }
+        },
+        {
+          "sourceId": "green-jacket-woman",
+          "head": {
+            "left": 2884,
+            "top": 1266,
+            "width": 166,
+            "height": 160
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

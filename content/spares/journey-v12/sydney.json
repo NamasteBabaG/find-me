@@ -1,0 +1,205 @@
+{
+  "place": {
+    "replaces": "wave-surfer-girl",
+    "bodyShown": 1,
+    "why": "One child alone in front of the big wave, shown from head to feet with a clear face. No other person is in the window, and only water, foam and the surfboard reach the edges of the return."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "sydney-v12-big-wave-hide-1-v1",
+      "boardId": "sydney",
+      "hideId": "sydney-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "ab2926d256ba7026fe15e130be9082e01c5a4d932fea60785c8b2fa9ba14ce86",
+      "originalCrop": {
+        "left": 738,
+        "top": 908,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1380,
+        "top": 20,
+        "pose": "standing",
+        "wardrobe": "A muted golden-yellow short-sleeved swim shirt and plain navy swim shorts, bare feet. No hat and no lettering. Keep the face and hair visible.",
+        "mask": {
+          "left": 66,
+          "top": 292,
+          "width": 278,
+          "height": 362
+        },
+        "returnRect": {
+          "left": 28,
+          "top": 256,
+          "width": 352,
+          "height": 440
+        },
+        "hint": {
+          "en": "Look near the big wave.",
+          "he": "חפשו ליד הגל הגדול."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 360,
+          "support": "Stand balanced on the orange surfboard with both bare feet flat on it, knees slightly bent and both arms held out for balance, elbows a little bent so the hands stay near the body. Face three quarters to the viewer with both eyes readable, smiling toward the beach.",
+          "lighting": "Bright midday sunlight from the upper left with a cool turquoise bounce from the water and a soft shadow on the board. Match the original fine ink contours and textured painted shapes.",
+          "occlusion": "Replace the entire surfing girl, including the hair, ponytail, pink shirt, both arms and hands, shorts, legs, feet and her shadow on the board. Keep the whole orange surfboard, the breaking wave, the foam, the harbour wall and the water behind exactly where they are.",
+          "comparators": "Match the head, hand and body size of the surfing girl being replaced, so both feet rest on the same surfboard."
+        }
+      },
+      "standingHeight": 0.16666666666666666,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.4127604166666667,
+        "y": 0.31203703703703706
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05677083333333333,
+      "neighbors": [
+        {
+          "sourceId": "wave-surfer-girl",
+          "head": {
+            "left": 1554,
+            "top": 321,
+            "width": 104,
+            "height": 104
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "sydney-v12-big-wave-hide-2-v1",
+      "boardId": "sydney",
+      "hideId": "sydney-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "ab2926d256ba7026fe15e130be9082e01c5a4d932fea60785c8b2fa9ba14ce86",
+      "originalCrop": {
+        "left": 1142,
+        "top": 674,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1380,
+        "top": 20,
+        "pose": "standing",
+        "wardrobe": "A muted golden-yellow short-sleeved swim shirt and plain navy swim shorts, bare feet. No hat and no lettering. Keep the face and hair visible.",
+        "mask": {
+          "left": 66,
+          "top": 292,
+          "width": 278,
+          "height": 362
+        },
+        "returnRect": {
+          "left": 28,
+          "top": 256,
+          "width": 352,
+          "height": 440
+        },
+        "hint": {
+          "en": "Look near the big wave.",
+          "he": "חפשו ליד הגל הגדול."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 360,
+          "support": "Stand balanced on the orange surfboard with both bare feet flat on it, knees slightly bent and both arms held out for balance, elbows a little bent so the hands stay near the body. Face three quarters to the viewer with both eyes readable, smiling toward the beach.",
+          "lighting": "Bright midday sunlight from the upper left with a cool turquoise bounce from the water and a soft shadow on the board. Match the original fine ink contours and textured painted shapes.",
+          "occlusion": "Replace the entire surfing girl, including the hair, ponytail, pink shirt, both arms and hands, shorts, legs, feet and her shadow on the board. Keep the whole orange surfboard, the breaking wave, the foam, the harbour wall and the water behind exactly where they are.",
+          "comparators": "Match the head, hand and body size of the surfing girl being replaced, so both feet rest on the same surfboard."
+        }
+      },
+      "standingHeight": 0.16666666666666666,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.4127604166666667,
+        "y": 0.31203703703703706
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05520833333333333,
+      "neighbors": [
+        {
+          "sourceId": "wave-surfer-girl",
+          "head": {
+            "left": 1554,
+            "top": 321,
+            "width": 104,
+            "height": 104
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "sydney-v12-big-wave-hide-3-v1",
+      "boardId": "sydney",
+      "hideId": "sydney-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "ab2926d256ba7026fe15e130be9082e01c5a4d932fea60785c8b2fa9ba14ce86",
+      "originalCrop": {
+        "left": 2172,
+        "top": 1392,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1380,
+        "top": 20,
+        "pose": "standing",
+        "wardrobe": "A muted golden-yellow short-sleeved swim shirt and plain navy swim shorts, bare feet. No hat and no lettering. Keep the face and hair visible.",
+        "mask": {
+          "left": 66,
+          "top": 292,
+          "width": 278,
+          "height": 362
+        },
+        "returnRect": {
+          "left": 28,
+          "top": 256,
+          "width": 352,
+          "height": 440
+        },
+        "hint": {
+          "en": "Look near the big wave.",
+          "he": "חפשו ליד הגל הגדול."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 360,
+          "support": "Stand balanced on the orange surfboard with both bare feet flat on it, knees slightly bent and both arms held out for balance, elbows a little bent so the hands stay near the body. Face three quarters to the viewer with both eyes readable, smiling toward the beach.",
+          "lighting": "Bright midday sunlight from the upper left with a cool turquoise bounce from the water and a soft shadow on the board. Match the original fine ink contours and textured painted shapes.",
+          "occlusion": "Replace the entire surfing girl, including the hair, ponytail, pink shirt, both arms and hands, shorts, legs, feet and her shadow on the board. Keep the whole orange surfboard, the breaking wave, the foam, the harbour wall and the water behind exactly where they are.",
+          "comparators": "Match the head, hand and body size of the surfing girl being replaced, so both feet rest on the same surfboard."
+        }
+      },
+      "standingHeight": 0.16666666666666666,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.4127604166666667,
+        "y": 0.31203703703703706
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05416666666666667,
+      "neighbors": [
+        {
+          "sourceId": "wave-surfer-girl",
+          "head": {
+            "left": 1554,
+            "top": 321,
+            "width": 104,
+            "height": 104
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

@@ -151,6 +151,10 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     if (attempts === 2) faults.push({ check: "severeSeam", where: "Slightly shifted texture on a secondary stool leg.",
       severity: "noticeable", kind: "micro-texture-or-registration" });
     Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", ...(attempts === 2 ? { severeSeam: "fail" } : {}), reason: where, faults });
+  } else if (severity && hideId === "dragoncave-detectives-hide-1") {
+    const where = "A small but visible texture change in a secondary prop. The head and bodies remain intact.";
+    Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", reason: where,
+      faults: [{ check: "pictureWhole", where, severity: "noticeable", kind: "micro-texture-or-registration" }] });
   } else if (severity && hideId === "greatwall-v12-3") {
     const where = "Tiny registration difference in an incidental brush in the lower foreground.";
     const faults = ["severeSeam", "pictureWhole", "neighborsIntact"];

@@ -1,0 +1,205 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 1,
+    "why": "Clear ground: a quiet part of the reef below the swimming turtle, where a small diver can stand whole on a grey rock with nothing in front. No person or animal has any part inside the return region, and the edges run only through coral, rock and blue water."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "underwater-v12-turtle-reef-hide-1-v1",
+      "boardId": "underwater",
+      "hideId": "underwater-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "cdd49614fb9b44831b629acc75cd5e31d6c4e6f0ebf2672a01144c598766b9e5",
+      "originalCrop": {
+        "left": 1850,
+        "top": 1054,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 744,
+        "top": 878,
+        "pose": "standing",
+        "wardrobe": "A muted teal dive suit with a worn yellow harness, a small plain blue air tank, small yellow flippers and a clear round glass helmet. No cap under the glass. Keep the face and hair clearly visible through the helmet.",
+        "mask": {
+          "left": 272,
+          "top": 218,
+          "width": 150,
+          "height": 342
+        },
+        "returnRect": {
+          "left": 240,
+          "top": 186,
+          "width": 206,
+          "height": 406
+        },
+        "hint": {
+          "en": "Look under the big swimming turtle.",
+          "he": "חפשו מתחת לצב הגדול ששוחה."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 340,
+          "support": "Stand on top of the round grey rock with both flippers on the stone and the knees softly bent, in front of the dark blue water below the coral ledge. One hand is raised in a small happy wave close to the shoulder and the other rests on the harness. Face three quarters to the viewer, both eyes readable, smiling.",
+          "lighting": "Bright readable blue underwater light with soft sun shafts from above and a coral-colour fill from below. Preserve warm recognisable skin; the glass highlights stay thin and never cover the eyes. Match the original ink contours.",
+          "occlusion": "Nobody is replaced. Paint one new diver in front of the right end of the sandy coral ledge, the dark blue water and the top of the grey rock. Keep the ledge, the purple, orange and pink corals, the green sea grass and the lower part of the rock in place. Leave the flippers of the turtle above and the curly hair, the helmet and the yellow air tank of the child on the right untouched.",
+          "comparators": "Match the head and helmet size of the child with the yellow air tank who listens to the story just to the right. That child sits; a standing child here is about a third taller."
+        }
+      },
+      "standingHeight": 0.1574074074074074,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.28411458333333334,
+        "y": 0.6657407407407407
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.09375,
+      "neighbors": [
+        {
+          "sourceId": "story-listener",
+          "head": {
+            "left": 1198,
+            "top": 1302,
+            "width": 206,
+            "height": 168
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "underwater-v12-turtle-reef-hide-2-v1",
+      "boardId": "underwater",
+      "hideId": "underwater-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "cdd49614fb9b44831b629acc75cd5e31d6c4e6f0ebf2672a01144c598766b9e5",
+      "originalCrop": {
+        "left": 302,
+        "top": 594,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 744,
+        "top": 878,
+        "pose": "standing",
+        "wardrobe": "A muted teal dive suit with a worn yellow harness, a small plain blue air tank, small yellow flippers and a clear round glass helmet. No cap under the glass. Keep the face and hair clearly visible through the helmet.",
+        "mask": {
+          "left": 272,
+          "top": 218,
+          "width": 150,
+          "height": 342
+        },
+        "returnRect": {
+          "left": 240,
+          "top": 186,
+          "width": 206,
+          "height": 406
+        },
+        "hint": {
+          "en": "Look under the big swimming turtle.",
+          "he": "חפשו מתחת לצב הגדול ששוחה."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 340,
+          "support": "Stand on top of the round grey rock with both flippers on the stone and the knees softly bent, in front of the dark blue water below the coral ledge. One hand is raised in a small happy wave close to the shoulder and the other rests on the harness. Face three quarters to the viewer, both eyes readable, smiling.",
+          "lighting": "Bright readable blue underwater light with soft sun shafts from above and a coral-colour fill from below. Preserve warm recognisable skin; the glass highlights stay thin and never cover the eyes. Match the original ink contours.",
+          "occlusion": "Nobody is replaced. Paint one new diver in front of the right end of the sandy coral ledge, the dark blue water and the top of the grey rock. Keep the ledge, the purple, orange and pink corals, the green sea grass and the lower part of the rock in place. Leave the flippers of the turtle above and the curly hair, the helmet and the yellow air tank of the child on the right untouched.",
+          "comparators": "Match the head and helmet size of the child with the yellow air tank who listens to the story just to the right. That child sits; a standing child here is about a third taller."
+        }
+      },
+      "standingHeight": 0.1574074074074074,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.28411458333333334,
+        "y": 0.6657407407407407
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.07864583333333333,
+      "neighbors": [
+        {
+          "sourceId": "story-listener",
+          "head": {
+            "left": 1198,
+            "top": 1302,
+            "width": 206,
+            "height": 168
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "underwater-v12-turtle-reef-hide-3-v1",
+      "boardId": "underwater",
+      "hideId": "underwater-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "cdd49614fb9b44831b629acc75cd5e31d6c4e6f0ebf2672a01144c598766b9e5",
+      "originalCrop": {
+        "left": 3238,
+        "top": 906,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 744,
+        "top": 878,
+        "pose": "standing",
+        "wardrobe": "A muted teal dive suit with a worn yellow harness, a small plain blue air tank, small yellow flippers and a clear round glass helmet. No cap under the glass. Keep the face and hair clearly visible through the helmet.",
+        "mask": {
+          "left": 272,
+          "top": 218,
+          "width": 150,
+          "height": 342
+        },
+        "returnRect": {
+          "left": 240,
+          "top": 186,
+          "width": 206,
+          "height": 406
+        },
+        "hint": {
+          "en": "Look under the big swimming turtle.",
+          "he": "חפשו מתחת לצב הגדול ששוחה."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 340,
+          "support": "Stand on top of the round grey rock with both flippers on the stone and the knees softly bent, in front of the dark blue water below the coral ledge. One hand is raised in a small happy wave close to the shoulder and the other rests on the harness. Face three quarters to the viewer, both eyes readable, smiling.",
+          "lighting": "Bright readable blue underwater light with soft sun shafts from above and a coral-colour fill from below. Preserve warm recognisable skin; the glass highlights stay thin and never cover the eyes. Match the original ink contours.",
+          "occlusion": "Nobody is replaced. Paint one new diver in front of the right end of the sandy coral ledge, the dark blue water and the top of the grey rock. Keep the ledge, the purple, orange and pink corals, the green sea grass and the lower part of the rock in place. Leave the flippers of the turtle above and the curly hair, the helmet and the yellow air tank of the child on the right untouched.",
+          "comparators": "Match the head and helmet size of the child with the yellow air tank who listens to the story just to the right. That child sits; a standing child here is about a third taller."
+        }
+      },
+      "standingHeight": 0.1574074074074074,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.28411458333333334,
+        "y": 0.6657407407407407
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.07864583333333333,
+      "neighbors": [
+        {
+          "sourceId": "story-listener",
+          "head": {
+            "left": 1198,
+            "top": 1302,
+            "width": 206,
+            "height": 168
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

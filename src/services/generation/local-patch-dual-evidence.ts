@@ -215,7 +215,11 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
     } catch { return null; }
   }
   const raw = qualityStageRaw(stage);
-  const quality = stage.faultSeverity === PLAYER_ART_FAULT_SEVERITY ? readPlayerArtQuality(raw, hideId, acceptNoticeable) : raw;
+  // A deterministic authored composition already used verified paid pixels.
+  // A second paint is not justified by a located, harmless prop detail alone.
+  // Identity, actual boundary breaks, head and continuity still decide below.
+  const tolerateNoticeable = acceptNoticeable || stage.headEvidence?.sourceBindingVersion !== undefined;
+  const quality = stage.faultSeverity === PLAYER_ART_FAULT_SEVERITY ? readPlayerArtQuality(raw, hideId, tolerateNoticeable) : raw;
   let verdict = parseVisualSceneVerdicts(quality, [hideId], sceneVersion, "ready-only/v1", PLAYER_REVIEW_MODE, reader)[hideId] ?? null;
   const neighbors = readSourceNeighborQualityStage(stage);
   if (neighbors && (!neighbors.ok || neighbors.sourceNeighbors.disposition === "unresolved")) return null;

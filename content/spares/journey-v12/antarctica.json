@@ -1,0 +1,232 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 1,
+    "why": "Empty snow in front of the research station, with room for a whole standing child. Nobody is inside the return: its edges run through the station wall and window, snow and blue ice."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "antarctica-v12-station-terrace-hide-1-v1",
+      "boardId": "antarctica",
+      "hideId": "antarctica-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "f6f12e5f6464bc26b3302c6e56da54b0044fe3f4da3d363d2fd7498928e48f8d",
+      "originalCrop": {
+        "left": 240,
+        "top": 526,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1046,
+        "top": 40,
+        "pose": "standing",
+        "wardrobe": "A muted mustard padded snow jacket with the hood down, dark grey snow trousers, dark boots and brown mittens. No hat and no hood on the head. Keep the face and hair visible.",
+        "mask": {
+          "left": 132,
+          "top": 364,
+          "width": 124,
+          "height": 286
+        },
+        "returnRect": {
+          "left": 94,
+          "top": 328,
+          "width": 200,
+          "height": 360
+        },
+        "hint": {
+          "en": "Look near the red research station.",
+          "he": "חפשו ליד תחנת המחקר האדומה."
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 278,
+          "support": "Stand upright on the snow just in front of the station wall, both boots flat on the snow a little behind the edge of the ice step. Both hands hold a small round snowball in front of the chest, elbows close to the body. Face three quarters to the viewer with both eyes readable, smiling.",
+          "lighting": "Soft overcast polar daylight with a cool blue bounce from the snow and a faint warm glow from the station window. Match the original fine ink contours and grainy watercolour texture, with a soft blue shadow under the boots.",
+          "occlusion": "Nobody is replaced: the child covers only part of the station window, the red wall, a grey stone and snow. Keep the window frame, the wall boards, the wooden post, the other stones, the ice step and the pole with the flag line exactly where they are. Keep the small child in the green jacket and blue hat on the left untouched.",
+          "comparators": "Match the head and hand size of the small child in the green jacket and blue hat standing on the same snow just to the left. The child is a little older and only slightly taller."
+        }
+      },
+      "standingHeight": 0.1287037037037037,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.3229166666666667,
+        "y": 0.3194444444444444
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.0609375,
+      "neighbors": [
+        {
+          "sourceId": "green-jacket-child",
+          "head": {
+            "left": 1041,
+            "top": 458,
+            "width": 84,
+            "height": 76
+          }
+        },
+        {
+          "sourceId": "teal-jacket-child",
+          "head": {
+            "left": 1384,
+            "top": 707,
+            "width": 122,
+            "height": 125
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "antarctica-v12-station-terrace-hide-2-v1",
+      "boardId": "antarctica",
+      "hideId": "antarctica-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "f6f12e5f6464bc26b3302c6e56da54b0044fe3f4da3d363d2fd7498928e48f8d",
+      "originalCrop": {
+        "left": 2928,
+        "top": 602,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1046,
+        "top": 40,
+        "pose": "standing",
+        "wardrobe": "A muted mustard padded snow jacket with the hood down, dark grey snow trousers, dark boots and brown mittens. No hat and no hood on the head. Keep the face and hair visible.",
+        "mask": {
+          "left": 132,
+          "top": 364,
+          "width": 124,
+          "height": 286
+        },
+        "returnRect": {
+          "left": 94,
+          "top": 328,
+          "width": 200,
+          "height": 360
+        },
+        "hint": {
+          "en": "Look near the red research station.",
+          "he": "חפשו ליד תחנת המחקר האדומה."
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 278,
+          "support": "Stand upright on the snow just in front of the station wall, both boots flat on the snow a little behind the edge of the ice step. Both hands hold a small round snowball in front of the chest, elbows close to the body. Face three quarters to the viewer with both eyes readable, smiling.",
+          "lighting": "Soft overcast polar daylight with a cool blue bounce from the snow and a faint warm glow from the station window. Match the original fine ink contours and grainy watercolour texture, with a soft blue shadow under the boots.",
+          "occlusion": "Nobody is replaced: the child covers only part of the station window, the red wall, a grey stone and snow. Keep the window frame, the wall boards, the wooden post, the other stones, the ice step and the pole with the flag line exactly where they are. Keep the small child in the green jacket and blue hat on the left untouched.",
+          "comparators": "Match the head and hand size of the small child in the green jacket and blue hat standing on the same snow just to the left. The child is a little older and only slightly taller."
+        }
+      },
+      "standingHeight": 0.1287037037037037,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.3229166666666667,
+        "y": 0.3194444444444444
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.058854166666666666,
+      "neighbors": [
+        {
+          "sourceId": "green-jacket-child",
+          "head": {
+            "left": 1041,
+            "top": 458,
+            "width": 84,
+            "height": 76
+          }
+        },
+        {
+          "sourceId": "teal-jacket-child",
+          "head": {
+            "left": 1384,
+            "top": 707,
+            "width": 122,
+            "height": 125
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "antarctica-v12-station-terrace-hide-3-v1",
+      "boardId": "antarctica",
+      "hideId": "antarctica-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "f6f12e5f6464bc26b3302c6e56da54b0044fe3f4da3d363d2fd7498928e48f8d",
+      "originalCrop": {
+        "left": 2414,
+        "top": 948,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1046,
+        "top": 40,
+        "pose": "standing",
+        "wardrobe": "A muted mustard padded snow jacket with the hood down, dark grey snow trousers, dark boots and brown mittens. No hat and no hood on the head. Keep the face and hair visible.",
+        "mask": {
+          "left": 132,
+          "top": 364,
+          "width": 124,
+          "height": 286
+        },
+        "returnRect": {
+          "left": 94,
+          "top": 328,
+          "width": 200,
+          "height": 360
+        },
+        "hint": {
+          "en": "Look near the red research station.",
+          "he": "חפשו ליד תחנת המחקר האדומה."
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 278,
+          "support": "Stand upright on the snow just in front of the station wall, both boots flat on the snow a little behind the edge of the ice step. Both hands hold a small round snowball in front of the chest, elbows close to the body. Face three quarters to the viewer with both eyes readable, smiling.",
+          "lighting": "Soft overcast polar daylight with a cool blue bounce from the snow and a faint warm glow from the station window. Match the original fine ink contours and grainy watercolour texture, with a soft blue shadow under the boots.",
+          "occlusion": "Nobody is replaced: the child covers only part of the station window, the red wall, a grey stone and snow. Keep the window frame, the wall boards, the wooden post, the other stones, the ice step and the pole with the flag line exactly where they are. Keep the small child in the green jacket and blue hat on the left untouched.",
+          "comparators": "Match the head and hand size of the small child in the green jacket and blue hat standing on the same snow just to the left. The child is a little older and only slightly taller."
+        }
+      },
+      "standingHeight": 0.1287037037037037,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.3229166666666667,
+        "y": 0.3194444444444444
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.07395833333333333,
+      "neighbors": [
+        {
+          "sourceId": "green-jacket-child",
+          "head": {
+            "left": 1041,
+            "top": 458,
+            "width": 84,
+            "height": 76
+          }
+        },
+        {
+          "sourceId": "teal-jacket-child",
+          "head": {
+            "left": 1384,
+            "top": 707,
+            "width": 122,
+            "height": 125
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

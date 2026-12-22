@@ -1,0 +1,286 @@
+{
+  "place": {
+    "replaces": "harp-boy",
+    "bodyShown": 0.88,
+    "why": "One standing child alone beside the ice harp, with a clear three-quarter face and plain ice walls all around. Nobody else has any part of the body or clothes inside the return region. Only the ice platform and the banister cover the feet."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "icepalace-v12-ice-harp-hide-1-v1",
+      "boardId": "icepalace",
+      "hideId": "icepalace-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "306022c253a4a48e378f16b1c5fa0b09c7814948656fd3c5eb34ed4e7a4ac755",
+      "originalCrop": {
+        "left": 1860,
+        "top": 520,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2706,
+        "top": 8,
+        "pose": "standing",
+        "wardrobe": "A muted midnight-blue wool jacket with a little worn gold stitching, a plain cloth belt pouch and dark grey trousers. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 168,
+          "top": 270,
+          "width": 142,
+          "height": 302
+        },
+        "returnRect": {
+          "left": 128,
+          "top": 234,
+          "width": 228,
+          "height": 374
+        },
+        "hint": {
+          "en": "Look near the big harp made of ice.",
+          "he": "חפשו ליד הנבל הגדול שעשוי מקרח."
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 326,
+          "support": "Stand on the ice stage just to the right of the big ice harp, behind the low ice platform and the curved banister, which cover only the shins and feet. One hand reaches to the harp strings and the other rests on the small golden crank at the waist. Face three quarters to the viewer and to the left, both eyes readable, smiling.",
+          "lighting": "Luminous blue and lilac ice fill with soft warm accents. The wool jacket and skin stay matte and dimensional. Match the original ink contours.",
+          "occlusion": "Replace the entire standing child in the dark blue jacket, including all the dark curls, the face, both hands, the jacket with its gold stitching, the brown pouch and the visible trouser legs. Keep the ice harp with all its strings, the small golden crank, the low ice platform, the curved ice banister, the ice pillar and the arches exactly where they are. Leave the singing child in rose on the left untouched.",
+          "comparators": "Match the head and hand size and the height of the child being replaced. The singing child in rose on the left stands on the same stage and is a little shorter."
+        }
+      },
+      "standingHeight": 0.15092592592592594,
+      "visibleFraction": 0.88,
+      "supportPoint": {
+        "x": 0.7669270833333334,
+        "y": 0.26851851851851855
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.059375,
+      "neighbors": [
+        {
+          "sourceId": "harp-boy",
+          "head": {
+            "left": 2939,
+            "top": 284,
+            "width": 74,
+            "height": 68
+          }
+        },
+        {
+          "sourceId": "rose-singer",
+          "head": {
+            "left": 2728,
+            "top": 350,
+            "width": 68,
+            "height": 70
+          }
+        },
+        {
+          "sourceId": "headband-man",
+          "head": {
+            "left": 2900,
+            "top": 640,
+            "width": 104,
+            "height": 128
+          }
+        },
+        {
+          "sourceId": "blue-cap-customer",
+          "head": {
+            "left": 3098,
+            "top": 480,
+            "width": 120,
+            "height": 146
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "icepalace-v12-ice-harp-hide-2-v1",
+      "boardId": "icepalace",
+      "hideId": "icepalace-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "306022c253a4a48e378f16b1c5fa0b09c7814948656fd3c5eb34ed4e7a4ac755",
+      "originalCrop": {
+        "left": 2082,
+        "top": 1358,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2706,
+        "top": 8,
+        "pose": "standing",
+        "wardrobe": "A muted midnight-blue wool jacket with a little worn gold stitching, a plain cloth belt pouch and dark grey trousers. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 168,
+          "top": 270,
+          "width": 142,
+          "height": 302
+        },
+        "returnRect": {
+          "left": 128,
+          "top": 234,
+          "width": 228,
+          "height": 374
+        },
+        "hint": {
+          "en": "Look near the big harp made of ice.",
+          "he": "חפשו ליד הנבל הגדול שעשוי מקרח."
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 326,
+          "support": "Stand on the ice stage just to the right of the big ice harp, behind the low ice platform and the curved banister, which cover only the shins and feet. One hand reaches to the harp strings and the other rests on the small golden crank at the waist. Face three quarters to the viewer and to the left, both eyes readable, smiling.",
+          "lighting": "Luminous blue and lilac ice fill with soft warm accents. The wool jacket and skin stay matte and dimensional. Match the original ink contours.",
+          "occlusion": "Replace the entire standing child in the dark blue jacket, including all the dark curls, the face, both hands, the jacket with its gold stitching, the brown pouch and the visible trouser legs. Keep the ice harp with all its strings, the small golden crank, the low ice platform, the curved ice banister, the ice pillar and the arches exactly where they are. Leave the singing child in rose on the left untouched.",
+          "comparators": "Match the head and hand size and the height of the child being replaced. The singing child in rose on the left stands on the same stage and is a little shorter."
+        }
+      },
+      "standingHeight": 0.15092592592592594,
+      "visibleFraction": 0.88,
+      "supportPoint": {
+        "x": 0.7669270833333334,
+        "y": 0.26851851851851855
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.0765625,
+      "neighbors": [
+        {
+          "sourceId": "harp-boy",
+          "head": {
+            "left": 2939,
+            "top": 284,
+            "width": 74,
+            "height": 68
+          }
+        },
+        {
+          "sourceId": "rose-singer",
+          "head": {
+            "left": 2728,
+            "top": 350,
+            "width": 68,
+            "height": 70
+          }
+        },
+        {
+          "sourceId": "headband-man",
+          "head": {
+            "left": 2900,
+            "top": 640,
+            "width": 104,
+            "height": 128
+          }
+        },
+        {
+          "sourceId": "blue-cap-customer",
+          "head": {
+            "left": 3098,
+            "top": 480,
+            "width": 120,
+            "height": 146
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "icepalace-v12-ice-harp-hide-3-v1",
+      "boardId": "icepalace",
+      "hideId": "icepalace-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "306022c253a4a48e378f16b1c5fa0b09c7814948656fd3c5eb34ed4e7a4ac755",
+      "originalCrop": {
+        "left": 1176,
+        "top": 556,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2706,
+        "top": 8,
+        "pose": "standing",
+        "wardrobe": "A muted midnight-blue wool jacket with a little worn gold stitching, a plain cloth belt pouch and dark grey trousers. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 168,
+          "top": 270,
+          "width": 142,
+          "height": 302
+        },
+        "returnRect": {
+          "left": 128,
+          "top": 234,
+          "width": 228,
+          "height": 374
+        },
+        "hint": {
+          "en": "Look near the big harp made of ice.",
+          "he": "חפשו ליד הנבל הגדול שעשוי מקרח."
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 326,
+          "support": "Stand on the ice stage just to the right of the big ice harp, behind the low ice platform and the curved banister, which cover only the shins and feet. One hand reaches to the harp strings and the other rests on the small golden crank at the waist. Face three quarters to the viewer and to the left, both eyes readable, smiling.",
+          "lighting": "Luminous blue and lilac ice fill with soft warm accents. The wool jacket and skin stay matte and dimensional. Match the original ink contours.",
+          "occlusion": "Replace the entire standing child in the dark blue jacket, including all the dark curls, the face, both hands, the jacket with its gold stitching, the brown pouch and the visible trouser legs. Keep the ice harp with all its strings, the small golden crank, the low ice platform, the curved ice banister, the ice pillar and the arches exactly where they are. Leave the singing child in rose on the left untouched.",
+          "comparators": "Match the head and hand size and the height of the child being replaced. The singing child in rose on the left stands on the same stage and is a little shorter."
+        }
+      },
+      "standingHeight": 0.15092592592592594,
+      "visibleFraction": 0.88,
+      "supportPoint": {
+        "x": 0.7669270833333334,
+        "y": 0.26851851851851855
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.0515625,
+      "neighbors": [
+        {
+          "sourceId": "harp-boy",
+          "head": {
+            "left": 2939,
+            "top": 284,
+            "width": 74,
+            "height": 68
+          }
+        },
+        {
+          "sourceId": "rose-singer",
+          "head": {
+            "left": 2728,
+            "top": 350,
+            "width": 68,
+            "height": 70
+          }
+        },
+        {
+          "sourceId": "headband-man",
+          "head": {
+            "left": 2900,
+            "top": 640,
+            "width": 104,
+            "height": 128
+          }
+        },
+        {
+          "sourceId": "blue-cap-customer",
+          "head": {
+            "left": 3098,
+            "top": 480,
+            "width": 120,
+            "height": 146
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

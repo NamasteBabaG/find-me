@@ -1,0 +1,205 @@
+{
+  "place": {
+    "replaces": "boardwalk-phone-girl",
+    "bodyShown": 1,
+    "why": "One standing figure alone at the open end of the boardwalk. No other person is in the window, and only leaves, tree trunk, planks and one root reach the edges of the return."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "amazon-v12-boardwalk-end-hide-1-v1",
+      "boardId": "amazon",
+      "hideId": "amazon-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "bd7c8c87d9b8e29fed9282606a4523d45db357b328117f7cb27b8428ad0682f3",
+      "originalCrop": {
+        "left": 1500,
+        "top": 100,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2016,
+        "top": 120,
+        "pose": "standing",
+        "wardrobe": "A muted rust-red cotton shirt over a cream undershirt, dark khaki knee shorts and brown walking shoes. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 116,
+          "top": 198,
+          "width": 188,
+          "height": 410
+        },
+        "returnRect": {
+          "left": 80,
+          "top": 142,
+          "width": 260,
+          "height": 502
+        },
+        "hint": {
+          "en": "Look on the wooden walkway, near the thick root.",
+          "he": "חפשו על שביל העץ, ליד השורש העבה."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 392,
+          "support": "Stand upright on the planks at the end of the boardwalk with both shoes flat on the wood. One hand rests on the end of the wooden railing at the left, the other holds a small closed field notebook at the waist. Face three quarters to the viewer with both eyes readable, smiling up at the parrots on the right.",
+          "lighting": "Dappled green rainforest daylight from above with a soft contact shadow under the shoes. Match the original fine dark contours and dense leafy painted texture.",
+          "occlusion": "Replace the entire standing girl with the phone, including the ponytail, raised arms, phone, shoulder strap, woven bag, shorts, legs and shoes, and fill the space around the smaller child with the same forest. Keep the end of the wooden railing, the boardwalk planks, the mossy root crossing at the lower right, the tree trunk, the yellow leaf plant and the hanging sloth on the left exactly where they are.",
+          "comparators": "The boy in the blue shirt leaning on the railing farther left stands on the same boardwalk: match his head and hand size. The child is clearly shorter than the adults with the map."
+        }
+      },
+      "standingHeight": 0.1814814814814815,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.5796875,
+        "y": 0.337037037037037
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.053385416666666664,
+      "neighbors": [
+        {
+          "sourceId": "boardwalk-phone-girl",
+          "head": {
+            "left": 2152,
+            "top": 275,
+            "width": 102,
+            "height": 80
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "amazon-v12-boardwalk-end-hide-2-v1",
+      "boardId": "amazon",
+      "hideId": "amazon-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "bd7c8c87d9b8e29fed9282606a4523d45db357b328117f7cb27b8428ad0682f3",
+      "originalCrop": {
+        "left": 600,
+        "top": 1180,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2016,
+        "top": 120,
+        "pose": "standing",
+        "wardrobe": "A muted rust-red cotton shirt over a cream undershirt, dark khaki knee shorts and brown walking shoes. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 116,
+          "top": 198,
+          "width": 188,
+          "height": 410
+        },
+        "returnRect": {
+          "left": 80,
+          "top": 142,
+          "width": 260,
+          "height": 502
+        },
+        "hint": {
+          "en": "Look on the wooden walkway, near the thick root.",
+          "he": "חפשו על שביל העץ, ליד השורש העבה."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 392,
+          "support": "Stand upright on the planks at the end of the boardwalk with both shoes flat on the wood. One hand rests on the end of the wooden railing at the left, the other holds a small closed field notebook at the waist. Face three quarters to the viewer with both eyes readable, smiling up at the parrots on the right.",
+          "lighting": "Dappled green rainforest daylight from above with a soft contact shadow under the shoes. Match the original fine dark contours and dense leafy painted texture.",
+          "occlusion": "Replace the entire standing girl with the phone, including the ponytail, raised arms, phone, shoulder strap, woven bag, shorts, legs and shoes, and fill the space around the smaller child with the same forest. Keep the end of the wooden railing, the boardwalk planks, the mossy root crossing at the lower right, the tree trunk, the yellow leaf plant and the hanging sloth on the left exactly where they are.",
+          "comparators": "The boy in the blue shirt leaning on the railing farther left stands on the same boardwalk: match his head and hand size. The child is clearly shorter than the adults with the map."
+        }
+      },
+      "standingHeight": 0.1814814814814815,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.5796875,
+        "y": 0.337037037037037
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.08072916666666667,
+      "neighbors": [
+        {
+          "sourceId": "boardwalk-phone-girl",
+          "head": {
+            "left": 2152,
+            "top": 275,
+            "width": 102,
+            "height": 80
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "amazon-v12-boardwalk-end-hide-3-v1",
+      "boardId": "amazon",
+      "hideId": "amazon-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "bd7c8c87d9b8e29fed9282606a4523d45db357b328117f7cb27b8428ad0682f3",
+      "originalCrop": {
+        "left": 2740,
+        "top": 1090,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2016,
+        "top": 120,
+        "pose": "standing",
+        "wardrobe": "A muted rust-red cotton shirt over a cream undershirt, dark khaki knee shorts and brown walking shoes. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 116,
+          "top": 198,
+          "width": 188,
+          "height": 410
+        },
+        "returnRect": {
+          "left": 80,
+          "top": 142,
+          "width": 260,
+          "height": 502
+        },
+        "hint": {
+          "en": "Look on the wooden walkway, near the thick root.",
+          "he": "חפשו על שביל העץ, ליד השורש העבה."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 392,
+          "support": "Stand upright on the planks at the end of the boardwalk with both shoes flat on the wood. One hand rests on the end of the wooden railing at the left, the other holds a small closed field notebook at the waist. Face three quarters to the viewer with both eyes readable, smiling up at the parrots on the right.",
+          "lighting": "Dappled green rainforest daylight from above with a soft contact shadow under the shoes. Match the original fine dark contours and dense leafy painted texture.",
+          "occlusion": "Replace the entire standing girl with the phone, including the ponytail, raised arms, phone, shoulder strap, woven bag, shorts, legs and shoes, and fill the space around the smaller child with the same forest. Keep the end of the wooden railing, the boardwalk planks, the mossy root crossing at the lower right, the tree trunk, the yellow leaf plant and the hanging sloth on the left exactly where they are.",
+          "comparators": "The boy in the blue shirt leaning on the railing farther left stands on the same boardwalk: match his head and hand size. The child is clearly shorter than the adults with the map."
+        }
+      },
+      "standingHeight": 0.1814814814814815,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.5796875,
+        "y": 0.337037037037037
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06901041666666667,
+      "neighbors": [
+        {
+          "sourceId": "boardwalk-phone-girl",
+          "head": {
+            "left": 2152,
+            "top": 275,
+            "width": 102,
+            "height": 80
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

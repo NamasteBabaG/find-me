@@ -1,0 +1,286 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 1,
+    "why": "Clear ground: a sunny grass path between the big pink flower and the purple fairy, where a child can stand whole with nothing in front. No person or animal has any part inside the return region, and its edges run through grass, moss and petals. The butterfly gives the child something to do."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "fairyforest-v12-butterfly-path-hide-1-v1",
+      "boardId": "fairyforest",
+      "hideId": "fairyforest-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "435e80bba3bcf03e12773f80c9202d6e2b2a6f026333ef7eaf03d0def086e741",
+      "originalCrop": {
+        "left": 610,
+        "top": 210,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1618,
+        "top": 372,
+        "pose": "standing",
+        "wardrobe": "A muted moss-green linen shirt with short sleeves, soft ochre-brown knee-length trousers and plain brown shoes. No wings, hat or flower crown. Keep the face and hair visible.",
+        "mask": {
+          "left": 286,
+          "top": 102,
+          "width": 170,
+          "height": 406
+        },
+        "returnRect": {
+          "left": 248,
+          "top": 72,
+          "width": 228,
+          "height": 470
+        },
+        "hint": {
+          "en": "Look near the orange butterfly on the path.",
+          "he": "חפשו ליד הפרפר הכתום שעל השביל."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 400,
+          "support": "Stand on the grass at the edge of the path, both shoes flat on the ground just to the right of the round stone, a little above the butterfly. The legs cover the small red and blue flowers there. Both hands are held up close to the chest in happy surprise. Turn the head three quarters to the viewer and slightly down to the left toward the butterfly, both eyes readable.",
+          "lighting": "Soft green woodland bounce and warm dappled daylight from above, with a soft contact shadow under the shoes. Match the original ink contours, matte fabric and natural hair, no plastic gloss.",
+          "occlusion": "Nobody is replaced. Paint one new child on the clear grass in front of the tips of the pink petals, the green leaf, the blue flowers and the round stone. Leave the orange butterfly and the pale path below the shoes untouched. Keep the big pink flower, the grass and the path in place, and leave the purple fairy on the right with the wings and dress, the girl with the ponytail below and the leafy gnome untouched.",
+          "comparators": "Match the head size and height of the purple fairy who walks on the same grass just to the right; the child is a little shorter. The head is the same size as the head of the girl with the ponytail below."
+        }
+      },
+      "standingHeight": 0.18518518518518517,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.51796875,
+        "y": 0.4074074074074074
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.07552083333333333,
+      "neighbors": [
+        {
+          "sourceId": "flower-girl",
+          "head": {
+            "left": 1664,
+            "top": 374,
+            "width": 160,
+            "height": 136
+          }
+        },
+        {
+          "sourceId": "stream-ponytail-girl",
+          "head": {
+            "left": 1756,
+            "top": 994,
+            "width": 178,
+            "height": 146
+          }
+        },
+        {
+          "sourceId": "left-gnome",
+          "head": {
+            "left": 2032,
+            "top": 934,
+            "width": 280,
+            "height": 212
+          }
+        },
+        {
+          "sourceId": "red-shirt-painter",
+          "head": {
+            "left": 1478,
+            "top": 566,
+            "width": 143,
+            "height": 140
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "fairyforest-v12-butterfly-path-hide-2-v1",
+      "boardId": "fairyforest",
+      "hideId": "fairyforest-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "435e80bba3bcf03e12773f80c9202d6e2b2a6f026333ef7eaf03d0def086e741",
+      "originalCrop": {
+        "left": 3030,
+        "top": 285,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1618,
+        "top": 372,
+        "pose": "standing",
+        "wardrobe": "A muted moss-green linen shirt with short sleeves, soft ochre-brown knee-length trousers and plain brown shoes. No wings, hat or flower crown. Keep the face and hair visible.",
+        "mask": {
+          "left": 286,
+          "top": 102,
+          "width": 170,
+          "height": 406
+        },
+        "returnRect": {
+          "left": 248,
+          "top": 72,
+          "width": 228,
+          "height": 470
+        },
+        "hint": {
+          "en": "Look near the orange butterfly on the path.",
+          "he": "חפשו ליד הפרפר הכתום שעל השביל."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 400,
+          "support": "Stand on the grass at the edge of the path, both shoes flat on the ground just to the right of the round stone, a little above the butterfly. The legs cover the small red and blue flowers there. Both hands are held up close to the chest in happy surprise. Turn the head three quarters to the viewer and slightly down to the left toward the butterfly, both eyes readable.",
+          "lighting": "Soft green woodland bounce and warm dappled daylight from above, with a soft contact shadow under the shoes. Match the original ink contours, matte fabric and natural hair, no plastic gloss.",
+          "occlusion": "Nobody is replaced. Paint one new child on the clear grass in front of the tips of the pink petals, the green leaf, the blue flowers and the round stone. Leave the orange butterfly and the pale path below the shoes untouched. Keep the big pink flower, the grass and the path in place, and leave the purple fairy on the right with the wings and dress, the girl with the ponytail below and the leafy gnome untouched.",
+          "comparators": "Match the head size and height of the purple fairy who walks on the same grass just to the right; the child is a little shorter. The head is the same size as the head of the girl with the ponytail below."
+        }
+      },
+      "standingHeight": 0.18518518518518517,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.51796875,
+        "y": 0.4074074074074074
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.057291666666666664,
+      "neighbors": [
+        {
+          "sourceId": "flower-girl",
+          "head": {
+            "left": 1664,
+            "top": 374,
+            "width": 160,
+            "height": 136
+          }
+        },
+        {
+          "sourceId": "stream-ponytail-girl",
+          "head": {
+            "left": 1756,
+            "top": 994,
+            "width": 178,
+            "height": 146
+          }
+        },
+        {
+          "sourceId": "left-gnome",
+          "head": {
+            "left": 2032,
+            "top": 934,
+            "width": 280,
+            "height": 212
+          }
+        },
+        {
+          "sourceId": "red-shirt-painter",
+          "head": {
+            "left": 1478,
+            "top": 566,
+            "width": 143,
+            "height": 140
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "fairyforest-v12-butterfly-path-hide-3-v1",
+      "boardId": "fairyforest",
+      "hideId": "fairyforest-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "435e80bba3bcf03e12773f80c9202d6e2b2a6f026333ef7eaf03d0def086e741",
+      "originalCrop": {
+        "left": 2240,
+        "top": 1390,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1618,
+        "top": 372,
+        "pose": "standing",
+        "wardrobe": "A muted moss-green linen shirt with short sleeves, soft ochre-brown knee-length trousers and plain brown shoes. No wings, hat or flower crown. Keep the face and hair visible.",
+        "mask": {
+          "left": 286,
+          "top": 102,
+          "width": 170,
+          "height": 406
+        },
+        "returnRect": {
+          "left": 248,
+          "top": 72,
+          "width": 228,
+          "height": 470
+        },
+        "hint": {
+          "en": "Look near the orange butterfly on the path.",
+          "he": "חפשו ליד הפרפר הכתום שעל השביל."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 400,
+          "support": "Stand on the grass at the edge of the path, both shoes flat on the ground just to the right of the round stone, a little above the butterfly. The legs cover the small red and blue flowers there. Both hands are held up close to the chest in happy surprise. Turn the head three quarters to the viewer and slightly down to the left toward the butterfly, both eyes readable.",
+          "lighting": "Soft green woodland bounce and warm dappled daylight from above, with a soft contact shadow under the shoes. Match the original ink contours, matte fabric and natural hair, no plastic gloss.",
+          "occlusion": "Nobody is replaced. Paint one new child on the clear grass in front of the tips of the pink petals, the green leaf, the blue flowers and the round stone. Leave the orange butterfly and the pale path below the shoes untouched. Keep the big pink flower, the grass and the path in place, and leave the purple fairy on the right with the wings and dress, the girl with the ponytail below and the leafy gnome untouched.",
+          "comparators": "Match the head size and height of the purple fairy who walks on the same grass just to the right; the child is a little shorter. The head is the same size as the head of the girl with the ponytail below."
+        }
+      },
+      "standingHeight": 0.18518518518518517,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.51796875,
+        "y": 0.4074074074074074
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06380208333333333,
+      "neighbors": [
+        {
+          "sourceId": "flower-girl",
+          "head": {
+            "left": 1664,
+            "top": 374,
+            "width": 160,
+            "height": 136
+          }
+        },
+        {
+          "sourceId": "stream-ponytail-girl",
+          "head": {
+            "left": 1756,
+            "top": 994,
+            "width": 178,
+            "height": 146
+          }
+        },
+        {
+          "sourceId": "left-gnome",
+          "head": {
+            "left": 2032,
+            "top": 934,
+            "width": 280,
+            "height": 212
+          }
+        },
+        {
+          "sourceId": "red-shirt-painter",
+          "head": {
+            "left": 1478,
+            "top": 566,
+            "width": 143,
+            "height": 140
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

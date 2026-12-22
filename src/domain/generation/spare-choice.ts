@@ -62,7 +62,7 @@ export function boardSpareFailure(row: { id: string; status: string; attempts: n
     const fault = q?.structuredFault?.code;
     const paidReviewExhausted = j?.wireFault === "schema" && j.verdict === null &&
       j.qualityDisposition?.state === "unresolved" && typeof q?.raw === "string" &&
-      (row.attempts === 2 && ["syntax", "shape", "ids", "contradiction", "unresolved"].includes(fault) ||
+      (["syntax", "shape", "ids", "contradiction", "unresolved"].includes(fault) ||
         fault === "no-verdict" && j.boardReview.evidenceReviewAttempt === 2 && q.attempt === 2);
     const decided = j?.wireFault === null && j.qualityDisposition?.state === "retry" &&
       ["fail", "unsure"].includes(j.verdict?.verdict) && Array.isArray(j.qualityDisposition.faults) &&

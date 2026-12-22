@@ -1,0 +1,232 @@
+{
+  "place": {
+    "replaces": "toy-soldier-girl",
+    "bodyShown": 1,
+    "why": "One whole child on open paving, visible from hair to boots, with a clear three-quarter face. No other person or animal has any part inside the return region. The left, top and bottom edges run through paving and fence wood; on the right the edge crosses only the wind-up toy."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "nightcarnival-v12-toy-soldier-hide-1-v1",
+      "boardId": "nightcarnival",
+      "hideId": "nightcarnival-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "90566075003b54df9b3d8de0b23a1ad9b3bd95e9a8f387ef6314b5a37ab37988",
+      "originalCrop": {
+        "left": 836,
+        "top": 522,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3128,
+        "top": 1392,
+        "pose": "standing",
+        "wardrobe": "A cream cotton shirt with rolled sleeves, a muted plum waistcoat, dusty blue trousers with turned-up cuffs and soft brown boots. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 120,
+          "top": 236,
+          "width": 220,
+          "height": 444
+        },
+        "returnRect": {
+          "left": 101,
+          "top": 182,
+          "width": 255,
+          "height": 534
+        },
+        "hint": {
+          "en": "Look near the big wind-up toy soldier.",
+          "he": "חפשו ליד חייל הצעצוע הגדול עם המפתחות."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 440,
+          "support": "Stand on the stone paving to the left of the wind-up toy soldier, leaning a little toward it with the knees softly bent and both boots flat on the ground. Both hands turn the round golden knob at the side of the toy, at chest height and below the chin. Face three quarters to the viewer, both eyes readable, smiling.",
+          "lighting": "Readable blue twilight with warm lantern light on the face and a soft contact shadow under the boots. The face is dimensional, not flat, and the hair keeps its own colour beneath warm highlights. Match the original ink contours.",
+          "occlusion": "Replace the entire child on the left of the toy, including all the dark hair and the loose ponytail, both hands, the cream shirt, the plum waistcoat, the blue trousers and both boots. Keep the toy soldier exactly as it is, with the red hat, the golden knob, the shoulder, the golden key, the red coat and the wheeled base. Keep the wooden fence, the bottom of the balloon barrel and the stone paving in place. Leave the shoe and the skirt of the children above the fence untouched.",
+          "comparators": "Match the head and hand size of the child being replaced; the child may be slightly shorter. The boy who kneels on the other side of the toy is at the same depth and has the same head size."
+        }
+      },
+      "standingHeight": 0.2037037037037037,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.8744791666666667,
+        "y": 0.9592592592592593
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.059895833333333336,
+      "neighbors": [
+        {
+          "sourceId": "toy-soldier-girl",
+          "head": {
+            "left": 3280,
+            "top": 1586,
+            "width": 191,
+            "height": 148
+          }
+        },
+        {
+          "sourceId": "red-dress-dancer",
+          "head": {
+            "left": 3068,
+            "top": 1828,
+            "width": 112,
+            "height": 106
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "nightcarnival-v12-toy-soldier-hide-2-v1",
+      "boardId": "nightcarnival",
+      "hideId": "nightcarnival-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "90566075003b54df9b3d8de0b23a1ad9b3bd95e9a8f387ef6314b5a37ab37988",
+      "originalCrop": {
+        "left": 2108,
+        "top": 552,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3128,
+        "top": 1392,
+        "pose": "standing",
+        "wardrobe": "A cream cotton shirt with rolled sleeves, a muted plum waistcoat, dusty blue trousers with turned-up cuffs and soft brown boots. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 120,
+          "top": 236,
+          "width": 220,
+          "height": 444
+        },
+        "returnRect": {
+          "left": 101,
+          "top": 182,
+          "width": 255,
+          "height": 534
+        },
+        "hint": {
+          "en": "Look near the big wind-up toy soldier.",
+          "he": "חפשו ליד חייל הצעצוע הגדול עם המפתחות."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 440,
+          "support": "Stand on the stone paving to the left of the wind-up toy soldier, leaning a little toward it with the knees softly bent and both boots flat on the ground. Both hands turn the round golden knob at the side of the toy, at chest height and below the chin. Face three quarters to the viewer, both eyes readable, smiling.",
+          "lighting": "Readable blue twilight with warm lantern light on the face and a soft contact shadow under the boots. The face is dimensional, not flat, and the hair keeps its own colour beneath warm highlights. Match the original ink contours.",
+          "occlusion": "Replace the entire child on the left of the toy, including all the dark hair and the loose ponytail, both hands, the cream shirt, the plum waistcoat, the blue trousers and both boots. Keep the toy soldier exactly as it is, with the red hat, the golden knob, the shoulder, the golden key, the red coat and the wheeled base. Keep the wooden fence, the bottom of the balloon barrel and the stone paving in place. Leave the shoe and the skirt of the children above the fence untouched.",
+          "comparators": "Match the head and hand size of the child being replaced; the child may be slightly shorter. The boy who kneels on the other side of the toy is at the same depth and has the same head size."
+        }
+      },
+      "standingHeight": 0.2037037037037037,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.8744791666666667,
+        "y": 0.9592592592592593
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06354166666666666,
+      "neighbors": [
+        {
+          "sourceId": "toy-soldier-girl",
+          "head": {
+            "left": 3280,
+            "top": 1586,
+            "width": 191,
+            "height": 148
+          }
+        },
+        {
+          "sourceId": "red-dress-dancer",
+          "head": {
+            "left": 3068,
+            "top": 1828,
+            "width": 112,
+            "height": 106
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "nightcarnival-v12-toy-soldier-hide-3-v1",
+      "boardId": "nightcarnival",
+      "hideId": "nightcarnival-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "90566075003b54df9b3d8de0b23a1ad9b3bd95e9a8f387ef6314b5a37ab37988",
+      "originalCrop": {
+        "left": 388,
+        "top": 998,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3128,
+        "top": 1392,
+        "pose": "standing",
+        "wardrobe": "A cream cotton shirt with rolled sleeves, a muted plum waistcoat, dusty blue trousers with turned-up cuffs and soft brown boots. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 120,
+          "top": 236,
+          "width": 220,
+          "height": 444
+        },
+        "returnRect": {
+          "left": 101,
+          "top": 182,
+          "width": 255,
+          "height": 534
+        },
+        "hint": {
+          "en": "Look near the big wind-up toy soldier.",
+          "he": "חפשו ליד חייל הצעצוע הגדול עם המפתחות."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 440,
+          "support": "Stand on the stone paving to the left of the wind-up toy soldier, leaning a little toward it with the knees softly bent and both boots flat on the ground. Both hands turn the round golden knob at the side of the toy, at chest height and below the chin. Face three quarters to the viewer, both eyes readable, smiling.",
+          "lighting": "Readable blue twilight with warm lantern light on the face and a soft contact shadow under the boots. The face is dimensional, not flat, and the hair keeps its own colour beneath warm highlights. Match the original ink contours.",
+          "occlusion": "Replace the entire child on the left of the toy, including all the dark hair and the loose ponytail, both hands, the cream shirt, the plum waistcoat, the blue trousers and both boots. Keep the toy soldier exactly as it is, with the red hat, the golden knob, the shoulder, the golden key, the red coat and the wheeled base. Keep the wooden fence, the bottom of the balloon barrel and the stone paving in place. Leave the shoe and the skirt of the children above the fence untouched.",
+          "comparators": "Match the head and hand size of the child being replaced; the child may be slightly shorter. The boy who kneels on the other side of the toy is at the same depth and has the same head size."
+        }
+      },
+      "standingHeight": 0.2037037037037037,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.8744791666666667,
+        "y": 0.9592592592592593
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.07760416666666667,
+      "neighbors": [
+        {
+          "sourceId": "toy-soldier-girl",
+          "head": {
+            "left": 3280,
+            "top": 1586,
+            "width": 191,
+            "height": 148
+          }
+        },
+        {
+          "sourceId": "red-dress-dancer",
+          "head": {
+            "left": 3068,
+            "top": 1828,
+            "width": 112,
+            "height": 106
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

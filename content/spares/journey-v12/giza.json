@@ -1,0 +1,232 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 1,
+    "why": "An empty stone ledge against the plain wall of the Sphinx. Nobody is inside the return, all four edges run through bare stone, and the hides are in other parts of the board."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "giza-v12-sphinx-ledge-hide-1-v1",
+      "boardId": "giza",
+      "hideId": "giza-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "5bee7ef6db37add6e946dc56b75301e0a8c799cefef4584b5b542c73cbc2c49b",
+      "originalCrop": {
+        "left": 484,
+        "top": 154,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2856,
+        "top": 120,
+        "pose": "standing",
+        "wardrobe": "A muted teal cotton shirt with rolled sleeves, dark brown knee-length trousers and simple leather sandals. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 80,
+          "top": 384,
+          "width": 126,
+          "height": 288
+        },
+        "returnRect": {
+          "left": 44,
+          "top": 348,
+          "width": 196,
+          "height": 360
+        },
+        "hint": {
+          "en": "Look near the bottom of the big Sphinx.",
+          "he": "חפשו למטה, ליד הספינקס הגדול."
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 278,
+          "support": "Stand upright on the flat top of the pale stone ledge, both sandals on the stone, back to the wall of the Sphinx. Both hands hold a small rolled paper map at the waist. Face three quarters to the viewer, turned a little right toward the group of visitors, with both eyes readable.",
+          "lighting": "Bright desert sunlight from the upper left with a warm bounce from the sandstone and a short soft shadow on the ledge. Match the original fine ink contours and dry painted stone texture.",
+          "occlusion": "Nobody is replaced: the child covers only the wall of the Sphinx and the stone blocks behind. Keep every block, joint and shadow around the child, the palm leaves below the ledge, the working man at the crate on the left and the woman in the straw hat with her long hair on the right exactly where they are.",
+          "comparators": "The girl in the lavender shirt beside the woman in the straw hat stands a little nearer: the child is a slightly younger child, a little farther back, with a head a little smaller than hers."
+        }
+      },
+      "standingHeight": 0.1287037037037037,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.7809895833333333,
+        "y": 0.36666666666666664
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04791666666666667,
+      "neighbors": [
+        {
+          "sourceId": "straw-hat-woman",
+          "head": {
+            "left": 3102,
+            "top": 535,
+            "width": 139,
+            "height": 204
+          }
+        },
+        {
+          "sourceId": "lavender-girl",
+          "head": {
+            "left": 3249,
+            "top": 658,
+            "width": 84,
+            "height": 134
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "giza-v12-sphinx-ledge-hide-2-v1",
+      "boardId": "giza",
+      "hideId": "giza-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "5bee7ef6db37add6e946dc56b75301e0a8c799cefef4584b5b542c73cbc2c49b",
+      "originalCrop": {
+        "left": 1510,
+        "top": 202,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2856,
+        "top": 120,
+        "pose": "standing",
+        "wardrobe": "A muted teal cotton shirt with rolled sleeves, dark brown knee-length trousers and simple leather sandals. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 80,
+          "top": 384,
+          "width": 126,
+          "height": 288
+        },
+        "returnRect": {
+          "left": 44,
+          "top": 348,
+          "width": 196,
+          "height": 360
+        },
+        "hint": {
+          "en": "Look near the bottom of the big Sphinx.",
+          "he": "חפשו למטה, ליד הספינקס הגדול."
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 278,
+          "support": "Stand upright on the flat top of the pale stone ledge, both sandals on the stone, back to the wall of the Sphinx. Both hands hold a small rolled paper map at the waist. Face three quarters to the viewer, turned a little right toward the group of visitors, with both eyes readable.",
+          "lighting": "Bright desert sunlight from the upper left with a warm bounce from the sandstone and a short soft shadow on the ledge. Match the original fine ink contours and dry painted stone texture.",
+          "occlusion": "Nobody is replaced: the child covers only the wall of the Sphinx and the stone blocks behind. Keep every block, joint and shadow around the child, the palm leaves below the ledge, the working man at the crate on the left and the woman in the straw hat with her long hair on the right exactly where they are.",
+          "comparators": "The girl in the lavender shirt beside the woman in the straw hat stands a little nearer: the child is a slightly younger child, a little farther back, with a head a little smaller than hers."
+        }
+      },
+      "standingHeight": 0.1287037037037037,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.7809895833333333,
+        "y": 0.36666666666666664
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.044270833333333336,
+      "neighbors": [
+        {
+          "sourceId": "straw-hat-woman",
+          "head": {
+            "left": 3102,
+            "top": 535,
+            "width": 139,
+            "height": 204
+          }
+        },
+        {
+          "sourceId": "lavender-girl",
+          "head": {
+            "left": 3249,
+            "top": 658,
+            "width": 84,
+            "height": 134
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "giza-v12-sphinx-ledge-hide-3-v1",
+      "boardId": "giza",
+      "hideId": "giza-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "5bee7ef6db37add6e946dc56b75301e0a8c799cefef4584b5b542c73cbc2c49b",
+      "originalCrop": {
+        "left": 1860,
+        "top": 1342,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2856,
+        "top": 120,
+        "pose": "standing",
+        "wardrobe": "A muted teal cotton shirt with rolled sleeves, dark brown knee-length trousers and simple leather sandals. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 80,
+          "top": 384,
+          "width": 126,
+          "height": 288
+        },
+        "returnRect": {
+          "left": 44,
+          "top": 348,
+          "width": 196,
+          "height": 360
+        },
+        "hint": {
+          "en": "Look near the bottom of the big Sphinx.",
+          "he": "חפשו למטה, ליד הספינקס הגדול."
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 278,
+          "support": "Stand upright on the flat top of the pale stone ledge, both sandals on the stone, back to the wall of the Sphinx. Both hands hold a small rolled paper map at the waist. Face three quarters to the viewer, turned a little right toward the group of visitors, with both eyes readable.",
+          "lighting": "Bright desert sunlight from the upper left with a warm bounce from the sandstone and a short soft shadow on the ledge. Match the original fine ink contours and dry painted stone texture.",
+          "occlusion": "Nobody is replaced: the child covers only the wall of the Sphinx and the stone blocks behind. Keep every block, joint and shadow around the child, the palm leaves below the ledge, the working man at the crate on the left and the woman in the straw hat with her long hair on the right exactly where they are.",
+          "comparators": "The girl in the lavender shirt beside the woman in the straw hat stands a little nearer: the child is a slightly younger child, a little farther back, with a head a little smaller than hers."
+        }
+      },
+      "standingHeight": 0.1287037037037037,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.7809895833333333,
+        "y": 0.36666666666666664
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.0609375,
+      "neighbors": [
+        {
+          "sourceId": "straw-hat-woman",
+          "head": {
+            "left": 3102,
+            "top": 535,
+            "width": 139,
+            "height": 204
+          }
+        },
+        {
+          "sourceId": "lavender-girl",
+          "head": {
+            "left": 3249,
+            "top": 658,
+            "width": 84,
+            "height": 134
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

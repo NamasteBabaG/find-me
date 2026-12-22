@@ -1,0 +1,259 @@
+{
+  "place": {
+    "replaces": "yellow-blanket-girl",
+    "bodyShown": 0.92,
+    "why": "One whole standing child on open, plain cave floor. The friend who holds the other end of the blankets stays completely outside the return region, so only sandy floor and the plain folded blankets cross its edges."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "dragoncave-v12-blanket-carrier-hide-1-v1",
+      "boardId": "dragoncave",
+      "hideId": "dragoncave-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "aedb4f928db9c89d85fa84b13c50f4b67388901c8abd78e626496d1c0bdbadcd",
+      "originalCrop": {
+        "left": 1326,
+        "top": 572,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2256,
+        "top": 1392,
+        "pose": "standing",
+        "wardrobe": "A muted ochre cotton shirt with rolled sleeves, a soft terracotta apron, a dusty green skirt or knee-length trousers, cream socks and light brown shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 134,
+          "top": 260,
+          "width": 232,
+          "height": 446
+        },
+        "returnRect": {
+          "left": 119,
+          "top": 162,
+          "width": 275,
+          "height": 580
+        },
+        "hint": {
+          "en": "Look near the pile of folded blankets.",
+          "he": "חפשו ליד ערמת השמיכות המקופלות."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 440,
+          "support": "Stand on the sandy cave floor with both shoes flat on the ground, at the left end of the folded blankets. Both hands hold the blankets from below at waist height. The body turns to the right toward the friend, but the face turns three quarters to the viewer with both eyes readable and a small smile.",
+          "lighting": "Joyful bright daylight from the cave openings with a warm bounce from the sandy floor and a soft contact shadow under the shoes. Match the original ink contours; matte cloth and skin, no shiny finish.",
+          "occlusion": "Replace the entire child in the yellow shirt on the left of the blankets, including all the brown hair, the ponytail and its tie, the face, both hands, the shirt, the apron and its bow, the skirt, the socks and both shoes. Keep the patterned blanket and the purple blankets in the same place and at the same angle, so that they still meet the part outside the picture. Keep the sandy floor and its cracks. Leave the friend in the orange shirt on the right untouched.",
+          "comparators": "Match the head and hand size of the friend in the orange shirt who holds the other end of the blankets. The child may be slightly shorter than the child being replaced."
+        }
+      },
+      "standingHeight": 0.2037037037037037,
+      "visibleFraction": 0.92,
+      "supportPoint": {
+        "x": 0.6526041666666667,
+        "y": 0.9712962962962963
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.09166666666666666,
+      "neighbors": [
+        {
+          "sourceId": "yellow-blanket-girl",
+          "head": {
+            "left": 2405,
+            "top": 1586,
+            "width": 180,
+            "height": 190
+          }
+        },
+        {
+          "sourceId": "orange-blanket-friend",
+          "head": {
+            "left": 2690,
+            "top": 1544,
+            "width": 158,
+            "height": 152
+          }
+        },
+        {
+          "sourceId": "pink-sewing-girl",
+          "head": {
+            "left": 2130,
+            "top": 1262,
+            "width": 212,
+            "height": 190
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "dragoncave-v12-blanket-carrier-hide-2-v1",
+      "boardId": "dragoncave",
+      "hideId": "dragoncave-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "aedb4f928db9c89d85fa84b13c50f4b67388901c8abd78e626496d1c0bdbadcd",
+      "originalCrop": {
+        "left": 1262,
+        "top": 1300,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2256,
+        "top": 1392,
+        "pose": "standing",
+        "wardrobe": "A muted ochre cotton shirt with rolled sleeves, a soft terracotta apron, a dusty green skirt or knee-length trousers, cream socks and light brown shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 134,
+          "top": 260,
+          "width": 232,
+          "height": 446
+        },
+        "returnRect": {
+          "left": 119,
+          "top": 162,
+          "width": 275,
+          "height": 580
+        },
+        "hint": {
+          "en": "Look near the pile of folded blankets.",
+          "he": "חפשו ליד ערמת השמיכות המקופלות."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 440,
+          "support": "Stand on the sandy cave floor with both shoes flat on the ground, at the left end of the folded blankets. Both hands hold the blankets from below at waist height. The body turns to the right toward the friend, but the face turns three quarters to the viewer with both eyes readable and a small smile.",
+          "lighting": "Joyful bright daylight from the cave openings with a warm bounce from the sandy floor and a soft contact shadow under the shoes. Match the original ink contours; matte cloth and skin, no shiny finish.",
+          "occlusion": "Replace the entire child in the yellow shirt on the left of the blankets, including all the brown hair, the ponytail and its tie, the face, both hands, the shirt, the apron and its bow, the skirt, the socks and both shoes. Keep the patterned blanket and the purple blankets in the same place and at the same angle, so that they still meet the part outside the picture. Keep the sandy floor and its cracks. Leave the friend in the orange shirt on the right untouched.",
+          "comparators": "Match the head and hand size of the friend in the orange shirt who holds the other end of the blankets. The child may be slightly shorter than the child being replaced."
+        }
+      },
+      "standingHeight": 0.2037037037037037,
+      "visibleFraction": 0.92,
+      "supportPoint": {
+        "x": 0.6526041666666667,
+        "y": 0.9712962962962963
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.12395833333333334,
+      "neighbors": [
+        {
+          "sourceId": "yellow-blanket-girl",
+          "head": {
+            "left": 2405,
+            "top": 1586,
+            "width": 180,
+            "height": 190
+          }
+        },
+        {
+          "sourceId": "orange-blanket-friend",
+          "head": {
+            "left": 2690,
+            "top": 1544,
+            "width": 158,
+            "height": 152
+          }
+        },
+        {
+          "sourceId": "pink-sewing-girl",
+          "head": {
+            "left": 2130,
+            "top": 1262,
+            "width": 212,
+            "height": 190
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "dragoncave-v12-blanket-carrier-hide-3-v1",
+      "boardId": "dragoncave",
+      "hideId": "dragoncave-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "aedb4f928db9c89d85fa84b13c50f4b67388901c8abd78e626496d1c0bdbadcd",
+      "originalCrop": {
+        "left": 2652,
+        "top": 986,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2256,
+        "top": 1392,
+        "pose": "standing",
+        "wardrobe": "A muted ochre cotton shirt with rolled sleeves, a soft terracotta apron, a dusty green skirt or knee-length trousers, cream socks and light brown shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 134,
+          "top": 260,
+          "width": 232,
+          "height": 446
+        },
+        "returnRect": {
+          "left": 119,
+          "top": 162,
+          "width": 275,
+          "height": 580
+        },
+        "hint": {
+          "en": "Look near the pile of folded blankets.",
+          "he": "חפשו ליד ערמת השמיכות המקופלות."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 440,
+          "support": "Stand on the sandy cave floor with both shoes flat on the ground, at the left end of the folded blankets. Both hands hold the blankets from below at waist height. The body turns to the right toward the friend, but the face turns three quarters to the viewer with both eyes readable and a small smile.",
+          "lighting": "Joyful bright daylight from the cave openings with a warm bounce from the sandy floor and a soft contact shadow under the shoes. Match the original ink contours; matte cloth and skin, no shiny finish.",
+          "occlusion": "Replace the entire child in the yellow shirt on the left of the blankets, including all the brown hair, the ponytail and its tie, the face, both hands, the shirt, the apron and its bow, the skirt, the socks and both shoes. Keep the patterned blanket and the purple blankets in the same place and at the same angle, so that they still meet the part outside the picture. Keep the sandy floor and its cracks. Leave the friend in the orange shirt on the right untouched.",
+          "comparators": "Match the head and hand size of the friend in the orange shirt who holds the other end of the blankets. The child may be slightly shorter than the child being replaced."
+        }
+      },
+      "standingHeight": 0.2037037037037037,
+      "visibleFraction": 0.92,
+      "supportPoint": {
+        "x": 0.6526041666666667,
+        "y": 0.9712962962962963
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.07083333333333333,
+      "neighbors": [
+        {
+          "sourceId": "yellow-blanket-girl",
+          "head": {
+            "left": 2405,
+            "top": 1586,
+            "width": 180,
+            "height": 190
+          }
+        },
+        {
+          "sourceId": "orange-blanket-friend",
+          "head": {
+            "left": 2690,
+            "top": 1544,
+            "width": 158,
+            "height": 152
+          }
+        },
+        {
+          "sourceId": "pink-sewing-girl",
+          "head": {
+            "left": 2130,
+            "top": 1262,
+            "width": 212,
+            "height": 190
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

@@ -83,6 +83,21 @@ export async function readSpareChoice(db: Reader, gameId: string, release: Spare
   return choice;
 }
 
+/** Most boards have no spare choice. Find the exact expected receipts in a
+ * single read and authenticate only the choices that were actually written. */
+export async function readSpareChoices(db: Reader, gameId: string, releases: readonly SpareRelease[]) {
+  const choices = new Map<string, SpareChoice>();
+  if (!releases.length) return choices;
+  const expected = new Map(releases.map(release => [actionId(gameId, SPARE_CHOICE, release), release]));
+  const hits = await db.auditLog.findMany({ where: { id: { in: [...expected.keys()] } }, select: { id: true } });
+  for (const hit of hits) {
+    const release = expected.get(hit.id)!;
+    const choice = await readSpareChoice(db, gameId, release);
+    if (choice) choices.set(release.sha256, choice);
+  }
+  return choices;
+}
+
 // The ordinary board review already owns the game and worker lease fences.
 // Commit the decision together with the second FAILED write, before any
 // reservation. No fourth key, cap change, new review entitlement or free pass.

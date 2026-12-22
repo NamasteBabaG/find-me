@@ -1,0 +1,205 @@
+{
+  "place": {
+    "replaces": "boat-gingerbread",
+    "bodyShown": 0.86,
+    "why": "One child-sized gingerbread rower alone in a small boat, facing the viewer, surrounded by the plain chocolate stream. Nobody else has any part of the body or clothes inside the return region. The edges cross only the stream, the boat, the oar and wafer bricks."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "sweetworkshop-v12-wafer-boat-hide-1-v1",
+      "boardId": "sweetworkshop",
+      "hideId": "sweetworkshop-v12-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "af85c124ca9dfab2ee2ca86d86a86a9b18cbc746468aba4f30084a6606b1710d",
+      "originalCrop": {
+        "left": 2234,
+        "top": 494,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 176,
+        "top": 1392,
+        "pose": "crouching",
+        "wardrobe": "A muted rose cotton shirt with short sleeves, a plain cream apron and dusty brown trousers. No hat or headband. Keep the face and hair visible.",
+        "mask": {
+          "left": 168,
+          "top": 260,
+          "width": 170,
+          "height": 276
+        },
+        "returnRect": {
+          "left": 140,
+          "top": 224,
+          "width": 234,
+          "height": 350
+        },
+        "hint": {
+          "en": "Look on the little boat in the chocolate stream.",
+          "he": "חפשו בסירה הקטנה שבנחל השוקולד."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 274,
+          "support": "Crouch in the left end of the small wooden boat, with the feet on the boat floor and the bent knees visible above the rim. Only the feet are hidden by the rim and the front wafer bricks. Both hands hold the wooden oar at its present angle, below the chin and clear of the face. Face the viewer, both eyes readable, smiling.",
+          "lighting": "Bright indoor bakery light with warm lamps and cool window fill. Cotton, skin and hair stay matte; only the chocolate stream is glossy. Match the original ink contours.",
+          "occlusion": "Replace the entire gingerbread rower, including the green knitted hat with its pompom, the round head, both arms and hands, the pink dress with its icing trim and the brown body below it. Keep the wooden boat with its rim, all the stacks of wafer bricks, the oar at the same angle so that it still meets the part outside the picture, the chocolate stream and the wafer wall behind exactly where they are.",
+          "comparators": "Match the height and width of the gingerbread rower being replaced, but give the child the natural head and hand proportions of the children in the workshop. Do not match the much larger baker on the right."
+        }
+      },
+      "standingHeight": 0.12685185185185185,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.11171875,
+        "y": 0.8925925925925926
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.065625,
+      "neighbors": [
+        {
+          "sourceId": "boat-gingerbread",
+          "head": {
+            "left": 362,
+            "top": 1670,
+            "width": 150,
+            "height": 131
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "sweetworkshop-v12-wafer-boat-hide-2-v1",
+      "boardId": "sweetworkshop",
+      "hideId": "sweetworkshop-v12-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "af85c124ca9dfab2ee2ca86d86a86a9b18cbc746468aba4f30084a6606b1710d",
+      "originalCrop": {
+        "left": 1586,
+        "top": 1036,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 176,
+        "top": 1392,
+        "pose": "crouching",
+        "wardrobe": "A muted rose cotton shirt with short sleeves, a plain cream apron and dusty brown trousers. No hat or headband. Keep the face and hair visible.",
+        "mask": {
+          "left": 168,
+          "top": 260,
+          "width": 170,
+          "height": 276
+        },
+        "returnRect": {
+          "left": 140,
+          "top": 224,
+          "width": 234,
+          "height": 350
+        },
+        "hint": {
+          "en": "Look on the little boat in the chocolate stream.",
+          "he": "חפשו בסירה הקטנה שבנחל השוקולד."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 274,
+          "support": "Crouch in the left end of the small wooden boat, with the feet on the boat floor and the bent knees visible above the rim. Only the feet are hidden by the rim and the front wafer bricks. Both hands hold the wooden oar at its present angle, below the chin and clear of the face. Face the viewer, both eyes readable, smiling.",
+          "lighting": "Bright indoor bakery light with warm lamps and cool window fill. Cotton, skin and hair stay matte; only the chocolate stream is glossy. Match the original ink contours.",
+          "occlusion": "Replace the entire gingerbread rower, including the green knitted hat with its pompom, the round head, both arms and hands, the pink dress with its icing trim and the brown body below it. Keep the wooden boat with its rim, all the stacks of wafer bricks, the oar at the same angle so that it still meets the part outside the picture, the chocolate stream and the wafer wall behind exactly where they are.",
+          "comparators": "Match the height and width of the gingerbread rower being replaced, but give the child the natural head and hand proportions of the children in the workshop. Do not match the much larger baker on the right."
+        }
+      },
+      "standingHeight": 0.12685185185185185,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.11171875,
+        "y": 0.8925925925925926
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.08177083333333333,
+      "neighbors": [
+        {
+          "sourceId": "boat-gingerbread",
+          "head": {
+            "left": 362,
+            "top": 1670,
+            "width": 150,
+            "height": 131
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "sweetworkshop-v12-wafer-boat-hide-3-v1",
+      "boardId": "sweetworkshop",
+      "hideId": "sweetworkshop-v12-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "af85c124ca9dfab2ee2ca86d86a86a9b18cbc746468aba4f30084a6606b1710d",
+      "originalCrop": {
+        "left": 766,
+        "top": 946,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 176,
+        "top": 1392,
+        "pose": "crouching",
+        "wardrobe": "A muted rose cotton shirt with short sleeves, a plain cream apron and dusty brown trousers. No hat or headband. Keep the face and hair visible.",
+        "mask": {
+          "left": 168,
+          "top": 260,
+          "width": 170,
+          "height": 276
+        },
+        "returnRect": {
+          "left": 140,
+          "top": 224,
+          "width": 234,
+          "height": 350
+        },
+        "hint": {
+          "en": "Look on the little boat in the chocolate stream.",
+          "he": "חפשו בסירה הקטנה שבנחל השוקולד."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 274,
+          "support": "Crouch in the left end of the small wooden boat, with the feet on the boat floor and the bent knees visible above the rim. Only the feet are hidden by the rim and the front wafer bricks. Both hands hold the wooden oar at its present angle, below the chin and clear of the face. Face the viewer, both eyes readable, smiling.",
+          "lighting": "Bright indoor bakery light with warm lamps and cool window fill. Cotton, skin and hair stay matte; only the chocolate stream is glossy. Match the original ink contours.",
+          "occlusion": "Replace the entire gingerbread rower, including the green knitted hat with its pompom, the round head, both arms and hands, the pink dress with its icing trim and the brown body below it. Keep the wooden boat with its rim, all the stacks of wafer bricks, the oar at the same angle so that it still meets the part outside the picture, the chocolate stream and the wafer wall behind exactly where they are.",
+          "comparators": "Match the height and width of the gingerbread rower being replaced, but give the child the natural head and hand proportions of the children in the workshop. Do not match the much larger baker on the right."
+        }
+      },
+      "standingHeight": 0.12685185185185185,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.11171875,
+        "y": 0.8925925925925926
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06041666666666667,
+      "neighbors": [
+        {
+          "sourceId": "boat-gingerbread",
+          "head": {
+            "left": 362,
+            "top": 1670,
+            "width": 150,
+            "height": 131
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}
