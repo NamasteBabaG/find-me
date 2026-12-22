@@ -11,7 +11,8 @@ function deny() { denied++; throw Error('External service prohibited') }
 
 async function run(db, count, mode, split) {
   const strict = mode?.startsWith('--strict-')
-  const playerArt = mode === '--player-art-three'
+  const playerArt = ['--player-art-three', '--player-art-three-serial'].includes(mode)
+  const serialPlayerArt = mode === '--player-art-three-serial'
   const spare = 'giza-detectives-hide-1'
   const painters = { active: 0, peak: 0 }
   const sharp = require('sharp')
@@ -163,7 +164,7 @@ async function run(db, count, mode, split) {
     }
     const drill = strict ? await require('./paid-worlds-strict.cjs').begin({ c, context, accounts, mode, qaWorkerJobs }) : null
     const active = drill ? accounts.filter(a => a !== drill.target) : accounts
-    const evidence = !strict && !split?.lane && !['--control','--smoke','--player-art-three'].includes(mode) ? await require('./paid-worlds-conflicts.cjs').install(db, mode) : null
+    const evidence = !strict && !playerArt && !split?.lane && !['--control','--smoke'].includes(mode) ? await require('./paid-worlds-conflicts.cjs').install(db, mode) : null
     if (split) {
       await split.armed()
       log(JSON.stringify({ lane: split.lane, count, start: Date.now() }))
@@ -197,7 +198,7 @@ async function run(db, count, mode, split) {
       stages: active.map(a => a.stage), charges: active.map(a => a.wire.charges.length) })
     const clock = setInterval(() => log(JSON.stringify(summary())), 30_000)
     try {
-      const results = await Promise.allSettled(active.map(a => context.run(a, async () => {
+      const runAccount = a => context.run(a, async () => {
         const jobs = qaWorkerJobs(c, { mode: 'authorized-qa', commit: 'a'.repeat(40) }, async () => true)
         for (let turn = 0; turn < 150; turn++) {
           a.stage = 'run'
@@ -263,7 +264,11 @@ async function run(db, count, mode, split) {
           await sleep(Math.max(50, (job?.nextEligibleAt?.getTime() ?? Date.now()) - Date.now() + 5))
         }
         throw Error('turn limit')
-      })))
+      })
+      const results = []
+      if (serialPlayerArt) {
+        for (const account of active) results.push((await Promise.allSettled([runAccount(account)]))[0])
+      } else results.push(...await Promise.allSettled(active.map(runAccount)))
       const failures = results.flatMap((r, i) => r.status === 'fulfilled' ? [] : [{
         slot: active[i].slot, code: r.reason.code ?? r.reason.name,
         trace: String(r.reason.stack ?? '').split('\n').filter(l => l.includes('/src/') || l.includes('paid-worlds-')).slice(0, 5)
@@ -285,7 +290,9 @@ async function run(db, count, mode, split) {
         assert.equal(new Set(receipts).size, 56 * active.length + (playerArt ? 4 : 0))
         if (playerArt) {
           assert(painters.peak >= 2 && painters.peak <= 3)
-          log(JSON.stringify({ playerArt: true, peakPaints: painters.peak, selectedSpares: 1, syntheticProvider: true }))
+          if (serialPlayerArt) assert.equal(painters.peak, 3)
+          log(JSON.stringify({ playerArt: true, sequence: serialPlayerArt ? 'serial' : 'parallel',
+            peakPaints: painters.peak, selectedSpares: 1, syntheticProvider: true }))
         }
         log(JSON.stringify({ pass: true, worlds, delivered: active.length, approvedHides: active.length * 27, paidReceipts: receipts.length,
           pending: 0, unknown: 0, reservedMicroUsd: 0, duplicatePosts: 0, blockedCalls: denied }))
