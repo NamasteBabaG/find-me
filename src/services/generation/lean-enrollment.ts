@@ -125,8 +125,9 @@ export async function enrollLeanWorld(c: Container, gameId: string, fence: (tx: 
   // (its live grant on PayPlus and durable storage); a withdrawn authority writes nothing and is a resumable hold.
   const production = source?.authority?.kind === "production";
   const pin = trial || production ? await image26EnrollmentOf(c.db, gameId) : null;
-  const rt = { paymentId: c.payment.id, storageId: c.storage.id };
-  if (production) {
+  // Read the runtime ids only for a production pin: an unpinned or QA world keeps its old path, where they may be absent.
+  const rt = production ? { paymentId: c.payment.id, storageId: c.storage.id } : undefined;
+  if (production && rt) {
     const { PRODUCTION_AUTHORITY_HOLD, productionAuthorityLive } = await import("./image26-financial");
     if (!pin || pin.authority.kind !== "production" || env().QA_IMAGE26_TRIAL || !productionAuthorityLive(pin, rt)) {
       console.warn(`[generate] ${gameId}: ${PRODUCTION_AUTHORITY_HOLD} - no subject enrollment`);
