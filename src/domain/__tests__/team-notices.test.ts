@@ -20,8 +20,14 @@ describe("who on the team is told what", () => {
   });
 
   it("payment-stuck/v1: the two notices about a charge unrecorded here are money notices, sent without personal details", () => {
-    expect([...MINIMAL_NOTICE_KINDS].sort()).toEqual(["payment-callback-rejected", "payment-stuck-charged"]);
-    for (const kind of MINIMAL_NOTICE_KINDS) expect(MONEY_NOTICE_KINDS.has(kind)).toBe(true);
+    expect([...MINIMAL_NOTICE_KINDS].sort()).toEqual(["payment-callback-rejected", "payment-stuck-charged", "production-held"]);
+    for (const kind of ["payment-callback-rejected", "payment-stuck-charged"] as const) expect(MONEY_NOTICE_KINDS.has(kind)).toBe(true);
+  });
+
+  it("production-hold/v1: a held production world goes to the alerts inbox only, without personal details", () => {
+    expect(MINIMAL_NOTICE_KINDS.has("production-held")).toBe(true);
+    expect(MONEY_NOTICE_KINDS.has("production-held")).toBe(false);
+    expect(noticeRecipients(lists, "production-held")).toEqual(["alerts@example.test"]);
   });
 
   it("never sends one address the same notice twice", () => {

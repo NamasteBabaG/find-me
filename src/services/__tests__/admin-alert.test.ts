@@ -338,3 +338,45 @@ describe("the team's inboxes", () => {
     expect(f.requests.map(mail => mail.to)).toEqual(["alerts@example.test", "money@example.test", "money@example.test"]);
   });
 });
+
+describe("production holds (image26-production/v1, enrollment step 9)", () => {
+  const held = { gameId: input.gameId, kind: "production-held" as const, problems: ["production-authority-not-live: authority", "episode 0"] };
+
+  it("tells the alerts inbox once per hold episode, with the game id and codes only", async () => {
+    const f = fakes(["admin@example.test"]); Object.assign(f.c, { alertEmails: ["alerts@example.test"], financeEmails: ["money@example.test"] });
+    Object.assign(f.game(), { status: "TARGETS_GENERATING", lastError: "Engine text that must not travel" });
+    expect((await sendAdminAlert(f.c, { ...held, dedupeKey: "production-authority-not-live#0" })).sent).toEqual(["alerts@example.test"]);
+    atMinute(2);
+    expect((await sendAdminAlert(f.c, { ...held, dedupeKey: "production-authority-not-live#0" })).sent).toEqual([]);
+    // A new episode, or another reason, is a new notice.
+    expect((await sendAdminAlert(f.c, { ...held, dedupeKey: "production-authority-not-live#1" })).sent).toEqual(["alerts@example.test"]);
+    expect((await sendAdminAlert(f.c, { ...held, problems: ["planner-stop: NO_PATH"], dedupeKey: "planner-stop#0" })).sent).toEqual(["alerts@example.test"]);
+    expect(f.requests).toHaveLength(3);
+    for (const mail of f.requests) {
+      const all = mail.subject + mail.text + mail.html;
+      expect(all).toContain(input.gameId);
+      for (const pii of ["Test character", "parent@example.test", "Engine text"]) expect(all).not.toContain(pii);
+    }
+  });
+
+  it("holds a READY world too, and nothing for a refunded or deleted one", async () => {
+    const f = fakes(); Object.assign(f.game(), { status: "READY" });
+    expect((await sendAdminAlert(f.c, { ...held, dedupeKey: "ready-mail-retrying#0" })).sent).toEqual(["ops@example.test"]);
+    const gone = fakes(); Object.assign(gone.game(), { status: "REFUNDED" });
+    expect((await sendAdminAlert(gone.c, { ...held, dedupeKey: "ready-mail-retrying#0" })).sent).toEqual([]);
+  });
+
+  it("retries an undelivered hold notice from the cron under its own key", async () => {
+    const f = fakes(); Object.assign(f.game(), { status: "TARGETS_GENERATING" }); f.send.mockRejectedValueOnce(Error("Transport failed"));
+    expect((await sendAdminAlert(f.c, { ...held, dedupeKey: "planner-stop#0" })).failed).toEqual(["ops@example.test"]);
+    atMinute(2); expect((await retryFailedAdminAlerts(f.c)).retried).toBe(1);
+    expect(f.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps every other notice's key exactly as before", async () => {
+    const f = fakes(); await sendAdminAlert(f.c, input);
+    const { createHash } = await import("node:crypto");
+    expect(f.notices()[0]!.id).toBe("aud_aan_" + createHash("sha256").update(JSON.stringify([input.gameId, input.kind, "ops@example.test"])).digest("hex").slice(0, 40));
+    expect(f.meta()).not.toHaveProperty("dedupeKey");
+  });
+});
