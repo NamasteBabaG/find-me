@@ -105,7 +105,7 @@ async function productionAdmission(c: Container, gameId: string) {
   const pin = productionEnrollment(await image26EnrollmentOf(c.db, gameId));
   if (!pin || pin.source !== FACE_CROP) return null;
   if (productionAuthorityLive(pin, { paymentId: c.payment.id, storageId: c.storage.id })) return pin;
-  // TODO(enrollment step 9): a production hold record and sendAdminAlert for a world held here.
+  // Enrollment step 9: the minute watch (production-holds.ts) records this hold and alerts once per episode.
   console.warn(`[generate] ${gameId}: ${PRODUCTION_AUTHORITY_HOLD} - leaving the job untouched until the authority returns`);
   return null;
 }

@@ -61,8 +61,25 @@ async function sharedElsewhere(tx: Prisma.TransactionClient, asset: { id: string
  * exact private graph, including retained replies and unlinked late-worker rows.
  * The separate metadata-only budget deliberately survives the deletion. */
 export async function deleteLocalPatchGame(c: Container, gameId: string, actor: Actor, userId?: string): Promise<boolean> {
+  const progress = { authorized: false, fenced: false };
+  try { return await deleteLocalPatchGameOnce(c, gameId, actor, progress, userId); }
+  catch (error) {
+    // image26-production/v1 (enrollment step 9): an authorized deletion that failed after its fence (a corrupt or foreign
+    // inventory) leaves a production world and its child's data in place: a named hold, told once. A refused caller or
+    // a lost race is not one. Production enrollments only; the deletion's own error stands.
+    if (progress.authorized && progress.fenced) {
+      const code = /^([A-Z0-9_]{3,40}):/.exec(error instanceof Error ? error.message : "")?.[1] ?? "error";
+      await (await import("./production-holds")).recordProductionHold(c, gameId, { reason: "deletion-failed", detail: code });
+    }
+    throw error;
+  }
+}
+
+async function deleteLocalPatchGameOnce(c: Container, gameId: string, actor: Actor,
+    progress: { authorized: boolean; fenced: boolean }, userId?: string): Promise<boolean> {
   demand(c.storage.id === "db", "DB-backed private storage required");
   return withTransactionRetry(c.db, async tx => {
+    progress.authorized = progress.fenced = false; // each retried attempt proves its own
     const game = await tx.game.findUnique({ where: { id: gameId }, include: { childProfile: true } });
     if (!game || game.deletedAt || game.status === "DELETED" || userId && userId !== game.ownerId) return false;
     demand(game.styleVersion === LOCAL_PATCH_STYLE, "Wrong deletion engine");
@@ -70,11 +87,13 @@ export async function deleteLocalPatchGame(c: Container, gameId: string, actor: 
       const administrator = await tx.user.findUnique({ where: { id: actor.id }, select: { email: true } });
       demand(administrator && (c.adminEmails ?? []).some(email => email.trim().toLowerCase() === administrator.email.trim().toLowerCase()), "Administrator not authorized");
     } else demand(actor.type === "USER" && actor.id === game.ownerId && userId === game.ownerId, "Owner authorization required");
+    progress.authorized = true;
 
     const now = new Date();
     const fenced = await tx.game.updateMany({ where: { id: gameId, updatedAt: game.updatedAt, deletedAt: null, styleVersion: LOCAL_PATCH_STYLE },
       data: { status: "DELETED", deletedAt: now, configJson: null, title: null, giftJson: null, lastError: null, draftToken: null } });
     demand(fenced.count === 1, "Deletion lost its game fence");
+    progress.fenced = true;
     // Revoking the numeric claim also defeats a worker's delayed catch/release.
     await tx.generationJob.updateMany({ where: { gameId }, data: {
       status: "DONE", attempts: { increment: 1 }, currentStep: null, stepsJson: "{}", lastError: null,

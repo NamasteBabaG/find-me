@@ -29,6 +29,8 @@ vi.mock('@/services/generation/quality-batch', () => ({ sweepQualityBatches: f.s
 vi.mock('@/services/local-patch-notifications', () => ({ deliverLocalPatchNotifications: f.sweep }));
 vi.mock('@/services/payment-stuck-charge.service', () => ({ alertStuckPayPlusCharges: f.sweep }));
 vi.mock('@/services/retention.service', () => ({ runRetentionIfDue: f.sweep }));
+vi.mock('@/services/generation/production-holds', () => ({
+  watchProductionHolds: async (...args: unknown[]) => { await f.sweep(...args); return { watched: 0, opened: 0, cleared: 0, failed: 0 }; } }));
 
 const gameId = 'synthetic-web-game';
 function request(route: string, method = 'POST', token = true, body?: unknown) {

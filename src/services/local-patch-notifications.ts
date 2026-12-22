@@ -334,7 +334,12 @@ export async function deliverLocalPatchNotifications(c: Container, gameId?: stri
           allowed = await image26PublicationAllowed(c, c.db, game.id, { kind: "ready-mail", ownerId: game.ownerId,
             recipient: mail.to, viaFallback: notice.viaFallback, configJson: game.configJson });
         } catch (error) { await unclaim(); throw error; }
-        if (!allowed) { await unclaim(); outcome.failed++; continue; }
+        if (!allowed) {
+          await unclaim(); outcome.failed++;
+          // production-hold/v1: a refusal releases and retries silently; a production world counts it (QA: no read, no write).
+          await (await import("./generation/production-holds")).noteProductionReadyMailRefusal(c, game.id);
+          continue;
+        }
         if (!canDispatch() || Date.now() >= sending.leaseUntil) { await unclaim(); break; }
       }
       notice = sending;

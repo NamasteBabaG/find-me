@@ -53,8 +53,8 @@ export async function trialSpendConfirmed(tx: Prisma.TransactionClient, gameId: 
  * image26-production/v1: the hold reason of a production world whose enrolled authority does not hold on this
  * deployment (no grant, another grant version, not PayPlus, not durable storage, generation off). The world spends
  * nothing and resumes on its own when the authority returns.
- * TODO(enrollment step 9): a production hold record and sendAdminAlert. Until then the hold is a GenerationPaused
- * (job QUEUED, nothing changed) or a refused admission, both logged with this name.
+ * The hold is a GenerationPaused (job QUEUED, nothing changed) or a refused admission, both logged with this name;
+ * enrollment step 9's minute watch (production-holds.ts) records it and alerts once per hold episode.
  */
 export const PRODUCTION_AUTHORITY_HOLD = "production-authority-not-live" as const;
 
