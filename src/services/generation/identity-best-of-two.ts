@@ -125,6 +125,7 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
   demand(expectedCurrent.identityAssetId === claim.identityAssetId && expectedCurrent.avatarAssetId === claim.avatarAssetId, "Checkpoint/child differ");
   if (checkpoint.selected) return claim; // Enrollment rechecks selection, pixels and billing.
   const trial = await retainedTrialAttempts(c, claim, checkpoint, firstAttempt, input.contentVersion);
+  const productionIdentity = !env().QA_IMAGE26_TRIAL && (await image26EnrollmentOf(c.db, claim.gameId))?.authority.kind === "production";
   if (trial && trial.attempt > IDENTITY26_LIMIT) {
     await holdBoardWizardIdentity(c, claim, "identity-attempt-limit"); return null;
   }
@@ -150,7 +151,8 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
     const painted = await c.db.auditLog.findFirst({ where: { action: "sheet:painted", entityType: "Asset", entityId: identityAssetId }, orderBy: { createdAt: "desc" } });
     const compare = repair && !directAttempt && identityAttempt === undefined;
     const provenance = identityProvenanceSchema.parse(JSON.parse(painted?.metaJson ?? "{}").identityProvenance);
-    if (trial) demand(painted?.actorType === "SYSTEM" && painted.actorId === null &&
+    // image26-production/v1 (enrollment step 7): a production enrollment proves its sheet the same way (it has no trial).
+    if (trial || productionIdentity) demand(painted?.actorType === "SYSTEM" && painted.actorId === null &&
       JSON.parse(painted.metaJson!).gameId === claim.gameId && provenance.photoAssetId === claim.photoAssetId &&
       !!provenance.repair === repair && provenance.ageYears === claim.ageYears,
     "Trial identity sheet evidence changed");

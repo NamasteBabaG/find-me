@@ -63,8 +63,11 @@ export async function loadSubjectPhoto(c: Pick<Container, "db" | "storage">,
     const { identityGateReceiptOf } = await import("./board-wizard-identity-gate");
     const pin = await image26EnrollmentOf(c.db, upgrade.gameId);
     const gate = await identityGateReceiptOf(c.db, upgrade.identityAssetId);
-    if (pin?.source !== FACE_CROP || pin.trial !== env().QA_IMAGE26_TRIAL ||
-        !permittedSyntheticSource(bytes) || !gate?.approved || gate.sheetSha256 !== upgrade.identitySha256 ||
+    // image26-production/v1: a production enrollment's real family photo, never beside a QA trial; it is not one of
+    // the trial's listed synthetic sources. Its sends are fenced by the enrolled authority (productionPaintGuard).
+    const production = pin?.authority.kind === "production" && !env().QA_IMAGE26_TRIAL;
+    if (pin?.source !== FACE_CROP || !(production || pin.trial === env().QA_IMAGE26_TRIAL && permittedSyntheticSource(bytes)) ||
+        !gate?.approved || gate.sheetSha256 !== upgrade.identitySha256 ||
         gate.provenance.promptVersion !== FACE_IDENTITY26.prompt || gate.provenance.photoSha256 !== upgrade.photoSha256 ||
         gate.provenance.photoAssetId !== upgrade.photoAssetId || gate.provenance.ageYears !== upgrade.ageYears)
       throw new SubjectEvidenceUnavailable("the selected face lacks its approved identity binding");
@@ -113,6 +116,52 @@ export async function trialPaintGuard(c: Container, pin: Image26Enrollment,
         throw refuse();
     }, { isolationLevel: "Serializable", timeout: 15_000 });
     await requireQaTrialSend(c.db, pin.trial, gameId);
+  };
+}
+
+/**
+ * image26-production/v1 (enrollment step 6): the production twin of `trialPaintGuard`, for a production enrollment
+ * only. The same lease, subject, identity sheet, photo-reference and copied-input checks; in place of the trial's:
+ * the enrolled authority on this runtime (a resumable GenerationPaused when it does not hold, never a refusal), the
+ * production subject binding, `productionSpendConfirmed` in the final transaction and the authority again just
+ * before the send. No synthetic-photo check, no trial seat and no QA stop ledger.
+ */
+export async function productionPaintGuard(c: Container, pin: Image26Enrollment,
+  { worldId, requestKey, operationFingerprint }: Pick<LocalPatchRenderInput, "worldId" | "requestKey" | "operationFingerprint">):
+  Promise<NonNullable<LocalPatchRenderInput["beforeImageSend"]>> {
+  const { boardWizardWorldId, assertGenerationSpendAllowed } = await import("./board-conditioned-wizard");
+  const { trialSubjectMatches } = await import("./lean-enrollment");
+  const { image26Runtime, productionSpendConfirmed, requireImage26Send } = await import("./image26-financial");
+  const { gameId } = pin, rt = image26Runtime(c);
+  const refuse = () => new SubjectEvidenceUnavailable("the authorized production painting changed");
+  if (pin.authority.kind !== "production" || worldId !== boardWizardWorldId(gameId)) throw refuse();
+  await requireImage26Send(c.db, pin, gameId, rt);
+  const step = { gameId, currentStep: "local-patch", status: "RUNNING" };
+  const lease = await c.db.generationJob.findFirst({ where: step, select: { id: true, attempts: true } });
+  const subject = await subjectUpgradeOf(c.db, gameId);
+  if (!lease || !subject) throw refuse();
+  return async capture => {
+    const sheet = await c.db.asset.findFirst({ where: { id: subject.identityAssetId, ownerId: subject.ownerId,
+      type: "IDENTITY_SHEET", status: "READY", visibility: "PRIVATE", deletedAt: null } });
+    if (!sheet) throw refuse();
+    const bytes = await c.storage.get(sheet.storagePath);
+    if (sha256Bytes(bytes) !== subject.identitySha256) throw refuse();
+    const portrait = await prepareLocalPatchIdentityReferences(bytes, pin.version);
+    const source = await loadSubjectPhoto(c, { game: { id: gameId, ownerId: subject.ownerId },
+      child: { originalPhotoAssetId: subject.photoAssetId, ageYears: subject.ageYears } }, subject);
+    if (capture.identitySha256 !== sha256Bytes(portrait.identityPng) ||
+        capture.referenceSha256?.[0] !== sha256Bytes(await subjectPhotoForPaint(source))) throw refuse();
+    if (!operationFingerprint) throw refuse();
+    await assertGenerationSpendAllowed(c, subject.ownerId, gameId, { requestKey, operationFingerprint });
+    await withTransactionRetry(c.db, async tx => {
+      if (JSON.stringify(await subjectUpgradeOf(tx, gameId)) !== JSON.stringify(subject) ||
+          !await trialSubjectMatches(tx, pin, subject, rt)) throw refuse();
+      if (!/^[a-f0-9]{64}$/.test(operationFingerprint) || !await tx.generationJob.findFirst({ where: { ...step, ...lease } }) ||
+          !await productionSpendConfirmed(tx, gameId, "TARGETS_GENERATING", { requestKey, scope: "image",
+            reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, operationFingerprint }, rt))
+        throw refuse();
+    }, { isolationLevel: "Serializable", timeout: 15_000 });
+    await requireImage26Send(c.db, pin, gameId, rt);
   };
 }
 

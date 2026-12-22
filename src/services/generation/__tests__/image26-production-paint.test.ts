@@ -1,0 +1,194 @@
+import { c, db, draft, state } from "./image26-fixture";
+import { randomUUID } from "node:crypto";
+import sharp from "sharp";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
+import { IMAGE26 } from "../../../domain/generation/planner/image26";
+import { IDENTITY_FEATURES, SHEET_CHECKS, softIdentityPrompt } from "../../../domain/generation/identity-sheet-decision";
+import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
+import { OpenAiBackgroundReviews } from "../../../infra/generation/openai-background-review";
+import { grantedChildRouteId } from "../../../infra/generation/child-transport";
+import { DETECTIVES_OPERATIONAL_RELEASE } from "../../../domain/generation/detectives-operational-policy";
+import { EXPLORERS_OPERATIONAL_RELEASE } from "../../../domain/generation/explorers-operational-policy";
+import type { Container } from "../../container";
+import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
+import { image26EnrollmentOf, sealImage26 } from "../image26-enrollment";
+import { LOCAL_PATCH_LEAN_RELEASE } from "../lean-release";
+import { LOCAL_PATCH_SUNBURST_PAINTER } from "../painter-release";
+import { runScheduledGeneration, scheduledGenerationGames, scheduledRecoveryGames } from "../queue";
+import { sealDetectiveSourceFamily } from "../source-family-scope";
+import { DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
+import { WORLD_COST_RULE } from "../world-cost-rule";
+import { syntheticImage26Wire } from "./image26-complete-wire";
+
+/**
+ * image26-production/v1, enrollment steps 6 and 7 (painting, reviews and recovery): a production world sealed at
+ * checkout under PayPlus, PAID through the webhook after a declined card, runs on the scheduled worker turn (the
+ * Vercel cron's `runScheduledGeneration`) through its identity sheet, all 27 paintings and their structured reviews,
+ * and stops at the publication boundary that enrollment step 8 opens. Synthetic ids, photos and orders only. Every
+ * provider POST must match an approved route of the child grant; Anthropic and the plain-fetch visual review are
+ * never reached.
+ */
+const face = { x: .25, y: .25, w: .5, h: .5 };
+beforeEach(() => {
+  state.production = true;
+  state.face = true;
+  state.dailyLimit = 15_000;
+  vi.stubEnv("CHILD_PROVIDER_GRANT", CHILD_PROVIDER_GRANT.version);
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+async function paidProduction(name: string, image: Buffer) {
+  const f = await draft(name, "journey", true);
+  await db.fileBlob.update({ where: { key: "private/photo-" + f.gameId + ".jpg" }, data: { data: new Uint8Array(image) } });
+  await db.asset.update({ where: { id: f.claim.photoAssetId }, data: { bytes: image.length } });
+  await db.childProfile.update({ where: { id: f.claim.childId }, data: { photoCropJson: JSON.stringify(face) } });
+  await db.$transaction(async tx => { await sealDetectiveSourceFamily(tx, f.gameId); await sealImage26(tx, f.gameId, "payplus"); });
+  const order = (id: string, status: "FAILED" | "PAID") => db.order.create({ data: { id: "ord-" + id + "-" + f.gameId, gameId: f.gameId,
+    userId: f.userId, provider: "payplus", packageTier: "ONE_WORLD", paymentStatus: status, amountAgorot: 2900,
+    ...(status === "PAID" ? { paidAt: new Date(), providerPaymentId: "pp-sale-" + f.gameId } : {}),
+    events: { create: { id: "evt-" + id + "-" + f.gameId, provider: "payplus", providerEventId: "pp-" + id + "-" + f.gameId,
+      kind: status, payloadJson: "{}" } } } });
+  await order("declined", "FAILED");
+  await order("paid", "PAID");
+  await db.game.update({ where: { id: f.gameId }, data: { status: "PAID", paidAt: new Date() } });
+  return f;
+}
+
+/** Trial seats and QA stop records that name this game: a production world holds none. */
+const qaRows = (gameId: string) => db.auditLog.count({ where: { action: { in: ["generation:trial26-seat/v1",
+  "generation:trial26-purchases-stopped/v1"] }, metaJson: { contains: gameId } } });
+
+const softAnswer = JSON.stringify({ sourcePhoto: { visibility: "clear", note: "Synthetic routing only." },
+  features: Object.fromEntries(IDENTITY_FEATURES.map(k => [k, { source: "synthetic " + k, sheet: "synthetic " + k, match: "same" }])),
+  checks: Object.fromEntries(SHEET_CHECKS.map(k => [k, { severity: "none", note: "synthetic " + k }])), fixes: [], reason: "Synthetic routing only." });
+
+describe("painting and reviews of a production world (enrollment steps 6 and 7)", () => {
+  it("paints and reviews a declined-then-paid production world to the publication boundary, on granted routes only", async () => {
+    const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
+    const f = await paidProduction("prod-paint-run", image);
+    const gameId = f.gameId;
+    const wire = syntheticImage26Wire(13);
+    const routes = new Map<string, number>(), ungranted: string[] = [];
+    let softReviews = 0;
+    const send = vi.fn<typeof fetch>(async (url, init) => {
+      if (init?.method === "POST" || init?.body != null) {
+        const route = grantedChildRouteId(url, init);
+        if (!route) ungranted.push(String(url));
+        else routes.set(route, (routes.get(route) ?? 0) + 1);
+      }
+      if (String(url).endsWith("/chat/completions")) {
+        const body = JSON.parse(String(init?.body));
+        // Production asks the soft question, never the synthetic "fictional character" one.
+        expect(body.messages[0].content[0].text).toBe(softIdentityPrompt(8, "face-crop"));
+        softReviews++;
+        return Response.json({ model: body.model, usage: { prompt_tokens: 2000, completion_tokens: 400 },
+          choices: [{ finish_reason: "stop", message: { content: softAnswer } }] }, { headers: { "x-request-id": "req_synthetic_prod_" + softReviews } });
+      }
+      return wire.send(url, init);
+    });
+    vi.stubGlobal("fetch", send);
+    const forbidden = vi.fn(async () => { throw Error("Not in the production grant"); });
+    const mail = vi.fn(async (_message: unknown) => ({ id: "synthetic-mail-receipt" }));
+    const ctx = { ...c, payment: { id: "payplus" },
+      avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }),
+      backgroundReview: new OpenAiBackgroundReviews("synthetic-never-live"),
+      // Anthropic is not in the grant: neither the batch channel nor the plain-fetch visual review may be reached.
+      qualityBatch: { create: forbidden, retrieve: forbidden, results: forbidden, cancel: forbidden },
+      visualReview: { request: forbidden },
+      secret: randomUUID(), email: { id: "resend", send: mail }, deliverWithProblems: false, autoApprove: false,
+      alertEmails: [], financeEmails: [], emailFallbackTo: null, appUrl: "https://production.invalid",
+      pinDualVisualReview: true, dualVisualReviewRelease: DUAL_VISUAL_REVIEW_V3, leanRelease: LOCAL_PATCH_LEAN_RELEASE,
+      localPatchPainter: LOCAL_PATCH_SUNBURST_PAINTER, detectivesOperationalRelease: DETECTIVES_OPERATIONAL_RELEASE,
+      explorersOperationalRelease: EXPLORERS_OPERATIONAL_RELEASE, worldCostRule: WORLD_COST_RULE } as unknown as Container;
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let idle = 0, boundary: unknown = null;
+    for (let turn = 0; turn < 120; turn++) {
+      const generation = await scheduledGenerationGames(ctx);
+      const recovery = (await scheduledRecoveryGames(ctx)).games;
+      if (generation.includes(gameId) || recovery.includes(gameId)) {
+        idle = 0;
+        // The publication of a production world is enrollment step 8: until then the publish transaction refuses
+        // (and rolls back) after every painting and review is done.
+        try { await runScheduledGeneration(ctx, gameId, 30_000, 270_000, !generation.includes(gameId)); }
+        catch (error) { boundary = error; break; }
+      } else if (++idle >= 8) break;
+      if (wire.stats().errors.length || ungranted.length) break;
+      vi.setSystemTime(Date.now() + 65_000);
+    }
+    vi.useRealTimers();
+
+    const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    const job = await db.generationJob.findUniqueOrThrow({ where: { id: f.claim.jobId } });
+    const rows = await db.targetVariantAsset.findMany({ where: { variant: "A", targetInstance: { gameScene: { gameId } } },
+      select: { status: true, assetId: true, judgeJson: true } });
+    const reviewed = rows.filter(row => {
+      const receipt = JSON.parse(row.judgeJson ?? "null");
+      return row.status === "GENERATED" && row.assetId && receipt?.reviewState === "board-review-complete" &&
+        receipt.qualityDisposition?.state === "acceptable";
+    });
+    expect({ status: game.status, error: game.lastError, job: [job.status, job.currentStep, job.lastError],
+      errors: wire.stats().errors, ungranted, reviewed: reviewed.length })
+      .toMatchObject({ errors: [], ungranted: [], reviewed: 27 });
+    expect(String(boundary)).toContain("LOCAL_PATCH_PLAYER: this trial no longer authorizes publication for the paid owner");
+    expect(wire.stats()).toMatchObject({ images: 28, reviews: 27, errors: [] });
+    expect(softReviews).toBe(1);
+    expect([...routes.keys()].sort()).toEqual(["openai-chat-sol61-review", "openai-images-edits-sunburst",
+      "openai-responses-sol61-background-review"]);
+    expect(forbidden).not.toHaveBeenCalled();
+    // The boundary with enrollment step 8: publication and delivery stay closed to a production world.
+    expect(game).toMatchObject({ status: "TARGETS_GENERATING", readyAt: null, deliveredAt: null, configJson: null });
+    expect(mail).not.toHaveBeenCalled();
+    const audit = await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId));
+    expect(audit.reservedMicroUsd).toBe(0);
+    expect(audit.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
+    expect((await image26EnrollmentOf(db, gameId))!.authority.kind).toBe("production");
+    expect(await qaRows(gameId)).toBe(0);
+  }, 900_000);
+
+  it("pauses painting with a named hold, and spends nothing, while the authority is withdrawn; resumes when it returns", async () => {
+    const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
+    const f = await paidProduction("prod-paint-withdrawn", image);
+    const wire = syntheticImage26Wire(13);
+    const send = vi.fn<typeof fetch>(async (url, init) => {
+      if (String(url).endsWith("/chat/completions")) {
+        const body = JSON.parse(String(init?.body));
+        return Response.json({ model: body.model, usage: { prompt_tokens: 2000, completion_tokens: 400 },
+          choices: [{ finish_reason: "stop", message: { content: softAnswer } }] }, { headers: { "x-request-id": "req_synthetic_prod_w" } });
+      }
+      return wire.send(url, init);
+    });
+    vi.stubGlobal("fetch", send);
+    const forbidden = vi.fn(async () => { throw Error("Not in the production grant"); });
+    const ctx = { ...c, payment: { id: "payplus" },
+      avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }),
+      backgroundReview: new OpenAiBackgroundReviews("synthetic-never-live"),
+      qualityBatch: { create: forbidden, retrieve: forbidden, results: forbidden, cancel: forbidden }, visualReview: { request: forbidden },
+      secret: randomUUID(), email: { id: "resend", send: vi.fn() }, deliverWithProblems: false, autoApprove: false,
+      alertEmails: [], financeEmails: [], emailFallbackTo: null, appUrl: "https://production.invalid",
+      pinDualVisualReview: true, dualVisualReviewRelease: DUAL_VISUAL_REVIEW_V3, leanRelease: LOCAL_PATCH_LEAN_RELEASE,
+      localPatchPainter: LOCAL_PATCH_SUNBURST_PAINTER, detectivesOperationalRelease: DETECTIVES_OPERATIONAL_RELEASE,
+      explorersOperationalRelease: EXPLORERS_OPERATIONAL_RELEASE, worldCostRule: WORLD_COST_RULE } as unknown as Container;
+    const turn = () => runScheduledGeneration(ctx, f.gameId, 30_000, 270_000, false);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    for (let i = 0; i < 6 && (await db.game.findUniqueOrThrow({ where: { id: f.gameId } })).status !== "TARGETS_GENERATING"; i++) {
+      await turn(); vi.setSystemTime(Date.now() + 65_000);
+    }
+    expect((await db.game.findUniqueOrThrow({ where: { id: f.gameId } })).status).toBe("TARGETS_GENERATING");
+    const warn = vi.spyOn(console, "warn");
+    vi.stubEnv("CHILD_PROVIDER_GRANT", "");
+    const sent = send.mock.calls.length, painted = wire.stats().images;
+    for (let i = 0; i < 2; i++) { await turn(); vi.setSystemTime(Date.now() + 65_000); }
+    expect(send).toHaveBeenCalledTimes(sent);
+    expect(warn.mock.calls.some(([m]) => String(m).includes("production-authority-not-live"))).toBe(true);
+    expect(await db.game.findUniqueOrThrow({ where: { id: f.gameId } })).toMatchObject({ status: "TARGETS_GENERATING", configJson: null });
+    expect((await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(f.gameId))).reservedMicroUsd).toBe(0);
+    vi.stubEnv("CHILD_PROVIDER_GRANT", CHILD_PROVIDER_GRANT.version);
+    await turn();
+    vi.useRealTimers();
+    expect(wire.stats().images).toBeGreaterThan(painted);
+    expect(wire.stats().errors).toEqual([]);
+    expect(await qaRows(f.gameId)).toBe(0);
+  }, 300_000);
+});

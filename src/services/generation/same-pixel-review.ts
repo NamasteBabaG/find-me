@@ -16,7 +16,7 @@ import { visualReviewCharge } from '../../infra/generation/visual-review-pricing
 import { PrismaRetainedPurchaseStore } from '../../infra/db/prisma-retained-purchase-store';
 import { PrismaWorldBudgetStore } from '../../infra/db/prisma-world-budget-store';
 import type { Container } from '../container';
-import type { Image26Enrollment } from './image26-enrollment';
+import { image26PinCurrent, type Image26Enrollment } from './image26-enrollment';
 import { boardWizardBudgetOf, assertGenerationSpendAllowed } from './board-conditioned-wizard';
 import { backgroundRoundOfKey, type BackgroundAsk } from './continuity-background';
 import { structuredReceiptMatches } from './local-patch-dual-evidence';
@@ -127,7 +127,8 @@ export async function coversOtherWork(db: Prisma.TransactionClient, ask: Backgro
     newReservation = false) {
   const { gameId, worldId, binding } = ask;
   const scoped = pin?.source === FACE_CROP;
-  if (scoped && (pin.gameId !== gameId || pin.model !== IMAGE26 || pin.trial !== env().QA_IMAGE26_TRIAL ||
+  // image26-production/v1: a production enrollment (no trial, never beside one) is scoped the same way.
+  if (scoped && (pin.gameId !== gameId || pin.model !== IMAGE26 || !image26PinCurrent(pin) ||
       worldId !== gameId + ':board-wizard' || !ask.question.prompt.endsWith(SAME_PIXEL_DIRECTION))) return false;
   const rows = await db.targetVariantAsset.findMany({ where: {
     id: { not: binding.variantId }, variant: 'A', provider: 'local-patch', targetInstance: { gameScene: { gameId } } },
@@ -187,11 +188,13 @@ export async function coversOtherWork(db: Prisma.TransactionClient, ask: Backgro
 /** Called inside the ledger CAS, after writing a *new* hold. The transaction
  * rolls back if a sibling got its reservation first. The ask has already
  * reduced the available balance at this point, so do not subtract it again. */
-export async function samePixelReservationFits(tx: Prisma.TransactionClient, ask: BackgroundAsk, pin: Image26Enrollment) {
-  const { trialSpendConfirmed } = await import('./image26-financial');
+export async function samePixelReservationFits(tx: Prisma.TransactionClient, ask: BackgroundAsk, pin: Image26Enrollment,
+    rt?: { paymentId: string; storageId: string }) {
+  // image26-production/v1: the trial rule beside a QA trial, the production rule without one.
+  const { image26SpendConfirmed } = await import('./image26-financial');
   if (pin.source !== FACE_CROP || pin.gameId !== ask.gameId || ask.ownerBudgetAuthorizationSha256 !== undefined ||
-      !await trialSpendConfirmed(tx, ask.gameId, 'TARGETS_GENERATING', { scope: 'judge', requestKey: ask.requestKey,
-        operationFingerprint: ask.question.fingerprint, reserveMicroUsd: ask.reserveMicroUsd })) return false;
+      !await image26SpendConfirmed(tx, ask.gameId, 'TARGETS_GENERATING', { scope: 'judge', requestKey: ask.requestKey,
+        operationFingerprint: ask.question.fingerprint, reserveMicroUsd: ask.reserveMicroUsd }, rt)) return false;
   const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(ask.worldId);
   if (!ledger) return false;
   const audit = auditWorldBudget(ledger.snapshot, 6_000_000);
@@ -204,7 +207,7 @@ export async function samePixelReservationFits(tx: Prisma.TransactionClient, ask
  * authority and the unmodified row before admitting this one new intent. */
 export async function admitSamePixelReview(c: Container, ask: BackgroundAsk, pin: Image26Enrollment, prior: BackgroundReviewRound) {
   const { gameId, worldId, binding } = ask;
-  if (env().QA_IMAGE26_TRIAL !== pin.trial || env().GENERATION_MODEL !== IMAGE26 || env().APP_ENV !== 'qa') return false;
+  if (!image26PinCurrent(pin) || env().GENERATION_MODEL !== IMAGE26 || pin.authority.kind !== 'production' && env().APP_ENV !== 'qa') return false;
   const game = await c.db.game.findUnique({ where: { id: gameId } });
   if (!game?.ownerId || game.status !== 'TARGETS_GENERATING' || !game.paidAt || game.deletedAt || game.readyAt ||
       game.deliveredAt || game.configJson || game.styleVersion !== 'local-patch-world-v1') return false;

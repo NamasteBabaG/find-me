@@ -151,6 +151,14 @@ export async function image26EnrollmentOf(db: Reader, gameId: string): Promise<I
   return qaEnrollment(expected);
 }
 
+/**
+ * image26-production/v1: whether an enrollment is the one this deployment runs. A QA trial enrollment: exactly the old
+ * `pin.trial === QA_IMAGE26_TRIAL`. A production enrollment: a production deployment with no QA trial. Not an
+ * authority check; every send still asks the enrolled authority.
+ */
+export const image26PinCurrent = (pin: Image26Enrollment) => pin.authority.kind === "production"
+  ? env().APP_ENV === "production" && !env().QA_IMAGE26_TRIAL : pin.trial === env().QA_IMAGE26_TRIAL;
+
 export function image26Selection(scenes: readonly { sceneSlug: string; sceneVersion: number }[], searchLevel: string | null) {
   const world = scenes[0] && worldOfBoard(scenes[0].sceneSlug);
   require26(world && (world.slug === "journey" || world.slug === "kingdom") &&

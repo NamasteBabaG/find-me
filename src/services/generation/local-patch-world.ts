@@ -8,7 +8,6 @@ import { approvedSiblingReservations26 } from "./same-pixel-review";
 import { isolatedByGame } from './isolated-failures';
 import { reviewTargets26, unresolved26 } from '../../domain/generation/planner/local-patch26';
 import { image26EnrollmentOf, image26Selection } from './image26-enrollment';
-import { qaTrialStopped } from './qa-trial-stop';
 import { structuredServerRetry26 } from "./structured-server-marker";
 import { generationWorkMode, REVIEW_EXISTING_WORK_MODE, type GenerationWorkMode } from '../../domain/generation/work-mode';
 import { QA_SUNBURST_TAIL_CAP } from '../../domain/generation/qa-sunburst-tail-completion';
@@ -362,14 +361,22 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const trialPin = automatic && !publicationOnly && (workMode !== REVIEW_EXISTING_WORK_MODE || env().QA_IMAGE26_TRIAL)
     ? await image26EnrollmentOf(c.db, gameId) : null;
   const trial = workMode === REVIEW_EXISTING_WORK_MODE ? null : trialPin;
-  const stoppedSeat = { ...empty, claimed: false, pending: false, paused: true, attention: "QA_TRIAL_PURCHASE_STOPPED" };
+  // image26-production/v1 (enrollment step 6): a production enrollment runs the same image26 slice. Its stop is the
+  // enrolled authority on this runtime instead of the QA stop ledger: a resumable named hold, nothing written.
+  const productionPin = trialPin?.authority.kind === "production" ? trialPin : null;
+  const { PRODUCTION_AUTHORITY_HOLD, image26PurchasesClosed, image26Runtime, productionAuthorityLive } = await import("./image26-financial");
+  const stoppedSeat = { ...empty, claimed: false, pending: false, paused: true,
+    attention: productionPin ? PRODUCTION_AUTHORITY_HOLD : "QA_TRIAL_PURCHASE_STOPPED" };
+  const purchasesClosed = (db: Pick<Prisma.TransactionClient, "auditLog">) =>
+    image26PurchasesClosed(db, trialPin!, gameId, image26Runtime(c));
   // Do not let a direct slice reopen a persisted hold. The worker's separate
   // collection lane still retrieves and settles previously submitted answers
   // without cancellation or a new job claim.
-  if (trialPin && await qaTrialStopped(c.db, trialPin.trial, gameId)) return stoppedSeat;
+  if (trialPin && await purchasesClosed(c.db)) return stoppedSeat;
   if (trial) {
     const selection = image26Selection(game.scenes, game.searchLevel);
-    if (env().APP_ENV !== "qa" || env().QA_IMAGE26_TRIAL !== trial.trial)
+    if (productionPin ? env().APP_ENV !== "production" || env().QA_IMAGE26_TRIAL
+      : env().APP_ENV !== "qa" || env().QA_IMAGE26_TRIAL !== trial.trial)
       return { ...empty, claimed: false, pending: false, paused: true, attention: "STOP INACTIVE_TRIAL" };
     if (selection.level !== trial.level || selection.world !== trial.world)
       throw Error("IMAGE26: scheduling does not match the sealed world");
@@ -435,7 +442,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     if (!refreshed) return { ...empty, pending: false, claimed: false, paused: false };
     job = refreshed;
     // The independent clock may have stopped the game while the GET ran.
-    if (trialPin && await qaTrialStopped(c.db, trialPin.trial, gameId)) return stoppedSeat;
+    if (trialPin && await purchasesClosed(c.db)) return stoppedSeat;
   }
   if (respectSchedule && job.nextEligibleAt && job.nextEligibleAt.getTime() > Date.now())
     return { ...empty, pending: true, claimed: false, paused: false };
@@ -550,7 +557,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     });
   };
   const claimed = trialPin
-    ? await withTransactionRetry(c.db, async tx => await qaTrialStopped(tx, trialPin.trial, gameId) ? null : claimJob(tx),
+    ? await withTransactionRetry(c.db, async tx => await purchasesClosed(tx) ? null : claimJob(tx),
       { isolationLevel: "Serializable" })
     : await retryDatabaseWrite(() => claimJob(c.db));
   if (claimed === null) return stoppedSeat;
@@ -960,7 +967,9 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   };
   const proposal = (hideId: string, action: "REVIEW" | "PAINT" | "REPAIR", row: (typeof rows)[number] | undefined,
       sent = false, repeatedWindow = false) => decide({ mode: "VERIFIED_SLOT", hideId, action,
-    active: !!trial && env().QA_IMAGE26_TRIAL === trial.trial, now: Date.now(), sent, repeatedWindow,
+    // image26-production/v1: a production enrollment's slot planner is active while its authority holds here.
+    active: !!trial && (productionPin ? !env().QA_IMAGE26_TRIAL && productionAuthorityLive(productionPin, image26Runtime(c))
+      : env().QA_IMAGE26_TRIAL === trial.trial), now: Date.now(), sent, repeatedWindow,
     approved: row?.status === "APPROVED", waitingUntil: row ? cooldowns.get(row.id) : undefined,
     incident: row ? deniedReviews.get(row.id) : undefined, evidence: row ? evidence26(row) : null });
   let deferredBudgetError: WorldBudgetError | null = null;
@@ -2068,16 +2077,21 @@ export async function localPatchPainterForGame(c: Container, gameId: string, con
   // disappeared. In that case deriving a painter from the scene would downgrade
   // an enrolled game. Historical games without an enrollment keep their policy.
   const pin = await image26EnrollmentOf(c.db, gameId);
-  if (pin ? pin.painter !== release || pin.trial !== env().QA_IMAGE26_TRIAL ||
+  // image26-production/v1 (enrollment step 6): a production enrollment paints on a deployment with no QA trial, under
+  // the same painter, model and version pins, through the production paint guard. Its authority is checked by that
+  // guard before every image is sent (a resumable pause), so building the painter buys nothing.
+  const production = pin?.authority.kind === "production" && !env().QA_IMAGE26_TRIAL;
+  if (pin ? pin.painter !== release || !production && pin.trial !== env().QA_IMAGE26_TRIAL ||
     pin.model !== env().GENERATION_MODEL || pin.version !== contentVersion : !!env().QA_IMAGE26_TRIAL) return null;
   const deps = localPatchPainterDeps(c, contentVersion, release);
   // Merely constructing this adapter buys nothing. Only the verified finite
   // journey head pin in runLocalPatchHide can select it for the Paris request.
   const head = deps && contentVersion === 13 ? localPatchPainterDeps(c, 13, LOCAL_PATCH_SUNBURST_PAINTER) : null;
   if (pin && deps) {
-    const { trialPaintGuard } = await import("./local-patch-subject-review");
+    const { trialPaintGuard, productionPaintGuard } = await import("./local-patch-subject-review");
+    const paintGuard = production ? productionPaintGuard : trialPaintGuard;
     const guard = (render: LocalPatchHideDeps["render"]): LocalPatchHideDeps["render"] => async input =>
-      render({ ...input, beforeImageSend: await trialPaintGuard(c, pin, input) });
+      render({ ...input, beforeImageSend: await paintGuard(c, pin, input) });
     return { ...deps, render: guard(deps.render), ...(head ? { sunburstHeadRender: guard(head.render) } : {}) };
   }
   return deps && head ? { ...deps, sunburstHeadRender: head.render } : deps;

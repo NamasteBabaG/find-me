@@ -232,11 +232,16 @@ describe("the pipeline (admission)", () => {
     expect(rows.map((r: { requestKey: string; state: string }) => [r.requestKey.split(":").slice(0, 2).join(":"), r.state]))
       .toEqual([["wizard:identity", "settled"], ["wizard:identity-style", "settled"]]);
     expect((await image26EnrollmentOf(db, f.gameId))!.authority.kind).toBe("production");
-    // The boundary with enrollment step 6: painting is not open to a production world yet, and it spends nothing.
-    const sent = send.mock.calls.length, before = await db.generationJob.findUniqueOrThrow({ where: { id: f.claim.jobId } });
+    // The handoff to painting (enrollment steps 6 and 7, image26-production-paint.test.ts). This container has no
+    // background review transport, so the world refuses to enroll its subject policy before any purchase: a named
+    // planner stop, never a silent no-op, and nothing is sent or bought.
+    const sent = send.mock.calls.length;
     await runGenerationPipeline(ctx, f.gameId, { hardDeadlineAt: Date.now() + 290_000 });
     expect(send).toHaveBeenCalledTimes(sent);
-    expect(await db.generationJob.findUniqueOrThrow({ where: { id: f.claim.jobId } })).toEqual(before);
+    expect(await db.generationJob.findUniqueOrThrow({ where: { id: f.claim.jobId } })).toMatchObject({
+      currentStep: "local-patch:planner-fault", lastError: expect.stringContaining("the background review transport is not configured") });
+    expect(JSON.parse((await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId: boardWizardWorldId(f.gameId) } })).snapshotJson)
+      .requests).toHaveLength(2);
     expect(await db.game.findUniqueOrThrow({ where: { id: f.gameId } })).toMatchObject({ status: "TARGETS_GENERATING" });
     expect(await seatAndStopRows(f.claim.gameId)).toBe(0);
   }, 120_000);

@@ -9,7 +9,7 @@ import { resolveLocalPatchBoardsForGame } from "./source-placement-release";
 import { localPatchBoardForVersion } from "../../domain/scene/local-patch-catalog";
 import { validChildAge } from "../../domain/child-appearance";
 import { IDENTITY26, IMAGE26 } from "../../domain/generation/planner/image26";
-import { verifiedRetryOrder } from "../../domain/spend-policy";
+import { productionPaidOrder, verifiedRetryOrder } from "../../domain/spend-policy";
 import { env } from "../../lib/env";
 import { image26EnrollmentOf, image26Selection, permittedSyntheticSource, type Image26Enrollment } from "./image26-enrollment";
 import { readIdentitySourcePin } from "./identity-source-release";
@@ -28,10 +28,16 @@ export type LeanEnrollment = { readonly state: "not-lean" | "enrolled" } | { rea
 
 /** The allowlist can contain several QA photos. Bind this game's owned photo to the exact v6 sheet
  * it produced. Re-evaluate under the enrollment transaction and again before each paid painting. */
-export async function trialSubjectMatches(tx: Prisma.TransactionClient, pin: Image26Enrollment, subject: SubjectUpgradeReceipt) {
+export async function trialSubjectMatches(tx: Prisma.TransactionClient, pin: Image26Enrollment, subject: SubjectUpgradeReceipt,
+  rt?: { paymentId: string; storageId: string }) {
   const e = env(), gameId = pin.gameId;
-  if (e.APP_ENV !== "qa" || e.QA_IMAGE26_TRIAL !== pin.trial || e.GENERATION_ENABLED !== "on" ||
-      e.GENERATION_PROVIDER !== "openai" || e.GENERATION_MODEL !== IMAGE26 || e.PAYMENT_PROVIDER !== "mock" ||
+  // image26-production/v1: a production enrollment binds its real family photo under its live authority and the
+  // webhook's PayPlus sale, never beside a QA trial and never against the trial's synthetic list. QA is unchanged.
+  const production = pin.authority.kind === "production";
+  if (production ? e.QA_IMAGE26_TRIAL || !rt || !(await import("./image26-financial")).productionAuthorityLive(pin, rt)
+      : e.APP_ENV !== "qa" || e.QA_IMAGE26_TRIAL !== pin.trial || e.PAYMENT_PROVIDER !== "mock") return false;
+  if (e.GENERATION_ENABLED !== "on" ||
+      e.GENERATION_PROVIDER !== "openai" || e.GENERATION_MODEL !== IMAGE26 ||
       e.LOCAL_PATCH_PAINTER !== "sunburst-v1" || subject.gameId !== gameId ||
       JSON.stringify(await image26EnrollmentOf(tx, gameId)) !== JSON.stringify(pin)) return false;
   const game = await tx.game.findUnique({ where: { id: gameId }, include: { childProfile: true,
@@ -41,7 +47,7 @@ export async function trialSubjectMatches(tx: Prisma.TransactionClient, pin: Ima
       game.styleVersion !== "local-patch-world-v1" || game.status !== "TARGETS_GENERATING" || game.ownerId !== subject.ownerId ||
       !child || child.deletedAt || child.ownerId !== subject.ownerId || child.originalPhotoAssetId !== subject.photoAssetId ||
       child.identityAssetId !== subject.identityAssetId || child.ageYears !== subject.ageYears ||
-      !verifiedRetryOrder(game.orders, subject.ownerId, "mock")) return false;
+      !(production ? productionPaidOrder(game.orders, subject.ownerId) : verifiedRetryOrder(game.orders, subject.ownerId, "mock"))) return false;
   const selection = image26Selection(game.scenes, game.searchLevel);
   if (selection.world !== pin.world || selection.level !== pin.level) return false;
   const assets = await tx.asset.findMany({ where: { id: { in: [subject.photoAssetId, subject.identityAssetId] },
@@ -66,7 +72,7 @@ export async function trialSubjectMatches(tx: Prisma.TransactionClient, pin: Ima
       provenance.ageYears !== subject.ageYears) return false;
   const original = await tx.fileBlob.findUnique({ where: { key: photo.storagePath }, select: { data: true } });
   const identity = await tx.fileBlob.findUnique({ where: { key: sheet.storagePath }, select: { data: true } });
-  return !!original && permittedSyntheticSource(original.data) && sha256Bytes(Buffer.from(original.data)) === subject.photoSha256 &&
+  return !!original && (production || permittedSyntheticSource(original.data)) && sha256Bytes(Buffer.from(original.data)) === subject.photoSha256 &&
     !!identity && sha256Bytes(Buffer.from(identity.data)) === subject.identitySha256;
 }
 
@@ -113,8 +119,20 @@ export async function enrollLeanWorld(c: Container, gameId: string, fence: (tx: 
     authorizationSha256: sha(JSON.stringify({ version: LEAN_ENROLLMENT_VERSION, release: LOCAL_PATCH_LEAN_RELEASE, gameId })),
     planSha256: sha(JSON.stringify(boards.map(board => subjectPlansForBoard(board!).map(subjectPlanCanonical)))),
     enrolledAt: new Date().toISOString() });
-  const trial = (await readIdentitySourcePin(c.db, gameId))?.trial;
-  const pin = trial ? await image26EnrollmentOf(c.db, gameId) : null;
+  const source = await readIdentitySourcePin(c.db, gameId);
+  const trial = source?.trial;
+  // image26-production/v1: a production-pinned world binds the same subject receipt under its enrolled authority
+  // (its live grant on PayPlus and durable storage); a withdrawn authority writes nothing and is a resumable hold.
+  const production = source?.authority?.kind === "production";
+  const pin = trial || production ? await image26EnrollmentOf(c.db, gameId) : null;
+  const rt = { paymentId: c.payment.id, storageId: c.storage.id };
+  if (production) {
+    const { PRODUCTION_AUTHORITY_HOLD, productionAuthorityLive } = await import("./image26-financial");
+    if (!pin || pin.authority.kind !== "production" || env().QA_IMAGE26_TRIAL || !productionAuthorityLive(pin, rt)) {
+      console.warn(`[generate] ${gameId}: ${PRODUCTION_AUTHORITY_HOLD} - no subject enrollment`);
+      throw new (await import("./board-conditioned-wizard")).GenerationPaused("production-authority");
+    }
+  }
   if (trial && (!pin || pin.trial !== trial || c.storage.id !== "db" || c.payment.id !== "mock"))
     return refused("the current QA trial is unavailable");
   try {
@@ -133,7 +151,7 @@ export async function enrollLeanWorld(c: Container, gameId: string, fence: (tx: 
         || current.childProfile.originalPhotoAssetId !== receipt.photoAssetId || current.childProfile.identityAssetId !== receipt.identityAssetId || live.length !== 2
         || await tx.targetVariantAsset.findFirst({ where: { targetInstance: { gameScene: { gameId } }, attempts: { gt: 0 } } }))
         throw Error("LEAN_ENROLLMENT: the world, child or private evidence changed while enrolling; nothing was written");
-      if (pin && !await trialSubjectMatches(tx, pin, receipt)) return false;
+      if (pin && !await trialSubjectMatches(tx, pin, receipt, production ? rt : undefined)) return false;
       await tx.auditLog.create({ data: { id: subjectUpgradeAuditId(gameId), actorType: "SYSTEM", actorId: SYSTEM_ENROLLMENT_OPERATOR,
         action: SUBJECT_UPGRADE_ACTION, entityType: "Game", entityId: gameId, metaJson: JSON.stringify(receipt) } });
       return true;

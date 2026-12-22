@@ -99,3 +99,47 @@ export async function productionSpendConfirmed(tx: Prisma.TransactionClient, gam
   return settings.GENERATION_DAILY_CENTS > 0 && (await dailyGenerationSpend(tx)).totalCents <= settings.GENERATION_DAILY_CENTS;
 }
 
+type Runtime = { paymentId: string; storageId: string };
+
+/**
+ * image26-production/v1 (enrollment steps 6 and 7): the final financial check of a painting or review POST of
+ * either authority. With a QA trial on this deployment it is exactly `trialSpendConfirmed`; without one, exactly
+ * `productionSpendConfirmed` (which refuses every enrollment that is not a production one). The production rule has
+ * no isolated-failure allowance: an unknown request stays counted against the $6 world (owner decision: zero).
+ */
+export async function image26SpendConfirmed(tx: Prisma.TransactionClient, gameId: string,
+    stage: 'AVATAR_GENERATING' | 'TARGETS_GENERATING', request: WorldReservationInput, rt?: Runtime) {
+  return env().QA_IMAGE26_TRIAL ? trialSpendConfirmed(tx, gameId, stage, request)
+    : productionSpendConfirmed(tx, gameId, stage, request, rt);
+}
+
+/**
+ * Whether an image26 enrollment's new purchases are closed here. A QA trial: its stop ledger, exactly as before
+ * (`qaTrialStopped`). A production enrollment: its enrolled authority on this runtime, never beside a QA trial. A
+ * closed production world is the named, resumable PRODUCTION_AUTHORITY_HOLD, logged here; nothing is written.
+ */
+export async function image26PurchasesClosed(db: Pick<Prisma.TransactionClient, 'auditLog'>, pin: Image26Enrollment,
+    gameId: string, rt: Runtime) {
+  if (pin.authority.kind !== 'production') return qaTrialStopped(db, pin.trial, gameId);
+  if (!env().QA_IMAGE26_TRIAL && productionAuthorityLive(pin, rt)) return false;
+  console.warn(`[generate] ${gameId}: ${PRODUCTION_AUTHORITY_HOLD} - no new purchase`);
+  return true;
+}
+
+/**
+ * The last check before a painting or review is sent, outside any transaction. A QA trial: `requireQaTrialSend`,
+ * exactly as before. A production enrollment: its authority on this runtime, as a resumable GenerationPaused (the
+ * reservation stays pending and the world resumes when the authority returns; it never fails the world).
+ */
+export async function requireImage26Send(db: Prisma.TransactionClient, pin: Image26Enrollment, gameId: string, rt: Runtime) {
+  if (pin.authority.kind !== 'production') return (await import('./qa-trial-stop')).requireQaTrialSend(db, pin.trial, gameId);
+  if (!env().QA_IMAGE26_TRIAL && productionAuthorityLive(pin, rt)) return;
+  console.warn(`[generate] ${gameId}: ${PRODUCTION_AUTHORITY_HOLD} - nothing sent`);
+  throw new (await import('./board-conditioned-wizard')).GenerationPaused('production-authority');
+}
+
+/** The runtime an image26 gate reads: the container's own payment and storage providers. A container without one
+ * (a narrow QA or test context) reads as no provider, which no production authority accepts: closed, never a crash. */
+export const image26Runtime = (c: { payment?: { id: string }; storage?: { id: string } }): Runtime =>
+  ({ paymentId: c.payment?.id ?? "", storageId: c.storage?.id ?? "" });
+
