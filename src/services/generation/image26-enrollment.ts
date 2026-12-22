@@ -6,6 +6,7 @@ import { FACE_CROP, FACE_IDENTITY26, validFaceSelection } from "../../domain/gen
 import { boardSlugs } from "../../domain/world";
 import { worldOfBoard } from "../../../content/worlds";
 import { env } from "../../lib/env";
+import { enrolledAuthorityLive } from "../../lib/engine-env";
 import { retryDatabaseWrite } from "../../infra/db/retry-write-conflict";
 import { readIdentitySourcePin } from "./identity-source-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease } from "./painter-release";
@@ -28,10 +29,17 @@ async function pinned(db: Reader, gameId: string) {
   return (await readIdentitySourcePin(db, gameId))?.trial ?? null;
 }
 
+/** image26-production/v1: a production-pinned draft takes a family photo only while its enrolled authority still
+ * holds here (never the release switch: an enrolled draft is not stranded by it; the grant closes it). */
+const productionPin = (pin: Awaited<ReturnType<typeof readIdentitySourcePin>>) =>
+  pin?.authority?.kind === "production" ? pin.authority : null;
+
 /** UI hint only. The browser never receives a trial identifier, list of
  * approved hashes or an authorization. attachPhoto checks the entire grant. */
 export async function wizardRequiresFaceCrop(db: Reader, game: { id: string; styleVersion: string | null }) {
   if (game.styleVersion !== "local-patch-world-v1") return false;
+  const production = productionPin(await readIdentitySourcePin(db, game.id));
+  if (production) return enrolledAuthorityLive(production);
   const settings = env();
   if (settings.APP_ENV !== "qa" || settings.LOCAL_PATCH_IDENTITY_SOURCE !== FACE_CROP ||
       !settings.QA_IMAGE26_TRIAL || !settings.QA_IMAGE26_SYNTHETIC_SHA256) return false;
@@ -40,6 +48,9 @@ export async function wizardRequiresFaceCrop(db: Reader, game: { id: string; sty
 }
 
 export async function wizardSourceAllowed(db: Reader, gameId: string, bytes: Uint8Array, crop?: unknown) {
+  // A real family photo, only with a valid face selection. Photo safety is a separate gate in attachPhoto.
+  const production = productionPin(await readIdentitySourcePin(db, gameId));
+  if (production) return enrolledAuthorityLive(production) && validFaceSelection(crop);
   if (env().QA_IMAGE26_SYNTHETIC_SHA256) {
     const pin = await readIdentitySourcePin(db, gameId);
     return permittedSyntheticSource(bytes) && pin?.trial === activeTrial() &&

@@ -140,6 +140,8 @@ describe("operator isolation", () => {
     "services/generation/explorers-operational-policy.ts",
     "services/generation/identity-reason-recovery.ts",
     "services/generation/identity-source-release.ts",
+    // image26-production/v1: photo intake and the checkout seal ask whether the enrolled authority still holds.
+    "services/generation/image26-enrollment.ts",
     "services/generation/kingdom-generation-release.ts",
     "services/generation/lean-release.ts",
     "services/generation/local-patch-pending-image.ts",
