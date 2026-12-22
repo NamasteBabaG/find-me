@@ -1457,16 +1457,17 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // corrections above, then skips BOTH paid diagnosis/repair and render queues.
   // maxHides:0 cannot express this: the historical image limit clamps to one.
   // paint-width/v1, pinned per game at draft creation. Never for Kingdom (one paint between its reviews), an
-  // extra-attempt plan, journey pins, a fallback, an advisory world, publication or a review-only turn. A wide
-  // world paints its fair share of three slots, one after provider overload, and one until its wallet exists
-  // (a parallel hold checks the daily ceiling in a transaction that cannot create the wallet).
+  // extra-attempt plan, journey pins, a fallback, publication or a review-only turn. A wide world keeps its fair share of three
+  // slots in flight (one after provider overload, and one until its wallet exists: a parallel hold checks the daily ceiling in a
+  // transaction that cannot create the wallet), and paints that many times its ordinary per-slice number of paintings.
   const wide = workMode !== REVIEW_EXISTING_WORK_MODE && !publicationOnly && !kingdomPlacement && !kingdomRelease && !extraPlan
-    && !journeyPins.length && !fallback && !advisory && !neighborReview && await readPaintWidth(c.db, gameId) > 1;
+    && !journeyPins.length && !fallback && !neighborReview && await readPaintWidth(c.db, gameId) > 1;
   const sliceWidth = wide && await c.db.worldBudgetLedger.findUnique({ where: { worldId: boardWizardWorldId(gameId) }, select: { worldId: true } })
     ? slicePaintWidth((await paintShareForSlice(c.db, gameId)).width, overloadStreak) : 1;
   let overloaded: unknown = null;
+  const serialLimit = Math.max(1, options.maxHides ?? (advisory ? 5 : LOCAL_PATCH_HIDES_PER_SLICE));
   const limit = workMode === REVIEW_EXISTING_WORK_MODE || neighborReview ? 0
-    : wide ? sliceWidth
+    : wide ? sliceWidth * serialLimit
     : kingdomRelease ? kingdomPaintLimit(rows.some(row => {
       const evidenceState = evidence26(row);
       if (evidenceState && evidenceState !== "same-pixels") return false;
@@ -1478,8 +1479,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       return readyReviewOwed(row) || rejudgePending(row) || localPatchContinuityPending(row)
         || !!(evidence?.retry || evidence?.waiting);
     })) : Math.max(1, options.maxHides ?? (advisory ? 5 : LOCAL_PATCH_HIDES_PER_SLICE));
-  // Paid repairs stay one per slice in a wide world, as before; only paintings widen.
-  const repairLimit = wide ? Math.min(limit, LOCAL_PATCH_HIDES_PER_SLICE) : limit;
+  // Paid repairs keep their serial number per slice in a wide world; only paintings widen.
+  const repairLimit = wide ? serialLimit : limit;
   let paused = false;
   let attention: string | null = null;
   if (limit > 0 && (todo.length || automaticWork.length) && kingdomRelease && kingdomRelease.version === KINGDOM_GENERATION_V2

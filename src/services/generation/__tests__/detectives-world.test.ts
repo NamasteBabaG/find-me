@@ -33,6 +33,8 @@ import { subjectPlanOfHide, subjectUpgradeOf, SYSTEM_ENROLLMENT_OPERATOR } from 
 import { LOCAL_PATCH_LEAN_RELEASE, pinLeanRelease } from "../lean-release";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import { bill, paintedOk, seedApprovedGame } from "./local-patch-fixtures";
+import { paintWidthReceipt } from "../../../domain/generation/paint-width";
+import { PAINT_WIDTH_ACTION, paintWidthAuditId } from "../paint-width-release";
 import { GOOD_V12_VERDICT, boundHide, longAnswer, publicationBinding } from "./local-patch-dual-fixtures";
 
 /** Actual public Detective sources plus synthetic identity/paint/review transport.
@@ -126,8 +128,12 @@ function controlledSol() {
   return { fake, creates };
 }
 
-it("completes the prospective Detective family through all27 actual runtime, paid-role publication and player contracts", async () => {
-  const gameId = "detective-complete-world-synthetic"; await newDetectiveWorld(gameId);
+// paint-width/v1: the same world unpinned (one painting at a time) and pinned to width 3 (three paintings in flight).
+it.each([1, 3] as const)("completes the prospective Detective family through all27 actual runtime, paid-role publication and player contracts (paint width %i)", async width => {
+  const gameId = width === 1 ? "detective-complete-world-synthetic" : "detective-complete-world-wide"; await newDetectiveWorld(gameId);
+  if (width === 3) await db.auditLog.create({ data: { id: paintWidthAuditId(gameId), actorType: "SYSTEM", action: PAINT_WIDTH_ACTION,
+    entityType: "Game", entityId: gameId, metaJson: JSON.stringify(paintWidthReceipt(gameId, 3)) } });
+  const flight = { now: 0, max: 0 }, waiters: (() => void)[] = [];
   const context = await resolveLocalPatchBoardsForGame(db, gameId, 13), hides = context.boards.flatMap(board => board.hides);
   expect(context.boards).toHaveLength(9); expect(hides).toHaveLength(27);
   expect(hides.every(hide => sourcePlacementForHide(context, hide.id)!.sourceNeighbors)).toBe(true);
@@ -141,6 +147,10 @@ it("completes the prospective Detective family through all27 actual runtime, pai
       const hide = hides.find(hide => requestKey.startsWith(hide.id + ":")); if (!hide) throw Error("Unregistered Detective painter request");
       expect(requestKey.endsWith(":render:1")).toBe(true);
       expect(prompt).toContain("local-patch-authored-paint/v1"); prompts.set(requestKey, prompt);
+      flight.max = Math.max(flight.max, ++flight.now);
+      if (flight.now >= width) waiters.splice(0).forEach(wake => wake());
+      else await new Promise<void>(resolve => { waiters.push(resolve); setTimeout(resolve, 1_000); });
+      flight.now--;
       const mask = maskForHide(hide), figure = await sharp({ create: { width: Math.round(mask.width * 0.6), height: Math.round(mask.height * 0.8), channels: 4, background: "#1e3ca0" } }).png().toBuffer();
       const png = await sharp(stylePng).composite([{ input: figure, left: mask.left + Math.round(mask.width * 0.2), top: mask.top + Math.round(mask.height * 0.2) }]).png().toBuffer();
       return paintedOk(png, bill("paint-" + gameId + "-" + requestKey));
@@ -163,6 +173,7 @@ it("completes the prospective Detective family through all27 actual runtime, pai
   const rows = await db.targetVariantAsset.findMany({ where: { variant: "A", targetInstance: { gameScene: { gameId } } } });
   expect(rows).toHaveLength(27); expect(rows.every(row => row.status === "GENERATED" && row.attempts === 1)).toBe(true);
   expect(prompts.size).toBe(27); expect(provider.creates).toHaveLength(54); expect(provider.creates.filter(create => create.quality)).toHaveLength(27);
+  expect(flight.max).toBe(width);
   const store = new PrismaRetainedPurchaseStore(db), worldId = boardWizardWorldId(gameId);
   for (const row of rows) {
     const receipt = JSON.parse(row.judgeJson!), proof = receipt.boardReview.dual as DualReviewProof;
@@ -190,5 +201,5 @@ it("completes the prospective Detective family through all27 actual runtime, pai
   expect(child.originalPhotoAssetId).toBeNull(); expect(photo.status).toBe("DELETED"); expect(await db.fileBlob.findUnique({ where: { key: photo.storagePath } })).toBeNull();
   expect((await sourcePlacementReleaseOf(db, gameId))!.baseSceneVersion).toBe(13);
   expect(diagnose).not.toHaveBeenCalled(); expect(synchronous).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled();
-  console.info("synthetic-detective-all27", { ticks, hides: rows.length, reviewQuestions: provider.creates.length, committedMicroUsd: audit.committedMicroUsd });
+  console.info("synthetic-detective-all27", { width, maxInFlight: flight.max, ticks, hides: rows.length, reviewQuestions: provider.creates.length, committedMicroUsd: audit.committedMicroUsd });
 }, 1_500_000);
