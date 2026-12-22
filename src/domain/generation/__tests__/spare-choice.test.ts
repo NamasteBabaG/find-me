@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { canChooseSpare, DISTINCT_SPARE_PAIR, spareCapacity, spareFailureSchema, type SpareFailure } from "../spare-choice";
+import { boardSpareFailure, canChooseSpare, DISTINCT_SPARE_PAIR, spareCapacity, spareFailureSchema, type SpareFailure } from "../spare-choice";
+import { PLAYER_ART_FAULT_SEVERITY } from "../player-art-faults";
+import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../single-visual-review";
+import { TARGET_HEAD_RETURN_VERSION } from "../target-head-return";
 
 const sha = (i: number) => String(i).repeat(64);
 const first: SpareFailure = {
@@ -14,6 +17,42 @@ const bills = [first, second].flatMap(x => [
   { requestKey: x.renderRequestKey, operationFingerprint: x.renderFingerprint, scope: "image" },
   { requestKey: x.reviewRequestKey, operationFingerprint: x.reviewFingerprint, scope: "judge" },
 ]).map(x => ({ ...x, state: "settled", conflicts: [], evidence: { amountMicroUsd: 50000 } }));
+
+function receipt(fact: SpareFailure, outcome: "geometry" | "identity" | "doubt" | "unreadable", rounds = 2) {
+  const fail = outcome !== "unreadable";
+  const quality = { requestKey: fact.reviewRequestKey, fingerprint: fact.reviewFingerprint,
+    faultSeverity: PLAYER_ART_FAULT_SEVERITY, finishReason: "stop", wireFault: null, attempt: rounds,
+    raw: fail ? JSON.stringify({ version: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, assessment: {},
+      continuity: {}, head: {}, doubt: outcome === "doubt", doubtReason: outcome === "doubt" ? "A required detail remains unclear." : null }) : "{}",
+    ...(fail ? {} : { structuredFault: { code: "no-verdict", path: "" } }),
+    headEvidence: { version: TARGET_HEAD_RETURN_VERSION, gameId: "trial-game", hideId: fact.hideId, sourceRequestKey: fact.renderRequestKey,
+      sourceFingerprint: fact.renderFingerprint, sourcePayloadSha256: sha(4), normalizedRawSha256: sha(5),
+      shippingSha256: fact.imageSha256, geometrySha256: sha(8), identitySha256: fact.identitySha256,
+      returned: { left: 40, top: 40, width: 260, height: 450 }, feather: 12 },
+  };
+  const row = { status: "FAILED", attempts: fact.attempt, id: fact.rowId, judgeJson: JSON.stringify({
+    hide: fact.hideId, pose: "standing", wireFault: fail ? null : "schema", reviewState: "board-review-complete",
+    judgedSha256: fact.imageSha256, geometrySha256: sha(8),
+    qualityDisposition: { state: fail ? "retry" : "unresolved", faults: [outcome === "identity" ? "faceLikeness" : "pictureWhole"] },
+    verdict: fail ? { verdict: outcome === "doubt" ? "unsure" : "fail" } : null,
+    boardReview: { evidenceReviewAttempt: rounds, dual: { hideId: fact.hideId, single: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION,
+      imageSha256: fact.imageSha256, identitySha256: fact.identitySha256, geometrySha256: sha(8), quality } },
+  }) };
+  return boardSpareFailure(row, "trial-game", fact.hideId, "standing", 12);
+}
+
+it.each(["geometry", "identity", "doubt"] as const)("allows a second closed refusal after %s", outcome => {
+  const original = receipt(first, outcome);
+  expect(original).not.toBeNull();
+  for (const secondOutcome of ["geometry", "identity", "doubt", "unreadable"] as const) {
+    const final = receipt(second, secondOutcome);
+    expect(final).not.toBeNull();
+    expect(canChooseSpare(original!, final!, bills, DISTINCT_SPARE_PAIR)).toBe(true);
+  }
+  expect(receipt(second, "unreadable", 1)).toBeNull();
+  expect(receipt(first, "unreadable", 1)).toBeNull();
+  expect(canChooseSpare(receipt(first, "unreadable")!, receipt(second, "unreadable")!, bills, DISTINCT_SPARE_PAIR)).toBe(true);
+});
 
 describe("the ordinary third attempt can change placement only once", () => {
   it("requires two distinct proven paints, not two judge reads, and no started third", () => {

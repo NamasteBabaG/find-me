@@ -11,7 +11,8 @@ function deny() { denied++; throw Error('External service prohibited') }
 
 async function run(db, count, mode, split) {
   const strict = mode?.startsWith('--strict-')
-  const playerArt = ['--player-art-three', '--player-art-three-serial'].includes(mode)
+  const playerArt = mode?.startsWith('--player-art-three') === true
+  const spareStop = mode === '--player-art-three-spare-stop'
   const serialPlayerArt = mode === '--player-art-three-serial'
   const spares = ['greatwall-v12-1', 'giza-detectives-hide-1']
   const painters = { active: 0, peak: 0, allWorldsAtFullWidth: false }
@@ -78,8 +79,9 @@ async function run(db, count, mode, split) {
     return { email, slot, trial: 'syntheticpaidworlds' + Math.floor(slot / 3),
       world: playerArt ? slot === 2 ? 'kingdom' : 'journey' : slot % 4 === 0 || slot % 4 === 3 ? 'journey' : 'kingdom',
       level: version === 13 ? 'detectives' : 'explorers', version,
-      wire: provider(slot, version, playerArt ? { refusals: spares[slot] ? [spares[slot]] : [], softPortrait } : undefined),
-      errors: {}, sent: 0, stage: 'draft', activePaints: 0, peakPaints: 0, paintStarts: 0 }
+      wire: provider(slot, version, playerArt ? { refusals: spares[slot] ? [spares[slot]] : [], softPortrait,
+        refusalRounds: spareStop && slot === 0 ? 3 : 2 } : undefined),
+      errors: {}, sent: 0, stage: 'draft', activePaints: 0, peakPaints: 0, paintStarts: 0, mailTags: [] }
   })
   if (split) {
     // Never put different processes in the same three-seat trial.
@@ -116,12 +118,13 @@ async function run(db, count, mode, split) {
   }
   Object.assign(c, {
     secret: randomBytes(32).toString('hex'), autoApprove: false, deliverWithProblems: false,
-    opsEmails: [], financeEmails: [], emailFallbackTo: null,
+    opsEmails: [], alertEmails: spareStop ? ['ops@example.invalid'] : [], financeEmails: [], emailFallbackTo: null,
     email: { id: 'resend', send: async m => {
       const user = context.getStore()
       assert(user && m.idempotencyKey)
       user.sent++
-      return { id: 'offline' + user.slot }
+      user.mailTags.push(m.tag)
+      return { id: 'offline' + user.slot + '_' + user.sent }
     } },
     avatars: new OpenAiAvatarProvider(settings.OPENAI_API_KEY, { model: settings.GENERATION_MODEL, quality: 'medium' }),
     backgroundReview: new OpenAiBackgroundReviews(settings.OPENAI_API_KEY, globalThis.fetch)
@@ -291,6 +294,21 @@ async function run(db, count, mode, split) {
             return
           }
           const job = g.jobs[0]
+          if (spareStop && a.slot === 0 && job?.status === 'FAILED') {
+            assert.equal(job.currentStep, 'local-patch:planner-no-path')
+            assert.equal(job.lastError, 'NO_PATH SPARE_ALREADY_REJECTED ' + spares[0])
+            assert(g.status !== 'READY' && !g.configJson)
+            const world = boardWizardWorldId(a.id)
+            const ledger = (await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(world)).snapshot
+            assert.equal(ledger.requests.filter(r => r.scope === 'image' && r.requestKey.startsWith(spares[0] + ':')).length, 3)
+            a.wire.checkReceipts(ledger)
+            await jobs.watch()
+            await jobs.watch()
+            assert.equal(a.mailTags.length, 2)
+            assert.equal(a.mailTags.filter(tag => tag === 'admin-alert').length, 1)
+            a.stage = 'ALERTED'
+            return
+          }
           if (turn < 4 || job?.status === 'FAILED' || a.wire.stats().errors.length)
             log(JSON.stringify({ slot: a.slot, turn, stage: g.status, job: job?.status,
               step: job?.currentStep, reason: job?.lastError?.match(/^board-wizard: [a-z-]+/)?.[0], counts: a.wire.stats(), delay: (job?.nextEligibleAt?.getTime() ?? Date.now()) - Date.now() }))
@@ -316,12 +334,15 @@ async function run(db, count, mode, split) {
       log(JSON.stringify({ ...summary(), failuresBySite, failures, stops, ...points }))
       if (points && mode !== '--identity') assert.deepEqual(points.missing, [])
       if (drill) await drill.finish(stops)
-      else assert.equal(stops.length, 0)
+      else if (spareStop) {
+        assert.deepEqual(stops, [{ kind: 'NO_PATH', slot: 0 }])
+        assert.deepEqual(accounts.map(account => account.stage), ['ALERTED', 'DELIVERED', 'DELIVERED'])
+      } else assert.equal(stops.length, 0)
       assert.equal(failures.length, 0)
       assert.equal(denied, 0)
       if (!['--identity','--control'].includes(mode)) {
         const receipts = active.flatMap(item => item.wire.charges.map(charge => charge.receipt))
-        assert.equal(new Set(receipts).size, 56 * active.length + (playerArt ? 10 : 0))
+        assert.equal(new Set(receipts).size, spareStop ? receipts.length : 56 * active.length + (playerArt ? 10 : 0))
         if (playerArt) {
           const peakPerGame = active.map(account => account.peakPaints)
           log(JSON.stringify({ playerArt: true, sequence: serialPlayerArt ? 'serial' : 'parallel',
@@ -330,7 +351,9 @@ async function run(db, count, mode, split) {
           if (serialPlayerArt) assert.equal(painters.peak, 3)
           else assert.equal(painters.allWorldsAtFullWidth, true, 'all three games must paint three hides at the same time')
         }
-        log(JSON.stringify({ pass: true, worlds, delivered: active.length, approvedHides: active.length * 27, paidReceipts: receipts.length,
+        const delivered = spareStop ? active.length - 1 : active.length
+        log(JSON.stringify({ pass: true, worlds, delivered, approvedHides: delivered * 27,
+          ...(spareStop ? { stoppedGames: 1, operatorNotices: 1, ownerNotices: 1 } : {}), paidReceipts: receipts.length,
           pending: 0, unknown: 0, reservedMicroUsd: 0, duplicatePosts: 0, blockedCalls: denied }))
       }
     } finally { clearInterval(clock) }

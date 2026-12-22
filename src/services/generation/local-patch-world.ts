@@ -52,7 +52,8 @@ import { reconcileVisibleHeadPolicy } from "./visible-head-policy-recovery";
 import { restoreRetainedNormalHeadOnce } from "./retained-normal-head-scan";
 import { correctHeadPixels, resumeKingdomHeadEdge } from "./head-pixel-correction";
 import { AUTHORED_BOARD_SPARES } from "./board-spare-release";
-import { readSpareChoice } from "./spare-choice";
+import { boardSpareFailure } from "../../domain/generation/spare-choice";
+import { readSpareChoice, verifiedClosedSpareReview } from "./spare-choice";
 import { QA_FLOWERS_SHA256, QA_SPARES, registeredPrimary } from "../../../content/detectives/spare-release";
 import { correctCrownTabs } from "./crown-tab";
 import { recordSingleTransportFaults } from "./single-transport-continuation";
@@ -972,7 +973,16 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       if (!row || row.attempts !== LOCAL_PATCH_MAX_ATTEMPTS || row.status !== "FAILED") continue;
       if (JSON.parse(row.judgeJson ?? "null")?.spareChoiceSha256 !== choice.choiceSha256) continue;
       const hideId = release.profile.hideId;
-      if (!await confirmedPlayerArtRejection(row, hideId, trial.version)) continue;
+      if (!await confirmedPlayerArtRejection(row, hideId, trial.version)) {
+        // An unusable final review is an evidence incident, never a poor
+        // picture by inference. Let its admitted same-pixel retry finish.
+        if (localPatchEvidenceRecovery(row)?.exhausted) {
+          const reason = "FAULT SPARE_REVIEW_EVIDENCE_EXHAUSTED " + hideId;
+          await parkExhausted(reason, [{ hideId, rest: "evidence", evidenceKind: "spare-review-exhausted" }]);
+          return reason;
+        }
+        continue;
+      }
       const rest: VerifiedRest26 = { hideId, rest: "spent", routeProof: { version: trial.version, attempts: row.attempts,
         historical: false, qualityRejected: true, noReviewOwed: true, noRepairLeft: true, spare: "USED", twoPaint: true } };
       const terminal = decide({ mode: "VERIFIED_WORLD", active: true, remaining: [rest], pendingReviews: 0,
@@ -994,6 +1004,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       if (action?.kind === "wait") cooldowns.set(row.id, action.retryAt);
     }
   }
+  const paintAfterUnusableReview = new Set<string>();
   const evidence26 = (row: (typeof rows)[number]) => {
     if (!trial) return null;
     const denied = deniedReviews.get(row.id);
@@ -1009,7 +1020,9 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     active: !!trial && (productionPin ? !env().QA_IMAGE26_TRIAL && productionAuthorityLive(productionPin, image26Runtime(c))
       : env().QA_IMAGE26_TRIAL === trial.trial), now: Date.now(), sent, repeatedWindow,
     approved: row?.status === "APPROVED", waitingUntil: row ? cooldowns.get(row.id) : undefined,
-    incident: row ? deniedReviews.get(row.id) : undefined, evidence: row ? evidence26(row) : null });
+    incident: row ? deniedReviews.get(row.id) : undefined,
+    evidence: row && !(action === "PAINT" && (paintAfterUnusableReview.has(row.id) ||
+      spareRow(row) && row.status === "FAILED" && row.attempts === 2)) ? evidence26(row) : null });
   let deferredBudgetError: WorldBudgetError | null = null;
   // local-patch-slice-pacing/v1. A free decision asks no provider, and a review may only send a question, but neither is
   // free of time: each rebuilds one board's evidence (identity, original art, the patch and its panels) and commits it.
@@ -1408,6 +1421,14 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   if (spares.length && await newlySelectedSpare()) return yieldToContinue();
   const windowStops=await windowStoppedRows(c.db,gameId,rows);
   for (const spare of spares) if (spare.choice) windowStops.delete(spare.choice.second.rowId);
+  if (twoPrimaryPaints && trial) for (const item of work) {
+    const row = stateOf(item.sceneId, item.hide.targetId);
+    if (!row || row.status !== "FAILED" || row.attempts !== 1 || !localPatchEvidenceRecovery(row)?.exhausted ||
+      !spares.some(entry => entry.release.profile.version === "spare-placement/v2" && entry.release.profile.hideId === item.hide.id)) continue;
+    const proof = boardSpareFailure(row, gameId, item.hide.id, item.hide.pose, trial.version);
+    if (proof?.kind === "exhausted-review" && await verifiedClosedSpareReview(c.db, gameId, row))
+      paintAfterUnusableReview.add(row.id);
+  }
   const attemptLimit = allowRepair && !twoPrimaryPaints ? LOCAL_PATCH_MAX_ATTEMPTS : LOCAL_PATCH_NORMAL_ATTEMPTS;
   const extraRows = new Set(extraPlan?.selected.map(entry => entry.rowId));
   if (extraPlan && extraPlan.others.some(entry => rows.find(row => row.id === entry.rowId)?.status === "FAILED")) {
@@ -1432,7 +1453,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     const row = stateOf(item.sceneId, item.hide.targetId);
     const stopped = !!row && windowStops.has(row.id);
     const unavailable = trial ? proposal(item.hide.id, "PAINT", row, false, stopped).kind !== "RUN" : stopped;
-    return row && (unavailable || automatic && localPatchEvidenceRecovery(row)?.exhausted)
+    return row && (unavailable || automatic && localPatchEvidenceRecovery(row)?.exhausted && !paintAfterUnusableReview.has(row.id))
       ? { status: row.status, attempts: LOCAL_PATCH_MAX_ATTEMPTS } : row;
   };
   const plan = localPatchAttemptPlan(work.map(planState), allowRepair && !twoPrimaryPaints);
@@ -1495,7 +1516,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     if(headExhausted(candidate))return false;
     if(contextPainting(candidate))return true;
     if(contextExhausted(candidate))return false;
-    if (automatic && hasLocalPatchCapability(game.scenes.find(scene => scene.id === item.sceneId)?.sceneVersion, "integratedQuality") && candidate && localPatchEvidenceRecovery(candidate)) return false;
+    if (automatic && hasLocalPatchCapability(game.scenes.find(scene => scene.id === item.sceneId)?.sceneVersion, "integratedQuality") && candidate && localPatchEvidenceRecovery(candidate) && !paintAfterUnusableReview.has(candidate.id)) return false;
     if (playerReviewEnabled() && candidate && needsPlayerReview(candidate)) return false;
     if (candidate && rejudgePending(candidate)) return false;
     // A ready appearance is reviewed, never repainted ahead of its review.

@@ -1,6 +1,7 @@
 import { registeredSpares, QA_FLOWERS_SHA256, QA_SPARES_SHA256 } from "../content/detectives/spare-release";
 import { KINGDOM_FALLBACK_PLACEMENT } from "../content/detectives/kingdom/fallback-placement-v1";
 import { worldOfBoard } from "../content/worlds";
+import { AUTHORED_BOARD_SPARES, authoredBoardSpareGaps } from "../src/services/generation/board-spare-release";
 import { localPatchBoardsForVersion } from "../src/domain/scene/local-patch-catalog";
 
 const args = process.argv.slice(2);
@@ -16,8 +17,11 @@ const rows = [12, 13].flatMap(version => localPatchBoardsForVersion(version).map
   const slots = board.hides.map(hide => hide.targetId);
   if (slots.length !== 3 || new Set(slots).size !== slots.length)
     throw new Error("Expected three distinct active hides for " + board.board);
-  const auto: readonly string[] = version === 13 && world.slug === "journey"
-    ? registered.filter(spare => spare.profile.boardId === board.board).map(spare => spare.profile.targetId) : [];
+  const authored = AUTHORED_BOARD_SPARES.filter(({ profile }) =>
+    profile.version === "spare-placement/v2" && profile.sceneVersion === version && profile.boardId === board.board);
+  const active = authored.length ? authored : version === 13 && world.slug === "journey"
+    ? registered.filter(spare => spare.profile.boardId === board.board) : [];
+  const auto = active.map(spare => spare.profile.targetId);
   return {
     world: world.slug,
     version,
@@ -31,9 +35,10 @@ const rows = [12, 13].flatMap(version => localPatchBoardsForVersion(version).map
 const full = rows.filter(row => row.slotsWithoutAnAutomaticAlternative.length === 0).length;
 console.log(JSON.stringify({
   scope: "registered synthetic QA routes",
+  missingAuthoredReleaseMappings: authoredBoardSpareGaps().length,
   boards: rows.length,
   boardsWithAnAutomaticAlternative: rows.filter(row => row.automaticallyReplaceableSlots.length > 0).length,
   boardsWithAllThreeSlotsCovered: full,
   rows,
 }, null, 2));
-if (requireComplete && full !== rows.length) process.exitCode = 1;
+if (requireComplete && (full !== rows.length || authoredBoardSpareGaps().length)) process.exitCode = 1;

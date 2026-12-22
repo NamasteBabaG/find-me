@@ -621,7 +621,7 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
       const retainedIds: unknown = JSON.parse(current.rejectedAssetIdsJson ?? "[]");
       demand(Array.isArray(retainedIds) && retainedIds.every(id => typeof id === "string"), "Rejected image inventory is malformed");
       if (rejected && evaluated?.proof.quality.faultSeverity === PLAYER_ART_FAULT_SEVERITY &&
-        !reviewOnly && !evidenceOnly && !retainedOnly && !prior.boardReview) {
+        !reviewOnly) {
         const scope = { gameId: game.id, variantId: current.id, hideId: e.hide.id, sceneVersion: scene.sceneVersion, identitySha256: sha256Bytes(sheet) };
         const paired = await (await import("./player-art-pair")).choosePlayerArtPair(tx, scope, current, judgeJson);
         if (paired) {
@@ -651,7 +651,8 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
         if(scene.sceneVersion===13)await (await import('./retained-trio')).rememberTrioShot(tx,game.id,current,judgeJson);
       }
       const spare = prepared.placementContext.spares?.find(item => item.release.profile.hideId === e.hide.id);
-      if (rejected && spare && !spare.choice && !reviewOnly && !evidenceOnly && !retainedOnly && !prior.boardReview)
+      if (rejected && spare && !spare.choice && !reviewOnly &&
+        (spare.release.profile.version === "spare-placement/v2" || !evidenceOnly && !retainedOnly && !prior.boardReview))
         await chooseAfterReview(tx, game.id, spare.release,
           { id:current.id, status:"FAILED", attempts:current.attempts, judgeJson }, e.hide);
       if (rejected) await tx.targetInstance.update({ where: { id: e.row.targetInstanceId }, data: { status: "FAILED" } });

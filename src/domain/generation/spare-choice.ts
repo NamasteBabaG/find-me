@@ -11,7 +11,7 @@ export const spareFailureSchema = windowFailureFactSchema.omit({
   version: true, authorizationSha256: true, previousReceiptSha256: true,
 }).extend({ identitySha256: z.string().regex(/^[a-f0-9]{64}$/),
   edge:windowFailureFactSchema.shape.edge.or(z.literal("placement")),
-  kind:windowFailureFactSchema.shape.kind.or(z.enum(["neighbor","ground","neighbor-ground","placement-defect"])),
+  kind:windowFailureFactSchema.shape.kind.or(z.enum(["neighbor","ground","neighbor-ground","placement-defect","exhausted-review"])),
   // Only a severe seam named on several edges, in canonical order; edge is the first.
   edges:z.array(windowFailureFactSchema.shape.edge).min(2).max(4).optional(),
 }).strict().refine(f => (f.edge === "placement") === !["seam","crown"].includes(f.kind))
@@ -59,20 +59,26 @@ export function boardSpareFailure(row: { id: string; status: string; attempts: n
     const j = JSON.parse(row.judgeJson ?? "null"), proof = j?.boardReview?.dual, q = proof?.quality;
     const head = targetHeadEvidenceSchema.safeParse(q?.headEvidence);
     const key = [hideId, pose, "render", row.attempts].join(":");
+    const fault = q?.structuredFault?.code;
+    const paidReviewExhausted = j?.wireFault === "schema" && j.verdict === null &&
+      j.qualityDisposition?.state === "unresolved" && typeof q?.raw === "string" &&
+      (row.attempts === 2 && ["syntax", "shape", "ids", "contradiction", "unresolved"].includes(fault) ||
+        fault === "no-verdict" && j.boardReview.evidenceReviewAttempt === 2 && q.attempt === 2);
+    const decided = j?.wireFault === null && j.qualityDisposition?.state === "retry" &&
+      ["fail", "unsure"].includes(j.verdict?.verdict) && Array.isArray(j.qualityDisposition.faults) &&
+      j.qualityDisposition.faults.length && !fault && !proof.subject?.readFault && !proof.continuity?.readFault &&
+      !!readSingleVisualReview(q.raw);
     if (!head.success || head.data.gameId !== gameId || head.data.hideId !== hideId || head.data.sourceRequestKey !== key ||
       head.data.identitySha256 !== proof.identitySha256 || head.data.geometrySha256 !== proof.geometrySha256 ||
       head.data.shippingSha256 !== proof.imageSha256 || j.judgedSha256 !== proof.imageSha256 || j.geometrySha256 !== proof.geometrySha256 ||
       j.hide !== hideId || j.pose !== pose || proof.hideId !== hideId || proof.sceneVersion !== (version === 13 ? 13 : undefined) ||
-      j.reviewState !== "board-review-complete" || j.wireFault !== null || j.renderFault ||
-      j.qualityDisposition?.state !== "retry" || !["fail", "unsure"].includes(j.verdict?.verdict) ||
+      j.reviewState !== "board-review-complete" || j.renderFault || (!decided && !paidReviewExhausted) ||
       proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || q.faultSeverity !== PLAYER_ART_FAULT_SEVERITY ||
-      q.wireFault !== null || q.structuredFault || proof.subject?.readFault || proof.continuity?.readFault ||
-      !readSingleVisualReview(q.raw) ||
-      !Array.isArray(j.qualityDisposition.faults) || !j.qualityDisposition.faults.length ||
-      j.selfRepair || j.evidenceAttempts?.length || j.spareChoiceSha256) return null;
+      q.wireFault !== null || q.finishReason !== "stop" || j.selfRepair || j.spareChoiceSha256) return null;
     const parsed = spareFailureSchema.safeParse({ rowId: row.id, hideId, attempt: row.attempts, identitySha256: proof.identitySha256,
-      edge: "placement", kind: "placement-defect", imageSha256: proof.imageSha256, receiptSha256: sourcePlacementSha256(row.judgeJson),
-      contractSha256: sourcePlacementSha256({ gameId, hideId, pose, version, returned: head.data.returned, authored: j.authoredReturn }),
+      edge: "placement", kind: paidReviewExhausted ? "exhausted-review" : "placement-defect",
+      imageSha256: proof.imageSha256, receiptSha256: sourcePlacementSha256(row.judgeJson),
+      contractSha256: sourcePlacementSha256({ gameId, hideId, pose, version, placement: j.authoredReturn ?? head.data.returned }),
       reviewRequestKey: q.requestKey, reviewFingerprint: q.fingerprint, renderRequestKey: key, renderFingerprint: head.data.sourceFingerprint });
     return parsed.success ? parsed.data : null;
   } catch { return null; }

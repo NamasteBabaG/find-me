@@ -53,7 +53,12 @@ export function sparePlacement(parent: LocalPatchBoard, original: SourcePlacemen
   const returned = localPatchReturnRegion(crop, child, returnRect).region;
   if (parent.hides.some(h => rectanglesIntersect(returned,
     localPatchReturnRegion(cropOf(h), maskForHide(h), h.returnRect).region))) throw Error("SPARE: overlapping return");
-  if (Math.abs(p.standingHeight * source.height - hide.placement!.standingHeightPx) > 1
+  const heights = parent.hides.map(item => item.placement?.standingHeightPx).filter((height): height is number => height !== undefined);
+  const spareHeight = hide.placement!.standingHeightPx;
+  if (p.version === "spare-placement/v2" && (heights.length !== 3 ||
+    spareHeight < 0.9 * Math.min(...heights) || spareHeight > 1.1 * Math.max(...heights)))
+    throw Error("SPARE: authored replacement size is outside this board's range");
+  if (Math.abs(p.standingHeight * source.height - spareHeight) > 1
     || Math.abs(p.supportPoint.y * source.height - (crop.top + child.top + child.height)) > 1
     || Math.abs(p.supportPoint.x * source.width - (crop.left + child.left + child.width / 2)) > 1
     || p.visibleFraction < 0.85 && (p.version === "spare-placement/v1" || !LOW_POSES.includes(hide.pose))

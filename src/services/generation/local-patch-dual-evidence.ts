@@ -248,7 +248,8 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
     }
   }
   const reading = stage.reading;
-  if (reading && (reading.version !== "quality-reading/v1" || reading.previousReader !== (stage.reader ?? QUALITY_READER_STRICT)
+  if (reading && acceptNoticeable && !readQualityStage(stage, hideId, sceneVersion)) return null;
+  if (reading && !acceptNoticeable && (reading.version !== "quality-reading/v1" || reading.previousReader !== (stage.reader ?? QUALITY_READER_STRICT)
     || reading.reader === reading.previousReader || reading.sourceRequestKey !== stage.requestKey
     || reading.sourceFingerprint !== stage.fingerprint || reading.rawSha256 !== sha256Bytes(Buffer.from(stage.raw ?? ""))
     || reading.disposition !== localPatchQualityDisposition(verdict, sceneVersion, { hideId, reader }).state)) return null;

@@ -217,8 +217,8 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
 
 // This is an entirely local wire stub. It cannot contact a provider. Keep the
 // product's real scheduling, authorizations, pricing, pixels, evidence and mail.
-export function syntheticImage26Wire(version: 12 | 13 = 12, refuseTwice: readonly string[] = []) {
-  const seams = new Map(refuseTwice.map(hideId => [hideId,2]));
+export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly string[] = [], refusalRounds = 2) {
+  const seams = new Map(refused.map(hideId => [hideId, refusalRounds]));
   const figures = new Map<string, Figure>();
   let images = 0, portraits = 0, portraitChecks = 0;
   const errors: string[] = [];
@@ -231,7 +231,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refuseTwice: readonl
       if (portrait) portraits++;
       const [width, height] = String(form.get("size")).split("x").map(Number);
       const serial = ++images;
-      if (serial > (refuseTwice.length ? 34 : 33) || !width || !height || width * height > 2_000_000) throw Error("Unexpected image dimensions or volume");
+      if (serial > (refused.length ? 34 : 33) || !width || !height || width * height > 2_000_000) throw Error("Unexpected image dimensions or volume");
       const style = form.get("image[]");
       if (!(style instanceof Blob)) throw Error("Missing style reference");
       const color = { r: 40 + serial * 5, g: 92, b: 160 };

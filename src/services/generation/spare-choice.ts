@@ -8,6 +8,8 @@ import { isQaPlacementSet, registeredSpares } from "../../../content/detectives/
 import { cropOf } from "../../domain/scene/local-patch-hides";
 import { sourcePlacementCanonical as canonical, sourcePlacementSha256 as hash } from "../../domain/scene/source-placement-release";
 import { spareSceneVersion, type SpareRelease } from "../../domain/scene/spare-placement";
+import { authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
+import { verifiedDualStage, type DualReviewProof } from "./local-patch-dual-evidence";
 import { boardSpareReleasesOf } from "./board-spare-release";
 import type { LocalPatchHide } from "../../domain/scene/local-patch-hides";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
@@ -43,15 +45,22 @@ async function read(db: Reader, gameId: string, action: string, release: SpareRe
   return data;
 }
 const replacementKey = ({profile:p}: SpareRelease) => [p.hideId,p.replacement.pose,"render",3].join(":");
+export async function verifiedClosedSpareReview(tx: Prisma.TransactionClient, gameId: string, row: Row) {
+  const proof = JSON.parse(row.judgeJson!).boardReview.dual as DualReviewProof;
+  return !!await verifiedDualStage(tx, gameId + ":board-wizard", proof.quality, "scene-quality",
+    { allowSingle: true, authoredReviewBinding: authoredLocalPatchReviewBinding(proof) });
+}
 
 // Called inside the attempt-2 CAS. Only the refusal actually superseded by
 // that paint can count. Never search past reviews for a convenient pair.
-export async function rememberFirstRefusal(tx: Reader, gameId: string, release: SpareRelease,
+export async function rememberFirstRefusal(tx: Prisma.TransactionClient, gameId: string, release: SpareRelease,
   row: Row, hide: LocalPatchHide) {
   const first = release.profile.version === "spare-placement/v2"
     ? boardSpareFailure(row, gameId, hide.id, hide.pose, release.profile.sceneVersion)
     : spareFailure(row, gameId, hide.id, hide.pose);
-  if (first?.attempt === 1 && hide.id === release.profile.hideId) await immutable(tx,gameId,SPARE_FIRST,release,first);
+  if (first?.attempt !== 1 || hide.id !== release.profile.hideId) return;
+  if (first.kind === "exhausted-review" && !await verifiedClosedSpareReview(tx, gameId, row)) return;
+  await immutable(tx,gameId,SPARE_FIRST,release,first);
 }
 
 export async function readSpareChoice(db: Reader, gameId: string, release: SpareRelease): Promise<SpareChoice | null> {
@@ -87,6 +96,7 @@ export async function chooseAfterReview(tx: Prisma.TransactionClient, gameId: st
   const raw = await read(tx,gameId,SPARE_FIRST,release);
   if (!raw) return;
   const first = spareFailureSchema.parse(raw);
+  if (second.kind === "exhausted-review" && !await verifiedClosedSpareReview(tx, gameId, row)) return;
   const { singleMediumReviewPolicyOf } = await import("./single-medium-policy");
   const { detectiveFamilyV2Of } = await import("./source-family-scope");
   const { image26EnrollmentOf } = await import("./image26-enrollment");
