@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { productionPaidOrder, verifiedRetryOrder } from "../spend-policy";
+import { paidRetryOrder, productionPaidOrder, verifiedRetryOrder } from "../spend-policy";
 
 type Event = { kind: string; provider: string; providerEventId: string };
 const ev = (kind: string, providerEventId: string, provider = "payplus"): Event => ({ kind, provider, providerEventId });
@@ -67,5 +67,23 @@ describe("productionPaidOrder", () => {
     expect(productionPaidOrder([{ ...declined, provider: "mock", events: [ev("FAILED", "x", "mock")] }, paid], "owner")).toBe(false);
     expect(productionPaidOrder([{ ...declined, events: [ev("FAILED", "evt-paid")] }, paid], "owner")).toBe(false);
     expect(productionPaidOrder([{ ...declined, events: [ev("FAILED", "")] }, paid], "owner")).toBe(false);
+  });
+});
+
+describe("paidRetryOrder (the paid-order rule by the deployment's retry provider)", () => {
+  const mockSale = { ...paid, provider: "mock", providerPaymentId: null, events: [ev("PAID", "evt-mock", "mock")] };
+  it("is exactly verifiedRetryOrder for every provider but PayPlus", () => {
+    const histories = [[mockSale], [{ ...declined, provider: "mock", events: [ev("FAILED", "m1", "mock")] }, mockSale],
+      [{ ...mockSale, refundedAt: new Date() }], [], [paid], [declined, paid]];
+    for (const provider of ["mock", "stripe", null] as const) for (const orders of histories) for (const owner of ["owner", null])
+      expect(paidRetryOrder(orders, owner, provider)).toBe(verifiedRetryOrder(orders, owner, provider));
+  });
+
+  it("is productionPaidOrder for PayPlus, so a declined card then a paid order holds", () => {
+    expect(paidRetryOrder([declined, paid], "owner", "payplus")).toBe(true);
+    expect(paidRetryOrder([paid], "owner", "payplus")).toBe(true);
+    expect(paidRetryOrder([{ ...paid, refundedAt: new Date() }], "owner", "payplus")).toBe(false);
+    expect(paidRetryOrder([mockSale], "owner", "payplus")).toBe(false);
+    expect(paidRetryOrder([paid], null, "payplus")).toBe(false);
   });
 });
