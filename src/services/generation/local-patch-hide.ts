@@ -575,15 +575,18 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   // attempts two and three. A different request key alone is not a repair.
   // Leave the reviewed row intact so the planner can evaluate all remaining
   // options. Never interfere with replay of a purchase already in flight.
-  const trial = env().QA_IMAGE26_TRIAL;
   let duplicateRepair = false;
   let claimDistinctRepair: LocalPatchRenderDeps["claimDistinctRepair"];
-  if (trial && env().APP_ENV === "qa" && scene.sceneVersion === 12 && input.finalRepair &&
+  if (scene.sceneVersion === 12 && input.finalRepair &&
       attempt === 3 && row.attempts === 2 && !ownerRepair && !extra && !fallback &&
       guidedFrame && placementGuide?.version === PLACEMENT_GUIDE_V2_VERSION &&
       priorGuide?.version === placementGuide.version && priorGuide.attempt === 2 && row.status === "FAILED") {
     const pin = await (await import("./image26-enrollment")).image26EnrollmentOf(c.db, gameId);
-    if (pin?.trial === trial && pin.world === "journey" && pin.level === "explorers") {
+    const { image26Runtime, productionAuthorityLive } = await import("./image26-financial");
+    const authorized = pin?.authority.kind === "production"
+      ? productionAuthorityLive(pin, image26Runtime(c))
+      : pin?.authority.kind === "qa-trial" && env().APP_ENV === "qa" && pin.trial === env().QA_IMAGE26_TRIAL;
+    if (authorized && pin?.world === "journey" && pin.level === "explorers") {
       claimDistinctRepair = async fingerprint => {
         const key = (n: number) => [hide.id, hide.pose, "render", n].join(":");
         const prior = await budget.readRequest(worldId, key(2));

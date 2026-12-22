@@ -29,6 +29,7 @@ import { poseOnlyV1Refusal, readSubjectAnswer, readSubjectAnswerV2, SUBJECT_POLI
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from "../../domain/generation/subject-quality-bundle";
 import { subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf, type SubjectUpgradeReceipt } from "./subject-enrollment";
 import { isLeanWorld } from "./lean-release";
+import { PLAYER_ART_FAULT_SEVERITY } from "../../domain/generation/player-art-faults";
 import { playerArtReviewOf } from "./identity-source-release";
 
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -105,6 +106,9 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
     if (!await verifiedDualStage(db, worldId, proof.quality, "scene-quality", { allowLean: lean, allowSingle: single, authoredReviewBinding })
       || !await verifiedDualStage(db, worldId, proof.continuity, "head-continuity", { allowBackground: !!upgrade, allowLean: lean, allowSingle: single, authoredReviewBinding })) return false;
     if (upgrade && !await allowedDualSubject(db, worldId, upgrade, proof, input, lean, single)) return false;
+    const faultSeverity = proof.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION && await playerArtReviewOf(db, input.gameId)
+      ? PLAYER_ART_FAULT_SEVERITY : undefined;
+    if (proof.quality.faultSeverity !== faultSeverity) return false;
     // Each answer is read by the reader its decision names, never a newer one.
     const quality = readQualityStage(proof.quality, input.hideId, input.sceneVersion);
     const continuity = readContinuityStage(proof.continuity, input.hideId, version);

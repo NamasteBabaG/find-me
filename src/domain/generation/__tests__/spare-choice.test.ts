@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canChooseSpare, spareCapacity, spareFailureSchema, type SpareFailure } from "../spare-choice";
+import { canChooseSpare, DISTINCT_SPARE_PAIR, spareCapacity, spareFailureSchema, type SpareFailure } from "../spare-choice";
 
 const sha = (i: number) => String(i).repeat(64);
 const first: SpareFailure = {
@@ -60,6 +60,13 @@ describe("the ordinary third attempt can change placement only once", () => {
     for (const field of ["identitySha256","contractSha256","rowId","hideId"] as const)
       expect(canChooseSpare(a, { ...repeated, [field]: sha(8) }, bills), field).toBe(false);
     expect(canChooseSpare(a, repeated, [...bills, { ...bills[0]!, requestKey: "synthetic-hide-1:standing:render:3" }])).toBe(false);
+  });
+  it("permits different conclusive faults only with the pinned pair policy and the same paid source contract", () => {
+    const a = seam(first, "top", "bottom"), b = { ...second, edge: "placement", kind: "ground" } as const;
+    expect(canChooseSpare(a, b, bills)).toBe(false);
+    expect(canChooseSpare(a, b, bills, DISTINCT_SPARE_PAIR)).toBe(true);
+    expect(canChooseSpare(a, { ...b, contractSha256: sha(8) }, bills, DISTINCT_SPARE_PAIR)).toBe(false);
+    expect(canChooseSpare(a, b, bills.slice(1), DISTINCT_SPARE_PAIR)).toBe(false);
   });
   it("accepts a wider seam fact only in its canonical form", () => {
     for (const bad of [{ edges: ["left", "top"], edge: "left" }, { edges: ["top"], edge: "top" },

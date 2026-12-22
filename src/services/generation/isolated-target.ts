@@ -141,7 +141,7 @@ export async function isolatedTarget(db: Reader, snapshot: WorldBudgetSnapshot, 
         choice.second.identitySha256 !== (await singleMediumReviewPolicyOf(db, gameId))?.identitySha256 ||
         [choice.first, choice.second].some(f => f.renderRequestKey !== [hideId, hide.pose, 'render', f.attempt].join(':') ||
           f.reviewRequestKey !== 'self-repair:board:' + board.board + ':' + f.reviewFingerprint) ||
-        !canChooseSpare(choice.first, choice.second, snapshot.requests.filter(r => r.requestKey !== key))) return null;
+        !canChooseSpare(choice.first, choice.second, snapshot.requests.filter(r => r.requestKey !== key), choice.pairPolicy)) return null;
     return target;
   }
   const cycle = Number(diagnosis ? diagnosis[2] : redraw?.[3]);

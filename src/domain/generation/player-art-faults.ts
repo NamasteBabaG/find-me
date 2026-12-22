@@ -1,0 +1,57 @@
+import { z } from "zod";
+
+export const PLAYER_ART_FAULT_SEVERITY = "player-art-fault-severity/v1" as const;
+
+export const PLAYER_ART_FAULT_DIRECTION = [
+  "\nPLAYER ART FAULT SEVERITY. Give each located quality fault a severity and a kind.",
+  "Use cosmetic only for a secondary prop detail or a tiny texture or registration difference that is unobtrusive at normal play and the game's supported zoom.",
+  "Cosmetic never applies to the target's identity, face, age category or anatomy, broken people, a conspicuous join, missing evidence or a wrong play position.",
+  "Anything visible enough to disrupt the scene or harm play is glaring; use other when the fault is outside the two cosmetic kinds.",
+  "Keep the separate ancestry, head, subject, continuity and boundary checks. An uncertain boundary is still uncertain.",
+].join(" ");
+
+export const playerArtFault = z.strictObject({
+  check: z.string().trim().min(1),
+  where: z.string().trim().min(1).max(600),
+  severity: z.enum(["cosmetic", "glaring"]),
+  kind: z.enum(["incidental-prop-detail", "micro-texture-or-registration", "other"]),
+});
+
+const cosmeticChecks = new Set(["pictureWhole", "severeSeam"]);
+const boundary = z.strictObject({ status: z.string(), observation: z.string() });
+const quality = z.object({
+  hides: z.array(z.object({
+    hideId: z.string(),
+    verdict: z.object({
+      faults: z.array(playerArtFault),
+      boundaryIntegrity: z.object({
+        top: boundary, bottom: boundary, left: boundary, right: boundary,
+      }),
+    }).passthrough(),
+  }).passthrough()).length(1),
+}).passthrough();
+
+/** Read only the quality projection of an authenticated structured answer.
+ * The returned document is a derived view. Billing and publication retain
+ * and re-read the original answer, including its severity observations. */
+export function readPlayerArtQuality(raw: string | null, hideId: string): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = quality.safeParse(JSON.parse(raw));
+    const row = parsed.success ? parsed.data.hides[0] : undefined;
+    if (!parsed.success || !row || row.hideId !== hideId) return null;
+    const verdict = row.verdict;
+    const clearBoundaries = Object.values(verdict.boundaryIntegrity).every(edge => edge.status === "pass");
+    const cosmetic = (fault: z.infer<typeof playerArtFault>) => clearBoundaries &&
+      fault.severity === "cosmetic" && fault.kind !== "other" && cosmeticChecks.has(fault.check);
+    const faults = verdict.faults.filter(fault => !cosmetic(fault));
+    const effective = { ...verdict };
+    for (const check of cosmeticChecks) {
+      if (verdict.faults.some(fault => fault.check === check && cosmetic(fault))
+        && !faults.some(fault => fault.check === check)) effective[check] = "pass";
+    }
+    return JSON.stringify({ ...parsed.data, hides: [{ ...row, verdict: {
+      ...effective, faults: faults.map(({ check, where }) => ({ check, where })),
+    } }] });
+  } catch { return null; }
+}

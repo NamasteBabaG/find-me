@@ -6,6 +6,7 @@ import { STRUCTURED_SERVER_DIRECTION, structuredServerRetry26 } from "./structur
 import { KINGDOM_UNREADABLE_DIRECTION, KINGDOM_UNREADABLE_LOG_CODE } from "../../domain/generation/kingdom-unreadable-recovery";
 import { isKingdomRateLimit, kingdomRateLimitDirection } from "../../domain/generation/kingdom-rate-limit";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
+import { PLAYER_ART_FAULT_DIRECTION, PLAYER_ART_FAULT_SEVERITY } from "../../domain/generation/player-art-faults";
 import { PLAYER_ART_REVIEW_DIRECTION } from "../../domain/generation/subject-policy";
 import { playerArtReviewOf } from "./identity-source-release";
 import { collectionVarietyApplies } from "../../domain/generation/collection-variety-exhausted";
@@ -1234,8 +1235,9 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
       first.terminal.verifiedRateLimit && isKingdomRateLimit(first.terminal.status, first.terminal.errorType);
     return prepareVisualReview({ ...q, ...(serverRetry ? { tier: "default" as const } : rateRetry ? { tier: first.tier } : {}),
       prompt: q.prompt + (serverRetry ? STRUCTURED_SERVER_DIRECTION : samePixels ? SAME_PIXEL_DIRECTION :
-        rateRetry ? STRUCTURED_RATE_LIMIT_DIRECTION : ""),
-      structured: structuredMediumTarget(hideId, head.evidence, version === DUAL_VISUAL_REVIEW_V2, sourceNeighbors) });
+        rateRetry ? STRUCTURED_RATE_LIMIT_DIRECTION : "") + (playerArtReview ? PLAYER_ART_FAULT_DIRECTION : ""),
+      structured: structuredMediumTarget(hideId, head.evidence, version === DUAL_VISUAL_REVIEW_V2, sourceNeighbors,
+        playerArtReview ? true : undefined) });
   };
   if (kingdomReviewEvidence) {
     const view = prepared.request.hides[0]!;
@@ -1450,6 +1452,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     if (fault) qualityStage.structuredFault = !original && fault.code !== 'wire' && noStructuredVerdict(wire.raw, question.structured)
       ? { code: 'no-verdict', path: fault.path } : fault;
     if (question.structured.crowd) qualityStage.structuredCrowd = true;
+    if (question.structured.severity) qualityStage.faultSeverity = PLAYER_ART_FAULT_SEVERITY;
   }
   const scale=(await import('../../domain/generation/play-scale-reading')).scaleReading(JSON.parse(entry.row.judgeJson!));
   if(scale)qualityStage.scaleReading=scale;

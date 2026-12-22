@@ -134,16 +134,21 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const inset = (r: Rect) => ({ left: r.left + Math.floor(r.width * .2), top: r.top + Math.floor(r.height * .15),
     width: Math.floor(r.width * .6), height: Math.floor(r.height * .7) });
   const verdict = structuredClone(GOOD_V12_VERDICT);
+  const severity = prompt.includes("PLAYER ART FAULT SEVERITY.");
   const remaining = seams.get(hideId) ?? 0;
   if (remaining > 0) {
     seams.set(hideId, remaining - 1);
-    const sydney = hideId === "sydney-detectives-hide-3";
-    const where = sydney ? "Synthetic visitor's foot merges with the next visitor above the sand"
+    const ground = hideId === "sydney-detectives-hide-3" || severity && hideId === "giza-detectives-hide-1" && remaining === 1;
+    const where = ground ? "Synthetic visitor's foot merges with the next visitor above the sand"
       : "Synthetic doubled contour cuts the adjacent visitor at the top return edge";
-    const faults = ["pictureWhole","neighborsIntact",sydney ? "groundContact" : "severeSeam"];
+    const faults = ["pictureWhole","neighborsIntact",ground ? "groundContact" : "severeSeam"];
     Object.assign(verdict, { verdict:"fail", ...Object.fromEntries(faults.map(k => [k,"fail"])), reason:where,
-      faults:faults.map(check => ({ check, where })) });
-    if (!sydney) verdict.boundaryIntegrity.top = { status:"fail", observation:where };
+      faults:faults.map(check => ({ check, where, ...(severity ? { severity: "glaring", kind: "other" } : {}) })) });
+    if (!ground) verdict.boundaryIntegrity.top = { status:"fail", observation:where };
+  } else if (severity && hideId === "greatwall-v12-3") {
+    const where = "Tiny registration difference in an incidental brush in the lower foreground.";
+    Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", reason: where,
+      faults: [{ check: "pictureWhole", where, severity: "cosmetic", kind: "incidental-prop-detail" }] });
   }
   const answer = {
     version: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, doubt: false, doubtReason: null,
@@ -174,7 +179,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   if (source && (!bound || candidate !== bound.candidateSha256)) throw Error("Neighbor and shipping candidates differ");
   const neighbors: SourceNeighborContract["neighbors"] = source ? JSON.parse(source).contract.neighbors : [];
   const target: StructuredMediumTarget = { version: STRUCTURED_MEDIUM_REVIEW, hideId, headVersion: head.version,
-    faceScale: !!scale, crowd: false, candidateSha256: candidate,
+    faceScale: !!scale, crowd: false, candidateSha256: candidate, ...(severity ? { severity: true } : {}),
     ...(source ? { neighbors: { ids: neighbors.map(n => n.sourceId),
       binding: { version: SOURCE_NEIGHBOR_BUNDLE_VERSION, contractSha256: bound.contractSha256, candidateSha256: candidate,
         ...(aids ? { policy: SOURCE_NEIGHBOR_GAMEPLAY_POLICY, reader: SOURCE_NEIGHBOR_GAMEPLAY_READER }

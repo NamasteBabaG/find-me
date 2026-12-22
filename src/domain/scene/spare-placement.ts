@@ -4,19 +4,26 @@ import { AdventureCatalogSchema, contains, overlaps, type AdventureCatalog } fro
 import { assertPlaceable, cropOf, LocalPatchBoardSchema, LocalPatchHideSchema, maskForHide, type LocalPatchBoard } from "./local-patch-hides";
 import { localPatchReturnRegion, rectanglesIntersect } from "./local-patch-return-region";
 import { prepareSourceNeighborContract, SOURCE_NEIGHBOR_CONTRACT_VERSION, sourceNeighborContractSchema } from "./local-patch-source-neighbors";
-import { detectiveSourcePlacementHideContractSchema, sourcePlacementSha256 as hash, type SourcePlacementHideContract } from "./source-placement-release";
+import { sourcePlacementContractSchema, sourcePlacementSha256 as hash, type SourcePlacementHideContract } from "./source-placement-release";
 
-export const spareProfileSchema = z.object({
-  version: z.literal("spare-placement/v1"), placementId: z.string().regex(/^[a-z0-9-]+$/),
-  boardId: z.string(), hideId: z.string(), targetId: z.enum(["hide-1","hide-3"]), difficulty: z.enum(["easy","hard"]),
+const spareFields = {
+  placementId: z.string().regex(/^[a-z0-9-]+$/),
+  boardId: z.string(), hideId: z.string(),
   sourceSha256: z.string().regex(/^[0-9a-f]{64}$/), originalCrop: sourceNeighborContractSchema.shape.crop,
   replacement: LocalPatchHideSchema.omit({id:true,targetId:true}).required(),
   ...PlacementContractSchema.omit({comparators:true}).shape, hintRadius: SlotSchema.shape.hintZone.shape.r,
   occlusionMode: z.literal("open"), neighbors: sourceNeighborContractSchema.shape.neighbors,
-}).strict().refine(p => p.targetId === "hide-1" ? p.difficulty === "easy" : p.difficulty === "hard",
-  "A replacement retains the difficulty of its original mission");
+};
+const targetDifficulty = { "hide-1": "easy", "hide-2": "medium", "hide-3": "hard" } as const;
+export const spareProfileSchema = z.discriminatedUnion("version", [
+  z.strictObject({ version: z.literal("spare-placement/v1"), ...spareFields,
+    targetId: z.enum(["hide-1", "hide-3"]), difficulty: z.enum(["easy", "hard"]) }),
+  z.strictObject({ version: z.literal("spare-placement/v2"), sceneVersion: z.union([z.literal(12), z.literal(13)]), ...spareFields,
+    targetId: z.enum(["hide-1", "hide-2", "hide-3"]), difficulty: z.enum(["easy", "medium", "hard"]) }),
+]).refine(p => targetDifficulty[p.targetId] === p.difficulty, "A replacement retains the difficulty of its original mission");
 export type SpareProfile = z.infer<typeof spareProfileSchema>;
 export type SpareRelease = { profile: SpareProfile; sha256: string };
+export const spareSceneVersion = (profile: SpareProfile) => profile.version === "spare-placement/v2" ? profile.sceneVersion : 13;
 
 // Only slot metadata. The sprite's measured geometry and targetGeometry
 // remain authoritative for actual taps, hint centres, head and zoom.
@@ -33,7 +40,7 @@ export function sparePlacement(parent: LocalPatchBoard, original: SourcePlacemen
   const p = spareProfileSchema.parse(release.profile), source = original.source;
   const primary = parent.hides.find(h => h.id === p.hideId);
   if (hash(p) !== release.sha256 || parent.board !== p.boardId || !primary || primary.targetId !== p.targetId
-    || original.sceneVersion !== 13 || original.hideId !== p.hideId || original.boardId !== p.boardId
+    || original.sceneVersion !== spareSceneVersion(p) || original.hideId !== p.hideId || original.boardId !== p.boardId
     || source.sha256 !== p.sourceSha256 || source.art !== parent.art || hash(cropOf(primary)) !== hash(p.originalCrop)
     || hash(original.effective.crop) !== hash(p.originalCrop)) throw Error("SPARE: parent placement differs");
   const hide = LocalPatchHideSchema.parse({ id: primary.id, targetId: primary.targetId, ...p.replacement });
@@ -53,14 +60,14 @@ export function sparePlacement(parent: LocalPatchBoard, original: SourcePlacemen
   const context = { boardId: p.boardId, hideId: p.hideId, source, crop, returnRect };
   const check = prepareSourceNeighborContract({ ...context, version: SOURCE_NEIGHBOR_CONTRACT_VERSION, neighbors: p.neighbors }, context);
   if (!check.ok) throw Error("SPARE: invalid source neighbors " + JSON.stringify(check));
-  const contract = detectiveSourcePlacementHideContractSchema.parse({ ...original, effective: {crop, child, returnRect},
+  const contract = sourcePlacementContractSchema.parse({ ...original, effective: {crop, child, returnRect},
     sourceNeighbors: { contract: check.contract, contractSha256: check.contractSha256 } });
   return { board, contract, hide };
 }
 
 export function spareAdventure(catalog: AdventureCatalog, release: SpareRelease): AdventureCatalog {
   const p = release.profile, parent = catalog.boards.find(b => b.boardSlug === p.boardId);
-  if (hash(p) !== release.sha256 || parent?.status !== "ready" || parent.sceneVersion !== 13
+  if (hash(p) !== release.sha256 || parent?.status !== "ready" || parent.sceneVersion !== spareSceneVersion(p)
     || parent.art.sha256 !== p.sourceSha256)
     throw Error("SPARE: unsupported postcard or source");
   const zone = (crop: typeof p.originalCrop) => ({ x: crop.left / parent.art.width, y: crop.top / parent.art.height,
@@ -69,9 +76,12 @@ export function spareAdventure(catalog: AdventureCatalog, release: SpareRelease)
   const after = zone({ ...p.originalCrop, left:p.replacement.left, top:p.replacement.top });
   // Sydney's third mission is also the postcard. Every possible shipping hit
   // must remain inside that exact postcard, with no change of target or crop.
-  const cutsPostcard = parent.postcard.targetId === p.targetId
-    ? !contains(parent.postcard.crop, after)
-    : overlaps(after,parent.postcard.crop);
+  const postcard = parent.postcard.crop;
+  const wholeBoardPostcard = p.version === "spare-placement/v2" && p.sceneVersion === 12 &&
+    postcard.x === 0 && postcard.y === 0 && postcard.w === 1 && postcard.h === 1;
+  const cutsPostcard = wholeBoardPostcard || parent.postcard.targetId === p.targetId
+    ? !contains(postcard, after)
+    : overlaps(after, postcard);
   if (cutsPostcard || parent.discoveries.some(d=>overlaps(after,d.hitRect)))
     throw Error("SPARE: replacement overlaps a postcard or discovery");
   if (parent.personalZones.filter(z => hash(z) === before).length !== 1) throw Error("SPARE: missing original personal zone");

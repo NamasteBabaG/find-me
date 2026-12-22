@@ -15,6 +15,10 @@ async function run(db, count, mode, split) {
   const serialPlayerArt = mode === '--player-art-three-serial'
   const spare = 'giza-detectives-hide-1'
   const painters = { active: 0, peak: 0, allWorldsAtFullWidth: false }
+  // Simulate a provider whose first responses take time. The worker must
+  // dispatch all nine itself. The latch never creates or advances a request.
+  const firstBatch = Promise.withResolvers()
+  const firstBatchTimeoutMs = 20_000
   const sharp = require('sharp')
   sharp.concurrency(1)
   sharp.cache({ memory: 64, files: 0, items: 20 })
@@ -69,12 +73,12 @@ async function run(db, count, mode, split) {
   const { PrismaWorldBudgetStore } = require('../../src/infra/db/prisma-world-budget-store')
   // First ten seats alternate version. Matrix totals are 3 / 2 / 2 / 3.
   const accounts = testers.map((email, slot) => {
-    const version = playerArt ? slot === 1 ? 13 : 12 : slot % 2 ? 13 : 12
+    const version = playerArt ? slot === 0 ? 12 : 13 : slot % 2 ? 13 : 12
     return { email, slot, trial: 'syntheticpaidworlds' + Math.floor(slot / 3),
       world: playerArt ? slot === 2 ? 'kingdom' : 'journey' : slot % 4 === 0 || slot % 4 === 3 ? 'journey' : 'kingdom',
       level: version === 13 ? 'detectives' : 'explorers', version,
       wire: provider(slot, version, playerArt ? { refusals: slot === 1 ? [spare] : [], softPortrait } : undefined),
-      errors: {}, sent: 0, stage: 'draft', activePaints: 0, peakPaints: 0 }
+      errors: {}, sent: 0, stage: 'draft', activePaints: 0, peakPaints: 0, paintStarts: 0 }
   })
   if (split) {
     // Never put different processes in the same three-seat trial.
@@ -91,9 +95,15 @@ async function run(db, count, mode, split) {
     if (painting) {
       painters.peak = Math.max(painters.peak, ++painters.active)
       account.peakPaints = Math.max(account.peakPaints, ++account.activePaints)
-      if (accounts.every(item => item.activePaints === 3)) painters.allWorldsAtFullWidth = true
+      account.paintStarts++
+      if (accounts.every(item => item.activePaints === 3)) {
+        painters.allWorldsAtFullWidth = true
+        firstBatch.resolve()
+      }
     }
     try {
+      if (painting && !serialPlayerArt && account.paintStarts <= 3)
+        await Promise.race([firstBatch.promise, sleep(firstBatchTimeoutMs, undefined, { ref: false })])
       return await account.wire.send(url, init)
     } finally {
       if (painting) {
@@ -257,7 +267,12 @@ async function run(db, count, mode, split) {
             if (playerArt && a.slot === 1) {
               assert.equal(variants.filter(v => v.attempts === 3).length, 1)
               assert(variants.every(v => v.attempts <= 3))
-              assert.equal(await db.auditLog.count({ where: { entityId: a.id, action: 'local-patch:spare-choice/v1' } }), 1)
+              const choices = await db.auditLog.findMany({ where: { entityId: a.id, action: 'local-patch:spare-choice/v1' },
+                select: { metaJson: true } })
+              assert.equal(choices.length, 1)
+              const decision = JSON.parse(choices[0].metaJson)
+              assert.equal(decision.pairPolicy, 'distinct-material-spare-pair/v1')
+              assert.notEqual(decision.first.kind, decision.second.kind)
               assert.equal(ledger.requests.filter(r => r.scope === 'image' && r.requestKey.startsWith(spare + ':')).length, 3)
               a.wire.checkReceipts(ledger)
             } else a.wire.check(ledger)
@@ -297,11 +312,11 @@ async function run(db, count, mode, split) {
         assert.equal(new Set(receipts).size, 56 * active.length + (playerArt ? 4 : 0))
         if (playerArt) {
           const peakPerGame = active.map(account => account.peakPaints)
+          log(JSON.stringify({ playerArt: true, sequence: serialPlayerArt ? 'serial' : 'parallel',
+            peakPaints: painters.peak, peakPerGame, allWorldsAtFullWidth: painters.allWorldsAtFullWidth, selectedSpares: 1, syntheticProvider: true }))
           assert.deepEqual(peakPerGame, [3, 3, 3])
           if (serialPlayerArt) assert.equal(painters.peak, 3)
           else assert.equal(painters.allWorldsAtFullWidth, true, 'all three games must paint three hides at the same time')
-          log(JSON.stringify({ playerArt: true, sequence: serialPlayerArt ? 'serial' : 'parallel',
-            peakPaints: painters.peak, peakPerGame, allWorldsAtFullWidth: painters.allWorldsAtFullWidth, selectedSpares: 1, syntheticProvider: true }))
         }
         log(JSON.stringify({ pass: true, worlds, delivered: active.length, approvedHides: active.length * 27, paidReceipts: receipts.length,
           pending: 0, unknown: 0, reservedMicroUsd: 0, duplicatePosts: 0, blockedCalls: denied }))

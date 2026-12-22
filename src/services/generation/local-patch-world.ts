@@ -1474,7 +1474,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // Width is fixed at draft creation. The enrolled Kingdom v8 policy paints
   // one batch, then drains its reviews. Existing Kingdom pins keep their serial policy.
   const wideKingdom = twoPrimaryPaints && !!kingdomPlacement && !!kingdomRelease && kingdomRelease.version === KINGDOM_GENERATION_V8;
-  const wide = workMode !== REVIEW_EXISTING_WORK_MODE && !publicationOnly && (!kingdomPlacement || wideKingdom) && !extraPlan
+  const wide = workMode !== REVIEW_EXISTING_WORK_MODE && !publicationOnly && (!kingdomPlacement && !kingdomRelease || wideKingdom) && !extraPlan
     && !journeyPins.length && !fallback && !neighborReview && await readPaintWidth(c.db, gameId) > 1;
   const sliceWidth = wide && await c.db.worldBudgetLedger.findUnique({ where: { worldId: boardWizardWorldId(gameId) }, select: { worldId: true } })
     ? slicePaintWidth((await paintShareForSlice(c.db, gameId)).width, overloadStreak) : 1;
@@ -1701,6 +1701,12 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     return { ...await yieldToContinue({ pollAt: until, holdUntil: until, verifiedWait: true,
       failure: paintOverloadNote(streak, detail) }), outcomes, blocked };
   }
+
+  // Kingdom must authenticate and compose a retained window before its first
+  // board review. The serial loop yields after each paint; the wide path must
+  // yield after its batch, with the overload backoff above still taking priority.
+  if (wideKingdom && !paused && !attention && outcomes.some(outcome => outcome.state === "generated"))
+    return { ...await yieldToContinue(), outcomes, blocked };
 
   // Per board, once its three hides have all come to rest. Written whether they
   // landed or not: a board with a hide nobody could paint is not GENERATED, and

@@ -51,10 +51,12 @@ export function spareFailure(row: { id: string; status: string; attempts: number
 const repeatedBoundary = (a: SpareFailure, b: SpareFailure) => !a.edges && !b.edges ||
   a.kind === "seam" && b.kind === "seam" && (a.edges ?? [a.edge]).some(edge => (b.edges ?? [b.edge]).includes(edge));
 
-export function sameSparePair(a: SpareFailure, b: SpareFailure) {
+/** A fresh player-art game can change position for two distinct, bound glaring defects. */
+export const DISTINCT_SPARE_PAIR = "distinct-material-spare-pair/v1" as const;
+export function sameSparePair(a: SpareFailure, b: SpareFailure, policy?: typeof DISTINCT_SPARE_PAIR) {
   return a.attempt === 1 && b.attempt === 2 && a.hideId === b.hideId && a.rowId === b.rowId
     && a.identitySha256 === b.identitySha256 && a.contractSha256 === b.contractSha256
-    && (a.edge !== "placement" && b.edge !== "placement" ? repeatedBoundary(a, b) : a.kind === b.kind)
+    && (policy === DISTINCT_SPARE_PAIR || (a.edge !== "placement" && b.edge !== "placement" ? repeatedBoundary(a, b) : a.kind === b.kind))
     && a.imageSha256 !== b.imageSha256 && a.receiptSha256 !== b.receiptSha256
     && new Set([a.renderRequestKey,b.renderRequestKey,a.reviewRequestKey,b.reviewRequestKey]).size === 4;
 }
@@ -64,8 +66,8 @@ export function spareCapacity(room: { held:boolean; capMicroUsd:number; remainin
     && room.remainingMicroUsd >= SUNBURST_MIN_CAPACITY_MICRO_USD;
 }
 
-export function canChooseSpare(a: SpareFailure, b: SpareFailure, bills: readonly Bill[]) {
-  if (!sameSparePair(a,b) || bills.some(r => r.requestKey.startsWith(a.hideId + ":")
+export function canChooseSpare(a: SpareFailure, b: SpareFailure, bills: readonly Bill[], policy?: typeof DISTINCT_SPARE_PAIR) {
+  if (!sameSparePair(a,b,policy) || bills.some(r => r.requestKey.startsWith(a.hideId + ":")
     && /:(render:([3-9]|\d{2,})(:send:\d+)?|self-repair:\d+)$/.test(r.requestKey))) return false;
   const paid = (key: string, fingerprint: string, scope: "image" | "judge") => {
     const bill = bills.find(x => x.requestKey === key);

@@ -27,6 +27,7 @@ import { DUAL_VISUAL_REVIEW_V2, DUAL_VISUAL_REVIEW_V3, DUAL_VISUAL_REVIEW_VERSIO
 import { QUALITY_FAULT_LOCATION_MAX, QUALITY_READER_LOCATED_V2, QUALITY_READER_STRICT, QUALITY_READERS, localPatchQualityDisposition,
   answerFaultRows, parseLocalPatchVerdict, type LocalPatchVerdict, type QualityReader } from "./local-patch-judge";
 import { parseVisualSceneVerdicts } from "./visual-review";
+import { PLAYER_ART_FAULT_SEVERITY, readPlayerArtQuality } from "../../domain/generation/player-art-faults";
 import { PLAYER_REVIEW_MODE } from "./local-patch-player-review";
 import type { SUBJECT_POLICY_V2, SUBJECT_POLICY_VERSION, SUBJECT_READER, SUBJECT_READER_V2, SubjectCheck, SubjectRepairCodeV2 } from "../../domain/generation/subject-policy";
 import { SUBJECT_QUALITY_BUNDLE_VERSION, readSubjectQualityBundle, type SubjectQualityBundleBinding } from "../../domain/generation/subject-quality-bundle";
@@ -155,7 +156,7 @@ export type DualStageBase = { requestKey: string; fingerprint: string; attempt: 
 export type ContinuityStage = DualStageBase & { reader?: ContinuityReader; reading?: ContinuityReReading };
 export type QualityStage = DualStageBase & { reader?: QualityReader; reading?: QualityReReading; subjectBundle?: SubjectQualityBundleBinding;
   sourceNeighbors?: SourceNeighborQualityEvidence; headEvidence?: TargetHeadEvidence; nativeDetailEvidence?: NativeDetailEvidence; scaleReading?:ScaleReading;
-  structuredFault?: StructuredMediumFault; structuredCrowd?: true };
+  structuredFault?: StructuredMediumFault; structuredCrowd?: true; faultSeverity?: typeof PLAYER_ART_FAULT_SEVERITY };
 /** An enrolled world's subject review (subject-policy.ts): an Opus HIGH answer about the
  * same pixels against the owned photograph and the canonical face, bound to both and to the plan.
  * A v1 stage is read by subject-read/v1 for good; a v2 stage (local-patch-subject/v2) by v2. */
@@ -203,15 +204,19 @@ export function qualityStageReader(stage: Pick<QualityStage, "reader" | "reading
  * re-reading must still describe this exact answer and agree with itself. */
 export function readQualityStage(stage: QualityStage, hideId: string, sceneVersion = 12): LocalPatchVerdict | null {
   const reader = qualityStageReader(stage);
-  if (!reader || !visualStageReadable(stage)) return null;
+  if (!reader || !visualStageReadable(stage) ||
+    stage.faultSeverity !== undefined && (stage.faultSeverity !== PLAYER_ART_FAULT_SEVERITY || !isStructuredMediumPolicy(stage.policy))) return null;
   if (isStructuredMediumPolicy(stage.policy)) {
     try {
       if (!stage.headEvidence || !stage.subjectBundle || stage.structuredFault !== undefined ||
-          structuredMediumFault(stage.raw, structuredMediumTarget(hideId, stage.headEvidence, stage.structuredCrowd === true, stage.sourceNeighbors)))
+          structuredMediumFault(stage.raw, structuredMediumTarget(hideId, stage.headEvidence, stage.structuredCrowd === true, stage.sourceNeighbors,
+            stage.faultSeverity === PLAYER_ART_FAULT_SEVERITY ? true : undefined)))
         return null;
     } catch { return null; }
   }
-  let verdict = parseVisualSceneVerdicts(qualityStageRaw(stage), [hideId], sceneVersion, "ready-only/v1", PLAYER_REVIEW_MODE, reader)[hideId] ?? null;
+  const raw = qualityStageRaw(stage);
+  const quality = stage.faultSeverity === PLAYER_ART_FAULT_SEVERITY ? readPlayerArtQuality(raw, hideId) : raw;
+  let verdict = parseVisualSceneVerdicts(quality, [hideId], sceneVersion, "ready-only/v1", PLAYER_REVIEW_MODE, reader)[hideId] ?? null;
   const neighbors = readSourceNeighborQualityStage(stage);
   if (neighbors && (!neighbors.ok || neighbors.sourceNeighbors.disposition === "unresolved")) return null;
   const ranked=sceneVersion===13&&stage.scaleReading?.version===SCALE_READER&&verdict?.verdict==='pass'

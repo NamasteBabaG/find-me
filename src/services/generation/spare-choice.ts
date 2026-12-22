@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
+import { playerArtReviewOf } from "./identity-source-release";
 import { z } from "zod";
-import { canChooseSpare, sameSparePair, spareCapacity, spareFailure, spareFailureSchema } from "../../domain/generation/spare-choice";
+import { canChooseSpare, DISTINCT_SPARE_PAIR, sameSparePair, spareCapacity, spareFailure, spareFailureSchema } from "../../domain/generation/spare-choice";
 import { chooseSpareRoute } from "../../domain/generation/planner/decide";
 import { auditWorldBudget } from "../../domain/generation/world-budget";
 import { isQaPlacementSet, registeredSpares } from "../../../content/detectives/spare-release";
@@ -16,7 +17,8 @@ const actionId = (gameId: string, action: string, release: SpareRelease) =>
 type Reader = Pick<Prisma.TransactionClient, "auditLog">;
 type Row = { id:string; status:string; attempts:number; judgeJson:string|null };
 const choiceSchema = z.object({ first: spareFailureSchema, second: spareFailureSchema, requestKey: z.string(),
-  placementId: z.string(), gameId: z.string(), releaseSha256: z.string(), choiceSha256: z.string() }).strict();
+  placementId: z.string(), gameId: z.string(), releaseSha256: z.string(), choiceSha256: z.string(),
+  pairPolicy: z.literal(DISTINCT_SPARE_PAIR).optional() }).strict();
 export type SpareChoice = z.infer<typeof choiceSchema>;
 
 async function immutable(tx: Reader, gameId: string, action: string, release: SpareRelease, value: unknown) {
@@ -51,7 +53,8 @@ export async function readSpareChoice(db: Reader, gameId: string, release: Spare
   const choice = choiceSchema.parse(saved);
   const { choiceSha256, ...body } = choice, { first, second } = body;
   if (choiceSha256 !== hash(body) || body.gameId !== gameId || body.placementId !== release.profile.placementId
-    || first.hideId !== release.profile.hideId || !sameSparePair(first,second)
+    || first.hideId !== release.profile.hideId || !sameSparePair(first,second,body.pairPolicy)
+    || body.pairPolicy && !await playerArtReviewOf(db, gameId)
     || body.releaseSha256 !== release.sha256 || hash(release.profile) !== release.sha256
     || body.requestKey !== replacementKey(release) || hash(first) !== hash(await read(db,gameId,SPARE_FIRST,release)))
     throw Error("SPARE: invalid immutable choice");
@@ -84,6 +87,7 @@ export async function chooseAfterReview(tx: Prisma.TransactionClient, gameId: st
     { hideId: hide.id, variantId: row.id, imageSha256: second.imageSha256 });
   const room = auditWorldBudget(ledger.snapshot, policy.worldCapMicroUsd, counted);
   const { profile } = release;
+  const pairPolicy = await playerArtReviewOf(tx, gameId) ? DISTINCT_SPARE_PAIR : undefined;
   if (!chooseSpareRoute({
     enabled: isQaPlacementSet(digest) && family.worldSlug === "journey",
     authorized: pin?.world === "journey" && pin.level === "detectives" && pin.version === 13 &&
@@ -92,11 +96,11 @@ export async function chooseAfterReview(tx: Prisma.TransactionClient, gameId: st
     refused: new Set([first.imageSha256,second.imageSha256]).size,
     differentGeometry: hash(cropOf(hide)) === hash(profile.originalCrop) &&
       (hide.left !== profile.replacement.left || hide.top !== profile.replacement.top),
-    compatible: hide.targetId === profile.targetId && canChooseSpare(first,second,ledger.snapshot.requests),
+    compatible: hide.targetId === profile.targetId && canChooseSpare(first,second,ledger.snapshot.requests,pairPolicy),
     alreadySelected: !!await readSpareChoice(tx,gameId,release),
     approved: row.status !== "FAILED",
   })) return;
   const body = { gameId, releaseSha256:release.sha256, placementId:release.profile.placementId,
-    first, second, requestKey:replacementKey(release) };
+    first, second, requestKey:replacementKey(release), ...(pairPolicy ? { pairPolicy } : {}) };
   await immutable(tx,gameId,SPARE_CHOICE,release,{ ...body, choiceSha256:hash(body) });
 }
