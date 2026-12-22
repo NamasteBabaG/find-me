@@ -6,7 +6,7 @@ import { identityGateReceiptOf } from "../board-wizard-identity-gate";
 import { image26PublicationAllowed } from "../image26-publication";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
+import { CHILD_PROVIDER_GRANT, grantedRoute, type GrantCall } from "../../../domain/generation/child-provider-grant";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
 import { IDENTITY_FEATURES, SHEET_CHECKS, softIdentityPrompt } from "../../../domain/generation/identity-sheet-decision";
 import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
@@ -70,20 +70,27 @@ const qaRows = (gameId: string) => db.auditLog.count({ where: { action: { in: ["
 const softAnswer = JSON.stringify({ sourcePhoto: { visibility: "clear", note: "Synthetic routing only." },
   features: Object.fromEntries(IDENTITY_FEATURES.map(k => [k, { source: "synthetic " + k, sheet: "synthetic " + k, match: "same" }])),
   checks: Object.fromEntries(SHEET_CHECKS.map(k => [k, { severity: "none", note: "synthetic " + k }])), fixes: [], reason: "Synthetic routing only." });
+/** The same answer with the hair colour read as different: a major feature, so the soft decision repaints the sheet. */
+const repaintAnswer = JSON.stringify({ ...JSON.parse(softAnswer), features: { ...JSON.parse(softAnswer).features,
+  hairColour: { source: "synthetic hairColour", sheet: "synthetic other hairColour", match: "different" } },
+  fixes: ["Paint the hair colour as in the photo."] });
 
 /**
  * A declined-then-paid production world, from the scheduled worker turn to the parent's ready mail (enrollment steps 6
  * to 8): every provider POST is matched against the grant, the mailer is the mock Resend sender.
  */
-async function deliveredProductionWorld(name: string) {
+async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[] } = {}) {
     const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
     const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
     const f = await paidProduction(name, image);
     const gameId = f.gameId;
     const wire = syntheticImage26Wire(13);
     const routes = new Map<string, number>(), ungranted: string[] = [];
+    /** Every outbound request, exactly as the platform fetch received it (enrollment step 11). */
+    const calls: { url: string; init?: RequestInit }[] = [];
     let softReviews = 0;
     const send = vi.fn<typeof fetch>(async (url, init) => {
+      calls.push({ url: url instanceof Request ? url.url : String(url), init });
       if (init?.method === "POST" || init?.body != null) {
         const route = grantedChildRouteId(url, init);
         if (!route) ungranted.push(String(url));
@@ -94,8 +101,10 @@ async function deliveredProductionWorld(name: string) {
         // Production asks the soft question, never the synthetic "fictional character" one.
         expect(body.messages[0].content[0].text).toBe(softIdentityPrompt(8, "face-crop"));
         softReviews++;
+        // An identity retry: the first sheet's hair colour is read as different (a major feature), so a second is painted.
+        const content = options.repaintFirstSheet && softReviews === 1 ? repaintAnswer : softAnswer;
         return Response.json({ model: body.model, usage: { prompt_tokens: 2000, completion_tokens: 400 },
-          choices: [{ finish_reason: "stop", message: { content: softAnswer } }] }, { headers: { "x-request-id": "req_synthetic_prod_" + softReviews } });
+          choices: [{ finish_reason: "stop", message: { content } }] }, { headers: { "x-request-id": "req_synthetic_prod_" + softReviews } });
       }
       return wire.send(url, init);
     });
@@ -109,7 +118,7 @@ async function deliveredProductionWorld(name: string) {
       qualityBatch: { create: forbidden, retrieve: forbidden, results: forbidden, cancel: forbidden },
       visualReview: { request: forbidden },
       secret: randomUUID(), email: { id: "resend", send: mail }, deliverWithProblems: false, autoApprove: false,
-      alertEmails: [], financeEmails: [], emailFallbackTo: null, appUrl: "https://production.invalid",
+      alertEmails: options.alertEmails ?? [], financeEmails: [], emailFallbackTo: null, appUrl: "https://production.invalid",
       pinDualVisualReview: true, dualVisualReviewRelease: DUAL_VISUAL_REVIEW_V3, leanRelease: LOCAL_PATCH_LEAN_RELEASE,
       localPatchPainter: LOCAL_PATCH_SUNBURST_PAINTER, detectivesOperationalRelease: DETECTIVES_OPERATIONAL_RELEASE,
       explorersOperationalRelease: EXPLORERS_OPERATIONAL_RELEASE, worldCostRule: WORLD_COST_RULE } as unknown as Container;
@@ -129,13 +138,70 @@ async function deliveredProductionWorld(name: string) {
       vi.setSystemTime(Date.now() + 65_000);
     }
     vi.useRealTimers();
-    return { f, gameId, image, ctx, wire, routes, ungranted, softReviews: () => softReviews, forbidden, mail, failure, blobsBefore };
+    return { f, gameId, image, ctx, wire, routes, ungranted, calls, softReviews: () => softReviews, forbidden, mail, failure, blobsBefore };
+}
+
+/** The request as the child grant reads it (the same canonical form `grantedChildRouteId` takes), or null. */
+function grantCallOf(url: string, init?: RequestInit): GrantCall | null {
+  const method = init?.method ?? "GET";
+  if (typeof init?.body === "string") {
+    try {
+      const body = JSON.parse(init.body);
+      return JSON.stringify(body) === init.body ? { url, method, kind: "json", body } : null;
+    } catch { return null; }
+  }
+  if (init?.body instanceof FormData) return { url, method, kind: "multipart",
+    fields: [...init.body.entries()].map(([field, value]) => ({ name: field, value: typeof value === "string" ? value : null })) };
+  return null;
+}
+
+/**
+ * Enrollment step 11's golden check of a production world's wire: every outbound request carrying a body matches
+ * exactly one route of CHILD_PROVIDER_GRANT (provider, method, endpoint, model and body kind), carries store:false
+ * wherever the route requires it, and went through the child transport (which pins redirect:"error"); the only
+ * bodiless request is the retrieval of a submitted background review. Anything else is listed.
+ */
+function goldenWire(calls: readonly { url: string; init?: RequestInit }[]) {
+  const deployment = { appEnv: "production", grantVersion: CHILD_PROVIDER_GRANT.version };
+  const outcome = { foreign: [] as string[], plain: [] as string[], unmatched: [] as string[], ambiguous: [] as string[],
+    store: [] as string[], routes: new Map<string, number>(), retrievals: 0 };
+  for (const { url, init } of calls) {
+    const method = init?.method ?? "GET", where = method + " " + url;
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" || parsed.hostname !== "api.openai.com") { outcome.foreign.push(where); continue; }
+    if (init?.redirect !== "error") outcome.plain.push(where);
+    if (init?.body == null) {
+      if (method === "GET" && /^\/v1\/responses\/[A-Za-z0-9_-]+$/.test(parsed.pathname) && !parsed.search) outcome.retrievals++;
+      else outcome.unmatched.push(where);
+      continue;
+    }
+    const call = grantCallOf(url, init);
+    const matches = call ? CHILD_PROVIDER_GRANT.routes.filter(route =>
+      grantedRoute({ ...CHILD_PROVIDER_GRANT, routes: [route] }, deployment, call) !== null) : [];
+    if (matches.length !== 1) { (matches.length ? outcome.ambiguous : outcome.unmatched).push(where); continue; }
+    const route = matches[0]!;
+    const model = call!.kind === "json" ? (call!.body as { model?: unknown }).model : call!.fields.find(field => field.name === "model")?.value;
+    if (route.provider !== "openai" || route.method !== method || route.endpoint !== url || route.body !== call!.kind || route.model !== model)
+      outcome.unmatched.push(where + " (" + route.id + ")");
+    if (route.required.store === false && (call!.kind !== "json" || (call!.body as { store?: unknown }).store !== false))
+      outcome.store.push(where + " (" + route.id + ")");
+    outcome.routes.set(route.id, (outcome.routes.get(route.id) ?? 0) + 1);
+  }
+  return outcome;
 }
 
 describe("painting, reviews and delivery of a production world (enrollment steps 6 to 8)", () => {
   it("paints, reviews, publishes and delivers a declined-then-paid production world, on granted routes only", async () => {
-    const { f, gameId, ctx, wire, routes, ungranted, softReviews, forbidden, mail, failure } =
-      await deliveredProductionWorld("prod-paint-run");
+    // Enrollment step 11: the golden run takes the identity retry too (the first sheet is read as different hair colour).
+    const { f, gameId, ctx, wire, routes, ungranted, calls, softReviews, forbidden, mail, failure } =
+      await deliveredProductionWorld("prod-paint-run", { repaintFirstSheet: true });
+    // Enrollment step 11, the golden wire: every request the world sent, read at the platform fetch.
+    const golden = goldenWire(calls);
+    expect.soft({ foreign: golden.foreign, plain: golden.plain, unmatched: golden.unmatched, ambiguous: golden.ambiguous,
+      store: golden.store }).toEqual({ foreign: [], plain: [], unmatched: [], ambiguous: [], store: [] });
+    expect.soft(Object.fromEntries(golden.routes)).toEqual({ "openai-images-edits-sunburst": 29, "openai-chat-sol61-review": 2,
+      "openai-responses-sol61-background-review": 27 });
+    expect.soft(golden.retrievals).toBeGreaterThanOrEqual(27);
     const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
     const job = await db.generationJob.findUniqueOrThrow({ where: { id: f.claim.jobId } });
     const rows = await db.targetVariantAsset.findMany({ where: { variant: "A", targetInstance: { gameScene: { gameId } } },
@@ -148,8 +214,8 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect({ status: game.status, error: game.lastError, job: [job.status, job.currentStep, job.lastError],
       errors: wire.stats().errors, ungranted, reviewed: reviewed.length, failure: failure ? String(failure) : null })
       .toMatchObject({ status: "DELIVERED", errors: [], ungranted: [], reviewed: 27, failure: null });
-    expect(wire.stats()).toMatchObject({ images: 28, reviews: 27, errors: [] });
-    expect(softReviews()).toBe(1);
+    expect(wire.stats()).toMatchObject({ images: 29, reviews: 27, errors: [] });
+    expect(softReviews()).toBe(2);
     expect([...routes.keys()].sort()).toEqual(["openai-chat-sol61-review", "openai-images-edits-sunburst",
       "openai-responses-sol61-background-review"]);
     expect(forbidden).not.toHaveBeenCalled();
@@ -214,6 +280,8 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect(await readyMail()).toBe(true);
     await db.game.update({ where: { id: gameId }, data: { status: delivered.status, deliveredAt: delivered.deliveredAt } });
 
+    const ownTargets = new Set((await db.targetInstance.findMany({ where: { gameScene: { gameId } }, select: { id: true } })).map(t => t.id));
+    expect(ownTargets.size).toBe(27);
     expect(await deleteGame(ctx, gameId, { type: "USER", id: f.userId }, f.userId)).toBe(true);
 
     expect.soft(await db.game.findUniqueOrThrow({ where: { id: gameId } })).toMatchObject({ status: "DELETED", configJson: null });
@@ -224,12 +292,21 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect.soft(await db.targetVariantAsset.count({ where: { targetInstance: { gameScene: { gameId } },
       OR: [{ assetId: { not: null } }, { judgeJson: { not: null } }, { usageJson: { not: null } }, { rejectedAssetIdsJson: { not: null } }] } })).toBe(0);
     expect.soft(await db.shareLink.count({ where: { gameId, active: true } })).toBe(0);
-    // No row anywhere still names the photo, the sheet or a patch by its bytes.
+    // No row anywhere still names the photo, the sheet or a patch by its bytes. The synthetic wire paints the same bytes
+    // for every world, so a row of another game in this database (an earlier test's world) is not this world's.
     const tables = await db.$queryRawUnsafe<{ name: string }[]>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_prisma%' AND name <> 'FileBlob'");
+    const assetOwners = new Map((await db.asset.findMany({ select: { id: true, ownerId: true } })).map(a => [a.id, a.ownerId]));
+    const foreign = (name: string, row: Record<string, unknown>) =>
+      name === "TargetVariantAsset" ? !ownTargets.has(String(row.targetInstanceId))
+      : row.entityType === "Game" ? row.entityId !== gameId
+      : row.entityType === "Asset" ? assetOwners.has(String(row.entityId)) && assetOwners.get(String(row.entityId)) !== f.userId
+      : typeof row.gameId === "string" ? row.gameId !== gameId
+      : typeof row.ownerId === "string" ? row.ownerId !== f.userId : false;
     const hits: string[] = [];
     for (const { name } of tables) {
       for (const row of await db.$queryRawUnsafe<Record<string, unknown>[]>(`SELECT * FROM "${name}"`)) {
+        if (foreign(name, row)) continue;
         const text = JSON.stringify(row, (_key, value) => typeof value === "bigint" ? String(value) : value instanceof Uint8Array ? null : value);
         for (const fingerprint of fingerprints) if (text.includes(fingerprint)) hits.push(name + ":" + String(row.action ?? row.id ?? row.worldId ?? "?"));
       }
