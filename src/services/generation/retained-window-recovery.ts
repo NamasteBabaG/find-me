@@ -10,7 +10,7 @@ import { PrismaWorldBudgetStore } from '../../infra/db/prisma-world-budget-store
 import { RETAINED_WINDOW_MANIFEST_SHA256, retainedWindowAuthorityFor, RETAINED_WINDOW_NEIGHBOR_ALTERNATE,
   RETAINED_KINGDOM_TAIL_MANIFEST_SHA256, RETAINED_KINGDOM_TAIL_WINDOWS, isKingdomGenerationManifest } from '../../../content/detectives/retained-window-v1';
 import { composeRetainedWindow, retainedWindowAuditId, retainedWindowCanonicalHash as hash, retainedWindowMarkerSchema,
-  RETAINED_WINDOW_ACTION, RETAINED_WINDOW_VERSION, retainedWindowNeighborAlternateAllowed, type RetainedWindowAuthority } from '../../domain/generation/retained-window';
+  RETAINED_WINDOW_ACTION, RETAINED_WINDOW_VERSION, noUnclassifiedFaults, retainedWindowNeighborAlternateAllowed, type RetainedWindowAuthority } from '../../domain/generation/retained-window';
 import { TARGET_HEAD_VISIBLE_VERSION } from '../../domain/generation/target-head-return';
 import { resolveLocalPatchBoardsForGame } from './source-placement-release';
 import { expectedAuthoredLocalPatchReturn } from './local-patch-authored-return';
@@ -57,11 +57,13 @@ const tailEligible = (old: any, attempts: number, hideId: string, sourceRequestK
   attempts===3 && sourceRequestKey===tailWindow(hideId)?.sourceRequestKey && !!tailWindow(hideId)
   && old?.retainedWindow===undefined && old?.wireFault===null && old?.reviewState==='board-review-complete'
   && old?.qualityDisposition?.state==='retry' && old?.qualityDisposition?.faults?.includes('severeSeam')
-  && old?.qualityDisposition?.faults?.includes('childComplete') && old?.selfRepair?.subjectContext?.intrinsic!==true;
+  && old?.qualityDisposition?.faults?.includes('childComplete') && old?.selfRepair?.subjectContext?.intrinsic!==true
+  && noUnclassifiedFaults(old?.verdict?.unclassified);
 const alternateEligible = (old: any, hideId: string) => hideId === RETAINED_WINDOW_NEIGHBOR_ALTERNATE.hideId
   && retainedWindowNeighborAlternateAllowed({ currentSourceKey: old?.retainedWindow?.sourceRequestKey,
     ...RETAINED_WINDOW_NEIGHBOR_ALTERNATE, reviewState: old?.reviewState, disposition: old?.qualityDisposition?.state,
-    verdict: old?.verdict?.verdict, faults: old?.qualityDisposition?.faults });
+    verdict: old?.verdict?.verdict, faults: old?.qualityDisposition?.faults, unclassified: old?.verdict?.unclassified });
+export { tailEligible as retainedKingdomTailEligible, alternateEligible as retainedNeighborAlternateEligible };
 const demand = (ok: unknown, why: string): void => { if (!ok) throw Error('RETAINED_WINDOW: ' + why); };
 
 /** A new permission cannot fix unchanged, intrinsic age evidence. Those two

@@ -5,11 +5,18 @@ import type { PatchRectangle } from '../scene/local-patch-return-region';
 /** A new composition of paid pixels. This never changes an older return contract. */
 export const RETAINED_WINDOW_VERSION = 'retained-source-window/v1' as const;
 export const RETAINED_WINDOW_ACTION = 'generation:retained-source-window/v1' as const;
+/** No fault of the verdict was left unclassified. The disposition lists only
+ * located known checks, so an answer whose own row named no single check (a
+ * long label, fault-labels/v1) would otherwise look like exactly those checks.
+ * Absent only on receipts written before the field existed. */
+export const noUnclassifiedFaults = (unclassified: unknown) =>
+  unclassified === undefined || Array.isArray(unclassified) && unclassified.length === 0;
 export function retainedWindowNeighborAlternateAllowed(input: { currentSourceKey: string; failedSourceKey: string; replacementSourceKey: string;
-  reviewState: unknown; disposition: unknown; verdict: unknown; faults: unknown }) {
+  reviewState: unknown; disposition: unknown; verdict: unknown; faults: unknown; unclassified?: unknown }) {
   const faults = input.faults;
   return input.currentSourceKey === input.failedSourceKey && input.replacementSourceKey !== input.failedSourceKey
     && input.reviewState === 'board-review-complete' && input.disposition === 'retry' && input.verdict === 'fail'
+    && noUnclassifiedFaults(input.unclassified)
     && Array.isArray(faults) && faults.length === 2
     && ['pictureWhole', 'neighborsIntact'].every(x => faults.includes(x));
 }

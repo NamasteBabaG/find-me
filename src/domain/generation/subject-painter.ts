@@ -1,5 +1,6 @@
 import type { LocalPatchPose } from "../scene/local-patch-hides";
 import { validChildAge } from "../child-appearance";
+import { FAULT_LABEL_MAX } from "./fault-labels";
 import { SUBJECT_POLICY_V2, subjectRenderDirection, type SubjectCheck, type SubjectPlan, type SubjectRepairCodeV2 } from "./subject-policy";
 
 /** New purchases only. The enrolled v1 plan, judge and historical bytes stay fixed. */
@@ -47,7 +48,12 @@ export function subjectRenderDirectionV2(plan: SubjectPlan, ageYears: number, re
 
 /** What the reviewer located, quoted as evidence for the repaint: printable text only, bounded. */
 export function locatedDefects(faults: readonly { readonly check: string; readonly where: string }[], codes: readonly string[]): string[] {
+  // Rows derived from one longer label (fault-labels/v1) share its location: quote it once.
+  // Without such a label every row is quoted exactly as before.
+  const shared = new Set(faults.filter(fault => fault.check.trim().length > FAULT_LABEL_MAX).map(fault => fault.where));
+  const quoted = new Set<string>();
   return faults.filter(fault => codes.includes(fault.check))
+    .filter(fault => !shared.has(fault.where) || !quoted.has(fault.where) && !!quoted.add(fault.where))
     .map(fault => `${fault.check}: ${fault.where.replace(/[^\x20-\x7E]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 300)}`)
     .filter(line => line.length > 12).slice(0, 4);
 }

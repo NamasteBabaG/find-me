@@ -22,6 +22,13 @@ import { INTEGRATED_REQUIRED_CHECKS, localPatchQualityDisposition } from '../loc
 import { subjectPlanOfHide } from '../subject-enrollment';
 import { document } from './engine-replay/readers';
 import { syntheticSydneyReview } from './structured-medium-fixture';
+import { locatedDefects } from '@/domain/generation/subject-painter';
+import { retainedWindowNeighborAlternateAllowed } from '@/domain/generation/retained-window';
+import { CONTINUITY_READER_BOUNDED, type ContinuityReading } from '@/domain/scene/local-patch-body-continuity';
+import { RETAINED_KINGDOM_TAIL_WINDOWS, RETAINED_WINDOW_NEIGHBOR_ALTERNATE } from '../../../../content/detectives/retained-window-v1';
+import { retainedKingdomTailEligible, retainedNeighborAlternateEligible } from '../retained-window-recovery';
+import { withAnatomy } from '../local-patch-dual-review';
+import { withSubjectV2 } from '../local-patch-subject-review';
 
 const sydney = syntheticSydneyReview('synthetic');
 const head = sydney.proof.headEvidence, hideId = head.hideId;
@@ -220,5 +227,90 @@ describe('the known check names', () => {
       .filter(k => !['verdict', 'reason', 'faults', 'integrationEvidence', 'boundaryIntegrity'].includes(k));
     expect([...QUALITY_FAULT_CHECKS].sort()).toEqual(keys.sort());
     expect(SUBJECT_CHECKS_V2).toEqual(['photoLikeness', 'canonicalAgreement', 'faceVisible', 'perceivedAge', 'requiredWardrobe']);
+  });
+});
+
+describe('review follow-up: shortcuts that read the disposition faults', () => {
+  const tail = RETAINED_KINGDOM_TAIL_WINDOWS[0]!;
+  const receipt = (raw: string) => ({ wireFault: null, reviewState: 'board-review-complete', verdict: read(raw),
+    qualityDisposition: disposition(raw), selfRepair: { subjectContext: { intrinsic: false } } });
+  it('keeps the Kingdom tail window closed for a split label, open for the same faults one per row', () => {
+    const split = answer(failing(['severeSeam', 'childComplete']), [{ check: 'severeSeam, childComplete, severeSeam, childComplete', where: WHERE }]);
+    const rows = answer(failing(['severeSeam', 'childComplete']), ['severeSeam', 'childComplete'].map(check => ({ check, where: WHERE })));
+    expect(receipt(split).qualityDisposition).toMatchObject({ state: 'retry' });
+    expect([...receipt(split).qualityDisposition.faults].sort()).toEqual(['childComplete', 'severeSeam']);
+    expect(retainedKingdomTailEligible(receipt(split), 3, tail.authority.hideId, tail.sourceRequestKey)).toBe(false);
+    expect(retainedKingdomTailEligible(receipt(rows), 3, tail.authority.hideId, tail.sourceRequestKey)).toBe(true);
+  });
+  it('keeps the neighbor alternate closed for a split label, open for the same faults one per row', () => {
+    const a = RETAINED_WINDOW_NEIGHBOR_ALTERNATE;
+    const old = (raw: string) => ({ ...receipt(raw), retainedWindow: { sourceRequestKey: a.failedSourceKey } });
+    const split = answer(failing(['pictureWhole', 'neighborsIntact']), [{ check: 'pictureWhole and neighborsIntact and pictureWhole', where: WHERE }]);
+    const rows = answer(failing(['pictureWhole', 'neighborsIntact']), ['pictureWhole', 'neighborsIntact'].map(check => ({ check, where: WHERE })));
+    expect(old(split).qualityDisposition.state).toBe('retry');
+    expect(retainedNeighborAlternateEligible(old(split), a.hideId)).toBe(false);
+    expect(retainedNeighborAlternateEligible(old(rows), a.hideId)).toBe(true);
+    const valid = { currentSourceKey: a.failedSourceKey, failedSourceKey: a.failedSourceKey, replacementSourceKey: a.replacementSourceKey,
+      reviewState: 'board-review-complete', disposition: 'retry', verdict: 'fail', faults: ['pictureWhole', 'neighborsIntact'] };
+    expect(retainedWindowNeighborAlternateAllowed(valid)).toBe(true);
+    expect(retainedWindowNeighborAlternateAllowed({ ...valid, unclassified: [] })).toBe(true);
+    for (const unclassified of [[WHERE], null, 'x']) expect(retainedWindowNeighborAlternateAllowed({ ...valid, unclassified })).toBe(false);
+  });
+});
+
+describe('review follow-up: derived rows never count toward or crowd out the 16-row bound', () => {
+  const WHERE2 = 'A second location: the stall post beside the child is cut at the window edge.';
+  // 15 of the answer's own rows; the long label derives four more (19 in the verdict).
+  const crowded = () => answer(failing(['childComplete', 'pictureWhole', 'neighborsIntact', 'severeSeam']),
+    [...Array.from({ length: 14 }, () => ({ check: 'severeSeam', where: WHERE })), { check: KINGDOM_LABEL, where: WHERE2 }]);
+  const verdicts = () => ({ [hideId]: read(crowded())! });
+  const plan = subjectPlanOfHide(document().assessment.subject.hideId, 13)!;
+  const subjectReading = (status: 'fail' | 'unsure') => {
+    const doc = document().assessment.subject;
+    const r = readSubjectAnswerV2(JSON.stringify({ ...doc, checks: { ...doc.checks, photoLikeness: { status,
+      observation: 'Controlled observation on synthetic pixels from a fixed example.' } },
+      faults: status === 'fail' ? [{ check: 'photoLikeness', where: 'The eyes are set wider than in the photo.' }] : [] }),
+      { hideId: plan.hideId, ageYears: 8, plan });
+    if (!r.ok) throw Error('unreadable');
+    return r;
+  };
+  const anatomy: ContinuityReading = { ok: true, reader: CONTINUITY_READER_BOUNDED, crowd: false, people: [{ id: hideId + ':people',
+    state: 'broken', visibleBody: true, headConnection: 'connected', headTrace: 'The head joins the neck and shoulders.',
+    bodyTrace: 'The torso is cut at the waist by a hard edge.', occlusion: '', role: null,
+    faults: [{ kind: 'hard-cut', where: 'ANATOMY hard cut at the waist of the child' }] }] };
+  it('starts from a readable 19-row verdict', () => {
+    expect(verdicts()[hideId]!.faults).toHaveLength(19);
+  });
+  it('keeps a located subject failure after the answer rows', () => {
+    const v = withSubjectV2(verdicts(), hideId, subjectReading('fail'), null, CURRENT_QUALITY_READER, 13)[hideId]!;
+    expect(v).not.toBeNull();
+    expect(v.faults.some(f => f.where.startsWith('SUBJECT photoLikeness'))).toBe(true);
+    expect(v.faults).toContainEqual({ check: KINGDOM_LABEL, where: WHERE2 });
+    expect(v.verdict).toBe('fail');
+  });
+  it('re-reads an uncertain subject without becoming unreadable', () => {
+    const v = withSubjectV2(verdicts(), hideId, subjectReading('unsure'), null, CURRENT_QUALITY_READER, 13)[hideId];
+    expect(v).not.toBeNull();
+    expect(v!.verdict).not.toBe('pass');
+  });
+  it('keeps a located anatomy failure and re-reads anatomy uncertainty without becoming unreadable', () => {
+    const repaired = withAnatomy(verdicts(), hideId, 'repair', anatomy, CURRENT_QUALITY_READER, 13)[hideId]!;
+    expect(repaired).not.toBeNull();
+    expect(repaired.faults).toContainEqual({ check: 'pictureWhole', where: 'ANATOMY hard cut at the waist of the child' });
+    const uncertain = withAnatomy(verdicts(), hideId, 'uncertain', anatomy, CURRENT_QUALITY_READER, 13)[hideId];
+    expect(uncertain).not.toBeNull();
+    expect(uncertain!.verdict).not.toBe('pass');
+    expect(uncertain!.faults).toContainEqual({ check: KINGDOM_LABEL, where: WHERE2 });
+  });
+  it('quotes one shared location once to the painter', () => {
+    const r = readSubjectAnswerV2(JSON.stringify({ ...document().assessment.subject,
+      faults: [{ check: 'photoLikeness, canonicalAgreement, faceVisible', where: WHERE }, { check: 'faceVisible', where: WHERE2 }] }),
+      { hideId: plan.hideId, ageYears: 8, plan });
+    if (!r.ok) throw Error('unreadable');
+    const lines = locatedDefects(r.faults, ['photoLikeness', 'canonicalAgreement', 'faceVisible']);
+    expect(lines.filter(line => line.endsWith(WHERE))).toHaveLength(1);
+    expect(lines).toHaveLength(2);
+    // Distinct rows that merely share a location are quoted as before.
+    expect(locatedDefects([{ check: 'photoLikeness', where: WHERE }, { check: 'faceVisible', where: WHERE }], ['photoLikeness', 'faceVisible'])).toHaveLength(2);
   });
 });

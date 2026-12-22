@@ -12,7 +12,7 @@ import {
 } from "../../domain/generation/subject-policy";
 import { subjectStageRaw, type SubjectStage } from "./local-patch-dual-evidence";
 import type { prepareLocalPatchBoardReview } from "./local-patch-board-review";
-import { parseLocalPatchVerdict, type LocalPatchBoardJudgeResult, type QualityReader } from "./local-patch-judge";
+import { answerFaultRows, parseLocalPatchVerdict, type LocalPatchBoardJudgeResult, type QualityReader } from "./local-patch-judge";
 import { prepareVisualReview, visualReviewMaxCharge, type PreparedVisualReview } from "./visual-review";
 import { DUAL_REVIEW_V3_RESERVE_MICRO_USD } from "../../domain/generation/dual-review-reserve";
 import { sha256Bytes } from "./fixed-sprite";
@@ -281,7 +281,7 @@ export function withSubject(verdicts: LocalPatchBoardJudgeResult["verdicts"], hi
     const faults = reading.faults.filter(f => (failed as readonly string[]).includes(f.check))
       .map(f => ({ check: SUBJECT_REPAIR_ROUTE[f.check as typeof failed[number]], where: `SUBJECT ${f.check}: ${f.where}`.slice(0, 300) }));
     return { ...verdicts, [hideId]: parseLocalPatchVerdict({ ...wire, ...Object.fromEntries(routed.map(k => [k, "fail"])), verdict: "fail",
-      reason: "Independent subject review found a located subject defect", faults: [...current.faults, ...faults].slice(0, 16) }, sceneVersion, reader) };
+      reason: "Independent subject review found a located subject defect", faults: [...answerFaultRows(current.faults), ...faults].slice(0, 16) }, sceneVersion, reader) };
   }
   const uncertain = SUBJECT_CHECKS.filter(k => reading.checks[k] !== "pass");
   // An unclassified fault beside all-pass checks is still not a pass.
@@ -291,7 +291,7 @@ export function withSubject(verdicts: LocalPatchBoardJudgeResult["verdicts"], hi
   const routed = [...new Set([...targets.map(k => SUBJECT_REPAIR_ROUTE[k]), "childPresent"])];
   return { ...verdicts, [hideId]: parseLocalPatchVerdict({ ...wire, ...Object.fromEntries(routed.map(k => [k, "unsure"])), verdict: "unsure",
     reason: "Independent subject review could not establish the subject for these pixels",
-    faults: current.faults.filter(f => !(routed as readonly string[]).includes(f.check)) }, sceneVersion, reader) };
+    faults: answerFaultRows(current.faults).filter(f => !(routed as readonly string[]).includes(f.check)) }, sceneVersion, reader) };
 }
 
 /** The codes a v2 refusal names, for the stage's record and the next painting: its failed or
@@ -322,11 +322,11 @@ export function withSubjectV2(verdicts: LocalPatchBoardJudgeResult["verdicts"], 
     return { ...verdicts, [hideId]: parseLocalPatchVerdict({ ...wire, ...Object.fromEntries(routed.map(k => [k, "fail"])), verdict: "fail",
       reason: reading.disposition === "repair" ? "Independent subject review found a located subject defect"
         : "This look already covers a third of the world; this appearance is repainted for variety",
-      faults: [...current.faults, ...located].slice(0, 16) }, sceneVersion, reader) };
+      faults: [...answerFaultRows(current.faults), ...located].slice(0, 16) }, sceneVersion, reader) };
   }
   const uncertain = SUBJECT_CHECKS_V2.filter(k => reading.checks[k] !== "pass");
   const routed = [...new Set([...uncertain.map(k => SUBJECT_REPAIR_ROUTE_V2[k]), "childPresent"])];
   return { ...verdicts, [hideId]: parseLocalPatchVerdict({ ...wire, ...Object.fromEntries(routed.map(k => [k, "unsure"])), verdict: "unsure",
     reason: "Independent subject review could not establish the subject for these pixels",
-    faults: current.faults.filter(f => !(routed as readonly string[]).includes(f.check)) }, sceneVersion, reader) };
+    faults: answerFaultRows(current.faults).filter(f => !(routed as readonly string[]).includes(f.check)) }, sceneVersion, reader) };
 }

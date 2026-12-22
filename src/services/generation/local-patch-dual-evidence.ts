@@ -25,7 +25,7 @@ import { sha256Bytes } from "./fixed-sprite";
 import { sameChargeEvidence, type WorldChargeEvidence } from "./world-budget";
 import { DUAL_VISUAL_REVIEW_V2, DUAL_VISUAL_REVIEW_V3, DUAL_VISUAL_REVIEW_VERSION, isDualVisualReviewVersion, type DualVisualReviewVersion } from "./visual-review-release";
 import { QUALITY_FAULT_LOCATION_MAX, QUALITY_READER_LOCATED_V2, QUALITY_READER_STRICT, QUALITY_READERS, localPatchQualityDisposition,
-  parseLocalPatchVerdict, type LocalPatchVerdict, type QualityReader } from "./local-patch-judge";
+  answerFaultRows, parseLocalPatchVerdict, type LocalPatchVerdict, type QualityReader } from "./local-patch-judge";
 import { parseVisualSceneVerdicts } from "./visual-review";
 import { PLAYER_REVIEW_MODE } from "./local-patch-player-review";
 import type { SUBJECT_POLICY_V2, SUBJECT_POLICY_VERSION, SUBJECT_READER, SUBJECT_READER_V2, SubjectCheck, SubjectRepairCodeV2 } from "../../domain/generation/subject-policy";
@@ -230,7 +230,7 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
     });
     verdict = parseLocalPatchVerdict({ ...wire, neighborsIntact: "fail", verdict: "fail",
       reason: "Source comparison found a duplicated, fragmented or damaged source neighbor",
-      faults: [...locations, ...verdict.faults].slice(0, 16) }, sceneVersion, reader);
+      faults: [...locations, ...answerFaultRows(verdict.faults)].slice(0, 16) }, sceneVersion, reader);
   }
   if (readSingleVisualReviewVersion(stage.raw) === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION) {
     const head = targetHeadReturnDecision(stage.raw, stage.headEvidence,ranked?SCALE_READER:undefined);
@@ -239,7 +239,7 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
       const wire = Object.fromEntries(Object.entries(verdict).filter(([key]) =>
         !["claimedVerdict", "verdictOverridden", "downgraded", "contradicted", "unclassified"].includes(key)));
       verdict = parseLocalPatchVerdict({ ...wire, verdict:"fail",childComplete:"fail",pictureWhole:"fail",reason:head.reason,
-        faults:[{check:"childComplete",where:head.reason},...verdict.faults].slice(0,16) },sceneVersion,reader);
+        faults:[{check:"childComplete",where:head.reason},...answerFaultRows(verdict.faults)].slice(0,16) },sceneVersion,reader);
     }
   }
   const reading = stage.reading;

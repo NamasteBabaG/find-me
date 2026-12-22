@@ -48,7 +48,7 @@ import { leanReviewRecoveryOf } from "./lean-review-recovery-pin";
 import { localPatchCrowdContinuityPrompt, localPatchHeadContinuityPrompt } from "./local-patch-body-continuity";
 import { prepareVisualReview, sceneQualityQuestion, parseVisualSceneVerdicts, diagnoseVisualSceneAnswer, visualReviewMaxCharge, type PreparedVisualReview } from "./visual-review";
 import type { LocalPatchJudgeResult, LocalPatchBoardJudgeResult, QualityReader, QualityReadFault } from "./local-patch-judge";
-import { QUALITY_READER_STRICT, localPatchQualityDisposition, parseLocalPatchVerdict } from "./local-patch-judge";
+import { QUALITY_READER_STRICT, answerFaultRows, localPatchQualityDisposition, parseLocalPatchVerdict } from "./local-patch-judge";
 import type { prepareLocalPatchBoardReview, LocalPatchBoardReviewDeps } from "./local-patch-board-review";
 import { purchaseOnce, type PurchaseOutcome } from "./paid-operation";
 import { fenceLocalPatchImages, LocalPatchRetainedPurchaseStore } from "./local-patch-lifecycle";
@@ -149,16 +149,16 @@ function readFaults(read: ContinuityReading) {
  * a located defect fails pictureWhole; persistent explicit uncertainty about
  * the pixels leaves pictureWhole unsure, which the bounded image route repairs.
  * It is re-read under the same reader that read the quality answer. */
-function withAnatomy(verdicts: LocalPatchBoardJudgeResult["verdicts"], hideId: string, result: "repair" | "uncertain", read: ContinuityReading,
+export function withAnatomy(verdicts: LocalPatchBoardJudgeResult["verdicts"], hideId: string, result: "repair" | "uncertain", read: ContinuityReading,
   reader: QualityReader, sceneVersion = 12) {
   const wireVerdict = Object.fromEntries(Object.entries(verdicts[hideId]!).filter(([key]) =>
     !["claimedVerdict", "verdictOverridden", "downgraded", "contradicted", "unclassified"].includes(key)));
   return { ...verdicts, [hideId]: result === "repair"
     ? parseLocalPatchVerdict({ ...wireVerdict, pictureWhole: "fail", verdict: "fail", reason: "Final-image anatomy checks found a visible defect",
-      faults: [...verdicts[hideId]!.faults, ...readFaults(read)].slice(0, 16) }, sceneVersion, reader)
+      faults: [...answerFaultRows(verdicts[hideId]!.faults), ...readFaults(read)].slice(0, 16) }, sceneVersion, reader)
     : parseLocalPatchVerdict({ ...wireVerdict, pictureWhole: "unsure", verdict: "unsure",
       reason: "Final-image anatomy checks stayed uncertain about these pixels",
-      faults: verdicts[hideId]!.faults.filter(f => f.check !== "pictureWhole") }, sceneVersion, reader) };
+      faults: answerFaultRows(verdicts[hideId]!.faults).filter(f => f.check !== "pictureWhole") }, sceneVersion, reader) };
 }
 
 type RetainedBinding = { sceneVersion?: 13; imageSha256: string; geometrySha256: string; identitySha256: string; hideId: string;

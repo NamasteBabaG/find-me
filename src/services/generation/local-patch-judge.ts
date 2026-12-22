@@ -449,6 +449,14 @@ export function localPatchQualityDisposition(verdict: LocalPatchVerdict | null, 
     : { state: "acceptable", faults: [], ...(contextualWarning ? { contextualWarning } : {}) };
 }
 
+/** A decided verdict's rows without those derived from a longer label
+ * (fault-labels/v1). Every re-reading that adds, removes or bounds rows starts
+ * from these, so derived rows never count toward or crowd out the 16-row bound;
+ * the reader derives them again from the answer's own row. */
+export function answerFaultRows<T extends { check: string; where: string }>(rows: readonly T[]): T[] {
+  return withoutDerivedFaultRows(rows, QUALITY_FAULT_CHECKS);
+}
+
 /** The faults a normalized verdict's answer listed, without the located
  * pictureWhole fault the parser appends for each failed return boundary. */
 function answerFaults(wire: Record<string, unknown>): unknown {
