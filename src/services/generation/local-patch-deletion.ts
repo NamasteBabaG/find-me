@@ -26,9 +26,23 @@ import { QA_SUNBURST_TAIL_COMPLETION_ACTION } from '../../domain/generation/qa-s
 import { RETAINED_WINDOW_ACTION } from '../../domain/generation/retained-window';
 import { KINGDOM_FALLBACK_RECOVERY_ACTION } from '../../../content/detectives/kingdom/fallback-placement-v1';
 import { ONE_HIDE_ACTION, ONE_HIDE_REVIEW_ACTION, OWNER_HIDE_SET } from "./one-hide-owner-record";
+import { readIdentitySourcePin } from "./identity-source-release";
 
 function demand(value: unknown, message: string): asserts value {
   if (!value) throw new Error(`LOCAL_PATCH_DELETE: ${message}`);
+}
+
+/** image26-production/v1: the world's own records that carry a digest of the child's photo, sheet or paintings. */
+const PRODUCTION_GAME_DIGESTS = ["generation:subject-upgrade", "generation:sol-background-review", "generation:single-medium-policy",
+  "generation:source-crown-pixels/v1", "local-patch:published-by-policy"];
+/** The same, for an identity sheet or avatar this deletion removes (never one another game still uses). */
+const PRODUCTION_ASSET_DIGESTS = ["board-wizard:identity-style-reviewed", "board-wizard:identity-direct-likeness", "sheet:painted",
+  "local-patch:photo-purged-after-approval"];
+
+/** A production enrollment; an unreadable pin is read as one, so it can never keep a child's digests. */
+async function productionWorld(tx: Prisma.TransactionClient, gameId: string): Promise<boolean> {
+  try { return (await readIdentitySourcePin(tx, gameId))?.authority?.kind === "production"; }
+  catch { return true; }
 }
 
 /** Preserve aliases and other games'/children's assets, even for one owner. */
@@ -146,6 +160,15 @@ export async function deleteLocalPatchGame(c: Container, gameId: string, actor: 
         action: { in: ["board-wizard:identity-direct-likeness", "board-wizard:identity-style-reviewed"] } },
         data: { metaJson: null } });
       await tx.asset.updateMany({ where: { id: { in: batch } }, data: { status: "DELETED", deletedAt: now } });
+    }
+    if (await productionWorld(tx, gameId)) {
+      // image26-production/v1 (enrollment step 10): a production world was drawn from a real family photo, so the
+      // records that name the photo, the sheet or a painted hide by its digest (and the child's age) keep their event
+      // and lose that text, as the pilot's assessments do above. The seal and the pins hold no child data and stay.
+      await tx.auditLog.updateMany({ where: { entityType: "Game", entityId: gameId, action: { in: PRODUCTION_GAME_DIGESTS } },
+        data: { metaJson: null } });
+      for (const batch of bindListBatches(ids)) await tx.auditLog.updateMany({ where: { entityType: "Asset", entityId: { in: batch },
+        action: { in: PRODUCTION_ASSET_DIGESTS } }, data: { metaJson: null } });
     }
     await tx.targetVariantAsset.updateMany({ where: { targetInstance: { gameScene: { gameId } } }, data: {
       assetId: null, rejectedAssetIdsJson: null, judgeJson: null, usageJson: null, lastError: null,

@@ -1,6 +1,9 @@
 import { c, db, draft, state } from "./image26-fixture";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { EmailMessage } from "../../../infra/email/types";
+import { deleteGame } from "../../game.service";
+import { identityGateReceiptOf } from "../board-wizard-identity-gate";
+import { image26PublicationAllowed } from "../image26-publication";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
@@ -174,6 +177,64 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect(audit.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
     expect((await image26EnrollmentOf(db, gameId))!.authority.kind).toBe("production");
     expect(await qaRows(gameId)).toBe(0);
+  }, 900_000);
+
+  it("deletes everything child-derived the engine wrote when the parent deletes a delivered production world", async () => {
+    const { f, gameId, image, ctx, failure, blobsBefore } = await deliveredProductionWorld("prod-delete-run");
+    expect(failure).toBeNull();
+    expect((await db.game.findUniqueOrThrow({ where: { id: gameId } })).status).toBe("DELIVERED");
+    // Fingerprints of the child, read before the deletion: the photo, the identity sheet and every shipped patch.
+    const profile = await db.childProfile.findUniqueOrThrow({ where: { id: f.claim.childId } });
+    const receipt = await identityGateReceiptOf(db, profile.identityAssetId!);
+    const patches = (await db.targetVariantAsset.findMany({ where: { targetInstance: { gameScene: { gameId } } }, select: { judgeJson: true } }))
+      .map(row => JSON.parse(row.judgeJson ?? "null")?.judgedSha256).filter((value): value is string => typeof value === "string");
+    expect(patches.length).toBeGreaterThanOrEqual(27);
+    const fingerprints = new Set([createHash("sha256").update(image).digest("hex"), receipt!.sheetSha256, receipt!.provenance.photoSha256, ...patches]);
+    const written = (await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key).filter(key => !blobsBefore.has(key));
+    expect(written.length).toBeGreaterThan(27);
+
+    // The ready-mail boundary fails closed. Rewound to READY (the mail not yet sent), it admits exactly the owner's mail.
+    const delivered = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    await db.game.update({ where: { id: gameId }, data: { status: "READY", deliveredAt: null } });
+    const readyMail = (over: Partial<{ recipient: string; viaFallback: boolean }> = {}) => image26PublicationAllowed(ctx, db, gameId,
+      { kind: "ready-mail", ownerId: f.userId, recipient: f.email, viaFallback: false, configJson: delivered.configJson!, ...over });
+    expect(await readyMail()).toBe(true);
+    expect(await readyMail({ viaFallback: true })).toBe(false);
+    expect(await readyMail({ recipient: "someone-else@example.invalid" })).toBe(false);
+    expect(await image26PublicationAllowed(ctx, db, gameId, { kind: "publish", ownerId: f.userId })).toBe(false);
+    vi.stubEnv("CHILD_PROVIDER_GRANT", "");
+    expect(await readyMail()).toBe(false);
+    vi.stubEnv("CHILD_PROVIDER_GRANT", CHILD_PROVIDER_GRANT.version);
+    expect(await image26PublicationAllowed({ ...ctx, payment: { id: "mock" } } as unknown as Container, db, gameId,
+      { kind: "ready-mail", ownerId: f.userId, recipient: f.email, viaFallback: false, configJson: delivered.configJson! })).toBe(false);
+    const refund = await db.order.findFirstOrThrow({ where: { gameId, paymentStatus: "PAID" } });
+    await db.order.update({ where: { id: refund.id }, data: { refundedAt: new Date() } });
+    expect(await readyMail()).toBe(false);
+    await db.order.update({ where: { id: refund.id }, data: { refundedAt: null } });
+    expect(await readyMail()).toBe(true);
+    await db.game.update({ where: { id: gameId }, data: { status: delivered.status, deliveredAt: delivered.deliveredAt } });
+
+    expect(await deleteGame(ctx, gameId, { type: "USER", id: f.userId }, f.userId)).toBe(true);
+
+    expect.soft(await db.game.findUniqueOrThrow({ where: { id: gameId } })).toMatchObject({ status: "DELETED", configJson: null });
+    expect.soft((await db.fileBlob.findMany({ where: { key: { in: written } }, select: { key: true } })).map(b => b.key)).toEqual([]);
+    expect.soft(await db.asset.findMany({ where: { ownerId: f.userId, status: { not: "DELETED" } }, select: { id: true, type: true } })).toEqual([]);
+    expect.soft(await db.childProfile.findUniqueOrThrow({ where: { id: f.claim.childId } })).toMatchObject({
+      identityAssetId: null, avatarAssetId: null, originalPhotoAssetId: null, photoCropJson: null });
+    expect.soft(await db.targetVariantAsset.count({ where: { targetInstance: { gameScene: { gameId } },
+      OR: [{ assetId: { not: null } }, { judgeJson: { not: null } }, { usageJson: { not: null } }, { rejectedAssetIdsJson: { not: null } }] } })).toBe(0);
+    expect.soft(await db.shareLink.count({ where: { gameId, active: true } })).toBe(0);
+    // No row anywhere still names the photo, the sheet or a patch by its bytes.
+    const tables = await db.$queryRawUnsafe<{ name: string }[]>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_prisma%' AND name <> 'FileBlob'");
+    const hits: string[] = [];
+    for (const { name } of tables) {
+      for (const row of await db.$queryRawUnsafe<Record<string, unknown>[]>(`SELECT * FROM "${name}"`)) {
+        const text = JSON.stringify(row, (_key, value) => typeof value === "bigint" ? String(value) : value instanceof Uint8Array ? null : value);
+        for (const fingerprint of fingerprints) if (text.includes(fingerprint)) hits.push(name + ":" + String(row.action ?? row.id ?? row.worldId ?? "?"));
+      }
+    }
+    expect.soft([...new Set(hits)].sort()).toEqual([]);
   }, 900_000);
 
   it("pauses painting with a named hold, and spends nothing, while the authority is withdrawn; resumes when it returns", async () => {
