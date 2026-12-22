@@ -44,6 +44,8 @@ function provider(slot, version, judge) {
     const body = role === 'likeness' && judge?.portrait
       ? judge.portrait(path, JSON.parse(init.body), wire.stats().portraits)
       : await (await wire.send(url, init)).json()
+    if (role === 'likeness' && judge?.softPortrait)
+      body.choices[0].message.content = judge.softPortrait(JSON.parse(init.body))
     if (role === 'review') {
       judge?.question?.(receipt, JSON.parse(init.body))
       submissions.set(receipt, body.id)

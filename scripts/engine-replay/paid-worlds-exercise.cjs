@@ -11,6 +11,9 @@ function deny() { denied++; throw Error('External service prohibited') }
 
 async function run(db, count, mode, split) {
   const strict = mode?.startsWith('--strict-')
+  const playerArt = mode === '--player-art-three'
+  const spare = 'giza-detectives-hide-1'
+  const painters = { active: 0, peak: 0 }
   const sharp = require('sharp')
   sharp.concurrency(1)
   sharp.cache({ memory: 64, files: 0, items: 20 })
@@ -24,10 +27,14 @@ async function run(db, count, mode, split) {
     LOCAL_PATCH_VISUAL_REVIEW: 'dual-high-v3', LOCAL_PATCH_LEAN: 'lean-v1', LOCAL_PATCH_PAINTER: 'sunburst-v1',
     LOCAL_PATCH_SPARE_SPOTS: 'v1', DETECTIVES_WINDOW_RELEASE: 'v1', STORAGE_PROVIDER: 'db',
     LOCAL_PATCH_PROMPT_RELEASE: 'v19', LOCAL_PATCH_IDENTITY_SOURCE: 'face-crop-v1', KINGDOM_GENERATION_RELEASE: 'v8',
-    ALERT_EMAILS: 'ops@example.invalid', QA_IMAGE26_SYNTHETIC_SHA256: createHash('sha256').update(photo).digest('hex') }
+    ALERT_EMAILS: 'ops@example.invalid', QA_IMAGE26_SYNTHETIC_SHA256: createHash('sha256').update(photo).digest('hex'),
+    ...(playerArt ? { LOCAL_PATCH_IDENTITY_REVIEW: 'soft-v2', LOCAL_PATCH_PAINT_WIDTH: '3' } : {}) }
   // Same synthetic release as image26-wizard-product.test.ts. Larger batches model
   // concurrent independent three-seat cohorts in one DB, never a wider trial.
-  require.cache[require.resolve('../../src/lib/env.ts')] = { loaded: true, exports: {
+  if (playerArt) Object.assign(process.env, settings, {
+    APP_URL: 'https://qa.findmeworlds.com', QA_IMAGE26_TRIAL: 'syntheticpaidworlds0', QA_TESTER_EMAILS: testers.join(',')
+  })
+  else require.cache[require.resolve('../../src/lib/env.ts')] = { loaded: true, exports: {
     env: () => ({ ...settings, QA_IMAGE26_TRIAL: context.getStore()?.trial }), flag: () => false, adminEmails: () => [],
     spendGuard: () => ({ appEnv: 'qa', realGeneration: true, testers }) } }
   const flow = require('../../src/services/create-flow.service')
@@ -61,11 +68,12 @@ async function run(db, count, mode, split) {
   const { PrismaWorldBudgetStore } = require('../../src/infra/db/prisma-world-budget-store')
   // First ten seats alternate version. Matrix totals are 3 / 2 / 2 / 3.
   const accounts = testers.map((email, slot) => {
-    const version = slot % 2 ? 13 : 12
+    const version = playerArt ? slot === 0 ? 12 : 13 : slot % 2 ? 13 : 12
     return { email, slot, trial: 'syntheticpaidworlds' + Math.floor(slot / 3),
-      world: slot % 4 === 0 || slot % 4 === 3 ? 'journey' : 'kingdom',
+      world: playerArt ? slot === 2 ? 'kingdom' : 'journey' : slot % 4 === 0 || slot % 4 === 3 ? 'journey' : 'kingdom',
       level: version === 13 ? 'detectives' : 'explorers', version,
-      wire: provider(slot, version), errors: {}, sent: 0, stage: 'draft' }
+      wire: provider(slot, version, playerArt ? { refusals: slot === 1 ? [spare] : [], softPortrait } : undefined),
+      errors: {}, sent: 0, stage: 'draft' }
   })
   if (split) {
     // Never put different processes in the same three-seat trial.
@@ -75,7 +83,17 @@ async function run(db, count, mode, split) {
     assert.equal(count, split.lane === 0 ? 6 : 4)
     await split.beforeCheckout()
   }
-  globalThis.fetch = (...args) => context.getStore()?.wire.send(...args) ?? deny()
+  globalThis.fetch = async (url, init) => {
+    const account = context.getStore()
+    if (!account) return deny()
+    const painting = playerArt && init?.body instanceof FormData && init.body.get('quality') === 'high'
+    if (painting) painters.peak = Math.max(painters.peak, ++painters.active)
+    try {
+      return await account.wire.send(url, init)
+    } finally {
+      if (painting) painters.active--
+    }
+  }
   Object.assign(c, {
     secret: randomBytes(32).toString('hex'), autoApprove: false, deliverWithProblems: false,
     opsEmails: [], financeEmails: [], emailFallbackTo: null,
@@ -118,6 +136,10 @@ async function run(db, count, mode, split) {
       assert(pin.level === a.level && pin.version === a.version && pin.world === a.world)
       assert.equal(pin.kingdomRelease, a.world === 'kingdom' && a.version === 13 ? 'kingdom-generation/v8' : null)
       assert.equal(await db.gameScene.count({ where: { gameId, sceneVersion: a.version } }), 9)
+      if (playerArt) {
+        assert.equal(await require('../../src/services/generation/identity-source-release').playerArtReviewOf(db, gameId), 'player-art-review/v1')
+        assert.equal(await require('../../src/services/generation/paint-width-release').readPaintWidth(db, gameId), 3)
+      }
       a.stage = 'paid'
     })
     assert.equal(opened.length, count)
@@ -141,7 +163,7 @@ async function run(db, count, mode, split) {
     }
     const drill = strict ? await require('./paid-worlds-strict.cjs').begin({ c, context, accounts, mode, qaWorkerJobs }) : null
     const active = drill ? accounts.filter(a => a !== drill.target) : accounts
-    const evidence = !strict && !split?.lane && !['--control','--smoke'].includes(mode) ? await require('./paid-worlds-conflicts.cjs').install(db, mode) : null
+    const evidence = !strict && !split?.lane && !['--control','--smoke','--player-art-three'].includes(mode) ? await require('./paid-worlds-conflicts.cjs').install(db, mode) : null
     if (split) {
       await split.armed()
       log(JSON.stringify({ lane: split.lane, count, start: Date.now() }))
@@ -223,7 +245,14 @@ async function run(db, count, mode, split) {
             assert.equal(audit.reservedMicroUsd, 0)
             assert.equal(audit.held, false)
             assert.equal(audit.overCapMicroUsd, 0)
-            a.wire.check((await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(world)).snapshot)
+            const ledger = (await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(world)).snapshot
+            if (playerArt && a.slot === 1) {
+              assert.equal(variants.filter(v => v.attempts === 3).length, 1)
+              assert(variants.every(v => v.attempts <= 3))
+              assert.equal(await db.auditLog.count({ where: { entityId: a.id, action: 'local-patch:spare-choice/v1' } }), 1)
+              assert.equal(ledger.requests.filter(r => r.scope === 'image' && r.requestKey.startsWith(spare + ':')).length, 3)
+              a.wire.checkReceipts(ledger)
+            } else a.wire.check(ledger)
             return
           }
           const job = g.jobs[0]
@@ -253,7 +282,11 @@ async function run(db, count, mode, split) {
       assert.equal(denied, 0)
       if (!['--identity','--control'].includes(mode)) {
         const receipts = active.flatMap(item => item.wire.charges.map(charge => charge.receipt))
-        assert.equal(new Set(receipts).size, 56 * active.length)
+        assert.equal(new Set(receipts).size, 56 * active.length + (playerArt ? 4 : 0))
+        if (playerArt) {
+          assert(painters.peak >= 2 && painters.peak <= 3)
+          log(JSON.stringify({ playerArt: true, peakPaints: painters.peak, selectedSpares: 1, syntheticProvider: true }))
+        }
         log(JSON.stringify({ pass: true, worlds, delivered: active.length, approvedHides: active.length * 27, paidReceipts: receipts.length,
           pending: 0, unknown: 0, reservedMicroUsd: 0, duplicatePosts: 0, blockedCalls: denied }))
       }
@@ -262,6 +295,19 @@ async function run(db, count, mode, split) {
     console.warn = warning
     console.error = warning
   }
+}
+
+function softPortrait(body) {
+  const { IDENTITY_FEATURES, SHEET_CHECKS } = require('../../src/domain/generation/identity-sheet-decision')
+  assert.equal(body.response_format?.json_schema?.name, 'identity_sheet_soft_v1')
+  assert.equal(body.response_format?.json_schema?.strict, true)
+  assert.equal(body.store, false)
+  return JSON.stringify({
+    sourcePhoto: { visibility: 'clear', note: 'Synthetic test image' },
+    features: Object.fromEntries(IDENTITY_FEATURES.map(key => [key, { source: 'synthetic', sheet: 'synthetic', match: 'same' }])),
+    checks: Object.fromEntries(SHEET_CHECKS.map(key => [key, { severity: 'none', note: 'Synthetic test' }])),
+    fixes: [], reason: 'The synthetic fixture matches.'
+  })
 }
 
 // Inject a shared loss of spending authority at the final send boundary.

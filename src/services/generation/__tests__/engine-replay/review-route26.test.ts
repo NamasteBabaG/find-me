@@ -172,6 +172,22 @@ describe('same-picture review history and permissions', () => {
 });
 
 describe('retained candidates and the slot-wide decision', () => {
+  it('makes the two-paint choice before authorizing a different position', () => {
+    const limit = { primaryPaintLimit: 2 as const };
+    const two = { ...reviewSeed26([minor, {}], permit), ...limit };
+    expect(reviewRoutes26(two)).toMatchObject({ kind: 'SELECT', selected: 'attempt-2', routes: [{ max: 0 }] });
+    expect(reviewRoutes26({ ...reviewSeed26([minor, { face: 'fail' }], permit), ...limit }))
+      .toMatchObject({ kind: 'SELECT', selected: 'attempt-1', routes: [{ proof: 'MINOR_AT_PLAY_AND_ZOOM', max: 0 }] });
+    const refused = { ...reviewSeed26([{ face: 'fail' }, { anatomy: 'fail' }], permit), ...limit };
+    const moved = replacement('new-position', 'D');
+    const samePosition = replacement('different-recipe', refused.candidates[0]!.position);
+    const alternatives = fixture(refused.snapshot, refused.board, refused.slot, [moved, samePosition], { allow: true, triples: ['ABC', 'ABD'] });
+    expect(reviewRoutes26({ ...refused, snapshot: alternatives })).toMatchObject({ kind: 'ALTERNATIVE', routes: [moved] });
+    expect(reviewRoutes26({ ...refused, candidates: refused.candidates.slice(0, 1), snapshot: alternatives }))
+      .toMatchObject({ kind: 'RECONCILE', routes: [] });
+    expect(reviewRoutes26({ ...reviewSeed26([{}, {}, {}], permit), ...limit }))
+      .toMatchObject({ kind: 'FAULT', missing: 'INCOMPLETE_INVENTORY' });
+  });
   it('selects the earliest eligible clean attempt or reuses a bound player choice among allowable pictures', () => {
     const s = reviewSeed26([minor, {}, {}], permit);
     expect(reviewRoutes26({ ...s, candidates: [...s.candidates].reverse() }).selected).toBe('attempt-2');

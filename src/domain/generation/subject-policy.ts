@@ -196,6 +196,16 @@ const answerSchema = z.object({
  */
 export const SUBJECT_POLICY_V2 = "local-patch-subject/v2" as const;
 export const SUBJECT_READER_V2 = "subject-read/v2" as const;
+export const PLAYER_ART_REVIEW = "player-art-review/v1" as const;
+
+export const PLAYER_ART_REVIEW_DIRECTION =
+  "\nPLAYER ART REVIEW (player-art-review/v1). Judge the illustration at ordinary game size and supported zoom. " +
+  "Use native close-ups to locate material defects, never to hunt for small texture differences. " +
+  "A small change in the edge, texture or thickness of an incidental background prop is cosmetic when the object still reads naturally in the final board. " +
+  "For such a change keep the boundary, pictureWhole, severeSeam and neighborsIntact checks passing, and do not list it as a defect or a doubt. " +
+  "Still reject visibly broken or missing objects, conspicuous seams, damaged people, a wrong identity or an implausible age. " +
+  "For perceivedAge, use the actual apparent age range. A range containing the stated age and entirely within two years on each side is compatible. " +
+  "Do not give a more precise age estimate than the illustration supports.";
 export const SUBJECT_CHECKS_V2 = Object.freeze(["photoLikeness", "canonicalAgreement", "faceVisible", "perceivedAge", "requiredWardrobe"] as const);
 export type SubjectCheckV2 = typeof SUBJECT_CHECKS_V2[number];
 /** Not a check: the world already shows this look on a third of its appearances, so this one must look elsewhere. */
@@ -279,7 +289,8 @@ export type SubjectReadingV2 =
  * required hat answered not-required is unsure. A fault about the pose, head or expression is
  * kept and decides nothing; any other unclassified fault is still a reason to look.
  */
-export function readSubjectAnswerV2(raw: string | null, expected: { readonly hideId: string; readonly ageYears: number; readonly plan: SubjectPlan }): SubjectReadingV2 {
+export function readSubjectAnswerV2(raw: string | null, expected: { readonly hideId: string; readonly ageYears: number; readonly plan: SubjectPlan },
+  review?: typeof PLAYER_ART_REVIEW): SubjectReadingV2 {
   const text = raw?.trim() ?? "";
   if (!text) return { ok: false, fault: { code: "empty", path: "" } };
   const body = text.match(/^```(?:json)?[\t ]*\r?\n([\s\S]*?)\r?\n```$/i)?.[1] ?? text;
@@ -309,7 +320,8 @@ export function readSubjectAnswerV2(raw: string | null, expected: { readonly hid
     checks.perceivedAge = "fail"; derived.push("perceivedAge:estimate-outside-stated-age");
     faults.push({ check: "perceivedAge", where: `The drawn child looks ${min}-${max} years old against a stated ${age}` });
   } else if (checks.perceivedAge === "pass" && (age < min || age > max)) { checks.perceivedAge = "unsure"; derived.push("perceivedAge:estimate-excludes-stated-age"); }
-  else if (checks.perceivedAge === "pass" && (max > age + 1 || min < age - 2 || max - min > 3)) {
+  else if (checks.perceivedAge === "pass" && (max > age + (review === PLAYER_ART_REVIEW ? 2 : 1)
+    || min < age - 2 || max - min > (review === PLAYER_ART_REVIEW ? 4 : 3))) {
     checks.perceivedAge = "unsure"; derived.push("perceivedAge:estimate-too-broad");
   }
   const known = new Set<string>(SUBJECT_CHECKS_V2);

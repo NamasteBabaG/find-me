@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 const config = vi.hoisted(() => ({ APP_ENV: "qa", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_IDENTITY_REVIEW: "strict-v5" } as Record<string, string>));
 vi.mock("../../../lib/env", () => ({ env: () => config }));
 import { IDENTITY_REVIEW_POLICY_ACTION, IDENTITY_SOURCE_ACTION, IDENTITY_SOURCE_RELEASE, identityReviewPolicyAuditId, identityReviewPolicyReceipt,
-  identitySourceAuditId, identitySourceReceipt, identitySourceReleaseOf, pinIdentitySourceRelease, readIdentityReviewPolicy, readIdentitySourcePin } from "../identity-source-release";
+  identitySourceAuditId, identitySourceReceipt, identitySourceReleaseOf, pinIdentitySourceRelease, playerArtReviewOf, readIdentityReviewPolicy, readIdentitySourcePin } from "../identity-source-release";
 import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
 import { FACE_IDENTITY26 } from "../../../domain/generation/child-image-policy";
 import { PRODUCTION_IMAGE26 } from "../../../domain/generation/enrollment-authority";
@@ -98,6 +98,18 @@ const rowsOf = (create: ReturnType<typeof vi.fn>) => ({ auditLog: { findUnique: 
 
 describe("QA trial receipts stay byte-identical (image26-production/v1)", () => {
   afterEach(reset);
+  it("pins player-art decisions only for new synthetic soft v2 drafts", async () => {
+    Object.assign(config, QA_TRIAL, { LOCAL_PATCH_IDENTITY_REVIEW: "soft-v2" });
+    const game = fixture();
+    await pinIdentitySourceRelease(game.tx, "new-soft-draft");
+    const db = rowsOf(game.create);
+    expect(game.create).toHaveBeenCalledTimes(3);
+    expect(await playerArtReviewOf(db, "new-soft-draft")).toBe("player-art-review/v1");
+    expect(await playerArtReviewOf(db, "older-draft")).toBeUndefined();
+    game.create.mock.calls[2]![0].data.metaJson = JSON.stringify({ gameId: "another-draft", policy: "player-art-review/v1" });
+    await expect(playerArtReviewOf(db, "new-soft-draft")).rejects.toThrow("invalid");
+  });
+
   it("writes the exact QA face-trial and full-source receipts it always wrote", async () => {
     Object.assign(config, QA_TRIAL);
     const face = fixture(); await pinIdentitySourceRelease(face.tx, "trial-pinned");

@@ -54,6 +54,7 @@ import type { PatchGeometry } from "./patch";
 import { readPinnedLocalPatchArt } from "./local-patch-art";
 import { readCollectionArt } from "./collection-art";
 import { env } from "../../lib/env";
+import { playerArtReviewOf } from "./identity-source-release";
 import { LOCAL_PATCH_MAX_ATTEMPTS, LOCAL_PATCH_NORMAL_ATTEMPTS, localPatchFinalRepairAllowed, nextLocalPatchAttempt } from "../../domain/scene/local-patch-attempts";
 import { isKingdomAlternate, kingdomFallbackRecoveryFrom } from './source-placement-release';
 import { kingdomFallbackPainting } from './kingdom-fallback-recovery';
@@ -411,7 +412,14 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     && ownerRepair.choice.imageRequestKey === `${hide.id}:${hide.pose}:render:${ownerRepair.attemptsBefore + 1}`
     && !fallback && !bodyRepair && !headRecovery && !journeyRecovery && !wholeContext && !guidedFrame && !input.nativeMaskTail && !extra,
   "only the owner-authorized next painting is allowed");
-  const attemptLimit = ownerRepair ? 4 : fallback?.authorizedAttempt ?? (journeyRecovery ? journeyRecovery.pin.authorizedAttempt : headRecovery || wholeContext || nativeMaskTail ? 4 : extra?.authorizedAttempt ?? (input.finalRepair ? LOCAL_PATCH_MAX_ATTEMPTS : LOCAL_PATCH_NORMAL_ATTEMPTS));
+  const twoPrimaryPaints = !ownerRepair && env().APP_ENV === "qa" && !!await playerArtReviewOf(c.db, gameId);
+  // Admission rechecks the bound spare separately. Its row's third ordinal is
+  // the first paint of a different position, never a third paint of the primary.
+  if (twoPrimaryPaints && !spare && !fallback)
+    demand(!input.guidedFrame && !input.nativeMaskTail && !journeyRecovery && !headRecovery && !wholeContext && !bodyRepair && !extra,
+      "The two-paint policy requires a bound alternative before another position can be rendered");
+  const attemptLimit = twoPrimaryPaints && !spare && !fallback ? LOCAL_PATCH_NORMAL_ATTEMPTS
+    : ownerRepair ? 4 : fallback?.authorizedAttempt ?? (journeyRecovery ? journeyRecovery.pin.authorizedAttempt : headRecovery || wholeContext || nativeMaskTail ? 4 : extra?.authorizedAttempt ?? (input.finalRepair ? LOCAL_PATCH_MAX_ATTEMPTS : LOCAL_PATCH_NORMAL_ATTEMPTS));
   const { attempt, exhausted } = bodyRepair ? {attempt:bodyRepair.selected.authorizedAttempt,exhausted:false} : nextLocalPatchAttempt(row, attemptLimit);
   const bodyBirth=birthPolicy&&!journeyRecovery&&!exhausted?sourceBodyBirthMarkerFor(birthPolicy,row.id,hide.id,attempt):null;
   if(bodyBirth)demand(!bodyRepair&&!guidedFrame&&!nativeMaskTail&&!extra&&scene.sceneVersion===13,'From-birth footprints keep normal finite image attempts');

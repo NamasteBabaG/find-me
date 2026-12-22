@@ -30,6 +30,7 @@ import { DbStorage } from "../../infra/storage/db";
 import { bindListBatches } from "../../infra/db/bind-list-batches";
 import { sourceBodyGapCandidate } from '../../domain/generation/source-body-gap';
 import { needsPlayerScale } from '../../domain/generation/source-body-seam';
+import { playerArtReviewOf } from "./identity-source-release";
 import { trioCandidate } from '../../domain/generation/retained-trio';
 import { pendingScaleReading } from '../../domain/generation/play-scale-reading';
 import { sourceHeadRecoveryPinOf, sourceHeadRecoveryCandidate } from './source-head-recovery';
@@ -362,6 +363,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const trialPin = automatic && !publicationOnly && (workMode !== REVIEW_EXISTING_WORK_MODE || env().QA_IMAGE26_TRIAL)
     ? await image26EnrollmentOf(c.db, gameId) : null;
   const trial = workMode === REVIEW_EXISTING_WORK_MODE ? null : trialPin;
+  const twoPrimaryPaints = !!trial && !!await playerArtReviewOf(c.db, gameId);
   const stoppedSeat = { ...empty, claimed: false, pending: false, paused: true, attention: "QA_TRIAL_PURCHASE_STOPPED" };
   // Do not let a direct slice reopen a persisted hold. The worker's separate
   // collection lane still retrieves and settles previously submitted answers
@@ -1005,26 +1007,26 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // continuity answers passed; the subject reading refused) is painted a third time with the reviewer's located
   // reasons, as its second was, and no paid diagnosis. Any other refusal, and a third one, goes to self-repair.
   const leanWorld = !!subjectUpgrade && await isLeanWorld(c.db, gameId);
-  const leanThirdPainting = (row: { status: string; attempts: number; judgeJson: string | null } | undefined) => leanWorld && !!row
+  const leanThirdPainting = (row: { status: string; attempts: number; judgeJson: string | null } | undefined) => !twoPrimaryPaints && leanWorld && !!row
     && row.status === "FAILED" && row.attempts === LOCAL_PATCH_NORMAL_ATTEMPTS && leanSubjectOnlyRefusal(row.judgeJson, subjectUpgrade!.ageYears, game.scenes[0]!.sceneVersion);
   const guideGrant = automatic && !extraPlan ? await detectivesSingleReviewAuthorization(c.db, gameId) : null;
   const guideCapacity = !!guideGrant && await hasDetectivesLowCapacity(c, gameId);
   const contextPin=automatic&&!extraPlan?await readWholeSourceContextPin(c.db,gameId):null;
-  const contextPainting=(row:typeof rows[number]|undefined)=>!!row&&!!contextPin&&wholeSourceContextCandidate(contextPin,row);
+  const contextPainting=(row:typeof rows[number]|undefined)=>!twoPrimaryPaints&&!!row&&!!contextPin&&wholeSourceContextCandidate(contextPin,row);
   const contextExhausted=(row:typeof rows[number]|undefined)=>!!row&&wholeSourceContextExhausted(row);
-  const journeyPins=game.scenes.every(scene=>scene.sceneVersion===13)?await journeyHeadPinsOf(c.db,gameId):[];
+  const journeyPins=!twoPrimaryPaints&&game.scenes.every(scene=>scene.sceneVersion===13)?await journeyHeadPinsOf(c.db,gameId):[];
   const journeyPainting=(row:typeof rows[number]|undefined)=>!!row&&journeyPins.some(p=>journeyHeadCandidate(p,row));
   const journeyExhausted=(row:typeof rows[number]|undefined)=>!!row&&row.status==='FAILED'&&row.attempts>=2&&!!journeyHeadMarker(row);
   const sourceHeadPin=automatic&&!extraPlan?await sourceHeadRecoveryPinOf(c.db,gameId):null;
-  const headPainting=(row:typeof rows[number]|undefined)=>!!row&&!!sourceHeadPin&&sourceHeadRecoveryCandidate(sourceHeadPin,row);
+  const headPainting=(row:typeof rows[number]|undefined)=>!twoPrimaryPaints&&!!row&&!!sourceHeadPin&&sourceHeadRecoveryCandidate(sourceHeadPin,row);
   const headExhausted=(row:typeof rows[number]|undefined)=>!!row&&row.status==='FAILED'&&row.attempts===4&&!!sourceHeadMarker(row);
   const bodyPin=guideCapacity?await readSourceBodyRepairPin(c.db,gameId):null;
-  const bodyPainting=(row:typeof rows[number]|undefined)=>!!row&&!!bodyPin&&sourceBodyPurchaseCandidate(bodyPin,row);
+  const bodyPainting=(row:typeof rows[number]|undefined)=>!twoPrimaryPaints&&!!row&&!!bodyPin&&sourceBodyPurchaseCandidate(bodyPin,row);
   const bodyExhausted=(row:typeof rows[number]|undefined)=>!!row&&row.status==='FAILED'&&!!sourceBodyMarker(row)&&row.attempts===sourceBodyMarker(row)!.authorizedAttempt;
   const nativeTailRows = new Set<string>();
   if (guideCapacity) for (const row of rows) if (nativeMaskTailCandidate(row) && await detectivesNativeMaskTail(c, gameId, row.id)) nativeTailRows.add(row.id);
-  const nativeFourthPainting = (row: typeof rows[number] | undefined) => !!row && !spareRow(row) && nativeTailRows.has(row.id) && nativeMaskTailCandidate(row);
-  const guidedThirdPainting = (row: Parameters<typeof guidedFrameCandidate>[0] | undefined) => !!row && !!guideGrant
+  const nativeFourthPainting = (row: typeof rows[number] | undefined) => !twoPrimaryPaints && !!row && !spareRow(row) && nativeTailRows.has(row.id) && nativeMaskTailCandidate(row);
+  const guidedThirdPainting = (row: Parameters<typeof guidedFrameCandidate>[0] | undefined) => !twoPrimaryPaints && !!row && !!guideGrant
     && guideCapacity && !sourceBodyBirthMarker(row) && guidedFrameCandidate(row);
   const readyReviewOwed = (row: { status: string; judgeJson: string | null }) => localPatchReadyReviewOwed(row,
     { required: !!subjectUpgrade, identitySha256: subjectUpgrade?.identityRevision ? subjectUpgrade.identitySha256 : undefined });
@@ -1359,7 +1361,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   if (spares.length && await newlySelectedSpare()) return yieldToContinue();
   const windowStops=await windowStoppedRows(c.db,gameId,rows);
   for (const spare of spares) if (spare.choice) windowStops.delete(spare.choice.second.rowId);
-  const attemptLimit = allowRepair ? LOCAL_PATCH_MAX_ATTEMPTS : LOCAL_PATCH_NORMAL_ATTEMPTS;
+  const attemptLimit = allowRepair && !twoPrimaryPaints ? LOCAL_PATCH_MAX_ATTEMPTS : LOCAL_PATCH_NORMAL_ATTEMPTS;
   const extraRows = new Set(extraPlan?.selected.map(entry => entry.rowId));
   if (extraPlan && extraPlan.others.some(entry => rows.find(row => row.id === entry.rowId)?.status === "FAILED")) {
     const attention = "local-patch: an unchanged sibling did not pass its first review; no additional image is authorized for that appearance";
@@ -1372,6 +1374,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const settledHide = (row: typeof rows[number] | undefined) => extraPlan
     ? !row || !extraRows.has(row.id) || localPatchSettled(row, 4)
     : fallbackRow(row) ? row?.status === 'GENERATED' || row?.status === 'APPROVED'
+      : twoPrimaryPaints && spareRow(row) ? localPatchSettled(row, LOCAL_PATCH_MAX_ATTEMPTS)
       : headPainting(row)||bodyPainting(row)?false:localPatchSettled(row, nativeFourthPainting(row) ? 4 : attemptLimit);
   // local-patch-no-route-rest/v1: an appearance with no automatic evidence question left is never painted again,
   // so it no longer holds the whole world in the normal phase; others' final repairs may start (2026-11-03: four such
@@ -1385,7 +1388,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     return row && (unavailable || automatic && localPatchEvidenceRecovery(row)?.exhausted)
       ? { status: row.status, attempts: LOCAL_PATCH_MAX_ATTEMPTS } : row;
   };
-  const plan = localPatchAttemptPlan(work.map(planState), allowRepair);
+  const plan = localPatchAttemptPlan(work.map(planState), allowRepair && !twoPrimaryPaints);
   const normalReviewsPending = strict && game.scenes.some(scene => scene.generationStatus !== "GENERATED"
     && boardFor(scene.sceneSlug, scene.sceneVersion)?.hides.every(hide => stateOf(scene.id, hide.targetId)?.status === "GENERATED"));
   // A rendered but not reviewed normal candidate may still require attempt2.
@@ -1403,6 +1406,9 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const automaticWork = automatic && !extraPlan && !journeyPins.length ? work.filter(item => {
     const row = stateOf(item.sceneId, item.hide.targetId);
     if (spareRow(row) || fallbackRow(row)) return false;
+    // The prospective policy buys at most two paintings of the primary position.
+    // Dedicated in-code pixel corrections above are still available without a repaint.
+    if (twoPrimaryPaints) return false;
     if (trial ? proposal(item.hide.id, "REPAIR", row, false, !!row && windowStops.has(row.id)).kind !== "RUN"
       : row && windowStops.has(row.id)) return false;
     if (kingdomRelease && kingdomPlacement && kingdomGenerationWindowForHide(kingdomPlacement, item.hide.id)?.authority.sourceErase) return false;
@@ -1960,7 +1966,9 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         // a normal-phase gave-up there must not park them before that pass.
         noRoute: automatic && (gaveUp.has(item.hide.id) || !!neighborReview && neighborReview.rowId === row?.id && row.status === 'FAILED'
           || !!fallback && !!row && fallbackRow(row) && row.status === 'FAILED' && !kingdomFallbackPainting(fallback, row)),
-        repairSpent: !legacyReviewOwed(row) && (repeatedGuide || journeyExhausted(row) || headExhausted(row) || contextExhausted(row) || progress && !!row && !journeyPainting(row) && !headPainting(row) && !contextPainting(row) && !bodyPainting(row) && !nativeFourthPainting(row) && (bodyExhausted(row) || !!sourceBodyBirthMarker(row) && row.attempts>=LOCAL_PATCH_MAX_ATTEMPTS || guidedFrameExhausted(row) && !completionRepair(row) && !mechanicalRepair(row) || nativeMaskTailExhausted(row) || needsSelfRepair(row) && selfRepairProgress(selfRepairOf(row), row.attempts).exhausted && !mechanicalRepair(row))) });
+        repairSpent: !legacyReviewOwed(row) && (twoPrimaryPaints && row?.status === "FAILED"
+          && row.attempts >= LOCAL_PATCH_NORMAL_ATTEMPTS && !spareRow(row) && !fallbackRow(row)
+          || repeatedGuide || journeyExhausted(row) || headExhausted(row) || contextExhausted(row) || progress && !!row && !journeyPainting(row) && !headPainting(row) && !contextPainting(row) && !bodyPainting(row) && !nativeFourthPainting(row) && (bodyExhausted(row) || !!sourceBodyBirthMarker(row) && row.attempts>=LOCAL_PATCH_MAX_ATTEMPTS || guidedFrameExhausted(row) && !completionRepair(row) && !mechanicalRepair(row) || nativeMaskTailExhausted(row) || needsSelfRepair(row) && selfRepairProgress(selfRepairOf(row), row.attempts).exhausted && !mechanicalRepair(row))) });
       if (!trial || !row || rest.rest !== "spent" && rest.rest !== "window") return rest;
       // All saved-answer, local transform and signed geometry passes have
       // run above. A counter alone cannot justify closing the order.
@@ -1969,7 +1977,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         || reviewedFailure26(row, item.hide.id, trial.version));
       const noRepairLeft = !journeyPainting(row) && !headPainting(row) && !contextPainting(row)
         && !bodyPainting(row) && !nativeFourthPainting(row) && (!guidedThirdPainting(row) || repeatedGuide)
-        && !completionRepair(row) && !mechanicalRepair(row);
+        && (twoPrimaryPaints || !completionRepair(row) && !mechanicalRepair(row));
       return { ...rest, routeProof: {
         version: trial.version, attempts: row.attempts, historical: false, qualityRejected: reviewed,
         noReviewOwed: !evidenceKind && !recovery?.waiting && !recovery?.retry && !readyReviewOwed(row)

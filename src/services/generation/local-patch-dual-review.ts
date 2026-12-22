@@ -6,6 +6,8 @@ import { STRUCTURED_SERVER_DIRECTION, structuredServerRetry26 } from "./structur
 import { KINGDOM_UNREADABLE_DIRECTION, KINGDOM_UNREADABLE_LOG_CODE } from "../../domain/generation/kingdom-unreadable-recovery";
 import { isKingdomRateLimit, kingdomRateLimitDirection } from "../../domain/generation/kingdom-rate-limit";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
+import { PLAYER_ART_REVIEW_DIRECTION } from "../../domain/generation/subject-policy";
+import { playerArtReviewOf } from "./identity-source-release";
 import { collectionVarietyApplies } from "../../domain/generation/collection-variety-exhausted";
 import type { NativeDetailEvidence } from "../../domain/generation/native-detail";
 import { BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2, BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V3, readExactOuterPair } from "../../domain/generation/bound-subject-quality-envelope";
@@ -1154,6 +1156,8 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
   const attempt = continued + 1;
   const sourceRelease = prepared.placementContext.release;
   const enrollment = await (await import('./image26-enrollment')).image26EnrollmentOf(c.db, prepared.game.id);
+  const playerArtReview = enrollment && singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
+    ? await playerArtReviewOf(c.db, prepared.game.id) : undefined;
   if (serverRetry && (!enrollment || enrollment.version !== prepared.scene.sceneVersion || prepared.evidenceReviewAttempt !== 2))
     throw Error("SINGLE_REVIEW: unbound structured transport continuation");
   const samePixels = !!enrollment && !serverRetry && localPatchEvidenceRecovery(entry.row)?.retry === true;
@@ -1240,7 +1244,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     const directions = compositionDirections
       + (receipt.authoredRecovery ? '\nAUTONOMOUS REPAIR: judge the repaired pixels, including all visible limbs and the new join. A diagnosis is not approval.' : '')
       + (continued ? unreadableAsked ? KINGDOM_UNREADABLE_DIRECTION : '\nUNANSWERED TRANSPORT CONTINUATION ' + attempt + ': the earlier request ended without text or usage.' : '')
-      + kingdomRateLimitDirection(rateLimited);
+      + kingdomRateLimitDirection(rateLimited) + (playerArtReview ? PLAYER_ART_REVIEW_DIRECTION : "");
     const { question:compact, evidence } = await kingdomCompactReview({
       reviewEvidence: kingdomReviewEvidence,
       media: { board: prepared.request.boardPng, portrait: prepared.request.identityPng, photo: subject.photoPng,
@@ -1262,7 +1266,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     if (!bound.ok || bound.microUsd > 250_000) throw Error('KINGDOM_REVIEW: exact request exceeds its qualified maximum');
     return { binding, hideId, entry, receipt, sourceNeighbors, combined, question, bound,
       requestKey: 'self-repair:board:' + prepared.board.board + ':' + question.fingerprint,
-      attempt: samePixels || serverRetry ? 2 : attempt, continued: samePixels || serverRetry ? 1 : continued, singleVersion, head, anchor, nativeDetailEvidence: evidence };
+      attempt: samePixels || serverRetry ? 2 : attempt, continued: samePixels || serverRetry ? 1 : continued, singleVersion, head, anchor, nativeDetailEvidence: evidence, playerArtReview };
   }
   const shared = singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? await singleMediumEvidence(assessment,anatomy,hideId) : undefined;
   const kingdomNewDefault = shared && sourceRelease?.baseSceneVersion === 13 && sourceRelease.worldSlug === 'kingdom'
@@ -1271,7 +1275,8 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
   let question = singleVersion === SINGLE_VISUAL_REVIEW_VERSION ? lowQuestion : prepareVisualReview({ ...lowQuestion,
     combined: singleVersion, effort: 'medium', tier: continued || kingdomNewDefault || receipt.journeyWallCoat !== undefined || receipt.journeyParisChair !== undefined ? 'default' : 'flex',
     ...(receipt.retainedWindow !== undefined || receipt.journeyHeadRecovery !== undefined ? { outputProfile: 'single-medium-6000/v1' as const } : {}),
-    prompt: mediumPrompt + '\nMEDIUM SHARED NATIVE EVIDENCE: the quality AFTER image contains the anatomy context at LEFT and its exact native head detail at RIGHT across the 24px white gutter. Inspect both panels for every anatomy requirement; neither is a new appearance. All four AFTER-only joins remain supplied as the RIGHT native panels of their labelled BEFORE/AFTER return comparisons. Anatomy must inspect RIGHT AFTER only; never borrow a head from LEFT BEFORE. No required pixels or inspections were removed.' + targetHeadReturnPrompt(head!.evidence), images: [...shared!.images, head!.raw, entry.bytes],
+    prompt: mediumPrompt + '\nMEDIUM SHARED NATIVE EVIDENCE: the quality AFTER image contains the anatomy context at LEFT and its exact native head detail at RIGHT across the 24px white gutter. Inspect both panels for every anatomy requirement; neither is a new appearance. All four AFTER-only joins remain supplied as the RIGHT native panels of their labelled BEFORE/AFTER return comparisons. Anatomy must inspect RIGHT AFTER only; never borrow a head from LEFT BEFORE. No required pixels or inspections were removed.' + targetHeadReturnPrompt(head!.evidence)
+      + (playerArtReview ? PLAYER_ART_REVIEW_DIRECTION : ""), images: [...shared!.images, head!.raw, entry.bytes],
     labels: [...shared!.labels.map(label=>anchor&&label.includes(hideId+':original-photo')?'EVIDENCE_ID='+hideId+':original-photo PRIOR PHOTO-APPROVED TARGET FACE ANCHOR, NOT the deleted photograph':label), 'EVIDENCE_ID='+hideId+':native-provider-raw 512x768 WHOLE RAW TARGET HEAD, crop-local axes',
       'EVIDENCE_ID='+hideId+':native-shipping-crown 512x768 EXACT PLAYER CROP, same axes, inspect full crown at the return edge'] });
   let nativeDetailEvidence: NativeDetailEvidence | undefined;
@@ -1308,7 +1313,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
   if(receipt.journeyHeadRecovery!==undefined&&bound.microUsd>journeyReviewCoverage)
     throw Error('JOURNEY_HEAD: full actual prepared MEDIUM maximum '+bound.microUsd+' input '+bound.inputTokens+' tier '+question.tier+' exceeds prospective coverage');
   return { binding, hideId, entry, receipt, sourceNeighbors, combined, question, requestKey, bound,
-    attempt: samePixels || serverRetry ? 2 : attempt, continued: samePixels || serverRetry ? 1 : continued, singleVersion, head, anchor, nativeDetailEvidence };
+    attempt: samePixels || serverRetry ? 2 : attempt, continued: samePixels || serverRetry ? 1 : continued, singleVersion, head, anchor, nativeDetailEvidence, playerArtReview };
 }
 
 /** Read all roles from one existing settled question, without a reservation,
@@ -1348,7 +1353,7 @@ async function decideRetainedSingleEnvelope(c:Container,prepared:Prepared,deps:L
  * No automatic second opinion or independent second role is purchased. */
 async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatchBoardReviewDeps, version: DualVisualReviewVersion,
   subject: SubjectQuestionContext, deadlineAt?: number, retained?: {bought:Bought;prior:DualReviewProof;wireIntent?:BackgroundReviewIntent}, replayOnly: boolean | "diagnose" = false): Promise<Waiting | Reviewed> {
-  const { binding, hideId, entry, sourceNeighbors, combined, question, requestKey, bound, attempt, singleVersion, head, anchor, nativeDetailEvidence } = await prepareSingleLowQuestion(c, prepared, version, subject);
+  const { binding, hideId, entry, sourceNeighbors, combined, question, requestKey, bound, attempt, singleVersion, head, anchor, nativeDetailEvidence, playerArtReview } = await prepareSingleLowQuestion(c, prepared, version, subject);
   const onPixels: BackgroundReviewBinding = { hideId, variantId: entry.row.id, imageSha256: binding.imageSha256,
     geometrySha256: binding.geometrySha256, identitySha256: binding.identitySha256,
     ...(binding.authoredReturn ? { authoredReviewBinding: authoredLocalPatchReviewBinding(binding)! } : {}) };
@@ -1467,7 +1472,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
   // Even when the only omitted field is the final grade, the other readers
   // can identify a refusal or conflicting evidence. Never shop for a pass.
   if (qualityStage.structuredFault?.code === 'no-verdict' && wire.raw?.trim() && !/^\s*\{\s*\}\s*$/.test(wire.raw)) {
-    const who = readSubjectAnswerV2(subjectStageRaw(subjectStage), { hideId, ageYears: subject.upgrade.ageYears, plan: subject.plan });
+    const who = readSubjectAnswerV2(subjectStageRaw(subjectStage), { hideId, ageYears: subject.upgrade.ageYears, plan: subject.plan }, playerArtReview);
     const anatomy = readContinuityStage(continuity, hideId, version);
     const adjacent = readSourceNeighborQualityStage(qualityStage);
     if (!who.ok || who.disposition !== 'pass' || !anatomy?.ok || localPatchRuntimeContinuityVerdict(anatomy).disposition !== 'pass' ||
@@ -1479,7 +1484,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     return { kind: 'reviewed', bought, wire, verdicts: {}, proof, newCostCents: 0, evidence: null, diagnosis: null, salvaged: !!retained };
   const verdict = readQualityStage(qualityStage, hideId, prepared.scene.sceneVersion);
   let verdicts: LocalPatchBoardJudgeResult['verdicts'] = verdict ? { [hideId]: verdict } : {};
-  const readSubject = readSubjectAnswerV2(subjectStageRaw(subjectStage), { hideId, ageYears: subject.upgrade.ageYears, plan: subject.plan });
+  const readSubject = readSubjectAnswerV2(subjectStageRaw(subjectStage), { hideId, ageYears: subject.upgrade.ageYears, plan: subject.plan }, playerArtReview);
   const readAnatomy = readContinuityStage(continuity, hideId, version), outer = readSingleVisualReview(wire.raw);
   if (question.structured) {
     if (!readSubject.ok) subjectStage.readFault = readSubject.fault;
@@ -1493,8 +1498,9 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
   // Missing evidence cannot grant acceptance. This stable paid key never purchases a second automatic reading.
   if (!outer || !verdict || !readSubject.ok || !readAnatomy?.ok)
     return { kind: 'reviewed', bought, wire, verdicts: {}, proof, newCostCents: 0, evidence: null, diagnosis: null, salvaged: !!retained };
-  // collection-variety-exhausted/v1: on the appearance's last automatic chance its look may repeat.
-  const world = readSubject.disposition === 'pass' && collectionVarietyApplies(entry.row) ? await acceptedWorldAppearances(c.db, prepared.game.id, hideId, subject.upgrade.ageYears) : null;
+  // New player-art drafts use variety as a drawing preference. A coherent appearance
+  // must not be repurchased just because other approved hides show the same expression.
+  const world = !playerArtReview && readSubject.disposition === 'pass' && collectionVarietyApplies(entry.row) ? await acceptedWorldAppearances(c.db, prepared.game.id, hideId, subject.upgrade.ageYears) : null;
   const refusal = world ? subjectCollectionRefusal({ hideId, appearance: readSubject.appearance }, world.accepted, world.worldSize) : null;
   if (readSubject.disposition !== 'pass' || refusal) {
     subjectStage.failedChecks = subjectV2RefusalCodes(readSubject, refusal); if (refusal) subjectStage.collectionRefusal = refusal;

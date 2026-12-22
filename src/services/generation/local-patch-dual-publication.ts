@@ -29,6 +29,7 @@ import { poseOnlyV1Refusal, readSubjectAnswer, readSubjectAnswerV2, SUBJECT_POLI
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from "../../domain/generation/subject-quality-bundle";
 import { subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf, type SubjectUpgradeReceipt } from "./subject-enrollment";
 import { isLeanWorld } from "./lean-release";
+import { playerArtReviewOf } from "./identity-source-release";
 
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -158,7 +159,9 @@ export async function allowedDualSubject(db: Prisma.TransactionClient, worldId: 
     || subject.costMicroUsd !== proof.quality.costMicroUsd || !equal(subject.sourceNeighbors, proof.quality.sourceNeighbors)
     || !equal(subject.sourceNeighborReading, proof.quality.sourceNeighborReading))) return false;
   const expected = { hideId: input.hideId, ageYears: upgrade.ageYears, plan };
-  const reading = v2 ? readSubjectAnswerV2(subjectStageRaw(subject), expected) : readSubjectAnswer(subjectStageRaw(subject), expected);
+  const playerArtReview = proof.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
+    ? await playerArtReviewOf(db, input.gameId) : undefined;
+  const reading = v2 ? readSubjectAnswerV2(subjectStageRaw(subject), expected, playerArtReview) : readSubjectAnswer(subjectStageRaw(subject), expected);
   if (!reading.ok || reading.disposition !== "pass") return false;
   // A v1 answer about these pixels that a v2 answer replaced may only have refused the pose plan
   // (subject-rejudge/v1): the inner answer of a separate bundle, and any answer kept as superseded.

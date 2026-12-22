@@ -24,6 +24,7 @@ type Picture = Omit<Candidate, 'state'> & Pick<ReviewBinding, 'pixels' | 'geomet
 export type ReviewCandidate26 = Readonly<Picture & { receipts: readonly ReviewReceipt26[] }>;
 export type ReviewInput26 = Scope & Readonly<{
   complete: boolean; policy: Omit<Policy, 'geometry'>; candidates: readonly ReviewCandidate26[];
+  primaryPaintLimit?: 2;
   ranking?: { targets: readonly ReviewTarget26[]; raw: string };
 }>;
 type Reading = { finding: Finding; code: string; conflict?: true };
@@ -138,6 +139,7 @@ export function reviewRoutes26(s: ReviewInput26): ReviewRoutes26 {
   const stop = (missing: string, kind: 'BLOCK' | 'RECONCILE' | 'FAULT' = 'FAULT'): ReviewRoutes26 =>
     ({ kind, missing, observations, routes: [] });
   const { snapshot: snap, candidates, policy: p } = s;
+  const paintLimit = s.primaryPaintLimit ?? 3;
   const rev = snap?.revision;
   if (!rev || snap.mode !== 'SYNTHETIC' || snap.trial !== 'AUTHORIZED_CLONE' || snap.payment !== 'VERIFIED_STUB' ||
       snap.status !== 'ACTIVE' || snap.authorized !== true || snap.identityReady !== true ||
@@ -160,15 +162,15 @@ export function reviewRoutes26(s: ReviewInput26): ReviewRoutes26 {
       !array(slot.routes) || !array(slot.bannedRecipes)) return stop('UNAVAILABLE_SLOT');
   if (slot.unresolvedDispatch || slot.routes.some(r => r && ['POLL', 'DECODE', 'RECOVER'].includes(r.step)))
     return stop('PENDING_EVIDENCE', 'RECONCILE');
-  if (s.complete !== true || !array(candidates) || !candidates.length || candidates.length > 3 ||
+  if (![2, 3].includes(paintLimit) || s.complete !== true || !array(candidates) || !candidates.length || candidates.length > paintLimit ||
       !p || typeof p.adjudication !== 'boolean' || typeof p.minorAtPlayScale !== 'boolean' ||
       !costValid(p.maxReview) || !p.maxReview) return stop('INCOMPLETE_INVENTORY');
   for (const field of ['key', 'asset', 'pixels', 'attempt'] as const)
     if (new Set(candidates.map(c => c?.[field])).size !== candidates.length) return stop('DUPLICATE_CANDIDATE');
   const picks: Pick26[] = [], pending: Pick26[] = [], ids = new Set<string>();
-  let adjudicated = false;
+  let adjudicated = false, materialRefusals = 0;
   for (const c of candidates) {
-    if (!c || ![1, 2, 3].includes(c.attempt) || ![c.key, c.asset, c.recipe, c.position].every(label) ||
+    if (!c || ![1, 2, 3].includes(c.attempt) || c.attempt > paintLimit || ![c.key, c.asset, c.recipe, c.position].every(label) ||
         ![c.pixels, c.click, c.geometry].every(digest) || typeof c.derived !== 'boolean' || !c.checks ||
         checks.some(k => typeof c.checks[k] !== 'boolean') || !c.checks.ownership || !c.checks.version ||
         !c.checks.reachable || !Number.isSafeInteger(c.finishBy) || !array(c.receipts) ||
@@ -213,6 +215,7 @@ export function reviewRoutes26(s: ReviewInput26): ReviewRoutes26 {
     const route = result === 'ELIGIBLE' && (last === 'PASS' || last === 'MINOR') ? option(last) :
       result === 'DECODE_BEFORE_REVIEW' ? next : undefined;
     if (!route) {
+      if (result === 'REJECT' && (last === 'HARD_FAIL' || last === 'IDENTITY_MISMATCH')) materialRefusals++;
       observed.excluded = result === 'REJECT' ? last : 'NO_AUTHORIZED_REVIEW';
       continue;
     }
@@ -238,10 +241,15 @@ export function reviewRoutes26(s: ReviewInput26): ReviewRoutes26 {
       Number(b.route.proof === 'MINOR_AT_PLAY_AND_ZOOM') || a.picture.attempt - b.picture.attempt)[0];
   if (best) return { kind: picks.length ? 'SELECT' : 'ADJUDICATE', selected: best.picture.key,
     routes: [best.route], observations };
+  // Failure to confirm an image is not evidence that the position needs replacing.
+  // The two-paint contract moves only after both real pictures were found unacceptable.
+  if (paintLimit === 2 && materialRefusals !== paintLimit)
+    return stop('TWO_MATERIAL_REFUSALS_REQUIRED', 'RECONCILE');
   // Only an independently proposed and granted new recipe can replace exhausted candidates.
   if (slot.routes.some(r => !r || r.step !== 'PAINT' || invalidRoute(r))) return stop('UNVERIFIED_ALTERNATIVE');
   const alternatives = slot.routes.filter(r => board.triples.some(t => t[s.slot - 1] === r.position) &&
-    !candidates.some(c => c.recipe === r.recipe || c.asset === r.asset) && !exclude(snap, id, slot, r));
+    !candidates.some(c => c.recipe === r.recipe || c.asset === r.asset || paintLimit === 2 && c.position === r.position) &&
+    !exclude(snap, id, slot, r));
   if (alternatives.length) return { kind: 'ALTERNATIVE', routes: alternatives, observations };
   return { kind: 'BUSINESS_DECISION', exhausted: 'NO_ALLOWED_REVIEW_OR_REPLACEMENT', routes: [], observations };
 }

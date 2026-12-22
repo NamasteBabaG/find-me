@@ -15,6 +15,8 @@ import * as background from "../continuity-background";
 import * as review from "../local-patch-board-review";
 import * as painter from "../local-patch-hide";
 import * as windows from "../repeat-window-stop";
+import * as identitySource from "../identity-source-release";
+import { PLAYER_ART_REVIEW } from "../../../domain/generation/subject-policy";
 import * as legacyRest from "../../../domain/scene/local-patch-progress";
 import * as engine from "../../../domain/generation/planner/decide";
 import { enrollLeanWorld } from "../lean-enrollment";
@@ -400,7 +402,9 @@ it.each([["window", "NO_PATH"], ["missing", "FAULT"], ["malformed", "FAULT"], ["
     await f.check();
   });
 
-it.each([true, false])("ends Sydney 26/27 only for verified rejected pixels after three spent repairs (verified=%s)", async verified => {
+it.each([[true, false], [false, false], [true, true], [false, true]])(
+  "ends Sydney 26/27 only for verified rejected pixels (verified=%s, two-paint=%s)", async (verified, twoPaints) => {
+  if (twoPaints) vi.spyOn(identitySource, "playerArtReviewOf").mockResolvedValue(PLAYER_ART_REVIEW);
   const f = await world(["approved", "approved", "fresh"]);
   const hide = f.ids[2]!;
   expect(hide).toBe("sydney-detectives-hide-3");
@@ -413,7 +417,7 @@ it.each([true, false])("ends Sydney 26/27 only for verified rejected pixels afte
       reviewState: "board-review-complete", qualityDisposition: { state: "retry", faults: ["pictureWhole"] },
       verdict: { verdict: "fail", pictureWhole: "fail" },
       boardReview: { dual: { imageSha256: verified ? pixels : "e".repeat(64), geometrySha256: geometry, hideId: hide, sceneVersion: 13 } },
-      selfRepair: { phase: "rejected", cycle: 3, subjectV2Cycles: 3 } }),
+      ...(twoPaints ? {} : { selfRepair: { phase: "rejected", cycle: 3, subjectV2Cycles: 3 } }) }),
   } });
   const kind = verified ? "NO_PATH" : "FAULT";
   expect(await f.run()).toMatchObject({ pending: false, attention: expect.stringMatching("^" + kind + " ") });

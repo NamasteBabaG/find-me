@@ -4,6 +4,7 @@ import { FACE_CROP, FACE_IDENTITY26 } from "../../domain/generation/child-image-
 import { env } from "../../lib/env";
 import { engineEnvironment, newDraftAuthority } from "../../lib/engine-env";
 import { PRODUCTION_IMAGE26, type EnrollmentAuthority } from "../../domain/generation/enrollment-authority";
+import { PLAYER_ART_REVIEW } from "../../domain/generation/subject-policy";
 import { SOFT_IDENTITY_CONTRACTS, SOFT_IDENTITY_MAX_REPAINTS, type SoftIdentityReview } from "../../domain/generation/identity-sheet-decision";
 
 /** Prospective source contract. Never inferred from a flag for an existing paid identity. */
@@ -21,6 +22,21 @@ export const IDENTITY_REVIEW_POLICY_ACTION = "generation:identity-review-policy"
 export const identityReviewPolicyAuditId = (gameId: string) => `aud_identity_review_policy_${gameId}`;
 export const identityReviewPolicyReceipt = (gameId: string, review: SoftIdentityReview = "soft-v1") => ({ version: "identity-review-policy/v1", gameId,
   reviewVersion: SOFT_IDENTITY_CONTRACTS[review].gateVersion, policy: SOFT_IDENTITY_CONTRACTS[review].policy, maxRepaints: SOFT_IDENTITY_MAX_REPAINTS });
+
+const PLAYER_ART_REVIEW_ACTION = "generation:player-art-review";
+const playerArtReviewId = (gameId: string) => "aud_player_art_review_" + gameId;
+const playerArtReviewReceipt = (gameId: string) => JSON.stringify({ gameId, policy: PLAYER_ART_REVIEW });
+
+/** Only fresh synthetic drafts opt in. Historical paid questions keep their original reading. */
+export async function playerArtReviewOf(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string) {
+  const row = await db.auditLog.findUnique({ where: { id: playerArtReviewId(gameId) } });
+  if (!row) return undefined;
+  if (row.actorType !== "SYSTEM" || row.actorId !== null || row.action !== PLAYER_ART_REVIEW_ACTION ||
+      row.entityType !== "Game" || row.entityId !== gameId || row.metaJson !== playerArtReviewReceipt(gameId) ||
+      await readIdentityReviewPolicy(db, gameId) !== "soft-v2")
+    throw Error("Pinned player art review policy is invalid");
+  return PLAYER_ART_REVIEW;
+}
 
 const identitySource26Receipt = (gameId: string, trial: string) => ({ ...identitySourceReceipt(gameId), identityContract: IDENTITY26, trial });
 const faceReceipt = (gameId: string, trial: string) => ({ ...identitySourceReceipt(gameId), source: FACE_CROP,
@@ -68,6 +84,9 @@ export async function pinIdentitySourceRelease(tx: Prisma.TransactionClient, gam
   if (review === "soft-v1" || review === "soft-v2")
     await tx.auditLog.create({ data: { id: identityReviewPolicyAuditId(gameId), actorType: "SYSTEM", action: IDENTITY_REVIEW_POLICY_ACTION,
       entityType: "Game", entityId: gameId, metaJson: JSON.stringify(identityReviewPolicyReceipt(gameId, review)) } });
+  if (review === "soft-v2")
+    await tx.auditLog.create({ data: { id: playerArtReviewId(gameId), actorType: "SYSTEM", action: PLAYER_ART_REVIEW_ACTION,
+      entityType: "Game", entityId: gameId, metaJson: playerArtReviewReceipt(gameId) } });
 }
 
 /** Null keeps the strict v5 review. Anything other than the exact receipt refuses a fallback. */

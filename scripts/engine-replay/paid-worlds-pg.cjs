@@ -15,6 +15,7 @@
 // --strict-identities, --strict-hides and --strict-fifth test one stalled game
 // in a three-seat cohort. The clock advances only for the maintenance check.
 // --repeat tests one Explorer hide with the same located refusal twice.
+// --player-art-three runs three full test games, including a verified Journey spare, with synthetic providers.
 // --smoke, --control, --identity, --writes and --probe are diagnostics only.
 const assert = require('node:assert/strict')
 const { execFileSync, fork } = require('node:child_process')
@@ -30,7 +31,7 @@ let stage = 'preflight'
 async function launch() {
   assert.equal(process.argv[2], '--offline')
   assert(process.argv.length <= 4 && ['--probe', '--smoke', '--identity', '--control', '--writes', '--stop', '--checkpoints', '--split',
-    '--outage', '--repeat', '--strict-identities', '--strict-hides', '--strict-fifth', undefined].includes(process.argv[3]))
+    '--outage', '--repeat', '--strict-identities', '--strict-hides', '--strict-fifth', '--player-art-three', undefined].includes(process.argv[3]))
   for (const folder of ['.', 'prisma']) assert(!fs.readdirSync(folder).some(n => n.startsWith('.env') && n !== '.env.example'))
   const env = { TSX_DISABLE_CACHE: '1', npm_config_offline: 'true', CHECKPOINT_DISABLE: '1',
     PRISMA_HIDE_UPDATE_MESSAGE: '1', PRISMA_GENERATE_SKIP_AUTOINSTALL: '1' }
@@ -56,7 +57,7 @@ async function launch() {
     local.username = 'postgres'
     local.password = env.POSTGRES_PASSWORD
     local.search = '?schema=fm_paid&connection_limit=55&connect_timeout=8&pool_timeout=20'
-    if (process.argv[3] === '--outage') local.searchParams.set('schema', 'qa')
+    if (['--outage','--player-art-three'].includes(process.argv[3])) local.searchParams.set('schema', 'qa')
     env.DATABASE_URL = local.toString()
     delete env.POSTGRES_PASSWORD
     for (let i = 0; ; i++) {
@@ -128,7 +129,7 @@ async function run({ dir, mode, lane }) {
   assert(process.send && dir.startsWith(prefix) && fs.realpathSync(dir) === dir && path.dirname(dir) === path.dirname(prefix))
   const url = new URL(process.env.DATABASE_URL)
   assert(url.protocol === 'postgresql:' && url.hostname === '127.0.0.1' && url.pathname === '/fm_offline')
-  const schema = mode === '--outage' ? 'qa' : 'fm_paid'
+  const schema = ['--outage','--player-art-three'].includes(mode) ? 'qa' : 'fm_paid'
   assert(url.port && url.search === '?schema=' + schema + '&connection_limit=55&connect_timeout=8&pool_timeout=20')
   globalThis.fetch = () => { throw Error('Unexpected network access') }
   require('tsx/cjs')
@@ -139,11 +140,11 @@ async function run({ dir, mode, lane }) {
   const db = new PrismaClient()
   try {
     stage = 'abort calibration'
-    if (lane === 0 && mode !== '--outage') await require('./paid-worlds-conflicts.cjs').probe(db)
+    if (lane === 0 && schema === 'fm_paid') await require('./paid-worlds-conflicts.cjs').probe(db)
     if (mode === '--probe') return
     if (mode === '--checkpoints') return await require('./paid-worlds-checkpoints.cjs').verify(db)
     stage = 'synthetic worker'
-    await require('./paid-worlds-exercise.cjs').run(db, ['--smoke','--writes','--outage','--repeat'].includes(mode) ? 1 : mode === '--stop' || mode?.startsWith('--strict-') ? 3 : 10,
+    await require('./paid-worlds-exercise.cjs').run(db, ['--smoke','--writes','--outage','--repeat'].includes(mode) ? 1 : mode === '--stop' || mode === '--player-art-three' || mode?.startsWith('--strict-') ? 3 : 10,
       mode, mode === '--split' ? splitStart(dir, lane) : null)
   } finally { await db.$disconnect() }
 }

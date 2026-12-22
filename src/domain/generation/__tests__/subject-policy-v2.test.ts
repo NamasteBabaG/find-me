@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { localPatchBoardForVersion } from "../../scene/local-patch-catalog";
 import {
-  SUBJECT_POLICY_V2, SUBJECT_POLICY_VERSION, readSubjectAnswer, readSubjectAnswerV2, subjectCollectionLookLimit, subjectCollectionRefusal, subjectCollectionSummary,
+  PLAYER_ART_REVIEW, SUBJECT_POLICY_V2, SUBJECT_POLICY_VERSION, readSubjectAnswer, readSubjectAnswerV2, subjectCollectionLookLimit, subjectCollectionRefusal, subjectCollectionSummary,
   subjectPlanFor, subjectPlansForBoard, subjectReviewPromptV2, type SubjectAppearance, type SubjectPlan,
 } from "../subject-policy";
 import { SUBJECT_PAINTER_V3, locatedDefects, subjectRenderDirectionV3 } from "../subject-painter";
@@ -67,6 +67,25 @@ describe("local-patch-subject/v2: who the child is decides, not the pose", () =>
       .toMatchObject({ ok: true, disposition: "uncertain", derived: ["canonicalAgreement:unlocated-fail"] });
     expect(read(answerV2(newyork, { faults: [{ check: "neckJoin", where: "A seam crosses the neck of the child on the steps." }] })))
       .toMatchObject({ ok: true, disposition: "uncertain", derived: ["unclassified-fault"] });
+  });
+
+  it("accepts the observed school-age ranges only under the prospective player-art policy", () => {
+    const plan = subjectPlanFor(board("greatwall"), "greatwall-v12-3");
+    const expected = { hideId: plan.hideId, ageYears: 8, plan };
+    const age = (min: number, max: number, status = "pass") =>
+      ({ status, observation: "The child appears school-age in the scene.", estimatedMinYears: min, estimatedMaxYears: max });
+    for (const range of [[7, 10], [8, 10]] as const) {
+      const raw = answerV2(plan, { checks: { perceivedAge: age(range[0], range[1]) } });
+      expect(readSubjectAnswerV2(raw, expected)).toMatchObject({ disposition: "uncertain" });
+      expect(readSubjectAnswerV2(raw, expected, PLAYER_ART_REVIEW)).toMatchObject({ disposition: "pass" });
+    }
+    expect(readSubjectAnswerV2(answerV2(plan, { checks: { perceivedAge: age(10, 12) } }), expected, PLAYER_ART_REVIEW))
+      .toMatchObject({ disposition: "repair" });
+    expect(readSubjectAnswerV2(answerV2(plan, { checks: { perceivedAge: age(7, 9, "unsure") } }), expected, PLAYER_ART_REVIEW))
+      .toMatchObject({ disposition: "uncertain" });
+    const wrongChild = answerV2(plan, { checks: { photoLikeness: { status: "fail", observation: "The nose and face shape both differ clearly." } },
+      faults: [{ check: "photoLikeness", where: "The visible face has the broad nose and square jaw of a different child." }] });
+    expect(readSubjectAnswerV2(wrongChild, expected, PLAYER_ART_REVIEW)).toMatchObject({ disposition: "repair" });
   });
 
   it("still requires the Antarctica hat", () => {
