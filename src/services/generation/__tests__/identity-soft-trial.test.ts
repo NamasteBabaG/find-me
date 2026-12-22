@@ -2,10 +2,10 @@ import { c, db, prepare, state } from "./image26-fixture";
 import sharp from "sharp";
 import { afterEach, expect, it, vi } from "vitest";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
-import { IDENTITY_FEATURES, SHEET_CHECKS, SOFT_IDENTITY_RESPONSE_FORMAT, softIdentityPrompt } from "../../../domain/generation/identity-sheet-decision";
+import { IDENTITY_FEATURES, SHEET_CHECKS, SOFT_IDENTITY_CONTRACTS, SOFT_IDENTITY_GATE_VERSION, SOFT_IDENTITY_RESPONSE_FORMAT, softIdentityPrompt, type SoftIdentityReview } from "../../../domain/generation/identity-sheet-decision";
 import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
-import { identityGateReceiptOf, identityReceiptReadyForPublication, validateIdentityGateBill } from "../board-wizard-identity-gate";
+import { identityGateReceiptSchema, identityGateReceiptOf, identityReceiptReadyForPublication, validateIdentityGateBill } from "../board-wizard-identity-gate";
 import { readIdentityReviewPolicy } from "../identity-source-release";
 import { runGenerationPipeline } from "../pipeline";
 import { qaTrialStopped } from "../qa-trial-stop";
@@ -13,20 +13,21 @@ import { syntheticImage26Wire } from "./image26-complete-wire";
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-const answer = (glasses: "same" | "different") => JSON.stringify({
+const answer = (glasses: "same" | "different", croppedHair: boolean) => JSON.stringify({
   sourcePhoto: { visibility: "clear", note: "Synthetic routing only." },
-  features: Object.fromEntries(IDENTITY_FEATURES.map(f => [f, { source: "synthetic " + f, sheet: "synthetic " + f, match: f === "glasses" ? glasses : "same" }])),
+  features: Object.fromEntries(IDENTITY_FEATURES.map(f => [f, { source: "synthetic " + f, sheet: "synthetic " + f, match: f === "glasses" ? glasses : croppedHair && f === "hairLength" ? "unsure" : "same" }])),
   checks: Object.fromEntries(SHEET_CHECKS.map(k => [k, { severity: "none", note: "synthetic " + k }])),
   fixes: glasses === "different" ? ["Remove the glasses: the photograph shows none."] : [], reason: "Synthetic routing only.",
 });
 
 /** A QA synthetic face trial pinned to soft-v1: the real pipeline, signed seats, ledger and transport
  * adapters. Only the provider is simulated. approveAt = the sheet whose review approves, or null. */
-async function exercise(version: 12 | 13, approveAt: 1 | 3 | null) {
-  state.face = true; state.review = "soft-v1";
+async function exercise(version: 12 | 13, approveAt: 1 | 3 | null, review: SoftIdentityReview = "soft-v1") {
+  const contract = SOFT_IDENTITY_CONTRACTS[review];
+  state.face = true; state.review = review;
   const source = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
   const { gameId, claim } = await prepare(source, version === 13 ? "kingdom" : "journey", version === 13);
-  expect(await readIdentityReviewPolicy(db, gameId)).toBe("soft-v1");
+  expect(await readIdentityReviewPolicy(db, gameId)).toBe(review);
   const wire = syntheticImage26Wire(version);
   const prompts: string[] = [];
   let images = 0;
@@ -37,12 +38,12 @@ async function exercise(version: 12 | 13, approveAt: 1 | 3 | null) {
     const [question, ...pictures] = body.messages[0].content;
     prompts.push(question.text);
     // Exactly the production soft question, its schema and the existing Sol HIGH transport settings.
-    expect(question.text).toBe(softIdentityPrompt(8, "face-crop"));
+    expect(question.text).toBe(softIdentityPrompt(8, "face-crop", contract.policy));
     expect(body.response_format).toEqual(SOFT_IDENTITY_RESPONSE_FORMAT);
     expect([body.model, body.reasoning_effort, body.max_completion_tokens, body.store, body.service_tier]).toEqual(["gpt-6.1-sol", "high", 6500, false, "default"]);
     expect(pictures).toHaveLength(3);
     return Response.json({ model: body.model, usage: { prompt_tokens: 2000, completion_tokens: 400 },
-      choices: [{ finish_reason: "stop", message: { content: answer(images === approveAt ? "same" : "different") } }] },
+      choices: [{ finish_reason: "stop", message: { content: answer(images === approveAt ? "same" : "different", review === "soft-v2") } }] },
       { headers: { "x-request-id": "req_synthetic_soft_trial_" + prompts.length } });
   });
   vi.stubGlobal("fetch", send);
@@ -74,9 +75,13 @@ async function exercise(version: 12 | 13, approveAt: 1 | 3 | null) {
     .toEqual(Array.from({ length: sheets }, (_, i) => "wizard:identity:" + (i + 1)));
   expect(await budget.audit(world)).toMatchObject({ held: false, pendingRequestKeys: [], unknownRequestKeys: [] });
   const receipt = await identityGateReceiptOf(db, game.childProfile!.identityAssetId!);
-  expect(receipt).toMatchObject({ version: "board-wizard-identity-soft-sol-high/v6", soft: { attempt: sheets }, imageHashes: expect.any(Array) });
+  expect(receipt).toMatchObject({ version: contract.gateVersion, soft: { attempt: sheets, policy: contract.policy }, imageHashes: expect.any(Array) });
   expect(receipt!.imageHashes).toHaveLength(3);
   expect(receipt!.direct).toBeUndefined();
+  if (review === "soft-v2") {
+    expect(receipt!.soft?.decision.findings).toContain("identity:hairLength:uncertainty-tolerated");
+    expect(identityGateReceiptSchema.safeParse({ ...receipt, version: SOFT_IDENTITY_GATE_VERSION }).success).toBe(false);
+  }
   await validateIdentityGateBill(budget, gameId, receipt!);
   expect(identityReceiptReadyForPublication(receipt, version)).toBe(!!approveAt);
   if (approveAt) {
@@ -93,6 +98,10 @@ async function exercise(version: 12 | 13, approveAt: 1 | 3 | null) {
     expect(await budget.readRequest(world, "wizard:identity:5")).toBeNull();
   }
 }
+
+it("a soft-v2 QA trial approves its first sheet even when the exact hair ends are outside the crop", async () => {
+  await exercise(12, 1, "soft-v2");
+}, 120_000);
 
 it("a soft-v1 QA trial approves its first sheet with the production question", async () => {
   await exercise(12, 1);

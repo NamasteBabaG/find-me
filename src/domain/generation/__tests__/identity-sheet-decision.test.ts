@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   FEATURE_SALIENCE, IDENTITY_FEATURES, REQUIRED_IDENTITY_FEATURES, SHEET_CHECKS, SOFT_IDENTITY_MAX_REPAINTS, SOFT_IDENTITY_MAX_SHEETS,
-  SOFT_IDENTITY_POLICY, SOFT_IDENTITY_RESPONSE_FORMAT, decideIdentitySheet, decideIdentitySheetFromRaw, decisionChecks,
+  SOFT_IDENTITY_POLICY, SOFT_IDENTITY_POLICY_V2, SOFT_IDENTITY_RESPONSE_FORMAT, decideIdentitySheet, decideIdentitySheetFromRaw, decisionChecks,
   softIdentityAnswerSchema, softIdentityPrompt, type SoftIdentityAnswer,
 } from "../identity-sheet-decision";
 
@@ -20,6 +20,34 @@ function answer(patch: Patch = {}): SoftIdentityAnswer {
 }
 const majorFeatures = IDENTITY_FEATURES.filter(f => FEATURE_SALIENCE[f] === "major");
 const minorFeatures = IDENTITY_FEATURES.filter(f => FEATURE_SALIENCE[f] === "minor");
+
+describe("soft v2 visible hair and age", () => {
+  it("accepts uncertainty about the exact length with matching visible hair and facial evidence", () => {
+    const cropped = answer({ features: { hairLength: "unsure", hairColour: "close", hairstyle: "close", skinTone: "close", ageBand: "close" },
+      checks: { paintedStyle: "minor" } });
+    expect(decideIdentitySheet(cropped, 1, SOFT_IDENTITY_POLICY_V2)).toMatchObject({ kind: "approve", policy: SOFT_IDENTITY_POLICY_V2,
+      severity: { identity: "minor", age: "none" }, findings: expect.arrayContaining(["identity:hairLength:uncertainty-tolerated"]) });
+    expect(decideIdentitySheet(cropped, 1)).toMatchObject({ kind: "repaint", policy: SOFT_IDENTITY_POLICY });
+  });
+  it.each(["hairLength", "hairstyle", "faceShape"])("still rejects clear differences in %s", feature => {
+    const mismatch = answer({ features: { hairColour: "close", skinTone: "close", faceShape: "close", [feature]: "different" } });
+    expect(decideIdentitySheet(mismatch, 1, SOFT_IDENTITY_POLICY_V2)).toMatchObject({ kind: "repaint", severity: { identity: "major" } });
+  });
+  it("keeps the photo visibility, other required features and developmental age gates", () => {
+    const judge = (patch: Patch) => decideIdentitySheet(answer(patch), 1, SOFT_IDENTITY_POLICY_V2);
+    expect(judge({ features: { hairLength: "unsure", faceShape: "unsure" } })).toMatchObject({ kind: "repaint", severity: { identity: "unresolved" } });
+    expect(judge({ features: { hairLength: "unsure", hairstyle: "unsure" } })).toMatchObject({ kind: "repaint", severity: { identity: "unresolved" } });
+    expect(judge({ visibility: "partial", features: { hairLength: "unsure" } }).kind).toBe("needs-new-photo");
+    expect(judge({ features: { hairLength: "unsure" }, checks: { age: "major" } })).toMatchObject({ kind: "repaint", severity: { age: "major" } });
+    expect(decideIdentitySheet(null, 1, SOFT_IDENTITY_POLICY_V2).kind).toBe("hold");
+  });
+  it("asks for broad hair length and the stated age while preserving the v1 question", () => {
+    const revised = softIdentityPrompt(8, "face-crop", SOFT_IDENTITY_POLICY_V2);
+    expect(revised).toContain("overall hair silhouette and broad length category");
+    expect(revised).toContain("Parent-stated target age: 8");
+    expect(softIdentityPrompt(8, "face-crop")).toContain("IDENTITY_SHEET_SOFT_V1");
+  });
+});
 
 describe("identity sheet decision (pure, no provider)", () => {
   it("approves a sheet with no problems and maps every check to pass", () => {
