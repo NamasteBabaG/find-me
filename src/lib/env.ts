@@ -69,7 +69,7 @@ const EnvSchema = z.object({
   /** Full original photo, painted facial volume and strict HIGH reference review; pinned only on fresh QA drafts. */
   LOCAL_PATCH_IDENTITY_SOURCE: z.enum(["legacy", "full-source-v1", "face-crop-v1"]).prefault("legacy"),
   /** Identity-sheet judge for NEW real-photo drafts (identity-sheet-soft/v1), pinned per game; strict-v5 is unchanged. */
-  LOCAL_PATCH_IDENTITY_REVIEW: z.enum(["strict-v5", "soft-v1"]).prefault("strict-v5"),
+  LOCAL_PATCH_IDENTITY_REVIEW: z.enum(["strict-v5", "soft-v1", "soft-v2"]).prefault("strict-v5"),
   LOCAL_PATCH_PROMPT_RELEASE: z.enum(["v15", "v16", "v17", "v18", "v19"]).prefault("v15"),
   /** Explicit QA opt-in, pinned before the photo. Never changes an existing game. */
   DETECTIVES_WINDOW_RELEASE: z.enum(["off", "v1"]).prefault("off"),

@@ -30,7 +30,7 @@ const TRIAL = "synthetictrial00001";
 /** The exact face-crop trial pin pinIdentitySourceRelease writes (same key order). */
 const faceSourceReceipt = (gameId: string) => ({ ...identitySourceReceipt(gameId), source: FACE_CROP, promptVersion: FACE_IDENTITY26.prompt,
   identityContract: FACE_IDENTITY26, trial: TRIAL });
-async function fixture(opts: { soft?: boolean; face?: boolean; content?: unknown; message?: Record<string, unknown>; pinRow?: Record<string, unknown> } = {}) {
+async function fixture(opts: { soft?: boolean; v2?: boolean; face?: boolean; content?: unknown; message?: Record<string, unknown>; pinRow?: Record<string, unknown> } = {}) {
   let snapshot: { revision: number; snapshot: WorldBudgetSnapshot } | null = null;
   const store: AtomicWorldBudgetStore = {
     read: async () => structuredClone(snapshot),
@@ -40,7 +40,7 @@ async function fixture(opts: { soft?: boolean; face?: boolean; content?: unknown
   const budget = boardWizardBudget(new CasWorldBudgetRepository(store)), rows: { metaJson: string }[] = [];
   const png = await sharp({ create: { width: 32, height: 32, channels: 4, background: "#597381" } }).png().toBuffer();
   const policyRow = { id: identityReviewPolicyAuditId(GAME), actorType: "SYSTEM", actorId: null, action: IDENTITY_REVIEW_POLICY_ACTION,
-    entityType: "Game", entityId: GAME, metaJson: JSON.stringify(identityReviewPolicyReceipt(GAME)), ...opts.pinRow };
+    entityType: "Game", entityId: GAME, metaJson: JSON.stringify(identityReviewPolicyReceipt(GAME, opts.v2 ? "soft-v2" : "soft-v1")), ...opts.pinRow };
   const sourceRow = { id: identitySourceAuditId(GAME), actorType: "SYSTEM", actorId: null, action: IDENTITY_SOURCE_ACTION,
     entityType: "Game", entityId: GAME, metaJson: JSON.stringify(opts.face ? faceSourceReceipt(GAME) : identitySourceReceipt(GAME)) };
   const db = { auditLog: {
@@ -58,6 +58,14 @@ async function fixture(opts: { soft?: boolean; face?: boolean; content?: unknown
   return { deps, input, fetchOnce, rows, budget };
 }
 const sentBody = (f: Awaited<ReturnType<typeof fixture>>) => JSON.parse(String(f.fetchOnce.mock.calls[0]![1]!.body));
+
+describe("soft v2 through the pinned identity review", () => {
+  it("stops a v2 receipt without synthetic face-crop enrollment before calling the judge", async () => {
+    const f = await fixture({ soft: true, v2: true });
+    await expect(reviewBoardWizardIdentity(f.deps, { ...f.input, identityAttempt: 1 })).rejects.toThrow("synthetic QA face-crop pin");
+    expect(f.fetchOnce).not.toHaveBeenCalled();
+  });
+});
 
 describe("soft identity review (identity-sheet-soft/v1; synthetic transport, zero paid calls)", () => {
   it("uses the soft prompt and schema only for a pinned game and approves a sheet with no major problem", async () => {
