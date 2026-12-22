@@ -1,0 +1,259 @@
+{
+  "place": {
+    "replaces": "ruler-girl",
+    "bodyShown": 1,
+    "why": "Fallback grade: inside the return are the hem of the cream shirt and the bottom of the dark backpack of the girl at the table, within the top 13 px, and a sliver of the blue sleeve of the man at the lower left edge. No other face or head is inside. One whole crouching child measuring the forest floor, with a clear three-quarter face."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "amazon-v13-ruler-girl-hide-1-v1",
+      "boardId": "amazon",
+      "hideId": "amazon-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "2d641f25808666a72cf092bac5069ba0c9ab68b518199c3d584cdc802c8b885d",
+      "originalCrop": {
+        "left": 0,
+        "top": 180,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 868,
+        "top": 1172,
+        "pose": "crouching",
+        "wardrobe": "A muted ochre short-sleeve cotton T-shirt, dark olive shorts and brown walking shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 178,
+          "top": 182,
+          "width": 268,
+          "height": 330
+        },
+        "returnRect": {
+          "left": 158,
+          "top": 168,
+          "width": 304,
+          "height": 372
+        },
+        "hint": {
+          "en": "Look near the little ruler on the muddy ground.",
+          "he": "חפשו ליד הסרגל הקטן שעל האדמה הבוצית."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 430,
+          "support": "Crouch on the muddy ground beside the low wooden table with both shoes on the earth. One hand holds the end of the small paper ruler and the other hand points at it. Face three quarters to the viewer with both eyes open and readable, looking at the ruler.",
+          "lighting": "Soft green rainforest light with muted highlights and a soft shadow on the mud. Match the fine ink contours and matte painted skin of the children at the table. No extra brightness on the face.",
+          "occlusion": "Replace the entire crouching girl in the purple T-shirt, including the hair, braid, blue backpack, both arms and hands, shorts, legs and shoe. Keep the paper ruler, the mossy log, the leaves and the low wooden table where they are. These parts of neighbours must stay exactly as they are: the hem of the cream shirt and the bottom of the dark backpack of the girl at the table, at the top edge, and the blue sleeve of the man, at the lower left edge. Do not repaint, move or remove them.",
+          "comparators": "Match the head and hand size of the girl being replaced. The girl in the cream shirt at the table is one step farther back and has a slightly smaller head."
+        }
+      },
+      "standingHeight": 0.19907407407407407,
+      "visibleFraction": 0.75,
+      "supportPoint": {
+        "x": 0.3072916666666667,
+        "y": 0.7796296296296297
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.061197916666666664,
+      "neighbors": [
+        {
+          "sourceId": "ruler-girl",
+          "head": {
+            "left": 1091,
+            "top": 1356,
+            "width": 150,
+            "height": 166
+          }
+        },
+        {
+          "sourceId": "cream-shirt-girl",
+          "head": {
+            "left": 1076,
+            "top": 1072,
+            "width": 142,
+            "height": 124
+          }
+        },
+        {
+          "sourceId": "blue-shirt-man",
+          "head": {
+            "left": 744,
+            "top": 1489,
+            "width": 160,
+            "height": 161
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "amazon-v13-ruler-girl-hide-2-v1",
+      "boardId": "amazon",
+      "hideId": "amazon-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "2d641f25808666a72cf092bac5069ba0c9ab68b518199c3d584cdc802c8b885d",
+      "originalCrop": {
+        "left": 0,
+        "top": 1100,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 868,
+        "top": 1172,
+        "pose": "crouching",
+        "wardrobe": "A muted ochre short-sleeve cotton T-shirt, dark olive shorts and brown walking shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 178,
+          "top": 182,
+          "width": 268,
+          "height": 330
+        },
+        "returnRect": {
+          "left": 158,
+          "top": 168,
+          "width": 304,
+          "height": 372
+        },
+        "hint": {
+          "en": "Look near the little ruler on the muddy ground.",
+          "he": "חפשו ליד הסרגל הקטן שעל האדמה הבוצית."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 430,
+          "support": "Crouch on the muddy ground beside the low wooden table with both shoes on the earth. One hand holds the end of the small paper ruler and the other hand points at it. Face three quarters to the viewer with both eyes open and readable, looking at the ruler.",
+          "lighting": "Soft green rainforest light with muted highlights and a soft shadow on the mud. Match the fine ink contours and matte painted skin of the children at the table. No extra brightness on the face.",
+          "occlusion": "Replace the entire crouching girl in the purple T-shirt, including the hair, braid, blue backpack, both arms and hands, shorts, legs and shoe. Keep the paper ruler, the mossy log, the leaves and the low wooden table where they are. These parts of neighbours must stay exactly as they are: the hem of the cream shirt and the bottom of the dark backpack of the girl at the table, at the top edge, and the blue sleeve of the man, at the lower left edge. Do not repaint, move or remove them.",
+          "comparators": "Match the head and hand size of the girl being replaced. The girl in the cream shirt at the table is one step farther back and has a slightly smaller head."
+        }
+      },
+      "standingHeight": 0.19907407407407407,
+      "visibleFraction": 0.75,
+      "supportPoint": {
+        "x": 0.3072916666666667,
+        "y": 0.7796296296296297
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.07291666666666667,
+      "neighbors": [
+        {
+          "sourceId": "ruler-girl",
+          "head": {
+            "left": 1091,
+            "top": 1356,
+            "width": 150,
+            "height": 166
+          }
+        },
+        {
+          "sourceId": "cream-shirt-girl",
+          "head": {
+            "left": 1076,
+            "top": 1072,
+            "width": 142,
+            "height": 124
+          }
+        },
+        {
+          "sourceId": "blue-shirt-man",
+          "head": {
+            "left": 744,
+            "top": 1489,
+            "width": 160,
+            "height": 161
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "amazon-v13-ruler-girl-hide-3-v1",
+      "boardId": "amazon",
+      "hideId": "amazon-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "2d641f25808666a72cf092bac5069ba0c9ab68b518199c3d584cdc802c8b885d",
+      "originalCrop": {
+        "left": 3230,
+        "top": 1070,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 868,
+        "top": 1172,
+        "pose": "crouching",
+        "wardrobe": "A muted ochre short-sleeve cotton T-shirt, dark olive shorts and brown walking shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 178,
+          "top": 182,
+          "width": 268,
+          "height": 330
+        },
+        "returnRect": {
+          "left": 158,
+          "top": 168,
+          "width": 304,
+          "height": 372
+        },
+        "hint": {
+          "en": "Look near the little ruler on the muddy ground.",
+          "he": "חפשו ליד הסרגל הקטן שעל האדמה הבוצית."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 430,
+          "support": "Crouch on the muddy ground beside the low wooden table with both shoes on the earth. One hand holds the end of the small paper ruler and the other hand points at it. Face three quarters to the viewer with both eyes open and readable, looking at the ruler.",
+          "lighting": "Soft green rainforest light with muted highlights and a soft shadow on the mud. Match the fine ink contours and matte painted skin of the children at the table. No extra brightness on the face.",
+          "occlusion": "Replace the entire crouching girl in the purple T-shirt, including the hair, braid, blue backpack, both arms and hands, shorts, legs and shoe. Keep the paper ruler, the mossy log, the leaves and the low wooden table where they are. These parts of neighbours must stay exactly as they are: the hem of the cream shirt and the bottom of the dark backpack of the girl at the table, at the top edge, and the blue sleeve of the man, at the lower left edge. Do not repaint, move or remove them.",
+          "comparators": "Match the head and hand size of the girl being replaced. The girl in the cream shirt at the table is one step farther back and has a slightly smaller head."
+        }
+      },
+      "standingHeight": 0.19907407407407407,
+      "visibleFraction": 0.75,
+      "supportPoint": {
+        "x": 0.3072916666666667,
+        "y": 0.7796296296296297
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "ruler-girl",
+          "head": {
+            "left": 1091,
+            "top": 1356,
+            "width": 150,
+            "height": 166
+          }
+        },
+        {
+          "sourceId": "cream-shirt-girl",
+          "head": {
+            "left": 1076,
+            "top": 1072,
+            "width": 142,
+            "height": 124
+          }
+        },
+        {
+          "sourceId": "blue-shirt-man",
+          "head": {
+            "left": 744,
+            "top": 1489,
+            "width": 160,
+            "height": 161
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

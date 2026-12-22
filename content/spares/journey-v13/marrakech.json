@@ -1,0 +1,286 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 1,
+    "why": "Clear warm paving on the chalk hopscotch, where a child would naturally stand and play. No person or animal enters the return; every edge runs through bare stone and thin chalk lines."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "marrakech-v13-hopscotch-hide-1-v1",
+      "boardId": "marrakech",
+      "hideId": "marrakech-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "d9d8c7807e7f1774fdda23ec0491aaef62912de6f3b2d26ef4a0b3f02bd8f9c4",
+      "originalCrop": {
+        "left": 520,
+        "top": 330,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2608,
+        "top": 1392,
+        "pose": "standing",
+        "wardrobe": "A muted sage green short-sleeve cotton T-shirt, dark brown trousers and simple tan shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 14,
+          "top": 179,
+          "width": 140,
+          "height": 420
+        },
+        "returnRect": {
+          "left": 1,
+          "top": 165,
+          "width": 166,
+          "height": 447
+        },
+        "hint": {
+          "en": "Look near the hopscotch squares drawn in chalk.",
+          "he": "חפשו ליד משבצות הקלאס המצוירות בגיר."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 420,
+          "support": "Stand on the first square of the chalk hopscotch with both shoes flat on the paving, ready to play. Both hands hold one small flat stone in front of the chest, with the elbows close to the body. Face three quarters to the viewer with both eyes open and readable, smiling.",
+          "lighting": "Warm Marrakech afternoon light with a short soft shadow on the paving, like the children beside the spinning tops. Match the original ink contours, muted earth colours and matte skin tones.",
+          "occlusion": "Nobody is replaced. Add one whole standing child on the empty paving. Continue the chalk squares, numbers and paving lines around the child exactly as they are. Keep the donkey on the left, the pink shoe of the girl above, the small figurine on the ground, and the hand and spinning top of the boy in the blue cap on the right untouched.",
+          "comparators": "Match the head and hand size of the small curly-haired child in the teal shirt beside the spinning tops. The boy in the blue cap is older and larger."
+        }
+      },
+      "standingHeight": 0.19444444444444445,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.7010416666666667,
+        "y": 0.9217592592592593
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04114583333333333,
+      "neighbors": [
+        {
+          "sourceId": "blue-cap-boy",
+          "head": {
+            "left": 2853,
+            "top": 1620,
+            "width": 89,
+            "height": 122
+          }
+        },
+        {
+          "sourceId": "maroon-shirt-boy",
+          "head": {
+            "left": 2971,
+            "top": 1355,
+            "width": 90,
+            "height": 133
+          }
+        },
+        {
+          "sourceId": "teal-shirt-child",
+          "head": {
+            "left": 2830,
+            "top": 1892,
+            "width": 89,
+            "height": 109
+          }
+        },
+        {
+          "sourceId": "orange-shirt-child",
+          "head": {
+            "left": 2993,
+            "top": 1931,
+            "width": 107,
+            "height": 105
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "marrakech-v13-hopscotch-hide-2-v1",
+      "boardId": "marrakech",
+      "hideId": "marrakech-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "d9d8c7807e7f1774fdda23ec0491aaef62912de6f3b2d26ef4a0b3f02bd8f9c4",
+      "originalCrop": {
+        "left": 970,
+        "top": 1385,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2608,
+        "top": 1392,
+        "pose": "standing",
+        "wardrobe": "A muted sage green short-sleeve cotton T-shirt, dark brown trousers and simple tan shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 14,
+          "top": 179,
+          "width": 140,
+          "height": 420
+        },
+        "returnRect": {
+          "left": 1,
+          "top": 165,
+          "width": 166,
+          "height": 447
+        },
+        "hint": {
+          "en": "Look near the hopscotch squares drawn in chalk.",
+          "he": "חפשו ליד משבצות הקלאס המצוירות בגיר."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 420,
+          "support": "Stand on the first square of the chalk hopscotch with both shoes flat on the paving, ready to play. Both hands hold one small flat stone in front of the chest, with the elbows close to the body. Face three quarters to the viewer with both eyes open and readable, smiling.",
+          "lighting": "Warm Marrakech afternoon light with a short soft shadow on the paving, like the children beside the spinning tops. Match the original ink contours, muted earth colours and matte skin tones.",
+          "occlusion": "Nobody is replaced. Add one whole standing child on the empty paving. Continue the chalk squares, numbers and paving lines around the child exactly as they are. Keep the donkey on the left, the pink shoe of the girl above, the small figurine on the ground, and the hand and spinning top of the boy in the blue cap on the right untouched.",
+          "comparators": "Match the head and hand size of the small curly-haired child in the teal shirt beside the spinning tops. The boy in the blue cap is older and larger."
+        }
+      },
+      "standingHeight": 0.19444444444444445,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.7010416666666667,
+        "y": 0.9217592592592593
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06770833333333333,
+      "neighbors": [
+        {
+          "sourceId": "blue-cap-boy",
+          "head": {
+            "left": 2853,
+            "top": 1620,
+            "width": 89,
+            "height": 122
+          }
+        },
+        {
+          "sourceId": "maroon-shirt-boy",
+          "head": {
+            "left": 2971,
+            "top": 1355,
+            "width": 90,
+            "height": 133
+          }
+        },
+        {
+          "sourceId": "teal-shirt-child",
+          "head": {
+            "left": 2830,
+            "top": 1892,
+            "width": 89,
+            "height": 109
+          }
+        },
+        {
+          "sourceId": "orange-shirt-child",
+          "head": {
+            "left": 2993,
+            "top": 1931,
+            "width": 107,
+            "height": 105
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "marrakech-v13-hopscotch-hide-3-v1",
+      "boardId": "marrakech",
+      "hideId": "marrakech-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "d9d8c7807e7f1774fdda23ec0491aaef62912de6f3b2d26ef4a0b3f02bd8f9c4",
+      "originalCrop": {
+        "left": 3070,
+        "top": 1210,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2608,
+        "top": 1392,
+        "pose": "standing",
+        "wardrobe": "A muted sage green short-sleeve cotton T-shirt, dark brown trousers and simple tan shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 14,
+          "top": 179,
+          "width": 140,
+          "height": 420
+        },
+        "returnRect": {
+          "left": 1,
+          "top": 165,
+          "width": 166,
+          "height": 447
+        },
+        "hint": {
+          "en": "Look near the hopscotch squares drawn in chalk.",
+          "he": "חפשו ליד משבצות הקלאס המצוירות בגיר."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 420,
+          "support": "Stand on the first square of the chalk hopscotch with both shoes flat on the paving, ready to play. Both hands hold one small flat stone in front of the chest, with the elbows close to the body. Face three quarters to the viewer with both eyes open and readable, smiling.",
+          "lighting": "Warm Marrakech afternoon light with a short soft shadow on the paving, like the children beside the spinning tops. Match the original ink contours, muted earth colours and matte skin tones.",
+          "occlusion": "Nobody is replaced. Add one whole standing child on the empty paving. Continue the chalk squares, numbers and paving lines around the child exactly as they are. Keep the donkey on the left, the pink shoe of the girl above, the small figurine on the ground, and the hand and spinning top of the boy in the blue cap on the right untouched.",
+          "comparators": "Match the head and hand size of the small curly-haired child in the teal shirt beside the spinning tops. The boy in the blue cap is older and larger."
+        }
+      },
+      "standingHeight": 0.19444444444444445,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.7010416666666667,
+        "y": 0.9217592592592593
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04375,
+      "neighbors": [
+        {
+          "sourceId": "blue-cap-boy",
+          "head": {
+            "left": 2853,
+            "top": 1620,
+            "width": 89,
+            "height": 122
+          }
+        },
+        {
+          "sourceId": "maroon-shirt-boy",
+          "head": {
+            "left": 2971,
+            "top": 1355,
+            "width": 90,
+            "height": 133
+          }
+        },
+        {
+          "sourceId": "teal-shirt-child",
+          "head": {
+            "left": 2830,
+            "top": 1892,
+            "width": 89,
+            "height": 109
+          }
+        },
+        {
+          "sourceId": "orange-shirt-child",
+          "head": {
+            "left": 2993,
+            "top": 1931,
+            "width": 107,
+            "height": 105
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

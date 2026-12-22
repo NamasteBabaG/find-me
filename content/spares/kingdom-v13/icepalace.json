@@ -1,0 +1,259 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 0.95,
+    "why": "Clear ice floor between the berry pot and the snowy fir. No person, no animal and no clothing is inside the return. Carved ice and floor meet most of the edges, with only the foot of a sledge runner and a few fir tips on the right."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "icepalace-v13-berry-pot-ice-hide-1-v1",
+      "boardId": "icepalace",
+      "hideId": "icepalace-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "63c936d973803b001146f5448b006cafb030d50d8d6a436ef9043e91399e0b41",
+      "originalCrop": {
+        "left": 334,
+        "top": 460,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2020,
+        "top": 1112,
+        "pose": "crouching",
+        "wardrobe": "A muted plum wool coat with a cream scarf, dark grey trousers and plain brown winter boots. No hat, no hood and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 30,
+          "top": 392,
+          "width": 136,
+          "height": 269
+        },
+        "returnRect": {
+          "left": 0,
+          "top": 368,
+          "width": 202,
+          "height": 320
+        },
+        "hint": {
+          "en": "Look near the big ice pot full of red berries.",
+          "he": "חפשו ליד עציץ הקרח הגדול עם הגרגרים האדומים."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 440,
+          "support": "Crouch on the smooth ice floor beside the round berry pot, with both boots flat on the ice and the knees bent. Both hands hold one small fallen twig with red berries in front of the knees. Face three quarters to the viewer with both eyes readable.",
+          "lighting": "Cool blue palace light with a soft warm glow from the lanterns, pale reflections on the ice and a small contact shadow under the boots. Match the original ink contours and matte painted cloth.",
+          "occlusion": "Nobody is replaced: add one child on the empty ice floor. Keep the round pot with its berries, the tall carved ice pillar behind, the runner of the wooden sledge and the snowy fir branches exactly where they are. The tips of the fir stay in front and may hide only the edge of one boot.",
+          "comparators": "Match the head and hand size of the girl in the red coat and berry-red hat at the scarf railing and of the boy in mustard on the sledge, slightly larger than the boy because this child is nearer."
+        }
+      },
+      "standingHeight": 0.23379383634431455,
+      "visibleFraction": 0.61,
+      "supportPoint": {
+        "x": 0.6333732057416268,
+        "y": 0.9420828905419766
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06997607655502393,
+      "neighbors": [
+        {
+          "sourceId": "sledge-man",
+          "head": {
+            "left": 2312,
+            "top": 1062,
+            "width": 118,
+            "height": 140
+          }
+        },
+        {
+          "sourceId": "mustard-sledge-boy",
+          "head": {
+            "left": 2415,
+            "top": 1130,
+            "width": 108,
+            "height": 122
+          }
+        },
+        {
+          "sourceId": "redhead-sledge-boy",
+          "head": {
+            "left": 2530,
+            "top": 1134,
+            "width": 126,
+            "height": 112
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "icepalace-v13-berry-pot-ice-hide-2-v1",
+      "boardId": "icepalace",
+      "hideId": "icepalace-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "63c936d973803b001146f5448b006cafb030d50d8d6a436ef9043e91399e0b41",
+      "originalCrop": {
+        "left": 1580,
+        "top": 568,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2020,
+        "top": 1112,
+        "pose": "crouching",
+        "wardrobe": "A muted plum wool coat with a cream scarf, dark grey trousers and plain brown winter boots. No hat, no hood and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 30,
+          "top": 392,
+          "width": 136,
+          "height": 269
+        },
+        "returnRect": {
+          "left": 0,
+          "top": 368,
+          "width": 202,
+          "height": 320
+        },
+        "hint": {
+          "en": "Look near the big ice pot full of red berries.",
+          "he": "חפשו ליד עציץ הקרח הגדול עם הגרגרים האדומים."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 440,
+          "support": "Crouch on the smooth ice floor beside the round berry pot, with both boots flat on the ice and the knees bent. Both hands hold one small fallen twig with red berries in front of the knees. Face three quarters to the viewer with both eyes readable.",
+          "lighting": "Cool blue palace light with a soft warm glow from the lanterns, pale reflections on the ice and a small contact shadow under the boots. Match the original ink contours and matte painted cloth.",
+          "occlusion": "Nobody is replaced: add one child on the empty ice floor. Keep the round pot with its berries, the tall carved ice pillar behind, the runner of the wooden sledge and the snowy fir branches exactly where they are. The tips of the fir stay in front and may hide only the edge of one boot.",
+          "comparators": "Match the head and hand size of the girl in the red coat and berry-red hat at the scarf railing and of the boy in mustard on the sledge, slightly larger than the boy because this child is nearer."
+        }
+      },
+      "standingHeight": 0.23379383634431455,
+      "visibleFraction": 0.61,
+      "supportPoint": {
+        "x": 0.6333732057416268,
+        "y": 0.9420828905419766
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.10944976076555024,
+      "neighbors": [
+        {
+          "sourceId": "sledge-man",
+          "head": {
+            "left": 2312,
+            "top": 1062,
+            "width": 118,
+            "height": 140
+          }
+        },
+        {
+          "sourceId": "mustard-sledge-boy",
+          "head": {
+            "left": 2415,
+            "top": 1130,
+            "width": 108,
+            "height": 122
+          }
+        },
+        {
+          "sourceId": "redhead-sledge-boy",
+          "head": {
+            "left": 2530,
+            "top": 1134,
+            "width": 126,
+            "height": 112
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "icepalace-v13-berry-pot-ice-hide-3-v1",
+      "boardId": "icepalace",
+      "hideId": "icepalace-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "63c936d973803b001146f5448b006cafb030d50d8d6a436ef9043e91399e0b41",
+      "originalCrop": {
+        "left": 2560,
+        "top": 1088,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2020,
+        "top": 1112,
+        "pose": "crouching",
+        "wardrobe": "A muted plum wool coat with a cream scarf, dark grey trousers and plain brown winter boots. No hat, no hood and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 30,
+          "top": 392,
+          "width": 136,
+          "height": 269
+        },
+        "returnRect": {
+          "left": 0,
+          "top": 368,
+          "width": 202,
+          "height": 320
+        },
+        "hint": {
+          "en": "Look near the big ice pot full of red berries.",
+          "he": "חפשו ליד עציץ הקרח הגדול עם הגרגרים האדומים."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 440,
+          "support": "Crouch on the smooth ice floor beside the round berry pot, with both boots flat on the ice and the knees bent. Both hands hold one small fallen twig with red berries in front of the knees. Face three quarters to the viewer with both eyes readable.",
+          "lighting": "Cool blue palace light with a soft warm glow from the lanterns, pale reflections on the ice and a small contact shadow under the boots. Match the original ink contours and matte painted cloth.",
+          "occlusion": "Nobody is replaced: add one child on the empty ice floor. Keep the round pot with its berries, the tall carved ice pillar behind, the runner of the wooden sledge and the snowy fir branches exactly where they are. The tips of the fir stay in front and may hide only the edge of one boot.",
+          "comparators": "Match the head and hand size of the girl in the red coat and berry-red hat at the scarf railing and of the boy in mustard on the sledge, slightly larger than the boy because this child is nearer."
+        }
+      },
+      "standingHeight": 0.23379383634431455,
+      "visibleFraction": 0.61,
+      "supportPoint": {
+        "x": 0.6333732057416268,
+        "y": 0.9420828905419766
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.1034688995215311,
+      "neighbors": [
+        {
+          "sourceId": "sledge-man",
+          "head": {
+            "left": 2312,
+            "top": 1062,
+            "width": 118,
+            "height": 140
+          }
+        },
+        {
+          "sourceId": "mustard-sledge-boy",
+          "head": {
+            "left": 2415,
+            "top": 1130,
+            "width": 108,
+            "height": 122
+          }
+        },
+        {
+          "sourceId": "redhead-sledge-boy",
+          "head": {
+            "left": 2530,
+            "top": 1134,
+            "width": 126,
+            "height": 112
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

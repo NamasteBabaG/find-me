@@ -356,22 +356,34 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
   const boardSpares = authored?.releases.filter(entry => spareSceneVersion(entry.profile) === sceneVersion &&
     contracts.has(entry.profile.hideId) && (sceneVersion !== 12 || worldBoards.has(entry.profile.boardId))) ?? [];
   const boardsWithAuthoredSpares = new Set(boardSpares.map(entry => entry.profile.boardId));
-  let primaryPlacement: SpareRelease | null = null;
+  const detectiveRelease = release?.version === DETECTIVE_FAMILY_V2 ? release : null;
+  const legacySpareSha256 = detectiveRelease?.sparePlacementSha256;
+  if (legacySpareSha256 && detectiveRelease?.worldSlug !== "journey") throw Error("SPARE: unknown placement family");
+  const primarySha256 = detectiveRelease?.worldSlug === "journey" ? authored?.parisPrimarySha256 ?? legacySpareSha256 : undefined;
+  const primaryPlacement = primarySha256 ? registeredPrimary(primarySha256) : null;
+  if (primaryPlacement) {
+    const { boardId, hideId } = primaryPlacement.profile;
+    const parent = boards.find(board => board.board === boardId);
+    demand(parent && contracts.has(hideId), "Paris first placement requires its original board");
+    const projected = sparePlacement(parent!, contracts.get(hideId)!, primaryPlacement);
+    spareAdventure(detectiveFamilyForBoard(boardId).adventure, primaryPlacement);
+    boards = freeze(boards.map(board => board === parent ? projected.board : board));
+    contracts.set(hideId, freeze(projected.contract));
+    bodies.delete(hideId);
+  }
   const spares: { release: SpareRelease; choice: SpareChoice | null }[] = [];
-  if (release?.version === DETECTIVE_FAMILY_V2 && release.sparePlacementSha256) {
-    if (release.worldSlug !== "journey") throw Error("SPARE: unknown placement family");
-    primaryPlacement = registeredPrimary(release.sparePlacementSha256);
-    const candidates = registeredSpares(release.sparePlacementSha256).filter(entry => !boardsWithAuthoredSpares.has(entry.profile.boardId));
+  if (legacySpareSha256) {
+    const candidates = registeredSpares(legacySpareSha256).filter(entry => entry.sha256 !== primaryPlacement?.sha256 &&
+      !boardsWithAuthoredSpares.has(entry.profile.boardId));
     const choices = await readSpareChoices(db, gameId, candidates);
-    for (const registered of primaryPlacement ? [primaryPlacement, ...candidates] : candidates) {
-      const primary = registered === primaryPlacement;
-      const choice = primary ? null : choices.get(registered.sha256) ?? null;
+    for (const registered of candidates) {
+      const choice = choices.get(registered.sha256) ?? null;
       const { boardId, hideId } = registered.profile;
       const parent = boards.find(b => b.board === boardId);
       const { board, contract } = sparePlacement(parent!, contracts.get(hideId)!, registered);
       spareAdventure(detectiveFamilyForBoard(boardId).adventure, registered);
-      if (!primary) spares.push({ release: registered, choice });
-      if (!primary && !choice) continue;
+      spares.push({ release: registered, choice });
+      if (!choice) continue;
       boards = freeze(boards.map(b => b === parent ? board : b));
       contracts.set(hideId, freeze(contract));
       bodies.delete(hideId);
@@ -383,7 +395,10 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
     const { boardId, hideId } = registered.profile, parent = beforeBoardSpares.find(board => board.board === boardId);
     demand(parent, "Authored spare requires its original board");
     const projected = sparePlacement(parent!, contracts.get(hideId)!, registered);
-    spareAdventure(sceneVersion === 12 ? INTEGRATED_WIZARD_CATALOG : detectiveFamilyForBoard(boardId).adventure, registered);
+    let catalog = sceneVersion === 12 ? INTEGRATED_WIZARD_CATALOG : detectiveFamilyForBoard(boardId).adventure;
+    if (primaryPlacement?.profile.boardId === boardId) catalog = spareAdventure(catalog, primaryPlacement);
+    if (hasAlternate && boardId === kingdomAlternate.boardId) catalog = kingdomFallbackAdventure(catalog);
+    spareAdventure(catalog, registered);
     const choice = authoredChoices.get(registered.sha256) ?? null;
     spares.push({ release: registered, choice });
     if (choice) {
@@ -434,16 +449,16 @@ export function selectedSpare(context: TrustedSourcePlacementContext, hideId: st
 }
 /** Placement only. A first-paint release is never proof of two prior refusals. */
 export function effectiveReplacement(context: TrustedSourcePlacementContext, hideId: string) {
-  if (context.primaryPlacement?.profile.hideId === hideId) {
-    assertTrustedSourcePlacementContext(context);
-    return context.primaryPlacement;
-  }
-  return selectedSpare(context, hideId)?.release ?? null;
+  const selected = selectedSpare(context, hideId);
+  if (selected) return selected.release;
+  if (context.primaryPlacement?.profile.hideId !== hideId) return null;
+  assertTrustedSourcePlacementContext(context);
+  return context.primaryPlacement;
 }
 export function sourcePlacementManifestForHide(context:TrustedSourcePlacementContext,hideId:string){assertTrustedSourcePlacementContext(context);const pin=trustedContexts.get(context)!.windows;
- if (context.primaryPlacement?.profile.hideId === hideId) return QA_FLOWERS_SHA256;
  const selected = selectedSpare(context,hideId);
  if (selected) return selected.release.sha256;
+ if (context.primaryPlacement?.profile.hideId === hideId) return QA_FLOWERS_SHA256;
  if (hideId === GREAT_WALL_PRIMARY_HEADS.hideId && context.greatWallPrimarySha256) return context.greatWallPrimarySha256;
  if (isKingdomAlternate(context, hideId)) return KINGDOM_FALLBACK_PLACEMENT_SHA256;
  return sourceBodyForHide(context,hideId)?pin?.bodyManifestSha256??SOURCE_BODY_REPAIR_MANIFEST_SHA256
@@ -451,10 +466,13 @@ export function sourcePlacementManifestForHide(context:TrustedSourcePlacementCon
 
 export function sourceBodyBirthForHide(context:TrustedSourcePlacementContext,hideId:string){assertTrustedSourcePlacementContext(context);const proof=trustedContexts.get(context)!;return proof.bodies.has(hideId)?proof.birthPin:null;}
 
-export function isKingdomAlternate(context: TrustedSourcePlacementContext, hideId: string) {
-  if (hideId !== kingdomAlternate.hideId) return false;
+export function usesKingdomFallbackPrimary(context: TrustedSourcePlacementContext) {
   assertTrustedSourcePlacementContext(context);
   return trustedContexts.get(context)!.kingdomAlternate;
+}
+
+export function isKingdomAlternate(context: TrustedSourcePlacementContext, hideId: string) {
+  return hideId === kingdomAlternate.hideId && !selectedSpare(context, hideId) && usesKingdomFallbackPrimary(context);
 }
 
 export function kingdomFallbackRecoveryFrom(context: TrustedSourcePlacementContext) {
@@ -466,6 +484,7 @@ export function kingdomGenerationWindowForHide(context: TrustedSourcePlacementCo
   if (context.release?.baseSceneVersion !== 13 || context.release.worldSlug !== 'kingdom') return null;
   assertTrustedSourcePlacementContext(context);
   const manifestSha256 = trustedContexts.get(context)!.kingdomGeneration;
+  if (selectedSpare(context, hideId)) return null;
   const profile = manifestSha256 && kingdomGenerationWindows(manifestSha256).find(w => w.authority.hideId === hideId);
   return profile ? { ...profile, manifestSha256 } : null;
 }

@@ -1,0 +1,286 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 1,
+    "why": "Clear lower stone steps between two flower banks. No person, no animal, no wing and no clothing is inside the return. Only steps, leaves, flowers and the edge of a red mushroom meet the edges."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "fairyforest-v13-lower-stone-steps-hide-1-v1",
+      "boardId": "fairyforest",
+      "hideId": "fairyforest-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "8ff866ee5b65e0763bda3b3c907c07b278242cd9cdbd8773e362956f2a2b4788",
+      "originalCrop": {
+        "left": 1258,
+        "top": 0,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1842,
+        "top": 826,
+        "pose": "crouching",
+        "wardrobe": "A muted teal cotton vest over a cream shirt with rolled sleeves, plain brown trousers and soft brown ankle boots. No hat, no wings and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 282,
+          "top": 492,
+          "width": 130,
+          "height": 254
+        },
+        "returnRect": {
+          "left": 254,
+          "top": 478,
+          "width": 184,
+          "height": 282
+        },
+        "hint": {
+          "en": "Look on the stone steps, near the red mushrooms.",
+          "he": "חפשו על מדרגות האבן, ליד הפטריות האדומות."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 423,
+          "support": "Crouch at the foot of the stone steps between the flower banks, with both boots flat on the low mossy ground against the lowest step and the knees bent. Both hands hold one fallen green leaf in front of the knees. Face three quarters to the viewer with both eyes readable, looking a little down at the leaf.",
+          "lighting": "Soft warm forest light from above with green bounce from the leaves, and a small contact shadow under the boots. Match the original fine ink contours and matte painted shapes.",
+          "occlusion": "Nobody is replaced: add one child on the empty steps. Keep the large red mushroom at the right, the flower banks on both sides and every other step exactly where they are. The seated redhead's skirt above, the dark curls at the right and the blue wing below stay untouched. The child is in front of the steps and may cover a few of the small flowers and leaves at their foot; nothing covers the child.",
+          "comparators": "Match the head and hand size of the boy in blue with the backpack higher on the same steps and of the girl in the green and white dress by the fence. Do not match the smaller deer or squirrel scale."
+        }
+      },
+      "standingHeight": 0.22476089266737515,
+      "visibleFraction": 0.6,
+      "supportPoint": {
+        "x": 0.6546052631578947,
+        "y": 0.8352816153028693
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06279904306220095,
+      "neighbors": [
+        {
+          "sourceId": "seated-redhead",
+          "head": {
+            "left": 2222,
+            "top": 914,
+            "width": 182,
+            "height": 236
+          }
+        },
+        {
+          "sourceId": "red-dress-curly-girl",
+          "head": {
+            "left": 2285,
+            "top": 1371,
+            "width": 199,
+            "height": 192
+          }
+        },
+        {
+          "sourceId": "straight-hair-girl",
+          "head": {
+            "left": 1872,
+            "top": 1553,
+            "width": 132,
+            "height": 135
+          }
+        },
+        {
+          "sourceId": "lilac-skirt-fairy",
+          "head": {
+            "left": 2062,
+            "top": 654,
+            "width": 152,
+            "height": 236
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "fairyforest-v13-lower-stone-steps-hide-2-v1",
+      "boardId": "fairyforest",
+      "hideId": "fairyforest-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "8ff866ee5b65e0763bda3b3c907c07b278242cd9cdbd8773e362956f2a2b4788",
+      "originalCrop": {
+        "left": 0,
+        "top": 1114,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1842,
+        "top": 826,
+        "pose": "crouching",
+        "wardrobe": "A muted teal cotton vest over a cream shirt with rolled sleeves, plain brown trousers and soft brown ankle boots. No hat, no wings and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 282,
+          "top": 492,
+          "width": 130,
+          "height": 254
+        },
+        "returnRect": {
+          "left": 254,
+          "top": 478,
+          "width": 184,
+          "height": 282
+        },
+        "hint": {
+          "en": "Look on the stone steps, near the red mushrooms.",
+          "he": "חפשו על מדרגות האבן, ליד הפטריות האדומות."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 423,
+          "support": "Crouch at the foot of the stone steps between the flower banks, with both boots flat on the low mossy ground against the lowest step and the knees bent. Both hands hold one fallen green leaf in front of the knees. Face three quarters to the viewer with both eyes readable, looking a little down at the leaf.",
+          "lighting": "Soft warm forest light from above with green bounce from the leaves, and a small contact shadow under the boots. Match the original fine ink contours and matte painted shapes.",
+          "occlusion": "Nobody is replaced: add one child on the empty steps. Keep the large red mushroom at the right, the flower banks on both sides and every other step exactly where they are. The seated redhead's skirt above, the dark curls at the right and the blue wing below stay untouched. The child is in front of the steps and may cover a few of the small flowers and leaves at their foot; nothing covers the child.",
+          "comparators": "Match the head and hand size of the boy in blue with the backpack higher on the same steps and of the girl in the green and white dress by the fence. Do not match the smaller deer or squirrel scale."
+        }
+      },
+      "standingHeight": 0.22476089266737515,
+      "visibleFraction": 0.6,
+      "supportPoint": {
+        "x": 0.6546052631578947,
+        "y": 0.8352816153028693
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.0867224880382775,
+      "neighbors": [
+        {
+          "sourceId": "seated-redhead",
+          "head": {
+            "left": 2222,
+            "top": 914,
+            "width": 182,
+            "height": 236
+          }
+        },
+        {
+          "sourceId": "red-dress-curly-girl",
+          "head": {
+            "left": 2285,
+            "top": 1371,
+            "width": 199,
+            "height": 192
+          }
+        },
+        {
+          "sourceId": "straight-hair-girl",
+          "head": {
+            "left": 1872,
+            "top": 1553,
+            "width": 132,
+            "height": 135
+          }
+        },
+        {
+          "sourceId": "lilac-skirt-fairy",
+          "head": {
+            "left": 2062,
+            "top": 654,
+            "width": 152,
+            "height": 236
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "fairyforest-v13-lower-stone-steps-hide-3-v1",
+      "boardId": "fairyforest",
+      "hideId": "fairyforest-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "8ff866ee5b65e0763bda3b3c907c07b278242cd9cdbd8773e362956f2a2b4788",
+      "originalCrop": {
+        "left": 2832,
+        "top": 470,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1842,
+        "top": 826,
+        "pose": "crouching",
+        "wardrobe": "A muted teal cotton vest over a cream shirt with rolled sleeves, plain brown trousers and soft brown ankle boots. No hat, no wings and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 282,
+          "top": 492,
+          "width": 130,
+          "height": 254
+        },
+        "returnRect": {
+          "left": 254,
+          "top": 478,
+          "width": 184,
+          "height": 282
+        },
+        "hint": {
+          "en": "Look on the stone steps, near the red mushrooms.",
+          "he": "חפשו על מדרגות האבן, ליד הפטריות האדומות."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 423,
+          "support": "Crouch at the foot of the stone steps between the flower banks, with both boots flat on the low mossy ground against the lowest step and the knees bent. Both hands hold one fallen green leaf in front of the knees. Face three quarters to the viewer with both eyes readable, looking a little down at the leaf.",
+          "lighting": "Soft warm forest light from above with green bounce from the leaves, and a small contact shadow under the boots. Match the original fine ink contours and matte painted shapes.",
+          "occlusion": "Nobody is replaced: add one child on the empty steps. Keep the large red mushroom at the right, the flower banks on both sides and every other step exactly where they are. The seated redhead's skirt above, the dark curls at the right and the blue wing below stay untouched. The child is in front of the steps and may cover a few of the small flowers and leaves at their foot; nothing covers the child.",
+          "comparators": "Match the head and hand size of the boy in blue with the backpack higher on the same steps and of the girl in the green and white dress by the fence. Do not match the smaller deer or squirrel scale."
+        }
+      },
+      "standingHeight": 0.22476089266737515,
+      "visibleFraction": 0.6,
+      "supportPoint": {
+        "x": 0.6546052631578947,
+        "y": 0.8352816153028693
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.08791866028708134,
+      "neighbors": [
+        {
+          "sourceId": "seated-redhead",
+          "head": {
+            "left": 2222,
+            "top": 914,
+            "width": 182,
+            "height": 236
+          }
+        },
+        {
+          "sourceId": "red-dress-curly-girl",
+          "head": {
+            "left": 2285,
+            "top": 1371,
+            "width": 199,
+            "height": 192
+          }
+        },
+        {
+          "sourceId": "straight-hair-girl",
+          "head": {
+            "left": 1872,
+            "top": 1553,
+            "width": 132,
+            "height": 135
+          }
+        },
+        {
+          "sourceId": "lilac-skirt-fairy",
+          "head": {
+            "left": 2062,
+            "top": 654,
+            "width": 152,
+            "height": 236
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

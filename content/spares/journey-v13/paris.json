@@ -1,0 +1,232 @@
+{
+  "place": {
+    "replaces": "blue-helmet-boy",
+    "bodyShown": 1,
+    "why": "Fallback grade: inside the return are the tip of the scooter handlebar and a few px of the striped sleeve of the girl in the pink helmet, at the left edge; the plant and its copper pot cross the lower right edge and a bicycle wheel the upper right. No other face or head is inside. One whole standing child on open paving with a clear three-quarter face."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "paris-v13-helmet-boy-hide-1-v1",
+      "boardId": "paris",
+      "hideId": "paris-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "85e29b9efead0e06eea5b9cc40d9a7d2af84f114cb1bdf01338c9cbf381f01a4",
+      "originalCrop": {
+        "left": 1040,
+        "top": 890,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3300,
+        "top": 1240,
+        "pose": "standing",
+        "wardrobe": "A muted burgundy cotton jacket over a cream top, dark grey trousers and simple brown shoes. No helmet. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 182,
+          "top": 132,
+          "width": 210,
+          "height": 566
+        },
+        "returnRect": {
+          "left": 146,
+          "top": 52,
+          "width": 281,
+          "height": 660
+        },
+        "hint": {
+          "en": "Look near the big copper plant pot.",
+          "he": "חפשו ליד העציץ הגדול בצבע נחושת."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 540,
+          "support": "Stand on the paving beside the big plant pot with both shoes flat on the stone. One hand is raised in a small wave close to the shoulder and the other arm rests by the side. Face three quarters to the viewer with both eyes open and readable, smiling.",
+          "lighting": "Soft Paris daylight with dappled violet shadows on the paving, like the children on the scooters. Match the fine ink contours and matte watercolour face tones. No extra face spotlight.",
+          "occlusion": "Replace the entire boy in the blue helmet and green jacket, including the helmet, its strap, the hair, the pointing hand at the left, both sleeves, both hands, jeans and both shoes. These parts of the neighbour must stay exactly as they are: the dark grip of the scooter handlebar and the edge of the striped sleeve of the girl in the pink helmet, at the left edge. Do not repaint, move or remove them. Keep the leafy plant, the copper pot, the bicycle wheel and the shadows on the paving.",
+          "comparators": "Match the full height, head and hand size of the girl in the pink helmet, who stands just to the left, or a little smaller."
+        }
+      },
+      "standingHeight": 0.25,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.9341145833333333,
+        "y": 0.8972222222222223
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.045572916666666664,
+      "neighbors": [
+        {
+          "sourceId": "blue-helmet-boy",
+          "head": {
+            "left": 3551,
+            "top": 1306,
+            "width": 138,
+            "height": 142
+          }
+        },
+        {
+          "sourceId": "pink-helmet-girl",
+          "head": {
+            "left": 3284,
+            "top": 1289,
+            "width": 133,
+            "height": 141
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "paris-v13-helmet-boy-hide-2-v1",
+      "boardId": "paris",
+      "hideId": "paris-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "85e29b9efead0e06eea5b9cc40d9a7d2af84f114cb1bdf01338c9cbf381f01a4",
+      "originalCrop": {
+        "left": 2800,
+        "top": 1220,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3300,
+        "top": 1240,
+        "pose": "standing",
+        "wardrobe": "A muted burgundy cotton jacket over a cream top, dark grey trousers and simple brown shoes. No helmet. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 182,
+          "top": 132,
+          "width": 210,
+          "height": 566
+        },
+        "returnRect": {
+          "left": 146,
+          "top": 52,
+          "width": 281,
+          "height": 660
+        },
+        "hint": {
+          "en": "Look near the big copper plant pot.",
+          "he": "חפשו ליד העציץ הגדול בצבע נחושת."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 540,
+          "support": "Stand on the paving beside the big plant pot with both shoes flat on the stone. One hand is raised in a small wave close to the shoulder and the other arm rests by the side. Face three quarters to the viewer with both eyes open and readable, smiling.",
+          "lighting": "Soft Paris daylight with dappled violet shadows on the paving, like the children on the scooters. Match the fine ink contours and matte watercolour face tones. No extra face spotlight.",
+          "occlusion": "Replace the entire boy in the blue helmet and green jacket, including the helmet, its strap, the hair, the pointing hand at the left, both sleeves, both hands, jeans and both shoes. These parts of the neighbour must stay exactly as they are: the dark grip of the scooter handlebar and the edge of the striped sleeve of the girl in the pink helmet, at the left edge. Do not repaint, move or remove them. Keep the leafy plant, the copper pot, the bicycle wheel and the shadows on the paving.",
+          "comparators": "Match the full height, head and hand size of the girl in the pink helmet, who stands just to the left, or a little smaller."
+        }
+      },
+      "standingHeight": 0.25,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.9341145833333333,
+        "y": 0.8972222222222223
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.053385416666666664,
+      "neighbors": [
+        {
+          "sourceId": "blue-helmet-boy",
+          "head": {
+            "left": 3551,
+            "top": 1306,
+            "width": 138,
+            "height": 142
+          }
+        },
+        {
+          "sourceId": "pink-helmet-girl",
+          "head": {
+            "left": 3284,
+            "top": 1289,
+            "width": 133,
+            "height": 141
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "paris-v13-helmet-boy-hide-3-v1",
+      "boardId": "paris",
+      "hideId": "paris-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "85e29b9efead0e06eea5b9cc40d9a7d2af84f114cb1bdf01338c9cbf381f01a4",
+      "originalCrop": {
+        "left": 3328,
+        "top": 200,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3300,
+        "top": 1240,
+        "pose": "standing",
+        "wardrobe": "A muted burgundy cotton jacket over a cream top, dark grey trousers and simple brown shoes. No helmet. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 182,
+          "top": 132,
+          "width": 210,
+          "height": 566
+        },
+        "returnRect": {
+          "left": 146,
+          "top": 52,
+          "width": 281,
+          "height": 660
+        },
+        "hint": {
+          "en": "Look near the big copper plant pot.",
+          "he": "חפשו ליד העציץ הגדול בצבע נחושת."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 540,
+          "support": "Stand on the paving beside the big plant pot with both shoes flat on the stone. One hand is raised in a small wave close to the shoulder and the other arm rests by the side. Face three quarters to the viewer with both eyes open and readable, smiling.",
+          "lighting": "Soft Paris daylight with dappled violet shadows on the paving, like the children on the scooters. Match the fine ink contours and matte watercolour face tones. No extra face spotlight.",
+          "occlusion": "Replace the entire boy in the blue helmet and green jacket, including the helmet, its strap, the hair, the pointing hand at the left, both sleeves, both hands, jeans and both shoes. These parts of the neighbour must stay exactly as they are: the dark grip of the scooter handlebar and the edge of the striped sleeve of the girl in the pink helmet, at the left edge. Do not repaint, move or remove them. Keep the leafy plant, the copper pot, the bicycle wheel and the shadows on the paving.",
+          "comparators": "Match the full height, head and hand size of the girl in the pink helmet, who stands just to the left, or a little smaller."
+        }
+      },
+      "standingHeight": 0.25,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.9341145833333333,
+        "y": 0.8972222222222223
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04,
+      "neighbors": [
+        {
+          "sourceId": "blue-helmet-boy",
+          "head": {
+            "left": 3551,
+            "top": 1306,
+            "width": 138,
+            "height": 142
+          }
+        },
+        {
+          "sourceId": "pink-helmet-girl",
+          "head": {
+            "left": 3284,
+            "top": 1289,
+            "width": 133,
+            "height": 141
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

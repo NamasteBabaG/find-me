@@ -10,7 +10,7 @@ import { Prisma } from "@prisma/client";
 import { GameConfigSchema, SpriteRefSchema, type GameConfig, type PlayWorld } from "../../domain/game/config";
 import { composeGame, composeScene, composeWorld } from "../../domain/game/compose";
 import { isLocalPatchAdvisoryVersion } from "../../domain/scene/local-patch-catalog";
-import { effectiveReplacement, isKingdomAlternate, resolveLocalPatchBoardsForGame, selectedSpare } from "./source-placement-release";
+import { effectiveReplacement, isKingdomAlternate, resolveLocalPatchBoardsForGame, selectedSpare, usesKingdomFallbackPrimary } from "./source-placement-release";
 import { spareAdventure, spareSlot } from "../../domain/scene/spare-placement";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../domain/generation/single-visual-review";
 import { newId } from "../../lib/ids";
@@ -39,7 +39,6 @@ import { getDict, tf } from "../../i18n";
 import { WIZARD_ADVENTURE_CATALOG } from "../../../content/adventures/wizard-release";
 import { attachAdventureBook } from "../../domain/adventure/compose";
 import { kingdomFallbackAdventure } from '../../domain/scene/kingdom-fallback-placement';
-import { KINGDOM_FALLBACK_PLACEMENT } from '../../../content/detectives/kingdom/fallback-placement-v1';
 
 const STYLE = "local-patch-world-v1";
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -203,11 +202,11 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
   const catalog = version === 13 ? detectiveFamilyForBoard(game.scenes[0]!.sceneSlug).adventure
     : version === INTEGRATED_COLLECTION_VERSION ? INTEGRATED_WIZARD_CATALOG
       : version === REFRESHED_COLLECTION_VERSION ? REFRESHED_WIZARD_CATALOG : WIZARD_ADVENTURE_CATALOG;
-  const base = placements.primaryPlacement ? spareAdventure(catalog, placements.primaryPlacement) : catalog;
+  let base = placements.primaryPlacement ? spareAdventure(catalog, placements.primaryPlacement) : catalog;
+  if (usesKingdomFallbackPrimary(placements)) base = kingdomFallbackAdventure(base);
   const adventure = (placements.spares ?? []).reduce((result, entry) =>
     entry.choice ? spareAdventure(result, entry.release) : result, base);
-  return attachAdventureBook(config, isKingdomAlternate(placements, KINGDOM_FALLBACK_PLACEMENT.hideId)
-    ? kingdomFallbackAdventure(adventure) : adventure,
+  return attachAdventureBook(config, adventure,
     scenes.map(scene => scene.slug), partialRelease?.version === 2 ? { verifiedSubset: Object.fromEntries(scenes.filter(scene => scene.targets.length === 2)
       .map(scene => [scene.slug, scene.targets.map(target => target.id)])) } : {});
 }

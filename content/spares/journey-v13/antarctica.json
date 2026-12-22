@@ -1,0 +1,286 @@
+{
+  "place": {
+    "replaces": "blue-hat-boy",
+    "bodyShown": 1,
+    "why": "Fallback grade: inside the return are the fur hood, purple sleeve and coat of the child with the metal cup, at the left edge, the last 9 px of that child's hat pompom, and the tip of a walker's boot at the top edge. No other face is inside. One whole standing child on open snow with a clear three-quarter face; the right and lower edges run through bare snow."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "antarctica-v13-blue-hat-boy-hide-1-v1",
+      "boardId": "antarctica",
+      "hideId": "antarctica-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "89d24177ba32c3c3a479a0d8a8e5f7f7c95bb21a1d9590730103e3e85e813e65",
+      "originalCrop": {
+        "left": 56,
+        "top": 500,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3328,
+        "top": 1392,
+        "pose": "standing",
+        "wardrobe": "A muted moss green wool hat with a plain folded brim, a dark ochre padded coat, grey snow trousers, brown mittens and brown snow boots. Keep the warm hat on the head, with the complete face, both eyes and the front hair visible below it.",
+        "mask": {
+          "left": 336,
+          "top": 113,
+          "width": 149,
+          "height": 398
+        },
+        "returnRect": {
+          "left": 285,
+          "top": 92,
+          "width": 215,
+          "height": 433
+        },
+        "hint": {
+          "en": "Look near the child with the metal cup.",
+          "he": "חפשו ליד מי שמחזיקים ספל מתכת."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 396,
+          "support": "Stand on the snow with both boots flat on the ground. Both mittens hold one small snowball in front of the chest, with the elbows close to the body. Face three quarters to the viewer with both eyes open and readable, smiling.",
+          "lighting": "Cool, soft Antarctic daylight with a pale blue shadow on the snow, like the other children nearby. Match the original ink contours, muted cloth colours and matte face tones.",
+          "occlusion": "Replace the entire child in the blue hat and grey-green coat, including the hat, hair, fur collar, both sleeves, the reaching left hand, both mittens, trousers and both boots. These parts of neighbours must stay exactly as they are: the fur hood, the purple sleeve and the purple coat of the child with the metal cup, at the left edge; the edge of that child's hat pompom; and the tip of the walker's brown boot, at the top edge. Do not repaint, move or remove them.",
+          "comparators": "Match the full height, head and hand size of the child in the purple coat with the metal cup, who stands just to the left."
+        }
+      },
+      "standingHeight": 0.18333333333333332,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.9735677083333333,
+        "y": 0.8810185185185185
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.055989583333333336,
+      "neighbors": [
+        {
+          "sourceId": "blue-hat-boy",
+          "head": {
+            "left": 3682,
+            "top": 1496,
+            "width": 94,
+            "height": 122
+          }
+        },
+        {
+          "sourceId": "metal-cup-child",
+          "head": {
+            "left": 3515,
+            "top": 1594,
+            "width": 98,
+            "height": 136
+          }
+        },
+        {
+          "sourceId": "brown-hair-boy",
+          "head": {
+            "left": 3361,
+            "top": 1766,
+            "width": 109,
+            "height": 118
+          }
+        },
+        {
+          "sourceId": "green-hat-child",
+          "head": {
+            "left": 3288,
+            "top": 1412,
+            "width": 88,
+            "height": 122
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "antarctica-v13-blue-hat-boy-hide-2-v1",
+      "boardId": "antarctica",
+      "hideId": "antarctica-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "89d24177ba32c3c3a479a0d8a8e5f7f7c95bb21a1d9590730103e3e85e813e65",
+      "originalCrop": {
+        "left": 120,
+        "top": 1320,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3328,
+        "top": 1392,
+        "pose": "standing",
+        "wardrobe": "A muted moss green wool hat with a plain folded brim, a dark ochre padded coat, grey snow trousers, brown mittens and brown snow boots. Keep the warm hat on the head, with the complete face, both eyes and the front hair visible below it.",
+        "mask": {
+          "left": 336,
+          "top": 113,
+          "width": 149,
+          "height": 398
+        },
+        "returnRect": {
+          "left": 285,
+          "top": 92,
+          "width": 215,
+          "height": 433
+        },
+        "hint": {
+          "en": "Look near the child with the metal cup.",
+          "he": "חפשו ליד מי שמחזיקים ספל מתכת."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 396,
+          "support": "Stand on the snow with both boots flat on the ground. Both mittens hold one small snowball in front of the chest, with the elbows close to the body. Face three quarters to the viewer with both eyes open and readable, smiling.",
+          "lighting": "Cool, soft Antarctic daylight with a pale blue shadow on the snow, like the other children nearby. Match the original ink contours, muted cloth colours and matte face tones.",
+          "occlusion": "Replace the entire child in the blue hat and grey-green coat, including the hat, hair, fur collar, both sleeves, the reaching left hand, both mittens, trousers and both boots. These parts of neighbours must stay exactly as they are: the fur hood, the purple sleeve and the purple coat of the child with the metal cup, at the left edge; the edge of that child's hat pompom; and the tip of the walker's brown boot, at the top edge. Do not repaint, move or remove them.",
+          "comparators": "Match the full height, head and hand size of the child in the purple coat with the metal cup, who stands just to the left."
+        }
+      },
+      "standingHeight": 0.18333333333333332,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.9735677083333333,
+        "y": 0.8810185185185185
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06510416666666667,
+      "neighbors": [
+        {
+          "sourceId": "blue-hat-boy",
+          "head": {
+            "left": 3682,
+            "top": 1496,
+            "width": 94,
+            "height": 122
+          }
+        },
+        {
+          "sourceId": "metal-cup-child",
+          "head": {
+            "left": 3515,
+            "top": 1594,
+            "width": 98,
+            "height": 136
+          }
+        },
+        {
+          "sourceId": "brown-hair-boy",
+          "head": {
+            "left": 3361,
+            "top": 1766,
+            "width": 109,
+            "height": 118
+          }
+        },
+        {
+          "sourceId": "green-hat-child",
+          "head": {
+            "left": 3288,
+            "top": 1412,
+            "width": 88,
+            "height": 122
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "antarctica-v13-blue-hat-boy-hide-3-v1",
+      "boardId": "antarctica",
+      "hideId": "antarctica-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "89d24177ba32c3c3a479a0d8a8e5f7f7c95bb21a1d9590730103e3e85e813e65",
+      "originalCrop": {
+        "left": 3328,
+        "top": 710,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3328,
+        "top": 1392,
+        "pose": "standing",
+        "wardrobe": "A muted moss green wool hat with a plain folded brim, a dark ochre padded coat, grey snow trousers, brown mittens and brown snow boots. Keep the warm hat on the head, with the complete face, both eyes and the front hair visible below it.",
+        "mask": {
+          "left": 336,
+          "top": 113,
+          "width": 149,
+          "height": 398
+        },
+        "returnRect": {
+          "left": 285,
+          "top": 92,
+          "width": 215,
+          "height": 433
+        },
+        "hint": {
+          "en": "Look near the child with the metal cup.",
+          "he": "חפשו ליד מי שמחזיקים ספל מתכת."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 396,
+          "support": "Stand on the snow with both boots flat on the ground. Both mittens hold one small snowball in front of the chest, with the elbows close to the body. Face three quarters to the viewer with both eyes open and readable, smiling.",
+          "lighting": "Cool, soft Antarctic daylight with a pale blue shadow on the snow, like the other children nearby. Match the original ink contours, muted cloth colours and matte face tones.",
+          "occlusion": "Replace the entire child in the blue hat and grey-green coat, including the hat, hair, fur collar, both sleeves, the reaching left hand, both mittens, trousers and both boots. These parts of neighbours must stay exactly as they are: the fur hood, the purple sleeve and the purple coat of the child with the metal cup, at the left edge; the edge of that child's hat pompom; and the tip of the walker's brown boot, at the top edge. Do not repaint, move or remove them.",
+          "comparators": "Match the full height, head and hand size of the child in the purple coat with the metal cup, who stands just to the left."
+        }
+      },
+      "standingHeight": 0.18333333333333332,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.9735677083333333,
+        "y": 0.8810185185185185
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "blue-hat-boy",
+          "head": {
+            "left": 3682,
+            "top": 1496,
+            "width": 94,
+            "height": 122
+          }
+        },
+        {
+          "sourceId": "metal-cup-child",
+          "head": {
+            "left": 3515,
+            "top": 1594,
+            "width": 98,
+            "height": 136
+          }
+        },
+        {
+          "sourceId": "brown-hair-boy",
+          "head": {
+            "left": 3361,
+            "top": 1766,
+            "width": 109,
+            "height": 118
+          }
+        },
+        {
+          "sourceId": "green-hat-child",
+          "head": {
+            "left": 3288,
+            "top": 1412,
+            "width": 88,
+            "height": 122
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

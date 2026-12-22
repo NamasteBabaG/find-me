@@ -1,0 +1,259 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 1,
+    "why": "Clear white marble steps between the flowers and a cloud. No head, no person and no animal is inside the return. Plain steps, cloud, flowers and one brass post meet the edges."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "cloudcity-v13-marble-steps-hide-1-v1",
+      "boardId": "cloudcity",
+      "hideId": "cloudcity-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "68457bc37a4c2a673ea6a089826e90e93cc6bc572d21973362d988155beff136",
+      "originalCrop": {
+        "left": 124,
+        "top": 854,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 692,
+        "top": 1056,
+        "pose": "crouching",
+        "wardrobe": "A muted rust-red cotton vest over a cream shirt with rolled sleeves, slate-blue trousers and soft brown boots. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 182,
+          "top": 170,
+          "width": 126,
+          "height": 230
+        },
+        "returnRect": {
+          "left": 146,
+          "top": 138,
+          "width": 184,
+          "height": 288
+        },
+        "hint": {
+          "en": "Look on the white stairs, near the flowers.",
+          "he": "חפשו על המדרגות הלבנות, ליד הפרחים."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 360,
+          "support": "Crouch on the lower white marble steps, with both boots flat on one step and the knees bent. Both hands hold one fallen pink flower in front of the knees. Face three quarters to the viewer with both eyes readable, looking a little down at the flower.",
+          "lighting": "Bright soft daylight with a pale bounce from the marble and the clouds, and a small cool contact shadow under the boots. Match the original fine ink contours and matte painted shapes.",
+          "occlusion": "Nobody is replaced: add one child on the empty steps. Keep the brass posts, the handrail, the flower bank on the left, the cloud on the right and the marble steps exactly where they are. The child is in front of the handrail and may cover only a short part of it.",
+          "comparators": "Match the head and hand size of the girl with the red backpack higher on the same staircase and of the children in straw hats at the flower box."
+        }
+      },
+      "standingHeight": 0.19128586609989373,
+      "visibleFraction": 0.63,
+      "supportPoint": {
+        "x": 0.2802033492822967,
+        "y": 0.7736450584484591
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.07117224880382775,
+      "neighbors": [
+        {
+          "sourceId": "reading-man",
+          "head": {
+            "left": 1037,
+            "top": 1429,
+            "width": 121,
+            "height": 114
+          }
+        },
+        {
+          "sourceId": "straw-hat-girl",
+          "head": {
+            "left": 1098,
+            "top": 1031,
+            "width": 134,
+            "height": 96
+          }
+        },
+        {
+          "sourceId": "braided-girl-below",
+          "head": {
+            "left": 676,
+            "top": 1586,
+            "width": 126,
+            "height": 140
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "cloudcity-v13-marble-steps-hide-2-v1",
+      "boardId": "cloudcity",
+      "hideId": "cloudcity-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "68457bc37a4c2a673ea6a089826e90e93cc6bc572d21973362d988155beff136",
+      "originalCrop": {
+        "left": 1456,
+        "top": 504,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 692,
+        "top": 1056,
+        "pose": "crouching",
+        "wardrobe": "A muted rust-red cotton vest over a cream shirt with rolled sleeves, slate-blue trousers and soft brown boots. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 182,
+          "top": 170,
+          "width": 126,
+          "height": 230
+        },
+        "returnRect": {
+          "left": 146,
+          "top": 138,
+          "width": 184,
+          "height": 288
+        },
+        "hint": {
+          "en": "Look on the white stairs, near the flowers.",
+          "he": "חפשו על המדרגות הלבנות, ליד הפרחים."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 360,
+          "support": "Crouch on the lower white marble steps, with both boots flat on one step and the knees bent. Both hands hold one fallen pink flower in front of the knees. Face three quarters to the viewer with both eyes readable, looking a little down at the flower.",
+          "lighting": "Bright soft daylight with a pale bounce from the marble and the clouds, and a small cool contact shadow under the boots. Match the original fine ink contours and matte painted shapes.",
+          "occlusion": "Nobody is replaced: add one child on the empty steps. Keep the brass posts, the handrail, the flower bank on the left, the cloud on the right and the marble steps exactly where they are. The child is in front of the handrail and may cover only a short part of it.",
+          "comparators": "Match the head and hand size of the girl with the red backpack higher on the same staircase and of the children in straw hats at the flower box."
+        }
+      },
+      "standingHeight": 0.19128586609989373,
+      "visibleFraction": 0.63,
+      "supportPoint": {
+        "x": 0.2802033492822967,
+        "y": 0.7736450584484591
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06638755980861244,
+      "neighbors": [
+        {
+          "sourceId": "reading-man",
+          "head": {
+            "left": 1037,
+            "top": 1429,
+            "width": 121,
+            "height": 114
+          }
+        },
+        {
+          "sourceId": "straw-hat-girl",
+          "head": {
+            "left": 1098,
+            "top": 1031,
+            "width": 134,
+            "height": 96
+          }
+        },
+        {
+          "sourceId": "braided-girl-below",
+          "head": {
+            "left": 676,
+            "top": 1586,
+            "width": 126,
+            "height": 140
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "cloudcity-v13-marble-steps-hide-3-v1",
+      "boardId": "cloudcity",
+      "hideId": "cloudcity-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "68457bc37a4c2a673ea6a089826e90e93cc6bc572d21973362d988155beff136",
+      "originalCrop": {
+        "left": 2832,
+        "top": 590,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 692,
+        "top": 1056,
+        "pose": "crouching",
+        "wardrobe": "A muted rust-red cotton vest over a cream shirt with rolled sleeves, slate-blue trousers and soft brown boots. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 182,
+          "top": 170,
+          "width": 126,
+          "height": 230
+        },
+        "returnRect": {
+          "left": 146,
+          "top": 138,
+          "width": 184,
+          "height": 288
+        },
+        "hint": {
+          "en": "Look on the white stairs, near the flowers.",
+          "he": "חפשו על המדרגות הלבנות, ליד הפרחים."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 360,
+          "support": "Crouch on the lower white marble steps, with both boots flat on one step and the knees bent. Both hands hold one fallen pink flower in front of the knees. Face three quarters to the viewer with both eyes readable, looking a little down at the flower.",
+          "lighting": "Bright soft daylight with a pale bounce from the marble and the clouds, and a small cool contact shadow under the boots. Match the original fine ink contours and matte painted shapes.",
+          "occlusion": "Nobody is replaced: add one child on the empty steps. Keep the brass posts, the handrail, the flower bank on the left, the cloud on the right and the marble steps exactly where they are. The child is in front of the handrail and may cover only a short part of it.",
+          "comparators": "Match the head and hand size of the girl with the red backpack higher on the same staircase and of the children in straw hats at the flower box."
+        }
+      },
+      "standingHeight": 0.19128586609989373,
+      "visibleFraction": 0.63,
+      "supportPoint": {
+        "x": 0.2802033492822967,
+        "y": 0.7736450584484591
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.061004784688995214,
+      "neighbors": [
+        {
+          "sourceId": "reading-man",
+          "head": {
+            "left": 1037,
+            "top": 1429,
+            "width": 121,
+            "height": 114
+          }
+        },
+        {
+          "sourceId": "straw-hat-girl",
+          "head": {
+            "left": 1098,
+            "top": 1031,
+            "width": 134,
+            "height": 96
+          }
+        },
+        {
+          "sourceId": "braided-girl-below",
+          "head": {
+            "left": 676,
+            "top": 1586,
+            "width": 126,
+            "height": 140
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

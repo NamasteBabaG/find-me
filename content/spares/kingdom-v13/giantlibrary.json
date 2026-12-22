@@ -1,0 +1,340 @@
+{
+  "place": {
+    "replaces": "ladder-girl",
+    "bodyShown": 1,
+    "why": "One child alone on the tall ladder, visible from hair to shoes. No other head is near the return, and only ladder rails, shelves and the balcony rail meet its edges. A real and pleasant find."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "giantlibrary-v13-left-ladder-hide-1-v1",
+      "boardId": "giantlibrary",
+      "hideId": "giantlibrary-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "2ac1b1f2ac460036802a33c4d95f54c288b2b7a149d7bfe2d4822886450c50a5",
+      "originalCrop": {
+        "left": 700,
+        "top": 524,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 186,
+        "top": 176,
+        "pose": "standing",
+        "wardrobe": "A muted burgundy school waistcoat over a cream shirt with rolled sleeves, dark blue trousers and plain brown shoes. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 126,
+          "top": 104,
+          "width": 190,
+          "height": 412
+        },
+        "returnRect": {
+          "left": 90,
+          "top": 77,
+          "width": 261,
+          "height": 475
+        },
+        "hint": {
+          "en": "Look near the tall wooden ladder on the left.",
+          "he": "חפשו ליד סולם העץ הגבוה בצד שמאל."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 410,
+          "support": "Stand on the wooden ladder with both shoes on the same rung as the original child. One hand holds the left ladder rail and the other holds a small closed brown book against the chest. The body and the face turn three quarters to the viewer, away from the shelves, with both eyes readable.",
+          "lighting": "Warm amber library lamplight from the right, with soft brown shadow on the shelf side. Match the original fine ink contours and matte painted shapes, with no spotlight on the face.",
+          "occlusion": "Replace the entire girl on the ladder, including the dark hair and long braid, the face, sleeves and hand, the brown backpack, the blue skirt, both legs, socks and shoes. Rebuild the ladder rungs, the right ladder rail, the shelves and the balcony rail behind the child. Keep the left ladder rail, the lamp on the right and the students on the balcony exactly where they are.",
+          "comparators": "Match the head and hand size of the girl being replaced and of the curly-haired student lower on the same ladder."
+        }
+      },
+      "standingHeight": 0.21785334750265675,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.12171052631578948,
+        "y": 0.36769394261424015
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06220095693779904,
+      "neighbors": [
+        {
+          "sourceId": "ladder-girl",
+          "head": {
+            "left": 398,
+            "top": 266,
+            "width": 126,
+            "height": 190
+          }
+        },
+        {
+          "sourceId": "balcony-girl",
+          "head": {
+            "left": 508,
+            "top": 131,
+            "width": 132,
+            "height": 71
+          }
+        },
+        {
+          "sourceId": "balcony-boy",
+          "head": {
+            "left": 643,
+            "top": 188,
+            "width": 55,
+            "height": 56
+          }
+        },
+        {
+          "sourceId": "burgundy-wizard",
+          "head": {
+            "left": 592,
+            "top": 646,
+            "width": 122,
+            "height": 160
+          }
+        },
+        {
+          "sourceId": "curly-ladder-student",
+          "head": {
+            "left": 465,
+            "top": 880,
+            "width": 98,
+            "height": 90
+          }
+        },
+        {
+          "sourceId": "curly-book-student",
+          "head": {
+            "left": 198,
+            "top": 755,
+            "width": 100,
+            "height": 88
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "giantlibrary-v13-left-ladder-hide-2-v1",
+      "boardId": "giantlibrary",
+      "hideId": "giantlibrary-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "2ac1b1f2ac460036802a33c4d95f54c288b2b7a149d7bfe2d4822886450c50a5",
+      "originalCrop": {
+        "left": 1710,
+        "top": 592,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 186,
+        "top": 176,
+        "pose": "standing",
+        "wardrobe": "A muted burgundy school waistcoat over a cream shirt with rolled sleeves, dark blue trousers and plain brown shoes. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 126,
+          "top": 104,
+          "width": 190,
+          "height": 412
+        },
+        "returnRect": {
+          "left": 90,
+          "top": 77,
+          "width": 261,
+          "height": 475
+        },
+        "hint": {
+          "en": "Look near the tall wooden ladder on the left.",
+          "he": "חפשו ליד סולם העץ הגבוה בצד שמאל."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 410,
+          "support": "Stand on the wooden ladder with both shoes on the same rung as the original child. One hand holds the left ladder rail and the other holds a small closed brown book against the chest. The body and the face turn three quarters to the viewer, away from the shelves, with both eyes readable.",
+          "lighting": "Warm amber library lamplight from the right, with soft brown shadow on the shelf side. Match the original fine ink contours and matte painted shapes, with no spotlight on the face.",
+          "occlusion": "Replace the entire girl on the ladder, including the dark hair and long braid, the face, sleeves and hand, the brown backpack, the blue skirt, both legs, socks and shoes. Rebuild the ladder rungs, the right ladder rail, the shelves and the balcony rail behind the child. Keep the left ladder rail, the lamp on the right and the students on the balcony exactly where they are.",
+          "comparators": "Match the head and hand size of the girl being replaced and of the curly-haired student lower on the same ladder."
+        }
+      },
+      "standingHeight": 0.21785334750265675,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.12171052631578948,
+        "y": 0.36769394261424015
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06638755980861244,
+      "neighbors": [
+        {
+          "sourceId": "ladder-girl",
+          "head": {
+            "left": 398,
+            "top": 266,
+            "width": 126,
+            "height": 190
+          }
+        },
+        {
+          "sourceId": "balcony-girl",
+          "head": {
+            "left": 508,
+            "top": 131,
+            "width": 132,
+            "height": 71
+          }
+        },
+        {
+          "sourceId": "balcony-boy",
+          "head": {
+            "left": 643,
+            "top": 188,
+            "width": 55,
+            "height": 56
+          }
+        },
+        {
+          "sourceId": "burgundy-wizard",
+          "head": {
+            "left": 592,
+            "top": 646,
+            "width": 122,
+            "height": 160
+          }
+        },
+        {
+          "sourceId": "curly-ladder-student",
+          "head": {
+            "left": 465,
+            "top": 880,
+            "width": 98,
+            "height": 90
+          }
+        },
+        {
+          "sourceId": "curly-book-student",
+          "head": {
+            "left": 198,
+            "top": 755,
+            "width": 100,
+            "height": 88
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "giantlibrary-v13-left-ladder-hide-3-v1",
+      "boardId": "giantlibrary",
+      "hideId": "giantlibrary-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "2ac1b1f2ac460036802a33c4d95f54c288b2b7a149d7bfe2d4822886450c50a5",
+      "originalCrop": {
+        "left": 2304,
+        "top": 1114,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 186,
+        "top": 176,
+        "pose": "standing",
+        "wardrobe": "A muted burgundy school waistcoat over a cream shirt with rolled sleeves, dark blue trousers and plain brown shoes. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 126,
+          "top": 104,
+          "width": 190,
+          "height": 412
+        },
+        "returnRect": {
+          "left": 90,
+          "top": 77,
+          "width": 261,
+          "height": 475
+        },
+        "hint": {
+          "en": "Look near the tall wooden ladder on the left.",
+          "he": "חפשו ליד סולם העץ הגבוה בצד שמאל."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 410,
+          "support": "Stand on the wooden ladder with both shoes on the same rung as the original child. One hand holds the left ladder rail and the other holds a small closed brown book against the chest. The body and the face turn three quarters to the viewer, away from the shelves, with both eyes readable.",
+          "lighting": "Warm amber library lamplight from the right, with soft brown shadow on the shelf side. Match the original fine ink contours and matte painted shapes, with no spotlight on the face.",
+          "occlusion": "Replace the entire girl on the ladder, including the dark hair and long braid, the face, sleeves and hand, the brown backpack, the blue skirt, both legs, socks and shoes. Rebuild the ladder rungs, the right ladder rail, the shelves and the balcony rail behind the child. Keep the left ladder rail, the lamp on the right and the students on the balcony exactly where they are.",
+          "comparators": "Match the head and hand size of the girl being replaced and of the curly-haired student lower on the same ladder."
+        }
+      },
+      "standingHeight": 0.21785334750265675,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.12171052631578948,
+        "y": 0.36769394261424015
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.09389952153110048,
+      "neighbors": [
+        {
+          "sourceId": "ladder-girl",
+          "head": {
+            "left": 398,
+            "top": 266,
+            "width": 126,
+            "height": 190
+          }
+        },
+        {
+          "sourceId": "balcony-girl",
+          "head": {
+            "left": 508,
+            "top": 131,
+            "width": 132,
+            "height": 71
+          }
+        },
+        {
+          "sourceId": "balcony-boy",
+          "head": {
+            "left": 643,
+            "top": 188,
+            "width": 55,
+            "height": 56
+          }
+        },
+        {
+          "sourceId": "burgundy-wizard",
+          "head": {
+            "left": 592,
+            "top": 646,
+            "width": 122,
+            "height": 160
+          }
+        },
+        {
+          "sourceId": "curly-ladder-student",
+          "head": {
+            "left": 465,
+            "top": 880,
+            "width": 98,
+            "height": 90
+          }
+        },
+        {
+          "sourceId": "curly-book-student",
+          "head": {
+            "left": 198,
+            "top": 755,
+            "width": 100,
+            "height": 88
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

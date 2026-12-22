@@ -1,0 +1,313 @@
+{
+  "place": {
+    "replaces": "bicycle-boy",
+    "bodyShown": 0.95,
+    "why": "Fallback grade: inside the return are the brown shoe of the bass player, at the top edge, and, at the left edge, the red backpack, trousers and teal shoe of the boy standing behind and the backpack of the gardener. The front of the bicycle crosses the right edge. No other face or head is inside. One whole crouching child on open paving with a clear three-quarter face and a real task."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "newyork-v13-bicycle-repair-hide-1-v1",
+      "boardId": "newyork",
+      "hideId": "newyork-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "66429a8efd93433c4c4b62157c76c787060a466e033728ba3ead68b52ef8fd1b",
+      "originalCrop": {
+        "left": 900,
+        "top": 160,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2648,
+        "top": 921,
+        "pose": "crouching",
+        "wardrobe": "A muted plum corduroy jacket over a cream cotton top, dark blue jeans and brown sneakers. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 94,
+          "top": 293,
+          "width": 228,
+          "height": 383
+        },
+        "returnRect": {
+          "left": 70,
+          "top": 275,
+          "width": 267,
+          "height": 424
+        },
+        "hint": {
+          "en": "Look near the small blue bicycle that needs fixing.",
+          "he": "חפשו ליד האופניים הכחולים הקטנים שצריך לתקן."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 428,
+          "support": "Crouch on the paving behind the small blue bicycle with both shoes flat on the stone. One hand holds the loose brake cable near the handlebar and the other hand steadies it lower down. Face three quarters to the viewer with both eyes open and readable, looking at the cable.",
+          "lighting": "Soft warm autumn daylight with a short soft shadow on the paving. Match the original ink contours, matte face tones and muted colours of the people nearby.",
+          "occlusion": "Replace the entire crouching boy in the green jacket, including the hair, hood, both sleeves, both hands, brown trousers and both shoes. Keep the blue bicycle exactly where it is, with the handlebar, cable, frame, pedal and front wheel. These parts of neighbours must stay exactly as they are: the brown shoe of the bass player, at the top edge; the red backpack, the tan trousers and the teal shoe of the boy standing behind, at the left edge; and the dark backpack of the gardener, at the lower left edge. Do not repaint, move or remove them. Keep the child in the red hoodie on the right untouched.",
+          "comparators": "Match the head and hand size of the child in the red hoodie, who stands just behind the bicycle. The boy being replaced is a little older and larger."
+        }
+      },
+      "standingHeight": 0.19814814814814816,
+      "visibleFraction": 0.8,
+      "supportPoint": {
+        "x": 0.74375,
+        "y": 0.7393518518518518
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.045572916666666664,
+      "neighbors": [
+        {
+          "sourceId": "bicycle-boy",
+          "head": {
+            "left": 2809,
+            "top": 1228,
+            "width": 94,
+            "height": 109
+          }
+        },
+        {
+          "sourceId": "red-hoodie-boy",
+          "head": {
+            "left": 3015,
+            "top": 1158,
+            "width": 97,
+            "height": 101
+          }
+        },
+        {
+          "sourceId": "teal-hoodie-boy",
+          "head": {
+            "left": 2772,
+            "top": 1628,
+            "width": 104,
+            "height": 119
+          }
+        },
+        {
+          "sourceId": "blue-hoodie-boy",
+          "head": {
+            "left": 2639,
+            "top": 1043,
+            "width": 79,
+            "height": 84
+          }
+        },
+        {
+          "sourceId": "gardener",
+          "head": {
+            "left": 2527,
+            "top": 1306,
+            "width": 130,
+            "height": 124
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "newyork-v13-bicycle-repair-hide-2-v1",
+      "boardId": "newyork",
+      "hideId": "newyork-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "66429a8efd93433c4c4b62157c76c787060a466e033728ba3ead68b52ef8fd1b",
+      "originalCrop": {
+        "left": 260,
+        "top": 1380,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2648,
+        "top": 921,
+        "pose": "crouching",
+        "wardrobe": "A muted plum corduroy jacket over a cream cotton top, dark blue jeans and brown sneakers. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 94,
+          "top": 293,
+          "width": 228,
+          "height": 383
+        },
+        "returnRect": {
+          "left": 70,
+          "top": 275,
+          "width": 267,
+          "height": 424
+        },
+        "hint": {
+          "en": "Look near the small blue bicycle that needs fixing.",
+          "he": "חפשו ליד האופניים הכחולים הקטנים שצריך לתקן."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 428,
+          "support": "Crouch on the paving behind the small blue bicycle with both shoes flat on the stone. One hand holds the loose brake cable near the handlebar and the other hand steadies it lower down. Face three quarters to the viewer with both eyes open and readable, looking at the cable.",
+          "lighting": "Soft warm autumn daylight with a short soft shadow on the paving. Match the original ink contours, matte face tones and muted colours of the people nearby.",
+          "occlusion": "Replace the entire crouching boy in the green jacket, including the hair, hood, both sleeves, both hands, brown trousers and both shoes. Keep the blue bicycle exactly where it is, with the handlebar, cable, frame, pedal and front wheel. These parts of neighbours must stay exactly as they are: the brown shoe of the bass player, at the top edge; the red backpack, the tan trousers and the teal shoe of the boy standing behind, at the left edge; and the dark backpack of the gardener, at the lower left edge. Do not repaint, move or remove them. Keep the child in the red hoodie on the right untouched.",
+          "comparators": "Match the head and hand size of the child in the red hoodie, who stands just behind the bicycle. The boy being replaced is a little older and larger."
+        }
+      },
+      "standingHeight": 0.19814814814814816,
+      "visibleFraction": 0.8,
+      "supportPoint": {
+        "x": 0.74375,
+        "y": 0.7393518518518518
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06640625,
+      "neighbors": [
+        {
+          "sourceId": "bicycle-boy",
+          "head": {
+            "left": 2809,
+            "top": 1228,
+            "width": 94,
+            "height": 109
+          }
+        },
+        {
+          "sourceId": "red-hoodie-boy",
+          "head": {
+            "left": 3015,
+            "top": 1158,
+            "width": 97,
+            "height": 101
+          }
+        },
+        {
+          "sourceId": "teal-hoodie-boy",
+          "head": {
+            "left": 2772,
+            "top": 1628,
+            "width": 104,
+            "height": 119
+          }
+        },
+        {
+          "sourceId": "blue-hoodie-boy",
+          "head": {
+            "left": 2639,
+            "top": 1043,
+            "width": 79,
+            "height": 84
+          }
+        },
+        {
+          "sourceId": "gardener",
+          "head": {
+            "left": 2527,
+            "top": 1306,
+            "width": 130,
+            "height": 124
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "newyork-v13-bicycle-repair-hide-3-v1",
+      "boardId": "newyork",
+      "hideId": "newyork-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "66429a8efd93433c4c4b62157c76c787060a466e033728ba3ead68b52ef8fd1b",
+      "originalCrop": {
+        "left": 3260,
+        "top": 80,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2648,
+        "top": 921,
+        "pose": "crouching",
+        "wardrobe": "A muted plum corduroy jacket over a cream cotton top, dark blue jeans and brown sneakers. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 94,
+          "top": 293,
+          "width": 228,
+          "height": 383
+        },
+        "returnRect": {
+          "left": 70,
+          "top": 275,
+          "width": 267,
+          "height": 424
+        },
+        "hint": {
+          "en": "Look near the small blue bicycle that needs fixing.",
+          "he": "חפשו ליד האופניים הכחולים הקטנים שצריך לתקן."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 428,
+          "support": "Crouch on the paving behind the small blue bicycle with both shoes flat on the stone. One hand holds the loose brake cable near the handlebar and the other hand steadies it lower down. Face three quarters to the viewer with both eyes open and readable, looking at the cable.",
+          "lighting": "Soft warm autumn daylight with a short soft shadow on the paving. Match the original ink contours, matte face tones and muted colours of the people nearby.",
+          "occlusion": "Replace the entire crouching boy in the green jacket, including the hair, hood, both sleeves, both hands, brown trousers and both shoes. Keep the blue bicycle exactly where it is, with the handlebar, cable, frame, pedal and front wheel. These parts of neighbours must stay exactly as they are: the brown shoe of the bass player, at the top edge; the red backpack, the tan trousers and the teal shoe of the boy standing behind, at the left edge; and the dark backpack of the gardener, at the lower left edge. Do not repaint, move or remove them. Keep the child in the red hoodie on the right untouched.",
+          "comparators": "Match the head and hand size of the child in the red hoodie, who stands just behind the bicycle. The boy being replaced is a little older and larger."
+        }
+      },
+      "standingHeight": 0.19814814814814816,
+      "visibleFraction": 0.8,
+      "supportPoint": {
+        "x": 0.74375,
+        "y": 0.7393518518518518
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04,
+      "neighbors": [
+        {
+          "sourceId": "bicycle-boy",
+          "head": {
+            "left": 2809,
+            "top": 1228,
+            "width": 94,
+            "height": 109
+          }
+        },
+        {
+          "sourceId": "red-hoodie-boy",
+          "head": {
+            "left": 3015,
+            "top": 1158,
+            "width": 97,
+            "height": 101
+          }
+        },
+        {
+          "sourceId": "teal-hoodie-boy",
+          "head": {
+            "left": 2772,
+            "top": 1628,
+            "width": 104,
+            "height": 119
+          }
+        },
+        {
+          "sourceId": "blue-hoodie-boy",
+          "head": {
+            "left": 2639,
+            "top": 1043,
+            "width": 79,
+            "height": 84
+          }
+        },
+        {
+          "sourceId": "gardener",
+          "head": {
+            "left": 2527,
+            "top": 1306,
+            "width": 130,
+            "height": 124
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

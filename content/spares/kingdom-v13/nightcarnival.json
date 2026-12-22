@@ -1,0 +1,394 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 0.95,
+    "why": "Fallback grade: inside the return, behind the child, are the skirt, apron and shoes of the woman who leads the fox, and the middle of the big fox lantern. No head, face or hand of another person is inside. Paving in front of the lantern is open, and only a few flowers may touch the feet."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "nightcarnival-v13-fox-lantern-hide-1-v1",
+      "boardId": "nightcarnival",
+      "hideId": "nightcarnival-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "3be217dd23a9b2d18095735772b14f4249b340646e139ed87c61d5c9027d0bb1",
+      "originalCrop": {
+        "left": 530,
+        "top": 516,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1042,
+        "top": 512,
+        "pose": "crouching",
+        "wardrobe": "A muted sage-green wool jacket over a cream shirt, dark brown trousers and plain brown boots. No hat, no hood and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 46,
+          "top": 459,
+          "width": 130,
+          "height": 244
+        },
+        "returnRect": {
+          "left": 12,
+          "top": 429,
+          "width": 194,
+          "height": 304
+        },
+        "hint": {
+          "en": "Look near the big glowing fox.",
+          "he": "חפשו ליד השועל הגדול והזוהר."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 400,
+          "support": "Crouch on the stone paving just in front of the big fox lantern, with both boots flat on the stones and the knees bent. One hand rests gently on the glowing side of the fox and the other rests on the knee. Turn away from the fox so that the face is three quarters to the viewer with both eyes readable.",
+          "lighting": "Warm orange glow from the fox lantern on the near cheek and sleeve, soft blue night shadow on the other side, and a small contact shadow under the boots. Match the original dark ink contours and matte painted cloth.",
+          "occlusion": "Nobody is replaced: add one child in front of the fox lantern. Keep exactly where they are, whole and unchanged: the cream apron, dark red skirt and shoes of the woman behind the fox, the fox lantern with its head, collar, body grid, legs and black paws, the yellow leash, the round black post knob, the wooden rail and the flowers. The child covers only a part of the fox's middle and front leg. The tops of the flowers stay in front and may hide only the edge of one boot.",
+          "comparators": "Match the head and hand size of the boy in the teal jacket and the curly boy in the green jacket who hold the fox's leash."
+        }
+      },
+      "standingHeight": 0.21253985122210414,
+      "visibleFraction": 0.61,
+      "supportPoint": {
+        "x": 0.3447966507177033,
+        "y": 0.6455897980871413
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04784688995215311,
+      "neighbors": [
+        {
+          "sourceId": "fox-leader-woman",
+          "head": {
+            "left": 1127,
+            "top": 656,
+            "width": 132,
+            "height": 108
+          }
+        },
+        {
+          "sourceId": "blue-cap-stair-child",
+          "head": {
+            "left": 1331,
+            "top": 540,
+            "width": 74,
+            "height": 82
+          }
+        },
+        {
+          "sourceId": "stair-boy",
+          "head": {
+            "left": 1451,
+            "top": 651,
+            "width": 79,
+            "height": 78
+          }
+        },
+        {
+          "sourceId": "purple-skirt-girl",
+          "head": {
+            "left": 1513,
+            "top": 682,
+            "width": 80,
+            "height": 76
+          }
+        },
+        {
+          "sourceId": "teal-leash-boy",
+          "head": {
+            "left": 1287,
+            "top": 762,
+            "width": 100,
+            "height": 104
+          }
+        },
+        {
+          "sourceId": "green-leash-boy",
+          "head": {
+            "left": 1388,
+            "top": 804,
+            "width": 118,
+            "height": 108
+          }
+        },
+        {
+          "sourceId": "lantern-fish-boy",
+          "head": {
+            "left": 1347,
+            "top": 1147,
+            "width": 110,
+            "height": 97
+          }
+        },
+        {
+          "sourceId": "dark-hair-girl-below",
+          "head": {
+            "left": 1074,
+            "top": 1271,
+            "width": 130,
+            "height": 120
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "nightcarnival-v13-fox-lantern-hide-2-v1",
+      "boardId": "nightcarnival",
+      "hideId": "nightcarnival-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "3be217dd23a9b2d18095735772b14f4249b340646e139ed87c61d5c9027d0bb1",
+      "originalCrop": {
+        "left": 1538,
+        "top": 8,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1042,
+        "top": 512,
+        "pose": "crouching",
+        "wardrobe": "A muted sage-green wool jacket over a cream shirt, dark brown trousers and plain brown boots. No hat, no hood and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 46,
+          "top": 459,
+          "width": 130,
+          "height": 244
+        },
+        "returnRect": {
+          "left": 12,
+          "top": 429,
+          "width": 194,
+          "height": 304
+        },
+        "hint": {
+          "en": "Look near the big glowing fox.",
+          "he": "חפשו ליד השועל הגדול והזוהר."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 400,
+          "support": "Crouch on the stone paving just in front of the big fox lantern, with both boots flat on the stones and the knees bent. One hand rests gently on the glowing side of the fox and the other rests on the knee. Turn away from the fox so that the face is three quarters to the viewer with both eyes readable.",
+          "lighting": "Warm orange glow from the fox lantern on the near cheek and sleeve, soft blue night shadow on the other side, and a small contact shadow under the boots. Match the original dark ink contours and matte painted cloth.",
+          "occlusion": "Nobody is replaced: add one child in front of the fox lantern. Keep exactly where they are, whole and unchanged: the cream apron, dark red skirt and shoes of the woman behind the fox, the fox lantern with its head, collar, body grid, legs and black paws, the yellow leash, the round black post knob, the wooden rail and the flowers. The child covers only a part of the fox's middle and front leg. The tops of the flowers stay in front and may hide only the edge of one boot.",
+          "comparators": "Match the head and hand size of the boy in the teal jacket and the curly boy in the green jacket who hold the fox's leash."
+        }
+      },
+      "standingHeight": 0.21253985122210414,
+      "visibleFraction": 0.61,
+      "supportPoint": {
+        "x": 0.3447966507177033,
+        "y": 0.6455897980871413
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04784688995215311,
+      "neighbors": [
+        {
+          "sourceId": "fox-leader-woman",
+          "head": {
+            "left": 1127,
+            "top": 656,
+            "width": 132,
+            "height": 108
+          }
+        },
+        {
+          "sourceId": "blue-cap-stair-child",
+          "head": {
+            "left": 1331,
+            "top": 540,
+            "width": 74,
+            "height": 82
+          }
+        },
+        {
+          "sourceId": "stair-boy",
+          "head": {
+            "left": 1451,
+            "top": 651,
+            "width": 79,
+            "height": 78
+          }
+        },
+        {
+          "sourceId": "purple-skirt-girl",
+          "head": {
+            "left": 1513,
+            "top": 682,
+            "width": 80,
+            "height": 76
+          }
+        },
+        {
+          "sourceId": "teal-leash-boy",
+          "head": {
+            "left": 1287,
+            "top": 762,
+            "width": 100,
+            "height": 104
+          }
+        },
+        {
+          "sourceId": "green-leash-boy",
+          "head": {
+            "left": 1388,
+            "top": 804,
+            "width": 118,
+            "height": 108
+          }
+        },
+        {
+          "sourceId": "lantern-fish-boy",
+          "head": {
+            "left": 1347,
+            "top": 1147,
+            "width": 110,
+            "height": 97
+          }
+        },
+        {
+          "sourceId": "dark-hair-girl-below",
+          "head": {
+            "left": 1074,
+            "top": 1271,
+            "width": 130,
+            "height": 120
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "nightcarnival-v13-fox-lantern-hide-3-v1",
+      "boardId": "nightcarnival",
+      "hideId": "nightcarnival-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "3be217dd23a9b2d18095735772b14f4249b340646e139ed87c61d5c9027d0bb1",
+      "originalCrop": {
+        "left": 2348,
+        "top": 644,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1042,
+        "top": 512,
+        "pose": "crouching",
+        "wardrobe": "A muted sage-green wool jacket over a cream shirt, dark brown trousers and plain brown boots. No hat, no hood and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 46,
+          "top": 459,
+          "width": 130,
+          "height": 244
+        },
+        "returnRect": {
+          "left": 12,
+          "top": 429,
+          "width": 194,
+          "height": 304
+        },
+        "hint": {
+          "en": "Look near the big glowing fox.",
+          "he": "חפשו ליד השועל הגדול והזוהר."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 400,
+          "support": "Crouch on the stone paving just in front of the big fox lantern, with both boots flat on the stones and the knees bent. One hand rests gently on the glowing side of the fox and the other rests on the knee. Turn away from the fox so that the face is three quarters to the viewer with both eyes readable.",
+          "lighting": "Warm orange glow from the fox lantern on the near cheek and sleeve, soft blue night shadow on the other side, and a small contact shadow under the boots. Match the original dark ink contours and matte painted cloth.",
+          "occlusion": "Nobody is replaced: add one child in front of the fox lantern. Keep exactly where they are, whole and unchanged: the cream apron, dark red skirt and shoes of the woman behind the fox, the fox lantern with its head, collar, body grid, legs and black paws, the yellow leash, the round black post knob, the wooden rail and the flowers. The child covers only a part of the fox's middle and front leg. The tops of the flowers stay in front and may hide only the edge of one boot.",
+          "comparators": "Match the head and hand size of the boy in the teal jacket and the curly boy in the green jacket who hold the fox's leash."
+        }
+      },
+      "standingHeight": 0.21253985122210414,
+      "visibleFraction": 0.61,
+      "supportPoint": {
+        "x": 0.3447966507177033,
+        "y": 0.6455897980871413
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.0861244019138756,
+      "neighbors": [
+        {
+          "sourceId": "fox-leader-woman",
+          "head": {
+            "left": 1127,
+            "top": 656,
+            "width": 132,
+            "height": 108
+          }
+        },
+        {
+          "sourceId": "blue-cap-stair-child",
+          "head": {
+            "left": 1331,
+            "top": 540,
+            "width": 74,
+            "height": 82
+          }
+        },
+        {
+          "sourceId": "stair-boy",
+          "head": {
+            "left": 1451,
+            "top": 651,
+            "width": 79,
+            "height": 78
+          }
+        },
+        {
+          "sourceId": "purple-skirt-girl",
+          "head": {
+            "left": 1513,
+            "top": 682,
+            "width": 80,
+            "height": 76
+          }
+        },
+        {
+          "sourceId": "teal-leash-boy",
+          "head": {
+            "left": 1287,
+            "top": 762,
+            "width": 100,
+            "height": 104
+          }
+        },
+        {
+          "sourceId": "green-leash-boy",
+          "head": {
+            "left": 1388,
+            "top": 804,
+            "width": 118,
+            "height": 108
+          }
+        },
+        {
+          "sourceId": "lantern-fish-boy",
+          "head": {
+            "left": 1347,
+            "top": 1147,
+            "width": 110,
+            "height": 97
+          }
+        },
+        {
+          "sourceId": "dark-hair-girl-below",
+          "head": {
+            "left": 1074,
+            "top": 1271,
+            "width": 130,
+            "height": 120
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

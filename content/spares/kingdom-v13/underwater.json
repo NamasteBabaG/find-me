@@ -1,0 +1,286 @@
+{
+  "place": {
+    "replaces": "turtle-drawing-child",
+    "bodyShown": 1,
+    "why": "Fallback grade: inside the return, besides the replaced child, are the swimming diver's lower leg and boot on the left, the backpack and strap of the classmate in blue on the right, and the turtle drawing board with the low table. No other head or face is inside. The kneeling child is visible from helmet to boots on open sand."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "underwater-v13-turtle-drawing-hide-1-v1",
+      "boardId": "underwater",
+      "hideId": "underwater-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "0a26960579ce6e604bd123b95e6adf3baaff2aee3f63c4dfa8c7584aa16294a0",
+      "originalCrop": {
+        "left": 0,
+        "top": 632,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 800,
+        "top": 1114,
+        "pose": "kneeling",
+        "wardrobe": "A muted ochre diving jacket, dark blue child trousers, brown boots, a compact navy and mustard air pack and a clear round glass helmet. No cap. Keep the whole face and all the hair visible inside the helmet.",
+        "mask": {
+          "left": 98,
+          "top": 402,
+          "width": 246,
+          "height": 330
+        },
+        "returnRect": {
+          "left": 62,
+          "top": 366,
+          "width": 318,
+          "height": 402
+        },
+        "hint": {
+          "en": "Look near the drawing of the sea turtle.",
+          "he": "חפשו ליד הציור של צב הים."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 440,
+          "support": "Kneel on the sand at the left end of the low wooden drawing table, with both knees and shins on the sand. One hand holds a pencil at the near edge of the turtle drawing and the other rests on the paper's corner. Turn the face three quarters to the viewer with both eyes readable through the clear helmet.",
+          "lighting": "Bright clear underwater light with a warm bounce from the sand and small highlights on the glass helmet. The glass stays transparent over the face. Match the original ink contours and matte painted shapes.",
+          "occlusion": "Replace the entire kneeling child in the yellow jacket, including the glass helmet, hair, face, both sleeves and hands, pencil, backpack, straps, trousers and both boots. Three things that belong to others stay exactly where they are, whole and unchanged: the outstretched lower leg and dark boot of the swimming diver on the left, the navy and mustard backpack of the child in blue on the right, and the drawing board with the turtle drawing. Keep also the wooden table, the pink shell in front and the coral. Nothing of the diver or of the child in blue joins the new child.",
+          "comparators": "Match the head, helmet and hand size of the kneeling child being replaced. The child in blue at the same table is slightly farther away and slightly smaller."
+        }
+      },
+      "standingHeight": 0.23379383634431455,
+      "visibleFraction": 0.75,
+      "supportPoint": {
+        "x": 0.30532296650717705,
+        "y": 0.9808714133900106
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.09090909090909091,
+      "neighbors": [
+        {
+          "sourceId": "turtle-drawing-child",
+          "head": {
+            "left": 985,
+            "top": 1517,
+            "width": 165,
+            "height": 141
+          }
+        },
+        {
+          "sourceId": "blue-shirt-drawer",
+          "head": {
+            "left": 1217,
+            "top": 1429,
+            "width": 141,
+            "height": 126
+          }
+        },
+        {
+          "sourceId": "back-view-drawer",
+          "head": {
+            "left": 1260,
+            "top": 1629,
+            "width": 127,
+            "height": 110
+          }
+        },
+        {
+          "sourceId": "letter-boy-octopus",
+          "head": {
+            "left": 1114,
+            "top": 1028,
+            "width": 127,
+            "height": 116
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "underwater-v13-turtle-drawing-hide-2-v1",
+      "boardId": "underwater",
+      "hideId": "underwater-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "0a26960579ce6e604bd123b95e6adf3baaff2aee3f63c4dfa8c7584aa16294a0",
+      "originalCrop": {
+        "left": 1508,
+        "top": 800,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 800,
+        "top": 1114,
+        "pose": "kneeling",
+        "wardrobe": "A muted ochre diving jacket, dark blue child trousers, brown boots, a compact navy and mustard air pack and a clear round glass helmet. No cap. Keep the whole face and all the hair visible inside the helmet.",
+        "mask": {
+          "left": 98,
+          "top": 402,
+          "width": 246,
+          "height": 330
+        },
+        "returnRect": {
+          "left": 62,
+          "top": 366,
+          "width": 318,
+          "height": 402
+        },
+        "hint": {
+          "en": "Look near the drawing of the sea turtle.",
+          "he": "חפשו ליד הציור של צב הים."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 440,
+          "support": "Kneel on the sand at the left end of the low wooden drawing table, with both knees and shins on the sand. One hand holds a pencil at the near edge of the turtle drawing and the other rests on the paper's corner. Turn the face three quarters to the viewer with both eyes readable through the clear helmet.",
+          "lighting": "Bright clear underwater light with a warm bounce from the sand and small highlights on the glass helmet. The glass stays transparent over the face. Match the original ink contours and matte painted shapes.",
+          "occlusion": "Replace the entire kneeling child in the yellow jacket, including the glass helmet, hair, face, both sleeves and hands, pencil, backpack, straps, trousers and both boots. Three things that belong to others stay exactly where they are, whole and unchanged: the outstretched lower leg and dark boot of the swimming diver on the left, the navy and mustard backpack of the child in blue on the right, and the drawing board with the turtle drawing. Keep also the wooden table, the pink shell in front and the coral. Nothing of the diver or of the child in blue joins the new child.",
+          "comparators": "Match the head, helmet and hand size of the kneeling child being replaced. The child in blue at the same table is slightly farther away and slightly smaller."
+        }
+      },
+      "standingHeight": 0.23379383634431455,
+      "visibleFraction": 0.75,
+      "supportPoint": {
+        "x": 0.30532296650717705,
+        "y": 0.9808714133900106
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.08253588516746412,
+      "neighbors": [
+        {
+          "sourceId": "turtle-drawing-child",
+          "head": {
+            "left": 985,
+            "top": 1517,
+            "width": 165,
+            "height": 141
+          }
+        },
+        {
+          "sourceId": "blue-shirt-drawer",
+          "head": {
+            "left": 1217,
+            "top": 1429,
+            "width": 141,
+            "height": 126
+          }
+        },
+        {
+          "sourceId": "back-view-drawer",
+          "head": {
+            "left": 1260,
+            "top": 1629,
+            "width": 127,
+            "height": 110
+          }
+        },
+        {
+          "sourceId": "letter-boy-octopus",
+          "head": {
+            "left": 1114,
+            "top": 1028,
+            "width": 127,
+            "height": 116
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "underwater-v13-turtle-drawing-hide-3-v1",
+      "boardId": "underwater",
+      "hideId": "underwater-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "0a26960579ce6e604bd123b95e6adf3baaff2aee3f63c4dfa8c7584aa16294a0",
+      "originalCrop": {
+        "left": 2784,
+        "top": 598,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 800,
+        "top": 1114,
+        "pose": "kneeling",
+        "wardrobe": "A muted ochre diving jacket, dark blue child trousers, brown boots, a compact navy and mustard air pack and a clear round glass helmet. No cap. Keep the whole face and all the hair visible inside the helmet.",
+        "mask": {
+          "left": 98,
+          "top": 402,
+          "width": 246,
+          "height": 330
+        },
+        "returnRect": {
+          "left": 62,
+          "top": 366,
+          "width": 318,
+          "height": 402
+        },
+        "hint": {
+          "en": "Look near the drawing of the sea turtle.",
+          "he": "חפשו ליד הציור של צב הים."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 440,
+          "support": "Kneel on the sand at the left end of the low wooden drawing table, with both knees and shins on the sand. One hand holds a pencil at the near edge of the turtle drawing and the other rests on the paper's corner. Turn the face three quarters to the viewer with both eyes readable through the clear helmet.",
+          "lighting": "Bright clear underwater light with a warm bounce from the sand and small highlights on the glass helmet. The glass stays transparent over the face. Match the original ink contours and matte painted shapes.",
+          "occlusion": "Replace the entire kneeling child in the yellow jacket, including the glass helmet, hair, face, both sleeves and hands, pencil, backpack, straps, trousers and both boots. Three things that belong to others stay exactly where they are, whole and unchanged: the outstretched lower leg and dark boot of the swimming diver on the left, the navy and mustard backpack of the child in blue on the right, and the drawing board with the turtle drawing. Keep also the wooden table, the pink shell in front and the coral. Nothing of the diver or of the child in blue joins the new child.",
+          "comparators": "Match the head, helmet and hand size of the kneeling child being replaced. The child in blue at the same table is slightly farther away and slightly smaller."
+        }
+      },
+      "standingHeight": 0.23379383634431455,
+      "visibleFraction": 0.75,
+      "supportPoint": {
+        "x": 0.30532296650717705,
+        "y": 0.9808714133900106
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.07595693779904306,
+      "neighbors": [
+        {
+          "sourceId": "turtle-drawing-child",
+          "head": {
+            "left": 985,
+            "top": 1517,
+            "width": 165,
+            "height": 141
+          }
+        },
+        {
+          "sourceId": "blue-shirt-drawer",
+          "head": {
+            "left": 1217,
+            "top": 1429,
+            "width": 141,
+            "height": 126
+          }
+        },
+        {
+          "sourceId": "back-view-drawer",
+          "head": {
+            "left": 1260,
+            "top": 1629,
+            "width": 127,
+            "height": 110
+          }
+        },
+        {
+          "sourceId": "letter-boy-octopus",
+          "head": {
+            "left": 1114,
+            "top": 1028,
+            "width": 127,
+            "height": 116
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

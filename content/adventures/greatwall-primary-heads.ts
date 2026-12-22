@@ -9,7 +9,7 @@ export const GREAT_WALL_PRIMARY_HEADS = {
   parentSha256: SOURCE_PLACEMENT_RELEASE_SHA256,
   boardId: "greatwall",
   hideId: "greatwall-v12-3",
-  returnRect: { left: 66, top: 151, width: 438, height: 434 },
+  returnRect: { left: 30, top: 151, width: 474, height: 445 },
   neighbors: [
     { sourceId: "source-child", head: { left: 2904, top: 590, width: 130, height: 146 } },
     { sourceId: "calligraphy-girl", head: { left: 3033, top: 533, width: 120, height: 151 } },

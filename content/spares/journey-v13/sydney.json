@@ -1,0 +1,205 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 1,
+    "why": "Clear wooden deck where a child can kneel in full view. Nothing but planks and soft shadows touches any edge of the return, no other child is near it, and it is the far corner from all three hides."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "sydney-v13-boardwalk-shells-hide-1-v1",
+      "boardId": "sydney",
+      "hideId": "sydney-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "34ebb5fe859a3dc046f86269717205ac63209361f0348240eb549180e841ac1c",
+      "originalCrop": {
+        "left": 650,
+        "top": 700,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 40,
+        "top": 1290,
+        "pose": "kneeling",
+        "wardrobe": "A muted mustard short-sleeve cotton T-shirt, dark navy shorts and simple brown sandals. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 56,
+          "top": 354,
+          "width": 250,
+          "height": 378
+        },
+        "returnRect": {
+          "left": 16,
+          "top": 318,
+          "width": 330,
+          "height": 450
+        },
+        "hint": {
+          "en": "Look on the wooden boardwalk near the big blue ball.",
+          "he": "חפשו על רצפת העץ, ליד הכדור הכחול הגדול."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 500,
+          "support": "Kneel on the wooden boardwalk with both knees and both sandals resting on the planks. Both hands hold one small white seashell in front of the chest. Face three quarters to the viewer with both eyes readable, smiling down at the shell.",
+          "lighting": "Bright Sydney beach daylight from the upper left, with a soft shadow on the planks to the lower right like the other people on the deck. Match the original ink contours, textured colour and matte face tones.",
+          "occlusion": "Nobody is replaced. Add one whole kneeling child on the empty planks. Continue the plank lines and the soft shadows around the child exactly as they are. Keep the sandals of the girl with braids above, the blue ball, and the feet of the boy in the red shirt on the right untouched.",
+          "comparators": "Match the head and hand size of the boy in the red shirt, who stands just behind to the right. The child is kneeling, so the hair ends well below his waist."
+        }
+      },
+      "standingHeight": 0.23148148148148148,
+      "visibleFraction": 0.75,
+      "supportPoint": {
+        "x": 0.05755208333333333,
+        "y": 0.9361111111111111
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.0625,
+      "neighbors": [
+        {
+          "sourceId": "red-shirt-boy",
+          "head": {
+            "left": 431,
+            "top": 1194,
+            "width": 113,
+            "height": 106
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "sydney-v13-boardwalk-shells-hide-2-v1",
+      "boardId": "sydney",
+      "hideId": "sydney-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "34ebb5fe859a3dc046f86269717205ac63209361f0348240eb549180e841ac1c",
+      "originalCrop": {
+        "left": 1010,
+        "top": 1390,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 40,
+        "top": 1290,
+        "pose": "kneeling",
+        "wardrobe": "A muted mustard short-sleeve cotton T-shirt, dark navy shorts and simple brown sandals. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 56,
+          "top": 354,
+          "width": 250,
+          "height": 378
+        },
+        "returnRect": {
+          "left": 16,
+          "top": 318,
+          "width": 330,
+          "height": 450
+        },
+        "hint": {
+          "en": "Look on the wooden boardwalk near the big blue ball.",
+          "he": "חפשו על רצפת העץ, ליד הכדור הכחול הגדול."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 500,
+          "support": "Kneel on the wooden boardwalk with both knees and both sandals resting on the planks. Both hands hold one small white seashell in front of the chest. Face three quarters to the viewer with both eyes readable, smiling down at the shell.",
+          "lighting": "Bright Sydney beach daylight from the upper left, with a soft shadow on the planks to the lower right like the other people on the deck. Match the original ink contours, textured colour and matte face tones.",
+          "occlusion": "Nobody is replaced. Add one whole kneeling child on the empty planks. Continue the plank lines and the soft shadows around the child exactly as they are. Keep the sandals of the girl with braids above, the blue ball, and the feet of the boy in the red shirt on the right untouched.",
+          "comparators": "Match the head and hand size of the boy in the red shirt, who stands just behind to the right. The child is kneeling, so the hair ends well below his waist."
+        }
+      },
+      "standingHeight": 0.23148148148148148,
+      "visibleFraction": 0.75,
+      "supportPoint": {
+        "x": 0.05755208333333333,
+        "y": 0.9361111111111111
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.078125,
+      "neighbors": [
+        {
+          "sourceId": "red-shirt-boy",
+          "head": {
+            "left": 431,
+            "top": 1194,
+            "width": 113,
+            "height": 106
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "sydney-v13-boardwalk-shells-hide-3-v1",
+      "boardId": "sydney",
+      "hideId": "sydney-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "34ebb5fe859a3dc046f86269717205ac63209361f0348240eb549180e841ac1c",
+      "originalCrop": {
+        "left": 2860,
+        "top": 270,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 40,
+        "top": 1290,
+        "pose": "kneeling",
+        "wardrobe": "A muted mustard short-sleeve cotton T-shirt, dark navy shorts and simple brown sandals. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 56,
+          "top": 354,
+          "width": 250,
+          "height": 378
+        },
+        "returnRect": {
+          "left": 16,
+          "top": 318,
+          "width": 330,
+          "height": 450
+        },
+        "hint": {
+          "en": "Look on the wooden boardwalk near the big blue ball.",
+          "he": "חפשו על רצפת העץ, ליד הכדור הכחול הגדול."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 500,
+          "support": "Kneel on the wooden boardwalk with both knees and both sandals resting on the planks. Both hands hold one small white seashell in front of the chest. Face three quarters to the viewer with both eyes readable, smiling down at the shell.",
+          "lighting": "Bright Sydney beach daylight from the upper left, with a soft shadow on the planks to the lower right like the other people on the deck. Match the original ink contours, textured colour and matte face tones.",
+          "occlusion": "Nobody is replaced. Add one whole kneeling child on the empty planks. Continue the plank lines and the soft shadows around the child exactly as they are. Keep the sandals of the girl with braids above, the blue ball, and the feet of the boy in the red shirt on the right untouched.",
+          "comparators": "Match the head and hand size of the boy in the red shirt, who stands just behind to the right. The child is kneeling, so the hair ends well below his waist."
+        }
+      },
+      "standingHeight": 0.23148148148148148,
+      "visibleFraction": 0.75,
+      "supportPoint": {
+        "x": 0.05755208333333333,
+        "y": 0.9361111111111111
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05026041666666667,
+      "neighbors": [
+        {
+          "sourceId": "red-shirt-boy",
+          "head": {
+            "left": 431,
+            "top": 1194,
+            "width": 113,
+            "height": 106
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

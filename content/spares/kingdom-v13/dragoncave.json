@@ -1,0 +1,232 @@
+{
+  "place": {
+    "replaces": "rope-girl",
+    "bodyShown": 0.9,
+    "why": "One standing girl on her own at the winch rope. No other head inside the return, and only rock, barrels, posts and the rope at its edges. Only her feet are hidden, behind the boulder."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "dragoncave-v13-winch-rope-hide-1-v1",
+      "boardId": "dragoncave",
+      "hideId": "dragoncave-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "8cab3039d72a220e944dba8562472d127f1721c072d00e275c12b997b7ebae04",
+      "originalCrop": {
+        "left": 322,
+        "top": 380,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1130,
+        "top": 760,
+        "pose": "standing",
+        "wardrobe": "A muted ochre work shirt with rolled sleeves, a dusty red vest and dark grey-blue trousers. No hat and no backpack. Keep the face and hair visible.",
+        "mask": {
+          "left": 166,
+          "top": 196,
+          "width": 206,
+          "height": 335
+        },
+        "returnRect": {
+          "left": 112,
+          "top": 172,
+          "width": 298,
+          "height": 389
+        },
+        "hint": {
+          "en": "Look near the big wooden winch and its long rope.",
+          "he": "חפשו ליד הכננת הגדולה מעץ והחבל הארוך."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 371,
+          "support": "Stand on the cave floor just behind the boulder, leaning a little back and pulling the winch rope. Both hands hold the existing rope beside the tall wooden post. Turn the head three quarters to the viewer with both eyes readable.",
+          "lighting": "Warm lantern light from the right on the face and sleeves, with cool blue cave shadow on the back. Match the original dark ink contours and matte painted shapes.",
+          "occlusion": "Replace the entire girl at the rope, including the long curly ponytail, the face, both sleeves and hands, the dark backpack, the red cloth at the hip and both grey trouser legs. Keep the rope, the tall wooden post, the barrel on the right, the small barrel and the posts on the left and the rock wall with its plants exactly where they are. The boulder in front stays whole and hides only the feet.",
+          "comparators": "Match the head and hand size of the girl being replaced and of the two children crossing the rope bridge. The child is smaller than the children beside the purple dragon, who are much nearer."
+        }
+      },
+      "standingHeight": 0.1971307120085016,
+      "visibleFraction": 0.9,
+      "supportPoint": {
+        "x": 0.41836124401913877,
+        "y": 0.6859723698193412
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.0687799043062201,
+      "neighbors": [
+        {
+          "sourceId": "rope-girl",
+          "head": {
+            "left": 1296,
+            "top": 966,
+            "width": 160,
+            "height": 100
+          }
+        },
+        {
+          "sourceId": "red-shirt-girl",
+          "head": {
+            "left": 1110,
+            "top": 1414,
+            "width": 152,
+            "height": 118
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "dragoncave-v13-winch-rope-hide-2-v1",
+      "boardId": "dragoncave",
+      "hideId": "dragoncave-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "8cab3039d72a220e944dba8562472d127f1721c072d00e275c12b997b7ebae04",
+      "originalCrop": {
+        "left": 1584,
+        "top": 1114,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1130,
+        "top": 760,
+        "pose": "standing",
+        "wardrobe": "A muted ochre work shirt with rolled sleeves, a dusty red vest and dark grey-blue trousers. No hat and no backpack. Keep the face and hair visible.",
+        "mask": {
+          "left": 166,
+          "top": 196,
+          "width": 206,
+          "height": 335
+        },
+        "returnRect": {
+          "left": 112,
+          "top": 172,
+          "width": 298,
+          "height": 389
+        },
+        "hint": {
+          "en": "Look near the big wooden winch and its long rope.",
+          "he": "חפשו ליד הכננת הגדולה מעץ והחבל הארוך."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 371,
+          "support": "Stand on the cave floor just behind the boulder, leaning a little back and pulling the winch rope. Both hands hold the existing rope beside the tall wooden post. Turn the head three quarters to the viewer with both eyes readable.",
+          "lighting": "Warm lantern light from the right on the face and sleeves, with cool blue cave shadow on the back. Match the original dark ink contours and matte painted shapes.",
+          "occlusion": "Replace the entire girl at the rope, including the long curly ponytail, the face, both sleeves and hands, the dark backpack, the red cloth at the hip and both grey trouser legs. Keep the rope, the tall wooden post, the barrel on the right, the small barrel and the posts on the left and the rock wall with its plants exactly where they are. The boulder in front stays whole and hides only the feet.",
+          "comparators": "Match the head and hand size of the girl being replaced and of the two children crossing the rope bridge. The child is smaller than the children beside the purple dragon, who are much nearer."
+        }
+      },
+      "standingHeight": 0.1971307120085016,
+      "visibleFraction": 0.9,
+      "supportPoint": {
+        "x": 0.41836124401913877,
+        "y": 0.6859723698193412
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.07834928229665072,
+      "neighbors": [
+        {
+          "sourceId": "rope-girl",
+          "head": {
+            "left": 1296,
+            "top": 966,
+            "width": 160,
+            "height": 100
+          }
+        },
+        {
+          "sourceId": "red-shirt-girl",
+          "head": {
+            "left": 1110,
+            "top": 1414,
+            "width": 152,
+            "height": 118
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "dragoncave-v13-winch-rope-hide-3-v1",
+      "boardId": "dragoncave",
+      "hideId": "dragoncave-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "8cab3039d72a220e944dba8562472d127f1721c072d00e275c12b997b7ebae04",
+      "originalCrop": {
+        "left": 2254,
+        "top": 782,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1130,
+        "top": 760,
+        "pose": "standing",
+        "wardrobe": "A muted ochre work shirt with rolled sleeves, a dusty red vest and dark grey-blue trousers. No hat and no backpack. Keep the face and hair visible.",
+        "mask": {
+          "left": 166,
+          "top": 196,
+          "width": 206,
+          "height": 335
+        },
+        "returnRect": {
+          "left": 112,
+          "top": 172,
+          "width": 298,
+          "height": 389
+        },
+        "hint": {
+          "en": "Look near the big wooden winch and its long rope.",
+          "he": "חפשו ליד הכננת הגדולה מעץ והחבל הארוך."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 371,
+          "support": "Stand on the cave floor just behind the boulder, leaning a little back and pulling the winch rope. Both hands hold the existing rope beside the tall wooden post. Turn the head three quarters to the viewer with both eyes readable.",
+          "lighting": "Warm lantern light from the right on the face and sleeves, with cool blue cave shadow on the back. Match the original dark ink contours and matte painted shapes.",
+          "occlusion": "Replace the entire girl at the rope, including the long curly ponytail, the face, both sleeves and hands, the dark backpack, the red cloth at the hip and both grey trouser legs. Keep the rope, the tall wooden post, the barrel on the right, the small barrel and the posts on the left and the rock wall with its plants exactly where they are. The boulder in front stays whole and hides only the feet.",
+          "comparators": "Match the head and hand size of the girl being replaced and of the two children crossing the rope bridge. The child is smaller than the children beside the purple dragon, who are much nearer."
+        }
+      },
+      "standingHeight": 0.1971307120085016,
+      "visibleFraction": 0.9,
+      "supportPoint": {
+        "x": 0.41836124401913877,
+        "y": 0.6859723698193412
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06339712918660287,
+      "neighbors": [
+        {
+          "sourceId": "rope-girl",
+          "head": {
+            "left": 1296,
+            "top": 966,
+            "width": 160,
+            "height": 100
+          }
+        },
+        {
+          "sourceId": "red-shirt-girl",
+          "head": {
+            "left": 1110,
+            "top": 1414,
+            "width": 152,
+            "height": 118
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

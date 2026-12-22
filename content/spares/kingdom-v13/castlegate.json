@@ -1,0 +1,340 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 1,
+    "why": "Fallback grade: inside the return, at its upper left corner only, are the hem of the old woman's skirt and the toe of her right boot, and at the upper right edge a thin sliver of the seated girl's blue trousers. No head, face or animal is inside. The child is on clear paving in front of the plain bench block, with 30 px of room on every side."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "castlegate-v13-bench-front-paving-hide-1-v1",
+      "boardId": "castlegate",
+      "hideId": "castlegate-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "8239c9d24e8550a8b3a147b813e77ad41c4c491f66d9d6bb6ee07889f15397de",
+      "originalCrop": {
+        "left": 560,
+        "top": 1114,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1828,
+        "top": 1114,
+        "pose": "crouching",
+        "wardrobe": "A muted moss-green tunic over a cream shirt, a plain brown belt, dark grey-blue trousers and soft brown boots. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 139,
+          "top": 498,
+          "width": 130,
+          "height": 240
+        },
+        "returnRect": {
+          "left": 109,
+          "top": 468,
+          "width": 190,
+          "height": 300
+        },
+        "hint": {
+          "en": "Look near the stone bench where people are resting.",
+          "he": "חפשו ליד ספסל האבן שאנשים נחים עליו."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 400,
+          "support": "Crouch on the open courtyard paving in front of the plain stone front of the bench, with both boots flat on the stones and the knees bent and close together. Both elbows stay close to the body and both hands hold one short piece of white chalk in front of the knees. Face three quarters to the viewer with both eyes readable. Keep the whole pose compact and narrow.",
+          "lighting": "Warm late-afternoon courtyard light with the same soft leaf shadows that cross the paving, and a small contact shadow under the boots. Matte painted face and cloth, with no spotlight on the face.",
+          "occlusion": "Nobody is replaced: add one child on the empty paving. Keep exactly where they are, whole and unchanged: the hem of the old woman's long beige skirt and the toe of her brown right boot at the upper left, the blue trouser leg and the boots of the girl with the ponytail at the upper right, the brown leather bag on the bench and the bench itself. The child touches none of the clothes or boots and covers only paving and a part of the plain stone front of the bench.",
+          "comparators": "Match the head and hand size of the girl with the ponytail on the bench just behind. This child is a little younger, and is never as large as an adult."
+        }
+      },
+      "standingHeight": 0.21253985122210414,
+      "visibleFraction": 0.6,
+      "supportPoint": {
+        "x": 0.6076555023923444,
+        "y": 0.9840595111583422
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.08732057416267942,
+      "neighbors": [
+        {
+          "sourceId": "old-woman-bench",
+          "head": {
+            "left": 1857,
+            "top": 1244,
+            "width": 92,
+            "height": 84
+          }
+        },
+        {
+          "sourceId": "bearded-man-bench",
+          "head": {
+            "left": 1949,
+            "top": 1192,
+            "width": 101,
+            "height": 108
+          }
+        },
+        {
+          "sourceId": "ponytail-bench-girl",
+          "head": {
+            "left": 2051,
+            "top": 1295,
+            "width": 175,
+            "height": 162
+          }
+        },
+        {
+          "sourceId": "praying-girl",
+          "head": {
+            "left": 2095,
+            "top": 1022,
+            "width": 120,
+            "height": 145
+          }
+        },
+        {
+          "sourceId": "feather-hat-girl",
+          "head": {
+            "left": 2240,
+            "top": 920,
+            "width": 160,
+            "height": 215
+          }
+        },
+        {
+          "sourceId": "hoop-stick-girl",
+          "head": {
+            "left": 2322,
+            "top": 1470,
+            "width": 158,
+            "height": 115
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "castlegate-v13-bench-front-paving-hide-2-v1",
+      "boardId": "castlegate",
+      "hideId": "castlegate-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "8239c9d24e8550a8b3a147b813e77ad41c4c491f66d9d6bb6ee07889f15397de",
+      "originalCrop": {
+        "left": 1246,
+        "top": 508,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1828,
+        "top": 1114,
+        "pose": "crouching",
+        "wardrobe": "A muted moss-green tunic over a cream shirt, a plain brown belt, dark grey-blue trousers and soft brown boots. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 139,
+          "top": 498,
+          "width": 130,
+          "height": 240
+        },
+        "returnRect": {
+          "left": 109,
+          "top": 468,
+          "width": 190,
+          "height": 300
+        },
+        "hint": {
+          "en": "Look near the stone bench where people are resting.",
+          "he": "חפשו ליד ספסל האבן שאנשים נחים עליו."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 400,
+          "support": "Crouch on the open courtyard paving in front of the plain stone front of the bench, with both boots flat on the stones and the knees bent and close together. Both elbows stay close to the body and both hands hold one short piece of white chalk in front of the knees. Face three quarters to the viewer with both eyes readable. Keep the whole pose compact and narrow.",
+          "lighting": "Warm late-afternoon courtyard light with the same soft leaf shadows that cross the paving, and a small contact shadow under the boots. Matte painted face and cloth, with no spotlight on the face.",
+          "occlusion": "Nobody is replaced: add one child on the empty paving. Keep exactly where they are, whole and unchanged: the hem of the old woman's long beige skirt and the toe of her brown right boot at the upper left, the blue trouser leg and the boots of the girl with the ponytail at the upper right, the brown leather bag on the bench and the bench itself. The child touches none of the clothes or boots and covers only paving and a part of the plain stone front of the bench.",
+          "comparators": "Match the head and hand size of the girl with the ponytail on the bench just behind. This child is a little younger, and is never as large as an adult."
+        }
+      },
+      "standingHeight": 0.21253985122210414,
+      "visibleFraction": 0.6,
+      "supportPoint": {
+        "x": 0.6076555023923444,
+        "y": 0.9840595111583422
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04784688995215311,
+      "neighbors": [
+        {
+          "sourceId": "old-woman-bench",
+          "head": {
+            "left": 1857,
+            "top": 1244,
+            "width": 92,
+            "height": 84
+          }
+        },
+        {
+          "sourceId": "bearded-man-bench",
+          "head": {
+            "left": 1949,
+            "top": 1192,
+            "width": 101,
+            "height": 108
+          }
+        },
+        {
+          "sourceId": "ponytail-bench-girl",
+          "head": {
+            "left": 2051,
+            "top": 1295,
+            "width": 175,
+            "height": 162
+          }
+        },
+        {
+          "sourceId": "praying-girl",
+          "head": {
+            "left": 2095,
+            "top": 1022,
+            "width": 120,
+            "height": 145
+          }
+        },
+        {
+          "sourceId": "feather-hat-girl",
+          "head": {
+            "left": 2240,
+            "top": 920,
+            "width": 160,
+            "height": 215
+          }
+        },
+        {
+          "sourceId": "hoop-stick-girl",
+          "head": {
+            "left": 2322,
+            "top": 1470,
+            "width": 158,
+            "height": 115
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "castlegate-v13-bench-front-paving-hide-3-v1",
+      "boardId": "castlegate",
+      "hideId": "castlegate-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "8239c9d24e8550a8b3a147b813e77ad41c4c491f66d9d6bb6ee07889f15397de",
+      "originalCrop": {
+        "left": 2484,
+        "top": 1114,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1828,
+        "top": 1114,
+        "pose": "crouching",
+        "wardrobe": "A muted moss-green tunic over a cream shirt, a plain brown belt, dark grey-blue trousers and soft brown boots. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 139,
+          "top": 498,
+          "width": 130,
+          "height": 240
+        },
+        "returnRect": {
+          "left": 109,
+          "top": 468,
+          "width": 190,
+          "height": 300
+        },
+        "hint": {
+          "en": "Look near the stone bench where people are resting.",
+          "he": "חפשו ליד ספסל האבן שאנשים נחים עליו."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 400,
+          "support": "Crouch on the open courtyard paving in front of the plain stone front of the bench, with both boots flat on the stones and the knees bent and close together. Both elbows stay close to the body and both hands hold one short piece of white chalk in front of the knees. Face three quarters to the viewer with both eyes readable. Keep the whole pose compact and narrow.",
+          "lighting": "Warm late-afternoon courtyard light with the same soft leaf shadows that cross the paving, and a small contact shadow under the boots. Matte painted face and cloth, with no spotlight on the face.",
+          "occlusion": "Nobody is replaced: add one child on the empty paving. Keep exactly where they are, whole and unchanged: the hem of the old woman's long beige skirt and the toe of her brown right boot at the upper left, the blue trouser leg and the boots of the girl with the ponytail at the upper right, the brown leather bag on the bench and the bench itself. The child touches none of the clothes or boots and covers only paving and a part of the plain stone front of the bench.",
+          "comparators": "Match the head and hand size of the girl with the ponytail on the bench just behind. This child is a little younger, and is never as large as an adult."
+        }
+      },
+      "standingHeight": 0.21253985122210414,
+      "visibleFraction": 0.6,
+      "supportPoint": {
+        "x": 0.6076555023923444,
+        "y": 0.9840595111583422
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.07177033492822966,
+      "neighbors": [
+        {
+          "sourceId": "old-woman-bench",
+          "head": {
+            "left": 1857,
+            "top": 1244,
+            "width": 92,
+            "height": 84
+          }
+        },
+        {
+          "sourceId": "bearded-man-bench",
+          "head": {
+            "left": 1949,
+            "top": 1192,
+            "width": 101,
+            "height": 108
+          }
+        },
+        {
+          "sourceId": "ponytail-bench-girl",
+          "head": {
+            "left": 2051,
+            "top": 1295,
+            "width": 175,
+            "height": 162
+          }
+        },
+        {
+          "sourceId": "praying-girl",
+          "head": {
+            "left": 2095,
+            "top": 1022,
+            "width": 120,
+            "height": 145
+          }
+        },
+        {
+          "sourceId": "feather-hat-girl",
+          "head": {
+            "left": 2240,
+            "top": 920,
+            "width": 160,
+            "height": 215
+          }
+        },
+        {
+          "sourceId": "hoop-stick-girl",
+          "head": {
+            "left": 2322,
+            "top": 1470,
+            "width": 158,
+            "height": 115
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

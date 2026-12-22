@@ -4,6 +4,7 @@ import { z } from "zod";
 import { boardSpareFailure, canChooseSpare, DISTINCT_SPARE_PAIR, sameSparePair, spareCapacity, spareFailure, spareFailureSchema } from "../../domain/generation/spare-choice";
 import { chooseSpareRoute } from "../../domain/generation/planner/decide";
 import { auditWorldBudget } from "../../domain/generation/world-budget";
+import { worldOfBoard } from "../../../content/worlds";
 import { isQaPlacementSet, registeredSpares } from "../../../content/detectives/spare-release";
 import { cropOf } from "../../domain/scene/local-patch-hides";
 import { sourcePlacementCanonical as canonical, sourcePlacementSha256 as hash } from "../../domain/scene/source-placement-release";
@@ -118,7 +119,8 @@ export async function chooseAfterReview(tx: Prisma.TransactionClient, gameId: st
   const family = generic ? null : await detectiveFamilyV2Of(tx,gameId);
   const pin = await image26EnrollmentOf(tx,gameId);
   const digest = family?.sparePlacementSha256;
-  const genericAuthorized = generic && pin && await boardSpareReleasesOf(tx, gameId).then(entries =>
+  const genericAuthorized = generic && pin && worldOfBoard(release.profile.boardId)?.slug === pin.world &&
+    await boardSpareReleasesOf(tx, gameId).then(entries =>
     entries.some(entry => entry.sha256 === release.sha256));
   const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(gameId + ":board-wizard");
   const policy = await singleMediumReviewPolicyOf(tx,gameId);

@@ -1,0 +1,286 @@
+{
+  "place": {
+    "replaces": "kite-boy",
+    "bodyShown": 0.95,
+    "why": "Fallback grade: inside the return are the two shoes of the girl standing behind, at the top edge, and the sleeve and hand of the child in the blue jacket, at the left edge. No other face or head is inside. One whole standing child on open paving with a clear three-quarter face, far from all three hides."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "greatwall-v13-kite-paving-hide-1-v1",
+      "boardId": "greatwall",
+      "hideId": "greatwall-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "60759448d71fb5c8cddb92cacc257cb0ceef31819fee015b1729855151cc88ad",
+      "originalCrop": {
+        "left": 270,
+        "top": 350,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1100,
+        "top": 1392,
+        "pose": "standing",
+        "wardrobe": "A muted slate-violet cotton jacket with a stand collar and simple cloth fastenings, dark olive trousers and plain brown cloth shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 90,
+          "top": 219,
+          "width": 168,
+          "height": 429
+        },
+        "returnRect": {
+          "left": 53,
+          "top": 207,
+          "width": 225,
+          "height": 477
+        },
+        "hint": {
+          "en": "Look on the stone paving near the round red lantern.",
+          "he": "חפשו על הרצפה, ליד הפנס האדום העגול."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 411,
+          "support": "Stand on the courtyard paving with both shoes flat on the stone. Both hands hold the handle and loose cords of the small paper kite at waist height. Face three quarters to the viewer with both eyes readable, smiling toward the kite.",
+          "lighting": "Soft Chinese courtyard daylight with a warm bounce from the paving and a short shadow under the shoes. Match the original ink contours, matte face tones and muted colours.",
+          "occlusion": "Replace the entire boy in the red jacket, including the hair, both sleeves, both hands, trousers and both shoes. Keep the red and blue paper kite where it is, in front of the near sleeve. These parts of neighbours must stay exactly as they are: the two shoes of the girl standing behind, at the top edge, and the sleeve and hand of the child in the blue jacket, at the left edge. Do not repaint, move or remove them. Keep the round red lantern on the paving.",
+          "comparators": "Match the height and head size of the boy being replaced. The child in the blue jacket beside him stands at the same depth and has the same height."
+        }
+      },
+      "standingHeight": 0.19027777777777777,
+      "visibleFraction": 0.95,
+      "supportPoint": {
+        "x": 0.33177083333333335,
+        "y": 0.9444444444444444
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04,
+      "neighbors": [
+        {
+          "sourceId": "kite-boy",
+          "head": {
+            "left": 1236,
+            "top": 1623,
+            "width": 99,
+            "height": 115
+          }
+        },
+        {
+          "sourceId": "blue-jacket-child",
+          "head": {
+            "left": 1045,
+            "top": 1582,
+            "width": 103,
+            "height": 116
+          }
+        },
+        {
+          "sourceId": "orange-jacket-child",
+          "head": {
+            "left": 1469,
+            "top": 1642,
+            "width": 102,
+            "height": 116
+          }
+        },
+        {
+          "sourceId": "lantern-boy",
+          "head": {
+            "left": 1332,
+            "top": 1376,
+            "width": 86,
+            "height": 96
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "greatwall-v13-kite-paving-hide-2-v1",
+      "boardId": "greatwall",
+      "hideId": "greatwall-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "60759448d71fb5c8cddb92cacc257cb0ceef31819fee015b1729855151cc88ad",
+      "originalCrop": {
+        "left": 110,
+        "top": 1310,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1100,
+        "top": 1392,
+        "pose": "standing",
+        "wardrobe": "A muted slate-violet cotton jacket with a stand collar and simple cloth fastenings, dark olive trousers and plain brown cloth shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 90,
+          "top": 219,
+          "width": 168,
+          "height": 429
+        },
+        "returnRect": {
+          "left": 53,
+          "top": 207,
+          "width": 225,
+          "height": 477
+        },
+        "hint": {
+          "en": "Look on the stone paving near the round red lantern.",
+          "he": "חפשו על הרצפה, ליד הפנס האדום העגול."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 411,
+          "support": "Stand on the courtyard paving with both shoes flat on the stone. Both hands hold the handle and loose cords of the small paper kite at waist height. Face three quarters to the viewer with both eyes readable, smiling toward the kite.",
+          "lighting": "Soft Chinese courtyard daylight with a warm bounce from the paving and a short shadow under the shoes. Match the original ink contours, matte face tones and muted colours.",
+          "occlusion": "Replace the entire boy in the red jacket, including the hair, both sleeves, both hands, trousers and both shoes. Keep the red and blue paper kite where it is, in front of the near sleeve. These parts of neighbours must stay exactly as they are: the two shoes of the girl standing behind, at the top edge, and the sleeve and hand of the child in the blue jacket, at the left edge. Do not repaint, move or remove them. Keep the round red lantern on the paving.",
+          "comparators": "Match the height and head size of the boy being replaced. The child in the blue jacket beside him stands at the same depth and has the same height."
+        }
+      },
+      "standingHeight": 0.19027777777777777,
+      "visibleFraction": 0.95,
+      "supportPoint": {
+        "x": 0.33177083333333335,
+        "y": 0.9444444444444444
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.057291666666666664,
+      "neighbors": [
+        {
+          "sourceId": "kite-boy",
+          "head": {
+            "left": 1236,
+            "top": 1623,
+            "width": 99,
+            "height": 115
+          }
+        },
+        {
+          "sourceId": "blue-jacket-child",
+          "head": {
+            "left": 1045,
+            "top": 1582,
+            "width": 103,
+            "height": 116
+          }
+        },
+        {
+          "sourceId": "orange-jacket-child",
+          "head": {
+            "left": 1469,
+            "top": 1642,
+            "width": 102,
+            "height": 116
+          }
+        },
+        {
+          "sourceId": "lantern-boy",
+          "head": {
+            "left": 1332,
+            "top": 1376,
+            "width": 86,
+            "height": 96
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "greatwall-v13-kite-paving-hide-3-v1",
+      "boardId": "greatwall",
+      "hideId": "greatwall-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "60759448d71fb5c8cddb92cacc257cb0ceef31819fee015b1729855151cc88ad",
+      "originalCrop": {
+        "left": 3130,
+        "top": 910,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1100,
+        "top": 1392,
+        "pose": "standing",
+        "wardrobe": "A muted slate-violet cotton jacket with a stand collar and simple cloth fastenings, dark olive trousers and plain brown cloth shoes. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 90,
+          "top": 219,
+          "width": 168,
+          "height": 429
+        },
+        "returnRect": {
+          "left": 53,
+          "top": 207,
+          "width": 225,
+          "height": 477
+        },
+        "hint": {
+          "en": "Look on the stone paving near the round red lantern.",
+          "he": "חפשו על הרצפה, ליד הפנס האדום העגול."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 411,
+          "support": "Stand on the courtyard paving with both shoes flat on the stone. Both hands hold the handle and loose cords of the small paper kite at waist height. Face three quarters to the viewer with both eyes readable, smiling toward the kite.",
+          "lighting": "Soft Chinese courtyard daylight with a warm bounce from the paving and a short shadow under the shoes. Match the original ink contours, matte face tones and muted colours.",
+          "occlusion": "Replace the entire boy in the red jacket, including the hair, both sleeves, both hands, trousers and both shoes. Keep the red and blue paper kite where it is, in front of the near sleeve. These parts of neighbours must stay exactly as they are: the two shoes of the girl standing behind, at the top edge, and the sleeve and hand of the child in the blue jacket, at the left edge. Do not repaint, move or remove them. Keep the round red lantern on the paving.",
+          "comparators": "Match the height and head size of the boy being replaced. The child in the blue jacket beside him stands at the same depth and has the same height."
+        }
+      },
+      "standingHeight": 0.19027777777777777,
+      "visibleFraction": 0.95,
+      "supportPoint": {
+        "x": 0.33177083333333335,
+        "y": 0.9444444444444444
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.057291666666666664,
+      "neighbors": [
+        {
+          "sourceId": "kite-boy",
+          "head": {
+            "left": 1236,
+            "top": 1623,
+            "width": 99,
+            "height": 115
+          }
+        },
+        {
+          "sourceId": "blue-jacket-child",
+          "head": {
+            "left": 1045,
+            "top": 1582,
+            "width": 103,
+            "height": 116
+          }
+        },
+        {
+          "sourceId": "orange-jacket-child",
+          "head": {
+            "left": 1469,
+            "top": 1642,
+            "width": 102,
+            "height": 116
+          }
+        },
+        {
+          "sourceId": "lantern-boy",
+          "head": {
+            "left": 1332,
+            "top": 1376,
+            "width": 86,
+            "height": 96
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

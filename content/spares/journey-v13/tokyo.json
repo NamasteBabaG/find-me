@@ -1,0 +1,232 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 1,
+    "why": "Fallback grade: inside the return is only the dark trouser knee of the boy in the navy hoodie, seen under the table at the left edge; the front of the toy-car table lies behind the child. No other face or head is inside. Open floor in front of the table, where a child can crouch in full view and face us."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "tokyo-v13-toy-car-table-hide-1-v1",
+      "boardId": "tokyo",
+      "hideId": "tokyo-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "caa544e98c94fb46462632087bee1a6fa8aa4bdc63692293bc66d8d68344439e",
+      "originalCrop": {
+        "left": 0,
+        "top": 480,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1340,
+        "top": 1392,
+        "pose": "crouching",
+        "wardrobe": "A muted mustard cotton sweatshirt, dark grey trousers and simple dark red sneakers. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 313,
+          "top": 380,
+          "width": 186,
+          "height": 372
+        },
+        "returnRect": {
+          "left": 300,
+          "top": 366,
+          "width": 212,
+          "height": 399
+        },
+        "hint": {
+          "en": "Look near the table with the toy car track.",
+          "he": "חפשו ליד השולחן עם מסלול מכוניות הצעצוע."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 495,
+          "support": "Crouch on the tiled floor in front of the toy-car table, with both shoes flat on the tiles and the back to the table. Both hands hold one small green toy car in front of the knees. The chest and the face are turned three quarters toward the viewer, never away, with both eyes open and readable, smiling.",
+          "lighting": "Dim, warm evening market light with soft purple and amber reflections on the dark floor. Match the original ink contours, muted colours and matte face tones of the boy in the navy hoodie. No extra spotlight on the face.",
+          "occlusion": "Nobody is replaced. Add one whole crouching child on the empty floor in front of the table. Continue the wooden table edge, the grey track, the toy cars and the floor tiles around the child exactly as they are. The dark trouser knee of the boy in the navy hoodie, seen under the table at the left edge, must stay exactly as it is. Do not repaint, move or remove it. Keep that boy, with both hands and the shoe, untouched.",
+          "comparators": "Match the head and hand size of the boy in the navy hoodie at the left side of the table, or a little smaller. The child crouches lower than he does."
+        }
+      },
+      "standingHeight": 0.22916666666666666,
+      "visibleFraction": 0.75,
+      "supportPoint": {
+        "x": 0.4546875,
+        "y": 0.9925925925925926
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06510416666666667,
+      "neighbors": [
+        {
+          "sourceId": "navy-hoodie-boy",
+          "head": {
+            "left": 1510,
+            "top": 1372,
+            "width": 140,
+            "height": 160
+          }
+        },
+        {
+          "sourceId": "teal-shirt-boy",
+          "head": {
+            "left": 1290,
+            "top": 1378,
+            "width": 117,
+            "height": 110
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "tokyo-v13-toy-car-table-hide-2-v1",
+      "boardId": "tokyo",
+      "hideId": "tokyo-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "caa544e98c94fb46462632087bee1a6fa8aa4bdc63692293bc66d8d68344439e",
+      "originalCrop": {
+        "left": 330,
+        "top": 960,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1340,
+        "top": 1392,
+        "pose": "crouching",
+        "wardrobe": "A muted mustard cotton sweatshirt, dark grey trousers and simple dark red sneakers. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 313,
+          "top": 380,
+          "width": 186,
+          "height": 372
+        },
+        "returnRect": {
+          "left": 300,
+          "top": 366,
+          "width": 212,
+          "height": 399
+        },
+        "hint": {
+          "en": "Look near the table with the toy car track.",
+          "he": "חפשו ליד השולחן עם מסלול מכוניות הצעצוע."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 495,
+          "support": "Crouch on the tiled floor in front of the toy-car table, with both shoes flat on the tiles and the back to the table. Both hands hold one small green toy car in front of the knees. The chest and the face are turned three quarters toward the viewer, never away, with both eyes open and readable, smiling.",
+          "lighting": "Dim, warm evening market light with soft purple and amber reflections on the dark floor. Match the original ink contours, muted colours and matte face tones of the boy in the navy hoodie. No extra spotlight on the face.",
+          "occlusion": "Nobody is replaced. Add one whole crouching child on the empty floor in front of the table. Continue the wooden table edge, the grey track, the toy cars and the floor tiles around the child exactly as they are. The dark trouser knee of the boy in the navy hoodie, seen under the table at the left edge, must stay exactly as it is. Do not repaint, move or remove it. Keep that boy, with both hands and the shoe, untouched.",
+          "comparators": "Match the head and hand size of the boy in the navy hoodie at the left side of the table, or a little smaller. The child crouches lower than he does."
+        }
+      },
+      "standingHeight": 0.22916666666666666,
+      "visibleFraction": 0.75,
+      "supportPoint": {
+        "x": 0.4546875,
+        "y": 0.9925925925925926
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.061197916666666664,
+      "neighbors": [
+        {
+          "sourceId": "navy-hoodie-boy",
+          "head": {
+            "left": 1510,
+            "top": 1372,
+            "width": 140,
+            "height": 160
+          }
+        },
+        {
+          "sourceId": "teal-shirt-boy",
+          "head": {
+            "left": 1290,
+            "top": 1378,
+            "width": 117,
+            "height": 110
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "tokyo-v13-toy-car-table-hide-3-v1",
+      "boardId": "tokyo",
+      "hideId": "tokyo-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "caa544e98c94fb46462632087bee1a6fa8aa4bdc63692293bc66d8d68344439e",
+      "originalCrop": {
+        "left": 3150,
+        "top": 720,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1340,
+        "top": 1392,
+        "pose": "crouching",
+        "wardrobe": "A muted mustard cotton sweatshirt, dark grey trousers and simple dark red sneakers. No hat. Keep the face and hair visible.",
+        "mask": {
+          "left": 313,
+          "top": 380,
+          "width": 186,
+          "height": 372
+        },
+        "returnRect": {
+          "left": 300,
+          "top": 366,
+          "width": 212,
+          "height": 399
+        },
+        "hint": {
+          "en": "Look near the table with the toy car track.",
+          "he": "חפשו ליד השולחן עם מסלול מכוניות הצעצוע."
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 495,
+          "support": "Crouch on the tiled floor in front of the toy-car table, with both shoes flat on the tiles and the back to the table. Both hands hold one small green toy car in front of the knees. The chest and the face are turned three quarters toward the viewer, never away, with both eyes open and readable, smiling.",
+          "lighting": "Dim, warm evening market light with soft purple and amber reflections on the dark floor. Match the original ink contours, muted colours and matte face tones of the boy in the navy hoodie. No extra spotlight on the face.",
+          "occlusion": "Nobody is replaced. Add one whole crouching child on the empty floor in front of the table. Continue the wooden table edge, the grey track, the toy cars and the floor tiles around the child exactly as they are. The dark trouser knee of the boy in the navy hoodie, seen under the table at the left edge, must stay exactly as it is. Do not repaint, move or remove it. Keep that boy, with both hands and the shoe, untouched.",
+          "comparators": "Match the head and hand size of the boy in the navy hoodie at the left side of the table, or a little smaller. The child crouches lower than he does."
+        }
+      },
+      "standingHeight": 0.22916666666666666,
+      "visibleFraction": 0.75,
+      "supportPoint": {
+        "x": 0.4546875,
+        "y": 0.9925925925925926
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.059375,
+      "neighbors": [
+        {
+          "sourceId": "navy-hoodie-boy",
+          "head": {
+            "left": 1510,
+            "top": 1372,
+            "width": 140,
+            "height": 160
+          }
+        },
+        {
+          "sourceId": "teal-shirt-boy",
+          "head": {
+            "left": 1290,
+            "top": 1378,
+            "width": 117,
+            "height": 110
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

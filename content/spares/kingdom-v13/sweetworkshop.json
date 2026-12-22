@@ -1,0 +1,367 @@
+{
+  "place": {
+    "replaces": null,
+    "bodyShown": 0.94,
+    "why": "Fallback grade: inside the return are the fingertips of the boy on the left, the hand and cuff of the boy in the blue cap on the right, the tipped flour jar and the dough ball. No other head or face is inside. The child is on the open floury floor, and only the top of a brass post covers a corner of one boot."
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "sweetworkshop-v13-flour-floor-hide-1-v1",
+      "boardId": "sweetworkshop",
+      "hideId": "sweetworkshop-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "fd3e5da18f9cabe47104b3905ba2701e93faa050790fe1993f7e4ee5f6a08c7a",
+      "originalCrop": {
+        "left": 960,
+        "top": 576,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2050,
+        "top": 560,
+        "pose": "crouching",
+        "wardrobe": "A muted brick-red cotton shirt with rolled sleeves, a plain oatmeal apron, dark brown trousers and brown shoes. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 352,
+          "top": 440,
+          "width": 118,
+          "height": 244
+        },
+        "returnRect": {
+          "left": 324,
+          "top": 410,
+          "width": 173,
+          "height": 304
+        },
+        "hint": {
+          "en": "Look near the big jar of spilled flour.",
+          "he": "חפשו ליד הכד הגדול שהקמח נשפך ממנו."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 400,
+          "support": "Crouch on the floury floor between the two boys, just in front of the tipped flour jar, with both shoes flat on the floor and the knees bent. Both hands hold a small lump of dough in front of the knees. Face three quarters to the viewer with both eyes readable.",
+          "lighting": "Warm golden workshop light from the upper left with a pale bounce from the flour, and a small contact shadow under the shoes. Match the original fine ink contours and matte painted shapes.",
+          "occlusion": "Nobody is replaced: add one child on the floury floor. Keep exactly where they are, whole and unchanged: the reaching hand and fingertips of the dark-haired boy on the left, the arm, blue cuff and hand of the boy in the blue cap on the right, the tipped flour jar, the spilled flour, the steps behind, and the brass post and rail in front. The child is in front of the jar and may cover a part of it, the dough ball and the fingertips that rest on the ball. No arm of a neighbour crosses the child. The brass post stays in front and hides only a corner of one shoe.",
+          "comparators": "Match the head and hand size of the two boys on the floor beside the flour jar, or very slightly smaller."
+        }
+      },
+      "standingHeight": 0.21253985122210414,
+      "visibleFraction": 0.61,
+      "supportPoint": {
+        "x": 0.7359449760765551,
+        "y": 0.6609989373007439
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.08373205741626795,
+      "neighbors": [
+        {
+          "sourceId": "gray-hair-baker",
+          "head": {
+            "left": 2036,
+            "top": 613,
+            "width": 130,
+            "height": 118
+          }
+        },
+        {
+          "sourceId": "pink-shirt-child",
+          "head": {
+            "left": 2310,
+            "top": 766,
+            "width": 72,
+            "height": 96
+          }
+        },
+        {
+          "sourceId": "peeking-child",
+          "head": {
+            "left": 2451,
+            "top": 845,
+            "width": 61,
+            "height": 82
+          }
+        },
+        {
+          "sourceId": "left-flour-boy",
+          "head": {
+            "left": 2253,
+            "top": 917,
+            "width": 114,
+            "height": 112
+          }
+        },
+        {
+          "sourceId": "blue-cap-chocolate-boy",
+          "head": {
+            "left": 2130,
+            "top": 1096,
+            "width": 144,
+            "height": 133
+          }
+        },
+        {
+          "sourceId": "chocolate-tray-boy",
+          "head": {
+            "left": 2001,
+            "top": 1018,
+            "width": 128,
+            "height": 136
+          }
+        },
+        {
+          "sourceId": "right-flour-boy",
+          "head": {
+            "left": 2550,
+            "top": 925,
+            "width": 124,
+            "height": 120
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "sweetworkshop-v13-flour-floor-hide-2-v1",
+      "boardId": "sweetworkshop",
+      "hideId": "sweetworkshop-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "fd3e5da18f9cabe47104b3905ba2701e93faa050790fe1993f7e4ee5f6a08c7a",
+      "originalCrop": {
+        "left": 732,
+        "top": 1114,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2050,
+        "top": 560,
+        "pose": "crouching",
+        "wardrobe": "A muted brick-red cotton shirt with rolled sleeves, a plain oatmeal apron, dark brown trousers and brown shoes. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 352,
+          "top": 440,
+          "width": 118,
+          "height": 244
+        },
+        "returnRect": {
+          "left": 324,
+          "top": 410,
+          "width": 173,
+          "height": 304
+        },
+        "hint": {
+          "en": "Look near the big jar of spilled flour.",
+          "he": "חפשו ליד הכד הגדול שהקמח נשפך ממנו."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 400,
+          "support": "Crouch on the floury floor between the two boys, just in front of the tipped flour jar, with both shoes flat on the floor and the knees bent. Both hands hold a small lump of dough in front of the knees. Face three quarters to the viewer with both eyes readable.",
+          "lighting": "Warm golden workshop light from the upper left with a pale bounce from the flour, and a small contact shadow under the shoes. Match the original fine ink contours and matte painted shapes.",
+          "occlusion": "Nobody is replaced: add one child on the floury floor. Keep exactly where they are, whole and unchanged: the reaching hand and fingertips of the dark-haired boy on the left, the arm, blue cuff and hand of the boy in the blue cap on the right, the tipped flour jar, the spilled flour, the steps behind, and the brass post and rail in front. The child is in front of the jar and may cover a part of it, the dough ball and the fingertips that rest on the ball. No arm of a neighbour crosses the child. The brass post stays in front and hides only a corner of one shoe.",
+          "comparators": "Match the head and hand size of the two boys on the floor beside the flour jar, or very slightly smaller."
+        }
+      },
+      "standingHeight": 0.21253985122210414,
+      "visibleFraction": 0.61,
+      "supportPoint": {
+        "x": 0.7359449760765551,
+        "y": 0.6609989373007439
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.09569377990430622,
+      "neighbors": [
+        {
+          "sourceId": "gray-hair-baker",
+          "head": {
+            "left": 2036,
+            "top": 613,
+            "width": 130,
+            "height": 118
+          }
+        },
+        {
+          "sourceId": "pink-shirt-child",
+          "head": {
+            "left": 2310,
+            "top": 766,
+            "width": 72,
+            "height": 96
+          }
+        },
+        {
+          "sourceId": "peeking-child",
+          "head": {
+            "left": 2451,
+            "top": 845,
+            "width": 61,
+            "height": 82
+          }
+        },
+        {
+          "sourceId": "left-flour-boy",
+          "head": {
+            "left": 2253,
+            "top": 917,
+            "width": 114,
+            "height": 112
+          }
+        },
+        {
+          "sourceId": "blue-cap-chocolate-boy",
+          "head": {
+            "left": 2130,
+            "top": 1096,
+            "width": 144,
+            "height": 133
+          }
+        },
+        {
+          "sourceId": "chocolate-tray-boy",
+          "head": {
+            "left": 2001,
+            "top": 1018,
+            "width": 128,
+            "height": 136
+          }
+        },
+        {
+          "sourceId": "right-flour-boy",
+          "head": {
+            "left": 2550,
+            "top": 925,
+            "width": 124,
+            "height": 120
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "sweetworkshop-v13-flour-floor-hide-3-v1",
+      "boardId": "sweetworkshop",
+      "hideId": "sweetworkshop-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "fd3e5da18f9cabe47104b3905ba2701e93faa050790fe1993f7e4ee5f6a08c7a",
+      "originalCrop": {
+        "left": 2144,
+        "top": 72,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2050,
+        "top": 560,
+        "pose": "crouching",
+        "wardrobe": "A muted brick-red cotton shirt with rolled sleeves, a plain oatmeal apron, dark brown trousers and brown shoes. No hat and no bag. Keep the face and hair visible.",
+        "mask": {
+          "left": 352,
+          "top": 440,
+          "width": 118,
+          "height": 244
+        },
+        "returnRect": {
+          "left": 324,
+          "top": 410,
+          "width": 173,
+          "height": 304
+        },
+        "hint": {
+          "en": "Look near the big jar of spilled flour.",
+          "he": "חפשו ליד הכד הגדול שהקמח נשפך ממנו."
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 400,
+          "support": "Crouch on the floury floor between the two boys, just in front of the tipped flour jar, with both shoes flat on the floor and the knees bent. Both hands hold a small lump of dough in front of the knees. Face three quarters to the viewer with both eyes readable.",
+          "lighting": "Warm golden workshop light from the upper left with a pale bounce from the flour, and a small contact shadow under the shoes. Match the original fine ink contours and matte painted shapes.",
+          "occlusion": "Nobody is replaced: add one child on the floury floor. Keep exactly where they are, whole and unchanged: the reaching hand and fingertips of the dark-haired boy on the left, the arm, blue cuff and hand of the boy in the blue cap on the right, the tipped flour jar, the spilled flour, the steps behind, and the brass post and rail in front. The child is in front of the jar and may cover a part of it, the dough ball and the fingertips that rest on the ball. No arm of a neighbour crosses the child. The brass post stays in front and hides only a corner of one shoe.",
+          "comparators": "Match the head and hand size of the two boys on the floor beside the flour jar, or very slightly smaller."
+        }
+      },
+      "standingHeight": 0.21253985122210414,
+      "visibleFraction": 0.61,
+      "supportPoint": {
+        "x": 0.7359449760765551,
+        "y": 0.6609989373007439
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.06399521531100479,
+      "neighbors": [
+        {
+          "sourceId": "gray-hair-baker",
+          "head": {
+            "left": 2036,
+            "top": 613,
+            "width": 130,
+            "height": 118
+          }
+        },
+        {
+          "sourceId": "pink-shirt-child",
+          "head": {
+            "left": 2310,
+            "top": 766,
+            "width": 72,
+            "height": 96
+          }
+        },
+        {
+          "sourceId": "peeking-child",
+          "head": {
+            "left": 2451,
+            "top": 845,
+            "width": 61,
+            "height": 82
+          }
+        },
+        {
+          "sourceId": "left-flour-boy",
+          "head": {
+            "left": 2253,
+            "top": 917,
+            "width": 114,
+            "height": 112
+          }
+        },
+        {
+          "sourceId": "blue-cap-chocolate-boy",
+          "head": {
+            "left": 2130,
+            "top": 1096,
+            "width": 144,
+            "height": 133
+          }
+        },
+        {
+          "sourceId": "chocolate-tray-boy",
+          "head": {
+            "left": 2001,
+            "top": 1018,
+            "width": 128,
+            "height": 136
+          }
+        },
+        {
+          "sourceId": "right-flour-boy",
+          "head": {
+            "left": 2550,
+            "top": 925,
+            "width": 124,
+            "height": 120
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

@@ -138,7 +138,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const remaining = seams.get(hideId) ?? 0;
   if (remaining > 0) {
     seams.set(hideId, remaining - 1);
-    const ground = hideId === "sydney-detectives-hide-3" || severity && hideId === "giza-detectives-hide-1" && remaining === 1;
+    const ground = hideId === "sydney-detectives-hide-3" || severity && ["giza-detectives-hide-1", "paris-detectives-hide-1"].includes(hideId) && remaining === 1;
     const where = ground ? "Synthetic visitor's foot merges with the next visitor above the sand"
       : "Synthetic doubled contour cuts the adjacent visitor at the top return edge";
     const faults = ["pictureWhole","neighborsIntact",ground ? "groundContact" : "severeSeam"];
