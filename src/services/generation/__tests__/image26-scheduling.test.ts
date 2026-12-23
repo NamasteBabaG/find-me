@@ -403,22 +403,23 @@ it.each([["window", "NO_PATH"], ["missing", "FAULT"], ["malformed", "FAULT"], ["
   });
 
 it.each([[true, false], [false, false], [true, true], [false, true]])(
-  "ends Sydney 26/27 only for verified rejected pixels (verified=%s, two-paint=%s)", async (verified, twoPaints) => {
+  "an incomplete Sydney receipt cannot prove exhaustion under the two-paint policy (matching digests=%s, two-paint=%s)", async (matchingDigests, twoPaints) => {
   if (twoPaints) vi.spyOn(identitySource, "playerArtReviewOf").mockResolvedValue(PLAYER_ART_REVIEW);
   const f = await world(["approved", "approved", "fresh"]);
   const hide = f.ids[2]!;
   expect(hide).toBe("sydney-detectives-hide-3");
   const current = await db.targetVariantAsset.findUniqueOrThrow({ where: { id: f.variant(hide) } });
-  // Synthetic visual receipt. The actual scheduler must inventory the paths,
-  // persist the decision and refuse a second paid dispatch after a restart.
+  // The historical reader accepts this digest-bound fixture. The two-paint
+  // reader requires the retained paid verdict and head evidence as well.
   await db.targetVariantAsset.update({ where: { id: current.id }, data: {
     attempts: 2, status: "FAILED", rejectedAssetIdsJson: JSON.stringify([current.assetId]),
     judgeJson: JSON.stringify({ hide, judgedSha256: pixels, geometrySha256: geometry,
       reviewState: "board-review-complete", qualityDisposition: { state: "retry", faults: ["pictureWhole"] },
       verdict: { verdict: "fail", pictureWhole: "fail" },
-      boardReview: { dual: { imageSha256: verified ? pixels : "e".repeat(64), geometrySha256: geometry, hideId: hide, sceneVersion: 13 } },
+      boardReview: { dual: { imageSha256: matchingDigests ? pixels : "e".repeat(64), geometrySha256: geometry, hideId: hide, sceneVersion: 13 } },
       ...(twoPaints ? {} : { selfRepair: { phase: "rejected", cycle: 3, subjectV2Cycles: 3 } }) }),
   } });
+  const verified = matchingDigests && !twoPaints;
   const kind = verified ? "NO_PATH" : "FAULT";
   expect(await f.run()).toMatchObject({ pending: false, attention: expect.stringMatching("^" + kind + " ") });
   const diagnostic = await db.auditLog.findFirstOrThrow({ where: { entityId: f.gameId, action: "local-patch:rest-diagnostics/v1" } });

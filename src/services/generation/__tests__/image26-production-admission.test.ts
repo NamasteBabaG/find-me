@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
 import { FACE_IDENTITY26, IDENTITY26, IMAGE26 } from "../../../domain/generation/planner/image26";
-import { IDENTITY_FEATURES, SHEET_CHECKS, softIdentityPrompt } from "../../../domain/generation/identity-sheet-decision";
+import { IDENTITY_FEATURES, SHEET_CHECKS, SOFT_IDENTITY_POLICY_V2, softIdentityPrompt } from "../../../domain/generation/identity-sheet-decision";
 import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
 import { PrismaWorldBudgetStore } from "../../../infra/db/prisma-world-budget-store";
 import { GenerationPaused, assertGenerationSpendAllowed, boardWizardBudgetOf, boardWizardWorldId, reserveBoardWizardIdentity } from "../board-conditioned-wizard";
@@ -212,7 +212,7 @@ describe("the pipeline (admission)", () => {
       if (String(url).endsWith("/images/edits")) { images++; return wire.send(url, init); }
       if (!String(url).endsWith("/chat/completions") || init?.method !== "POST") throw Error("Unexpected provider operation");
       const body = JSON.parse(String(init.body));
-      expect(body.messages[0].content[0].text).toBe(softIdentityPrompt(8, "face-crop"));
+      expect(body.messages[0].content[0].text).toBe(softIdentityPrompt(8, "face-crop", SOFT_IDENTITY_POLICY_V2));
       reviews++;
       return Response.json({ model: body.model, usage: { prompt_tokens: 2000, completion_tokens: 400 },
         choices: [{ finish_reason: "stop", message: { content: answer } }] }, { headers: { "x-request-id": "req_synthetic_prod_" + reviews } });
