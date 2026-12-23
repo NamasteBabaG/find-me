@@ -5,6 +5,7 @@ import { SOURCE_NEIGHBOR_ANSWER_VERSION, SOURCE_NEIGHBOR_BUNDLE_VERSION, SOURCE_
   type SourceNeighborContract } from "../../../domain/scene/local-patch-source-neighbors";
 import { localPatchBoardsForVersion } from "../../../domain/scene/local-patch-catalog";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
+import { IDENTITY_FEATURES, SHEET_CHECKS } from "../../../domain/generation/identity-sheet-decision";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../../domain/generation/single-visual-review";
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from "../../../domain/generation/subject-quality-bundle";
 import { SUBJECT_POLICY_V2 } from "../../../domain/generation/subject-policy";
@@ -250,10 +251,15 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
     if (path === "/v1/chat/completions") {
       const body = JSON.parse(String(init?.body));
       if (++portraitChecks !== 1 || body.model !== "gpt-6.1-sol") throw Error("Unexpected portrait check");
+      const verdict = body.response_format?.json_schema?.name === "identity_sheet_soft_v1" ? {
+        sourcePhoto: { visibility: "clear", note: "Synthetic test image" },
+        features: Object.fromEntries(IDENTITY_FEATURES.map(key => [key, { source: "synthetic", sheet: "synthetic", match: "same" }])),
+        checks: Object.fromEntries(SHEET_CHECKS.map(key => [key, { severity: "none", note: "Synthetic test" }])),
+        fixes: [], reason: "The synthetic fixture matches.",
+      } : { checks: { identity: "pass", age: "pass", paintedStyle: "pass", sheetLayout: "pass", sourceFaceVisible: "pass",
+        facialVolume: "pass", viewConsistency: "pass" }, reason: "Synthetic routing check" };
       return Response.json({ model: body.model, usage: { prompt_tokens: 2000, completion_tokens: 400 },
-        choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ checks: {
-          identity: "pass", age: "pass", paintedStyle: "pass", sheetLayout: "pass", sourceFaceVisible: "pass",
-          facialVolume: "pass", viewConsistency: "pass" }, reason: "Synthetic routing check" }) } }] },
+        choices: [{ finish_reason: "stop", message: { content: JSON.stringify(verdict) } }] },
         { headers: { "x-request-id": "req_synthetic_check" } });
     }
     if (path === "/v1/responses" && init?.method === "POST") {

@@ -2,6 +2,7 @@ import { c, db, prepare, state } from './image26-fixture';
 import sharp from 'sharp';
 import { afterEach, expect, it, vi } from 'vitest';
 import { IMAGE26 } from '@/domain/generation/planner/image26';
+import { PLAYER_ART_FAULT_DIRECTION } from '@/domain/generation/player-art-faults';
 import { OpenAiBackgroundReviews } from '@/infra/generation/openai-background-review';
 import { OpenAiAvatarProvider } from '@/infra/generation/openai';
 import { BackgroundReviewRefused } from '@/infra/generation/types';
@@ -19,6 +20,7 @@ const limit = { error: { type: 'tokens', code: 'rate_limit_exceeded', message: '
 async function oneImage(world: string, version: 12 | 13, refusals = 1) {
   const picture = await sharp({ create: { width: 384, height: 384, channels: 4, background: '#8755aa' } }).png().toBuffer();
   state.face = true;
+  state.review = 'soft-v2';
   const { gameId, claim } = await prepare(picture, world, version === 13);
   const wire = syntheticImage26Wire(version);
   const never = vi.fn(async () => { throw Error('Unexpected alternate dispatch'); });
@@ -72,6 +74,8 @@ it.each([['journey', 12], ['journey', 13], ['kingdom', 12], ['kingdom', 13]] as 
     const next = await f.review();
     expect(next.reason ?? '').not.toContain('does not prove');
     expect(f.sent).toHaveLength(2);
+    expect(JSON.parse(f.sent[0]!).input[0].content[0].text.endsWith(PLAYER_ART_FAULT_DIRECTION)).toBe(true);
+    expect(JSON.parse(f.sent[1]!).input[0].content[0].text.endsWith(STRUCTURED_RATE_LIMIT_DIRECTION)).toBe(true);
     expect(f.sent[1]!.replace(JSON.stringify(STRUCTURED_RATE_LIMIT_DIRECTION).slice(1, -1), '') === f.sent[0]).toBe(true);
     await f.review();
     await f.review();

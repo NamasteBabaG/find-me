@@ -10,6 +10,7 @@ import { PrismaWorldBudgetStore } from '@/infra/db/prisma-world-budget-store';
 import { OpenAiBackgroundReviews } from '@/infra/generation/openai-background-review';
 import { DETECTIVES_OPERATIONAL_RELEASE } from '@/domain/generation/detectives-operational-policy';
 import { SAME_PIXEL_DIRECTION, SAME_PIXEL_REVIEW, noStructuredVerdict } from '@/domain/generation/structured-medium-review';
+import { PLAYER_ART_FAULT_DIRECTION } from '@/domain/generation/player-art-faults';
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from '@/domain/generation/single-visual-review';
 import { KINGDOM_UNREADABLE_RECOVERY } from '@/domain/generation/kingdom-unreadable-recovery';
 import { singleTransportCandidate } from '@/domain/generation/single-transport-continuation';
@@ -52,7 +53,7 @@ const f = syntheticSydneyReview(gameId, sha256Bytes(pixels)), hideId = f.target.
 const binding = { hideId, variantId, imageSha256: sha256Bytes(pixels), geometrySha256: localPatchPublicationGeometryHash(geometry),
   identitySha256: f.proof.headEvidence.identitySha256 };
 const first = prepareVisualReview({ role: 'scene-quality', effort: 'medium', transport: 'responses-background', tier: 'flex',
-  judge: 'gpt-6.1-sol', combined: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, prompt: 'Synthetic Sydney MEDIUM JSON',
+  judge: 'gpt-6.1-sol', combined: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, prompt: 'Synthetic Sydney MEDIUM JSON' + PLAYER_ART_FAULT_DIRECTION,
   images: [pixels], labels: ['synthetic-sydney'], structured: f.target });
 const second = prepareVisualReview({ ...first, prompt: first.prompt + SAME_PIXEL_DIRECTION });
 function ask(question: PreparedVisualReview): BackgroundAsk {
@@ -250,6 +251,8 @@ describe('settled same-pixel evidence allowance', () => {
     expect(await askContinuityInBackground(c, ask(second))).toEqual({ kind: 'proceed' });
     expect(await askContinuityInBackground(c, ask(second))).toEqual({ kind: 'proceed' });
     expect(await askContinuityInBackground(c, ask(prepareVisualReview({ ...second, prompt: second.prompt + SAME_PIXEL_DIRECTION })))).toMatchObject({ kind: 'held' });
+    expect(await askContinuityInBackground(c, ask(prepareVisualReview({ ...first,
+      prompt: 'Synthetic Sydney MEDIUM JSON' + SAME_PIXEL_DIRECTION + PLAYER_ART_FAULT_DIRECTION })))).toMatchObject({ kind: 'held' });
     expect(await askContinuityInBackground(c, ask(prepareVisualReview({ ...first, prompt: 'another opinion' })))).toMatchObject({ kind: 'held' });
     expect(posts).toHaveLength(2);
     expect(JSON.stringify(posts[1]).replace(JSON.stringify(SAME_PIXEL_DIRECTION).slice(1, -1), '')).toBe(JSON.stringify(posts[0]));

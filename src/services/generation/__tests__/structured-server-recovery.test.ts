@@ -2,6 +2,7 @@ import { c, db, prepare, state } from "./image26-fixture";
 import sharp from "sharp";
 import { afterEach, expect, it, vi } from "vitest";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
+import { PLAYER_ART_FAULT_DIRECTION } from "../../../domain/generation/player-art-faults";
 import { MEDIUM_MISSING_GRACE_MS } from "../../../domain/generation/background-review-round";
 import { PrismaRetainedPurchaseStore } from "../../../infra/db/prisma-retained-purchase-store";
 import { OpenAiBackgroundReviews } from "../../../infra/generation/openai-background-review";
@@ -27,6 +28,7 @@ it.each([["journey", "server_error", 13], ["kingdom", "missing", 13],
   "continues one proven %s %s at v%i on identical pixels with the prior cost held", async (world, failure, version) => {
     const picture = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8755aa" } }).png().toBuffer();
     state.face = true;
+    if (failure === "server_error") state.review = "soft-v2";
     const { gameId, claim } = await prepare(picture, world, version === 13);
     const wire = syntheticImage26Wire(version), send = vi.fn(wire.send);
     vi.stubGlobal("fetch", send);
@@ -63,6 +65,9 @@ it.each([["journey", "server_error", 13], ["kingdom", "missing", 13],
     const recover = () => continueAdmittedReviewInterruptions(ctx, gameId, {}, Date.now() + 290_000);
     await review();
     expect(create).toHaveBeenCalledTimes(1);
+    if (failure === "server_error") {
+      expect(JSON.stringify(create.mock.calls[0]![0])).toContain(JSON.stringify(PLAYER_ART_FAULT_DIRECTION).slice(1, -1));
+    }
     if (failure === "missing") {
       await review();
       expect((await audit()).unknownRequestKeys).toHaveLength(0);

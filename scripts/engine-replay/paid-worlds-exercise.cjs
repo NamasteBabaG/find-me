@@ -13,10 +13,12 @@ async function run(db, count, mode, split) {
   const strict = mode?.startsWith('--strict-')
   const playerArt = mode?.startsWith('--player-art-three') === true
   const spareStop = mode === '--player-art-three-spare-stop'
-  const transportRecovery = mode === '--player-art-three-transport'
+  const exactQaTransport = mode === '--player-art-three-transport-qa-worlds'
+  const transportRecovery = mode === '--player-art-three-transport' || exactQaTransport
   const serialPlayerArt = mode === '--player-art-three-serial'
-  const spares = ['greatwall-v12-1', 'paris-detectives-hide-1', 'sweetworkshop-detectives-hide-3']
-  const transportHides = ['newyork-v12-1', 'paris-detectives-hide-2', 'giantlibrary-detectives-hide-1']
+  const spares = exactQaTransport ? [] : ['greatwall-v12-1', 'paris-detectives-hide-1', 'sweetworkshop-detectives-hide-3']
+  const transportHides = [exactQaTransport ? 'giantlibrary-v12-1' : 'newyork-v12-1',
+    'paris-detectives-hide-2', 'giantlibrary-detectives-hide-1']
   const painters = { active: 0, peak: 0, allWorldsAtFullWidth: false }
   // Simulate a provider whose first responses take time. The worker must
   // dispatch all nine itself. The latch never creates or advances a request.
@@ -79,8 +81,9 @@ async function run(db, count, mode, split) {
   // First ten seats alternate version. Matrix totals are 3 / 2 / 2 / 3.
   const accounts = testers.map((email, slot) => {
     const version = playerArt ? slot === 0 ? 12 : 13 : slot % 2 ? 13 : 12
+    const kingdom = playerArt ? slot === 2 || (slot === 0 && exactQaTransport) : slot % 4 === 1 || slot % 4 === 2
     return { email, slot, trial: 'syntheticpaidworlds' + Math.floor(slot / 3),
-      world: playerArt ? slot === 2 ? 'kingdom' : 'journey' : slot % 4 === 0 || slot % 4 === 3 ? 'journey' : 'kingdom',
+      world: kingdom ? 'kingdom' : 'journey',
       level: version === 13 ? 'detectives' : 'explorers', version,
       wire: provider(slot, version, playerArt ? { refusals: spares[slot] ? [spares[slot]] : [], softPortrait,
         serverFailureHide:transportRecovery ? transportHides[slot] : undefined,
@@ -181,12 +184,14 @@ async function run(db, count, mode, split) {
         const { resolveLocalPatchBoardsForGame } = require('../../src/services/generation/source-placement-release')
         const placements = await resolveLocalPatchBoardsForGame(db, gameId, a.version)
         assert.equal(placements.spares.filter(item => item.release.profile.version === 'spare-placement/v2').length, 27)
-        const spare = placements.spares.find(item => item.release.profile.hideId === spares[a.slot]).release
-        const primary = placements.boards.find(board => board.board === spare.profile.boardId).hides.find(hide => hide.id === spare.profile.hideId)
-        assert.equal(primary.left, spare.profile.originalCrop.left)
-        assert.equal(primary.top, spare.profile.originalCrop.top)
-        if (a.slot === 1) assert.deepEqual([primary.left, primary.top], [1040, 890])
-        if (a.slot === 2) assert.deepEqual([primary.left, primary.top], [2144, 72])
+        if (spares[a.slot]) {
+          const spare = placements.spares.find(item => item.release.profile.hideId === spares[a.slot]).release
+          const primary = placements.boards.find(board => board.board === spare.profile.boardId).hides.find(hide => hide.id === spare.profile.hideId)
+          assert.equal(primary.left, spare.profile.originalCrop.left)
+          assert.equal(primary.top, spare.profile.originalCrop.top)
+          if (a.slot === 1) assert.deepEqual([primary.left, primary.top], [1040, 890])
+          if (a.slot === 2) assert.deepEqual([primary.left, primary.top], [2144, 72])
+        }
       }
       a.stage = 'paid'
     })
@@ -361,7 +366,9 @@ async function run(db, count, mode, split) {
                   targetId: 'hide-1', gameScene: { gameId: a.id, sceneSlug: 'dragoncave' } } }, select: { judgeJson: true } })
                 assert(JSON.parse(retainedWindow?.judgeJson ?? 'null')?.retainedWindow)
               }
-              a.reserved=a.wire.checkReceipts(ledger)
+            }
+            if (playerArt) {
+              a.reserved = a.wire.checkReceipts(ledger)
               if(transportRecovery){
                 assert.equal(audit.reservedMicroUsd,a.reserved)
                 assert(a.reserved>0)
@@ -441,7 +448,8 @@ async function run(db, count, mode, split) {
       assert.equal(denied, 0)
       if (!['--identity','--control'].includes(mode)) {
         const receipts = active.flatMap(item => item.wire.charges.map(charge => charge.receipt))
-        assert.equal(new Set(receipts).size, spareStop ? receipts.length : 56 * active.length + (playerArt ? 14 : 0) + (transportRecovery ? active.length : 0))
+        const extraReceipts = (playerArt && !exactQaTransport ? 14 : 0) + (transportRecovery ? active.length : 0)
+        assert.equal(new Set(receipts).size, spareStop ? receipts.length : 56 * active.length + extraReceipts)
         if (playerArt) {
           const peakPerGame = active.map(account => account.peakPaints)
           log(JSON.stringify({ playerArt: true, sequence: serialPlayerArt ? 'serial' : 'parallel',
