@@ -214,35 +214,6 @@ describe.skipIf(!database)('IMAGE26 checkout seat contention on disposable Postg
     for (const token of [...active, next!]) await releaseProductionWorkerTurn(setup!, token);
   }, 60_000);
 
-  it('persists a verified image wait and lets exactly one restarted worker claim its reservation', async () => {
-    const gameId = 'pg-image-capacity';
-    const db = setup!;
-    await freshDraft(db, gameId);
-    const worldId = gameId + ':board-wizard';
-    const binding = { worldId, requestKey: 'capacity-image', reserveMicroUsd: 150_000,
-      operationFingerprint: createHash('sha256').update(worldId).digest('hex') };
-    const ledger = new WorldBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(db)));
-    await ledger.reserve(worldId, { ...binding, scope: 'image' });
-    const permit = (client: PrismaClient) => localPatchImageCapacity({ db: client } as Container, gameId);
-    const retryAt = await permit(db).defer(binding, 60_000);
-    expect(await permit(clients[0]!).claim(binding)).toEqual({ retryAt });
-    expect(await pendingImageCapacity(db, gameId)).toEqual(new Map([[binding.requestKey, retryAt]]));
-    const time = vi.spyOn(Date, 'now').mockReturnValue(retryAt + 1);
-    try {
-      const results = await Promise.all(clients.slice(0, 2).map(client => permit(client).claim(binding)));
-      expect(results.filter(result => result === 'claimed')).toHaveLength(1);
-      expect(await permit(db).claim(binding)).toBeNull();
-    } finally { time.mockRestore(); }
-    const saved = await ledger.readRequest(worldId, binding.requestKey);
-    expect(saved).toMatchObject({ state: 'pending', reserveMicroUsd: 150_000, unknownReasons: [] });
-    const blockedUntil = await permit(db).defer(binding, 0, true);
-    const later = vi.spyOn(Date, 'now').mockReturnValue(blockedUntil + 1);
-    try {
-      expect(await permit(clients[1]!).claim(binding)).toMatchObject({ retryAt: expect.any(Number) });
-      expect((await pendingImageCapacity(db, gameId)).get(binding.requestKey)).toBeGreaterThan(blockedUntil);
-    } finally { later.mockRestore(); }
-  }, 60_000);
-
   it('admits only two simultaneous 15-cent holds across three worlds under a shared 30-cent daily ceiling', async () => {
     const db = setup!;
     const cents = 30, assessed: number[] = [];
@@ -313,5 +284,35 @@ describe.skipIf(!database)('IMAGE26 checkout seat contention on disposable Postg
     expect(await dailyGenerationSpend(db)).toMatchObject({ totalCents: 30, reservationsMicroUsd: 150_000, ledgerMicroUsd: 300_000 });
     await expect(losing.budget.reserve(losing.worldId, losing.input)).rejects.toBeInstanceOf(DailyLimit);
     expect(await losing.store.read(losing.worldId)).toMatchObject({ revision: 0, snapshot: { requests: [] } });
+  }, 60_000);
+
+  it('persists a verified image wait and lets exactly one restarted worker claim its reservation', async () => {
+    const gameId = 'pg-image-capacity';
+    const db = setup!;
+    await freshDraft(db, gameId);
+    const worldId = gameId + ':board-wizard';
+    const request = { requestKey: 'capacity-image', reserveMicroUsd: 150_000,
+      operationFingerprint: createHash('sha256').update(worldId).digest('hex') };
+    const binding = { worldId, ...request };
+    const ledger = new WorldBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(db)));
+    await ledger.reserve(worldId, { ...request, scope: 'image' });
+    const permit = (client: PrismaClient) => localPatchImageCapacity({ db: client } as Container, gameId);
+    const retryAt = await permit(db).defer(binding, 60_000);
+    expect(await permit(clients[0]!).claim(binding)).toEqual({ retryAt });
+    expect(await pendingImageCapacity(db, gameId)).toEqual(new Map([[binding.requestKey, retryAt]]));
+    const time = vi.spyOn(Date, 'now').mockReturnValue(retryAt + 1);
+    try {
+      const results = await Promise.all(clients.slice(0, 2).map(client => permit(client).claim(binding)));
+      expect(results.filter(result => result === 'claimed')).toHaveLength(1);
+      expect(await permit(db).claim(binding)).toBeNull();
+    } finally { time.mockRestore(); }
+    const saved = await ledger.readRequest(worldId, binding.requestKey);
+    expect(saved).toMatchObject({ state: 'pending', reserveMicroUsd: 150_000, unknownReasons: [] });
+    const blockedUntil = await permit(db).defer(binding, 0, true);
+    const later = vi.spyOn(Date, 'now').mockReturnValue(blockedUntil + 1);
+    try {
+      expect(await permit(clients[1]!).claim(binding)).toMatchObject({ retryAt: expect.any(Number) });
+      expect((await pendingImageCapacity(db, gameId)).get(binding.requestKey)).toBeGreaterThan(blockedUntil);
+    } finally { later.mockRestore(); }
   }, 60_000);
 });
