@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PRODUCTION_PARK_GRACE_MS, PRODUCTION_PUBLICATION_GRACE_MS, READY_MAIL_ALERT_AFTER, productionHolds,
+import { PRODUCTION_PARK_GRACE_MS, PRODUCTION_PUBLICATION_GRACE_MS, PROVIDER_CAPACITY_NOTICE_MS, READY_MAIL_ALERT_AFTER, productionHolds,
   type ProductionWorldObservation } from "../generation/production-hold";
 import { QA_PLANNER_FAULT, QA_PLANNER_NO_PATH } from "../generation/qa-generation-watch";
 
@@ -15,6 +15,15 @@ describe("production holds (image26-production/v1, enrollment step 9)", () => {
     expect(holds({})).toEqual([]);
     for (const over of [{ paid: false }, { refunded: true }, { deleted: true }, { status: "DELIVERED" }, { status: "REFUNDED" }])
       expect(holds({ ...over, authorityLive: false })).toEqual([]);
+  });
+
+  it("reports a prolonged provider wait even while the production job stays queued", () => {
+    const queued = { status: "QUEUED", currentStep: "local-patch", updatedAt: now };
+    const since = now - PROVIDER_CAPACITY_NOTICE_MS;
+    expect(holds({ job: queued, providerWaitSince: since + 1 })).toEqual([]);
+    expect(holds({ job: queued, providerWaitSince: since, ledger: { pending: 1, unknown: 0, conflicts: 0, judgeOpen: 1 } }))
+      .toEqual([{ reason: "provider-capacity-wait", detail: "still-queued" }]);
+    expect(holds({ status: "DELIVERED", providerWaitSince: since })).toEqual([]);
   });
 
   it("holds a world whose enrolled authority does not hold, at any stage before delivery", () => {

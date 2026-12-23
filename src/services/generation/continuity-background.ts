@@ -454,7 +454,7 @@ async function zeroRateLimit(db: Prisma.TransactionClient, snapshot: WorldBudget
   return sameChargeEvidence(zero, charge.evidence) && kept.bytes.equals(bytes) && retainedPayloadDigest(bytes) === kept.payloadSha256;
 }
 
-type RateLimitRest = { kind: 'wait'; retryAt: number };
+type RateLimitRest = { kind: 'wait'; retryAt: number; since: number };
 
 function capacityRefusal(round: BackgroundReviewRound) {
   const { terminal } = round;
@@ -560,7 +560,7 @@ export async function onlyFirstReviewAfterCapacity(db: Prisma.TransactionClient,
 
 /** Scheduling hint only. Authorize a new create only after revalidating the
  * entire ordered chain under the game fence. */
-export async function structuredRateLimit26(db: Prisma.TransactionClient, gameId: string) {
+export async function structuredRateLimit26(db: Prisma.TransactionClient, gameId: string, includeDue = false) {
   const result = new Map<string, RateLimitRest>();
   const pin = await (await import('./image26-enrollment')).image26EnrollmentOf(db, gameId);
   if (!pin?.structuredReview || (pin.authority.kind === 'production' ? !!env().QA_IMAGE26_TRIAL || env().APP_ENV !== 'production'
@@ -588,7 +588,8 @@ export async function structuredRateLimit26(db: Prisma.TransactionClient, gameId
     if (ordered.some(item => item.intent.gameId !== gameId || !isDeepStrictEqual(item.intent.binding, binding)) ||
         !await zeroRateLimit(db, ledger.snapshot, last)) continue;
     const retryAt = refusal.retryProhibited ? nextStructuredVetoCheck(now) : structuredCapacityRetryAt(refusal, active.length, last.intent.roundId);
-    if (now < retryAt) result.set(binding.variantId + ':' + binding.imageSha256, { kind: 'wait', retryAt });
+    if (now < retryAt || includeDue) result.set(binding.variantId + ':' + binding.imageSha256,
+      { kind: 'wait', retryAt, since: capacityRefusal(active[0]!)!.at });
   }
   return result;
 }

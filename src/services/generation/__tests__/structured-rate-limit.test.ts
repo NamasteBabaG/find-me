@@ -121,7 +121,7 @@ it.each([limit, flexUnavailable])('queues two verified 429s then completes the s
   expect(f.sent).toHaveLength(1);
   vi.setSystemTime(Date.now() + 1);
   expect(await f.review()).toMatchObject({ state: 'pending', costCents: 0 });
-  expect(await f.rests()).toEqual({ kind: 'wait', retryAt: Date.now() + 180_000 });
+  expect(await f.rests()).toMatchObject({ kind: 'wait', retryAt: Date.now() + 180_000, since: expect.any(Number) });
   expect(await f.budget.audit(f.worldId)).toMatchObject({ held: false, settledMicroUsd: f.before.settledMicroUsd, pendingRequestKeys: [] });
   vi.setSystemTime(Date.now() + 179_999);
   expect(await f.review()).toMatchObject({ state: 'pending' });

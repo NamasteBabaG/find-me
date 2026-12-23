@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { EVENT_HOLD_REASONS, PRODUCTION_HOLD_VERSION, productionHolds, type ProductionHold, type ProductionHoldReason,
+import { EVENT_HOLD_REASONS, PRODUCTION_HOLD_VERSION, PROVIDER_CAPACITY_NOTICE_MS, productionHolds, type ProductionHold, type ProductionHoldReason,
   type ProductionWorldObservation } from "../../domain/generation/production-hold";
 import { auditWorldBudget } from "../../domain/generation/world-budget";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
@@ -9,6 +9,7 @@ import { env } from "../../lib/env";
 import type { Container } from "../container";
 import { image26EnrollmentOf } from "./image26-enrollment";
 import { image26Runtime, productionAuthorityLive, productionEnrollment } from "./image26-financial";
+import { providerCapacitySince } from "./provider-capacity-watch";
 
 /**
  * image26-production/v1 (enrollment step 9): production must never stall silently. Every hold of a paid production
@@ -112,8 +113,10 @@ export async function observeProductionWorld(c: Container, gameId: string): Prom
   const job = await c.db.generationJob.findUnique({ where: { id: "job_" + gameId }, select: { status: true, currentStep: true, updatedAt: true } });
   const snapshot = (await PrismaWorldBudgetStore.forReadOnlyTransaction(c.db as unknown as Prisma.TransactionClient).read(gameId + ":board-wizard"))?.snapshot;
   const audit = snapshot ? auditWorldBudget(snapshot, 6_000_000) : null;
-  let paintedAt: number | null = null, publicationRefusal: string | null = null;
+  let paintedAt: number | null = null, publicationRefusal: string | null = null, providerWaitSince: number | null = null;
   if (game.status === "TARGETS_GENERATING") {
+    if (game.paidAt && now - game.paidAt.getTime() >= PROVIDER_CAPACITY_NOTICE_MS && job?.status !== "FAILED")
+      providerWaitSince = await providerCapacitySince(c.db, gameId);
     const rows = await c.db.targetVariantAsset.findMany({ where: { variant: "A", targetInstance: { gameScene: { gameId } } },
       select: { status: true, assetId: true, judgeJson: true, updatedAt: true } });
     const reviewed = rows.length === 27 && rows.every(row => {
@@ -144,7 +147,7 @@ export async function observeProductionWorld(c: Container, gameId: string): Prom
     status: game.status, lastError: game.lastError, paid: !!game.paidAt, deleted: !!game.deletedAt,
     refunded: game.orders.some(order => order.paymentStatus === "REFUNDED" || !!order.refundedAt),
     job: job ? { status: job.status, currentStep: job.currentStep, updatedAt: job.updatedAt.getTime() } : null,
-    paintedAt, publicationRefusal,
+    paintedAt, publicationRefusal, providerWaitSince,
     ledger: audit && snapshot ? { pending: audit.pendingRequestKeys.length, unknown: audit.unknownRequestKeys.length,
       conflicts: audit.conflictRequestKeys.length,
       judgeOpen: snapshot.requests.filter(r => r.scope === "judge" && (r.state === "pending" || r.state === "unknown")).length } : null,

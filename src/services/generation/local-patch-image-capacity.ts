@@ -18,6 +18,7 @@ const notice = z.object({
   operationFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   reserveMicroUsd: z.number().int().positive(),
   refusedAt: z.number().int().positive(),
+  firstRefusedAt: z.number().int().positive().optional(),
   retryAt: z.number().int().positive(),
   refusals: z.number().int().positive(),
   state: z.enum(["waiting", "claimed"]),
@@ -34,7 +35,8 @@ function read(row: Row, gameId: string): Notice {
       row.entityType !== "Game" || row.entityId !== gameId) throw Error("IMAGE_CAPACITY: wrong audit scope");
   const value = notice.parse(JSON.parse(row.metaJson ?? "null"));
   if (value.worldId !== gameId + ":board-wizard" || idOf(value.worldId, value.requestKey) !== row.id ||
-      value.retryAt <= value.refusedAt) throw Error("IMAGE_CAPACITY: wrong audit binding");
+      value.retryAt <= value.refusedAt || (value.firstRefusedAt ?? value.refusedAt) > value.refusedAt)
+    throw Error("IMAGE_CAPACITY: wrong audit binding");
   return value;
 }
 
@@ -61,6 +63,24 @@ export async function pendingImageCapacity(db: Pick<Prisma.TransactionClient, "a
     if (wait.state === "waiting") waits.set(wait.requestKey, capacityWakeTime(wait, now));
   }
   return waits;
+}
+
+/** Alert only on current, proved waits for unclaimed reservations. */
+export async function providerImageCapacitySince(db: Prisma.TransactionClient, gameId: string) {
+  const rows = await db.auditLog.findMany({ where: { action: IMAGE_CAPACITY_WAIT_ACTION, entityType: "Game", entityId: gameId } });
+  if (!rows.length) return null;
+  const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(gameId + ":board-wizard");
+  const pending = new Map(ledger?.snapshot.requests.filter(request => request.state === "pending" && request.scope === "image"
+    && request.origin === "reserved" && !request.unknownReasons.length && !request.conflicts.length).map(request => [request.requestKey, request]));
+  let oldest = Infinity;
+  for (const row of rows) {
+    let wait: Notice;
+    try { wait = read(row, gameId); } catch { continue; }
+    const request = pending.get(wait.requestKey);
+    if (wait.state === "waiting" && request && wait.operationFingerprint === request.operationFingerprint &&
+        wait.reserveMicroUsd === request.reserveMicroUsd) oldest = Math.min(oldest, wait.firstRefusedAt ?? wait.refusedAt);
+  }
+  return Number.isFinite(oldest) ? oldest : null;
 }
 
 /** A refused physical call leaves the original reservation pending. This proof
@@ -115,7 +135,8 @@ export function localPatchImageCapacity(c: Container, gameId: string,
           throw Error("IMAGE_CAPACITY: refusal does not follow the claimed operation");
         const retryAt = imageCapacityRetryAt(refusedAt, old?.refusals ?? 0,
           retryProhibited ? Math.max(IMAGE_CAPACITY_PROBE_MS, retryAfterMs) : retryAfterMs);
-        const metaJson = JSON.stringify({ ...binding, refusedAt, retryAt, refusals: (old?.refusals ?? 0) + 1, state: "waiting",
+        const metaJson = JSON.stringify({ ...binding, refusedAt, firstRefusedAt: old?.firstRefusedAt ?? old?.refusedAt ?? refusedAt,
+          retryAt, refusals: (old?.refusals ?? 0) + 1, state: "waiting",
           ...(retryProhibited ? { retryProhibited: true } : {}) });
         if (existing) await tx.auditLog.update({ where: { id }, data: { metaJson } });
         else await tx.auditLog.create({ data: { id, action: IMAGE_CAPACITY_WAIT_ACTION, actorType: "SYSTEM",

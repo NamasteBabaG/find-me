@@ -10,6 +10,7 @@ import { boardWizardBudgetOf, boardWizardWorldId } from '../board-conditioned-wi
 import { bill } from './local-patch-fixtures';
 import * as settings from '@/lib/env';
 import * as collector from '../collect-submitted-reviews';
+import * as capacityWatch from '../provider-capacity-watch';
 import { qaWorkerJobs } from '../qa-generation-worker';
 import { QA_WATCH_SERVICE_ACTION, watchQaTrial } from '../qa-generation-watch';
 import { deliverWatchNotice, watchDigest } from '../qa-watch-notice';
@@ -88,6 +89,22 @@ function approvedReceipt(f: Fixture, variantId: string, assetId: string, attempt
 }
 
 describe('two independent clocks, one durable notification per recipient', () => {
+  it('alerts only the operator once for a long provider wait without stopping the game', async () => {
+    const f = await order(), m = sender(), started = now;
+    await db.game.update({ where: f.where, data: { status: 'TARGETS_GENERATING' } });
+    await selectIdentity(f);
+    await recordQaProviderWait(db, { gameId: f.gameId, reason: 'image-capacity', from: started, until: started + 45 * minute });
+    vi.spyOn(capacityWatch, 'providerCapacitySince').mockResolvedValue(started);
+    now += 19 * minute;
+    expect(await m.watch()).toEqual({ sent: 0, failed: 0 });
+    now += minute;
+    await Promise.all([m.watch(), m.watch()]);
+    expect(m.send).toHaveBeenCalledOnce();
+    expect(m.inbox('admin-alert')).toMatchObject([{ to: ops, subject: expect.stringContaining('Provider capacity wait') }]);
+    expect(await f.serviceItems()).toEqual([]);
+    expect(await qaTrialPurchasesOpen(db, state.trial, f.gameId)).toBe(true);
+  });
+
   it('does not freeze or mail the family during a verified drain and measures the next approval after resuming', async () => {
     const f = await order(), m = sender(), started = now;
     now += minute;

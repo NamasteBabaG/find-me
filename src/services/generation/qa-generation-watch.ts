@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { QA_ACTIVE_GAME_STATES, qaGenerationIncident, qaPaidAt } from '@/domain/generation/qa-generation-watch';
+import { PROVIDER_CAPACITY_NOTICE_MS } from '@/domain/generation/production-hold';
 import { spendAllowedFor, verifiedRetryOrder } from '@/domain/spend-policy';
 import { alertRecipients } from '@/domain/team-notices';
 import { retryDatabaseWrite } from '@/infra/db/retry-write-conflict';
@@ -11,6 +12,7 @@ import { gameDelayedEmail } from '../email/templates';
 import { image26EnrollmentOf, image26Selection, image26TrialGameIds, permittedSyntheticSource } from './image26-enrollment';
 import { deliverWatchNotice, watchDigest, type QaWatchMessage } from './qa-watch-notice';
 import { qaTrialProgress, qaTrialStopReason, stopQaTrial } from './qa-trial-stop';
+import { providerCapacitySince } from './provider-capacity-watch';
 
 export const QA_WATCH_SERVICE_ACTION = 'generation:qa-service-required/v1';
 type WatchOptions = { deadlineAt: number; current?: () => Promise<boolean> };
@@ -122,6 +124,24 @@ async function requireService(c: Container, issue: Incident) {
   }
 }
 
+/** An authenticated provider wait never closes the trial seat or sends parent mail. */
+async function providerWaitNotice(c: Container, gameId: string, deadlineAt: number, current: () => Promise<boolean>) {
+  const bound = await paidOwner(c, gameId), trial = env().QA_IMAGE26_TRIAL;
+  if (!bound || Date.now() - bound.paidAt < PROVIDER_CAPACITY_NOTICE_MS ||
+      bound.game.status !== 'TARGETS_GENERATING' || bound.game.jobs[0]?.status === 'FAILED' ||
+      (await image26EnrollmentOf(c.db, gameId))?.trial !== trial) return [];
+  const since = await providerCapacitySince(c.db, gameId);
+  if (since === null || Date.now() - since < PROVIDER_CAPACITY_NOTICE_MS) return [];
+  const subject = '[Find Me QA] Provider capacity wait · ' + gameId;
+  const text = 'The game is still queued after an authenticated provider capacity refusal.';
+  return Promise.allSettled(alertRecipients({ alertEmails: c.alertEmails }).filter(to => mailbox.safeParse(to).success).map(to =>
+    deliverWatchNotice(c, gameId, { key: watchDigest('provider-capacity', gameId, trial, to), mail: {
+      tag: 'admin-alert', to, subject, text, html: '<p>' + escapeHtml(text) + '</p>',
+    } }, deadlineAt, async () => await current() && (await paidOwner(c, gameId))?.authority === bound.authority &&
+      trial === env().QA_IMAGE26_TRIAL && await providerCapacitySince(c.db, gameId) === since &&
+      alertRecipients({ alertEmails: c.alertEmails }).includes(to))));
+}
+
 /** The minute cron calls this even without an active scheduler lease. It
  * observes only this trial's sealed seats, independently of generation
  * discovery or budget admission. One broken game cannot suppress another. */
@@ -138,7 +158,14 @@ export async function watchQaTrial(c: Container, options: WatchOptions) {
   await Promise.all(ids.map(async gameId => {
     try {
       const issue = await incident(c, gameId);
-      if (!issue || !await current()) return;
+      if (!await current()) return;
+      if (!issue) {
+        for (const outcome of await providerWaitNotice(c, gameId, options.deadlineAt, current)) {
+          if (outcome.status === 'rejected' || outcome.value === 'failed') failed++;
+          else if (outcome.value === 'sent') sent++;
+        }
+        return;
+      }
       await requireService(c, issue);
       const items = messages(c, issue);
       // The operator and the owner can claim their own notices concurrently.

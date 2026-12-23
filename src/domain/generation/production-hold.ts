@@ -19,6 +19,8 @@ export const PRODUCTION_HOLD_REASONS = [
   "world-stopped",
   /** A parked job no production lane served: its recovery lane is QA-only, or there is none. */
   "recovery-lane-unavailable",
+  /** An operator-only alert for a long, active provider capacity wait. */
+  "provider-capacity-wait",
   /** All 27 appearances are reviewed, and publication is refused (photo, order, selection, ...). */
   "publication-refused",
   /** All 27 appearances are reviewed, and the ledger still has an unresolved request. No isolated-failure allowance. */
@@ -38,6 +40,7 @@ export const EVENT_HOLD_REASONS: ReadonlySet<ProductionHoldReason> = new Set<Pro
 
 /** A parked job is a hold only when no lane touched it for this long (a production lane wakes within minutes). */
 export const PRODUCTION_PARK_GRACE_MS = 30 * 60_000;
+export const PROVIDER_CAPACITY_NOTICE_MS = 20 * 60_000;
 /** A painted world normally publishes on its next turn; a refusal is a hold only after this long. */
 export const PRODUCTION_PUBLICATION_GRACE_MS = 15 * 60_000;
 /** The ready mail is a hold after this many refusals at its boundary (each one releases and retries silently). */
@@ -65,6 +68,7 @@ export type ProductionWorldObservation = Readonly<{
   job: Readonly<{ status: string; currentStep: string | null; updatedAt: number }> | null;
   /** When the last of the 27 appearances became reviewed and acceptable; null while any is not. */
   paintedAt: number | null;
+  providerWaitSince?: number | null;
   /** The production publication refusal code for a painted world; null when it would publish. */
   publicationRefusal: string | null;
   ledger: Readonly<{ pending: number; unknown: number; conflicts: number; judgeOpen: number }> | null;
@@ -88,6 +92,8 @@ export function productionHolds(o: ProductionWorldObservation): ProductionHold[]
   } else if (o.status === "GENERATION_FAILED") add("world-stopped", "GENERATION_FAILED");
   if (failed && !planner && o.status === "TARGETS_GENERATING" && o.now - job.updatedAt >= PRODUCTION_PARK_GRACE_MS)
     add("recovery-lane-unavailable", job.currentStep ?? "none");
+  if (o.status === "TARGETS_GENERATING" && o.providerWaitSince != null && o.now - o.providerWaitSince >= PROVIDER_CAPACITY_NOTICE_MS)
+    add("provider-capacity-wait", "still-queued");
   if (o.status === "TARGETS_GENERATING" && o.paintedAt !== null && o.now - o.paintedAt >= PRODUCTION_PUBLICATION_GRACE_MS &&
       o.publicationRefusal && o.publicationRefusal !== "authority") {
     if (o.publicationRefusal === "ledger-unresolved")
