@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { IMAGE_CAPACITY_PROBE_MS, imageCapacityRetryAt } from "../../domain/generation/image-capacity";
+import type { WorldBudgetRequest } from "../../domain/generation/world-budget";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { retainedPurchaseKey } from "../../infra/db/prisma-retained-purchase-store";
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
@@ -51,18 +52,45 @@ function capacityWakeTime(wait: Notice, now: number) {
   return wait.retryProhibited ? Math.max(wait.retryAt, now + IMAGE_CAPACITY_PROBE_MS) : wait.retryAt;
 }
 
-/** Read scheduling hints only. Recheck the image and paid reservation before a send. */
-export async function pendingImageCapacity(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string) {
+async function waitingImages(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string) {
   const rows = await db.auditLog.findMany({
     where: { action: IMAGE_CAPACITY_WAIT_ACTION, entityType: "Game", entityId: gameId },
   });
-  const waits = new Map<string, number>();
+  return rows.flatMap(row => {
+    try {
+      const wait = read(row, gameId);
+      return wait.state === "waiting" ? [wait] : [];
+    } catch {
+      // One damaged scheduling hint cannot stop unrelated appearances. The
+      // dispatch permit still refuses to claim a malformed row.
+      return [];
+    }
+  });
+}
+
+/** Read scheduling hints only. Recheck the image and paid reservation before a send. */
+export async function pendingImageCapacity(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string) {
   const now = Date.now();
-  for (const row of rows) {
-    const wait = read(row, gameId);
-    if (wait.state === "waiting") waits.set(wait.requestKey, capacityWakeTime(wait, now));
-  }
-  return waits;
+  return new Map((await waitingImages(db, gameId)).map(wait => [wait.requestKey, capacityWakeTime(wait, now)]));
+}
+
+function pendingImageMatches(line: WorldBudgetRequest | undefined, binding: ImageCapacityBinding) {
+  return line?.state === "pending" && line.origin === "reserved" && line.scope === "image" &&
+    line.operationFingerprint === binding.operationFingerprint && line.reserveMicroUsd === binding.reserveMicroUsd &&
+    !line.conflicts.length && !line.unknownReasons.length;
+}
+
+/** A world checkpoint may wait on a proved refusal only while the matching
+ * reservation is still funded. An overdue, unclaimed wait is still owed work. */
+export async function nextFundedImageCapacity(db: Prisma.TransactionClient, gameId: string, now: number) {
+  const waits = await waitingImages(db, gameId);
+  if (!waits.length) return null;
+  const worldId = gameId + ":board-wizard";
+  const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId);
+  if (ledger?.snapshot.worldId !== worldId) return null;
+  const requests = new Map(ledger.snapshot.requests.map(request => [request.requestKey, request]));
+  const active = waits.filter(wait => pendingImageMatches(requests.get(wait.requestKey), wait));
+  return active.length ? Math.min(...active.map(wait => capacityWakeTime(wait, now))) : null;
 }
 
 /** Alert only on current, proved waits for unclaimed reservations. */
@@ -94,9 +122,7 @@ export function localPatchImageCapacity(c: Container, gameId: string,
     await fence?.(tx);
     const budget = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(binding.worldId);
     const line = budget?.snapshot.requests.find(row => row.requestKey === binding.requestKey);
-    if (line?.state !== "pending" || line.origin !== "reserved" || line.scope !== "image" ||
-        line.operationFingerprint !== binding.operationFingerprint || line.reserveMicroUsd !== binding.reserveMicroUsd ||
-        line.conflicts.length || line.unknownReasons.length ||
+    if (!pendingImageMatches(line, binding) ||
         await tx.fileBlob.findUnique({ where: { key: retainedPurchaseKey(binding.worldId, binding.requestKey) }, select: { key: true } }))
       throw Error("IMAGE_CAPACITY: expected a pending image and no retained outcome");
   };

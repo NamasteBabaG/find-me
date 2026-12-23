@@ -94,7 +94,7 @@ import { needsPlayerReview, playerReviewEnabled } from "./local-patch-player-rev
 import { runLocalPatchSelfRepair, savedApplyingRepairOf, SELF_REPAIR_REQUEST_ACTION, type SelfRepairDeps } from "./local-patch-self-repair";
 import { WorldBudgetError } from "./world-budget";
 import { recoverLocalPatchImageInterruptions } from "./local-patch-interruption-recovery";
-import { pendingImageCapacity } from "./local-patch-image-capacity";
+import { nextFundedImageCapacity, pendingImageCapacity } from "./local-patch-image-capacity";
 import { ImageCapacityRefusal } from "../../domain/generation/image-capacity";
 import { generationAdmissionTimeout } from "../../infra/db/generation-admission";
 import { reconcilePendingLocalPatchImages } from "./local-patch-pending-image";
@@ -588,12 +588,24 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         updatedAt: { gte: new Date(Date.now() - LOCAL_PATCH_LEASE_MS) } },
       data,
     }));
-  const failClaim = (error: unknown) => updateClaim({
-    status: "FAILED", lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500),
-  });
   let imageHoldReason: string | null = null;
+  const imageCapacityCheckAt = async (db: Prisma.TransactionClient, now: number) => {
+    if (!trial?.structuredReview) return null;
+    const retryAt = await nextFundedImageCapacity(db, gameId, now);
+    if (retryAt === null) return null;
+    // Allow an earlier independent turn. The permit separately enforces the
+    // provider's full delay, even if the image wake is already due.
+    return Math.min(now + LEAN_RECOVERY_BACKOFF_MS, retryAt > now ? retryAt : now + 60_000);
+  };
+  const failClaim = async (error: unknown) => {
+    // The outer claim handler records the exact wake. Publishing FAILED even
+    // briefly would let QA persist a HOLD before that checkpoint is written.
+    if (await imageCapacityCheckAt(c.db, Date.now()) !== null) return;
+    await updateClaim({ status: "FAILED", lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500) });
+  };
   const retryCheckpoint = async (db: Prisma.TransactionClient,
-    { retryAt, pollAt, verifiedWait = false, failure }: LocalPatchRetry) => {
+    { retryAt, pollAt, verifiedWait = false, failure }: LocalPatchRetry):
+    Promise<ReturnType<typeof localPatchStallAfterClaim> & { provenImageWait?: true }> => {
     const milestones = milestonesAtStart && !verifiedWait ? await readMilestones(db) : null;
     const noAdvance = milestones && ![...milestones].some(([id, checkpoint]) => milestonesAtStart?.get(id) !== checkpoint);
     const now = Date.now();
@@ -603,12 +615,18 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       : pollAt !== undefined && !stall.exhausted ? { ...stall, nextEligibleAt: new Date(pollAt) } : stall;
     // Keep reading a purchased background reply while it can still settle.
     // Image recovery independently enforces its own purchase retry time.
-    if (observeProgress && c.backgroundReview && (checkpoint.nextEligibleAt || checkpoint.exhausted)
-      && (await backgroundReviewWaiting(db, gameId, { inFlightOnly: true, withinDeadlineAt: now }).catch(error => { propagateWriteConflict(error); return null; }))?.size)
-      return keepLocalPatchPolling(checkpoint, now);
-    // The turn can receive a refusal after it made its original scan. Recheck
-    // a prospective terminal outcome against the newly committed provider wait.
-    if (checkpoint.exhausted && trial?.structuredReview && (await structuredRateLimit26(db, gameId)).size)
+    const awaitingReview = observeProgress && c.backgroundReview && (checkpoint.nextEligibleAt || checkpoint.exhausted)
+      && (await backgroundReviewWaiting(db, gameId, { inFlightOnly: true, withinDeadlineAt: now }).catch(error => { propagateWriteConflict(error); return null; }))?.size;
+    // A sibling error can interrupt the turn after it saved a provider wait.
+    // Recheck that funded wait before recording a failure or a terminal stall.
+    if (trial?.structuredReview && (checkpoint.exhausted || failure !== undefined)) {
+      const imageCheck = await imageCapacityCheckAt(db, now);
+      if (imageCheck !== null) return {
+        ...NO_LOCAL_PATCH_STALL, nextEligibleAt: new Date(Math.min(imageCheck, awaitingReview ? now + 60_000 : Infinity)),
+        exhausted: false, provenImageWait: true as const,
+      };
+    }
+    if (awaitingReview || checkpoint.exhausted && trial?.structuredReview && (await structuredRateLimit26(db, gameId)).size)
       return keepLocalPatchPolling(checkpoint, now);
     return checkpoint;
   };
@@ -625,10 +643,10 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     if (!observeProgress) return;
     await withTransactionRetry(c.db, async tx => {
       const failure = (error instanceof Error ? error.message : String(error)).slice(0, 500);
-      const { exhausted, ...checkpoint } = await retryCheckpoint(tx, { verifiedWait: error instanceof GenerationPaused, failure });
+      const { exhausted, provenImageWait, ...checkpoint } = await retryCheckpoint(tx, { verifiedWait: error instanceof GenerationPaused, failure });
       await tx.generationJob.updateMany({
         where,
-        data: { ...checkpoint, status: "FAILED",
+        data: { ...checkpoint, status: provenImageWait ? "QUEUED" : "FAILED",
           lastError: exhausted ? ((trial ? "FAULT " : "") + [LOCAL_PATCH_WORKER_ERRORS, failure].join(" ")).slice(0, 500) : failure,
           ...(exhausted ? { currentStep: trial ? QA_PLANNER_FAULT : LOCAL_PATCH_RECOVERY_EXHAUSTED } : {}) },
       });
@@ -714,7 +732,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const yieldToContinue = async (options: LocalPatchRetry & { rests?: readonly LocalPatchRest[]; holdUntil?: number } = {}) => {
     const attention = await withTransactionRetry(c.db, async tx => {
       await fence(tx);
-      const { exhausted, ...checkpoint } = await retryCheckpoint(tx, options);
+      const { exhausted, provenImageWait: _provenImageWait, ...checkpoint } = await retryCheckpoint(tx, options);
       const exhaustedReason = options.failure !== undefined ? LOCAL_PATCH_WORKER_ERRORS
         : `local-patch: ${checkpoint.noProgressClaims} claims over at least 20 minutes recorded no new usable image or review decision; inspect the remaining route before retrying.`;
       const reason = exhausted ? (trial ? "FAULT " : "") + exhaustedReason : null;
@@ -739,7 +757,10 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     if (audit.pendingRequestKeys.length) {
       // A reservation still in flight can settle below its hold and return capacity.
       if (trial) {
-        const outcome = await yieldToContinue({ pollAt: Date.now() + LEAN_RECOVERY_BACKOFF_MS });
+        const now = Date.now();
+        const imageCheck = await imageCapacityCheckAt(c.db, now);
+        const outcome = await yieldToContinue(imageCheck === null
+          ? { pollAt: now + LEAN_RECOVERY_BACKOFF_MS } : { pollAt: imageCheck, verifiedWait: true });
         return { parked: outcome.attention };
       }
       await withTransactionRetry(c.db, async tx => {
