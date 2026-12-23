@@ -80,35 +80,27 @@ function pendingImageMatches(line: WorldBudgetRequest | undefined, binding: Imag
     !line.conflicts.length && !line.unknownReasons.length;
 }
 
+async function fundedWaitingImages(db: Prisma.TransactionClient, gameId: string) {
+  const waits = await waitingImages(db, gameId);
+  if (!waits.length) return [];
+  const worldId = gameId + ":board-wizard";
+  const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId);
+  if (ledger?.snapshot.worldId !== worldId) return [];
+  const requests = new Map(ledger.snapshot.requests.map(request => [request.requestKey, request]));
+  return waits.filter(wait => pendingImageMatches(requests.get(wait.requestKey), wait));
+}
+
 /** A world checkpoint may wait on a proved refusal only while the matching
  * reservation is still funded. An overdue, unclaimed wait is still owed work. */
 export async function nextFundedImageCapacity(db: Prisma.TransactionClient, gameId: string, now: number) {
-  const waits = await waitingImages(db, gameId);
-  if (!waits.length) return null;
-  const worldId = gameId + ":board-wizard";
-  const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId);
-  if (ledger?.snapshot.worldId !== worldId) return null;
-  const requests = new Map(ledger.snapshot.requests.map(request => [request.requestKey, request]));
-  const active = waits.filter(wait => pendingImageMatches(requests.get(wait.requestKey), wait));
+  const active = await fundedWaitingImages(db, gameId);
   return active.length ? Math.min(...active.map(wait => capacityWakeTime(wait, now))) : null;
 }
 
 /** Alert only on current, proved waits for unclaimed reservations. */
 export async function providerImageCapacitySince(db: Prisma.TransactionClient, gameId: string) {
-  const rows = await db.auditLog.findMany({ where: { action: IMAGE_CAPACITY_WAIT_ACTION, entityType: "Game", entityId: gameId } });
-  if (!rows.length) return null;
-  const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(gameId + ":board-wizard");
-  const pending = new Map(ledger?.snapshot.requests.filter(request => request.state === "pending" && request.scope === "image"
-    && request.origin === "reserved" && !request.unknownReasons.length && !request.conflicts.length).map(request => [request.requestKey, request]));
-  let oldest = Infinity;
-  for (const row of rows) {
-    let wait: Notice;
-    try { wait = read(row, gameId); } catch { continue; }
-    const request = pending.get(wait.requestKey);
-    if (wait.state === "waiting" && request && wait.operationFingerprint === request.operationFingerprint &&
-        wait.reserveMicroUsd === request.reserveMicroUsd) oldest = Math.min(oldest, wait.firstRefusedAt ?? wait.refusedAt);
-  }
-  return Number.isFinite(oldest) ? oldest : null;
+  const active = await fundedWaitingImages(db, gameId);
+  return active.length ? Math.min(...active.map(wait => wait.firstRefusedAt ?? wait.refusedAt)) : null;
 }
 
 /** A refused physical call leaves the original reservation pending. This proof
