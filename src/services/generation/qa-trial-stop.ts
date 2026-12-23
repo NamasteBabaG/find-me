@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { isQaPlannerStop, QA_PLANNER_NO_PATH, qaGenerationIncident, QA_ACTIVE_GAME_STATES, QA_STALL_AFTER_MS,
-  qaPaidAt, qaTrialOperatorsConfigured } from '@/domain/generation/qa-generation-watch';
+  qaPaidAt, qaProgressDeadline, qaTrialOperatorsConfigured, type QaProgressWait } from '@/domain/generation/qa-generation-watch';
 import { auditWorldBudget, type WorldBudgetSnapshot } from '@/domain/generation/world-budget';
 import { spendAllowedFor, verifiedRetryOrder } from '@/domain/spend-policy';
 import { QA_HIDE_PUBLICATION, QA_IDENTITY_SELECTION, qaMilestones } from '@/domain/generation/qa-progress';
@@ -11,6 +11,7 @@ import { retryDatabaseWrite } from '@/infra/db/retry-write-conflict';
 import { env, spendGuard } from '@/lib/env';
 import { image26TrialGameIds } from './image26-enrollment';
 import { dailyGenerationSpend } from './daily-generation-spend';
+import { qaProgressWaits } from './qa-progress-waits';
 import { WORLD_COST_RULE_CEILING_MICRO_USD as trialCap } from './world-cost-rule';
 
 type Db = Prisma.TransactionClient;
@@ -114,7 +115,8 @@ async function receipts(db: Db, gameId: string) {
 
 export async function qaTrialProgress(db: Db, gameId: string, ownerId: string, paidAt: number, notification = false) {
   const ledger = notification ? await receipts(db, gameId).catch(() => null) : null;
-  const waiting = { ledger, progress: paidAt, identityApproved: false, approved: 0 };
+  const waits = await qaProgressWaits(db, gameId, Date.now());
+  const waiting = { ledger, waits, progress: paidAt, identityApproved: false, approved: 0 };
   // A candidate may have won during the earlier order / wallet scan. Never
   // freeze a sibling using the old (possibly null) candidate pointer.
   const profile = await db.game.findFirst({ where: { id: gameId, ownerId, deletedAt: null,
@@ -145,7 +147,7 @@ export async function qaTrialProgress(db: Db, gameId: string, ownerId: string, p
       { entityType: 'Asset', entityId: identityAssetId, action: QA_IDENTITY_SELECTION },
       { entityType: 'Game', entityId: gameId, action: QA_HIDE_PUBLICATION },
     ] }, select: { action: true, entityId: true, metaJson: true, createdAt: true } });
-  return { ledger, ...qaMilestones({ gameId, paidAt, now: Date.now(), slots, events, identity: { id: identityAssetId, photoAssetId } }) };
+  return { ledger, waits, ...qaMilestones({ gameId, paidAt, now: Date.now(), slots, events, waits, identity: { id: identityAssetId, photoAssetId } }) };
 }
 
 export const QA_TRIAL_CAP_MICRO_USD = 18_000_000;
@@ -269,12 +271,13 @@ async function inspectSeats(db: Db, trial: string, requiredId?: string, refresh 
     const immediate = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: paidAt, now });
     if (immediate && immediate.kind !== 'STALLED') return { kind: immediate.kind, gameId };
     let progress = paidAt;
+    let waits: readonly QaProgressWait[] = [];
     if (now - paidAt >= QA_STALL_AFTER_MS) {
-      progress = (await qaTrialProgress(db, gameId, game.ownerId, paidAt)).progress;
-      const incident = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now() });
+      ({ progress, waits } = await qaTrialProgress(db, gameId, game.ownerId, paidAt));
+      const incident = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now(), waits });
       if (incident) return { kind: incident.kind, gameId };
     }
-    if (gameId === requiredId) deadline = progress + QA_STALL_AFTER_MS;
+    if (gameId === requiredId) deadline = qaProgressDeadline(progress, waits);
   }
   for (const gameId of ids) {
     const game = games.find(g => g.id === gameId);

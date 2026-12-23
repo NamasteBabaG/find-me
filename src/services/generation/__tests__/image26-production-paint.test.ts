@@ -21,6 +21,7 @@ import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wi
 import { image26EnrollmentOf, sealImage26 } from "../image26-enrollment";
 import { LOCAL_PATCH_LEAN_RELEASE } from "../lean-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER } from "../painter-release";
+import { readPaintWidth } from "../paint-width-release";
 import { runScheduledGeneration, scheduledGenerationGames, scheduledRecoveryGames } from "../queue";
 import { sealDetectiveSourceFamily } from "../source-family-scope";
 import { DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
@@ -86,7 +87,7 @@ const repaintAnswer = JSON.stringify({ ...JSON.parse(softAnswer), features: { ..
  * to 8): every provider POST is matched against the grant, the mailer is the mock Resend sender.
  */
 async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[];
-    finalArt?: SyntheticFinalArt; world?: "journey" | "kingdom"; observeCall?: (url: string, init?: RequestInit) => void } = {}) {
+    finalArt?: SyntheticFinalArt; world?: "journey" | "kingdom"; maxTurns?: number; observeCall?: (url: string, init?: RequestInit) => void } = {}) {
     const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
     const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
     const f = await paidProduction(name, image, options.world);
@@ -130,7 +131,7 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
 
     vi.useFakeTimers({ toFake: ["Date"] });
     let idle = 0, failure: unknown = null;
-    for (let turn = 0; turn < 120; turn++) {
+    for (let turn = 0; turn < (options.maxTurns ?? 120); turn++) {
       const generation = await scheduledGenerationGames(ctx);
       const recovery = (await scheduledRecoveryGames(ctx)).games;
       if (generation.includes(gameId) || recovery.includes(gameId)) {
@@ -249,6 +250,52 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect((await image26EnrollmentOf(db, gameId))!.authority.kind).toBe("production");
     expect(await qaRows(gameId)).toBe(0);
   }, 900_000);
+
+  it("refills an unused review slot with the next first paint in a pinned wide Kingdom Detectives world", async () => {
+    state.playerArtView = PLAYER_ART_FINAL_CHOICE;
+    state.paintWidth = "3";
+    const events: ("paint" | "review" | "answer")[] = [];
+    const answers = new Set<string>();
+    const { gameId, ctx, failure, ungranted, wire } = await deliveredProductionWorld("prod-kingdom-refill", {
+      world: "kingdom", maxTurns: 10, observeCall(url, init) {
+        if (init?.body instanceof FormData && init.body.get("quality") === "high") events.push("paint");
+        if (url.endsWith("/responses") && init?.method === "POST") {
+          expect(JSON.parse(String(init.body)).service_tier).toBe("default");
+          events.push("review");
+        }
+        if (init?.method === "GET" && new URL(url).pathname.startsWith("/v1/responses/") && !answers.has(url)) {
+          answers.add(url);
+          events.push("answer");
+        }
+      },
+    });
+    expect(failure).toBeNull();
+    expect(ungranted).toEqual([]);
+    expect(wire.stats().errors).toEqual([]);
+    expect(await image26EnrollmentOf(db, gameId)).toMatchObject({ world: "kingdom", level: "detectives",
+      kingdomRelease: "kingdom-generation/v8", authority: { kind: "production" } });
+    expect(await readPaintWidth(db, gameId)).toBe(3);
+    const firstReview = events.indexOf("review");
+    const thirdReview = events.flatMap((event, index) => event === "review" ? [index] : [])[2];
+    expect(events.slice(0, firstReview)).toEqual(["paint", "paint", "paint"]);
+    expect(thirdReview).toBeDefined();
+    expect(events.slice(0, thirdReview).filter(event => event === "paint").length).toBeGreaterThanOrEqual(4);
+
+    let owed = 0, maxOwed = 0;
+    for (const event of events) {
+      if (event === "paint") maxOwed = Math.max(maxOwed, ++owed);
+      if (event === "answer") owed--;
+    }
+    expect(maxOwed).toBe(3);
+    const worldId = boardWizardWorldId(gameId);
+    const ledger = await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId } });
+    const purchases = (JSON.parse(ledger.snapshotJson).requests as { requestKey: string; state: string }[])
+      .filter(({ requestKey }) => requestKey.includes(":render:"));
+    expect(purchases).toHaveLength(events.filter(event => event === "paint").length);
+    expect(purchases.every(({ requestKey, state }) => requestKey.endsWith(":render:1") && state === "settled")).toBe(true);
+    expect(new Set(purchases.map(({ requestKey }) => requestKey)).size).toBe(purchases.length);
+    expect((await boardWizardBudgetOf(ctx).audit(worldId)).unknownRequestKeys).toEqual([]);
+  }, 180_000);
 
   it.each(["deliver", "wrong-child"] as const)("runs final-choice case %s under production enrollment", async finalArt => {
     state.playerArtView = PLAYER_ART_FINAL_CHOICE;

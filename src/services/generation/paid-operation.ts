@@ -1,3 +1,4 @@
+import { ImageCapacityRefusal } from "../../domain/generation/image-capacity";
 import { historicalReplayChargeReason, retainedChargeReason } from "../../domain/generation/retained-charge";
 import { RETAINED_PURCHASE_VERSION, RetainedPurchaseRefused, retainedPayloadDigest, type RetainedPurchase, type RetainedPurchaseStore } from "../../domain/generation/retained-purchase";
 export { RETAINED_PURCHASE_VERSION, RetainedPurchaseRefused, retainedPayloadDigest, type RetainedPurchase, type RetainedPurchaseStore } from "../../domain/generation/retained-purchase";
@@ -45,6 +46,18 @@ export interface PurchaseLedger {
   markUnknown(worldId: string, requestKey: string, reason: string): Promise<unknown>;
 }
 
+export type ImageCapacityBinding = Readonly<{
+  worldId: string;
+  requestKey: string;
+  operationFingerprint: string;
+  reserveMicroUsd: number;
+}>;
+
+export type ImageCapacityPermit = {
+  claim(binding: ImageCapacityBinding): Promise<"claimed" | { retryAt: number } | null>;
+  defer(binding: ImageCapacityBinding, retryAfterMs: number, retryProhibited?: boolean): Promise<number>;
+};
+
 export type PurchaseOutcome =
   /** Bought now, or recovered without paying again. */
   | { kind: "bought"; bytes: Buffer; evidence: WorldChargeEvidence; replayed: boolean; settledFromRetained: boolean }
@@ -75,7 +88,7 @@ export type PurchaseOutcome =
    * whole design is "never give back what might have been bought" is not one to
    * teach a release path for a deadline.
    */
-  | { kind: "deferred"; reason: string; reserved: boolean };
+  | { kind: "deferred"; reason: string; reserved: boolean; retryAt?: number };
 
 export type PurchaseInput = {
   readonly worldId: string;
@@ -86,6 +99,8 @@ export type PurchaseInput = {
   readonly reserveMicroUsd: number;
   /** Resolve a provider-backed reservation for a new dispatch. Returning null refuses the purchase. */
   readonly prepareReservation?: () => Promise<number | null>;
+  /** Only for an enrolled image edit whose prior send was proved unaccepted. */
+  readonly imageCapacity?: ImageCapacityPermit;
   /**
    * How long this worker has, and what a dispatch needs of it.
    *
@@ -117,6 +132,9 @@ export type PurchaseInput = {
 };
 
 const settledStates = new Set(["settled", "linked"]);
+const capacityWait = (retryAt: number): PurchaseOutcome => ({
+  kind: "deferred", reserved: true, reason: "The image provider's capacity retry is queued", retryAt,
+});
 
 /** Why this retained record is not this request's, or null when it is. */
 function envelopeMismatch(retained: RetainedPurchase, input: PurchaseInput): string | null {
@@ -148,6 +166,7 @@ export async function purchaseOnce(
   input: PurchaseInput,
 ): Promise<PurchaseOutcome> {
   const { worldId, requestKey } = input;
+  const permit = input.scope === "image" ? input.imageCapacity : undefined;
   const existing = await deps.ledger.readRequest(worldId, requestKey);
 
   if (existing) {
@@ -224,7 +243,9 @@ export async function purchaseOnce(
     // OR a dispatch that was lost - and from here the two look identical, so it
     // says so instead of guessing. Marking it unknown on a guess can hold an
     // entire world while a healthy call is still in flight.
-    return { kind: "in-progress", reason: `${requestKey} is reserved with nothing retained yet: either still in flight, or a dispatch that was lost` };
+    if (!permit || existing.state !== "pending" || existing.origin !== "reserved" ||
+        existing.unknownReasons.length || existing.conflicts.length)
+      return { kind: "in-progress", reason: `${requestKey} is reserved with nothing retained yet: either still in flight, or a dispatch that was lost` };
   }
 
   // Before the money is reserved, not before the caller decided to ask: every
@@ -237,13 +258,23 @@ export async function purchaseOnce(
   }
   const window = input.dispatchWindow;
   if (window && window.deadlineAt - Date.now() < window.needMs) {
+    if (existing) return { kind: "in-progress", reason: `${requestKey} remains reserved after this turn` };
     return { kind: "deferred", reserved: false, reason: `${requestKey} was not dispatched: this request ends too soon to buy it and keep what it buys` };
   }
 
-  const reserved = await deps.ledger.reserve(worldId, {
-    requestKey, scope: input.scope, operationFingerprint: input.operationFingerprint, reserveMicroUsd,
-  });
-  if (!reserved.acquired) return { kind: "in-progress", reason: `${requestKey} is held by another worker` };
+  const binding = { worldId, requestKey, operationFingerprint: input.operationFingerprint, reserveMicroUsd };
+  if (existing) {
+    if (existing.reserveMicroUsd !== reserveMicroUsd)
+      return { kind: "unresolved", reason: `${requestKey} has a different retained reservation` };
+    const claim = await permit?.claim(binding);
+    if (!claim) return { kind: "in-progress", reason: `${requestKey} is reserved with no verified capacity retry` };
+    if (claim !== "claimed") return capacityWait(claim.retryAt);
+  } else {
+    const reserved = await deps.ledger.reserve(worldId, {
+      requestKey, scope: input.scope, operationFingerprint: input.operationFingerprint, reserveMicroUsd,
+    });
+    if (!reserved.acquired) return { kind: "in-progress", reason: `${requestKey} is held by another worker` };
+  }
 
   // And again at the dispatch itself. The reservation is a durable write and it
   // can be slow; what the provider gets is what is ACTUALLY left, so the answer
@@ -252,6 +283,7 @@ export async function purchaseOnce(
   if (window) {
     timeoutMs = window.deadlineAt - Date.now() - window.retainMs;
     if (timeoutMs <= 0) {
+      if (permit) return capacityWait(await permit.defer(binding, 0));
       return { kind: "deferred", reserved: true,
         reason: `${requestKey} was reserved and NOT dispatched: the ledger itself outlasted the window, so no charge happened and the reservation needs releasing by hand` };
     }
@@ -261,6 +293,8 @@ export async function purchaseOnce(
   try {
     bought = await input.buy({ timeoutMs });
   } catch (error) {
+    if (permit && error instanceof ImageCapacityRefusal)
+      return capacityWait(await permit.defer(binding, error.retryAfterMs, error.retryProhibited));
     // Dispatched and lost by this worker, which DOES know its own call failed.
     const reason = `${requestKey} failed after dispatch: ${error instanceof Error ? error.message : String(error)}`;
     await deps.ledger.markUnknown(worldId, requestKey, reason);

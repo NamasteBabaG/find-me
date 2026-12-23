@@ -61,10 +61,10 @@ async function incident(c: Container, gameId: string) {
   // The seal and payment are valid but a damaged selection cannot be
   // serviced automatically. Escalate to operations without mailing the owner.
   if (!validWorld) await stopQaTrial(c.db, pin.trial, { kind: 'FAULT', gameId });
-  const { progress, approved, ledger, identityApproved } =
+  const { progress, approved, ledger, identityApproved, waits } =
     await qaTrialProgress(c.db, gameId, child.ownerId!, paidAt, true);
   const job = game.jobs[0];
-  const observed = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now() });
+  const observed = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now(), waits });
   // A pre-dispatch guard can close the seat before either notifier wakes
   // up. A late provider result or a lease change cannot cancel that alert.
   if (observed) await stopQaTrial(c.db, pin.trial, { kind: observed.kind, gameId });

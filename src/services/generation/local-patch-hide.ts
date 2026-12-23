@@ -38,6 +38,7 @@ import {
   type LocalPatchBoard, type LocalPatchHide,
 } from "../../domain/scene/local-patch-hides";
 import { fenceLocalPatchImages, LocalPatchRetainedPurchaseStore } from "./local-patch-lifecycle";
+import { localPatchImageCapacity } from "./local-patch-image-capacity";
 import { normalizeBoardWizardIdentity } from "./board-wizard-identity";
 import { requireBoardWizardIdentityApproval } from "./board-wizard-identity-gate";
 import { identityStyleCatalogSha256 } from "./local-patch-identity-catalog";
@@ -141,6 +142,7 @@ export type LocalPatchHideOutcome = {
   readonly costUnknown: boolean;
   readonly replayed: boolean;
   readonly waitingForPurchase?: boolean;
+  readonly capacityRetryAt?: number;
   /** Only the unchanged, rejected row whose final guided recipe was proved identical. */
   readonly duplicateGuideRow?: string;
 };
@@ -628,6 +630,8 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     ...(input.parallel ? { guardDailyCeiling: true } : {}),
   }) : budget;
   const attemptResult = await renderLocalPatchHide({
+    ...(sunburstPaint && playerArtPin && !ownerRepair && deps.fence
+      ? { imageCapacity: localPatchImageCapacity(c, gameId, deps.fence) } : {}),
     ...(claimDistinctRepair ? { claimDistinctRepair } : {}),
     ledger: paintLedger, store: new LocalPatchRetainedPurchaseStore(c, gameId, budget, input.deadlineAt),
     renderPolicySha256: paint.renderPolicySha256, render: paint.render, ...(deps.judge ? { judge: deps.judge } : {}),
@@ -673,6 +677,8 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     // new one. A held reservation keeps its attempt number for exactly that
     // reason - once a person has released it, the same attempt runs again.
     const reason = attemptResult.stoppedReason ?? "the purchase could not go ahead";
+    if (attemptResult.capacityRetryAt !== undefined)
+      return { ...started, ...money, state: "stopped", reason, capacityRetryAt: attemptResult.capacityRetryAt };
     if (attemptResult.needsOperator) return { ...started, ...money, state: "held", reason };
     if (attemptResult.waitingForPurchase) return { ...started, ...money, state: "stopped", reason, waitingForPurchase: true };
     return stopped({ ...started, ...money }, reason);

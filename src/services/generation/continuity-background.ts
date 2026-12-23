@@ -33,6 +33,10 @@ import { permanentFailureReason, permanentProviderFailure } from "../../domain/g
 import { kingdomFlexCreateAllowed, kingdomFlexOverloaded } from '../../domain/generation/kingdom-generation';
 import { KINGDOM_GENERATION_V2, kingdomGenerationReleaseOf, kingdomV6RecoveryOf } from './kingdom-generation-release';
 import { isKingdomRateLimit, kingdomRateLimitDecision } from '../../domain/generation/kingdom-rate-limit';
+import { isStructuredCapacityRefusal, nextStructuredVetoCheck, structuredCapacityRetryAt, structuredRateLimitDirection,
+  structuredRateLimitOrdinal, STRUCTURED_RATE_LIMIT_DIRECTION } from '../../domain/generation/structured-review-capacity';
+import { recordQaProviderWait } from './qa-progress-waits';
+import { qaSandboxTrafficOpen } from './qa-sandbox-traffic';
 import { kingdomDefaultTail } from './kingdom-default-tail';
 import type { Image26Enrollment } from './image26-enrollment';
 
@@ -61,11 +65,11 @@ export type BackgroundGate = { readonly kind: "proceed" } | { readonly kind: "wa
 const waiting = (reason: string, running?: true): BackgroundGate =>
   ({ kind: "waiting", reason: `Continuity question in the background: ${reason}`, ...(running ? { running } : {}) });
 const held = (reason: string): BackgroundGate => ({ kind: "held", reason: `Continuity question in the background: ${reason}` });
+export { STRUCTURED_RATE_LIMIT_DIRECTION } from '../../domain/generation/structured-review-capacity';
 export const SAME_PIXEL_ADMISSION_DENIED = 'the prior settled review does not authorize another assessment of these pixels';
-export const STRUCTURED_RATE_LIMIT_DIRECTION = '\nThe provider declined the previous request before creation. Inspect these unchanged pixels under the same criteria.';
-export const STRUCTURED_RATE_LIMIT_EXHAUSTED = 'Continuity question in the background: both structured creates were rate-limited before creation';
-const RATE_WAIT_MS = 60_000;
+
 class TrialReviewClaimDenied extends Error {}
+class TrialReviewTrafficDeferred extends Error {}
 class TrialComparisonDeferred extends Error {}
 type Fence = (tx: Prisma.TransactionClient) => Promise<void>;
 export type BackgroundAsk = {
@@ -204,7 +208,9 @@ export async function backgroundRoundsOnImage(db: Pick<Prisma.TransactionClient,
   const same = (other: BackgroundReviewBinding) => other.hideId === binding.hideId && other.variantId === binding.variantId
     && other.imageSha256 === binding.imageSha256 && other.geometrySha256 === binding.geometrySha256 && other.identitySha256 === binding.identitySha256
     && other.authoredReviewBinding === binding.authoredReviewBinding;
-  return (await recordedRounds(db, gameId)).filter(({ round }) => same(round.intent.binding)).sort((a, b) => a.at - b.at).map(({ round, at }) => {
+  return (await recordedRounds(db, gameId)).filter(({ round }) => same(round.intent.binding))
+    .sort((a, b) => isStructuredMediumPolicy(backgroundPolicyOfIntent(a.round.intent)) &&
+      isStructuredMediumPolicy(backgroundPolicyOfIntent(b.round.intent)) ? byClaim(a.round, b.round) : a.at - b.at).map(({ round, at }) => {
     const policy = backgroundPolicyOfIntent(round.intent);
     return { requestKey: round.intent.requestKey, fingerprint: round.intent.fingerprint, role: policy.role,
       ...(isStructuredMediumPolicy(policy) ? { structured: true as const } : {}),
@@ -258,6 +264,7 @@ async function writeRoundEventOnce(ctx: Ctx, build: (round: BackgroundReviewRoun
       const event = build(round);
       if (!event) return;
       if (event.kind === "claim" && isStructuredMediumPolicy(ctx.question.policy)) {
+        if (ctx.trial && !await qaSandboxTrafficOpen()) throw new TrialReviewTrafficDeferred();
         // image26-production/v1: the trial's rule beside a QA trial, the production rule (enrolled authority, PayPlus
         // sale, $6 world, daily ceiling) without one.
         const { image26Runtime, image26SpendConfirmed } = await import("./image26-financial");
@@ -270,6 +277,12 @@ async function writeRoundEventOnce(ctx: Ctx, build: (round: BackgroundReviewRoun
       const name = built.name = backgroundEventName(event);
       await tx.auditLog.create({ data: { id: eventId(ctx.roundId, name), actorType: "SYSTEM", action: SOL_BACKGROUND_ACTION,
         entityType: "Game", entityId: ctx.gameId, metaJson: JSON.stringify(event) } });
+      if (event.kind === "refused" && event.verifiedRateLimit && !event.retryProhibited && ctx.trial) {
+        const prior = capacityHistory(await otherStructuredRounds(tx, ctx));
+        const due = structuredCapacityRetryAt(event, prior.active.length + 1, ctx.roundId);
+        await recordQaProviderWait(tx, { gameId: ctx.gameId, reason: "judge-capacity", from: event.at,
+          until: Math.min(due, event.at + 6 * 60 * 60_000) });
+      }
     });
     return built.name !== null;
   } catch (error) {
@@ -289,19 +302,18 @@ async function otherStructuredRounds(db: Pick<Prisma.TransactionClient, 'auditLo
 /** A second transport attempt is distinct from re-reading a paid answer with no
  * verdict. Undo only the fixed suffix and tier switch. The original image bytes,
  * labels, target, policy, body and reservation must then reproduce its intent. */
-async function interruptedVerifier(ctx: Ctx, ask: BackgroundAsk, first: BackgroundReviewRound) {
+async function interruptedVerifier(ask: BackgroundAsk, first: BackgroundReviewRound, route: ReviewCapacityRoute,
+    verifiedHistory: (db: Prisma.TransactionClient) => Promise<WorldBudgetSnapshot | null>) {
   const { question, binding, requestKey, gameId, worldId } = ask;
   const { intent, terminal, submitted } = first;
   const tier = backgroundPolicyOfIntent(intent).serviceTier;
-  const prompt = question.prompt.slice(0, -STRUCTURED_SERVER_DIRECTION.length);
   if (!tier || question.tier !== "default" || ask.ownerBudgetAuthorizationSha256 !== undefined ||
-      !question.prompt.endsWith(STRUCTURED_SERVER_DIRECTION) || !prompt.trim() ||
-      prompt.includes(STRUCTURED_SERVER_DIRECTION) || prompt.includes(SAME_PIXEL_DIRECTION) ||
       first.cancelAt !== null || first.claimAt === null || !submitted || terminal?.kind !== "outcome" ||
       terminal.responseId !== submitted.responseId || !(
         terminal.state === "unpriced" && terminal.providerStatus === "failed" && terminal.errorCode === "server_error" ||
         terminal.state === "missing" && terminal.providerStatus === "missing" && terminal.errorCode === undefined
       )) return null;
+  const prompt = route.primaryPrompt + structuredRateLimitDirection(route.primaryRefusals.length);
   const original = prepareVisualReview({ ...question, prompt, tier });
   const bound = visualReviewMaxCharge(original);
   const key = requestKey.slice(0, -64) + original.fingerprint;
@@ -315,14 +327,11 @@ async function interruptedVerifier(ctx: Ctx, ask: BackgroundAsk, first: Backgrou
   return async (db: Prisma.TransactionClient) => {
     // Checked before intent, after reserve, and again under the game and claim
     // locks. No new attempt after any other question about these same pixels.
-    const history = await otherStructuredRounds(db, ctx);
-    if (history.length !== 1 || !isDeepStrictEqual(history[0], first) ||
-        !await structuredServerAdmission26({ db }, gameId, worldId, key)) return false;
-    const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId);
-    if (!ledger) return false;
+    const ledger = await verifiedHistory(db);
+    if (!ledger || !await structuredServerAdmission26({ db }, gameId, worldId, key)) return false;
     const { isolatedAudit } = await import('./isolated-failures');
-    const audit = await isolatedAudit(db, ledger.snapshot, ask.binding);
-    const find = (id: string) => ledger.snapshot.requests.find(r => r.requestKey === id);
+    const audit = await isolatedAudit(db, ledger, ask.binding);
+    const find = (id: string) => ledger.requests.find(r => r.requestKey === id);
     const reserved = find(requestKey);
     if (audit.held || audit.overCapMicroUsd || audit.overrunRequestKeys.length || !audit.unknownRequestKeys.includes(key) ||
         reserved && (reserved.state !== "pending" || reserved.scope !== "judge" || reserved.origin !== "reserved" ||
@@ -332,7 +341,7 @@ async function interruptedVerifier(ctx: Ctx, ask: BackgroundAsk, first: Backgrou
   };
 }
 
-async function writeIntent(ctx: Ctx, intent: BackgroundReviewIntent, previous?: string) {
+async function writeIntent(ctx: Ctx, intent: BackgroundReviewIntent, previous: readonly string[] = []) {
   const metaJson = JSON.stringify({ kind: "intent", intent } satisfies BackgroundReviewEvent);
   await retryWriteConflict(() => ctx.c.db.$transaction(async tx => {
     const saved = await tx.auditLog.upsert({ where: { id: eventId(ctx.roundId, "intent") }, update: {}, create: { id: eventId(ctx.roundId, "intent"),
@@ -342,7 +351,7 @@ async function writeIntent(ctx: Ctx, intent: BackgroundReviewIntent, previous?: 
     await fenceLocalPatchImages(tx, ctx.gameId); await ctx.fence(tx);
     if (isStructuredMediumPolicy(ctx.question.policy)) {
       const others = await otherStructuredRounds(tx, ctx);
-      if (others.length !== (previous ? 1 : 0) || others[0]?.intent.requestKey !== previous)
+      if (others.length !== previous.length || others.some(other => !previous.includes(other.intent.requestKey)))
         throw Error('BACKGROUND_REVIEW: structured evidence history changed');
     }
     if (saved.metaJson !== metaJson || saved.actorType !== "SYSTEM" || saved.actorId !== null
@@ -420,7 +429,8 @@ const OPENAI_BACKGROUND_NAMESPACE = "openai:find-me-existing";
 async function zeroRateLimit(db: Prisma.TransactionClient, snapshot: WorldBudgetSnapshot, round: BackgroundReviewRound) {
   const { intent, terminal, claimAt } = round;
   if (terminal?.kind !== 'refused' || terminal.verifiedRateLimit !== true ||
-      !isKingdomRateLimit(terminal.status, terminal.errorType) || round.submitted || round.cancelAt !== null ||
+      !isStructuredCapacityRefusal(terminal.status, terminal.errorType, backgroundPolicyOfIntent(intent).serviceTier) ||
+      round.submitted || round.cancelAt !== null ||
       !claimAt || !Number.isSafeInteger(claimAt) || !Number.isSafeInteger(terminal.at) ||
       claimAt > terminal.at || terminal.at > Date.now() || intent.worldId !== snapshot.worldId ||
       intent.roundId !== backgroundRoundIdOf(intent.worldId, intent.requestKey) ||
@@ -444,72 +454,166 @@ async function zeroRateLimit(db: Prisma.TransactionClient, snapshot: WorldBudget
   return sameChargeEvidence(zero, charge.evidence) && kept.bytes.equals(bytes) && retainedPayloadDigest(bytes) === kept.payloadSha256;
 }
 
-type RateLimitRest = { kind: 'wait'; retryAt: number } | { kind: 'exhausted' };
-/** Scheduling hint only. Never use this for purchase authorization. A later
- * pending or answered question has its own ordinary collection/replay path. */
+type RateLimitRest = { kind: 'wait'; retryAt: number };
+
+function capacityRefusal(round: BackgroundReviewRound) {
+  const { terminal } = round;
+  return terminal?.kind === "refused" && terminal.verifiedRateLimit === true &&
+    isStructuredCapacityRefusal(terminal.status, terminal.errorType, backgroundPolicyOfIntent(round.intent).serviceTier) ? terminal : null;
+}
+
+// A new refusal may share a millisecond with its previous completed answer.
+// Verified capacity backoff always separates two consecutive refusals.
+const byClaim = (a: BackgroundReviewRound, b: BackgroundReviewRound) => (a.claimAt ?? Infinity) - (b.claimAt ?? Infinity) ||
+  Number(!!capacityRefusal(a)) - Number(!!capacityRefusal(b)) || a.intent.requestKey.localeCompare(b.intent.requestKey);
+
+
+/** A second assessment still requires its original acceptance or interruption
+ * proof. Only exact pre-create zeros before or after that round are transparent. */
+function capacityHistory(rounds: readonly BackgroundReviewRound[]) {
+  const ordered = [...rounds].sort(byClaim);
+  const primary = ordered.findIndex(round => !capacityRefusal(round));
+  return primary < 0 ? { ordered, primary: null, before: ordered, active: ordered }
+    : { ordered, primary: ordered[primary]!, before: ordered.slice(0, primary), active: ordered.slice(primary + 1) };
+}
+
+function elapsedCapacitySequence(rounds: readonly BackgroundReviewRound[], nextClaimAt: number) {
+  return rounds.every((round, index) => {
+    const refusal = capacityRefusal(round), after = rounds[index + 1]?.claimAt ?? nextClaimAt;
+    return !!refusal && !refusal.retryProhibited && after >= structuredCapacityRetryAt(refusal, index + 1, round.intent.roundId);
+  });
+}
+
+type ReviewCapacityRoute = {
+  mode: "primary" | "server" | "same-pixels";
+  primaryPrompt: string;
+  primary: BackgroundReviewRound | null;
+  primaryRefusals: readonly BackgroundReviewRound[];
+  activeRefusals: readonly BackgroundReviewRound[];
+  history: readonly BackgroundReviewRound[];
+  retryAt: number | null;
+};
+
+function reviewCapacityRoute(ask: BackgroundAsk, other: readonly BackgroundReviewRound[]): ReviewCapacityRoute | null {
+  const { question, requestKey, gameId, worldId, binding } = ask;
+  const { ordered, primary, before, active } = capacityHistory(other);
+  const offset = question.prompt.indexOf(STRUCTURED_RATE_LIMIT_DIRECTION);
+  const base = offset === -1 ? question.prompt : question.prompt.slice(0, offset);
+  const ordinal = offset === -1 ? 0 : structuredRateLimitOrdinal(question.prompt.slice(offset));
+  const mode = base.endsWith(STRUCTURED_SERVER_DIRECTION) ? "server"
+    : base.endsWith(SAME_PIXEL_DIRECTION) ? "same-pixels" : "primary";
+  const marker = mode === "server" ? STRUCTURED_SERVER_DIRECTION : mode === "same-pixels" ? SAME_PIXEL_DIRECTION : "";
+  const primaryPrompt = marker ? base.slice(0, -marker.length) : base;
+  const isRecovery = mode !== "primary";
+  if (ordinal === null || ordinal !== active.length || !primaryPrompt.trim() || isRecovery !== !!primary ||
+      primaryPrompt.includes(SAME_PIXEL_DIRECTION) || primaryPrompt.includes(STRUCTURED_SERVER_DIRECTION) ||
+      ordered.some(round => !isDeepStrictEqual(round.intent.binding, binding)) ||
+      primary && (primary.claimAt === null || !elapsedCapacitySequence(before, primary.claimAt))) return null;
+
+  const prefix = requestKey.slice(0, -64);
+  const matches = (rounds: readonly BackgroundReviewRound[], prompt: string, tier: typeof question.tier) => rounds.every((round, index) => {
+    const { intent } = round;
+    if (!capacityRefusal(round) || !tier) return false;
+    const submitted = prepareVisualReview({ ...question, tier, prompt: prompt + structuredRateLimitDirection(index) });
+    const bound = visualReviewMaxCharge(submitted), key = prefix + submitted.fingerprint;
+    return bound.ok && bound.microUsd <= 250_000 && intent.reserveMicroUsd === bound.microUsd && key !== requestKey &&
+      intent.requestKey === key && intent.gameId === gameId && intent.worldId === worldId &&
+      intent.policyVersion === submitted.policy.version && intent.fingerprint === submitted.fingerprint &&
+      intent.bodySha256 === sha(JSON.stringify(solBackgroundReviewBody(submitted)));
+  });
+  if (!matches(active, base, question.tier) || primary && !matches(before, primaryPrompt, backgroundPolicyOfIntent(primary.intent).serviceTier))
+    return null;
+  const last = active.at(-1);
+  if (!elapsedCapacitySequence(active, Infinity) || last && primary?.terminal &&
+      active[0]!.claimAt! < primary.terminal.at) return null;
+  const retryAt = last ? structuredCapacityRetryAt(capacityRefusal(last)!, active.length, last.intent.roundId) : null;
+  return { mode, primaryPrompt, primary, primaryRefusals: primary ? before : [], activeRefusals: active, history: ordered, retryAt };
+}
+
+function verifiedReviewHistory(ctx: Ctx, route: ReviewCapacityRoute) {
+  return async (db: Prisma.TransactionClient): Promise<WorldBudgetSnapshot | null> => {
+    const history = (await recordedRounds(db, ctx.gameId)).map(item => item.round).filter(round =>
+      round.intent.requestKey !== ctx.requestKey && round.intent.binding.imageSha256 === ctx.binding.imageSha256).sort(byClaim);
+    if (!isDeepStrictEqual(history, route.history) || route.retryAt !== null && Date.now() < route.retryAt) return null;
+    const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(ctx.worldId);
+    if (!ledger) return null;
+    for (const prior of [...route.primaryRefusals, ...route.activeRefusals])
+      if (!await zeroRateLimit(db, ledger.snapshot, prior)) return null;
+    return ledger.snapshot;
+  };
+}
+
+/** The initial interruption may follow capacity refusals. They are zero-only,
+ * exact appearances with elapsed backoff. After this grant the dispatch fence
+ * also reconstructs the question fingerprints of the entire history. */
+export async function onlyFirstReviewAfterCapacity(db: Prisma.TransactionClient, snapshot: WorldBudgetSnapshot, first: BackgroundReviewRound) {
+  const history = (await recordedRounds(db, first.intent.gameId)).map(item => item.round)
+    .filter(round => round.intent.binding.imageSha256 === first.intent.binding.imageSha256);
+  const { primary, before, active } = capacityHistory(history);
+  if (primary?.intent.requestKey !== first.intent.requestKey || primary.claimAt === null || active.length ||
+      before.some(round => !isDeepStrictEqual(first.intent.binding, round.intent.binding)) ||
+      !elapsedCapacitySequence(before, primary.claimAt)) return false;
+  for (const declined of before)
+    if (!await zeroRateLimit(db, snapshot, declined)) return false;
+  return true;
+}
+
+/** Scheduling hint only. Authorize a new create only after revalidating the
+ * entire ordered chain under the game fence. */
 export async function structuredRateLimit26(db: Prisma.TransactionClient, gameId: string) {
   const result = new Map<string, RateLimitRest>();
   const pin = await (await import('./image26-enrollment')).image26EnrollmentOf(db, gameId);
-  // image26-production/v1: a production enrollment reads its own rate-limit history the same way (no trial).
   if (!pin?.structuredReview || (pin.authority.kind === 'production' ? !!env().QA_IMAGE26_TRIAL || env().APP_ENV !== 'production'
     : pin.trial !== env().QA_IMAGE26_TRIAL || env().APP_ENV !== 'qa')) return result;
-  const history = (await recordedRounds(db, gameId)).map(item => item.round)
-    .sort((a, b) => (a.claimAt ?? Infinity) - (b.claimAt ?? Infinity));
-  const refused = history.filter(r => r.terminal?.kind === 'refused' && r.terminal.verifiedRateLimit === true);
-  if (!refused.length) return result;
+  const history = (await recordedRounds(db, gameId)).map(item => item.round).sort(byClaim);
+  const byImage = new Map<string, BackgroundReviewRound[]>();
+  for (const round of history) {
+    const sha256 = round.intent.binding.imageSha256;
+    const list = byImage.get(sha256);
+    if (list) list.push(round);
+    else byImage.set(sha256, [round]);
+  }
+  const waiting = [...byImage.values()].map(capacityHistory).filter(item =>
+    item.active.length > 0 && item.active.every(round => capacityRefusal(round)));
+  if (!waiting.length) return result;
   const worldId = gameId + ':board-wizard';
   const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId);
   if (!ledger || ledger.snapshot.worldId !== worldId) return result;
   const audit = auditWorldBudget(ledger.snapshot, 6_000_000);
   if (audit.conflictRequestKeys.length || audit.overrunRequestKeys.length || audit.overCapMicroUsd) return result;
-  for (const round of refused) {
-    const { binding } = round.intent;
-    const seen = history.filter(r => r.intent.binding.imageSha256 === binding.imageSha256);
-    if (seen[0] !== round || seen.length > 2 || seen.some(r => r.intent.gameId !== gameId ||
-        !isDeepStrictEqual(r.intent.binding, binding)) || !await zeroRateLimit(db, ledger.snapshot, round)) continue;
-    const key = binding.variantId + ':' + binding.imageSha256;
-    const retryAt = round.terminal!.at + RATE_WAIT_MS;
-    if (seen.length === 1 && Date.now() < retryAt) result.set(key, { kind: 'wait', retryAt });
-    if (seen.length === 2 && seen[1]!.claimAt !== null && seen[1]!.claimAt! >= retryAt &&
-        await zeroRateLimit(db, ledger.snapshot, seen[1]!)) result.set(key, { kind: 'exhausted' });
+  const now = Date.now();
+  for (const { ordered, active } of waiting) {
+    const last = active.at(-1)!, refusal = capacityRefusal(last)!;
+    const { binding } = last.intent;
+    if (ordered.some(item => item.intent.gameId !== gameId || !isDeepStrictEqual(item.intent.binding, binding)) ||
+        !await zeroRateLimit(db, ledger.snapshot, last)) continue;
+    const retryAt = refusal.retryProhibited ? nextStructuredVetoCheck(now) : structuredCapacityRetryAt(refusal, active.length, last.intent.roundId);
+    if (now < retryAt) result.set(binding.variantId + ':' + binding.imageSha256, { kind: 'wait', retryAt });
   }
   return result;
 }
 
-async function structuredRefusalGate(ctx: Ctx): Promise<BackgroundGate> {
-  const rest = (await structuredRateLimit26(ctx.c.db, ctx.gameId)).get(ctx.binding.variantId + ':' + ctx.binding.imageSha256);
-  if (rest?.kind === 'exhausted') return { kind: 'held', reason: STRUCTURED_RATE_LIMIT_EXHAUSTED, holdType: "RATE_LIMIT" };
-  if ((await otherStructuredRounds(ctx.c.db, ctx)).length) return held('the previous evidence does not permit a further create');
-  return waiting('the first structured create was rate-limited before submission; wait for the authorized retry');
+async function structuredRefusalGate(ctx: Ctx, retryProhibited: boolean): Promise<BackgroundGate> {
+  const { active } = capacityHistory(await otherStructuredRounds(ctx.c.db, ctx));
+  if (active.some(round => !capacityRefusal(round))) return held('the previous evidence does not permit a further create');
+  if (retryProhibited) return waiting('the provider declined this create and explicitly disabled retries; generation operations must review this limit');
+  return waiting('the provider declined this create before submission; the same pixels are queued for the next authorized attempt');
 }
 
-async function rateLimitVerifier(ctx: Ctx, ask: BackgroundAsk, first: BackgroundReviewRound) {
-  const { question, binding, requestKey, gameId, worldId } = ask, { intent, terminal } = first;
-  const prompt = question.prompt.slice(0, -STRUCTURED_RATE_LIMIT_DIRECTION.length);
-  if (ask.ownerBudgetAuthorizationSha256 !== undefined || !question.prompt.endsWith(STRUCTURED_RATE_LIMIT_DIRECTION) ||
-      !prompt.trim() || prompt.includes(STRUCTURED_RATE_LIMIT_DIRECTION) || prompt.includes(STRUCTURED_SERVER_DIRECTION) ||
-      prompt.includes(SAME_PIXEL_DIRECTION) || terminal?.kind !== 'refused' || !terminal.verifiedRateLimit ||
-      !isKingdomRateLimit(terminal.status, terminal.errorType) || !isDeepStrictEqual(binding, intent.binding)) return null;
-  const original = prepareVisualReview({ ...question, prompt });
-  const bound = visualReviewMaxCharge(original);
-  const key = requestKey.slice(0, -64) + original.fingerprint;
-  if (!bound.ok || bound.microUsd > 250_000 || intent.reserveMicroUsd !== bound.microUsd ||
-      key === requestKey || intent.requestKey !== key || intent.gameId !== gameId || intent.worldId !== worldId ||
-      intent.policyVersion !== original.policy.version || intent.fingerprint !== original.fingerprint ||
-      intent.bodySha256 !== sha(JSON.stringify(solBackgroundReviewBody(original)))) return null;
+async function rateLimitVerifier(ask: BackgroundAsk,
+    verifiedHistory: (db: Prisma.TransactionClient) => Promise<WorldBudgetSnapshot | null>) {
+  const { question, binding, requestKey, gameId } = ask;
+  const prefix = requestKey.slice(0, -64);
   const { coversOtherWork } = await import('./same-pixel-review');
   const { isolatedAudit } = await import('./isolated-failures');
   const { localPatchPublicationGeometryHash } = await import('./local-patch-publication-policy');
   const { authoredLocalPatchReviewBinding } = await import('./local-patch-authored-return');
   const { singleMediumReviewPolicyOf } = await import('./single-medium-policy');
   return async (db: Prisma.TransactionClient) => {
-    const history = (await recordedRounds(db, ctx.gameId)).map(item => item.round).filter(r =>
-      r.intent.requestKey !== requestKey && r.intent.binding.imageSha256 === binding.imageSha256);
-    if (history.length !== 1 || !isDeepStrictEqual(history[0], first) || Date.now() < terminal.at + RATE_WAIT_MS) return false;
-    const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId);
-    if (!ledger || !await zeroRateLimit(db, ledger.snapshot, first)) return false;
-    const audit = await isolatedAudit(db, ledger.snapshot, binding);
-    const find = (id: string) => ledger.snapshot.requests.find(r => r.requestKey === id);
+    const ledger = await verifiedHistory(db);
+    if (!ledger) return false;
+    const audit = await isolatedAudit(db, ledger, binding);
+    const find = (id: string) => ledger.requests.find(r => r.requestKey === id);
     const reserved = find(requestKey);
     if (audit.held || audit.overCapMicroUsd || audit.conflictRequestKeys.length || audit.overrunRequestKeys.length ||
         reserved && (reserved.state !== 'pending' || reserved.scope !== 'judge' || reserved.origin !== 'reserved' ||
@@ -524,7 +628,7 @@ async function rateLimitVerifier(ctx: Ctx, ask: BackgroundAsk, first: Background
     if (!row?.assetId || !scene || scene.gameId !== gameId || row.status !== 'GENERATED' ||
         row.provider !== 'local-patch' || row.variant !== 'A' || policy.sceneVersion !== scene.sceneVersion ||
         scene.sceneVersion !== 12 && !binding.authoredReviewBinding ||
-        !key.startsWith('self-repair:board:' + scene.sceneSlug + ':') ||
+        prefix !== 'self-repair:board:' + scene.sceneSlug + ':' ||
         !localPatchBoardForVersion(scene.sceneSlug, scene.sceneVersion)?.hides.some(h =>
           h.id === binding.hideId && h.targetId === row.targetInstance.targetId) ||
         localPatchPublicationGeometryHash(row) !== binding.geometrySha256) return false;
@@ -538,7 +642,6 @@ async function rateLimitVerifier(ctx: Ctx, ask: BackgroundAsk, first: Background
     return coversOtherWork(db, ask, audit, !!reserved, async id => find(id));
   };
 }
-
 
 async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Record<string, unknown>, intent: BackgroundReviewIntent,
     verifySecond?: () => Promise<boolean>): Promise<BackgroundGate | null> {
@@ -572,6 +675,7 @@ async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Reco
       return { kind: "claim", at: Date.now() };
     })) return waiting("another worker claimed this create");
   } catch (error) {
+    if (error instanceof TrialReviewTrafficDeferred) return waiting("QA traffic is draining; the reserved review has not been sent");
     if (error instanceof TrialReviewClaimDenied) return held("the trial review lost payment or financial authority before submission");
     throw error;
   }
@@ -587,13 +691,15 @@ async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Reco
   catch (error) {
     if (error instanceof BackgroundReviewRefused) {
       const { status, errorType } = error;
-      const verifiedRateLimit = isStructuredMediumPolicy(ctx.question.policy) && isKingdomRateLimit(status, errorType)
-        && error.verifiedRateLimit === true && transport.namespace === OPENAI_BACKGROUND_NAMESPACE ? true : undefined;
+      const verifiedRateLimit = isStructuredMediumPolicy(ctx.question.policy) &&
+        isStructuredCapacityRefusal(status, errorType, ctx.question.policy.serviceTier) &&
+        error.verifiedRateLimit === true && transport.namespace === OPENAI_BACKGROUND_NAMESPACE ? true : undefined;
+      const timing = verifiedRateLimit ? error.capacityTiming : undefined;
       await writeEvent(ctx, round => round.terminal ? null : { kind: "refused", status, errorType, at: Date.now(),
-        ...(verifiedRateLimit ? { verifiedRateLimit } : {}) });
-      // Documented as created nothing: zero, from the provider's own refusal. The world still parks for a person.
+        ...(verifiedRateLimit ? { verifiedRateLimit, ...timing } : {}) });
+      // A documented pre-create refusal has no charge, with or without retry permission.
       await settleRefusal(ctx, transport.namespace, status, errorType, verifiedRateLimit);
-      if (verifiedRateLimit) return structuredRefusalGate(ctx);
+      if (verifiedRateLimit) return structuredRefusalGate(ctx, timing?.retryProhibited === true);
       // kingdom-rate-limit-recovery/v1: a v6 world waits out a rate limit and asks a new question; it never parks for it.
       if (!isStructuredMediumPolicy(ctx.question.policy) && isKingdomRateLimit(status, errorType) && await kingdomV6RecoveryOf(ctx.c.db, ctx.gameId))
         return waiting(`the create was rate-limited (${status}); nothing was created or billed, and the same pixels are asked again after a backoff`);
@@ -843,7 +949,7 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
     roundId: backgroundRoundIdOf(ask.worldId, ask.requestKey) };
   const body = solBackgroundReviewBody(question);
   let events = await readEvents(c.db, ask.gameId, ctx.roundId);
-  let previous: string | undefined;
+  let previous: readonly string[] = [];
   let verifySecond: (() => Promise<boolean>) | undefined;
   if (enrolled && (!events.length || backgroundRoundOf(events).claimAt === null)) {
     if (production) {
@@ -860,35 +966,43 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
     if (!await (await import('./qa-trial-stop')).qaTrialPurchasesOpen(c.db, enrolled.trial!, ask.gameId))
       return held('the QA trial was stopped before reservation');
     }
-    const other = await otherStructuredRounds(c.db, ctx), first = other[0];
-    if (question.prompt.includes(STRUCTURED_RATE_LIMIT_DIRECTION)) {
-      const verify = first && other.length === 1 ? await rateLimitVerifier(ctx, ask, first) : null;
-      if (!verify || !first) return held('the refusal is not a verified first structured rate limit');
-      if (first.terminal?.kind === 'refused' && Date.now() < first.terminal.at + RATE_WAIT_MS)
-        return waiting('the structured rate-limit retry is in backoff');
-      if (!await verify(c.db)) return held('the original refusal does not prove a funded zero-charge continuation');
+    const route = reviewCapacityRoute(ask, await otherStructuredRounds(c.db, ctx));
+    if (!route) return held('the prior rounds do not authorize this structured question');
+    previous = route.history.map(round => round.intent.requestKey);
+    const liveHistory = verifiedReviewHistory(ctx, route);
+    if (route.retryAt !== null) {
+      if (ask.ownerBudgetAuthorizationSha256 !== undefined) return held('the structured capacity retry cannot change its funding');
+      if (Date.now() < route.retryAt) return waiting('the structured rate-limit retry is in backoff');
+      // A worker can stop after saving the refusal but before settling zero.
+      // Recover only that exact pending reservation, never recreate missing settled evidence.
+      const last = route.activeRefusals.at(-1)!;
+      const pending = await boardWizardBudgetOf(c).readRequest(ask.worldId, last.intent.requestKey);
+      if (pending?.state === 'pending' && pending.scope === 'judge' && pending.origin === 'reserved' &&
+          !pending.conflicts.length && !pending.unknownReasons.length && pending.reserveMicroUsd === last.intent.reserveMicroUsd &&
+          pending.operationFingerprint === last.intent.fingerprint)
+        await reconcileRefusedBackgroundRound(c, ask.gameId, ask.worldId, last.intent.requestKey);
+    }
+    if (route.mode === "server") {
+      const verify = await interruptedVerifier(ask, route.primary!, route, liveHistory);
+      if (!verify || !await verify(c.db)) return held('the prior interruption does not authorize another assessment');
       ctx.verifyExtraClaim = verify;
       verifySecond = () => verify(c.db);
-      previous = first.intent.requestKey;
-    } else if (question.prompt.includes(STRUCTURED_SERVER_DIRECTION)) {
-      const verify = other.length === 1 && first && (enrolled.version === 13 || enrolled.version === 12)
-        ? await interruptedVerifier(ctx, ask, first) : null;
-      if (!verify || !first || !await verify(c.db)) return held('the prior interruption does not authorize another assessment');
-      ctx.verifyExtraClaim = verify;
-      verifySecond = () => verify(c.db);
-      previous = first.intent.requestKey;
-    } else if (question.prompt.endsWith(SAME_PIXEL_DIRECTION)) {
+    } else if (route.mode === "same-pixels") {
       const { admitSamePixelReview, approvedSiblingReservations26, samePixelReservationFits } = await import('./same-pixel-review');
-      verifySecond = async () => other.length === 1 && !!first &&
-        admitSamePixelReview(c, ask, enrolled, first);
-      if (!first || !await verifySecond())
+      const capacity = { primary: route.primaryRefusals.length, secondary: route.activeRefusals.length };
+      verifySecond = async () => !!await liveHistory(c.db) && admitSamePixelReview(c, ask, enrolled, route.primary!, capacity);
+      if (!await verifySecond())
         return { kind: "held", reason: "Continuity question in the background: " + SAME_PIXEL_ADMISSION_DENIED, holdType: "ADMISSION" };
       if (enrolled.source === FACE_CROP)
         ctx.verifyOptionalReserve = async tx => samePixelReservationFits(tx, ask, enrolled,
           (await import('./image26-financial')).image26Runtime(c));
-      ctx.verifyExtraClaim = db => approvedSiblingReservations26(db, ask.gameId, ask.binding);
-      previous = first.intent.requestKey;
-    } else if (other.length) return held('an assessment already exists for these pixels');
+      ctx.verifyExtraClaim = async db => !!await liveHistory(db) && approvedSiblingReservations26(db, ask.gameId, ask.binding);
+    } else if (route.retryAt !== null) {
+      const verify = await rateLimitVerifier(ask, liveHistory);
+      if (!await verify(c.db)) return held('the original refusals do not prove a funded zero-charge continuation');
+      ctx.verifyExtraClaim = verify;
+      verifySecond = () => verify(c.db);
+    }
   }
   const createBlock = async () => {
     const pin = await kingdomGenerationReleaseOf(c.db, ask.gameId);
@@ -948,7 +1062,8 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
       // A refusal recorded by a create that stopped before its zero settlement is finished here, never left pending.
       await settleRefusal(ctx, transport?.namespace ?? OPENAI_BACKGROUND_NAMESPACE, round.terminal.status, round.terminal.errorType,
         round.terminal.verifiedRateLimit);
-      if (isStructuredMediumPolicy(question.policy) && round.terminal.verifiedRateLimit) return structuredRefusalGate(ctx);
+      if (isStructuredMediumPolicy(question.policy) && round.terminal.verifiedRateLimit)
+        return structuredRefusalGate(ctx, round.terminal.retryProhibited === true);
       if (!enrolled && isKingdomRateLimit(round.terminal.status, round.terminal.errorType) && await kingdomV6RecoveryOf(c.db, ask.gameId))
         return waiting(`the create was rate-limited (${round.terminal.status}); the same pixels are asked again after a backoff`);
       return held(`the create was refused (${round.terminal.status})`);

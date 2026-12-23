@@ -255,7 +255,7 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
     if (!known) { await holdBoardWizardIdentity(c, claim, "unresolved-identity"); return false; }
     return true;
   } catch (error) {
-    if (!reserved && model === IMAGE26 && error instanceof (await import("./board-conditioned-wizard")).GenerationPaused) throw error;
+    if (!reserved && error instanceof (await import("./board-conditioned-wizard")).GenerationPaused) throw error;
     if (!reserved && await deps.deferReservation?.(error)) return false;
     if (deps.attempt === 1 && deps.provenance && !deps.onPersisted &&
       (model !== IMAGE26 || !reserved || emptyCompletion) &&

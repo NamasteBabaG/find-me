@@ -76,7 +76,7 @@ export type BackgroundReviewEvent =
   | { readonly kind: "submitted"; readonly responseId: string; readonly at: number }
   | { readonly kind: "refused"; readonly status: number; readonly errorType: string | null; readonly at: number;
       /** An unambiguous, pre-creation structured 429. Historical refusals do not carry this proof. */
-      readonly verifiedRateLimit?: true }
+      readonly verifiedRateLimit?: true; readonly retryAfterMs?: number; readonly retryProhibited?: true }
   | { readonly kind: "lost"; readonly reason: string; readonly at: number }
   | { readonly kind: "cancel"; readonly at: number }
   | { readonly kind: "outcome"; readonly state: BackgroundOutcomeState; readonly responseId: string; readonly providerStatus: string; readonly at: number;
@@ -154,6 +154,13 @@ export function backgroundRoundOf(events: readonly BackgroundReviewEvent[]): Bac
   once("intent");
   if (terminals.length > 1) throw Error("BACKGROUND_REVIEW: a round has one outcome");
   const terminal = terminals[0] ?? null;
+  if (terminal?.kind === "refused" && (terminal.retryAfterMs !== undefined || terminal.retryProhibited !== undefined) &&
+      (terminal.verifiedRateLimit !== true || terminal.status !== 429 ||
+        terminal.retryProhibited !== undefined && terminal.retryProhibited !== true ||
+        terminal.retryAfterMs !== undefined && (terminal.retryProhibited || !Number.isSafeInteger(terminal.retryAfterMs) ||
+          terminal.retryAfterMs < 0 || !Number.isSafeInteger(terminal.at + terminal.retryAfterMs) ||
+          !Number.isFinite(new Date(terminal.at + terminal.retryAfterMs).getTime()))))
+    throw Error("BACKGROUND_REVIEW: invalid capacity refusal timing");
   if ((submitted || terminal) && !claim) throw Error("BACKGROUND_REVIEW: nothing is sent without its claim");
   if (submitted && terminal && terminal.kind !== "outcome") throw Error("BACKGROUND_REVIEW: a submitted response ends only in an outcome");
   if (terminal?.kind === "outcome" && (!submitted || terminal.responseId !== submitted.responseId)) throw Error("BACKGROUND_REVIEW: an outcome belongs to the submitted response");

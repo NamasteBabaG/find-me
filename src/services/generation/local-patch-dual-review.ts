@@ -5,6 +5,7 @@ import { correctedStructuredWire, structuredWireHide } from "./structured-wire-r
 import { STRUCTURED_SERVER_DIRECTION, structuredServerRetry26 } from "./structured-server-marker";
 import { KINGDOM_UNREADABLE_DIRECTION, KINGDOM_UNREADABLE_LOG_CODE } from "../../domain/generation/kingdom-unreadable-recovery";
 import { isKingdomRateLimit, kingdomRateLimitDirection } from "../../domain/generation/kingdom-rate-limit";
+import { isStructuredCapacityRefusal, structuredRateLimitDirection } from "../../domain/generation/structured-review-capacity";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
 import { gradePlayerArtSeam, PLAYER_ART_FAULT_DIRECTION, PLAYER_ART_FAULT_SEVERITY,
   PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_DIRECTION, PLAYER_ART_GAME_VIEW_DIRECTION,
@@ -45,7 +46,7 @@ import { localPatchBoardForVersion } from "../../domain/scene/local-patch-catalo
 import { subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf, type SubjectUpgradeReceipt } from "./subject-enrollment";
 import { loadSubjectPhoto, subjectQuestion, combinedQualitySubjectQuestion, SubjectEvidenceUnavailable, subjectV2RefusalCodes, withSubject, withSubjectV2 } from "./local-patch-subject-review";
 import { askContinuityInBackground, backgroundRoundsOnImage, kingdomFlexOutage, permanentFailureOnImage, providerEndedFailed, reconcileRefusedBackgroundRound,
-  roundAnswered, STRUCTURED_RATE_LIMIT_DIRECTION, type BackgroundGate, type ImageRound } from "./continuity-background";
+  roundAnswered, type BackgroundGate, type ImageRound } from "./continuity-background";
 import type { BackgroundReviewBinding, BackgroundReviewIntent } from "../../domain/generation/background-review-round";
 import { isLeanWorld } from "./lean-release";
 import { leanCapacityRecoveryOf } from "./lean-capacity-recovery-pin";
@@ -1236,18 +1237,31 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     if (!enrollment) return q;
     if (!head || head.evidence.shippingSha256 !== binding.imageSha256 || enrollment.version === 13 && !sourceNeighbors)
       throw Error('SINGLE_REVIEW: structured question missing bound head or source evidence');
-    // Only a verified refusal of the first create can select this wire.
-    // Rebuild the same key for every later poll and retained replay.
-    const first = rounds[0];
-    const rateRetry = !serverRetry && !samePixels && first?.terminal?.kind === 'refused' &&
-      first.terminal.verifiedRateLimit && isKingdomRateLimit(first.terminal.status, first.terminal.errorType);
-    // The verifier strips only the final recovery marker to reconstruct the
-    // first paid request. Keep the player's quality policy in that base prompt.
-    return prepareVisualReview({ ...q, ...(serverRetry ? { tier: "default" as const } : rateRetry ? { tier: first.tier } : {}),
+    // Only verified pre-create refusals advance the transport ordinal within
+    // this assessment. The earlier paid assessment still owns its evidence.
+    const isCapacity = (round: ImageRound) => {
+      const end = round.terminal;
+      return !!round.structured && end?.kind === "refused" && end.verifiedRateLimit === true &&
+        isStructuredCapacityRefusal(end.status, end.errorType, round.tier);
+    };
+    const recovering = serverRetry || samePixels;
+    const primaryIndex = recovering ? rounds.findIndex(round => !isCapacity(round)) : -1;
+    const active = recovering ? rounds.slice(primaryIndex + 1) : rounds;
+    let refused = 0, veto = false;
+    for (const round of active) {
+      if (!isCapacity(round)) break;
+      refused++;
+      if (round.terminal?.kind === "refused" && round.terminal.retryProhibited) { veto = true; break; }
+    }
+    const tier = serverRetry ? "default" : refused ? active[0]!.tier : samePixels ? rounds[primaryIndex]?.tier : undefined;
+    // Only the final transport marker can be removed to retain the original
+    // authority, evidence and tier for this assessment.
+    return prepareVisualReview({ ...q, ...(tier ? { tier } : {}),
       prompt: q.prompt + (playerArtReview ? PLAYER_ART_FAULT_DIRECTION : "") + (playerArtContext ? PLAYER_ART_GAME_VIEW_DIRECTION : "") +
         (playerArtContext === PLAYER_ART_FINAL_CHOICE ? PLAYER_ART_FINAL_CHOICE_DIRECTION : "") +
         (playerArtSeam ? "\n" + PLAYER_ART_SEAM_MEASUREMENT + JSON.stringify(playerArtSeam) : "") +
-        (serverRetry ? STRUCTURED_SERVER_DIRECTION : samePixels ? SAME_PIXEL_DIRECTION : rateRetry ? STRUCTURED_RATE_LIMIT_DIRECTION : ""),
+        (serverRetry ? STRUCTURED_SERVER_DIRECTION : samePixels ? SAME_PIXEL_DIRECTION : "") +
+        structuredRateLimitDirection(refused - Number(veto)),
       structured: structuredMediumTarget(hideId, head.evidence, version === DUAL_VISUAL_REVIEW_V2, sourceNeighbors,
         playerArtReview ? true : undefined) });
   };

@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { ImageCapacityRefusal } from "../../domain/generation/image-capacity";
+import { openAiCapacityTiming, verifiedOpenAiCapacity429 } from "./openai-capacity-response";
 import { IMAGE26, usage26 } from "../../domain/generation/planner/image26";
 import { boundedImageBase64, readImageResponse, type ImageReadFailure } from "./openai-image-response";
 import sharp from "sharp";
@@ -120,6 +122,8 @@ export interface FixedSourceRequest {
   maskPng?: Buffer;
   /** Obtained from prepareFixedSource; a changed reference/prompt cannot resume. */
   expectedFingerprint: string;
+  /** The caller can persist and re-claim a proven pre-acceptance refusal. */
+  deferCapacity?: boolean;
   /** Optional final grant for an enrolled QA edit, evaluated against the privately copied inputs. */
   beforeImageSend?: (capture: { identitySha256: string; referenceSha256?: readonly string[] }) => Promise<void>;
 }
@@ -384,7 +388,10 @@ export class BudgetedOpenAiFixedSourceProvider {
         await beforeImageSend({ identitySha256: prepared.capture.identitySha256, referenceSha256: prepared.capture.referenceSha256 });
         signal.throwIfAborted();
         if (this.live && !authorized()) fail("invalid_input", "Image dispatch authority expired or changed");
-      } catch { fail("invalid_input", "Image dispatch authority expired or changed"); }
+      } catch (error) {
+        if (input.deferCapacity && error instanceof ImageCapacityRefusal) throw error;
+        fail("invalid_input", "Image dispatch authority expired or changed");
+      }
     }
     try {
       response = await this.fetchOnce(ENDPOINT, {
@@ -408,6 +415,10 @@ export class BudgetedOpenAiFixedSourceProvider {
     }
     json = result.value;
     jsonStatus = "parsed";
+    if (sunburst && input.deferCapacity && response.status === 429 && verifiedOpenAiCapacity429(json).kind === "capacity") {
+      const timing = openAiCapacityTiming(response.headers, Date.now());
+      throw new ImageCapacityRefusal(timing.retryAfterMs ?? 0, timing.retryProhibited);
+    }
     const body = z.object({ model: z.string().optional(), usage: z.unknown().optional(), data: z.unknown().optional() }).passthrough().safeParse(json);
 
     // THE PICTURE IS EXAMINED BEFORE THE BILL IS JUDGED, and reported after.

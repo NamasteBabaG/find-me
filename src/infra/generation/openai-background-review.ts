@@ -7,6 +7,7 @@ import { visualReviewCharge } from "./visual-review-pricing";
 import { privateProviderFetch } from "./child-transport";
 import { providerErrorCode, sanitizeProviderError } from "../../domain/generation/background-provider-error";
 import { permanentProviderFailure } from "../../domain/generation/lean-review-recovery";
+import { openAiCapacityTiming, verifiedOpenAiCapacity429 } from "./openai-capacity-response";
 
 /**
  * OpenAI Responses in background mode over raw HTTP, like the synchronous Sol
@@ -77,23 +78,6 @@ export function solBackgroundReviewBody(question: { policy: VisualReviewPolicy; 
 type Json = Record<string, unknown>;
 const object = (value: unknown): value is Json => !!value && typeof value === 'object' && !Array.isArray(value);
 
-/** A 429 can also be a depleted account or a proxy's ambiguous reply.
- * Only a single transient error without any response or charge may be
- * proposed for a fresh structured request. Never retain its free text. */
-function verifiedRateLimit(body: Json | null): true | undefined {
-  const error = body?.error;
-  if (!body || Object.keys(body).length !== 1 || !object(error) ||
-      Object.keys(error).some(key => !['type', 'code', 'message', 'param'].includes(key)) ||
-      ![error.type, error.code].some(value => typeof value === 'string' && value.length) ||
-      [error.type, error.code, error.message, error.param].some(value => value != null && typeof value !== 'string'))
-    throw Error('BACKGROUND_REVIEW: ambiguous structured rate limit');
-  const rate = (value: unknown) => value === 'rate_limit_exceeded' || value === 'rate_limit_error';
-  if (!(error.code == null ? rate(error.type) : rate(error.code)) ||
-      error.type != null && !rate(error.type) && error.type !== 'tokens' && error.type !== 'requests' ||
-      error.param != null || /quota|billing|credit|credential|permission|access denied|content[_ ]policy|safety|resp_/i.test(String(error.message)))
-    return undefined;
-  return true;
-}
 // Sol may precede the sole answer with several empty reasoning items.
 // Recovery only recognizes the explicit arrays that the prior reader rejected.
 function emptyReasoning(item: unknown, explicit: boolean) {
@@ -149,7 +133,7 @@ export class OpenAiBackgroundReviews implements BackgroundReviewTransport {
     try {
       const response = await this.fetchOnce(`${BASE}${path}`, { ...init, redirect: "error", signal: abort.signal,
         headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json" } });
-      return { status: response.status, ok: response.ok, text: await response.text() };
+      return { status: response.status, ok: response.ok, text: await response.text(), headers: response.headers };
     } finally { clearTimeout(timer); }
   }
 
@@ -165,8 +149,13 @@ export class OpenAiBackgroundReviews implements BackgroundReviewTransport {
       // Recorded in the round, its zero receipt and the hold: only through the same filter as a failed response's code.
       const code = providerErrorCode(error?.code), category = providerErrorCode(error?.type);
       const type = permanentProviderFailure(category) && !permanentProviderFailure(code) ? category : code ?? category;
-      if (REFUSALS.has(answer.status) && error) throw new BackgroundReviewRefused(answer.status, type,
-        structured && answer.status === 429 ? verifiedRateLimit(parsed) : undefined);
+      if (structured && answer.status === 429) {
+        const capacity = verifiedOpenAiCapacity429(parsed, body.service_tier === "flex");
+        if (capacity.kind === "ambiguous") throw Error("BACKGROUND_REVIEW: ambiguous structured rate limit");
+        if (capacity.kind === "capacity")
+          throw new BackgroundReviewRefused(answer.status, capacity.code, true, openAiCapacityTiming(answer.headers, Date.now()));
+      }
+      if (REFUSALS.has(answer.status) && error) throw new BackgroundReviewRefused(answer.status, type);
       throw Error(`BACKGROUND_REVIEW: create answered ${answer.status}; whether a response exists is uncertain`);
     }
     if (typeof parsed?.id !== "string" || !RESPONSE_ID.test(parsed.id)) throw Error("BACKGROUND_REVIEW: create answered without a response id; whether a response exists is uncertain");

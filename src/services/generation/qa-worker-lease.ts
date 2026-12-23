@@ -9,6 +9,9 @@ import { CRON_HEARTBEAT_FRESH_MS, CRON_HEARTBEAT_ID } from '../jobs-heartbeat.se
 import { qaWorkerDeployment } from './qa-worker-gate';
 import type { DiscoveryHealth } from './qa-worker-loop';
 import { image26EnrollmentOf, image26TrialGameIds } from './image26-enrollment';
+import type { QaProgressWait } from '@/domain/generation/qa-generation-watch';
+import { qaSandboxTrafficSample } from './qa-sandbox-traffic';
+import { recordQaTrafficWait } from './qa-progress-waits';
 
 export const QA_WORKER_LEASE_ID = 'aud_qa_generation_worker_v1';
 const identity = { id: QA_WORKER_LEASE_ID, actorType: 'SYSTEM', action: 'jobs:qa-generation-worker',
@@ -143,6 +146,7 @@ export async function acquireQaWorkerLease(c: Pick<Container, 'db' | 'databaseUr
   const trial = env().QA_IMAGE26_TRIAL ?? null;
   const covered = new Map<string, string>();
   let discoveredAt: number | null = null;
+  let trafficWait: QaProgressWait | null = null;
 
   async function refresh(initial: boolean, scan?: DiscoveryHealth) {
     const savedLease = await withTransactionRetry(c.db, async tx => {
@@ -162,9 +166,25 @@ export async function acquireQaWorkerLease(c: Pick<Container, 'db' | 'databaseUr
       const metaJson = JSON.stringify({ version: 1, owner, ...scope, trial, sourceTag: gameTag(owner, '', ''), at: now, expiresAt: now + ttl,
         discoveredAt: nextDiscovery, games });
       const saved = await tx.auditLog.updateMany({ where: { ...identity, metaJson: row.metaJson }, data: { metaJson } });
-      return saved.count === 1 ? { metaJson, nextDiscovery } : null;
+      if (saved.count !== 1) return null;
+      let nextTrafficWait = trafficWait;
+      if (scope.mode === 'authorized-qa' && trial) {
+        const meter = await qaSandboxTrafficSample();
+        if (meter?.draining && meter.deadline * 1000 > now) {
+          // Don't bridge an expired interval after the meter or the worker
+          // was unavailable. A new lease starts a new fenced interval.
+          nextTrafficWait = { from: trafficWait && trafficWait.until >= now ? trafficWait.from : now,
+            until: Math.min(now + ttl, meter.deadline * 1000) };
+          await recordQaTrafficWait(tx, trial, owner, nextTrafficWait);
+        } else if (meter && trafficWait && trafficWait.until > now) {
+          await recordQaTrafficWait(tx, trial, owner, { ...trafficWait, until: Math.max(now, trafficWait.from + 1) });
+          nextTrafficWait = null;
+        }
+      }
+      return { metaJson, nextDiscovery, nextTrafficWait };
     });
     if (!savedLease) return null;
+    trafficWait = savedLease.nextTrafficWait;
     if (scan) {
       discoveredAt = savedLease.nextDiscovery;
       for (const id of covered.keys()) if (!scan.ok || !scan.active.includes(id)) covered.delete(id);

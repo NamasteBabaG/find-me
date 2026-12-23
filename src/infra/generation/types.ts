@@ -380,7 +380,8 @@ export interface BackgroundReviewTransport {
 
 /** A background create refused with the provider's error envelope before anything was created. */
 export class BackgroundReviewRefused extends Error {
-  constructor(readonly status: number, readonly errorType: string | null, readonly verifiedRateLimit?: true) {
+  constructor(readonly status: number, readonly errorType: string | null, readonly verifiedRateLimit?: true,
+      readonly capacityTiming?: import("./openai-capacity-response").OpenAiCapacityTiming) {
     super(`BACKGROUND_REVIEW: create refused (${status}${errorType ? ` ${errorType}` : ""}); nothing was created`);
     this.name = "BackgroundReviewRefused";
   }

@@ -6,6 +6,7 @@ import { readLeanCapacityRecoveryBudget } from "./lean-capacity-recovery";
 import { readLeanCompletionBudget } from "./lean-completion-budget";
 import { localPatchFamilyForVersion } from "../../domain/scene/local-patch-family";
 import { dailyGenerationSpend } from "./daily-generation-spend";
+import { qaSandboxTrafficOpen, qaSandboxTrafficRequired } from "./qa-sandbox-traffic";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import sharp from "sharp";
@@ -109,7 +110,7 @@ function demand(value: unknown, message: string): asserts value { if (!value) th
  * A pause returns the lease and leaves everything exactly where it was.
  */
 export class GenerationPaused extends Error {
-  constructor(readonly why: "kill-switch" | "daily-ceiling" | "production-authority") {
+  constructor(readonly why: "kill-switch" | "daily-ceiling" | "production-authority" | "qa-traffic-drain") {
     super(`BOARD_WIZARD: generation is paused (${why})`);
     this.name = "GenerationPaused";
   }
@@ -154,7 +155,7 @@ function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, o
   // by the enrolled authority, the $6 world and the daily ceiling, all inside the same serializable reservation.
   const production = !trial && env().APP_ENV === "production";
   const pendingGuard: PendingGuard | undefined = explicitGuard ?? (paint.guardDailyCeiling && ceiling > 0 ? async () => {} : undefined);
-  const store = pendingGuard || trial && ceiling > 0 || production
+  const store = pendingGuard || trial && (ceiling > 0 || qaSandboxTrafficRequired()) || production
     ? PrismaWorldBudgetStore.withPendingGuard(c.db, async (tx, prior) => {
       // Only a new pending entry passes through this callback. Retention
       // and settlement of already submitted work must remain possible.
@@ -163,6 +164,10 @@ function budgetOf(c: Container, attempt = 1, options: WorldBudgetOptions = {}, o
       if (production) await productionReservationOpen(c, tx, prior.worldId);
       if (pendingGuard) await pendingGuard(tx, prior);
       if (ceiling > 0 && (await dailyGenerationSpend(tx)).totalCents > ceiling) throw new GenerationPaused("daily-ceiling");
+      // The last check on a new reservation. A refusal here rolls back the
+      // ledger entry before any send. Earlier admissions keep their bounded
+      // dispatch and retention windows, covered by the meter's drain reserve.
+      if (trial && !await qaSandboxTrafficOpen()) throw new GenerationPaused("qa-traffic-drain");
     })
     : new PrismaWorldBudgetStore(c.db);
   return boardWizardBudget(new CasWorldBudgetRepository(store), attempt, options,

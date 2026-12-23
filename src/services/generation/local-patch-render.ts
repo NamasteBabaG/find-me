@@ -41,7 +41,7 @@ import {
 } from "./local-patch-judge";
 import { judgeCharge } from "../../infra/generation/judge";
 import { LOCAL_PATCH_POSE_WORDING, LOCAL_PATCH_PROMPT_VERSION, LOCAL_PATCH_BOARD_DRAWN_PROMPT_VERSION, LOCAL_PATCH_FIVE_PROMPT_VERSION, LOCAL_PATCH_CANONICAL_PROMPT_VERSION, LOCAL_PATCH_AGE_PROMPT_VERSION, LOCAL_PATCH_IDENTITY_LOCK_PROMPT_VERSION, LOCAL_PATCH_INTEGRATED_PROMPT_VERSION, LOCAL_PATCH_REFERENCE_NEUTRAL_PROMPT_VERSION, LOCAL_PATCH_BOARD_PAINT_PROMPT_VERSION, localPatchPrompt, type LocalPatchRepairCheck, type LocalPatchPaintRecipe } from "./local-patch-prompt";
-import { purchaseOnce, type PurchaseLedger, type RetainedPurchaseStore } from "./paid-operation";
+import { purchaseOnce, type ImageCapacityPermit, type PurchaseLedger, type RetainedPurchaseStore } from "./paid-operation";
 import { LOCAL_PATCH_PORTRAIT_ONLY_REFERENCE_MODE, LOCAL_PATCH_PHOTO_REFERENCE_MODE, LOCAL_PATCH_IMAGE_POLICY, LOCAL_PATCH_LOW_IMAGE_POLICY, LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256, type LocalPatchPurchase, type LocalPatchReferenceMode, type LocalPatchRenderInput } from "../../infra/generation/openai-local-patch";
 import type { BudgetJson } from "./world-budget";
 import { isLocalPatchAdvisoryVersion, isLocalPatchAgeVersion, isLocalPatchStrictVersion } from "../../domain/scene/local-patch-catalog";
@@ -107,6 +107,7 @@ export type LocalPatchRenderDeps = {
   /** Compare the final QA repair with the paid recipe after all pixels and
    * instructions are known, before claiming an attempt or reserving funds. */
   readonly claimDistinctRepair?: (fingerprintAtTwo: string) => Promise<boolean>;
+  readonly imageCapacity?: ImageCapacityPermit;
   readonly ledger: PurchaseLedger;
   readonly store: RetainedPurchaseStore;
   /**
@@ -258,6 +259,7 @@ export type LocalPatchAttempt = {
    */
   readonly needsOperator: boolean;
   readonly waitingForPurchase?: boolean;
+  readonly capacityRetryAt?: number;
 };
 
 /** What to hold while a render or a judgement is in flight. */
@@ -773,6 +775,7 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
       return stopped("Final repair duplicates a settled rejected painting", 0, false);
   }
   const renderInput = { worldId, requestKey: renderKey, prompt, stylePng, identityPng: renderIdentityPng, maskPng,
+    ...(deps.imageCapacity ? { deferCapacity: true } : {}),
     ...(sunburst ? { operationFingerprint: renderFingerprint } : {}),
     ...(placementGuidePng ? { placementGuidePng, placementGuideVersion:input.placementGuide?input.placementGuide.version:input.wholeSourceContext?WHOLE_SOURCE_CONTEXT_VERSION:bodyGeometry?SOURCE_BODY_REPAIR_VERSION:GUIDED_FRAME_RECOVERY_VERSION } : {}),
     ...(input.wholeSourceContext && painterNeighbors?.ok ? { wholeSourceContext: { plan: input.wholeSourceContext.plan, contract: painterNeighbors.contract, child: authoredMask } } : {}),
@@ -801,6 +804,7 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
     operationFingerprint: renderFingerprint,
     reserveMicroUsd: (input.requireRenderChargeBound ? started?.reserveMicroUsd : undefined) ?? ordinaryReserve,
     ...(prepareReservation ? { prepareReservation } : {}),
+    ...(deps.imageCapacity ? { imageCapacity: deps.imageCapacity } : {}),
     buy: async ({ timeoutMs }) => {
       if(sourceHead?.join)throw Error('SOURCE_HEAD_JOIN: free replay cannot dispatch a painting');
       if (input.requireRenderChargeBound && !boundedRender) throw Error("Owner image requires a prepared, bounded dispatch");
@@ -825,8 +829,11 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
         : { bytes, unknownReason: result.unknownReason ?? "the provider answered and its charge was never stated" };
     },
   });
-  if (bought.kind === "deferred") return bought.reserved ? heldForOperator(bought.reason)
-    : { ...deferred(bought.reason), ...(input.requireRenderChargeBound ? { waitingForPurchase: true } : {}) };
+  if (bought.kind === "deferred") {
+    if (bought.retryAt !== undefined) return { ...deferred(bought.reason), capacityRetryAt: bought.retryAt };
+    return bought.reserved ? heldForOperator(bought.reason)
+      : { ...deferred(bought.reason), ...(input.requireRenderChargeBound ? { waitingForPurchase: true } : {}) };
+  }
   // Re-read from the retained envelope, never from what this process happens to
   // remember: a replay has to reach the same conclusion about the same bytes.
   const renderCents = bought.kind === "bought" ? bought.evidence.amountMicroUsd / 10_000 : 0;

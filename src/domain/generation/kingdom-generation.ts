@@ -14,12 +14,15 @@ export function kingdomFlexOverloaded(rounds: readonly BackgroundReviewRound[]) 
     && terminal?.kind === 'outcome' && terminal.providerStatus === 'failed' && terminal.errorCode === 'server_is_overloaded');
 }
 
-/** Finish an earlier batch's reviews before admitting another batch. Each paint
- * in the batch still independently reserves capacity for its full review. */
-export function kingdomPaintLimit(owesReview: boolean, share = 1): number {
+/** A pinned wide world can refill a slot after its review settles. Serial worlds
+ * finish every review before the next paint. Each paint still reserves review capacity. */
+export function kingdomPaintLimit(owedReviews: number, share = 1, refill = false): number {
   if (!Number.isSafeInteger(share) || share < 1 || share > MAX_PAINT_WIDTH)
     throw Error('Invalid Kingdom paint share');
-  return owesReview ? 0 : share;
+  if (!Number.isSafeInteger(owedReviews) || owedReviews < 0)
+    throw Error('Invalid Kingdom review backlog');
+  if (refill) return Math.max(0, share - owedReviews);
+  return owedReviews ? 0 : share;
 }
 
 /** Applies only to a new Flex create. Polls and an admitted Default follow-up stay available. */

@@ -4,6 +4,7 @@ import { qaAccessDenied } from "@/lib/server/qa-access";
 import { getContainer } from "@/services/container";
 import { runScheduledGeneration } from "@/services/generation/queue";
 import { jobCronAuthorized } from "@/services/generation/worker-dispatch";
+import { claimProductionWorkerTurn, releaseProductionWorkerTurn } from "@/services/generation/worker-turn-limit";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -30,15 +31,21 @@ export async function POST(request: Request) {
   const gameId = body.gameId as string;
   const recovery = body.recovery === true;
   const deadline = Date.now() + WORK_DEADLINE_MS;
+  const token = settings.APP_ENV === "production" && !!process.env.VERCEL
+    ? await claimProductionWorkerTurn(c.db, gameId, deadline + 30_000) : undefined;
+  if (token === null) return NextResponse.json({ accepted: true, queued: true }, { status: 202, headers: noStore });
   // Next.js registers this with the function lifetime, so 202 does not tear
   // down the worker. A killed invocation is recovered by the existing lease.
   after(async () => {
     const remaining = Math.max(0, deadline - Date.now());
-    if (remaining < SLICE_MS) return;
     try {
-      await runScheduledGeneration(c, gameId, SLICE_MS, remaining, recovery);
+      if (remaining >= SLICE_MS) await runScheduledGeneration(c, gameId, SLICE_MS, remaining, recovery);
     } catch {
       console.error("[generation/worker] turn failed", { recovery });
+    } finally {
+      if (token) await releaseProductionWorkerTurn(c.db, token).catch(() => {
+        console.warn("[generation/worker] turn lease will expire");
+      });
     }
   });
   return NextResponse.json({ accepted: true }, { status: 202, headers: noStore });

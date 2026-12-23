@@ -18,6 +18,7 @@ import { detectiveSelectionWorld } from "./source-family-scope";
 import { worldCeilingMicroUsdOf } from "./world-cost-rule";
 import { verifiedEmptyImage } from "./local-patch-empty-image";
 import { retainedChargeReason } from "../../domain/generation/retained-charge";
+import { pendingImageCapacity } from "./local-patch-image-capacity";
 
 const observationId = (gameId: string, key: string) => "aud_pending_image_" + hash([gameId, key]);
 const closureId = (gameId: string, key: string) => "aud_abandoned_image_" + hash([gameId, key]);
@@ -77,7 +78,9 @@ export async function reconcilePendingLocalPatchImages(c: Container, gameId: str
   const expectedReserve = kingdom || journeySunburst ? SUNBURST_IMAGE_RESERVE_MICRO_USD : 120_000;
   const store = new LocalPatchRetainedPurchaseStore(c, gameId, budget);
   let closed = 0;
+  const capacityWaits = await pendingImageCapacity(c.db, gameId);
   for (const key of audit.pendingRequestKeys) {
+    if (capacityWaits.has(key)) continue;
     const authored = await pinnedImageRequest(c.db, gameId, key), request = await budget.readRequest(worldId, key);
     if (!authored || (kingdom ? authored.attempt < 1 || authored.attempt > KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT : authored.attempt !== 1)
       || (authored.sceneVersion ?? 12) !== authority.sceneVersion

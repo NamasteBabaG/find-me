@@ -10,6 +10,7 @@ import { PrismaWorldBudgetStore } from '@/infra/db/prisma-world-budget-store';
 import { OpenAiBackgroundReviews } from '@/infra/generation/openai-background-review';
 import { DETECTIVES_OPERATIONAL_RELEASE } from '@/domain/generation/detectives-operational-policy';
 import { SAME_PIXEL_DIRECTION, SAME_PIXEL_REVIEW, noStructuredVerdict } from '@/domain/generation/structured-medium-review';
+import { STRUCTURED_RATE_LIMIT_DIRECTION } from '@/domain/generation/structured-review-capacity';
 import { PLAYER_ART_FAULT_DIRECTION } from '@/domain/generation/player-art-faults';
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from '@/domain/generation/single-visual-review';
 import { KINGDOM_UNREADABLE_RECOVERY } from '@/domain/generation/kingdom-unreadable-recovery';
@@ -86,10 +87,13 @@ beforeAll(async () => {
   ({ c, pin } = await firstReview(db, posts));
 }, 120_000);
 
-async function firstReview(db: PrismaClient, posts: Record<string, unknown>[]) {
+async function firstReview(db: PrismaClient, posts: Record<string, unknown>[], capacity = false) {
   const transport = new OpenAiBackgroundReviews('offline', (async (_url: unknown, init?: RequestInit) => {
     if (init?.method === 'POST') {
       posts.push(JSON.parse(String(init.body)));
+      if (capacity && posts.length === 2) return Response.json({
+        error: { type: 'server_error', code: 'flex_unavailable', message: 'Synthetic capacity unavailable' },
+      }, { status: 429 });
       return new Response(JSON.stringify({ id: 'resp_once_' + posts.length, status: 'queued' }));
     }
     if (init?.method !== 'GET') throw Error('Unexpected transport');
@@ -261,4 +265,31 @@ describe('settled same-pixel evidence allowance', () => {
     expect(await db.targetVariantAsset.findUnique({ where: { id: variantId } })).toMatchObject({ assetId: 'synthetic-asset', attempts: 1 });
     expect(fetch).not.toHaveBeenCalled();
   });
+  it('queues a verified same-pixel refusal after the original paid answer and preserves both purchases', async () => {
+    const cold = new PrismaClient({ datasources: { db: { url: 'file:' + path.join(directory, 'capacity.db').replaceAll('\\', '/') } } });
+    const sends: Record<string, unknown>[] = [];
+    try {
+      await applyTestSchema(cold);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const { c: worker } = await firstReview(cold, sends, true);
+      const budget = boardWizardBudgetOf(worker), before = await budget.audit(worldId);
+      const retained = new PrismaRetainedPurchaseStore(cold);
+      const primary = await retained.original(worldId, ask(first).requestKey);
+      const repeat = prepareVisualReview({ ...second, prompt: second.prompt + STRUCTURED_RATE_LIMIT_DIRECTION });
+      expect(await askContinuityInBackground(worker, ask(second))).toMatchObject({ kind: 'waiting' });
+      vi.setSystemTime(Date.now() + 59_999);
+      expect(await askContinuityInBackground(worker, ask(repeat))).toMatchObject({ kind: 'waiting' });
+      expect(sends).toHaveLength(2);
+      vi.setSystemTime(Date.now() + 1);
+      expect(await askContinuityInBackground(worker, ask(repeat))).toEqual({ kind: 'proceed' });
+      expect(await askContinuityInBackground(worker, ask(repeat))).toEqual({ kind: 'proceed' });
+      expect(sends).toHaveLength(3);
+      expect(JSON.stringify(sends[2]).replace(JSON.stringify(STRUCTURED_RATE_LIMIT_DIRECTION).slice(1, -1), '')).toBe(JSON.stringify(sends[1]));
+      expect(await retained.original(worldId, ask(first).requestKey)).toEqual(primary);
+      expect((await retained.original(worldId, ask(second).requestKey))?.evidence?.amountMicroUsd).toBe(0);
+      expect(await budget.audit(worldId)).toMatchObject({ held: false, pendingRequestKeys: [], settledMicroUsd: before.settledMicroUsd * 2 });
+      expect(await cold.targetVariantAsset.findUnique({ where: { id: variantId } })).toMatchObject({ assetId: 'synthetic-asset', attempts: 1 });
+    } finally { vi.useRealTimers(); await cold.$disconnect(); }
+  });
+
 });

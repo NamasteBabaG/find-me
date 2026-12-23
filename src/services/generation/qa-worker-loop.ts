@@ -2,7 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 
 export type WorkerEvent = 'active' | 'discovery-failed' | 'turn-failed' | 'delivery-failed' |
   'turn-complete' | 'delivery-complete' | 'skipped' | 'lease-lost' | 'draining' | 'stopped' |
-  'standby' | 'unavailable' | 'scope-unverified' | 'watch-failed' | 'collection-failed';
+  'standby' | 'unavailable' | 'scope-unverified' | 'watch-failed' | 'collection-failed' | 'traffic-drain';
 export type WorkerReport = (event: WorkerEvent, count?: number) => void;
 export type QaWorkerJobs = {
   /** Independent, read/reconcile-only lanes. Neither occupies an image turn. */
@@ -24,7 +24,7 @@ const realTime: Clock = {
 };
 const MINUTE = 60_000;
 
-type SessionResult = 'refused' | 'standby' | 'lease-lost' | 'stopped';
+type SessionResult = 'refused' | 'standby' | 'unavailable' | 'lease-lost' | 'stopped';
 
 /** An authorized process may restart before the preceding lease expires.
  * Re-enter through the full admission path on every attempt. Never race a

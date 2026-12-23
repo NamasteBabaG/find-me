@@ -21,6 +21,8 @@ import { qaWorkerCommand } from '../qa-worker-gate';
 import { acquireQaWorkerLease, QA_WORKER_LEASE_ID, qaWorkerAvailability, qaWorkerRuntimeStatus } from '../qa-worker-lease';
 import { qaWorkerJobs, qaWorkerPreflight } from '../qa-generation-worker';
 import { runQaWorkerLoop, superviseQaWorker, type QaWorkerJobs } from '../qa-worker-loop';
+import * as traffic from '../qa-sandbox-traffic';
+import { qaProgressWaits } from '../qa-progress-waits';
 
 const scope = { mode: 'authorized-qa', commit: 'e'.repeat(40) } as const;
 const stop = () => new AbortController();
@@ -46,6 +48,29 @@ async function ageLeaseBy(ms: number) {
 }
 
 describe('QA process admission', () => {
+  it('writes a bounded drain under its owned lease and ends that interval after a valid reopen', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const sample = { version: 1, at: now, deadline: now + 3600, bytes: 9_000_000_000,
+      drainAt: 9_000_000_000, cap: 12_000_000_000, draining: true } as const;
+    const meter = vi.spyOn(traffic, 'qaSandboxTrafficSample').mockResolvedValue(sample);
+    const lease = await acquireQaWorkerLease({ db, databaseUrl: 'file:synthetic' }, scope);
+    expect(lease).not.toBeNull();
+    try {
+      const waiting = await qaProgressWaits(db, 'synthetic-game', Date.now());
+      expect(waiting).toHaveLength(1);
+      expect(waiting[0]!.until - waiting[0]!.from).toBeLessThanOrEqual(120_000);
+      meter.mockResolvedValue(null);
+      expect(await lease!.renew()).toBe(true);
+      expect(await qaProgressWaits(db, 'synthetic-game', Date.now())).toEqual(waiting);
+      meter.mockResolvedValue({ ...sample, draining: false, bytes: 1 });
+      expect(await lease!.renew()).toBe(true);
+      const resumed = await qaProgressWaits(db, 'synthetic-game', Date.now());
+      expect(resumed).toHaveLength(1);
+      expect(resumed[0]!.from).toBe(waiting[0]!.from);
+      expect(resumed[0]!.until).toBeLessThan(waiting[0]!.until);
+    } finally { await lease!.release(); }
+  });
+
   function configured(simulation = false) {
     const token = randomUUID();
     const config = { ...settings.env(), APP_URL: 'https://qa.findmeworlds.com', APP_COMMIT: scope.commit,
@@ -621,6 +646,8 @@ describe('real queue, isolated SQLite and synthetic checkouts', () => {
     proof.mockResolvedValueOnce(partial);
     expect(await jobs.deliver(gameId)).toBe(false);
     expect(fake.email.send).not.toHaveBeenCalled();
+    vi.spyOn(traffic, 'qaSandboxTrafficOpen').mockResolvedValue(false);
+    expect(await jobs.discover()).toMatchObject({ generation: [], recovery: [], notices: [gameId] });
     await jobs.deliver(gameId);
     await jobs.deliver(gameId);
     expect(fake.email.send).toHaveBeenCalledOnce();

@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { ImageCapacityRefusal } from "@/domain/generation/image-capacity";
 import {
   RETAINED_PURCHASE_VERSION, abandonReservation, purchaseOnce, retainedPayloadDigest,
   RetainedPurchaseRefused,
-  type PurchaseInput, type PurchaseLedger, type RetainedPurchase, type RetainedPurchaseStore,
+  type ImageCapacityPermit, type PurchaseInput, type PurchaseLedger, type RetainedPurchase, type RetainedPurchaseStore,
 } from "../paid-operation";
 import { WorldBudgetError } from "../world-budget";
 import type { WorldBudgetRequest, WorldChargeEvidence } from "../world-budget";
@@ -79,6 +80,69 @@ function world() {
 const request = (over: Partial<PurchaseInput> = {}): Omit<PurchaseInput, "buy"> => ({
   worldId: "world-A", requestKey: "sydney-2:render:1", scope: "image",
   operationFingerprint: FINGERPRINT_A, reserveMicroUsd: 120_000, ...over,
+});
+
+describe("a verified image capacity refusal", () => {
+  function permits() {
+    let retryAt: number | null = null;
+    let now = 100;
+    const imageCapacity: ImageCapacityPermit = {
+      async claim() {
+        if (retryAt === null) return null;
+        if (now < retryAt) return { retryAt };
+        retryAt = null;
+        return "claimed";
+      },
+      async defer(_binding, retryAfterMs) {
+        retryAt = now + retryAfterMs;
+        return retryAt;
+      },
+    };
+    return { imageCapacity, clock: (time: number) => { now = time; } };
+  }
+
+  it("retains one reservation over waits and only one request is accepted", async () => {
+    const w = world();
+    const p = w.process();
+    const { imageCapacity, clock } = permits();
+    const reserve = vi.spyOn(p.deps.ledger, "reserve");
+    const input = request({ imageCapacity });
+    const refuse = async () => { throw new ImageCapacityRefusal(50); };
+    expect(await purchaseOnce(p.deps, { ...input, buy: refuse })).toMatchObject({
+      kind: "deferred", reserved: true, retryAt: 150,
+    });
+    expect(w.rows.values().next().value).toMatchObject({ state: "pending", unknownReasons: [] });
+    expect(await purchaseOnce(p.deps, { ...input, buy: p.buy("early", "early") })).toMatchObject({ retryAt: 150 });
+    expect(p.dispatched).toEqual([]);
+    clock(150);
+    expect(await purchaseOnce(p.deps, { ...input, buy: refuse })).toMatchObject({ retryAt: 200 });
+
+    clock(200);
+    const restart = w.process();
+    const race = await Promise.all(["first", "second"].map(id =>
+      purchaseOnce(restart.deps, { ...input, buy: restart.buy(id, "paid image") })));
+    expect(race.some(result => result.kind === "bought")).toBe(true);
+    expect(restart.dispatched).toHaveLength(1);
+    expect(reserve).toHaveBeenCalledTimes(1);
+    expect(w.rows.size).toBe(1);
+    expect(w.retained.size).toBe(1);
+  });
+
+  it("keeps an uncertain retry charged to the reservation with no second send", async () => {
+    const w = world();
+    const p = w.process();
+    const { imageCapacity, clock } = permits();
+    const input = request({ imageCapacity });
+    await purchaseOnce(p.deps, { ...input, buy: async () => { throw new ImageCapacityRefusal(50); } });
+    clock(150);
+    const lost = w.process({ at: "buy" });
+    expect(await purchaseOnce(lost.deps, { ...input, buy: lost.buy("lost", "") })).toMatchObject({ kind: "unresolved" });
+    expect(w.rows.values().next().value?.state).toBe("unknown");
+    clock(10_000);
+    const restart = w.process();
+    await purchaseOnce(restart.deps, { ...input, buy: restart.buy("duplicate", "") });
+    expect(restart.dispatched).toEqual([]);
+  });
 });
 
 describe("one purchase that survives being interrupted", () => {

@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { afterEach, expect, it, vi } from "vitest";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
 import { PLAYER_ART_FAULT_DIRECTION } from "../../../domain/generation/player-art-faults";
+import { STRUCTURED_RATE_LIMIT_DIRECTION } from '@/domain/generation/structured-review-capacity';
 import { MEDIUM_MISSING_GRACE_MS } from "../../../domain/generation/background-review-round";
 import { PrismaRetainedPurchaseStore } from "../../../infra/db/prisma-retained-purchase-store";
 import { OpenAiBackgroundReviews } from "../../../infra/generation/openai-background-review";
@@ -22,15 +23,25 @@ import { syntheticImage26Wire } from "./image26-complete-wire";
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-it.each([["journey", "server_error", 13], ["kingdom", "missing", 13],
-  ["journey", "missing", 12], ["kingdom", "server_error", 12],
-  ["journey", "lost", 13], ["kingdom", "partial", 12]] as const)(
-  "continues one proven %s %s at v%i on identical pixels with the prior cost held", async (world, failure, version) => {
+it.each([["journey", "server_error", 13, false], ["kingdom", "missing", 13, false],
+  ["journey", "missing", 12, false], ["kingdom", "server_error", 12, false],
+  ["journey", "lost", 13, false], ["kingdom", "partial", 12, false], ["kingdom", "server_error", 12, true]] as const)(
+  "continues one proven %s %s at v%i on identical pixels with the prior cost held, capacity=%s", async (world, failure, version, capacity) => {
     const picture = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8755aa" } }).png().toBuffer();
     state.face = true;
     if (failure === "server_error") state.review = "soft-v2";
     const { gameId, claim } = await prepare(picture, world, version === 13);
-    const wire = syntheticImage26Wire(version), send = vi.fn(wire.send);
+    const wire = syntheticImage26Wire(version);
+    let creates = 0;
+    const send = vi.fn<typeof fetch>(async (url, init) => {
+      if (capacity && init?.method === 'POST' && new URL(String(url)).pathname === '/v1/responses' &&
+          [1, 3].includes(++creates)) {
+        const flex = creates === 1;
+        return Response.json({ error: { type: flex ? 'server_error' : 'tokens',
+          code: flex ? 'flex_unavailable' : 'rate_limit_exceeded', message: 'Synthetic temporary capacity' } }, { status: 429 });
+      }
+      return wire.send(url, init);
+    });
     vi.stubGlobal("fetch", send);
     const never = vi.fn(async () => { throw Error("Unexpected alternate dispatch"); });
     const transport = new OpenAiBackgroundReviews("synthetic-never-live", send);
@@ -63,8 +74,13 @@ it.each([["journey", "server_error", 13], ["kingdom", "missing", 13],
     const review = () => reviewLocalPatchBoard(ctx, { gameId, sceneId }, { fence: async () => {} }, { onlyHideId: hideId });
     const budget = boardWizardBudgetOf(ctx), audit = () => budget.audit(worldId);
     const recover = () => continueAdmittedReviewInterruptions(ctx, gameId, {}, Date.now() + 290_000);
+    if (capacity) {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      expect(await review()).toMatchObject({ state: 'pending' });
+      vi.setSystemTime(Date.now() + 60_000);
+    }
     await review();
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledTimes(capacity ? 2 : 1);
     if (failure === "server_error") {
       expect(JSON.stringify(create.mock.calls[0]![0])).toContain(JSON.stringify(PLAYER_ART_FAULT_DIRECTION).slice(1, -1));
     }
@@ -122,12 +138,26 @@ it.each([["journey", "server_error", 13], ["kingdom", "missing", 13],
     expect(await structuredServerAdmission26(ctx, gameId, worldId, key)).toBe(true);
     expect(await structuredServerReservation26(ctx, gameId, worldId, key)).toBe(true);
     expect(await audit()).toMatchObject({ held: false, reservedMicroUsd: held.reservedMicroUsd, unknownRequestKeys: [key] });
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledTimes(capacity ? 2 : 1);
+    if (capacity) {
+      expect(await review()).toMatchObject({ state: 'pending' });
+      expect(await audit()).toMatchObject({ held: false, reservedMicroUsd: held.reservedMicroUsd, unknownRequestKeys: [key] });
+      vi.setSystemTime(Date.now() + 59_999);
+      expect(await review()).toMatchObject({ state: 'pending' });
+      expect(create).toHaveBeenCalledTimes(3);
+      vi.setSystemTime(Date.now() + 1);
+    }
     await review();
-    expect(create).toHaveBeenCalledTimes(2);
-    const [before, after] = create.mock.calls.map(([body]) => JSON.stringify(body));
+    expect(create).toHaveBeenCalledTimes(capacity ? 4 : 2);
+    const [before, second, third, fourth] = create.mock.calls.map(([body]) => JSON.stringify(body));
+    const after = capacity ? third : second;
     expect(after!.replace(JSON.stringify(STRUCTURED_SERVER_DIRECTION).slice(1, -1), ""))
       .toBe(before!.replace('"service_tier":"flex"', '"service_tier":"default"'));
+    if (capacity) {
+      const omitCapacity = (body: string) => body.replace(JSON.stringify(STRUCTURED_RATE_LIMIT_DIRECTION).slice(1, -1), '');
+      expect(omitCapacity(second!)).toBe(before);
+      expect(omitCapacity(fourth!)).toBe(third);
+    }
     await review();
     const final = await current(), receipt = JSON.parse(final.judgeJson!);
     expect(final).toMatchObject({ assetId: image.assetId, attempts: image.attempts });
@@ -179,7 +209,7 @@ it.each([["journey", "server_error", 13], ["kingdom", "missing", 13],
     expect(await budget.readRequest(worldId, key)).toEqual(reservation);
     expect(await original()).toEqual(saved);
     expect(await backgroundRoundOfKey(db, gameId, worldId, key)).toEqual(round);
-    expect(create).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenCalledTimes(capacity ? 4 : 2);
     expect(wire.stats()).toMatchObject({ images: 2, reviews: 2, errors: [] });
     if (failure === "missing") {
       const before = await audit();

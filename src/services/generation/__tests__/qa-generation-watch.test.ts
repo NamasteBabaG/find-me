@@ -1,4 +1,5 @@
 import { c, db, draft, photo, prepare, state } from './image26-fixture';
+import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EmailMessage, EmailProvider } from '@/infra/email/types';
 import { QA_STALL_AFTER_MS, qaGenerationIncident } from '@/domain/generation/qa-generation-watch';
@@ -13,6 +14,7 @@ import { qaWorkerJobs } from '../qa-generation-worker';
 import { QA_WATCH_SERVICE_ACTION, watchQaTrial } from '../qa-generation-watch';
 import { deliverWatchNotice, watchDigest } from '../qa-watch-notice';
 import { qaTrialProgress, qaTrialPurchasesOpen, stopQaTrial } from '../qa-trial-stop';
+import { recordQaProviderWait, recordQaTrafficWait } from '../qa-progress-waits';
 import { QA_HIDE_PUBLICATION, QA_IDENTITY_SELECTION } from '@/domain/generation/qa-progress';
 import { runQaWorkerLoop, type QaWorkerJobs } from '../qa-worker-loop';
 import { resolveLocalPatchBoardsForGame } from '../source-placement-release';
@@ -86,6 +88,40 @@ function approvedReceipt(f: Fixture, variantId: string, assetId: string, attempt
 }
 
 describe('two independent clocks, one durable notification per recipient', () => {
+  it('does not freeze or mail the family during a verified drain and measures the next approval after resuming', async () => {
+    const f = await order(), m = sender(), started = now;
+    now += minute;
+    await recordQaTrafficWait(db, state.trial, randomUUID(), { from: now, until: now + 20 * minute });
+    now = started + 18 * minute;
+    expect(await qaTrialPurchasesOpen(db, state.trial, f.gameId)).toBe(true);
+    expect(await m.watch()).toEqual({ sent: 0, failed: 0 });
+    await m.jobs().watch!();
+    expect(m.send).not.toHaveBeenCalled();
+    expect(await f.serviceItems()).toEqual([]);
+
+    now = started + 22 * minute;
+    await selectIdentity(f);
+    expect(await qaTrialProgress(db, f.gameId, f.claim.ownerId, started))
+      .toMatchObject({ identityApproved: true, progress: now });
+    now = started + 37 * minute - 1;
+    expect(await m.watch()).toEqual({ sent: 0, failed: 0 });
+    now++;
+    expect(await m.watch()).toEqual({ sent: 2, failed: 0 });
+    expect(m.inbox('game-delayed')).toHaveLength(1);
+  });
+
+  it.each(['STALLED', 'FAULT'] as const)('does not let a provider wait suppress %s', async kind => {
+    const f = await order(), m = sender();
+    now += (kind === 'STALLED' ? 16 : 1) * minute;
+    await recordQaProviderWait(db, {
+      gameId: f.gameId, reason: 'judge-capacity', from: now, until: now + 20 * minute,
+    });
+    if (kind === 'FAULT') await f.hold('local-patch:planner-fault');
+    expect(await m.watch()).toEqual({ sent: 2, failed: 0 });
+    expect(m.inbox('admin-alert')[0]?.subject).toContain(kind);
+    expect(m.inbox('game-delayed')).toHaveLength(1);
+  });
+
   it('keeps the service record and one owner notice if alerts disappear after checkout, then catches up the operator', async () => {
     const f = await order(), m = sender();
     await f.hold('local-patch:planner-no-path');

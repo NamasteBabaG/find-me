@@ -7,6 +7,7 @@ import { localPatchBoardForVersion } from '../../domain/scene/local-patch-catalo
 import { localPatchReadyReviewOwed } from '../../domain/scene/local-patch-progress';
 import { SUNBURST_REVIEW_COVERAGE_MICRO_USD, sunburstPaintRequiredCapacity } from '../../domain/generation/sunburst-painter';
 import { SAME_PIXEL_DIRECTION, SAME_PIXEL_REVIEW, noStructuredVerdict } from '../../domain/generation/structured-medium-review';
+import { structuredRateLimitDirection, structuredRateLimitOrdinal } from '../../domain/generation/structured-review-capacity';
 import { isStructuredMediumPolicy } from '../../domain/generation/visual-review-policy';
 import type { BackgroundReviewRound } from '../../domain/generation/background-review-round';
 import { auditWorldBudget, type WorldBudgetAudit, type WorldBudgetRequest } from '../../domain/generation/world-budget';
@@ -57,20 +58,28 @@ export async function approvedSiblingReservations26(db: Prisma.TransactionClient
 
 // Only the live reader below can attest to the audit it just authenticated.
 const siblingProof = Symbol('verified-sibling-reservations');
+type CapacityHistory = { primary: number; secondary: number };
+const noCapacityHistory: CapacityHistory = { primary: 0, secondary: 0 };
+
+function samePixelDirection(prompt: string) {
+  const offset = prompt.indexOf(SAME_PIXEL_DIRECTION);
+  return offset >= 0 && structuredRateLimitOrdinal(prompt.slice(offset + SAME_PIXEL_DIRECTION.length)) !== null;
+}
 
 /** This is a paid evidence question. Never use an unknown-charge disposition,
  * a second image, or a score inferred from a partial document to qualify it.
  * Removing the single suffix must restore the very same paid request. */
 export function samePixelPurchaseProof(ask: BackgroundAsk, pin: Image26Enrollment, prior: BackgroundReviewRound,
     request: WorldBudgetRequest | null, retained: RetainedPurchase | null, audit: WorldBudgetAudit,
-    reserved: WorldBudgetRequest | null = null, siblings?: typeof siblingProof) {
+    reserved: WorldBudgetRequest | null = null, siblings?: typeof siblingProof, capacity = noCapacityHistory) {
   try {
     const { gameId, worldId, question, binding } = ask;
+    const suffix = SAME_PIXEL_DIRECTION + structuredRateLimitDirection(capacity.secondary);
     if (pin.gameId !== gameId || pin.model !== IMAGE26 || !pin.structuredReview || pin.samePixelReview !== SAME_PIXEL_REVIEW ||
         worldId !== gameId + ':board-wizard' || !question.structured || !isStructuredMediumPolicy(question.policy) ||
-        !question.prompt.endsWith(SAME_PIXEL_DIRECTION) || question.structured.hideId !== binding.hideId ||
+        !question.prompt.endsWith(suffix) || question.structured.hideId !== binding.hideId ||
         question.structured.candidateSha256 !== binding.imageSha256 || ask.ownerBudgetAuthorizationSha256 !== undefined) return null;
-    const prompt = question.prompt.slice(0, -SAME_PIXEL_DIRECTION.length);
+    const prompt = question.prompt.slice(0, -suffix.length) + structuredRateLimitDirection(capacity.primary);
     if (prompt.includes(SAME_PIXEL_DIRECTION)) return null;
     const original = prepareVisualReview({ ...question, prompt });
     const initial = visualReviewMaxCharge(original), next = visualReviewMaxCharge(question);
@@ -129,7 +138,7 @@ export async function coversOtherWork(db: Prisma.TransactionClient, ask: Backgro
   const scoped = pin?.source === FACE_CROP;
   // image26-production/v1: a production enrollment (no trial, never beside one) is scoped the same way.
   if (scoped && (pin.gameId !== gameId || pin.model !== IMAGE26 || !image26PinCurrent(pin) ||
-      worldId !== gameId + ':board-wizard' || !ask.question.prompt.endsWith(SAME_PIXEL_DIRECTION))) return false;
+      worldId !== gameId + ':board-wizard' || !samePixelDirection(ask.question.prompt))) return false;
   const rows = await db.targetVariantAsset.findMany({ where: {
     id: { not: binding.variantId }, variant: 'A', provider: 'local-patch', targetInstance: { gameScene: { gameId } } },
     select: { id: true, assetId: true, status: true, judgeJson: true, lastError: true, rectJson: true, hitRectJson: true, headAnchorJson: true,
@@ -205,7 +214,8 @@ export async function samePixelReservationFits(tx: Prisma.TransactionClient, ask
 /** The board has already reconstructed the shipping bytes, identity, geometry
  * and source registration. Also verify the live game, its owner, fresh QA
  * authority and the unmodified row before admitting this one new intent. */
-export async function admitSamePixelReview(c: Container, ask: BackgroundAsk, pin: Image26Enrollment, prior: BackgroundReviewRound) {
+export async function admitSamePixelReview(c: Container, ask: BackgroundAsk, pin: Image26Enrollment, prior: BackgroundReviewRound,
+    capacity = noCapacityHistory) {
   const { gameId, worldId, binding } = ask;
   if (!image26PinCurrent(pin) || env().GENERATION_MODEL !== IMAGE26 || pin.authority.kind !== 'production' && env().APP_ENV !== 'qa') return false;
   const game = await c.db.game.findUnique({ where: { id: gameId } });
@@ -225,7 +235,7 @@ export async function admitSamePixelReview(c: Container, ask: BackgroundAsk, pin
   ]);
   const verifiedSiblings = audit.unknownRequestKeys.length &&
     await approvedSiblingReservations26(c.db, gameId, binding, audit) ? siblingProof : undefined;
-  const proof = samePixelPurchaseProof(ask, pin, prior, request, retained, audit, reserved, verifiedSiblings);
+  const proof = samePixelPurchaseProof(ask, pin, prior, request, retained, audit, reserved, verifiedSiblings, capacity);
   const board = ask.requestKey.split(':')[2];
   const hide = board && localPatchBoardForVersion(board, pin.version)?.hides.find(h => h.id === binding.hideId);
   if (!proof || !row?.judgeJson || !row.assetId || row.variant !== 'A' || row.provider !== 'local-patch' || row.attempts < 1 ||

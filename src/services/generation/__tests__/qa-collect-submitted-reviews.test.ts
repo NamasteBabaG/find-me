@@ -4,6 +4,7 @@ import * as settings from '@/lib/env';
 import * as container from '../../container';
 import * as gate from '../qa-worker-gate';
 import * as loop from '../qa-worker-loop';
+import * as queue from '../queue';
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from '@/domain/generation/single-visual-review';
 import { WorldBudget } from '@/domain/generation/world-budget';
 import { PrismaRetainedPurchaseStore, RetainedPurchaseError } from '@/infra/db/prisma-retained-purchase-store';
@@ -15,6 +16,7 @@ import { LocalPatchRetainedPurchaseStore } from '../local-patch-lifecycle';
 import { runLocalPatchWorldSlice } from '../local-patch-world';
 import { qaWorkerJobs, qaWorkerPreflight, startQaGenerationWorker } from '../qa-generation-worker';
 import { qaTrialStopped, stopQaTrial } from '../qa-trial-stop';
+import * as traffic from '../qa-sandbox-traffic';
 import { bill } from './local-patch-fixtures';
 import { prepareVisualReview, visualReviewMaxCharge } from '../visual-review';
 import { syntheticSydneyReview } from './structured-medium-fixture';
@@ -36,7 +38,7 @@ async function conflict(worldId: string) {
 
 /** Real synthetic checkout, transport parser, retained receipts and budget.
  * Only the provider's HTTP boundary is replaced. No visual generation model. */
-async function submitted(withBaseline = false) {
+async function submitted(withBaseline = false, failThird = true) {
   const { gameId, claim } = await prepare();
   await db.game.update({ where: { id: gameId }, data: { status: 'TARGETS_GENERATING' } });
   const worldId = boardWizardWorldId(gameId), budget = boardWizardBudgetOf(c);
@@ -70,7 +72,7 @@ async function submitted(withBaseline = false) {
       throw Error('Unexpected dispatch');
     }
     calls.gets.push(id);
-    if (id.endsWith('_3')) return Response.json({ id, status: 'failed', model: 'gpt-6.1-sol', service_tier: 'flex',
+    if (failThird && id.endsWith('_3')) return Response.json({ id, status: 'failed', model: 'gpt-6.1-sol', service_tier: 'flex',
       usage: null, output: [], error: { code: 'server_error', message: 'Synthetic failure' } });
     if (!parked) return Response.json({ id, status: 'in_progress' });
     const text = questions[Number(id.slice(-1)) - 1]!.text;
@@ -83,7 +85,7 @@ async function submitted(withBaseline = false) {
   const ctx = { ...c, backgroundReview: transport };
   for (const [index, item] of questions.entries()) {
     const reply = await askContinuityInBackground(ctx, item.ask);
-    expect(reply).toMatchObject(index === 2 ? { kind: 'proceed' } : { kind: 'waiting', running: true });
+    expect(reply).toMatchObject(failThird && index === 2 ? { kind: 'proceed' } : { kind: 'waiting', running: true });
   }
   parked = true;
   const where = { id: claim.jobId };
@@ -93,8 +95,8 @@ async function submitted(withBaseline = false) {
   const store = new PrismaRetainedPurchaseStore(db);
   const key = (n: number) => questions[n - 1]!.ask.requestKey;
   const job = () => db.generationJob.findUniqueOrThrow({ where });
-  expect((await audit()).pendingRequestKeys.sort()).toEqual([key(1), key(2)].sort());
-  expect((await audit()).unknownRequestKeys).toEqual([key(3)]);
+  expect((await audit()).pendingRequestKeys.sort()).toEqual((failThird ? [key(1), key(2)] : [key(1), key(2), key(3)]).sort());
+  expect((await audit()).unknownRequestKeys).toEqual(failThird ? [key(3)] : []);
   expect(calls.posts).toBe(3);
   calls.gets.length = 0;
   return { gameId, worldId, ctx, questions, key, job, held, calls, audit, store };
@@ -118,6 +120,53 @@ async function terminalWithoutSettlement() {
   if (!receipt?.evidence) throw Error('Expected a synthetic billed reply');
   return { ...f, collect, first, charged: key, receipt };
 }
+
+it('drains already sent responses after the meter closes admission and rolls back the next reservation', async () => {
+  const f = await submitted(false, false);
+  await db.generationJob.update({ where: { id: f.held.id }, data: { status: 'QUEUED',
+    currentStep: 'local-patch', lastError: null, nextEligibleAt: null } });
+  // Match the positive daily ceiling required by the hosted trial contract.
+  vi.spyOn(settings, 'env').mockReturnValue({ ...settings.env(), GENERATION_DAILY_CENTS: 1800 });
+  const meter = vi.spyOn(traffic, 'qaSandboxTrafficOpen').mockResolvedValue(false);
+  const turn = vi.spyOn(queue, 'runScheduledGeneration').mockResolvedValue({
+    gameId: f.gameId, status: 'TARGETS_GENERATING', pending: true,
+  });
+  const report = vi.fn();
+  const jobs = qaWorkerJobs(f.ctx, scope, async () => true, undefined, report);
+  expect(await jobs.discover()).toMatchObject({ generation: [f.gameId] });
+  await jobs.run(f.gameId, false);
+  expect(turn.mock.calls.map(([, ...args]) => args)).toEqual([[f.gameId, 30_000, 270_000, false]]);
+  expect(report.mock.calls).toEqual([['traffic-drain']]);
+  const budget = boardWizardBudgetOf(f.ctx);
+  const request = { requestKey: 'synthetic-next-purchase', reserveMicroUsd: 25_000,
+    scope: 'judge', operationFingerprint: '9'.repeat(64) } as const;
+  const before = await f.audit();
+  await expect(budget.reserve(f.worldId, request)).rejects.toMatchObject({ name: 'GenerationPaused', why: 'qa-traffic-drain' });
+  expect(await budget.readRequest(f.worldId, request.requestKey)).toBeNull();
+  expect(await f.audit()).toEqual(before);
+  await jobs.collect!();
+  await jobs.collect!();
+  expect(f.calls).toEqual({ posts: 3, gets: expect.arrayContaining(['resp_synthetic_1', 'resp_synthetic_2', 'resp_synthetic_3']), unexpected: 0 });
+  expect(f.calls.gets).toHaveLength(3);
+  expect((await f.audit()).pendingRequestKeys).toEqual([]);
+  expect((await f.audit()).unknownRequestKeys).toEqual([]);
+  expect((await f.store.original(f.worldId, f.key(1)))?.evidence?.providerRequestId).toBe('resp_synthetic_1');
+  expect((await f.store.original(f.worldId, f.key(2)))?.evidence?.providerRequestId).toBe('resp_synthetic_2');
+  expect(await qaTrialStopped(db, state.trial, f.gameId)).toBe(false);
+  meter.mockResolvedValue(true);
+  expect(await budget.reserve(f.worldId, request)).toMatchObject({ acquired: true });
+  expect(await budget.reserve(f.worldId, request)).toMatchObject({ acquired: false });
+  expect((await f.audit()).pendingRequestKeys).toEqual([request.requestKey]);
+});
+
+it.each(['preflight', 'run'] as const)('refuses authorized %s with no trustworthy meter sample', async action => {
+  vi.spyOn(gate, 'qaWorkerCommand').mockResolvedValue({ ...scope, action });
+  vi.spyOn(traffic, 'qaSandboxTrafficSample').mockResolvedValue(null);
+  const read = vi.spyOn(container, 'getContainer');
+  expect(await startQaGenerationWorker(['--' + action], new AbortController().signal, vi.fn()))
+    .toEqual({ kind: 'refused' });
+  expect(read).not.toHaveBeenCalled();
+});
 
 it('collects the expiring GET first, then settles the proven terminal bill once on a stopped trial', async () => {
   const f = await terminalWithoutSettlement();
@@ -292,6 +341,10 @@ it('restarts with a conflicting V12 seat and continues healthy V13 GETs while bo
     return 'stopped';
   });
   const report = vi.fn();
+  vi.spyOn(traffic, 'qaSandboxTrafficSample').mockResolvedValue({
+    version: 1, at: Math.floor(Date.now() / 1000), deadline: Math.floor(Date.now() / 1000) + 120,
+    bytes: 1, cap: 12_000_000_000, drainAt: 9_000_000_000, draining: false,
+  });
   expect(await startQaGenerationWorker(['--run'], new AbortController().signal, report)).toEqual({ kind: 'stopped' });
   expect(run).toHaveBeenCalledOnce();
   expect(report).toHaveBeenCalledWith('scope-unverified');

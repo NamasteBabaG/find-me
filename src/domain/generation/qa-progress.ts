@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { QA_STALL_AFTER_MS } from './qa-generation-watch';
+import { qaProgressDeadline, type QaProgressWait } from './qa-generation-watch';
 import { fullSourceChecks } from './identity-recovery26';
 
 export const QA_IDENTITY_SELECTION = 'board-wizard:identity-style-reviewed';
@@ -39,6 +39,7 @@ export function qaMilestones(input: {
   gameId: string; paidAt: number; now: number;
   identity: { id: string; photoAssetId: string } | null;
   slots: readonly Slot[]; events: readonly Event[];
+  waits?: readonly QaProgressWait[];
 }) {
   const { paidAt, identity, gameId, now } = input;
   let progress = paidAt;
@@ -54,7 +55,7 @@ export function qaMilestones(input: {
     if (!r || r.identityAssetId !== identity.id || r.provenance.photoAssetId !== identity.photoAssetId ||
         r.automaticSelection.selectedIdentityAssetId !== identity.id || !r.automaticSelection.candidates.includes(identity.id) ||
         r.automaticSelection.sourceFingerprint !== r.fingerprint) continue;
-    if (row.createdAt.getTime() - paidAt >= QA_STALL_AFTER_MS) break;
+    if (row.createdAt.getTime() >= qaProgressDeadline(paidAt, input.waits)) break;
     sheet = r.sheetSha256;
     progress = row.createdAt.getTime();
     break;
@@ -72,7 +73,7 @@ export function qaMilestones(input: {
   }
   for (const [id, at] of first) {
     if (!approved.has(id)) continue;
-    if (at - progress >= QA_STALL_AFTER_MS) break;
+    if (at >= qaProgressDeadline(progress, input.waits)) break;
     progress = at;
   }
   return { progress, approved: approved.size, identityApproved: !!sheet };

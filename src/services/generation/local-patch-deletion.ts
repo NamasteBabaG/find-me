@@ -120,6 +120,7 @@ async function deleteLocalPatchGameOnce(c: Container, gameId: string, actor: Act
         "local-patch:qa-guided-repair-context", "local-patch:visible-head-policy-corrected", "local-patch:retained-normal-head-restored",
         TRIO_SNAPSHOT, TRIO_SELECTION, PLAYER_ART_FIRST_SHOT, PLAYER_ART_PAIR_CHOICE, FINAL_ART_CHOICE_ACTION, FINAL_ART_SHOT_ACTION,
         BOARD_SPARE_RELEASE_ACTION, BOARD_SPARE_CHOICE, SCALE_ACTION, "generation:missing-first-identity/v1",
+        "generation:image-capacity-wait/v1", "generation:qa-progress-wait/v1",
         "local-patch:head-pixel-correction", SOURCE_FIGURE_ACTION, SOURCE_BODY_GAP_ACTION, PLAYER_SCALE_ACTION, JOURNEY_SOURCE_HEAD_ACTION, JOURNEY_SUNBURST_HEAD_ACTION, JOURNEY_SUNBURST_TAIL_ACTION, JOURNEY_HEAD_FRAME_REPLAY_ACTION,
         QA_FIVE_COMPLETION_ACTION, QA_SUNBURST_TAIL_COMPLETION_ACTION, JOURNEY_WALL_REPLACEMENT_ACTION, JOURNEY_WALL_PROVIDER_RETRY_ACTION, JOURNEY_WALL_COAT_ACTION, JOURNEY_PARIS_CHAIR_ACTION,
         RETAINED_WINDOW_ACTION, RETAINED_WINDOW_ACTION + ':once', RETAINED_WINDOW_ACTION + ':alternate-once',

@@ -68,11 +68,17 @@ describe("one background question, one create, polled by its id", () => {
     expect(kingdomFlexCreateAllowed([terminal], 'another', failedAt + KINGDOM_FLEX_OVERLOAD_COOLDOWN_MS)).toBe(true);
     expect(kingdomFlexCreateAllowed([backgroundRoundOf([intent, claim, submitted, { ...failed, errorCode: 'server_error' }])], 'another', failedAt)).toBe(true);
     expect(terminal.intent.reserveMicroUsd).toBe(66_000);
-    expect(kingdomPaintLimit(true)).toBe(0);
-    expect(kingdomPaintLimit(false)).toBe(1);
-    expect(kingdomPaintLimit(false, 3)).toBe(3);
-    expect(kingdomPaintLimit(true, 3)).toBe(0);
-    expect(() => kingdomPaintLimit(false, 4)).toThrow();
+    expect(kingdomPaintLimit(1)).toBe(0);
+    expect(kingdomPaintLimit(0)).toBe(1);
+    expect(kingdomPaintLimit(0, 3)).toBe(3);
+    expect(kingdomPaintLimit(1, 3)).toBe(0);
+    expect(() => kingdomPaintLimit(0, 4)).toThrow();
+  });
+  it('only refills the share freed by Kingdom reviews, including a share narrowed by overload', () => {
+    expect([0, 1, 2, 3, 4].map(owed => kingdomPaintLimit(owed, 3, true))).toEqual([3, 2, 1, 0, 0]);
+    expect([0, 1, 2].map(owed => kingdomPaintLimit(owed, 2, true))).toEqual([2, 1, 0]);
+    expect([0, 1, 2].map(owed => kingdomPaintLimit(owed, 1, true))).toEqual([1, 0, 0]);
+    expect(() => kingdomPaintLimit(-1, 3, true)).toThrow('Invalid Kingdom review backlog');
   });
   it('stops v2 Flex creation after the first exact Flex overload without stopping polls or legacy creates', () => {
     const submitted = { kind: 'submitted', responseId: 'resp_kingdom', at: T } as const;

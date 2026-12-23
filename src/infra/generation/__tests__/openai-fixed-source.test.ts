@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
+import { ImageCapacityRefusal } from "../../../domain/generation/image-capacity";
 import { BudgetedOpenAiFixedSourceProvider, prepareFixedSource, type FixedSourcePolicy } from "../openai-fixed-source";
 import { WorldBudget, type WorldBudgetSnapshot } from "../../../services/generation/world-budget";
 import { CasWorldBudgetRepository, type AtomicWorldBudgetStore, type VersionedWorldBudgetSnapshot } from "../../db/world-budget-repository";
@@ -327,6 +328,37 @@ describe("what this route may buy is refused before the request is built", () =>
 
 describe("explicit Sunburst transport without live requests", () => {
   const sunburst: FixedSourcePolicy = { ...policy, model: "gpt-image-2.6-sunburst", quality: "high", complexity: "low" };
+  const rateLimit = { error: { code: "rate_limit_exceeded", type: "requests", message: "Too many concurrent requests", param: null } };
+
+  it("leaves a verified image refusal pending so the caller can schedule the same reservation", async () => {
+    const f = await fixture(async () => Response.json(rateLimit, { status: 429, headers: { "retry-after": "2" } }), sunburst);
+    const pending = f.provider.generate({ ...f.input, deferCapacity: true });
+    await expect(pending).rejects.toBeInstanceOf(ImageCapacityRefusal);
+    await expect(pending).rejects.toMatchObject({ retryAfterMs: 2000 });
+    expect(await f.budget.readRequest(f.input.worldId, f.input.requestKey)).toMatchObject({
+      state: "pending", reserveMicroUsd: sunburst.reserveMicroUsd, unknownReasons: [],
+    });
+    expect(f.fetchOnce).toHaveBeenCalledOnce();
+    expect(f.diagnostics).toEqual([]);
+  });
+
+  it.each([
+    { body: { ...rateLimit, usage: { output_tokens: 5 } }, headers: {} },
+    { body: { error: { code: "insufficient_quota", message: "Account quota" } }, headers: {} },
+  ])("keeps unproven HTTP 429 outcomes out of the retry path", async ({ body, headers }) => {
+    const f = await fixture(async () => Response.json(body, { status: 429, headers: new Headers(Object.entries(headers)) }), sunburst);
+    await expect(f.provider.generate({ ...f.input, deferCapacity: true })).rejects.toMatchObject({ code: "cost_unknown" });
+    expect(await f.budget.readRequest(f.input.worldId, f.input.requestKey)).toMatchObject({ state: "unknown" });
+    expect(f.fetchOnce).toHaveBeenCalledOnce();
+  });
+
+  it("returns a verified no-send wait when a rate limit explicitly vetoes retries", async () => {
+    const f = await fixture(async () => Response.json(rateLimit, { status: 429, headers: { "x-should-retry": "false" } }), sunburst);
+    await expect(f.provider.generate({ ...f.input, deferCapacity: true })).rejects.toMatchObject({ retryProhibited: true });
+    expect(await f.budget.readRequest(f.input.worldId, f.input.requestKey)).toMatchObject({ state: "pending", unknownReasons: [] });
+    expect(f.fetchOnce).toHaveBeenCalledOnce();
+  });
+
   it("holds the whole reservation on contradictory usage instead of settling the last duplicate field", async () => {
     const f = await fixture(async () => {
       const good = reply({ model: sunburst.model, quality: "high" });

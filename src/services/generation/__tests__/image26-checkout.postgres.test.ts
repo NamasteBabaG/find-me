@@ -22,6 +22,8 @@ import { DUAL_VISUAL_REVIEW_V3, pinVisualReviewRelease } from '../visual-review-
 import { pinWorldCostRule, WORLD_COST_RULE } from '../world-cost-rule';
 import { image26EnrollmentOf, image26TrialGameIds, Image26TrialFull, retryImage26Checkout, sealImage26 } from '../image26-enrollment';
 import { dailyGenerationSpend } from '../daily-generation-spend';
+import { localPatchImageCapacity, pendingImageCapacity } from '../local-patch-image-capacity';
+import { claimProductionWorkerTurn, releaseProductionWorkerTurn, PRODUCTION_WORKER_TURNS } from '../worker-turn-limit';
 import { bill, seedApprovedGame } from './local-patch-fixtures';
 
 // Opt-in disposable PostgreSQL test. A fresh schema and a distinct Prisma
@@ -193,6 +195,53 @@ describe.skipIf(!database)('IMAGE26 checkout seat contention on disposable Postg
       }
     }
   }, 90_000);
+
+  it('keeps the worker turn ceiling across concurrent dispatchers and queues excess orders', async () => {
+    const claims = await Promise.all(Array.from({ length: 10 }, (_, index) =>
+      claimProductionWorkerTurn(clients[index % clients.length]!, 'capacity-game-' + index, Date.now() + 60_000)));
+    const active = claims.filter(token => token !== null);
+    expect(active.length).toBeGreaterThan(0);
+    expect(active.length).toBeLessThanOrEqual(PRODUCTION_WORKER_TURNS);
+    for (let index = active.length; index < PRODUCTION_WORKER_TURNS; index++) {
+      const token = await claimProductionWorkerTurn(setup!, 'capacity-filler-' + index, Date.now() + 60_000);
+      expect(token).not.toBeNull();
+      active.push(token!);
+    }
+    expect(await claimProductionWorkerTurn(setup!, 'queued-game', Date.now() + 60_000)).toBeNull();
+    await releaseProductionWorkerTurn(setup!, active.shift()!);
+    const next = await claimProductionWorkerTurn(setup!, 'queued-game', Date.now() + 60_000);
+    expect(next).not.toBeNull();
+    for (const token of [...active, next!]) await releaseProductionWorkerTurn(setup!, token);
+  }, 60_000);
+
+  it('persists a verified image wait and lets exactly one restarted worker claim its reservation', async () => {
+    const gameId = 'pg-image-capacity';
+    const db = setup!;
+    await freshDraft(db, gameId);
+    const worldId = gameId + ':board-wizard';
+    const binding = { worldId, requestKey: 'capacity-image', reserveMicroUsd: 150_000,
+      operationFingerprint: createHash('sha256').update(worldId).digest('hex') };
+    const ledger = new WorldBudget(new CasWorldBudgetRepository(new PrismaWorldBudgetStore(db)));
+    await ledger.reserve(worldId, { ...binding, scope: 'image' });
+    const permit = (client: PrismaClient) => localPatchImageCapacity({ db: client } as Container, gameId);
+    const retryAt = await permit(db).defer(binding, 60_000);
+    expect(await permit(clients[0]!).claim(binding)).toEqual({ retryAt });
+    expect(await pendingImageCapacity(db, gameId)).toEqual(new Map([[binding.requestKey, retryAt]]));
+    const time = vi.spyOn(Date, 'now').mockReturnValue(retryAt + 1);
+    try {
+      const results = await Promise.all(clients.slice(0, 2).map(client => permit(client).claim(binding)));
+      expect(results.filter(result => result === 'claimed')).toHaveLength(1);
+      expect(await permit(db).claim(binding)).toBeNull();
+    } finally { time.mockRestore(); }
+    const saved = await ledger.readRequest(worldId, binding.requestKey);
+    expect(saved).toMatchObject({ state: 'pending', reserveMicroUsd: 150_000, unknownReasons: [] });
+    const blockedUntil = await permit(db).defer(binding, 0, true);
+    const later = vi.spyOn(Date, 'now').mockReturnValue(blockedUntil + 1);
+    try {
+      expect(await permit(clients[1]!).claim(binding)).toMatchObject({ retryAt: expect.any(Number) });
+      expect((await pendingImageCapacity(db, gameId)).get(binding.requestKey)).toBeGreaterThan(blockedUntil);
+    } finally { later.mockRestore(); }
+  }, 60_000);
 
   it('admits only two simultaneous 15-cent holds across three worlds under a shared 30-cent daily ceiling', async () => {
     const db = setup!;

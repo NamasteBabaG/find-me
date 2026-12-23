@@ -20,6 +20,7 @@ import { runQaWorkerLoop, superviseQaWorker, type QaWorkerJobs, type WorkerRepor
 import { qaWorkerCommand } from './qa-worker-gate';
 import { watchQaTrial } from './qa-generation-watch';
 import { collectSubmittedReviews } from './collect-submitted-reviews';
+import { qaSandboxTrafficOpen, qaSandboxTrafficSample } from './qa-sandbox-traffic';
 import { QA_TRIAL_CAP_MICRO_USD as groupCap, qaTrialPurchasesOpen, qaTrialStopped,
   qaTrialWalletAudit, withQaTrialAuthority } from './qa-trial-stop';
 
@@ -174,10 +175,11 @@ async function authorizedSeat(c: Container, scope: QaWorkerScope, id: string, de
 }
 
 export function qaWorkerJobs(c: Container, scope: QaWorkerScope, current: () => Promise<boolean>,
-    admitted?: (id: string, source: string) => void): QaWorkerJobs {
+    admitted?: (id: string, source: string) => void, report?: WorkerReport): QaWorkerJobs {
   const simulation = scope.mode === 'simulation';
   const trial = simulation ? undefined : env().QA_IMAGE26_TRIAL;
   const active = async () => !!trial && trial === env().QA_IMAGE26_TRIAL && await current();
+  let reportedDrain = false;
   return {
     ...(!trial ? {} : {
       async watch() {
@@ -198,20 +200,23 @@ export function qaWorkerJobs(c: Container, scope: QaWorkerScope, current: () => 
       },
     }),
     async discover() {
+      if (trial && !reportedDrain && !await qaSandboxTrafficOpen()) { reportedDrain = true; report?.('traffic-drain'); }
       const inspection = simulation ? null : await trialInspection(c, scope);
       const ids = inspection?.usable ?? (await c.db.game.findMany({ where: { styleVersion: QA_WIZARD_MOCK_STYLE,
         paidAt: { not: null }, deletedAt: null }, select: { id: true } })).map(g => g.id);
       // Record every new HOLD before filtering the purchase lanes. A durable
       // stop never suppresses an owed delivery or independent collection.
-      const spending = (!trial || await qaTrialPurchasesOpen(c.db, trial)) && !inspection?.exceeded;
+      // The traffic gate is in the reservation transaction. These turns
+      // also collect, settle and publish assets that are already paid for.
+      const scheduled = (!trial || await qaTrialPurchasesOpen(c.db, trial)) && !inspection?.exceeded;
       if (!ids.length) return { generation: [], recovery: [], notices: [], failures: 0 };
       const allowed = new Set(ids);
-      if (spending && trial) for (const id of ids) {
+      if (scheduled && trial) for (const id of ids) {
         if (await qaTrialStopped(c.db, trial, id)) allowed.delete(id);
       }
       const [normal, held, mail] = await Promise.allSettled([
-        spending && allowed.size ? selectWithPoolRetry(() => scheduledGenerationGames(c), Date.now() + 30_000) : [],
-        spending && allowed.size ? scheduledRecoveryGames(c) : { games: [], discoveryFailed: 0 },
+        scheduled && allowed.size ? selectWithPoolRetry(() => scheduledGenerationGames(c), Date.now() + 30_000) : [],
+        scheduled && allowed.size ? scheduledRecoveryGames(c) : { games: [], discoveryFailed: 0 },
         c.db.auditLog.findMany({ where: { actorType: 'SYSTEM', entityType: 'Game',
           action: 'local-patch:notification-pending', entityId: { in: ids } }, select: { entityId: true } }),
       ]);
@@ -250,6 +255,10 @@ export function qaWorkerJobs(c: Container, scope: QaWorkerScope, current: () => 
 export async function startQaGenerationWorker(args: readonly string[], signal: AbortSignal, report: WorkerReport) {
   const command = await qaWorkerCommand(args);
   if (!command || signal.aborted) return { kind: 'refused' } as const;
+  if (command.mode === 'authorized-qa') {
+    const meter = await qaSandboxTrafficSample();
+    if (!meter || command.action === 'preflight' && meter.draining) return { kind: 'refused' } as const;
+  }
   const { getContainer } = await import('../container');
   const c = getContainer(), scope = { mode: command.mode, commit: command.commit };
   try {
@@ -257,13 +266,16 @@ export async function startQaGenerationWorker(args: readonly string[], signal: A
       c.avatars.id === env().GENERATION_PROVIDER && c.email.id === env().EMAIL_PROVIDER && !c.deliverWithProblems);
     if (command.action === 'preflight') {
       const proof = await qaWorkerPreflight(c, scope);
-      return { kind: 'preflight', proof, ...await qaWorkerRuntimeStatus(c, scope) } as const;
+      const runtime = await qaWorkerRuntimeStatus(c, scope);
+      if (scope.mode === 'authorized-qa') demand((await qaSandboxTrafficSample())?.draining === false);
+      return { kind: 'preflight', proof, ...runtime } as const;
     }
     const trial = env().QA_IMAGE26_TRIAL;
     const kind = await superviseQaWorker(async () => {
       const checked = await qaWorkerCommand(args);
       if (checked?.action !== 'run' || checked.mode !== scope.mode || checked.commit !== scope.commit ||
           env().QA_IMAGE26_TRIAL !== trial) return 'refused';
+      if (scope.mode === 'authorized-qa' && !await qaSandboxTrafficSample()) return 'unavailable';
       // Missing recipients block a new trial and new checkouts. A restarted
       // worker must still collect, serve and notify orders already admitted.
       // A restart with an audited conflict can still monitor and collect
@@ -276,7 +288,7 @@ export async function startQaGenerationWorker(args: readonly string[], signal: A
       const ownership = await acquireQaWorkerLease(c, scope);
       if (!ownership) return 'standby';
       const jobs = qaWorkerJobs(c, scope, async () => !signal.aborted && await ownership.current() && !signal.aborted,
-        ownership.admitted);
+        ownership.admitted, report);
       // A stale scheduler withdraws its own readiness and drains. An
       // in-flight send on a lost lease stops its game at the final fence.
       // The successor can still serve independently authorized siblings.

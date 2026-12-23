@@ -17,6 +17,7 @@ import { pinLocalPatchSourceFamily } from "../source-placement-release";
 import { LOCAL_PATCH_LEAN_RELEASE, pinLeanRelease } from "../lean-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER, pinLocalPatchPainter } from "../painter-release";
 import { pinIdentitySourceRelease } from "../identity-source-release";
+import { pinPaintWidth } from "../paint-width-release";
 import { pinBoardSpareRelease } from "../board-spare-release";
 import { pinVisualReviewRelease, DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
 import { reserveBoardWizardIdentity } from "../board-conditioned-wizard";
@@ -29,7 +30,7 @@ import { identityDispatch } from "../image26-dispatch";
 
 const state = vi.hoisted(() => ({ testers: [] as string[], trial: "", source: "", app: "qa", dailyLimit: 0, face: false, review: "strict-v5",
   /** image26-production/v1: a launched production under the child grant (no QA trial). Off by default. */
-  production: false, image26Release: "prod-v1", productionReview: "soft-v2", playerArtView: "off" }));
+  production: false, image26Release: "prod-v1", productionReview: "soft-v2", playerArtView: "off", paintWidth: "1" }));
 vi.mock("../../../lib/env", () => ({
   env: () => ({ APP_ENV: state.app, SESSION_SECRET: "isolated-test-worker-lease", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: state.dailyLimit, QA_AUTO_APPROVE: "false",
     QA_DELIVER_WITH_PROBLEMS: "false", PAYMENT_PROVIDER: "mock", QA_WIZARD_MOCK: "off", LOCAL_PATCH_PAINTER: "sunburst-v1",
@@ -37,6 +38,7 @@ vi.mock("../../../lib/env", () => ({
     LOCAL_PATCH_IDENTITY_SOURCE: state.face ? "face-crop-v1" : "full-source-v1", LOCAL_PATCH_IDENTITY_REVIEW: state.review, KINGDOM_GENERATION_RELEASE: "v8", QA_IMAGE26_TRIAL: state.trial || undefined,
     ALERT_EMAILS: "ops@example.invalid", QA_IMAGE26_SYNTHETIC_SHA256: state.source || undefined,
     LOCAL_PATCH_PLAYER_ART_VIEW: state.playerArtView,
+    LOCAL_PATCH_PAINT_WIDTH: state.paintWidth,
     ...(state.production ? { APP_ENV: "production", ENGINE_RELEASE: "launch-v1", ENGINE_IMAGE26_RELEASE: state.image26Release,
       PAYMENT_PROVIDER: "payplus", PAYPLUS_ENVIRONMENT: "live", PURCHASING_ENABLED: "on", STORAGE_PROVIDER: "db", LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1",
       LOCAL_PATCH_IDENTITY_REVIEW: state.productionReview, QA_IMAGE26_TRIAL: undefined, QA_IMAGE26_SYNTHETIC_SHA256: undefined } : {}) }),
@@ -66,6 +68,7 @@ beforeEach(() => {
   state.image26Release = "prod-v1";
   state.productionReview = "soft-v2";
   state.playerArtView = "off";
+  state.paintWidth = "1";
   state.dailyLimit = 0;
   state.testers.length = 0;
 });
@@ -93,6 +96,7 @@ export async function draft(gameId: string, world = "journey", detectives = true
     await pinVisualReviewRelease(tx, gameId, DUAL_VISUAL_REVIEW_V3);
     await pinLeanRelease(tx, gameId, LOCAL_PATCH_LEAN_RELEASE);
     await pinIdentitySourceRelease(tx, gameId);
+    await pinPaintWidth(tx, gameId);
     await pinBoardSpareRelease(tx, gameId);
     if (detectives) {
       await pinDetectiveSourceScope(tx, gameId, DETECTIVES_OPERATIONAL_RELEASE, c.storage.id);

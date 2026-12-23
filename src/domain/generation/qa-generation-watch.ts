@@ -21,6 +21,22 @@ export const isQaPlannerStop = (step: string | null | undefined) => QA_PLANNER_S
  * completed for the family. Only the designated planner steps assert a stop. */
 export const QA_STALL_AFTER_MS = 15 * 60_000;
 
+export type QaProgressWait = { readonly from: number; readonly until: number };
+
+/** Count a verified wait only while this milestone was still timely. Merge
+ * overlaps so a game waiting on several resources earns the interval once. */
+export function qaProgressDeadline(progress: number, waits: readonly QaProgressWait[] = []) {
+  let deadline = progress + QA_STALL_AFTER_MS;
+  let covered = progress;
+  for (const wait of [...waits].sort((a, b) => a.from - b.from)) {
+    const start = Math.max(covered, wait.from);
+    if (start >= deadline || start >= wait.until) continue;
+    deadline += wait.until - start;
+    covered = wait.until;
+  }
+  return deadline;
+}
+
 /** Require both verified paid timestamps. Replaying the later write must
  * never buy more time for an identity that still has not been selected. */
 export function qaPaidAt(gamePaid: Date, orderPaid: Date, now: number): number | null {
@@ -37,11 +53,12 @@ export function qaGenerationIncident(input: {
   job?: { status: string; currentStep: string | null };
   lastProgressAt: number;
   now: number;
+  waits?: readonly QaProgressWait[];
 }) {
   const { gameStatus, job, lastProgressAt, now } = input;
   if (!QA_ACTIVE_GAME_STATES.some(s => s === gameStatus) || !Number.isSafeInteger(lastProgressAt) ||
       lastProgressAt <= 0 || lastProgressAt > now) return null;
-  const stalled = now - lastProgressAt >= QA_STALL_AFTER_MS;
+  const stalled = now >= qaProgressDeadline(lastProgressAt, input.waits);
   const failed = job?.status === 'FAILED';
   const kind = failed && job.currentStep === QA_PLANNER_NO_PATH ? 'NO_PATH'
     : failed && job.currentStep === QA_PLANNER_FAULT ? 'FAULT'

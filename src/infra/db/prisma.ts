@@ -10,7 +10,7 @@ import { boundedRuntimeDatabaseUrl } from "./runtime-url";
 const globalForPrisma = globalThis as unknown as { __findmePrisma?: PrismaClient };
 const runtimeUrl = boundedRuntimeDatabaseUrl(envValue("QA_WIZARD_MOCK", process.env.QA_WIZARD_MOCK) === "on"
   ? env().DATABASE_URL
-  : process.env.DATABASE_URL);
+  : process.env.DATABASE_URL, process.env.VERCEL === "1" && process.env.APP_ENV === "production");
 
 export const prisma: PrismaClient =
   globalForPrisma.__findmePrisma ??

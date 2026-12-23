@@ -11,7 +11,7 @@ import { localPatchBoardForVersion } from "../../domain/scene/local-patch-catalo
 import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { env } from "../../lib/env";
-import { backgroundPolicyOfIntent, backgroundRoundOfKey, backgroundRoundsOnImage } from "./continuity-background";
+import { backgroundPolicyOfIntent, backgroundRoundOfKey, onlyFirstReviewAfterCapacity } from "./continuity-background";
 import { sha256Bytes } from "./fixed-sprite";
 import { image26EnrollmentOf, image26Selection } from "./image26-enrollment";
 import { authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
@@ -102,7 +102,7 @@ async function readProof({ db }: Reader, gameId: string, worldId: string, reques
     if (approvals.length >= WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT ||
         approvals.some(a => a.variantId === row.id && a.imageSha256 === binding.imageSha256) ||
         row.status !== "GENERATED" || j.reviewState !== "pending-board-review" || j.boardReview || j.reviewInterruption ||
-        (await backgroundRoundsOnImage(db, gameId, binding)).length !== 1) return null;
+        !await onlyFirstReviewAfterCapacity(db, snapshot, round)) return null;
   } else {
     if (approval.version !== v5 || approval.policyId !== "single-sol-medium-transport-recovery/v1" ||
         approval.approvalId !== "auto-review-v5-" + approval.authorizationSha256 ||
