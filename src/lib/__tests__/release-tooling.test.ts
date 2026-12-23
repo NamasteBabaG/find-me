@@ -96,7 +96,7 @@ describe("reviewed release tooling", () => {
     const requiredScenarios = [
       "strict-identities", "strict-hides", "strict-fifth", "repeat",
       "player-art-three", "player-art-three-spare-stop",
-      "player-art-three-transport", "player-art-three-transport-qa-worlds",
+      "player-art-three-transport", "player-art-three-transport-qa-worlds", "player-art-three-game-view",
     ];
     expect(workflow).toContain(`scenario: [${requiredScenarios.join(", ")}]`);
     expect(workflow).toContain("scripts/audit-board-alternatives.ts --require-complete");

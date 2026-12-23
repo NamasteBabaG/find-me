@@ -7,7 +7,7 @@ const { createHash } = require('node:crypto')
 // Polls replay a stored answer and cannot create a charge.
 function provider(slot, version, judge) {
   const { syntheticImage26Wire } = require('../../src/services/generation/__tests__/image26-complete-wire')
-  const wire = syntheticImage26Wire(version, judge?.refusals, judge?.refusalRounds)
+  const wire = syntheticImage26Wire(version, judge?.refusals, judge?.refusalRounds, judge?.gameViewSeam)
   const receipts = new Map(), submissions = new Map(), charges = []
   let receiptOrdinal = 0
   let originalFailedQuestion, recoveredQuestion

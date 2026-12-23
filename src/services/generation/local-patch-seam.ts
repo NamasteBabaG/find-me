@@ -19,6 +19,7 @@
  * where the child is, so it can never wash over her face or feet.
  */
 import sharp from "sharp";
+import { PLAYER_ART_GAME_VIEW } from "../../domain/generation/player-art-faults";
 import { localPatchReturnRegion, LOCAL_PATCH_RETURN_FEATHER } from "../../domain/scene/local-patch-return-region";
 
 export type PatchRegion = { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
@@ -273,7 +274,8 @@ async function blendLocalPatch(boardPng: Buffer, region: PatchRegion, patchPng: 
 // 12px feather. This is not proof of anatomy: final close-up review still owns
 // that decision. Version the derived pixels separately from the paid request.
 export { LOCAL_PATCH_COMPOSITION_VERSION, LOCAL_PATCH_RETURN_GUARD } from "../../domain/scene/local-patch-return-region";
-export type LocalPatchCompositionPermission = "aligned" | "one-pixel-per-axis-tolerance" | "two-pixel-player-review" | "refused";
+export type LocalPatchCompositionPermission = "aligned" | "one-pixel-per-axis-tolerance" | "two-pixel-player-review" |
+  "pending-game-view-review" | "refused";
 
 /** v8 boundary permission, NOT a visual verdict. One native pixel on each axis
  * can be harmless resampling or a genuinely broken face: only the mandatory
@@ -292,16 +294,19 @@ export function boundedCompositionPermission(report: SeamReport, playerReview = 
   return "refused";
 }
 
-export async function composeBoundedLocalPatch(boardPng: Buffer, crop: PatchRegion, patchPng: Buffer, child: PatchRegion, options: { requireAligned?: boolean; playerReview?: boolean; returnRect?: PatchRegion } = {}) {
+export async function composeBoundedLocalPatch(boardPng: Buffer, crop: PatchRegion, patchPng: Buffer, child: PatchRegion,
+  options: { requireAligned?: boolean; playerReview?: boolean; returnRect?: PatchRegion; playerArtContext?: typeof PLAYER_ART_GAME_VIEW } = {}) {
   const { local, region } = localPatchReturnRegion(crop, child, options.returnRect);
   const patch = await sharp(patchPng, { limitInputPixels: 8_294_400 }).extract(local).png().toBuffer();
   // Here this is deliberately a BOUNDARY diagnosis, not a claim that scenery
   // inside the child's box is unchanged. The visual review checks that separately.
   const report = await analysePatchSeam(boardPng, region, patch, { allowedRect: { left: 0, top: 0, width: local.width, height: local.height } });
-  const compositionPermission = options.requireAligned && report.verdict === "misaligned" ? "refused" : boundedCompositionPermission(report, options.playerReview);
-  const usable = compositionPermission !== "refused";
-  // All permitted candidates use the same bounded fade, without moving pixels
-  // or modifying the raw report. A refused hard-placement remains evidence only.
-  const candidate = await blendLocalPatch(boardPng, region, patch, usable);
-  return { usable, candidate, report, region, compositionPermission };
+  const measured = options.requireAligned && report.verdict === "misaligned" ? "refused" : boundedCompositionPermission(report, options.playerReview);
+  // Keep the exact retained composite and its local report. An opted-in
+  // appearance may send these bounded pixels for visual review before any
+  // publication decision. No fade is safe across a rejected registration.
+  const compositionPermission = measured === "refused" && options.playerArtContext === PLAYER_ART_GAME_VIEW
+    ? "pending-game-view-review" as const : measured;
+  const candidate = await blendLocalPatch(boardPng, region, patch, measured !== "refused");
+  return { usable: compositionPermission !== "refused", candidate, report, region, compositionPermission };
 }

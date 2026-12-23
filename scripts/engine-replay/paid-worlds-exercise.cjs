@@ -14,9 +14,10 @@ async function run(db, count, mode, split) {
   const playerArt = mode?.startsWith('--player-art-three') === true
   const spareStop = mode === '--player-art-three-spare-stop'
   const exactQaTransport = mode === '--player-art-three-transport-qa-worlds'
+  const gameView = mode === '--player-art-three-game-view'
   const transportRecovery = mode === '--player-art-three-transport' || exactQaTransport
   const serialPlayerArt = mode === '--player-art-three-serial'
-  const spares = exactQaTransport ? [] : ['greatwall-v12-1', 'paris-detectives-hide-1', 'sweetworkshop-detectives-hide-3']
+  const spares = exactQaTransport || gameView ? [] : ['greatwall-v12-1', 'paris-detectives-hide-1', 'sweetworkshop-detectives-hide-3']
   const transportHides = [exactQaTransport ? 'giantlibrary-v12-1' : 'newyork-v12-1',
     'paris-detectives-hide-2', 'giantlibrary-detectives-hide-1']
   const painters = { active: 0, peak: 0, allWorldsAtFullWidth: false }
@@ -39,7 +40,8 @@ async function run(db, count, mode, split) {
     LOCAL_PATCH_SPARE_SPOTS: 'v1', DETECTIVES_WINDOW_RELEASE: 'v1', STORAGE_PROVIDER: 'db',
     LOCAL_PATCH_PROMPT_RELEASE: 'v19', LOCAL_PATCH_IDENTITY_SOURCE: 'face-crop-v1', KINGDOM_GENERATION_RELEASE: 'v8',
     ALERT_EMAILS: 'ops@example.invalid', QA_IMAGE26_SYNTHETIC_SHA256: createHash('sha256').update(photo).digest('hex'),
-    ...(playerArt ? { LOCAL_PATCH_IDENTITY_REVIEW: 'soft-v2', LOCAL_PATCH_PAINT_WIDTH: '3' } : {}) }
+    ...(playerArt ? { LOCAL_PATCH_IDENTITY_REVIEW: 'soft-v2', LOCAL_PATCH_PAINT_WIDTH: '3' } : {}),
+    ...(gameView ? { LOCAL_PATCH_PLAYER_ART_VIEW: require('../../src/domain/generation/player-art-faults').PLAYER_ART_GAME_VIEW } : {}) }
   // Same synthetic release as image26-wizard-product.test.ts. Larger batches model
   // concurrent independent three-seat cohorts in one DB, never a wider trial.
   if (playerArt) Object.assign(process.env, settings, {
@@ -81,11 +83,12 @@ async function run(db, count, mode, split) {
   // First ten seats alternate version. Matrix totals are 3 / 2 / 2 / 3.
   const accounts = testers.map((email, slot) => {
     const version = playerArt ? slot === 0 ? 12 : 13 : slot % 2 ? 13 : 12
-    const kingdom = playerArt ? slot === 2 || (slot === 0 && exactQaTransport) : slot % 4 === 1 || slot % 4 === 2
+    const kingdom = playerArt ? slot === 2 || (slot === 0 && (exactQaTransport || gameView)) : slot % 4 === 1 || slot % 4 === 2
     return { email, slot, trial: 'syntheticpaidworlds' + Math.floor(slot / 3),
       world: kingdom ? 'kingdom' : 'journey',
       level: version === 13 ? 'detectives' : 'explorers', version,
       wire: provider(slot, version, playerArt ? { refusals: spares[slot] ? [spares[slot]] : [], softPortrait,
+        gameViewSeam: gameView && slot === 1,
         serverFailureHide:transportRecovery ? transportHides[slot] : undefined,
         serverFailureTier:transportRecovery ? slot===2?'default':'flex' : undefined,
         refusalRounds: spareStop && slot === 0 ? 3 : 2 } : undefined),
@@ -375,6 +378,29 @@ async function run(db, count, mode, split) {
                 assert.equal(ledger.requests.filter(r=>r.scope==='image'&&r.requestKey.startsWith(transportHides[a.slot]+':')).length,1)
               }
             } else a.wire.check(ledger)
+            if (gameView) {
+              const { PLAYER_ART_GAME_VIEW } = require('../../src/domain/generation/player-art-faults')
+              const hideId = ['giantlibrary-v12-1', 'amazon-detectives-hide-3', 'sweetworkshop-detectives-hide-2'][a.slot]
+              const shots = variants.map(v => ({ row: v, receipt: JSON.parse(v.judgeJson) }))
+              const shot = shots.find(x => x.receipt.hide === hideId)
+              assert(shot, 'the measured or reviewed regression hide must be published')
+              assert.equal(shot.receipt.boardReview.dual.quality.playerArtContext, PLAYER_ART_GAME_VIEW)
+              assert.equal(shot.receipt.qualityDisposition.state, 'acceptable')
+              assert.equal(shot.row.attempts, a.slot === 0 ? 2 : 1)
+              assert.equal(ledger.requests.filter(r => r.scope === 'image' && r.requestKey.startsWith(hideId + ':')).length, shot.row.attempts)
+              if (a.slot === 0) {
+                const choices = await db.auditLog.findMany({ where: { entityId: a.id, action: 'local-patch:player-art-pair/v1' } })
+                assert.equal(choices.length, 1)
+                const pair = JSON.parse(choices[0].metaJson)
+                assert.equal(pair.selectedAttempt, 1)
+                assert.equal(shot.row.assetId, pair.first.assetId)
+              }
+              if (a.slot === 1) {
+                assert.equal(shot.receipt.compositionPermission, 'pending-game-view-review')
+                assert(shot.receipt.seam.borderMeanDiff > 24)
+              }
+              if (a.slot === 2) assert.equal(shot.receipt.verdict.childComplete, 'pass')
+            }
             return
           }
           const job = g.jobs[0]
@@ -448,7 +474,7 @@ async function run(db, count, mode, split) {
       assert.equal(denied, 0)
       if (!['--identity','--control'].includes(mode)) {
         const receipts = active.flatMap(item => item.wire.charges.map(charge => charge.receipt))
-        const extraReceipts = (playerArt && !exactQaTransport ? 14 : 0) + (transportRecovery ? active.length : 0)
+        const extraReceipts = (gameView ? 2 : playerArt && !exactQaTransport ? 14 : 0) + (transportRecovery ? active.length : 0)
         assert.equal(new Set(receipts).size, spareStop ? receipts.length : 56 * active.length + extraReceipts)
         if (playerArt) {
           const peakPerGame = active.map(account => account.peakPaints)

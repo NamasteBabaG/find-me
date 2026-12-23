@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const PLAYER_ART_FAULT_SEVERITY = "player-art-fault-severity/v1" as const;
+export const PLAYER_ART_GAME_VIEW = "player-art-game-view/v1" as const;
 
 export const PLAYER_ART_FAULT_DIRECTION = [
   "\nPLAYER ART FAULT SEVERITY. Give each located quality fault a severity and a kind.",
@@ -11,6 +12,14 @@ export const PLAYER_ART_FAULT_DIRECTION = [
   "For each boundary add severity none for a pass, cosmetic or noticeable only for the specified incidental prop or micro texture detail, or glaring for a real break or uncertainty about one.",
   "A minor brush or prop may legitimately touch several checks. Use the same cosmetic kind throughout, including neighborsIntact if every person remains whole.",
   "Keep the separate ancestry, head, subject and continuity checks. Unknown continuity or visibility is never a cosmetic doubt.",
+].join(" ");
+
+export const PLAYER_ART_GAME_VIEW_DIRECTION = [
+  "\nPLAYER ART GAME VIEW (player-art-game-view/v1). For scene integration, first judge the whole AFTER context around the child as it reads on the game board.",
+  "Use enlarged edge panels to locate or confirm a visible problem. A shift, paint texture, or tiny imperfection where a hand meets a prop that only stands out on close inspection is cosmetic.",
+  "Do not mark a child's body as incomplete for that prop detail when the person is whole. Apply the same cosmetic kind to all affected checks if you report it.",
+  "Use noticeable only for a visible but playable imperfection in the overall scene, so at most one replacement paint can improve it.",
+  "Reject conspicuous joins, visibly cut or merged people, broken limbs, wrong identity, unreadable faces and broken placement. Unknown anatomy or identity evidence still requires resolution.",
 ].join(" ");
 
 const kind = z.enum(["incidental-prop-detail", "micro-texture-or-registration", "other"]);
@@ -43,7 +52,8 @@ const quality = z.object({
 /** Read only the quality projection of an authenticated structured answer.
  * The returned document is a derived view. Billing and publication retain
  * and re-read the original answer, including its severity observations. */
-export function readPlayerArtQuality(raw: string | null, hideId: string, acceptNoticeable = false): string | null {
+export function readPlayerArtQuality(raw: string | null, hideId: string, acceptNoticeable = false,
+  context?: typeof PLAYER_ART_GAME_VIEW): string | null {
   if (!raw) return null;
   try {
     const parsed = quality.safeParse(JSON.parse(raw));
@@ -51,20 +61,22 @@ export function readPlayerArtQuality(raw: string | null, hideId: string, acceptN
     if (!parsed.success || !row || row.hideId !== hideId) return null;
     const verdict = row.verdict;
     const small = (severity: string) => severity === "cosmetic" || acceptNoticeable && severity === "noticeable";
+    const cosmeticCheck = (fault: z.infer<typeof playerArtFault>) => cosmeticChecks.has(fault.check) ||
+      context === PLAYER_ART_GAME_VIEW && fault.check === "childComplete" && fault.kind === "incidental-prop-detail" &&
+      verdict.childPresent === "pass" && verdict.childOnlyOnce === "pass" && verdict.faceReadable === "pass";
     const effectiveBoundary = Object.fromEntries(Object.entries(verdict.boundaryIntegrity).map(([key, edge]) => {
       const pass = edge.status === "pass" && edge.severity !== "glaring" || edge.status === "fail" && small(edge.severity) &&
-        edge.kind !== "other" && verdict.faults.some(fault => cosmeticChecks.has(fault.check) &&
+        edge.kind !== "other" && verdict.faults.some(fault => cosmeticCheck(fault) &&
           small(fault.severity) && fault.kind === edge.kind);
       return [key, { status: pass ? "pass" : edge.status === "pass" ? "unsure" : edge.status, observation: edge.observation }];
     }));
     const clearBoundaries = Object.values(effectiveBoundary).every(edge => edge.status === "pass");
     const cosmetic = (fault: z.infer<typeof playerArtFault>) => clearBoundaries &&
-      small(fault.severity) && fault.kind !== "other" && cosmeticChecks.has(fault.check);
+      small(fault.severity) && fault.kind !== "other" && cosmeticCheck(fault);
     const faults = verdict.faults.filter(fault => !cosmetic(fault));
     const effective = { ...verdict };
-    for (const check of cosmeticChecks) {
-      if (verdict.faults.some(fault => fault.check === check && cosmetic(fault))
-        && !faults.some(fault => fault.check === check)) effective[check] = "pass";
+    for (const fault of verdict.faults) {
+      if (cosmetic(fault) && !faults.some(other => other.check === fault.check)) effective[fault.check] = "pass";
     }
     return JSON.stringify({ ...parsed.data, hides: [{ ...row, verdict: {
       ...effective, boundaryIntegrity: effectiveBoundary, faults: faults.map(({ check, where }) => ({ check, where })),

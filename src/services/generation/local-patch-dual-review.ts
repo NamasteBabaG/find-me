@@ -6,9 +6,9 @@ import { STRUCTURED_SERVER_DIRECTION, structuredServerRetry26 } from "./structur
 import { KINGDOM_UNREADABLE_DIRECTION, KINGDOM_UNREADABLE_LOG_CODE } from "../../domain/generation/kingdom-unreadable-recovery";
 import { isKingdomRateLimit, kingdomRateLimitDirection } from "../../domain/generation/kingdom-rate-limit";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
-import { PLAYER_ART_FAULT_DIRECTION, PLAYER_ART_FAULT_SEVERITY } from "../../domain/generation/player-art-faults";
+import { PLAYER_ART_FAULT_DIRECTION, PLAYER_ART_FAULT_SEVERITY, PLAYER_ART_GAME_VIEW_DIRECTION } from "../../domain/generation/player-art-faults";
 import { PLAYER_ART_REVIEW_DIRECTION } from "../../domain/generation/subject-policy";
-import { playerArtReviewOf } from "./identity-source-release";
+import { readPlayerArtReviewPin } from "./identity-source-release";
 import { collectionVarietyApplies } from "../../domain/generation/collection-variety-exhausted";
 import type { NativeDetailEvidence } from "../../domain/generation/native-detail";
 import { BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2, BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V3, readExactOuterPair } from "../../domain/generation/bound-subject-quality-envelope";
@@ -1163,8 +1163,9 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
   const attempt = continued + 1;
   const sourceRelease = prepared.placementContext.release;
   const enrollment = await (await import('./image26-enrollment')).image26EnrollmentOf(c.db, prepared.game.id);
-  const playerArtReview = enrollment && singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
-    ? await playerArtReviewOf(c.db, prepared.game.id) : undefined;
+  const playerArtPin = enrollment && singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
+    ? await readPlayerArtReviewPin(c.db, prepared.game.id) : undefined;
+  const playerArtReview = playerArtPin?.policy, playerArtContext = playerArtPin?.context;
   if (serverRetry && (!enrollment || enrollment.version !== prepared.scene.sceneVersion || prepared.evidenceReviewAttempt !== 2))
     throw Error("SINGLE_REVIEW: unbound structured transport continuation");
   const samePixels = !!enrollment && !serverRetry && localPatchEvidenceRecovery(entry.row)?.retry === true;
@@ -1236,7 +1237,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     // The verifier strips only the final recovery marker to reconstruct the
     // first paid request. Keep the player's quality policy in that base prompt.
     return prepareVisualReview({ ...q, ...(serverRetry ? { tier: "default" as const } : rateRetry ? { tier: first.tier } : {}),
-      prompt: q.prompt + (playerArtReview ? PLAYER_ART_FAULT_DIRECTION : "") +
+      prompt: q.prompt + (playerArtReview ? PLAYER_ART_FAULT_DIRECTION : "") + (playerArtContext ? PLAYER_ART_GAME_VIEW_DIRECTION : "") +
         (serverRetry ? STRUCTURED_SERVER_DIRECTION : samePixels ? SAME_PIXEL_DIRECTION : rateRetry ? STRUCTURED_RATE_LIMIT_DIRECTION : ""),
       structured: structuredMediumTarget(hideId, head.evidence, version === DUAL_VISUAL_REVIEW_V2, sourceNeighbors,
         playerArtReview ? true : undefined) });
@@ -1276,7 +1277,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     if (!bound.ok || bound.microUsd > 250_000) throw Error('KINGDOM_REVIEW: exact request exceeds its qualified maximum');
     return { binding, hideId, entry, receipt, sourceNeighbors, combined, question, bound,
       requestKey: 'self-repair:board:' + prepared.board.board + ':' + question.fingerprint,
-      attempt: samePixels || serverRetry ? 2 : attempt, continued: samePixels || serverRetry ? 1 : continued, singleVersion, head, anchor, nativeDetailEvidence: evidence, playerArtReview };
+      attempt: samePixels || serverRetry ? 2 : attempt, continued: samePixels || serverRetry ? 1 : continued, singleVersion, head, anchor, nativeDetailEvidence: evidence, playerArtReview, playerArtContext };
   }
   const shared = singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? await singleMediumEvidence(assessment,anatomy,hideId) : undefined;
   const kingdomNewDefault = shared && sourceRelease?.baseSceneVersion === 13 && sourceRelease.worldSlug === 'kingdom'
@@ -1323,7 +1324,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
   if(receipt.journeyHeadRecovery!==undefined&&bound.microUsd>journeyReviewCoverage)
     throw Error('JOURNEY_HEAD: full actual prepared MEDIUM maximum '+bound.microUsd+' input '+bound.inputTokens+' tier '+question.tier+' exceeds prospective coverage');
   return { binding, hideId, entry, receipt, sourceNeighbors, combined, question, requestKey, bound,
-    attempt: samePixels || serverRetry ? 2 : attempt, continued: samePixels || serverRetry ? 1 : continued, singleVersion, head, anchor, nativeDetailEvidence, playerArtReview };
+    attempt: samePixels || serverRetry ? 2 : attempt, continued: samePixels || serverRetry ? 1 : continued, singleVersion, head, anchor, nativeDetailEvidence, playerArtReview, playerArtContext };
 }
 
 /** Read all roles from one existing settled question, without a reservation,
@@ -1363,7 +1364,8 @@ async function decideRetainedSingleEnvelope(c:Container,prepared:Prepared,deps:L
  * No automatic second opinion or independent second role is purchased. */
 async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatchBoardReviewDeps, version: DualVisualReviewVersion,
   subject: SubjectQuestionContext, deadlineAt?: number, retained?: {bought:Bought;prior:DualReviewProof;wireIntent?:BackgroundReviewIntent}, replayOnly: boolean | "diagnose" = false): Promise<Waiting | Reviewed> {
-  const { binding, hideId, entry, sourceNeighbors, combined, question, requestKey, bound, attempt, singleVersion, head, anchor, nativeDetailEvidence, playerArtReview } = await prepareSingleLowQuestion(c, prepared, version, subject);
+  const { binding, hideId, entry, sourceNeighbors, combined, question, requestKey, bound, attempt, singleVersion, head, anchor, nativeDetailEvidence,
+    playerArtReview, playerArtContext } = await prepareSingleLowQuestion(c, prepared, version, subject);
   const onPixels: BackgroundReviewBinding = { hideId, variantId: entry.row.id, imageSha256: binding.imageSha256,
     geometrySha256: binding.geometrySha256, identitySha256: binding.identitySha256,
     ...(binding.authoredReturn ? { authoredReviewBinding: authoredLocalPatchReviewBinding(binding)! } : {}) };
@@ -1455,6 +1457,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
       ? { code: 'no-verdict', path: fault.path } : fault;
     if (question.structured.crowd) qualityStage.structuredCrowd = true;
     if (question.structured.severity) qualityStage.faultSeverity = PLAYER_ART_FAULT_SEVERITY;
+    if (playerArtContext) qualityStage.playerArtContext = playerArtContext;
   }
   const scale=(await import('../../domain/generation/play-scale-reading')).scaleReading(JSON.parse(entry.row.judgeJson!));
   if(scale)qualityStage.scaleReading=scale;

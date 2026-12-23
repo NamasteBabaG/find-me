@@ -54,7 +54,7 @@ import type { PatchGeometry } from "./patch";
 import { readPinnedLocalPatchArt } from "./local-patch-art";
 import { readCollectionArt } from "./collection-art";
 import { env } from "../../lib/env";
-import { playerArtReviewOf } from "./identity-source-release";
+import { readPlayerArtReviewPin } from "./identity-source-release";
 import { LOCAL_PATCH_MAX_ATTEMPTS, LOCAL_PATCH_NORMAL_ATTEMPTS, localPatchFinalRepairAllowed, nextLocalPatchAttempt } from "../../domain/scene/local-patch-attempts";
 import { isKingdomAlternate, kingdomFallbackRecoveryFrom } from './source-placement-release';
 import { kingdomFallbackPainting } from './kingdom-fallback-recovery';
@@ -412,7 +412,8 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     && ownerRepair.choice.imageRequestKey === `${hide.id}:${hide.pose}:render:${ownerRepair.attemptsBefore + 1}`
     && !fallback && !bodyRepair && !headRecovery && !journeyRecovery && !wholeContext && !guidedFrame && !input.nativeMaskTail && !extra,
   "only the owner-authorized next painting is allowed");
-  const twoPrimaryPaints = !ownerRepair && !!await playerArtReviewOf(c.db, gameId);
+  const playerArtPin = !ownerRepair ? await readPlayerArtReviewPin(c.db, gameId) : undefined;
+  const twoPrimaryPaints = !!playerArtPin;
   // Admission rechecks the bound spare separately. Its row's third ordinal is
   // the first paint of a different position, never a third paint of the primary.
   if (twoPrimaryPaints && !spare && !fallback)
@@ -629,6 +630,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     ...(paint.prepareBoundedRender ? { prepareBoundedRender: paint.prepareBoundedRender } : {}),
   }, {
     worldId, board, hide, composedPng: artwork, contentVersion: scene.sceneVersion, placementContext,
+    playerArtContext: playerArtPin?.context,
     requireRenderChargeBound: !!ownerRepair,
     ...(hide.returnRect ? { authoredSource: { sha256: definition.art.sha256 ?? "", width: definition.art.width, height: definition.art.height } } : {}),
     expectedPromptVersion: promptVersion,

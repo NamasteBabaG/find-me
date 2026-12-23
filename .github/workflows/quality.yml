@@ -149,7 +149,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [strict-identities, strict-hides, strict-fifth, repeat, player-art-three, player-art-three-spare-stop, player-art-three-transport, player-art-three-transport-qa-worlds]
+        scenario: [strict-identities, strict-hides, strict-fifth, repeat, player-art-three, player-art-three-spare-stop, player-art-three-transport, player-art-three-transport-qa-worlds, player-art-three-game-view]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -160,7 +160,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: docker pull postgres:16
-      - name: Verify the stopped order, bounded charges and delay notification
+      - name: Verify scoped recovery, bounded charges and delivery or delay notification
         env:
           SCENARIO: ${{ matrix.scenario }}
         run: |

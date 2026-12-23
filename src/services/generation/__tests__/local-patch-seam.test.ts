@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
+import { PLAYER_ART_GAME_VIEW } from "../../../domain/generation/player-art-faults";
 import { analysePatchSeam, applyLocalPatch, boundedCompositionPermission, composeBoundedLocalPatch, LOCAL_PATCH_COMPOSITION_VERSION, type PatchRegion, type SeamReport } from "../local-patch-seam";
 
 const REGION: PatchRegion = { left: 300, top: 200, width: 220, height: 320 };
@@ -233,6 +234,22 @@ describe("returning a locally rendered rectangle to the board", () => {
     }
     expect(boundedCompositionPermission({ ...report, verdict: "background-rewritten" })).toBe("refused");
   });
+
+  it.each(["one-pixel shift", "border mean above 24"] as const)(
+    "sends the same locally refused pixels for game-view review when there is a %s", async variation => {
+      const shifted = variation === "one-pixel shift";
+      const { board, crop, patch, child, returned } = await boundaryFixture(shifted ? { borderShift: { dx: 1, dy: 0 } } : {});
+      const painted = shifted ? patch : await sharp(patch).linear(1, 26).png().toBuffer();
+      const options = { requireAligned: true, returnRect: returned };
+      const refused = await composeBoundedLocalPatch(board, crop, painted, child, options);
+      expect(refused).toMatchObject({ usable: false, compositionPermission: "refused" });
+      if (shifted) expect(refused.report).toMatchObject({ verdict: "misaligned", shift: { dx: -1, dy: 0 } });
+      else expect(refused.report.borderMeanDiff).toBeGreaterThan(24);
+
+      const pending = await composeBoundedLocalPatch(board, crop, painted, child, { ...options, playerArtContext: PLAYER_ART_GAME_VIEW });
+      expect(pending).toMatchObject({ usable: true, compositionPermission: "pending-game-view-review", report: refused.report });
+      expect(pending.candidate.equals(refused.candidate)).toBe(true);
+    });
 
   it("v8 preserves all context outside its predeclared return window, even if the model repaints it", async () => {
     const b = await board();

@@ -17,6 +17,7 @@
 // --repeat tests one Explorer hide with the same located refusal twice.
 // --player-art-three runs three full test games, including a verified Journey spare, with synthetic providers.
 // --player-art-three-serial starts each game's worker after the preceding game's simulated delivery.
+// --player-art-three-game-view tests minor art defects and keeping a better first picture.
 // --smoke, --control, --identity, --writes and --probe are diagnostics only.
 const assert = require('node:assert/strict')
 const { execFileSync, fork } = require('node:child_process')
@@ -33,7 +34,7 @@ async function launch() {
   assert.equal(process.argv[2], '--offline')
   assert(process.argv.length <= 4 && ['--probe', '--smoke', '--identity', '--control', '--writes', '--stop', '--checkpoints', '--split',
     '--outage', '--repeat', '--strict-identities', '--strict-hides', '--strict-fifth', '--player-art-three', '--player-art-three-serial', '--player-art-three-spare-stop',
-    '--player-art-three-transport', '--player-art-three-transport-qa-worlds', undefined].includes(process.argv[3]))
+    '--player-art-three-transport', '--player-art-three-transport-qa-worlds', '--player-art-three-game-view', undefined].includes(process.argv[3]))
   for (const folder of ['.', 'prisma']) assert(!fs.readdirSync(folder).some(n => n.startsWith('.env') && n !== '.env.example'))
   const env = { TSX_DISABLE_CACHE: '1', npm_config_offline: 'true', CHECKPOINT_DISABLE: '1',
     PRISMA_HIDE_UPDATE_MESSAGE: '1', PRISMA_GENERATE_SKIP_AUTOINSTALL: '1' }

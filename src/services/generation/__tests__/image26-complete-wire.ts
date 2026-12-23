@@ -10,6 +10,7 @@ import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../../domain/generation/
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from "../../../domain/generation/subject-quality-bundle";
 import { SUBJECT_POLICY_V2 } from "../../../domain/generation/subject-policy";
 import { STRUCTURED_MEDIUM_REVIEW } from "../../../domain/generation/visual-review-policy";
+import { PLAYER_ART_GAME_VIEW_DIRECTION } from "../../../domain/generation/player-art-faults";
 import { structuredMediumFormat, structuredMediumFault, type StructuredMediumTarget } from "../../../domain/generation/structured-medium-review";
 import { subjectPlanOfHide } from "../subject-enrollment";
 import { localPatchHideEvidenceIds } from "../local-patch-judge";
@@ -51,7 +52,7 @@ function opening(alpha: Buffer, box: Rect) {
 }
 
 async function syntheticPatch(form: FormData, style: Blob, width: number, height: number, serial: number,
-    figures: Map<string, Figure>) {
+    figures: Map<string, Figure>, gameViewSeam: boolean) {
   const mask = form.get("mask");
   if (!(mask instanceof Blob) || width !== 768 || height !== 1152) throw Error("Missing native edit mask or frame");
   const src = Buffer.from(await style.arrayBuffer()), edit = sharp(Buffer.from(await mask.arrayBuffer()));
@@ -77,7 +78,23 @@ async function syntheticPatch(form: FormData, style: Blob, width: number, height
     '<rect x="' + (head.left - x) + '" width="' + side + '" height="' + side + '" fill="#f4b94a"/>' +
     [.3, .7].map(f => '<circle cx="' + (head.left - x + side * f) + '" cy="' + side * .4 + '" r="' + eye + '" fill="#132d47"/>').join("") +
     '<rect y="' + side + '" width="' + w + '" height="' + body.height + '" fill="rgb(' + (40 + serial * 5) + ',92,160)"/></svg>');
-  const painted = await sharp(src).composite([{ input: token, left: x, top: y }]).png().toBuffer();
+  let source = src;
+  // The Amazon receipt used this authored crop. Produce a returned border
+  // above the local threshold while keeping the center and marker intact.
+  if (gameViewSeam && registered?.crop.left === 3230 && registered.crop.top === 1070) {
+    const pixels = await sharp(src).ensureAlpha().raw().toBuffer();
+    const r = registered.returnWindow;
+    for (let py = r.top; py < bottom(r); py++) for (let px = r.left; px < right(r); px++) {
+      if (Math.min(px - r.left, right(r) - 1 - px, py - r.top, bottom(r) - 1 - py) >= 12) continue;
+      const i = (py * native.width + px) * 4;
+      for (let channel = 0; channel < 3; channel++) {
+        const value = pixels[i + channel]!;
+        pixels[i + channel] = value < 128 ? value + 70 : value - 70;
+      }
+    }
+    source = await sharp(pixels, { raw: { ...native, channels: 4 } }).png().toBuffer();
+  }
+  const painted = await sharp(source).composite([{ input: token, left: x, top: y }]).png().toBuffer();
   const png = await sharp(painted).resize(width, height, { fit: "fill" }).png().toBuffer();
   const normalized = await sharp(png).resize(native.width, native.height, { fit: "fill" }).png().toBuffer();
   figures.set(hash(normalized), { head, body, crop: registered?.crop });
@@ -136,6 +153,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     width: Math.floor(r.width * .6), height: Math.floor(r.height * .7) });
   const verdict = structuredClone(GOOD_V12_VERDICT);
   const severity = prompt.includes("PLAYER ART FAULT SEVERITY.");
+  const gameView = prompt.includes(PLAYER_ART_GAME_VIEW_DIRECTION);
   const remaining = seams.get(hideId) ?? 0;
   if (remaining > 0) {
     seams.set(hideId, remaining - 1);
@@ -146,6 +164,16 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     Object.assign(verdict, { verdict:"fail", ...Object.fromEntries(faults.map(k => [k,"fail"])), reason:where,
       faults:faults.map(check => ({ check, where, ...(severity ? { severity: "glaring", kind: "other" } : {}) })) });
     if (!ground) verdict.boundaryIntegrity.top = { status:"fail", observation:where };
+  } else if (gameView && hideId === "giantlibrary-v12-1") {
+    const where = attempts === 1 ? "Visible but playable variation on a secondary prop." : "Conspicuous break in the returned scene.";
+    Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", reason: where,
+      faults: [{ check: "pictureWhole", where, severity: attempts === 1 ? "noticeable" : "glaring",
+        kind: attempts === 1 ? "incidental-prop-detail" : "other" }] });
+  } else if (gameView && hideId === "sweetworkshop-detectives-hide-2") {
+    const where = "The complete hand overlaps a tiny uneven icing detail at the edge of the tray.";
+    Object.assign(verdict, { verdict: "fail", childComplete: "fail", pictureWhole: "fail", neighborsIntact: "fail", reason: where,
+      faults: ["childComplete", "pictureWhole", "neighborsIntact"].map(check =>
+        ({ check, where, severity: "cosmetic", kind: "incidental-prop-detail" })) });
   } else if (severity && hideId === "greatwall-v12-2") {
     const where = "Discernible texture on a secondary pot that remains intact and playable.";
     const faults = [{ check: "pictureWhole", where, severity: "noticeable", kind: "incidental-prop-detail" }];
@@ -222,7 +250,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
 
 // This is an entirely local wire stub. It cannot contact a provider. Keep the
 // product's real scheduling, authorizations, pricing, pixels, evidence and mail.
-export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly string[] = [], refusalRounds = 2) {
+export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly string[] = [], refusalRounds = 2, gameViewSeam = false) {
   const seams = new Map(refused.map(hideId => [hideId, refusalRounds]));
   const figures = new Map<string, Figure>();
   let images = 0, portraits = 0, portraitChecks = 0;
@@ -242,7 +270,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
       const color = { r: 40 + serial * 5, g: 92, b: 160 };
       const png = portrait
         ? await sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer()
-        : await syntheticPatch(form, style, width, height, serial, figures);
+        : await syntheticPatch(form, style, width, height, serial, figures, gameViewSeam);
       return Response.json({ model: IMAGE26, status: "completed", quality: form.get("quality"), complexity: form.get("complexity"),
         data: [{ b64_json: png.toString("base64") }],
         usage: { input_tokens_details: { text_tokens: 10, image_tokens: 100 }, input_tokens: 110, output_tokens: 2000, total_tokens: 2110 } },

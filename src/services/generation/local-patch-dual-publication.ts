@@ -31,7 +31,7 @@ import { subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf, type SubjectUpg
 import { isLeanWorld } from "./lean-release";
 import { AUTHORED_BOARD_SPARES } from "./board-spare-release";
 import { PLAYER_ART_FAULT_SEVERITY } from "../../domain/generation/player-art-faults";
-import { playerArtReviewOf } from "./identity-source-release";
+import { playerArtReviewOf, readPlayerArtReviewPin } from "./identity-source-release";
 
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -111,9 +111,10 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
     if (!await verifiedDualStage(db, worldId, proof.quality, "scene-quality", { allowLean: lean, allowSingle: single, authoredReviewBinding })
       || !await verifiedDualStage(db, worldId, proof.continuity, "head-continuity", { allowBackground: !!upgrade, allowLean: lean, allowSingle: single, authoredReviewBinding })) return false;
     if (upgrade && !await allowedDualSubject(db, worldId, upgrade, proof, input, lean, single)) return false;
-    const faultSeverity = proof.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION && await playerArtReviewOf(db, input.gameId)
-      ? PLAYER_ART_FAULT_SEVERITY : undefined;
-    if (proof.quality.faultSeverity !== faultSeverity) return false;
+    const artPin = proof.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? await readPlayerArtReviewPin(db, input.gameId) : undefined;
+    const faultSeverity = artPin ? PLAYER_ART_FAULT_SEVERITY : undefined;
+    if (proof.quality.faultSeverity !== faultSeverity || proof.quality.playerArtContext !== artPin?.context ||
+      receipt.compositionPermission === "pending-game-view-review" && !artPin?.context) return false;
     // Each answer is read by the reader its decision names, never a newer one.
     const quality = readQualityStage(proof.quality, input.hideId, input.sceneVersion, selectedAttempt !== undefined);
     const continuity = readContinuityStage(proof.continuity, input.hideId, version);

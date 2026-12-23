@@ -30,6 +30,7 @@ import { localPatchReturnRegion, authoredLocalPatchReturnContract, AUTHORED_PATC
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { playerReviewEnabled } from "./local-patch-player-review";
+import type { PLAYER_ART_GAME_VIEW } from "../../domain/generation/player-art-faults";
 import {
   LOCAL_PATCH_CROP, type LocalPatchBoard, type LocalPatchHide, cropOf, maskForHide,
 } from "../../domain/scene/local-patch-hides";
@@ -141,6 +142,7 @@ export type LocalPatchAttemptInput = {
   readonly expectedPromptVersion?: string;
   readonly paintRecipe?: LocalPatchPaintRecipe;
   readonly contentVersion?: number;
+  readonly playerArtContext?: typeof PLAYER_ART_GAME_VIEW;
   readonly worldId: string;
   readonly board: LocalPatchBoard;
   readonly hide: LocalPatchHide;
@@ -533,6 +535,8 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
   const sunburst = deps.renderPolicySha256 === localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY);
   const sourceHead=input.sourceHeadRecovery;
   const journeyHead=input.journeyHeadRecovery;
+  const playerArtContext = sunburst && !sourceHead && !journeyHead && !input.sourceBodyRepair &&
+    !input.sourceBodyBirth && !input.selfRepair && !input.recoveryDirective ? input.playerArtContext : undefined;
   if (isLocalPatchAgeVersion(input.contentVersion)) {
     if (input.referenceMode !== LOCAL_PATCH_PORTRAIT_ONLY_REFERENCE_MODE || input.canonicalIdentityPng || input.boardPeoplePng) {
       throw new Error("LOCAL_PATCH: v9 requires portrait-only references, with no unrelated face atlas or old body sheet");
@@ -722,6 +726,7 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
     ...(plan ? { referenceMode: LOCAL_PATCH_PHOTO_REFERENCE_MODE }
       : input.referenceMode ? { referenceMode: input.referenceMode } : {}),
     ...(isLocalPatchStrictVersion(input.contentVersion) ? { composition: "bounded-return/v1" } : {}),
+    ...(playerArtContext ? { playerArtContext } : {}),
     ...(authoredReturn ? { authoredReturn } : {}),
     ...(nativeDetailRepair ? { nativeDetailRepair } : {}),
     policy: input.wholeSourceContext ? localPatchRenderPolicySha256(wholeSourceContextImagePolicy(plan?.quality === "low" ? LOCAL_PATCH_LOW_IMAGE_POLICY : LOCAL_PATCH_IMAGE_POLICY))
@@ -873,6 +878,7 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
     ? await composeBoundedLocalPatch(input.composedPng, crop, journeyApplied?.png ?? headApplied?.png ?? bodyApplied?.png ?? occluded?.png ?? patchPng, mask, {
       requireAligned: !!journeyApplied || !!headApplied || !!bodyGeometry || hasLocalPatchCapability(input.contentVersion, "integratedQuality") && !playerReviewEnabled(),
       playerReview: hasLocalPatchCapability(input.contentVersion, "integratedQuality") && playerReviewEnabled(),
+      playerArtContext,
       ...(journeyHead?.marker.version === JOURNEY_SUNBURST_TAIL_VERSION ? { returnRect: journeyHead.authority.returned }
         : hide.returnRect ? { returnRect: hide.returnRect } : {}),
     }) : null;

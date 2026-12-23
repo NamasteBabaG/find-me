@@ -4,6 +4,7 @@ import type { SpendGuard } from "@/domain/spend-policy";
 import { envValue, normaliseEnvValue } from "./env-value";
 import { QA_WIZARD_MOCK_SCHEMA } from "@/domain/generation/qa-wizard-mock";
 import { ENGINE_LAUNCH_RELEASE, launchEngineGaps, launchImage26Gaps } from "@/domain/generation/engine-release";
+import { PLAYER_ART_GAME_VIEW } from "@/domain/generation/player-art-faults";
 
 /**
  * Server-side environment, validated once. Everything defaults to a mock
@@ -62,6 +63,7 @@ const EnvSchema = z.object({
   GENERATION_ENABLED: z.enum(["on", "off"]).prefault("on"),
   /** Versioned visual calibration; existing paid questions still replay intact. */
   LOCAL_PATCH_PLAYER_REVIEW: z.enum(["on", "off"]).prefault("off"),
+  LOCAL_PATCH_PLAYER_ART_VIEW: z.enum(["off", PLAYER_ART_GAME_VIEW]).prefault("off"),
   /** Prospective QA release; captured on new drafts, never retroactive. */
   LOCAL_PATCH_VISUAL_REVIEW: z.enum(["legacy", "dual-high-v1", "dual-high-v2", "dual-high-v3"]).prefault("legacy"),
   /** Painter, diagnosis and identity-repair wording for NEW questions only: a

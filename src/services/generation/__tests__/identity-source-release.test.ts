@@ -3,10 +3,12 @@ import type { Prisma } from "@prisma/client";
 const config = vi.hoisted(() => ({ APP_ENV: "qa", LOCAL_PATCH_IDENTITY_SOURCE: "full-source-v1", LOCAL_PATCH_IDENTITY_REVIEW: "strict-v5" } as Record<string, string>));
 vi.mock("../../../lib/env", () => ({ env: () => config }));
 import { IDENTITY_REVIEW_POLICY_ACTION, IDENTITY_SOURCE_ACTION, IDENTITY_SOURCE_RELEASE, identityReviewPolicyAuditId, identityReviewPolicyReceipt,
-  identitySourceAuditId, identitySourceReceipt, identitySourceReleaseOf, pinIdentitySourceRelease, playerArtReviewOf, readIdentityReviewPolicy, readIdentitySourcePin } from "../identity-source-release";
+  identitySourceAuditId, identitySourceReceipt, identitySourceReleaseOf, pinIdentitySourceRelease, playerArtReviewOf,
+  readIdentityReviewPolicy, readIdentitySourcePin, readPlayerArtReviewPin } from "../identity-source-release";
 import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
 import { FACE_IDENTITY26 } from "../../../domain/generation/child-image-policy";
 import { PRODUCTION_IMAGE26 } from "../../../domain/generation/enrollment-authority";
+import { PLAYER_ART_GAME_VIEW } from "../../../domain/generation/player-art-faults";
 
 function fixture(patch = {}, order: unknown = null, job: unknown = null) {
   const create = vi.fn(), tx = { game: { findUniqueOrThrow: vi.fn(async () => ({ status: "DRAFT", styleVersion: "local-patch-world-v1", ...patch })) },
@@ -113,6 +115,19 @@ describe("QA trial receipts stay byte-identical (image26-production/v1)", () => 
     await expect(playerArtReviewOf(db, "new-soft-draft")).rejects.toThrow("invalid");
   });
 
+  it("pins game-view review only to fresh opted-in synthetic drafts and preserves it across flag changes", async () => {
+    Object.assign(config, QA_TRIAL, { LOCAL_PATCH_IDENTITY_REVIEW: "soft-v2" });
+    const old = fixture();
+    await pinIdentitySourceRelease(old.tx, "unchanged-draft");
+    config.LOCAL_PATCH_PLAYER_ART_VIEW = PLAYER_ART_GAME_VIEW;
+    const game = fixture();
+    await pinIdentitySourceRelease(game.tx, "game-view-draft");
+    expect((await readPlayerArtReviewPin(rowsOf(old.create), "unchanged-draft"))?.context).toBeUndefined();
+    config.LOCAL_PATCH_PLAYER_ART_VIEW = "off";
+    expect(await readPlayerArtReviewPin(rowsOf(game.create), "game-view-draft"))
+      .toEqual({ policy: "player-art-review/v1", context: PLAYER_ART_GAME_VIEW });
+  });
+
   it("writes the exact QA face-trial and full-source receipts it always wrote", async () => {
     Object.assign(config, QA_TRIAL);
     const face = fixture(); await pinIdentitySourceRelease(face.tx, "trial-pinned");
@@ -135,9 +150,11 @@ describe("the production pin (image26-production/v1)", () => {
     identityContract: FACE_IDENTITY26, trial: null, authority: "production", release: PRODUCTION_IMAGE26, grant: CHILD_PROVIDER_GRANT.version });
 
   it("pins the same player-art policy alongside the mandatory soft-v2 review on a fresh production draft", async () => {
+    config.LOCAL_PATCH_PLAYER_ART_VIEW = PLAYER_ART_GAME_VIEW;
     const f = fixture(); await pinIdentitySourceRelease(f.tx, "prod-draft");
     expect(f.create).toHaveBeenCalledTimes(3);
     expect(await playerArtReviewOf(rowsOf(f.create), "prod-draft")).toBe("player-art-review/v1");
+    expect((await readPlayerArtReviewPin(rowsOf(f.create), "prod-draft"))?.context).toBeUndefined();
     expect(f.create.mock.calls[0]![0].data).toEqual({ id: identitySourceAuditId("prod-draft"), actorType: "SYSTEM", action: IDENTITY_SOURCE_ACTION,
       entityType: "Game", entityId: "prod-draft", metaJson: JSON.stringify(receipt("prod-draft")) });
     expect(f.create.mock.calls[1]![0].data).toEqual({ id: identityReviewPolicyAuditId("prod-draft"), actorType: "SYSTEM",
