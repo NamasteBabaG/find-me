@@ -19,7 +19,7 @@ function provider(slot, version, judge) {
       const id = path.split('/').at(-1)
       const original = submissions.get(id)
       assert(original && path === '/v1/responses/' + id)
-      if (original.fail) return Response.json({ id,model:'gpt-6.1-sol',service_tier:'flex',status:'failed',
+      if (original.fail) return Response.json({ id,model:'gpt-6.1-sol',service_tier:original.tier,status:'failed',
         output:[],usage:null,error:{code:'server_error',message:'Synthetic server error after accepting the question'} })
       const answer = await wire.send('https://api.openai.com/v1/responses/' + original.wireId, init)
       const result = { ...await answer.json(), id }
@@ -62,12 +62,12 @@ function provider(slot, version, judge) {
         if (boundHide(prompt.text).hideId === judge.serverFailureHide) {
           assert(prompt.text.includes('PLAYER ART FAULT SEVERITY.'))
           if (!originalFailedQuestion) {
-            assert.equal(question.service_tier,'flex')
-            originalFailedQuestion = {key,receipt}
+            assert.equal(question.service_tier,judge.serverFailureTier)
+            originalFailedQuestion = {key,receipt,tier:question.service_tier}
             fail=true
           } else {
             assert(!recoveredQuestion && question.service_tier==='default' && prompt.text.endsWith(STRUCTURED_SERVER_DIRECTION))
-            const rebuilt={...question,service_tier:'flex',input:[{...input,content:[
+            const rebuilt={...question,service_tier:originalFailedQuestion.tier,input:[{...input,content:[
               {...prompt,text:prompt.text.slice(0,-STRUCTURED_SERVER_DIRECTION.length)},...images]}]}
             assert.equal(createHash('sha256').update(role).update(JSON.stringify(rebuilt)).digest('hex'),originalFailedQuestion.key,
               'Default recovery must reproduce the original question and unchanged pixels')
@@ -75,7 +75,7 @@ function provider(slot, version, judge) {
           }
         }
       }
-      submissions.set(receipt, {wireId:body.id,fail})
+      submissions.set(receipt, {wireId:body.id,fail,tier:question.service_tier})
       return Response.json({ ...body, id: receipt })
     }
     if (form) {

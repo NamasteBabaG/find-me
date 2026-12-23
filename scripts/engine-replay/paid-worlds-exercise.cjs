@@ -84,6 +84,7 @@ async function run(db, count, mode, split) {
       level: version === 13 ? 'detectives' : 'explorers', version,
       wire: provider(slot, version, playerArt ? { refusals: spares[slot] ? [spares[slot]] : [], softPortrait,
         serverFailureHide:transportRecovery ? transportHides[slot] : undefined,
+        serverFailureTier:transportRecovery ? slot===2?'default':'flex' : undefined,
         refusalRounds: spareStop && slot === 0 ? 3 : 2 } : undefined),
       errors: {}, sent: 0, stage: 'draft', activePaints: 0, peakPaints: 0, paintStarts: 0, mailTags: [] }
   })
