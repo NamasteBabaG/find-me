@@ -391,8 +391,23 @@ async function run(db, count, mode, split) {
           if(transportRecovery&&job?.status==='FAILED'){
             const world=boardWizardWorldId(a.id)
             const budget=await boardWizardBudgetOf(c).audit(world)
+            const why={}
+            const recovery=await require('../../src/services/generation/subject-upgrade').openAdmittedInterruptions(c,a.id,why)
+            const {backgroundRoundOfKey}=require('../../src/services/generation/continuity-background')
+            const {structuredServerProof26}=require('../../src/services/generation/structured-server-recovery')
+            const {localPatchPublicationGeometryHash}=require('../../src/services/generation/local-patch-publication-policy')
+            const reserved=await Promise.all(budget.unknownRequestKeys.map(async key=>{
+              const round=await backgroundRoundOfKey(db,a.id,world,key)
+              const row=round&&await db.targetVariantAsset.findUnique({where:{id:round.intent.binding.variantId}})
+              const receipt=JSON.parse(row?.judgeJson??'null')
+              return {question:!!round,kind:round?.terminal?.kind,hasStructuredProof:!!await structuredServerProof26(c,a.id,world,key),
+                state:row?.status,localReason:row?.lastError,review:receipt?.reviewState,marker:!!receipt?.reviewInterruption,
+                geometry:row&&localPatchPublicationGeometryHash(row)===round.intent.binding.geometrySha256,
+                authoredBinding:!!round?.intent.binding.authoredReviewBinding}
+            }))
             log(JSON.stringify({fixtureTransportFailure:a.slot, reason:job.lastError, settled:budget.settledMicroUsd,
-              reserved:budget.reservedMicroUsd, unknown:budget.unknownRequestKeys.length, pending:budget.pendingRequestKeys.length}))
+              reserved:budget.reservedMicroUsd, unknown:budget.unknownRequestKeys.length, pending:budget.pendingRequestKeys.length,
+              recovery:recovery==='blocked'?why.reason:recovery.size, proof:reserved}))
           }
           assert(!a.wire.stats().errors.length && job?.status !== 'FAILED' && !['GENERATION_FAILED','MANUAL_REVIEW'].includes(g.status))
           await sleep(Math.max(50, (job?.nextEligibleAt?.getTime() ?? Date.now()) - Date.now() + 5))
