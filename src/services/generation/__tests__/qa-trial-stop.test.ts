@@ -112,6 +112,40 @@ it('fails closed on a future payment timestamp without withdrawing sibling autho
   expect(await qaTrialStopReason(db, state.trial, other.gameId)).toBe('AUTHORITY');
 });
 
+it.each(['READY', 'DELIVERED'] as const)('recognizes a committed publication when the source-photo purge overlaps an authority read (%s)', async status => {
+  const finished = await prepare(), other = await sibling(), trial = state.trial;
+  let published = false;
+  const reader = db.$extends({ query: { game: { async findMany({ args, query }) {
+    const rows = await query(args);
+    if (published || !rows.some(row => row.id === finished.gameId)) return rows;
+    published = true;
+    const now = new Date();
+    await db.$transaction(async tx => {
+      await tx.childProfile.update({ where: { id: finished.claim.childId }, data: { originalPhotoAssetId: null } });
+      await tx.game.update({ where: { id: finished.gameId }, data: {
+        status, readyAt: now, deliveredAt: status === 'DELIVERED' ? now : null, configJson: '{}',
+      } });
+    });
+    // Simulate the original Game read followed by a relation read after publication committed.
+    return rows.map(row => {
+      if (row.id !== finished.gameId) return row;
+      const seat = row as typeof row & { childProfile: { originalPhotoAssetId: string | null } };
+      return { ...seat, childProfile: { ...seat.childProfile, originalPhotoAssetId: null } };
+    });
+  } } } });
+  expect(await qaTrialPurchasesOpen(reader as unknown as typeof db, trial, other.gameId)).toBe(true);
+  expect(published).toBe(true);
+  expect(await qaTrialStopReason(db, trial, finished.gameId)).toBeNull();
+  expect(await qaTrialPurchasesOpen(db, trial, finished.gameId)).toBe(false);
+});
+
+it('stops the seat if its source photo is missing while the game is still generating', async () => {
+  const active = await prepare(), other = await sibling(), trial = state.trial;
+  await db.childProfile.update({ where: { id: active.claim.childId }, data: { originalPhotoAssetId: null } });
+  expect(await qaTrialPurchasesOpen(db, trial, other.gameId)).toBe(true);
+  expect(await qaTrialStopReason(db, trial, active.gameId)).toBe('AUTHORITY');
+});
+
 it.each(['absent', 'timely', 'late'])('rechecks only the sending seat when its deadline crosses during the last read (%s approval)', async approval => {
   const f = await prepare(), other = await sibling();
   const trial = state.trial, sheet = 'ast-sheet-' + f.gameId;

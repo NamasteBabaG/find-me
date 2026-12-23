@@ -219,7 +219,7 @@ async function inspectSeats(db: Db, trial: string, requiredId?: string, refresh 
   if (!roster.length) return { reasons: [] };
   const ids = refresh && requiredId ? [requiredId] : roster;
   const games = await db.game.findMany({ where: { id: { in: ids } }, select: {
-    id: true, status: true, ownerId: true, paidAt: true, readyAt: true, deliveredAt: true, deletedAt: true,
+    id: true, status: true, ownerId: true, childProfileId: true, paidAt: true, readyAt: true, deliveredAt: true, deletedAt: true,
     owner: { select: { email: true } },
     childProfile: { select: { originalPhotoAssetId: true, ownerId: true, deletedAt: true } },
     orders: { select: { userId: true, provider: true, providerPaymentId: true, paymentStatus: true, paidAt: true, refundedAt: true,
@@ -241,8 +241,23 @@ async function inspectSeats(db: Db, trial: string, requiredId?: string, refresh 
         !verifiedRetryOrder(game.orders, game.ownerId, 'mock')) return { kind: 'AUTHORITY', gameId };
     if (game.readyAt && ['READY', 'DELIVERED'].includes(game.status)) return;
     if (game.deliveredAt || game.readyAt || !QA_ACTIVE_GAME_STATES.some(s => s === game.status) ||
-        !child?.originalPhotoAssetId || child.deletedAt || child.ownerId !== game.ownerId)
+        !child || child.deletedAt || child.ownerId !== game.ownerId)
       return { kind: 'AUTHORITY', gameId };
+    if (!child.originalPhotoAssetId) {
+      // Prisma can read the game and its child in separate statements. The
+      // publication transaction commits READY and purges the original together.
+      // Confirm that completed state in one query before writing a durable stop.
+      const published = await db.game.findFirst({ where: {
+        id: gameId, ownerId: game.ownerId, childProfileId: game.childProfileId,
+        deletedAt: null, status: { in: ['READY', 'DELIVERED'] }, readyAt: { not: null },
+        configJson: { not: null }, paidAt: game.paidAt,
+        childProfile: { ownerId: game.ownerId, deletedAt: null, originalPhotoAssetId: null },
+        orders: { some: { userId: game.ownerId, provider: 'mock', providerPaymentId: order.providerPaymentId,
+          paymentStatus: 'PAID', paidAt: order.paidAt, refundedAt: null } },
+      }, select: { id: true } });
+      if (published) return;
+      return { kind: 'AUTHORITY', gameId };
+    }
     const job = game.jobs.find(j => j.id === 'job_' + gameId);
     if (isQaPlannerStop(job?.currentStep))
       return { kind: job?.currentStep === QA_PLANNER_NO_PATH ? 'NO_PATH' : 'FAULT', gameId };
