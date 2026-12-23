@@ -32,7 +32,7 @@ let stage = 'preflight'
 async function launch() {
   assert.equal(process.argv[2], '--offline')
   assert(process.argv.length <= 4 && ['--probe', '--smoke', '--identity', '--control', '--writes', '--stop', '--checkpoints', '--split',
-    '--outage', '--repeat', '--strict-identities', '--strict-hides', '--strict-fifth', '--player-art-three', '--player-art-three-serial', '--player-art-three-spare-stop', undefined].includes(process.argv[3]))
+    '--outage', '--repeat', '--strict-identities', '--strict-hides', '--strict-fifth', '--player-art-three', '--player-art-three-serial', '--player-art-three-spare-stop', '--player-art-three-transport', undefined].includes(process.argv[3]))
   for (const folder of ['.', 'prisma']) assert(!fs.readdirSync(folder).some(n => n.startsWith('.env') && n !== '.env.example'))
   const env = { TSX_DISABLE_CACHE: '1', npm_config_offline: 'true', CHECKPOINT_DISABLE: '1',
     PRISMA_HIDE_UPDATE_MESSAGE: '1', PRISMA_GENERATE_SKIP_AUTOINSTALL: '1' }

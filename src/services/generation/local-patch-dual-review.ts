@@ -1233,9 +1233,11 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     const first = rounds[0];
     const rateRetry = !serverRetry && !samePixels && first?.terminal?.kind === 'refused' &&
       first.terminal.verifiedRateLimit && isKingdomRateLimit(first.terminal.status, first.terminal.errorType);
+    // The verifier strips only the final recovery marker to reconstruct the
+    // first paid request. Keep the player's quality policy in that base prompt.
     return prepareVisualReview({ ...q, ...(serverRetry ? { tier: "default" as const } : rateRetry ? { tier: first.tier } : {}),
-      prompt: q.prompt + (serverRetry ? STRUCTURED_SERVER_DIRECTION : samePixels ? SAME_PIXEL_DIRECTION :
-        rateRetry ? STRUCTURED_RATE_LIMIT_DIRECTION : "") + (playerArtReview ? PLAYER_ART_FAULT_DIRECTION : ""),
+      prompt: q.prompt + (playerArtReview ? PLAYER_ART_FAULT_DIRECTION : "") +
+        (serverRetry ? STRUCTURED_SERVER_DIRECTION : samePixels ? SAME_PIXEL_DIRECTION : rateRetry ? STRUCTURED_RATE_LIMIT_DIRECTION : ""),
       structured: structuredMediumTarget(hideId, head.evidence, version === DUAL_VISUAL_REVIEW_V2, sourceNeighbors,
         playerArtReview ? true : undefined) });
   };

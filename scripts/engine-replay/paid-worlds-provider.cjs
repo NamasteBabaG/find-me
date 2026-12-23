@@ -10,6 +10,7 @@ function provider(slot, version, judge) {
   const wire = syntheticImage26Wire(version, judge?.refusals, judge?.refusalRounds)
   const receipts = new Map(), submissions = new Map(), charges = []
   let receiptOrdinal = 0
+  let originalFailedQuestion, recoveredQuestion
   async function send(url, init) {
     const target = new URL(String(url))
     assert.equal(target.origin, 'https://api.openai.com')
@@ -18,7 +19,9 @@ function provider(slot, version, judge) {
       const id = path.split('/').at(-1)
       const original = submissions.get(id)
       assert(original && path === '/v1/responses/' + id)
-      const answer = await wire.send('https://api.openai.com/v1/responses/' + original, init)
+      if (original.fail) return Response.json({ id,model:'gpt-6.1-sol',service_tier:'flex',status:'failed',
+        output:[],usage:null,error:{code:'server_error',message:'Synthetic server error after accepting the question'} })
+      const answer = await wire.send('https://api.openai.com/v1/responses/' + original.wireId, init)
       const result = { ...await answer.json(), id }
       judge?.observe?.(result)
       return Response.json(result)
@@ -48,8 +51,31 @@ function provider(slot, version, judge) {
     if (role === 'likeness' && judge?.softPortrait)
       body.choices[0].message.content = judge.softPortrait(JSON.parse(init.body))
     if (role === 'review') {
-      judge?.question?.(receipt, JSON.parse(init.body))
-      submissions.set(receipt, body.id)
+      const question=JSON.parse(init.body)
+      judge?.question?.(receipt, question)
+      let fail=false
+      if (judge?.serverFailureHide) {
+        const { boundHide } = require('../../src/services/generation/__tests__/local-patch-dual-fixtures')
+        const { STRUCTURED_SERVER_DIRECTION } = require('../../src/services/generation/structured-server-marker')
+        const [input] = question.input
+        const [prompt, ...images] = input.content
+        if (boundHide(prompt.text).hideId === judge.serverFailureHide) {
+          assert(prompt.text.includes('PLAYER ART FAULT SEVERITY.'))
+          if (!originalFailedQuestion) {
+            assert.equal(question.service_tier,'flex')
+            originalFailedQuestion = {key,receipt}
+            fail=true
+          } else {
+            assert(!recoveredQuestion && question.service_tier==='default' && prompt.text.endsWith(STRUCTURED_SERVER_DIRECTION))
+            const rebuilt={...question,service_tier:'flex',input:[{...input,content:[
+              {...prompt,text:prompt.text.slice(0,-STRUCTURED_SERVER_DIRECTION.length)},...images]}]}
+            assert.equal(createHash('sha256').update(role).update(JSON.stringify(rebuilt)).digest('hex'),originalFailedQuestion.key,
+              'Default recovery must reproduce the original question and unchanged pixels')
+            recoveredQuestion=receipt
+          }
+        }
+      }
+      submissions.set(receipt, {wireId:body.id,fail})
       return Response.json({ ...body, id: receipt })
     }
     if (form) {
@@ -71,7 +97,16 @@ function provider(slot, version, judge) {
     assert.equal(snapshot.requests.length, charges.length)
     const roles = new Map(charges.map(r => [r.receipt, r.role]))
     const scopes = { portrait: 'identity', paint: 'image', likeness: 'judge', review: 'judge' }
+    let held=0, reserved=0
     for (const request of snapshot.requests) {
+      if (request.state==='unknown' && originalFailedQuestion) {
+        assert.equal(request.scope,'judge')
+        assert.equal(request.unknownReasons.length,1)
+        assert(request.unknownReasons[0].includes('Background review charge'))
+        held++
+        reserved+=request.reserveMicroUsd
+        continue
+      }
       assert.equal(request.state, 'settled')
       assert(request.evidence.amountMicroUsd > 0)
       const receipt = request.evidence.providerRequestId
@@ -82,7 +117,13 @@ function provider(slot, version, judge) {
       }
       assert(roles.delete(receipt))
     }
+    if (judge?.serverFailureHide) {
+      assert(originalFailedQuestion&&recoveredQuestion)
+      assert.equal(held,1)
+      assert.equal(roles.delete(originalFailedQuestion.receipt),true)
+    }
     assert.equal(roles.size, 0)
+    return reserved
   }
   return { send, charges, check, checkReceipts, stats: wire.stats }
 }

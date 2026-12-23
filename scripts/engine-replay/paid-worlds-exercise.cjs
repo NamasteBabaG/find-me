@@ -13,8 +13,10 @@ async function run(db, count, mode, split) {
   const strict = mode?.startsWith('--strict-')
   const playerArt = mode?.startsWith('--player-art-three') === true
   const spareStop = mode === '--player-art-three-spare-stop'
+  const transportRecovery = mode === '--player-art-three-transport'
   const serialPlayerArt = mode === '--player-art-three-serial'
   const spares = ['greatwall-v12-1', 'paris-detectives-hide-1', 'sweetworkshop-detectives-hide-3']
+  const transportHides = ['newyork-v12-1', 'paris-detectives-hide-2', 'giantlibrary-detectives-hide-1']
   const painters = { active: 0, peak: 0, allWorldsAtFullWidth: false }
   // Simulate a provider whose first responses take time. The worker must
   // dispatch all nine itself. The latch never creates or advances a request.
@@ -81,6 +83,7 @@ async function run(db, count, mode, split) {
       world: playerArt ? slot === 2 ? 'kingdom' : 'journey' : slot % 4 === 0 || slot % 4 === 3 ? 'journey' : 'kingdom',
       level: version === 13 ? 'detectives' : 'explorers', version,
       wire: provider(slot, version, playerArt ? { refusals: spares[slot] ? [spares[slot]] : [], softPortrait,
+        serverFailureHide:transportRecovery ? transportHides[slot] : undefined,
         refusalRounds: spareStop && slot === 0 ? 3 : 2 } : undefined),
       errors: {}, sent: 0, stage: 'draft', activePaints: 0, peakPaints: 0, paintStarts: 0, mailTags: [] }
   })
@@ -303,7 +306,9 @@ async function run(db, count, mode, split) {
             else assert.equal(a.sent, 1)
             const world = boardWizardWorldId(a.id)
             const audit = await boardWizardBudgetOf(c).audit(world)
-            assert.equal(audit.reservedMicroUsd, 0)
+            assert.equal(audit.pendingRequestKeys.length,0)
+            assert.equal(audit.unknownRequestKeys.length,transportRecovery?1:0)
+            if(!transportRecovery) assert.equal(audit.reservedMicroUsd, 0)
             assert.equal(audit.held, false)
             assert.equal(audit.overCapMicroUsd, 0)
             const ledger = (await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(world)).snapshot
@@ -355,7 +360,12 @@ async function run(db, count, mode, split) {
                   targetId: 'hide-1', gameScene: { gameId: a.id, sceneSlug: 'dragoncave' } } }, select: { judgeJson: true } })
                 assert(JSON.parse(retainedWindow?.judgeJson ?? 'null')?.retainedWindow)
               }
-              a.wire.checkReceipts(ledger)
+              a.reserved=a.wire.checkReceipts(ledger)
+              if(transportRecovery){
+                assert.equal(audit.reservedMicroUsd,a.reserved)
+                assert(a.reserved>0)
+                assert.equal(ledger.requests.filter(r=>r.scope==='image'&&r.requestKey.startsWith(transportHides[a.slot]+':')).length,1)
+              }
             } else a.wire.check(ledger)
             return
           }
@@ -409,7 +419,7 @@ async function run(db, count, mode, split) {
       assert.equal(denied, 0)
       if (!['--identity','--control'].includes(mode)) {
         const receipts = active.flatMap(item => item.wire.charges.map(charge => charge.receipt))
-        assert.equal(new Set(receipts).size, spareStop ? receipts.length : 56 * active.length + (playerArt ? 14 : 0))
+        assert.equal(new Set(receipts).size, spareStop ? receipts.length : 56 * active.length + (playerArt ? 14 : 0) + (transportRecovery ? active.length : 0))
         if (playerArt) {
           const peakPerGame = active.map(account => account.peakPaints)
           log(JSON.stringify({ playerArt: true, sequence: serialPlayerArt ? 'serial' : 'parallel',
@@ -421,7 +431,8 @@ async function run(db, count, mode, split) {
         const delivered = spareStop ? active.length - 1 : active.length
         log(JSON.stringify({ pass: true, worlds, delivered, approvedHides: delivered * 27,
           ...(spareStop ? { stoppedGames: 1, operatorNotices: 1, ownerNotices: 1 } : {}), paidReceipts: receipts.length,
-          pending: 0, unknown: 0, reservedMicroUsd: 0, duplicatePosts: 0, blockedCalls: denied }))
+          pending: 0, unknown: transportRecovery ? active.length : 0, reservedMicroUsd: active.reduce((sum,account)=>sum+(account.reserved??0),0),
+          duplicatePosts: 0, blockedCalls: denied }))
       }
     } finally { clearInterval(clock) }
   } finally {
