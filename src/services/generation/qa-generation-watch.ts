@@ -128,7 +128,7 @@ async function requireService(c: Container, issue: Incident) {
 async function providerWaitNotice(c: Container, gameId: string, deadlineAt: number, current: () => Promise<boolean>) {
   const bound = await paidOwner(c, gameId), trial = env().QA_IMAGE26_TRIAL;
   if (!bound || Date.now() - bound.paidAt < PROVIDER_CAPACITY_NOTICE_MS ||
-      bound.game.status !== 'TARGETS_GENERATING' || bound.game.jobs[0]?.status === 'FAILED' ||
+      !['AVATAR_GENERATING', 'TARGETS_GENERATING'].includes(bound.game.status) || bound.game.jobs[0]?.status === 'FAILED' ||
       (await image26EnrollmentOf(c.db, gameId))?.trial !== trial) return [];
   const since = await providerCapacitySince(c.db, gameId);
   if (since === null || Date.now() - since < PROVIDER_CAPACITY_NOTICE_MS) return [];

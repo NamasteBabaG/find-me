@@ -92,7 +92,8 @@ export function productionHolds(o: ProductionWorldObservation): ProductionHold[]
   } else if (o.status === "GENERATION_FAILED") add("world-stopped", "GENERATION_FAILED");
   if (failed && !planner && o.status === "TARGETS_GENERATING" && o.now - job.updatedAt >= PRODUCTION_PARK_GRACE_MS)
     add("recovery-lane-unavailable", job.currentStep ?? "none");
-  if (o.status === "TARGETS_GENERATING" && o.providerWaitSince != null && o.now - o.providerWaitSince >= PROVIDER_CAPACITY_NOTICE_MS)
+  if ((o.status === "AVATAR_GENERATING" || o.status === "TARGETS_GENERATING") &&
+      o.providerWaitSince != null && o.now - o.providerWaitSince >= PROVIDER_CAPACITY_NOTICE_MS)
     add("provider-capacity-wait", "still-queued");
   if (o.status === "TARGETS_GENERATING" && o.paintedAt !== null && o.now - o.paintedAt >= PRODUCTION_PUBLICATION_GRACE_MS &&
       o.publicationRefusal && o.publicationRefusal !== "authority") {

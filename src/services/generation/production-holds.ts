@@ -113,10 +113,11 @@ export async function observeProductionWorld(c: Container, gameId: string): Prom
   const job = await c.db.generationJob.findUnique({ where: { id: "job_" + gameId }, select: { status: true, currentStep: true, updatedAt: true } });
   const snapshot = (await PrismaWorldBudgetStore.forReadOnlyTransaction(c.db as unknown as Prisma.TransactionClient).read(gameId + ":board-wizard"))?.snapshot;
   const audit = snapshot ? auditWorldBudget(snapshot, 6_000_000) : null;
-  let paintedAt: number | null = null, publicationRefusal: string | null = null, providerWaitSince: number | null = null;
+  const generating = game.status === "AVATAR_GENERATING" || game.status === "TARGETS_GENERATING";
+  const providerWaitSince = generating && game.paidAt && now - game.paidAt.getTime() >= PROVIDER_CAPACITY_NOTICE_MS && job?.status !== "FAILED"
+    ? await providerCapacitySince(c.db, gameId) : null;
+  let paintedAt: number | null = null, publicationRefusal: string | null = null;
   if (game.status === "TARGETS_GENERATING") {
-    if (game.paidAt && now - game.paidAt.getTime() >= PROVIDER_CAPACITY_NOTICE_MS && job?.status !== "FAILED")
-      providerWaitSince = await providerCapacitySince(c.db, gameId);
     const rows = await c.db.targetVariantAsset.findMany({ where: { variant: "A", targetInstance: { gameScene: { gameId } } },
       select: { status: true, assetId: true, judgeJson: true, updatedAt: true } });
     const reviewed = rows.length === 27 && rows.every(row => {

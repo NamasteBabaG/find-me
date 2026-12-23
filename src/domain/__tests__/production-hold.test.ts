@@ -23,6 +23,8 @@ describe("production holds (image26-production/v1, enrollment step 9)", () => {
     expect(holds({ job: queued, providerWaitSince: since + 1 })).toEqual([]);
     expect(holds({ job: queued, providerWaitSince: since, ledger: { pending: 1, unknown: 0, conflicts: 0, judgeOpen: 1 } }))
       .toEqual([{ reason: "provider-capacity-wait", detail: "still-queued" }]);
+    expect(holds({ status: "AVATAR_GENERATING", job: queued, providerWaitSince: since }))
+      .toEqual([{ reason: "provider-capacity-wait", detail: "still-queued" }]);
     expect(holds({ status: "DELIVERED", providerWaitSince: since })).toEqual([]);
   });
 

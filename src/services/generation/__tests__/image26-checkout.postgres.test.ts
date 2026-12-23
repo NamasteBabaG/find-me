@@ -22,7 +22,7 @@ import { DUAL_VISUAL_REVIEW_V3, pinVisualReviewRelease } from '../visual-review-
 import { pinWorldCostRule, WORLD_COST_RULE } from '../world-cost-rule';
 import { image26EnrollmentOf, image26TrialGameIds, Image26TrialFull, retryImage26Checkout, sealImage26 } from '../image26-enrollment';
 import { dailyGenerationSpend } from '../daily-generation-spend';
-import { localPatchImageCapacity, pendingImageCapacity, providerImageCapacitySince } from '../local-patch-image-capacity';
+import { localPatchImageCapacity, nextFundedImageCapacity, pendingImageCapacity, providerImageCapacitySince } from '../local-patch-image-capacity';
 import { claimProductionWorkerTurn, releaseProductionWorkerTurn, PRODUCTION_WORKER_TURNS } from '../worker-turn-limit';
 import { bill, seedApprovedGame } from './local-patch-fixtures';
 
@@ -345,6 +345,9 @@ describe.skipIf(!database)('IMAGE26 checkout seat contention on disposable Postg
     const saved = await ledger.readRequest(worldId, binding.requestKey);
     expect(saved).toMatchObject({ state: 'pending', reserveMicroUsd: 150_000, unknownReasons: [] });
     const blockedUntil = await permit(db).defer(binding, 0, true);
+    expect(await providerImageCapacitySince(db, gameId)).toBe(since);
+    const overdue = blockedUntil + 6 * 60 * 60_000;
+    expect(await nextFundedImageCapacity(db, gameId, overdue)).toBeNull();
     expect(await providerImageCapacitySince(db, gameId)).toBe(since);
     const later = vi.spyOn(Date, 'now').mockReturnValue(blockedUntil + 1);
     try {

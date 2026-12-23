@@ -12,6 +12,8 @@ import type { ImageCapacityBinding, ImageCapacityPermit } from "./paid-operation
 import { qaSandboxTrafficOpen } from "./qa-sandbox-traffic";
 import { recordQaProviderWait } from "./qa-progress-waits";
 
+const MAX_CHECKPOINT_SUPPRESSION_MS = 6 * 60 * 60_000;
+
 export const IMAGE_CAPACITY_WAIT_ACTION = "generation:image-capacity-wait/v1";
 const notice = z.object({
   worldId: z.string().min(1),
@@ -56,16 +58,19 @@ async function waitingImages(db: Pick<Prisma.TransactionClient, "auditLog">, gam
   const rows = await db.auditLog.findMany({
     where: { action: IMAGE_CAPACITY_WAIT_ACTION, entityType: "Game", entityId: gameId },
   });
-  return rows.flatMap(row => {
+  const waits: Notice[] = [];
+  let malformed = 0;
+  for (const row of rows) {
     try {
       const wait = read(row, gameId);
-      return wait.state === "waiting" ? [wait] : [];
+      if (wait.state === "waiting") waits.push(wait);
     } catch {
-      // One damaged scheduling hint cannot stop unrelated appearances. The
-      // dispatch permit still refuses to claim a malformed row.
-      return [];
+      // The dispatch permit still refuses to claim a malformed row.
+      malformed++;
     }
-  });
+  }
+  if (malformed) console.warn("[generation/capacity] ignored malformed wait records", { count: malformed });
+  return waits;
 }
 
 /** Read scheduling hints only. Recheck the image and paid reservation before a send. */
@@ -93,7 +98,8 @@ async function fundedWaitingImages(db: Prisma.TransactionClient, gameId: string)
 /** A world checkpoint may wait on a proved refusal only while the matching
  * reservation is still funded. An overdue, unclaimed wait is still owed work. */
 export async function nextFundedImageCapacity(db: Prisma.TransactionClient, gameId: string, now: number) {
-  const active = await fundedWaitingImages(db, gameId);
+  const active = (await fundedWaitingImages(db, gameId)).filter(wait =>
+    now < wait.refusedAt + MAX_CHECKPOINT_SUPPRESSION_MS || !wait.retryProhibited && now < wait.retryAt);
   return active.length ? Math.min(...active.map(wait => capacityWakeTime(wait, now))) : null;
 }
 
@@ -160,7 +166,7 @@ export function localPatchImageCapacity(c: Container, gameId: string,
         else await tx.auditLog.create({ data: { id, action: IMAGE_CAPACITY_WAIT_ACTION, actorType: "SYSTEM",
           entityType: "Game", entityId: gameId, metaJson } });
         await recordQaProviderWait(tx, { gameId, reason: "image-capacity", from: refusedAt,
-          until: Math.min(retryAt, refusedAt + 6 * 60 * 60_000) });
+          until: Math.min(retryAt, refusedAt + MAX_CHECKPOINT_SUPPRESSION_MS) });
         return retryAt;
       });
     },
