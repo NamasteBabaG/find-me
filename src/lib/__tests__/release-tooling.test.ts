@@ -93,6 +93,12 @@ describe("reviewed release tooling", () => {
     expect(workflow).toContain("needs: [checks, lean-world, detective-world, durable-replay, strict-judges]");
     expect(workflow).toContain('test "$STRICT_RESULT" = success');
     expect(workflow).toContain("STRICT_RESULT: ${{ needs.strict-judges.result }}");
+    const core = workflow.slice(workflow.indexOf("  checks:"), workflow.indexOf("  lean-world:"));
+    expect(core).toContain("shard: [1, 2, 3, 4]");
+    expect(core).toContain("--maxWorkers=2 --shard=${{ matrix.shard }}/4");
+    expect(core).toContain("--exclude src/services/generation/__tests__/local-patch-lean-world.test.ts");
+    expect(core).toContain("--exclude src/services/generation/__tests__/detectives-single-review-world.test.ts");
+    expect(core).toMatch(/Production build and private-asset audit\r?\n        if: matrix\.shard == 1/);
     const requiredScenarios = [
       "strict-identities", "strict-hides", "strict-fifth", "repeat",
       "player-art-three", "player-art-three-spare-stop",
