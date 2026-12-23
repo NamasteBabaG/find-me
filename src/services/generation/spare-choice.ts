@@ -99,6 +99,18 @@ export async function readSpareChoices(db: Reader, gameId: string, releases: rea
   return choices;
 }
 
+/** A missed authorization is not evidence that a pinned spare is taken.
+ * Re-read the board's authenticated claim because the same review transaction
+ * may have granted it to a different hide. */
+export async function spareProvenUnavailable(db: Reader, gameId: string, hideId: string, releases: readonly SpareRelease[]) {
+  const pinned = releases.find(entry => entry.profile.hideId === hideId);
+  if (!pinned) return true;
+  if (pinned.profile.version !== "spare-placement/v2") return false;
+  const peers = releases.filter(entry => entry !== pinned && entry.profile.version === "spare-placement/v2" &&
+    entry.profile.boardId === pinned.profile.boardId && spareSceneVersion(entry.profile) === spareSceneVersion(pinned.profile));
+  return (await readSpareChoices(db, gameId, peers)).size === 1;
+}
+
 // The ordinary board review already owns the game and worker lease fences.
 // Commit the decision together with the second FAILED write, before any
 // reservation. No fourth key, cap change, new review entitlement or free pass.

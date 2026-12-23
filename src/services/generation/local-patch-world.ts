@@ -53,7 +53,7 @@ import { restoreRetainedNormalHeadOnce } from "./retained-normal-head-scan";
 import { correctHeadPixels, resumeKingdomHeadEdge } from "./head-pixel-correction";
 import { AUTHORED_BOARD_SPARES } from "./board-spare-release";
 import { boardSpareFailure } from "../../domain/generation/spare-choice";
-import { readSpareChoices, verifiedClosedSpareReview } from "./spare-choice";
+import { readSpareChoices, spareProvenUnavailable, verifiedClosedSpareReview } from "./spare-choice";
 import { QA_FLOWERS_SHA256, QA_SPARES, registeredPrimary } from "../../../content/detectives/spare-release";
 import { correctCrownTabs } from "./crown-tab";
 import { recordSingleTransportFaults } from "./single-transport-continuation";
@@ -981,6 +981,24 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const stopRefusedSpare = async (rows: readonly { id: string; status: string; attempts: number; assetId: string | null;
     rejectedAssetIdsJson: string | null; judgeJson: string | null }[]): Promise<{ restored: true } | { reason: string } | null> => {
     if (!twoPrimaryPaints || !trial) return null;
+    if (finalArt && spares.some(entry => entry.choice)) {
+      const releases = spares.map(entry => entry.release);
+      for (const row of rows) {
+        if (row.status !== "FAILED" || row.attempts !== LOCAL_PATCH_NORMAL_ATTEMPTS || !row.judgeJson) continue;
+        const hideId = JSON.parse(row.judgeJson)?.hide;
+        if (typeof hideId !== "string" || !await confirmedPlayerArtRejection(row, hideId, trial.version) ||
+          !await spareProvenUnavailable(c.db, gameId, hideId, releases)) continue;
+        const restored = await withTransactionRetry(c.db, async tx => {
+          await fence(tx);
+          const exact = await tx.targetVariantAsset.findUnique({ where: { id: row.id } });
+          const upgrade = await subjectUpgradeOf(tx, gameId);
+          return !!upgrade && exact?.status === "FAILED" && exact.judgeJson === row.judgeJson &&
+            await deliverFinalArt(tx, { gameId, hideId, sceneVersion: trial.version, variantId: row.id,
+              identityAssetId: upgrade.identityAssetId, identitySha256: upgrade.identitySha256 }, exact, "spare-unavailable");
+        });
+        if (restored) return { restored: true };
+      }
+    }
     for (const { release, choice } of spares) {
       if (!choice) continue;
       const row = rows.find(candidate => candidate.id === choice.second.rowId);
@@ -2086,14 +2104,16 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       const noRepairLeft = !journeyPainting(row) && !headPainting(row) && !contextPainting(row)
         && !bodyPainting(row) && !nativeFourthPainting(row) && (!guidedThirdPainting(row) || repeatedGuide)
         && (twoPrimaryPaints || !completionRepair(row) && !mechanicalRepair(row));
+      const noSpareGrant = !entry?.choice && (!finalArt ||
+        await spareProvenUnavailable(c.db, gameId, item.hide.id, spares.map(candidate => candidate.release)));
       return { ...rest, routeProof: {
         version: trial.version, attempts: row.attempts, historical: false, qualityRejected: reviewed,
         noReviewOwed: !evidenceKind && !recovery?.waiting && !recovery?.retry && !readyReviewOwed(row)
           && !localPatchBoundEnvelopeUndecided(row) && !headPixelCorrectionCandidate(row),
         noRepairLeft,
         ...(twoPrimaryPaints ? { twoPaint: true as const } : {}),
-        spare: (!entry ? "NOT_ENROLLED" : !entry.choice ? "NOT_GRANTED"
-          : entry.choice.second.rowId === row.id ? "USED" : "UNVERIFIED") satisfies RouteProof26["spare"],
+        spare: (!entry ? "NOT_ENROLLED" : noSpareGrant ? "NOT_GRANTED"
+          : entry.choice?.second.rowId === row.id ? "USED" : "UNVERIFIED") satisfies RouteProof26["spare"],
       } };
     }));
     if (trial) {

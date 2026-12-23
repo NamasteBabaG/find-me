@@ -2,11 +2,21 @@ import { describe, expect, it } from "vitest";
 import { QA_SPARES } from "../../../../content/detectives/spare-release";
 import type { SpareFailure } from "../../../domain/generation/spare-choice";
 import { sourcePlacementCanonical as canonical, sourcePlacementSha256 as hash } from "../../../domain/scene/source-placement-release";
-import { readSpareChoice, SPARE_CHOICE, SPARE_FIRST, type SpareChoice } from "../spare-choice";
+import { AUTHORED_BOARD_SPARES } from "../board-spare-release";
+import { readSpareChoice, spareProvenUnavailable, SPARE_CHOICE, SPARE_FIRST, type SpareChoice } from "../spare-choice";
 
 const gameId = "synthetic-spare";
 const release = QA_SPARES.find(r => r.profile.boardId === "sydney")!;
 const { hideId, placementId, replacement } = release.profile;
+it("keeps an unclaimed authored spare available when a grant produced no proof", async () => {
+  const authored = AUTHORED_BOARD_SPARES.filter(entry => entry.profile.boardId === "sweetworkshop" &&
+    entry.profile.version === "spare-placement/v2" && entry.profile.sceneVersion === 13);
+  expect(authored).toHaveLength(3);
+  const db = { auditLog: { findMany: async () => [] } } as unknown as Parameters<typeof spareProvenUnavailable>[0];
+  expect(await spareProvenUnavailable(db, gameId, authored[0]!.profile.hideId, authored)).toBe(false);
+  expect(await spareProvenUnavailable(db, gameId, authored[0]!.profile.hideId, [])).toBe(true);
+});
+
 const failure = (attempt:1|2): SpareFailure => ({
   rowId:"synthetic-row", hideId, attempt, edge:"placement", kind:"neighbor-ground",
   identitySha256:hash("synthetic-sheet"), contractSha256:hash("primary"),

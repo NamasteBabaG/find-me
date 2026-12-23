@@ -21,7 +21,7 @@ import { readShippedBoardArt } from "./local-patch-hide";
 import { readLocalPatchPartialRelease } from "./local-patch-partial-release";
 import { localPatchPublicationGeometryHash } from "./local-patch-publication-policy";
 import { localPatchEvidenceRecovery } from "./local-patch-review-recovery";
-import { resolveLocalPatchBoardsForGame, selectedSpare, sourceBodyBirthForHide } from "./source-placement-release";
+import { resolveLocalPatchBoardsForGame, sourceBodyBirthForHide } from "./source-placement-release";
 import { sceneBySlug } from "../scene-catalog.service";
 import { singleLowReviewAuthorization } from "./single-low-policy";
 import { auditWorldBudget, sameChargeEvidence } from "./world-budget";
@@ -90,7 +90,7 @@ async function selectedHides(c: Container, state: Awaited<ReturnType<typeof oneH
     requireOneHide(scene && board && hide, "authored-placement-missing");
     // A saved R4 candidate becomes APPROVED. A selected spare can only
     // publish its own GENERATED third paint with a verified MEDIUM review.
-    requireOneHide(!selectedSpare(placement, hide.id), "spare-requires-medium");
+    requireOneHide(!placement.spares?.some(entry => entry.choice && entry.release.profile.hideId === hide.id), "spare-requires-medium");
     return { row, scene, board, hide, repairAttemptAllowed: ownerRepairAttemptAllowed(row.attempts + 1, !!sourceBodyBirthForHide(placement, hide.id)) };
   });
 }

@@ -58,6 +58,8 @@ it("admits a noticeable registration defect after exhaustion only when the retur
   expect(decide("pictureWhole", finish, "pass", false, PLAYER_ART_FINAL_CHOICE, true, true)).toBe("acceptable");
   expect(decide("pictureWhole", { ...finish, kind: "other" }, "pass", false, PLAYER_ART_FINAL_CHOICE, true, true)).toBe("retry");
   expect(decide("faceLikeness", { ...finish, check: "faceLikeness" }, "pass", false, PLAYER_ART_FINAL_CHOICE, true, true)).toBe("retry");
+  expect(decide("styleMatch", { ...finish, check: "styleMatch", where: "Photographic skin gradients stand out among painted faces." },
+    "pass", false, PLAYER_ART_FINAL_CHOICE, true, true)).toBe("retry");
   expect(decide("childComplete", { ...finish, check: "childComplete" }, "pass", false, PLAYER_ART_FINAL_CHOICE, true, true)).toBe("retry");
   expect(decide("pictureWhole", finish, "unsure", false, PLAYER_ART_FINAL_CHOICE, true, true)).toBe("retry");
   expect(decide("pictureWhole", finish, "pass", false, PLAYER_ART_GAME_VIEW, true, true)).toBe("retry");

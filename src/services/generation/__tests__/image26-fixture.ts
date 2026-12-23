@@ -93,7 +93,7 @@ export async function draft(gameId: string, world = "journey", detectives = true
     await pinVisualReviewRelease(tx, gameId, DUAL_VISUAL_REVIEW_V3);
     await pinLeanRelease(tx, gameId, LOCAL_PATCH_LEAN_RELEASE);
     await pinIdentitySourceRelease(tx, gameId);
-    if (state.playerArtView !== "off") await pinBoardSpareRelease(tx, gameId);
+    await pinBoardSpareRelease(tx, gameId);
     if (detectives) {
       await pinDetectiveSourceScope(tx, gameId, DETECTIVES_OPERATIONAL_RELEASE, c.storage.id);
     } else {

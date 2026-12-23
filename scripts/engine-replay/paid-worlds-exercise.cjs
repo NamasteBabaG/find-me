@@ -468,6 +468,9 @@ async function run(db, count, mode, split) {
                 assert.equal(claim.restoredPrimary, true)
                 const receipt = JSON.parse((await readFinalArtShot(db, spare, 3)).judgeJson)
                 assert.equal(receipt.compositionPermission, 'pending-game-view-review')
+                const { assertRestoredPlacement } = require('../../src/services/generation/__tests__/image26-restored-placement')
+                assertRestoredPlacement(config, claim.release, await readFinalArtShot(db, spare, spare.selectedAttempt),
+                  g.locale === 'he' ? 'he' : 'en')
                 await checked(spare.hideId, 'spare-failed')
                 await checked(original.hideId, 'spare-unavailable')
               }

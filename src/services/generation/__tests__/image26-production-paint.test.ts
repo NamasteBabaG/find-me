@@ -25,7 +25,9 @@ import { sealDetectiveSourceFamily } from "../source-family-scope";
 import { DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
 import { WORLD_COST_RULE } from "../world-cost-rule";
 import { syntheticImage26Wire } from "./image26-complete-wire";
-import { FINAL_ART_CHOICE_ACTION, FINAL_ART_SHOT_ACTION } from "../player-art-final-receipt";
+import { FINAL_ART_CHOICE_ACTION, FINAL_ART_SHOT_ACTION, readFinalArtShot, type FinalArtDecision } from "../player-art-final-receipt";
+import { resolveLocalPatchBoardsForGame } from "../source-placement-release";
+import { assertRestoredPlacement } from "./image26-restored-placement";
 
 /**
  * image26-production/v1, enrollment steps 6 and 7 (painting, reviews and recovery): a production world sealed at
@@ -44,8 +46,8 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
-async function paidProduction(name: string, image: Buffer) {
-  const f = await draft(name, "journey", true);
+async function paidProduction(name: string, image: Buffer, world: "journey" | "kingdom" = "journey") {
+  const f = await draft(name, world, true);
   // The shared seed also stores a sheet for an already approved game; a draft never links it, and this engine paints
   // its own. Removed so that every private byte this world leaves in the database is one the engine itself wrote.
   await db.asset.delete({ where: { id: "ast-sheet-" + name } });
@@ -81,12 +83,13 @@ const repaintAnswer = JSON.stringify({ ...JSON.parse(softAnswer), features: { ..
  * A declined-then-paid production world, from the scheduled worker turn to the parent's ready mail (enrollment steps 6
  * to 8): every provider POST is matched against the grant, the mailer is the mock Resend sender.
  */
-async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[]; finalArt?: true } = {}) {
+async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[];
+    finalArt?: "deliver" | "wrong-child"; world?: "journey" | "kingdom" } = {}) {
     const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
     const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
-    const f = await paidProduction(name, image);
+    const f = await paidProduction(name, image, options.world);
     const gameId = f.gameId;
-    const wire = syntheticImage26Wire(13, [], 2, false, options.finalArt ? "deliver" : undefined);
+    const wire = syntheticImage26Wire(13, [], 2, false, options.finalArt);
     const routes = new Map<string, number>(), ungranted: string[] = [];
     /** Every outbound request, exactly as the platform fetch received it (enrollment step 11). */
     const calls: { url: string; init?: RequestInit }[] = [];
@@ -247,9 +250,42 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect(await qaRows(gameId)).toBe(0);
   }, 900_000);
 
+  it.each(["deliver", "wrong-child"] as const)("runs final-choice case %s under production enrollment", async finalArt => {
+    state.playerArtView = PLAYER_ART_FINAL_CHOICE;
+    const { gameId, failure, ungranted, wire, mail } = await deliveredProductionWorld("prod-final-art-" + finalArt, {
+      finalArt, world: "kingdom",
+    });
+    expect(failure).toBeNull();
+    expect(ungranted).toEqual([]);
+    expect(wire.stats().errors).toEqual([]);
+    expect((await image26EnrollmentOf(db, gameId))?.authority.kind).toBe("production");
+    expect(await qaRows(gameId)).toBe(0);
+    const game = await db.game.findUniqueOrThrow({ where: { id: gameId }, include: { jobs: true } });
+    const choices = (await db.auditLog.findMany({ where: { entityId: gameId, action: FINAL_ART_CHOICE_ACTION } }))
+      .map(row => JSON.parse(row.metaJson!) as FinalArtDecision);
+    const restored = choices.find(choice => choice.reason === "spare-failed");
+    expect(restored?.hideId).toBe("sweetworkshop-detectives-hide-1");
+    expect(restored?.selectedAttempt).toBeLessThan(3);
+    const placement = await resolveLocalPatchBoardsForGame(db, gameId, 13);
+    const claim = placement.spares?.find(entry => entry.choice?.choiceSha256 === restored?.spareChoiceSha256);
+    expect(claim?.restoredPrimary).toBe(true);
+
+    if (finalArt === "wrong-child") {
+      expect(game.jobs[0]?.lastError).toBe("NO_PATH EXHAUSTED_APPROVED_ROUTES sweetworkshop-detectives-hide-2=spent");
+      expect(game.configJson).toBeNull();
+      expect(choices.some(choice => choice.hideId === "sweetworkshop-detectives-hide-2")).toBe(false);
+      expect(mail.mock.calls.some(([message]) => (message as EmailMessage).tag === "game-ready")).toBe(false);
+    } else {
+      expect(game.status).toBe("DELIVERED");
+      expect(choices.find(choice => choice.hideId === "sweetworkshop-detectives-hide-2")?.reason).toBe("spare-unavailable");
+      const shot = await readFinalArtShot(db, restored!, restored!.selectedAttempt);
+      assertRestoredPlacement(JSON.parse(game.configJson!), claim!.release, shot!, game.locale === "he" ? "he" : "en");
+    }
+  }, 900_000);
+
   it("deletes everything child-derived the engine wrote when the parent deletes a delivered production world", async () => {
     state.playerArtView = PLAYER_ART_FINAL_CHOICE;
-    const { f, gameId, image, ctx, failure, blobsBefore } = await deliveredProductionWorld("prod-delete-run", { finalArt: true });
+    const { f, gameId, image, ctx, failure, blobsBefore } = await deliveredProductionWorld("prod-delete-run", { finalArt: "deliver" });
     expect(failure).toBeNull();
     expect((await db.game.findUniqueOrThrow({ where: { id: gameId } })).status).toBe("DELIVERED");
     // Fingerprints of the child, read before the deletion: the photo, the identity sheet and every shipped patch.

@@ -18,7 +18,7 @@ import {
   finalArtShotOf, readFinalArtDecision, readFinalArtShot, rememberFinalArtShot, storeFinalArtDecision,
   type FinalArtDecision, type FinalArtScope, type FinalArtShot,
 } from "./player-art-final-receipt";
-import { verifiedClosedSpareReview, type SpareChoice } from "./spare-choice";
+import { spareProvenUnavailable, verifiedClosedSpareReview, type SpareChoice } from "./spare-choice";
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -103,6 +103,12 @@ export async function deliverFinalArt(tx: Prisma.TransactionClient, input: Final
     (row.attempts === 3) !== !!spare || spare && (spare.second.rowId !== row.id || spare.second.hideId !== scope.hideId ||
       spare.second.identitySha256 !== scope.identitySha256)) return false;
 
+  if (reason === "spare-unavailable") {
+    const { resolveLocalPatchBoardsForGame } = await import("./source-placement-release");
+    const placement = await resolveLocalPatchBoardsForGame(tx, scope.gameId, scope.sceneVersion);
+    if (!await spareProvenUnavailable(tx, scope.gameId, scope.hideId, placement.spares?.map(entry => entry.release) ?? []))
+      return false;
+  }
   const attempts: (1 | 2 | 3)[] = row.attempts === 3 ? [1, 2, 3] : [1, 2];
   const retained = new Set<string>(JSON.parse(row.rejectedAssetIdsJson ?? "[]"));
   if (row.assetId) retained.add(row.assetId);
@@ -133,6 +139,9 @@ export async function playerArtFinalAttempt(db: Prisma.TransactionClient, bindin
   const placement = await resolveLocalPatchBoardsForGame(db, binding.gameId, binding.sceneVersion);
   const spare = placement.spares?.find(s => s.release.profile.hideId === binding.hideId)?.choice;
   if (spare?.choiceSha256 !== decision.spareChoiceSha256) return null;
+  if (decision.reason === "spare-unavailable" &&
+    !await spareProvenUnavailable(db, binding.gameId, binding.hideId, placement.spares?.map(entry => entry.release) ?? []))
+    return null;
   const shots = (await Promise.all(decision.shots.map(async saved => {
     const shot = await readFinalArtShot(db, binding, saved.attempt);
     return shot && hash(shot) === saved.sha256 ? [shot] : [];
