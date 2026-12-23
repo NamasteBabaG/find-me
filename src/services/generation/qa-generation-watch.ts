@@ -63,10 +63,11 @@ async function incident(c: Container, gameId: string) {
   // The seal and payment are valid but a damaged selection cannot be
   // serviced automatically. Escalate to operations without mailing the owner.
   if (!validWorld) await stopQaTrial(c.db, pin.trial, { kind: 'FAULT', gameId });
-  const { progress, approved, ledger, identityApproved, waits } =
+  const { progress, approved, ledger, identityApproved, waits, avatarCapacity } =
     await qaTrialProgress(c.db, gameId, child.ownerId!, paidAt, true);
   const job = game.jobs[0];
-  const observed = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now(), waits });
+  const observed = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now(), waits,
+    avatarCapacityWaiting: !!avatarCapacity?.waiting, avatarResumeUntil: avatarCapacity?.resumeUntil });
   // A pre-dispatch guard can close the seat before either notifier wakes
   // up. A late provider result or a lease change cannot cancel that alert.
   if (observed) await stopQaTrial(c.db, pin.trial, { kind: observed.kind, gameId });
@@ -130,15 +131,17 @@ async function providerWaitNotice(c: Container, gameId: string, deadlineAt: numb
   if (!bound || Date.now() - bound.paidAt < PROVIDER_CAPACITY_NOTICE_MS ||
       !['AVATAR_GENERATING', 'TARGETS_GENERATING'].includes(bound.game.status) || bound.game.jobs[0]?.status === 'FAILED' ||
       (await image26EnrollmentOf(c.db, gameId))?.trial !== trial) return [];
-  const since = await providerCapacitySince(c.db, gameId);
+  const avatar = bound.game.status === 'AVATAR_GENERATING';
+  const since = await providerCapacitySince(c.db, gameId, avatar);
   if (since === null || Date.now() - since < PROVIDER_CAPACITY_NOTICE_MS) return [];
   const subject = '[Find Me QA] Provider capacity wait · ' + gameId;
-  const text = 'The game is still queued after an authenticated provider capacity refusal.';
+  const text = avatar ? 'The identity stage is delayed by a verified provider capacity refusal. Inspect the job for its next eligible time.'
+    : 'The game is still queued after an authenticated provider capacity refusal.';
   return Promise.allSettled(alertRecipients({ alertEmails: c.alertEmails }).filter(to => mailbox.safeParse(to).success).map(to =>
     deliverWatchNotice(c, gameId, { key: watchDigest('provider-capacity', gameId, trial, to), mail: {
       tag: 'admin-alert', to, subject, text, html: '<p>' + escapeHtml(text) + '</p>',
     } }, deadlineAt, async () => await current() && (await paidOwner(c, gameId))?.authority === bound.authority &&
-      trial === env().QA_IMAGE26_TRIAL && await providerCapacitySince(c.db, gameId) === since &&
+      trial === env().QA_IMAGE26_TRIAL && await providerCapacitySince(c.db, gameId, avatar) === since &&
       alertRecipients({ alertEmails: c.alertEmails }).includes(to))));
 }
 

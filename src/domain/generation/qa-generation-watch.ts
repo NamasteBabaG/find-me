@@ -20,8 +20,25 @@ export const isQaPlannerStop = (step: string | null | undefined) => QA_PLANNER_S
  * a short claim takeover. A heartbeat, job claim or pending bill is not work
  * completed for the family. Only the designated planner steps assert a stop. */
 export const QA_STALL_AFTER_MS = 15 * 60_000;
+export const QA_PROVIDER_WAIT_DISCOUNT_MS = 6 * 60 * 60_000;
 
 export type QaProgressWait = { readonly from: number; readonly until: number };
+
+/** Clip the union of proved provider delays once per paid game. A later
+ * milestone cannot give the game a fresh allowance for earlier delays. */
+export function capQaProviderWaits(paidAt: number, waits: readonly QaProgressWait[]): QaProgressWait[] {
+  const capped: QaProgressWait[] = [];
+  let coveredUntil = paidAt, remaining = QA_PROVIDER_WAIT_DISCOUNT_MS;
+  for (const wait of [...waits].sort((a, b) => a.from - b.from)) {
+    if (!remaining) break;
+    const from = Math.max(coveredUntil, wait.from), until = Math.min(wait.until, from + remaining);
+    if (until <= from) continue;
+    capped.push({ from, until });
+    remaining -= until - from;
+    coveredUntil = until;
+  }
+  return capped;
+}
 
 /** Count a verified wait only while this milestone was still timely. Merge
  * overlaps so a game waiting on several resources earns the interval once. */
@@ -54,11 +71,14 @@ export function qaGenerationIncident(input: {
   lastProgressAt: number;
   now: number;
   waits?: readonly QaProgressWait[];
+  avatarCapacityWaiting?: boolean;
+  avatarResumeUntil?: number | null;
 }) {
   const { gameStatus, job, lastProgressAt, now } = input;
   if (!QA_ACTIVE_GAME_STATES.some(s => s === gameStatus) || !Number.isSafeInteger(lastProgressAt) ||
       lastProgressAt <= 0 || lastProgressAt > now) return null;
-  const stalled = now >= qaProgressDeadline(lastProgressAt, input.waits);
+  const avatarWaiting = gameStatus === 'AVATAR_GENERATING' && (input.avatarCapacityWaiting || now < (input.avatarResumeUntil ?? 0));
+  const stalled = !avatarWaiting && now >= qaProgressDeadline(lastProgressAt, input.waits);
   const failed = job?.status === 'FAILED';
   const kind = failed && job.currentStep === QA_PLANNER_NO_PATH ? 'NO_PATH'
     : failed && job.currentStep === QA_PLANNER_FAULT ? 'FAULT'

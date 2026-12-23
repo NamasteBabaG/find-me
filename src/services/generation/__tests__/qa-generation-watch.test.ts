@@ -2,7 +2,7 @@ import { c, db, draft, photo, prepare, state } from './image26-fixture';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EmailMessage, EmailProvider } from '@/infra/email/types';
-import { QA_STALL_AFTER_MS, qaGenerationIncident } from '@/domain/generation/qa-generation-watch';
+import { QA_PROVIDER_WAIT_DISCOUNT_MS, QA_STALL_AFTER_MS, qaGenerationIncident } from '@/domain/generation/qa-generation-watch';
 import { decide } from '@/domain/generation/planner/decide';
 import { RETAINED_PURCHASE_VERSION, retainedPayloadDigest } from '@/domain/generation/retained-purchase';
 import { PrismaRetainedPurchaseStore, retainedPurchaseKey } from '@/infra/db/prisma-retained-purchase-store';
@@ -16,6 +16,8 @@ import { QA_WATCH_SERVICE_ACTION, watchQaTrial } from '../qa-generation-watch';
 import { deliverWatchNotice, watchDigest } from '../qa-watch-notice';
 import { qaTrialProgress, qaTrialPurchasesOpen, stopQaTrial } from '../qa-trial-stop';
 import { recordQaProviderWait, recordQaTrafficWait } from '../qa-progress-waits';
+import { fenceBoardWizardIdentityClaim, queueBoardWizardIdentityCapacity, withBoardWizardIdentityClaim } from '../board-wizard-identity-lifecycle';
+import { localPatchImageCapacity, observeAvatarCapacity } from '../local-patch-image-capacity';
 import { QA_HIDE_PUBLICATION, QA_IDENTITY_SELECTION } from '@/domain/generation/qa-progress';
 import { runQaWorkerLoop, type QaWorkerJobs } from '../qa-worker-loop';
 import { resolveLocalPatchBoardsForGame } from '../source-placement-release';
@@ -89,6 +91,53 @@ function approvedReceipt(f: Fixture, variantId: string, assetId: string, attempt
 }
 
 describe('two independent clocks, one durable notification per recipient', () => {
+  it('caps cumulative provider discount for unrelated progress across overlapping waits', async () => {
+    const f = await order(), m = sender(), paid = now;
+    await db.game.update({ where: f.where, data: { status: 'TARGETS_GENERATING' } });
+    await selectIdentity(f);
+    await recordQaProviderWait(db, { gameId: f.gameId, reason: 'judge-capacity', from: paid + minute, until: paid + 300 * minute });
+    await recordQaProviderWait(db, { gameId: f.gameId, reason: 'image-capacity', from: paid + 100 * minute, until: paid + 430 * minute });
+    now += QA_PROVIDER_WAIT_DISCOUNT_MS + QA_STALL_AFTER_MS;
+    expect(await m.watch()).toEqual({ sent: 2, failed: 0 });
+    expect(m.inbox('game-delayed')).toHaveLength(1);
+    expect(m.inbox('admin-alert')[0]?.subject).toContain('STALLED');
+  });
+
+  it.each(['identity', 'judge'] as const)('keeps a vetoed %s queued past six hours and drops stale photo authority', async scope => {
+    const f = await order(), m = sender(), started = now;
+    const claim = scope === 'identity' ? f.claim : { ...f.claim, identityAssetId: sheetId(f) };
+    if (scope === 'judge') await selectIdentity(f);
+    const request = { operationFingerprint: digest, scope,
+      requestKey: scope === 'identity' ? 'wizard:identity:1' : `wizard:identity-style:1:${claim.identityAssetId}`,
+      reserveMicroUsd: 500_000 };
+    const binding = { worldId: boardWizardWorldId(f.gameId), ...request };
+    const budget = boardWizardBudgetOf(c);
+    await budget.reserve(binding.worldId, request);
+    const permitOf = (current: typeof claim) => localPatchImageCapacity(c, f.gameId, tx => fenceBoardWizardIdentityClaim(tx, current),
+      (tx, retryAt) => queueBoardWizardIdentityCapacity(tx, current, retryAt), current);
+    await permitOf(claim).defer(binding, 0, true);
+    now += 7 * 60 * minute;
+    expect(await qaTrialPurchasesOpen(db, state.trial, f.gameId)).toBe(true);
+    expect(await m.watch()).toEqual({ sent: 1, failed: 0 });
+    expect(await m.watch()).toEqual({ sent: 0, failed: 0 });
+    expect(m.inbox('game-delayed')).toHaveLength(0);
+    expect((await observeAvatarCapacity(db, f.gameId, now)).waiting).toMatchObject({ since: started, veto: true });
+
+    const next = { ...claim, jobAttempt: 2 }, expected = now + 30 * minute;
+    await db.generationJob.update({ where: f.job, data: { attempts: 2, status: 'RUNNING', currentStep: 'avatar', nextEligibleAt: null } });
+    expect(await permitOf(next).claim(binding)).toEqual({ retryAt: expected });
+    await withBoardWizardIdentityClaim(c, next, tx => queueBoardWizardIdentityCapacity(tx, next, expected));
+    expect(await budget.readRequest(binding.worldId, binding.requestKey)).toMatchObject({ state: 'pending', reserveMicroUsd: 500_000 });
+    expect((await observeAvatarCapacity(db, f.gameId, now)).waiting).toMatchObject({ since: started, retryAt: expected });
+
+    const replacement = 'synthetic-replacement-photo';
+    await db.childProfile.update({ where: { id: claim.childId }, data: { originalPhotoAssetId: replacement } });
+    expect((await observeAvatarCapacity(db, f.gameId, now)).waiting).toBeNull();
+    expect(await permitOf({ ...next, photoAssetId: replacement }).claim(binding)).toBeNull();
+    expect(await qaTrialPurchasesOpen(db, state.trial, f.gameId)).toBe(false);
+    expect(await budget.readRequest(binding.worldId, binding.requestKey)).toMatchObject({ state: 'pending', reserveMicroUsd: 500_000 });
+  });
+
   it('alerts only the operator once for a long provider wait without stopping the game', async () => {
     const f = await order(), m = sender(), started = now;
     await db.game.update({ where: f.where, data: { status: 'TARGETS_GENERATING' } });

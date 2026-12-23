@@ -40,6 +40,7 @@ export function qaMilestones(input: {
   identity: { id: string; photoAssetId: string } | null;
   slots: readonly Slot[]; events: readonly Event[];
   waits?: readonly QaProgressWait[];
+  avatarResumeUntil?: number | null;
 }) {
   const { paidAt, identity, gameId, now } = input;
   let progress = paidAt;
@@ -55,7 +56,7 @@ export function qaMilestones(input: {
     if (!r || r.identityAssetId !== identity.id || r.provenance.photoAssetId !== identity.photoAssetId ||
         r.automaticSelection.selectedIdentityAssetId !== identity.id || !r.automaticSelection.candidates.includes(identity.id) ||
         r.automaticSelection.sourceFingerprint !== r.fingerprint) continue;
-    if (row.createdAt.getTime() >= qaProgressDeadline(paidAt, input.waits)) break;
+    if (row.createdAt.getTime() >= Math.max(qaProgressDeadline(paidAt, input.waits), input.avatarResumeUntil ?? 0)) break;
     sheet = r.sheetSha256;
     progress = row.createdAt.getTime();
     break;

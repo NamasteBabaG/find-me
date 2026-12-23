@@ -1,18 +1,17 @@
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import type { QaProgressWait } from '@/domain/generation/qa-generation-watch';
+import { capQaProviderWaits, QA_PROVIDER_WAIT_DISCOUNT_MS, type QaProgressWait } from '@/domain/generation/qa-generation-watch';
 import { env } from '@/lib/env';
 
 const action = 'generation:qa-progress-wait/v1';
-const maxProviderWaitMs = 6 * 60 * 60_000;
 const interval = z.object({
   trial: z.string().regex(/^[a-z0-9]{16,48}$/),
   reason: z.enum(['sandbox-traffic', 'image-capacity', 'judge-capacity']),
   from: z.number().int().positive(),
   until: z.number().int().positive(),
   owner: z.string().uuid().nullable(),
-}).strict().refine(r => r.until > r.from && r.until - r.from <= maxProviderWaitMs &&
+}).strict().refine(r => r.until > r.from && r.until - r.from <= QA_PROVIDER_WAIT_DISCOUNT_MS &&
   (r.owner !== null) === (r.reason === 'sandbox-traffic'));
 type Wait = z.infer<typeof interval>;
 type Db = Pick<Prisma.TransactionClient, 'auditLog'>;
@@ -59,17 +58,19 @@ export function recordQaTrafficWait(tx: Db, trial: string, owner: string, wait: 
 
 /** The maintenance deployment shares the trial DB with the worker. It needs
  * neither the worker's meter file nor its credentials to read the pause. */
-export async function qaProgressWaits(db: Db, gameId: string, now: number): Promise<QaProgressWait[]> {
+export async function qaProgressWaits(db: Db, gameId: string, now: number, paidAt = 0): Promise<QaProgressWait[]> {
   const e = env(), trial = e.QA_IMAGE26_TRIAL;
   if (e.APP_ENV !== 'qa' || !trial) return [];
   const rows = await db.auditLog.findMany({ where: { actorType: 'SYSTEM', actorId: null, action,
     OR: [{ entityType: 'SyntheticTrial', entityId: trial }, { entityType: 'Game', entityId: gameId }] },
     select: { id: true, entityType: true, metaJson: true } });
-  return rows.flatMap(row => {
+  const traffic: QaProgressWait[] = [], provider: QaProgressWait[] = [];
+  for (const row of rows) {
     const wait = decode(row.metaJson);
     if (!wait || wait.trial !== trial || wait.from > now ||
         (row.entityType === 'SyntheticTrial') !== (wait.reason === 'sandbox-traffic') ||
-        row.id !== identity(wait, row.entityType === 'Game' ? gameId : null).id) return [];
-    return [{ from: wait.from, until: wait.until }];
-  });
+        row.id !== identity(wait, row.entityType === 'Game' ? gameId : null).id) continue;
+    (wait.reason === 'sandbox-traffic' ? traffic : provider).push({ from: wait.from, until: wait.until });
+  }
+  return [...traffic, ...capQaProviderWaits(paidAt, provider)];
 }

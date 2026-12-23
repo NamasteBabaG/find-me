@@ -1,10 +1,11 @@
 import type { Prisma } from "@prisma/client";
 import { structuredRateLimit26 } from "./continuity-background";
-import { providerImageCapacitySince } from "./local-patch-image-capacity";
+import { observeAvatarCapacity, providerImageCapacitySince } from "./local-patch-image-capacity";
 
 /** Use only persisted, current refusal evidence. An unreadable channel cannot
  * justify a send or prevent the other channel from reporting. */
-export async function providerCapacitySince(db: Prisma.TransactionClient, gameId: string) {
+export async function providerCapacitySince(db: Prisma.TransactionClient, gameId: string, avatar = false) {
+  if (avatar) return (await observeAvatarCapacity(db, gameId, Date.now())).waiting?.since ?? null;
   const [images, reviews] = await Promise.allSettled([
     providerImageCapacitySince(db, gameId),
     structuredRateLimit26(db, gameId, true),

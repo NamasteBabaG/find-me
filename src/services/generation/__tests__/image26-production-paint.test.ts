@@ -1,4 +1,4 @@
-import { c, db, draft, state } from "./image26-fixture";
+import { c, db, draft, sqliteCheckoutWriter, state } from "./image26-fixture";
 import { createHash, randomUUID } from "node:crypto";
 import type { EmailMessage } from "../../../infra/email/types";
 import { deleteGame } from "../../game.service";
@@ -13,6 +13,7 @@ import { IMAGE26 } from "../../../domain/generation/planner/image26";
 import { IDENTITY_FEATURES, SHEET_CHECKS, SOFT_IDENTITY_POLICY_V2, softIdentityPrompt } from "../../../domain/generation/identity-sheet-decision";
 import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
 import { OpenAiBackgroundReviews } from "../../../infra/generation/openai-background-review";
+import { DbStorage } from "../../../infra/storage/db";
 import { grantedChildRouteId } from "../../../infra/generation/child-transport";
 import { DETECTIVES_OPERATIONAL_RELEASE } from "../../../domain/generation/detectives-operational-policy";
 import { EXPLORERS_OPERATIONAL_RELEASE } from "../../../domain/generation/explorers-operational-policy";
@@ -31,6 +32,7 @@ import { FINAL_ART_CHOICE_ACTION, FINAL_ART_SHOT_ACTION, readFinalArtShot, type 
 import { resolveLocalPatchBoardsForGame } from "../source-placement-release";
 import { readSpareIdentityCorrection, SPARE_IDENTITY_CORRECTION } from "../spare-choice";
 import { assertRestoredPlacement } from "./image26-restored-placement";
+import { observeProductionWorld, watchProductionWorld } from "../production-holds";
 
 /**
  * image26-production/v1, enrollment steps 6 and 7 (painting, reviews and recovery): a production world sealed at
@@ -197,6 +199,65 @@ function goldenWire() {
 }
 
 describe("painting, reviews and delivery of a production world (enrollment steps 6 to 8)", () => {
+  it("alerts on a production identity capacity delay and lets two workers claim its funded retry only once", async () => {
+    const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
+    const f = await paidProduction("prod-identity-capacity", image);
+    const gameId = f.gameId, world = boardWizardWorldId(gameId), wire = syntheticImage26Wire(13);
+    const mail = vi.fn(async (_message: EmailMessage) => ({ id: "synthetic-capacity-alert" }));
+    let edits = 0, reviews = 0;
+    const headers = { "retry-after": "25200" };
+    const refused = () => Response.json({ error: { code: "rate_limit_exceeded", type: "rate_limit_error" } }, { status: 429, headers });
+    vi.stubGlobal("fetch", (async (url, init) => {
+      if (init?.body instanceof FormData && ++edits === 1) return refused();
+      if (String(url).endsWith("/chat/completions")) {
+        if (++reviews === 1) return refused();
+        return Response.json({ model: "gpt-6.1-sol", usage: { prompt_tokens: 2000, completion_tokens: 400 },
+          choices: [{ finish_reason: "stop", message: { content: softAnswer } }] }, { headers: { "x-request-id": "req_prod_capacity_review" } });
+      }
+      return wire.send(url, init);
+    }) as typeof fetch);
+    const context = (database: typeof db) => ({ ...c, db: database, payment: { id: "payplus" }, storage: new DbStorage(database),
+      avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }),
+      email: { id: "resend", send: mail }, appUrl: "https://production.invalid", secret: randomUUID(),
+      alertEmails: ["ops@example.invalid"], adminEmails: [], financeEmails: [], emailFallbackTo: null } as unknown as Container);
+    const other = sqliteCheckoutWriter(), primary = context(db), replacement = context(other), budget = boardWizardBudgetOf(primary);
+    const run = (ctx: Container) => runScheduledGeneration(ctx, gameId, 30_000, 270_000);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const started = Date.now(), period = 7 * 60 * 60_000;
+      await run(primary);
+      expect(edits).toBe(1);
+      const pending = await budget.readRequest(world, "wizard:identity:1");
+      expect(pending).toMatchObject({ state: "pending", reserveMicroUsd: 500_000 });
+      vi.setSystemTime(started + 20 * 60_000);
+      expect(await watchProductionWorld(primary, gameId)).toEqual({ opened: 1, cleared: 0 });
+      expect(mail).toHaveBeenCalledOnce();
+      expect(mail.mock.calls[0]![0]).toMatchObject({ tag: "admin-alert", to: "ops@example.invalid" });
+      expect((await observeProductionWorld(primary, gameId))?.providerWaitDetail).toBe("identity-image:retry-scheduled");
+      vi.setSystemTime(started + period - 1);
+      await run(replacement);
+      expect(edits).toBe(1);
+
+      vi.setSystemTime(started + period);
+      await Promise.all([run(primary), run(replacement)]);
+      expect([edits, reviews]).toEqual([2, 1]);
+      expect(await budget.readRequest(world, "wizard:identity:1")).toMatchObject({ state: "settled",
+        operationFingerprint: pending?.operationFingerprint });
+      expect(await budget.readRequest(world, "wizard:identity:2")).toBeNull();
+      vi.setSystemTime(started + period + 20 * 60_000);
+      expect((await observeProductionWorld(primary, gameId))?.providerWaitDetail).toBe("identity-review:retry-scheduled");
+      expect(await watchProductionWorld(primary, gameId)).toEqual({ opened: 0, cleared: 0 });
+      expect(mail).toHaveBeenCalledOnce();
+
+      vi.setSystemTime(started + 2 * period);
+      await run(replacement);
+      expect([edits, reviews]).toEqual([2, 2]);
+      expect(await db.game.findUniqueOrThrow({ where: { id: gameId } })).toMatchObject({ status: "TARGETS_GENERATING" });
+      expect(await watchProductionWorld(primary, gameId)).toEqual({ opened: 0, cleared: 1 });
+      expect(await qaRows(gameId)).toBe(0);
+    } finally { vi.useRealTimers(); await other.$disconnect(); }
+  }, 90_000);
+
   it("paints, reviews, publishes and delivers a declined-then-paid production world, on granted routes only", async () => {
     // Enrollment step 11: the golden run takes the identity retry too (the first sheet is read as different hair colour).
     // Enrollment step 11, the golden wire: every request the world sent, read at the platform fetch.

@@ -13,10 +13,11 @@ import { readAssetBuffer } from "../asset.service";
 import { avatarDisplayFromSheet } from "../../infra/generation/avatar-cut";
 import type { CropBox } from "../../infra/generation/types";
 import { boardWizardBudgetOf, boardWizardWorldId, reserveBoardWizardIdentity } from "./board-conditioned-wizard";
-import { fenceBoardWizardIdentityClaim, generateBoardWizardIdentity, holdBoardWizardIdentity, withBoardWizardIdentityClaim, type BoardWizardIdentityClaim } from "./board-wizard-identity-lifecycle";
+import { fenceBoardWizardIdentityClaim, generateBoardWizardIdentity, holdBoardWizardIdentity, queueBoardWizardIdentityCapacity, withBoardWizardIdentityClaim, type BoardWizardIdentityClaim } from "./board-wizard-identity-lifecycle";
 import { IDENTITY_GATE_ACTION, IDENTITY_SELECTION_POLICY, identityGateReceiptSchema, identityProvenanceSchema, verifiedTrialIdentityAnswer,
-  identityReceiptReadyForPublication, identityReviewReserveMicroUsd, reviewBoardWizardIdentity, type IdentityGateReceipt } from "./board-wizard-identity-gate";
+  IdentityReviewCapacityDeferred, identityReceiptReadyForPublication, identityReviewReserveMicroUsd, reviewBoardWizardIdentity, type IdentityGateReceipt } from "./board-wizard-identity-gate";
 import { LocalPatchIdentityDeferred, requireLocalPatchIdentityTime } from "./local-patch-identity";
+import { localPatchImageCapacity, waitingIdentityCapacity } from "./local-patch-image-capacity";
 import { boardConditioningHash } from "./board-conditioned-source";
 import { image26EnrollmentOf } from "./image26-enrollment";
 import { activateLocalPatchEmergencyBudget, deferLocalPatchIdentityAtAuthorizedCap } from "./local-patch-budget-recovery";
@@ -86,7 +87,16 @@ async function retainedTrialAttempts(c: Container, claim: BoardWizardIdentityCla
   demand(new Set(ids).size === ids.length, "An image was counted twice");
   const wallet = await new PrismaWorldBudgetStore(c.db).read(boardWizardWorldId(claim.gameId));
   const purchases = wallet?.snapshot.requests.filter(row => row.scope === "identity");
-  demand(purchases?.length === first - 1 + ids.length, "Missing trial purchase or checkpoint");
+  demand(purchases, "Missing trial purchase or checkpoint");
+  const expected = first - 1 + ids.length;
+  if (softIds && purchases.length === expected + 1 && attempt <= IDENTITY26_LIMIT) {
+    const pending = purchases.find(row => row.requestKey === "wizard:identity:" + attempt);
+    demand(pending?.state === "pending" && pending.origin === "reserved" && pending.reserveMicroUsd === 500_000 &&
+      !pending.conflicts.length && !pending.unknownReasons.length && await waitingIdentityCapacity(c.db, claim.gameId, {
+        worldId: boardWizardWorldId(claim.gameId), requestKey: pending.requestKey, scope: "identity",
+        operationFingerprint: pending.operationFingerprint, reserveMicroUsd: pending.reserveMicroUsd,
+      }), "Missing verified refusal for the next retained trial sheet");
+  } else demand(purchases.length === expected, "Missing trial purchase or checkpoint");
   const assets = await c.db.asset.findMany({ where: { id: { in: ids }, ownerId: claim.ownerId, type: "IDENTITY_SHEET",
     visibility: "PRIVATE", status: "READY", deletedAt: null }, select: { id: true, providerRequestId: true } });
   for (const [i, id] of ids.entries()) {
@@ -158,8 +168,12 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
       JSON.parse(painted.metaJson!).gameId === claim.gameId && provenance.photoAssetId === claim.photoAssetId &&
       !!provenance.repair === repair && provenance.ageYears === claim.ageYears,
     "Trial identity sheet evidence changed");
+    const reviewClaim = claim;
+    const queueCapacity = (tx: Prisma.TransactionClient, retryAt: number) => queueBoardWizardIdentityCapacity(tx, reviewClaim, retryAt);
+    const capacity = soft && (trial || productionIdentity)
+      ? localPatchImageCapacity(c, reviewClaim.gameId, tx => fenceBoardWizardIdentityClaim(tx, reviewClaim), queueCapacity, reviewClaim) : undefined;
     try {
-      return await reviewBoardWizardIdentity({ db: c.db, apiKey: env().OPENAI_API_KEY!, budget,
+      return await reviewBoardWizardIdentity({ db: c.db, apiKey: env().OPENAI_API_KEY!, budget, ...(capacity ? { capacity } : {}),
       ...(activeTrial ? { beforeTrialReviewSend: async (request: WorldReservationInput) => {
         const { trialSpendConfirmed } = await import("./image26-financial");
         await withBoardWizardIdentityClaim(c, claim, async tx => {
@@ -183,6 +197,11 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
       photo, atlas: input.atlas, provenance, contentVersion: input.contentVersion, deadlineAt: input.deadlineAt,
       ...(compare ? { compareWith: { identityAssetId: checkpoint.first.identityAssetId, sheet: firstSheet } } : {}) });
     } catch (error) {
+      if (error instanceof IdentityReviewCapacityDeferred && capacity) {
+        const { retryAt } = error;
+        if (retryAt !== undefined) await withBoardWizardIdentityClaim(c, reviewClaim, tx => queueCapacity(tx, retryAt));
+        return null;
+      }
       if (directAttempt) throw error; // No legacy emergency grant for a split question.
       if (await deferReservation(error, { requestKey: `wizard:identity-style:${compare ? 2 : 1}:${identityAssetId}`, scope: "judge", reserveMicroUsd: identityReviewReserveMicroUsd(provenance, input.contentVersion) })) return null;
       throw error;
@@ -207,7 +226,7 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
         demand(identityReceiptReadyForPublication(receipt, input.contentVersion), "Approved soft sheet is not publishable");
         await withBoardWizardIdentityClaim(c, claim, async tx => {
           await tx.auditLog.create({ data: { id: newId("aud"), actorType: "SYSTEM", action: IDENTITY_GATE_ACTION,
-            entityType: "Asset", entityId: current.identityAssetId, metaJson: JSON.stringify(receipt) } });
+            entityType: "Asset", entityId: current.identityAssetId, createdAt: new Date(), metaJson: JSON.stringify(receipt) } });
           await tx.childProfile.update({ where: { id: claim.childId }, data: current });
           checkpoint = { ...checkpoint, selected: current };
           await saveCheckpoint(tx, claim.jobId, checkpoint);
@@ -223,13 +242,14 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
         repair: { policy: IDENTITY_SELECTION_POLICY, feedbackSha256: boardConditioningHash(feedback) } });
       const dispatch = await (await import("./image26-dispatch")).identityDispatch(c, claim, provenance, photo, attempt,
         { policy: soft.policy, sheet: index + 1, firstIdentityAssetId: checkpoint.first.identityAssetId });
-      const ok = await generateBoardWizardIdentity(c, claim, { attempt, provenance, model: dispatch.model,
+      const ok = await generateBoardWizardIdentity(c, claim, { attempt, provenance, model: dispatch.model, fingerprint: dispatch.fingerprint,
         deferReservation: error => deferReservation(error, { requestKey: `wizard:identity:${attempt}`, scope: "identity", reserveMicroUsd: 500_000 }),
         reserve: () => reserveBoardWizardIdentity(c, claim.gameId, dispatch.fingerprint, attempt),
         generate: async () => {
           const character = await c.avatars.createCharacter!({ ...dispatch.input, originalPhoto: photo, mimeType: "image/png",
             crop: provenance.crop as CropBox | null, childName: claim.childName, ageYears: claim.ageYears,
             styleRef: input.atlas, qaStyleContract: provenance.style, identityRepair: { reason: feedback },
+            ...(dispatch.model === IMAGE26 ? { deferCapacity: true } : {}),
             ...(input.deadlineAt === undefined ? {} : { deadlineAt: input.deadlineAt - 25_000 }) });
           return { ...character, avatarPng: await avatarDisplayFromSheet(character.sheetPng, character.sheetWidth), avatarWidth: 512, avatarHeight: 512 };
         },
@@ -352,7 +372,7 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
   demand(identityReceiptReadyForPublication(receipt, input.contentVersion), "Selected image is technically unusable");
   await withBoardWizardIdentityClaim(c, claim, async tx => {
     await tx.auditLog.create({ data: { id: newId("aud"), actorType: "SYSTEM", action: IDENTITY_GATE_ACTION,
-      entityType: "Asset", entityId: selected.identityAssetId, metaJson: JSON.stringify(receipt) } });
+      entityType: "Asset", entityId: selected.identityAssetId, createdAt: new Date(), metaJson: JSON.stringify(receipt) } });
     await tx.childProfile.update({ where: { id: claim.childId }, data: selected });
     checkpoint = { ...checkpoint, selected };
     await saveCheckpoint(tx, claim.jobId, checkpoint);

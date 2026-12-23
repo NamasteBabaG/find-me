@@ -51,6 +51,8 @@ export type ImageCapacityBinding = Readonly<{
   requestKey: string;
   operationFingerprint: string;
   reserveMicroUsd: number;
+  /** Historical hide-image waits omit the scope. Identity owns distinct keys. */
+  scope?: "identity" | "judge";
 }>;
 
 export type ImageCapacityPermit = {

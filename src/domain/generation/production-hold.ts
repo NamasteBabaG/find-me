@@ -69,6 +69,7 @@ export type ProductionWorldObservation = Readonly<{
   /** When the last of the 27 appearances became reviewed and acceptable; null while any is not. */
   paintedAt: number | null;
   providerWaitSince?: number | null;
+  providerWaitDetail?: string;
   /** The production publication refusal code for a painted world; null when it would publish. */
   publicationRefusal: string | null;
   ledger: Readonly<{ pending: number; unknown: number; conflicts: number; judgeOpen: number }> | null;
@@ -94,7 +95,7 @@ export function productionHolds(o: ProductionWorldObservation): ProductionHold[]
     add("recovery-lane-unavailable", job.currentStep ?? "none");
   if ((o.status === "AVATAR_GENERATING" || o.status === "TARGETS_GENERATING") &&
       o.providerWaitSince != null && o.now - o.providerWaitSince >= PROVIDER_CAPACITY_NOTICE_MS)
-    add("provider-capacity-wait", "still-queued");
+    add("provider-capacity-wait", o.providerWaitDetail ?? "still-queued");
   if (o.status === "TARGETS_GENERATING" && o.paintedAt !== null && o.now - o.paintedAt >= PRODUCTION_PUBLICATION_GRACE_MS &&
       o.publicationRefusal && o.publicationRefusal !== "authority") {
     if (o.publicationRefusal === "ledger-unresolved")

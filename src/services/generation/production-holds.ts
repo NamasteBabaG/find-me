@@ -10,6 +10,7 @@ import type { Container } from "../container";
 import { image26EnrollmentOf } from "./image26-enrollment";
 import { image26Runtime, productionAuthorityLive, productionEnrollment } from "./image26-financial";
 import { providerCapacitySince } from "./provider-capacity-watch";
+import { observeAvatarCapacity } from "./local-patch-image-capacity";
 
 /**
  * image26-production/v1 (enrollment step 9): production must never stall silently. Every hold of a paid production
@@ -114,8 +115,12 @@ export async function observeProductionWorld(c: Container, gameId: string): Prom
   const snapshot = (await PrismaWorldBudgetStore.forReadOnlyTransaction(c.db as unknown as Prisma.TransactionClient).read(gameId + ":board-wizard"))?.snapshot;
   const audit = snapshot ? auditWorldBudget(snapshot, 6_000_000) : null;
   const generating = game.status === "AVATAR_GENERATING" || game.status === "TARGETS_GENERATING";
-  const providerWaitSince = generating && game.paidAt && now - game.paidAt.getTime() >= PROVIDER_CAPACITY_NOTICE_MS && job?.status !== "FAILED"
-    ? await providerCapacitySince(c.db, gameId) : null;
+  const canAssessCapacity = generating && game.paidAt && now - game.paidAt.getTime() >= PROVIDER_CAPACITY_NOTICE_MS && job?.status !== "FAILED";
+  const avatarWait = canAssessCapacity && game.status === "AVATAR_GENERATING" ? (await observeAvatarCapacity(c.db, gameId, now)).waiting : null;
+  const providerWaitSince = avatarWait?.since ?? (canAssessCapacity && game.status === "TARGETS_GENERATING"
+    ? await providerCapacitySince(c.db, gameId) : null);
+  const providerWaitDetail = avatarWait ? `${avatarWait.code}:${avatarWait.veto ? "provider-veto" : avatarWait.retrying ? "retry-in-flight"
+    : avatarWait.retryAt <= now ? "retry-overdue" : "retry-scheduled"}` : undefined;
   let paintedAt: number | null = null, publicationRefusal: string | null = null;
   if (game.status === "TARGETS_GENERATING") {
     const rows = await c.db.targetVariantAsset.findMany({ where: { variant: "A", targetInstance: { gameScene: { gameId } } },
@@ -148,7 +153,7 @@ export async function observeProductionWorld(c: Container, gameId: string): Prom
     status: game.status, lastError: game.lastError, paid: !!game.paidAt, deleted: !!game.deletedAt,
     refunded: game.orders.some(order => order.paymentStatus === "REFUNDED" || !!order.refundedAt),
     job: job ? { status: job.status, currentStep: job.currentStep, updatedAt: job.updatedAt.getTime() } : null,
-    paintedAt, publicationRefusal, providerWaitSince,
+    paintedAt, publicationRefusal, providerWaitSince, providerWaitDetail,
     ledger: audit && snapshot ? { pending: audit.pendingRequestKeys.length, unknown: audit.unknownRequestKeys.length,
       conflicts: audit.conflictRequestKeys.length,
       judgeOpen: snapshot.requests.filter(r => r.scope === "judge" && (r.state === "pending" || r.state === "unknown")).length } : null,

@@ -1,17 +1,19 @@
-import { c, db, prepare, state } from "./image26-fixture";
+import { c, db, prepare, sqliteCheckoutWriter, state } from "./image26-fixture";
 import sharp from "sharp";
 import { afterEach, expect, it, vi } from "vitest";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
 import { IDENTITY_FEATURES, SHEET_CHECKS, SOFT_IDENTITY_CONTRACTS, SOFT_IDENTITY_GATE_VERSION, SOFT_IDENTITY_RESPONSE_FORMAT, softIdentityPrompt, type SoftIdentityReview } from "../../../domain/generation/identity-sheet-decision";
+import { DbStorage } from "../../../infra/storage/db";
 import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import { identityGateReceiptSchema, identityGateReceiptOf, identityReceiptReadyForPublication, validateIdentityGateBill } from "../board-wizard-identity-gate";
 import { readIdentityReviewPolicy } from "../identity-source-release";
 import { runGenerationPipeline } from "../pipeline";
-import { qaTrialStopped } from "../qa-trial-stop";
+import { qaTrialPurchasesOpen, qaTrialStopped } from "../qa-trial-stop";
+import { runScheduledGeneration, scheduledGenerationGames } from "../queue";
 import { syntheticImage26Wire } from "./image26-complete-wire";
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const answer = (glasses: "same" | "different", croppedHair: boolean) => JSON.stringify({
   sourcePhoto: { visibility: "clear", note: "Synthetic routing only." },
@@ -113,4 +115,80 @@ it("a soft-v1 QA trial repaints a clear mismatch twice and approves the third sh
 
 it("a soft-v1 QA trial holds after four mismatched sheets and stops spending, with no fictional-character fallback", async () => {
   await exercise(12, null);
+}, 120_000);
+
+it("retries a funded soft identity judgment on the same sheet across a worker restart", async () => {
+  state.face = true;
+  state.review = "soft-v2";
+  const source = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
+  const { gameId, claim } = await prepare(source, "journey", false);
+  const wire = syntheticImage26Wire(12), sent: string[] = [];
+  let images = 0;
+  const delay = 20 * 60_000;
+  vi.stubGlobal("fetch", (async (url, init) => {
+    if (String(url).endsWith("/images/edits")) {
+      images++;
+      return wire.send(url, init);
+    }
+    if (!String(url).endsWith("/chat/completions") || init?.method !== "POST") throw Error("Unexpected provider operation");
+    sent.push(String(init.body));
+    if (sent.length <= 2) return Response.json({
+      error: { code: "rate_limit_exceeded", type: "tokens", message: "Synthetic rate limit", param: null },
+    }, { status: 429, headers: { "Retry-After": String(delay / 1000) } });
+    return Response.json({ model: "gpt-6.1-sol", usage: { prompt_tokens: 2000, completion_tokens: 400 },
+      choices: [{ finish_reason: "stop", message: { content: answer("same", true) } }] },
+      { headers: { "x-request-id": "req_synthetic_identity_capacity_success" } });
+  }) as typeof fetch);
+
+  const where = { id: claim.jobId }, world = boardWizardWorldId(gameId);
+  await db.game.update({ where: { id: gameId }, data: { status: "PAID" } });
+  await db.generationJob.update({ where, data: { status: "QUEUED", attempts: 0, currentStep: null } });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  let now = Date.now();
+  const hot = { ...c, avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }) };
+  await runGenerationPipeline(hot, gameId, { hardDeadlineAt: now + 290_000 });
+  const job = () => db.generationJob.findUniqueOrThrow({ where });
+  const current = () => db.game.findUniqueOrThrow({ where: { id: gameId }, include: { childProfile: true } });
+  const sheet = (await current()).childProfile!.identityAssetId!;
+  expect(sheet).toBeTruthy();
+  expect(await current()).toMatchObject({ status: "AVATAR_GENERATING" });
+  expect(await identityGateReceiptOf(db, sheet)).toBeNull();
+  expect(await job()).toMatchObject({ status: "QUEUED", nextEligibleAt: new Date(now + delay) });
+  const key = "wizard:identity-style:1:" + sheet;
+  const original = await boardWizardBudgetOf(hot).readRequest(world, key);
+  expect(original).toMatchObject({ state: "pending", unknownReasons: [], scope: "judge" });
+
+  const coldDb = sqliteCheckoutWriter();
+  try {
+    const worker = { ...hot, db: coldDb, storage: new DbStorage(coldDb),
+      avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }) };
+    now += delay - 1;
+    vi.setSystemTime(now);
+    expect(await qaTrialPurchasesOpen(coldDb, state.trial, gameId)).toBe(true);
+    expect(await scheduledGenerationGames(worker)).not.toContain(gameId);
+    expect(await runScheduledGeneration(worker, gameId, 30_000, 290_000)).toMatchObject({ pending: true });
+    expect(sent).toHaveLength(1);
+
+    now++;
+    vi.setSystemTime(now);
+    expect(await scheduledGenerationGames(worker)).toContain(gameId);
+    await runScheduledGeneration(worker, gameId, 30_000, 290_000);
+    expect(await job()).toMatchObject({ status: "QUEUED", nextEligibleAt: new Date(now + delay) });
+    expect(await boardWizardBudgetOf(worker).readRequest(world, key)).toEqual(original);
+    expect(await identityGateReceiptOf(coldDb, sheet)).toBeNull();
+    expect(sent).toHaveLength(2);
+
+    now += delay;
+    vi.setSystemTime(now);
+    await runScheduledGeneration(worker, gameId, 30_000, 290_000);
+    expect(await current()).toMatchObject({ status: "TARGETS_GENERATING", childProfile: { identityAssetId: sheet } });
+    expect(await qaTrialStopped(coldDb, state.trial, gameId)).toBe(false);
+    expect(await identityGateReceiptOf(coldDb, sheet)).toMatchObject({ approved: true, soft: { attempt: 1 } });
+    expect(await boardWizardBudgetOf(worker).audit(world)).toMatchObject({ held: false, pendingRequestKeys: [], unknownRequestKeys: [] });
+    expect((await boardWizardBudgetOf(worker).readRequest(world, key))).toMatchObject({ state: "settled" });
+    expect(images).toBe(1);
+    expect(sent).toHaveLength(3);
+    expect(new Set(sent).size).toBe(1);
+    expect(JSON.parse(sent[0]!).service_tier).toBe("default");
+  } finally { await coldDb.$disconnect(); }
 }, 120_000);

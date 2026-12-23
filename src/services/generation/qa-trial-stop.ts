@@ -12,6 +12,7 @@ import { env, spendGuard } from '@/lib/env';
 import { image26TrialGameIds } from './image26-enrollment';
 import { dailyGenerationSpend } from './daily-generation-spend';
 import { qaProgressWaits } from './qa-progress-waits';
+import { observeAvatarCapacity, type AvatarCapacityState } from './local-patch-image-capacity';
 import { WORLD_COST_RULE_CEILING_MICRO_USD as trialCap } from './world-cost-rule';
 
 type Db = Prisma.TransactionClient;
@@ -115,8 +116,10 @@ async function receipts(db: Db, gameId: string) {
 
 export async function qaTrialProgress(db: Db, gameId: string, ownerId: string, paidAt: number, notification = false) {
   const ledger = notification ? await receipts(db, gameId).catch(() => null) : null;
-  const waits = await qaProgressWaits(db, gameId, Date.now());
-  const waiting = { ledger, waits, progress: paidAt, identityApproved: false, approved: 0 };
+  const now = Date.now();
+  const [waits, avatarCapacity] = await Promise.all([qaProgressWaits(db, gameId, now, paidAt),
+    now - paidAt >= QA_STALL_AFTER_MS ? observeAvatarCapacity(db, gameId, now) : null]);
+  const waiting = { ledger, waits, avatarCapacity, progress: paidAt, identityApproved: false, approved: 0 };
   // A candidate may have won during the earlier order / wallet scan. Never
   // freeze a sibling using the old (possibly null) candidate pointer.
   const profile = await db.game.findFirst({ where: { id: gameId, ownerId, deletedAt: null,
@@ -147,7 +150,8 @@ export async function qaTrialProgress(db: Db, gameId: string, ownerId: string, p
       { entityType: 'Asset', entityId: identityAssetId, action: QA_IDENTITY_SELECTION },
       { entityType: 'Game', entityId: gameId, action: QA_HIDE_PUBLICATION },
     ] }, select: { action: true, entityId: true, metaJson: true, createdAt: true } });
-  return { ledger, waits, ...qaMilestones({ gameId, paidAt, now: Date.now(), slots, events, waits, identity: { id: identityAssetId, photoAssetId } }) };
+  return { ledger, waits, avatarCapacity, ...qaMilestones({ gameId, paidAt, now: Date.now(), slots, events, waits,
+    avatarResumeUntil: avatarCapacity?.resumeUntil, identity: { id: identityAssetId, photoAssetId } }) };
 }
 
 export const QA_TRIAL_CAP_MICRO_USD = 18_000_000;
@@ -272,12 +276,18 @@ async function inspectSeats(db: Db, trial: string, requiredId?: string, refresh 
     if (immediate && immediate.kind !== 'STALLED') return { kind: immediate.kind, gameId };
     let progress = paidAt;
     let waits: readonly QaProgressWait[] = [];
+    let avatarCapacity: AvatarCapacityState | null = null;
     if (now - paidAt >= QA_STALL_AFTER_MS) {
-      ({ progress, waits } = await qaTrialProgress(db, gameId, game.ownerId, paidAt));
-      const incident = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now(), waits });
+      ({ progress, waits, avatarCapacity } = await qaTrialProgress(db, gameId, game.ownerId, paidAt));
+      const incident = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now(), waits,
+        avatarCapacityWaiting: !!avatarCapacity?.waiting, avatarResumeUntil: avatarCapacity?.resumeUntil });
       if (incident) return { kind: incident.kind, gameId };
     }
-    if (gameId === requiredId) deadline = qaProgressDeadline(progress, waits);
+    if (gameId === requiredId) {
+      const stallDeadline = qaProgressDeadline(progress, waits);
+      deadline = game.status === 'AVATAR_GENERATING' ? avatarCapacity?.waiting ? Infinity
+        : Math.max(stallDeadline, avatarCapacity?.resumeUntil ?? 0) : stallDeadline;
+    }
   }
   for (const gameId of ids) {
     const game = games.find(g => g.id === gameId);
