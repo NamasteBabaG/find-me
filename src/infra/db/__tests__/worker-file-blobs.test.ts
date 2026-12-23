@@ -6,7 +6,7 @@ import { readWorkerFileBlob, withWorkerFileBlobs, type FileBlobReadClient } from
 const url = "postgresql://example.invalid/replay?schema=qa_cache";
 const key = "private/ast_sheet.png";
 
-function fixture() {
+function fixture(carryIdentity = false) {
   let bytes: Buffer | null = Buffer.from("approved synthetic pixels");
   let eligible = true;
   const row = () => bytes && { key, data: Buffer.from(bytes), contentType: "image/png", createdAt: new Date(0) };
@@ -15,7 +15,8 @@ function fixture() {
     if (!current) return [];
     const bind = query.values.find((value): value is Buffer => Buffer.isBuffer(value));
     const matches = eligible && bind?.equals(createHash("sha256").update(current.data).digest());
-    return [{ ...current, cacheable: eligible, data: matches ? null : current.data }];
+    return [{ ...current, cacheable: eligible, carryIdentity: eligible && carryIdentity,
+      data: matches ? null : current.data }];
   });
   const ordinary = vi.fn(async () => row());
   const client = { fileBlob: { findUnique: ordinary }, $queryRaw: raw } as unknown as FileBlobReadClient;
@@ -75,6 +76,52 @@ describe("scheduled worker blob cache", () => {
       await readWorkerFileBlob(client, key);
       raw.mockRejectedValueOnce(new Error("database unavailable"));
       await expect(readWorkerFileBlob(client, key)).rejects.toThrow("database unavailable");
+    });
+  });
+
+  it("rechecks a carried identity in the next turn and expires that process copy", async () => {
+    const { client, raw, deleted } = fixture(true);
+    const turn = (gameId: string) => withWorkerFileBlobs(url, gameId, () => readWorkerFileBlob(client, key));
+    vi.useFakeTimers();
+    try {
+      await turn("game_one");
+      await turn("game_one");
+      await turn("game_two");
+      expect(raw.mock.calls[1]?.[0].values.some(Buffer.isBuffer)).toBe(true);
+      expect(raw.mock.calls[2]?.[0].values.some(Buffer.isBuffer)).toBe(false);
+      vi.advanceTimersByTime(120_001);
+      await turn("game_one");
+      expect(raw.mock.calls[3]?.[0].values.some(Buffer.isBuffer)).toBe(false);
+      deleted();
+      expect(await turn("game_one")).toBeNull();
+    } finally {
+      vi.runOnlyPendingTimers();
+      vi.useRealTimers();
+    }
+  });
+
+  it("evicts across two games under the shared byte cap without sharing their bytes", async () => {
+    const data = Buffer.alloc(12 * 1024 * 1024, 7);
+    const dig = createHash("sha256").update(data).digest();
+    const raw = vi.fn(async (query: Prisma.Sql) => {
+      const bound = query.values.find((value): value is Buffer => Buffer.isBuffer(value));
+      return [{ key, data: bound?.equals(dig) ? null : data, cacheable: true,
+        carryIdentity: false, contentType: "test/receipt", createdAt: new Date(0) }];
+    });
+    const client = { $queryRaw: raw } as unknown as FileBlobReadClient;
+    const read = (gameId: string, fileKey: string) => readWorkerFileBlob(client, fileKey, {
+      worldId: `${gameId}:board-wizard`, contentType: "test/receipt",
+    });
+    await withWorkerFileBlobs(url, "game_one", async () => {
+      await read("game_one", "fixture-0");
+      await withWorkerFileBlobs(url, "game_two", async () => {
+        for (let index = 0; index < 8; index++) await read("game_two", `fixture-${index}`);
+        expect(raw.mock.calls[1]?.[0].values.some(Buffer.isBuffer)).toBe(false);
+        await read("game_two", "fixture-7");
+        expect(raw.mock.calls.at(-1)?.[0].values.some(Buffer.isBuffer)).toBe(true);
+      });
+      await read("game_one", "fixture-0");
+      expect(raw.mock.calls.at(-1)?.[0].values.some(Buffer.isBuffer)).toBe(false);
     });
   });
 });

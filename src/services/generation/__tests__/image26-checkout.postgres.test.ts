@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DETECTIVES_OPERATIONAL_RELEASE } from '@/domain/generation/detectives-operational-policy';
 import { IMAGE26 } from '@/domain/generation/planner/image26';
@@ -11,6 +11,7 @@ import { WorldBudget } from '@/domain/generation/world-budget';
 import { PrismaWorldBudgetStore } from '@/infra/db/prisma-world-budget-store';
 import { CasWorldBudgetRepository } from '@/infra/db/world-budget-repository';
 import { DbStorage } from '@/infra/storage/db';
+import { readWorkerFileBlob, withWorkerFileBlobs, type FileBlobReadClient } from '@/infra/db/worker-file-blobs';
 import type { Container } from '../../container';
 import { boardsOfWorlds } from '../../world-catalog.service';
 import { pinIdentitySourceRelease } from '../identity-source-release';
@@ -111,6 +112,40 @@ describe.skipIf(!database)('IMAGE26 checkout seat contention on disposable Postg
     }, { timeout: 20_000 });
     return f;
   }
+
+  it('rechecks the current worker identity across turns on real PostgreSQL', async () => {
+    const db = setup!, other = clients[1]!;
+    const url = new URL(database!);
+    url.search = '';
+    url.hash = '';
+    url.searchParams.set('schema', schema);
+    const ownerId = 'cache-owner', gameId = 'cache-game', childProfileId = 'cache-child', assetId = 'ast_cache_sheet';
+    const key = `private/${assetId}.png`;
+    await db.user.createMany({ data: [
+      { id: ownerId, email: 'cache-owner@example.invalid' },
+      { id: 'cache-other', email: 'cache-other@example.invalid' },
+    ] });
+    await db.childProfile.create({ data: { id: childProfileId, ownerId, displayName: 'Synthetic fixture', identityAssetId: assetId } });
+    await db.game.create({ data: { id: gameId, ownerId, childProfileId, status: 'TARGETS_GENERATING' } });
+    await db.asset.create({ data: { id: assetId, ownerId, type: 'IDENTITY_SHEET', visibility: 'PRIVATE', storagePath: key, mimeType: 'image/png' } });
+    await db.fileBlob.create({ data: { key, contentType: 'image/png', data: Buffer.from('first pixels') } });
+    const outcomes: string[] = [];
+    const client = { fileBlob: db.fileBlob, async $queryRaw(sql: Prisma.Sql) {
+      const rows = await db.$queryRaw<[{ data: Uint8Array | null }?]>(sql);
+      outcomes.push(rows[0] ? rows[0].data === null ? 'hit' : 'full' : 'missing');
+      return rows;
+    } } as unknown as FileBlobReadClient;
+    const read = () => withWorkerFileBlobs(url.toString(), gameId, () => readWorkerFileBlob(client, key));
+    expect(Buffer.from((await read())!.data).toString()).toBe('first pixels');
+    expect(Buffer.from((await read())!.data).toString()).toBe('first pixels');
+    await other.fileBlob.update({ where: { key }, data: { data: Buffer.from('second pixels') }, select: { key: true } });
+    expect(Buffer.from((await read())!.data).toString()).toBe('second pixels');
+    await other.asset.update({ where: { id: assetId }, data: { ownerId: 'cache-other' } });
+    await read();
+    await other.fileBlob.delete({ where: { key }, select: { key: true } });
+    expect(await read()).toBeNull();
+    expect(outcomes).toEqual(['full', 'hit', 'full', 'full', 'missing']);
+  });
 
   it('retries conflicting transactions, commits three orders and rolls back the full-trial loser', async () => {
     const db = setup!;
