@@ -158,8 +158,8 @@ export function retryWriteConflict<T>(write: () => Promise<T>, attempts: 3 | 5 =
 type Options = { isolationLevel?: Prisma.TransactionIsolationLevel; maxWait?: number; timeout?: number };
 
 type TransactionPolicy = Pick<RetryPolicy, "attempts" | "lane" | "deadlineAt"> & {
-  /** Opt-in for a write-free fence only: a P2028 that the callback itself was
-   * refused with proves COMMIT was never requested. Replayed exactly once. */
+  /** Only for audited DB-only fences and guarded claims. A P2028 thrown
+   * inside their callback proves COMMIT was never requested. Replay once. */
   retryExpiredInCallback?: boolean;
 };
 

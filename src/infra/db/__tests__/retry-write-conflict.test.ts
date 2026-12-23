@@ -224,7 +224,7 @@ describe("opt-in replay of a transaction that expired inside its own callback", 
     expect(query).toHaveBeenCalledTimes(2);
   });
 
-  it("is enabled at the pre-purchase review fence only", async () => {
+  it("is enabled only at audited pre-purchase boundaries", async () => {
     const { readFileSync, readdirSync, statSync } = await import("node:fs");
     const { join } = await import("node:path");
     const root = join(__dirname, "..", "..", "..");
@@ -238,7 +238,10 @@ describe("opt-in replay of a transaction that expired inside its own callback", 
     });
     walk(root);
     const callers = users.filter(line => !line.startsWith("infra/db/retry-write-conflict.ts"));
-    expect(callers).toEqual([expect.stringMatching(/^services\/generation\/local-patch-board-review\.ts: await withTransactionRetry\(c\.db, async tx => \{ await fenceLocalPatchImages\(tx, game\.id\); await deps\.fence\(tx\); \}, undefined, \{ retryExpiredInCallback: true \}\);$/)]);
+    expect(callers.sort()).toEqual([
+      expect.stringMatching(/^services\/generation\/local-patch-board-review\.ts: await withTransactionRetry\(c\.db, async tx => \{ await fenceLocalPatchImages\(tx, game\.id\); await deps\.fence\(tx\); \}, undefined, \{ retryExpiredInCallback: true \}\);$/),
+      'services/generation/local-patch-world.ts: { isolationLevel: "Serializable" }, { retryExpiredInCallback: true, deadlineAt: options.hardDeadlineAt })',
+    ]);
   });
 });
 

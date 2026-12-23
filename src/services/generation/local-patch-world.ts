@@ -562,7 +562,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   };
   const claimed = trialPin
     ? await withTransactionRetry(c.db, async tx => await purchasesClosed(tx) ? null : claimJob(tx),
-      { isolationLevel: "Serializable" })
+      { isolationLevel: "Serializable" }, { retryExpiredInCallback: true, deadlineAt: options.hardDeadlineAt })
     : await retryDatabaseWrite(() => claimJob(c.db));
   if (claimed === null) return stoppedSeat;
   if (!claimed.count) return { ...empty, pending: true, claimed: false, paused: false };

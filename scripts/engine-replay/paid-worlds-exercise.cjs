@@ -49,6 +49,7 @@ async function run(db, count, mode, split) {
   const { chooseDraftChild } = require('../../src/services/family.service')
   const { DbStorage } = require('../../src/infra/storage/db')
   const { startCheckout, handlePaymentWebhook } = require('../../src/services/order.service')
+  const { Prisma } = require('@prisma/client')
   const { MockPaymentProvider } = require('../../src/infra/payment/mock')
   const { LEGAL_VERSION } = require('../../src/domain/legal')
   const { image26EnrollmentOf } = require('../../src/services/generation/image26-enrollment')
@@ -212,6 +213,7 @@ async function run(db, count, mode, split) {
       log(JSON.stringify({ lane: split.lane, count, start: Date.now() }))
     }
     const failuresBySite = {}
+    let expiredClaim
     const observe = (site, error) => {
       const key = site + ' ' + (error.code ?? error.name) + (error.cause?.code ? '/' + error.cause.code : '')
       failuresBySite[key] = (failuresBySite[key] ?? 0) + 1
@@ -219,7 +221,22 @@ async function run(db, count, mode, split) {
       if (a) { a.errors[key] = (a.errors[key] ?? 0) + 1; a.lastDb = key }
     }
     const monitored = db.$extends({ query: { $allModels: { async $allOperations({ model, operation, args, query }) {
-      try { return await query(args) }
+      try {
+        const result = await query(args)
+        const world = context.getStore()
+        if (split && !expiredClaim && world && model === 'GenerationJob' && operation === 'updateMany' &&
+            args.data.currentStep === 'local-patch' && args.data.status === 'RUNNING' && result.count === 1) {
+          // Throw while the transaction callback is still active, after the
+          // CAS. The same observed attempt must be claimable after rollback.
+          expiredClaim = { slot: world.slot, attempts: args.where.attempts, retried: false }
+          throw new Prisma.PrismaClientKnownRequestError('Synthetic claim transaction expired', {
+            code: 'P2028', clientVersion: Prisma.prismaVersion.client })
+        }
+        if (expiredClaim && world?.slot === expiredClaim.slot && model === 'GenerationJob' && operation === 'updateMany' &&
+            args.data.currentStep === 'local-patch' && args.data.status === 'RUNNING' && result.count === 1 &&
+            args.where.attempts === expiredClaim.attempts) expiredClaim.retried = true
+        return result
+      }
       catch (e) {
         const subtype = model === 'AuditLog' ? args.data?.action : model === 'Asset' ? args.data?.type : undefined
         observe(model + '.' + operation + (subtype ? '.' + subtype : ''), e)
@@ -380,7 +397,8 @@ async function run(db, count, mode, split) {
         return { kind, slot: accounts.findIndex(item => item.id === gameId) }
       })
       const points = evidence && await evidence()
-      log(JSON.stringify({ ...summary(), failuresBySite, failures, stops, ...points }))
+      log(JSON.stringify({ ...summary(), failuresBySite, failures, stops, expiredClaim, ...points }))
+      if (split) assert.equal(expiredClaim?.retried, true, 'same job claim recovered after an in-transaction expiry')
       if (points && mode !== '--identity') assert.deepEqual(points.missing, [])
       if (drill) await drill.finish(stops)
       else if (spareStop) {
