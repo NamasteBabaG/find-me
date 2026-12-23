@@ -97,6 +97,7 @@ describe("reviewed release tooling", () => {
       "strict-identities", "strict-hides", "strict-fifth", "repeat",
       "player-art-three", "player-art-three-spare-stop",
       "player-art-three-transport", "player-art-three-transport-qa-worlds", "player-art-three-game-view",
+      "player-art-three-final-choice", "player-art-three-final-choice-hard-stop",
     ];
     expect(workflow).toContain(`scenario: [${requiredScenarios.join(", ")}]`);
     expect(workflow).toContain("scripts/audit-board-alternatives.ts --require-complete");

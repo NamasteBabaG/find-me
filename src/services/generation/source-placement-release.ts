@@ -7,6 +7,7 @@ import { INTEGRATED_WIZARD_CATALOG } from "../../../content/adventures/wizard-in
 import { GREAT_WALL_PRIMARY_HEADS, GREAT_WALL_PRIMARY_HEADS_SHA256 } from "../../../content/adventures/greatwall-primary-heads";
 import { boardSpareSelectionOf } from "./board-spare-release";
 import { readSpareChoices, type SpareChoice } from "./spare-choice";
+import { finalArtUsesPrimary } from "./player-art-final-receipt";
 import { createHash } from "node:crypto";
 import { detectivesOperationalPolicyOf } from "./detectives-operational-policy";
 import type { DetectivesOperationalReceipt } from "../../domain/generation/detectives-operational-policy";
@@ -222,7 +223,8 @@ export type TrustedSourcePlacementContext = {
   readonly release: SourcePlacementReleasePin | null;
   readonly primaryPlacement?: SpareRelease;
   readonly greatWallPrimarySha256?: string;
-  readonly spares?: readonly { readonly release: SpareRelease; readonly choice: SpareChoice | null }[];
+  readonly spares?: readonly { readonly release: SpareRelease; readonly choice: SpareChoice | null;
+    readonly restoredPrimary?: true }[];
   readonly manifestSha256: string | null;
 };
 type ContextProof = { digest: string; contracts: Map<string, SourcePlacementHideContract>; bodies: Map<string, SourceBodyGeometry>; birthPin: DetectivesOperationalReceipt|null; windows:JourneyWindowPin|null; kingdomGeneration:string|null; kingdomReview: KingdomReviewEvidence | null; neighborReviewHide: string | null;
@@ -371,7 +373,7 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
     contracts.set(hideId, freeze(projected.contract));
     bodies.delete(hideId);
   }
-  const spares: { release: SpareRelease; choice: SpareChoice | null }[] = [];
+  const spares: NonNullable<TrustedSourcePlacementContext["spares"]>[number][] = [];
   if (legacySpareSha256) {
     const candidates = registeredSpares(legacySpareSha256).filter(entry => entry.sha256 !== primaryPlacement?.sha256 &&
       !boardsWithAuthoredSpares.has(entry.profile.boardId));
@@ -382,8 +384,9 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
       const parent = boards.find(b => b.board === boardId);
       const { board, contract } = sparePlacement(parent!, contracts.get(hideId)!, registered);
       spareAdventure(detectiveFamilyForBoard(boardId).adventure, registered);
-      spares.push({ release: registered, choice });
-      if (!choice) continue;
+      const restoredPrimary = choice && await finalArtUsesPrimary(db, gameId, choice);
+      spares.push({ release: registered, choice, ...(restoredPrimary ? { restoredPrimary: true as const } : {}) });
+      if (!choice || restoredPrimary) continue;
       boards = freeze(boards.map(b => b === parent ? board : b));
       contracts.set(hideId, freeze(contract));
       bodies.delete(hideId);
@@ -400,8 +403,9 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
     if (hasAlternate && boardId === kingdomAlternate.boardId) catalog = kingdomFallbackAdventure(catalog);
     spareAdventure(catalog, registered);
     const choice = authoredChoices.get(registered.sha256) ?? null;
-    spares.push({ release: registered, choice });
-    if (choice) {
+    const restoredPrimary = choice && await finalArtUsesPrimary(db, gameId, choice);
+    spares.push({ release: registered, choice, ...(restoredPrimary ? { restoredPrimary: true as const } : {}) });
+    if (choice && !restoredPrimary) {
       boards = freeze(boards.map(board => board.board === boardId ? projected.board : board));
       contracts.set(hideId, freeze(projected.contract));
       bodies.delete(hideId);
@@ -442,7 +446,7 @@ export async function resolveLocalPatchBoardForGame(db: Reader, gameId: string, 
 
 export function sourceBodyForHide(context:TrustedSourcePlacementContext,hideId:string){assertTrustedSourcePlacementContext(context);return trustedContexts.get(context)!.bodies.get(hideId)??null;}
 export function selectedSpare(context: TrustedSourcePlacementContext, hideId: string) {
-  const selected = context.spares?.find(item => item.choice && item.release.profile.hideId === hideId);
+  const selected = context.spares?.find(item => item.choice && !item.restoredPrimary && item.release.profile.hideId === hideId);
   if (!selected) return null;
   assertTrustedSourcePlacementContext(context);
   return selected;

@@ -2,6 +2,9 @@ import { z } from "zod";
 
 export const PLAYER_ART_FAULT_SEVERITY = "player-art-fault-severity/v1" as const;
 export const PLAYER_ART_GAME_VIEW = "player-art-game-view/v1" as const;
+export const PLAYER_ART_FINAL_CHOICE = "player-art-final-choice/v1" as const;
+export const playerArtContextSchema = z.enum([PLAYER_ART_GAME_VIEW, PLAYER_ART_FINAL_CHOICE]);
+export type PlayerArtContext = z.infer<typeof playerArtContextSchema>;
 
 export const PLAYER_ART_FAULT_DIRECTION = [
   "\nPLAYER ART FAULT SEVERITY. Give each located quality fault a severity and a kind.",
@@ -21,6 +24,43 @@ export const PLAYER_ART_GAME_VIEW_DIRECTION = [
   "Use noticeable only for a visible but playable imperfection in the overall scene, so at most one replacement paint can improve it.",
   "Reject conspicuous joins, visibly cut or merged people, broken limbs, wrong identity, unreadable faces and broken placement. Unknown anatomy or identity evidence still requires resolution.",
 ].join(" ");
+
+export const PLAYER_ART_FINAL_CHOICE_DIRECTION = [
+  "\nPLAYER ART FINAL CHOICE (player-art-final-choice/v1). Treat the local seam measurements as evidence, then grade their visible effect in the whole AFTER context.",
+  "For a join that is conspicuous but affects only surface colour, texture or registration, use glaring and micro-texture-or-registration. If the scene's people, props and pose are intact, say so.",
+  "For any actual break, duplicated or missing content, cut or merged people, wrong identity, unreadable head or unsuitable play placement, use other. Keep the independent subject, head, source-neighbor and anatomy checks strict.",
+  "Use incidental-prop-detail only for surface or contact details that leave the prop and person coherent. A minor finish difference visible only in close inspection is cosmetic.",
+].join(" ");
+export const PLAYER_ART_SEAM_MEASUREMENT = "LOCAL SEAM MEASUREMENT (RGB differences 0–255, shift px, fractions 0–1): ";
+
+const rgb = z.number().min(0).max(255);
+const ratio = z.number().min(0).max(1);
+const seamMetricsSchema = z.object({
+  borderMeanDiff: rgb, borderMaxDiff: rgb, shift: z.object({ dx: z.int(), dy: z.int() }),
+  changedFraction: ratio, strayChangedFraction: ratio,
+  verdict: z.enum(["clean", "fade-recommended", "misaligned", "background-rewritten"]),
+}).refine(m => m.borderMeanDiff <= m.borderMaxDiff && m.strayChangedFraction <= m.changedFraction);
+const severityOrder = { cosmetic: 0, noticeable: 1, glaring: 2 } as const;
+
+export function gradePlayerArtSeam(raw: unknown) {
+  const parsed = seamMetricsSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const metrics = parsed.data;
+  const offset = Math.max(Math.abs(metrics.shift.dx), Math.abs(metrics.shift.dy));
+  // Two native pixels can be resampling. Above that, or beyond the usual
+  // bounded fade threshold (24/255), the join merits careful visual review.
+  const grade: keyof typeof severityOrder = offset > 2 || metrics.borderMeanDiff > 24 || metrics.verdict === "background-rewritten" ? "glaring"
+    : offset > 1 || metrics.verdict === "fade-recommended" ? "noticeable" : "cosmetic";
+  return { ...metrics, grade };
+}
+
+export type PlayerArtSeamGrade = NonNullable<ReturnType<typeof gradePlayerArtSeam>>;
+export function comparePlayerArtSeams(a: PlayerArtSeamGrade, b: PlayerArtSeamGrade) {
+  const offset = (m: PlayerArtSeamGrade) => Math.hypot(m.shift.dx, m.shift.dy);
+  return severityOrder[a.grade] - severityOrder[b.grade] || offset(a) - offset(b)
+    || a.borderMeanDiff - b.borderMeanDiff || a.borderMaxDiff - b.borderMaxDiff
+    || a.strayChangedFraction - b.strayChangedFraction;
+}
 
 const kind = z.enum(["incidental-prop-detail", "micro-texture-or-registration", "other"]);
 export const playerArtFault = z.strictObject({
@@ -53,26 +93,28 @@ const quality = z.object({
  * The returned document is a derived view. Billing and publication retain
  * and re-read the original answer, including its severity observations. */
 export function readPlayerArtQuality(raw: string | null, hideId: string, acceptNoticeable = false,
-  context?: typeof PLAYER_ART_GAME_VIEW): string | null {
+  context?: PlayerArtContext, finalChoice = false): string | null {
   if (!raw) return null;
   try {
     const parsed = quality.safeParse(JSON.parse(raw));
     const row = parsed.success ? parsed.data.hides[0] : undefined;
     if (!parsed.success || !row || row.hideId !== hideId) return null;
     const verdict = row.verdict;
-    const small = (severity: string) => severity === "cosmetic" || acceptNoticeable && severity === "noticeable";
+    const small = (severity: string, kind: string) => severity === "cosmetic" || acceptNoticeable && severity === "noticeable" ||
+      finalChoice && context === PLAYER_ART_FINAL_CHOICE && severity === "glaring" && kind === "micro-texture-or-registration";
     const cosmeticCheck = (fault: z.infer<typeof playerArtFault>) => cosmeticChecks.has(fault.check) ||
-      context === PLAYER_ART_GAME_VIEW && fault.check === "childComplete" && fault.kind === "incidental-prop-detail" &&
+      context !== undefined && fault.check === "childComplete" && fault.kind === "incidental-prop-detail" &&
       verdict.childPresent === "pass" && verdict.childOnlyOnce === "pass" && verdict.faceReadable === "pass";
     const effectiveBoundary = Object.fromEntries(Object.entries(verdict.boundaryIntegrity).map(([key, edge]) => {
-      const pass = edge.status === "pass" && edge.severity !== "glaring" || edge.status === "fail" && small(edge.severity) &&
+      const pass = edge.status === "pass" && edge.severity !== "glaring" || edge.status === "fail" && small(edge.severity, edge.kind) &&
         edge.kind !== "other" && verdict.faults.some(fault => cosmeticCheck(fault) &&
-          small(fault.severity) && fault.kind === edge.kind);
+          small(fault.severity, fault.kind) && fault.kind === edge.kind &&
+          (edge.severity !== "glaring" || fault.severity === "glaring"));
       return [key, { status: pass ? "pass" : edge.status === "pass" ? "unsure" : edge.status, observation: edge.observation }];
     }));
     const clearBoundaries = Object.values(effectiveBoundary).every(edge => edge.status === "pass");
     const cosmetic = (fault: z.infer<typeof playerArtFault>) => clearBoundaries &&
-      small(fault.severity) && fault.kind !== "other" && cosmeticCheck(fault);
+      small(fault.severity, fault.kind) && fault.kind !== "other" && cosmeticCheck(fault);
     const faults = verdict.faults.filter(fault => !cosmetic(fault));
     const effective = { ...verdict };
     for (const fault of verdict.faults) {

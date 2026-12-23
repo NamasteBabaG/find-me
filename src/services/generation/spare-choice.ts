@@ -157,4 +157,5 @@ export async function chooseAfterReview(tx: Prisma.TransactionClient, gameId: st
     if (claim.metaJson !== metaJson) return;
   }
   await immutable(tx,gameId,SPARE_CHOICE,release,choice);
+  return choice;
 }

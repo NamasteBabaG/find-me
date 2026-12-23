@@ -27,7 +27,8 @@ import { DUAL_VISUAL_REVIEW_V2, DUAL_VISUAL_REVIEW_V3, DUAL_VISUAL_REVIEW_VERSIO
 import { QUALITY_FAULT_LOCATION_MAX, QUALITY_READER_LOCATED_V2, QUALITY_READER_STRICT, QUALITY_READERS, localPatchQualityDisposition,
   answerFaultRows, parseLocalPatchVerdict, type LocalPatchVerdict, type QualityReader } from "./local-patch-judge";
 import { parseVisualSceneVerdicts } from "./visual-review";
-import { PLAYER_ART_FAULT_SEVERITY, PLAYER_ART_GAME_VIEW, readPlayerArtQuality } from "../../domain/generation/player-art-faults";
+import { gradePlayerArtSeam, playerArtContextSchema, PLAYER_ART_FAULT_SEVERITY, PLAYER_ART_FINAL_CHOICE,
+  readPlayerArtQuality, type PlayerArtContext, type PlayerArtSeamGrade } from "../../domain/generation/player-art-faults";
 import { PLAYER_REVIEW_MODE } from "./local-patch-player-review";
 import type { SUBJECT_POLICY_V2, SUBJECT_POLICY_VERSION, SUBJECT_READER, SUBJECT_READER_V2, SubjectCheck, SubjectRepairCodeV2 } from "../../domain/generation/subject-policy";
 import { SUBJECT_QUALITY_BUNDLE_VERSION, readSubjectQualityBundle, type SubjectQualityBundleBinding } from "../../domain/generation/subject-quality-bundle";
@@ -157,7 +158,7 @@ export type ContinuityStage = DualStageBase & { reader?: ContinuityReader; readi
 export type QualityStage = DualStageBase & { reader?: QualityReader; reading?: QualityReReading; subjectBundle?: SubjectQualityBundleBinding;
   sourceNeighbors?: SourceNeighborQualityEvidence; headEvidence?: TargetHeadEvidence; nativeDetailEvidence?: NativeDetailEvidence; scaleReading?:ScaleReading;
   structuredFault?: StructuredMediumFault; structuredCrowd?: true; faultSeverity?: typeof PLAYER_ART_FAULT_SEVERITY;
-  playerArtContext?: typeof PLAYER_ART_GAME_VIEW };
+  playerArtContext?: PlayerArtContext; playerArtSeam?: PlayerArtSeamGrade };
 /** An enrolled world's subject review (subject-policy.ts): an Opus HIGH answer about the
  * same pixels against the owned photograph and the canonical face, bound to both and to the plan.
  * A v1 stage is read by subject-read/v1 for good; a v2 stage (local-patch-subject/v2) by v2. */
@@ -203,12 +204,17 @@ export function qualityStageReader(stage: Pick<QualityStage, "reader" | "reading
 
 /** A retained quality answer read exactly as its decision was made, or null. A
  * re-reading must still describe this exact answer and agree with itself. */
-export function readQualityStage(stage: QualityStage, hideId: string, sceneVersion = 12, acceptNoticeable = false): LocalPatchVerdict | null {
+export function readQualityStage(stage: QualityStage, hideId: string, sceneVersion = 12, acceptNoticeable = false,
+  finalChoice = false): LocalPatchVerdict | null {
   const reader = qualityStageReader(stage);
   if (!reader || !visualStageReadable(stage) ||
     stage.faultSeverity !== undefined && (stage.faultSeverity !== PLAYER_ART_FAULT_SEVERITY || !isStructuredMediumPolicy(stage.policy)) ||
-    stage.playerArtContext !== undefined && (stage.playerArtContext !== PLAYER_ART_GAME_VIEW ||
+    stage.playerArtContext !== undefined && (!playerArtContextSchema.safeParse(stage.playerArtContext).success ||
       stage.faultSeverity !== PLAYER_ART_FAULT_SEVERITY)) return null;
+  const needsSeamGrade = stage.playerArtContext === PLAYER_ART_FINAL_CHOICE && !stage.headEvidence?.sourceBindingVersion;
+  if (needsSeamGrade ? !stage.playerArtSeam || !isDeepStrictEqual(gradePlayerArtSeam(stage.playerArtSeam), stage.playerArtSeam)
+    : stage.playerArtSeam !== undefined) return null;
+  if (finalChoice && (!needsSeamGrade || stage.reading)) return null;
   if (isStructuredMediumPolicy(stage.policy)) {
     try {
       if (!stage.headEvidence || !stage.subjectBundle || stage.structuredFault !== undefined ||
@@ -223,7 +229,7 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
   // Identity, actual boundary breaks, head and continuity still decide below.
   const tolerateNoticeable = acceptNoticeable || stage.headEvidence?.sourceBindingVersion !== undefined;
   const quality = stage.faultSeverity === PLAYER_ART_FAULT_SEVERITY
-    ? readPlayerArtQuality(raw, hideId, tolerateNoticeable, stage.playerArtContext) : raw;
+    ? readPlayerArtQuality(raw, hideId, tolerateNoticeable, stage.playerArtContext, finalChoice) : raw;
   let verdict = parseVisualSceneVerdicts(quality, [hideId], sceneVersion, "ready-only/v1", PLAYER_REVIEW_MODE, reader)[hideId] ?? null;
   const neighbors = readSourceNeighborQualityStage(stage);
   if (neighbors && (!neighbors.ok || neighbors.sourceNeighbors.disposition === "unresolved")) return null;

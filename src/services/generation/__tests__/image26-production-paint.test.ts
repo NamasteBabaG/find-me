@@ -7,6 +7,7 @@ import { image26PublicationAllowed } from "../image26-publication";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHILD_PROVIDER_GRANT, grantedRoute, type GrantCall } from "../../../domain/generation/child-provider-grant";
+import { PLAYER_ART_FINAL_CHOICE } from "../../../domain/generation/player-art-faults";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
 import { IDENTITY_FEATURES, SHEET_CHECKS, SOFT_IDENTITY_POLICY_V2, softIdentityPrompt } from "../../../domain/generation/identity-sheet-decision";
 import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
@@ -24,6 +25,7 @@ import { sealDetectiveSourceFamily } from "../source-family-scope";
 import { DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
 import { WORLD_COST_RULE } from "../world-cost-rule";
 import { syntheticImage26Wire } from "./image26-complete-wire";
+import { FINAL_ART_CHOICE_ACTION, FINAL_ART_SHOT_ACTION } from "../player-art-final-receipt";
 
 /**
  * image26-production/v1, enrollment steps 6 and 7 (painting, reviews and recovery): a production world sealed at
@@ -79,12 +81,12 @@ const repaintAnswer = JSON.stringify({ ...JSON.parse(softAnswer), features: { ..
  * A declined-then-paid production world, from the scheduled worker turn to the parent's ready mail (enrollment steps 6
  * to 8): every provider POST is matched against the grant, the mailer is the mock Resend sender.
  */
-async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[] } = {}) {
+async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[]; finalArt?: true } = {}) {
     const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
     const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
     const f = await paidProduction(name, image);
     const gameId = f.gameId;
-    const wire = syntheticImage26Wire(13);
+    const wire = syntheticImage26Wire(13, [], 2, false, options.finalArt ? "deliver" : undefined);
     const routes = new Map<string, number>(), ungranted: string[] = [];
     /** Every outbound request, exactly as the platform fetch received it (enrollment step 11). */
     const calls: { url: string; init?: RequestInit }[] = [];
@@ -246,7 +248,8 @@ describe("painting, reviews and delivery of a production world (enrollment steps
   }, 900_000);
 
   it("deletes everything child-derived the engine wrote when the parent deletes a delivered production world", async () => {
-    const { f, gameId, image, ctx, failure, blobsBefore } = await deliveredProductionWorld("prod-delete-run");
+    state.playerArtView = PLAYER_ART_FINAL_CHOICE;
+    const { f, gameId, image, ctx, failure, blobsBefore } = await deliveredProductionWorld("prod-delete-run", { finalArt: true });
     expect(failure).toBeNull();
     expect((await db.game.findUniqueOrThrow({ where: { id: gameId } })).status).toBe("DELIVERED");
     // Fingerprints of the child, read before the deletion: the photo, the identity sheet and every shipped patch.
@@ -282,6 +285,13 @@ describe("painting, reviews and delivery of a production world (enrollment steps
 
     const ownTargets = new Set((await db.targetInstance.findMany({ where: { gameScene: { gameId } }, select: { id: true } })).map(t => t.id));
     expect(ownTargets.size).toBe(27);
+    const artAudits = { entityType: "Game", entityId: gameId, action: { in: [FINAL_ART_CHOICE_ACTION, FINAL_ART_SHOT_ACTION] } };
+    const finalArtRecords = await db.auditLog.findMany({ where: artAudits });
+    const selected = finalArtRecords.find(r => r.action === FINAL_ART_CHOICE_ACTION);
+    expect(JSON.parse(selected?.metaJson ?? "null")).toMatchObject({
+      policy: PLAYER_ART_FINAL_CHOICE, hideId: "amazon-detectives-hide-3", attempts: 2, reason: "compare-primary-paints",
+    });
+    expect(finalArtRecords.filter(r => r.action === FINAL_ART_SHOT_ACTION)).toHaveLength(2);
     expect(await deleteGame(ctx, gameId, { type: "USER", id: f.userId }, f.userId)).toBe(true);
 
     expect.soft(await db.game.findUniqueOrThrow({ where: { id: gameId } })).toMatchObject({ status: "DELETED", configJson: null });
@@ -292,6 +302,7 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect.soft(await db.targetVariantAsset.count({ where: { targetInstance: { gameScene: { gameId } },
       OR: [{ assetId: { not: null } }, { judgeJson: { not: null } }, { usageJson: { not: null } }, { rejectedAssetIdsJson: { not: null } }] } })).toBe(0);
     expect.soft(await db.shareLink.count({ where: { gameId, active: true } })).toBe(0);
+    expect.soft(await db.auditLog.count({ where: { ...artAudits, metaJson: { not: null } } })).toBe(0);
     // No row anywhere still names the photo, the sheet or a patch by its bytes. The synthetic wire paints the same bytes
     // for every world, so a row of another game in this database (an earlier test's world) is not this world's.
     const tables = await db.$queryRawUnsafe<{ name: string }[]>(

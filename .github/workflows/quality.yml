@@ -149,7 +149,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [strict-identities, strict-hides, strict-fifth, repeat, player-art-three, player-art-three-spare-stop, player-art-three-transport, player-art-three-transport-qa-worlds, player-art-three-game-view]
+        scenario: [strict-identities, strict-hides, strict-fifth, repeat, player-art-three, player-art-three-spare-stop, player-art-three-transport, player-art-three-transport-qa-worlds, player-art-three-game-view, player-art-three-final-choice, player-art-three-final-choice-hard-stop]
     steps:
       - uses: actions/checkout@v4
         with:

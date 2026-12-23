@@ -404,7 +404,7 @@ it.each([["window", "NO_PATH"], ["missing", "FAULT"], ["malformed", "FAULT"], ["
 
 it.each([[true, false], [false, false], [true, true], [false, true]])(
   "an incomplete Sydney receipt cannot prove exhaustion under the two-paint policy (matching digests=%s, two-paint=%s)", async (matchingDigests, twoPaints) => {
-  if (twoPaints) vi.spyOn(identitySource, "playerArtReviewOf").mockResolvedValue(PLAYER_ART_REVIEW);
+  if (twoPaints) vi.spyOn(identitySource, "readPlayerArtReviewPin").mockResolvedValue({ policy: PLAYER_ART_REVIEW, context: undefined });
   const f = await world(["approved", "approved", "fresh"]);
   const hide = f.ids[2]!;
   expect(hide).toBe("sydney-detectives-hide-3");

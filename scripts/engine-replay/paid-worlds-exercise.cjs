@@ -15,9 +15,11 @@ async function run(db, count, mode, split) {
   const spareStop = mode === '--player-art-three-spare-stop'
   const exactQaTransport = mode === '--player-art-three-transport-qa-worlds'
   const gameView = mode === '--player-art-three-game-view'
+  const wrongChild = mode === '--player-art-three-final-choice-hard-stop'
+  const finalArt = wrongChild || mode === '--player-art-three-final-choice'
   const transportRecovery = mode === '--player-art-three-transport' || exactQaTransport
   const serialPlayerArt = mode === '--player-art-three-serial'
-  const spares = exactQaTransport || gameView ? [] : ['greatwall-v12-1', 'paris-detectives-hide-1', 'sweetworkshop-detectives-hide-3']
+  const spares = exactQaTransport || gameView || finalArt ? [] : ['greatwall-v12-1', 'paris-detectives-hide-1', 'sweetworkshop-detectives-hide-3']
   const transportHides = [exactQaTransport ? 'giantlibrary-v12-1' : 'newyork-v12-1',
     'paris-detectives-hide-2', 'giantlibrary-detectives-hide-1']
   const painters = { active: 0, peak: 0, allWorldsAtFullWidth: false }
@@ -41,7 +43,9 @@ async function run(db, count, mode, split) {
     LOCAL_PATCH_PROMPT_RELEASE: 'v19', LOCAL_PATCH_IDENTITY_SOURCE: 'face-crop-v1', KINGDOM_GENERATION_RELEASE: 'v8',
     ALERT_EMAILS: 'ops@example.invalid', QA_IMAGE26_SYNTHETIC_SHA256: createHash('sha256').update(photo).digest('hex'),
     ...(playerArt ? { LOCAL_PATCH_IDENTITY_REVIEW: 'soft-v2', LOCAL_PATCH_PAINT_WIDTH: '3' } : {}),
-    ...(gameView ? { LOCAL_PATCH_PLAYER_ART_VIEW: require('../../src/domain/generation/player-art-faults').PLAYER_ART_GAME_VIEW } : {}) }
+    ...(gameView || finalArt ? { LOCAL_PATCH_PLAYER_ART_VIEW: finalArt
+      ? require('../../src/domain/generation/player-art-faults').PLAYER_ART_FINAL_CHOICE
+      : require('../../src/domain/generation/player-art-faults').PLAYER_ART_GAME_VIEW } : {}) }
   // Same synthetic release as image26-wizard-product.test.ts. Larger batches model
   // concurrent independent three-seat cohorts in one DB, never a wider trial.
   if (playerArt) Object.assign(process.env, settings, {
@@ -83,12 +87,13 @@ async function run(db, count, mode, split) {
   // First ten seats alternate version. Matrix totals are 3 / 2 / 2 / 3.
   const accounts = testers.map((email, slot) => {
     const version = playerArt ? slot === 0 ? 12 : 13 : slot % 2 ? 13 : 12
-    const kingdom = playerArt ? slot === 2 || (slot === 0 && (exactQaTransport || gameView)) : slot % 4 === 1 || slot % 4 === 2
+    const kingdom = playerArt ? slot === 2 || (slot === 0 && (exactQaTransport || gameView || finalArt)) : slot % 4 === 1 || slot % 4 === 2
     return { email, slot, trial: 'syntheticpaidworlds' + Math.floor(slot / 3),
       world: kingdom ? 'kingdom' : 'journey',
       level: version === 13 ? 'detectives' : 'explorers', version,
       wire: provider(slot, version, playerArt ? { refusals: spares[slot] ? [spares[slot]] : [], softPortrait,
         gameViewSeam: gameView && slot === 1,
+        finalArt: finalArt ? wrongChild && slot === 2 ? 'wrong-child' : 'deliver' : undefined,
         serverFailureHide:transportRecovery ? transportHides[slot] : undefined,
         serverFailureTier:transportRecovery ? slot===2?'default':'flex' : undefined,
         refusalRounds: spareStop && slot === 0 ? 3 : 2 } : undefined),
@@ -302,7 +307,7 @@ async function run(db, count, mode, split) {
             // product already verified the complete immutable proof on use.
             const variants = await db.targetVariantAsset.findMany({
               where: { targetInstance: { gameScene: { gameId: a.id } }, variant: 'A', status: 'GENERATED' },
-              select: { id: true, assetId: true, attempts: true, ...(gameView ? { judgeJson: true } : {}) }
+              select: { id: true, assetId: true, attempts: true, ...(gameView || finalArt ? { judgeJson: true } : {}) }
             })
             const approvals = (await db.auditLog.findMany({
               where: { entityType: 'Game', entityId: a.id, actorType: 'SYSTEM', actorId: null, action: 'local-patch:published-by-policy' },
@@ -401,9 +406,89 @@ async function run(db, count, mode, split) {
               }
               if (a.slot === 2) assert.equal(shot.receipt.verdict.childComplete, 'pass')
             }
+            if (finalArt) {
+              const { comparePlayerArtSeams, gradePlayerArtSeam } = require('../../src/domain/generation/player-art-faults')
+              const { FINAL_ART_CHOICE_ACTION, readFinalArtShot } = require('../../src/services/generation/player-art-final-receipt')
+              const decisions = (await db.auditLog.findMany({ where: { entityId: a.id, action: FINAL_ART_CHOICE_ACTION } }))
+                .map(row => JSON.parse(row.metaJson))
+              const checked = async (hide, reason) => {
+                const decision = decisions.find(d => d.hideId === hide)
+                assert(decision)
+                assert.equal(decision.reason, reason)
+                const variant = variants.find(v => v.id === decision.variantId)
+                assert.equal(variant.attempts, decision.attempts)
+                const selected = await readFinalArtShot(db, decision, decision.selectedAttempt)
+                assert.equal(variant.assetId, selected.assetId)
+                assert.equal(ledger.requests.filter(r => r.scope === 'image' && r.requestKey.startsWith(hide + ':')).length, decision.attempts)
+                const binding = approvals.find(p => p.variantId === variant.id)
+                const { allowedDualPublication } = require('../../src/services/generation/local-patch-dual-publication')
+                const { readQualityStage } = require('../../src/services/generation/local-patch-dual-evidence')
+                const receipt = JSON.parse(variant.judgeJson)
+                const proof = receipt.boardReview.dual.quality
+                assert.equal(await allowedDualPublication(db, { ...binding, judgeJson: variant.judgeJson }), true)
+                const context = proof.playerArtContext
+                proof.playerArtContext = undefined
+                assert.equal(readQualityStage(proof, hide, a.version, true, true), null)
+                assert.equal(await allowedDualPublication(db, { ...binding, judgeJson: JSON.stringify(receipt) }), false)
+                proof.playerArtContext = context
+                proof.playerArtSeam = { ...proof.playerArtSeam, borderMeanDiff: -1 }
+                assert.equal(readQualityStage(proof, hide, a.version), null)
+                assert.equal(await allowedDualPublication(db, { ...binding, judgeJson: JSON.stringify(receipt) }), false)
+                return decision
+              }
+              if (a.slot === 0) {
+                const selected = await checked('giantlibrary-v12-1', 'compare-primary-paints')
+                assert.equal(selected.selectedAttempt, 1)
+              }
+              if (a.slot === 1) {
+                const selected = await checked('amazon-detectives-hide-3', 'compare-primary-paints')
+                const evidence = await Promise.all([1, 2].map(async n => JSON.parse((await readFinalArtShot(db, selected, n)).judgeJson)))
+                for (const receipt of evidence) {
+                  assert.equal(receipt.compositionPermission, 'pending-game-view-review')
+                  assert(receipt.seam.borderMeanDiff > 24)
+                }
+                const compare = comparePlayerArtSeams(...evidence.map(receipt => gradePlayerArtSeam(receipt.seam)))
+                assert.notEqual(compare, 0)
+                assert.equal(selected.selectedAttempt, compare < 0 ? 1 : 2)
+              }
+              if (a.slot === 2) {
+                const spare = decisions.find(d => d.reason === 'spare-failed')
+                const original = decisions.find(d => d.reason === 'spare-unavailable')
+                assert(spare && original && spare.hideId !== original.hideId)
+                assert.equal(decisions.length, 2)
+                assert.equal(spare.attempts, 3)
+                assert(spare.selectedAttempt < 3)
+                assert.equal(original.attempts, 2)
+                assert.equal(await db.auditLog.count({ where: { entityId: a.id, action: 'local-patch:board-spare-used/v1' } }), 1)
+                const { resolveLocalPatchBoardsForGame } = require('../../src/services/generation/source-placement-release')
+                const resolved = await resolveLocalPatchBoardsForGame(db, a.id, a.version)
+                const claim = resolved.spares.find(s => s.release.profile.hideId === spare.hideId)
+                assert.equal(claim.choice.choiceSha256, spare.spareChoiceSha256)
+                assert.equal(claim.restoredPrimary, true)
+                const receipt = JSON.parse((await readFinalArtShot(db, spare, 3)).judgeJson)
+                assert.equal(receipt.compositionPermission, 'pending-game-view-review')
+                await checked(spare.hideId, 'spare-failed')
+                await checked(original.hideId, 'spare-unavailable')
+              }
+            }
             return
           }
           const job = g.jobs[0]
+          if (wrongChild && a.slot === 2 && job?.status === 'FAILED') {
+            assert.equal(job.currentStep, 'local-patch:planner-no-path')
+            assert.equal(job.lastError, 'NO_PATH EXHAUSTED_APPROVED_ROUTES sweetworkshop-detectives-hide-2=spent')
+            assert(g.status !== 'READY' && !g.configJson)
+            const choices = (await db.auditLog.findMany({ where: { entityId: a.id, action: 'local-patch:player-art-final-choice/v1' } }))
+              .map(row => JSON.parse(row.metaJson))
+            assert(choices.every(d => d.hideId !== 'sweetworkshop-detectives-hide-2'))
+            const ledger = (await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(boardWizardWorldId(a.id))).snapshot
+            assert.equal(ledger.requests.filter(r => r.scope === 'image' && r.requestKey.startsWith('sweetworkshop-detectives-hide-2:')).length, 2)
+            await jobs.watch()
+            assert.equal(a.mailTags.filter(tag => tag === 'game-ready').length, 0)
+            assert.equal(a.mailTags.filter(tag => tag === 'admin-alert').length, 1)
+            a.stage = 'ALERTED'
+            return
+          }
           if (spareStop && a.slot === 0 && job?.status === 'FAILED') {
             assert.equal(job.currentStep, 'local-patch:planner-no-path')
             assert.equal(job.lastError, 'NO_PATH SPARE_ALREADY_REJECTED ' + spares[0])
@@ -466,7 +551,10 @@ async function run(db, count, mode, split) {
       if (split) assert.equal(expiredClaim?.retried, true, 'same job claim recovered after an in-transaction expiry')
       if (points && mode !== '--identity') assert.deepEqual(points.missing, [])
       if (drill) await drill.finish(stops)
-      else if (spareStop) {
+      else if (wrongChild) {
+        assert.deepEqual(stops, [{ kind: 'NO_PATH', slot: 2 }])
+        assert.deepEqual(accounts.map(account => account.stage), ['DELIVERED', 'DELIVERED', 'ALERTED'])
+      } else if (spareStop) {
         assert.deepEqual(stops, [{ kind: 'NO_PATH', slot: 0 }])
         assert.deepEqual(accounts.map(account => account.stage), ['ALERTED', 'DELIVERED', 'DELIVERED'])
       } else assert.equal(stops.length, 0)
@@ -474,8 +562,8 @@ async function run(db, count, mode, split) {
       assert.equal(denied, 0)
       if (!['--identity','--control'].includes(mode)) {
         const receipts = active.flatMap(item => item.wire.charges.map(charge => charge.receipt))
-        const extraReceipts = (gameView ? 2 : playerArt && !exactQaTransport ? 14 : 0) + (transportRecovery ? active.length : 0)
-        assert.equal(new Set(receipts).size, spareStop ? receipts.length : 56 * active.length + extraReceipts)
+        const extraReceipts = (finalArt ? 10 : gameView ? 2 : playerArt && !exactQaTransport ? 14 : 0) + (transportRecovery ? active.length : 0)
+        assert.equal(new Set(receipts).size, spareStop || wrongChild ? receipts.length : 56 * active.length + extraReceipts)
         if (playerArt) {
           const peakPerGame = active.map(account => account.peakPaints)
           log(JSON.stringify({ playerArt: true, sequence: serialPlayerArt ? 'serial' : 'parallel',

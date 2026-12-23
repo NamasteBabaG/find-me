@@ -29,7 +29,7 @@ import { DbStorage } from "../../infra/storage/db";
 import { bindListBatches } from "../../infra/db/bind-list-batches";
 import { sourceBodyGapCandidate } from '../../domain/generation/source-body-gap';
 import { needsPlayerScale } from '../../domain/generation/source-body-seam';
-import { playerArtReviewOf } from "./identity-source-release";
+import { readPlayerArtReviewPin } from "./identity-source-release";
 import { trioCandidate } from '../../domain/generation/retained-trio';
 import { pendingScaleReading } from '../../domain/generation/play-scale-reading';
 import { sourceHeadRecoveryPinOf, sourceHeadRecoveryCandidate } from './source-head-recovery';
@@ -101,7 +101,9 @@ import { activateLocalPatchEmergencyBudget } from "./local-patch-budget-recovery
 import { localPatchEvidenceRecovery, LOCAL_PATCH_EVIDENCE_RETRY_BACKOFF_MS } from "./local-patch-review-recovery";
 import { localPatchRetainedAnswerUndecided, localPatchContinuityPending, localPatchBoundEnvelopeUndecided, readQualityStage, verifiedDualStage, type DualReviewProof } from "./local-patch-dual-evidence";
 import { authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
-import { PLAYER_ART_FAULT_SEVERITY } from "../../domain/generation/player-art-faults";
+import { PLAYER_ART_FAULT_SEVERITY, PLAYER_ART_FINAL_CHOICE } from "../../domain/generation/player-art-faults";
+import { finalArtUsesPrimary } from "./player-art-final-receipt";
+import { closedUnusableArtSpare, deliverFinalArt } from "./player-art-final-choice";
 import { structuredWireHide } from "./structured-wire-replay";
 import { hasDualVisualReview } from "./visual-review-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease, painterReleasePolicy, type LocalPatchPainterRelease } from "./painter-release";
@@ -366,7 +368,9 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const trialPin = automatic && !publicationOnly && (workMode !== REVIEW_EXISTING_WORK_MODE || env().QA_IMAGE26_TRIAL)
     ? await image26EnrollmentOf(c.db, gameId) : null;
   const trial = workMode === REVIEW_EXISTING_WORK_MODE ? null : trialPin;
-  const twoPrimaryPaints = !!trial && !!await playerArtReviewOf(c.db, gameId);
+  const playerArt = trial ? await readPlayerArtReviewPin(c.db, gameId) : undefined;
+  const twoPrimaryPaints = !!playerArt;
+  const finalArt = playerArt?.context === PLAYER_ART_FINAL_CHOICE;
   // image26-production/v1 (enrollment step 6): a production enrollment runs the same image26 slice. Its stop is the
   // enrolled authority on this runtime instead of the QA stop ledger: a resumable named hold, nothing written.
   const productionPin = trialPin?.authority.kind === "production" ? trialPin : null;
@@ -411,8 +415,13 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const spareRow = (row: { id:string } | undefined) => !!row && spares.some(s => s.choice?.second.rowId === row.id);
   // Another review in this slice may have atomically replaced a primary window.
   // Resume with the newly authenticated board before planning another purchase.
-  const newlySelectedSpare = async () =>
-    (await readSpareChoices(c.db, gameId, spares.filter(entry => !entry.choice).map(entry => entry.release))).size > 0;
+  const sparePlacementChanged = async () => {
+    if ((await readSpareChoices(c.db, gameId, spares.filter(entry => !entry.choice).map(entry => entry.release))).size > 0)
+      return true;
+    if (finalArt) for (const entry of spares)
+      if (entry.choice && !entry.restoredPrimary && await finalArtUsesPrimary(c.db, gameId, entry.choice)) return true;
+    return false;
+  };
   const kingdomPlacement = placementContexts.find(context => context.release?.baseSceneVersion === 13 && context.release.worldSlug === 'kingdom');
   const fallback = kingdomPlacement ? kingdomFallbackRecoveryFrom(kingdomPlacement) : null;
   const boardFor = (slug: string, version: number) => placementContexts.find(context => context.sceneVersion === version)
@@ -958,12 +967,19 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     const head = proof.quality?.headEvidence;
     if (proof.quality?.faultSeverity !== PLAYER_ART_FAULT_SEVERITY || head?.gameId !== gameId || head.hideId !== hideId ||
       head.shippingSha256 !== proof.imageSha256 || head.geometrySha256 !== proof.geometrySha256 ||
-      head.identitySha256 !== proof.identitySha256 || readQualityStage(proof.quality, hideId, version)?.verdict !== "fail") return false;
+      head.identitySha256 !== proof.identitySha256) return false;
+    const quality = readQualityStage(proof.quality, hideId, version);
+    // A readable, bound verdict may refuse the subject or visible anatomy
+    // independently of the scene-quality role.
+    if (!quality || quality.verdict !== "fail" && !(finalArt &&
+      proof.quality.playerArtContext === PLAYER_ART_FINAL_CHOICE && proof.subject && proof.continuity &&
+      [proof.subject, proof.continuity].every(role => role.raw === proof.quality.raw &&
+        role.fingerprint === proof.quality.fingerprint && role.requestKey === proof.quality.requestKey))) return false;
     return !!await verifiedDualStage(c.db, boardWizardWorldId(gameId), proof.quality, "scene-quality", { allowSingle: true,
       authoredReviewBinding: authoredLocalPatchReviewBinding(proof) });
   };
   const stopRefusedSpare = async (rows: readonly { id: string; status: string; attempts: number; assetId: string | null;
-    rejectedAssetIdsJson: string | null; judgeJson: string | null }[]) => {
+    rejectedAssetIdsJson: string | null; judgeJson: string | null }[]): Promise<{ restored: true } | { reason: string } | null> => {
     if (!twoPrimaryPaints || !trial) return null;
     for (const { release, choice } of spares) {
       if (!choice) continue;
@@ -971,13 +987,30 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       if (!row || row.attempts !== LOCAL_PATCH_MAX_ATTEMPTS || row.status !== "FAILED") continue;
       if (JSON.parse(row.judgeJson ?? "null")?.spareChoiceSha256 !== choice.choiceSha256) continue;
       const hideId = release.profile.hideId;
-      if (!await confirmedPlayerArtRejection(row, hideId, trial.version)) {
+      const rejected = await confirmedPlayerArtRejection(row, hideId, trial.version);
+      let closed = false;
+      if (finalArt && !rejected) {
+        const result = await withTransactionRetry(c.db, async tx => {
+          await fence(tx);
+          const exact = await tx.targetVariantAsset.findUnique({ where: { id: row.id } });
+          if (!exact || exact.judgeJson !== row.judgeJson || !await closedUnusableArtSpare(tx, gameId, exact, choice))
+            return { closed: false, restored: false };
+          const upgrade = await subjectUpgradeOf(tx, gameId);
+          const restored = !!upgrade && await deliverFinalArt(tx, { gameId, hideId, sceneVersion: trial.version,
+            variantId: row.id, identityAssetId: upgrade.identityAssetId, identitySha256: upgrade.identitySha256 },
+            exact, "spare-failed", choice);
+          return { closed: true, restored };
+        });
+        if (result.restored) return { restored: true };
+        closed = result.closed && !!JSON.parse(row.judgeJson ?? "null")?.renderFault;
+      }
+      if (!rejected && !closed) {
         // An unusable final review is an evidence incident, never a poor
         // picture by inference. Let its admitted same-pixel retry finish.
         if (localPatchEvidenceRecovery(row)?.exhausted) {
           const reason = "FAULT SPARE_REVIEW_EVIDENCE_EXHAUSTED " + hideId;
           await parkExhausted(reason, [{ hideId, rest: "evidence", evidenceKind: "spare-review-exhausted" }]);
-          return reason;
+          return { reason };
         }
         continue;
       }
@@ -987,7 +1020,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         ledger: await boardWizardBudgetOf(c).audit(boardWizardWorldId(gameId)), now: Date.now() });
       if (terminal.kind !== "NO_PATH") continue;
       await parkExhausted(terminal.reason, [rest], terminal.kind, terminal.alternatives);
-      return terminal.reason;
+      return { reason: terminal.reason };
     }
     return null;
   };
@@ -1173,7 +1206,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     // single-transport-continuation/v1: a single question that ended in transit is logged on its pixels (free),
     // so evidence recovery asks its one continuation instead of resting the appearance as unreadable.
     if (dual && await recordSingleTransportFaults(c, gameId, rows, fence)) await reload();
-    if (spares.length && await newlySelectedSpare()) return yieldToContinue();
+    if (spares.length && await sparePlacementChanged()) return yieldToContinue();
     const correctable = spares.some(s => s.choice) ? rows.filter(r => !spareRow(r)) : rows;
     // Fix a source-mask gap or compare the retained paintings before any
     // further painting. The chosen shipping still owes its own assessment.
@@ -1405,7 +1438,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     }
     if (reviewedScenes.size) await reload();
     const rejectedSpare = await stopRefusedSpare(rows);
-    if (rejectedSpare) return { ...empty, claimed: true, pending: false, paused: false, attention: rejectedSpare };
+    if (rejectedSpare && "restored" in rejectedSpare) return yieldToContinue();
+    if (rejectedSpare) return { ...empty, claimed: true, pending: false, paused: false, attention: rejectedSpare.reason };
     if (dual && (newKingdomHeadEdge(rows) || newBodyJoin(rows))) return yieldToContinue();
   }
   const unresolvedQuality = strict && rows.find(row => row.status === "FAILED" && row.lastError?.startsWith("quality-unresolved:"));
@@ -1416,7 +1450,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   }
 
   const allowRepair = localPatchFinalRepairAllowed(env().APP_ENV, strict);
-  if (spares.length && await newlySelectedSpare()) return yieldToContinue();
+  if (spares.length && await sparePlacementChanged()) return yieldToContinue();
   const windowStops=await windowStoppedRows(c.db,gameId,rows);
   for (const spare of spares) if (spare.choice) windowStops.delete(spare.choice.second.rowId);
   if (twoPrimaryPaints && trial) for (const item of work) {
@@ -1879,8 +1913,9 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // A complete-board pass above can itself have recorded the second located
   // refusal. Use only fresh, settled and independently bound window facts.
   const rejectedSpare = await stopRefusedSpare(after);
-  if (rejectedSpare) return { ...empty, claimed: true, pending: false, paused: false, attention: rejectedSpare, outcomes, blocked };
-  if (spares.length && await newlySelectedSpare()) return { ...await yieldToContinue(), outcomes, blocked };
+  if (rejectedSpare && "restored" in rejectedSpare) return { ...await yieldToContinue(), outcomes, blocked };
+  if (rejectedSpare) return { ...empty, claimed: true, pending: false, paused: false, attention: rejectedSpare.reason, outcomes, blocked };
+  if (spares.length && await sparePlacementChanged()) return { ...await yieldToContinue(), outcomes, blocked };
   const finalWindowStops = trial || twoPrimaryPaints ? await windowStoppedRows(c.db, gameId, after) : windowStops;
   for (const spare of spares) if (spare.choice) finalWindowStops.delete(spare.choice.second.rowId);
   const left = work.filter(item => {

@@ -19,7 +19,7 @@
  * where the child is, so it can never wash over her face or feet.
  */
 import sharp from "sharp";
-import { PLAYER_ART_GAME_VIEW } from "../../domain/generation/player-art-faults";
+import { gradePlayerArtSeam, PLAYER_ART_FINAL_CHOICE, PLAYER_ART_GAME_VIEW, type PlayerArtContext } from "../../domain/generation/player-art-faults";
 import { localPatchReturnRegion, LOCAL_PATCH_RETURN_FEATHER } from "../../domain/scene/local-patch-return-region";
 
 export type PatchRegion = { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
@@ -295,17 +295,20 @@ export function boundedCompositionPermission(report: SeamReport, playerReview = 
 }
 
 export async function composeBoundedLocalPatch(boardPng: Buffer, crop: PatchRegion, patchPng: Buffer, child: PatchRegion,
-  options: { requireAligned?: boolean; playerReview?: boolean; returnRect?: PatchRegion; playerArtContext?: typeof PLAYER_ART_GAME_VIEW } = {}) {
+  options: { requireAligned?: boolean; playerReview?: boolean; returnRect?: PatchRegion; playerArtContext?: PlayerArtContext } = {}) {
   const { local, region } = localPatchReturnRegion(crop, child, options.returnRect);
   const patch = await sharp(patchPng, { limitInputPixels: 8_294_400 }).extract(local).png().toBuffer();
   // Here this is deliberately a BOUNDARY diagnosis, not a claim that scenery
   // inside the child's box is unchanged. The visual review checks that separately.
   const report = await analysePatchSeam(boardPng, region, patch, { allowedRect: { left: 0, top: 0, width: local.width, height: local.height } });
-  const measured = options.requireAligned && report.verdict === "misaligned" ? "refused" : boundedCompositionPermission(report, options.playerReview);
+  const invalidReport = options.playerArtContext === PLAYER_ART_FINAL_CHOICE && !gradePlayerArtSeam(report);
+  const measured = invalidReport || options.requireAligned && report.verdict === "misaligned"
+    ? "refused" : boundedCompositionPermission(report, options.playerReview);
   // Keep the exact retained composite and its local report. An opted-in
   // appearance may send these bounded pixels for visual review before any
   // publication decision. No fade is safe across a rejected registration.
-  const compositionPermission = measured === "refused" && options.playerArtContext === PLAYER_ART_GAME_VIEW
+  const reviewRefusal = options.playerArtContext === PLAYER_ART_GAME_VIEW || options.playerArtContext === PLAYER_ART_FINAL_CHOICE && !invalidReport;
+  const compositionPermission = measured === "refused" && reviewRefusal
     ? "pending-game-view-review" as const : measured;
   const candidate = await blendLocalPatch(boardPng, region, patch, measured !== "refused");
   return { usable: compositionPermission !== "refused", candidate, report, region, compositionPermission };

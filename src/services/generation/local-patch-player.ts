@@ -205,7 +205,7 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
   let base = placements.primaryPlacement ? spareAdventure(catalog, placements.primaryPlacement) : catalog;
   if (usesKingdomFallbackPrimary(placements)) base = kingdomFallbackAdventure(base);
   const adventure = (placements.spares ?? []).reduce((result, entry) =>
-    entry.choice ? spareAdventure(result, entry.release) : result, base);
+    entry.choice && !entry.restoredPrimary ? spareAdventure(result, entry.release) : result, base);
   return attachAdventureBook(config, adventure,
     scenes.map(scene => scene.slug), partialRelease?.version === 2 ? { verifiedSubset: Object.fromEntries(scenes.filter(scene => scene.targets.length === 2)
       .map(scene => [scene.slug, scene.targets.map(target => target.id)])) } : {});

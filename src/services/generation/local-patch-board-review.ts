@@ -1,6 +1,7 @@
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
-import { PLAYER_ART_FAULT_SEVERITY } from "../../domain/generation/player-art-faults";
+import { PLAYER_ART_FAULT_SEVERITY, PLAYER_ART_FINAL_CHOICE } from "../../domain/generation/player-art-faults";
 import { chooseAfterReview } from "./spare-choice";
+import { deliverFinalArt, rememberReviewedFinalArt } from "./player-art-final-choice";
 import { publishedCrownRepairOf } from "./published-crown-repair";
 import { recordWindowFailure } from './repeat-window-stop';
 import { headPixelExtendedReturn } from '../../domain/generation/head-pixel-correction';
@@ -620,9 +621,18 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
       const rejected = disposition.state !== "acceptable";
       const retainedIds: unknown = JSON.parse(current.rejectedAssetIdsJson ?? "[]");
       demand(Array.isArray(retainedIds) && retainedIds.every(id => typeof id === "string"), "Rejected image inventory is malformed");
+      const scope = { gameId: game.id, variantId: current.id, hideId: e.hide.id, sceneVersion: scene.sceneVersion, identitySha256: sha256Bytes(sheet) };
+      const finalArt = rejected && !reviewOnly && evaluated?.proof.quality.playerArtContext === PLAYER_ART_FINAL_CHOICE;
+      const finalScope = { ...scope, identityAssetId: identity.id };
+      if (finalArt) {
+        await rememberReviewedFinalArt(tx, scope, current, judgeJson);
+        if (current.attempts === 2 && await deliverFinalArt(tx, finalScope, current, "compare-primary-paints")) {
+          dispositions[index] = { state: "acceptable", faults: [] };
+          continue;
+        }
+      }
       if (rejected && evaluated?.proof.quality.faultSeverity === PLAYER_ART_FAULT_SEVERITY &&
-        !reviewOnly) {
-        const scope = { gameId: game.id, variantId: current.id, hideId: e.hide.id, sceneVersion: scene.sceneVersion, identitySha256: sha256Bytes(sheet) };
+        !reviewOnly && !finalArt) {
         const paired = await (await import("./player-art-pair")).choosePlayerArtPair(tx, scope, current, judgeJson);
         if (paired) {
           const { imageSha256, geometrySha256, ...appearance } = paired;
@@ -651,10 +661,17 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
         if(scene.sceneVersion===13)await (await import('./retained-trio')).rememberTrioShot(tx,game.id,current,judgeJson);
       }
       const spare = prepared.placementContext.spares?.find(item => item.release.profile.hideId === e.hide.id);
+      let granted = spare?.choice ?? undefined;
       if (rejected && spare && !spare.choice && !reviewOnly &&
         (spare.release.profile.version === "spare-placement/v2" || !evidenceOnly && !retainedOnly && !prior.boardReview))
-        await chooseAfterReview(tx, game.id, spare.release,
+        granted = await chooseAfterReview(tx, game.id, spare.release,
           { id:current.id, status:"FAILED", attempts:current.attempts, judgeJson }, e.hide);
+      if (finalArt && disposition.state === "retry" &&
+        (current.attempts === 2 && !granted && await deliverFinalArt(tx, finalScope, current, "spare-unavailable") ||
+          current.attempts === 3 && granted && await deliverFinalArt(tx, finalScope, current, "spare-failed", granted))) {
+        dispositions[index] = { state: "acceptable", faults: [] };
+        continue;
+      }
       if (rejected) await tx.targetInstance.update({ where: { id: e.row.targetInstanceId }, data: { status: "FAILED" } });
       else if (reviewOnly || evidenceOnly || retainedOnly) await tx.targetInstance.update({ where: { id: e.row.targetInstanceId }, data: { status: "GENERATED" } });
       if (!rejected) await recordLocalPatchPublicationPolicy(tx, { gameId: game.id, sceneVersion: scene.sceneVersion, hideId: e.hide.id,

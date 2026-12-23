@@ -10,7 +10,8 @@ import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../../domain/generation/
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from "../../../domain/generation/subject-quality-bundle";
 import { SUBJECT_POLICY_V2 } from "../../../domain/generation/subject-policy";
 import { STRUCTURED_MEDIUM_REVIEW } from "../../../domain/generation/visual-review-policy";
-import { PLAYER_ART_GAME_VIEW_DIRECTION } from "../../../domain/generation/player-art-faults";
+import { gradePlayerArtSeam, PLAYER_ART_FINAL_CHOICE_DIRECTION, PLAYER_ART_GAME_VIEW_DIRECTION,
+  PLAYER_ART_SEAM_MEASUREMENT } from "../../../domain/generation/player-art-faults";
 import { structuredMediumFormat, structuredMediumFault, type StructuredMediumTarget } from "../../../domain/generation/structured-medium-review";
 import { subjectPlanOfHide } from "../subject-enrollment";
 import { localPatchHideEvidenceIds } from "../local-patch-judge";
@@ -52,7 +53,7 @@ function opening(alpha: Buffer, box: Rect) {
 }
 
 async function syntheticPatch(form: FormData, style: Blob, width: number, height: number, serial: number,
-    figures: Map<string, Figure>, gameViewSeam: boolean) {
+    figures: Map<string, Figure>, gameViewSeam: boolean, finalArtSeams?: Map<string, number>) {
   const mask = form.get("mask");
   if (!(mask instanceof Blob) || width !== 768 || height !== 1152) throw Error("Missing native edit mask or frame");
   const src = Buffer.from(await style.arrayBuffer()), edit = sharp(Buffer.from(await mask.arrayBuffer()));
@@ -81,15 +82,21 @@ async function syntheticPatch(form: FormData, style: Blob, width: number, height
   let source = src;
   // The Amazon receipt used this authored crop. Produce a returned border
   // above the local threshold while keeping the center and marker intact.
-  if (gameViewSeam && registered?.crop.left === 3230 && registered.crop.top === 1070) {
+  const amazon = registered?.crop.left === 3230 && registered.crop.top === 1070;
+  const sweetSpare = registered?.crop.left === 2050 && registered.crop.top === 560;
+  if (registered && (gameViewSeam && amazon || finalArtSeams && (amazon || sweetSpare))) {
     const pixels = await sharp(src).ensureAlpha().raw().toBuffer();
     const r = registered.returnWindow;
+    const key = amazon ? "amazon" : "sweet-spare";
+    const attempt = (finalArtSeams?.get(key) ?? 0) + 1;
+    finalArtSeams?.set(key, attempt);
+    const difference = finalArtSeams && amazon && attempt === 2 ? 44 : 70;
     for (let py = r.top; py < bottom(r); py++) for (let px = r.left; px < right(r); px++) {
       if (Math.min(px - r.left, right(r) - 1 - px, py - r.top, bottom(r) - 1 - py) >= 12) continue;
       const i = (py * native.width + px) * 4;
       for (let channel = 0; channel < 3; channel++) {
         const value = pixels[i + channel]!;
-        pixels[i + channel] = value < 128 ? value + 70 : value - 70;
+        pixels[i + channel] = value < 128 ? value + difference : value - difference;
       }
     }
     source = await sharp(pixels, { raw: { ...native, channels: 4 } }).png().toBuffer();
@@ -140,7 +147,8 @@ async function targetPixels(content: Block[], prompt: string, hideId: string, fi
 }
 
 const observed = (status = "pass") => ({ status, observation: "Controlled observation of a synthetic candidate." });
-async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, figures: Map<string, Figure>, seams: Map<string,number>) {
+async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, figures: Map<string, Figure>, seams: Map<string,number>,
+    wrongChild: boolean) {
   const prompt = content[0]?.text ?? "", { hideId, attempts } = boundHide(prompt);
   const plan = subjectPlanOfHide(hideId, sceneVersion);
   const index = localPatchBoardsForVersion(sceneVersion).flatMap(board => board.hides).findIndex(h => h.id === hideId);
@@ -154,6 +162,9 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const verdict = structuredClone(GOOD_V12_VERDICT);
   const severity = prompt.includes("PLAYER ART FAULT SEVERITY.");
   const gameView = prompt.includes(PLAYER_ART_GAME_VIEW_DIRECTION);
+  const finalArt = prompt.includes(PLAYER_ART_FINAL_CHOICE_DIRECTION);
+  const identityRejected = finalArt && wrongChild && hideId === "sweetworkshop-detectives-hide-2";
+  const finalSweet = finalArt && /^sweetworkshop-detectives-hide-[12]$/.test(hideId);
   const remaining = seams.get(hideId) ?? 0;
   if (remaining > 0) {
     seams.set(hideId, remaining - 1);
@@ -164,6 +175,18 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     Object.assign(verdict, { verdict:"fail", ...Object.fromEntries(faults.map(k => [k,"fail"])), reason:where,
       faults:faults.map(check => ({ check, where, ...(severity ? { severity: "glaring", kind: "other" } : {}) })) });
     if (!ground) verdict.boundaryIntegrity.top = { status:"fail", observation:where };
+  } else if (finalArt && hideId === "amazon-detectives-hide-3") {
+    const measured = line(prompt, PLAYER_ART_SEAM_MEASUREMENT);
+    const grade = gradePlayerArtSeam(measured ? JSON.parse(measured) : null);
+    if (grade?.grade !== "glaring" || grade.borderMeanDiff <= 24) throw Error("Amazon review lacks its measured boundary");
+    const where = "A visible texture change in the outer foliage that leaves the people and scene coherent.";
+    Object.assign(verdict, { verdict: "fail", severeSeam: "fail", reason: where,
+      faults: [{ check: "severeSeam", where, severity: "noticeable", kind: "micro-texture-or-registration" }] });
+  } else if (finalSweet && !identityRejected) {
+    const where = "Visible colour change on the return edge of the floor, with people and objects intact.";
+    Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", severeSeam: "fail", reason: where,
+      faults: ["pictureWhole", "severeSeam"].map(check => ({ check, where, severity: "glaring", kind: "micro-texture-or-registration" })) });
+    verdict.boundaryIntegrity.top = { status: "fail", observation: where };
   } else if (gameView && hideId === "giantlibrary-v12-1") {
     const where = attempts === 1 ? "Visible but playable variation on a secondary prop." : "Conspicuous break in the returned scene.";
     Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", reason: where,
@@ -195,7 +218,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     const cosmetic = hideId === "greatwall-v12-3" && edge === "bottom";
     Object.assign(observation, {
       severity: observation.status === "pass" ? "none" : cosmetic ? "cosmetic" : "glaring",
-      kind: cosmetic ? "incidental-prop-detail" : "other",
+      kind: cosmetic ? "incidental-prop-detail" : finalSweet && !identityRejected && edge === "top" ? "micro-texture-or-registration" : "other",
     });
   }
   const answer = {
@@ -208,12 +231,13 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     assessment: { version: SUBJECT_QUALITY_BUNDLE_VERSION,
       quality: { hides: [{ hideId, evidenceIds: localPatchHideEvidenceIds(hideId), verdict }] },
       subject: { hideId, subjectPolicy: SUBJECT_POLICY_V2,
-        checks: { photoLikeness: observed(), canonicalAgreement: observed(), faceVisible: observed(),
+        checks: { photoLikeness: observed(identityRejected ? "fail" : "pass"), canonicalAgreement: observed(), faceVisible: observed(),
           perceivedAge: { ...observed(), estimatedMinYears: 7, estimatedMaxYears: 9 },
           requiredWardrobe: observed(plan.warmHat ? "pass" : "not-required") },
         appearance: { head: ["three-quarter", "profile", "down", "up", "away"][index % 5],
           expression: ["closed-smile", "focused", "surprised", "neutral"][index % 4],
-          engagement: index % 2 ? "acting" : "watching", portraitCopy: false }, faults: [] } },
+          engagement: index % 2 ? "acting" : "watching", portraitCopy: false }, faults: identityRejected
+            ? [{ check: "photoLikeness", where: "The returned marker is the other synthetic child, not the authorized reference." }] : [] } },
   };
   const aids = line(prompt, "SOURCE LOCATION AIDS: ");
   const source = aids ?? line(prompt, "AUTHORITATIVE SOURCE NEIGHBORS: ");
@@ -250,9 +274,11 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
 
 // This is an entirely local wire stub. It cannot contact a provider. Keep the
 // product's real scheduling, authorizations, pricing, pixels, evidence and mail.
-export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly string[] = [], refusalRounds = 2, gameViewSeam = false) {
+export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly string[] = [], refusalRounds = 2, gameViewSeam = false,
+  finalArt?: "deliver" | "wrong-child") {
   const seams = new Map(refused.map(hideId => [hideId, refusalRounds]));
   const figures = new Map<string, Figure>();
+  const finalArtSeams = finalArt ? new Map<string, number>() : undefined;
   let images = 0, portraits = 0, portraitChecks = 0;
   const errors: string[] = [];
   const responses = new Map<string, { model: string; tier: string; text: string }>();
@@ -270,7 +296,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
       const color = { r: 40 + serial * 5, g: 92, b: 160 };
       const png = portrait
         ? await sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer()
-        : await syntheticPatch(form, style, width, height, serial, figures, gameViewSeam);
+        : await syntheticPatch(form, style, width, height, serial, figures, gameViewSeam, finalArtSeams);
       return Response.json({ model: IMAGE26, status: "completed", quality: form.get("quality"), complexity: form.get("complexity"),
         data: [{ b64_json: png.toString("base64") }],
         usage: { input_tokens_details: { text_tokens: 10, image_tokens: 100 }, input_tokens: 110, output_tokens: 2000, total_tokens: 2110 } },
@@ -296,7 +322,8 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
           !body.text.format.strict || body.store !== false || body.background !== true || body.reasoning?.effort !== "medium" ||
           !["default", "flex"].includes(body.service_tier)) throw Error("Unexpected judge contract");
       const id = "resp_qa26_" + (responses.size + 1);
-      responses.set(id, { model: body.model, tier: body.service_tier, text: await review(body.input[0].content, body.text.format, version, figures, seams) });
+      responses.set(id, { model: body.model, tier: body.service_tier,
+        text: await review(body.input[0].content, body.text.format, version, figures, seams, finalArt === "wrong-child") });
       return Response.json({ id, status: "queued" });
     }
     const id = path.split("/").at(-1)!;

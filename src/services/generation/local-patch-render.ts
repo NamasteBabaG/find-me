@@ -30,7 +30,7 @@ import { localPatchReturnRegion, authoredLocalPatchReturnContract, AUTHORED_PATC
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { playerReviewEnabled } from "./local-patch-player-review";
-import type { PLAYER_ART_GAME_VIEW } from "../../domain/generation/player-art-faults";
+import type { PlayerArtContext } from "../../domain/generation/player-art-faults";
 import {
   LOCAL_PATCH_CROP, type LocalPatchBoard, type LocalPatchHide, cropOf, maskForHide,
 } from "../../domain/scene/local-patch-hides";
@@ -142,7 +142,7 @@ export type LocalPatchAttemptInput = {
   readonly expectedPromptVersion?: string;
   readonly paintRecipe?: LocalPatchPaintRecipe;
   readonly contentVersion?: number;
-  readonly playerArtContext?: typeof PLAYER_ART_GAME_VIEW;
+  readonly playerArtContext?: PlayerArtContext;
   readonly worldId: string;
   readonly board: LocalPatchBoard;
   readonly hide: LocalPatchHide;
@@ -414,6 +414,8 @@ export async function renderLocalPatchHide(deps: LocalPatchRenderDeps, input: Lo
     throw new Error(`LOCAL_PATCH: prompt provenance conflict; stored ${input.expectedPromptVersion}, selected ${promptVersionOf(input)}`);
   }
   const sunburst = deps.renderPolicySha256 === localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY);
+  if (input.playerArtContext && (!sunburst || !isLocalPatchAdvisoryVersion(input.contentVersion)))
+    throw Error("LOCAL_PATCH: player-art review requires a Sunburst appearance and deferred board review");
   if (sunburst && !input.subjectDirection) throw Error("LOCAL_PATCH: Sunburst paints only photo-backed enrolled appearances");
   if (sunburst && (input.contentVersion !== 12 && input.contentVersion !== 13 || input.wholeSourceContext))
     throw Error("LOCAL_PATCH: Sunburst requires source family 12/13 and its qualified crop frame");
