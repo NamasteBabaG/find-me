@@ -6,7 +6,7 @@ import { WORLD_COST_RULE, type WorldCostRule } from "./generation/world-cost-rul
 import { adminEmails, env, flag } from "@/lib/env";
 import { businessProfile } from "@/lib/business-profile";
 import { engineEnvironment, engineLaunched } from "@/lib/engine-env";
-import { prisma, screeningPrisma, type Db } from "@/infra/db/prisma";
+import { prisma, productionWorkerPrisma, screeningPrisma, type Db } from "@/infra/db/prisma";
 import type { StorageProvider } from "@/infra/storage/types";
 import { LocalDiskStorage } from "@/infra/storage/local";
 import type { PaymentProvider } from "@/infra/payment/types";
@@ -118,7 +118,7 @@ export function deliverWithProblemsOf(qaAutoApprove: boolean, appEnv: string | u
 
 const emailList = (value: string | undefined) => (value ?? "").split(",").map(email => email.trim().toLowerCase()).filter(Boolean);
 
-function build(): Container {
+function build(db: Db): Container {
   const e = env();
   // engine-launch/v1: the engine's pins answer QA, or a production that launched it (engine-release.ts).
   const engine = engineEnvironment();
@@ -135,7 +135,7 @@ function build(): Container {
   if (e.STORAGE_PROVIDER === "supabase") notBuilt("STORAGE_PROVIDER", e.STORAGE_PROVIDER, '"db" or "local"');
   if (e.GENERATION_PROVIDER === "replicate") notBuilt("GENERATION_PROVIDER", e.GENERATION_PROVIDER, '"openai" or "mock"');
   if (e.ANALYTICS_PROVIDER === "posthog") notBuilt("ANALYTICS_PROVIDER", e.ANALYTICS_PROVIDER, '"console" or "none"');
-  const storage: StorageProvider = e.STORAGE_PROVIDER === "db" ? new DbStorage(prisma) : new LocalDiskStorage(storageRoot);
+  const storage: StorageProvider = e.STORAGE_PROVIDER === "db" ? new DbStorage(db) : new LocalDiskStorage(storageRoot);
 
   // PayPlus callbacks are signed with the secret key (src/infra/payment/payplus.ts).
   const payment: PaymentProvider = e.PAYMENT_PROVIDER === "payplus"
@@ -152,7 +152,7 @@ function build(): Container {
   const analytics: AnalyticsSink = e.ANALYTICS_PROVIDER === "none" ? new NoopAnalytics() : new ConsoleAnalytics();
 
   const container: Container = {
-    db: prisma,
+    db,
     databaseUrl: e.DATABASE_URL,
     storage,
     payment,
@@ -208,11 +208,11 @@ function build(): Container {
   return container;
 }
 
-const g = globalThis as unknown as { __findmeContainer?: Container };
+const g = globalThis as unknown as { __findmeContainer?: Container; __findmeProductionWorkerContainer?: Container };
 
-export function getContainer(): Container {
-  if (!g.__findmeContainer) g.__findmeContainer = build();
-  return g.__findmeContainer;
+export function getContainer(runtime?: "production-worker"): Container {
+  if (runtime === "production-worker") return g.__findmeProductionWorkerContainer ??= build(productionWorkerPrisma());
+  return g.__findmeContainer ??= build(prisma);
 }
 
 /**

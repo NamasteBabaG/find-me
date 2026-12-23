@@ -7,29 +7,33 @@ import { boundedRuntimeDatabaseUrl } from "./runtime-url";
  * Postgres/SQLite is the source of truth. Reuse the pool if more than one
  * server module loads in the same runtime, including during a dev reload.
  */
-const globalForPrisma = globalThis as unknown as { __findmePrisma?: PrismaClient };
+const globalForPrisma = globalThis as unknown as { __findmePrisma?: PrismaClient; __findmeWorkerPrisma?: PrismaClient };
 const runtimeUrl = boundedRuntimeDatabaseUrl(envValue("QA_WIZARD_MOCK", process.env.QA_WIZARD_MOCK) === "on"
   ? env().DATABASE_URL
-  : process.env.DATABASE_URL, process.env.VERCEL === "1" && process.env.APP_ENV === "production");
+  : process.env.DATABASE_URL);
 
-export const prisma: PrismaClient =
-  globalForPrisma.__findmePrisma ??
-  new PrismaClient({
-    ...(runtimeUrl ? { datasources: { db: { url: runtimeUrl } } } : {}),
-    // A worker and an active progress page can share the single PG slot.
-    // Allow short contention within the pool deadline, without adding clients
-    // or extending any transaction after it acquired the connection.
-    ...(runtimeUrl && /^postgres(ql)?:\/\//.test(runtimeUrl) ? { transactionOptions: { maxWait: 8_000 } } : {}),
+function runtimeClient(url: string | undefined) {
+  return new PrismaClient({
+    ...(url ? { datasources: { db: { url } } } : {}),
+    ...(url && /^postgres(ql)?:\/\//.test(url) ? { transactionOptions: { maxWait: 8_000 } } : {}),
     log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
   });
+}
 
-globalForPrisma.__findmePrisma = prisma;
+export const prisma = globalForPrisma.__findmePrisma ??= runtimeClient(runtimeUrl);
+
+/** Only the isolated generation route opts into this pool. Pages, status
+ * reads and payment callbacks retain the datasource's configured pool. */
+export function productionWorkerPrisma(): PrismaClient {
+  if (!runtimeUrl || !/^postgres(ql)?:\/\//.test(runtimeUrl)) return prisma;
+  return globalForPrisma.__findmeWorkerPrisma ??= runtimeClient(boundedRuntimeDatabaseUrl(runtimeUrl, true));
+}
 
 export type Db = PrismaClient;
 
 /**
  * The photo screening's own client (Keren, 15.12, round 4): the screening holds a transaction open while the
- * provider answers, and production gives each instance one pooled connection. On PostgreSQL the screening gets a
+ * provider answers. On PostgreSQL the screening gets a
  * second client with one connection of its own, made on first use, so normal traffic never waits behind a provider
  * call. A screening waits only for another screening on the same instance. SQLite (tests, development) has one
  * writer anyway: the main client serves.

@@ -176,6 +176,14 @@ const paidGameWhere = {
   },
 } satisfies Prisma.GameWhereInput;
 
+/** Admission fairness tracks only paid games that can use a scheduled turn.
+ * The scheduled worker still proves its lease and payment again before work. */
+export async function canOfferProductionWorkerTurn(c: Container, gameId: string, recovery: boolean): Promise<boolean> {
+  return !!await c.db.game.findFirst({ where: { id: gameId, ...paidGameWhere,
+    ...(recovery ? {} : { status: { in: [...RESUMABLE_STATUSES] }, jobs: { none: { nextEligibleAt: { gt: new Date() } } } }),
+  }, select: { id: true } });
+}
+
 /** A minute offers a turn to every runnable paid world, oldest turn first. */
 export async function scheduledGenerationGames(c: Container): Promise<string[]> {
   const now = Date.now();

@@ -153,7 +153,7 @@ describe("tick diagnostics and remaining budget", () => {
       const body = await sent.json() as { gameId: string };
       accepted.push(body.gameId);
       await barrier;
-      return new Response(null, { status: 202 });
+      return Response.json({ accepted: true }, { status: 202 });
     }));
     const dispatch = POST(request());
     try {
@@ -171,7 +171,8 @@ describe("tick diagnostics and remaining budget", () => {
     f.scheduledGames.mockResolvedValue(["world-fault", "world-healthy"]);
     const fetchWorker = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const { gameId } = await new Request(input, init).json() as { gameId: string };
-      return new Response(null, { status: accepted && gameId === "world-healthy" ? 202 : 503 });
+      return accepted && gameId === "world-healthy" ? Response.json({ accepted: true }, { status: 202 })
+        : new Response(null, { status: 503 });
     });
     vi.stubGlobal("fetch", fetchWorker);
     const response = await POST(request());

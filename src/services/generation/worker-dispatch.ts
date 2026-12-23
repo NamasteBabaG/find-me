@@ -28,11 +28,22 @@ export async function dispatchGenerationWorkers(c: Container, request: Request, 
       body: JSON.stringify(recovery ? { gameId, recovery: true } : { gameId }),
       signal: AbortSignal.timeout(10_000),
     });
-    await response.body?.cancel();
-    return response.status === 202;
+    if (response.status !== 202) {
+      await response.body?.cancel();
+      return "failed";
+    }
+    const acknowledgement = await response.json().catch(() => null);
+    // The old worker also replied with accepted:true on capacity; an explicit
+    // queue status wins while both artifacts may be deployed during cutover.
+    if (acknowledgement?.queued === true) return "waiting";
+    if (acknowledgement?.accepted === false && acknowledgement.skipped === "not-runnable") return "skipped";
+    return acknowledgement?.accepted === true ? "accepted" : "failed";
   }));
-  const accepted = responses.filter(response => response.status === "fulfilled" && response.value).length;
-  const counts = { eligible: gameIds.length, accepted, failed: gameIds.length - accepted };
+  const count = (result: "accepted" | "waiting" | "skipped") => responses.filter(r => r.status === "fulfilled" && r.value === result).length;
+  const accepted = count("accepted"), waiting = count("waiting"), skipped = count("skipped");
+  const counts = { eligible: gameIds.length, accepted, failed: gameIds.length - accepted - waiting - skipped,
+    ...(waiting ? { waiting } : {}), ...(skipped ? { skipped } : {}) };
+  if (waiting) console.info("[generation/dispatch] turns waiting for capacity", { waiting, recovery });
   if (counts.failed) console.warn("[generation/dispatch] worker acknowledgement failed", { ...counts, recovery });
   return counts;
 }

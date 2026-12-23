@@ -196,22 +196,55 @@ describe.skipIf(!database)('IMAGE26 checkout seat contention on disposable Postg
     }
   }, 90_000);
 
-  it('keeps the worker turn ceiling across concurrent dispatchers and queues excess orders', async () => {
-    const claims = await Promise.all(Array.from({ length: 10 }, (_, index) =>
-      claimProductionWorkerTurn(clients[index % clients.length]!, 'capacity-game-' + index, Date.now() + 60_000)));
+  it('keeps the ceiling and preserves arrival order across independent dispatchers', async () => {
+    const ask = (client: PrismaClient, game: string) => claimProductionWorkerTurn(client, game, Date.now() + 300_000);
+    const games = Array.from({ length: PRODUCTION_WORKER_TURNS }, (_, i) => 'capacity-game-' + i);
+    const claims = await Promise.all(games.map((game, index) => ask(clients[index % clients.length]!, game)));
     const active = claims.filter(token => token !== null);
     expect(active.length).toBeGreaterThan(0);
     expect(active.length).toBeLessThanOrEqual(PRODUCTION_WORKER_TURNS);
-    for (let index = active.length; index < PRODUCTION_WORKER_TURNS; index++) {
-      const token = await claimProductionWorkerTurn(setup!, 'capacity-filler-' + index, Date.now() + 60_000);
+    for (const [index, game] of games.entries()) {
+      if (claims[index]) continue;
+      const token = await ask(setup!, game);
       expect(token).not.toBeNull();
       active.push(token!);
     }
-    expect(await claimProductionWorkerTurn(setup!, 'queued-game', Date.now() + 60_000)).toBeNull();
+    expect(await ask(clients[0]!, 'oldest-waiting')).toBeNull();
+    expect(await ask(clients[1]!, 'second-waiting')).toBeNull();
+    expect(await ask(clients[2]!, games[0]!)).toBeNull();
+    const release = (token: string) => releaseProductionWorkerTurn(setup!, token);
+    await release(active.shift()!);
+    expect(await ask(clients[2]!, 'new-arrival')).toBeNull();
+    expect(await ask(clients[3]!, 'second-waiting')).toBeNull();
+    const oldest = await ask(clients[3]!, 'oldest-waiting');
+    expect(oldest).not.toBeNull();
+    await release(oldest!);
+    expect(await ask(clients[2]!, 'new-arrival')).toBeNull();
+    const second = await ask(clients[0]!, 'second-waiting');
+    expect(second).not.toBeNull();
+    for (const token of [...active, second!]) await release(token);
+    const newest = await ask(clients[1]!, 'new-arrival');
+    expect(newest).not.toBeNull();
+    await release(newest!);
+  }, 60_000);
+
+  it('expires a vanished waiter without leaving a free slot blocked', async () => {
+    const now = Date.now(), until = now + 300_000;
+    const active: string[] = [];
+    for (let i = 0; i < PRODUCTION_WORKER_TURNS; i++) {
+      const token = await claimProductionWorkerTurn(setup!, 'expiry-game-' + i, until);
+      expect(token).not.toBeNull(); active.push(token!);
+    }
+    expect(await claimProductionWorkerTurn(clients[0]!, 'vanished-waiter', until)).toBeNull();
     await releaseProductionWorkerTurn(setup!, active.shift()!);
-    const next = await claimProductionWorkerTurn(setup!, 'queued-game', Date.now() + 60_000);
-    expect(next).not.toBeNull();
-    for (const token of [...active, next!]) await releaseProductionWorkerTurn(setup!, token);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 3 * 60_000 + 10_000);
+    try {
+      const token = await claimProductionWorkerTurn(clients[1]!, 'next-waiter', until);
+      expect(token).not.toBeNull(); active.push(token!);
+    } finally {
+      clock.mockRestore();
+      await Promise.all(active.map(token => releaseProductionWorkerTurn(setup!, token)));
+    }
   }, 60_000);
 
   it('admits only two simultaneous 15-cent holds across three worlds under a shared 30-cent daily ceiling', async () => {

@@ -2,7 +2,8 @@ import { after, NextResponse } from "next/server";
 import { env } from "@/lib/env";
 import { qaAccessDenied } from "@/lib/server/qa-access";
 import { getContainer } from "@/services/container";
-import { runScheduledGeneration } from "@/services/generation/queue";
+import { canOfferProductionWorkerTurn, runScheduledGeneration } from "@/services/generation/queue";
+import { generationAdmissionTimeout } from "@/infra/db/generation-admission";
 import { jobCronAuthorized } from "@/services/generation/worker-dispatch";
 import { claimProductionWorkerTurn, releaseProductionWorkerTurn } from "@/services/generation/worker-turn-limit";
 
@@ -27,13 +28,24 @@ export async function POST(request: Request) {
   const settings = env();
   if (settings.APP_ENV === "qa" && settings.QA_IMAGE26_TRIAL)
     return NextResponse.json({ accepted: false, skipped: "independent-qa-worker" }, { headers: noStore });
-  const c = getContainer();
+  const production = settings.APP_ENV === "production" && process.env.VERCEL === "1";
+  const c = getContainer(production ? "production-worker" : undefined);
   const gameId = body.gameId as string;
   const recovery = body.recovery === true;
   const deadline = Date.now() + WORK_DEADLINE_MS;
-  const token = settings.APP_ENV === "production" && !!process.env.VERCEL
-    ? await claimProductionWorkerTurn(c.db, gameId, deadline + 30_000) : undefined;
-  if (token === null) return NextResponse.json({ accepted: true, queued: true }, { status: 202, headers: noStore });
+  let token: string | null | undefined;
+  if (production) {
+    try {
+      if (!await canOfferProductionWorkerTurn(c, gameId, recovery))
+        return NextResponse.json({ accepted: false, skipped: "not-runnable" }, { status: 202, headers: noStore });
+      token = await claimProductionWorkerTurn(c.db, gameId, deadline + 30_000);
+    } catch (error) {
+      if (!generationAdmissionTimeout(error)) throw error;
+      token = null;
+    }
+  }
+  if (token === null) return NextResponse.json({ accepted: false, queued: true }, { status: 202,
+    headers: { ...noStore, "Retry-After": "30" } });
   // Next.js registers this with the function lifetime, so 202 does not tear
   // down the worker. A killed invocation is recovered by the existing lease.
   after(async () => {

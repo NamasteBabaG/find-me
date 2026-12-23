@@ -79,12 +79,13 @@ export async function POST(req: Request) {
     const c = getContainer();
     if (requestedMode !== null && (requestedMode !== 'review-existing' || !gameId || env().APP_ENV !== 'qa' || c.storage.id !== 'db'))
       return NextResponse.json({ error: 'unsupported-work-mode' }, { status: 400 });
+    const production = settings.APP_ENV === "production" && process.env.VERCEL === "1";
     if (!gameId) {
       if (query.size) return NextResponse.json({ error: "unsupported-cron-query" }, { status: 400 });
       enter("dispatch");
       const games = await selectWithPoolRetry(() => scheduledGenerationGames(c), hardDeadlineAt);
       const dispatch = await dispatchGenerationWorkers(c, req, games);
-      if (dispatch.accepted > 0 || dispatch.eligible === 0) {
+      if (dispatch.accepted > 0 || dispatch.eligible === 0 || production && !dispatch.failed) {
         await recordCronHeartbeat(c.db, Date.now(), settings.APP_ENV === "qa" ? {
           commit: settings.APP_COMMIT, simulation: settings.QA_WIZARD_MOCK === "on" && settings.GENERATION_PROVIDER === "mock"
             && settings.PAYMENT_PROVIDER === "mock" && settings.EMAIL_PROVIDER === "console",
@@ -180,6 +181,18 @@ export async function POST(req: Request) {
     if (hardDeadlineAt - Date.now() < SLICE_MS) {
       log("deferred");
       return NextResponse.json({ pending: true, deferred: true }, { status: 202, headers: { "Cache-Control": "no-store", "Retry-After": "30" } });
+    }
+    // An owner/cookie-authorized nudge and a named cron request must enter the
+    // same paid queue and global worker cap as ordinary and recovery cron.
+    // Their authorization above is independent of the worker's own token.
+    if (production) {
+      enter("dispatch");
+      const dispatch = await dispatchGenerationWorkers(c, req, [gameId]);
+      if (dispatch.failed) return NextResponse.json({ pending: true, deferred: true }, { status: 503,
+        headers: { "Cache-Control": "no-store", "Retry-After": "30" } });
+      return NextResponse.json({ pending: !!(dispatch.accepted || dispatch.waiting), accepted: dispatch.accepted === 1,
+        ...(dispatch.waiting ? { queued: true } : {}) }, { status: 202,
+        headers: { "Cache-Control": "no-store", ...(dispatch.waiting ? { "Retry-After": "30" } : {}) } });
     }
     enter("generation");
     const remainingMs = Math.max(0, hardDeadlineAt - Date.now());

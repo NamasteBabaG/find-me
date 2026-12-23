@@ -24,7 +24,7 @@ describe("runtime DB timeouts", () => {
   it.each(["0", "999", "invalid", "-1"])("caps unbounded/invalid query waits: %s", timeout => {
     expect(new URL(boundedRuntimeDatabaseUrl(syntheticUrl(`socket_timeout=${timeout}`).toString())!).searchParams.get("socket_timeout")).toBe("30");
   });
-  it("caps the production function pool at one main connection", () => {
+  it("caps the isolated worker pool at one connection when requested", () => {
     const url = syntheticUrl("schema=prod&pgbouncer=true&connection_limit=6");
     const bounded = new URL(boundedRuntimeDatabaseUrl(url.toString(), true)!);
     expect(bounded.searchParams.get("connection_limit")).toBe("1");
