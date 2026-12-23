@@ -102,7 +102,8 @@ function provider(slot, version, judge) {
       if (request.state==='unknown' && originalFailedQuestion) {
         assert.equal(request.scope,'judge')
         assert.equal(request.unknownReasons.length,1)
-        assert(request.unknownReasons[0].includes('Background review charge'))
+        assert.equal(request.unknownReasons[0], request.requestKey + ': background response ' +
+          originalFailedQuestion.receipt + ' ended failed (server_error) without a charge that can be stated')
         held++
         reserved+=request.reserveMicroUsd
         continue

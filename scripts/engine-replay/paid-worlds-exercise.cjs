@@ -388,6 +388,12 @@ async function run(db, count, mode, split) {
           if (turn < 4 || job?.status === 'FAILED' || a.wire.stats().errors.length)
             log(JSON.stringify({ slot: a.slot, turn, stage: g.status, job: job?.status,
               step: job?.currentStep, reason: job?.lastError?.match(/^board-wizard: [a-z-]+/)?.[0], counts: a.wire.stats(), delay: (job?.nextEligibleAt?.getTime() ?? Date.now()) - Date.now() }))
+          if(transportRecovery&&job?.status==='FAILED'){
+            const world=boardWizardWorldId(a.id)
+            const budget=await boardWizardBudgetOf(c).audit(world)
+            log(JSON.stringify({fixtureTransportFailure:a.slot, reason:job.lastError, settled:budget.settledMicroUsd,
+              reserved:budget.reservedMicroUsd, unknown:budget.unknownRequestKeys.length, pending:budget.pendingRequestKeys.length}))
+          }
           assert(!a.wire.stats().errors.length && job?.status !== 'FAILED' && !['GENERATION_FAILED','MANUAL_REVIEW'].includes(g.status))
           await sleep(Math.max(50, (job?.nextEligibleAt?.getTime() ?? Date.now()) - Date.now() + 5))
         }
