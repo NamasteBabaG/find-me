@@ -1,8 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
 import sharp from "sharp";
-import { c, db, prepare, state as trialState } from "./image26-fixture";
+import { c, db, prepare, sqliteCheckoutWriter, state as trialState } from "./image26-fixture";
 import { bill } from "./local-patch-fixtures";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
+import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from "../../../domain/generation/sunburst-painter";
+import { DbStorage } from "../../../infra/storage/db";
 import { reviewTargets26 } from "../../../domain/generation/planner/local-patch26";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../../domain/generation/single-visual-review";
 import { structuredMediumPolicy } from "../../../domain/generation/visual-review-policy";
@@ -21,11 +23,12 @@ import * as legacyRest from "../../../domain/scene/local-patch-progress";
 import * as engine from "../../../domain/generation/planner/decide";
 import { enrollLeanWorld } from "../lean-enrollment";
 import { resolveLocalPatchBoardsForGame } from "../source-placement-release";
-import { LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, runLocalPatchWorldSlice } from "../local-patch-world";
+import { IMAGE_CAPACITY_WAIT_ACTION, localPatchImageCapacity } from "../local-patch-image-capacity";
+import { LEAN_RECOVERY_BACKOFF_MS, LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, runLocalPatchWorldSlice } from "../local-patch-world";
 import * as server from "../structured-server-recovery";
 import * as interruptions from "../subject-upgrade";
 import { qaWorkerJobs } from "../qa-generation-worker";
-import { QA_TRIAL_STOP, qaTrialStopped, stopQaTrial } from "../qa-trial-stop";
+import { QA_TRIAL_STOP, qaTrialPurchasesOpen, qaTrialStopped, stopQaTrial } from "../qa-trial-stop";
 import { scheduledGenerationGames, scheduledRecoveryGames, tickGeneration } from "../queue";
 import { nextParkedWake, LOCAL_PATCH_PARKED_WAKE_ACTION, PARKED_WAKE_SPACING_MS } from "../local-patch-parked-wake";
 
@@ -96,7 +99,7 @@ async function world(states: State[], version: 12 | 13 = 13, worldName = "journe
   if (stops.size) vi.spyOn(windows, "windowStoppedRows").mockResolvedValue(stops);
   const reviewed = vi.spyOn(review, "reviewLocalPatchBoard").mockResolvedValue({ state: "pending", reason: null, costCents: 0, replayed: false });
   const render = vi.spyOn(painter, "runLocalPatchHide").mockImplementation(unused);
-  const run = () => runLocalPatchWorldSlice(ctx, {
+  const run = (worker = ctx) => runLocalPatchWorldSlice(worker, {
     renderPolicySha256: localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY), render: unused, readBoardArt: unused,
   }, gameId, { respectSchedule: true, boardJudge: unused, diagnose: unused });
   const budget = boardWizardBudgetOf(ctx), worldId = boardWizardWorldId(gameId);
@@ -470,6 +473,74 @@ it("schedules the next claim one minute later and ends stale waits with a bounde
   expect(await f.job()).toMatchObject({ status: "FAILED", noProgressClaims: 5, currentStep: "local-patch:planner-fault" });
   expect(f.reviewed).not.toHaveBeenCalled();
   await f.check();
+});
+
+it("retains a funded image capacity wait through a restart, a sibling budget deferral and a missed checkpoint", async () => {
+  const f = await world(["approved", "approved"]);
+  const [waiting, sibling] = f.ids;
+  const placement = await resolveLocalPatchBoardsForGame(db, f.gameId, 13);
+  const hides = placement.boards.flatMap(board => board.hides);
+  const request = (hideId: string, attempt: number) => ({
+    requestKey: [hideId, hides.find(hide => hide.id === hideId)!.pose, "render", attempt].join(":"),
+    operationFingerprint: "c".repeat(64), reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD,
+  });
+  await db.targetVariantAsset.update({ where: { id: f.variant(waiting!) },
+    data: { status: "PENDING", assetId: null, attempts: 1 } });
+  await db.targetVariantAsset.update({ where: { id: f.variant(sibling!) },
+    data: { status: "PENDING", assetId: null, attempts: 0 } });
+  const delayed = { worldId: f.worldId, ...request(waiting!, 1) };
+  await f.budget.reserve(f.worldId, { ...request(waiting!, 1), scope: "image" });
+  const priorKey = "synthetic-prior-work";
+  const amount = (await f.budget.audit(f.worldId)).remainingMicroUsd - 50_000;
+  await f.budget.reserve(f.worldId, { requestKey: priorKey, scope: "image", operationFingerprint: "b".repeat(64), reserveMicroUsd: amount });
+  await f.budget.settle(f.worldId, priorKey, bill(priorKey, amount));
+  let now = Date.now();
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  const retryAt = await localPatchImageCapacity(f.ctx, f.gameId).defer(delayed, 45 * 60_000);
+  const aboutToExpire = () => db.generationJob.update({ where: f.where, data: { noProgressClaims: 4,
+    noProgressSince: new Date(now - 21 * 60_000), nextEligibleAt: null } });
+  await aboutToExpire();
+  const coldDb = sqliteCheckoutWriter();
+  try {
+    const failedWrites: string[] = [];
+    const watchedDb = coldDb.$extends({ query: { generationJob: {
+      async updateMany({ args, query }) {
+        const result = await query(args);
+        if (args.data.status === "FAILED" && result.count) failedWrites.push("FAILED");
+        return result;
+      },
+    } } }) as unknown as typeof coldDb;
+    const worker = { ...f.ctx, db: watchedDb, storage: new DbStorage(watchedDb) };
+    const budget = boardWizardBudgetOf(worker);
+    f.render.mockImplementation(async (_context, _deps, { hide }) => {
+      expect(hide.id).toBe(sibling);
+      await budget.reserve(f.worldId, { ...request(sibling!, 1), scope: "image" });
+      throw Error("The synthetic sibling should not fit");
+    });
+    expect(await f.run(worker)).toMatchObject({ claimed: true, pending: true, attention: null });
+    expect(await f.job()).toMatchObject({ status: "QUEUED", noProgressClaims: 0, nextEligibleAt: new Date(now + LEAN_RECOVERY_BACKOFF_MS) });
+    expect(await budget.readRequest(f.worldId, request(sibling!, 1).requestKey)).toBeNull();
+
+    // A later turn preserves the earlier provider wake even when a sibling
+    // throws before the world reaches its ordinary WAIT decision.
+    await db.auditLog.create({ data: { id: "damaged-capacity-" + f.gameId, action: IMAGE_CAPACITY_WAIT_ACTION,
+      actorType: "SYSTEM", entityType: "Game", entityId: f.gameId, metaJson: "{}" } });
+    now = retryAt - 30_000;
+    await aboutToExpire();
+    f.render.mockRejectedValueOnce(Error("Synthetic sibling worker interrupted"));
+    await expect(f.run(worker)).rejects.toThrow("Synthetic sibling worker interrupted");
+    expect(await f.job()).toMatchObject({
+      status: "QUEUED", currentStep: "local-patch", noProgressClaims: 0, nextEligibleAt: new Date(retryAt),
+    });
+    expect(failedWrites).toEqual([]);
+    expect(await qaTrialPurchasesOpen(worker.db, trialState.trial, f.gameId)).toBe(true);
+    expect(await scheduledGenerationGames(worker)).not.toContain(f.gameId);
+    expect(await budget.readRequest(f.worldId, delayed.requestKey)).toMatchObject({ state: "pending", unknownReasons: [] });
+    expect(await localPatchImageCapacity(worker, f.gameId).claim(delayed)).toEqual({ retryAt });
+    now = retryAt;
+    expect(await scheduledGenerationGames(worker)).toContain(f.gameId);
+    expect(await localPatchImageCapacity(worker, f.gameId).claim(delayed)).toBe("claimed");
+  } finally { await coldDb.$disconnect(); }
 });
 
 it("rotates unchanged peers and keeps a pending purchase or missing route out of NO_PATH", () => {
