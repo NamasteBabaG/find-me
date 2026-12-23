@@ -135,7 +135,8 @@ async function run(db, count, mode, split) {
   const sentMail = new Map()
   Object.assign(c, {
     secret: randomBytes(32).toString('hex'), autoApprove: false, deliverWithProblems: false,
-    opsEmails: [], alertEmails: spareStop ? ['ops@example.invalid'] : [], financeEmails: [], emailFallbackTo: null,
+    opsEmails: [], alertEmails: spareStop || wrongChild ? ['ops@example.invalid'] : [],
+    financeEmails: [], emailFallbackTo: null,
     email: { id: 'resend', send: async m => {
       const user = playerArt ? accounts.find(a => m.tag === 'admin-alert' ? m.subject.endsWith(a.id) : m.to === a.email)
         : context.getStore()
@@ -483,9 +484,10 @@ async function run(db, count, mode, split) {
             assert(choices.every(d => d.hideId !== 'sweetworkshop-detectives-hide-2'))
             const ledger = (await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(boardWizardWorldId(a.id))).snapshot
             assert.equal(ledger.requests.filter(r => r.scope === 'image' && r.requestKey.startsWith('sweetworkshop-detectives-hide-2:')).length, 2)
+            a.wire.checkReceipts(ledger)
             await jobs.watch()
-            assert.equal(a.mailTags.filter(tag => tag === 'game-ready').length, 0)
-            assert.equal(a.mailTags.filter(tag => tag === 'admin-alert').length, 1)
+            await jobs.watch()
+            assert.deepEqual([...a.mailTags].sort(), ['admin-alert', 'game-delayed'])
             a.stage = 'ALERTED'
             return
           }
@@ -563,18 +565,26 @@ async function run(db, count, mode, split) {
       if (!['--identity','--control'].includes(mode)) {
         const receipts = active.flatMap(item => item.wire.charges.map(charge => charge.receipt))
         const extraReceipts = (finalArt ? 10 : gameView ? 2 : playerArt && !exactQaTransport ? 14 : 0) + (transportRecovery ? active.length : 0)
-        assert.equal(new Set(receipts).size, spareStop || wrongChild ? receipts.length : 56 * active.length + extraReceipts)
+        assert.equal(new Set(receipts).size, receipts.length)
+        if (!spareStop && !wrongChild) assert.equal(receipts.length, 56 * active.length + extraReceipts)
         if (playerArt) {
           const peakPerGame = active.map(account => account.peakPaints)
+          const selectedSpares = await db.auditLog.count({ where: {
+            entityId: { in: active.map(account => account.id) }, action: 'local-patch:board-spare-used/v1',
+          } })
           log(JSON.stringify({ playerArt: true, sequence: serialPlayerArt ? 'serial' : 'parallel',
-            peakPaints: painters.peak, peakPerGame, allWorldsAtFullWidth: painters.allWorldsAtFullWidth, selectedSpares: spares.length, peakRssBytes, syntheticProvider: true }))
+            peakPaints: painters.peak, peakPerGame, allWorldsAtFullWidth: painters.allWorldsAtFullWidth, selectedSpares, peakRssBytes, syntheticProvider: true }))
           assert.deepEqual(peakPerGame, [3, 3, 3])
           if (serialPlayerArt) assert.equal(painters.peak, 3)
           else assert.equal(painters.allWorldsAtFullWidth, true, 'all three games must paint three hides at the same time')
         }
-        const delivered = spareStop ? active.length - 1 : active.length
+        const delivered = active.filter(account => account.stage === 'DELIVERED').length
+        const stoppedGames = active.length - delivered
+        const notices = stoppedGames ? active.flatMap(account => account.mailTags) : []
         log(JSON.stringify({ pass: true, worlds, delivered, approvedHides: delivered * 27,
-          ...(spareStop ? { stoppedGames: 1, operatorNotices: 1, ownerNotices: 1 } : {}), paidReceipts: receipts.length,
+          ...(stoppedGames ? { stoppedGames, operatorNotices: notices.filter(tag => tag === 'admin-alert').length,
+            ownerNotices: notices.filter(tag => tag === 'game-delayed').length } : {}),
+          paidReceipts: receipts.length,
           pending: 0, unknown: transportRecovery ? active.length : 0, reservedMicroUsd: active.reduce((sum,account)=>sum+(account.reserved??0),0),
           duplicatePosts: 0, blockedCalls: denied }))
       }
