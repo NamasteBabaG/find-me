@@ -350,7 +350,7 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
   }
   // Explorer source manifests cover both worlds; consider only the purchased
   // scenes when reading the additional catalog.
-  const savedBoards = authored && sceneVersion === 12 && db.game ? await db.game.findUnique({ where: { id: gameId },
+  const savedBoards = authored?.releases.length && sceneVersion === 12 && db.game ? await db.game.findUnique({ where: { id: gameId },
     select: { scenes: { select: { sceneSlug: true, sceneVersion: true } } } }) : null;
   const worldBoards = new Set(savedBoards?.scenes.filter(scene => scene.sceneVersion === sceneVersion).map(scene => scene.sceneSlug));
   const boardSpares = authored?.releases.filter(entry => spareSceneVersion(entry.profile) === sceneVersion &&
@@ -467,6 +467,7 @@ export function sourcePlacementManifestForHide(context:TrustedSourcePlacementCon
 export function sourceBodyBirthForHide(context:TrustedSourcePlacementContext,hideId:string){assertTrustedSourcePlacementContext(context);const proof=trustedContexts.get(context)!;return proof.bodies.has(hideId)?proof.birthPin:null;}
 
 export function usesKingdomFallbackPrimary(context: TrustedSourcePlacementContext) {
+  if (context.release?.baseSceneVersion !== 13 || context.release.worldSlug !== "kingdom") return false;
   assertTrustedSourcePlacementContext(context);
   return trustedContexts.get(context)!.kingdomAlternate;
 }

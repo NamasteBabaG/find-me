@@ -93,7 +93,8 @@ describe("reviewed release tooling", () => {
     expect(workflow).toContain("needs: [checks, lean-world, detective-world, durable-replay, strict-judges]");
     expect(workflow).toContain('test "$STRICT_RESULT" = success');
     expect(workflow).toContain("STRICT_RESULT: ${{ needs.strict-judges.result }}");
-    expect(workflow).toContain("scenario: [strict-identities, strict-hides, strict-fifth, repeat]");
+    expect(workflow).toContain("scenario: [strict-identities, strict-hides, strict-fifth, repeat, player-art-three, player-art-three-spare-stop]");
+    expect(workflow).toContain("scripts/audit-board-alternatives.ts --require-complete");
     expect(workflow).toContain('paid-worlds-pg.cjs --offline --"$SCENARIO"');
     expect(workflow).toContain("paid-worlds-pg.cjs --offline --outage");
     expect(workflow).toContain('test "$REPLAY_RESULT" = success');
