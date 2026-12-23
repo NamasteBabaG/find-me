@@ -302,7 +302,7 @@ async function run(db, count, mode, split) {
             // product already verified the complete immutable proof on use.
             const variants = await db.targetVariantAsset.findMany({
               where: { targetInstance: { gameScene: { gameId: a.id } }, variant: 'A', status: 'GENERATED' },
-              select: { id: true, assetId: true, attempts: true }
+              select: { id: true, assetId: true, attempts: true, ...(gameView ? { judgeJson: true } : {}) }
             })
             const approvals = (await db.auditLog.findMany({
               where: { entityType: 'Game', entityId: a.id, actorType: 'SYSTEM', actorId: null, action: 'local-patch:published-by-policy' },
@@ -381,8 +381,8 @@ async function run(db, count, mode, split) {
             if (gameView) {
               const { PLAYER_ART_GAME_VIEW } = require('../../src/domain/generation/player-art-faults')
               const hideId = ['giantlibrary-v12-1', 'amazon-detectives-hide-3', 'sweetworkshop-detectives-hide-2'][a.slot]
-              const shots = variants.map(v => ({ row: v, receipt: JSON.parse(v.judgeJson) }))
-              const shot = shots.find(x => x.receipt.hide === hideId)
+              const shots = variants.map(v => ({ row: v, receipt: JSON.parse(v.judgeJson ?? 'null') }))
+              const shot = shots.find(x => x.receipt?.hide === hideId)
               assert(shot, 'the measured or reviewed regression hide must be published')
               assert.equal(shot.receipt.boardReview.dual.quality.playerArtContext, PLAYER_ART_GAME_VIEW)
               assert.equal(shot.receipt.qualityDisposition.state, 'acceptable')
