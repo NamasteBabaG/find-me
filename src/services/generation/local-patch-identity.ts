@@ -12,6 +12,7 @@ import { readShippedBoardArt } from "./local-patch-hide";
 import { worldsOwned } from "../world-catalog.service";
 import { localPatchFamilyForVersion } from "../../domain/scene/local-patch-family";
 import { readCollectionArt, MAX_IDENTITY_ART_CACHE_BYTES, type IdentityArtCache } from "./collection-art";
+import type { IdentityCapacityBinding } from "./local-patch-image-capacity";
 
 function demand(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(`LOCAL_PATCH_IDENTITY: ${message}`);
@@ -34,10 +35,11 @@ export function requireLocalPatchIdentityTime(deadlineAt: number | undefined, ne
  * Collection releases may read only hash-pinned static art from the trusted CDN.
  * Other releases keep their exact packaged sources, with no style fallback. */
 export async function preflightLocalPatchIdentity(c: Container, gameId: string, root = process.cwd(),
-  identityArtCache?: IdentityArtCache, proof?: LocalPatchIdentityPreflightProof): Promise<LocalPatchIdentityPreflightProof> {
+  identityArtCache?: IdentityArtCache, proof?: LocalPatchIdentityPreflightProof,
+  heldIdentity?: IdentityCapacityBinding): Promise<LocalPatchIdentityPreflightProof> {
   const game = await c.db.game.findUniqueOrThrow({ where: { id: gameId }, include: { scenes: true } });
   demand(game.styleVersion === LOCAL_PATCH_STYLE && game.ownerId && !game.deletedAt, "A live owned local-patch game is required");
-  await assertGenerationSpendAllowed(c, game.ownerId, gameId);
+  await assertGenerationSpendAllowed(c, game.ownerId, gameId, heldIdentity);
   demand(c.avatars.id === "openai" && c.avatars.createCharacter, "The board-matched character provider is required; no avatar fallback");
   demand(game.packageTier === "ONE_WORLD" && game.scenes.length === WORLD_LOCAL_PATCH_HIDES.length
     && new Set(game.scenes.map(scene => scene.sceneSlug)).size === WORLD_LOCAL_PATCH_HIDES.length, "Exactly the supported nine-board world is required");

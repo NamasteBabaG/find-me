@@ -29,7 +29,7 @@ import { CURRENT_JUDGE_PRICING_VERSION, judgeCharge } from "../../infra/generati
 import { isLocalPatchAdvisoryVersion, isLocalPatchAgeVersion, isLocalPatchStrictVersion } from "../../domain/scene/local-patch-catalog";
 import { isTheModelWeAsked } from "./local-patch-judge";
 import { LEGACY_QA_CHARACTER_PROMPT_VERSION, QA_CHARACTER_PROMPT_VERSION, qaCharacterPromptVersion } from "../../infra/generation/character-prompt";
-import { OpenAiIdentityStyleReviewer, type IdentityStyleReviewer } from "../../infra/generation/identity-style-reviewer";
+import { IdentityReviewCapacityRefusal, OpenAiIdentityStyleReviewer, type IdentityStyleReviewer } from "../../infra/generation/identity-style-reviewer";
 import { prepareCharacterPhoto } from "../../infra/generation/openai";
 import { selectedFacePng } from "../../infra/generation/openai-identity26";
 import { FACE_CROP, FACE_IDENTITY26, syntheticProviderScope, validFaceSelection } from "../../domain/generation/child-image-policy";
@@ -37,6 +37,7 @@ import type { CropBox } from "../../infra/generation/types";
 import { boardConditioningHash } from "./board-conditioned-source";
 import { sha256Bytes } from "./fixed-sprite";
 import type { WorldBudget, BudgetJson } from "./world-budget";
+import type { ImageCapacityBinding, ImageCapacityPermit } from "./paid-operation";
 
 export const LEGACY_IDENTITY_GATE_VERSION = "board-wizard-identity-style-sol-high/v1";
 export const IDENTITY_GATE_VERSION = "board-wizard-identity-style-sol-high/v2";
@@ -362,6 +363,15 @@ async function requireTrialReviewSource(db: ReviewDb, input: GateInput, provenan
   demand(blob && sha256Bytes(Buffer.from(blob.data)) === provenance.photoSha256, "Trial identity source changed");
 }
 
+export class IdentityReviewCapacityDeferred extends Error {
+  /** The permit records a newly observed refusal and requeues it atomically.
+   * An existing grant returned before its due time needs its lease released. */
+  constructor(readonly retryAt?: number) {
+    super("The identity review is queued for provider capacity");
+    this.name = "IdentityReviewCapacityDeferred";
+  }
+}
+
 /** No retries: one budgeted request per question with exact image/policy hashes.
  * The original images already have private asset owners; the receipt retains
  * metadata only, so deletion need not discover an extra child-image store. */
@@ -371,6 +381,7 @@ export async function reviewBoardWizardIdentity(deps: {
   beforeTrialReviewSend?(request: WorldReservationInput): Promise<void>;
   write<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T>;
   reviewer?: IdentityStyleReviewer;
+  capacity?: ImageCapacityPermit;
   recordFullSourceIntent?(input: { requestKey: string; fingerprint: string }): Promise<void>;
 }, input: GateInput): Promise<IdentityGateReceipt> {
   const provenance = identityProvenanceSchema.parse(input.provenance);
@@ -499,8 +510,14 @@ export async function reviewBoardWizardIdentity(deps: {
     if (fullSource && deps.recordFullSourceIntent) await deps.recordFullSourceIntent({ requestKey, fingerprint });
     demand(deps.apiKey?.trim(), "Configured existing API credential required");
     const reviewRequest = { requestKey, scope: "judge" as const, operationFingerprint: fingerprint, reserveMicroUsd: identityReviewReserveMicroUsd(provenance, input.contentVersion) };
-    const reservation = await deps.budget.reserve(worldId(input.gameId), reviewRequest);
-    demand(reservation.acquired, "Identity review already dispatched; reconcile the retained response, never repurchase");
+    const capacity = soft && face && !role ? deps.capacity : undefined;
+    const binding: ImageCapacityBinding = { worldId: worldId(input.gameId), ...reviewRequest };
+    const reservation = await deps.budget.reserve(binding.worldId, reviewRequest);
+    if (!reservation.acquired) {
+      const resumed = await capacity?.claim(binding);
+      if (resumed && resumed !== "claimed") throw new IdentityReviewCapacityDeferred(resumed.retryAt);
+      demand(resumed === "claimed", "Identity review already dispatched; reconcile the retained response, never repurchase");
+    }
     const receipt: IdentityGateReceipt = { version, fingerprint, identityAssetId: input.identityAssetId, sheetSha256, provenance,
       imageHashes: role === "style" ? imageHashes.slice(1) : imageHashes,
       approved: false, checks: null, reason: "Identity style review did not complete", requestId: null, costMicroUsd: 0, usage: null, model: settings.model, effort: settings.effort, prompt,
@@ -519,7 +536,12 @@ export async function reviewBoardWizardIdentity(deps: {
         await deps.budget.markUnknown(worldId(input.gameId), requestKey, receipt.reason);
       } else {
         dispatched = true;
-        const response = await (deps.reviewer ?? new OpenAiIdentityStyleReviewer(deps.apiKey)).review({ prompt, images, timeoutMs, ...(advisory || fullSource ? { settings } : {}), ...(fullSource ? { timeoutPolicy: "full-source-v1" as const } : {}), ...(rejudge ? { responseFormatPolicy: "full-source-strict-v1" as const } : soft ? { responseFormatPolicy: "identity-soft-v1" as const } : {}) });
+        const response = await (deps.reviewer ?? new OpenAiIdentityStyleReviewer(deps.apiKey)).review({
+          prompt, images, timeoutMs, ...(advisory || fullSource ? { settings } : {}),
+          ...(fullSource ? { timeoutPolicy: "full-source-v1" as const } : {}),
+          ...(rejudge ? { responseFormatPolicy: "full-source-strict-v1" as const } : soft ? { responseFormatPolicy: "identity-soft-v1" as const } : {}),
+          ...(capacity ? { deferCapacity: true } : {}),
+        });
         if (fullSource) receipt.outcome = reviewOutcome(!response.httpOk ? "http-error"
           : response.bodyFormat === "non-json" ? "json-invalid" : "response-invalid", true, response);
         // Read as unknown: malformed/billable responses must never turn into approval.
@@ -589,7 +611,11 @@ export async function reviewBoardWizardIdentity(deps: {
           }
         }
       }
-    } catch {
+    } catch (error) {
+      if (capacity && error instanceof IdentityReviewCapacityRefusal) {
+        await capacity.defer(binding, error.timing.retryAfterMs ?? 0, error.timing.retryProhibited);
+        throw new IdentityReviewCapacityDeferred();
+      }
       // Retain the genuine bill and bounded PRIVATE output evidence. No exception,
       // credential, image payload or generated text is emitted to runtime logs.
       if (fullSource && !receipt.outcome) receipt.outcome = reviewOutcome("transport-unresolved", dispatched);

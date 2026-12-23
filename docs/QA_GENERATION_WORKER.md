@@ -39,6 +39,10 @@ Start `scripts/qa-sandbox-traffic-guard.py` under the Sandbox supervisor with th
 
 The guard closes new reservations at 9 GB and retains the 12 GB cutoff. A stale or unavailable sample also closes new reservations. A denied reservation rolls back before dispatch. Earlier accepted requests retain their existing authority, deadlines and billing limits. The worker emits `traffic-drain` once and continues scheduling, collecting, assembling and delivering work that needs no new purchase. A confirmed drain is recorded under the active scheduler lease, up to two minutes ahead and within the meter deadline. Both watchdogs discount that measured time from progress deadlines. A fresh sample below the drain threshold allows reservations to resume against the same receipts and spending journal. A Sandbox that has reached the cutoff needs a supervised replacement.
 
+### Identity retry at the daily spending ceiling
+
+The first enrolled identity image and the soft-v1 or soft-v2 identity repaints and reviews may retry at the exact daily ceiling when the recorded provider refusal and original pending reservation match. The worker verifies the same request and amount again before sending. An outstanding reservation remains charged against the daily ceiling. Above the ceiling, or at the ceiling without that proof, the worker logs the daily-ceiling pause and leaves the job queued for the normal watchdog.
+
 ### Preparing synthetic browser uploads
 
 Use only previously authorized synthetic test images. The QA site and the worker must share the same approved trial identifier and one to three distinct lowercase SHA-256 digests in `QA_IMAGE26_SYNTHETIC_SHA256`, separated by commas. The hash covers the exact bytes of the multipart `file` field. The ordinary wizard decodes the local file, downscales images larger than 2048 pixels on either edge and re-encodes to JPEG at quality 0.92. A source-file digest can therefore differ even for a small PNG or JPEG. The crop, consent, multipart boundaries and later provider PNGs are outside the digest.

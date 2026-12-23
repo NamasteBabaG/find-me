@@ -4,11 +4,13 @@ import { validChildAge } from "../../domain/child-appearance";
 import { CROP26, IDENTITY26 as pin, IMAGE26, usage26 } from "../../domain/generation/planner/image26";
 import { FACE_CROP, validFaceSelection } from "../../domain/generation/child-image-policy";
 import { DIRECT_IDENTITY26 } from "../../domain/generation/identity-recovery26";
+import { ImageCapacityRefusal } from "../../domain/generation/image-capacity";
 import { approvedTrialTransport, childImageEditGranted } from "./child-transport";
 import { AVATAR_SIZE, avatarFromSheet } from "./avatar-cut";
 import { characterPrompt } from "./character-prompt";
 import { isSafeFixedSourceRequestId } from "./fixed-source-diagnostics";
 import { boundedImageBase64, readImageResponse } from "./openai-image-response";
+import { openAiCapacityTiming, verifiedOpenAiCapacity429 } from "./openai-capacity-response";
 import type { CharacterInput, CharacterOutput, CropBox } from "./types";
 import type { WorldImagePacer } from "./world-provider-scope";
 
@@ -232,6 +234,10 @@ export async function createIdentity26(input: CharacterInput, settings: Settings
   } catch { throw new Identity26Error(response.status === 200 ? "RESPONSE" : "HTTP"); }
   const requestId = response.headers.get("x-request-id");
   if (response.status !== 200) {
+    if (input.deferCapacity && response.status === 429 && result.ok && verifiedOpenAiCapacity429(result.value).kind === "capacity") {
+      const timing = openAiCapacityTiming(response.headers, Date.now());
+      throw new ImageCapacityRefusal(timing.retryAfterMs ?? 0, timing.retryProhibited);
+    }
     // A rejected edit can still be billed. A complete, model-confirmed receipt can settle it,
     // including an overrun, without granting either pixels or an empty-completion recovery.
     const receipt = result.ok && isObject(result.value) && result.value.model === IMAGE26

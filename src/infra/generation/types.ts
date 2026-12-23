@@ -44,6 +44,8 @@ export interface CharacterInput extends AvatarInput {
   faceCrop26?: "face-crop-v1";
   /** Required by Image 2.6. Throw if lease, epoch or purchase authority changed before sending. */
   beforeImageSend?: (proof?: IdentitySendProof) => Promise<void>;
+  /** The enrolled caller can preserve a proved pre-acceptance capacity refusal. */
+  deferCapacity?: boolean;
   /** One bounded likeness repair; prior judge text is evidence, not instructions. */
   identityRepair?: { reason: string };
   /** If present, styleRef is mandatory and must match this exact atlas hash. */

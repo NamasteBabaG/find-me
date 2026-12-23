@@ -32,6 +32,7 @@ import { OpenAiBackgroundReviews } from "../../../infra/generation/openai-backgr
 import { syntheticImage26Wire } from "./image26-complete-wire";
 import { qaWorkerJobs, qaWorkerPreflight } from "../qa-generation-worker";
 import { runGenerationPipeline } from "../pipeline";
+import { IMAGE_CAPACITY_WAIT_ACTION } from "../local-patch-image-capacity";
 import { nextPendingGame } from "../queue";
 import { DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
 import { WORLD_COST_RULE, worldCeilingMicroUsdOf } from "../world-cost-rule";
@@ -40,9 +41,10 @@ import { spareSlot } from "../../../domain/scene/spare-placement";
 import { QA_SPARES, QA_FLOWERS_SHA256 } from "../../../../content/detectives/spare-release";
 import { resolveLocalPatchBoardsForGame } from "../source-placement-release";
 import { SPARE_CHOICE, SPARE_FIRST } from "../spare-choice";
-const state = vi.hoisted(() => ({ spares: "off", source: "", email: "synthetic-wizard@example.invalid", trial: "syntheticwizardtrial26" }));
+const state = vi.hoisted(() => ({ spares: "off", source: "", email: "synthetic-wizard@example.invalid", trial: "syntheticwizardtrial26",
+  dailyLimit: 1800 }));
 vi.mock("../../../lib/env", () => ({
-  env: () => ({ APP_ENV: "qa", SEARCH_LEVEL_CHOICE: "on", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: 1800,
+  env: () => ({ APP_ENV: "qa", SEARCH_LEVEL_CHOICE: "on", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: state.dailyLimit,
     QA_AUTO_APPROVE: "false", QA_DELIVER_WITH_PROBLEMS: "false", PAYMENT_PROVIDER: "mock", QA_WIZARD_MOCK: "off",
     GENERATION_PROVIDER: "openai", OPENAI_API_KEY: "synthetic-never-live", GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_QUALITY: "medium",
     LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3", LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_PAINTER: "sunburst-v1",
@@ -62,6 +64,7 @@ beforeAll(async () => {
   state.source = sha256Bytes(photo);
 });
 beforeEach(async () => {
+  state.dailyLimit = 1800;
   vi.stubGlobal("fetch", forbidden);
   forbidden.mockClear();
   screen.mockClear();
@@ -238,6 +241,142 @@ it("refuses an unlisted PNG before screening or storing it", async () => {
   expect(await db.order.count()).toBe(0);
   expect(await nextPendingGame(c)).toBeNull();
 });
+
+it("resumes a wizard's first identity edit after a verified capacity refusal on a cold worker", async () => {
+  const { gameId } = await paidWizard("journey", "explorers");
+  const world = boardWizardWorldId(gameId), where = { id: "job_" + gameId };
+  const wire = syntheticImage26Wire();
+  const forms: FormData[] = [];
+  vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.body instanceof FormData) {
+      forms.push(init.body);
+      if (forms.length === 1) return Response.json({ error: { code: "rate_limit_exceeded", type: "rate_limit_error" } },
+        { status: 429, headers: { "retry-after": "90" } });
+    }
+    return wire.send(url, init);
+  });
+  const ctx = (client: PrismaClient) => ({ ...c, db: client, storage: new DbStorage(client),
+    avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }) });
+  const original = ctx(db), scope = { mode: "authorized-qa", commit: "a".repeat(40) } as const;
+  const cold = new PrismaClient({ datasources: { db: { url: "file:" + path.join(directory, "test.db").replaceAll("\\", "/") } } });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const started = Date.now();
+    await qaWorkerJobs(original, scope, async () => true).run(gameId, false);
+    expect(forms).toHaveLength(1);
+    const job = await db.generationJob.findUniqueOrThrow({ where });
+    expect(job).toMatchObject({ status: "QUEUED", nextEligibleAt: new Date(started + 90_000) });
+    expect(await db.game.findUniqueOrThrow({ where: { id: gameId } })).toMatchObject({ status: "AVATAR_GENERATING" });
+    const reserved = await boardWizardBudgetOf(original).readRequest(world, "wizard:identity:1");
+    expect(reserved).toMatchObject({ state: "pending", scope: "identity", reserveMicroUsd: 500_000 });
+    const replacement = ctx(cold), jobs = qaWorkerJobs(replacement, scope, async () => true);
+    vi.setSystemTime(started + 89_999);
+    expect((await jobs.discover()).generation).toEqual([]);
+    await runGenerationPipeline(replacement, gameId, { hardDeadlineAt: Date.now() + 270_000 });
+    expect(forms).toHaveLength(1);
+    expect(await db.generationJob.findUniqueOrThrow({ where })).toEqual(job);
+    vi.setSystemTime(started + 90_000);
+    expect((await jobs.discover()).generation).toEqual([gameId]);
+    await jobs.run(gameId, false);
+    expect(forms).toHaveLength(2);
+    for (const field of ["model", "prompt", "quality", "complexity", "size"])
+      expect(forms[1]!.get(field)).toBe(forms[0]!.get(field));
+    const imageDigests = (form: FormData) => Promise.all((form.getAll("image[]") as File[])
+      .map(async file => sha256Bytes(Buffer.from(await file.arrayBuffer()))));
+    expect(await imageDigests(forms[1]!)).toEqual(await imageDigests(forms[0]!));
+    const paid = await boardWizardBudgetOf(replacement).readRequest(world, "wizard:identity:1");
+    expect(paid).toMatchObject({ state: "settled", scope: "identity", operationFingerprint: reserved?.operationFingerprint,
+      reserveMicroUsd: reserved?.reserveMicroUsd });
+    expect(await boardWizardBudgetOf(replacement).readRequest(world, "wizard:identity:2")).toBeNull();
+    expect(await db.game.findUniqueOrThrow({ where: { id: gameId } })).toMatchObject({ status: "TARGETS_GENERATING" });
+  } finally { vi.useRealTimers(); await cold.$disconnect(); }
+}, 75_000);
+
+it.each(["veto", "ambiguous"] as const)("does not send another wizard identity edit after a %s 429", async outcome => {
+  const { gameId } = await paidWizard("journey", "explorers");
+  const request = vi.fn(async () => Response.json({ error: { code: "rate_limit_exceeded", type: "rate_limit_error" },
+    ...(outcome === "ambiguous" ? { id: "synthetic-accepted-response" } : {}) }, {
+    status: 429, headers: outcome === "veto" ? { "x-should-retry": "false" } : {},
+  }));
+  vi.stubGlobal("fetch", request);
+  const ctx = { ...c, avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }) };
+  const jobs = qaWorkerJobs(ctx, { mode: "authorized-qa", commit: "a".repeat(40) }, async () => true);
+  const job = () => db.generationJob.findUniqueOrThrow({ where: { id: "job_" + gameId } });
+  const reservation = () => boardWizardBudgetOf(ctx).readRequest(boardWizardWorldId(gameId), "wizard:identity:1");
+  const probe = 30 * 60_000;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const started = Date.now();
+    await jobs.run(gameId, false);
+    if (outcome === "veto") {
+      expect(await job()).toMatchObject({ status: "QUEUED", nextEligibleAt: new Date(started + probe) });
+      for (const offset of [probe, 2 * probe]) {
+        vi.setSystemTime(started + offset);
+        expect((await jobs.discover()).generation).toEqual([gameId]);
+        await jobs.run(gameId, false);
+        expect(await job()).toMatchObject({ status: "QUEUED", nextEligibleAt: new Date(started + offset + probe) });
+      }
+      expect(await reservation()).toMatchObject({ state: "pending", reserveMicroUsd: 500_000 });
+    } else {
+      expect(await job()).toMatchObject({ status: "DONE", nextEligibleAt: null });
+      expect(await reservation()).toMatchObject({ state: "unknown", reserveMicroUsd: 500_000 });
+      vi.setSystemTime(started + probe);
+      expect((await jobs.discover()).generation).toEqual([]);
+      expect(await jobs.run(gameId, false)).toBe(false);
+    }
+    expect(request).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+}, 75_000);
+
+it("resumes only the verified funded wizard identity at the exact daily ceiling", async () => {
+  const { gameId } = await paidWizard("journey", "explorers");
+  state.dailyLimit = 50;
+  const wire = syntheticImage26Wire();
+  let edits = 0;
+  const request: typeof fetch = async (url, init) => {
+    if (init?.body instanceof FormData && ++edits === 1)
+      return Response.json({ error: { code: "rate_limit_exceeded", type: "rate_limit_error" } },
+        { status: 429, headers: { "retry-after": "60" } });
+    return wire.send(url, init);
+  };
+  vi.stubGlobal("fetch", request);
+  const ctx = { ...c, avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }) };
+  const jobs = qaWorkerJobs(ctx, { mode: "authorized-qa", commit: "a".repeat(40) }, async () => true);
+  const world = boardWizardWorldId(gameId), budget = boardWizardBudgetOf(ctx);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const wake = new Date(Date.now() + 60_000);
+    await jobs.run(gameId, false);
+    expect(await budget.audit(world)).toMatchObject({ reservedMicroUsd: 500_000, settledMicroUsd: 0 });
+    const before = await budget.readRequest(world, "wizard:identity:1");
+    const receipt = await db.auditLog.findFirstOrThrow({ where: { entityId: gameId, action: IMAGE_CAPACITY_WAIT_ACTION } });
+    const where = { id: receipt.id };
+    vi.setSystemTime(wake);
+
+    state.dailyLimit = 49;
+    await jobs.run(gameId, false);
+    expect(edits).toBe(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("today's spending ceiling (49 cents) is reached"));
+
+    state.dailyLimit = 50;
+    await db.auditLog.update({ where, data: { metaJson: JSON.stringify({ ...JSON.parse(receipt.metaJson!),
+      operationFingerprint: "f".repeat(64) }) } });
+    await jobs.run(gameId, false);
+    expect(edits).toBe(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("today's spending ceiling (50 cents) is reached"));
+    expect(await db.generationJob.findUniqueOrThrow({ where: { id: "job_" + gameId } }))
+      .toMatchObject({ status: "QUEUED", nextEligibleAt: wake });
+    expect(await budget.readRequest(world, "wizard:identity:1")).toEqual(before);
+
+    await db.auditLog.update({ where, data: { metaJson: receipt.metaJson } });
+    await jobs.run(gameId, false);
+    expect(edits).toBe(2);
+    expect(await budget.readRequest(world, "wizard:identity:1")).toMatchObject({ state: "settled",
+      operationFingerprint: before?.operationFingerprint, reserveMicroUsd: 500_000 });
+    expect(await budget.readRequest(world, "wizard:identity:2")).toBeNull();
+  } finally { warn.mockRestore(); vi.useRealTimers(); }
+}, 75_000);
 
 it("takes a paid Image 2.6 wizard order through the automatic scheduler and retries an unchanged notice after purge and gift edit", async () => {
   const { gameId } = await paidWizard("journey", "explorers");

@@ -1,5 +1,6 @@
 import { retryDatabaseWrite, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { firstIdentityAttempt } from "./paid-photo-restart";
+import { IMAGE26 } from "../../domain/generation/planner/image26";
 import { localPatchFamilyForVersion } from "../../domain/scene/local-patch-family";
 import { DETECTIVES_SCENE_VERSION, isRefreshedCollectionVersion } from "../../domain/scene/local-patch-versions";
 import { dailyGenerationSpend } from "./daily-generation-spend";
@@ -42,6 +43,7 @@ import { LOCAL_PATCH_STYLE, LOCAL_PATCH_QUALITY_FAILED, localPatchPainterForGame
 import { LOCAL_PATCH_CEILING_CLOSED } from "../../domain/generation/kingdom-ceiling";
 import { finishLocalPatchIdentity, preflightLocalPatchIdentity, requireLocalPatchIdentityTime, LocalPatchIdentityDeferred, type LocalPatchIdentityPreflightProof } from "./local-patch-identity";
 import { identityDispatch } from "./image26-dispatch";
+import { fundedIdentityCapacityAtWake, type IdentityCapacityBinding } from "./local-patch-image-capacity";
 import { worldForBoard } from "../world-catalog.service";
 import type { IdentityArtCache } from "./collection-art";
 
@@ -171,27 +173,39 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       return;
     }
   }
-  const ceiling = env().GENERATION_DAILY_CENTS;
-  if (!underDailyCeiling(await spentTodayCents(c), ceiling)) {
-    console.warn(`[generate] ${gameId}: today's spending ceiling (${ceiling} cents) is reached — leaving the job for tomorrow`);
-    return;
+  const jobId = `job_${gameId}`;
+  const enrolledIdentity = localPatch && !!(trial || production);
+  const ceiling = env().GENERATION_DAILY_CENTS, spent = await spentTodayCents(c);
+  let heldIdentity: IdentityCapacityBinding | undefined;
+  if (!underDailyCeiling(spent, ceiling)) {
+    if (enrolledIdentity && game.status === "AVATAR_GENERATING" && ceiling > 0 && spent === ceiling) {
+      const queued = await c.db.generationJob.findFirst({ where: { id: jobId, status: "QUEUED",
+        nextEligibleAt: { lte: new Date() } }, select: { nextEligibleAt: true } });
+      if (queued?.nextEligibleAt) heldIdentity = await fundedIdentityCapacityAtWake(c.db, gameId,
+        game.childProfile.identityAssetId, queued.nextEligibleAt);
+    }
+    if (!heldIdentity) {
+      console.warn(`[generate] ${gameId}: today's spending ceiling (${ceiling} cents) is reached — leaving the job for tomorrow`);
+      return;
+    }
   }
 
   // One job row per game, at a deterministic id: two runners racing to create
   // one cannot end up with two, and two rows would mean two leases and no
   // mutual exclusion at all.
-  const jobId = `job_${gameId}`;
   const job =
     (await c.db.generationJob.findUnique({ where: { id: jobId } })) ??
     (await retryDatabaseWrite(() => c.db.generationJob.create({ data: { id: jobId, gameId } })).catch(() => c.db.generationJob.findUniqueOrThrow({ where: { id: jobId } })));
+  if (enrolledIdentity && (job.nextEligibleAt?.getTime() ?? 0) > Date.now()) return;
 
   // Claim the lease. The page nudges this on every poll and a cron nudges it
   // every five minutes, so concurrent runs are normal, not exceptional — and
   // without this each one saw "no avatar yet" and drew its own, which cost real
   // money three times over on the first live game.
   const claimJob = (client: Pick<typeof c.db, "generationJob">) => client.generationJob.updateMany({
-    where: { id: jobId, attempts: job.attempts, OR: [{ status: { not: "RUNNING" } }, { updatedAt: { lt: new Date(Date.now() - LEASE_MS) } }] },
-    data: { status: "RUNNING", attempts: { increment: 1 }, lastError: null },
+    where: { id: jobId, attempts: job.attempts, ...(enrolledIdentity ? { nextEligibleAt: job.nextEligibleAt } : {}),
+      OR: [{ status: { not: "RUNNING" } }, { updatedAt: { lt: new Date(Date.now() - LEASE_MS) } }] },
+    data: { status: "RUNNING", attempts: { increment: 1 }, lastError: null, ...(enrolledIdentity ? { nextEligibleAt: null } : {}) },
   });
   const claimed = !localPatch || !trial && !production ? await retryDatabaseWrite(() => claimJob(c.db)) : await withTransactionRetry(c.db, async tx => {
     const { image26EnrollmentOf } = await import("./image26-enrollment");
@@ -269,7 +283,8 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
     const contentVersion = localPatch ? game.scenes[0]?.sceneVersion : undefined;
     if (localPatch && localPatchFamilyForVersion(contentVersion)?.capabilities.refreshedIdentity) identityArtCache = new Map();
     const preflightIdentity = async () => {
-      if (localPatch) identityPreflightProof = await preflightLocalPatchIdentity(c, gameId, undefined, identityArtCache, identityPreflightProof);
+      if (localPatch) identityPreflightProof = await preflightLocalPatchIdentity(c, gameId, undefined, identityArtCache,
+        identityPreflightProof, heldIdentity);
       else await preflightBoardConditionedWizard(c, gameId);
     };
     if (localPatch || boardWizardEnabled()) await preflightIdentity();
@@ -349,10 +364,12 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
             { childId: child.id, name: child.displayName });
           const persisted = await generateBoardWizardIdentity(c, qaIdentityClaim, {
             model: dispatch.model,
+            fingerprint: dispatch.fingerprint,
             attempt: initialIdentityAttempt,
             reserve: () => reserveBoardWizardIdentity(c, gameId, dispatch.fingerprint, initialIdentityAttempt),
             generate: async () => {
-              const character = await c.avatars.createCharacter!({ ...request, ...dispatch.input });
+              const character = await c.avatars.createCharacter!({ ...request, ...dispatch.input,
+                ...(dispatch.model === IMAGE26 ? { deferCapacity: true } : {}) });
               if (!isLocalPatchAdvisoryVersion(contentVersion)) return character;
               return { ...character, avatarPng: await avatarDisplayFromSheet(character.sheetPng, character.sheetWidth), avatarWidth: 512, avatarHeight: 512 };
             },

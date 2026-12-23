@@ -4,8 +4,9 @@ import type { Container } from "../container";
 import type { Actor } from "../audit.service";
 import { purgeAdminAlertNotifications } from "../admin-alert-deletion";
 import { deleteAdventureAlbum } from "../adventure-album.service";
-import { IMAGE26, usage26 } from "../../domain/generation/planner/image26";
+import { IDENTITY26, IMAGE26, usage26 } from "../../domain/generation/planner/image26";
 import { IDENTITY26_LIMIT } from "../../domain/generation/identity-recovery26";
+import { ImageCapacityRefusal } from "../../domain/generation/image-capacity";
 import { Identity26Error } from "../../infra/generation/openai-identity26";
 import type { CharacterOutput, ImageModel } from "../../infra/generation/types";
 import { env, spendGuard } from "../../lib/env";
@@ -25,6 +26,7 @@ import { sameChargeEvidence, type BudgetJson, type WorldChargeEvidence } from ".
 import type { IdentityProvenance } from "./board-wizard-identity-gate";
 import { LOCAL_PATCH_STYLE } from "./local-patch-world";
 import { avatarRepairLineageAssets, purgeAvatarRepairLineage } from "./avatar-repair-lineage";
+import { localPatchImageCapacity } from "./local-patch-image-capacity";
 
 export interface BoardWizardIdentityClaim {
   gameId: string; jobId: string; jobAttempt: number; styleVersion: string;
@@ -56,6 +58,14 @@ export async function withBoardWizardIdentityClaim<T>(c: Container, claim: Board
   demand(enabled(claim.styleVersion) && c.storage.id === "db");
   return withTransactionRetry(c.db, async tx => { await fenceBoardWizardIdentityClaim(tx, claim); return work(tx); },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
+}
+
+/** Called under the same current avatar claim as the retained refusal. */
+export async function queueBoardWizardIdentityCapacity(tx: Prisma.TransactionClient, claim: BoardWizardIdentityClaim, retryAt: number) {
+  const queued = await tx.generationJob.updateMany({ where: { id: claim.jobId, gameId: claim.gameId,
+    attempts: claim.jobAttempt, status: "RUNNING", currentStep: "avatar" },
+    data: { status: "QUEUED", currentStep: null, lastError: null, nextEligibleAt: new Date(retryAt) } });
+  demand(queued.count === 1);
 }
 
 /** A classified stop is consumed by the QA branch; never put it back into the legacy retry queue. */
@@ -160,6 +170,8 @@ function retainIdentityWrite<T>(write: () => Promise<T>): Promise<T> {
 /** One paid call at most. Billing survives a lost/deleted image publication. */
 export async function generateBoardWizardIdentity(c: Container, claim: BoardWizardIdentityClaim, deps: {
   model?: ImageModel;
+  /** The unchanged enrolled identityDispatch fingerprint also used to reserve. */
+  fingerprint?: unknown;
   reserve(): Promise<void>; generate(): Promise<CharacterOutput>; provenance?: IdentityProvenance;
   /** A refused, unacquired reservation may defer; a dispatched call never may. */
   deferReservation?(error: unknown): Promise<boolean>;
@@ -178,13 +190,26 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
   }
   const requestKey = `wizard:identity:${deps.attempt ?? 1}`;
   const model = deps.model ?? "gpt-image-2";
+  const binding = model === IMAGE26 && deps.fingerprint !== undefined && claim.styleVersion === LOCAL_PATCH_STYLE ? {
+    worldId: scope(claim.gameId), requestKey, operationFingerprint: boardConditioningHash(deps.fingerprint),
+    reserveMicroUsd: IDENTITY26.holdMicroUsd, scope: "identity" as const,
+  } : null;
+  const permit = binding && localPatchImageCapacity(c, claim.gameId, tx => fenceBoardWizardIdentityClaim(tx, claim),
+    (tx, retryAt) => queueBoardWizardIdentityCapacity(tx, claim, retryAt));
   let emptyCompletion = false;
   let reserved = false;
   try {
     demand(enabled(claim.styleVersion) && c.storage.id === "db");
     await withTransactionRetry(c.db, tx => fenceBoardWizardIdentityClaim(tx, claim),
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 });
-    await retryWriteConflict(deps.reserve);
+    if (binding && permit && (await budget.readRequest(binding.worldId, requestKey))?.state === "pending") {
+      const retry = await permit.claim(binding);
+      demand(retry);
+      if (retry !== "claimed") {
+        await withBoardWizardIdentityClaim(c, claim, tx => queueBoardWizardIdentityCapacity(tx, claim, retry.retryAt));
+        return false;
+      }
+    } else await retryWriteConflict(deps.reserve);
     reserved = true;
     const character = await deps.generate().catch((error: unknown) => {
       if (model === IMAGE26 && error instanceof Identity26Error && error.receipt)
@@ -255,6 +280,10 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
     if (!known) { await holdBoardWizardIdentity(c, claim, "unresolved-identity"); return false; }
     return true;
   } catch (error) {
+    if (reserved && binding && permit && error instanceof ImageCapacityRefusal) {
+      await permit.defer(binding, error.retryAfterMs, error.retryProhibited);
+      return false;
+    }
     if (!reserved && error instanceof (await import("./board-conditioned-wizard")).GenerationPaused) throw error;
     if (!reserved && await deps.deferReservation?.(error)) return false;
     if (deps.attempt === 1 && deps.provenance && !deps.onPersisted &&

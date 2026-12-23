@@ -7,6 +7,7 @@ import { readLeanCompletionBudget } from "./lean-completion-budget";
 import { localPatchFamilyForVersion } from "../../domain/scene/local-patch-family";
 import { dailyGenerationSpend } from "./daily-generation-spend";
 import { qaSandboxTrafficOpen, qaSandboxTrafficRequired } from "./qa-sandbox-traffic";
+import type { IdentityCapacityBinding } from "./local-patch-image-capacity";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import sharp from "sharp";
@@ -208,7 +209,7 @@ async function productionReservationOpen(c: Container, tx: Prisma.TransactionCli
     "IMAGE26: a production reservation must stay within its $6 world");
 }
 
-type PendingSpend = { requestKey: string; operationFingerprint: string; scope?: "image" | "judge" };
+type PendingSpend = { requestKey: string; operationFingerprint: string; scope?: "image" | "judge" } | IdentityCapacityBinding;
 
 async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" | "local-patch" = "board-wizard", gameId?: string, held?: PendingSpend) {
   demand((engine === "local-patch" ? engineEnvironment() : boardWizardEnabled()) && c.storage.id === "db", "QA generation is not explicitly enabled with durable storage");
@@ -264,10 +265,15 @@ async function spendCheck(c: Container, ownerId: string, engine: "board-wizard" 
     // At the exact limit the existing pending reservation is already counted.
     // Never grant a *new* request here. The caller's final dispatch fence checks this key again.
     if ((trial || production) && held && gameId && cents === env().GENERATION_DAILY_CENTS) {
-      const row = await new PrismaWorldBudgetStore(c.db).read(scope(gameId));
-      if (row?.snapshot.requests.some(r => r.state === "pending" && r.scope === (held.scope ?? "image") &&
-        r.requestKey === held.requestKey && r.operationFingerprint === held.operationFingerprint &&
-        !r.unknownReasons.length && !r.conflicts.length)) return;
+      if ("worldId" in held) {
+        const { identityCapacityStillFunded } = await import("./local-patch-image-capacity");
+        if (await identityCapacityStillFunded(c.db, gameId, held)) return;
+      } else {
+        const row = await new PrismaWorldBudgetStore(c.db).read(scope(gameId));
+        if (row?.snapshot.requests.some(r => r.state === "pending" && r.scope === (held.scope ?? "image") &&
+          r.requestKey === held.requestKey && r.operationFingerprint === held.operationFingerprint &&
+          !r.unknownReasons.length && !r.conflicts.length)) return;
+      }
     }
     throw new GenerationPaused("daily-ceiling");
   }

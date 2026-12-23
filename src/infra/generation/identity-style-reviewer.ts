@@ -1,5 +1,7 @@
 import { BOARD_JUDGE_MODEL, BOARD_JUDGE_MAX_TOKENS } from "./board-verdict";
 import { privateProviderFetch } from "./child-transport";
+import { openAiCapacityTiming, verifiedOpenAiCapacity429, type OpenAiCapacityTiming } from "./openai-capacity-response";
+import { readImageResponse } from "./openai-image-response";
 import { SOFT_IDENTITY_RESPONSE_FORMAT } from "../../domain/generation/identity-sheet-decision";
 
 export const FULL_SOURCE_STRICT_RESPONSE_FORMAT = {
@@ -13,7 +15,14 @@ export const FULL_SOURCE_STRICT_RESPONSE_FORMAT = {
 } as const;
 
 export type IdentityReviewInput = { prompt: string; images: readonly Buffer[];
-  settings?: { model: string; effort: "low" | "medium" | "high"; maxOutputTokens: number }; timeoutMs?: number; timeoutPolicy?: "full-source-v1"; responseFormatPolicy?: "full-source-strict-v1" | "identity-soft-v1" };
+  settings?: { model: string; effort: "low" | "medium" | "high"; maxOutputTokens: number }; timeoutMs?: number; timeoutPolicy?: "full-source-v1"; responseFormatPolicy?: "full-source-strict-v1" | "identity-soft-v1";
+  deferCapacity?: true };
+export class IdentityReviewCapacityRefusal extends Error {
+  constructor(readonly timing: OpenAiCapacityTiming) {
+    super("The identity reviewer declined the request before acceptance");
+    this.name = "IdentityReviewCapacityRefusal";
+  }
+}
 export interface IdentityStyleReviewer {
   review(input: IdentityReviewInput): Promise<{ httpOk: boolean; httpStatus?: number; bodyFormat?: "json" | "non-json"; requestId: string | null; body: unknown }>;
 }
@@ -34,14 +43,25 @@ export class OpenAiIdentityStyleReviewer implements IdentityStyleReviewer {
     const ceiling = fullSource ? 180_000 : 90_000;
     const timeoutMs = Math.min(ceiling, input.timeoutMs ?? ceiling);
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) throw new Error("Identity review dispatch window expired");
+    const signal = AbortSignal.timeout(timeoutMs), started = performance.now();
     const response = await this.fetchOnce("https://api.openai.com/v1/chat/completions", {
-      method: "POST", redirect: "error", signal: AbortSignal.timeout(timeoutMs),
+      method: "POST", redirect: "error", signal,
       headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model: settings.model, reasoning_effort: settings.effort, max_completion_tokens: settings.maxOutputTokens,
         service_tier: "default", store: false, response_format: input.responseFormatPolicy === "identity-soft-v1" ? SOFT_IDENTITY_RESPONSE_FORMAT
           : input.responseFormatPolicy ? FULL_SOURCE_STRICT_RESPONSE_FORMAT : { type: "json_object" },
         messages: [{ role: "user", content: [{ type: "text", text: input.prompt }, ...input.images.map(png => ({ type: "image_url", image_url: { url: `data:image/png;base64,${png.toString("base64")}`, detail: "high" } }))] }] }),
     });
+    if (input.deferCapacity && input.responseFormatPolicy === "identity-soft-v1" && response.status === 429) {
+      const decoded = await readImageResponse(response, { signal, started, timeoutMs, maxBytes: 64 * 1024,
+        rejectDuplicateKeys: true });
+      // This synchronous question always requests Default. A Flex-only
+      // error or an ambiguous answer cannot authorize another POST.
+      if (decoded.ok && verifiedOpenAiCapacity429(decoded.value).kind === "capacity")
+        throw new IdentityReviewCapacityRefusal(openAiCapacityTiming(response.headers, Date.now()));
+      return { httpOk: false, httpStatus: response.status, requestId: response.headers.get("x-request-id"),
+        body: decoded.ok ? decoded.value : null, bodyFormat: decoded.ok ? "json" as const : "non-json" as const };
+    }
     let body: unknown;
     try { body = await response.json() as unknown; } catch (error) {
       if (!fullSource) throw error; // Legacy transport behavior and retained receipts stay unchanged.
