@@ -86,18 +86,16 @@ const repaintAnswer = JSON.stringify({ ...JSON.parse(softAnswer), features: { ..
  * to 8): every provider POST is matched against the grant, the mailer is the mock Resend sender.
  */
 async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[];
-    finalArt?: SyntheticFinalArt; world?: "journey" | "kingdom" } = {}) {
+    finalArt?: SyntheticFinalArt; world?: "journey" | "kingdom"; observeCall?: (url: string, init?: RequestInit) => void } = {}) {
     const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
     const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
     const f = await paidProduction(name, image, options.world);
     const gameId = f.gameId;
     const wire = syntheticImage26Wire(13, [], 2, false, options.finalArt);
     const routes = new Map<string, number>(), ungranted: string[] = [];
-    /** Every outbound request, exactly as the platform fetch received it (enrollment step 11). */
-    const calls: { url: string; init?: RequestInit }[] = [];
     let softReviews = 0;
-    const send = vi.fn<typeof fetch>(async (url, init) => {
-      calls.push({ url: url instanceof Request ? url.url : String(url), init });
+    const send: typeof fetch = async (url, init) => {
+      options.observeCall?.(url instanceof Request ? url.url : String(url), init);
       if (init?.method === "POST" || init?.body != null) {
         const route = grantedChildRouteId(url, init);
         if (!route) ungranted.push(String(url));
@@ -114,7 +112,7 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
           choices: [{ finish_reason: "stop", message: { content } }] }, { headers: { "x-request-id": "req_synthetic_prod_" + softReviews } });
       }
       return wire.send(url, init);
-    });
+    };
     vi.stubGlobal("fetch", send);
     const forbidden = vi.fn(async () => { throw Error("Not in the production grant"); });
     const mail = vi.fn(async (_message: unknown) => ({ id: "synthetic-mail-receipt" }));
@@ -145,7 +143,7 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
       vi.setSystemTime(Date.now() + 65_000);
     }
     vi.useRealTimers();
-    return { f, gameId, image, ctx, wire, routes, ungranted, calls, softReviews: () => softReviews, forbidden, mail, failure, blobsBefore };
+    return { f, gameId, image, ctx, wire, routes, ungranted, softReviews: () => softReviews, forbidden, mail, failure, blobsBefore };
 }
 
 /** The request as the child grant reads it (the same canonical form `grantedChildRouteId` takes), or null. */
@@ -168,24 +166,24 @@ function grantCallOf(url: string, init?: RequestInit): GrantCall | null {
  * wherever the route requires it, and went through the child transport (which pins redirect:"error"); the only
  * bodiless request is the retrieval of a submitted background review. Anything else is listed.
  */
-function goldenWire(calls: readonly { url: string; init?: RequestInit }[]) {
+function goldenWire() {
   const deployment = { appEnv: "production", grantVersion: CHILD_PROVIDER_GRANT.version };
   const outcome = { foreign: [] as string[], plain: [] as string[], unmatched: [] as string[], ambiguous: [] as string[],
     store: [] as string[], routes: new Map<string, number>(), retrievals: 0 };
-  for (const { url, init } of calls) {
+  const check = (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET", where = method + " " + url;
     const parsed = new URL(url);
-    if (parsed.protocol !== "https:" || parsed.hostname !== "api.openai.com") { outcome.foreign.push(where); continue; }
+    if (parsed.protocol !== "https:" || parsed.hostname !== "api.openai.com") { outcome.foreign.push(where); return; }
     if (init?.redirect !== "error") outcome.plain.push(where);
     if (init?.body == null) {
       if (method === "GET" && /^\/v1\/responses\/[A-Za-z0-9_-]+$/.test(parsed.pathname) && !parsed.search) outcome.retrievals++;
       else outcome.unmatched.push(where);
-      continue;
+      return;
     }
     const call = grantCallOf(url, init);
     const matches = call ? CHILD_PROVIDER_GRANT.routes.filter(route =>
       grantedRoute({ ...CHILD_PROVIDER_GRANT, routes: [route] }, deployment, call) !== null) : [];
-    if (matches.length !== 1) { (matches.length ? outcome.ambiguous : outcome.unmatched).push(where); continue; }
+    if (matches.length !== 1) { (matches.length ? outcome.ambiguous : outcome.unmatched).push(where); return; }
     const route = matches[0]!;
     const model = call!.kind === "json" ? (call!.body as { model?: unknown }).model : call!.fields.find(field => field.name === "model")?.value;
     if (route.provider !== "openai" || route.method !== method || route.endpoint !== url || route.body !== call!.kind || route.model !== model)
@@ -193,17 +191,17 @@ function goldenWire(calls: readonly { url: string; init?: RequestInit }[]) {
     if (route.required.store === false && (call!.kind !== "json" || (call!.body as { store?: unknown }).store !== false))
       outcome.store.push(where + " (" + route.id + ")");
     outcome.routes.set(route.id, (outcome.routes.get(route.id) ?? 0) + 1);
-  }
-  return outcome;
+  };
+  return { check, outcome };
 }
 
 describe("painting, reviews and delivery of a production world (enrollment steps 6 to 8)", () => {
   it("paints, reviews, publishes and delivers a declined-then-paid production world, on granted routes only", async () => {
     // Enrollment step 11: the golden run takes the identity retry too (the first sheet is read as different hair colour).
-    const { f, gameId, ctx, wire, routes, ungranted, calls, softReviews, forbidden, mail, failure } =
-      await deliveredProductionWorld("prod-paint-run", { repaintFirstSheet: true });
     // Enrollment step 11, the golden wire: every request the world sent, read at the platform fetch.
-    const golden = goldenWire(calls);
+    const { check, outcome: golden } = goldenWire();
+    const { f, gameId, ctx, wire, routes, ungranted, softReviews, forbidden, mail, failure } =
+      await deliveredProductionWorld("prod-paint-run", { repaintFirstSheet: true, observeCall: check });
     expect.soft({ foreign: golden.foreign, plain: golden.plain, unmatched: golden.unmatched, ambiguous: golden.ambiguous,
       store: golden.store }).toEqual({ foreign: [], plain: [], unmatched: [], ambiguous: [], store: [] });
     expect.soft(Object.fromEntries(golden.routes)).toEqual({ "openai-images-edits-sunburst": 29, "openai-chat-sol61-review": 2,
@@ -287,7 +285,15 @@ describe("painting, reviews and delivery of a production world (enrollment steps
 
   it.each(["identity-spare", "wrong-child-at-spare"] as const)("carries the second paint's confirmed identity correction into %s", async finalArt => {
     state.playerArtView = PLAYER_ART_FINAL_CHOICE;
-    const { f, ctx, gameId, failure, ungranted, wire, mail, calls } = await deliveredProductionWorld("prod-" + finalArt, { finalArt, world: "kingdom" });
+    const paints: string[] = [];
+    const { f, ctx, gameId, failure, ungranted, wire, mail } = await deliveredProductionWorld("prod-" + finalArt, {
+      finalArt, world: "kingdom",
+      observeCall: (_url, init) => {
+        if (!(init?.body instanceof FormData)) return;
+        const prompt = String(init.body.get("prompt"));
+        if (prompt.includes(`for ${IDENTITY_SPARE_HIDE}.`)) paints.push(prompt);
+      },
+    });
     expect(failure).toBeNull();
     expect(ungranted).toEqual([]);
     expect(wire.stats().errors).toEqual([]);
@@ -306,8 +312,6 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect(await readSpareIdentityCorrection(db, gameId, selected!.release, choice, choice.second.identitySha256)).toEqual({ imageSha256: reviewed[1]!.imageSha256,
       reviewFingerprint: choice.second.reviewFingerprint, codes: ["canonicalAgreement"],
       located: [`canonicalAgreement: ${SECOND_IDENTITY_DEFECT}`] });
-    const paints = calls.flatMap(call => call.init?.body instanceof FormData ? [String(call.init.body.get("prompt"))] : [])
-      .filter(prompt => prompt.includes(`for ${IDENTITY_SPARE_HIDE}.`));
     expect(paints).toHaveLength(3);
     expect(paints[1]).toContain(FIRST_IDENTITY_DEFECT);
     expect(paints[2]).toContain(SECOND_IDENTITY_DEFECT);
@@ -397,11 +401,21 @@ describe("painting, reviews and delivery of a production world (enrollment steps
       : typeof row.gameId === "string" ? row.gameId !== gameId
       : typeof row.ownerId === "string" ? row.ownerId !== f.userId : false;
     const hits: string[] = [];
+    const pageSize = 24;
     for (const { name } of tables) {
-      for (const row of await db.$queryRawUnsafe<Record<string, unknown>[]>(`SELECT * FROM "${name}"`)) {
-        if (foreign(name, row)) continue;
-        const text = JSON.stringify(row, (_key, value) => typeof value === "bigint" ? String(value) : value instanceof Uint8Array ? null : value);
-        for (const fingerprint of fingerprints) if (text.includes(fingerprint)) hits.push(name + ":" + String(row.action ?? row.id ?? row.worldId ?? "?"));
+      const table = name.replaceAll('"', '""');
+      // Scan the same stable SQLite fixture without decoding an entire table's private metadata in one Prisma result.
+      for (let offset = 0; ; offset += pageSize) {
+        const rows = await db.$queryRawUnsafe<Record<string, unknown>[]>(
+          `SELECT * FROM "${table}" ORDER BY rowid LIMIT ? OFFSET ?`, pageSize, offset);
+        for (const row of rows) {
+          if (foreign(name, row)) continue;
+          const serialized = JSON.stringify(row, (_key, value) => typeof value === "bigint" ? String(value) : value instanceof Uint8Array ? null : value);
+          for (const fingerprint of fingerprints) {
+            if (serialized.includes(fingerprint)) hits.push(name + ":" + String(row.action ?? row.id ?? row.worldId ?? "?"));
+          }
+        }
+        if (rows.length < pageSize) break;
       }
     }
     expect.soft([...new Set(hits)].sort()).toEqual([]);
