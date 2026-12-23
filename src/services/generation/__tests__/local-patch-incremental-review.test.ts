@@ -704,7 +704,7 @@ describe("v12 ready appearances have independent paid review and publication bin
     expect(kept).toMatchObject({ assetId: failed.assetId, attempts: failed.attempts, status: "FAILED" });
     expect(await db.auditLog.count({ where: { entityId: s.gameId, action: LOCAL_PATCH_PUBLICATION_ACTION } })).toBe(2);
     expect(preparationState({ status: "TARGETS_GENERATING", updatedAt: new Date(),
-      job: await db.generationJob.findUniqueOrThrow({ where: { id: `job_${s.gameId}` } }), automaticRecovery: true })).toBe("attention");
+      job: await db.generationJob.findUniqueOrThrow({ where: { id: `job_${s.gameId}` } }), automaticRecovery: true })).toBe("delayed");
   }, 120000);
 });
 

@@ -255,7 +255,7 @@ describe("a whole v12 world under two independent HIGH reviews", () => {
     expect(job).toMatchObject({ status: "FAILED", currentStep: LOCAL_PATCH_RECOVERY_EXHAUSTED });
     expect(await nextPendingGame(c)).not.toBe(gameId);
     const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
-    expect(preparationState({ status: game.status, updatedAt: game.updatedAt, job, automaticRecovery: true })).toBe("attention");
+    expect(preparationState({ status: game.status, updatedAt: game.updatedAt, job, automaticRecovery: true })).toBe("delayed");
     expect(generationConcern({ id: gameId, status: game.status, updatedAt: game.updatedAt, paidAt: new Date(), jobs: [job] }, Date.now()))
       .toContain("no action left within policy");
     // Parked, not polled: later ticks buy, wait, paint and change nothing.
