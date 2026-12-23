@@ -108,7 +108,8 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
         // While this page is open it is the clock: each nudge does another slice
         // of the work. A cron does the same for a parent who closed the tab, and
         // both are safe to run at once (every step is idempotent).
-        if (status.pending && status.state !== "held" && !working) {
+        const paused = status.state === "held" || status.state === "delayed";
+        if (status.pending && !paused && !working) {
           working = true;
           // A generation slice can take minutes. Keep status reads responsive,
           // while allowing only one nudge from this mounted component at a time.
@@ -117,7 +118,7 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
             .finally(() => { working = false; });
         }
         const keepPolling = !status.done && !status.failed;
-        if (keepPolling && status.state !== "held" && observationRequestedFor.current !== gameId
+        if (keepPolling && !paused && observationRequestedFor.current !== gameId
           && (status.status === "CHECKOUT_PENDING" || (isGameStatus(status.status) && isAfterPayment(status.status)))) {
           observationRequestedFor.current = gameId;
           void fetch(`/api/games/${gameId}/payment-check`, { method: "POST", cache: "no-store", keepalive: true })
@@ -248,6 +249,23 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
       setResend("error");
     }
   };
+
+  if (s.state === "delayed") {
+    const delay = t.email.delayed;
+    return <div className="fm-stack fm-stack--3 cp">
+      {reconnecting}
+      <section className="fm-card fm-card--pad-6 fm-stack fm-stack--3" aria-live="polite">
+        <h1 className="create__title">{delay.subject}</h1>
+        <p>{delay.body}</p>
+        <p>{cr.delayedNext}</p>
+        <nav className="cp__next" aria-label={cr.nextNav}>
+          <LinkButton href={`/support?order=${encodeURIComponent(gameId)}`} variant="secondary">{cr.help}</LinkButton>
+          <LinkButton href="/library" variant="ghost">{cr.backToLibrary}</LinkButton>
+        </nav>
+      </section>
+      {isAdmin && <QaBoardProgress status={s} hebrew={locale === "he"} />}
+    </div>;
+  }
 
   if (s.qaPreviewUrl) {
     return <div className="fm-card fm-card--pad-6 fm-stack fm-stack--3 fm-center">

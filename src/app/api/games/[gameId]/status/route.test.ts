@@ -54,6 +54,7 @@ vi.mock("@/services/generation/fixed-world-stage-record", () => ({
 import { GET } from "./route";
 import type { WorldBudgetRequest, WorldBudgetSnapshot } from "@/services/generation/world-budget";
 import { localPatchBoardsForVersion } from "@/domain/scene/local-patch-catalog";
+import { QA_PLANNER_FAULT, QA_PLANNER_NO_PATH } from "@/domain/generation/qa-generation-watch";
 
 // Boundary wiring tests; actual strict capsules/SQLite are tested by staging.
 const game = { id: "synthetic", ownerId: "owner", childProfileId: "child", styleVersion: "fixed-sprite-v3", status: "QA_PENDING", locale: "en", deletedAt: null,
@@ -142,6 +143,21 @@ describe("fixed-world creation status boundary", () => {
     mocks.job.mockResolvedValue({ gameId: game.id, status: "DONE", currentStep: "local-patch:quality-failed", stepsJson: "{}" });
     expect(await (await response()).json()).toMatchObject({ state: "failed", failed: true, pending: false, awaitingQa: false, done: false, playUrl: null });
     expect(mocks.link).not.toHaveBeenCalled();
+  });
+  it.each([[QA_PLANNER_NO_PATH, "FAILED"], [QA_PLANNER_FAULT, "FAILED"], [QA_PLANNER_FAULT, "QUEUED"],
+    ["local-patch:recovery-exhausted", "FAILED"]])("shows a paid planner stop as a delay and clears it on recovery (%s, %s)", async (currentStep, jobStatus) => {
+    mocks.settings = { APP_ENV: "production", ENGINE_RELEASE: "launch-v1" };
+    mocks.game.mockResolvedValue({ ...game, status: "TARGETS_GENERATING", styleVersion: "local-patch-world-v1",
+      scenes: [{ sceneSlug: "paris", sceneVersion: 13, targets: [{ status: "GENERATED" }, { status: "FAILED" }, { status: "FAILED" }] }] });
+    mocks.job.mockResolvedValue({ gameId: game.id, status: jobStatus, currentStep, stepsJson: "{}" });
+    const delayed = await (await response()).json();
+    expect(delayed).toMatchObject({ state: "delayed", pending: false, backgroundWork: false, done: false, failed: false,
+      awaitingQa: false, current: null, place: null, playUrl: null, newPhotoUrl: null, spotsDone: 1 });
+    expect(Object.values(delayed.milestones)).not.toContain("active");
+    expect(JSON.stringify(delayed)).not.toContain(currentStep);
+    expect(mocks.link).not.toHaveBeenCalled();
+    mocks.job.mockResolvedValue({ gameId: game.id, status: "QUEUED", currentStep: "local-patch", stepsJson: "{}" });
+    expect(await (await response()).json()).toMatchObject({ state: "working", pending: true, current: "hiding" });
   });
   it("keeps the complete27-hide collection in automatic recovery even before the first resuming tick", async () => {
     mocks.game.mockResolvedValue({ ...game, status: "GENERATION_FAILED", styleVersion: "local-patch-world-v1",

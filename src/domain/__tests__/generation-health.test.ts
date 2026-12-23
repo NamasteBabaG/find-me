@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { preparationState, GENERATION_STALE_MS } from "../generation-health";
+import { QA_PLANNER_FAULT, QA_PLANNER_NO_PATH } from "../generation/qa-generation-watch";
 
 const now = new Date("2026-10-02T00:00:00Z").getTime();
 const recent = new Date(now - 60_000);
@@ -19,5 +20,11 @@ describe("honest parent-facing preparation states", () => {
       job: { status: "QUEUED", currentStep: "local-patch", updatedAt: new Date(now - GENERATION_STALE_MS) } }, now)).toBe("delayed");
     expect(preparationState({ status: "TARGETS_GENERATING", updatedAt: new Date(now - GENERATION_STALE_MS),
       job: { status: "RUNNING", currentStep: "local-patch", updatedAt: recent } }, now)).toBe("preparing");
+  });
+  it.each([QA_PLANNER_FAULT, QA_PLANNER_NO_PATH, "local-patch:recovery-exhausted"])("shows the delay on the family card immediately at %s", currentStep => {
+    const input = { status: "TARGETS_GENERATING", updatedAt: recent, automaticRecovery: true,
+      job: { status: "FAILED", currentStep, updatedAt: recent } };
+    expect(preparationState(input, now)).toBe("delayed");
+    expect(preparationState({ ...input, job: { ...input.job, status: "RUNNING", currentStep: "local-patch" } }, now)).toBe("preparing");
   });
 });

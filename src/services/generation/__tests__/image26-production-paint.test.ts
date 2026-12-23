@@ -24,9 +24,10 @@ import { runScheduledGeneration, scheduledGenerationGames, scheduledRecoveryGame
 import { sealDetectiveSourceFamily } from "../source-family-scope";
 import { DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
 import { WORLD_COST_RULE } from "../world-cost-rule";
-import { syntheticImage26Wire } from "./image26-complete-wire";
+import { FIRST_IDENTITY_DEFECT, IDENTITY_SPARE_HIDE, SECOND_IDENTITY_DEFECT, syntheticImage26Wire, type SyntheticFinalArt } from "./image26-complete-wire";
 import { FINAL_ART_CHOICE_ACTION, FINAL_ART_SHOT_ACTION, readFinalArtShot, type FinalArtDecision } from "../player-art-final-receipt";
 import { resolveLocalPatchBoardsForGame } from "../source-placement-release";
+import { readSpareIdentityCorrection, SPARE_IDENTITY_CORRECTION } from "../spare-choice";
 import { assertRestoredPlacement } from "./image26-restored-placement";
 
 /**
@@ -84,7 +85,7 @@ const repaintAnswer = JSON.stringify({ ...JSON.parse(softAnswer), features: { ..
  * to 8): every provider POST is matched against the grant, the mailer is the mock Resend sender.
  */
 async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[];
-    finalArt?: "deliver" | "wrong-child"; world?: "journey" | "kingdom" } = {}) {
+    finalArt?: SyntheticFinalArt; world?: "journey" | "kingdom" } = {}) {
     const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
     const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
     const f = await paidProduction(name, image, options.world);
@@ -280,6 +281,47 @@ describe("painting, reviews and delivery of a production world (enrollment steps
       expect(choices.find(choice => choice.hideId === "sweetworkshop-detectives-hide-2")?.reason).toBe("spare-unavailable");
       const shot = await readFinalArtShot(db, restored!, restored!.selectedAttempt);
       assertRestoredPlacement(JSON.parse(game.configJson!), claim!.release, shot!, game.locale === "he" ? "he" : "en");
+    }
+  }, 900_000);
+
+  it.each(["identity-spare", "wrong-child-at-spare"] as const)("carries the second paint's confirmed identity correction into %s", async finalArt => {
+    state.playerArtView = PLAYER_ART_FINAL_CHOICE;
+    const { f, ctx, gameId, failure, ungranted, wire, mail, calls } = await deliveredProductionWorld("prod-" + finalArt, { finalArt, world: "kingdom" });
+    expect(failure).toBeNull();
+    expect(ungranted).toEqual([]);
+    expect(wire.stats().errors).toEqual([]);
+    const game = await db.game.findUniqueOrThrow({ where: { id: gameId }, include: { jobs: true } });
+    const placement = await resolveLocalPatchBoardsForGame(db, gameId, 13);
+    const selected = placement.spares?.find(entry => entry.release.profile.hideId === IDENTITY_SPARE_HIDE);
+    expect(selected?.choice).toBeTruthy();
+    expect(selected?.restoredPrimary).toBeFalsy();
+    const choice = selected!.choice!;
+    const scope = { gameId, variantId: choice.second.rowId };
+    const [first, prior] = await Promise.all([readFinalArtShot(db, scope, 1), readFinalArtShot(db, scope, 2)]);
+    const firstReceipt = JSON.parse(first!.judgeJson), priorReceipt = JSON.parse(prior!.judgeJson);
+    expect(priorReceipt.judgedSha256).not.toBe(firstReceipt.judgedSha256);
+    expect(await readSpareIdentityCorrection(db, gameId, selected!.release, choice)).toEqual({ imageSha256: priorReceipt.judgedSha256,
+      reviewFingerprint: priorReceipt.boardReview.dual.quality.fingerprint, codes: ["canonicalAgreement"],
+      located: [`canonicalAgreement: ${SECOND_IDENTITY_DEFECT}`] });
+    const paints = calls.flatMap(call => call.init?.body instanceof FormData ? [String(call.init.body.get("prompt"))] : [])
+      .filter(prompt => prompt.includes(`for ${IDENTITY_SPARE_HIDE}.`));
+    expect(paints).toHaveLength(3);
+    expect(paints[1]).toContain(FIRST_IDENTITY_DEFECT);
+    expect(paints[2]).toContain(SECOND_IDENTITY_DEFECT);
+    expect(paints[2]).not.toContain(FIRST_IDENTITY_DEFECT);
+    expect(paints[2]).toContain(selected!.release.profile.replacement.placement.support);
+    const accepted = mail.mock.calls.filter(([message]) => (message as EmailMessage).tag === "game-ready");
+    if (finalArt === "identity-spare") {
+      expect(game.status).toBe("DELIVERED");
+      expect(JSON.parse(game.configJson!).scenes.flatMap((scene: { targets: unknown[] }) => scene.targets)).toHaveLength(27);
+      expect(accepted).toHaveLength(1);
+      expect(await deleteGame(ctx, gameId, { type: "USER", id: f.userId }, f.userId)).toBe(true);
+      expect(await db.auditLog.findFirst({ where: { entityType: "Game", entityId: gameId, action: SPARE_IDENTITY_CORRECTION } }))
+        .toMatchObject({ metaJson: null });
+    } else {
+      expect(game.jobs[0]?.lastError).toBe(`NO_PATH EXHAUSTED_APPROVED_ROUTES ${IDENTITY_SPARE_HIDE}=spent`);
+      expect(game.configJson).toBeNull();
+      expect(accepted).toHaveLength(0);
     }
   }, 900_000);
 

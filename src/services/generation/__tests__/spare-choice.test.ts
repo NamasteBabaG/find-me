@@ -3,7 +3,7 @@ import { QA_SPARES } from "../../../../content/detectives/spare-release";
 import type { SpareFailure } from "../../../domain/generation/spare-choice";
 import { sourcePlacementCanonical as canonical, sourcePlacementSha256 as hash } from "../../../domain/scene/source-placement-release";
 import { AUTHORED_BOARD_SPARES } from "../board-spare-release";
-import { readSpareChoice, spareProvenUnavailable, SPARE_CHOICE, SPARE_FIRST, type SpareChoice } from "../spare-choice";
+import { readSpareChoice, readSpareIdentityCorrection, spareProvenUnavailable, SPARE_CHOICE, SPARE_FIRST, SPARE_IDENTITY_CORRECTION, type SpareChoice } from "../spare-choice";
 
 const gameId = "synthetic-spare";
 const release = QA_SPARES.find(r => r.profile.boardId === "sydney")!;
@@ -84,5 +84,29 @@ describe("immutable spare decision after a restart",()=>{
       rows[1]!.metaJson=canonical({...body,choiceSha256:hash(body)});
       await expect(reopen()).rejects.toThrow(/SPARE/);
     }
+  });
+  it("reopens an identity correction only for the exact second image and review", async () => {
+    const authored = AUTHORED_BOARD_SPARES.find(entry => entry.profile.boardId === "sweetworkshop" && entry.profile.version === "spare-placement/v2")!;
+    const { hideId, placementId, replacement } = authored.profile;
+    const first = { ...failure(1), hideId }, second = { ...failure(2), hideId };
+    const body = { first, second, gameId, placementId, releaseSha256: authored.sha256, requestKey: [hideId, replacement.pose, "render", 3].join(":") };
+    const choice = { ...body, choiceSha256: hash(body) };
+    const correction = { imageSha256: second.imageSha256, reviewFingerprint: second.reviewFingerprint,
+      codes: ["photoLikeness"] as const, located: ["photoLikeness: The painted face has a different jaw."] };
+    const open = (identityCorrection?: typeof correction, choiceSha256 = choice.choiceSha256) => {
+      const action = SPARE_IDENTITY_CORRECTION;
+      const expectedId = "aud_spare_" + hash([gameId, action, authored.sha256, hideId]);
+      const db = { auditLog: { findUnique: async ({ where: { id } }: { where: { id: string } }) => {
+        expect(id).toBe(expectedId);
+        return identityCorrection ? { id, action, entityType: "Game", actorType: "SYSTEM", actorId: null, entityId: gameId,
+          metaJson: canonical({ choiceSha256, correction: identityCorrection }) } : null;
+      } } } as unknown as Parameters<typeof readSpareIdentityCorrection>[0];
+      return readSpareIdentityCorrection(db, gameId, authored, choice);
+    };
+    expect(await open()).toBeUndefined();
+    expect(await open(correction)).toEqual(correction);
+    await expect(open({ ...correction, imageSha256: first.imageSha256 })).rejects.toThrow(/SPARE/);
+    await expect(open({ ...correction, reviewFingerprint: first.reviewFingerprint })).rejects.toThrow(/SPARE/);
+    await expect(open(correction, hash("another choice"))).rejects.toThrow(/SPARE/);
   });
 });

@@ -128,4 +128,26 @@ describe("the mounted creating screen", () => {
     expect(fetch.mock.calls.every(([url]) => String(url).includes("/status"))).toBe(true);
     expect(view.queryByRole("link", { name: dict.create.creating.open })).toBeNull();
   });
+  it.each(["en", "he"] as const)("uses the parent delay copy in %s and checks for recovery with status reads only", async locale => {
+    const dict = locale === "he" ? he : en;
+    const payload = { status: "TARGETS_GENERATING", ...creationProgress({ status: "TARGETS_GENERATING", characterReady: true,
+      spotsDone: 25, spotsTotal: 27, plannerDelayed: true }), pending: true, backgroundWork: true,
+      place: { slug: "paris", name: "Paris" }, playUrl: null };
+    let delivered = false;
+    const fetch = vi.fn(async (_url: string) => delivered ? status("DELIVERED") : Response.json(payload));
+    vi.stubGlobal("fetch", fetch);
+    const view = render(<I18nProvider locale={locale} dict={dict}><CreatingStatus gameId="test-game" childName="Test" isAdmin={false} /></I18nProvider>);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5500); });
+    expect(view.getByRole("heading", { name: dict.email.delayed.subject })).toBeTruthy();
+    expect(view.getByText(dict.email.delayed.body)).toBeTruthy();
+    expect(view.getByText(dict.create.creating.delayedNext)).toBeTruthy();
+    expect(view.getByRole("link", { name: dict.create.creating.help }).getAttribute("href")).toBe("/support?order=test-game");
+    expect(view.queryByRole("progressbar")).toBeNull();
+    expect(view.queryByText(dict.create.creating.timeTitle)).toBeNull();
+    expect(fetch.mock.calls.length).toBeGreaterThan(1);
+    expect(new Set(fetch.mock.calls.map(([url]) => url))).toEqual(new Set(["/api/games/test-game/status"]));
+    delivered = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(5500); });
+    expect(view.getByRole("link", { name: dict.create.creating.open }).getAttribute("href")).toBe("/play/test");
+  });
 });

@@ -18,9 +18,9 @@ export type MilestoneState = "done" | "active" | "todo";
  * What the parent should be told, and what they can do about it. One word per
  * situation, so the page, the API and the mail cannot each read the status
  * differently: working (nothing to do), retrying (a snag, handled), awaiting
- * review (a person checks), needs a new photo (the parent acts), ready, failed.
+ * review (a person checks), delayed (the service must respond), needs a new photo (the parent acts), ready, failed.
  */
-export type CreationState = "working" | "retrying" | "awaiting_review" | "held" | "needs_new_photo" | "ready" | "failed";
+export type CreationState = "working" | "retrying" | "awaiting_review" | "held" | "delayed" | "needs_new_photo" | "ready" | "failed";
 
 export interface CreationSignals {
   status: GameStatus;
@@ -42,6 +42,8 @@ export interface CreationSignals {
    * their game is being made when nobody is making it.
    */
   operatorHold?: boolean;
+  /** The planner stopped a paid game and the parent is waiting for an update. */
+  plannerDelayed?: boolean;
   /** An explicit source revision owns its own queue lease; the original parked job remains immutable. */
   referenceRepair?: "active" | "held";
 }
@@ -106,7 +108,7 @@ export function creationProgress(s: CreationSignals): CreationProgress {
   const failed = FAILED.has(s.status);
   const held = s.operatorHold === true || s.boardWizardState === "held" || s.boardWizardState === "unavailable"
     || s.boardWizardState === "review-required" && fixedUnassembled;
-  const state: CreationState = done ? "ready" : failed ? "failed" : held ? "held"
+  const state: CreationState = done ? "ready" : failed ? "failed" : s.plannerDelayed ? "delayed" : held ? "held"
     : s.boardWizardState === "running" ? "working" : fixedUnassembled ? "awaiting_review"
       : s.status === "NEEDS_NEW_PHOTO" ? "needs_new_photo" : s.status === "GENERATION_FAILED" ? "retrying" : stage === 4 ? "awaiting_review" : "working";
   // The counters can be ahead of the status (a spot lands before the status
@@ -119,7 +121,7 @@ export function creationProgress(s: CreationSignals): CreationProgress {
   const checkDone = stage >= 5;
 
   const flags: Record<CreationMilestone, boolean> = { photo: true, character: characterDone, hiding: hidingDone, assemble: assembleDone, check: checkDone };
-  const current = done || failed ? null : (CREATION_MILESTONES.find((m) => !flags[m]) ?? null);
+  const current = done || failed || state === "delayed" ? null : (CREATION_MILESTONES.find((m) => !flags[m]) ?? null);
   const milestones = Object.fromEntries(CREATION_MILESTONES.map((m) => [m, flags[m] ? "done" : m === current && !held ? "active" : "todo"])) as Record<CreationMilestone, MilestoneState>;
 
   let percent: number;

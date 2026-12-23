@@ -1,5 +1,5 @@
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
-import { SPARE_FIRST, SPARE_CHOICE } from "./spare-choice";
+import { SPARE_FIRST, SPARE_CHOICE, SPARE_IDENTITY_CORRECTION } from "./spare-choice";
 import { Prisma } from "@prisma/client";
 import { deleteAdventureAlbum } from "../adventure-album.service";
 import type { Container } from "../container";
@@ -123,7 +123,7 @@ async function deleteLocalPatchGameOnce(c: Container, gameId: string, actor: Act
         "local-patch:head-pixel-correction", SOURCE_FIGURE_ACTION, SOURCE_BODY_GAP_ACTION, PLAYER_SCALE_ACTION, JOURNEY_SOURCE_HEAD_ACTION, JOURNEY_SUNBURST_HEAD_ACTION, JOURNEY_SUNBURST_TAIL_ACTION, JOURNEY_HEAD_FRAME_REPLAY_ACTION,
         QA_FIVE_COMPLETION_ACTION, QA_SUNBURST_TAIL_COMPLETION_ACTION, JOURNEY_WALL_REPLACEMENT_ACTION, JOURNEY_WALL_PROVIDER_RETRY_ACTION, JOURNEY_WALL_COAT_ACTION, JOURNEY_PARIS_CHAIR_ACTION,
         RETAINED_WINDOW_ACTION, RETAINED_WINDOW_ACTION + ':once', RETAINED_WINDOW_ACTION + ':alternate-once',
-        SPARE_FIRST, SPARE_CHOICE, KINGDOM_FALLBACK_RECOVERY_ACTION, ONE_HIDE_ACTION, ONE_HIDE_REVIEW_ACTION, OWNER_HIDE_SET] } }, data: { metaJson: null } });
+        SPARE_FIRST, SPARE_CHOICE, SPARE_IDENTITY_CORRECTION, KINGDOM_FALLBACK_RECOVERY_ACTION, ONE_HIDE_ACTION, ONE_HIDE_REVIEW_ACTION, OWNER_HIDE_SET] } }, data: { metaJson: null } });
     let sharedAssetsRetained = 0;
     for (const batch of bindListBatches(inventory.assetIds)) {
       for (const asset of await tx.asset.findMany({ where: { id: { in: batch } } })) {

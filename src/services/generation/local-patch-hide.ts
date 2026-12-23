@@ -1,6 +1,6 @@
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { sourcePlacementSha256 } from "../../domain/scene/source-placement-release";
-import { readSpareChoice, rememberFirstRefusal } from "./spare-choice";
+import { readSpareChoice, readSpareIdentityCorrection, rememberFirstRefusal } from "./spare-choice";
 import { nativeDetailRepairOf } from "./native-detail-evidence";
 import { sunburstRequiredPaintCapacity, sunburstReservationHeadroom } from "./sunburst-review-capacity";
 import { LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256 } from "../../infra/generation/openai-local-patch";
@@ -334,7 +334,8 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   });
   const fallback = isKingdomAlternate(placementContext, hide.id) ? kingdomFallbackRecoveryFrom(placementContext) : null;
   const enrollment = placementContext.spares?.find(item => item.release.profile.hideId === hide.id);
-  const spare = selectedSpare(placementContext,hide.id)?.choice;
+  const sparePlacement = selectedSpare(placementContext,hide.id);
+  const spare = sparePlacement?.choice;
   if (fallback) demand(kingdomFallbackPainting(fallback, row) && deps.fence && !input.extraAttemptAuthorizationId
     && !input.guidedFrame && !input.nativeMaskTail && !input.sourceHeadRecovery && !input.journeyHeadRecovery
     && !input.sourceBodyRepair && !input.wholeSourceContext
@@ -607,8 +608,10 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
 
   const identityReferences = await prepareLocalPatchIdentityReferences(sheet, scene.sceneVersion);
   // An enrolled world's subject plan for this appearance; absent for every other world.
+  const spareIdentityCorrection = spare && sparePlacement ? await readSpareIdentityCorrection(c.db, gameId, sparePlacement.release, spare) : undefined;
   const subjectDirection = nativeDetailSubjectDirection(await subjectDirectionFor(c, gameId, hide.id, scene.sceneVersion, fallback || spare ? null : row.judgeJson,
-    { basePolicySha256: paint.renderPolicySha256, attemptNumber: attempt, placement: placementContext }));
+    { basePolicySha256: paint.renderPolicySha256, attemptNumber: attempt, placement: placementContext,
+      spareIdentityCorrection }));
   const nativeDetailRepair=!journeyRecovery&&repairChecks?.includes('styleMatch') ? nativeDetailRepairOf(row.judgeJson,hide.id,scene.sceneVersion) : undefined;
   // paint-width/v1: the Sunburst floor above is an early refusal only. The binding check runs again inside the
   // reservation's own ledger CAS and counts sibling paintings already reserved; a parallel paint also holds the

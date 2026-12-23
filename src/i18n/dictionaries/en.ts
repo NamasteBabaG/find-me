@@ -487,6 +487,7 @@ export const en = {
       needsNewPhoto: "To continue, we need another photo of {name}. Choose a clear photo of the face. Your order stays the same.",
       newPhotoButton: "Choose another photo",
       retrying: "Drawing did not finish on this attempt. We are retrying automatically.",
+      delayedNext: "We’ll email you when the game is ready or if we need anything from you.",
       reconnecting: "We couldn’t get an update from the server. Last update: {time}. Reconnecting.",
       qaSignedOut: "Your sign-in to the test site has expired. Sign in again and this screen carries on from where it stopped.",
       qaSignIn: "Sign in again",

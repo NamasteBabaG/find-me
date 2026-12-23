@@ -18,7 +18,11 @@ import { localPatchHideEvidenceIds } from "../local-patch-judge";
 import { GOOD_V12_VERDICT, boundHide, longAnswer } from "./local-patch-dual-fixtures";
 
 type Rect = { left: number; top: number; width: number; height: number };
-type Figure = { head: Rect; body: Rect; crop?: Rect };
+type Figure = { head: Rect; body: Rect; crop?: Rect; identityCorrection?: boolean };
+export type SyntheticFinalArt = "deliver" | "wrong-child" | "identity-spare" | "wrong-child-at-spare";
+export const IDENTITY_SPARE_HIDE = "dragoncave-detectives-hide-1";
+export const FIRST_IDENTITY_DEFECT = "The painted eyes are too close together compared to the photograph.";
+export const SECOND_IDENTITY_DEFECT = "The painted jaw is square instead of the rounded jaw in the approved illustration.";
 type Block = { type: string; text?: string; image_url?: string };
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const line = (text: string, prefix: string) => text.split("\n").find(x => x.startsWith(prefix))?.slice(prefix.length);
@@ -60,7 +64,8 @@ async function syntheticPatch(form: FormData, style: Blob, width: number, height
   for (const meta of await Promise.all([sharp(src).metadata(), edit.metadata()]))
     if (meta.width !== native.width || meta.height !== native.height || meta.format !== "png")
       throw Error("Unaligned synthetic SOURCE or mask");
-  const placement = line(String(form.get("prompt")), "AUTHORITATIVE PLACEMENT DATA: ");
+  const prompt = String(form.get("prompt"));
+  const placement = line(prompt, "AUTHORITATIVE PLACEMENT DATA: ");
   const registered: { childEnvelope: Rect; returnWindow: Rect; crop: Rect } | undefined = placement
     ? JSON.parse(placement.replace(/\.$/, "")) : undefined;
   const box = opening(await edit.extractChannel("alpha").raw().toBuffer(),
@@ -104,7 +109,9 @@ async function syntheticPatch(form: FormData, style: Blob, width: number, height
   const painted = await sharp(source).composite([{ input: token, left: x, top: y }]).png().toBuffer();
   const png = await sharp(painted).resize(width, height, { fit: "fill" }).png().toBuffer();
   const normalized = await sharp(png).resize(native.width, native.height, { fit: "fill" }).png().toBuffer();
-  figures.set(hash(normalized), { head, body, crop: registered?.crop });
+  figures.set(hash(normalized), { head, body, crop: registered?.crop,
+    identityCorrection: prompt.includes("IDENTITY CORRECTION FROM THE PREVIOUS PAINT: canonicalAgreement.") &&
+      prompt.includes(SECOND_IDENTITY_DEFECT) && !prompt.includes(FIRST_IDENTITY_DEFECT) });
   return png;
 }
 
@@ -143,12 +150,12 @@ async function targetPixels(content: Block[], prompt: string, hideId: string, fi
     }
   }
   return { rawHead: figure.head, shippingHead, version: metadata.version, crop: figure.crop,
-    candidate: origin ? undefined : hash(shipping) };
+    candidate: origin ? undefined : hash(shipping), identityCorrection: figure.identityCorrection };
 }
 
 const observed = (status = "pass") => ({ status, observation: "Controlled observation of a synthetic candidate." });
 async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, figures: Map<string, Figure>, seams: Map<string,number>,
-    wrongChild: boolean) {
+    finalArtScenario?: SyntheticFinalArt) {
   const prompt = content[0]?.text ?? "", { hideId, attempts } = boundHide(prompt);
   const plan = subjectPlanOfHide(hideId, sceneVersion);
   const index = localPatchBoardsForVersion(sceneVersion).flatMap(board => board.hides).findIndex(h => h.id === hideId);
@@ -163,7 +170,14 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const severity = prompt.includes("PLAYER ART FAULT SEVERITY.");
   const gameView = prompt.includes(PLAYER_ART_GAME_VIEW_DIRECTION);
   const finalArt = prompt.includes(PLAYER_ART_FINAL_CHOICE_DIRECTION);
-  const identityRejected = finalArt && wrongChild && hideId === "sweetworkshop-detectives-hide-2";
+  const identitySpare = finalArt && hideId === IDENTITY_SPARE_HIDE &&
+    (finalArtScenario === "identity-spare" || finalArtScenario === "wrong-child-at-spare");
+  const identityFault = identitySpare && (attempts < 3 || !head.identityCorrection || finalArtScenario === "wrong-child-at-spare")
+    ? attempts === 1 ? { check: "photoLikeness", where: FIRST_IDENTITY_DEFECT }
+      : { check: "canonicalAgreement", where: SECOND_IDENTITY_DEFECT }
+    : finalArt && finalArtScenario === "wrong-child" && hideId === "sweetworkshop-detectives-hide-2"
+      ? { check: "photoLikeness", where: "The returned marker is the other synthetic child, not the authorized reference." } : null;
+  const identityRejected = identityFault !== null;
   const finalSweet = finalArt && /^sweetworkshop-detectives-hide-[12]$/.test(hideId);
   const remaining = seams.get(hideId) ?? 0;
   if (remaining > 0) {
@@ -203,7 +217,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     if (attempts === 2) faults.push({ check: "severeSeam", where: "Slightly shifted texture on a secondary stool leg.",
       severity: "noticeable", kind: "micro-texture-or-registration" });
     Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", ...(attempts === 2 ? { severeSeam: "fail" } : {}), reason: where, faults });
-  } else if (severity && hideId === "dragoncave-detectives-hide-1") {
+  } else if (severity && hideId === IDENTITY_SPARE_HIDE && !identitySpare) {
     const where = "A small but visible texture change in a secondary prop. The head and bodies remain intact.";
     Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", reason: where,
       faults: [{ check: "pictureWhole", where, severity: "noticeable", kind: "micro-texture-or-registration" }] });
@@ -231,13 +245,13 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     assessment: { version: SUBJECT_QUALITY_BUNDLE_VERSION,
       quality: { hides: [{ hideId, evidenceIds: localPatchHideEvidenceIds(hideId), verdict }] },
       subject: { hideId, subjectPolicy: SUBJECT_POLICY_V2,
-        checks: { photoLikeness: observed(identityRejected ? "fail" : "pass"), canonicalAgreement: observed(), faceVisible: observed(),
+        checks: { photoLikeness: observed(identityFault?.check === "photoLikeness" ? "fail" : "pass"),
+          canonicalAgreement: observed(identityFault?.check === "canonicalAgreement" ? "fail" : "pass"), faceVisible: observed(),
           perceivedAge: { ...observed(), estimatedMinYears: 7, estimatedMaxYears: 9 },
           requiredWardrobe: observed(plan.warmHat ? "pass" : "not-required") },
         appearance: { head: ["three-quarter", "profile", "down", "up", "away"][index % 5],
           expression: ["closed-smile", "focused", "surprised", "neutral"][index % 4],
-          engagement: index % 2 ? "acting" : "watching", portraitCopy: false }, faults: identityRejected
-            ? [{ check: "photoLikeness", where: "The returned marker is the other synthetic child, not the authorized reference." }] : [] } },
+          engagement: index % 2 ? "acting" : "watching", portraitCopy: false }, faults: identityFault ? [identityFault] : [] } },
   };
   const aids = line(prompt, "SOURCE LOCATION AIDS: ");
   const source = aids ?? line(prompt, "AUTHORITATIVE SOURCE NEIGHBORS: ");
@@ -275,7 +289,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
 // This is an entirely local wire stub. It cannot contact a provider. Keep the
 // product's real scheduling, authorizations, pricing, pixels, evidence and mail.
 export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly string[] = [], refusalRounds = 2, gameViewSeam = false,
-  finalArt?: "deliver" | "wrong-child") {
+  finalArt?: SyntheticFinalArt) {
   const seams = new Map(refused.map(hideId => [hideId, refusalRounds]));
   const figures = new Map<string, Figure>();
   const finalArtSeams = finalArt ? new Map<string, number>() : undefined;
@@ -323,7 +337,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
           !["default", "flex"].includes(body.service_tier)) throw Error("Unexpected judge contract");
       const id = "resp_qa26_" + (responses.size + 1);
       responses.set(id, { model: body.model, tier: body.service_tier,
-        text: await review(body.input[0].content, body.text.format, version, figures, seams, finalArt === "wrong-child") });
+        text: await review(body.input[0].content, body.text.format, version, figures, seams, finalArt) });
       return Response.json({ id, status: "queued" });
     }
     const id = path.split("/").at(-1)!;

@@ -29,6 +29,8 @@ import { prepareLocalPatchIdentityReferences } from "./local-patch-identity-refe
 import { FACE_CROP, FACE_IDENTITY26 } from "../../domain/generation/child-image-policy";
 import { selectedFacePng } from "../../infra/generation/openai-identity26";
 import { env } from "../../lib/env";
+import type { SpareIdentityCorrection } from "./spare-choice";
+import { nativeDetailSubjectDirection } from "./native-detail-painter";
 
 type Prepared = Extract<Awaited<ReturnType<typeof prepareLocalPatchBoardReview>>, { ready: true }>;
 
@@ -257,7 +259,8 @@ export function subjectRefusalOf(prior: unknown, plan: SubjectPlan, ageYears: nu
 export async function subjectDirectionFor(c: Pick<Container, "db" | "storage">, gameId: string, hideId: string,
   contentVersion: number, judgeJson: string | null,
   painter: { basePolicySha256?: string; attemptNumber?: number; forceMedium?: boolean;
-    placement?: import('./source-placement-release').TrustedSourcePlacementContext } = {}): Promise<LocalPatchAttemptInput["subjectDirection"]> {
+    placement?: import('./source-placement-release').TrustedSourcePlacementContext;
+    spareIdentityCorrection?: SpareIdentityCorrection } = {}): Promise<LocalPatchAttemptInput["subjectDirection"]> {
   if (!hasLocalPatchCapability(contentVersion, "subjectEnrollment")) return undefined;
   const upgrade = await subjectUpgradeOf(c.db, gameId);
   if (!upgrade) return undefined;
@@ -306,7 +309,15 @@ export async function subjectDirectionFor(c: Pick<Container, "db" | "storage">, 
       + references + " Render the planned look in the scene's illustration style.";
     const old = { ...lean(text), painterVersion: SUBJECT_PAINTER_V4, legacy: [v3, ...legacy] };
     if (painter.basePolicySha256 !== localPatchRenderPolicySha256(LOCAL_PATCH_SUNBURST_IMAGE_POLICY)) return old;
-    return { ...lean(text, true), painterVersion: SUBJECT_PAINTER_V4, legacy: [old, v3, ...legacy] };
+    const current = { ...lean(text, true), painterVersion: SUBJECT_PAINTER_V4, legacy: [old, v3, ...legacy] };
+    const correction = painter.spareIdentityCorrection;
+    if (!correction) return current;
+    const identityRepair = `\nIDENTITY CORRECTION FROM THE PREVIOUS PAINT: ${correction.codes.join(", ")}. ` +
+      "Match the approved references and the stated age. Use these findings for identity and age only. Keep this position's own planned look, pose, wardrobe and placement. " +
+      correction.located.map(line => `The reviewer observed: ${JSON.stringify(line)}`).join(" ");
+    // A purchase already sent with the former direction must replay at its exact fingerprint.
+    return { ...lean(text + identityRepair, true), painterVersion: SUBJECT_PAINTER_V4,
+      legacy: [nativeDetailSubjectDirection(current)!, current, ...current.legacy] };
   }
   return { ...v3, legacy };
 }

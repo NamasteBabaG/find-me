@@ -4,6 +4,7 @@ import { qaAccessDenied } from "@/lib/server/qa-access";
 import { getContainer } from "@/services/container";
 import { creationStep, isPlayable } from "@/domain/order-state";
 import { creationProgress, type CreationSignals } from "@/domain/creation-progress";
+import { isPlannerDelayed } from "@/domain/generation-health";
 import { LOCAL_PATCH_EVIDENCE_RETRY_WAIT, LOCAL_PATCH_IMAGE_REPLACEMENT_WAIT, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_QUALITY_FAILED,
   LOCAL_PATCH_RECOVERY_BUDGET_WAIT, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_STYLE } from "@/services/generation/local-patch-world";
 import { isLocalPatchAdvisoryVersion } from "@/domain/scene/local-patch-catalog";
@@ -212,6 +213,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ gameId: string 
     ? await identityRevisionHeldOf(c.db, gameId) ? "held" as const : "active" as const : undefined;
   if (referenceRepair) { spotsDone = 0; place = null; } // Prior canonical approvals are not progress on the replacement.
   const localPatchJob = game.styleVersion === LOCAL_PATCH_STYLE ? await readStatusJob() : undefined;
+  const plannerDelayed = isPlannerDelayed(status, localPatchJob);
   const parkedStep = localPatchJob?.currentStep;
   const parked = parkedStep === LOCAL_PATCH_NEEDS_RELEASE || parkedStep === LOCAL_PATCH_RECOVERY_EXHAUSTED;
   const activeLocalJob = localPatchJob?.status === "QUEUED" || localPatchJob?.status === "RUNNING";
@@ -237,7 +239,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ gameId: string 
       }
     } catch { /* Unreadable recovery evidence remains held. */ }
   }
-  const progress = creationProgress({ status, characterReady, spotsDone, spotsTotal, fixedAssemblyReady, boardWizardState,
+  const progress = creationProgress({ status, characterReady, spotsDone, spotsTotal, fixedAssemblyReady, boardWizardState, plannerDelayed,
     ...(parked || localPatchBudgetHeld && !(automaticReviewRecovery || imageWait || activeLocalJob && localPatchLedgerUnavailable)
       ? { operatorHold: true } : {}), ...(referenceRepair ? { referenceRepair } : {}) });
   if ((automaticReviewRecovery || activeRetry || coolingDown) && progress.state === "working") progress.state = "retrying";
@@ -248,7 +250,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ gameId: string 
     progress.state = "failed"; progress.failed = true; progress.current = null; progress.done = false;
   }
   const playUrl = isPlayable(status) && progress.done ? (await ensurePlayerLink(c, gameId)).url : null;
-  const backgroundWork = !progress.done && (await backgroundWorkForGames(c.db, [gameId])).has(gameId);
+  const backgroundWork = !progress.done && progress.state !== "delayed" && (await backgroundWorkForGames(c.db, [gameId])).has(gameId);
   // payment-stuck/v1 (Keren, 2026-12-08): after 15 minutes unconfirmed, the parent is told not to pay again. Same
   // threshold as the cron's first question to PayPlus, so the page says it about when the team is told.
   const paymentCheck = status === "CHECKOUT_PENDING" && !!await c.db.order.findFirst({ where: { gameId, paymentStatus: "PENDING", paidAt: null,
@@ -269,7 +271,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ gameId: string 
       qaCost,
       qaCompletionAuthority,
       awaitingQa: progress.state === "awaiting_review" || progress.state === "held",
-      pending: qualityFailed || progress.state === "held" || coolingDown ? false
+      pending: qualityFailed || progress.state === "held" || progress.state === "delayed" || coolingDown ? false
         : boardWizard ? boardWizardPending : !fixed && RESUMABLE_STATUSES.includes(status),
       // "Ready" and "sent" are different facts: DELIVERED means a real recipient
       // got the mail. On a box whose mail provider is the console, nothing was.

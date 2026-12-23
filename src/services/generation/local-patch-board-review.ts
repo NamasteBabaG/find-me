@@ -665,7 +665,8 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
       if (rejected && spare && !spare.choice && !reviewOnly &&
         (spare.release.profile.version === "spare-placement/v2" || !evidenceOnly && !retainedOnly && !prior.boardReview))
         granted = await chooseAfterReview(tx, game.id, spare.release,
-          { id:current.id, status:"FAILED", attempts:current.attempts, judgeJson }, e.hide);
+          { id:current.id, status:"FAILED", attempts:current.attempts, judgeJson }, e.hide,
+          { imageSha256: e.imageSha256, placement: prepared.placementContext });
       if (finalArt && disposition.state === "retry" &&
         (current.attempts === 2 && !granted && await deliverFinalArt(tx, finalScope, current, "spare-unavailable") ||
           current.attempts === 3 && granted && await deliverFinalArt(tx, finalScope, current, "spare-failed", granted))) {

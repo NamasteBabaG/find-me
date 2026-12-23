@@ -9,13 +9,18 @@ import { isQaPlacementSet, registeredSpares } from "../../../content/detectives/
 import { cropOf } from "../../domain/scene/local-patch-hides";
 import { sourcePlacementCanonical as canonical, sourcePlacementSha256 as hash } from "../../domain/scene/source-placement-release";
 import { spareSceneVersion, type SpareRelease } from "../../domain/scene/spare-placement";
+import { readSingleVisualReview } from "../../domain/generation/single-visual-review";
+import { readSubjectAnswerV2, SUBJECT_POLICY_V2, SUBJECT_READER_V2 } from "../../domain/generation/subject-policy";
+import { locatedDefects } from "../../domain/generation/subject-painter";
 import { authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
-import { verifiedDualStage, type DualReviewProof } from "./local-patch-dual-evidence";
+import { subjectStageRaw, verifiedDualStage, type DualReviewProof } from "./local-patch-dual-evidence";
 import { boardSpareReleasesOf } from "./board-spare-release";
+import type { TrustedSourcePlacementContext } from "./source-placement-release";
 import type { LocalPatchHide } from "../../domain/scene/local-patch-hides";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 
 export const SPARE_FIRST = "local-patch:spare-first/v1", SPARE_CHOICE = "local-patch:spare-choice/v1";
+export const SPARE_IDENTITY_CORRECTION = "local-patch:spare-identity-correction/v1";
 const actionId = (gameId: string, action: string, release: SpareRelease) =>
   "aud_spare_" + hash([gameId, action, release.sha256, release.profile.hideId]);
 type Reader = Pick<Prisma.TransactionClient, "auditLog">;
@@ -24,10 +29,18 @@ const boardClaimId = (gameId: string, release: SpareRelease) => "aud_board_spare
   hash([gameId, spareSceneVersion(release.profile), release.profile.boardId]);
 const claimMeta = (choice: SpareChoice) => canonical({ digest: choice.choiceSha256 });
 type Row = { id:string; status:string; attempts:number; judgeJson:string|null };
+const identityCheck = z.enum(["photoLikeness", "canonicalAgreement", "perceivedAge"]);
+const evidenceDigest = z.string().regex(/^[a-f0-9]{64}$/);
+const identityCorrectionSchema = z.object({ imageSha256: evidenceDigest, reviewFingerprint: evidenceDigest,
+  codes: z.array(identityCheck).min(1).max(identityCheck.options.length), located: z.array(z.string().min(13).max(322)).min(1).max(4),
+}).strict().refine(correction => new Set(correction.codes).size === correction.codes.length &&
+  correction.located.every(line => correction.codes.some(code => line.startsWith(`${code}: `))));
+const correctionReceiptSchema = z.object({ choiceSha256: evidenceDigest, correction: identityCorrectionSchema }).strict();
 const choiceSchema = z.object({ first: spareFailureSchema, second: spareFailureSchema, requestKey: z.string(),
   placementId: z.string(), gameId: z.string(), releaseSha256: z.string(), choiceSha256: z.string(),
   pairPolicy: z.literal(DISTINCT_SPARE_PAIR).optional() }).strict();
 export type SpareChoice = z.infer<typeof choiceSchema>;
+export type SpareIdentityCorrection = z.infer<typeof identityCorrectionSchema>;
 
 async function immutable(tx: Reader, gameId: string, action: string, release: SpareRelease, value: unknown) {
   const id = actionId(gameId, action, release), metaJson = canonical(value);
@@ -84,6 +97,18 @@ export async function readSpareChoice(db: Reader, gameId: string, release: Spare
   return choice;
 }
 
+// A separate receipt keeps the existing choice and board-claim formats readable by older workers.
+export async function readSpareIdentityCorrection(db: Reader, gameId: string, release: SpareRelease, choice: SpareChoice) {
+  if (release.profile.version !== "spare-placement/v2" || choice.second.kind === "exhausted-review") return undefined;
+  const saved = await read(db, gameId, SPARE_IDENTITY_CORRECTION, release);
+  if (!saved) return undefined;
+  const { choiceSha256, correction } = correctionReceiptSchema.parse(saved);
+  if (choice.gameId !== gameId || choice.releaseSha256 !== release.sha256 || choiceSha256 !== choice.choiceSha256 ||
+    correction.imageSha256 !== choice.second.imageSha256 || correction.reviewFingerprint !== choice.second.reviewFingerprint)
+    throw Error("SPARE: identity correction differs from the reviewed paint");
+  return correction;
+}
+
 /** Most boards have no spare choice. Find the exact expected receipts in a
  * single read and authenticate only the choices that were actually written. */
 export async function readSpareChoices(db: Reader, gameId: string, releases: readonly SpareRelease[]) {
@@ -111,11 +136,37 @@ export async function spareProvenUnavailable(db: Reader, gameId: string, hideId:
   return (await readSpareChoices(db, gameId, peers)).size === 1;
 }
 
+// Capture the correction while paint 2 and its final review still own the row.
+// A different position must use its own plan. Only the identity findings travel.
+async function confirmedIdentityCorrection(tx: Prisma.TransactionClient, gameId: string, row: Row,
+  second: SpareChoice["second"], review: { imageSha256: string; placement: TrustedSourcePlacementContext },
+  playerArtPolicy: Awaited<ReturnType<typeof playerArtReviewOf>>): Promise<SpareIdentityCorrection | null> {
+  if (second.kind === "exhausted-review" || review.imageSha256 !== second.imageSha256) return null;
+  const proof = JSON.parse(row.judgeJson!).boardReview.dual as DualReviewProof;
+  const { subject, quality } = proof;
+  if (subject?.reader !== SUBJECT_READER_V2 || subject.subjectPolicy !== SUBJECT_POLICY_V2 || subject.readFault ||
+    subject.requestKey !== second.reviewRequestKey || subject.fingerprint !== second.reviewFingerprint || subject.raw !== quality.raw ||
+    !identityCheck.options.some(code => subject.failedChecks?.includes(code)) || readSingleVisualReview(quality.raw)?.doubt !== false) return null;
+
+  const { subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf } = await import("./subject-enrollment");
+  const plan = subjectPlanOfHide(second.hideId, review.placement.sceneVersion, review.placement);
+  const upgrade = await subjectUpgradeOf(tx, gameId);
+  if (!plan || !upgrade || upgrade.identitySha256 !== second.identitySha256 || upgrade.photoSha256 !== subject.photoSha256 ||
+    subject.planSha256 !== subjectPlanSha256(plan) || quality.subjectBundle?.photoSha256 !== subject.photoSha256 ||
+    quality.subjectBundle.planSha256 !== subject.planSha256 || quality.subjectBundle.subjectPolicy !== subject.subjectPolicy) return null;
+  const reading = readSubjectAnswerV2(subjectStageRaw(subject), { hideId: second.hideId, ageYears: upgrade.ageYears, plan }, playerArtPolicy);
+  if (!reading.ok || reading.disposition !== "repair") return null;
+  const codes = identityCheck.options.filter(code => reading.checks[code] === "fail" && subject.failedChecks?.includes(code));
+  const located = locatedDefects(reading.faults, codes);
+  if (!codes.length || !located.length || !await verifiedClosedSpareReview(tx, gameId, row)) return null;
+  return identityCorrectionSchema.parse({ imageSha256: second.imageSha256, reviewFingerprint: second.reviewFingerprint, codes, located });
+}
+
 // The ordinary board review already owns the game and worker lease fences.
 // Commit the decision together with the second FAILED write, before any
 // reservation. No fourth key, cap change, new review entitlement or free pass.
 export async function chooseAfterReview(tx: Prisma.TransactionClient, gameId: string, release: SpareRelease,
-  row: Row, hide: LocalPatchHide) {
+  row: Row, hide: LocalPatchHide, review: { imageSha256: string; placement: TrustedSourcePlacementContext }) {
   if (row.attempts !== 2 || hide.id !== release.profile.hideId) return;
   const generic = release.profile.version === "spare-placement/v2";
   const second = generic ? boardSpareFailure(row,gameId,hide.id,hide.pose,spareSceneVersion(release.profile))
@@ -144,7 +195,8 @@ export async function chooseAfterReview(tx: Prisma.TransactionClient, gameId: st
     { hideId: hide.id, variantId: row.id, imageSha256: second.imageSha256 });
   const room = auditWorldBudget(ledger.snapshot, policy.worldCapMicroUsd, counted);
   const { profile } = release;
-  const pairPolicy = await playerArtReviewOf(tx, gameId) ? DISTINCT_SPARE_PAIR : undefined;
+  const playerArt = await playerArtReviewOf(tx, gameId);
+  const pairPolicy = playerArt ? DISTINCT_SPARE_PAIR : undefined;
   if (!chooseSpareRoute({
     enabled: generic ? genericAuthorized === true : isQaPlacementSet(digest) && family?.worldSlug === "journey",
     authorized: spareCapacity(room) && (generic ? genericAuthorized === true :
@@ -169,5 +221,7 @@ export async function chooseAfterReview(tx: Prisma.TransactionClient, gameId: st
     if (claim.metaJson !== metaJson) return;
   }
   await immutable(tx,gameId,SPARE_CHOICE,release,choice);
+  const correction = generic ? await confirmedIdentityCorrection(tx, gameId, row, second, review, playerArt) : null;
+  if (correction) await immutable(tx, gameId, SPARE_IDENTITY_CORRECTION, release, { choiceSha256: choice.choiceSha256, correction });
   return choice;
 }
