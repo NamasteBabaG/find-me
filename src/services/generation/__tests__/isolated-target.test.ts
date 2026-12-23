@@ -14,7 +14,7 @@ import { CURRENT_JUDGE_PRICING_VERSION, judgeCharge } from '@/infra/generation/j
 import { DISTINCT_SPARE_PAIR } from "@/domain/generation/spare-choice";
 import { cropOf } from "@/domain/scene/local-patch-hides";
 import { KINGDOM_FALLBACK_PLACEMENT } from "../../../../content/detectives/kingdom/fallback-placement-v1";
-import { AUTHORED_BOARD_SPARES, pinBoardSpareRelease } from "../board-spare-release";
+import { AUTHORED_BOARD_SPARES } from "../board-spare-release";
 import { QA_SPARES } from '../../../../content/detectives/spare-release';
 import { backgroundRoundIdOf, SOL_BACKGROUND_ACTION } from '../continuity-background';
 import { pinnedImageRequest } from "../pinned-image-request";
@@ -110,7 +110,6 @@ it.each(["historical Sydney", "Paris stall", "Sweet Workshop tray"] as const)("m
     state.review = "soft-v2";
   }
   const f = await fixture(13, isLegacy, releaseForTest, kingdom ? "kingdom" : "journey");
-  if (!isLegacy) await db.$transaction(tx => pinBoardSpareRelease(tx, f.gameId));
   const primaryPose = isLegacy ? f.hide.pose : kingdom ? KINGDOM_FALLBACK_PLACEMENT.fallback.pose : QA_SPARES[0]!.profile.replacement.pose;
   const primaryKey = [f.hide.id, primaryPose, "render", 1].join(":");
   expect(cropOf((await pinnedImageRequest(db, f.gameId, primaryKey))!.hide)).toEqual(releaseForTest.profile.originalCrop);
