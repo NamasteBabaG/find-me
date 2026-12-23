@@ -27,4 +27,8 @@ describe("honest parent-facing preparation states", () => {
     expect(preparationState(input, now)).toBe("delayed");
     expect(preparationState({ ...input, job: { ...input.job, status: "RUNNING", currentStep: "local-patch" } }, now)).toBe("preparing");
   });
+  it.each([QA_PLANNER_FAULT, QA_PLANNER_NO_PATH, "local-patch:recovery-exhausted"])("shows the pending photo replacement ahead of a previous %s stop", currentStep => {
+    expect(preparationState({ status: "NEEDS_NEW_PHOTO", updatedAt: recent, automaticRecovery: true,
+      job: { status: "FAILED", currentStep, updatedAt: recent } }, now)).toBe("needsPhoto");
+  });
 });

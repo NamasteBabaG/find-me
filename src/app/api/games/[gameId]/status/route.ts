@@ -270,7 +270,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ gameId: string 
       qaBoards,
       qaCost,
       qaCompletionAuthority,
-      awaitingQa: progress.state === "awaiting_review" || progress.state === "held",
+      awaitingQa: progress.state === "awaiting_review" || progress.state === "held" ||
+        progress.state === "delayed" && parkedStep === LOCAL_PATCH_RECOVERY_EXHAUSTED,
       pending: qualityFailed || progress.state === "held" || progress.state === "delayed" || coolingDown ? false
         : boardWizard ? boardWizardPending : !fixed && RESUMABLE_STATUSES.includes(status),
       // "Ready" and "sent" are different facts: DELIVERED means a real recipient

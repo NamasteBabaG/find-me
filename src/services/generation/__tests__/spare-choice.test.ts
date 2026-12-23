@@ -93,7 +93,7 @@ describe("immutable spare decision after a restart",()=>{
     const choice = { ...body, choiceSha256: hash(body) };
     const correction = { imageSha256: second.imageSha256, reviewFingerprint: second.reviewFingerprint,
       codes: ["photoLikeness"] as const, located: ["photoLikeness: The painted face has a different jaw."] };
-    const open = (identityCorrection?: typeof correction, choiceSha256 = choice.choiceSha256) => {
+    const open = (identityCorrection?: typeof correction, choiceSha256 = choice.choiceSha256, identitySha256 = second.identitySha256) => {
       const action = SPARE_IDENTITY_CORRECTION;
       const expectedId = "aud_spare_" + hash([gameId, action, authored.sha256, hideId]);
       const db = { auditLog: { findUnique: async ({ where: { id } }: { where: { id: string } }) => {
@@ -101,12 +101,13 @@ describe("immutable spare decision after a restart",()=>{
         return identityCorrection ? { id, action, entityType: "Game", actorType: "SYSTEM", actorId: null, entityId: gameId,
           metaJson: canonical({ choiceSha256, correction: identityCorrection }) } : null;
       } } } as unknown as Parameters<typeof readSpareIdentityCorrection>[0];
-      return readSpareIdentityCorrection(db, gameId, authored, choice);
+      return readSpareIdentityCorrection(db, gameId, authored, choice, identitySha256);
     };
     expect(await open()).toBeUndefined();
     expect(await open(correction)).toEqual(correction);
     await expect(open({ ...correction, imageSha256: first.imageSha256 })).rejects.toThrow(/SPARE/);
     await expect(open({ ...correction, reviewFingerprint: first.reviewFingerprint })).rejects.toThrow(/SPARE/);
     await expect(open(correction, hash("another choice"))).rejects.toThrow(/SPARE/);
+    await expect(open(correction, choice.choiceSha256, hash("replaced identity"))).rejects.toThrow(/different sheet/);
   });
 });

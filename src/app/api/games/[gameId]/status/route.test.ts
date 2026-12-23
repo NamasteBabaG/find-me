@@ -152,12 +152,21 @@ describe("fixed-world creation status boundary", () => {
     mocks.job.mockResolvedValue({ gameId: game.id, status: jobStatus, currentStep, stepsJson: "{}" });
     const delayed = await (await response()).json();
     expect(delayed).toMatchObject({ state: "delayed", pending: false, backgroundWork: false, done: false, failed: false,
-      awaitingQa: false, current: null, place: null, playUrl: null, newPhotoUrl: null, spotsDone: 1 });
+      awaitingQa: currentStep === "local-patch:recovery-exhausted", current: null, place: null, playUrl: null, newPhotoUrl: null, spotsDone: 1 });
     expect(Object.values(delayed.milestones)).not.toContain("active");
     expect(JSON.stringify(delayed)).not.toContain(currentStep);
     expect(mocks.link).not.toHaveBeenCalled();
     mocks.job.mockResolvedValue({ gameId: game.id, status: "QUEUED", currentStep: "local-patch", stepsJson: "{}" });
     expect(await (await response()).json()).toMatchObject({ state: "working", pending: true, current: "hiding" });
+  });
+  it("keeps QA diagnostics and review availability for an exhausted hold seen by an admin", async () => {
+    mocks.admin = true;
+    mocks.user.mockResolvedValue({ id: "qa-admin", email: "qa-admin@example.invalid" });
+    mocks.game.mockResolvedValue({ ...game, status: "TARGETS_GENERATING", styleVersion: "local-patch-world-v1" });
+    mocks.job.mockResolvedValue({ gameId: game.id, status: "FAILED", currentStep: "local-patch:recovery-exhausted", stepsJson: "{}" });
+    mocks.ledger.mockResolvedValue({ snapshotJson: JSON.stringify(localBudget()) });
+    expect(await (await response()).json()).toMatchObject({ state: "delayed", awaitingQa: true, pending: false,
+      qaCost: { spentCents: 15.08 }, playUrl: null });
   });
   it("keeps the complete27-hide collection in automatic recovery even before the first resuming tick", async () => {
     mocks.game.mockResolvedValue({ ...game, status: "GENERATION_FAILED", styleVersion: "local-patch-world-v1",

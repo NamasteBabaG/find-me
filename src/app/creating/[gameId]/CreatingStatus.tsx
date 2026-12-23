@@ -261,6 +261,7 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
         <nav className="cp__next" aria-label={cr.nextNav}>
           <LinkButton href={`/support?order=${encodeURIComponent(gameId)}`} variant="secondary">{cr.help}</LinkButton>
           <LinkButton href="/library" variant="ghost">{cr.backToLibrary}</LinkButton>
+          {isAdmin && s.awaitingQa && <LinkButton href={`/admin/orders/${encodeURIComponent(gameId)}`} variant="ghost">{cr.qaAdmin}</LinkButton>}
         </nav>
       </section>
       {isAdmin && <QaBoardProgress status={s} hebrew={locale === "he"} />}

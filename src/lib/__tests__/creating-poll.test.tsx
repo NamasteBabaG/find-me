@@ -131,7 +131,7 @@ describe("the mounted creating screen", () => {
   it.each(["en", "he"] as const)("uses the parent delay copy in %s and checks for recovery with status reads only", async locale => {
     const dict = locale === "he" ? he : en;
     const payload = { status: "TARGETS_GENERATING", ...creationProgress({ status: "TARGETS_GENERATING", characterReady: true,
-      spotsDone: 25, spotsTotal: 27, plannerDelayed: true }), pending: true, backgroundWork: true,
+      spotsDone: 25, spotsTotal: 27, plannerDelayed: true }), pending: true, backgroundWork: true, awaitingQa: true,
       place: { slug: "paris", name: "Paris" }, playUrl: null };
     let delivered = false;
     const fetch = vi.fn(async (_url: string) => delivered ? status("DELIVERED") : Response.json(payload));
@@ -142,6 +142,7 @@ describe("the mounted creating screen", () => {
     expect(view.getByText(dict.email.delayed.body)).toBeTruthy();
     expect(view.getByText(dict.create.creating.delayedNext)).toBeTruthy();
     expect(view.getByRole("link", { name: dict.create.creating.help }).getAttribute("href")).toBe("/support?order=test-game");
+    expect(view.queryByRole("link", { name: dict.create.creating.qaAdmin })).toBeNull();
     expect(view.queryByRole("progressbar")).toBeNull();
     expect(view.queryByText(dict.create.creating.timeTitle)).toBeNull();
     expect(fetch.mock.calls.length).toBeGreaterThan(1);
@@ -149,5 +150,16 @@ describe("the mounted creating screen", () => {
     delivered = true;
     await act(async () => { await vi.advanceTimersByTimeAsync(5500); });
     expect(view.getByRole("link", { name: dict.create.creating.open }).getAttribute("href")).toBe("/play/test");
+  });
+  it("retains the admin review link on a delayed QA hold", async () => {
+    const body = { status: "TARGETS_GENERATING", ...creationProgress({ status: "TARGETS_GENERATING", characterReady: true,
+      spotsDone: 25, spotsTotal: 27, plannerDelayed: true }), pending: false, awaitingQa: true,
+      qaBoards: [{ boardId: "synthetic", name: "Synthetic board", state: "review-required", attempts: 2, slots: [] }] };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(body)));
+    const view = render(<I18nProvider locale="en" dict={en}><CreatingStatus gameId="test-game" childName="Test" isAdmin /></I18nProvider>);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(view.getByRole("link", { name: en.create.creating.qaAdmin }).getAttribute("href")).toBe("/admin/orders/test-game");
+    expect(view.getByRole("heading", { name: "Synthetic board · 2/2" })).toBeTruthy();
+    expect(view.queryByRole("progressbar")).toBeNull();
   });
 });

@@ -603,12 +603,13 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
       };
     }
   }
+  const spareIdentityCorrection = spare && sparePlacement
+    ? await readSpareIdentityCorrection(c.db, gameId, sparePlacement.release, spare, normalized.sourceSha256) : undefined;
   if (!claimDistinctRepair) await pinRecipe();
   const started = { ...base, attempts: attempt };
 
   const identityReferences = await prepareLocalPatchIdentityReferences(sheet, scene.sceneVersion);
   // An enrolled world's subject plan for this appearance; absent for every other world.
-  const spareIdentityCorrection = spare && sparePlacement ? await readSpareIdentityCorrection(c.db, gameId, sparePlacement.release, spare) : undefined;
   const subjectDirection = nativeDetailSubjectDirection(await subjectDirectionFor(c, gameId, hide.id, scene.sceneVersion, fallback || spare ? null : row.judgeJson,
     { basePolicySha256: paint.renderPolicySha256, attemptNumber: attempt, placement: placementContext,
       spareIdentityCorrection }));

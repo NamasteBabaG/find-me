@@ -261,8 +261,8 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   // Compact Kingdom starts a fresh line. Both include exactly one binding.
   const records = [...prompt.matchAll(/Wrapper binding metadata \(do not add policy\/reader fields to the answer\): (\{[^\n]+\})\./g)];
   const bound = records.length === 1 ? JSON.parse(records[0]![1]!) : null;
-  const candidate = head.candidate ?? bound?.candidateSha256;
-  if (source && (!bound || candidate !== bound.candidateSha256)) throw Error("Neighbor and shipping candidates differ");
+  const candidate = head.candidate ?? (typeof bound?.candidateSha256 === "string" ? bound.candidateSha256 : undefined);
+  if (!candidate || source && candidate !== bound?.candidateSha256) throw Error("Neighbor and shipping candidates differ");
   const neighbors: SourceNeighborContract["neighbors"] = source ? JSON.parse(source).contract.neighbors : [];
   const target: StructuredMediumTarget = { version: STRUCTURED_MEDIUM_REVIEW, hideId, headVersion: head.version,
     faceScale: !!scale, crowd: false, candidateSha256: candidate, ...(severity ? { severity: true } : {}),
@@ -283,7 +283,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
       }) } } } : answer);
   const fault = structuredMediumFault(text, target);
   if (fault) throw Error("Invalid synthetic answer: " + fault.code + " at " + fault.path);
-  return text;
+  return { text, binding: { hideId, attempts, imageSha256: candidate } };
 }
 
 // This is an entirely local wire stub. It cannot contact a provider. Keep the
@@ -295,7 +295,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
   const finalArtSeams = finalArt ? new Map<string, number>() : undefined;
   let images = 0, portraits = 0, portraitChecks = 0;
   const errors: string[] = [];
-  const responses = new Map<string, { model: string; tier: string; text: string }>();
+  const responses = new Map<string, { model: string; tier: string } & Awaited<ReturnType<typeof review>>>();
   const handle: typeof fetch = async (url, init) => {
     const path = new URL(String(url)).pathname;
     if (path === "/v1/images/edits" && init?.method === "POST" && init.body instanceof FormData) {
@@ -337,7 +337,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
           !["default", "flex"].includes(body.service_tier)) throw Error("Unexpected judge contract");
       const id = "resp_qa26_" + (responses.size + 1);
       responses.set(id, { model: body.model, tier: body.service_tier,
-        text: await review(body.input[0].content, body.text.format, version, figures, seams, finalArt) });
+        ...await review(body.input[0].content, body.text.format, version, figures, seams, finalArt) });
       return Response.json({ id, status: "queued" });
     }
     const id = path.split("/").at(-1)!;
@@ -355,5 +355,6 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
       throw error;
     }
   };
-  return { send, stats: () => ({ images, portraits, portraitChecks, reviews: responses.size, errors }) };
+  return { send, stats: () => ({ images, portraits, portraitChecks, reviews: responses.size, errors }),
+    reviewed: (hideId: string) => [...responses.values()].map(answer => answer.binding).filter(binding => binding.hideId === hideId) };
 }

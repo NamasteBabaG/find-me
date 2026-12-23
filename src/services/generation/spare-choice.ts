@@ -98,7 +98,7 @@ export async function readSpareChoice(db: Reader, gameId: string, release: Spare
 }
 
 // A separate receipt keeps the existing choice and board-claim formats readable by older workers.
-export async function readSpareIdentityCorrection(db: Reader, gameId: string, release: SpareRelease, choice: SpareChoice) {
+export async function readSpareIdentityCorrection(db: Reader, gameId: string, release: SpareRelease, choice: SpareChoice, identitySha256: string) {
   if (release.profile.version !== "spare-placement/v2" || choice.second.kind === "exhausted-review") return undefined;
   const saved = await read(db, gameId, SPARE_IDENTITY_CORRECTION, release);
   if (!saved) return undefined;
@@ -106,6 +106,7 @@ export async function readSpareIdentityCorrection(db: Reader, gameId: string, re
   if (choice.gameId !== gameId || choice.releaseSha256 !== release.sha256 || choiceSha256 !== choice.choiceSha256 ||
     correction.imageSha256 !== choice.second.imageSha256 || correction.reviewFingerprint !== choice.second.reviewFingerprint)
     throw Error("SPARE: identity correction differs from the reviewed paint");
+  if (choice.second.identitySha256 !== identitySha256) throw Error("SPARE: identity correction belongs to a different sheet");
   return correction;
 }
 

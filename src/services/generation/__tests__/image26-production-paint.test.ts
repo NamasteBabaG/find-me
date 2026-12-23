@@ -4,6 +4,7 @@ import type { EmailMessage } from "../../../infra/email/types";
 import { deleteGame } from "../../game.service";
 import { identityGateReceiptOf } from "../board-wizard-identity-gate";
 import { image26PublicationAllowed } from "../image26-publication";
+import { isPlannerDelayed } from "../../../domain/generation-health";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHILD_PROVIDER_GRANT, grantedRoute, type GrantCall } from "../../../domain/generation/child-provider-grant";
@@ -296,12 +297,14 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect(selected?.choice).toBeTruthy();
     expect(selected?.restoredPrimary).toBeFalsy();
     const choice = selected!.choice!;
-    const scope = { gameId, variantId: choice.second.rowId };
-    const [first, prior] = await Promise.all([readFinalArtShot(db, scope, 1), readFinalArtShot(db, scope, 2)]);
-    const firstReceipt = JSON.parse(first!.judgeJson), priorReceipt = JSON.parse(prior!.judgeJson);
-    expect(priorReceipt.judgedSha256).not.toBe(firstReceipt.judgedSha256);
-    expect(await readSpareIdentityCorrection(db, gameId, selected!.release, choice)).toEqual({ imageSha256: priorReceipt.judgedSha256,
-      reviewFingerprint: priorReceipt.boardReview.dual.quality.fingerprint, codes: ["canonicalAgreement"],
+    // Bind to the judge's actual inputs. Wrong-identity pictures need not be captured by final-art ranking.
+    const reviewed = wire.reviewed(IDENTITY_SPARE_HIDE);
+    expect(reviewed.map(c => c.attempts)).toEqual([1, 2, 3]);
+    expect(new Set(reviewed.map(c => c.imageSha256)).size).toBe(3);
+    expect(choice.first.imageSha256).toBe(reviewed[0]!.imageSha256);
+    expect(choice.second.imageSha256).toBe(reviewed[1]!.imageSha256);
+    expect(await readSpareIdentityCorrection(db, gameId, selected!.release, choice, choice.second.identitySha256)).toEqual({ imageSha256: reviewed[1]!.imageSha256,
+      reviewFingerprint: choice.second.reviewFingerprint, codes: ["canonicalAgreement"],
       located: [`canonicalAgreement: ${SECOND_IDENTITY_DEFECT}`] });
     const paints = calls.flatMap(call => call.init?.body instanceof FormData ? [String(call.init.body.get("prompt"))] : [])
       .filter(prompt => prompt.includes(`for ${IDENTITY_SPARE_HIDE}.`));
@@ -319,7 +322,8 @@ describe("painting, reviews and delivery of a production world (enrollment steps
       expect(await db.auditLog.findFirst({ where: { entityType: "Game", entityId: gameId, action: SPARE_IDENTITY_CORRECTION } }))
         .toMatchObject({ metaJson: null });
     } else {
-      expect(game.jobs[0]?.lastError).toBe(`NO_PATH EXHAUSTED_APPROVED_ROUTES ${IDENTITY_SPARE_HIDE}=spent`);
+      expect(game.jobs[0]?.lastError).toBe(`NO_PATH SPARE_ALREADY_REJECTED ${IDENTITY_SPARE_HIDE}`);
+      expect(isPlannerDelayed(game.status, game.jobs[0])).toBe(true);
       expect(game.configJson).toBeNull();
       expect(accepted).toHaveLength(0);
     }
