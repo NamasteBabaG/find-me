@@ -12,6 +12,7 @@ import { targetHeadEvidenceSchema, targetHeadVersionOfReceipt, TARGET_HEAD_VISIB
 import { retainedNormalHeadSchema,RETAINED_NORMAL_HEAD_VERSION,RETAINED_NORMAL_HEAD_ACTION } from '../../domain/generation/retained-normal-head';
 import { PrismaWorldBudgetStore } from '../../infra/db/prisma-world-budget-store';
 import { PrismaRetainedPurchaseStore } from '../../infra/db/prisma-retained-purchase-store';
+import { readWorkerFileBlob } from '../../infra/db/worker-file-blobs';
 import { sameChargeEvidence } from './world-budget';
 import { sha256Bytes as sha } from './fixed-sprite';
 import { sourceBodyBirthRequestKey } from './detectives-operational-policy';
@@ -217,7 +218,7 @@ async function authenticatedShipping(db:Prisma.TransactionClient,input:{gameId:s
  const assetId=input.assetId??(await db.targetVariantAsset.findFirst({where:{judgeJson:input.judgeJson,targetInstance:{gameScene:{gameId:input.gameId}}},select:{assetId:true}}))?.assetId;
  const asset=assetId?await db.asset.findUnique({where:{id:assetId}}):null;
  if(!asset||asset.deletedAt||asset.status!=='READY'||asset.type!=='TARGET_SPRITE'||asset.providerRequestId!==input.gameId)return null;
- const blob=await db.fileBlob.findUnique({where:{key:asset.storagePath}}),bytes=blob?Buffer.from(blob.data):null;
+  const blob=await readWorkerFileBlob(db,asset.storagePath),bytes=blob?Buffer.from(blob.data):null;
  return bytes&&sha(bytes)===input.imageSha256?bytes:null;
 }
 export async function readSettledTargetRaw(db:Prisma.TransactionClient,gameId:string,key:string){

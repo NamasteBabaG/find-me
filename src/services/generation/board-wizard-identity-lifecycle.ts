@@ -240,7 +240,7 @@ export async function generateBoardWizardIdentity(c: Container, claim: BoardWiza
         { id: avatarId, type: "AVATAR", visibility: "GAME", png: character.avatarPng, width: character.avatarWidth, height: character.avatarHeight },
       ]) {
         const key = `${asset.visibility.toLowerCase()}/${asset.id}.png`;
-        await tx.fileBlob.create({ data: { key, contentType: "image/png", data: new Uint8Array(asset.png) } });
+        await tx.fileBlob.create({ data: { key, contentType: "image/png", data: new Uint8Array(asset.png) }, select: { key: true } });
         await tx.asset.create({ data: { id: asset.id, ownerId: claim.ownerId, type: asset.type, visibility: asset.visibility, mimeType: "image/png",
           storagePath: key, bytes: asset.png.length, width: asset.width, height: asset.height, provider: "openai",
           providerRequestId: known ? character.providerRequestId : null, costCents: asset.id === sheetId && known ? Math.round(character.costCents) : 0 } });

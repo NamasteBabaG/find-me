@@ -1,4 +1,4 @@
-import { Prisma, type PrismaClient } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
@@ -8,6 +8,7 @@ import {
 import { WORLD_BUDGET_SCOPES, WorldBudgetError, sameChargeEvidence, validateChargeEvidence } from "../../domain/generation/world-budget";
 import type { WorldChargeEvidence } from "../../domain/generation/world-budget";
 import { isAutocommitClient, storageOperation, throwStorageError } from "./private-storage-error";
+import { readWorkerFileBlob, type FileBlobReadClient } from "./worker-file-blobs";
 
 /**
  * Where a paid answer lives between being bought and being settled - on disk,
@@ -194,23 +195,25 @@ function uniqueKeyConflict(error: unknown) {
     && error.meta.target.length === 1 && error.meta.target[0] === "key";
 }
 
-type Client = Pick<PrismaClient, "fileBlob">;
-
 export class PrismaRetainedPurchaseStore implements RetainedPurchaseStore {
-  constructor(private readonly db: Client) {}
+  constructor(private readonly db: FileBlobReadClient) {}
 
-  private async find(key: string) {
+  private async find(key: string, worldId?: string) {
     // A read that did not happen is not a read that found nothing: answering
     // "nothing retained" on a database blip is how a paid render is bought
     // again. The caller sees an error and reconciles.
-    try { return await storageOperation(this.db, () => this.db.fileBlob.findUnique({ where: { key } })); }
+    try {
+      return await storageOperation(this.db, () => worldId
+        ? readWorkerFileBlob(this.db, key, { worldId, contentType: CONTENT_TYPE })
+        : this.db.fileBlob.findUnique({ where: { key } }));
+    }
     catch (cause) {
       throwStorageError(new RetainedPurchaseError("storage-unavailable", "the retained purchase could not be read; reconcile before any paid dispatch"), cause);
     }
   }
 
   private async read(worldId: string, requestKey: string): Promise<Buffer | null> {
-    const row = await this.find(retainedPurchaseKey(worldId, requestKey));
+    const row = await this.find(retainedPurchaseKey(worldId, requestKey), worldId);
     if (!row) return null;
     if (row.contentType !== CONTENT_TYPE || row.data.byteLength > RETAINED_PURCHASE_LIMITS.recordBytes) fail("corrupt", "retained record content type or size is invalid");
     return Buffer.from(row.data);
@@ -266,7 +269,7 @@ export class PrismaRetainedPurchaseStore implements RetainedPurchaseStore {
       return;
     }
     try {
-      await this.db.fileBlob.create({ data: { key: retainedPurchaseKey(worldId, requestKey), contentType: CONTENT_TYPE, data: new Uint8Array(bytes) } });
+      await this.db.fileBlob.create({ data: { key: retainedPurchaseKey(worldId, requestKey), contentType: CONTENT_TYPE, data: new Uint8Array(bytes) }, select: { key: true } });
     } catch (error) {
       if (!isAutocommitClient(this.db) || !uniqueKeyConflict(error)) {
         throwStorageError(new RetainedPurchaseError("storage-unavailable", "the retained purchase was not confirmed; retain the charge and reconcile without redispatch"), error);

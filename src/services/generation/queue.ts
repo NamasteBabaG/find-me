@@ -1,4 +1,5 @@
 import { retryDatabaseWrite, withTransactionRetry } from "../../infra/db/retry-write-conflict";
+import { withWorkerFileBlobs } from "../../infra/db/worker-file-blobs";
 import { QA_PLANNER_STOPS, isQaPlannerStop } from "../../domain/generation/qa-generation-watch";
 import { nextWholeSourceContextWake, resumeWholeSourceContextRepair } from "./whole-source-context-repair";
 import type { Prisma } from "@prisma/client";
@@ -250,7 +251,7 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
     });
     if (!created) return { gameId, status, pending: true };
   }
-  return runWithWorldProviderScope(gameId, async () => {
+  return runWithWorldProviderScope(gameId, () => withWorkerFileBlobs(c.databaseUrl, gameId, async () => {
     // A successful diagnosis requeues work for a fresh ordinary worker. Maintenance
     // has no image lease and must not spend the remainder of its turn on a retry.
     if (recovery && job?.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && SPARSE_WORKER_EXHAUSTIONS.some(reason => reason === job.lastError))
@@ -273,7 +274,7 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
         });
       throw error;
     }
-  });
+  }));
 }
 
 async function backOffUnclaimedWorldTurn(c: Container, gameId: string, servedAt: Date, attempts: number) {

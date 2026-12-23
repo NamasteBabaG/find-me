@@ -205,7 +205,7 @@ async function keepHidePicture(c: Container, input: {
     // between the row and the blob, then have a late put recreate the picture.
     await tx.fileBlob.upsert({ where: { key }, update: {}, create: {
       key, data: new Uint8Array(input.buffer), contentType: "image/png",
-    } });
+    }, select: { key: true } });
     return existing ?? await tx.asset.findUniqueOrThrow({ where: { id: input.id } });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
 }
