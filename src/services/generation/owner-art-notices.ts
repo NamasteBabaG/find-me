@@ -1,0 +1,100 @@
+import sharp from "sharp";
+import { z } from "zod";
+import type { Container } from "../container";
+import { ownerArtBlockedEmail, ownerArtChoiceEmail } from "../email/owner-art-choice";
+import { sceneBySlug } from "../scene-catalog.service";
+import { ownerArtBytes, ownerArtGame, ownerArtSettings } from "./owner-art-choice";
+import { OWNER_ART_ACTION, OWNER_ART_LIFETIME_MS, ownerArtCheckpoint, ownerArtId, ownerArtRecord, ownerArtToken,
+  parseOwnerArtAudit, updateOwnerArtRequest, type OwnerArtAction, type OwnerArtChoice } from "./owner-art-choice-record";
+import { readFinalArtShot, type FinalArtShot } from "./player-art-final-receipt";
+import { sourcePlacementSha256 as hash } from "../../domain/scene/source-placement-release";
+import { readShippedBoardArt } from "./local-patch-hide";
+
+const rectSchema = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1),
+  w: z.number().positive().max(1), h: z.number().positive().max(1) }).strict();
+
+async function preview(board: Buffer, image: Buffer, shot: FinalArtShot) {
+  const rect = rectSchema.parse(JSON.parse(shot.rectJson));
+  const { width, height } = await sharp(board).metadata();
+  const left = Math.round(rect.x * width), top = Math.round(rect.y * height);
+  const patchWidth = Math.round(rect.w * width), patchHeight = Math.round(rect.h * height);
+  if (!patchWidth || !patchHeight || left + patchWidth > width || top + patchHeight > height)
+    throw Error("Owner art crop is outside the authored board");
+  const patch = await sharp(image).resize(patchWidth, patchHeight, { fit: "fill" }).png().toBuffer();
+  const context = await sharp(board).composite([{ input: patch, left, top }]).png().toBuffer();
+  const [smallBoard, close] = await Promise.all([
+    sharp(context).resize(580, 330, { fit: "inside" }).png().toBuffer({ resolveWithObject: true }),
+    sharp(image).resize(448, 448, { fit: "inside" }).png().toBuffer({ resolveWithObject: true }),
+  ]);
+  const canvasWidth = Math.max(smallBoard.info.width, close.info.width);
+  return sharp({ create: { width: canvasWidth, height: smallBoard.info.height + 12 + close.info.height,
+    channels: 3, background: "#FBF6EC" } }).composite([
+    { input: smallBoard.data, left: Math.floor((canvasWidth - smallBoard.info.width) / 2), top: 0 },
+    { input: close.data, left: Math.floor((canvasWidth - close.info.width) / 2), top: smallBoard.info.height + 12 },
+  ]).png().toBuffer();
+}
+
+const noticeLink = (origin: string, choice: OwnerArtChoice, action: OwnerArtAction, secret: string) => {
+  const url = new URL("/api/ops/art-choice", origin);
+  url.searchParams.set("token", ownerArtToken(choice, action, secret));
+  return url.toString();
+};
+
+/** One durable request per hide. An acknowledged email is not sent again
+ * within the capability's lifetime. Expiring the links never ends the wait. */
+export async function deliverOwnerArtChoices(c: Container, options: { gameId?: string; deadlineAt: number }) {
+  const config = ownerArtSettings(c);
+  if (!config || !c.email) return;
+  const candidates = await c.db.auditLog.findMany({ where: {
+    action: OWNER_ART_ACTION, entityType: "Game", ...(options.gameId ? { entityId: options.gameId } : {}),
+  }, orderBy: { id: "asc" } });
+  let failed = 0;
+  for (const audit of candidates) {
+    if (Date.now() + 3_000 >= options.deadlineAt) break;
+    try {
+      let record = parseOwnerArtAudit(audit);
+      if (!record || record.choice.decision || record.choice.recipientSha256 !== config.recipientSha256) continue;
+      let choice = record.choice;
+      const now = Date.now();
+      if (choice.noticeAt !== undefined && (!choice.candidates.length || now < choice.issuedAt + OWNER_ART_LIFETIME_MS)) continue;
+      if (now >= choice.issuedAt + OWNER_ART_LIFETIME_MS) {
+        const renewed = { ...choice, issuedAt: now, noticeAt: undefined };
+        if (!await updateOwnerArtRequest(c.db, record.metaJson, renewed)) continue;
+        choice = renewed;
+        record = await ownerArtRecord(c.db, audit.id);
+        if (!record || record.choice.decision || record.choice.issuedAt !== now) continue;
+      }
+      const game = await ownerArtGame(c, c.db, choice);
+      if (!game) continue;
+      const row = await c.db.targetVariantAsset.findUnique({ where: { id: choice.variantId }, include: {
+        targetInstance: { include: { gameScene: true } },
+      } });
+      if (!row || ownerArtCheckpoint(row) !== choice.stoppedShotSha256 ||
+          row.targetInstance.gameScene.gameId !== game.id || row.targetInstance.gameScene.sceneVersion !== choice.sceneVersion) continue;
+      const scene = sceneBySlug(row.targetInstance.gameScene.sceneSlug, choice.sceneVersion);
+      const locale = game.locale === "he" ? "he" : "en";
+      const base = { to: config.to, locale, gameId: game.id, boardTitle: scene.name[locale] } as const;
+      const board = choice.candidates.length
+        ? await readShippedBoardArt("public" + scene.art.base, scene.art.sha256 ?? "").catch(() => null) : null;
+      const pictures = [];
+      for (const candidate of choice.candidates) {
+        const shot = await readFinalArtShot(c.db, choice, candidate.attempt);
+        const bytes = await ownerArtBytes(c.db, game.id, game.ownerId, candidate);
+        if (!shot || !bytes || hash(shot) !== candidate.shotSha256) continue;
+        const image = board ? await preview(board, bytes, shot).catch(() => bytes) : bytes;
+        pictures.push({ attempt: candidate.attempt, image, mediaType: "image/png" as const,
+          reason: candidate.reason, link: noticeLink(c.appUrl, choice, candidate.attempt, config.secret) });
+      }
+      const latest = await ownerArtRecord(c.db, audit.id);
+      if (!latest || latest.metaJson !== record.metaJson || latest.choice.decision ||
+          !await ownerArtGame(c, c.db, choice) || Date.now() + 1_000 >= options.deadlineAt) continue;
+      const message = pictures.length ? ownerArtChoiceEmail({ ...base, candidates: pictures,
+        stopLink: noticeLink(c.appUrl, choice, "stop", config.secret) }) : ownerArtBlockedEmail(base);
+      // Same logical request and capability period, including transport retries.
+      const idempotencyKey = "findme-owner-art-" + hash([ownerArtId(choice), choice.issuedAt]);
+      await c.email.send({ ...message, idempotencyKey }, { deadlineAt: options.deadlineAt });
+      await updateOwnerArtRequest(c.db, record.metaJson, { ...choice, noticeAt: Date.now() });
+    } catch { failed++; }
+  }
+  if (failed) throw Error("One or more owner art notices could not be delivered");
+}

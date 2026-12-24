@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { PLAYER_ART_FINAL_CHOICE } from "../../domain/generation/player-art-faults";
+import { playerArtFinalChoiceSchema } from "../../domain/generation/player-art-faults";
 import { sourcePlacementSha256 as hash } from "../../domain/scene/source-placement-release";
 import type { LocalPatchPublicationBinding } from "./local-patch-publication-policy";
 
@@ -19,7 +19,7 @@ export function finalArtShotOf(row: { attempts: number; assetId: string | null; 
 }
 
 const choice = z.strictObject({
-  policy: z.literal(PLAYER_ART_FINAL_CHOICE), gameId: z.string(), variantId: z.string(), hideId: z.string(),
+  policy: playerArtFinalChoiceSchema, gameId: z.string(), variantId: z.string(), hideId: z.string(),
   identitySha256: digest, sceneVersion: z.union([z.literal(12), z.literal(13)]),
   reason: z.enum(["compare-primary-paints", "spare-unavailable", "spare-failed"]),
   attempts: z.union([z.literal(2), z.literal(3)]), spareChoiceSha256: digest.optional(),

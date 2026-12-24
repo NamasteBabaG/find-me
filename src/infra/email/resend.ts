@@ -13,6 +13,8 @@ export class ResendEmailProvider implements EmailProvider {
   }
 
   async send(message: EmailMessage, options: { deadlineAt?: number } = {}): Promise<{ id: string }> {
+    const ownerChoice = message.tag === "owner-art-choice";
+    if (ownerChoice && !message.idempotencyKey) throw new Error("Owner art choice requires a stable email delivery key");
     const timeoutMs = Math.min(15_000, (options.deadlineAt ?? Date.now() + 15_000) - Date.now());
     if (timeoutMs <= 0) throw new Error("Email dispatch deadline exhausted");
     const address = /<([^<>]+)>$/.exec(this.from.trim())?.[1] ?? this.from;
@@ -26,9 +28,19 @@ export class ResendEmailProvider implements EmailProvider {
       headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json",
         ...(message.idempotencyKey ? { "Idempotency-Key": message.idempotencyKey } : {}) },
       body: JSON.stringify({ from, to: [message.to], ...(this.replyTo ? { reply_to: [this.replyTo] } : {}),
-        subject: message.subject, html: message.html, text: message.text, tags: [{ name: "kind", value: message.tag }] }),
+        subject: message.subject, html: message.html, text: message.text, tags: [{ name: "kind", value: message.tag }],
+        ...(message.headers ? { headers: message.headers } : {}),
+        ...(message.attachments?.length ? { attachments: message.attachments.map(attachment => ({
+          filename: attachment.filename, content: attachment.contentBase64,
+          content_type: attachment.contentType, content_id: attachment.contentId,
+        })) } : {}),
+      }),
     });
-    if (!res.ok) throw new Error(`Resend failed: ${res.status} ${await res.text()}`);
+    if (!res.ok) {
+      // A provider validation response can echo a signed choice link or attached art.
+      const detail = ownerChoice ? "" : ` ${await res.text()}`;
+      throw new Error(`Resend failed: ${res.status}${detail}`);
+    }
     const data = (await res.json()) as { id: string };
     if (typeof data.id !== "string" || !data.id) throw new Error("Resend returned no delivery receipt");
     return { id: data.id };

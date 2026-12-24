@@ -5,7 +5,7 @@ import { env } from "../../lib/env";
 import { engineEnvironment, newDraftAuthority } from "../../lib/engine-env";
 import { PRODUCTION_IMAGE26, type EnrollmentAuthority } from "../../domain/generation/enrollment-authority";
 import { PLAYER_ART_REVIEW } from "../../domain/generation/subject-policy";
-import { PLAYER_ART_FINAL_CHOICE, PLAYER_ART_GAME_VIEW, type PlayerArtContext } from "../../domain/generation/player-art-faults";
+import { isPlayerArtFinalChoice, playerArtContextSchema, PLAYER_ART_GAME_VIEW, type PlayerArtContext } from "../../domain/generation/player-art-faults";
 import { SOFT_IDENTITY_CONTRACTS, SOFT_IDENTITY_MAX_REPAINTS, type SoftIdentityReview } from "../../domain/generation/identity-sheet-decision";
 
 /** Prospective source contract. Never inferred from a flag for an existing paid identity. */
@@ -34,7 +34,7 @@ export async function readPlayerArtReviewPin(db: Pick<Prisma.TransactionClient, 
   const row = await db.auditLog.findUnique({ where: { id: playerArtReviewId(gameId) } });
   if (!row) return undefined;
   const source = await readIdentitySourcePin(db, gameId);
-  const context = [PLAYER_ART_GAME_VIEW, PLAYER_ART_FINAL_CHOICE].find(value => row.metaJson === playerArtReviewReceipt(gameId, value));
+  const context = playerArtContextSchema.options.find(value => row.metaJson === playerArtReviewReceipt(gameId, value));
   if (row.actorType !== "SYSTEM" || row.actorId !== null || row.action !== PLAYER_ART_REVIEW_ACTION ||
       row.entityType !== "Game" || row.entityId !== gameId || row.metaJson !== playerArtReviewReceipt(gameId, context) ||
       !source?.authority || context !== undefined && !source.face ||
@@ -98,7 +98,7 @@ export async function pinIdentitySourceRelease(tx: Prisma.TransactionClient, gam
   if (review === "soft-v2") {
     const selection = env().LOCAL_PATCH_PLAYER_ART_VIEW;
     // The same pinned release runs in synthetic QA and under production enrollment.
-    const context = selection === PLAYER_ART_FINAL_CHOICE || selection === PLAYER_ART_GAME_VIEW && image26 ? selection : undefined;
+    const context = isPlayerArtFinalChoice(selection) || selection === PLAYER_ART_GAME_VIEW && image26 ? selection : undefined;
     await tx.auditLog.create({ data: { id: playerArtReviewId(gameId), actorType: "SYSTEM", action: PLAYER_ART_REVIEW_ACTION,
       entityType: "Game", entityId: gameId, metaJson: playerArtReviewReceipt(gameId, context) } });
   }

@@ -5,12 +5,16 @@ import { singleMediumReviewPolicy, STRUCTURED_MEDIUM_REVIEW, structuredMediumPol
 import { structuredMediumFault, structuredMediumFormat, structuredMediumTarget, type StructuredMediumTarget } from '@/domain/generation/structured-medium-review';
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from '@/domain/generation/subject-quality-bundle';
 import { SUBJECT_POLICY_V2 } from '@/domain/generation/subject-policy';
+import { gradePlayerArtSeam, PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V2, PLAYER_ART_FAULT_SEVERITY,
+  PLAYER_ART_FINAL_CHOICE_DIRECTION, PLAYER_ART_FINAL_CHOICE_V2_DIRECTION, PLAYER_ART_GAME_VIEW_DIRECTION, playerArtVisibleGrade } from '@/domain/generation/player-art-faults';
+import { CONTINUITY_READER_BOUNDED, CONTINUITY_READER_CROWD, localPatchRuntimeContinuityVerdict } from '@/domain/scene/local-patch-body-continuity';
 import { TARGET_HEAD_RETURN_VERSION, TARGET_HEAD_VISIBLE_VERSION } from '@/domain/generation/target-head-return';
 import { SOURCE_NEIGHBOR_ANSWER_VERSION, SOURCE_NEIGHBOR_BUNDLE_VERSION, SOURCE_NEIGHBOR_POLICY, SOURCE_NEIGHBOR_READER,
   SOURCE_NEIGHBOR_GAMEPLAY_ANSWER, SOURCE_NEIGHBOR_GAMEPLAY_POLICY, SOURCE_NEIGHBOR_GAMEPLAY_READER } from '@/domain/scene/local-patch-source-neighbors';
 import { OpenAiBackgroundReviews, solBackgroundReviewBody } from '@/infra/generation/openai-background-review';
-import { CURRENT_QUALITY_READER, readQualityStage, type QualityStage } from '../local-patch-dual-evidence';
+import { CURRENT_QUALITY_READER, qualityStageRaw, readContinuityStage, readPlayerArtStageDetails, readQualityStage, type QualityStage } from '../local-patch-dual-evidence';
 import { backgroundPolicyOfIntent } from '../continuity-background';
+import { DUAL_VISUAL_REVIEW_VERSION, DUAL_VISUAL_REVIEW_V2 } from '../visual-review-release';
 import { prepareVisualReview, visualReviewMaxCharge } from '../visual-review';
 import { document } from './engine-replay/readers';
 import { located390Verdict } from './local-patch-dual-fixtures';
@@ -128,6 +132,159 @@ describe('single MEDIUM strict QA review', () => {
     expect(format.includes('invalid-registration')).toBe(gameplay);
     expect(format).toContain(fields.candidateSha256);
     expect(format).toContain(fields.contractSha256);
+  });
+});
+
+describe('player-art-final-choice/v2 on complete retained documents', () => {
+  const minor = 'Small detached fabric triangle on the sand beside the intact figure.';
+  const sole = 'The edge of an intact planted shoe has a slight sole line.';
+  const edge = 'The placing edge cuts through the lower leg, leaving it disconnected.';
+  const mapped = { sourceId: 'source-child', afterRef: 'fabric-speck' };
+  const fabric = { kind: 'fabric-remnant', severity: 'cosmetic', where: minor, neighbor: mapped };
+  const paint = (attempt: 1 | 2 | 3) => {
+    // Same defect structure and sizes as the three inspected paints. Geometry,
+    // subjects, and descriptions are synthetic. A v2 judge always grades
+    // actual visible anatomy as well as the incidental details.
+    const doc = syntheticSydneyReview('synthetic').answer;
+    const verdict = doc.assessment.assessment.quality.hides[0]!.verdict;
+    const first = doc.assessment.sourceNeighbors.neighbors[0]!;
+    if (attempt !== 3) Object.assign(first, { status: 'fail', outcome: 'fragmented', remnants: 'present', after: [
+      { ref: 'complete', rect: { left: 80, top: 95, width: 170, height: 377 } },
+      { ref: 'fabric-speck', rect: { left: 277, top: 320, width: 7, height: 10 } },
+    ] });
+    const fail = (check: string, where: string, severity = 'cosmetic', kind = 'incidental-prop-detail') =>
+      ({ check, where, severity, kind });
+    const boundaryIntegrity = Object.fromEntries(Object.entries(verdict.boundaryIntegrity).map(([key, observed]) =>
+      [key, { ...observed, severity: 'none', kind: 'other' }]));
+    const trace = doc.continuity.cases[0]!;
+    Object.assign(verdict, { boundaryIntegrity, verdict: 'fail', pictureWhole: 'fail',
+      ...(attempt !== 3 ? { neighborsIntact: 'fail' } : {}),
+      faults: attempt !== 3 ? [fail('neighborsIntact', minor), fail('pictureWhole', minor)] : [
+        fail('pictureWhole', edge, 'glaring', 'other'),
+        fail('childComplete', edge, 'glaring', 'other'), fail('groundContact', edge, 'glaring', 'other')],
+    });
+    if (attempt === 1) trace.faults = [{ kind: 'other-anatomy', where: minor }];
+    if (attempt === 2) {
+      Object.assign(verdict, { childComplete: 'fail', groundContact: 'fail', severeSeam: 'fail',
+        faults: [...verdict.faults, fail('childComplete', sole, 'noticeable'), fail('groundContact', sole, 'noticeable'),
+          fail('severeSeam', sole, 'noticeable')] });
+      boundaryIntegrity.bottom = { status: 'fail', observation: sole, severity: 'noticeable', kind: 'incidental-prop-detail' };
+    }
+    if (attempt === 3) {
+      Object.assign(verdict, { childComplete: 'fail', groundContact: 'fail' });
+      Object.assign(trace, { state: 'broken', faults: [{ kind: 'hard-cut', where: edge }] });
+    }
+    const artDetails = attempt === 1 ? [fabric] : attempt === 2 ? [fabric,
+      { kind: 'footwear-edge', severity: 'noticeable', where: sole, neighbor: null }] : [];
+    return { ...doc, continuity: { ...doc.continuity, artDetails } };
+  };
+  const stageOf = (doc: ReturnType<typeof paint>, context: typeof PLAYER_ART_FINAL_CHOICE | typeof PLAYER_ART_FINAL_CHOICE_V2 = PLAYER_ART_FINAL_CHOICE_V2) =>
+    ({ ...stage(JSON.stringify(doc)), ...sydney.proof, faultSeverity: PLAYER_ART_FAULT_SEVERITY, playerArtContext: context,
+      playerArtSeam: gradePlayerArtSeam({ borderMeanDiff: 0, borderMaxDiff: 0, shift: { dx: 0, dy: 0 },
+        changedFraction: .4349407, strayChangedFraction: 0, verdict: 'clean' })! } satisfies QualityStage);
+  const continuityOf = (current: QualityStage) =>
+    readContinuityStage({ ...current, reading: undefined, reader: CONTINUITY_READER_BOUNDED,
+      playerArtContext: current.playerArtContext === PLAYER_ART_FINAL_CHOICE_V2 ? PLAYER_ART_FINAL_CHOICE_V2 : undefined },
+      hideId, DUAL_VISUAL_REVIEW_VERSION);
+  const structured = structuredMediumTarget(hideId, head, false, sydney.proof.sourceNeighbors, true, true);
+
+  it('accepts a tiny fabric trace immediately, reserves a playable sole for the two-paint choice, and keeps a real cut out', () => {
+    const first = stageOf(paint(1)), second = stageOf(paint(2)), spare = stageOf(paint(3));
+    for (const current of [first, second, spare]) expect(structuredMediumFault(current.raw, structured)).toBeNull();
+    expect(readQualityStage(first, hideId, 13)?.verdict).toBe('pass');
+    expect(localPatchRuntimeContinuityVerdict(continuityOf(first)!).disposition).toBe('pass');
+    expect(readQualityStage(second, hideId, 13)?.verdict).toBe('fail');
+    expect(readQualityStage(second, hideId, 13, true)?.verdict).toBe('pass');
+    expect(readQualityStage(spare, hideId, 13, true, true)?.verdict).toBe('fail');
+    expect(localPatchRuntimeContinuityVerdict(continuityOf(spare)!).disposition).toBe('repair');
+    expect(playerArtVisibleGrade(qualityStageRaw(first), hideId, readPlayerArtStageDetails(first, hideId))?.severity)
+      .toBeLessThan(playerArtVisibleGrade(qualityStageRaw(second), hideId, readPlayerArtStageDetails(second, hideId))!.severity);
+  });
+
+  it('keeps v1 shape, refusal, and anatomy semantics when the same geometry predates the new evidence', () => {
+    const fresh = paint(1);
+    const { artDetails: _artDetails, ...historical } = fresh.continuity;
+    historical.cases[0]!.state = 'broken';
+    const current = stageOf({ ...fresh, continuity: historical } as ReturnType<typeof paint>, PLAYER_ART_FINAL_CHOICE);
+    const oldTarget = structuredMediumTarget(hideId, head, false, sydney.proof.sourceNeighbors, true);
+    expect(structuredMediumFault(current.raw, oldTarget)).toBeNull();
+    expect(structuredMediumFault(current.raw, structured)).not.toBeNull();
+    expect(structuredMediumFault(JSON.stringify(paint(1)), oldTarget)).not.toBeNull();
+    expect(readQualityStage(current, hideId, 13, true, true)?.verdict).toBe('fail');
+    expect(localPatchRuntimeContinuityVerdict(continuityOf(current)!).disposition).toBe('repair');
+    const older = prepareVisualReview({ ...base, structured: oldTarget,
+      prompt: base.prompt + PLAYER_ART_GAME_VIEW_DIRECTION + PLAYER_ART_FINAL_CHOICE_DIRECTION });
+    const optIn = prepareVisualReview({ ...base, structured, prompt: base.prompt + PLAYER_ART_FINAL_CHOICE_V2_DIRECTION });
+    const before = visualReviewMaxCharge(older), after = visualReviewMaxCharge(optIn);
+    if (!before.ok || !after.ok) throw Error('Unbounded synthetic art question');
+    expect(after.microUsd).toBeLessThanOrEqual(before.microUsd);
+    expect(optIn.fingerprint).not.toBe(older.fingerprint);
+    expect(JSON.stringify(solBackgroundReviewBody(older))).not.toContain('artDetails');
+    expect(JSON.stringify(solBackgroundReviewBody(optIn))).toContain('artDetails');
+  });
+
+  it('accepts a cosmetic shading difference and retains a glaring style refusal for an owner rather than auto-publication', () => {
+    const doc = paint(1);
+    const verdict = doc.assessment.assessment.quality.hides[0]!.verdict;
+    const shading = "A small area of the jacket has flatter shading than the surrounding illustrated cloth.";
+    const prior = [...verdict.faults];
+    Object.assign(verdict, { styleMatch: "fail",
+      faults: [...prior, { check: "styleMatch", where: shading, severity: "cosmetic", kind: "micro-texture-or-registration" }] });
+    expect(readQualityStage(stageOf(doc), hideId, 13)?.verdict).toBe("pass");
+    Object.assign(verdict, {
+      faults: [...prior, { check: "styleMatch", where: shading, severity: "glaring", kind: "other" }],
+    });
+    const final = readQualityStage(stageOf(doc), hideId, 13, true, true);
+    expect(final).toMatchObject({ verdict: "fail", styleMatch: "fail", faceLikeness: "pass", childComplete: "pass" });
+  });
+
+  it('still refuses a separate damaged bystander in a crowd trace', () => {
+    const doc = paint(1);
+    const { id, ...targetTrace } = doc.continuity.cases[0]!;
+    const crowd = { ...doc, continuity: { ...doc.continuity, cases: [{ id, unlisted: 0, people: [
+      { ...targetTrace, ref: 'target', role: 'target' },
+      { ...targetTrace, ref: 'bystander', role: 'bystander', state: 'broken', faults: [{ kind: 'hard-cut', where: edge }] },
+    ] }] } };
+    const current = stageOf(doc), raw = JSON.stringify(crowd);
+    expect(structuredMediumFault(raw, { ...structured, crowd: true })).toBeNull();
+    const read = readContinuityStage({ ...current, raw, reading: undefined, reader: CONTINUITY_READER_CROWD,
+      playerArtContext: PLAYER_ART_FINAL_CHOICE_V2 }, hideId, DUAL_VISUAL_REVIEW_V2);
+    expect(localPatchRuntimeContinuityVerdict(read!).disposition).toBe('repair');
+  });
+
+  it('requires the original v2 continuity stage and same bound head/scene at publication readback', () => {
+    const current = stageOf(paint(1));
+    const rawSha256 = sha(current.raw!);
+    const binding = { sourceRequestKey: current.requestKey, sourceFingerprint: current.fingerprint,
+      rawSha256, readAt: '2026-01-01T00:00:00.000Z' };
+    const continuity = { ...current, playerArtContext: PLAYER_ART_FINAL_CHOICE_V2, reader: CONTINUITY_READER_BOUNDED } as const;
+    expect(readContinuityStage({ ...continuity, reading: {
+      ...binding, version: 'continuity-reading/v1', previousReader: 'continuity-read/v1-strict-600',
+      reader: CONTINUITY_READER_BOUNDED, disposition: 'pass', reason: 'pass',
+    } }, hideId, DUAL_VISUAL_REVIEW_VERSION)).toBeNull();
+    const movedHead = { ...current, headEvidence: { ...head, shippingSha256: 'b'.repeat(64) } };
+    expect(readQualityStage(movedHead, hideId, 13, true, true)).toBeNull();
+    const brokenHead = { ...current, raw: current.raw!.replace('"shippingCrown":"pass"', '"shippingCrown":"fail"') };
+    expect(readQualityStage(brokenHead, hideId, 13, true, true)?.verdict).toBe('fail');
+  });
+
+  it('keeps missing, excessive, uncertain and identity evidence closed', () => {
+    const tooLarge = paint(1);
+    tooLarge.assessment.sourceNeighbors.neighbors[0]!.after[1]!.rect.width = 13;
+    expect(readQualityStage(stageOf(tooLarge), hideId, 13, true, true)?.verdict).toBe('fail');
+    const wrongRef = paint(1);
+    wrongRef.assessment.sourceNeighbors.neighbors[0]!.after[1]!.ref = 'different-detail';
+    expect(structuredMediumFault(JSON.stringify(wrongRef), structured)?.code).toBe('ids');
+    expect(readQualityStage(stageOf(wrongRef), hideId, 13, true, true)).toBeNull();
+    const differentChild = paint(2);
+    const identity = differentChild.assessment.assessment.quality.hides[0]!.verdict;
+    Object.assign(identity, { faceLikeness: 'fail', faults: [...identity.faults, { check: 'faceLikeness',
+      where: 'The painted face does not resemble the approved identity.', severity: 'glaring', kind: 'other' }] });
+    expect(readQualityStage(stageOf(differentChild), hideId, 13, true, true)?.verdict).toBe('fail');
+    const doubtful = stageOf(paint(1));
+    doubtful.raw = doubtful.raw!.replace('"doubt":false,"doubtReason":null', '"doubt":true,"doubtReason":"The contour is not readable enough to judge."');
+    expect(readPlayerArtStageDetails(doubtful, hideId)).toEqual([]);
+    expect(localPatchRuntimeContinuityVerdict(continuityOf(doubtful)!).disposition).toBe('repair');
   });
 });
 

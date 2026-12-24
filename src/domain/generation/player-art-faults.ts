@@ -3,7 +3,12 @@ import { z } from "zod";
 export const PLAYER_ART_FAULT_SEVERITY = "player-art-fault-severity/v1" as const;
 export const PLAYER_ART_GAME_VIEW = "player-art-game-view/v1" as const;
 export const PLAYER_ART_FINAL_CHOICE = "player-art-final-choice/v1" as const;
-export const playerArtContextSchema = z.enum([PLAYER_ART_GAME_VIEW, PLAYER_ART_FINAL_CHOICE]);
+export const PLAYER_ART_FINAL_CHOICE_V2 = "player-art-final-choice/v2" as const;
+export const playerArtFinalChoiceSchema = z.enum([PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V2]);
+export type PlayerArtFinalChoice = z.infer<typeof playerArtFinalChoiceSchema>;
+export const playerArtContextSchema = z.enum([PLAYER_ART_GAME_VIEW, ...playerArtFinalChoiceSchema.options]);
+export const isPlayerArtFinalChoice = (context: unknown): context is PlayerArtFinalChoice =>
+  context === PLAYER_ART_FINAL_CHOICE || context === PLAYER_ART_FINAL_CHOICE_V2;
 export type PlayerArtContext = z.infer<typeof playerArtContextSchema>;
 
 export const PLAYER_ART_FAULT_DIRECTION = [
@@ -30,6 +35,13 @@ export const PLAYER_ART_FINAL_CHOICE_DIRECTION = [
   "For a join that is conspicuous but affects only surface colour, texture or registration, use glaring and micro-texture-or-registration. If the scene's people, props and pose are intact, say so.",
   "For any actual break, duplicated or missing content, cut or merged people, wrong identity, unreadable head or unsuitable play placement, use other. Keep the independent subject, head, source-neighbor and anatomy checks strict.",
   "Use incidental-prop-detail only for surface or contact details that leave the prop and person coherent. A minor finish difference visible only in close inspection is cosmetic.",
+].join(" ");
+export const PLAYER_ART_FINAL_CHOICE_V2_DIRECTION = [
+  "\nPLAYER ART FINAL CHOICE (player-art-final-choice/v2). Judge the whole AFTER at play scale. Close views confirm evidence.",
+  "Tiny fabric, shoe trim or prop edges are incidental-prop-detail when people, support and placement are whole.",
+  "Small differences in shading, line weight or colour are micro-texture-or-registration when the child still fits the scene.",
+  "Keep mapped fabric and its fail in the source map. In continuity.artDetails, neighbor gives sourceId and afterRef or is null. Match where exactly to the quality fault.",
+  "Grade harmless marks cosmetic or noticeable. Keep intact people coherent. Actual cuts, missing or merged bodies, identity, age, face, support, placement and doubt stay strict. This supersedes the blanket loose-fabric ban.",
 ].join(" ");
 export const PLAYER_ART_SEAM_MEASUREMENT = "LOCAL SEAM MEASUREMENT (RGB differences 0–255, shift px, fractions 0–1): ";
 
@@ -63,6 +75,15 @@ export function comparePlayerArtSeams(a: PlayerArtSeamGrade, b: PlayerArtSeamGra
 }
 
 const kind = z.enum(["incidental-prop-detail", "micro-texture-or-registration", "other"]);
+const artRef = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,47}$/);
+const playerArtDetailSchema = z.strictObject({
+  kind: z.enum(["fabric-remnant", "footwear-edge", "prop-edge"]),
+  severity: z.enum(["cosmetic", "noticeable"]),
+  where: z.string().trim().min(12).max(300),
+  neighbor: z.strictObject({ sourceId: artRef, afterRef: artRef }).nullable(),
+});
+export type PlayerArtDetail = z.infer<typeof playerArtDetailSchema>;
+export const playerArtDetailsSchema = z.array(playerArtDetailSchema).max(3);
 export const playerArtFault = z.strictObject({
   check: z.string().trim().min(1),
   where: z.string().trim().min(1).max(600),
@@ -93,7 +114,7 @@ const quality = z.object({
  * The returned document is a derived view. Billing and publication retain
  * and re-read the original answer, including its severity observations. */
 export function readPlayerArtQuality(raw: string | null, hideId: string, acceptNoticeable = false,
-  context?: PlayerArtContext, finalChoice = false): string | null {
+  context?: PlayerArtContext, finalChoice = false, details: readonly PlayerArtDetail[] = []): string | null {
   if (!raw) return null;
   try {
     const parsed = quality.safeParse(JSON.parse(raw));
@@ -101,10 +122,22 @@ export function readPlayerArtQuality(raw: string | null, hideId: string, acceptN
     if (!parsed.success || !row || row.hideId !== hideId) return null;
     const verdict = row.verdict;
     const small = (severity: string, kind: string) => severity === "cosmetic" || acceptNoticeable && severity === "noticeable" ||
-      finalChoice && context === PLAYER_ART_FINAL_CHOICE && severity === "glaring" && kind === "micro-texture-or-registration";
-    const cosmeticCheck = (fault: z.infer<typeof playerArtFault>) => cosmeticChecks.has(fault.check) ||
-      context !== undefined && fault.check === "childComplete" && fault.kind === "incidental-prop-detail" &&
-      verdict.childPresent === "pass" && verdict.childOnlyOnce === "pass" && verdict.faceReadable === "pass";
+      finalChoice && isPlayerArtFinalChoice(context) && severity === "glaring" && kind === "micro-texture-or-registration";
+    const cosmeticsOnly = context === PLAYER_ART_FINAL_CHOICE_V2;
+    const cosmeticCheck = (fault: z.infer<typeof playerArtFault>) => {
+      if (cosmeticsOnly && verdict[fault.check] === "unsure") return false;
+      if (cosmeticChecks.has(fault.check)) return true;
+      if (cosmeticsOnly && fault.kind === "micro-texture-or-registration" && fault.severity !== "glaring" &&
+          (fault.check === "styleMatch" || fault.check === "lightingMatch"))
+        return verdict.childComplete === "pass" && verdict.faceReadable === "pass" && verdict.faceLikeness === "pass";
+      if (fault.kind !== "incidental-prop-detail" || verdict.childPresent !== "pass" ||
+          verdict.childOnlyOnce !== "pass" || verdict.faceReadable !== "pass") return false;
+      if (!cosmeticsOnly) return context !== undefined && fault.check === "childComplete";
+      // The call site supplies these details only after reading a complete anatomy trace.
+      return details.some(detail => detail.where === fault.where && detail.severity === fault.severity &&
+        (detail.kind === "footwear-edge" && (fault.check === "childComplete" || fault.check === "groundContact") ||
+          detail.kind === "prop-edge" && fault.check === "childComplete"));
+    };
     const effectiveBoundary = Object.fromEntries(Object.entries(verdict.boundaryIntegrity).map(([key, edge]) => {
       const pass = edge.status === "pass" && edge.severity !== "glaring" || edge.status === "fail" && small(edge.severity, edge.kind) &&
         edge.kind !== "other" && verdict.faults.some(fault => cosmeticCheck(fault) &&
@@ -123,5 +156,19 @@ export function readPlayerArtQuality(raw: string | null, hideId: string, acceptN
     return JSON.stringify({ ...parsed.data, hides: [{ ...row, verdict: {
       ...effective, boundaryIntegrity: effectiveBoundary, faults: faults.map(({ check, where }) => ({ check, where })),
     } }] });
+  } catch { return null; }
+}
+
+/** Order only already playable pictures: visible faults first, then their distinct locations. */
+export function playerArtVisibleGrade(raw: string | null, hideId: string, details: readonly PlayerArtDetail[] = []) {
+  try {
+    const result = quality.safeParse(JSON.parse(raw ?? ""));
+    const row = result.success ? result.data.hides[0] : undefined;
+    if (row?.hideId !== hideId) return null;
+    const faults = [...row.verdict.faults, ...details];
+    return {
+      severity: faults.reduce((highest, fault) => Math.max(highest, severityOrder[fault.severity]), -1),
+      locations: new Set(faults.map(fault => fault.where)).size,
+    };
   } catch { return null; }
 }

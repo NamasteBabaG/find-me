@@ -22,7 +22,9 @@ import { acquireQaWorkerLease, QA_WORKER_LEASE_ID, qaWorkerAvailability, qaWorke
 import { qaWorkerJobs, qaWorkerPreflight } from '../qa-generation-worker';
 import { runQaWorkerLoop, superviseQaWorker, type QaWorkerJobs } from '../qa-worker-loop';
 import * as traffic from '../qa-sandbox-traffic';
-import { qaProgressWaits } from '../qa-progress-waits';
+import * as collection from '../collect-submitted-reviews';
+import { qaProgressWaits, qaWorkerOutageSince } from '../qa-progress-waits';
+import { settleQaWithoutWorker } from '../qa-worker-settlement';
 
 const scope = { mode: 'authorized-qa', commit: 'e'.repeat(40) } as const;
 const stop = () => new AbortController();
@@ -89,11 +91,51 @@ describe('QA process admission', () => {
       FINDME_QA_WORKER: simulation ? 'simulation' : scope.mode, DATABASE_URL: config.DATABASE_URL })) vi.stubEnv(key, value);
     return config;
   }
+
+  it('uses the existing paid seat for settlement after losing the standalone scheduler and leaves the ledger unchanged', async () => {
+    const f = await prepare();
+    await f.reserve();
+    const config = configured();
+    config.QA_WORKER_SETTLEMENT = 'v1';
+    const local = { ...c, databaseUrl: 'file:synthetic' };
+    await db.game.update({ where: { id: f.gameId }, data: { status: 'TARGETS_GENERATING' } });
+    await db.generationJob.update({ where: { id: f.claim.jobId }, data: { status: 'QUEUED', currentStep: 'local-patch' } });
+    const wallet = { where: { worldId: boardWizardWorldId(f.gameId) } };
+    const before = await db.worldBudgetLedger.findUniqueOrThrow(wallet);
+    const collect = vi.spyOn(collection, 'collectSubmittedReviews').mockImplementation(async (_c, id, options) => {
+      expect(id).toBe(f.gameId);
+      expect(await options.current()).toBe(true);
+      await db.$transaction(async tx => options.fence?.(tx));
+      return 0;
+    });
+    const worker = await acquireQaWorkerLease(local, scope);
+    expect(worker).not.toBeNull();
+    try {
+      await settleQaWithoutWorker(local, scope, Date.now() + 100_000);
+      expect(collect).not.toHaveBeenCalled();
+      expect(await qaWorkerOutageSince(db, Date.now())).toBeNull();
+    } finally { await worker!.release(); }
+
+    await settleQaWithoutWorker(local, scope, Date.now() + 100_000);
+    expect(collect).toHaveBeenCalledOnce();
+    expect(await qaWorkerOutageSince(db, Date.now())).not.toBeNull();
+    expect(await db.worldBudgetLedger.findUniqueOrThrow(wallet)).toEqual(before);
+    expect(await db.generationJob.findUniqueOrThrow({ where: { id: f.claim.jobId } })).toMatchObject({ status: 'QUEUED' });
+    const replacement = await acquireQaWorkerLease(local, scope);
+    expect(replacement).not.toBeNull();
+    try { expect(await qaWorkerOutageSince(db, Date.now())).toBeNull(); }
+    finally { await replacement!.release(); }
+  });
   it('requires explicit command, deployment gates and a separately supplied scheduler credential', async () => {
     const config = configured();
     expect(await qaWorkerCommand([])).toBeNull();
     expect(await qaWorkerCommand(['--run', '--preflight'])).toBeNull();
     expect(await qaWorkerCommand(['--preflight'])).toEqual({ ...scope, action: 'preflight' });
+    config.DETECTIVES_WINDOW_RELEASE = 'v2';
+    expect(await qaWorkerCommand(['--preflight'])).toEqual({ ...scope, action: 'preflight' });
+    config.DETECTIVES_WINDOW_RELEASE = 'off';
+    expect(await qaWorkerCommand(['--run'])).toBeNull();
+    config.DETECTIVES_WINDOW_RELEASE = 'v1';
     vi.stubEnv('FINDME_QA_WORKER_TOKEN', randomUUID());
     expect(await qaWorkerCommand(['--run'])).toBeNull();
     vi.stubEnv('FINDME_QA_WORKER_TOKEN', config.CRON_SECRET);

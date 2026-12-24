@@ -27,8 +27,10 @@ import { DUAL_VISUAL_REVIEW_V2, DUAL_VISUAL_REVIEW_V3, DUAL_VISUAL_REVIEW_VERSIO
 import { QUALITY_FAULT_LOCATION_MAX, QUALITY_READER_LOCATED_V2, QUALITY_READER_STRICT, QUALITY_READERS, localPatchQualityDisposition,
   answerFaultRows, parseLocalPatchVerdict, type LocalPatchVerdict, type QualityReader } from "./local-patch-judge";
 import { parseVisualSceneVerdicts } from "./visual-review";
-import { gradePlayerArtSeam, playerArtContextSchema, PLAYER_ART_FAULT_SEVERITY, PLAYER_ART_FINAL_CHOICE,
+import { gradePlayerArtSeam, isPlayerArtFinalChoice, playerArtContextSchema, PLAYER_ART_FAULT_SEVERITY, PLAYER_ART_FINAL_CHOICE_V2,
   readPlayerArtQuality, type PlayerArtContext, type PlayerArtSeamGrade } from "../../domain/generation/player-art-faults";
+import { provenPlayerArtSourceRemnant, readPlayerArtContinuity } from "../../domain/generation/player-art-continuity";
+import { readPlayerArtReviewPin } from "./identity-source-release";
 import { PLAYER_REVIEW_MODE } from "./local-patch-player-review";
 import type { SUBJECT_POLICY_V2, SUBJECT_POLICY_VERSION, SUBJECT_READER, SUBJECT_READER_V2, SubjectCheck, SubjectRepairCodeV2 } from "../../domain/generation/subject-policy";
 import { SUBJECT_QUALITY_BUNDLE_VERSION, readSubjectQualityBundle, type SubjectQualityBundleBinding } from "../../domain/generation/subject-quality-bundle";
@@ -125,7 +127,10 @@ export async function sourceNeighborPublicationMatches(db: Prisma.TransactionCli
     const reading = readSourceNeighborQualityStage(stage);
     return !!reading?.ok && (reading.sourceNeighbors.disposition === "pass" ||
       stage.scaleReading?.version===SCALE_READER&&targetPaintSpeck(expected.contract,reading.sourceNeighbors,stage.headEvidence,stage.raw)
-        &&readQualityStage(stage,input.hideId,input.sceneVersion)?.verdict==='pass');
+        &&readQualityStage(stage,input.hideId,input.sceneVersion)?.verdict==='pass' ||
+      stage.playerArtContext === PLAYER_ART_FINAL_CHOICE_V2 && provenPlayerArtSourceRemnant(expected.contract, reading.sourceNeighbors,
+        readPlayerArtStageDetails(stage, input.hideId), stage.headEvidence, stage.raw) &&
+        (await readPlayerArtReviewPin(db, input.gameId))?.context === PLAYER_ART_FINAL_CHOICE_V2);
   } catch (error) { propagateWriteConflict(error); return false; }
 }
 /** A later reading of the SAME retained answer: recorded beside the original,
@@ -154,7 +159,8 @@ export type DualStageBase = { requestKey: string; fingerprint: string; attempt: 
   /** Why the answer could not be used: a code and a JSON path, never answer text. */
   readFault?: ContinuityReadFault | null };
 /** Each role names the reader that decided it. Absent on stages written before readers were named. */
-export type ContinuityStage = DualStageBase & { reader?: ContinuityReader; reading?: ContinuityReReading };
+export type ContinuityStage = DualStageBase & { reader?: ContinuityReader; reading?: ContinuityReReading;
+  playerArtContext?: typeof PLAYER_ART_FINAL_CHOICE_V2 };
 export type QualityStage = DualStageBase & { reader?: QualityReader; reading?: QualityReReading; subjectBundle?: SubjectQualityBundleBinding;
   sourceNeighbors?: SourceNeighborQualityEvidence; headEvidence?: TargetHeadEvidence; nativeDetailEvidence?: NativeDetailEvidence; scaleReading?:ScaleReading;
   structuredFault?: StructuredMediumFault; structuredCrowd?: true; faultSeverity?: typeof PLAYER_ART_FAULT_SEVERITY;
@@ -202,6 +208,15 @@ export function qualityStageReader(stage: Pick<QualityStage, "reader" | "reading
   return (QUALITY_READERS as readonly string[]).includes(reader) ? reader : null;
 }
 
+/** Only a complete, coherent V2 anatomy reading can support an incidental-art detail. */
+export function readPlayerArtStageDetails(stage: QualityStage, hideId: string) {
+  if (stage.playerArtContext !== PLAYER_ART_FINAL_CHOICE_V2 || !isStructuredMediumPolicy(stage.policy) ||
+      stage.structuredFault !== undefined || stage.reading !== undefined) return [];
+  const read = readPlayerArtContinuity(stage.raw, hideId,
+    stage.structuredCrowd ? CONTINUITY_READER_CROWD : CONTINUITY_READER_BOUNDED);
+  return read && localPatchRuntimeContinuityVerdict(read.continuity).disposition === "pass" ? read.details : [];
+}
+
 /** A retained quality answer read exactly as its decision was made, or null. A
  * re-reading must still describe this exact answer and agree with itself. */
 export function readQualityStage(stage: QualityStage, hideId: string, sceneVersion = 12, acceptNoticeable = false,
@@ -211,7 +226,7 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
     stage.faultSeverity !== undefined && (stage.faultSeverity !== PLAYER_ART_FAULT_SEVERITY || !isStructuredMediumPolicy(stage.policy)) ||
     stage.playerArtContext !== undefined && (!playerArtContextSchema.safeParse(stage.playerArtContext).success ||
       stage.faultSeverity !== PLAYER_ART_FAULT_SEVERITY)) return null;
-  const needsSeamGrade = stage.playerArtContext === PLAYER_ART_FINAL_CHOICE && !stage.headEvidence?.sourceBindingVersion;
+  const needsSeamGrade = isPlayerArtFinalChoice(stage.playerArtContext) && !stage.headEvidence?.sourceBindingVersion;
   if (needsSeamGrade ? !stage.playerArtSeam || !isDeepStrictEqual(gradePlayerArtSeam(stage.playerArtSeam), stage.playerArtSeam)
     : stage.playerArtSeam !== undefined) return null;
   if (finalChoice && (!needsSeamGrade || stage.reading)) return null;
@@ -219,7 +234,8 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
     try {
       if (!stage.headEvidence || !stage.subjectBundle || stage.structuredFault !== undefined ||
           structuredMediumFault(stage.raw, structuredMediumTarget(hideId, stage.headEvidence, stage.structuredCrowd === true, stage.sourceNeighbors,
-            stage.faultSeverity === PLAYER_ART_FAULT_SEVERITY ? true : undefined)))
+            stage.faultSeverity === PLAYER_ART_FAULT_SEVERITY ? true : undefined,
+            stage.playerArtContext === PLAYER_ART_FINAL_CHOICE_V2 ? true : undefined)))
         return null;
     } catch { return null; }
   }
@@ -228,15 +244,19 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
   // A second paint is not justified by a located, harmless prop detail alone.
   // Identity, actual boundary breaks, head and continuity still decide below.
   const tolerateNoticeable = acceptNoticeable || stage.headEvidence?.sourceBindingVersion !== undefined;
+  const details = readPlayerArtStageDetails(stage, hideId);
   const quality = stage.faultSeverity === PLAYER_ART_FAULT_SEVERITY
-    ? readPlayerArtQuality(raw, hideId, tolerateNoticeable, stage.playerArtContext, finalChoice) : raw;
+    ? readPlayerArtQuality(raw, hideId, tolerateNoticeable, stage.playerArtContext, finalChoice, details) : raw;
   let verdict = parseVisualSceneVerdicts(quality, [hideId], sceneVersion, "ready-only/v1", PLAYER_REVIEW_MODE, reader)[hideId] ?? null;
   const neighbors = readSourceNeighborQualityStage(stage);
   if (neighbors && (!neighbors.ok || neighbors.sourceNeighbors.disposition === "unresolved")) return null;
   const ranked=sceneVersion===13&&stage.scaleReading?.version===SCALE_READER&&verdict?.verdict==='pass'
     &&verdict.childComplete==='pass'&&verdict.pictureWhole==='pass'&&'severeSeam' in verdict&&verdict.severeSeam==='pass'
     &&'neighborsIntact' in verdict&&verdict.neighborsIntact==='pass';
-  if (verdict && neighbors?.ok && neighbors.sourceNeighbors.disposition === "repair" &&
+  const allowedRemnant = neighbors?.ok && details.length > 0 && stage.sourceNeighbors &&
+    provenPlayerArtSourceRemnant(stage.sourceNeighbors.contract, neighbors.sourceNeighbors,
+      details.filter(detail => tolerateNoticeable || detail.severity === "cosmetic"), stage.headEvidence, stage.raw);
+  if (verdict && neighbors?.ok && neighbors.sourceNeighbors.disposition === "repair" && !allowedRemnant &&
     !(ranked&&stage.sourceNeighbors&&targetPaintSpeck(stage.sourceNeighbors.contract,neighbors.sourceNeighbors,stage.headEvidence,stage.raw))) {
     const wire = Object.fromEntries(Object.entries(verdict).filter(([key]) =>
       !["claimedVerdict", "verdictOverridden", "downgraded", "contradicted", "unclassified"].includes(key)));
@@ -324,6 +344,9 @@ export function continuityStageReader(stage: Pick<ContinuityStage, "reader" | "r
 export function readContinuityStage(stage: ContinuityStage, hideId: string, version: DualVisualReviewVersion): ContinuityReading | null {
   const reader = continuityStageReader(stage, version);
   if (!reader || !visualStageReadable(stage)) return null;
+  if (stage.playerArtContext !== undefined) return stage.playerArtContext === PLAYER_ART_FINAL_CHOICE_V2 &&
+    isStructuredMediumPolicy(stage.policy) && !stage.reading
+    ? readPlayerArtContinuity(stage.raw, hideId, reader)?.continuity ?? null : null;
   const raw = isSingleReviewPolicy(stage.policy) ? readSingleVisualReview(stage.raw)?.continuity ?? null : stage.raw;
   const read = readLocalPatchBodyContinuity(raw, [`${hideId}:people`], reader);
   const reading = stage.reading;

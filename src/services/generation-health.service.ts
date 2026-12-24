@@ -4,6 +4,7 @@ import type { Container } from "./container";
 import { sendAdminAlert } from "./admin-alert.service";
 import { GENERATION_STALE_MS } from "@/domain/generation-health";
 import { alertRecipients } from "@/domain/team-notices";
+import { ownerArtWaitActive } from "./generation/owner-art-choice-record";
 
 const ACTION = "generation:health-alert";
 const PAGE_SIZE = 50;
@@ -129,10 +130,12 @@ export async function alertStalledGeneration(c: Container, options: { deadlineAt
       });
       for (const game of rows) if (game.styleVersion === LOCAL_PATCH_WORLD_STYLE && !game.jobs[0]?.noProgressSince)
         (game as Candidate).progressAt = await localPatchProgressAt(c, game.id, game.paidAt);
-      const concerns = rows.flatMap(game => {
+      const concerns = [];
+      for (const game of rows) {
+        if (await ownerArtWaitActive(c.db, game.id, game.jobs[0])) continue;
         const reason = generationHealthConcern(game, passAt.getTime());
-        return reason ? [{ game, reason }] : [];
-      });
+        if (reason) concerns.push({ game, reason });
+      }
       const history = concerns.length ? await previousNotices(c, concerns.map(({ game }) => game.id), deadlineAt) : null;
       for (const { game, reason } of concerns) {
         if (deadlineAt - Date.now() < 4_000 || attempted >= SEND_LIMIT) break;

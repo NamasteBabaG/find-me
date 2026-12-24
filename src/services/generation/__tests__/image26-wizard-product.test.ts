@@ -8,6 +8,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { DETECTIVES_OPERATIONAL_RELEASE } from "../../../domain/generation/detectives-operational-policy";
 import { EXPLORERS_OPERATIONAL_RELEASE } from "../../../domain/generation/explorers-operational-policy";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
+import { QA_AVATAR_CAPACITY_EXPIRED, QA_PROVIDER_WAIT_DISCOUNT_MS } from "../../../domain/generation/qa-generation-watch";
 import { selectedFacePng } from "../../../infra/generation/openai-identity26";
 import { LEGAL_VERSION } from "../../../domain/legal";
 import { verifiedRetryOrder } from "../../../domain/spend-policy";
@@ -33,7 +34,7 @@ import { syntheticImage26Wire } from "./image26-complete-wire";
 import { qaWorkerJobs, qaWorkerPreflight } from "../qa-generation-worker";
 import { runGenerationPipeline } from "../pipeline";
 import { IMAGE_CAPACITY_WAIT_ACTION } from "../local-patch-image-capacity";
-import { qaTrialProgress, qaTrialStopped } from "../qa-trial-stop";
+import { qaTrialProgress, qaTrialStopped, qaTrialStopReason } from "../qa-trial-stop";
 import { nextPendingGame } from "../queue";
 import { DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
 import { WORLD_COST_RULE, worldCeilingMicroUsdOf } from "../world-cost-rule";
@@ -243,7 +244,10 @@ it("refuses an unlisted PNG before screening or storing it", async () => {
   expect(await nextPendingGame(c)).toBeNull();
 });
 
-it.each([90, 7 * 60 * 60])("resumes a wizard's first identity edit after a %s second capacity refusal on a cold worker", async delaySeconds => {
+it.each([
+  { delaySeconds: 90, outcome: "resumes at Retry-After" },
+  { delaySeconds: 7 * 60 * 60, outcome: "holds only the QA seat at six hours" },
+])("$outcome after a $delaySeconds second wizard identity refusal on a cold worker", async ({ delaySeconds }) => {
   const { gameId } = await paidWizard("journey", "explorers");
   const world = boardWizardWorldId(gameId), where = { id: "job_" + gameId };
   const wire = syntheticImage26Wire();
@@ -264,6 +268,7 @@ it.each([90, 7 * 60 * 60])("resumes a wizard's first identity edit after a %s se
   try {
     const started = Date.now();
     const retryAt = started + delaySeconds * 1000;
+    const expiresAt = started + QA_PROVIDER_WAIT_DISCOUNT_MS;
     await qaWorkerJobs(original, scope, async () => true).run(gameId, false);
     expect(forms).toHaveLength(1);
     const job = await db.generationJob.findUniqueOrThrow({ where });
@@ -272,11 +277,25 @@ it.each([90, 7 * 60 * 60])("resumes a wizard's first identity edit after a %s se
     const reserved = await boardWizardBudgetOf(original).readRequest(world, "wizard:identity:1");
     expect(reserved).toMatchObject({ state: "pending", scope: "identity", reserveMicroUsd: 500_000 });
     const replacement = ctx(cold), jobs = qaWorkerJobs(replacement, scope, async () => true);
-    vi.setSystemTime(retryAt - 1);
+    vi.setSystemTime(Math.min(retryAt, expiresAt) - 1);
     expect((await jobs.discover()).generation).toEqual([]);
     await runGenerationPipeline(replacement, gameId, { hardDeadlineAt: Date.now() + 270_000 });
     expect(forms).toHaveLength(1);
     expect(await db.generationJob.findUniqueOrThrow({ where })).toEqual(job);
+    expect(await qaTrialStopped(cold, state.trial, gameId)).toBe(false);
+    if (retryAt > expiresAt) {
+      vi.setSystemTime(expiresAt);
+      expect((await jobs.discover()).generation).toEqual([]);
+      expect(await qaTrialStopReason(cold, state.trial, gameId)).toBe(QA_AVATAR_CAPACITY_EXPIRED);
+      expect(await qaTrialStopReason(cold, state.trial)).toBeNull();
+      vi.setSystemTime(retryAt);
+      expect(await jobs.run(gameId, false)).toBe(false);
+      expect(forms).toHaveLength(1);
+      expect(await boardWizardBudgetOf(replacement).readRequest(world, "wizard:identity:1")).toEqual(reserved);
+      expect(await boardWizardBudgetOf(replacement).readRequest(world, "wizard:identity:2")).toBeNull();
+      expect(await db.generationJob.findUniqueOrThrow({ where })).toEqual(job);
+      return;
+    }
     vi.setSystemTime(retryAt);
     expect((await jobs.discover()).generation).toEqual([gameId]);
     await jobs.run(gameId, false);

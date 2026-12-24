@@ -12,11 +12,14 @@ import { gameDelayedEmail } from '../email/templates';
 import { image26EnrollmentOf, image26Selection, image26TrialGameIds, permittedSyntheticSource } from './image26-enrollment';
 import { deliverWatchNotice, watchDigest, type QaWatchMessage } from './qa-watch-notice';
 import { qaTrialProgress, qaTrialStopReason, stopQaTrial } from './qa-trial-stop';
+import { ownerArtWaitActive } from './owner-art-choice-record';
 import { providerCapacitySince } from './provider-capacity-watch';
+import { qaWorkerOutageSince } from './qa-progress-waits';
 
 export const QA_WATCH_SERVICE_ACTION = 'generation:qa-service-required/v1';
 type WatchOptions = { deadlineAt: number; current?: () => Promise<boolean> };
 const mailbox = z.email();
+const WORKER_OUTAGE_NOTICE_MS = 5 * 60_000;
 
 function configured(c: Container) {
   const e = env();
@@ -63,14 +66,28 @@ async function incident(c: Container, gameId: string) {
   // The seal and payment are valid but a damaged selection cannot be
   // serviced automatically. Escalate to operations without mailing the owner.
   if (!validWorld) await stopQaTrial(c.db, pin.trial, { kind: 'FAULT', gameId });
+  const job = game.jobs[0];
+  const ownerWaiting = await ownerArtWaitActive(c.db, gameId, job);
   const { progress, approved, ledger, identityApproved, waits, avatarCapacity } =
     await qaTrialProgress(c.db, gameId, child.ownerId!, paidAt, true);
-  const job = game.jobs[0];
-  const observed = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now(), waits,
+  let observed = ownerWaiting ? null
+    : qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now(), waits,
     avatarCapacityUntil: avatarCapacity?.waiting ? qaAvatarCapacityDeadline(avatarCapacity.waiting.since) : null,
     avatarResumeUntil: avatarCapacity?.resumeUntil });
   // A pre-dispatch guard can close the seat before either notifier wakes
   // up. A late provider result or a lease change cannot cancel that alert.
+  if (observed?.kind === 'STALLED' && env().LOCAL_PATCH_OWNER_ART_CHOICE === 'v1') {
+    const latestJob = await c.db.generationJob.findUnique({ where: { id: 'job_' + gameId },
+      select: { status: true, currentStep: true } });
+    if (await ownerArtWaitActive(c.db, gameId, latestJob)) observed = null;
+    else {
+      const fresh = await qaTrialProgress(c.db, gameId, child.ownerId!, paidAt, true);
+      observed = qaGenerationIncident({ gameStatus: game.status, job: latestJob ?? undefined, lastProgressAt: fresh.progress,
+        now: Date.now(), waits: fresh.waits,
+        avatarCapacityUntil: fresh.avatarCapacity?.waiting ? qaAvatarCapacityDeadline(fresh.avatarCapacity.waiting.since) : null,
+        avatarResumeUntil: fresh.avatarCapacity?.resumeUntil });
+    }
+  }
   if (observed) await stopQaTrial(c.db, pin.trial, { kind: observed.kind, gameId });
   const kind = await qaTrialStopReason(c.db, pin.trial, gameId) ?? await qaTrialStopReason(c.db, pin.trial);
   if (!kind) return null;
@@ -155,6 +172,23 @@ async function providerWaitNotice(c: Container, gameId: string, deadlineAt: numb
       alertRecipients({ alertEmails: c.alertEmails }).includes(item.mail.to))));
 }
 
+async function workerOutageNotice(c: Container, gameId: string, deadlineAt: number, current: () => Promise<boolean>) {
+  const since = await qaWorkerOutageSince(c.db, Date.now());
+  if (since === null || Date.now() - since < WORKER_OUTAGE_NOTICE_MS) return [];
+  const bound = await paidOwner(c, gameId), trial = env().QA_IMAGE26_TRIAL;
+  if (!trial || !bound || !['PAID', 'AVATAR_GENERATING', 'TARGETS_GENERATING', 'SCENES_COMPOSING'].includes(bound.game.status) ||
+      (await image26EnrollmentOf(c.db, gameId))?.trial !== trial || await ownerArtWaitActive(c.db, gameId, bound.game.jobs[0])) return [];
+  const text = 'The independent QA worker is unavailable. The paid game is queued. Maintenance can collect submitted reviews and use saved artwork while work awaits a worker.';
+  const subject = '[Find Me QA] Worker unavailable · ' + gameId;
+  const messages: QaWatchMessage[] = alertRecipients({ alertEmails: c.alertEmails }).filter(to => mailbox.safeParse(to).success)
+    .map(to => ({ key: watchDigest('worker-outage', gameId, trial, since, to), mail: {
+      tag: 'admin-alert', to, subject, text, html: '<p>' + escapeHtml(text) + '</p>',
+    } }));
+  return Promise.allSettled(messages.map(item => deliverWatchNotice(c, gameId, item, deadlineAt, async () => await current() &&
+    (await paidOwner(c, gameId))?.authority === bound.authority && trial === env().QA_IMAGE26_TRIAL &&
+    await qaWorkerOutageSince(c.db, Date.now()) === since && alertRecipients({ alertEmails: c.alertEmails }).includes(item.mail.to))));
+}
+
 /** The minute cron calls this even without an active scheduler lease. It
  * observes only this trial's sealed seats, independently of generation
  * discovery or budget admission. One broken game cannot suppress another. */
@@ -173,7 +207,9 @@ export async function watchQaTrial(c: Container, options: WatchOptions) {
       const issue = await incident(c, gameId);
       if (!await current()) return;
       if (!issue) {
-        for (const outcome of await providerWaitNotice(c, gameId, options.deadlineAt, current)) {
+        const capacity = await providerWaitNotice(c, gameId, options.deadlineAt, current);
+        const outage = env().QA_WORKER_SETTLEMENT === 'v1' ? await workerOutageNotice(c, gameId, options.deadlineAt, current) : [];
+        for (const outcome of [...capacity, ...outage]) {
           if (outcome.status === 'rejected' || outcome.value === 'failed') failed++;
           else if (outcome.value === 'sent') sent++;
         }

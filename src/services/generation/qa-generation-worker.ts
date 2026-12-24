@@ -87,7 +87,7 @@ async function verifyTrial(c: Container, scope: QaWorkerScope) {
     settledMicroUsd: settled, reservedMicroUsd: reserved, unavailableMicroUsd: unavailable } };
 }
 
-async function trialInspection(c: Container, scope: QaWorkerScope) {
+export async function trialInspection(c: Container, scope: QaWorkerScope) {
   // The caller may retry a failed read. Never turn a missing authority or
   // failed ledger audit into a smaller list of seats and continue spending.
   try { return await verifyTrial(c, scope); }
@@ -119,7 +119,7 @@ async function eligible(c: Container, scope: QaWorkerScope, id: string, delivery
   return authorizedSeat(c, scope, id, delivery);
 }
 
-async function authorizedSeat(c: Container, scope: QaWorkerScope, id: string, delivery: boolean) {
+export async function authorizedSeat(c: Container, scope: QaWorkerScope, id: string, delivery: boolean) {
   const simulation = scope.mode === 'simulation';
   const g = await c.db.game.findUnique({ where: { id }, select: {
     ownerId: true, paidAt: true, status: true, styleVersion: true, deletedAt: true, searchLevel: true,

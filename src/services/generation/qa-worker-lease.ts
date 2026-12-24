@@ -11,7 +11,7 @@ import type { DiscoveryHealth } from './qa-worker-loop';
 import { image26EnrollmentOf, image26TrialGameIds } from './image26-enrollment';
 import type { QaProgressWait } from '@/domain/generation/qa-generation-watch';
 import { qaSandboxTrafficSample } from './qa-sandbox-traffic';
-import { recordQaTrafficWait } from './qa-progress-waits';
+import { closeQaWorkerOutage, recordQaTrafficWait, recordQaWorkerOutage } from './qa-progress-waits';
 
 export const QA_WORKER_LEASE_ID = 'aud_qa_generation_worker_v1';
 const identity = { id: QA_WORKER_LEASE_ID, actorType: 'SYSTEM', action: 'jobs:qa-generation-worker',
@@ -139,11 +139,13 @@ export async function qaWorkerAvailability(c: Pick<Container, 'db' | 'databaseUr
 
 /** This lock covers scheduler admission only. No job lease, purchase or mail
  * receipt is edited here. Transactions never wait for a provider. */
-export async function acquireQaWorkerLease(c: Pick<Container, 'db' | 'databaseUrl'>, scope: QaWorkerScope) {
+export async function acquireQaWorkerLease(c: Pick<Container, 'db' | 'databaseUrl'>, scope: QaWorkerScope,
+    purpose: 'standalone' | 'settlement' = 'standalone') {
   const owner = randomUUID();
   const sqlite = c.databaseUrl?.startsWith('file:') === true;
   let held: string | null = null;
   const trial = env().QA_IMAGE26_TRIAL ?? null;
+  if (purpose === 'settlement' && (scope.mode !== 'authorized-qa' || !trial || env().QA_WORKER_SETTLEMENT !== 'v1')) return null;
   const covered = new Map<string, string>();
   let discoveredAt: number | null = null;
   let trafficWait: QaProgressWait | null = null;
@@ -168,7 +170,10 @@ export async function acquireQaWorkerLease(c: Pick<Container, 'db' | 'databaseUr
       const saved = await tx.auditLog.updateMany({ where: { ...identity, metaJson: row.metaJson }, data: { metaJson } });
       if (saved.count !== 1) return null;
       let nextTrafficWait = trafficWait;
-      if (scope.mode === 'authorized-qa' && trial) {
+      if (scope.mode === 'authorized-qa' && trial && purpose === 'settlement') {
+        await recordQaWorkerOutage(tx, trial, now);
+      } else if (scope.mode === 'authorized-qa' && trial) {
+        if (initial) await closeQaWorkerOutage(tx, trial, now);
         const meter = await qaSandboxTrafficSample();
         if (meter?.draining && meter.deadline * 1000 > now) {
           // Don't bridge an expired interval after the meter or the worker
@@ -205,6 +210,14 @@ export async function acquireQaWorkerLease(c: Pick<Container, 'db' | 'databaseUr
     return next;
   }
   return {
+    async fence(tx: Prisma.TransactionClient) {
+      const snapshot = held;
+      if (closed || !snapshot) throw Error('QA_WORKER_LEASE_LOST');
+      const now = await admissionTime(tx, sqlite);
+      if (now === null || JSON.parse(snapshot).expiresAt <= now) throw Error('QA_WORKER_LEASE_LOST');
+      const row = await tx.auditLog.updateMany({ where: { ...identity, metaJson: snapshot }, data: { metaJson: snapshot } });
+      if (row.count !== 1) throw Error('QA_WORKER_LEASE_LOST');
+    },
     async current() {
       if (closed || !held) return false;
       return ordered(async () => {

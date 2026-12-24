@@ -1,5 +1,5 @@
 import path from "node:path";
-import { JOURNEY_WINDOW_RELEASE } from '../../content/detectives/journey-window-release-v1';
+import { JOURNEY_WINDOW_RELEASE, JOURNEY_WINDOW_SLEEVE_RELEASE, type JourneyWindowRelease } from '../../content/detectives/journey-window-release-v1';
 import { EXPLORERS_OPERATIONAL_RELEASE, type ExplorersOperationalRelease } from "../domain/generation/explorers-operational-policy";
 import { DETECTIVES_OPERATIONAL_RELEASE, detectivesOperationalQualified, type DetectivesOperationalRelease } from "../domain/generation/detectives-operational-policy";
 import { WORLD_COST_RULE, type WorldCostRule } from "./generation/world-cost-rule";
@@ -93,7 +93,7 @@ export interface Container {
   leanRelease?: LocalPatchLeanRelease;
   /** Prospective Detective drafts only; existing games retain every pinned contract. */
   detectivesOperationalRelease?: DetectivesOperationalRelease;
-  detectivesWindowRelease?: typeof JOURNEY_WINDOW_RELEASE;
+  detectivesWindowRelease?: JourneyWindowRelease;
   /** Prospective Explorers use the same single LOW judge, with their own source binding. */
   explorersOperationalRelease?: ExplorersOperationalRelease;
   /** world-cost-rule/v1 for new operational drafts: alert above $5, stop and hold at $6 (Guy, 2026-11-20).
@@ -124,7 +124,9 @@ function build(db: Db): Container {
   const engine = engineEnvironment();
   const qualifiedDetectives=detectivesOperationalQualified({appEnv:e.APP_ENV,launch:engineLaunched(),promptRelease:e.LOCAL_PATCH_PROMPT_RELEASE,identitySource:e.LOCAL_PATCH_IDENTITY_SOURCE,
     reviewRelease:e.LOCAL_PATCH_VISUAL_REVIEW==='dual-high-v3'?DUAL_VISUAL_REVIEW_V3:undefined,leanRelease:e.LOCAL_PATCH_LEAN==='lean-v1'?LOCAL_PATCH_LEAN_RELEASE:undefined});
-  if(e.DETECTIVES_WINDOW_RELEASE==='v1'&&(!qualifiedDetectives||e.STORAGE_PROVIDER!=='db'))throw Error('DETECTIVES_WINDOW_RELEASE requires the qualified QA engine and DB storage');
+  const detectivesWindowRelease = e.DETECTIVES_WINDOW_RELEASE === 'v2' ? JOURNEY_WINDOW_SLEEVE_RELEASE
+    : e.DETECTIVES_WINDOW_RELEASE === 'v1' ? JOURNEY_WINDOW_RELEASE : undefined;
+  if(detectivesWindowRelease&&(!qualifiedDetectives||e.STORAGE_PROVIDER!=='db'))throw Error('DETECTIVES_WINDOW_RELEASE requires the qualified QA engine and DB storage');
   const storageRoot = path.resolve(process.cwd(), e.STORAGE_LOCAL_DIR);
 
   // A provider that is named but not built must never fall back silently: that is
@@ -191,7 +193,7 @@ function build(db: Db): Container {
     ...(e.LOCAL_PATCH_QUALITY_CHANNEL === "anthropic-batch-v1" ? { qualityChannel: QUALITY_BATCH_CHANNEL } : {}),
     ...(e.LOCAL_PATCH_LEAN === "lean-v1" ? { leanRelease: LOCAL_PATCH_LEAN_RELEASE } : {}),
     ...(qualifiedDetectives ? {detectivesOperationalRelease:DETECTIVES_OPERATIONAL_RELEASE,explorersOperationalRelease:EXPLORERS_OPERATIONAL_RELEASE,worldCostRule:WORLD_COST_RULE,
-      ...(e.DETECTIVES_WINDOW_RELEASE==='v1'?{detectivesWindowRelease:JOURNEY_WINDOW_RELEASE}:{})}:{}),
+      ...(detectivesWindowRelease ? {detectivesWindowRelease} : {})}:{}),
     ...(e.GENERATION_PROVIDER === "openai" && e.ANTHROPIC_API_KEY?.trim() ? { qualityBatch: new AnthropicMessageBatches(e.ANTHROPIC_API_KEY) } : {}),
     // Kept whenever the credential exists, so an enrolled world is never stranded mid-poll.
     ...(e.GENERATION_PROVIDER === "openai" && e.OPENAI_API_KEY?.trim() ? { backgroundReview: new OpenAiBackgroundReviews(e.OPENAI_API_KEY) } : {}),

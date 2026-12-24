@@ -75,7 +75,7 @@ const EnvSchema = z.object({
   LOCAL_PATCH_IDENTITY_REVIEW: z.enum(["strict-v5", "soft-v1", "soft-v2"]).prefault("strict-v5"),
   LOCAL_PATCH_PROMPT_RELEASE: z.enum(["v15", "v16", "v17", "v18", "v19"]).prefault("v15"),
   /** Explicit QA opt-in, pinned before the photo. Never changes an existing game. */
-  DETECTIVES_WINDOW_RELEASE: z.enum(["off", "v1"]).prefault("off"),
+  DETECTIVES_WINDOW_RELEASE: z.enum(["off", "v1", "v2"]).prefault("off"),
   LOCAL_PATCH_SPARE_SPOTS: z.enum(["off", "v1", "v2"]).prefault("off"),
   /** paint-width/v1: hides one NEW draft may paint at once, pinned at draft creation. "1" keeps every game serial. */
   LOCAL_PATCH_PAINT_WIDTH: z.enum(["1", "3"]).prefault("1"),
@@ -111,6 +111,8 @@ const EnvSchema = z.object({
 
   ADMIN_EMAILS: z.string().prefault(""),
   GENERATION_RECOVERY_OWNER_EMAIL: z.string().trim().prefault(""),
+  LOCAL_PATCH_OWNER_ART_CHOICE: z.enum(["off", "v1"]).prefault("off"),
+  QA_WORKER_SETTLEMENT: z.enum(["off", "v1"]).prefault("off"),
   /** team-notices/v1: the inbox for every game alert and order notice (comma-separated). Unset: the admins. Grants nothing. */
   ALERT_EMAILS: z.string().prefault(""),
   /** team-notices/v1: also told about orders and money (payments, refunds, cost thresholds). Grants nothing. */
@@ -259,7 +261,7 @@ export function env(): Env {
       settings.LOCAL_PATCH_PROMPT_RELEASE !== "v19" || settings.LOCAL_PATCH_LEAN !== "lean-v1" ||
       settings.LOCAL_PATCH_VISUAL_REVIEW !== "dual-high-v3" || settings.LOCAL_PATCH_IDENTITY_SOURCE !== "face-crop-v1" ||
       settings.LOCAL_PATCH_PAINTER !== "sunburst-v1" || settings.KINGDOM_GENERATION_RELEASE !== "v8" ||
-      settings.DETECTIVES_WINDOW_RELEASE !== "v1" || settings.PHOTO_SAFETY_MOCK_VERDICT ||
+      settings.DETECTIVES_WINDOW_RELEASE === "off" || settings.PHOTO_SAFETY_MOCK_VERDICT ||
       settings.KINGDOM_QA_FOUR_DOLLAR_GAME_ID || settings.SEARCH_LEVEL_CHOICE !== "on" ||
       !settings.QA_TESTER_EMAILS.trim() || settings.GENERATION_DAILY_CENTS < 1 || settings.GENERATION_DAILY_CENTS > 1800)
       throw new Error("IMAGE26 requires the isolated regular QA wizard, synthetic trial, tester list and capped engine settings.");
@@ -300,6 +302,17 @@ export function env(): Env {
       ...settings, APP_ENV: appEnv, CHILD_PROVIDER_GRANT: process.env.CHILD_PROVIDER_GRANT });
     if (gaps.length) throw new Error(`ENGINE_IMAGE26_RELEASE=${settings.ENGINE_IMAGE26_RELEASE} is missing: ${gaps.join(", ")}. Fix these or set ENGINE_IMAGE26_RELEASE=off.`);
   }
+  if (settings.LOCAL_PATCH_OWNER_ART_CHOICE === "v1") {
+    const operator = settings.GENERATION_RECOVERY_OWNER_EMAIL.toLowerCase();
+    const alerts = settings.ALERT_EMAILS.split(",").map(address => address.trim().toLowerCase());
+    if ((appEnv !== "qa" && !launched) || settings.EMAIL_PROVIDER !== "resend" ||
+        !settings.RESEND_API_KEY || settings.SESSION_SECRET.length < 32 ||
+        !z.email().safeParse(operator).success || !alerts.includes(operator))
+      throw new Error("Owner art choice needs an authorized QA or production engine, Resend, and a single owner in ALERT_EMAILS.");
+  }
+  if (settings.QA_WORKER_SETTLEMENT === "v1" && (appEnv !== "qa" || !settings.QA_IMAGE26_TRIAL ||
+      settings.QA_WIZARD_MOCK !== "off" || settings.PAYMENT_PROVIDER !== "mock"))
+    throw new Error("QA worker settlement requires an authorized synthetic trial with mock payment.");
   // A launched production runs the $6 stop-and-hold Kingdom releases (the gaps above allow v7 or v8 only).
   if (settings.KINGDOM_GENERATION_RELEASE !== "v1" && !launched && (appEnv !== "qa" || settings.QA_WIZARD_MOCK === "on")) {
     throw new Error("The selected KINGDOM_GENERATION_RELEASE requires the regular QA Wizard.");

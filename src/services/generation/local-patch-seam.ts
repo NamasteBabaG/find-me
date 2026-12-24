@@ -19,7 +19,7 @@
  * where the child is, so it can never wash over her face or feet.
  */
 import sharp from "sharp";
-import { gradePlayerArtSeam, PLAYER_ART_FINAL_CHOICE, PLAYER_ART_GAME_VIEW, type PlayerArtContext } from "../../domain/generation/player-art-faults";
+import { gradePlayerArtSeam, isPlayerArtFinalChoice, PLAYER_ART_GAME_VIEW, type PlayerArtContext } from "../../domain/generation/player-art-faults";
 import { localPatchReturnRegion, LOCAL_PATCH_RETURN_FEATHER } from "../../domain/scene/local-patch-return-region";
 
 export type PatchRegion = { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
@@ -301,13 +301,13 @@ export async function composeBoundedLocalPatch(boardPng: Buffer, crop: PatchRegi
   // Here this is deliberately a BOUNDARY diagnosis, not a claim that scenery
   // inside the child's box is unchanged. The visual review checks that separately.
   const report = await analysePatchSeam(boardPng, region, patch, { allowedRect: { left: 0, top: 0, width: local.width, height: local.height } });
-  const invalidReport = options.playerArtContext === PLAYER_ART_FINAL_CHOICE && !gradePlayerArtSeam(report);
+  const invalidReport = isPlayerArtFinalChoice(options.playerArtContext) && !gradePlayerArtSeam(report);
   const measured = invalidReport || options.requireAligned && report.verdict === "misaligned"
     ? "refused" : boundedCompositionPermission(report, options.playerReview);
   // Keep the exact retained composite and its local report. An opted-in
   // appearance may send these bounded pixels for visual review before any
   // publication decision. No fade is safe across a rejected registration.
-  const reviewRefusal = options.playerArtContext === PLAYER_ART_GAME_VIEW || options.playerArtContext === PLAYER_ART_FINAL_CHOICE && !invalidReport;
+  const reviewRefusal = options.playerArtContext === PLAYER_ART_GAME_VIEW || isPlayerArtFinalChoice(options.playerArtContext) && !invalidReport;
   const compositionPermission = measured === "refused" && reviewRefusal
     ? "pending-game-view-review" as const : measured;
   const candidate = await blendLocalPatch(boardPng, region, patch, measured !== "refused");

@@ -1,7 +1,8 @@
 import { EXPLORERS_OPERATIONAL_RELEASE } from "@/domain/generation/explorers-operational-policy";
 import { DETECTIVES_OPERATIONAL_RELEASE, detectivesOperationalQualified } from "@/domain/generation/detectives-operational-policy";
 import { SOURCE_BODY_REPAIR_MANIFEST_SHA256 } from "../../../../content/detectives/source-body-repair";
-import { JOURNEY_WINDOW_RELEASE,JOURNEY_WINDOW_MANIFEST_SHA256,JOURNEY_WINDOW_BODY_SHA256 } from '../../../../content/detectives/journey-window-release-v1';
+import { JOURNEY_WINDOW_RELEASE, JOURNEY_WINDOW_MANIFEST_SHA256, JOURNEY_WINDOW_BODY_SHA256,
+  JOURNEY_WINDOW_SLEEVE_RELEASE, JOURNEY_WINDOW_SLEEVE_BODY_SHA256 } from '../../../../content/detectives/journey-window-release-v1';
 import { promises as dns } from "node:dns";
 import { qaAccessDenied } from "@/lib/server/qa-access";
 import { currentAdmin } from "@/lib/server/session";
@@ -49,6 +50,7 @@ export async function GET(req: Request) {
   if (denied) return denied;
   const started = Date.now();
   const e = env();
+  const launched = engineLaunched();
   const bearer = cronBearer(req, e.CRON_SECRET);
   if (!bearer) {
     const limited = rateLimit(callerKey(req, "health"), HEALTH_LIMIT.limit, HEALTH_LIMIT.windowMs);
@@ -68,15 +70,22 @@ export async function GET(req: Request) {
   const batchConfigured = !batchRequested || (e.GENERATION_PROVIDER === "openai" && !!e.ANTHROPIC_API_KEY?.trim());
   // local-patch-lean/v1 outside its qualified configuration refuses every new draft; without Sol's background transport
   // a lean world cannot enroll or be judged.
-  const leanRequested = e.APP_ENV === "qa" && e.LOCAL_PATCH_LEAN === "lean-v1";
+  const leanRequested = (e.APP_ENV === "qa" || launched) && e.LOCAL_PATCH_LEAN === "lean-v1";
   const sunburstRequested = e.APP_ENV === "qa" && e.LOCAL_PATCH_PAINTER === "sunburst-v1";
   const sunburstConfigured = !sunburstRequested || sunburstPainterConfigured({ appEnv: e.APP_ENV,
     promptRelease: e.LOCAL_PATCH_PROMPT_RELEASE, reviewRelease: e.LOCAL_PATCH_VISUAL_REVIEW === "dual-high-v3" ? DUAL_VISUAL_REVIEW_V3 : undefined,
     leanRelease: leanRequested ? "local-patch-lean/v1" : undefined });
-  const leanQualified = !leanRequested || leanReleaseQualified({ appEnv: e.APP_ENV, promptRelease: e.LOCAL_PATCH_PROMPT_RELEASE,
+  const leanQualified = !leanRequested || leanReleaseQualified({ appEnv: e.APP_ENV, launch: launched, promptRelease: e.LOCAL_PATCH_PROMPT_RELEASE,
     reviewRelease: e.LOCAL_PATCH_VISUAL_REVIEW === "dual-high-v3" ? DUAL_VISUAL_REVIEW_V3 : undefined });
-  const detectivesNewPolicy = e.STORAGE_PROVIDER === "db" && detectivesOperationalQualified({appEnv:e.APP_ENV,promptRelease:e.LOCAL_PATCH_PROMPT_RELEASE,identitySource:e.LOCAL_PATCH_IDENTITY_SOURCE,reviewRelease:e.LOCAL_PATCH_VISUAL_REVIEW==="dual-high-v3"?DUAL_VISUAL_REVIEW_V3:undefined,leanRelease:leanRequested?"local-patch-lean/v1":undefined});
-  const windowsRequested=e.DETECTIVES_WINDOW_RELEASE==='v1',windowsEnabled=windowsRequested&&detectivesNewPolicy;
+  const detectivesNewPolicy = e.STORAGE_PROVIDER === "db" && detectivesOperationalQualified({
+    appEnv: e.APP_ENV, launch: launched, promptRelease: e.LOCAL_PATCH_PROMPT_RELEASE,
+    identitySource: e.LOCAL_PATCH_IDENTITY_SOURCE,
+    reviewRelease: e.LOCAL_PATCH_VISUAL_REVIEW === "dual-high-v3" ? DUAL_VISUAL_REVIEW_V3 : undefined,
+    leanRelease: leanRequested ? "local-patch-lean/v1" : undefined,
+  });
+  const sleeveWindows = e.DETECTIVES_WINDOW_RELEASE === 'v2';
+  const windowsRequested = sleeveWindows || e.DETECTIVES_WINDOW_RELEASE === 'v1';
+  const windowsEnabled = windowsRequested && detectivesNewPolicy;
   const leanConfigured = !leanRequested || (e.GENERATION_PROVIDER === "openai" && !!e.OPENAI_API_KEY?.trim());
   const kingdomGeneration = detectivesNewPolicy && sunburstRequested && sunburstConfigured && leanConfigured && e.QA_WIZARD_MOCK !== 'on';
   const ok = db.ok && !(e.APP_ENV === "qa" && e.LOCAL_PATCH_VISUAL_REVIEW !== "legacy" && !dualConfigured) && !painterUnqualified
@@ -95,7 +104,7 @@ export async function GET(req: Request) {
     appEnv: e.APP_ENV,
     // engine-launch/v1: whether this production paints paid worlds. A launch with any gap does not boot at all
     // (env.ts), so "launched" here means qualified. The engine's details stay in the protected report.
-    engine: { release: e.ENGINE_RELEASE, launched: engineLaunched() },
+    engine: { release: e.ENGINE_RELEASE, launched },
     ...(e.QA_WIZARD_MOCK === "on" ? { wizard: { mode: "mock", providerCharges: false } } : {}),
     providers: { storage: e.STORAGE_PROVIDER, generation: e.GENERATION_PROVIDER, payment: e.PAYMENT_PROVIDER, email: e.EMAIL_PROVIDER, generationEnabled: e.GENERATION_ENABLED === "on" },
     ...(e.APP_ENV === "production" && e.PAYMENT_PROVIDER === "payplus" ? {
@@ -112,9 +121,14 @@ export async function GET(req: Request) {
       continuity: { model: visualReviewPolicy("head-continuity").model, effort: "high" },
       explorersNewGames: detectivesNewPolicy ? {version:EXPLORERS_OPERATIONAL_RELEASE,reviewMode:"single-sol-medium/v1",model:"gpt-6.1-sol",effort:"medium",birthReviewMode:"single-sol-low/v1",birthEffort:"low",nativeHeadReturnEvidence:true,initialTier:"flex",oneUsableAssessmentPerImage:true,normalImageAttemptLimit:3,worldCapMicroUsd:4000000,automaticBudgetExtension:false,worldCostRule:WORLD_COST_RULE_HEALTH} : null,
       detectivesNewGames: detectivesNewPolicy ? {version:DETECTIVES_OPERATIONAL_RELEASE,reviewMode:"single-sol-medium/v1",model:"gpt-6.1-sol",effort:"medium",birthReviewMode:"single-sol-low/v1",birthEffort:"low",nativeHeadReturnEvidence:true,initialTier:"flex",oneUsableAssessmentPerImage:true,normalImageAttemptLimit:3,worldCapMicroUsd:4000000,automaticBudgetExtension:false,worldCostRule:WORLD_COST_RULE_HEALTH,
-        sourceBodyManifestSha256:windowsEnabled?JOURNEY_WINDOW_BODY_SHA256:SOURCE_BODY_REPAIR_MANIFEST_SHA256,
+        sourceBodyManifestSha256: windowsEnabled
+          ? (sleeveWindows ? JOURNEY_WINDOW_SLEEVE_BODY_SHA256 : JOURNEY_WINDOW_BODY_SHA256)
+          : SOURCE_BODY_REPAIR_MANIFEST_SHA256,
         ...(kingdomGeneration ? { kingdomGenerationRelease: newKingdomGenerationPolicy() } : {}),
-        ...(windowsEnabled?{journeyWindowRelease:{version:JOURNEY_WINDOW_RELEASE,manifestSha256:JOURNEY_WINDOW_MANIFEST_SHA256,prospectiveOnly:true,repeatWindowStop:'repeat-window-stop/v1'}}:{})} : null },
+        ...(windowsEnabled ? { journeyWindowRelease: {
+          version: sleeveWindows ? JOURNEY_WINDOW_SLEEVE_RELEASE : JOURNEY_WINDOW_RELEASE,
+          manifestSha256: JOURNEY_WINDOW_MANIFEST_SHA256, prospectiveOnly: true, repeatWindowStop: 'repeat-window-stop/v1',
+        } } : {}) } : null },
     // Which wording NEW hides and identities receive; stored ones keep their own.
     promptRelease: e.LOCAL_PATCH_PROMPT_RELEASE,
     // The painting quality NEW local-patch drafts are pinned to; existing games keep their own.

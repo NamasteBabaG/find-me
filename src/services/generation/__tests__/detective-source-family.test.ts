@@ -2,7 +2,10 @@ import type { Prisma } from "@prisma/client";
 import { pinDetectiveSourceScope, sealDetectiveSourceFamily } from '../source-family-scope';
 import { pinJourneyWindowRelease, journeyWindowReleaseOf, journeyWindowReleaseId } from '../journey-window-release';
 import { DETECTIVES_OPERATIONAL_RELEASE } from '../../../domain/generation/detectives-operational-policy';
-import { JOURNEY_WINDOW_RELEASE, JOURNEY_WINDOW_MANIFEST, JOURNEY_WINDOW_BODY_SHA256 } from '../../../../content/detectives/journey-window-release-v1';
+import { GIZA_HOOP_SLEEVE, JOURNEY_WINDOW_RELEASE, JOURNEY_WINDOW_MANIFEST, JOURNEY_WINDOW_BODY_SHA256,
+  JOURNEY_WINDOW_SLEEVE_BODY_SHA256, JOURNEY_WINDOW_SLEEVE_RELEASE, type JourneyWindowRelease } from '../../../../content/detectives/journey-window-release-v1';
+import { sourceBodyAlpha } from '../../../domain/scene/source-body-repair';
+import { seamAuthority } from '../../../domain/generation/source-body-seam';
 import { SOURCE_BODY_REPAIR_MANIFEST_SHA256 } from '../../../../content/detectives/source-body-repair';
 import { RETAINED_WINDOW_AUTHORITIES } from '../../../../content/detectives/retained-window-v1';
 import { retainedWindowReviewPrompt } from '../../../domain/generation/retained-window';
@@ -64,10 +67,10 @@ async function enrolled() {
   return f;
 }
 
-async function scopedWindows(enabled:boolean,kingdom=false){const f=database();await basePins(f);
+async function scopedWindows(enabled:boolean,kingdom=false, release:JourneyWindowRelease=JOURNEY_WINDOW_RELEASE){const f=database();await basePins(f);
   if(kingdom)f.state.game.scenes=KINGDOM_DETECTIVE_PATCH_BOARDS.map((b,orderIndex)=>({sceneSlug:b.board,sceneVersion:13,orderIndex}));
   await pinDetectiveSourceScope(f.tx,f.state.game.id,DETECTIVES_OPERATIONAL_RELEASE,'db');
-  await pinJourneyWindowRelease(f.tx,f.state.game.id,enabled?JOURNEY_WINDOW_RELEASE:undefined);
+  await pinJourneyWindowRelease(f.tx,f.state.game.id,enabled?release:undefined);
   f.state.game.status='PACKAGE_SELECTED';f.state.game.childProfile={ownerId:f.state.game.ownerId,deletedAt:null,originalPhotoAssetId:'synthetic-photo',identityAssetId:null,avatarAssetId:null};
   await sealDetectiveSourceFamily(f.tx,f.state.game.id);return f;
 }
@@ -115,6 +118,47 @@ describe('prospective Journey windows preserve old games and ordinary quality',(
     expect((await resolveLocalPatchBoardsForGame(old.tx,old.state.game.id,13)).boards).toEqual(a.boards);
     expect(()=>sourcePlacementForHide({...b},'giza-detectives-hide-2')).toThrow('untrusted');
   });
+  it('opens only the authored Giza sleeve on v2 and preserves the paid v1 mask and other boards', async () => {
+    const old = await scopedWindows(true), fresh = await scopedWindows(true, false, JOURNEY_WINDOW_SLEEVE_RELEASE);
+    const a = await resolveLocalPatchBoardsForGame(old.tx, old.state.game.id, 13);
+    const b = await resolveLocalPatchBoardsForGame(fresh.tx, fresh.state.game.id, 13);
+    const hide = 'giza-detectives-hide-2';
+    const original = sourceBodyForHide(a, hide)!;
+    const corrected = sourceBodyForHide(b, hide)!;
+    expect(await journeyWindowReleaseOf(old.tx, old.state.game.id)).toMatchObject({
+      version: JOURNEY_WINDOW_RELEASE, bodyManifestSha256: JOURNEY_WINDOW_BODY_SHA256,
+    });
+    expect(await journeyWindowReleaseOf(fresh.tx, fresh.state.game.id)).toMatchObject({
+      version: JOURNEY_WINDOW_SLEEVE_RELEASE, bodyManifestSha256: JOURNEY_WINDOW_SLEEVE_BODY_SHA256,
+    });
+    expect(sourcePlacementManifestForHide(a, hide)).toBe(JOURNEY_WINDOW_BODY_SHA256);
+    expect(sourcePlacementManifestForHide(b, hide)).toBe(JOURNEY_WINDOW_SLEEVE_BODY_SHA256);
+    expect(b.boards).toEqual(a.boards);
+    expect(corrected).toEqual({ ...original, editableRects: [...original.editableRects, GIZA_HOOP_SLEEVE] });
+    expect(seamAuthority(corrected)).toEqual(seamAuthority(original));
+
+    const oldMask = sourceBodyAlpha(original), nextMask = sourceBodyAlpha(corrected);
+    let opened = 0;
+    for (let index = 0; index < oldMask.length; index++) {
+      if (oldMask[index] === nextMask[index]) continue;
+      const x = index % 512, y = Math.floor(index / 512), patch = GIZA_HOOP_SLEEVE;
+      if (oldMask[index] !== 0 || nextMask[index] !== 255 ||
+         x < patch.left || x >= patch.left + patch.width || y < patch.top || y >= patch.top + patch.height)
+        throw Error('The new mask changed protected pixels');
+      opened++;
+    }
+    expect(opened).toBe(226);
+    expect(nextMask[343 * 512 + 313]).toBe(255);
+    expect(oldMask[343 * 512 + 313]).toBe(0);
+  });
+
+  it('rejects swapping the new pin to an older body digest', async () => {
+    const f = await scopedWindows(true, false, JOURNEY_WINDOW_SLEEVE_RELEASE);
+    const row = f.rows.get(journeyWindowReleaseId(f.state.game.id))!;
+    row.metaJson = JSON.stringify({ ...JSON.parse(row.metaJson!), bodyManifestSha256: JOURNEY_WINDOW_BODY_SHA256 });
+    await expect(journeyWindowReleaseOf(f.tx, f.state.game.id)).rejects.toThrow('JOURNEY_WINDOWS');
+  });
+
   it.each(['photo','paid','order','job','sealed'])('refuses after %s instead of migrating an old game',async fault=>{
     const f=database();await basePins(f);await pinDetectiveSourceScope(f.tx,f.state.game.id,DETECTIVES_OPERATIONAL_RELEASE,'db');
     if(fault==='photo')f.state.game.childProfile={ownerId:f.state.game.ownerId,deletedAt:null,originalPhotoAssetId:'synthetic-photo',identityAssetId:null,avatarAssetId:null};

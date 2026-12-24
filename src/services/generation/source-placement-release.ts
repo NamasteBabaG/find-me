@@ -19,8 +19,10 @@ import { kingdomFallbackAdventure, kingdomFallbackPlacement } from '../../domain
 import type { KingdomFallbackRecovery } from './kingdom-fallback-recovery';
 import { KINGDOM_GAMEPLAY_NEIGHBOR_REVIEW, type KingdomReviewEvidence } from '../../domain/generation/kingdom-generation';
 import { kingdomGenerationWindows } from '../../../content/detectives/retained-window-v1';
-import { JOURNEY_WINDOW_MANIFEST, JOURNEY_WINDOW_BODY_MANIFEST } from '../../../content/detectives/journey-window-release-v1';
+import { JOURNEY_WINDOW_MANIFEST, JOURNEY_WINDOW_BODY_MANIFEST, JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST,
+  JOURNEY_WINDOW_SLEEVE_RELEASE } from '../../../content/detectives/journey-window-release-v1';
 import { readSourceBodyRepairPin } from './source-body-repair-pin';
+import { ownerArtUsesPrimary } from "./owner-art-choice-record";
 import { SOURCE_BODY_REPAIR_MANIFEST, SOURCE_BODY_REPAIR_MANIFEST_SHA256 } from '../../../content/detectives/source-body-repair';
 import { validateSourceBodyGeometry, type SourceBodyGeometry } from '../../domain/scene/source-body-repair';
 import { authoredLocalPatchReturnContract } from '../../domain/scene/local-patch-return-region';
@@ -283,7 +285,9 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
   const birthPin=sceneVersion===13?await detectivesOperationalPolicyOf(db,gameId):null;
   const prospective=sceneVersion===13?await journeyWindowReleaseOf(db,gameId):null;
   const windows=prospective&&release?.manifestSha256===JOURNEY_WINDOW_MANIFEST.parentManifestSha256?prospective:null;
-  const bodyManifest=windows?JOURNEY_WINDOW_BODY_MANIFEST:SOURCE_BODY_REPAIR_MANIFEST;
+  const windowBodyManifest = windows?.version === JOURNEY_WINDOW_SLEEVE_RELEASE
+    ? JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST : JOURNEY_WINDOW_BODY_MANIFEST;
+  const bodyManifest = windows ? windowBodyManifest : SOURCE_BODY_REPAIR_MANIFEST;
   demand(release?.version!==DETECTIVE_FAMILY_V2 || birthPin,"sealed Detective family requires its original operational policy");
   demand(!(bodyPin&&birthPin),"Historical repair and from-birth source policy cannot overlap");
   demand(!windows||birthPin?.sourceBodyManifestSha256===windows.bodyManifestSha256&&!bodyPin,'Prospective windows require their own from-birth body policy');
@@ -384,7 +388,7 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
       const parent = boards.find(b => b.board === boardId);
       const { board, contract } = sparePlacement(parent!, contracts.get(hideId)!, registered);
       spareAdventure(detectiveFamilyForBoard(boardId).adventure, registered);
-      const restoredPrimary = choice && await finalArtUsesPrimary(db, gameId, choice);
+      const restoredPrimary = choice && (await finalArtUsesPrimary(db, gameId, choice) || await ownerArtUsesPrimary(db, gameId, choice));
       spares.push({ release: registered, choice, ...(restoredPrimary ? { restoredPrimary: true as const } : {}) });
       if (!choice || restoredPrimary) continue;
       boards = freeze(boards.map(b => b === parent ? board : b));
@@ -403,7 +407,7 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
     if (hasAlternate && boardId === kingdomAlternate.boardId) catalog = kingdomFallbackAdventure(catalog);
     spareAdventure(catalog, registered);
     const choice = authoredChoices.get(registered.sha256) ?? null;
-    const restoredPrimary = choice && await finalArtUsesPrimary(db, gameId, choice);
+    const restoredPrimary = choice && (await finalArtUsesPrimary(db, gameId, choice) || await ownerArtUsesPrimary(db, gameId, choice));
     spares.push({ release: registered, choice, ...(restoredPrimary ? { restoredPrimary: true as const } : {}) });
     if (choice && !restoredPrimary) {
       boards = freeze(boards.map(board => board.board === boardId ? projected.board : board));
