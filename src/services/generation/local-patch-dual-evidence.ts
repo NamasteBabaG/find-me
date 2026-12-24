@@ -209,18 +209,36 @@ export function qualityStageReader(stage: Pick<QualityStage, "reader" | "reading
 }
 
 /** Only a complete, coherent V2 anatomy reading can support an incidental-art detail. */
-export function readPlayerArtStageDetails(stage: QualityStage, hideId: string) {
+function playerArtStageReading(stage: QualityStage, hideId: string, reader: ContinuityReader) {
   if (stage.playerArtContext !== PLAYER_ART_FINAL_CHOICE_V2 || !isStructuredMediumPolicy(stage.policy) ||
-      stage.structuredFault !== undefined || stage.reading !== undefined) return [];
-  const read = readPlayerArtContinuity(stage.raw, hideId,
-    stage.structuredCrowd ? CONTINUITY_READER_CROWD : CONTINUITY_READER_BOUNDED);
+      stage.structuredFault !== undefined || stage.reading !== undefined) return null;
+  const read = readPlayerArtContinuity(stage.raw, hideId, reader);
+  if (!read?.continuity.ok || !stage.sourceNeighbors) return read;
+  const details = read.details.filter(detail => detail.kind === "fabric-remnant" && detail.neighbor);
+  if (details.length !== 1) return read;
+  const neighbors = readSourceNeighborQualityStage(stage);
+  if (!neighbors?.ok || !provenPlayerArtSourceRemnant(stage.sourceNeighbors.contract, neighbors.sourceNeighbors,
+      details, stage.headEvidence, stage.raw)) return read;
+  const where = details[0]!.where;
+  const subjects = read.continuity.people.filter(person => person.faults.some(fault => fault.where === where));
+  const person = subjects.length === 1 ? subjects[0] : undefined;
+  if (!person || person.state !== "broken" || !person.visibleBody || person.headConnection !== "connected" ||
+      person.faults.length !== 1 || person.faults[0]?.kind !== "other-anatomy") return read;
+  // The same complete trace tagged the measured source chip as its only
+  // anatomy fault. A separate cut, support fault or unclear head still wins.
+  return { ...read, continuity: { ...read.continuity, people: read.continuity.people.map(entry => entry === person
+    ? { ...person, state: "coherent" as const, faults: [] } : entry) } };
+}
+
+export function readPlayerArtStageDetails(stage: QualityStage, hideId: string) {
+  const read = playerArtStageReading(stage, hideId, stage.structuredCrowd ? CONTINUITY_READER_CROWD : CONTINUITY_READER_BOUNDED);
   return read && localPatchRuntimeContinuityVerdict(read.continuity).disposition === "pass" ? read.details : [];
 }
 
 /** A retained quality answer read exactly as its decision was made, or null. A
  * re-reading must still describe this exact answer and agree with itself. */
 export function readQualityStage(stage: QualityStage, hideId: string, sceneVersion = 12, acceptNoticeable = false,
-  finalChoice = false): LocalPatchVerdict | null {
+  finalChoice: boolean | "rank-primary-finish" = false): LocalPatchVerdict | null {
   const reader = qualityStageReader(stage);
   if (!reader || !visualStageReadable(stage) ||
     stage.faultSeverity !== undefined && (stage.faultSeverity !== PLAYER_ART_FAULT_SEVERITY || !isStructuredMediumPolicy(stage.policy)) ||
@@ -246,7 +264,7 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
   const tolerateNoticeable = acceptNoticeable || stage.headEvidence?.sourceBindingVersion !== undefined;
   const details = readPlayerArtStageDetails(stage, hideId);
   const quality = stage.faultSeverity === PLAYER_ART_FAULT_SEVERITY
-    ? readPlayerArtQuality(raw, hideId, tolerateNoticeable, stage.playerArtContext, finalChoice, details) : raw;
+    ? readPlayerArtQuality(raw, hideId, tolerateNoticeable, stage.playerArtContext, finalChoice === true, details, !!finalChoice) : raw;
   let verdict = parseVisualSceneVerdicts(quality, [hideId], sceneVersion, "ready-only/v1", PLAYER_REVIEW_MODE, reader)[hideId] ?? null;
   const neighbors = readSourceNeighborQualityStage(stage);
   if (neighbors && (!neighbors.ok || neighbors.sourceNeighbors.disposition === "unresolved")) return null;
@@ -341,12 +359,17 @@ export function continuityStageReader(stage: Pick<ContinuityStage, "reader" | "r
 
 /** Read a retained continuity stage exactly as its decision was made. A
  * re-reading must still describe this exact answer and agree with itself. */
-export function readContinuityStage(stage: ContinuityStage, hideId: string, version: DualVisualReviewVersion): ContinuityReading | null {
+export function readContinuityStage(stage: ContinuityStage, hideId: string, version: DualVisualReviewVersion,
+  quality?: QualityStage): ContinuityReading | null {
   const reader = continuityStageReader(stage, version);
   if (!reader || !visualStageReadable(stage)) return null;
-  if (stage.playerArtContext !== undefined) return stage.playerArtContext === PLAYER_ART_FINAL_CHOICE_V2 &&
-    isStructuredMediumPolicy(stage.policy) && !stage.reading
-    ? readPlayerArtContinuity(stage.raw, hideId, reader)?.continuity ?? null : null;
+  if (stage.playerArtContext !== undefined) {
+    if (stage.playerArtContext !== PLAYER_ART_FINAL_CHOICE_V2 || !isStructuredMediumPolicy(stage.policy) || stage.reading) return null;
+    if (quality?.playerArtContext === stage.playerArtContext && quality.requestKey === stage.requestKey &&
+        quality.fingerprint === stage.fingerprint && quality.policy.version === stage.policy.version && quality.raw === stage.raw)
+      return playerArtStageReading(quality, hideId, reader)?.continuity ?? null;
+    return readPlayerArtContinuity(stage.raw, hideId, reader)?.continuity ?? null;
+  }
   const raw = isSingleReviewPolicy(stage.policy) ? readSingleVisualReview(stage.raw)?.continuity ?? null : stage.raw;
   const read = readLocalPatchBodyContinuity(raw, [`${hideId}:people`], reader);
   const reading = stage.reading;

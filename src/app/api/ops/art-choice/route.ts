@@ -76,10 +76,13 @@ button.stop { background: var(--white); color: var(--berry); border: 2px solid v
 <body><main><h1>${escapeHtml(title)}</h1>${body}</main></body></html>`, { status, headers: HEADERS });
 }
 
-function unavailable(status = 404) {
-  const copy = getDict("he").ownerArtChoicePage;
-  return page("he", copy.unavailableTitle, status === 404 ? `<p>${escapeHtml(copy.expiredBody)}</p>` : "", status);
+function unavailable(locale: Locale, status = 404) {
+  const copy = getDict(locale).ownerArtChoicePage;
+  return page(locale, copy.unavailableTitle, status === 404 ? `<p>${escapeHtml(copy.expiredBody)}</p>` : "", status);
 }
+
+const requestLocale = (request: Request): Locale =>
+  /^en(?:[-,;]|$)/i.test(request.headers.get("accept-language")?.trim() ?? "") ? "en" : "he";
 
 function renderChoice(view: ChoiceView, token: string, confirmation: string) {
   const copy = getDict(view.locale).ownerArtChoicePage;
@@ -87,7 +90,7 @@ function renderChoice(view: ChoiceView, token: string, confirmation: string) {
     `<p>${escapeHtml(copy.approvedBody)}</p>`);
   if (view.state === "stopped") return page(view.locale, copy.stoppedTitle);
   if (view.state === "expired") return page(view.locale, copy.expiredTitle, `<p>${escapeHtml(copy.expiredBody)}</p>`, 410);
-  if (view.state !== "pending") return unavailable();
+  if (view.state !== "pending") return unavailable(view.locale);
   const stop = view.action === "stop";
   const title = view.action === "stop" ? copy.stopTitle : tf(copy.approveTitle, { number: view.action });
   return page(view.locale, title, `<form method="post" action="${ROUTE}">
@@ -97,28 +100,30 @@ function renderChoice(view: ChoiceView, token: string, confirmation: string) {
 }
 
 export async function GET(request: Request) {
+  const locale = requestLocale(request);
   const token = tokenFrom(new URL(request.url).searchParams);
-  if (!token) return unavailable();
+  if (!token) return unavailable(locale);
   try {
     const c = getContainer(), origin = trustedOrigin(request, c.appUrl);
-    if (!origin) return unavailable();
+    if (!origin) return unavailable(locale);
     const view = await readOwnerArtChoice(c, token);
-    return view ? renderChoice(view, token, confirmValue(c.secret, origin, token)) : unavailable();
-  } catch { return unavailable(503); }
+    return view ? renderChoice(view, token, confirmValue(c.secret, origin, token)) : unavailable(locale);
+  } catch { return unavailable(locale, 503); }
 }
 
 export async function POST(request: Request) {
+  const locale = requestLocale(request);
   try {
     const c = getContainer(), origin = trustedOrigin(request, c.appUrl);
     const source = request.headers.get("origin"), fetchSite = request.headers.get("sec-fetch-site");
     // With no-referrer a native same-origin form may send Origin: null.
     // The signed confirmation challenges that form without allowing a cross-site submit.
-    if (!origin || (source && source !== "null" && source !== origin) || (fetchSite && fetchSite !== "same-origin")) return unavailable();
+    if (!origin || (source && source !== "null" && source !== origin) || (fetchSite && fetchSite !== "same-origin")) return unavailable(locale);
     const form = await readForm(request).catch(() => null), token = form && tokenFrom(form);
     const values = form?.getAll("confirmation"), confirmation = values?.[0];
-    if (!token || values?.length !== 1 || !confirmation || !safeEqual(confirmValue(c.secret, origin, token), confirmation)) return unavailable();
+    if (!token || values?.length !== 1 || !confirmation || !safeEqual(confirmValue(c.secret, origin, token), confirmation)) return unavailable(locale);
     const view = await decideOwnerArtChoice(c, token);
-    if (!view) return unavailable();
+    if (!view) return unavailable(locale);
     if (view.state === "approved" && view.resumed && env().APP_ENV === "production") {
       try {
         after(async () => {
@@ -128,5 +133,5 @@ export async function POST(request: Request) {
       } catch { console.warn("[owner-art-choice] immediate worker nudge could not be scheduled"); }
     }
     return renderChoice(view, token, confirmation);
-  } catch { return unavailable(503); }
+  } catch { return unavailable(locale, 503); }
 }

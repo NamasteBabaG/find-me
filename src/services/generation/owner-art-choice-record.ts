@@ -8,6 +8,8 @@ export const OWNER_ART_ACTION = "local-patch:owner-art-choice/v1";
 export const OWNER_ART_DECIDED = "local-patch:owner-art-choice-decided/v1";
 export const OWNER_ART_STEP = "local-patch:awaiting-owner-art";
 export const OWNER_ART_LIFETIME_MS = 24 * 60 * 60_000;
+export const OWNER_ART_RETRY_MS = 60_000;
+const OWNER_ART_REQUEST_ATTEMPTS = 3;
 const attempt = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 const action = z.union([attempt, z.literal("stop")]);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -15,7 +17,7 @@ const time = z.int().nonnegative();
 const binding = z.strictObject({
   attempt, assetId: z.string().regex(/^ast_lp_[a-f0-9]{24}$/),
   imageSha256: digest, geometrySha256: digest, shotSha256: digest,
-  reason: z.enum(["composition", "seam", "framing"]),
+  reason: z.enum(["composition", "seam", "framing", "style", "lighting"]),
 });
 const choiceSchema = z.strictObject({
   gameId: z.string().min(1), variantId: z.string().min(1), hideId: z.string().min(1),
@@ -28,7 +30,7 @@ const choiceSchema = z.strictObject({
   && r.candidates.every((c, index) => c.attempt <= r.attempts && (index === 0 || r.candidates[index - 1]!.attempt < c.attempt))
   && (!r.decision || (r.decision.at >= r.issuedAt && r.decision.at < r.issuedAt + OWNER_ART_LIFETIME_MS
     && (r.decision.waitStartedAt === undefined || r.decision.waitStartedAt <= r.decision.at)
-    && (r.decision.action === "stop" ? r.candidates.length > 0 && r.decision.waitStartedAt === undefined
+    && (r.decision.action === "stop" ? r.decision.waitStartedAt === undefined
       : r.candidates.some(c => c.attempt === r.decision!.action)))));
 
 export type OwnerArtChoice = z.infer<typeof choiceSchema>;
@@ -55,13 +57,39 @@ export async function ownerArtRecord(db: Reader, id: string) {
   return row ? parseOwnerArtAudit(row) : null;
 }
 
+export function ownerArtIsPending(choice: OwnerArtChoice, now = Date.now()) {
+  return !choice.decision && (choice.candidates.length > 0 || now < choice.issuedAt + OWNER_ART_LIFETIME_MS);
+}
+
+/** One bounded attempt journal for the exact unresolved checkpoint. Claim it
+ * before building candidate evidence so a crashed turn consumes its slot. */
+export async function claimOwnerArtRequestAttempt(tx: Reader, scope: Ref, checkpoint: string, now: number) {
+  const action = "local-patch:owner-art-request-attempt/v1";
+  const id = "aud_owner_art_attempt_" + hash([ownerArtId(scope), checkpoint]);
+  const key = { id, action, actorType: "SYSTEM", actorId: null, entityType: "Game", entityId: scope.gameId };
+  const row = await tx.auditLog.upsert({ where: { id }, update: {}, create: {
+    ...key, metaJson: JSON.stringify({ count: 0, retryAt: 0 }),
+  } });
+  const saved = z.strictObject({ count: z.int().min(0).max(OWNER_ART_REQUEST_ATTEMPTS), retryAt: time })
+    .parse(JSON.parse(row.metaJson ?? "null"));
+  if (row.action !== action || row.actorType !== "SYSTEM" || row.actorId !== null || row.entityType !== "Game" || row.entityId !== scope.gameId)
+    throw Error("OWNER_ART_REQUEST_CONFLICT");
+  if (now < saved.retryAt) return "deferred" as const;
+  if (saved.count === OWNER_ART_REQUEST_ATTEMPTS) return "exhausted" as const;
+  const updated = await tx.auditLog.updateMany({ where: { ...key, metaJson: row.metaJson }, data: {
+    metaJson: JSON.stringify({ count: saved.count + 1, retryAt: now + OWNER_ART_RETRY_MS }),
+  } });
+  if (updated.count !== 1) throw Error("OWNER_ART_REQUEST_CONFLICT");
+  return "claimed" as const;
+}
+
 export async function ownerArtWaitActive(db: Pick<Prisma.TransactionClient, "auditLog" | "targetVariantAsset">,
     gameId: string, job: { status: string; currentStep: string | null } | null | undefined) {
   if (job?.status !== "QUEUED" || job.currentStep !== OWNER_ART_STEP) return false;
   const records = await db.auditLog.findMany({ where: { entityType: "Game", entityId: gameId, action: OWNER_ART_ACTION } });
   for (const record of records) {
     const choice = parseOwnerArtAudit(record)?.choice;
-    if (!choice || choice.decision) continue;
+    if (!choice || !ownerArtIsPending(choice)) continue;
     const variant = await db.targetVariantAsset.findUnique({ where: { id: choice.variantId } });
     if (variant?.status === "FAILED" && ownerArtCheckpoint(variant) === choice.stoppedShotSha256) return true;
   }
@@ -97,7 +125,7 @@ export function ownerArtProof(choice: OwnerArtChoice) {
  * The signed material also covers the localized snapshot's exact painted bytes. */
 function ownerArtBinding(choice: OwnerArtChoice, action: OwnerArtAction) {
   const selected = choice.candidates.find(c => c.attempt === action);
-  if (!selected && !(action === "stop" && choice.candidates.length)) return null;
+  if (!selected && action !== "stop") return null;
   return hash([choice.hideId, choice.issuedAt, choice.recipientSha256, choice.stoppedShotSha256, selected ?? null]);
 }
 

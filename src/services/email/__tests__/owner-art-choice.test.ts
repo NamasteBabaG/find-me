@@ -1,11 +1,19 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { ResendEmailProvider } from "@/infra/email/resend";
-import { ownerArtChoiceEmail } from "../owner-art-choice";
+import { ownerArtBlockedEmail, ownerArtChoiceEmail } from "../owner-art-choice";
 
 const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lfsAAAAASUVORK5CYII=", "base64");
 const origin = "https://qa.example.invalid/api/ops/art-choice";
 const stopLink = `${origin}?token=synthetic-stop`;
 afterEach(() => vi.unstubAllGlobals());
+
+it('gives an unapprovable checkpoint one explicit operator stop without sending a picture', () => {
+  const mail = ownerArtBlockedEmail({ to: 'ops@example.invalid', locale: 'he', gameId: 'synthetic-game', boardTitle: 'Synthetic board', stopLink });
+  expect(mail.attachments).toBeUndefined();
+  expect(mail.html).toContain(`href="${stopLink}"`);
+  expect(mail.html).not.toContain('cid:');
+  expect(mail.html.match(/href=/g)).toHaveLength(1);
+});
 
 it.each(["he", "en"] as const)("keeps the existing illustrations and matching approval links in the %s email", async locale => {
   const candidates = ([2, 3] as const).map(attempt => ({ attempt, image: pixel, mediaType: "image/png" as const,

@@ -185,7 +185,7 @@ describe('player-art-final-choice/v2 on complete retained documents', () => {
   const continuityOf = (current: QualityStage) =>
     readContinuityStage({ ...current, reading: undefined, reader: CONTINUITY_READER_BOUNDED,
       playerArtContext: current.playerArtContext === PLAYER_ART_FINAL_CHOICE_V2 ? PLAYER_ART_FINAL_CHOICE_V2 : undefined },
-      hideId, DUAL_VISUAL_REVIEW_VERSION);
+      hideId, DUAL_VISUAL_REVIEW_VERSION, current);
   const structured = structuredMediumTarget(hideId, head, false, sydney.proof.sourceNeighbors, true, true);
 
   it('accepts a tiny fabric trace immediately, reserves a playable sole for the two-paint choice, and keeps a real cut out', () => {
@@ -223,7 +223,18 @@ describe('player-art-final-choice/v2 on complete retained documents', () => {
     expect(JSON.stringify(solBackgroundReviewBody(optIn))).toContain('artDetails');
   });
 
-  it('accepts a cosmetic shading difference and retains a glaring style refusal for an owner rather than auto-publication', () => {
+  it('reconciles a broken label only when its single anatomy finding is the same measured source chip', () => {
+    const doc = paint(1);
+    doc.continuity.cases[0]!.state = 'broken';
+    const current = stageOf(doc);
+    expect(localPatchRuntimeContinuityVerdict(continuityOf(current)!).disposition).toBe('pass');
+    expect(readQualityStage(current, hideId, 13)?.verdict).toBe('pass');
+
+    doc.continuity.cases[0]!.faults.push({ kind: 'hard-cut', where: edge });
+    expect(localPatchRuntimeContinuityVerdict(continuityOf(stageOf(doc))!).disposition).toBe('repair');
+  });
+
+  it('accepts a cosmetic shading difference and keeps mixed findings out of the finish-only choice', () => {
     const doc = paint(1);
     const verdict = doc.assessment.assessment.quality.hides[0]!.verdict;
     const shading = "A small area of the jacket has flatter shading than the surrounding illustrated cloth.";
@@ -236,6 +247,25 @@ describe('player-art-final-choice/v2 on complete retained documents', () => {
     });
     const final = readQualityStage(stageOf(doc), hideId, 13, true, true);
     expect(final).toMatchObject({ verdict: "fail", styleMatch: "fail", faceLikeness: "pass", childComplete: "pass" });
+  });
+
+  it.each(['styleMatch', 'lightingMatch'] as const)('ranks a %s-only refusal with the two primary paints, even at the highest grade', check => {
+    const clean = syntheticSydneyReview('synthetic').answer;
+    const doc: ReturnType<typeof paint> = { ...clean, continuity: { ...clean.continuity, artDetails: [] } };
+    const verdict = doc.assessment.assessment.quality.hides[0]!.verdict;
+    const where = 'The painted child has distinctly flatter shading than the surrounding illustrated figures.';
+    const boundaryIntegrity = Object.fromEntries(Object.entries(verdict.boundaryIntegrity).map(([edge, reading]) =>
+      [edge, { ...reading, severity: 'none', kind: 'other' }]));
+    Object.assign(verdict, { [check]: 'fail', boundaryIntegrity, verdict: 'fail', faults: [{ check, where, severity: 'glaring', kind: 'other' }] });
+    const current = stageOf(doc);
+    expect(structuredMediumFault(current.raw, structured)).toBeNull();
+    expect(readQualityStage(current, hideId, 13)?.verdict).toBe('fail');
+    expect(readQualityStage(current, hideId, 13, true, 'rank-primary-finish')).toMatchObject({ verdict: 'pass', [check]: 'pass' });
+    expect(localPatchRuntimeContinuityVerdict(continuityOf(current)!).disposition).toBe('pass');
+
+    Object.assign(verdict, { faceLikeness: 'fail', faults: [...verdict.faults,
+      { check: 'faceLikeness', where: 'The inserted child is a different person from the enrolled identity.', severity: 'glaring', kind: 'other' }] });
+    expect(readQualityStage(stageOf(doc), hideId, 13, true, 'rank-primary-finish')?.verdict).toBe('fail');
   });
 
   it('still refuses a separate damaged bystander in a crowd trace', () => {

@@ -126,6 +126,9 @@ export function ownerArtChoiceEmail(input: OwnerArtChoiceEmailInput): EmailMessa
 }
 
 /** An owner-only status message for a checkpoint without an offerable candidate. */
-export function ownerArtBlockedEmail(input: OwnerArtEmailContext): EmailMessage {
-  return ownerArtEmail(input, getDict(input.locale).email.ownerArtChoice.blocked);
+export function ownerArtBlockedEmail(input: OwnerArtEmailContext & { stopLink: string }): EmailMessage {
+  const copy = getDict(input.locale).email.ownerArtChoice;
+  const stop = confirmationUrl(input.stopLink);
+  const row = `<tr><td>${choiceButton(stop, copy.stop, copy.stop, "stop")}</td></tr>`;
+  return ownerArtEmail(input, copy.blocked, row, [`${copy.stop}\n${stop.href}`, copy.confirmation]);
 }

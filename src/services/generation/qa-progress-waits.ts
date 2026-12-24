@@ -172,5 +172,6 @@ export async function qaProgressWaits(db: Db, gameId: string, now: number, paidA
         row.id !== identity(wait, row.entityType === 'Game' ? gameId : null).id) continue;
     (wait.reason === 'sandbox-traffic' ? traffic : provider).push({ from: wait.from, until: wait.until });
   }
-  return [...traffic, ...outage, ...capQaProviderWaits(paidAt, provider)];
+  // Keep observations for diagnostics while bounding each game's outage credit.
+  return [...traffic, ...capQaProviderWaits(paidAt, outage), ...capQaProviderWaits(paidAt, provider)];
 }

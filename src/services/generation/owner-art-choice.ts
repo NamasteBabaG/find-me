@@ -28,7 +28,7 @@ import { localPatchPublicationGeometryHash, recordLocalPatchPublicationPolicy, t
 import { readFinalArtShot, type FinalArtScope, type FinalArtShot } from "./player-art-final-receipt";
 import { sha256Bytes } from "./fixed-sprite";
 import { OWNER_ART_ACTION, OWNER_ART_LIFETIME_MS, OWNER_ART_STEP, ownerArtCheckpoint, ownerArtId,
-  ownerArtProof, ownerArtRecord, ownerArtTokenMatches, parseOwnerArtAudit, parseOwnerArtToken,
+  claimOwnerArtRequestAttempt, ownerArtIsPending, ownerArtProof, ownerArtRecord, ownerArtTokenMatches, parseOwnerArtAudit, parseOwnerArtToken,
   storeOwnerArtRequest, updateOwnerArtRequest, verifyOwnerArtToken, type OwnerArtAction, type OwnerArtCandidate, type OwnerArtChoice } from "./owner-art-choice-record";
 
 type Db = Prisma.TransactionClient;
@@ -118,7 +118,7 @@ async function exactOwnerCandidate(db: Db, scope: OwnerOperation, game: NonNulla
       readSingleVisualReview(proof.quality.raw)?.doubt !== false ||
       ![proof.subject, proof.continuity].every(p => p.requestKey === proof.quality.requestKey &&
         p.fingerprint === proof.quality.fingerprint && p.raw === proof.quality.raw)) return null;
-  const continuity = readContinuityStage(proof.continuity, scope.hideId, proof.version);
+  const continuity = readContinuityStage(proof.continuity, scope.hideId, proof.version, proof.quality);
   if (!continuity || localPatchRuntimeContinuityVerdict(continuity).disposition !== "pass") return null;
   const quality = readOwnerArtQualityStage(proof.quality, scope.hideId, scope.sceneVersion);
   if (!quality || !await allowedDualSubject(db, scope.gameId + ":board-wizard", game.identity, proof, {
@@ -127,8 +127,12 @@ async function exactOwnerCandidate(db: Db, scope: OwnerOperation, game: NonNulla
   }, true, true) || !await verifiedDualStage(db, scope.gameId + ":board-wizard", proof.quality, "scene-quality", {
     allowLean: true, allowSingle: true, authoredReviewBinding: authoredLocalPatchReviewBinding(proof),
   })) return null;
+  const verdict = readQualityStage(proof.quality, scope.hideId, scope.sceneVersion);
+  const checks = new Set(answerFaultRows(verdict?.faults ?? []).map(fault => fault.check));
+  const reason = checks.size === 1 && checks.has("styleMatch") ? "style"
+    : checks.size === 1 && checks.has("lightingMatch") ? "lighting" : "composition";
   const candidate: OwnerArtCandidate = { attempt: shot.attempt, assetId: shot.assetId, imageSha256: proof.imageSha256,
-    geometrySha256: proof.geometrySha256, shotSha256: hash(shot), reason: "composition" };
+    geometrySha256: proof.geometrySha256, shotSha256: hash(shot), reason };
   return await ownerArtBytes(db, scope.gameId, game.ownerId, candidate) ? candidate : null;
 }
 
@@ -140,16 +144,25 @@ export async function requestOwnerArtChoice(c: Container, scope: OwnerOperation,
   const config = ownerArtSettings(c);
   if (!config || stopped.status !== "FAILED" || !Number.isSafeInteger(stopped.attempts) ||
       stopped.attempts < 0 || stopped.attempts > 3 ||
-      spareChoiceSha256 && stopped.attempts !== 3) return false;
-  const old = await ownerArtRecord(c.db, ownerArtId(scope));
-  if (old) return ownerArtIsPending(old.choice) && old.choice.stoppedShotSha256 === ownerArtCheckpoint(stopped);
-  const game = await ownerArtGame(c, c.db, scope);
-  if (!game) return false;
-  const row = await c.db.targetVariantAsset.findUnique({ where: { id: stopped.id } });
+      spareChoiceSha256 && stopped.attempts !== 3) return "ineligible" as const;
   const checkpoint = ownerArtCheckpoint(stopped);
-  if (!row || row.id !== scope.variantId || ownerArtCheckpoint(row) !== checkpoint) return false;
+  const old = await ownerArtRecord(c.db, ownerArtId(scope));
+  if (old) return ownerArtIsPending(old.choice) && old.choice.stoppedShotSha256 === checkpoint ? "queued" as const : "ineligible" as const;
+  const claim = await withTransactionRetry(c.db, async tx => {
+    await fence(tx);
+    const current = await tx.targetVariantAsset.findUnique({ where: { id: scope.variantId } });
+    if (!current || ownerArtCheckpoint(current) !== checkpoint) return "ineligible" as const;
+    const existing = await ownerArtRecord(tx, ownerArtId(scope));
+    if (existing) return ownerArtIsPending(existing.choice) && existing.choice.stoppedShotSha256 === checkpoint ? "queued" as const : "ineligible" as const;
+    return claimOwnerArtRequestAttempt(tx, scope, checkpoint, Date.now());
+  });
+  if (claim !== "claimed") return claim;
+  const game = await ownerArtGame(c, c.db, scope);
+  if (!game) return "ineligible" as const;
+  const row = await c.db.targetVariantAsset.findUnique({ where: { id: stopped.id } });
+  if (!row || row.id !== scope.variantId || ownerArtCheckpoint(row) !== checkpoint) return "ineligible" as const;
   const retained: unknown = JSON.parse(row.rejectedAssetIdsJson ?? "[]");
-  if (!Array.isArray(retained)) return false;
+  if (!Array.isArray(retained)) return "ineligible" as const;
   const candidates: OwnerArtCandidate[] = [];
   for (const attempt of [1, 2, 3] as const) {
     if (attempt > stopped.attempts) break;
@@ -168,16 +181,12 @@ export async function requestOwnerArtChoice(c: Container, scope: OwnerOperation,
   return withTransactionRetry(c.db, async tx => {
     await fence(tx);
     const current = await tx.targetVariantAsset.findUnique({ where: { id: row.id } });
-    if (!current || ownerArtCheckpoint(current) !== checkpoint) return false;
+    if (!current || ownerArtCheckpoint(current) !== checkpoint) return "ineligible" as const;
     const choice = await storeOwnerArtRequest(tx, { ...scope, attempts: stopped.attempts,
       ...(spareChoiceSha256 ? { spareChoiceSha256 } : {}), stoppedShotSha256: checkpoint,
       recipientSha256: config.recipientSha256, issuedAt: Date.now(), candidates });
-    return !!choice && ownerArtIsPending(choice.choice);
+    return choice && ownerArtIsPending(choice.choice) ? "queued" as const : "ineligible" as const;
   });
-}
-
-export function ownerArtIsPending(choice: OwnerArtChoice) {
-  return !choice.decision;
 }
 
 export async function pendingOwnerArtChoices(db: Pick<Db, "auditLog">, gameId: string) {
@@ -256,8 +265,9 @@ export async function decideOwnerArtChoice(c: Container, token: string): Promise
     }
     const selected = choice.candidates.find(c => c.attempt === action);
     const shot = await readFinalArtShot(tx, choice, action);
-    if (!shot || !selected || hash(shot) !== selected.shotSha256 ||
-        !same(selected, await exactOwnerCandidate(tx, choice, active, row, shot, choice.spareChoiceSha256))) {
+    const eligible = shot && selected && hash(shot) === selected.shotSha256
+      ? await exactOwnerCandidate(tx, choice, active, row, shot, choice.spareChoiceSha256) : null;
+    if (!shot || !selected || !eligible || !same(selected, { ...eligible, reason: selected.reason })) {
       throw Error("The selected artwork is no longer eligible");
     }
     const proof = JSON.parse(shot.judgeJson).boardReview.dual as DualReviewProof;

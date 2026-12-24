@@ -4,7 +4,7 @@ import type { Container } from "../container";
 import { ownerArtBlockedEmail, ownerArtChoiceEmail } from "../email/owner-art-choice";
 import { sceneBySlug } from "../scene-catalog.service";
 import { ownerArtBytes, ownerArtGame, ownerArtSettings } from "./owner-art-choice";
-import { OWNER_ART_ACTION, OWNER_ART_LIFETIME_MS, ownerArtCheckpoint, ownerArtId, ownerArtRecord, ownerArtToken,
+import { OWNER_ART_ACTION, OWNER_ART_LIFETIME_MS, ownerArtCheckpoint, ownerArtId, ownerArtIsPending, ownerArtRecord, ownerArtToken,
   parseOwnerArtAudit, updateOwnerArtRequest, type OwnerArtAction, type OwnerArtChoice } from "./owner-art-choice-record";
 import { readFinalArtShot, type FinalArtShot } from "./player-art-final-receipt";
 import { sourcePlacementSha256 as hash } from "../../domain/scene/source-placement-release";
@@ -40,8 +40,8 @@ const noticeLink = (origin: string, choice: OwnerArtChoice, action: OwnerArtActi
   return url.toString();
 };
 
-/** One durable request per hide. An acknowledged email is not sent again
- * within the capability's lifetime. Expiring the links never ends the wait. */
+/** One durable request per hide with at most one email per capability period.
+ * A selectable request can renew. A request with only Stop expires. */
 export async function deliverOwnerArtChoices(c: Container, options: { gameId?: string; deadlineAt: number }) {
   const config = ownerArtSettings(c);
   if (!config || !c.email) return;
@@ -53,7 +53,7 @@ export async function deliverOwnerArtChoices(c: Container, options: { gameId?: s
     if (Date.now() + 3_000 >= options.deadlineAt) break;
     try {
       let record = parseOwnerArtAudit(audit);
-      if (!record || record.choice.decision || record.choice.recipientSha256 !== config.recipientSha256) continue;
+      if (!record || !ownerArtIsPending(record.choice) || record.choice.recipientSha256 !== config.recipientSha256) continue;
       let choice = record.choice;
       const now = Date.now();
       if (choice.noticeAt !== undefined && (!choice.candidates.length || now < choice.issuedAt + OWNER_ART_LIFETIME_MS)) continue;
@@ -88,8 +88,9 @@ export async function deliverOwnerArtChoices(c: Container, options: { gameId?: s
       const latest = await ownerArtRecord(c.db, audit.id);
       if (!latest || latest.metaJson !== record.metaJson || latest.choice.decision ||
           !await ownerArtGame(c, c.db, choice) || Date.now() + 1_000 >= options.deadlineAt) continue;
-      const message = pictures.length ? ownerArtChoiceEmail({ ...base, candidates: pictures,
-        stopLink: noticeLink(c.appUrl, choice, "stop", config.secret) }) : ownerArtBlockedEmail(base);
+      const stopLink = noticeLink(c.appUrl, choice, "stop", config.secret);
+      const message = pictures.length ? ownerArtChoiceEmail({ ...base, candidates: pictures, stopLink })
+        : ownerArtBlockedEmail({ ...base, stopLink });
       // Same logical request and capability period, including transport retries.
       const idempotencyKey = "findme-owner-art-" + hash([ownerArtId(choice), choice.issuedAt]);
       await c.email.send({ ...message, idempotencyKey }, { deadlineAt: options.deadlineAt });

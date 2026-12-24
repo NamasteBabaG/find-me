@@ -11,7 +11,7 @@ import { SUBJECT_QUALITY_BUNDLE_VERSION } from "../../../domain/generation/subje
 import { SUBJECT_POLICY_V2 } from "../../../domain/generation/subject-policy";
 import { STRUCTURED_MEDIUM_REVIEW } from "../../../domain/generation/visual-review-policy";
 import { gradePlayerArtSeam, PLAYER_ART_FINAL_CHOICE_DIRECTION, PLAYER_ART_GAME_VIEW_DIRECTION,
-  PLAYER_ART_SEAM_MEASUREMENT } from "../../../domain/generation/player-art-faults";
+  PLAYER_ART_FINAL_CHOICE_V2_DIRECTION, PLAYER_ART_SEAM_MEASUREMENT } from "../../../domain/generation/player-art-faults";
 import { structuredMediumFormat, structuredMediumFault, type StructuredMediumTarget } from "../../../domain/generation/structured-medium-review";
 import { subjectPlanOfHide } from "../subject-enrollment";
 import { localPatchHideEvidenceIds } from "../local-patch-judge";
@@ -19,7 +19,7 @@ import { GOOD_V12_VERDICT, boundHide, longAnswer } from "./local-patch-dual-fixt
 
 type Rect = { left: number; top: number; width: number; height: number };
 type Figure = { head: Rect; body: Rect; crop?: Rect; identityCorrection?: boolean };
-export type SyntheticFinalArt = "deliver" | "wrong-child" | "identity-spare" | "wrong-child-at-spare";
+export type SyntheticFinalArt = "deliver" | "finish-only" | "wrong-child" | "identity-spare" | "wrong-child-at-spare";
 export const IDENTITY_SPARE_HIDE = "dragoncave-detectives-hide-1";
 export const FIRST_IDENTITY_DEFECT = "The painted eyes are too close together compared to the photograph.";
 export const SECOND_IDENTITY_DEFECT = "The painted jaw is square instead of the rounded jaw in the approved illustration.";
@@ -169,7 +169,8 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const verdict = structuredClone(GOOD_V12_VERDICT);
   const severity = prompt.includes("PLAYER ART FAULT SEVERITY.");
   const gameView = prompt.includes(PLAYER_ART_GAME_VIEW_DIRECTION);
-  const finalArt = prompt.includes(PLAYER_ART_FINAL_CHOICE_DIRECTION);
+  const playerArtV2 = prompt.includes(PLAYER_ART_FINAL_CHOICE_V2_DIRECTION);
+  const finalArt = playerArtV2 || prompt.includes(PLAYER_ART_FINAL_CHOICE_DIRECTION);
   const identitySpare = finalArt && hideId === IDENTITY_SPARE_HIDE &&
     (finalArtScenario === "identity-spare" || finalArtScenario === "wrong-child-at-spare");
   const identityFault = identitySpare && (attempts < 3 || !head.identityCorrection || finalArtScenario === "wrong-child-at-spare")
@@ -178,7 +179,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     : finalArt && finalArtScenario === "wrong-child" && hideId === "sweetworkshop-detectives-hide-2"
       ? { check: "photoLikeness", where: "The returned marker is the other synthetic child, not the authorized reference." } : null;
   const identityRejected = identityFault !== null;
-  const finalSweet = finalArt && /^sweetworkshop-detectives-hide-[12]$/.test(hideId);
+  const finalSweet = finalArt && finalArtScenario !== "finish-only" && /^sweetworkshop-detectives-hide-[12]$/.test(hideId);
   const remaining = seams.get(hideId) ?? 0;
   if (remaining > 0) {
     seams.set(hideId, remaining - 1);
@@ -196,6 +197,10 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     const where = "A visible texture change in the outer foliage that leaves the people and scene coherent.";
     Object.assign(verdict, { verdict: "fail", severeSeam: "fail", reason: where,
       faults: [{ check: "severeSeam", where, severity: "noticeable", kind: "micro-texture-or-registration" }] });
+  } else if (playerArtV2 && finalArtScenario === "finish-only" && hideId === "sweetworkshop-detectives-hide-1") {
+    const where = "The shading technique differs from the surrounding art. The child and other figures remain intact.";
+    Object.assign(verdict, { verdict: "fail", styleMatch: "fail", reason: where,
+      faults: [{ check: "styleMatch", where, severity: "glaring", kind: "other" }] });
   } else if (finalSweet && !identityRejected) {
     const where = "Visible colour change on the return edge of the floor, with people and objects intact.";
     Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", severeSeam: "fail", reason: where,
@@ -241,7 +246,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
       rawCrown: "pass", shippingCrown: "pass", observation: "Synthetic returned area includes the complete marker head.",
       ...(registered ? { face: { newFace: inset(head.shippingHead), sourceFace: inset(JSON.parse(registered)),
         observation: "Controlled synthetic inner face measurements." } } : {}) },
-    continuity: JSON.parse(longAnswer(hideId, 250, 250, 100)),
+    continuity: { ...JSON.parse(longAnswer(hideId, 250, 250, 100)), ...(playerArtV2 ? { artDetails: [] } : {}) },
     assessment: { version: SUBJECT_QUALITY_BUNDLE_VERSION,
       quality: { hides: [{ hideId, evidenceIds: localPatchHideEvidenceIds(hideId), verdict }] },
       subject: { hideId, subjectPolicy: SUBJECT_POLICY_V2,
@@ -266,6 +271,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const neighbors: SourceNeighborContract["neighbors"] = source ? JSON.parse(source).contract.neighbors : [];
   const target: StructuredMediumTarget = { version: STRUCTURED_MEDIUM_REVIEW, hideId, headVersion: head.version,
     faceScale: !!scale, crowd: false, candidateSha256: candidate, ...(severity ? { severity: true } : {}),
+    ...(playerArtV2 ? { playerArtV2: true } : {}),
     ...(source ? { neighbors: { ids: neighbors.map(n => n.sourceId),
       binding: { version: SOURCE_NEIGHBOR_BUNDLE_VERSION, contractSha256: bound.contractSha256, candidateSha256: candidate,
         ...(aids ? { policy: SOURCE_NEIGHBOR_GAMEPLAY_POLICY, reader: SOURCE_NEIGHBOR_GAMEPLAY_READER }

@@ -941,6 +941,8 @@ export const en = {
       reasons: {
         seam: "Check where the illustration meets the board.",
         framing: "Check the crop around the character.",
+        style: "Check how the illustration's style fits the board.",
+        lighting: "Check how the illustration's lighting fits the board.",
         composition: "Check how the character fits into the board.",
         "review-unavailable": "The illustration review ended without a clear decision.",
       },

@@ -904,7 +904,7 @@ export const he: Dictionary = {
       game: "משחק",
       board: "לוח",
       candidate: "איור {number}",
-      approve: "אישור התמונה הזו",
+      approve: "אישור האיור הזה",
       approveCandidate: "אישור איור {number}",
       stop: "עצירת המשחק",
       blocked: {
@@ -916,6 +916,8 @@ export const he: Dictionary = {
       reasons: {
         seam: "החיבור בין האיור ללוח דורש בדיקה.",
         framing: "החיתוך סביב הדמות דורש בדיקה.",
+        style: "התאמת סגנון האיור ללוח דורשת בדיקה.",
+        lighting: "התאמת התאורה באיור ללוח דורשת בדיקה.",
         composition: "שילוב הדמות בלוח דורש בדיקה.",
         "review-unavailable": "בדיקת האיור הסתיימה ללא הכרעה ברורה.",
       },

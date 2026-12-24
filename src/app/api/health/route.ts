@@ -88,8 +88,11 @@ export async function GET(req: Request) {
   const windowsEnabled = windowsRequested && detectivesNewPolicy;
   const leanConfigured = !leanRequested || (e.GENERATION_PROVIDER === "openai" && !!e.OPENAI_API_KEY?.trim());
   const kingdomGeneration = detectivesNewPolicy && sunburstRequested && sunburstConfigured && leanConfigured && e.QA_WIZARD_MOCK !== 'on';
+  // The production launch is already validated at boot. Keep its public
+  // liveness contract while reporting draft qualification to operators.
+  const qaLeanOk = e.APP_ENV !== "qa" || leanQualified && leanConfigured;
   const ok = db.ok && !(e.APP_ENV === "qa" && e.LOCAL_PATCH_VISUAL_REVIEW !== "legacy" && !dualConfigured) && !painterUnqualified
-    && batchQualified && batchConfigured && leanQualified && leanConfigured && sunburstConfigured && (!windowsRequested||windowsEnabled);
+    && batchQualified && batchConfigured && qaLeanOk && sunburstConfigured && (!windowsRequested||windowsEnabled);
   // The commit is public anyway (the repository is), and a release is verified against it; the header stays.
   const headers = { "Cache-Control": "no-store", ...(/^[a-f0-9]{40}$/.test(commit) ? { "X-FindMe-Commit": commit } : {}) };
   if (!full) {

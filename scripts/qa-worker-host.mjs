@@ -48,6 +48,7 @@ function checkLayout() {
   local('tsconfig.json');
   local('scripts/qa-generation-worker.ts');
   local('scripts/qa-sandbox-traffic-guard.py');
+  local('scripts/qa-sandbox-supervisor-meter.cjs');
   local('src/services/generation/qa-generation-worker.ts');
   return [...seen.keys()];
 }
@@ -64,7 +65,8 @@ function archive(directory, files) {
   demand(/^[a-f0-9]{40}$/.test(revision));
   const include = ['package.json', 'package-lock.json', 'tsconfig.json', 'prisma/schema.prisma',
     'prisma/supabase-root-ca.crt', 'scripts/prisma-generate.mjs', 'scripts/qa-generation-worker.ts',
-    'scripts/qa-worker-host.mjs', 'scripts/qa-sandbox-traffic-guard.py', 'deploy/qa-worker/findme-qa-worker.service', 'deploy/qa-worker/Dockerfile',
+    'scripts/qa-worker-host.mjs', 'scripts/qa-sandbox-traffic-guard.py', 'scripts/qa-sandbox-supervisor-meter.cjs',
+    'deploy/qa-worker/findme-qa-worker.service', 'deploy/qa-worker/Dockerfile',
     ':(glob)src/**/*.ts', ':(glob)src/**/*.tsx', ':(exclude,glob)src/**/__tests__/**',
     ':(exclude,glob)src/**/*.test.*', ':(glob)content/**/*.ts', ':(glob)content/**/*.json', ':(exclude,glob)content/**/*.test.*',
     ':(glob)public/scenes/*/discoveries.draft.json', ...files];

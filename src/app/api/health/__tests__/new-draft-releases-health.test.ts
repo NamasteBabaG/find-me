@@ -30,6 +30,19 @@ describe("health reports the painter new drafts are pinned to", () => {
     Object.assign(f.environment, { APP_ENV: "production", LOCAL_PATCH_PAINTER: "low-v1" });
     expect((await health()).body.painter).toEqual({ newGames: "by-version", qualified: true });
   });
+  it("keeps production liveness separate from the prospective draft report", async () => {
+    Object.assign(f.environment, { APP_ENV: 'production', ENGINE_RELEASE: 'launch-v1',
+      LOCAL_PATCH_PAINTER: 'sunburst-v1', LOCAL_PATCH_QUALITY_CHANNEL: 'sync', LOCAL_PATCH_LEAN: 'lean-v1',
+      LOCAL_PATCH_IDENTITY_SOURCE: 'face-crop-v1', LOCAL_PATCH_PROMPT_RELEASE: 'v19',
+      LOCAL_PATCH_VISUAL_REVIEW: 'dual-high-v3', GENERATION_ENABLED: 'on', DETECTIVES_WINDOW_RELEASE: 'off' });
+    expect(await health()).toMatchObject({ status: 200, body: { ok: true, engine: { launched: true } } });
+    // Production boot validates launch admission. The public heartbeat has
+    // no new dependency on the protected prospective qualification report.
+    f.environment.LOCAL_PATCH_PROMPT_RELEASE = 'v18';
+    expect(await health()).toMatchObject({ status: 200, body: { ok: true } });
+    f.environment.APP_ENV = 'qa';
+    expect((await health()).status).toBe(503);
+  });
 });
 
 describe("health reports how new drafts' Opus quality questions are delivered", () => {

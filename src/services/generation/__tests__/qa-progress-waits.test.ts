@@ -88,7 +88,7 @@ describe('durable QA worker outage clock', () => {
     expect(f.rows.size).toBe(1);
   });
 
-  it('counts one overlap with a traffic drain and leaves a different game’s provider wait out', async () => {
+  it('counts one overlap with a traffic drain and excludes provider waits for other games', async () => {
     const f = fakeAudit();
     const worker = paid + minute;
     await recordQaWorkerOutage(f.client(), trial, worker);
@@ -99,15 +99,15 @@ describe('durable QA worker outage clock', () => {
     expect(qaProgressDeadline(paid, await qaProgressWaits(f.client(), 'other-game', now, paid))).toBe(paid + QA_STALL_AFTER_MS + 4 * minute);
   });
 
-  it('keeps an overnight absence in one interval with a two-minute observation horizon', async () => {
+  it('observes a long absence in one interval and caps its cumulative progress credit at six hours', async () => {
     const f = fakeAudit();
     for (let n = 0; n < 365; n++) await recordQaWorkerOutage(f.client(), trial, paid + minute + n * minute);
     const now = paid + 365 * minute;
     const waits = await qaProgressWaits(f.client(), game, now, paid);
-    expect(waits).toEqual([{ from: paid + minute, until: now + 2 * minute }]);
+    expect(waits).toEqual([{ from: paid + minute, until: paid + 361 * minute }]);
     expect(f.rows.size).toBe(1);
     expect(JSON.parse(f.rows.values().next().value!.metaJson!).waits).toHaveLength(1);
-    const deadline = now + QA_STALL_AFTER_MS + minute;
+    const deadline = paid + QA_STALL_AFTER_MS + 360 * minute;
     expect(qaProgressDeadline(paid, waits)).toBe(deadline);
     expect(qaGenerationIncident({ gameStatus: 'PAID', lastProgressAt: paid, now: deadline, waits }))
       .toMatchObject({ kind: 'STALLED' });

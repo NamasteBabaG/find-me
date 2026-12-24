@@ -46,3 +46,11 @@ it("leaves the choice pending on a cross-site or unsigned POST", async () => {
   expect([crossSite.status, unsigned.status]).toEqual([404, 404]);
   expect(routes.decide).not.toHaveBeenCalled();
 });
+
+it("localizes an unavailable link without reading or changing a game", async () => {
+  const response = await GET(new Request(endpoint, { headers: { "accept-language": "en-US,en;q=0.8" } }));
+  expect(response.status).toBe(404);
+  expect(await response.text()).toContain('<html lang="en" dir="ltr">');
+  expect(routes.read).not.toHaveBeenCalled();
+  expect(routes.decide).not.toHaveBeenCalled();
+});

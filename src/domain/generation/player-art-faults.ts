@@ -92,6 +92,7 @@ export const playerArtFault = z.strictObject({
 });
 
 const cosmeticChecks = new Set(["pictureWhole", "severeSeam", "neighborsIntact"]);
+const finishChecks = new Set(["styleMatch", "lightingMatch"]);
 export const playerArtBoundary = z.strictObject({
   status: z.enum(["pass", "fail", "unsure"]),
   observation: z.string().trim().min(12).max(600),
@@ -114,7 +115,7 @@ const quality = z.object({
  * The returned document is a derived view. Billing and publication retain
  * and re-read the original answer, including its severity observations. */
 export function readPlayerArtQuality(raw: string | null, hideId: string, acceptNoticeable = false,
-  context?: PlayerArtContext, finalChoice = false, details: readonly PlayerArtDetail[] = []): string | null {
+  context?: PlayerArtContext, finalChoice = false, details: readonly PlayerArtDetail[] = [], rankFinish = finalChoice): string | null {
   if (!raw) return null;
   try {
     const parsed = quality.safeParse(JSON.parse(raw));
@@ -124,11 +125,15 @@ export function readPlayerArtQuality(raw: string | null, hideId: string, acceptN
     const small = (severity: string, kind: string) => severity === "cosmetic" || acceptNoticeable && severity === "noticeable" ||
       finalChoice && isPlayerArtFinalChoice(context) && severity === "glaring" && kind === "micro-texture-or-registration";
     const cosmeticsOnly = context === PLAYER_ART_FINAL_CHOICE_V2;
+    // Require a clean original boundary and explicit, located finish failures.
+    // The integrated reader still has to prove all the other required checks.
+    const finishOnly = cosmeticsOnly && rankFinish && verdict.faults.length > 0 &&
+      verdict.faults.every(fault => finishChecks.has(fault.check) && verdict[fault.check] === "fail") &&
+      Object.values(verdict.boundaryIntegrity).every(edge => edge.status === "pass" && edge.severity === "none");
     const cosmeticCheck = (fault: z.infer<typeof playerArtFault>) => {
       if (cosmeticsOnly && verdict[fault.check] === "unsure") return false;
       if (cosmeticChecks.has(fault.check)) return true;
-      if (cosmeticsOnly && fault.kind === "micro-texture-or-registration" && fault.severity !== "glaring" &&
-          (fault.check === "styleMatch" || fault.check === "lightingMatch"))
+      if (cosmeticsOnly && fault.kind === "micro-texture-or-registration" && fault.severity !== "glaring" && finishChecks.has(fault.check))
         return verdict.childComplete === "pass" && verdict.faceReadable === "pass" && verdict.faceLikeness === "pass";
       if (fault.kind !== "incidental-prop-detail" || verdict.childPresent !== "pass" ||
           verdict.childOnlyOnce !== "pass" || verdict.faceReadable !== "pass") return false;
@@ -146,7 +151,7 @@ export function readPlayerArtQuality(raw: string | null, hideId: string, acceptN
       return [key, { status: pass ? "pass" : edge.status === "pass" ? "unsure" : edge.status, observation: edge.observation }];
     }));
     const clearBoundaries = Object.values(effectiveBoundary).every(edge => edge.status === "pass");
-    const cosmetic = (fault: z.infer<typeof playerArtFault>) => clearBoundaries &&
+    const cosmetic = (fault: z.infer<typeof playerArtFault>) => finishOnly || clearBoundaries &&
       small(fault.severity, fault.kind) && fault.kind !== "other" && cosmeticCheck(fault);
     const faults = verdict.faults.filter(fault => !cosmetic(fault));
     const effective = { ...verdict };
@@ -171,4 +176,12 @@ export function playerArtVisibleGrade(raw: string | null, hideId: string, detail
       locations: new Set(faults.map(fault => fault.where)).size,
     };
   } catch { return null; }
+}
+
+type RankedPlayerArt = { shot: { attempt: number }; seam: PlayerArtSeamGrade;
+  visible?: NonNullable<ReturnType<typeof playerArtVisibleGrade>>; finishOnly: boolean; faults: number };
+export function comparePlayerArtCandidates(a: RankedPlayerArt, b: RankedPlayerArt) {
+  return (a.visible && b.visible ? a.visible.severity - b.visible.severity || a.visible.locations - b.visible.locations : 0) ||
+    Number(a.finishOnly) - Number(b.finishOnly) || a.faults - b.faults ||
+    comparePlayerArtSeams(a.seam, b.seam) || a.shot.attempt - b.shot.attempt;
 }

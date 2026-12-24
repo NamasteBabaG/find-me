@@ -129,7 +129,7 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
     // Each answer is read by the reader its decision names, never a newer one.
     const quality = ownerArt?.quality ??
       readQualityStage(proof.quality, input.hideId, input.sceneVersion, selectedAttempt !== undefined, finalArt?.finalChoice);
-    const continuity = readContinuityStage(proof.continuity, input.hideId, version);
+    const continuity = readContinuityStage(proof.continuity, input.hideId, version, proof.quality);
     return review.raw === proof.quality.raw && review.model === proof.quality.model
       && equal(quality, receipt.verdict)
       && localPatchQualityDisposition(quality ?? null, input.sceneVersion, { hideId: input.hideId, reader: qualityStageReader(proof.quality) ?? QUALITY_READER_STRICT }).state === "acceptable"

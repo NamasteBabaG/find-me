@@ -1515,7 +1515,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
   // can identify a refusal or conflicting evidence. Never shop for a pass.
   if (qualityStage.structuredFault?.code === 'no-verdict' && wire.raw?.trim() && !/^\s*\{\s*\}\s*$/.test(wire.raw)) {
     const who = readSubjectAnswerV2(subjectStageRaw(subjectStage), { hideId, ageYears: subject.upgrade.ageYears, plan: subject.plan }, playerArtReview);
-    const anatomy = readContinuityStage(continuity, hideId, version);
+    const anatomy = readContinuityStage(continuity, hideId, version, qualityStage);
     const adjacent = readSourceNeighborQualityStage(qualityStage);
     if (!who.ok || who.disposition !== 'pass' || !anatomy?.ok || localPatchRuntimeContinuityVerdict(anatomy).disposition !== 'pass' ||
         sourceNeighbors && (!adjacent?.ok || adjacent.sourceNeighbors.disposition !== 'pass') ||
@@ -1527,7 +1527,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
   const verdict = readQualityStage(qualityStage, hideId, prepared.scene.sceneVersion);
   let verdicts: LocalPatchBoardJudgeResult['verdicts'] = verdict ? { [hideId]: verdict } : {};
   const readSubject = readSubjectAnswerV2(subjectStageRaw(subjectStage), { hideId, ageYears: subject.upgrade.ageYears, plan: subject.plan }, playerArtReview);
-  const readAnatomy = readContinuityStage(continuity, hideId, version), outer = readSingleVisualReview(wire.raw);
+  const readAnatomy = readContinuityStage(continuity, hideId, version, qualityStage), outer = readSingleVisualReview(wire.raw);
   if (question.structured) {
     if (!readSubject.ok) subjectStage.readFault = readSubject.fault;
     if (readAnatomy && !readAnatomy.ok) continuity.readFault = readAnatomy.fault;
