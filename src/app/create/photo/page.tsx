@@ -1,5 +1,5 @@
 
-import { creationDraftHref, freshCreationDraftHref } from "@/domain/creation-draft";
+import { checkoutCloseHref, creationDraftHref, freshCreationDraftHref } from "@/domain/creation-draft";
 import { redirect } from "next/navigation";
 import { currentUser, isAdminEmail } from "@/lib/server/session";
 import { getI18n } from "@/i18n/server";
@@ -8,7 +8,7 @@ import { CreateFrame } from "../CreateLayout";
 import { currentDraft } from "@/lib/server/current-draft";
 import { PhotoUploader } from "./PhotoUploader";
 import { getContainer } from "@/services/container";
-import { wizardPhotoDraftNeedsRestart, wizardRequiresFaceCrop } from "@/services/generation/image26-enrollment";
+import { wizardDraftNeedsRestart, wizardRequiresFaceCrop } from "@/services/generation/image26-enrollment";
 import { hasOutstandingCheckout } from "@/services/draft-checkout-lock";
 import { worldPurchaseDraftHref, worldPurchaseHref, worldPurchaseReturnHref, worldPurchaseSignInHref } from "@/domain/world-purchase";
 import { worldBySlug } from "@/services/world-catalog.service";
@@ -35,9 +35,9 @@ export default async function CreatePhotoPage({ searchParams }: { searchParams: 
   const hasPhoto = Boolean(draft.childProfile.originalPhotoAssetId) && draft.status !== "PHOTO_REJECTED";
   const intent = user && draft.ownerId === user.id ? await db.childWorldPurchase.findUnique({ where: { activeGameId: draft.id } }) : null;
   const purchase = intent && user && intent.ownerId === user.id && intent.familyChildId === draft.familyChildId ? intent : null;
-  const restartHref = purchase ? undefined : freshCreationDraftHref(draft.id);
-  if (restartHref && !requireFaceCrop && await wizardPhotoDraftNeedsRestart(db, draft)) {
-    redirect(await hasOutstandingCheckout(db, draft.id) ? creationDraftHref("checkout", draft.id) : restartHref);
+  const restartHref = purchase ? worldPurchaseHref(purchase.familyChildId, purchase.worldSlug, purchase.returnGameId) : freshCreationDraftHref(draft.id);
+  if (!requireFaceCrop && await wizardDraftNeedsRestart(db, draft)) {
+    redirect(await hasOutstandingCheckout(db, draft.id) ? checkoutCloseHref(draft.id) : restartHref);
   }
   const suffix = `?game=${encodeURIComponent(draft.id)}`;
   const backHref = purchase ? worldPurchaseHref(purchase.familyChildId, purchase.worldSlug, purchase.returnGameId) : null;

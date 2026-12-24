@@ -90,7 +90,7 @@ it("asks for any image so Android opens the gallery, and refuses HEIC on the spo
 it("redirects a stale upload tab to its fresh, prefilled wizard rather than asking for a different photo", async () => {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => ({ drawImage: vi.fn() }) as unknown as CanvasRenderingContext2D);
   vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(cb => cb(new Blob(["synthetic"], { type: "image/jpeg" })));
-  vi.mocked(fetch).mockResolvedValue(Response.json({ ok: false, code: "PHOTO_DRAFT_OUTDATED" }, { status: 422 }));
+  vi.mocked(fetch).mockResolvedValue(Response.json({ ok: false, code: "DRAFT_OUTDATED" }, { status: 422 }));
   const restartHref = "/create?draft=synthetic-old-draft&fresh=1";
   const view = render(<I18nProvider locale="en" dict={en}><PhotoUploader childName="Example" hasPhoto={false} rejectedCode={null} restartHref={restartHref} /></I18nProvider>);
   fireEvent.change(view.container.querySelector('input[type="file"]')!, { target: { files: [new File(["synthetic"], "sample.png", { type: "image/png" })] } });

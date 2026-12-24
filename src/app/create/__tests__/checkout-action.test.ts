@@ -41,6 +41,12 @@ describe("checkout server action rate gates", () => {
     expect(f.checkout).toHaveBeenCalledOnce();
     expect(f.limit).toHaveBeenNthCalledWith(1, "checkout:192.0.2.1", 10, 600000);
   });
+  it("reloads the authorized checkout route after a stale tab submits an outdated draft", async () => {
+    f.checkout.mockResolvedValue({ ok: false, code: "DRAFT_OUTDATED" });
+    const form = new FormData(); form.set("draftGameId", f.draft.id); form.set("legalAccepted", "1"); form.set("legalVersion", LEGAL_VERSION);
+    await expect(checkoutAction(null, form)).rejects.toThrow("REDIRECT:/checkout?draft=draft");
+    expect(f.checkout).toHaveBeenCalledOnce();
+  });
   it("passes the address the parent confirmed after a typo offer to checkout, unchanged", async () => {
     const form = new FormData(); form.set("legalAccepted", "1"); form.set("legalVersion", LEGAL_VERSION);
     form.set("email", "parent@xmail.com"); form.set("keptEmail", "parent@xmail.com");

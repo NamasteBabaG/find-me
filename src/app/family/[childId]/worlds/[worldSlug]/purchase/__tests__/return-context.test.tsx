@@ -94,13 +94,13 @@ describe("world purchase session recovery", () => {
   });
   it("the owner can open an old deleted game's financial closure form without loading any image/profile/config", async () => {
     f.user.mockResolvedValue({ id: "owner", email: "owner@example.invalid" });
-    const read = vi.fn().mockResolvedValue({ id: "deleted-game", familyChild: { id: "child-test", ownerId: "owner", deletedAt: null },
+    const read = vi.fn().mockResolvedValue({ id: "deleted-game", styleVersion: "collage-v1", familyChild: { id: "child-test", ownerId: "owner", deletedAt: null },
       orders: [{ id: "old-order", paymentStatus: "PENDING", checkoutUrl: "https://mock.example.invalid/old", checkoutClaimUntil: null, providerPaymentId: "synthetic-psp" }] });
     f.container.mockReturnValue({ db: { game: { findFirst: read } } });
     const page = await ClosePaymentPage({ searchParams: Promise.resolve({ game: "deleted-game" }) });
     expect(JSON.stringify(page)).toContain('"gameId":"deleted-game"'); expect(JSON.stringify(page)).toContain('"recovery":true');
     expect(read.mock.calls[0]![0].where).toEqual({ id: "deleted-game", ownerId: "owner" });
-    expect(Object.keys(read.mock.calls[0]![0].select).sort()).toEqual(["familyChild", "id", "orders"]);
+    expect(Object.keys(read.mock.calls[0]![0].select).sort()).toEqual(["familyChild", "id", "orders", "styleVersion"]);
     expect(f.draft).not.toHaveBeenCalled();
   });
   it("a paid historical game shows confirmed-payment copy without a closure form or an editing promise", async () => {

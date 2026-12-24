@@ -6,8 +6,9 @@ import { qaTrialOperatorsConfigured } from "../../domain/generation/qa-generatio
 import { FACE_CROP, FACE_IDENTITY26, validFaceSelection } from "../../domain/generation/child-image-policy";
 import { boardSlugs } from "../../domain/world";
 import { worldOfBoard } from "../../../content/worlds";
+import { flowError } from "../../i18n/errors";
 import { env } from "../../lib/env";
-import { enrolledAuthorityLive, newDraftAuthority } from "../../lib/engine-env";
+import { enrolledAuthorityLive } from "../../lib/engine-env";
 import type { EnrollmentAuthority } from "../../domain/generation/enrollment-authority";
 import { retryDatabaseWrite } from "../../infra/db/retry-write-conflict";
 import { readIdentitySourcePin } from "./identity-source-release";
@@ -36,12 +37,15 @@ async function pinned(db: Reader, gameId: string) {
 const productionPin = (pin: Awaited<ReturnType<typeof readIdentitySourcePin>>) =>
   pin?.authority?.kind === "production" ? pin.authority : null;
 
-/** An older wizard draft has no production face-crop pin. Start a fresh
- * draft under the current authority instead of changing the old contract. */
-export async function wizardPhotoDraftNeedsRestart(db: Reader, draft: { id: string; styleVersion: string | null }) {
-  return draft.styleVersion === "local-patch-world-v1" && newDraftAuthority()?.kind === "production"
+/** Old drafts cannot enter production checkout under the face-crop contract. */
+export async function wizardDraftNeedsRestart(db: Reader, draft: { id: string; styleVersion: string | null }) {
+  if (draft.styleVersion !== "local-patch-world-v1") return false;
+  const settings = env();
+  return settings.APP_ENV === "production" && settings.LOCAL_PATCH_IDENTITY_SOURCE === FACE_CROP
     && !productionPin(await readIdentitySourcePin(db, draft.id));
 }
+
+export const outdatedDraftError = () => flowError("DRAFT_OUTDATED", "הטיוטה נפתחה לפני העדכון. רעננו את המסך כדי להמשיך עם הפרטים שכבר מילאתם.");
 
 /** UI hint only. The browser never receives a trial identifier, list of
  * approved hashes or an authorization. attachPhoto checks the entire grant. */

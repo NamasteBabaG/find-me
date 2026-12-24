@@ -287,7 +287,7 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
       const res = await fetch(endpoint, { method: "POST", body: fd });
       const data = (await res.json().catch(() => ({ ok: false, code: "UPLOAD_FAILED", reason: `HTTP ${res.status}` }))) as { ok: boolean; code?: string; reason?: string };
       if (!data.ok) {
-        if (data.code === "PHOTO_DRAFT_OUTDATED" && restartHref) {
+        if (data.code === "DRAFT_OUTDATED" && restartHref) {
           navigateToSavedStep(restartHref);
           return;
         }

@@ -9,10 +9,10 @@ import { purchaseAllowedFor, purchasingEnabled } from "@/lib/purchasing";
 import { searchLevelTerms } from "@/services/create-flow.service";
 import { isSearchLevel } from "@/domain/search-level";
 import { hasOutstandingCheckout } from "@/services/draft-checkout-lock";
-import { wizardPhotoDraftNeedsRestart } from "@/services/generation/image26-enrollment";
-import { creationDraftHref } from "@/domain/creation-draft";
+import { wizardDraftNeedsRestart } from "@/services/generation/image26-enrollment";
+import { checkoutCloseHref } from "@/domain/creation-draft";
 import { Notice } from "@/ui/primitives";
-import { redirect } from "next/navigation";
+import { LinkButton } from "@/ui/Button";
 
 export async function generateMetadata() {
   const { t } = await getI18n();
@@ -39,8 +39,7 @@ export default async function CreateNamePage({ searchParams }: { searchParams: P
   // CHECKOUT_IN_PROGRESS on every visit (Guy, 2026-12-13), so start a fresh adventure instead.
   // The open order keeps its own draft: a late payment still settles that draft.
   const paymentOpen = draft ? await hasOutstandingCheckout(c.db, draft.id) : false;
-  const needsRestart = !!draft && await wizardPhotoDraftNeedsRestart(c.db, draft);
-  if (draft && needsRestart && paymentOpen) redirect(creationDraftHref("checkout", draft.id));
+  const needsRestart = !!draft && await wizardDraftNeedsRestart(c.db, draft);
   const startsFresh = Boolean(params.child) || freshRequested || paymentOpen || needsRestart;
   // The same terms the save will apply: this draft's, or a new one for a fresh adventure.
   const continuing = startsFresh ? null : draft;
@@ -55,7 +54,10 @@ export default async function CreateNamePage({ searchParams }: { searchParams: P
     draftChild={continuing?.childProfileId ? { familyChildId: continuing.familyChildId ?? "" } : null} />;
   return (
     <CreateFrame step={0} title={t.create.name.title} user={user} isAdmin={isAdminEmail(user?.email)}>
-      {needsRestart && draft?.childProfile ? <><Notice kind="info">{t.create.name.resumeUpdatedDraft}</Notice>{form}</> : form}
+      {needsRestart && draft?.childProfile ? <><Notice kind="info">
+        <p>{t.create.name.resumeUpdatedDraft}</p>
+        {paymentOpen ? <LinkButton href={checkoutCloseHref(draft.id)} variant="ghost">{t.worldPurchase.managePayment}</LinkButton> : null}
+      </Notice>{form}</> : form}
     </CreateFrame>
   );
 }

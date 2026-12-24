@@ -38,7 +38,7 @@ import { pinNewQaWorldBudget } from "./generation/local-patch-qa-budget";
 import { LOCAL_PATCH_SUNBURST_PAINTER, pinLocalPatchPainter } from "./generation/painter-release";
 import { pinQualityChannel } from "./generation/quality-channel";
 import { pinLeanRelease, LOCAL_PATCH_LEAN_RELEASE } from "./generation/lean-release";
-import { wizardPhotoDraftNeedsRestart, wizardSourceAllowed } from "./generation/image26-enrollment";
+import { outdatedDraftError, wizardDraftNeedsRestart, wizardSourceAllowed } from "./generation/image26-enrollment";
 import { pinIdentitySourceRelease } from "./generation/identity-source-release";
 import { pinBoardSpareRelease } from "./generation/board-spare-release";
 import { pinPaintWidth } from "./generation/paint-width-release";
@@ -162,9 +162,7 @@ export async function attachPhoto(c: Container, gameId: string, input: { buffer:
   if (!isEditableDraft(status)) return flowError("DRAFT_LOCKED", "הטיוטה כבר לא ניתנת לעריכה.");
 
   if (game.styleVersion === LOCAL_PATCH_STYLE && !await wizardSourceAllowed(c.db, gameId, input.buffer, input.crop)) {
-    if (await wizardPhotoDraftNeedsRestart(c.db, game)) {
-      return flowError("PHOTO_DRAFT_OUTDATED", "הטיוטה נפתחה לפני העדכון. רעננו את המסך כדי להמשיך עם הפרטים שכבר מילאתם.");
-    }
+    if (await wizardDraftNeedsRestart(c.db, game)) return outdatedDraftError();
     return safetyRefusal("UNREADABLE");
   }
 

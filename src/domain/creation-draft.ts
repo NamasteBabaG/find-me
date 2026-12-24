@@ -9,3 +9,7 @@ export function creationDraftHref(step: "name" | "photo" | "package" | "scenes" 
 export function freshCreationDraftHref(gameId: string): string {
   return creationDraftHref("name", gameId) + "&fresh=1";
 }
+
+export function checkoutCloseHref(gameId: string): string {
+  return `/checkout/close?${new URLSearchParams({ game: gameId })}`;
+}

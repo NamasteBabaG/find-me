@@ -39,7 +39,7 @@ export default async function WorldPurchasePage({ params, searchParams }: {
           : !purchasingEnabled() || !purchaseAllowedFor(user.email) ? <CreationPrelaunchNotice t={t} heading="h2" />
           : <><p className="fm-lead">{t.worldPurchase.priceLabel}: <bdi>{formatMoney(priceFor("ONE_WORLD", currency, context.continuation, currentPrices().table), currency, locale)}</bdi></p>
             <p>{t.worldPurchase.photoNeeded}</p><PurchasePanel childId={route.childId} worldSlug={route.worldSlug} ageYears={!context.active && validChildAge(requestedAge) ? requestedAge : context.ageYears} returnGameId={context.returnGameId} resuming={Boolean(context.active)}
-              levelChoice={context.levels.shown} initialLevel={context.active ? null : requestedLevel} frozenLevel={context.activeLevel} /></>}
+              levelChoice={context.levels.shown} initialLevel={context.active ? null : requestedLevel ?? context.activeLevel} frozenLevel={context.activeLevel} /></>}
       </section>
       {context.earlierPaymentHref ? <LinkButton href={context.earlierPaymentHref} variant="ghost">{t.worldPurchase.returnPayment}</LinkButton> : null}
       <LinkButton href={context.returnHref} variant="ghost">{t.worldPurchase.back}</LinkButton>

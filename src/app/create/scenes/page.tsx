@@ -1,5 +1,5 @@
 
-import { creationDraftHref } from "@/domain/creation-draft";
+import { creationDraftHref, freshCreationDraftHref } from "@/domain/creation-draft";
 import { redirect } from "next/navigation";
 import { getContainer } from "@/services/container";
 import { sceneVersionForLevel, searchLevelTerms, worldsForDraft } from "@/services/create-flow.service";
@@ -11,6 +11,7 @@ import { getI18n } from "@/i18n/server";
 import { pick, tf } from "@/i18n";
 import { CreateFrame } from "../CreateLayout";
 import { currentDraft } from "@/lib/server/current-draft";
+import { wizardDraftNeedsRestart } from "@/services/generation/image26-enrollment";
 import { ScenePicker } from "./ScenePicker";
 
 export async function generateMetadata() {
@@ -24,6 +25,7 @@ export default async function CreateScenesPage({ searchParams }: { searchParams:
   const c = getContainer();
   const [user, draft, { t, locale }] = await Promise.all([currentUser(), currentDraft(params?.draft, "creation"), getI18n()]);
   if (!draft?.childProfile) redirect(creationDraftHref("name", params?.draft));
+  if (await wizardDraftNeedsRestart(c.db, draft)) redirect(freshCreationDraftHref(draft.id));
   // A refused upload is never stored, but the draft waits for a fitting photo: an earlier one does not carry it on.
   if (!draft.childProfile.originalPhotoAssetId || draft.status === "PHOTO_REJECTED") redirect(creationDraftHref("photo", draft.id));
   // There is no package step: a new adventure starts with one world, which this

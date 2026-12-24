@@ -14,7 +14,7 @@ vi.mock("@/services/container", () => ({ getContainer: f.container }));
 vi.mock("@/lib/server/current-draft", () => ({ currentDraft: f.draft }));
 vi.mock("@/services/family.service", () => ({ listFamilyChildren: async () => [] }));
 vi.mock("@/services/create-flow.service", () => ({ searchLevelTerms: async () => ({ asked: false, detectives: false, allowedLevels: ["explorers"] }) }));
-vi.mock("@/services/generation/image26-enrollment", () => ({ wizardPhotoDraftNeedsRestart: f.needsRestart }));
+vi.mock("@/services/generation/image26-enrollment", () => ({ wizardDraftNeedsRestart: f.needsRestart }));
 import CreateNamePage from "../page";
 import { CreateFrame, CreationPrelaunch } from "../CreateLayout";
 
@@ -114,14 +114,18 @@ describe("prelaunch creation display", () => {
     expect(form.props.draftGameId).toBeUndefined();
   });
 
-  it("returns a legacy draft with an open checkout to its existing order", async () => {
+  it("keeps the prefilled fresh form and offers payment management when a legacy draft has an open order", async () => {
     f.purchasing = "on";
     f.user.mockResolvedValue(null);
     f.draft.mockResolvedValue({ id: "synthetic-old-draft", childProfileId: "synthetic-profile", familyChildId: null,
       childProfile: { displayName: "Synthetic", ageYears: 6 }, searchLevel: "explorers" });
     f.container.mockReturnValue({ db: { order: { findFirst: vi.fn().mockResolvedValue({ id: "synthetic-open-order" }) } } });
     f.needsRestart.mockResolvedValue(true);
-    await expect(CreateNamePage({ searchParams: Promise.resolve({}) }))
-      .rejects.toMatchObject({ digest: expect.stringContaining("/checkout?draft=synthetic-old-draft") });
+    const page = await CreateNamePage({ searchParams: Promise.resolve({}) });
+    const children = (page.props.children as React.ReactElement<{ children: React.ReactElement<Record<string, unknown>>[] }>).props.children;
+    expect(children[1]!.props).toMatchObject({ fresh: true, initialAge: 6, initialName: "Synthetic" });
+    expect(children[1]!.props.draftGameId).toBeUndefined();
+    const notice = children[0]!.props.children as React.ReactElement<Record<string, unknown>>[];
+    expect(notice[1]!.props.href).toBe("/checkout/close?game=synthetic-old-draft");
   });
 });

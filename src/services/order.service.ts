@@ -12,7 +12,7 @@ import { spendAllowedFor } from "@/domain/spend-policy";
 import { spendGuard } from "@/lib/env";
 import { purchaseAllowedFor, purchasingClosed, purchasingEnabled } from "@/lib/purchasing";
 import type { CheckoutChargeEvidence, PaymentWebhookEvent } from "@/infra/payment/types";
-import { canTransition, isAfterPayment, type GameStatus } from "@/domain/order-state";
+import { canTransition, isAfterPayment, isEditableDraft, type GameStatus } from "@/domain/order-state";
 import { ensureUser, isValidEmail, normalizeEmail } from "./auth.service";
 import { detectiveSelectionEligible, draftBelongsTo, loadDraft, selectPackage, worldsForDraft, sceneVersionForLevel, searchLevelTerms } from "./create-flow.service";
 import { storedSearchLevel } from "@/domain/search-level";
@@ -28,6 +28,7 @@ import { retryWriteConflict } from "../infra/db/retry-write-conflict";
 import { boardSlugs } from "@/domain/world";
 import { checkoutCloseReceiptId, closeReceiptState } from "./checkout-close.service";
 import { payPlusDashboardRefundHeld } from "./payment-charge-reconciliation.service";
+import { outdatedDraftError, wizardDraftNeedsRestart } from "./generation/image26-enrollment";
 
 /**
  * Checkout + payment webhook. The webhook is the single source of truth for
@@ -73,6 +74,7 @@ export async function startCheckout(c: Container, input: { gameId: string; email
   if (!spendAllowedFor(spendGuard(), input.email)) return flowError("QA_TESTERS_ONLY", "זו סביבת בדיקה. רק בודקים רשומים יכולים ליצור כאן משחקים.");
   let game = await loadDraft(c, input.gameId);
   if (!game || !game.childProfile || game.deletedAt || !input.access || !draftBelongsTo(game, input.access.draftToken, input.access.userId)) return flowError("DRAFT_NOT_FOUND", "הטיוטה לא נמצאה.");
+  if (isEditableDraft(statusOf(game)) && await wizardDraftNeedsRestart(c.db, game)) return outdatedDraftError();
   if (game.status === "PHOTO_APPROVED" && game.familyChildId && await c.db.childWorldPurchase.findUnique({ where: { activeGameId: game.id } })) {
     const selected = await selectPackage(c, game.id, "ONE_WORLD");
     if (!selected.ok) return selected.code === "CHECKOUT_IN_PROGRESS" || selected.code === "DRAFT_SAVE_BUSY" ? checkoutClaimConflict(c, game.id) : selected;

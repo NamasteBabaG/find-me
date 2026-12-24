@@ -6,12 +6,13 @@ import { PRODUCTION_IMAGE26 } from "../../../domain/generation/enrollment-author
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
 import { productionPaidOrder } from "../../../domain/spend-policy";
 import { attachPhoto, createDraft } from "../../create-flow.service";
+import { startCheckout } from "../../order.service";
 import { startOrdinaryCheckout } from "../../world-purchase-checkout.service";
-import { image26EnrollmentOf, sealImage26, wizardPhotoDraftNeedsRestart, wizardRequiresFaceCrop, wizardSourceAllowed } from "../image26-enrollment";
+import { image26EnrollmentOf, sealImage26, wizardDraftNeedsRestart, wizardRequiresFaceCrop, wizardSourceAllowed } from "../image26-enrollment";
 import { LOCAL_PATCH_SUNBURST_PAINTER } from "../painter-release";
 import { sealDetectiveSourceFamily } from "../source-family-scope";
 import { qaTrialStopped, requireQaTrialSend } from "../qa-trial-stop";
-import { beginWorldPurchase } from "../../world-purchase.service";
+import { beginWorldPurchase, worldPurchaseContext } from "../../world-purchase.service";
 import { identitySourceAuditId, readIdentityReviewPolicy, readIdentitySourcePin } from "../identity-source-release";
 import { LOCAL_PATCH_STYLE } from "../local-patch-world";
 import { RETENTION_DAYS, runRetention } from "../../retention.service";
@@ -120,13 +121,13 @@ describe("photo intake (step 3)", () => {
     await db.auditLog.deleteMany({ where: { entityId: f.gameId, action: { in: ["generation:identity-source-release", "generation:identity-review-policy"] } } });
     expect(await wizardSourceAllowed(db, f.gameId, real, face)).toBe(false);
     expect(await wizardRequiresFaceCrop(db, localPatch(f.gameId))).toBe(false);
-    expect(await wizardPhotoDraftNeedsRestart(db, localPatch(f.gameId))).toBe(true);
+    expect(await wizardDraftNeedsRestart(db, localPatch(f.gameId))).toBe(true);
     expect(await attachPhoto(c, f.gameId, { buffer: photo, mimeType: "image/png", crop: face }))
-      .toMatchObject({ ok: false, code: "PHOTO_DRAFT_OUTDATED" });
+      .toMatchObject({ ok: false, code: "DRAFT_OUTDATED" });
     expect(await db.game.findUniqueOrThrow({ where: { id: f.gameId } }))
       .toMatchObject({ status: "PACKAGE_SELECTED", lastError: null });
     const fresh = await createDraft(c, null, "en");
-    expect(await wizardPhotoDraftNeedsRestart(db, localPatch(fresh.gameId))).toBe(false);
+    expect(await wizardDraftNeedsRestart(db, localPatch(fresh.gameId))).toBe(false);
     expect(await wizardSourceAllowed(db, fresh.gameId, real, face)).toBe(true);
   });
 });
@@ -156,6 +157,73 @@ function payplus() {
 }
 const checkoutInput = (f: { gameId: string; userId: string; email: string }) => ({ gameId: f.gameId, userId: f.userId, email: f.email,
   currency: "ILS" as const, amount: 2900, description: "Synthetic world", locale: "en" as const });
+
+describe("older drafts after the production switch", () => {
+  const removePin = (gameId: string) => db.auditLog.delete({ where: { id: identitySourceAuditId(gameId) } });
+
+  it.each([false, true])("returns a wizard error before touching an unpinned checkout (open page: %s)", async open => {
+    const { ctx, createCheckout } = payplus();
+    const f = await draft(`prod-old-checkout-${open}`, "journey", false);
+    await removePin(f.gameId);
+    if (open) {
+      await db.order.create({ data: { id: `ord-${f.gameId}`, gameId: f.gameId, userId: f.userId, packageTier: "ONE_WORLD",
+        currency: "ILS", amountAgorot: 2900, provider: "payplus", paymentStatus: "PENDING",
+        checkoutKey: `world-checkout:${f.gameId}`, checkoutUrl: "https://pay.example.invalid/earlier-attempt" } });
+      await db.game.update({ where: { id: f.gameId }, data: { status: "CHECKOUT_PENDING" } });
+    }
+    const where = { gameId: f.gameId };
+    const before = await db.game.findUniqueOrThrow({ where: { id: f.gameId }, include: { orders: true } });
+    expect(await startCheckout(ctx, { ...checkoutInput(f), access: { userId: f.userId, draftToken: null } }))
+      .toMatchObject({ ok: false, code: "DRAFT_OUTDATED" });
+    expect(await startOrdinaryCheckout(ctx, checkoutInput(f))).toMatchObject({ ok: false, code: "DRAFT_OUTDATED" });
+    expect(await db.game.findUniqueOrThrow({ where: { id: f.gameId }, include: { orders: true } })).toEqual(before);
+    expect(await db.order.count({ where })).toBe(open ? 1 : 0);
+    expect(await db.auditLog.count({ where: { id: sealId(f.gameId) } })).toBe(0);
+    expect(createCheckout).not.toHaveBeenCalled();
+  });
+
+  async function previousWorld(suffix: string) {
+    const ownerId = `usr-old-world-${suffix}`, familyChildId = `fch-old-world-${suffix}`;
+    await db.user.create({ data: { id: ownerId, email: `${ownerId}@example.invalid` } });
+    await db.familyChild.create({ data: { id: familyChildId, ownerId, displayName: "Synthetic child" } });
+    const input = { ownerId, familyChildId, worldSlug: "journey", ageYears: 7, locale: "en" as const };
+    const old = await beginWorldPurchase(c, input);
+    if (!old.ok) throw Error(old.code);
+    await removePin(old.gameId);
+    return { input, old };
+  }
+
+  it("replaces only the unpaid world intent and keeps the original draft and child profile", async () => {
+    const { input, old } = await previousWorld("replaceable");
+    const before = await db.game.findUniqueOrThrow({ where: { id: old.gameId }, include: { childProfile: true } });
+    expect(await worldPurchaseContext(c, input)).toMatchObject({ active: null, state: "new", ageYears: 7 });
+    const attempts = await Promise.all([beginWorldPurchase(c, input), beginWorldPurchase(c, input)]);
+    const renewed = attempts.find(result => result.ok && !result.reused);
+    if (!renewed?.ok) throw Error("The outdated synthetic world was not replaced");
+    expect(attempts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ok: true, gameId: renewed.gameId, reused: false, href: `/create/photo?game=${renewed.gameId}` }),
+      expect.objectContaining({ ok: true, gameId: renewed.gameId, reused: true }),
+    ]));
+    expect(renewed.gameId).not.toBe(old.gameId);
+    expect(await readIdentitySourcePin(db, renewed.gameId)).toMatchObject({ trial: null, authority });
+    expect(await db.game.findUniqueOrThrow({ where: { id: old.gameId }, include: { childProfile: true } })).toEqual(before);
+    expect(await beginWorldPurchase(c, input)).toMatchObject({ ok: true, gameId: renewed.gameId, reused: true });
+    expect(await db.game.count({ where: { familyChildId: input.familyChildId } })).toBe(2);
+    expect(await db.order.count({ where: { gameId: { in: [old.gameId, renewed.gameId] } } })).toBe(0);
+  });
+
+  it("keeps an old world with an outstanding payment attached to its original intent", async () => {
+    const { input, old } = await previousWorld("outstanding");
+    const order = await db.order.create({ data: { id: "ord-old-world-outstanding", gameId: old.gameId, userId: input.ownerId,
+      packageTier: "ONE_WORLD", currency: "ILS", amountAgorot: 2900, provider: "payplus", paymentStatus: "PENDING",
+      checkoutUrl: "https://pay.example.invalid/earlier-world" } });
+    expect(await beginWorldPurchase(c, input)).toMatchObject({ ok: true, gameId: old.gameId, reused: true,
+      href: `/checkout/close?game=${old.gameId}` });
+    expect(await db.childWorldPurchase.findUniqueOrThrow({ where: { activeGameId: old.gameId } })).toMatchObject({ familyChildId: input.familyChildId });
+    expect(await db.game.count({ where: { familyChildId: input.familyChildId } })).toBe(1);
+    expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toEqual(order);
+  });
+});
 
 describe("the checkout seal (step 4)", () => {
   it.each([["journey", true], ["journey", false], ["kingdom", true], ["kingdom", false]] as const)(

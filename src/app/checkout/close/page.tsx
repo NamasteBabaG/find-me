@@ -10,6 +10,7 @@ import { LinkButton } from "@/ui/Button";
 import { ClosePaymentForm } from "./ClosePaymentForm";
 import { purchaseAllowedFor, purchasingEnabled } from "@/lib/purchasing";
 import { payPlusDashboardRefundHeld } from "@/services/payment-charge-reconciliation.service";
+import { wizardDraftNeedsRestart } from "@/services/generation/image26-enrollment";
 
 export const metadata = { robots: { index: false, follow: false } };
 
@@ -21,17 +22,20 @@ export default async function ClosePaymentPage({ searchParams }: { searchParams:
   if (!user) redirect(worldPurchaseSignInHref(`/checkout/close?${new URLSearchParams({ game: gameId })}`));
   const c = getContainer();
   const game = await c.db.game.findFirst({ where: { id: gameId, ownerId: user.id }, select: {
-    id: true, familyChild: { select: { id: true, ownerId: true, deletedAt: true } },
+    id: true, styleVersion: true, familyChild: { select: { id: true, ownerId: true, deletedAt: true } },
     orders: { where: { userId: user.id, paymentStatus: { in: ["PENDING", "FAILED", "CANCELLED", "PAID"] } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { id: true, provider: true, paymentStatus: true, refundedAt: true, checkoutUrl: true, checkoutClaimUntil: true, providerPaymentId: true } },
   } });
   if (!game) notFound();
   const order = game.orders.find(outstandingCheckout);
   const paid = game.orders.some(row => row.paymentStatus === "PAID" && !row.refundedAt);
+  // Completing a hosted payment for this obsolete draft would leave a paid game the worker cannot admit.
+  const outdated = !!order && await wizardDraftNeedsRestart(c.db, game);
+  const needsSupport = outdated && (order?.provider !== c.payment.id || !c.payment.closeCheckout);
   let returnPaymentHref: string | null = null;
   // Returning to a saved payment page is a purchase: someone who may not buy now (closed, or not a named buyer of a
   // testers run) can still cancel and reach support here, but is not sent back to pay (Codex review, 2026-12-02).
-  if (order?.checkoutUrl && purchasingEnabled() && purchaseAllowedFor(user.email)
+  if (order?.checkoutUrl && !outdated && purchasingEnabled() && purchaseAllowedFor(user.email)
     && (order.provider !== "payplus" || !await payPlusDashboardRefundHeld(c.db, order.id))) {
     try {
       const target = new URL(order.checkoutUrl, c.appUrl);
@@ -40,9 +44,13 @@ export default async function ClosePaymentPage({ searchParams }: { searchParams:
   }
   const back = game.familyChild && game.familyChild.ownerId === user.id && !game.familyChild.deletedAt ? `/family/${encodeURIComponent(game.familyChild.id)}` : "/family";
   return <><SiteHeader user={user} isAdmin={isAdminEmail(user.email)} /><main className="fm-container fm-container--narrow fm-section fm-stack fm-stack--3">
-    <h1>{t.worldPurchase.closePayment}</h1>
+    <h1>{outdated ? t.worldPurchase.managePayment : t.worldPurchase.closePayment}</h1>
+    {outdated ? <p>{t.worldPurchase.outdatedPayment}</p> : null}
     {returnPaymentHref ? <LinkButton href={returnPaymentHref}>{t.worldPurchase.returnPayment}</LinkButton> : null}
-    {order ? <ClosePaymentForm gameId={game.id} orderId={order.id} recovery /> : <p>{paid ? t.worldPurchase.paymentAlreadyPaid : t.worldPurchase.paymentClosed}</p>}
+    {needsSupport ? <div className="fm-stack fm-stack--2">
+      <p>{t.worldPurchase.outdatedPaymentSupport}</p>
+      <LinkButton href="/support">{t.create.assurance.helpLink}</LinkButton>
+    </div> : order ? <ClosePaymentForm gameId={game.id} orderId={order.id} recovery /> : <p>{paid ? t.worldPurchase.paymentAlreadyPaid : t.worldPurchase.paymentClosed}</p>}
     <LinkButton href={back} variant="ghost">{t.worldPurchase.back}</LinkButton>
   </main><SiteFooter /></>;
 }

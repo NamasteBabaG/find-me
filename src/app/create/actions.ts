@@ -1,6 +1,6 @@
 "use server";
 
-import { creationDraftHref } from "@/domain/creation-draft";
+import { creationDraftHref, freshCreationDraftHref } from "@/domain/creation-draft";
 import { LEGAL_VERSION } from "@/domain/legal";
 
 import { redirect } from "next/navigation";
@@ -18,6 +18,7 @@ import { getLocale } from "@/i18n/server";
 import { flowError, type FlowResult } from "@/i18n/errors";
 import { guardDb } from "@/lib/server/db-guard";
 import { chooseDraftChild } from "@/services/family.service";
+import { wizardDraftNeedsRestart } from "@/services/generation/image26-enrollment";
 import { worldPurchaseDraftHref, worldPurchaseSignInHref } from "@/domain/world-purchase";
 import { purchaseAllowedFor, purchaseLimitedToTesters, purchasingClosed, purchasingEnabled } from "@/lib/purchasing";
 
@@ -101,6 +102,7 @@ export async function chooseScenesAction(_prev: ActionResult | null, formData: F
   const res = await guardDb(async () => {
     const draft = await currentDraft(String(formData.get("draftGameId") ?? "") || undefined, "creation");
     if (!draft) return flowError("DRAFT_NOT_FOUND", "הטיוטה לא נמצאה.");
+    if (await wizardDraftNeedsRestart(c.db, draft)) redirect(freshCreationDraftHref(draft.id));
     savedGameId = draft.id;
     return selectWorlds(c, draft.id, slugs);
   });
@@ -136,6 +138,9 @@ export async function checkoutAction(_prev: ActionResult | null, formData: FormD
   const currency = await getCurrency();
   const draftToken = await draftTokenFromCookie();
   const res = await guardDb(() => startCheckout(c, { gameId: draft.id, email, currency, access: { draftToken, userId: user?.id ?? null }, legalVersion: LEGAL_VERSION, keptEmail }));
-  if (!res.ok) return res;
+  if (!res.ok) {
+    if (res.code === "DRAFT_OUTDATED") redirect(gameId ? worldPurchaseDraftHref(draft.id, "checkout") : creationDraftHref("checkout", draft.id));
+    return res;
+  }
   redirect(res.checkoutUrl);
 }

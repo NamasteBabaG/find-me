@@ -1,5 +1,5 @@
 
-import { creationDraftHref } from "@/domain/creation-draft";
+import { checkoutCloseHref, creationDraftHref, freshCreationDraftHref } from "@/domain/creation-draft";
 import { redirect } from "next/navigation";
 import { getContainer } from "@/services/container";
 import { detectiveSelectionEligible, draftSummary, searchLevelTerms, worldsForDraft } from "@/services/create-flow.service";
@@ -20,7 +20,8 @@ import { CreateFrame } from "../create/CreateLayout";
 import { currentDraft } from "@/lib/server/current-draft";
 import { CheckoutForm } from "./CheckoutForm";
 import { worldPurchaseDraftHref, worldPurchaseHref, worldPurchaseSignInHref } from "@/domain/world-purchase";
-import { outstandingCheckout } from "@/services/draft-checkout-lock";
+import { hasOutstandingCheckout, outstandingCheckout } from "@/services/draft-checkout-lock";
+import { wizardDraftNeedsRestart } from "@/services/generation/image26-enrollment";
 import { ClosePaymentForm } from "./close/ClosePaymentForm";
 
 export async function generateMetadata() {
@@ -37,6 +38,10 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   if (!draft?.childProfile) redirect("/create");
   const intent = user && draft.ownerId === user.id ? await c.db.childWorldPurchase.findUnique({ where: { activeGameId: draft.id } }) : null;
   const purchase = intent && user && intent.ownerId === user.id && intent.familyChildId === draft.familyChildId ? intent : null;
+  if (await wizardDraftNeedsRestart(c.db, draft)) {
+    if (await hasOutstandingCheckout(c.db, draft.id)) redirect(checkoutCloseHref(draft.id));
+    redirect(purchase ? worldPurchaseHref(purchase.familyChildId, purchase.worldSlug, purchase.returnGameId) : freshCreationDraftHref(draft.id));
+  }
   if (purchase && !draft.childProfile.originalPhotoAssetId) redirect(`/create/photo?game=${encodeURIComponent(draft.id)}`);
   // The last photo was refused (an adult, two people in the circle…): back to the photo step, never to payment.
   if (draft.status === "PHOTO_REJECTED") redirect(purchase ? `/create/photo?game=${encodeURIComponent(draft.id)}` : creationDraftHref("photo", draft.id));

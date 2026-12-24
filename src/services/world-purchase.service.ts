@@ -3,16 +3,18 @@ import { pinDetectiveSourceScope } from "./generation/source-family-scope";
 import { pinExplorersOperationalPolicy } from "./generation/explorers-operational-policy";
 import { pinDetectivesOperationalPolicy } from "./generation/detectives-operational-policy";
 import { pinWorldCostRule } from "./generation/world-cost-rule";
-import { Prisma } from "@prisma/client";
+import { Prisma, type Order } from "@prisma/client";
 import { pinVisualReviewRelease } from "./generation/visual-review-release";
 import { pinNewQaWorldBudget } from "./generation/local-patch-qa-budget";
 import { LOCAL_PATCH_SUNBURST_PAINTER, pinLocalPatchPainter } from "./generation/painter-release";
 import { pinQualityChannel } from "./generation/quality-channel";
 import { pinLeanRelease } from "./generation/lean-release";
 import { pinIdentitySourceRelease } from "./generation/identity-source-release";
+import { wizardDraftNeedsRestart } from "./generation/image26-enrollment";
 import { localPatchSourceSelectionAllowed, pinLocalPatchSourceFamily } from "./generation/source-placement-release";
 import { createHash } from "node:crypto";
 import { validChildAge } from "@/domain/child-appearance";
+import { checkoutCloseHref } from "@/domain/creation-draft";
 import { boardSlugs } from "@/domain/world";
 import { worldPurchaseState, worldPurchaseReturnHref } from "@/domain/world-purchase";
 import { newDraftToken, newId } from "@/lib/ids";
@@ -30,6 +32,9 @@ import { purchasingClosed, purchasingEnabled } from "@/lib/purchasing";
 const selection = { childProfile: true, orders: true, scenes: { orderBy: { orderIndex: "asc" as const } } };
 function paidForOwner(orders: readonly { userId: string; paymentStatus: string; refundedAt: Date | null }[], ownerId: string) {
   return orders.some(o => o.userId === ownerId && o.paymentStatus === "PAID" && !o.refundedAt);
+}
+function unpaidWorldDraft(game: { paidAt: Date | null; orders: readonly Pick<Order, "paidAt" | "paymentStatus">[] }) {
+  return !game.paidAt && game.orders.every(order => !order.paidAt && order.paymentStatus !== "PAID" && order.paymentStatus !== "REFUNDED");
 }
 function selectionMatches(scenes: readonly { sceneSlug: string }[], boards: readonly string[]) {
   return boards.every(slug => scenes.some(s => s.sceneSlug === slug));
@@ -54,6 +59,9 @@ export async function worldPurchaseContext(c: Container, input: WorldPurchaseInp
   const ordinaryDraft = games.find(g => isSingleWorldDraft(g, boardSlugs(world)) && ["photo", "checkout"].includes(worldPurchaseState({ ...g, hasPhoto: Boolean(g.childProfile?.originalPhotoAssetId), paid: paidForOwner(g.orders, input.ownerId) })));
   const active = owned ?? pending ?? ordinaryDraft;
   const state = active ? worldPurchaseState({ ...active, hasPhoto: Boolean(active.childProfile?.originalPhotoAssetId), paid: paidForOwner(active.orders, input.ownerId) }) : "new";
+  const replaceOutdated = active && (state === "photo" || state === "checkout") && unpaidWorldDraft(active)
+    && !active.orders.some(outstandingCheckout) && await wizardDraftNeedsRestart(c.db, active);
+  const resume = state !== "closed" && !replaceOutdated;
   const ageYears = active?.childProfile?.ageYears ?? games.find(g => g.childProfile && validChildAge(g.childProfile.ageYears))?.childProfile?.ageYears ?? null;
   // Deleted/closed art does not prove its old hosted payment page is closed.
   // This financial-only lookup never reads the historical profile or assets.
@@ -62,11 +70,11 @@ export async function worldPurchaseContext(c: Container, input: WorldPurchaseInp
       select: { paymentStatus: true, checkoutUrl: true, checkoutClaimUntil: true, providerPaymentId: true } } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
   const earlierPayment = financialGames.find(g => g.orders.some(outstandingCheckout));
   const levels = await searchLevelChoice(c, newDraftStyleVersion(), world.slug);
-  return { child, world, active: state === "closed" ? null : active, state: state === "closed" ? "new" as const : state,
+  return { child, world, active: resume ? active : null, state: resume ? state : "new" as const,
     ageYears, levels, activeLevel: active && state !== "closed" ? storedSearchLevel(active.searchLevel) : null,
     continuation: await childHasPaidWorld(c.db, { ownerId: input.ownerId, familyChildId: child.id }),
     returnGameId, returnHref: worldPurchaseReturnHref(child.id, returnGameId),
-    earlierPaymentHref: earlierPayment ? `/checkout/close?game=${encodeURIComponent(earlierPayment.id)}` : null };
+    earlierPaymentHref: earlierPayment ? checkoutCloseHref(earlierPayment.id) : null };
 }
 
 export type WorldPurchaseResult = { ok: true; gameId: string; href: string; draftToken: string | null; reused: boolean } | FlowError;
@@ -105,15 +113,20 @@ export async function beginWorldPurchase(c: Container, input: WorldPurchaseInput
         const active = owned ?? (existing?.ownerId === input.ownerId && existing.activeGame && isSingleWorldDraft(existing.activeGame, boards) ? existing.activeGame : null) ?? ordinaryDraft;
         if (active && active.ownerId === input.ownerId && active.familyChildId === child.id && selectionMatches(active.scenes, boards)) {
           const state = worldPurchaseState({ ...active, hasPhoto: Boolean(active.childProfile?.originalPhotoAssetId), paid: paidForOwner(active.orders, input.ownerId) });
+          const paymentOpen = active.orders.some(outstandingCheckout);
           // A closed game's outstanding PSP session may still accept money.
           // Never replace it with a second payable game while that is uncertain.
-          if (state === "closed" && active.orders.some(outstandingCheckout)) return flowError("DRAFT_LOCKED", "יש תשלום קודם שעדיין לא נסגר.");
-          // An unpaid draft keeps the level it began with. Owning the world at the other level is
-          // not a second purchase slot: that commercial model is not defined yet.
-          if (state !== "closed" && !owned && requested && storedSearchLevel(active.searchLevel) !== requested) {
-            return flowError("DRAFT_LOCKED", "ההרפתקה בעולם הזה כבר נשמרה במסלול אחר.");
+          if (state === "closed" && paymentOpen) return flowError("DRAFT_LOCKED", "יש תשלום קודם שעדיין לא נסגר.");
+          const outdated = !owned && (state === "photo" || state === "checkout") && await wizardDraftNeedsRestart(tx, active);
+          if (outdated && paymentOpen) {
+            return { ok: true as const, gameId: active.id, draftToken: null, reused: true, href: checkoutCloseHref(active.id) };
           }
-          if (state !== "closed") {
+          if (outdated && !unpaidWorldDraft(active)) return flowError("DRAFT_LOCKED", "הטיוטה משויכת להזמנה שכבר שולמה.");
+          if (state !== "closed" && !outdated) {
+            // A resumable draft keeps the level it began with, and owning a world at either level reserves its slot.
+            if (!owned && requested && storedSearchLevel(active.searchLevel) !== requested) {
+              return flowError("DRAFT_LOCKED", "ההרפתקה בעולם הזה כבר נשמרה במסלול אחר.");
+            }
             if (!owned && !await localPatchSourceSelectionAllowed(tx, active, storedSearchLevel(active.searchLevel), active.scenes))
               return flowError("DRAFT_LOCKED", "מסלול החיפוש אינו תואם לטיוטה הזאת.");
             if (!owned) await tx.childWorldPurchase.upsert({ where: { familyChildId_worldSlug: { familyChildId: child.id, worldSlug: world.slug } },

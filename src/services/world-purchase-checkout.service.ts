@@ -1,5 +1,5 @@
 import { retryDatabaseWrite } from "../infra/db/retry-write-conflict";
-import { Image26TrialFull, retryImage26Checkout, sealImage26 } from "./generation/image26-enrollment";
+import { Image26TrialFull, outdatedDraftError, retryImage26Checkout, sealImage26, wizardDraftNeedsRestart } from "./generation/image26-enrollment";
 import { sealDetectiveSourceFamily } from "./generation/source-family-scope";
 
 import { creationDraftHref } from "@/domain/creation-draft";
@@ -102,6 +102,7 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
         || !game.packageTier || !isPackageTier(game.packageTier) || game.scenes.length !== boardsFor(game.packageTier)
         || game.deletedAt || !["PACKAGE_SELECTED", "CHECKOUT_PENDING", "PAYMENT_FAILED"].includes(game.status)
         || !game.childProfile?.originalPhotoAssetId || game.childProfile.ownerId !== input.userId) return { state: "locked" as const };
+      if (await wizardDraftNeedsRestart(tx, game)) return { state: "outdated" as const };
       revision ??= game.updatedAt.getTime();
       if (game.updatedAt.getTime() !== revision) return { state: "busy" as const };
       if (!await localPatchSourceSelectionAllowed(tx, game, storedSearchLevel(game.searchLevel), game.scenes)) return { state: "locked" as const };
@@ -195,6 +196,7 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
     throw error;
   }
   if (claimed.state === "ready") return { ok: true, checkoutUrl: claimed.order.checkoutUrl!, userId: input.userId };
+  if (claimed.state === "outdated") return outdatedDraftError();
   if (claimed.state === "resume-lost") return flowError("SEARCH_LEVEL_UNAVAILABLE", "התשלום הקודם נסגר, ומסלול הבלשים כבר לא פתוח בעולם הזה.");
   if (claimed.state === "busy") return checkoutClaimConflict(c, input.gameId);
   if (claimed.state === "unsupported") return flowError("SERVICE_UNAVAILABLE", "ספק התשלום עדיין אינו תומך ברכישה בטוחה.");
