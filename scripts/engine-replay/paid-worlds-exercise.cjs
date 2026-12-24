@@ -44,7 +44,7 @@ async function run(db, count, mode, split) {
     ALERT_EMAILS: 'ops@example.invalid', QA_IMAGE26_SYNTHETIC_SHA256: createHash('sha256').update(photo).digest('hex'),
     ...(playerArt ? { LOCAL_PATCH_IDENTITY_REVIEW: 'soft-v2', LOCAL_PATCH_PAINT_WIDTH: '3' } : {}),
     ...(gameView || finalArt ? { LOCAL_PATCH_PLAYER_ART_VIEW: finalArt
-      ? require('../../src/domain/generation/player-art-faults').PLAYER_ART_FINAL_CHOICE
+      ? require('../../src/domain/generation/player-art-faults').PLAYER_ART_FINAL_CHOICE_V3
       : require('../../src/domain/generation/player-art-faults').PLAYER_ART_GAME_VIEW } : {}) }
   // Same synthetic release as image26-wizard-product.test.ts. Larger batches model
   // concurrent independent three-seat cohorts in one DB, never a wider trial.
@@ -408,7 +408,7 @@ async function run(db, count, mode, split) {
               if (a.slot === 2) assert.equal(shot.receipt.verdict.childComplete, 'pass')
             }
             if (finalArt) {
-              const { comparePlayerArtSeams, gradePlayerArtSeam } = require('../../src/domain/generation/player-art-faults')
+              const { comparePlayerArtSeams, gradePlayerArtSeam, PLAYER_ART_FINAL_CHOICE_V3 } = require('../../src/domain/generation/player-art-faults')
               const { FINAL_ART_CHOICE_ACTION, readFinalArtShot } = require('../../src/services/generation/player-art-final-receipt')
               const decisions = (await db.auditLog.findMany({ where: { entityId: a.id, action: FINAL_ART_CHOICE_ACTION } }))
                 .map(row => JSON.parse(row.metaJson))
@@ -426,6 +426,7 @@ async function run(db, count, mode, split) {
                 const { readQualityStage } = require('../../src/services/generation/local-patch-dual-evidence')
                 const receipt = JSON.parse(variant.judgeJson)
                 const proof = receipt.boardReview.dual.quality
+                assert.equal(proof.playerArtContext, PLAYER_ART_FINAL_CHOICE_V3)
                 assert.equal(await allowedDualPublication(db, { ...binding, judgeJson: variant.judgeJson }), true)
                 const context = proof.playerArtContext
                 proof.playerArtContext = undefined

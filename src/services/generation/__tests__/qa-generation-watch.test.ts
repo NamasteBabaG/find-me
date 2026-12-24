@@ -15,7 +15,7 @@ import { qaWorkerJobs } from '../qa-generation-worker';
 import { QA_WATCH_SERVICE_ACTION, watchQaTrial } from '../qa-generation-watch';
 import { deliverWatchNotice, watchDigest } from '../qa-watch-notice';
 import { qaTrialProgress, qaTrialPurchasesOpen, qaTrialStopReason, stopQaTrial } from '../qa-trial-stop';
-import { recordQaProviderWait, recordQaTrafficWait } from '../qa-progress-waits';
+import { recordQaProviderWait, recordQaTrafficWait, recordQaWorkerOutage } from '../qa-progress-waits';
 import { fenceBoardWizardIdentityClaim, queueBoardWizardIdentityCapacity, withBoardWizardIdentityClaim } from '../board-wizard-identity-lifecycle';
 import { localPatchImageCapacity, observeAvatarCapacity } from '../local-patch-image-capacity';
 import { QA_HIDE_PUBLICATION, QA_IDENTITY_SELECTION } from '@/domain/generation/qa-progress';
@@ -627,6 +627,21 @@ describe('two independent clocks, one durable notification per recipient', () =>
 });
 
 describe('worker watch and retention clocks', () => {
+  it('alerts only operations once during a verified scheduler outage and leaves the order open', async () => {
+    const f = await order(), m = sender();
+    vi.spyOn(settings, 'env').mockReturnValue({ ...settings.env(), QA_WORKER_SETTLEMENT: 'v1' });
+    for (let elapsed = 0; elapsed <= 20; elapsed++) {
+      await recordQaWorkerOutage(db, state.trial, now);
+      now += minute;
+      if (elapsed === 4 || elapsed >= 18) expect((await m.watch()).failed).toBe(0);
+    }
+    expect(m.inbox('admin-alert')).toHaveLength(1);
+    expect(m.inbox('admin-alert')[0]?.subject).toContain('Worker unavailable');
+    expect(m.inbox('game-delayed')).toHaveLength(0);
+    expect(await qaTrialStopReason(db, state.trial, f.gameId)).toBeNull();
+    expect(await f.serviceItems()).toHaveLength(0);
+  });
+
   it('sweeps only admitted, paid games on a live trial lease even when the job is parked', async () => {
     const f = await order(), m = sender();
     await f.reserve();

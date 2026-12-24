@@ -8,7 +8,9 @@ import { isKingdomRateLimit, kingdomRateLimitDirection } from "../../domain/gene
 import { isStructuredCapacityRefusal, structuredRateLimitDirection } from "../../domain/generation/structured-review-capacity";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
 import { gradePlayerArtSeam, PLAYER_ART_FAULT_DIRECTION, PLAYER_ART_FAULT_SEVERITY,
-  PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_DIRECTION, PLAYER_ART_GAME_VIEW_DIRECTION,
+  isPlayerArtFinalChoice, PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_DIRECTION, PLAYER_ART_FINAL_CHOICE_V2,
+  PLAYER_ART_FINAL_CHOICE_V2_DIRECTION, PLAYER_ART_FINAL_CHOICE_V3, PLAYER_ART_FINAL_CHOICE_V3_DIRECTION, PLAYER_ART_GAME_VIEW_DIRECTION,
+  usesPlayerArtDetails,
   PLAYER_ART_SEAM_MEASUREMENT } from "../../domain/generation/player-art-faults";
 import { PLAYER_ART_REVIEW_DIRECTION } from "../../domain/generation/subject-policy";
 import { readPlayerArtReviewPin } from "./identity-source-release";
@@ -1230,7 +1232,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     geometrySha256: binding.geometrySha256, identitySha256: binding.identitySha256 }) : undefined;
   // Mechanical readings apply to the ordinary returned pixels. A separately
   // reconstructed return carries its own geometry proof, not the old join's measurements.
-  const graded = playerArtContext === PLAYER_ART_FINAL_CHOICE && !head?.evidence.sourceBindingVersion;
+  const graded = isPlayerArtFinalChoice(playerArtContext) && !head?.evidence.sourceBindingVersion;
   const playerArtSeam = graded ? gradePlayerArtSeam(receipt.seam) : null;
   if (graded && !playerArtSeam) throw Error("SINGLE_REVIEW: game-view candidate has unusable seam measurements");
   const pinned = (q: PreparedVisualReview) => {
@@ -1256,14 +1258,19 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     const tier = serverRetry ? "default" : refused ? active[0]!.tier : samePixels ? rounds[primaryIndex]?.tier : undefined;
     // Only the final transport marker can be removed to retain the original
     // authority, evidence and tier for this assessment.
+    const illustratedQuestion = playerArtContext === PLAYER_ART_FINAL_CHOICE_V3;
     return prepareVisualReview({ ...q, ...(tier ? { tier } : {}),
-      prompt: q.prompt + (playerArtReview ? PLAYER_ART_FAULT_DIRECTION : "") + (playerArtContext ? PLAYER_ART_GAME_VIEW_DIRECTION : "") +
-        (playerArtContext === PLAYER_ART_FINAL_CHOICE ? PLAYER_ART_FINAL_CHOICE_DIRECTION : "") +
+      prompt: q.prompt + (playerArtReview ? PLAYER_ART_FAULT_DIRECTION : "") +
+        (playerArtContext && !usesPlayerArtDetails(playerArtContext) ? PLAYER_ART_GAME_VIEW_DIRECTION : "") +
+        (playerArtContext === PLAYER_ART_FINAL_CHOICE ? PLAYER_ART_FINAL_CHOICE_DIRECTION
+          : usesPlayerArtDetails(playerArtContext) ? PLAYER_ART_FINAL_CHOICE_V2_DIRECTION : "") +
+        (illustratedQuestion ? PLAYER_ART_FINAL_CHOICE_V3_DIRECTION : "") +
         (playerArtSeam ? "\n" + PLAYER_ART_SEAM_MEASUREMENT + JSON.stringify(playerArtSeam) : "") +
         (serverRetry ? STRUCTURED_SERVER_DIRECTION : samePixels ? SAME_PIXEL_DIRECTION : "") +
         structuredRateLimitDirection(refused - Number(veto)),
       structured: structuredMediumTarget(hideId, head.evidence, version === DUAL_VISUAL_REVIEW_V2, sourceNeighbors,
-        playerArtReview ? true : undefined) });
+        playerArtReview ? true : undefined, usesPlayerArtDetails(playerArtContext) ? true : undefined,
+        illustratedQuestion ? true : undefined) });
   };
   if (kingdomReviewEvidence) {
     const view = prepared.request.hides[0]!;
@@ -1424,16 +1431,14 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     const kept = await prepared.budget.readRequest(prepared.worldId, requestKey);
     if (kept?.state !== "settled" || kept.scope !== "judge" || kept.operationFingerprint !== question.fingerprint)
       return refused("No settled paid answer to this exact question");
-    // A maintenance diagnosis cannot run the dispatch, reservation, inventory
-    // or policy writers. Feed authenticated bytes into the same decision code.
-    if (replayOnly === "diagnose") {
-      const { PrismaRetainedPurchaseStore } = await import("../../infra/db/prisma-retained-purchase-store");
-      const { sameChargeEvidence } = await import("./world-budget");
-      const saved = await new PrismaRetainedPurchaseStore(c.db).get(prepared.worldId, requestKey);
-      if (!saved?.evidence || saved.scope !== "judge" || kept.conflicts.length || saved.operationFingerprint !== kept.operationFingerprint
-        || !sameChargeEvidence(saved.evidence, kept.evidence)) return refused("No exact retained paid answer");
-      inspected = { kind: "bought", bytes: saved.bytes, evidence: saved.evidence, replayed: true, settledFromRetained: false };
-    }
+    // A replay may read the authenticated retained answer only. It cannot
+    // fall through to sending or reserving if evidence changes after admission.
+    const { PrismaRetainedPurchaseStore } = await import("../../infra/db/prisma-retained-purchase-store");
+    const { sameChargeEvidence } = await import("./world-budget");
+    const saved = await new PrismaRetainedPurchaseStore(c.db).get(prepared.worldId, requestKey);
+    if (!saved?.evidence || saved.scope !== "judge" || kept.conflicts.length || saved.operationFingerprint !== kept.operationFingerprint
+      || !sameChargeEvidence(saved.evidence, kept.evidence)) return refused("No exact retained paid answer");
+    inspected = { kind: "bought", bytes: saved.bytes, evidence: saved.evidence, replayed: true, settledFromRetained: false };
   }
   if(retained&&(singleVersion!==SINGLE_MEDIUM_VISUAL_REVIEW_VERSION||retained.prior.quality.requestKey!==requestKey
     ||retained.prior.quality.fingerprint!==question.fingerprint))return{kind:"waiting",outcome:{state:"pending",
@@ -1443,7 +1448,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
       !isDeepStrictEqual(original.binding, onPixels) ||
       original.bodySha256 !== sha256Bytes(Buffer.from(JSON.stringify(solBackgroundReviewBody(question))))))
     return { kind: "waiting", outcome: { state: "pending", reason: "The original structured request changed", replayed: true, costCents: 0 } };
-  if(!retained && replayOnly !== "diagnose"){
+  if (!retained && !replayOnly) {
     await deps.beforeSingleQuestion?.(requestKey, bound.microUsd);
     if (singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION)
       await ensureSingleMediumReviewPolicy(c, prepared.game.id, deps.fence, deps.ownerBudgetAuthorizationSha256);
@@ -1455,7 +1460,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     if (gate.kind !== 'proceed') return { kind: 'waiting', outcome: { state: gate.kind === 'held' && !replayOnly ? 'held' : 'pending', reason: gate.reason,
       ...(gate.holdType ? { holdType: gate.holdType } : {}), replayed: false, costCents: 0 } };
   }
-  if (replayOnly === "diagnose" && !inspected) throw Error("Missing settled evidence for diagnosis");
+  if (replayOnly && !inspected && !retained) throw Error("Missing settled evidence for replay");
   const bought = inspected ?? retained?.bought ?? await purchaseOnce({ ledger: prepared.budget, store: new LocalPatchRetainedPurchaseStore(c, prepared.game.id, prepared.budget) }, {
     worldId: prepared.worldId, requestKey, operationFingerprint: question.fingerprint, scope: 'judge', reserveMicroUsd: bound.microUsd,
     buy: async () => { throw Error('SINGLE_REVIEW: background answer must only replay its retained purchase'); } });
@@ -1499,7 +1504,9 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
       base.sourceNeighborReading = sourceNeighborReading;
     }
   }
-  const continuity: ContinuityStage = { ...base, reader: CURRENT_CONTINUITY_READER[version] };
+  const continuity: ContinuityStage = { ...base, reader: CURRENT_CONTINUITY_READER[version],
+    ...(question.structured?.playerArtV3 ? { playerArtContext: PLAYER_ART_FINAL_CHOICE_V3 }
+      : question.structured?.playerArtV2 ? { playerArtContext: PLAYER_ART_FINAL_CHOICE_V2 } : {}) };
   const subjectStage: SubjectStage = { ...base, subjectPolicy: SUBJECT_POLICY_V2, reader: SUBJECT_READER_V2,
     photoSha256: subject.upgrade.photoSha256, planSha256: subjectPlanSha256(subject.plan), combined: SUBJECT_QUALITY_BUNDLE_VERSION,
     ...(anchor?{recompositionAnchor:anchor.anchor}:{}),
@@ -1513,7 +1520,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
   // can identify a refusal or conflicting evidence. Never shop for a pass.
   if (qualityStage.structuredFault?.code === 'no-verdict' && wire.raw?.trim() && !/^\s*\{\s*\}\s*$/.test(wire.raw)) {
     const who = readSubjectAnswerV2(subjectStageRaw(subjectStage), { hideId, ageYears: subject.upgrade.ageYears, plan: subject.plan }, playerArtReview);
-    const anatomy = readContinuityStage(continuity, hideId, version);
+    const anatomy = readContinuityStage(continuity, hideId, version, qualityStage);
     const adjacent = readSourceNeighborQualityStage(qualityStage);
     if (!who.ok || who.disposition !== 'pass' || !anatomy?.ok || localPatchRuntimeContinuityVerdict(anatomy).disposition !== 'pass' ||
         sourceNeighbors && (!adjacent?.ok || adjacent.sourceNeighbors.disposition !== 'pass') ||
@@ -1525,7 +1532,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
   const verdict = readQualityStage(qualityStage, hideId, prepared.scene.sceneVersion);
   let verdicts: LocalPatchBoardJudgeResult['verdicts'] = verdict ? { [hideId]: verdict } : {};
   const readSubject = readSubjectAnswerV2(subjectStageRaw(subjectStage), { hideId, ageYears: subject.upgrade.ageYears, plan: subject.plan }, playerArtReview);
-  const readAnatomy = readContinuityStage(continuity, hideId, version), outer = readSingleVisualReview(wire.raw);
+  const readAnatomy = readContinuityStage(continuity, hideId, version, qualityStage), outer = readSingleVisualReview(wire.raw);
   if (question.structured) {
     if (!readSubject.ok) subjectStage.readFault = readSubject.fault;
     if (readAnatomy && !readAnatomy.ok) continuity.readFault = readAnatomy.fault;

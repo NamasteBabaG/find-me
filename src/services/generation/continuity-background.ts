@@ -24,6 +24,7 @@ import { BackgroundReviewRefused, type BackgroundReviewReading, type BackgroundR
 import { prepareVisualReview, visualReviewMaxCharge, type PreparedVisualReview } from "./visual-review";
 import { boardWizardBudgetOf, trialComparisonBudgetOf } from "./board-conditioned-wizard";
 import { fenceLocalPatchImages, LocalPatchRetainedPurchaseStore } from "./local-patch-lifecycle";
+import { packPlayerArtSceneContext } from "./local-patch-visual-evidence";
 import { inventorySelfRepairRequest } from "./local-patch-self-repair";
 import { isTheModelWeAsked, type LocalPatchJudgeResult } from "./local-patch-judge";
 import { RETAINED_PURCHASE_VERSION, retainedPayloadDigest, type RetainedPurchase } from "./paid-operation";
@@ -644,7 +645,7 @@ async function rateLimitVerifier(ask: BackgroundAsk,
   };
 }
 
-async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Record<string, unknown>, intent: BackgroundReviewIntent,
+async function create(ctx: Ctx, transport: BackgroundReviewTransport, question: PreparedVisualReview, intent: BackgroundReviewIntent,
     verifySecond?: () => Promise<boolean>): Promise<BackgroundGate | null> {
   if (!roomFor(ctx, CREATE_NEED_MS)) return waiting("too little of this request is left to create the response");
   const verify = ctx.verifyOptionalReserve;
@@ -653,6 +654,10 @@ async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Reco
   }) : boardWizardBudgetOf(ctx.c, 1, {}, ctx.ownerBudgetAuthorizationSha256);
   if (ctx.ownerBudgetAuthorizationSha256 !== undefined && (await budget.audit(ctx.worldId)).held)
     return held("the owner repair ledger is held; nothing was sent");
+  const images = question.structured?.playerArtV3 ? await packPlayerArtSceneContext(question.images, question.labels) : question.images;
+  const body = solBackgroundReviewBody({ ...question, images });
+  const wireBodySha256 = question.structured?.playerArtV3 ? sha(JSON.stringify(body)) : undefined;
+  if (!roomFor(ctx, CREATE_NEED_MS)) return waiting("too little of this request is left to create the response");
   // In deletion's inventory before anything is reserved or sent under the key.
   await inventorySelfRepairRequest(ctx.c, ctx.gameId, ctx.requestKey, ctx.fence);
   try {
@@ -673,7 +678,7 @@ async function create(ctx: Ctx, transport: BackgroundReviewTransport, body: Reco
       if (round.claimAt !== null) return null;
       if (isStructuredMediumPolicy(ctx.question.policy) && JSON.stringify(round.intent) !== JSON.stringify(intent))
         throw new TrialReviewClaimDenied();
-      return { kind: "claim", at: Date.now() };
+      return { kind: "claim", at: Date.now(), ...(wireBodySha256 ? { wireBodySha256 } : {}) };
     })) return waiting("another worker claimed this create");
   } catch (error) {
     if (error instanceof TrialReviewTrafficDeferred) return waiting("QA traffic is draining; the reserved review has not been sent");
@@ -948,7 +953,9 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
   if (enrolled && enrolled.trial === null && !production) throw Error('BACKGROUND_REVIEW: an enrollment without a trial must be a production one');
   const ctx: Ctx = { ...ask, c, trial: enrolled?.trial ?? undefined, ...(production ? { production } : {}),
     roundId: backgroundRoundIdOf(ask.worldId, ask.requestKey) };
-  const body = solBackgroundReviewBody(question);
+  // Retries and collection rebuild the canonical question. Lossless request
+  // compression only runs at POST and cannot change the paid request key.
+  const bodySha256 = sha(JSON.stringify(solBackgroundReviewBody(question)));
   let events = await readEvents(c.db, ask.gameId, ctx.roundId);
   let previous: readonly string[] = [];
   let verifySecond: (() => Promise<boolean>) | undefined;
@@ -1030,7 +1037,7 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
   };
   const cancelPolicy = events.length ? backgroundRoundOf(events).intent.cancelPolicy : prospectiveBackgroundCancelPolicy(lean?.version);
   const intent: BackgroundReviewIntent = { version: BACKGROUND_REVIEW_ROUND_VERSION, roundId: ctx.roundId, gameId: ask.gameId, worldId: ask.worldId,
-    requestKey: ask.requestKey, fingerprint: question.fingerprint, bodySha256: sha(JSON.stringify(body)), reserveMicroUsd: ask.reserveMicroUsd, binding: ask.binding,
+    requestKey: ask.requestKey, fingerprint: question.fingerprint, bodySha256, reserveMicroUsd: ask.reserveMicroUsd, binding: ask.binding,
     ...(lean ? { policyVersion: lean.version } : {}), ...(cancelPolicy ? { cancelPolicy } : {}) };
   const transport = c.backgroundReview;
   if (!events.length) {
@@ -1075,7 +1082,7 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
     if (step.step === "create") {
       const blocked = await createBlock();
       if (blocked) return blocked;
-      gate = await create(ctx, transport, body, intent, verifySecond);
+      gate = await create(ctx, transport, question, intent, verifySecond);
     }
     else if (step.step === "lost") await recordLost(ctx, "the create was claimed and its answer never arrived within its grace");
     else gate = await poll(ctx, transport, step.responseId, step.cancelDue, round.submitted);

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { qaProgressDeadline, type QaProgressWait } from './qa-generation-watch';
+import { qaProgressDeadline, QA_STALL_AFTER_MS, type QaProgressWait } from './qa-generation-watch';
 import { fullSourceChecks } from './identity-recovery26';
 
 export const QA_IDENTITY_SELECTION = 'board-wizard:identity-style-reviewed';
@@ -28,19 +28,22 @@ const publication = z.object({
 
 type Event = { action: string; entityId: string; createdAt: Date; metaJson: string | null };
 type Slot = { id: string; assetId: string; attempts: number; version: number };
+export type QaOwnerArtResume = Pick<z.infer<typeof publication>,
+  'variantId' | 'hideId' | 'identitySha256' | 'imageSha256' | 'geometrySha256' | 'judgeSha256'> & { at: number; waitStartedAt: number };
 function read(row: Event): unknown {
   try { return JSON.parse(row.metaJson ?? 'null'); } catch { return null; }
 }
 
-/** Measure a contiguous sequence of customer-visible milestones. A result
- * arriving after a missed deadline cannot conceal that gap between two ticks.
- * A second receipt for a slot never extends its original deadline. */
+/** Measure a contiguous sequence of customer-visible milestones. The exact
+ * approval that ends an owner-only wait starts a new progress window. A late
+ * provider response or a duplicate receipt cannot start that window. */
 export function qaMilestones(input: {
   gameId: string; paidAt: number; now: number;
   identity: { id: string; photoAssetId: string } | null;
   slots: readonly Slot[]; events: readonly Event[];
   waits?: readonly QaProgressWait[];
   avatarResumeUntil?: number | null;
+  ownerArtResumes?: readonly QaOwnerArtResume[];
 }) {
   const { paidAt, identity, gameId, now } = input;
   let progress = paidAt;
@@ -48,6 +51,7 @@ export function qaMilestones(input: {
   const slots = new Map(input.slots.map(v => [v.id, v]));
   const first = new Map<string, number>();
   const approved = new Set<string>();
+  const ownerResumes = new Map(input.ownerArtResumes?.map(resume => [resume.variantId, resume]));
   const events = input.events.filter(row => row.createdAt.getTime() >= paidAt && row.createdAt.getTime() <= now)
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   if (identity) for (const row of events) {
@@ -61,19 +65,28 @@ export function qaMilestones(input: {
     progress = row.createdAt.getTime();
     break;
   }
+  let resumedProgress = progress;
   if (sheet && identity) for (const row of events) {
     const at = row.createdAt.getTime();
     if (row.action !== QA_HIDE_PUBLICATION || row.entityId !== gameId || at < progress) continue;
     const r = publication.safeParse(read(row)).data;
     if (!r || r.gameId !== gameId || r.identityAssetId !== identity.id || r.identitySha256 !== sheet) continue;
     const slot = slots.get(r.variantId);
-    if (!slot || r.sceneVersion !== slot.version || approved.has(slot.id)) continue;
+    if (!slot || r.sceneVersion !== slot.version) continue;
     if (!first.has(slot.id)) first.set(slot.id, at);
     if (slot.assetId !== r.assetId || slot.attempts !== r.attempts) continue;
     approved.add(slot.id);
+    const resume = ownerResumes.get(slot.id);
+    if (resume && resume.hideId === r.hideId && resume.identitySha256 === r.identitySha256 && resume.imageSha256 === r.imageSha256 &&
+        resume.geometrySha256 === r.geometrySha256 && resume.judgeSha256 === r.judgeSha256 &&
+        resume.waitStartedAt >= paidAt && resume.waitStartedAt <= resume.at && resume.at <= now &&
+        at >= resume.waitStartedAt && at < resume.at + QA_STALL_AFTER_MS) {
+      resumedProgress = Math.max(resumedProgress, resume.at, at);
+    }
   }
+  progress = resumedProgress;
   for (const [id, at] of first) {
-    if (!approved.has(id)) continue;
+    if (at < progress || !approved.has(id)) continue;
     if (at >= qaProgressDeadline(progress, input.waits)) break;
     progress = at;
   }

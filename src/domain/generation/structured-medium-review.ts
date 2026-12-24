@@ -9,12 +9,12 @@ import { SUBJECT_ENGAGEMENTS_V2, SUBJECT_EXPRESSIONS_V2, SUBJECT_HEADS_V2, SUBJE
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from './subject-quality-bundle';
 import { TARGET_HEAD_RETURN_VERSION, TARGET_HEAD_VISIBLE_VERSION, type TargetHeadEvidence } from './target-head-return';
 import { STRUCTURED_MEDIUM_REVIEW } from './visual-review-policy';
-import { playerArtBoundary, playerArtFault } from './player-art-faults';
+import { playerArtBoundary, playerArtDetailsSchema, playerArtFaceRendering, playerArtFault, playerArtFaultWithFinish } from './player-art-faults';
 
 type Neighbors = { binding: SourceNeighborQualityBundleBinding; contract: SourceNeighborContract };
 export type StructuredMediumTarget = Readonly<{
   version: typeof STRUCTURED_MEDIUM_REVIEW; hideId: string; headVersion: TargetHeadEvidence['version'];
-  candidateSha256: string; faceScale: boolean; crowd: boolean; severity?: true;
+  candidateSha256: string; faceScale: boolean; crowd: boolean; severity?: true; playerArtV2?: true; playerArtV3?: true;
   neighbors?: { binding: SourceNeighborQualityBundleBinding; ids: readonly string[] };
 }>;
 export type StructuredMediumFault = {
@@ -44,8 +44,10 @@ export function noStructuredVerdict(raw: string | null, target: StructuredMedium
         row.evidenceIds[0] !== target.hideId + ':before' || row.evidenceIds[1] !== target.hideId + ':after') return false;
     // Never manufacture a replacement score, or let a missing overall grade
     // erase a located failure or an explicit doubt in another section.
-    const { reason: _reason, faults, integrationEvidence: _integration, boundaryIntegrity, ...grades } = row.verdict;
+    const { reason: _reason, faults, integrationEvidence: _integration, boundaryIntegrity, faceRendering, ...grades } = row.verdict;
     const clean = (v: unknown) => !!v && typeof v === 'object' && 'status' in v && v.status === 'pass';
+    if (target.playerArtV2 && value.continuity.artDetails.length ||
+        target.playerArtV3 && faceRendering?.status !== 'illustrated') return false;
     const subject = assessment.subject, trace = value.continuity.cases[0];
     if (faults.length || !Object.values(grades).every(v => v === 'pass') || !Object.values(boundaryIntegrity).every(clean) ||
         subject.faults.length || subject.appearance.portraitCopy || !Object.entries(subject.checks).every(([k, v]) =>
@@ -67,11 +69,12 @@ export function noStructuredVerdict(raw: string | null, target: StructuredMedium
 
 /** Only public hide/registration ids, versions and digest bindings are needed for the schema. */
 export function structuredMediumTarget(hideId: string, head: TargetHeadEvidence, crowd: boolean,
-    source?: Neighbors, severity?: true): StructuredMediumTarget {
+    source?: Neighbors, severity?: true, playerArtV2?: true, playerArtV3?: true): StructuredMediumTarget {
   if (head.hideId !== hideId || source && (source.contract.hideId !== hideId || source.binding.candidateSha256 !== head.shippingSha256))
     throw Error('STRUCTURED_REVIEW: candidate binding changed');
   return { version: STRUCTURED_MEDIUM_REVIEW, hideId, headVersion: head.version, candidateSha256: head.shippingSha256,
     faceScale: !!head.faceScale, crowd, ...(severity ? { severity } : {}),
+    ...(playerArtV2 ? { playerArtV2 } : {}), ...(playerArtV3 ? { playerArtV3 } : {}),
     ...(source ? { neighbors: { binding: source.binding, ids: source.contract.neighbors.map(n => n.sourceId) } } : {}) };
 }
 
@@ -125,6 +128,7 @@ function document(t: StructuredMediumTarget) {
   if (t.version !== STRUCTURED_MEDIUM_REVIEW || !id(t.hideId) || typeof t.faceScale !== 'boolean' || typeof t.crowd !== 'boolean' ||
       !/^[a-f0-9]{64}$/.test(t.candidateSha256) || t.neighbors && t.neighbors.binding.candidateSha256 !== t.candidateSha256 ||
       ![TARGET_HEAD_RETURN_VERSION, TARGET_HEAD_VISIBLE_VERSION].includes(t.headVersion) ||
+      t.playerArtV2 && !t.severity || t.playerArtV3 && !t.playerArtV2 ||
       t.faceScale && t.headVersion !== TARGET_HEAD_VISIBLE_VERSION) throw Error('STRUCTURED_REVIEW: invalid target');
   const hideId = z.enum([t.hideId]), evidence = z.enum([t.hideId + ':before', t.hideId + ':after']);
   const subject = z.strictObject({ hideId, subjectPolicy: z.enum([SUBJECT_POLICY_V2]),
@@ -133,8 +137,10 @@ function document(t: StructuredMediumTarget) {
       requiredWardrobe: observed.extend({ status: z.enum(['pass', 'fail', 'unsure', 'not-required']) }) }),
     appearance: z.strictObject({ head: z.enum(SUBJECT_HEADS_V2), expression: z.enum(SUBJECT_EXPRESSIONS_V2),
       engagement: z.enum(SUBJECT_ENGAGEMENTS_V2), portraitCopy: z.boolean() }), faults: z.array(located(800)).max(16) });
-  const qualityVerdict = t.severity ? verdict.extend({ faults: z.array(playerArtFault).max(16),
+  const qualityVerdict = t.severity ? verdict.extend({
+    faults: z.array(t.playerArtV3 ? playerArtFaultWithFinish : playerArtFault).max(16),
     boundaryIntegrity: z.strictObject({ left: playerArtBoundary, top: playerArtBoundary, right: playerArtBoundary, bottom: playerArtBoundary }),
+    ...(t.playerArtV3 ? { faceRendering: playerArtFaceRendering } : {}),
   }) : verdict;
   const quality = z.strictObject({ hides: z.array(z.strictObject({ hideId, evidenceIds: z.array(evidence).length(2), verdict: qualityVerdict })).length(1) });
   const bundle = z.strictObject({ version: z.enum([SUBJECT_QUALITY_BUNDLE_VERSION]), quality, subject });
@@ -146,8 +152,9 @@ function document(t: StructuredMediumTarget) {
     : z.strictObject({ id: caseId, ...anatomy });
   const head = z.strictObject({ version: z.enum([t.headVersion]), rawHead: rect, shippingHead: rect,
     rawCrown: crown, shippingCrown: crown, observation: observation(600), ...(t.faceScale ? { face } : {}) });
+  const continuity = z.strictObject({ cases: z.array(trace).length(1) });
   return z.strictObject({ version: z.enum([SINGLE_MEDIUM_VISUAL_REVIEW_VERSION]), assessment,
-    continuity: z.strictObject({ cases: z.array(trace).length(1) }), head, doubt: z.boolean(), doubtReason: observation(400).nullable() });
+    continuity: t.playerArtV2 ? continuity.extend({ artDetails: playerArtDetailsSchema }) : continuity, head, doubt: z.boolean(), doubtReason: observation(400).nullable() });
 }
 
 /** A closed schema for the exact role set. Keep length/range predicates in the
@@ -178,7 +185,16 @@ export function structuredMediumFault(raw: string | null, target: StructuredMedi
       'candidateSha256', 'contractSha256'].includes(String(k)));
     return { code: named && issue.code === 'invalid_value' ? 'ids' : 'shape', path: issue.path.join('.') };
   }
-  const { assessment, doubt, doubtReason } = parsed.data;
+  const { assessment, continuity, doubt, doubtReason } = parsed.data;
+  if (target.playerArtV2) {
+    const details = playerArtDetailsSchema.safeParse('artDetails' in continuity ? continuity.artDetails : undefined);
+    if (!details.success) return { code: 'shape', path: 'continuity.artDetails' };
+    const mapped = details.data.every(({ kind, neighbor }) => neighbor === null || kind === 'fabric-remnant' &&
+      'sourceNeighbors' in assessment && assessment.sourceNeighbors.neighbors.some(source => source.sourceId === neighbor.sourceId &&
+        source.after.some(part => part.ref === neighbor.afterRef)));
+    if (!mapped || new Set(details.data.map(detail => detail.where)).size !== details.data.length)
+      return { code: 'ids', path: 'continuity.artDetails' };
+  }
   if (doubt !== (doubtReason !== null)) return { code: 'contradiction', path: 'doubtReason' };
   if ('sourceNeighbors' in assessment) {
     const ids = assessment.sourceNeighbors.neighbors.map(x => x.sourceId);
@@ -188,7 +204,8 @@ export function structuredMediumFault(raw: string | null, target: StructuredMedi
   const row = pair.quality.hides[0]!;
   if (row.evidenceIds[0] !== target.hideId + ':before' || row.evidenceIds[1] !== target.hideId + ':after')
     return { code: 'ids', path: 'quality.hides.0.evidenceIds' };
-  const { verdict: claimed, reason: _reason, faults, integrationEvidence: _integration, boundaryIntegrity, ...grades } = row.verdict;
+  const { verdict: claimed, reason: _reason, faults, integrationEvidence: _integration,
+    boundaryIntegrity, faceRendering: _faceRendering, ...grades } = { faceRendering: undefined, ...row.verdict };
   if (claimed !== 'pass' && !faults.length && Object.values(grades).every(v => v === 'pass') &&
       Object.values(boundaryIntegrity).every(v => v.status === 'pass')) return { code: 'contradiction', path: 'quality.hides.0.verdict.verdict' };
   return null;

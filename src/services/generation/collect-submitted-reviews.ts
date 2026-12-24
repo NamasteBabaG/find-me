@@ -9,7 +9,8 @@ import { advanceContinuityInBackground } from './continuity-background';
 import { image26EnrollmentOf, image26Selection } from './image26-enrollment';
 import { WORLD_COST_RULE_CEILING_MICRO_USD } from './world-cost-rule';
 
-type CollectionWindow = { deadlineAt: number; current: () => Promise<boolean> };
+type CollectionWindow = { deadlineAt: number; current: () => Promise<boolean>;
+  fence?: (tx: Prisma.TransactionClient) => Promise<void> };
 
 /** Independent of job eligibility: a failed or sleeping job may still own submitted responses.
  * The caller verifies seat membership, allowed tester and synthetic source before offering a game.
@@ -50,6 +51,7 @@ export async function collectSubmittedReviews(c: Container, gameId: string, opti
       current: async () => Date.now() < options.deadlineAt && initial === await owner(c.db) && await options.current() && Date.now() < options.deadlineAt,
       fence: async tx => {
         if (initial !== await owner(tx)) throw Error('REVIEW_COLLECTION_AUTHORITY_CHANGED');
+        await options.fence?.(tx);
       },
     },
   });

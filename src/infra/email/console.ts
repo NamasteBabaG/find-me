@@ -11,6 +11,7 @@ export class ConsoleEmailProvider implements EmailProvider {
   constructor(private readonly outboxDir: string) {}
 
   async send(message: EmailMessage): Promise<{ id: string }> {
+    if (message.tag === "owner-art-choice") throw new Error("Owner art choice requires the owner email transport");
     const id = `mail_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     // The outbox file is for /dev/outbox to read. A serverless filesystem is
     // read-only, so writing it there fails — and failing the send meant a

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { SOURCE_BODY_REPAIR_MANIFEST } from '../../../content/detectives/source-body-repair';
-import { JOURNEY_WINDOW_BODY_MANIFEST } from '../../../content/detectives/journey-window-release-v1';
+import { JOURNEY_WINDOW_BODY_MANIFEST, JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST } from '../../../content/detectives/journey-window-release-v1';
 import { sourceBodyAlpha, sourceBodyEditable, sourceBodyEntrySchema, type SourceBodyGeometry } from '../scene/source-body-repair';
 
 export const BODY_SEAM_VERSION = 'source-body-seam/v2' as const;
@@ -65,9 +65,10 @@ export function seamAuthority(g: SourceBodyGeometry) {
   const prior = !paris && SOURCE_BODY_REPAIR_MANIFEST.entries.find(e=>e.hideId===g.hideId);
   if (prior && isDeepStrictEqual(sourceBodyEntrySchema.parse(g),sourceBodyEntrySchema.parse(prior)))
     return {version:BODY_SEAM_VERSION,hide:g.hideId,strips:[] as Strip[]};
-  const manifest = paris ? SOURCE_BODY_REPAIR_MANIFEST : JOURNEY_WINDOW_BODY_MANIFEST;
-  const original = manifest.entries.find(e => e.hideId === g.hideId);
-  if (!original || !isDeepStrictEqual(sourceBodyEntrySchema.parse(g), sourceBodyEntrySchema.parse(original))) return null;
+  const authored = paris ? SOURCE_BODY_REPAIR_MANIFEST.entries
+    : [...JOURNEY_WINDOW_BODY_MANIFEST.entries, ...JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST.entries];
+  if (!authored.some(e => e.hideId === g.hideId &&
+    isDeepStrictEqual(sourceBodyEntrySchema.parse(g), sourceBodyEntrySchema.parse(e)))) return null;
   const strips: Strip[] = paris ? [
     { side: 'left', edge: 135, from: 336, to: 510, width: 9 },
     { side: 'bottom', edge: 549, from: 153, to: 305, width: 9 },

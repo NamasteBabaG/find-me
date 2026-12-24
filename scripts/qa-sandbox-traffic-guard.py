@@ -1,14 +1,17 @@
+import argparse
 import json
 import os
+import signal
 import stat
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 
 HARD_CAP = 12_000_000_000
 DRAIN_AT = 9_000_000_000
+MAX_OUTBOUND_CAP = 4_800_000_000
+DRAIN_LEAD_SECONDS = 360
 INTERFACE = Path('/sys/class/net/eth0/statistics')
 FIREWALL_LEASE = Path('/proc/net/xt_recent/QASEVEN')
 STOP = Path('/dev/shm/qa-guard.off')
@@ -23,10 +26,11 @@ def usage():
     return sent, sent + received
 
 
-def publish(deadline, sent, total, draining):
-    now = int(time.time())
-    payload = {'version': 1, 'at': now, 'deadline': deadline, 'bytes': total,
-               'drainAt': DRAIN_AT, 'cap': HARD_CAP, 'draining': draining}
+def publish(now, deadline, sent, total, outbound_drain_at, outbound_cap, draining):
+    payload = {'version': 2, 'at': now, 'deadline': deadline, 'bytes': total,
+               'drainAt': DRAIN_AT, 'cap': HARD_CAP, 'draining': draining,
+               'outboundBytes': sent, 'outboundDrainAt': outbound_drain_at,
+               'outboundCap': outbound_cap, 'drainLeadSeconds': DRAIN_LEAD_SECONDS}
     temporary = METER / 'sample.tmp'
     with temporary.open('x') as file:
         os.fchmod(file.fileno(), 0o644)
@@ -43,10 +47,13 @@ def firewall_rule(chain):
     return subprocess.check_output(['iptables', '-S', chain], text=True)
 
 
-def guard(deadline):
+def guard(deadline, outbound_drain_at, outbound_cap):
+    if os.geteuid() != 0 or not 0 < outbound_drain_at < outbound_cap <= MAX_OUTBOUND_CAP:
+        raise RuntimeError('QA traffic guard requires explicit approved outbound limits')
     os.umask(0o077)
     budget_chain = firewall_rule('QA_BUDGET')
     if ('--rcheck --seconds 1 --name QASEVEN --mask 0.0.0.0 --rsource -j RETURN' not in budget_chain
+            or '--quota 4900000000 ' not in budget_chain
             or '-j REJECT' not in budget_chain or '443,6543 -j QA_BUDGET' not in firewall_rule('OUTPUT')
             or not 0 < deadline - time.time() <= 6900 or STOP.exists()):
         raise RuntimeError('QA traffic guard startup refused')
@@ -64,20 +71,26 @@ def guard(deadline):
     lock = METER / 'guard.lock'
     lock.touch(exist_ok=False)
     try:
-        previous = total
-        published = 0.0
+        previous_sent, previous_received = sent, total - sent
+        published = time.monotonic() - 1
         draining = False
         while time.time() < deadline and not STOP.exists():
             sent, total = usage()
-            if total < previous or total >= HARD_CAP:
+            received = total - sent
+            if (sent < previous_sent or received < previous_received
+                    or sent >= outbound_cap or total >= HARD_CAP):
                 break
-            previous = total
-            threshold_reached = total >= DRAIN_AT and not draining
-            draining = draining or threshold_reached
+            previous_sent, previous_received = sent, received
+            now = int(time.time())
+            if now >= deadline:
+                break
+            next_draining = (total >= DRAIN_AT or sent >= outbound_drain_at
+                             or deadline - now <= DRAIN_LEAD_SECONDS)
             tick = time.monotonic()
-            if threshold_reached or tick - published >= 1:
-                publish(deadline, sent, total, draining)
+            if next_draining != draining or tick - published >= 1:
+                publish(now, deadline, sent, total, outbound_drain_at, outbound_cap, next_draining)
                 published = tick
+            draining = next_draining
             # Keep the firewall lease alive during the drain so the worker
             # can retain results and send notices until the hard cutoff.
             FIREWALL_LEASE.write_text('+0.0.0.0\n')
@@ -93,5 +106,16 @@ def guard(deadline):
             lock.unlink(missing_ok=True)
 
 
+def stop(_signal, _frame):
+    raise SystemExit(0)
+
+
 if __name__ == '__main__':
-    guard(int(sys.argv[1]))
+    parser = argparse.ArgumentParser(description='Supervise the fixed QA Sandbox traffic window.')
+    parser.add_argument('deadline', type=int)
+    parser.add_argument('--outbound-drain-at', type=int, required=True)
+    parser.add_argument('--outbound-cap', type=int, required=True)
+    args = parser.parse_args()
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    guard(args.deadline, args.outbound_drain_at, args.outbound_cap)

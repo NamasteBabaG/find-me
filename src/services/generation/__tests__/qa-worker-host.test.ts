@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -14,6 +15,24 @@ function check(command: string) {
 }
 
 describe('private QA host', () => {
+  it('keeps an active supervisor open past both soft cutoffs and preserves independent hard cutoffs', () => {
+    const { stopReason } = createRequire(import.meta.url)(resolve('scripts/qa-sandbox-supervisor-meter.cjs'));
+    const bounds = { deadline: 1_000, drainAt: 4_400_000_000, cap: 4_800_000_000 };
+    const sample = { version: 2, at: 400, deadline: bounds.deadline, bytes: 9_100_000_000,
+      drainAt: 9_000_000_000, cap: 12_000_000_000, draining: true, outboundBytes: bounds.drainAt,
+      outboundDrainAt: bounds.drainAt, outboundCap: bounds.cap, drainLeadSeconds: 360 };
+    const received = sample.bytes - sample.outboundBytes;
+    expect(stopReason(bounds, 401, sample.outboundBytes, received, sample)).toBeNull();
+    expect(stopReason(bounds, 401, sample.outboundBytes, received, sample, true)).toBe('infrastructure-already-draining');
+    expect(stopReason(bounds, 401, bounds.cap, received, sample)).toBe('infrastructure-hard-cutoff');
+    expect(stopReason(bounds, 401, sample.outboundBytes, sample.cap - sample.outboundBytes, sample)).toBe('infrastructure-hard-cutoff');
+    expect(stopReason(bounds, bounds.deadline, sample.outboundBytes, received, sample)).toBe('infrastructure-deadline');
+    expect(stopReason(bounds, 406, sample.outboundBytes, received, sample)).toBe('infrastructure-meter-unavailable');
+    expect(stopReason({ ...bounds, cap: bounds.cap - 1 }, 401, sample.outboundBytes, received, sample)).toBe('infrastructure-meter-unavailable');
+    const lastRound = { ...sample, bytes: 8_440_000_000, outboundBytes: 3_326_025_774, draining: false };
+    expect(stopReason(bounds, 401, lastRound.outboundBytes, lastRound.bytes - lastRound.outboundBytes, lastRound, true)).toBeNull();
+  });
+
   it('verifies both worlds and release files without a database or worker token', () => {
     const result = check('--layout');
     expect(result.status).toBe(0);

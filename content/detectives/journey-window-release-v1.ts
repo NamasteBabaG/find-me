@@ -33,6 +33,19 @@ export const JOURNEY_WINDOW_BODY_MANIFEST = immutable(sourceBodyManifestSchema.p
   }:g),
 }));
 export const JOURNEY_WINDOW_BODY_SHA256 = sourcePlacementSha256(JOURNEY_WINDOW_BODY_MANIFEST);
+export const JOURNEY_WINDOW_SLEEVE_RELEASE = 'journey-window-release/v2' as const;
+export type JourneyWindowRelease = typeof JOURNEY_WINDOW_RELEASE | typeof JOURNEY_WINDOW_SLEEVE_RELEASE;
+
+// The original hoop player's sleeve reaches across the old mask at this edge.
+// The reviewed addition is within the public return and clear of other people.
+export const GIZA_HOOP_SLEEVE = Object.freeze({ left: 305, top: 332, width: 18, height: 21 });
+export const JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST = immutable(sourceBodyManifestSchema.parse({
+  ...JOURNEY_WINDOW_BODY_MANIFEST,
+  entries: JOURNEY_WINDOW_BODY_MANIFEST.entries.map(geometry => geometry.hideId === 'giza-detectives-hide-2'
+    ? { ...geometry, editableRects: [...geometry.editableRects, GIZA_HOOP_SLEEVE] }
+    : geometry),
+}));
+export const JOURNEY_WINDOW_SLEEVE_BODY_SHA256 = sourcePlacementSha256(JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST);
 /** Same scooter anchor and protected upper pixels; only its exact return binding
  * changes. Its correction remains a candidate requiring ordinary fresh review. */
 export const JOURNEY_WINDOW_PROP_JOIN=immutable(propJoinContractSchema.parse({...DETECTIVE_PROP_JOIN,returned:JOURNEY_WINDOW_MANIFEST.entries[0].returned}));
@@ -43,9 +56,10 @@ export function assertJourneyWindowRelease(){
   const same=(a:unknown,b:unknown)=>sourcePlacementSha256(a)===sourcePlacementSha256(b);
   if(sourcePlacementSha256(JOURNEY_WINDOW_MANIFEST)!==JOURNEY_WINDOW_MANIFEST_SHA256
     ||sourcePlacementSha256(JOURNEY_WINDOW_BODY_MANIFEST)!==JOURNEY_WINDOW_BODY_SHA256
+    ||sourcePlacementSha256(JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST)!==JOURNEY_WINDOW_SLEEVE_BODY_SHA256
     ||!same(JOURNEY_WINDOW_PROP_JOIN,{...DETECTIVE_PROP_JOIN,returned:JOURNEY_WINDOW_MANIFEST.entries[0].returned}))throw Error('JOURNEY_WINDOWS: authoring digest changed');
   if(new Set(JOURNEY_WINDOW_MANIFEST.entries.map(e=>e.hideId)).size!==3)throw Error('JOURNEY_WINDOWS: exact three unique windows required');
-  for(const g of JOURNEY_WINDOW_BODY_MANIFEST.entries){const entry=DETECTIVE_SOURCE_PLACEMENT_RELEASE.inventory.find(e=>e.hideId===g.hideId)!;
+  for(const g of [...JOURNEY_WINDOW_BODY_MANIFEST.entries, ...JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST.entries]){const entry=DETECTIVE_SOURCE_PLACEMENT_RELEASE.inventory.find(e=>e.hideId===g.hideId)!;
     const parent=authoredLocalPatchReturnContract({contentVersion:13,boardId:entry.boardId,hideId:entry.hideId,source:entry.source,
       crop:entry.effective.crop,child:entry.effective.child,authored:entry.effective.returnRect,
       sourcePlacement:{manifestSha256:JOURNEY_WINDOW_MANIFEST.parentManifestSha256,basePlacementSha256:entry.basePlacementSha256}});

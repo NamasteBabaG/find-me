@@ -22,7 +22,9 @@ import { acquireQaWorkerLease, QA_WORKER_LEASE_ID, qaWorkerAvailability, qaWorke
 import { qaWorkerJobs, qaWorkerPreflight } from '../qa-generation-worker';
 import { runQaWorkerLoop, superviseQaWorker, type QaWorkerJobs } from '../qa-worker-loop';
 import * as traffic from '../qa-sandbox-traffic';
-import { qaProgressWaits } from '../qa-progress-waits';
+import * as collection from '../collect-submitted-reviews';
+import { qaProgressWaits, qaWorkerOutageSince } from '../qa-progress-waits';
+import { settleQaWithoutWorker } from '../qa-worker-settlement';
 
 const scope = { mode: 'authorized-qa', commit: 'e'.repeat(40) } as const;
 const stop = () => new AbortController();
@@ -89,11 +91,70 @@ describe('QA process admission', () => {
       FINDME_QA_WORKER: simulation ? 'simulation' : scope.mode, DATABASE_URL: config.DATABASE_URL })) vi.stubEnv(key, value);
     return config;
   }
+
+  it('uses the existing paid seat for settlement after losing the standalone scheduler and leaves the ledger unchanged', async () => {
+    const f = await prepare();
+    await f.reserve();
+    const config = configured();
+    config.QA_WORKER_SETTLEMENT = 'v1';
+    const providerCall = vi.fn(async () => { throw Error('No provider call is needed for this queued seat'); });
+    const local = { ...c, databaseUrl: 'file:synthetic', backgroundReview: {
+      namespace: 'fixture-transport', create: providerCall, retrieve: providerCall, cancel: providerCall,
+    } };
+    await db.game.update({ where: { id: f.gameId }, data: { status: 'TARGETS_GENERATING' } });
+    await db.generationJob.update({ where: { id: f.claim.jobId }, data: { status: 'QUEUED', currentStep: 'local-patch' } });
+    const wallet = { where: { worldId: boardWizardWorldId(f.gameId) } };
+    const before = await db.worldBudgetLedger.findUniqueOrThrow(wallet);
+    let signalEntry!: () => void;
+    let resume!: () => void;
+    const entered = new Promise<void>(resolve => { signalEntry = resolve; });
+    const continueSettlement = new Promise<void>(resolve => { resume = resolve; });
+    const collectExisting = collection.collectSubmittedReviews;
+    const collect = vi.spyOn(collection, 'collectSubmittedReviews').mockImplementation(async (context, id, options) => {
+      expect(id).toBe(f.gameId);
+      expect(await options.current()).toBe(true);
+      await db.$transaction(async tx => options.fence?.(tx));
+      signalEntry();
+      await continueSettlement;
+      return collectExisting(context, id, options);
+    });
+    const worker = await acquireQaWorkerLease(local, scope);
+    expect(worker).not.toBeNull();
+    try {
+      await settleQaWithoutWorker(local, scope, Date.now() + 100_000);
+      expect(collect).not.toHaveBeenCalled();
+      expect(await qaWorkerOutageSince(db, Date.now())).toBeNull();
+    } finally { await worker!.release(); }
+
+    const maintenance = settleQaWithoutWorker(local, scope, Date.now() + 100_000);
+    try {
+      await Promise.race([entered, maintenance.then(() => { throw Error('Settlement never acquired the lease'); })]);
+      expect(await acquireQaWorkerLease(local, scope)).toBeNull();
+      await settleQaWithoutWorker(local, scope, Date.now() + 100_000);
+    } finally {
+      resume();
+      await maintenance;
+    }
+    expect(collect).toHaveBeenCalledOnce();
+    expect(providerCall).not.toHaveBeenCalled();
+    expect(await qaWorkerOutageSince(db, Date.now())).not.toBeNull();
+    expect(await db.worldBudgetLedger.findUniqueOrThrow(wallet)).toEqual(before);
+    expect(await db.generationJob.findUniqueOrThrow({ where: { id: f.claim.jobId } })).toMatchObject({ status: 'QUEUED' });
+    const replacement = await acquireQaWorkerLease(local, scope);
+    expect(replacement).not.toBeNull();
+    try { expect(await qaWorkerOutageSince(db, Date.now())).toBeNull(); }
+    finally { await replacement!.release(); }
+  });
   it('requires explicit command, deployment gates and a separately supplied scheduler credential', async () => {
     const config = configured();
     expect(await qaWorkerCommand([])).toBeNull();
     expect(await qaWorkerCommand(['--run', '--preflight'])).toBeNull();
     expect(await qaWorkerCommand(['--preflight'])).toEqual({ ...scope, action: 'preflight' });
+    config.DETECTIVES_WINDOW_RELEASE = 'v2';
+    expect(await qaWorkerCommand(['--preflight'])).toEqual({ ...scope, action: 'preflight' });
+    config.DETECTIVES_WINDOW_RELEASE = 'off';
+    expect(await qaWorkerCommand(['--run'])).toBeNull();
+    config.DETECTIVES_WINDOW_RELEASE = 'v1';
     vi.stubEnv('FINDME_QA_WORKER_TOKEN', randomUUID());
     expect(await qaWorkerCommand(['--run'])).toBeNull();
     vi.stubEnv('FINDME_QA_WORKER_TOKEN', config.CRON_SECRET);
@@ -576,6 +637,20 @@ describe('real queue, isolated SQLite and synthetic checkouts', () => {
     await db.$transaction(tx => enqueueLocalPatchNotifications(fake, tx, gameId, config));
     return { gameId, fake, config };
   }
+
+  it('delivers a published QA game from maintenance once with no independent worker', async () => {
+    const { gameId, fake, config } = await readyNotice();
+    vi.spyOn(settings, 'env').mockReturnValue({ ...settings.env(), QA_WORKER_SETTLEMENT: 'v1' });
+    vi.spyOn(assembler, 'composeLocalPatchGame').mockResolvedValue(config);
+    const local = { ...fake, databaseUrl: 'file:synthetic' };
+    const before = await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId: boardWizardWorldId(gameId) } });
+    await settleQaWithoutWorker(local, scope, Date.now() + 100_000);
+    await settleQaWithoutWorker(local, scope, Date.now() + 100_000);
+    expect(fake.email.send).toHaveBeenCalledOnce();
+    expect(await db.game.findUniqueOrThrow({ where: { id: gameId }, select: { deliveredAt: true } }))
+      .toMatchObject({ deliveredAt: expect.any(Date) });
+    expect(await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId: boardWizardWorldId(gameId) } })).toEqual(before);
+  });
 
   it('denies direct same-turn ready mail to an unlisted owner or another trial without consuming a mail attempt', async () => {
     const newAddress = 'new-synthetic@example.invalid';

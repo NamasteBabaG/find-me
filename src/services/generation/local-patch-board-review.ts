@@ -1,5 +1,5 @@
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
-import { PLAYER_ART_FAULT_SEVERITY, PLAYER_ART_FINAL_CHOICE } from "../../domain/generation/player-art-faults";
+import { isPlayerArtFinalChoice, PLAYER_ART_FAULT_SEVERITY } from "../../domain/generation/player-art-faults";
 import { chooseAfterReview } from "./spare-choice";
 import { deliverFinalArt, rememberReviewedFinalArt } from "./player-art-final-choice";
 import { publishedCrownRepairOf } from "./published-crown-repair";
@@ -622,7 +622,7 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
       const retainedIds: unknown = JSON.parse(current.rejectedAssetIdsJson ?? "[]");
       demand(Array.isArray(retainedIds) && retainedIds.every(id => typeof id === "string"), "Rejected image inventory is malformed");
       const scope = { gameId: game.id, variantId: current.id, hideId: e.hide.id, sceneVersion: scene.sceneVersion, identitySha256: sha256Bytes(sheet) };
-      const finalArt = rejected && !reviewOnly && evaluated?.proof.quality.playerArtContext === PLAYER_ART_FINAL_CHOICE;
+      const finalArt = rejected && !reviewOnly && isPlayerArtFinalChoice(evaluated?.proof.quality.playerArtContext);
       const finalScope = { ...scope, identityAssetId: identity.id };
       if (finalArt) {
         await rememberReviewedFinalArt(tx, scope, current, judgeJson);

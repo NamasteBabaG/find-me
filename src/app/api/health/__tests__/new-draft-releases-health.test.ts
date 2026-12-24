@@ -4,7 +4,8 @@ vi.mock("@/lib/server/qa-access", () => ({ qaAccessDenied: async () => null }));
 vi.mock("@/lib/env", () => ({ env: () => f.environment }));
 vi.mock("@/services/container", () => ({ getContainer: () => ({ db: { $queryRaw: async () => [{ value: 1 }] } }), deliverWithProblemsOf: () => false }));
 import { GET } from "../route";
-import { JOURNEY_WINDOW_MANIFEST_SHA256,JOURNEY_WINDOW_BODY_SHA256 } from '../../../../../content/detectives/journey-window-release-v1';
+import { JOURNEY_WINDOW_MANIFEST_SHA256, JOURNEY_WINDOW_BODY_SHA256,
+  JOURNEY_WINDOW_SLEEVE_BODY_SHA256 } from '../../../../../content/detectives/journey-window-release-v1';
 import { SOURCE_BODY_REPAIR_MANIFEST_SHA256 } from '../../../../../content/detectives/source-body-repair';
 import { KINGDOM_GENERATION_WINDOWS_V2_SHA256 } from '../../../../../content/detectives/retained-window-v1';
 // FM-PM-13 S5: outside QA the full report needs the CRON_SECRET bearer; these read it as the cron does.
@@ -28,6 +29,19 @@ describe("health reports the painter new drafts are pinned to", () => {
     expect(await health()).toMatchObject({ status: 200, body: { painter: { newGames: "by-version", qualified: true } } });
     Object.assign(f.environment, { APP_ENV: "production", LOCAL_PATCH_PAINTER: "low-v1" });
     expect((await health()).body.painter).toEqual({ newGames: "by-version", qualified: true });
+  });
+  it("keeps production liveness separate from the prospective draft report", async () => {
+    Object.assign(f.environment, { APP_ENV: 'production', ENGINE_RELEASE: 'launch-v1',
+      LOCAL_PATCH_PAINTER: 'sunburst-v1', LOCAL_PATCH_QUALITY_CHANNEL: 'sync', LOCAL_PATCH_LEAN: 'lean-v1',
+      LOCAL_PATCH_IDENTITY_SOURCE: 'face-crop-v1', LOCAL_PATCH_PROMPT_RELEASE: 'v19',
+      LOCAL_PATCH_VISUAL_REVIEW: 'dual-high-v3', GENERATION_ENABLED: 'on', DETECTIVES_WINDOW_RELEASE: 'off' });
+    expect(await health()).toMatchObject({ status: 200, body: { ok: true, engine: { launched: true } } });
+    // Production boot validates launch admission. The public heartbeat has
+    // no new dependency on the protected prospective qualification report.
+    f.environment.LOCAL_PATCH_PROMPT_RELEASE = 'v18';
+    expect(await health()).toMatchObject({ status: 200, body: { ok: true } });
+    f.environment.APP_ENV = 'qa';
+    expect((await health()).status).toBe(503);
   });
 });
 
@@ -58,6 +72,17 @@ describe('health reports the prospective Detective judge separately from histori
   Object.assign(f.environment,{DETECTIVES_WINDOW_RELEASE:'v1'});
   const next=await health();expect(next.status).toBe(200);expect(next.body.visualReview.detectivesNewGames).toMatchObject({sourceBodyManifestSha256:JOURNEY_WINDOW_BODY_SHA256,
     journeyWindowRelease:{version:'journey-window-release/v1',manifestSha256:JOURNEY_WINDOW_MANIFEST_SHA256,prospectiveOnly:true,repeatWindowStop:'repeat-window-stop/v1'},worldCapMicroUsd:4000000,automaticBudgetExtension:false});
+  f.environment.DETECTIVES_WINDOW_RELEASE = 'v2';
+  expect(await health()).toMatchObject({ status: 200, body: { visualReview: { detectivesNewGames: {
+    sourceBodyManifestSha256: JOURNEY_WINDOW_SLEEVE_BODY_SHA256,
+    journeyWindowRelease: { version: 'journey-window-release/v2', manifestSha256: JOURNEY_WINDOW_MANIFEST_SHA256, prospectiveOnly: true },
+  } } } });
+  Object.assign(f.environment, { APP_ENV: 'production', ENGINE_RELEASE: 'launch-v1', LOCAL_PATCH_IDENTITY_SOURCE: 'face-crop-v1' });
+  expect(await health()).toMatchObject({ status: 200, body: { visualReview: { detectivesNewGames: {
+    journeyWindowRelease: { version: 'journey-window-release/v2' },
+  } } } });
+  f.environment.STORAGE_PROVIDER = 'local';
+  expect((await health()).status).toBe(503);
  });
  it.each([{APP_ENV:'production'},{LOCAL_PATCH_IDENTITY_SOURCE:'legacy'},{LOCAL_PATCH_LEAN:'off'},{STORAGE_PROVIDER:'local'}])('fails health when the window flag cannot enroll drafts: %j',async change=>{
   Object.assign(f.environment,{LOCAL_PATCH_LEAN:'lean-v1',LOCAL_PATCH_IDENTITY_SOURCE:'full-source-v1',DETECTIVES_WINDOW_RELEASE:'v1'},change);

@@ -9,6 +9,7 @@ import { alertStalledGeneration } from "@/services/generation-health.service";
 import { alertGenerationCapacity } from "@/services/generation/capacity-alert";
 import { watchQaTrial } from "@/services/generation/qa-generation-watch";
 import { qaWorkerDeployment } from "@/services/generation/qa-worker-gate";
+import { settleQaWithoutWorker } from "@/services/generation/qa-worker-settlement";
 import { resumeKingdomCeilingRefunds } from "@/services/generation/kingdom-ceiling-refund";
 import { sweepQualityBatches } from "@/services/generation/quality-batch";
 import { scheduledRecoveryGames } from "@/services/generation/queue";
@@ -17,6 +18,7 @@ import { deliverLocalPatchNotifications } from "@/services/local-patch-notificat
 import { watchProductionHolds } from "@/services/generation/production-holds";
 import { alertStuckPayPlusCharges } from "@/services/payment-stuck-charge.service";
 import { runRetentionIfDue } from "@/services/retention.service";
+import { deliverOwnerArtChoices } from "@/services/generation/owner-art-notices";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -28,13 +30,22 @@ export async function POST(request: Request) {
   if (!jobCronAuthorized(request)) return NextResponse.json({ error: "forbidden" }, { status: 403, headers: noStore });
   if (new URL(request.url).search) return NextResponse.json({ error: "unexpected-query" }, { status: 400, headers: noStore });
   const settings = env();
-  // This minute clock survives worker loss. It never claims the scheduler,
-  // buys work, issues a refund or retries another trial's mail.
+  // This clock survives worker loss. It can settle already submitted work
+  // for the exact trial while it owns an otherwise idle scheduler lease.
   if (settings.APP_ENV === "qa" && settings.QA_IMAGE26_TRIAL) {
     let failed = 1;
     try {
-      if (qaWorkerDeployment("authorized-qa", true))
-        failed = (await watchQaTrial(getContainer(), { deadlineAt: Date.now() + 45_000 })).failed;
+      const scope = qaWorkerDeployment("authorized-qa", true);
+      if (scope) {
+        const c = getContainer();
+        failed = 0;
+        try { await settleQaWithoutWorker(c, scope, Date.now() + 100_000); }
+        catch { failed++; }
+        try { failed += (await watchQaTrial(c, { deadlineAt: Date.now() + 45_000 })).failed; }
+        catch { failed++; }
+        try { await deliverOwnerArtChoices(c, { deadlineAt: Date.now() + 15_000 }); }
+        catch { failed++; }
+      }
     } catch { /* Do not return or log identifiers or provider errors. */ }
     if (failed) console.warn("[jobs/maintenance] task failed", { task: "qa-trial-watch" });
     return NextResponse.json({ ok: !failed, failed, skipped: "independent-qa-worker" },
@@ -60,6 +71,7 @@ export async function POST(request: Request) {
   });
   await maintain("notification-retry", 20_000, options => retryFailedAdminAlerts(c, options));
   await maintain("ready-mail", 20_000, options => deliverLocalPatchNotifications(c, undefined, options));
+  await maintain("owner-art-choices", 20_000, options => deliverOwnerArtChoices(c, options));
   await maintain("ceiling-refund-sweep", 20_000, options => resumeKingdomCeilingRefunds(c, options));
   await maintain("first-play-feedback", 20_000, async options => {
     const earliestPlay = feedbackActivation(env(), c.email?.id);

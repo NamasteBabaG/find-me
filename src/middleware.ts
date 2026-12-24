@@ -36,8 +36,10 @@ export async function middleware(req: NextRequest) {
   const c = qaAccessConfig();
   if (!c.enabled) return forward(req);
   const read = req.method === "GET" || req.method === "HEAD";
+  // This endpoint authenticates its own exact per-choice bearer token.
+  const ownerChoice = path === "/api/ops/art-choice" && (req.method === "GET" || req.method === "POST") && qaAccessConfigured(c);
   const publicGate = (read && (path === "/qa-access" || path.startsWith("/_next/static/") || mailPicture(path))) ||
-    (req.method === "POST" && path === "/qa-access/login");
+    (req.method === "POST" && path === "/qa-access/login") || ownerChoice;
   // A cross-site payment return arrives without the SameSite=Lax QA cookie.
   // This handler only issues a local redirect. The next GET checks QA access normally.
   if (req.method === "POST" && isPaymentReturnPath(path)) return NextResponse.next();

@@ -1,11 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
+import { OWNER_ART_DECIDED, ownerArtProof, ownerArtWaitActive, parseOwnerArtAudit } from './owner-art-choice-record';
 import { isQaPlannerStop, QA_PLANNER_NO_PATH, qaGenerationIncident, QA_ACTIVE_GAME_STATES, QA_STALL_AFTER_MS,
   QA_AVATAR_CAPACITY_EXPIRED, qaAvatarCapacityDeadline, qaPaidAt, qaProgressDeadline, qaTrialOperatorsConfigured, type QaProgressWait } from '@/domain/generation/qa-generation-watch';
 import { auditWorldBudget, type WorldBudgetSnapshot } from '@/domain/generation/world-budget';
 import { spendAllowedFor, verifiedRetryOrder } from '@/domain/spend-policy';
-import { QA_HIDE_PUBLICATION, QA_IDENTITY_SELECTION, qaMilestones } from '@/domain/generation/qa-progress';
+import { QA_HIDE_PUBLICATION, QA_IDENTITY_SELECTION, qaMilestones, type QaOwnerArtResume } from '@/domain/generation/qa-progress';
 import { PrismaWorldBudgetStore } from '@/infra/db/prisma-world-budget-store';
 import { retryDatabaseWrite } from '@/infra/db/retry-write-conflict';
 import { env, spendGuard } from '@/lib/env';
@@ -128,6 +129,14 @@ export async function qaTrialProgress(db: Db, gameId: string, ownerId: string, p
   const { originalPhotoAssetId: photoAssetId, identityAssetId } = profile?.childProfile ?? {};
   if (!photoAssetId || !identityAssetId) return waiting;
 
+  // Read decisions and their publication records before the current variants.
+  // Seeing an atomic owner approval then requires seeing its committed variant.
+  const events = await db.auditLog.findMany({ where: { actorType: 'SYSTEM', actorId: null, createdAt: { gte: new Date(paidAt) },
+    OR: [
+      { entityType: 'Asset', entityId: identityAssetId, action: QA_IDENTITY_SELECTION },
+      { entityType: 'Game', entityId: gameId, action: { in: [QA_HIDE_PUBLICATION, OWNER_ART_DECIDED] } },
+    ] }, select: { id: true, actorType: true, actorId: true, action: true, entityType: true, entityId: true,
+      metaJson: true, createdAt: true } });
   // Both GENERATED and APPROVED can carry the publication receipt. The
   // variant state alone does not establish an approval or its timestamp.
   const rows = await db.targetVariantAsset.findMany({ where: { targetInstance: { gameScene: { gameId } },
@@ -145,13 +154,37 @@ export async function qaTrialProgress(db: Db, gameId: string, ownerId: string, p
   const active = new Set(assets.filter(a => a.type === 'TARGET_SPRITE').map(a => a.id));
   const slots = rows.flatMap(r => r.assetId && active.has(r.assetId) ? [{ id: r.id, attempts: r.attempts,
     assetId: r.assetId, version: r.targetInstance.gameScene.sceneVersion }] : []);
-  const events = await db.auditLog.findMany({ where: { actorType: 'SYSTEM', actorId: null, createdAt: { gte: new Date(paidAt) },
-    OR: [
-      { entityType: 'Asset', entityId: identityAssetId, action: QA_IDENTITY_SELECTION },
-      { entityType: 'Game', entityId: gameId, action: QA_HIDE_PUBLICATION },
-    ] }, select: { action: true, entityId: true, metaJson: true, createdAt: true } });
+  const decisions = events.flatMap(event => {
+    if (event.action !== OWNER_ART_DECIDED) return [];
+    const choice = parseOwnerArtAudit(event)?.choice, decision = choice?.decision;
+    if (!choice || !decision || typeof decision.action !== 'number' || decision.waitStartedAt === undefined) return [];
+    return [{ choice, decision, waitStartedAt: decision.waitStartedAt }];
+  });
+  const ownerArtResumes: QaOwnerArtResume[] = [];
+  if (decisions.length) {
+    const { localPatchPublicationGeometryHash } = await import('./local-patch-publication-policy');
+    const slotsById = new Map(slots.map(slot => [slot.id, slot]));
+    const chosen = await db.targetVariantAsset.findMany({ where: { variant: 'A', status: { in: ['GENERATED', 'APPROVED'] },
+      id: { in: decisions.map(({ choice }) => choice.variantId) }, targetInstance: { gameScene: { gameId } } },
+      select: { id: true, assetId: true, attempts: true, rectJson: true, hitRectJson: true, headAnchorJson: true, judgeJson: true } });
+    const chosenById = new Map(chosen.map(row => [row.id, row]));
+    for (const { choice, decision, waitStartedAt } of decisions) {
+      const slot = slotsById.get(choice.variantId), row = chosenById.get(choice.variantId);
+      const candidate = choice.candidates.find(candidate => candidate.attempt === decision.action);
+      if (!candidate || !slot || !row?.judgeJson || slot.version !== choice.sceneVersion ||
+          slot.attempts !== choice.attempts || row.attempts !== choice.attempts ||
+          slot.assetId !== candidate.assetId || row.assetId !== candidate.assetId ||
+          candidate.geometrySha256 !== localPatchPublicationGeometryHash(row)) continue;
+      try { if (JSON.parse(row.judgeJson)?.ownerArtChoice !== ownerArtProof(choice)) continue; }
+      catch { continue; }
+      ownerArtResumes.push({ variantId: choice.variantId, hideId: choice.hideId, identitySha256: choice.identitySha256,
+        imageSha256: candidate.imageSha256,
+        geometrySha256: candidate.geometrySha256, judgeSha256: createHash('sha256').update(row.judgeJson).digest('hex'),
+        at: decision.at, waitStartedAt });
+    }
+  }
   return { ledger, waits, avatarCapacity, ...qaMilestones({ gameId, paidAt, now: Date.now(), slots, events, waits,
-    avatarResumeUntil: avatarCapacity?.resumeUntil, identity: { id: identityAssetId, photoAssetId } }) };
+    avatarResumeUntil: avatarCapacity?.resumeUntil, ownerArtResumes, identity: { id: identityAssetId, photoAssetId } }) };
 }
 
 export const QA_TRIAL_CAP_MICRO_USD = 18_000_000;
@@ -274,14 +307,26 @@ async function inspectSeats(db: Db, trial: string, requiredId?: string, refresh 
     // is recent. FAILED and planner stops never wait.
     const immediate = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: paidAt, now });
     if (immediate && immediate.kind !== 'STALLED') return { kind: immediate.kind, gameId };
+    if (await ownerArtWaitActive(db, gameId, job)) return;
     let progress = paidAt;
     let waits: readonly QaProgressWait[] = [];
     let avatarCapacity: AvatarCapacityState | null = null;
     if (now - paidAt >= QA_STALL_AFTER_MS) {
-      ({ progress, waits, avatarCapacity } = await qaTrialProgress(db, gameId, game.ownerId, paidAt));
-      const incident = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now(), waits,
+      const observe = (currentJob: typeof job) => qaGenerationIncident({ gameStatus: game.status, job: currentJob,
+        lastProgressAt: progress, now: Date.now(), waits,
         avatarCapacityUntil: avatarCapacity?.waiting ? qaAvatarCapacityDeadline(avatarCapacity.waiting.since) : null,
         avatarResumeUntil: avatarCapacity?.resumeUntil });
+      ({ progress, waits, avatarCapacity } = await qaTrialProgress(db, gameId, game.ownerId, paidAt));
+      let incident = observe(job);
+      if (incident?.kind === 'STALLED' && settings.LOCAL_PATCH_OWNER_ART_CHOICE === 'v1') {
+        // The first job snapshot can predate a hold or its atomic approval.
+        // Recheck just this seat before freezing it on the absence of work.
+        const currentJob = await db.generationJob.findUnique({ where: { id: 'job_' + gameId },
+          select: { id: true, status: true, currentStep: true } });
+        if (await ownerArtWaitActive(db, gameId, currentJob)) return;
+        ({ progress, waits, avatarCapacity } = await qaTrialProgress(db, gameId, game.ownerId, paidAt));
+        incident = observe(currentJob ?? undefined);
+      }
       if (incident) return { kind: incident.kind, gameId };
     }
     if (gameId === requiredId) {
@@ -324,7 +369,7 @@ export async function qaTrialPurchasesOpen(db: Db, trial: string, gameId?: strin
     }
     if (await retryDatabaseWrite(() => qaTrialStopped(db, trial, gameId))) return false;
     if (gameId === undefined) return true;
-    if (!deadline) return false; // Unpaid or already delivered: no purchase authority.
+    if (!deadline) return false; // Unpaid, already delivered, or waiting for the owner.
     if (Date.now() < deadline) return true;
   }
   return false;

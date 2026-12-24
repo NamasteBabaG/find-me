@@ -921,6 +921,32 @@ export const en = {
     SEARCH_LEVEL_UNAVAILABLE: "Detectives isn't open for this world yet. Choose Explorers to continue.",
   } as Record<string, string>,
   email: {
+    ownerArtChoice: {
+      subject: "Urgent: Choose a game illustration",
+      title: "Choose a game illustration",
+      body: "Approve an illustration to continue the game, or choose to stop it.",
+      confirmation: "Each link opens a confirmation screen.",
+      game: "Game",
+      board: "Board",
+      candidate: "Illustration {number}",
+      approve: "Approve this illustration",
+      approveCandidate: "Approve illustration {number}",
+      stop: "Stop the game",
+      blocked: {
+        subject: "Urgent: A hiding spot needs review",
+        title: "Review a hiding spot",
+        body: "Game production is waiting for a review of this hiding spot.",
+      },
+      genericReason: "This illustration needs a decision before it can be used.",
+      reasons: {
+        seam: "Check where the illustration meets the board.",
+        framing: "Check the crop around the character.",
+        style: "Check how the illustration's style fits the board.",
+        lighting: "Check how the illustration's lighting fits the board.",
+        composition: "Check how the character fits into the board.",
+        "review-unavailable": "The illustration review ended without a clear decision.",
+      },
+    },
     delayed: {
       subject: "Your Find Me Worlds game is taking longer than expected",
       title: "An update on your game",
@@ -954,6 +980,19 @@ export const en = {
       text: "We couldn't finish {name}'s adventure.\nSome hiding spots didn't come out well enough, so we stopped instead of sending a game that isn't right.\nYour full payment has been refunded.",
     },
     footer: "Find Me Worlds: a personal search game",
+  },
+  ownerArtChoicePage: {
+    approveTitle: "Approve illustration {number}?",
+    approveButton: "Approve this illustration",
+    stopTitle: "Stop preparing this game?",
+    stopButton: "Yes, stop preparing this game",
+    stoppedTitle: "The game was stopped at your request",
+    approvedTitle: "Illustration approved",
+    alreadyApprovedTitle: "This hiding spot was already approved",
+    approvedBody: "The game will continue in the production queue.",
+    expiredTitle: "This approval link has expired",
+    expiredBody: "Open the link in the latest approval email.",
+    unavailableTitle: "Approval link unavailable",
   },
 };
 

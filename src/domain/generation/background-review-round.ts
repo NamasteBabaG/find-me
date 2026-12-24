@@ -62,7 +62,10 @@ export type BackgroundReviewBinding = { readonly hideId: string; readonly varian
   readonly authoredReviewBinding?: string };
 export type BackgroundReviewIntent = {
   readonly version: typeof BACKGROUND_REVIEW_ROUND_VERSION; readonly roundId: string; readonly gameId: string; readonly worldId: string;
-  readonly requestKey: string; readonly fingerprint: string; readonly bodySha256: string; readonly reserveMicroUsd: number;
+  readonly requestKey: string; readonly fingerprint: string;
+  /** Digest of the canonical body. A separately encoded send records its digest on the claim. */
+  readonly bodySha256: string;
+  readonly reserveMicroUsd: number;
   readonly binding: BackgroundReviewBinding;
   /** A lean world's question (local-patch-lean/v1) names its exact policy; absent on every Sol continuity round before it. */
   readonly policyVersion?: string;
@@ -72,7 +75,7 @@ export type BackgroundReviewIntent = {
 export type BackgroundOutcomeState = "answered" | "unusable" | "unpriced" | "missing";
 export type BackgroundReviewEvent =
   | { readonly kind: "intent"; readonly intent: BackgroundReviewIntent }
-  | { readonly kind: "claim"; readonly at: number }
+  | { readonly kind: "claim"; readonly at: number; readonly wireBodySha256?: string }
   | { readonly kind: "submitted"; readonly responseId: string; readonly at: number }
   | { readonly kind: "refused"; readonly status: number; readonly errorType: string | null; readonly at: number;
       /** An unambiguous, pre-creation structured 429. Historical refusals do not carry this proof. */
@@ -147,6 +150,8 @@ export function backgroundRoundOf(events: readonly BackgroundReviewEvent[]): Bac
     return found[0] ?? null;
   };
   const claim = once("claim") as Extract<BackgroundReviewEvent, { kind: "claim" }> | null;
+  if (claim?.wireBodySha256 !== undefined && !/^[a-f0-9]{64}$/.test(claim.wireBodySha256))
+    throw Error("BACKGROUND_REVIEW: invalid wire body digest");
   const submitted = once("submitted") as Extract<BackgroundReviewEvent, { kind: "submitted" }> | null;
   const cancel = once("cancel") as Extract<BackgroundReviewEvent, { kind: "cancel" }> | null;
   const terminals = events.filter((e): e is Extract<BackgroundReviewEvent, { kind: "refused" | "lost" | "outcome" }> =>

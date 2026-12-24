@@ -8,7 +8,7 @@ import { IDENTITY_REVIEW_POLICY_ACTION, IDENTITY_SOURCE_ACTION, IDENTITY_SOURCE_
 import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
 import { FACE_IDENTITY26 } from "../../../domain/generation/child-image-policy";
 import { PRODUCTION_IMAGE26 } from "../../../domain/generation/enrollment-authority";
-import { PLAYER_ART_FINAL_CHOICE, PLAYER_ART_GAME_VIEW } from "../../../domain/generation/player-art-faults";
+import { PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V2, PLAYER_ART_FINAL_CHOICE_V3, PLAYER_ART_GAME_VIEW } from "../../../domain/generation/player-art-faults";
 
 function fixture(patch = {}, order: unknown = null, job: unknown = null) {
   const create = vi.fn(), tx = { game: { findUniqueOrThrow: vi.fn(async () => ({ status: "DRAFT", styleVersion: "local-patch-world-v1", ...patch })) },
@@ -164,17 +164,18 @@ describe("the production pin (image26-production/v1)", () => {
     expect(await identitySourceReleaseOf(rowsOf(f.create), "prod-draft")).toBe(IDENTITY_SOURCE_RELEASE);
   });
 
-  it("pins the identical final-choice policy to opted-in production and QA drafts", async () => {
-    config.LOCAL_PATCH_PLAYER_ART_VIEW = PLAYER_ART_FINAL_CHOICE;
+  it.each([PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V2, PLAYER_ART_FINAL_CHOICE_V3])("pins %s identically for opted-in production and QA drafts", async context => {
+    config.LOCAL_PATCH_PLAYER_ART_VIEW = context;
     const prod = fixture();
     await pinIdentitySourceRelease(prod.tx, "draft-final-choice");
     reset();
-    Object.assign(config, QA_TRIAL, { LOCAL_PATCH_IDENTITY_REVIEW: "soft-v2", LOCAL_PATCH_PLAYER_ART_VIEW: PLAYER_ART_FINAL_CHOICE });
+    Object.assign(config, QA_TRIAL, { LOCAL_PATCH_IDENTITY_REVIEW: "soft-v2", LOCAL_PATCH_PLAYER_ART_VIEW: context });
     const qa = fixture();
     await pinIdentitySourceRelease(qa.tx, "draft-final-choice");
     expect(prod.create.mock.calls[2]![0].data.metaJson).toEqual(qa.create.mock.calls[2]![0].data.metaJson);
-    expect(await readPlayerArtReviewPin(rowsOf(prod.create), "draft-final-choice"))
-      .toEqual({ policy: "player-art-review/v1", context: PLAYER_ART_FINAL_CHOICE });
+    config.LOCAL_PATCH_PLAYER_ART_VIEW = context === PLAYER_ART_FINAL_CHOICE ? PLAYER_ART_FINAL_CHOICE_V2 : PLAYER_ART_FINAL_CHOICE;
+    for (const draft of [prod, qa]) expect(await readPlayerArtReviewPin(rowsOf(draft.create), "draft-final-choice"))
+      .toEqual({ policy: "player-art-review/v1", context });
   });
 
   it("is refused on read without its soft review row", async () => {
