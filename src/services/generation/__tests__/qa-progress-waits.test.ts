@@ -113,6 +113,23 @@ describe('durable QA worker outage clock', () => {
       .toMatchObject({ kind: 'STALLED' });
   });
 
+  it('shares the six-hour allowance across provider delay, a partly overlapping worker outage and a drain', async () => {
+    const f = fakeAudit();
+    const providerStart = paid + minute;
+    await recordQaProviderWait(f.client(), { gameId: game, reason: 'judge-capacity',
+      from: providerStart, until: providerStart + 180 * minute });
+    const outageStart = providerStart + 170 * minute;
+    for (let n = 0; n < 205; n++) await recordQaWorkerOutage(f.client(), trial, outageStart + n * minute);
+    const drainStart = providerStart + 250 * minute;
+    await recordQaTrafficWait(f.client(), trial, 'b1c5da82-7625-4fd4-a247-75bdce3dd001',
+      { from: drainStart, until: drainStart + 2 * minute });
+    const deadline = paid + QA_STALL_AFTER_MS + 360 * minute;
+    const waits = await qaProgressWaits(f.client(), game, outageStart + 205 * minute, paid);
+    expect(qaProgressDeadline(paid, waits)).toBe(deadline);
+    expect(qaGenerationIncident({ gameStatus: 'TARGETS_GENERATING', lastProgressAt: paid, now: deadline, waits }))
+      .toMatchObject({ kind: 'STALLED' });
+  });
+
   it('honors only opted-in QA observations and an exact SYSTEM receipt from the current trial', async () => {
     const f = fakeAudit(), now = paid + minute;
     env.QA_WORKER_SETTLEMENT = 'off';

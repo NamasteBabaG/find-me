@@ -1,5 +1,8 @@
-import { db } from './image26-fixture';
-import { expect, it } from 'vitest';
+import { c, db } from './image26-fixture';
+import { Prisma } from '@prisma/client';
+import { expect, it, vi } from 'vitest';
+import * as settings from '@/lib/env';
+import { requestOwnerArtChoice } from '../owner-art-choice';
 import { OWNER_ART_LIFETIME_MS, OWNER_ART_RETRY_MS, claimOwnerArtRequestAttempt, ownerArtIsPending, ownerArtRecord,
   ownerArtId, ownerArtToken, ownerArtTokenMatches, parseOwnerArtToken, storeOwnerArtRequest, updateOwnerArtRequest } from '../owner-art-choice-record';
 
@@ -16,6 +19,26 @@ it('limits repeated creation attempts for the same unresolved artwork', async ()
   await expect(claim(2 * OWNER_ART_RETRY_MS)).resolves.toBe('claimed');
   await expect(claim(3 * OWNER_ART_RETRY_MS)).resolves.toBe('exhausted');
   await expect(claim(OWNER_ART_LIFETIME_MS)).resolves.toBe('exhausted');
+});
+
+it('exhausts bounded database retries when the owner claim fails before any journal can commit', async () => {
+  const to = 'owner@example.invalid';
+  const env = vi.spyOn(settings, 'env').mockReturnValue({ ...settings.env(),
+    LOCAL_PATCH_OWNER_ART_CHOICE: 'v1', GENERATION_RECOVERY_OWNER_EMAIL: to,
+    SESSION_SECRET: 'synthetic-operator-approval-fixture-secret' });
+  const send = vi.fn(async () => ({ id: 'synthetic' }));
+  const context = { ...c, email: { id: 'resend' as const, send }, alertEmails: [to] };
+  const conflict = new Prisma.PrismaClientKnownRequestError('Synthetic persisted contention', { code: 'P2034', clientVersion: 'synthetic' });
+  const fence = vi.fn(async () => { throw conflict; });
+  const stopped = { id: scope.variantId, attempts: 2, status: 'FAILED', assetId: null, judgeJson: null, rejectedAssetIdsJson: null };
+  const count = () => db.auditLog.count({ where: { entityId: scope.gameId } });
+  try {
+    const before = await count();
+    await expect(requestOwnerArtChoice(context, scope, stopped, fence)).resolves.toBe('exhausted');
+    expect(fence).toHaveBeenCalledTimes(3);
+    expect(await count()).toBe(before);
+    expect(send).not.toHaveBeenCalled();
+  } finally { env.mockRestore(); }
 });
 
 it('allows an explicit timely stop and bounds the wait when there are no approvable candidates', async () => {

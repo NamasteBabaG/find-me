@@ -28,7 +28,7 @@ import { QUALITY_FAULT_LOCATION_MAX, QUALITY_READER_LOCATED_V2, QUALITY_READER_S
   answerFaultRows, parseLocalPatchVerdict, type LocalPatchVerdict, type QualityReader } from "./local-patch-judge";
 import { parseVisualSceneVerdicts } from "./visual-review";
 import { gradePlayerArtSeam, isPlayerArtFinalChoice, playerArtContextSchema, PLAYER_ART_FAULT_SEVERITY, PLAYER_ART_FINAL_CHOICE_V2,
-  readPlayerArtQuality, type PlayerArtContext, type PlayerArtSeamGrade } from "../../domain/generation/player-art-faults";
+  PLAYER_ART_FINAL_CHOICE_V3, readPlayerArtQuality, usesPlayerArtDetails, type PlayerArtContext, type PlayerArtSeamGrade } from "../../domain/generation/player-art-faults";
 import { provenPlayerArtSourceRemnant, readPlayerArtContinuity } from "../../domain/generation/player-art-continuity";
 import { readPlayerArtReviewPin } from "./identity-source-release";
 import { PLAYER_REVIEW_MODE } from "./local-patch-player-review";
@@ -128,9 +128,9 @@ export async function sourceNeighborPublicationMatches(db: Prisma.TransactionCli
     return !!reading?.ok && (reading.sourceNeighbors.disposition === "pass" ||
       stage.scaleReading?.version===SCALE_READER&&targetPaintSpeck(expected.contract,reading.sourceNeighbors,stage.headEvidence,stage.raw)
         &&readQualityStage(stage,input.hideId,input.sceneVersion)?.verdict==='pass' ||
-      stage.playerArtContext === PLAYER_ART_FINAL_CHOICE_V2 && provenPlayerArtSourceRemnant(expected.contract, reading.sourceNeighbors,
+      usesPlayerArtDetails(stage.playerArtContext) && provenPlayerArtSourceRemnant(expected.contract, reading.sourceNeighbors,
         readPlayerArtStageDetails(stage, input.hideId), stage.headEvidence, stage.raw) &&
-        (await readPlayerArtReviewPin(db, input.gameId))?.context === PLAYER_ART_FINAL_CHOICE_V2);
+        (await readPlayerArtReviewPin(db, input.gameId))?.context === stage.playerArtContext);
   } catch (error) { propagateWriteConflict(error); return false; }
 }
 /** A later reading of the SAME retained answer: recorded beside the original,
@@ -160,7 +160,7 @@ export type DualStageBase = { requestKey: string; fingerprint: string; attempt: 
   readFault?: ContinuityReadFault | null };
 /** Each role names the reader that decided it. Absent on stages written before readers were named. */
 export type ContinuityStage = DualStageBase & { reader?: ContinuityReader; reading?: ContinuityReReading;
-  playerArtContext?: typeof PLAYER_ART_FINAL_CHOICE_V2 };
+  playerArtContext?: typeof PLAYER_ART_FINAL_CHOICE_V2 | typeof PLAYER_ART_FINAL_CHOICE_V3 };
 export type QualityStage = DualStageBase & { reader?: QualityReader; reading?: QualityReReading; subjectBundle?: SubjectQualityBundleBinding;
   sourceNeighbors?: SourceNeighborQualityEvidence; headEvidence?: TargetHeadEvidence; nativeDetailEvidence?: NativeDetailEvidence; scaleReading?:ScaleReading;
   structuredFault?: StructuredMediumFault; structuredCrowd?: true; faultSeverity?: typeof PLAYER_ART_FAULT_SEVERITY;
@@ -210,7 +210,7 @@ export function qualityStageReader(stage: Pick<QualityStage, "reader" | "reading
 
 /** Only a complete, coherent V2 anatomy reading can support an incidental-art detail. */
 function playerArtStageReading(stage: QualityStage, hideId: string, reader: ContinuityReader) {
-  if (stage.playerArtContext !== PLAYER_ART_FINAL_CHOICE_V2 || !isStructuredMediumPolicy(stage.policy) ||
+  if (!usesPlayerArtDetails(stage.playerArtContext) || !isStructuredMediumPolicy(stage.policy) ||
       stage.structuredFault !== undefined || stage.reading !== undefined) return null;
   const read = readPlayerArtContinuity(stage.raw, hideId, reader);
   if (!read?.continuity.ok || !stage.sourceNeighbors) return read;
@@ -253,7 +253,8 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
       if (!stage.headEvidence || !stage.subjectBundle || stage.structuredFault !== undefined ||
           structuredMediumFault(stage.raw, structuredMediumTarget(hideId, stage.headEvidence, stage.structuredCrowd === true, stage.sourceNeighbors,
             stage.faultSeverity === PLAYER_ART_FAULT_SEVERITY ? true : undefined,
-            stage.playerArtContext === PLAYER_ART_FINAL_CHOICE_V2 ? true : undefined)))
+            usesPlayerArtDetails(stage.playerArtContext) ? true : undefined,
+            stage.playerArtContext === PLAYER_ART_FINAL_CHOICE_V3 ? true : undefined)))
         return null;
     } catch { return null; }
   }
@@ -364,7 +365,7 @@ export function readContinuityStage(stage: ContinuityStage, hideId: string, vers
   const reader = continuityStageReader(stage, version);
   if (!reader || !visualStageReadable(stage)) return null;
   if (stage.playerArtContext !== undefined) {
-    if (stage.playerArtContext !== PLAYER_ART_FINAL_CHOICE_V2 || !isStructuredMediumPolicy(stage.policy) || stage.reading) return null;
+    if (!usesPlayerArtDetails(stage.playerArtContext) || !isStructuredMediumPolicy(stage.policy) || stage.reading) return null;
     if (quality?.playerArtContext === stage.playerArtContext && quality.requestKey === stage.requestKey &&
         quality.fingerprint === stage.fingerprint && quality.policy.version === stage.policy.version && quality.raw === stage.raw)
       return playerArtStageReading(quality, hideId, reader)?.continuity ?? null;

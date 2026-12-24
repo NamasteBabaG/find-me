@@ -5,7 +5,7 @@ const now = 1_800_000_000;
 const sample = { version: 1, at: now, deadline: now + 60, bytes: 8_999_999_999,
   drainAt: 9_000_000_000, cap: 12_000_000_000, draining: false };
 const dual = { ...sample, version: 2, deadline: now + 600, outboundBytes: 3_299_999_999,
-  outboundDrainAt: 3_300_000_000, outboundCap: 3_500_000_000, drainLeadSeconds: 360 };
+  outboundDrainAt: 4_400_000_000, outboundCap: 4_800_000_000, drainLeadSeconds: 360 };
 afterEach(() => vi.unstubAllEnvs());
 
 describe('QA sandbox traffic reservation meter', () => {
@@ -32,11 +32,13 @@ describe('QA sandbox traffic reservation meter', () => {
 
   it('keeps v2 open below both traffic thresholds and outside the timer drain', () => {
     expect(freshQaTrafficSample(JSON.stringify(dual), now)).toEqual(dual);
+    const priorCloudRound = { ...dual, bytes: 8_440_000_000, outboundBytes: 3_326_025_774 };
+    expect(freshQaTrafficSample(JSON.stringify(priorCloudRound), now)).toEqual(priorCloudRound);
   });
 
   it.each([
     { bytes: dual.drainAt },
-    { bytes: 4_000_000_000, outboundBytes: dual.outboundDrainAt },
+    { bytes: 8_400_000_000, outboundBytes: dual.outboundDrainAt },
     { deadline: now + dual.drainLeadSeconds },
   ])('requires drain at either traffic threshold or the deadline margin %j', patch => {
     expect(freshQaTrafficSample(JSON.stringify({ ...dual, ...patch }), now)).toBeNull();

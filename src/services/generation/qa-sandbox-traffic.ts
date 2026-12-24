@@ -17,7 +17,7 @@ const sample = z.discriminatedUnion('version', [
   z.strictObject({ ...common, version: z.literal(2),
     outboundBytes: z.number().int().nonnegative(),
     outboundDrainAt: z.number().int().positive(),
-    outboundCap: z.number().int().positive().max(3_500_000_000),
+    outboundCap: z.number().int().positive().max(4_800_000_000),
     drainLeadSeconds: z.literal(360),
   }),
 ]);

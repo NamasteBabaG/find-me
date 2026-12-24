@@ -1,6 +1,6 @@
 import type { Prisma, TargetVariantAsset } from "@prisma/client";
-import { comparePlayerArtCandidates, gradePlayerArtSeam, isPlayerArtFinalChoice, PLAYER_ART_FINAL_CHOICE_V2,
-  playerArtVisibleGrade, type PlayerArtFinalChoice } from "../../domain/generation/player-art-faults";
+import { comparePlayerArtCandidates, gradePlayerArtSeam, hasIllustratedPlayerArtFace, isPlayerArtFinalChoice,
+  PLAYER_ART_FINAL_CHOICE_V3, playerArtVisibleGrade, usesPlayerArtDetails, type PlayerArtFinalChoice } from "../../domain/generation/player-art-faults";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, readSingleVisualReview } from "../../domain/generation/single-visual-review";
 import { sourcePlacementSha256 as hash } from "../../domain/scene/source-placement-release";
 import { localPatchRuntimeContinuityVerdict } from "../../domain/scene/local-patch-body-continuity";
@@ -25,7 +25,25 @@ import { spareProvenUnavailable, verifiedClosedSpareReview, type SpareChoice } f
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const rankingMode = (policy: PlayerArtFinalChoice, reason: FinalArtDecision["reason"]) =>
-  reason !== "compare-primary-paints" ? true : policy === PLAYER_ART_FINAL_CHOICE_V2 ? "rank-primary-finish" as const : false;
+  reason !== "compare-primary-paints" ? true : policy === PLAYER_ART_FINAL_CHOICE_V3 ? "rank-primary-finish" as const : false;
+
+/** Validate the retained visual evidence before comparing two paid paintings.
+ * Payment, identity and exact pixels are still checked at the use site. */
+export function readPlayerArtFinalQuality(proof: Pick<DualReviewProof, "quality" | "continuity" | "version">, hideId: string,
+    sceneVersion: number, choiceMode: ReturnType<typeof rankingMode>) {
+  if (!proof.continuity || readSingleVisualReview(proof.quality.raw)?.doubt !== false ||
+      proof.quality.playerArtContext === PLAYER_ART_FINAL_CHOICE_V3 &&
+        !hasIllustratedPlayerArtFace(qualityStageRaw(proof.quality), hideId)) return null;
+  const normal = readQualityStage(proof.quality, hideId, sceneVersion);
+  const improved = readQualityStage(proof.quality, hideId, sceneVersion, true);
+  const playable = improved?.verdict === "pass" ? improved
+    : choiceMode ? readQualityStage(proof.quality, hideId, sceneVersion, true, choiceMode) : null;
+  const continuity = readContinuityStage(proof.continuity, hideId, proof.version, proof.quality);
+  if (!normal || normal.verdict === "pass" || !playable ||
+      !continuity || localPatchRuntimeContinuityVerdict(continuity).disposition !== "pass") return null;
+  const disposition = localPatchQualityDisposition(playable, sceneVersion, { hideId });
+  return disposition.state === "acceptable" ? { normal, playable, disposition, finishOnly: improved?.verdict !== "pass" } : null;
+}
 
 /** Keep the exact terminal, readable review. No wire error is interpreted as an art finding. */
 export async function rememberReviewedFinalArt(tx: Prisma.TransactionClient, scope: FinalArtScope, row: TargetVariantAsset, judgeJson: string) {
@@ -47,27 +65,20 @@ async function rankCandidate(db: Prisma.TransactionClient, scope: FinalArtScope,
     receipt.reviewState !== "board-review-complete" || receipt.qualityDisposition?.state !== "retry" ||
     proof?.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || !proof.continuity || !proof.subject ||
     proof.quality?.playerArtContext !== policy || !same(seam, proof.quality.playerArtSeam) ||
-    proof.continuity.playerArtContext !== (policy === PLAYER_ART_FINAL_CHOICE_V2 ? policy : undefined) ||
+    proof.continuity.playerArtContext !== (usesPlayerArtDetails(policy) ? policy : undefined) ||
     proof.hideId !== scope.hideId || proof.sceneVersion !== (scope.sceneVersion === 13 ? 13 : undefined) ||
     proof.imageSha256 !== receipt.judgedSha256 || proof.identitySha256 !== scope.identitySha256 ||
     proof.geometrySha256 !== localPatchPublicationGeometryHash(shot) || receipt.geometrySha256 !== proof.geometrySha256 ||
     proof.quality.headEvidence?.sourceBindingVersion ||
     proof.quality.headEvidence?.sourceRequestKey !== [scope.hideId, receipt.pose, "render", shot.attempt].join(":") ||
     proof.subject.failedChecks?.length || proof.subject.readFault || proof.subject.collectionRefusal ||
-    readSingleVisualReview(proof.quality.raw)?.doubt !== false ||
     ![proof.continuity, proof.subject].every(role => role.requestKey === proof.quality.requestKey &&
       role.fingerprint === proof.quality.fingerprint && role.raw === proof.quality.raw)) return null;
 
-  const normal = readQualityStage(proof.quality, scope.hideId, scope.sceneVersion);
-  const improved = readQualityStage(proof.quality, scope.hideId, scope.sceneVersion, true);
-  const playable = improved?.verdict === "pass" ? improved
-    : choiceMode ? readQualityStage(proof.quality, scope.hideId, scope.sceneVersion, true, choiceMode) : null;
-  const continuity = readContinuityStage(proof.continuity, scope.hideId, proof.version, proof.quality);
-  if (!normal || normal.verdict === "pass" || !same(normal, receipt.verdict) || !playable ||
-    !continuity || localPatchRuntimeContinuityVerdict(continuity).disposition !== "pass") return null;
-  const disposition = localPatchQualityDisposition(playable, scope.sceneVersion, { hideId: scope.hideId });
-  if (disposition.state !== "acceptable") return null;
-  if (choiceMode === "rank-primary-finish" && improved?.verdict !== "pass") {
+  const reading = readPlayerArtFinalQuality(proof, scope.hideId, scope.sceneVersion, choiceMode);
+  if (!reading || !same(reading.normal, receipt.verdict)) return null;
+  const { normal, playable, disposition, finishOnly } = reading;
+  if (policy === PLAYER_ART_FINAL_CHOICE_V3) {
     const identity = await subjectUpgradeOf(db, scope.gameId);
     const { allowedDualSubject } = await import("./local-patch-dual-publication");
     if (!identity || identity.ownerId !== ownerId || !await allowedDualSubject(db, scope.gameId + ":board-wizard", identity, proof, {
@@ -75,7 +86,7 @@ async function rankCandidate(db: Prisma.TransactionClient, scope: FinalArtScope,
       imageSha256: proof.imageSha256, geometrySha256: proof.geometrySha256, judgeJson: shot.judgeJson,
     }, true, true)) return null;
   }
-  const visible = policy === PLAYER_ART_FINAL_CHOICE_V2 ? playerArtVisibleGrade(qualityStageRaw(proof.quality), scope.hideId,
+  const visible = usesPlayerArtDetails(policy) ? playerArtVisibleGrade(qualityStageRaw(proof.quality), scope.hideId,
     readPlayerArtStageDetails(proof.quality, scope.hideId)) : undefined;
   if (visible === null) return null;
 
@@ -90,7 +101,7 @@ async function rankCandidate(db: Prisma.TransactionClient, scope: FinalArtScope,
       allowSingle: true, authoredReviewBinding: authoredLocalPatchReviewBinding(proof),
     })) return null;
 
-  return { shot, proof, seam, policy, visible, finishOnly: improved?.verdict !== "pass", faults: new Set(answerFaultRows(normal.faults).map(f => f.where)).size,
+  return { shot, proof, seam, policy, visible, finishOnly, faults: new Set(answerFaultRows(normal.faults).map(f => f.where)).size,
     receipt: { ...receipt, verdict: playable, qualityDisposition: disposition } };
 }
 

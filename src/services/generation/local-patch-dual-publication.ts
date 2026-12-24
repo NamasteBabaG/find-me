@@ -17,7 +17,8 @@ import { localPatchRuntimeContinuityVerdict } from "../../domain/scene/local-pat
 import { SELF_REPAIR_COMPOSITION_VERSION, SELF_REPAIR_VERSION, selfRepairDecisionSchema } from "../../domain/scene/local-patch-self-repair";
 import { localPatchQualityDisposition, QUALITY_READER_STRICT } from "./local-patch-judge";
 import { dualVisualReviewVersion } from "./visual-review-release";
-import { qualityStageReader, readContinuityStage, readQualityStage, subjectStageRaw, sourceNeighborPublicationMatches, verifiedDualStage, type DualReviewProof } from "./local-patch-dual-evidence";
+import { qualityStageRaw, qualityStageReader, readContinuityStage, readQualityStage, subjectStageRaw,
+  sourceNeighborPublicationMatches, verifiedDualStage, type DualReviewProof } from "./local-patch-dual-evidence";
 import { PLAYER_REVIEW_MODE } from "./local-patch-player-review";
 import { LOCAL_PATCH_COMPOSITION_VERSION } from "./local-patch-seam";
 import { AUTHORED_PATCH_COMPOSITION_VERSION } from "../../domain/scene/local-patch-return-region";
@@ -30,7 +31,8 @@ import { SUBJECT_QUALITY_BUNDLE_VERSION } from "../../domain/generation/subject-
 import { subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf, type SubjectUpgradeReceipt } from "./subject-enrollment";
 import { isLeanWorld } from "./lean-release";
 import { AUTHORED_BOARD_SPARES } from "./board-spare-release";
-import { gradePlayerArtSeam, isPlayerArtFinalChoice, PLAYER_ART_FAULT_SEVERITY, PLAYER_ART_FINAL_CHOICE_V2 } from "../../domain/generation/player-art-faults";
+import { gradePlayerArtSeam, hasIllustratedPlayerArtFace, isPlayerArtFinalChoice,
+  PLAYER_ART_FAULT_SEVERITY, PLAYER_ART_FINAL_CHOICE_V3, usesPlayerArtDetails } from "../../domain/generation/player-art-faults";
 import { playerArtReviewOf, readPlayerArtReviewPin } from "./identity-source-release";
 
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -122,8 +124,10 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
     const artPin = proof.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? await readPlayerArtReviewPin(db, input.gameId) : undefined;
     const faultSeverity = artPin ? PLAYER_ART_FAULT_SEVERITY : undefined;
     if (proof.quality.faultSeverity !== faultSeverity || proof.quality.playerArtContext !== artPin?.context ||
-      proof.continuity.playerArtContext !== (artPin?.context === PLAYER_ART_FINAL_CHOICE_V2 ? PLAYER_ART_FINAL_CHOICE_V2 : undefined) ||
+      proof.continuity.playerArtContext !== (usesPlayerArtDetails(artPin?.context) ? artPin.context : undefined) ||
       receipt.compositionPermission === "pending-game-view-review" && !artPin?.context) return false;
+    if (artPin?.context === PLAYER_ART_FINAL_CHOICE_V3 &&
+        (!upgrade || !hasIllustratedPlayerArtFace(qualityStageRaw(proof.quality), input.hideId))) return false;
     if (isPlayerArtFinalChoice(artPin?.context) && !proof.quality.headEvidence?.sourceBindingVersion &&
         !equal(proof.quality.playerArtSeam, gradePlayerArtSeam(receipt.seam))) return false;
     // Each answer is read by the reader its decision names, never a newer one.

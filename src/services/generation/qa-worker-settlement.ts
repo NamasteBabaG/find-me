@@ -18,7 +18,6 @@ import { authorizedSeat, trialInspection } from "./qa-generation-worker";
 import { acquireQaWorkerLease, type QaWorkerScope } from "./qa-worker-lease";
 import { qaTrialStopped } from "./qa-trial-stop";
 import { resolveLocalPatchBoardsForGame } from "./source-placement-release";
-import { subjectUpgradeOf } from "./subject-enrollment";
 
 type Lease = NonNullable<Awaited<ReturnType<typeof acquireQaWorkerLease>>>;
 type Db = Prisma.TransactionClient;
@@ -65,12 +64,11 @@ async function settleRetainedGame(c: Container, lease: Lease, gameId: string, tr
       { replayOnly: true, onlyHideId: row.hideId });
     if (review.state === "retry" && row.attempts === 3 && Date.now() + 15_000 < deadlineAt) {
       const current = await c.db.targetVariantAsset.findUnique({ where: { id: row.variantId } });
-      const identity = await subjectUpgradeOf(c.db, gameId);
       const placement = await resolveLocalPatchBoardsForGame(c.db, gameId, pin.version);
       const spare = placement.spares?.find(entry => entry.choice?.second.rowId === row.variantId)?.choice;
-      if (current?.status === "FAILED" && identity && spare) {
-        await requestOwnerArtChoice(c, { gameId, variantId: row.variantId, hideId: row.hideId, sceneVersion: pin.version,
-          identitySha256: identity.identitySha256 }, current, fence, spare.choiceSha256);
+      if (current?.status === "FAILED" && spare) {
+        await requestOwnerArtChoice(c, { gameId, variantId: row.variantId, hideId: row.hideId, sceneVersion: pin.version },
+          current, fence, spare.choiceSha256, deadlineAt);
       }
     }
   }

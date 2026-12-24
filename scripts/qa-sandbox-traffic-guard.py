@@ -10,7 +10,7 @@ from pathlib import Path
 
 HARD_CAP = 12_000_000_000
 DRAIN_AT = 9_000_000_000
-MAX_OUTBOUND_CAP = 3_500_000_000
+MAX_OUTBOUND_CAP = 4_800_000_000
 DRAIN_LEAD_SECONDS = 360
 INTERFACE = Path('/sys/class/net/eth0/statistics')
 FIREWALL_LEASE = Path('/proc/net/xt_recent/QASEVEN')
@@ -53,6 +53,7 @@ def guard(deadline, outbound_drain_at, outbound_cap):
     os.umask(0o077)
     budget_chain = firewall_rule('QA_BUDGET')
     if ('--rcheck --seconds 1 --name QASEVEN --mask 0.0.0.0 --rsource -j RETURN' not in budget_chain
+            or '--quota 4900000000 ' not in budget_chain
             or '-j REJECT' not in budget_chain or '443,6543 -j QA_BUDGET' not in firewall_rule('OUTPUT')
             or not 0 < deadline - time.time() <= 6900 or STOP.exists()):
         raise RuntimeError('QA traffic guard startup refused')

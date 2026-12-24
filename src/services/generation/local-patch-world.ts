@@ -104,7 +104,7 @@ import { activateLocalPatchEmergencyBudget } from "./local-patch-budget-recovery
 import { localPatchEvidenceRecovery, LOCAL_PATCH_EVIDENCE_RETRY_BACKOFF_MS } from "./local-patch-review-recovery";
 import { localPatchRetainedAnswerUndecided, localPatchContinuityPending, localPatchBoundEnvelopeUndecided, readQualityStage, verifiedDualStage, type DualReviewProof } from "./local-patch-dual-evidence";
 import { authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
-import { isPlayerArtFinalChoice, PLAYER_ART_FAULT_SEVERITY, PLAYER_ART_FINAL_CHOICE_V2 } from "../../domain/generation/player-art-faults";
+import { isPlayerArtFinalChoice, PLAYER_ART_FAULT_SEVERITY, usesPlayerArtDetails } from "../../domain/generation/player-art-faults";
 import { ownerArtSettings, pendingOwnerArtChoices, requestOwnerArtChoice } from "./owner-art-choice";
 import { OWNER_ART_LIFETIME_MS, OWNER_ART_RETRY_MS, OWNER_ART_STEP, ownerArtCheckpoint, ownerArtUsesPrimary, ownerArtWaitActive,
   type OwnerArtChoice } from "./owner-art-choice-record";
@@ -960,7 +960,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     continuationBlocked = continued === "blocked";
   }
   const reviewedScenes = new Set<string>();
-  const ownerArtEnabled = playerArt?.context === PLAYER_ART_FINAL_CHOICE_V2 && !!ownerArtSettings(c);
+  const ownerArtEnabled = usesPlayerArtDetails(playerArt?.context) && !!ownerArtSettings(c);
   const ownerHolds = new Map<string, OwnerArtChoice>(ownerArtEnabled
     ? (await pendingOwnerArtChoices(c.db, gameId)).map(choice => [choice.variantId, choice]) : []);
   let ownerArtRetry = false;
@@ -971,23 +971,17 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   };
   const askOwner = async (hideId: string, row: OwnerWaitRow, spareChoiceSha256?: string) => {
     if (!ownerArtEnabled || !trial || ownerWaiting(row)) return ownerWaiting(row);
-    if ((options.hardDeadlineAt ?? Infinity) - Date.now() > 15_000) {
+    const requested = await requestOwnerArtChoice(c, { gameId, variantId: row.id, hideId, sceneVersion: trial.version },
+      row, fence, spareChoiceSha256, options.hardDeadlineAt);
+    if (requested === "ineligible" || requested === "exhausted") return false;
+    if (requested === "queued") {
       try {
-        const identity = await subjectUpgradeOf(c.db, gameId);
-        if (!identity) return false;
-        const requested = await requestOwnerArtChoice(c, { gameId, variantId: row.id, hideId, sceneVersion: trial.version,
-          identitySha256: identity.identitySha256 }, row, fence, spareChoiceSha256);
-        if (requested === "ineligible" || requested === "exhausted") return false;
-        if (requested === "queued") {
-          for (const choice of await pendingOwnerArtChoices(c.db, gameId)) ownerHolds.set(choice.variantId, choice);
-          await deliverOwnerArtChoices(c, { gameId, deadlineAt: Math.min(Date.now() + 10_000, options.hardDeadlineAt ?? Infinity) })
-            .catch(() => console.warn("[local-patch] owner art notice queued for maintenance"));
-          return true;
-        }
-      } catch { console.warn("[local-patch] owner art request will retry"); }
+        for (const choice of await pendingOwnerArtChoices(c.db, gameId)) ownerHolds.set(choice.variantId, choice);
+        await deliverOwnerArtChoices(c, { gameId, deadlineAt: Math.min(Date.now() + 10_000, options.hardDeadlineAt ?? Infinity) });
+      } catch { console.warn("[local-patch] owner art notice queued for maintenance"); }
+      return true;
     }
-    // Writing or reading the decision request has its own retry. A transient
-    // storage failure is not evidence that the illustration cannot ship.
+    // Only a journaled request attempt may defer this planner decision.
     ownerArtRetry = true;
     return true;
   };

@@ -8,7 +8,7 @@ import { isPlannerDelayed } from "../../../domain/generation-health";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHILD_PROVIDER_GRANT, grantedRoute, type GrantCall } from "../../../domain/generation/child-provider-grant";
-import { PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V2 } from "../../../domain/generation/player-art-faults";
+import { PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V3 } from "../../../domain/generation/player-art-faults";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
 import { IDENTITY_FEATURES, SHEET_CHECKS, SOFT_IDENTITY_POLICY_V2, softIdentityPrompt } from "../../../domain/generation/identity-sheet-decision";
 import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
@@ -392,7 +392,7 @@ describe("painting, reviews and delivery of a production world (enrollment steps
   }, 900_000);
 
   it("chooses between two finish-only refusals before using the Kingdom spare, then delivers the full game", async () => {
-    state.playerArtView = PLAYER_ART_FINAL_CHOICE_V2;
+    state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
     const hideId = "sweetworkshop-detectives-hide-1";
     const { gameId, failure, ungranted, wire, mail } = await deliveredProductionWorld("prod-final-art-finish-only", {
       finalArt: "finish-only", world: "kingdom",
@@ -402,7 +402,7 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect(wire.stats().errors).toEqual([]);
     expect(wire.reviewed(hideId).map(review => review.attempts)).toEqual([1, 2]);
     const row = await db.auditLog.findFirstOrThrow({ where: { entityId: gameId, action: FINAL_ART_CHOICE_ACTION } });
-    expect(JSON.parse(row.metaJson!)).toMatchObject({ hideId, policy: PLAYER_ART_FINAL_CHOICE_V2,
+    expect(JSON.parse(row.metaJson!)).toMatchObject({ hideId, policy: PLAYER_ART_FINAL_CHOICE_V3,
       reason: "compare-primary-paints", attempts: 2 });
     expect(await db.targetVariantAsset.count({ where: {
       status: "GENERATED", targetInstance: { gameScene: { gameId } },

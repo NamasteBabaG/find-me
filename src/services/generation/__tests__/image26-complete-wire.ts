@@ -11,7 +11,7 @@ import { SUBJECT_QUALITY_BUNDLE_VERSION } from "../../../domain/generation/subje
 import { SUBJECT_POLICY_V2 } from "../../../domain/generation/subject-policy";
 import { STRUCTURED_MEDIUM_REVIEW } from "../../../domain/generation/visual-review-policy";
 import { gradePlayerArtSeam, PLAYER_ART_FINAL_CHOICE_DIRECTION, PLAYER_ART_GAME_VIEW_DIRECTION,
-  PLAYER_ART_FINAL_CHOICE_V2_DIRECTION, PLAYER_ART_SEAM_MEASUREMENT } from "../../../domain/generation/player-art-faults";
+  PLAYER_ART_FINAL_CHOICE_V2_DIRECTION, PLAYER_ART_FINAL_CHOICE_V3_DIRECTION, PLAYER_ART_SEAM_MEASUREMENT } from "../../../domain/generation/player-art-faults";
 import { structuredMediumFormat, structuredMediumFault, type StructuredMediumTarget } from "../../../domain/generation/structured-medium-review";
 import { subjectPlanOfHide } from "../subject-enrollment";
 import { localPatchHideEvidenceIds } from "../local-patch-judge";
@@ -170,6 +170,8 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const severity = prompt.includes("PLAYER ART FAULT SEVERITY.");
   const gameView = prompt.includes(PLAYER_ART_GAME_VIEW_DIRECTION);
   const playerArtV2 = prompt.includes(PLAYER_ART_FINAL_CHOICE_V2_DIRECTION);
+  const playerArtV3 = prompt.includes(PLAYER_ART_FINAL_CHOICE_V3_DIRECTION);
+  if (playerArtV3) Object.assign(verdict, { faceRendering: { status: "illustrated", observation: "The synthetic marker has visibly drawn facial details." } });
   const finalArt = playerArtV2 || prompt.includes(PLAYER_ART_FINAL_CHOICE_DIRECTION);
   const identitySpare = finalArt && hideId === IDENTITY_SPARE_HIDE &&
     (finalArtScenario === "identity-spare" || finalArtScenario === "wrong-child-at-spare");
@@ -197,10 +199,10 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     const where = "A visible texture change in the outer foliage that leaves the people and scene coherent.";
     Object.assign(verdict, { verdict: "fail", severeSeam: "fail", reason: where,
       faults: [{ check: "severeSeam", where, severity: "noticeable", kind: "micro-texture-or-registration" }] });
-  } else if (playerArtV2 && finalArtScenario === "finish-only" && hideId === "sweetworkshop-detectives-hide-1") {
+  } else if (playerArtV3 && finalArtScenario === "finish-only" && hideId === "sweetworkshop-detectives-hide-1") {
     const where = "The shading technique differs from the surrounding art. The child and other figures remain intact.";
     Object.assign(verdict, { verdict: "fail", styleMatch: "fail", reason: where,
-      faults: [{ check: "styleMatch", where, severity: "glaring", kind: "other" }] });
+      faults: [{ check: "styleMatch", where, severity: "glaring", kind: "shading" }] });
   } else if (finalSweet && !identityRejected) {
     const where = "Visible colour change on the return edge of the floor, with people and objects intact.";
     Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", severeSeam: "fail", reason: where,
@@ -272,6 +274,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const target: StructuredMediumTarget = { version: STRUCTURED_MEDIUM_REVIEW, hideId, headVersion: head.version,
     faceScale: !!scale, crowd: false, candidateSha256: candidate, ...(severity ? { severity: true } : {}),
     ...(playerArtV2 ? { playerArtV2: true } : {}),
+    ...(playerArtV3 ? { playerArtV3: true } : {}),
     ...(source ? { neighbors: { ids: neighbors.map(n => n.sourceId),
       binding: { version: SOURCE_NEIGHBOR_BUNDLE_VERSION, contractSha256: bound.contractSha256, candidateSha256: candidate,
         ...(aids ? { policy: SOURCE_NEIGHBOR_GAMEPLAY_POLICY, reader: SOURCE_NEIGHBOR_GAMEPLAY_READER }

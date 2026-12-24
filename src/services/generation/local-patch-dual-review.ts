@@ -9,7 +9,8 @@ import { isStructuredCapacityRefusal, structuredRateLimitDirection } from "../..
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
 import { gradePlayerArtSeam, PLAYER_ART_FAULT_DIRECTION, PLAYER_ART_FAULT_SEVERITY,
   isPlayerArtFinalChoice, PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_DIRECTION, PLAYER_ART_FINAL_CHOICE_V2,
-  PLAYER_ART_FINAL_CHOICE_V2_DIRECTION, PLAYER_ART_GAME_VIEW_DIRECTION,
+  PLAYER_ART_FINAL_CHOICE_V2_DIRECTION, PLAYER_ART_FINAL_CHOICE_V3, PLAYER_ART_FINAL_CHOICE_V3_DIRECTION, PLAYER_ART_GAME_VIEW_DIRECTION,
+  usesPlayerArtDetails,
   PLAYER_ART_SEAM_MEASUREMENT } from "../../domain/generation/player-art-faults";
 import { PLAYER_ART_REVIEW_DIRECTION } from "../../domain/generation/subject-policy";
 import { readPlayerArtReviewPin } from "./identity-source-release";
@@ -1259,14 +1260,16 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     // authority, evidence and tier for this assessment.
     return prepareVisualReview({ ...q, ...(tier ? { tier } : {}),
       prompt: q.prompt + (playerArtReview ? PLAYER_ART_FAULT_DIRECTION : "") +
-        (playerArtContext && playerArtContext !== PLAYER_ART_FINAL_CHOICE_V2 ? PLAYER_ART_GAME_VIEW_DIRECTION : "") +
+        (playerArtContext && !usesPlayerArtDetails(playerArtContext) ? PLAYER_ART_GAME_VIEW_DIRECTION : "") +
         (playerArtContext === PLAYER_ART_FINAL_CHOICE ? PLAYER_ART_FINAL_CHOICE_DIRECTION
-          : playerArtContext === PLAYER_ART_FINAL_CHOICE_V2 ? PLAYER_ART_FINAL_CHOICE_V2_DIRECTION : "") +
+          : usesPlayerArtDetails(playerArtContext) ? PLAYER_ART_FINAL_CHOICE_V2_DIRECTION : "") +
+        (playerArtContext === PLAYER_ART_FINAL_CHOICE_V3 ? PLAYER_ART_FINAL_CHOICE_V3_DIRECTION : "") +
         (playerArtSeam ? "\n" + PLAYER_ART_SEAM_MEASUREMENT + JSON.stringify(playerArtSeam) : "") +
         (serverRetry ? STRUCTURED_SERVER_DIRECTION : samePixels ? SAME_PIXEL_DIRECTION : "") +
         structuredRateLimitDirection(refused - Number(veto)),
       structured: structuredMediumTarget(hideId, head.evidence, version === DUAL_VISUAL_REVIEW_V2, sourceNeighbors,
-        playerArtReview ? true : undefined, playerArtContext === PLAYER_ART_FINAL_CHOICE_V2 ? true : undefined) });
+        playerArtReview ? true : undefined, usesPlayerArtDetails(playerArtContext) ? true : undefined,
+        playerArtContext === PLAYER_ART_FINAL_CHOICE_V3 ? true : undefined) });
   };
   if (kingdomReviewEvidence) {
     const view = prepared.request.hides[0]!;
@@ -1501,7 +1504,8 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     }
   }
   const continuity: ContinuityStage = { ...base, reader: CURRENT_CONTINUITY_READER[version],
-    ...(question.structured?.playerArtV2 ? { playerArtContext: PLAYER_ART_FINAL_CHOICE_V2 } : {}) };
+    ...(question.structured?.playerArtV3 ? { playerArtContext: PLAYER_ART_FINAL_CHOICE_V3 }
+      : question.structured?.playerArtV2 ? { playerArtContext: PLAYER_ART_FINAL_CHOICE_V2 } : {}) };
   const subjectStage: SubjectStage = { ...base, subjectPolicy: SUBJECT_POLICY_V2, reader: SUBJECT_READER_V2,
     photoSha256: subject.upgrade.photoSha256, planSha256: subjectPlanSha256(subject.plan), combined: SUBJECT_QUALITY_BUNDLE_VERSION,
     ...(anchor?{recompositionAnchor:anchor.anchor}:{}),

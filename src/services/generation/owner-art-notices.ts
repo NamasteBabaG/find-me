@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Container } from "../container";
 import { ownerArtBlockedEmail, ownerArtChoiceEmail } from "../email/owner-art-choice";
 import { sceneBySlug } from "../scene-catalog.service";
-import { ownerArtBytes, ownerArtGame, ownerArtSettings } from "./owner-art-choice";
+import { ownerArtGame, ownerArtSettings, verifiedOwnerArtCandidate } from "./owner-art-choice";
 import { OWNER_ART_ACTION, OWNER_ART_LIFETIME_MS, ownerArtCheckpoint, ownerArtId, ownerArtIsPending, ownerArtRecord, ownerArtToken,
   parseOwnerArtAudit, updateOwnerArtRequest, type OwnerArtAction, type OwnerArtChoice } from "./owner-art-choice-record";
 import { readFinalArtShot, type FinalArtShot } from "./player-art-final-receipt";
@@ -79,9 +79,11 @@ export async function deliverOwnerArtChoices(c: Container, options: { gameId?: s
       const pictures = [];
       for (const candidate of choice.candidates) {
         const shot = await readFinalArtShot(c.db, choice, candidate.attempt);
-        const bytes = await ownerArtBytes(c.db, game.id, game.ownerId, candidate);
-        if (!shot || !bytes || hash(shot) !== candidate.shotSha256) continue;
-        const image = board ? await preview(board, bytes, shot).catch(() => bytes) : bytes;
+        if (!shot || hash(shot) !== candidate.shotSha256) continue;
+        const verified = await verifiedOwnerArtCandidate(c.db, choice, game, shot, choice.spareChoiceSha256);
+        if (!verified || verified.candidate.assetId !== candidate.assetId ||
+            verified.candidate.imageSha256 !== candidate.imageSha256 || verified.candidate.geometrySha256 !== candidate.geometrySha256) continue;
+        const image = board ? await preview(board, verified.bytes, shot).catch(() => verified.bytes) : verified.bytes;
         pictures.push({ attempt: candidate.attempt, image, mediaType: "image/png" as const,
           reason: candidate.reason, link: noticeLink(c.appUrl, choice, candidate.attempt, config.secret) });
       }

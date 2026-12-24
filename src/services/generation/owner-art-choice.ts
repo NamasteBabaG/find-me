@@ -5,7 +5,7 @@ import { LOCAL_PATCH_CROP } from "../../domain/scene/local-patch-hides";
 import { sourcePlacementSha256 as hash } from "../../domain/scene/source-placement-release";
 import { productionPaidOrder } from "../../domain/spend-policy";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, readSingleVisualReview } from "../../domain/generation/single-visual-review";
-import { PLAYER_ART_FINAL_CHOICE_V2 } from "../../domain/generation/player-art-faults";
+import { hasIllustratedPlayerArtFace, PLAYER_ART_FINAL_CHOICE_V3, usesPlayerArtDetails } from "../../domain/generation/player-art-faults";
 import { NO_LOCAL_PATCH_STALL } from "../../domain/generation/local-patch-stall";
 import { QA_PLANNER_NO_PATH } from "../../domain/generation/qa-generation-watch";
 import { env } from "../../lib/env";
@@ -21,8 +21,8 @@ import { identityRevisionPending } from "./identity-source-revision-state";
 import { subjectUpgradeOf } from "./subject-enrollment";
 import { allowedDualSubject } from "./local-patch-dual-publication";
 import { authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
-import { qualityStageReader, readContinuityStage, readQualityStage,
-  verifiedDualStage, type DualReviewProof, type QualityStage } from "./local-patch-dual-evidence";
+import { qualityStageRaw, qualityStageReader, readContinuityStage, readQualityStage,
+  verifiedDualStage, type DualReviewProof } from "./local-patch-dual-evidence";
 import { answerFaultRows, INTEGRATED_REQUIRED_CHECKS, localPatchQualityDisposition, parseLocalPatchVerdict } from "./local-patch-judge";
 import { localPatchPublicationGeometryHash, recordLocalPatchPublicationPolicy, type LocalPatchPublicationBinding } from "./local-patch-publication-policy";
 import { readFinalArtShot, type FinalArtScope, type FinalArtShot } from "./player-art-final-receipt";
@@ -33,13 +33,20 @@ import { OWNER_ART_ACTION, OWNER_ART_LIFETIME_MS, OWNER_ART_STEP, ownerArtCheckp
 
 type Db = Prisma.TransactionClient;
 type OwnerOperation = FinalArtScope & { sceneVersion: 12 | 13 };
+type OwnerTarget = Omit<OwnerOperation, "identitySha256">;
 const visualFinish = new Set<string>(["styleMatch", "lightingMatch"]);
 const png = Buffer.from("89504e470d0a1a0a", "hex");
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Mail approval only resolves visual finish. It cannot manufacture a missing
  * review or waive a face, body, visibility, placement or continuity decision. */
-export function readOwnerArtQualityStage(stage: QualityStage, hideId: string, version: number) {
+export function readOwnerArtQualityStage(proof: Pick<DualReviewProof, "quality" | "continuity" | "version">, hideId: string, version: number) {
+  const stage = proof.quality, anatomy = proof.continuity;
+  if (stage.playerArtContext !== PLAYER_ART_FINAL_CHOICE_V3 || !hasIllustratedPlayerArtFace(qualityStageRaw(stage), hideId) ||
+      readSingleVisualReview(stage.raw)?.doubt !== false || anatomy?.playerArtContext !== stage.playerArtContext ||
+      anatomy.requestKey !== stage.requestKey || anatomy.fingerprint !== stage.fingerprint || anatomy.raw !== stage.raw) return null;
+  const continuity = readContinuityStage(anatomy, hideId, proof.version, stage);
+  if (!continuity || localPatchRuntimeContinuityVerdict(continuity).disposition !== "pass") return null;
   const reviewed = readQualityStage(stage, hideId, version, true, true) ?? readQualityStage(stage, hideId, version);
   if (!reviewed || reviewed.downgraded.length || reviewed.contradicted.length || reviewed.unclassified.length) return null;
   if (reviewed.verdict === "pass") return reviewed;
@@ -66,9 +73,9 @@ export function ownerArtSettings(c: Container) {
   return { to, secret, recipientSha256: hash(to) };
 }
 
-export async function ownerArtGame(c: Container, db: Db, scope: OwnerOperation) {
-  if ((await readPlayerArtReviewPin(db, scope.gameId))?.context !== PLAYER_ART_FINAL_CHOICE_V2 ||
-      await identityRevisionPending(db, scope.gameId)) return null;
+export async function ownerArtGame(c: Container, db: Db, scope: OwnerTarget & { identitySha256?: string }) {
+  const artContext = (await readPlayerArtReviewPin(db, scope.gameId))?.context;
+  if (!usesPlayerArtDetails(artContext) || await identityRevisionPending(db, scope.gameId)) return null;
   const game = await db.game.findUnique({ where: { id: scope.gameId }, include: {
     childProfile: true, orders: { include: { events: true } },
   } });
@@ -77,14 +84,14 @@ export async function ownerArtGame(c: Container, db: Db, scope: OwnerOperation) 
       game.childProfile.deletedAt || game.childProfile.ownerId !== game.ownerId) return null;
   const identity = await subjectUpgradeOf(db, scope.gameId);
   if (!identity || identity.ownerId !== game.ownerId || identity.identityAssetId !== game.childProfile.identityAssetId ||
-      identity.identitySha256 !== scope.identitySha256) return null;
+      scope.identitySha256 !== undefined && identity.identitySha256 !== scope.identitySha256) return null;
   const enrollment = await image26EnrollmentOf(db, scope.gameId);
   if (!enrollment || enrollment.version !== scope.sceneVersion) return null;
   if (enrollment.authority.kind === "production") {
     if (!productionAuthorityLive(enrollment, image26Runtime(c)) || !productionPaidOrder(game.orders, game.ownerId)) return null;
   } else if (await qaTrialStopped(db, enrollment.trial, scope.gameId) ||
       !await image26PublicationAllowed(c, db, scope.gameId, { kind: "publish", ownerId: game.ownerId })) return null;
-  return { ...game, ownerId: game.ownerId, identity, trial: enrollment.trial };
+  return { ...game, ownerId: game.ownerId, identity, artContext, trial: enrollment.trial };
 }
 
 export async function ownerArtBytes(db: Db, gameId: string, ownerId: string, selected: OwnerArtCandidate) {
@@ -105,8 +112,9 @@ function selectedReceipt(shot: FinalArtShot, choice: OwnerArtChoice, quality: No
     ownerArtChoice: ownerArtProof(choice) });
 }
 
-async function exactOwnerCandidate(db: Db, scope: OwnerOperation, game: NonNullable<Awaited<ReturnType<typeof ownerArtGame>>>,
-    row: TargetVariantAsset, shot: FinalArtShot, spareChoiceSha256?: string) {
+export async function verifiedOwnerArtCandidate(db: Db, scope: OwnerOperation, game: NonNullable<Awaited<ReturnType<typeof ownerArtGame>>>,
+    shot: FinalArtShot, spareChoiceSha256?: string) {
+  if (game.artContext !== PLAYER_ART_FINAL_CHOICE_V3) return null;
   const receipt = JSON.parse(shot.judgeJson);
   const proof = receipt?.boardReview?.dual as DualReviewProof | undefined;
   if (!proof?.quality || !proof.continuity || !proof.subject || proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ||
@@ -115,14 +123,11 @@ async function exactOwnerCandidate(db: Db, scope: OwnerOperation, game: NonNulla
       proof.identitySha256 !== scope.identitySha256 || proof.imageSha256 !== receipt.judgedSha256 ||
       receipt.geometrySha256 !== proof.geometrySha256 || proof.geometrySha256 !== localPatchPublicationGeometryHash(shot) ||
       receipt.spareChoiceSha256 !== (shot.attempt === 3 ? spareChoiceSha256 : undefined) ||
-      readSingleVisualReview(proof.quality.raw)?.doubt !== false ||
       ![proof.subject, proof.continuity].every(p => p.requestKey === proof.quality.requestKey &&
         p.fingerprint === proof.quality.fingerprint && p.raw === proof.quality.raw)) return null;
-  const continuity = readContinuityStage(proof.continuity, scope.hideId, proof.version, proof.quality);
-  if (!continuity || localPatchRuntimeContinuityVerdict(continuity).disposition !== "pass") return null;
-  const quality = readOwnerArtQualityStage(proof.quality, scope.hideId, scope.sceneVersion);
+  const quality = readOwnerArtQualityStage(proof, scope.hideId, scope.sceneVersion);
   if (!quality || !await allowedDualSubject(db, scope.gameId + ":board-wizard", game.identity, proof, {
-    ...scope, attempts: row.attempts, imageSha256: proof.imageSha256, geometrySha256: proof.geometrySha256,
+    ...scope, attempts: shot.attempt, imageSha256: proof.imageSha256, geometrySha256: proof.geometrySha256,
     assetId: shot.assetId, identityAssetId: game.identity.identityAssetId, judgeJson: shot.judgeJson,
   }, true, true) || !await verifiedDualStage(db, scope.gameId + ":board-wizard", proof.quality, "scene-quality", {
     allowLean: true, allowSingle: true, authoredReviewBinding: authoredLocalPatchReviewBinding(proof),
@@ -133,21 +138,20 @@ async function exactOwnerCandidate(db: Db, scope: OwnerOperation, game: NonNulla
     : checks.size === 1 && checks.has("lightingMatch") ? "lighting" : "composition";
   const candidate: OwnerArtCandidate = { attempt: shot.attempt, assetId: shot.assetId, imageSha256: proof.imageSha256,
     geometrySha256: proof.geometrySha256, shotSha256: hash(shot), reason };
-  return await ownerArtBytes(db, scope.gameId, game.ownerId, candidate) ? candidate : null;
+  const bytes = await ownerArtBytes(db, scope.gameId, game.ownerId, candidate);
+  return bytes ? { candidate, quality, bytes } : null;
 }
 
 /** Called only after the planner has exhausted the applicable primary/spare
  * path. Persist the immutable list before the worker lets go of its claim. */
-export async function requestOwnerArtChoice(c: Container, scope: OwnerOperation,
-    stopped: Pick<TargetVariantAsset, "id" | "attempts" | "status" | "assetId" | "judgeJson" | "rejectedAssetIdsJson">,
-    fence: (tx: Db) => Promise<void>, spareChoiceSha256?: string) {
+type StoppedArt = Pick<TargetVariantAsset, "id" | "attempts" | "status" | "assetId" | "judgeJson" | "rejectedAssetIdsJson">;
+export async function requestOwnerArtChoice(c: Container, scope: OwnerTarget, stopped: StoppedArt,
+    fence: (tx: Db) => Promise<void>, spareChoiceSha256?: string, deadlineAt = Infinity) {
   const config = ownerArtSettings(c);
   if (!config || stopped.status !== "FAILED" || !Number.isSafeInteger(stopped.attempts) ||
       stopped.attempts < 0 || stopped.attempts > 3 ||
       spareChoiceSha256 && stopped.attempts !== 3) return "ineligible" as const;
   const checkpoint = ownerArtCheckpoint(stopped);
-  const old = await ownerArtRecord(c.db, ownerArtId(scope));
-  if (old) return ownerArtIsPending(old.choice) && old.choice.stoppedShotSha256 === checkpoint ? "queued" as const : "ineligible" as const;
   const claim = await withTransactionRetry(c.db, async tx => {
     await fence(tx);
     const current = await tx.targetVariantAsset.findUnique({ where: { id: scope.variantId } });
@@ -155,10 +159,26 @@ export async function requestOwnerArtChoice(c: Container, scope: OwnerOperation,
     const existing = await ownerArtRecord(tx, ownerArtId(scope));
     if (existing) return ownerArtIsPending(existing.choice) && existing.choice.stoppedShotSha256 === checkpoint ? "queued" as const : "ineligible" as const;
     return claimOwnerArtRequestAttempt(tx, scope, checkpoint, Date.now());
+  }).catch(() => {
+    // The database wrapper already retries transient contention. Without a
+    // durable claim, do not schedule another uncounted turn for this request.
+    console.warn("[owner-art-choice] cannot secure a request claim");
+    return "exhausted" as const;
   });
   if (claim !== "claimed") return claim;
-  const game = await ownerArtGame(c, c.db, scope);
+  if (deadlineAt - Date.now() <= 15_000) return "deferred" as const;
+  return prepareOwnerArtChoice(c, scope, stopped, checkpoint, config.recipientSha256, fence, spareChoiceSha256).catch(() => {
+    // The claim is already durable, so the next turn must count this attempt.
+    console.warn("[owner-art-choice] claimed request needs another attempt");
+    return "deferred" as const;
+  });
+}
+
+async function prepareOwnerArtChoice(c: Container, target: OwnerTarget, stopped: StoppedArt, checkpoint: string,
+    recipientSha256: string, fence: (tx: Db) => Promise<void>, spareChoiceSha256?: string) {
+  const game = await ownerArtGame(c, c.db, target);
   if (!game) return "ineligible" as const;
+  const scope = { ...target, identitySha256: game.identity.identitySha256 };
   const row = await c.db.targetVariantAsset.findUnique({ where: { id: stopped.id } });
   if (!row || row.id !== scope.variantId || ownerArtCheckpoint(row) !== checkpoint) return "ineligible" as const;
   const retained: unknown = JSON.parse(row.rejectedAssetIdsJson ?? "[]");
@@ -169,8 +189,8 @@ export async function requestOwnerArtChoice(c: Container, scope: OwnerOperation,
     try {
       const shot = await readFinalArtShot(c.db, scope, attempt);
       if (!shot || !retained.includes(shot.assetId) && shot.assetId !== row.assetId) continue;
-      const candidate = await exactOwnerCandidate(c.db, scope, game, row, shot, spareChoiceSha256);
-      if (candidate) candidates.push(candidate);
+      const verified = await verifiedOwnerArtCandidate(c.db, scope, game, shot, spareChoiceSha256);
+      if (verified) candidates.push(verified.candidate);
     } catch (error) {
       if (!(error instanceof SyntaxError || error instanceof z.ZodError ||
         error instanceof Error && error.message.startsWith("PLAYER_ART:"))) throw error;
@@ -184,7 +204,7 @@ export async function requestOwnerArtChoice(c: Container, scope: OwnerOperation,
     if (!current || ownerArtCheckpoint(current) !== checkpoint) return "ineligible" as const;
     const choice = await storeOwnerArtRequest(tx, { ...scope, attempts: stopped.attempts,
       ...(spareChoiceSha256 ? { spareChoiceSha256 } : {}), stoppedShotSha256: checkpoint,
-      recipientSha256: config.recipientSha256, issuedAt: Date.now(), candidates });
+      recipientSha256, issuedAt: Date.now(), candidates });
     return choice && ownerArtIsPending(choice.choice) ? "queued" as const : "ineligible" as const;
   });
 }
@@ -229,7 +249,8 @@ export async function readOwnerArtChoice(c: Container, token: string): Promise<O
   const active = await ownerArtGame(c, c.db, choice);
   const row = await c.db.targetVariantAsset.findUnique({ where: { id: choice.variantId } });
   if (!active || !row || ownerArtCheckpoint(row) !== choice.stoppedShotSha256) return null;
-  return action === "stop" || choice.candidates.some(candidate => candidate.attempt === action) ? view : null;
+  return action === "stop" || active.artContext === PLAYER_ART_FINAL_CHOICE_V3 &&
+    choice.candidates.some(candidate => candidate.attempt === action) ? view : null;
 }
 
 export async function decideOwnerArtChoice(c: Container, token: string): Promise<OwnerArtPickView | null> {
@@ -266,13 +287,11 @@ export async function decideOwnerArtChoice(c: Container, token: string): Promise
     const selected = choice.candidates.find(c => c.attempt === action);
     const shot = await readFinalArtShot(tx, choice, action);
     const eligible = shot && selected && hash(shot) === selected.shotSha256
-      ? await exactOwnerCandidate(tx, choice, active, row, shot, choice.spareChoiceSha256) : null;
-    if (!shot || !selected || !eligible || !same(selected, { ...eligible, reason: selected.reason })) {
+      ? await verifiedOwnerArtCandidate(tx, choice, active, shot, choice.spareChoiceSha256) : null;
+    if (!shot || !selected || !eligible || !same(selected, { ...eligible.candidate, reason: selected.reason })) {
       throw Error("The selected artwork is no longer eligible");
     }
-    const proof = JSON.parse(shot.judgeJson).boardReview.dual as DualReviewProof;
-    const quality = readOwnerArtQualityStage(proof.quality, choice.hideId, choice.sceneVersion)!;
-    const judgeJson = selectedReceipt(shot, next, quality);
+    const judgeJson = selectedReceipt(shot, next, eligible.quality);
     const retained = new Set<string>(JSON.parse(row.rejectedAssetIdsJson ?? "[]"));
     if (row.assetId) retained.add(row.assetId);
     retained.delete(shot.assetId);
@@ -304,6 +323,6 @@ export async function ownerArtPublicationAttempt(db: Db, input: LocalPatchPublic
   if (!selected || !shot || hash(shot) !== selected.shotSha256 || selected.imageSha256 !== input.imageSha256 ||
       shot.assetId !== input.assetId || selected.geometrySha256 !== input.geometrySha256) return null;
   const proof = JSON.parse(shot.judgeJson).boardReview.dual as DualReviewProof;
-  const quality = readOwnerArtQualityStage(proof.quality, choice.hideId, choice.sceneVersion);
+  const quality = readOwnerArtQualityStage(proof, choice.hideId, choice.sceneVersion);
   return quality && selectedReceipt(shot, choice, quality) === input.judgeJson ? { attempt, quality } : null;
 }

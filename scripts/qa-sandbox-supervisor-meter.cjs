@@ -7,7 +7,7 @@ const combinedDrainAt = 9_000_000_000;
 const drainSeconds = 360;
 const counter = value => Number.isSafeInteger(value) && value >= 0;
 const validBounds = ({ deadline, drainAt, cap }) => counter(deadline) &&
-  counter(drainAt) && counter(cap) && drainAt > 0 && drainAt < cap && cap <= 3_500_000_000;
+  counter(drainAt) && counter(cap) && drainAt > 0 && drainAt < cap && cap <= 4_800_000_000;
 
 // The supervisor has its own hard cutoff. The soft limits only close purchase
 // admission. Existing answers, database writes and notifications can finish.
