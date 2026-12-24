@@ -63,6 +63,7 @@ it("checks off the payment in the same list on the next status poll while observ
   const heading = view.getByRole("heading", { level: 1 });
   const list = view.getByRole("list");
   const waiting = view.getAllByRole("listitem");
+  expect(view.getByText(cr.paymentWait)).toBeTruthy();
   expect(waiting[0]?.textContent).toBe(cr.paymentStep);
   expect(waiting[0]?.getAttribute("aria-current")).toBe("step");
   expect(waiting[0]?.querySelector(".fm-spinner")).toBeTruthy();
@@ -71,6 +72,7 @@ it("checks off the payment in the same list on the next status poll while observ
   paid = true;
   await act(async () => { await vi.advanceTimersByTimeAsync(2_500); });
   expect(view.getByText(cr.paymentStepDone)).toBeTruthy();
+  expect(view.queryByText(cr.paymentWait)).toBeNull();
   expect(view.getByRole("heading", { level: 1 })).toBe(heading);
   expect(view.getByRole("list")).toBe(list);
   const making = view.getAllByRole("listitem");

@@ -333,6 +333,7 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
       <div className="create__head">
         <h1 className="create__title">{tf(cr.title, { name: childName })}</h1>
       </div>
+      {pendingPayment ? <p className="fm-notice fm-notice--info">{cr.paymentWait}</p> : null}
       {/* Only offer to close the page when preparation continues in the background.
           Payment, a hold or a new photo request take precedence over this message. */}
       {pendingPayment || s.state === "held" || s.state === "needs_new_photo" ? null : (

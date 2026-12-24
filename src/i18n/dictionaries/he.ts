@@ -470,6 +470,7 @@ export const he: Dictionary = {
       milestones: { photo: "הפרטים התקבלו", character: "ציור הדמות של {name}", hiding: "מחביאים את {name} במקומות", assemble: "מרכיבים את המשחק", check: "בודקים את המשחק" },
       paymentStep: "אישור התשלום",
       paymentStepDone: "התשלום אושר",
+      paymentWait: "אישור התשלום עשוי לקחת כדקה, ולעיתים קצת יותר. המסך יתעדכן אוטומטית כשהאישור יתקבל.",
       spotsCount: "{done} מתוך {total} מחבואים",
       needsNewPhoto: "כדי להמשיך להכין את הדמות של {name}, צריך תמונה אחרת עם פנים ברורות. מחליפים אותה באותה הזמנה, בלי לרכוש שוב.",
       newPhotoButton: "בוחרים תמונה אחרת",

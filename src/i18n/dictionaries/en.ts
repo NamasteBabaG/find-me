@@ -483,6 +483,7 @@ export const en = {
       /** payment-step/v1 (Guy, 2026-12-11): the payment is the first step of the creation screen, not a screen of its own. */
       paymentStep: "Confirming the payment",
       paymentStepDone: "Payment confirmed",
+      paymentWait: "Payment confirmation may take about a minute, and sometimes a little longer. This page will update automatically.",
       spotsCount: "{done} of {total} hiding spots",
       needsNewPhoto: "To continue, we need another photo of {name}. Choose a clear photo of the face. Your order stays the same.",
       newPhotoButton: "Choose another photo",
