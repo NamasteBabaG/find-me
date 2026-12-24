@@ -305,7 +305,7 @@ describe('player-art-final-choice/v2 on complete retained documents', () => {
     expect(readOwnerArtQualityStage({ ...proof, quality: legacyQuality }, hideId, 13)).toBeNull();
   });
 
-  it.each(['photographic', 'three-dimensional', 'unreadable', 'broken-body', 'unrendered'] as const)(
+  it.each(['photographic', 'three-dimensional', 'unreadable', 'uncertain', 'broken-body', 'unrendered'] as const)(
     'refuses a %s illustration in automatic and owner selection even with a named shading fault', defect => {
     const { doc, verdict } = finishReview('styleMatch', 'shading');
     if (defect === 'broken-body') {

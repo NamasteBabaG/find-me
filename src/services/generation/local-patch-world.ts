@@ -963,7 +963,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const ownerArtEnabled = usesPlayerArtDetails(playerArt?.context) && !!ownerArtSettings(c);
   const ownerHolds = new Map<string, OwnerArtChoice>(ownerArtEnabled
     ? (await pendingOwnerArtChoices(c.db, gameId)).map(choice => [choice.variantId, choice]) : []);
-  let ownerArtRetry = false;
+  let ownerArtRetry: "claimed" | "short-slice" | undefined;
   type OwnerWaitRow = Pick<(typeof rows)[number], "id" | "attempts" | "status" | "assetId" | "judgeJson" | "rejectedAssetIdsJson">;
   const ownerWaiting = (row: OwnerWaitRow | undefined) => {
     const choice = row && ownerHolds.get(row.id);
@@ -981,8 +981,10 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       } catch { console.warn("[local-patch] owner art notice queued for maintenance"); }
       return true;
     }
-    // Only a journaled request attempt may defer this planner decision.
-    ownerArtRetry = true;
+    // A short turn keeps the normal stall clock. A journaled claim can wait
+    // for its bounded retry interval.
+    if (requested === "deferred") ownerArtRetry = "claimed";
+    else ownerArtRetry ??= "short-slice";
     return true;
   };
   const waitForOwner = async () => {
@@ -2123,7 +2125,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // A parked job was already written the moment it was parked; leaving it alone
   // here is the point, not an omission.
   if (!attention) {
-    if (ownerArtRetry) return { ...await yieldToContinue({ pollAt: Date.now() + OWNER_ART_RETRY_MS, verifiedWait: true }), outcomes, blocked };
+    if (ownerArtRetry) return { ...await yieldToContinue({ pollAt: Date.now() + OWNER_ART_RETRY_MS,
+      verifiedWait: ownerArtRetry === "claimed" }), outcomes, blocked };
     if (left.length && !pendingReviews && left.every(item =>
       ownerWaiting(after.find(row => row.targetInstance.gameSceneId === item.sceneId && row.targetInstance.targetId === item.hide.targetId))))
       return { ...await waitForOwner(), outcomes, blocked };
@@ -2225,7 +2228,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
               rest.rest === "evidence" && !localPatchEvidenceRecovery(row)?.exhausted) continue;
           if (await askOwner(item.hide.id, row, spare?.choiceSha256)) asked = true;
         }
-        if (asked) return { ...await yieldToContinue({ verifiedWait: true, ...(ownerArtRetry ? { pollAt: Date.now() + OWNER_ART_RETRY_MS } : {}) }),
+        if (asked) return { ...await yieldToContinue({ verifiedWait: ownerArtRetry !== "short-slice" || ownerHolds.size > 0,
+          ...(ownerArtRetry ? { pollAt: Date.now() + OWNER_ART_RETRY_MS } : {}) }),
           outcomes, blocked };
         await parkExhausted(decision.reason, rests, decision.kind, decision.alternatives);
         return { gameId, pending: false, claimed: true, paused: false, attention: decision.reason, outcomes, blocked };

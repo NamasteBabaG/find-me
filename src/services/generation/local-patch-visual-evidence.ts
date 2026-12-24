@@ -27,10 +27,8 @@ function isSceneContext(label: string): boolean {
     /\| ROLE=(?:REFERENCE_BOARD|BEFORE|AFTER|RETURN_BOUNDARY|NEIGHBOR_COMPARISON|JOIN_DETAIL) \|/.test(label);
 }
 
-/** The first v3 structured question uses adaptive PNG for scene context.
- * Keep the size, colour and alpha of every evidence pixel. Packing is before
- * the question's paid fingerprint, and old question versions retain their
- * exact bytes. */
+/** Adaptive PNG for the v3 wire body. Keep the size, colour and alpha of every
+ * evidence pixel. The canonical question remains available for replay. */
 export async function packPlayerArtSceneContext(images: readonly Buffer[], labels: readonly string[]): Promise<Buffer[]> {
   const packedImages: Buffer[] = [];
   for (const [index, png] of images.entries()) {

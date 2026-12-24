@@ -34,6 +34,10 @@ it('exhausts bounded database retries when the owner claim fails before any jour
   const count = () => db.auditLog.count({ where: { entityId: scope.gameId } });
   try {
     const before = await count();
+    await expect(requestOwnerArtChoice(context, scope, stopped, fence, undefined, Date.now() + 10_000))
+      .resolves.toBe('short-slice');
+    expect(fence).not.toHaveBeenCalled();
+    expect(await count()).toBe(before);
     await expect(requestOwnerArtChoice(context, scope, stopped, fence)).resolves.toBe('exhausted');
     expect(fence).toHaveBeenCalledTimes(3);
     expect(await count()).toBe(before);

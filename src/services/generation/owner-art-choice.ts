@@ -145,12 +145,14 @@ export async function verifiedOwnerArtCandidate(db: Db, scope: OwnerOperation, g
 /** Called only after the planner has exhausted the applicable primary/spare
  * path. Persist the immutable list before the worker lets go of its claim. */
 type StoppedArt = Pick<TargetVariantAsset, "id" | "attempts" | "status" | "assetId" | "judgeJson" | "rejectedAssetIdsJson">;
+const OWNER_ART_PREPARE_MS = 15_000;
 export async function requestOwnerArtChoice(c: Container, scope: OwnerTarget, stopped: StoppedArt,
     fence: (tx: Db) => Promise<void>, spareChoiceSha256?: string, deadlineAt = Infinity) {
   const config = ownerArtSettings(c);
   if (!config || stopped.status !== "FAILED" || !Number.isSafeInteger(stopped.attempts) ||
       stopped.attempts < 0 || stopped.attempts > 3 ||
       spareChoiceSha256 && stopped.attempts !== 3) return "ineligible" as const;
+  if (deadlineAt - Date.now() <= OWNER_ART_PREPARE_MS) return "short-slice" as const;
   const checkpoint = ownerArtCheckpoint(stopped);
   const claim = await withTransactionRetry(c.db, async tx => {
     await fence(tx);
@@ -158,6 +160,7 @@ export async function requestOwnerArtChoice(c: Container, scope: OwnerTarget, st
     if (!current || ownerArtCheckpoint(current) !== checkpoint) return "ineligible" as const;
     const existing = await ownerArtRecord(tx, ownerArtId(scope));
     if (existing) return ownerArtIsPending(existing.choice) && existing.choice.stoppedShotSha256 === checkpoint ? "queued" as const : "ineligible" as const;
+    if (deadlineAt - Date.now() <= OWNER_ART_PREPARE_MS) return "short-slice" as const;
     return claimOwnerArtRequestAttempt(tx, scope, checkpoint, Date.now());
   }).catch(() => {
     // The database wrapper already retries transient contention. Without a
@@ -166,7 +169,6 @@ export async function requestOwnerArtChoice(c: Container, scope: OwnerTarget, st
     return "exhausted" as const;
   });
   if (claim !== "claimed") return claim;
-  if (deadlineAt - Date.now() <= 15_000) return "deferred" as const;
   return prepareOwnerArtChoice(c, scope, stopped, checkpoint, config.recipientSha256, fence, spareChoiceSha256).catch(() => {
     // The claim is already durable, so the next turn must count this attempt.
     console.warn("[owner-art-choice] claimed request needs another attempt");
