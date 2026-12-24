@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { isQaPlannerStop, QA_PLANNER_NO_PATH, qaGenerationIncident, QA_ACTIVE_GAME_STATES, QA_STALL_AFTER_MS,
-  qaPaidAt, qaProgressDeadline, qaTrialOperatorsConfigured, type QaProgressWait } from '@/domain/generation/qa-generation-watch';
+  QA_AVATAR_CAPACITY_EXPIRED, qaAvatarCapacityDeadline, qaPaidAt, qaProgressDeadline, qaTrialOperatorsConfigured, type QaProgressWait } from '@/domain/generation/qa-generation-watch';
 import { auditWorldBudget, type WorldBudgetSnapshot } from '@/domain/generation/world-budget';
 import { spendAllowedFor, verifiedRetryOrder } from '@/domain/spend-policy';
 import { QA_HIDE_PUBLICATION, QA_IDENTITY_SELECTION, qaMilestones } from '@/domain/generation/qa-progress';
@@ -16,7 +16,7 @@ import { observeAvatarCapacity, type AvatarCapacityState } from './local-patch-i
 import { WORLD_COST_RULE_CEILING_MICRO_USD as trialCap } from './world-cost-rule';
 
 type Db = Prisma.TransactionClient;
-const stopKinds = ['HOLD', 'FAULT', 'NO_PATH', 'STALLED', 'AUTHORITY', 'BILLING_CONFLICT', 'BILLING_OVERRUN', 'BUDGET_EXCEEDED'] as const;
+const stopKinds = ['HOLD', 'FAULT', 'NO_PATH', 'STALLED', QA_AVATAR_CAPACITY_EXPIRED, 'AUTHORITY', 'BILLING_CONFLICT', 'BILLING_OVERRUN', 'BUDGET_EXCEEDED'] as const;
 export type QaTrialStopKind = typeof stopKinds[number];
 type Stop = { kind: QaTrialStopKind; gameId?: string };
 export const QA_TRIAL_STOP = 'generation:trial26-purchases-stopped/v1';
@@ -280,13 +280,15 @@ async function inspectSeats(db: Db, trial: string, requiredId?: string, refresh 
     if (now - paidAt >= QA_STALL_AFTER_MS) {
       ({ progress, waits, avatarCapacity } = await qaTrialProgress(db, gameId, game.ownerId, paidAt));
       const incident = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now(), waits,
-        avatarCapacityWaiting: !!avatarCapacity?.waiting, avatarResumeUntil: avatarCapacity?.resumeUntil });
+        avatarCapacityUntil: avatarCapacity?.waiting ? qaAvatarCapacityDeadline(avatarCapacity.waiting.since) : null,
+        avatarResumeUntil: avatarCapacity?.resumeUntil });
       if (incident) return { kind: incident.kind, gameId };
     }
     if (gameId === requiredId) {
       const stallDeadline = qaProgressDeadline(progress, waits);
-      deadline = game.status === 'AVATAR_GENERATING' ? avatarCapacity?.waiting ? Infinity
-        : Math.max(stallDeadline, avatarCapacity?.resumeUntil ?? 0) : stallDeadline;
+      const capacityDeadline = avatarCapacity?.waiting ? qaAvatarCapacityDeadline(avatarCapacity.waiting.since) : 0;
+      deadline = game.status === 'AVATAR_GENERATING'
+        ? Math.max(stallDeadline, capacityDeadline, avatarCapacity?.resumeUntil ?? 0) : stallDeadline;
     }
   }
   for (const gameId of ids) {

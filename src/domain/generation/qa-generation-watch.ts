@@ -65,28 +65,38 @@ export const QA_ACTIVE_GAME_STATES = [
   'GENERATION_FAILED', 'QA_PENDING', 'MANUAL_REVIEW', 'APPROVED',
 ] as const;
 
+export const QA_AVATAR_CAPACITY_EXPIRED = 'AVATAR_CAPACITY_EXPIRED';
+
+export function qaAvatarCapacityDeadline(firstRefusedAt: number) {
+  return firstRefusedAt + QA_PROVIDER_WAIT_DISCOUNT_MS;
+}
+
 export function qaGenerationIncident(input: {
   gameStatus: string;
   job?: { status: string; currentStep: string | null };
   lastProgressAt: number;
   now: number;
   waits?: readonly QaProgressWait[];
-  avatarCapacityWaiting?: boolean;
+  avatarCapacityUntil?: number | null;
   avatarResumeUntil?: number | null;
 }) {
   const { gameStatus, job, lastProgressAt, now } = input;
   if (!QA_ACTIVE_GAME_STATES.some(s => s === gameStatus) || !Number.isSafeInteger(lastProgressAt) ||
       lastProgressAt <= 0 || lastProgressAt > now) return null;
-  const avatarWaiting = gameStatus === 'AVATAR_GENERATING' && (input.avatarCapacityWaiting || now < (input.avatarResumeUntil ?? 0));
-  const stalled = !avatarWaiting && now >= qaProgressDeadline(lastProgressAt, input.waits);
+  const avatar = gameStatus === 'AVATAR_GENERATING';
+  const deadline = qaProgressDeadline(lastProgressAt, input.waits);
+  const avatarCapacityExpired = avatar && input.avatarCapacityUntil != null &&
+    now >= Math.max(input.avatarCapacityUntil, input.avatarResumeUntil ?? 0);
+  const stalled = now >= (avatar ? Math.max(deadline, input.avatarCapacityUntil ?? 0, input.avatarResumeUntil ?? 0) : deadline);
   const failed = job?.status === 'FAILED';
   const kind = failed && job.currentStep === QA_PLANNER_NO_PATH ? 'NO_PATH'
     : failed && job.currentStep === QA_PLANNER_FAULT ? 'FAULT'
     : failed || gameStatus === 'MANUAL_REVIEW' || gameStatus === 'GENERATION_FAILED' ? 'HOLD'
+    : avatarCapacityExpired ? QA_AVATAR_CAPACITY_EXPIRED
     : stalled ? 'STALLED' : null;
   // A terminal stop already prevents delivery. Notify the owner once at
   // that point even if the last milestone was only a minute ago.
-  return kind ? { kind, notifyOwner: true,
+  return kind ? { kind, notifyOwner: kind !== QA_AVATAR_CAPACITY_EXPIRED,
     owner: kind === 'NO_PATH' ? 'order-service' : 'generation-operations' } as const : null;
 }
 

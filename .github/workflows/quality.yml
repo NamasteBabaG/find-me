@@ -130,6 +130,23 @@ jobs:
           echo 'aa4f18975ef08c367052549568e06f94038a6c3755c4581fa1556f5eb62fa24f  cli.tar.gz' | sha256sum -c -
           tar -xzf cli.tar.gz temporal
           docker pull postgres:16
+      - name: Prove PostgreSQL capacity contention and fair production worker admission
+        run: |
+          set -euo pipefail
+          qa_lock_name="findme-locks-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          qa_lock_password="$(openssl rand -hex 32)"
+          echo "::add-mask::$qa_lock_password"
+          trap 'docker rm -f "$qa_lock_name" >/dev/null 2>&1 || true' EXIT
+          POSTGRES_PASSWORD="$qa_lock_password" docker run --rm --detach --name "$qa_lock_name" --publish 127.0.0.1::5432 --env POSTGRES_PASSWORD postgres:16 >/dev/null
+          for attempt in {1..30}; do
+            docker exec "$qa_lock_name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break
+            sleep 1
+          done
+          docker exec "$qa_lock_name" pg_isready -h 127.0.0.1 -U postgres
+          qa_lock_port="$(docker port "$qa_lock_name" 5432/tcp | cut -d: -f2)"
+          test -n "$qa_lock_port"
+          printf -v qa_lock_url 'postgresql://%s:%s@%s:%s/%s' postgres "$qa_lock_password" 127.0.0.1 "$qa_lock_port" postgres
+          env -i PATH="$PATH" HOME="$HOME" FINDME_PG_LOCK_URL="$qa_lock_url" node node_modules/vitest/vitest.mjs run src/services/generation/__tests__/image26-checkout.postgres.test.ts --maxWorkers=1
       - name: Race same-account and two-process wizard checkouts on PostgreSQL
         run: |
           set -euo pipefail

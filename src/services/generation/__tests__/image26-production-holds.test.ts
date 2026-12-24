@@ -2,13 +2,14 @@ import { c, db, draft, state } from "./image26-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EmailMessage } from "../../../infra/email/types";
 import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
-import { PRODUCTION_PARK_GRACE_MS, READY_MAIL_ALERT_AFTER } from "../../../domain/generation/production-hold";
+import { PRODUCTION_PARK_GRACE_MS, PROVIDER_CAPACITY_NOTICE_MS, READY_MAIL_ALERT_AFTER } from "../../../domain/generation/production-hold";
 import { QA_PLANNER_NO_PATH } from "../../../domain/generation/qa-generation-watch";
 import type { Container } from "../../container";
 import { deleteGame } from "../../game.service";
 import { sealImage26 } from "../image26-enrollment";
 import { noteProductionReadyMailRefusal, PRODUCTION_HOLD_CLEARED, PRODUCTION_HOLD_OPEN, watchProductionHolds } from "../production-holds";
 import { sealDetectiveSourceFamily } from "../source-family-scope";
+import * as capacityWatch from "../provider-capacity-watch";
 
 /**
  * image26-production/v1, enrollment step 9: a held production world is recorded with a named reason and told to the
@@ -68,6 +69,33 @@ describe("holds and alerts of a production world (enrollment step 9)", () => {
     await watch();
     expect((await holdsOf(f.gameId)).map(h => [h.action, h.episode])).toEqual([[PRODUCTION_HOLD_CLEARED, 0], [PRODUCTION_HOLD_OPEN, 1]]);
     expect(alerts()).toHaveLength(2);
+  });
+
+  it("closes a recovered provider hold and alerts once for a distinct later wait", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const f = await paidProduction("prod-provider-capacity-wait");
+    const { watch, mail, alerts } = context();
+    let waitStarted: number | null = Date.now();
+    vi.spyOn(capacityWatch, "providerCapacitySince").mockImplementation(async (_db, gameId) =>
+      gameId === f.gameId ? waitStarted : null);
+    vi.setSystemTime(Date.now() + PROVIDER_CAPACITY_NOTICE_MS);
+    expect((await watch()).opened).toBe(1);
+    expect((await watch()).opened).toBe(0);
+    expect(alerts()).toHaveLength(1);
+    waitStarted = null;
+    vi.setSystemTime(Date.now() + 1_000);
+    expect((await watch()).cleared).toBe(1);
+    waitStarted = Date.now();
+    vi.setSystemTime(Date.now() + PROVIDER_CAPACITY_NOTICE_MS);
+    expect((await watch()).opened).toBe(1);
+    expect((await holdsOf(f.gameId)).map(h => [h.action, h.reason, h.episode])).toEqual([
+      [PRODUCTION_HOLD_CLEARED, "provider-capacity-wait", 0],
+      [PRODUCTION_HOLD_OPEN, "provider-capacity-wait", 1],
+    ]);
+    expect(mail.mock.calls.map(([m]) => [m.tag,m.to])).toEqual([
+      ["admin-alert", "ops@example.invalid"], ["admin-alert", "ops@example.invalid"],
+    ]);
+    expect(await db.generationJob.findUnique({ where: { id: "job_" + f.gameId } })).toMatchObject({ status: "QUEUED" });
   });
 
   it("names a planner stop, an identity hold and a parked job no production lane serves", async () => {

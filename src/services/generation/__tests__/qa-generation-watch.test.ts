@@ -2,7 +2,7 @@ import { c, db, draft, photo, prepare, state } from './image26-fixture';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EmailMessage, EmailProvider } from '@/infra/email/types';
-import { QA_PROVIDER_WAIT_DISCOUNT_MS, QA_STALL_AFTER_MS, qaGenerationIncident } from '@/domain/generation/qa-generation-watch';
+import { QA_AVATAR_CAPACITY_EXPIRED, QA_PROVIDER_WAIT_DISCOUNT_MS, QA_STALL_AFTER_MS, qaGenerationIncident } from '@/domain/generation/qa-generation-watch';
 import { decide } from '@/domain/generation/planner/decide';
 import { RETAINED_PURCHASE_VERSION, retainedPayloadDigest } from '@/domain/generation/retained-purchase';
 import { PrismaRetainedPurchaseStore, retainedPurchaseKey } from '@/infra/db/prisma-retained-purchase-store';
@@ -14,7 +14,7 @@ import * as capacityWatch from '../provider-capacity-watch';
 import { qaWorkerJobs } from '../qa-generation-worker';
 import { QA_WATCH_SERVICE_ACTION, watchQaTrial } from '../qa-generation-watch';
 import { deliverWatchNotice, watchDigest } from '../qa-watch-notice';
-import { qaTrialProgress, qaTrialPurchasesOpen, stopQaTrial } from '../qa-trial-stop';
+import { qaTrialProgress, qaTrialPurchasesOpen, qaTrialStopReason, stopQaTrial } from '../qa-trial-stop';
 import { recordQaProviderWait, recordQaTrafficWait } from '../qa-progress-waits';
 import { fenceBoardWizardIdentityClaim, queueBoardWizardIdentityCapacity, withBoardWizardIdentityClaim } from '../board-wizard-identity-lifecycle';
 import { localPatchImageCapacity, observeAvatarCapacity } from '../local-patch-image-capacity';
@@ -103,7 +103,7 @@ describe('two independent clocks, one durable notification per recipient', () =>
     expect(m.inbox('admin-alert')[0]?.subject).toContain('STALLED');
   });
 
-  it.each(['identity', 'judge'] as const)('keeps a vetoed %s queued past six hours and drops stale photo authority', async scope => {
+  it.each(['identity', 'judge'] as const)('keeps a vetoed %s queued while it has QA authority and drops stale photo authority', async scope => {
     const f = await order(), m = sender(), started = now;
     const claim = scope === 'identity' ? f.claim : { ...f.claim, identityAssetId: sheetId(f) };
     if (scope === 'judge') await selectIdentity(f);
@@ -116,13 +116,14 @@ describe('two independent clocks, one durable notification per recipient', () =>
     const permitOf = (current: typeof claim) => localPatchImageCapacity(c, f.gameId, tx => fenceBoardWizardIdentityClaim(tx, current),
       (tx, retryAt) => queueBoardWizardIdentityCapacity(tx, current, retryAt), current);
     await permitOf(claim).defer(binding, 0, true);
-    now += 7 * 60 * minute;
+    now += 20 * minute;
     expect(await qaTrialPurchasesOpen(db, state.trial, f.gameId)).toBe(true);
     expect(await m.watch()).toEqual({ sent: 1, failed: 0 });
     expect(await m.watch()).toEqual({ sent: 0, failed: 0 });
     expect(m.inbox('game-delayed')).toHaveLength(0);
     expect((await observeAvatarCapacity(db, f.gameId, now)).waiting).toMatchObject({ since: started, veto: true });
 
+    now += 60 * minute;
     const next = { ...claim, jobAttempt: 2 }, expected = now + 30 * minute;
     await db.generationJob.update({ where: f.job, data: { attempts: 2, status: 'RUNNING', currentStep: 'avatar', nextEligibleAt: null } });
     expect(await permitOf(next).claim(binding)).toEqual({ retryAt: expected });
@@ -135,6 +136,34 @@ describe('two independent clocks, one durable notification per recipient', () =>
     expect((await observeAvatarCapacity(db, f.gameId, now)).waiting).toBeNull();
     expect(await permitOf({ ...next, photoAssetId: replacement }).claim(binding)).toBeNull();
     expect(await qaTrialPurchasesOpen(db, state.trial, f.gameId)).toBe(false);
+    expect(await budget.readRequest(binding.worldId, binding.requestKey)).toMatchObject({ state: 'pending', reserveMicroUsd: 500_000 });
+  });
+
+  it.each(['identity', 'judge'] as const)('expires only the QA seat after six hours of a vetoed %s, with one operator notice', async scope => {
+    const f = await order(), m = sender(), started = now;
+    const claim = scope === 'identity' ? f.claim : { ...f.claim, identityAssetId: sheetId(f) };
+    if (scope === 'judge') await selectIdentity(f);
+    const requestKey = scope === 'identity' ? 'wizard:identity:1' : 'wizard:identity-style:1:' + claim.identityAssetId;
+    const request = { requestKey, operationFingerprint: digest, scope, reserveMicroUsd: 500_000 };
+    const binding = { worldId: boardWizardWorldId(f.gameId), ...request };
+    const budget = boardWizardBudgetOf(c);
+    await budget.reserve(binding.worldId, request);
+    const permit = localPatchImageCapacity(c, f.gameId, tx => fenceBoardWizardIdentityClaim(tx, claim),
+      (tx, retryAt) => queueBoardWizardIdentityCapacity(tx, claim, retryAt), claim);
+    await permit.defer(binding, 0, true);
+    now += 20 * minute;
+    expect(await m.watch()).toEqual({ sent: 1, failed: 0 });
+    now = started + QA_PROVIDER_WAIT_DISCOUNT_MS - 1;
+    expect(await qaTrialPurchasesOpen(db, state.trial, f.gameId)).toBe(true);
+    now++;
+    expect(await qaTrialPurchasesOpen(db, state.trial, f.gameId)).toBe(false);
+    expect(await qaTrialStopReason(db, state.trial, f.gameId)).toBe(QA_AVATAR_CAPACITY_EXPIRED);
+    expect(await qaTrialStopReason(db, state.trial)).toBeNull();
+    expect(await m.watch()).toEqual({ sent: 0, failed: 0 });
+    expect(m.inbox('admin-alert')).toHaveLength(1);
+    expect(m.inbox('game-delayed')).toHaveLength(0);
+    expect(await f.serviceItems()).toHaveLength(1);
+    expect(await db.generationJob.findUnique({ where: f.job })).toMatchObject({ status: 'QUEUED' });
     expect(await budget.readRequest(binding.worldId, binding.requestKey)).toMatchObject({ state: 'pending', reserveMicroUsd: 500_000 });
   });
 

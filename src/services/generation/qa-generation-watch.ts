@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { QA_ACTIVE_GAME_STATES, qaGenerationIncident, qaPaidAt } from '@/domain/generation/qa-generation-watch';
+import { QA_ACTIVE_GAME_STATES, QA_AVATAR_CAPACITY_EXPIRED, qaAvatarCapacityDeadline, qaGenerationIncident, qaPaidAt } from '@/domain/generation/qa-generation-watch';
 import { PROVIDER_CAPACITY_NOTICE_MS } from '@/domain/generation/production-hold';
 import { spendAllowedFor, verifiedRetryOrder } from '@/domain/spend-policy';
 import { alertRecipients } from '@/domain/team-notices';
@@ -67,13 +67,15 @@ async function incident(c: Container, gameId: string) {
     await qaTrialProgress(c.db, gameId, child.ownerId!, paidAt, true);
   const job = game.jobs[0];
   const observed = qaGenerationIncident({ gameStatus: game.status, job, lastProgressAt: progress, now: Date.now(), waits,
-    avatarCapacityWaiting: !!avatarCapacity?.waiting, avatarResumeUntil: avatarCapacity?.resumeUntil });
+    avatarCapacityUntil: avatarCapacity?.waiting ? qaAvatarCapacityDeadline(avatarCapacity.waiting.since) : null,
+    avatarResumeUntil: avatarCapacity?.resumeUntil });
   // A pre-dispatch guard can close the seat before either notifier wakes
   // up. A late provider result or a lease change cannot cancel that alert.
   if (observed) await stopQaTrial(c.db, pin.trial, { kind: observed.kind, gameId });
   const kind = await qaTrialStopReason(c.db, pin.trial, gameId) ?? await qaTrialStopReason(c.db, pin.trial);
   if (!kind) return null;
-  const concern = { kind, notifyOwner: validWorld, owner: kind === 'NO_PATH' ? 'order-service' : 'generation-operations' };
+  const concern = { kind, notifyOwner: validWorld && kind !== QA_AVATAR_CAPACITY_EXPIRED,
+    owner: kind === 'NO_PATH' ? 'order-service' : 'generation-operations' };
   // A frozen trial never reopens a seat. Use one incident across retries
   // and both clocks, even if the job subsequently enters a different state.
   const episode = watchDigest(order.id, pin.trial, 'closed');
@@ -81,12 +83,13 @@ async function incident(c: Container, gameId: string) {
   const original = await c.db.asset.findFirst({ where: { id: child.originalPhotoAssetId, deletedAt: null, ownerId: game.ownerId,
     type: 'ORIGINAL_PHOTO', visibility: 'PRIVATE', status: 'READY' }, select: { storagePath: true } });
   if (!original || !permittedSyntheticSource(await c.storage.get(original.storagePath))) return null;
-  return { gameId, episode, concern, authority, orderId: order.id, email, locale: game.locale as 'he' | 'en',
+  return { gameId, episode, concern, authority, orderId: order.id, trial: pin.trial, email, locale: game.locale as 'he' | 'en',
     progress, approved, ledger, identityApproved };
 }
 type Incident = NonNullable<Awaited<ReturnType<typeof incident>>>;
 
 function messages(c: Container, issue: Incident): QaWatchMessage[] {
+  if (issue.concern.kind === QA_AVATAR_CAPACITY_EXPIRED) return providerWaitMessages(c, issue.gameId, issue.trial, true);
   const subject = '[Find Me QA] ' + issue.concern.kind + ' · ' + issue.gameId;
   const action = issue.concern.kind === 'NO_PATH'
     ? 'Order service must resolve the paid order. Do not retry spending or request approval from the family.'
@@ -125,24 +128,31 @@ async function requireService(c: Container, issue: Incident) {
   }
 }
 
-/** An authenticated provider wait never closes the trial seat or sends parent mail. */
+function providerWaitMessages(c: Container, gameId: string, trial: string, avatar: boolean): QaWatchMessage[] {
+  const subject = '[Find Me QA] Provider capacity wait · ' + gameId;
+  const text = avatar ? 'The identity stage is delayed by a verified provider capacity refusal. Inspect the job for its next eligible time.'
+    : 'The game is still queued after an authenticated provider capacity refusal.';
+  return alertRecipients({ alertEmails: c.alertEmails }).filter(to => mailbox.safeParse(to).success).map(to => ({
+    key: watchDigest('provider-capacity', gameId, trial, to), mail: {
+      tag: 'admin-alert', to, subject, text, html: '<p>' + escapeHtml(text) + '</p>',
+    },
+  }));
+}
+
+/** The early provider notice and the later QA authority expiry use the same operator delivery. */
 async function providerWaitNotice(c: Container, gameId: string, deadlineAt: number, current: () => Promise<boolean>) {
   const bound = await paidOwner(c, gameId), trial = env().QA_IMAGE26_TRIAL;
-  if (!bound || Date.now() - bound.paidAt < PROVIDER_CAPACITY_NOTICE_MS ||
+  if (!trial || !bound || Date.now() - bound.paidAt < PROVIDER_CAPACITY_NOTICE_MS ||
       !['AVATAR_GENERATING', 'TARGETS_GENERATING'].includes(bound.game.status) || bound.game.jobs[0]?.status === 'FAILED' ||
       (await image26EnrollmentOf(c.db, gameId))?.trial !== trial) return [];
   const avatar = bound.game.status === 'AVATAR_GENERATING';
   const since = await providerCapacitySince(c.db, gameId, avatar);
   if (since === null || Date.now() - since < PROVIDER_CAPACITY_NOTICE_MS) return [];
-  const subject = '[Find Me QA] Provider capacity wait · ' + gameId;
-  const text = avatar ? 'The identity stage is delayed by a verified provider capacity refusal. Inspect the job for its next eligible time.'
-    : 'The game is still queued after an authenticated provider capacity refusal.';
-  return Promise.allSettled(alertRecipients({ alertEmails: c.alertEmails }).filter(to => mailbox.safeParse(to).success).map(to =>
-    deliverWatchNotice(c, gameId, { key: watchDigest('provider-capacity', gameId, trial, to), mail: {
-      tag: 'admin-alert', to, subject, text, html: '<p>' + escapeHtml(text) + '</p>',
-    } }, deadlineAt, async () => await current() && (await paidOwner(c, gameId))?.authority === bound.authority &&
-      trial === env().QA_IMAGE26_TRIAL && await providerCapacitySince(c.db, gameId, avatar) === since &&
-      alertRecipients({ alertEmails: c.alertEmails }).includes(to))));
+  return Promise.allSettled(providerWaitMessages(c, gameId, trial, avatar).map(item =>
+    deliverWatchNotice(c, gameId, item, deadlineAt, async () => await current() &&
+      (await paidOwner(c, gameId))?.authority === bound.authority && trial === env().QA_IMAGE26_TRIAL &&
+      await providerCapacitySince(c.db, gameId, avatar) === since &&
+      alertRecipients({ alertEmails: c.alertEmails }).includes(item.mail.to))));
 }
 
 /** The minute cron calls this even without an active scheduler lease. It
