@@ -1,5 +1,6 @@
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { nativeDetailQuestion } from "./native-detail-evidence";
+import { packPlayerArtSceneContext } from "./local-patch-visual-evidence";
 import { isDeepStrictEqual } from "node:util";
 import { correctedStructuredWire, structuredWireHide } from "./structured-wire-replay";
 import { STRUCTURED_SERVER_DIRECTION, structuredServerRetry26 } from "./structured-server-marker";
@@ -1235,7 +1236,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
   const graded = isPlayerArtFinalChoice(playerArtContext) && !head?.evidence.sourceBindingVersion;
   const playerArtSeam = graded ? gradePlayerArtSeam(receipt.seam) : null;
   if (graded && !playerArtSeam) throw Error("SINGLE_REVIEW: game-view candidate has unusable seam measurements");
-  const pinned = (q: PreparedVisualReview) => {
+  const pinned = async (q: PreparedVisualReview) => {
     if (!enrollment) return q;
     if (!head || head.evidence.shippingSha256 !== binding.imageSha256 || enrollment.version === 13 && !sourceNeighbors)
       throw Error('SINGLE_REVIEW: structured question missing bound head or source evidence');
@@ -1258,18 +1259,20 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     const tier = serverRetry ? "default" : refused ? active[0]!.tier : samePixels ? rounds[primaryIndex]?.tier : undefined;
     // Only the final transport marker can be removed to retain the original
     // authority, evidence and tier for this assessment.
-    return prepareVisualReview({ ...q, ...(tier ? { tier } : {}),
+    const illustratedQuestion = playerArtContext === PLAYER_ART_FINAL_CHOICE_V3;
+    const images = illustratedQuestion ? await packPlayerArtSceneContext(q.images, q.labels) : q.images;
+    return prepareVisualReview({ ...q, images, ...(tier ? { tier } : {}),
       prompt: q.prompt + (playerArtReview ? PLAYER_ART_FAULT_DIRECTION : "") +
         (playerArtContext && !usesPlayerArtDetails(playerArtContext) ? PLAYER_ART_GAME_VIEW_DIRECTION : "") +
         (playerArtContext === PLAYER_ART_FINAL_CHOICE ? PLAYER_ART_FINAL_CHOICE_DIRECTION
           : usesPlayerArtDetails(playerArtContext) ? PLAYER_ART_FINAL_CHOICE_V2_DIRECTION : "") +
-        (playerArtContext === PLAYER_ART_FINAL_CHOICE_V3 ? PLAYER_ART_FINAL_CHOICE_V3_DIRECTION : "") +
+        (illustratedQuestion ? PLAYER_ART_FINAL_CHOICE_V3_DIRECTION : "") +
         (playerArtSeam ? "\n" + PLAYER_ART_SEAM_MEASUREMENT + JSON.stringify(playerArtSeam) : "") +
         (serverRetry ? STRUCTURED_SERVER_DIRECTION : samePixels ? SAME_PIXEL_DIRECTION : "") +
         structuredRateLimitDirection(refused - Number(veto)),
       structured: structuredMediumTarget(hideId, head.evidence, version === DUAL_VISUAL_REVIEW_V2, sourceNeighbors,
         playerArtReview ? true : undefined, usesPlayerArtDetails(playerArtContext) ? true : undefined,
-        playerArtContext === PLAYER_ART_FINAL_CHOICE_V3 ? true : undefined) });
+        illustratedQuestion ? true : undefined) });
   };
   if (kingdomReviewEvidence) {
     const view = prepared.request.hides[0]!;
@@ -1301,7 +1304,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
       question=prepareVisualReview({...compact,prompt:compact.prompt+'\n'+PLAYER_SCALE_DIRECTION,
         images:[...compact.images,play],labels:[...compact.labels,'PLAY VIEW 160x240']});
     }
-    question = pinned(question);
+    question = await pinned(question);
     const bound = visualReviewMaxCharge(question);
     if (!bound.ok || bound.microUsd > 250_000) throw Error('KINGDOM_REVIEW: exact request exceeds its qualified maximum');
     return { binding, hideId, entry, receipt, sourceNeighbors, combined, question, bound,
@@ -1346,7 +1349,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
       }
     }
   }
-  question = pinned(question);
+  question = await pinned(question);
   const requestKey = 'self-repair:board:' + prepared.board.board + ':' + question.fingerprint;
   const bound = visualReviewMaxCharge(question);
   if (!bound.ok) throw Error('SINGLE_REVIEW: unbounded prepared evidence: ' + bound.reason);

@@ -267,7 +267,7 @@ describe('player-art-final-choice/v2 on complete retained documents', () => {
   };
   const withV3 = (doc: ReturnType<typeof paint>) => {
     const quality = stageOf(doc, PLAYER_ART_FINAL_CHOICE_V3);
-    return { quality, continuity: { ...stage(quality.raw!), reader: CONTINUITY_READER_BOUNDED,
+    return { quality, continuity: { ...stage(quality.raw!), reading: undefined, reader: CONTINUITY_READER_BOUNDED,
       playerArtContext: PLAYER_ART_FINAL_CHOICE_V3 }, version: DUAL_VISUAL_REVIEW_VERSION } as const;
   };
   const finishTarget = structuredMediumTarget(hideId, head, false, sydney.proof.sourceNeighbors, true, true, true);
