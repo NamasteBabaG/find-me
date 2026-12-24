@@ -208,6 +208,15 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", severeSeam: "fail", reason: where,
       faults: ["pictureWhole", "severeSeam"].map(check => ({ check, where, severity: "glaring", kind: "micro-texture-or-registration" })) });
     verdict.boundaryIntegrity.top = { status: "fail", observation: where };
+  } else if (playerArtV3 && finalArt && hideId === "giantlibrary-v12-1") {
+    // V3 asks about explicit finish grades instead of using the old game-view
+    // marker. Give it two retained paints with comparable, named finish faults.
+    const first = attempts === 1;
+    const where = first ? "The shading difference is visible on the sleeve."
+      : "The illustration palette stands out across the child and the desk.";
+    Object.assign(verdict, { verdict: "fail", styleMatch: "fail", reason: where,
+      faults: [{ check: "styleMatch", where, severity: first ? "noticeable" : "glaring",
+        kind: first ? "shading" : "palette" }] });
   } else if (gameView && hideId === "giantlibrary-v12-1") {
     const where = attempts === 1 ? "Visible but playable variation on a secondary prop." : "Conspicuous break in the returned scene.";
     Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", reason: where,
