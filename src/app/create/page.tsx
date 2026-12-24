@@ -9,6 +9,10 @@ import { purchaseAllowedFor, purchasingEnabled } from "@/lib/purchasing";
 import { searchLevelTerms } from "@/services/create-flow.service";
 import { isSearchLevel } from "@/domain/search-level";
 import { hasOutstandingCheckout } from "@/services/draft-checkout-lock";
+import { wizardPhotoDraftNeedsRestart } from "@/services/generation/image26-enrollment";
+import { creationDraftHref } from "@/domain/creation-draft";
+import { Notice } from "@/ui/primitives";
+import { redirect } from "next/navigation";
 
 export async function generateMetadata() {
   const { t } = await getI18n();
@@ -18,7 +22,12 @@ export async function generateMetadata() {
 export default async function CreateNamePage({ searchParams }: { searchParams: Promise<{ name?: string; child?: string; fresh?: string; draft?: string }> }) {
   if (!purchasingEnabled()) return <CreationPrelaunch />;
   const params = await searchParams;
-  const [user, draft, { t }] = await Promise.all([currentUser(), params.fresh === "1" || params.child ? null : currentDraft(params.draft, "creation"), getI18n()]);
+  const freshRequested = params.fresh === "1";
+  const [user, draft, { t }] = await Promise.all([
+    currentUser(),
+    params.child || freshRequested && !params.draft ? null : currentDraft(params.draft, "creation"),
+    getI18n(),
+  ]);
   if (!purchaseAllowedFor(user?.email)) return <CreationPrelaunch user={user} isAdmin={isAdminEmail(user?.email)} />;
   const initialName = draft?.childProfile?.displayName ?? (params.name ?? "").slice(0, 24);
   const c = getContainer();
@@ -30,18 +39,23 @@ export default async function CreateNamePage({ searchParams }: { searchParams: P
   // CHECKOUT_IN_PROGRESS on every visit (Guy, 2026-12-13), so start a fresh adventure instead.
   // The open order keeps its own draft: a late payment still settles that draft.
   const paymentOpen = draft ? await hasOutstandingCheckout(c.db, draft.id) : false;
+  const needsRestart = !!draft && await wizardPhotoDraftNeedsRestart(c.db, draft);
+  if (draft && needsRestart && paymentOpen) redirect(creationDraftHref("checkout", draft.id));
+  const startsFresh = Boolean(params.child) || freshRequested || paymentOpen || needsRestart;
   // The same terms the save will apply: this draft's, or a new one for a fresh adventure.
-  const continuing = params.child || params.fresh === "1" || paymentOpen ? null : draft;
+  const continuing = startsFresh ? null : draft;
   const levels = await searchLevelTerms(c, continuing);
   // Choosing another child in the form starts a new draft on save (the action drops a draft
   // that already has a different child), so the form also needs a new draft's terms.
   const fresh = continuing?.childProfileId ? await searchLevelTerms(c, null) : levels;
-  const savedLevel = continuing?.searchLevel;
+  const savedLevel = (needsRestart ? draft : continuing)?.searchLevel;
+  const initialLevel = isSearchLevel(savedLevel) && (!needsRestart || levels.allowedLevels.includes(savedLevel)) ? savedLevel : null;
+  const form = <NameForm draftGameId={continuing?.id} initialName={params.child === "new" ? "" : initialName} initialAge={params.child ? null : draft?.childProfile?.ageYears} children={children} initialChildId={initialChildId} fresh={startsFresh}
+    levelChoice={levels.asked} freshLevelChoice={fresh.asked} allowedLevels={levels.allowedLevels} freshAllowedLevels={fresh.allowedLevels} initialLevel={initialLevel}
+    draftChild={continuing?.childProfileId ? { familyChildId: continuing.familyChildId ?? "" } : null} />;
   return (
     <CreateFrame step={0} title={t.create.name.title} user={user} isAdmin={isAdminEmail(user?.email)}>
-      <NameForm draftGameId={continuing?.id} initialName={params.child === "new" ? "" : initialName} initialAge={params.child ? null : draft?.childProfile?.ageYears} children={children} initialChildId={initialChildId} fresh={Boolean(params.child) || params.fresh === "1" || paymentOpen}
-        levelChoice={levels.asked} freshLevelChoice={fresh.asked} allowedLevels={levels.allowedLevels} freshAllowedLevels={fresh.allowedLevels} initialLevel={isSearchLevel(savedLevel) ? savedLevel : null}
-        draftChild={continuing?.childProfileId ? { familyChildId: continuing.familyChildId ?? "" } : null} />
+      {needsRestart && draft?.childProfile ? <><Notice kind="info">{t.create.name.resumeUpdatedDraft}</Notice>{form}</> : form}
     </CreateFrame>
   );
 }

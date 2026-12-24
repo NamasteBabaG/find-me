@@ -31,6 +31,7 @@ export type FlowErrorCode =
   | "BAD_TYPE"
   | "TOO_SMALL"
   | "UNREADABLE"
+  | "PHOTO_DRAFT_OUTDATED"
   | "NO_FACE"
   | "MULTIPLE_FACES"
   | "UNCLEAR_FACE"

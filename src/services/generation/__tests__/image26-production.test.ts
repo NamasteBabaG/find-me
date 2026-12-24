@@ -7,7 +7,7 @@ import { IMAGE26 } from "../../../domain/generation/planner/image26";
 import { productionPaidOrder } from "../../../domain/spend-policy";
 import { attachPhoto, createDraft } from "../../create-flow.service";
 import { startOrdinaryCheckout } from "../../world-purchase-checkout.service";
-import { image26EnrollmentOf, sealImage26, wizardRequiresFaceCrop, wizardSourceAllowed } from "../image26-enrollment";
+import { image26EnrollmentOf, sealImage26, wizardPhotoDraftNeedsRestart, wizardRequiresFaceCrop, wizardSourceAllowed } from "../image26-enrollment";
 import { LOCAL_PATCH_SUNBURST_PAINTER } from "../painter-release";
 import { sealDetectiveSourceFamily } from "../source-family-scope";
 import { qaTrialStopped, requireQaTrialSend } from "../qa-trial-stop";
@@ -115,11 +115,19 @@ describe("photo intake (step 3)", () => {
     expect(await wizardSourceAllowed(db, prod.gameId, real)).toBe(false);
   });
 
-  it("refuses a real photo for an unpinned draft", async () => {
+  it("asks the browser to continue on a fresh draft when an old upload arrives without a production pin", async () => {
     const f = await draft("prod-intake-unpinned");
     await db.auditLog.deleteMany({ where: { entityId: f.gameId, action: { in: ["generation:identity-source-release", "generation:identity-review-policy"] } } });
     expect(await wizardSourceAllowed(db, f.gameId, real, face)).toBe(false);
     expect(await wizardRequiresFaceCrop(db, localPatch(f.gameId))).toBe(false);
+    expect(await wizardPhotoDraftNeedsRestart(db, localPatch(f.gameId))).toBe(true);
+    expect(await attachPhoto(c, f.gameId, { buffer: photo, mimeType: "image/png", crop: face }))
+      .toMatchObject({ ok: false, code: "PHOTO_DRAFT_OUTDATED" });
+    expect(await db.game.findUniqueOrThrow({ where: { id: f.gameId } }))
+      .toMatchObject({ status: "PACKAGE_SELECTED", lastError: null });
+    const fresh = await createDraft(c, null, "en");
+    expect(await wizardPhotoDraftNeedsRestart(db, localPatch(fresh.gameId))).toBe(false);
+    expect(await wizardSourceAllowed(db, fresh.gameId, real, face)).toBe(true);
   });
 });
 

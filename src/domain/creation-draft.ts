@@ -4,3 +4,8 @@ export function creationDraftHref(step: "name" | "photo" | "package" | "scenes" 
   const path = step === "checkout" ? "/checkout" : step === "name" ? "/create" : "/create/" + step;
   return gameId ? path + "?" + new URLSearchParams({ draft: gameId }) : path;
 }
+
+/** Reuse the authorized draft's form details on the fresh wizard. */
+export function freshCreationDraftHref(gameId: string): string {
+  return creationDraftHref("name", gameId) + "&fresh=1";
+}

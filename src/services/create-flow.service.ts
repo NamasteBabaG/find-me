@@ -38,7 +38,7 @@ import { pinNewQaWorldBudget } from "./generation/local-patch-qa-budget";
 import { LOCAL_PATCH_SUNBURST_PAINTER, pinLocalPatchPainter } from "./generation/painter-release";
 import { pinQualityChannel } from "./generation/quality-channel";
 import { pinLeanRelease, LOCAL_PATCH_LEAN_RELEASE } from "./generation/lean-release";
-import { wizardSourceAllowed } from "./generation/image26-enrollment";
+import { wizardPhotoDraftNeedsRestart, wizardSourceAllowed } from "./generation/image26-enrollment";
 import { pinIdentitySourceRelease } from "./generation/identity-source-release";
 import { pinBoardSpareRelease } from "./generation/board-spare-release";
 import { pinPaintWidth } from "./generation/paint-width-release";
@@ -161,8 +161,12 @@ export async function attachPhoto(c: Container, gameId: string, input: { buffer:
   const status = statusOf(game);
   if (!isEditableDraft(status)) return flowError("DRAFT_LOCKED", "הטיוטה כבר לא ניתנת לעריכה.");
 
-  if (game.styleVersion === LOCAL_PATCH_STYLE && !await wizardSourceAllowed(c.db, gameId, input.buffer, input.crop))
+  if (game.styleVersion === LOCAL_PATCH_STYLE && !await wizardSourceAllowed(c.db, gameId, input.buffer, input.crop)) {
+    if (await wizardPhotoDraftNeedsRestart(c.db, game)) {
+      return flowError("PHOTO_DRAFT_OUTDATED", "הטיוטה נפתחה לפני העדכון. רעננו את המסך כדי להמשיך עם הפרטים שכבר מילאתם.");
+    }
     return safetyRefusal("UNREADABLE");
+  }
 
   // Read before the claim: a deletion or purge after this point turns away every write this upload makes.
   const epoch = await photoEpoch(c, gameId);

@@ -7,7 +7,7 @@ import { FACE_CROP, FACE_IDENTITY26, validFaceSelection } from "../../domain/gen
 import { boardSlugs } from "../../domain/world";
 import { worldOfBoard } from "../../../content/worlds";
 import { env } from "../../lib/env";
-import { enrolledAuthorityLive } from "../../lib/engine-env";
+import { enrolledAuthorityLive, newDraftAuthority } from "../../lib/engine-env";
 import type { EnrollmentAuthority } from "../../domain/generation/enrollment-authority";
 import { retryDatabaseWrite } from "../../infra/db/retry-write-conflict";
 import { readIdentitySourcePin } from "./identity-source-release";
@@ -35,6 +35,13 @@ async function pinned(db: Reader, gameId: string) {
  * holds here (never the release switch: an enrolled draft is not stranded by it; the grant closes it). */
 const productionPin = (pin: Awaited<ReturnType<typeof readIdentitySourcePin>>) =>
   pin?.authority?.kind === "production" ? pin.authority : null;
+
+/** An older wizard draft has no production face-crop pin. Start a fresh
+ * draft under the current authority instead of changing the old contract. */
+export async function wizardPhotoDraftNeedsRestart(db: Reader, draft: { id: string; styleVersion: string | null }) {
+  return draft.styleVersion === "local-patch-world-v1" && newDraftAuthority()?.kind === "production"
+    && !productionPin(await readIdentitySourcePin(db, draft.id));
+}
 
 /** UI hint only. The browser never receives a trial identifier, list of
  * approved hashes or an authorization. attachPhoto checks the entire grant. */

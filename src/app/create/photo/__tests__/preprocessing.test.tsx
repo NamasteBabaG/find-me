@@ -87,6 +87,23 @@ it("asks for any image so Android opens the gallery, and refuses HEIC on the spo
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it("redirects a stale upload tab to its fresh, prefilled wizard rather than asking for a different photo", async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => ({ drawImage: vi.fn() }) as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(cb => cb(new Blob(["synthetic"], { type: "image/jpeg" })));
+  vi.mocked(fetch).mockResolvedValue(Response.json({ ok: false, code: "PHOTO_DRAFT_OUTDATED" }, { status: 422 }));
+  const restartHref = "/create?draft=synthetic-old-draft&fresh=1";
+  const view = render(<I18nProvider locale="en" dict={en}><PhotoUploader childName="Example" hasPhoto={false} rejectedCode={null} restartHref={restartHref} /></I18nProvider>);
+  fireEvent.change(view.container.querySelector('input[type="file"]')!, { target: { files: [new File(["synthetic"], "sample.png", { type: "image/png" })] } });
+  const img = view.container.querySelector(".cropper img")!;
+  Object.defineProperties(img, { naturalWidth: { value: 100 }, naturalHeight: { value: 100 } });
+  fireEvent.load(img);
+  fireEvent.click(view.getByRole("checkbox"));
+  fireEvent.click(view.getByRole("button", { name: new RegExp(en.create.photo.confirm) }));
+  await waitFor(() => expect(navigateToSavedStep).toHaveBeenCalledExactlyOnceWith(restartHref));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(view.queryByText(en.errors.UNREADABLE!)).toBeNull();
+});
+
 it("resumes a saved paid-game photo through its supplied route, not the new-order package step", () => {
   const view = render(<I18nProvider locale="en" dict={en}><PhotoUploader childName="Example" hasPhoto rejectedCode={null} nextHref="/creating/synthetic-paid-game" /></I18nProvider>);
   expect(view.getByRole("link", { name: new RegExp(en.common.continue) }).getAttribute("href")).toBe("/creating/synthetic-paid-game");

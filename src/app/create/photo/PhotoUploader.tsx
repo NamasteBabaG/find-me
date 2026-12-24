@@ -24,6 +24,8 @@ interface Props {
   endpoint?: string;
   /** Where to go once it is accepted. */
   nextHref?: string;
+  /** Recover if an older open tab uploads after the draft's engine is retired. */
+  restartHref?: string;
   /** The photo already saved on this draft, shown as the parent framed it. */
   saved?: { src: string; crop: PhotoCrop | null };
 }
@@ -96,7 +98,7 @@ type Look = "looking" | "found" | "missed" | "manual";
  * "Adjust" still decide, and they open by themselves when no face is found.
  * The crop is sent as a normalised box; the server makes the sticker.
  */
-export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/api/drafts/photo", nextHref = "/create/scenes", saved, requireFaceCrop = false }: Props) {
+export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/api/drafts/photo", nextHref = "/create/scenes", restartHref, saved, requireFaceCrop = false }: Props) {
   const { t, tf, locale } = useI18n();
   const p = t.create.photo;
   const legal = serviceCopy[locale];
@@ -285,6 +287,10 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
       const res = await fetch(endpoint, { method: "POST", body: fd });
       const data = (await res.json().catch(() => ({ ok: false, code: "UPLOAD_FAILED", reason: `HTTP ${res.status}` }))) as { ok: boolean; code?: string; reason?: string };
       if (!data.ok) {
+        if (data.code === "PHOTO_DRAFT_OUTDATED" && restartHref) {
+          navigateToSavedStep(restartHref);
+          return;
+        }
         const refusal = refusalOf(data.code);
         if (refusal) {
           // A hard stop: this photo cannot be confirmed again, only replaced.

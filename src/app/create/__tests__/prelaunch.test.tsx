@@ -4,7 +4,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDict } from "@/i18n";
 
-const f = vi.hoisted(() => ({ appEnv: "production", mockWizard: "off", purchasing: "off", locale: "en" as "en" | "he", draft: vi.fn(), container: vi.fn(), user: vi.fn() }));
+const f = vi.hoisted(() => ({ appEnv: "production", mockWizard: "off", purchasing: "off", locale: "en" as "en" | "he", draft: vi.fn(), container: vi.fn(), user: vi.fn(), needsRestart: vi.fn() }));
 vi.mock("@/lib/env", () => ({ env: () => ({ APP_ENV: f.appEnv, QA_WIZARD_MOCK: f.mockWizard, PURCHASING_ENABLED: f.purchasing, PURCHASE_TESTER_EMAILS: "buyer@example.invalid" }) }));
 vi.mock("@/i18n/server", () => ({ getI18n: async () => ({ t: getDict(f.locale), locale: f.locale }) }));
 vi.mock("@/ui/Shell", () => ({ SiteHeader: () => <header />, SiteFooter: () => <footer />, Stepper: () => <div data-testid="stepper" /> }));
@@ -13,11 +13,12 @@ vi.mock("@/lib/server/session", () => ({ currentUser: f.user, isAdminEmail: () =
 vi.mock("@/services/container", () => ({ getContainer: f.container }));
 vi.mock("@/lib/server/current-draft", () => ({ currentDraft: f.draft }));
 vi.mock("@/services/family.service", () => ({ listFamilyChildren: async () => [] }));
-vi.mock("@/services/create-flow.service", () => ({ searchLevelTerms: async () => ({ asked: false, detectives: false }) }));
+vi.mock("@/services/create-flow.service", () => ({ searchLevelTerms: async () => ({ asked: false, detectives: false, allowedLevels: ["explorers"] }) }));
+vi.mock("@/services/generation/image26-enrollment", () => ({ wizardPhotoDraftNeedsRestart: f.needsRestart }));
 import CreateNamePage from "../page";
 import { CreateFrame, CreationPrelaunch } from "../CreateLayout";
 
-beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal("React", React); f.appEnv = "production"; f.mockWizard = "off"; f.purchasing = "off"; f.locale = "en"; });
+beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal("React", React); f.appEnv = "production"; f.mockWizard = "off"; f.purchasing = "off"; f.locale = "en"; f.needsRestart.mockResolvedValue(false); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("prelaunch creation display", () => {
@@ -96,5 +97,31 @@ describe("prelaunch creation display", () => {
     render(await CreateFrame({ step: 0, title: "Synthetic start", user: null, isAdmin: false, children: null }));
     const notice = getDict(locale).create.qaSimulation;
     expect(screen.getByText(notice.title).parentElement?.textContent).toContain(notice.description);
+  });
+
+  it("prefills an authorized legacy draft on the fresh wizard without reusing its ID", async () => {
+    f.purchasing = "on";
+    f.user.mockResolvedValue(null);
+    f.draft.mockResolvedValue({ id: "synthetic-old-draft", childProfileId: "synthetic-profile", familyChildId: null,
+      childProfile: { displayName: "Synthetic", ageYears: 6 }, searchLevel: "explorers" });
+    f.container.mockReturnValue({ db: { order: { findFirst: vi.fn().mockResolvedValue(null) } } });
+    f.needsRestart.mockResolvedValue(true);
+    const page = await CreateNamePage({ searchParams: Promise.resolve({ fresh: "1", draft: "synthetic-old-draft" }) });
+    const children = (page.props.children as React.ReactElement<{ children: React.ReactElement<Record<string, unknown>>[] }>).props.children;
+    const form = children[1]!;
+    expect(f.draft).toHaveBeenCalledWith("synthetic-old-draft", "creation");
+    expect(form.props).toMatchObject({ initialName: "Synthetic", initialAge: 6, initialLevel: "explorers", fresh: true });
+    expect(form.props.draftGameId).toBeUndefined();
+  });
+
+  it("returns a legacy draft with an open checkout to its existing order", async () => {
+    f.purchasing = "on";
+    f.user.mockResolvedValue(null);
+    f.draft.mockResolvedValue({ id: "synthetic-old-draft", childProfileId: "synthetic-profile", familyChildId: null,
+      childProfile: { displayName: "Synthetic", ageYears: 6 }, searchLevel: "explorers" });
+    f.container.mockReturnValue({ db: { order: { findFirst: vi.fn().mockResolvedValue({ id: "synthetic-open-order" }) } } });
+    f.needsRestart.mockResolvedValue(true);
+    await expect(CreateNamePage({ searchParams: Promise.resolve({}) }))
+      .rejects.toMatchObject({ digest: expect.stringContaining("/checkout?draft=synthetic-old-draft") });
   });
 });

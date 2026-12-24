@@ -359,6 +359,7 @@ export const en = {
     prelaunch: { title: "Personal adventures are coming soon", lead: "Ordering opens very soon. Meanwhile, play the demo and see exactly how it works." },
     name: {
       title: "Who's hiding?",
+      resumeUpdatedDraft: "Your draft details are filled in. Continue to choose a photo.",
       label: "Name",
       placeholder: "e.g. Noa",
       ageLabel: "Age",
@@ -904,6 +905,7 @@ export const en = {
     BAD_TYPE: "Please upload a JPG, PNG or WebP.",
     TOO_SMALL: "The photo is too small. A clear shoulders-up shot works best.",
     UNREADABLE: "We couldn’t open the file. Try another photo in JPG, PNG or WebP format.",
+    PHOTO_DRAFT_OUTDATED: "This draft was opened before the update. Refresh this page to continue with your saved details.",
     NO_FACE: "We couldn’t find a clear face in the circle, so there is no one for the game to draw. Please choose another photo.",
     MULTIPLE_FACES: "We can see more than one person in the circle. The game draws one character, so please choose a photo of your child alone.",
     ADULT_FACE: "The game draws your child at the age you chose, and the face in the circle looks like an adult’s. Please choose a photo of your child.",
