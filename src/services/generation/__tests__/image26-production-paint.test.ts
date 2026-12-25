@@ -596,8 +596,13 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     const tables = await db.$queryRawUnsafe<{ name: string }[]>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_prisma%' AND name <> 'FileBlob'");
     const assetOwners = new Map((await db.asset.findMany({ select: { id: true, ownerId: true } })).map(a => [a.id, a.ownerId]));
+    // A budget ledger uses worldId instead of gameId. Include this game's ledger
+    // and every unrecognized world in the privacy scan.
+    const otherWorlds = new Set((await db.game.findMany({ where: { id: { not: gameId } }, select: { id: true } }))
+      .map(other => boardWizardWorldId(other.id)));
     const foreign = (name: string, row: Record<string, unknown>) =>
       name === "TargetVariantAsset" ? !ownTargets.has(String(row.targetInstanceId))
+      : name === "WorldBudgetLedger" ? otherWorlds.has(String(row.worldId))
       : row.entityType === "Game" ? row.entityId !== gameId
       : row.entityType === "Asset" ? assetOwners.has(String(row.entityId)) && assetOwners.get(String(row.entityId)) !== f.userId
       : typeof row.gameId === "string" ? row.gameId !== gameId
