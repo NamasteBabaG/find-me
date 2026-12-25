@@ -146,6 +146,28 @@ it('stops the seat if its source photo is missing while the game is still genera
   expect(await qaTrialStopReason(db, trial, active.gameId)).toBe('AUTHORITY');
 });
 
+it('does not write a stall when a game publishes between the seat snapshot and the progress read', async () => {
+  const finished = await prepare(), other = await sibling(), trial = state.trial;
+  const paidAt = new Date(Date.now() - QA_STALL_AFTER_MS - 1);
+  await db.order.update({ where: { id: finished.gameId }, data: { paidAt } });
+  let published = false;
+  const reader = db.$extends({ query: { game: { async findMany({ args, query }) {
+    const rows = await query(args);
+    if (!published && rows.some(row => row.id === finished.gameId)) {
+      published = true;
+      await db.$transaction(async tx => {
+        await tx.childProfile.update({ where: { id: finished.claim.childId }, data: { originalPhotoAssetId: null } });
+        await tx.game.update({ where: { id: finished.gameId }, data: { status: 'READY', readyAt: new Date(), configJson: '{}' } });
+      });
+    }
+    return rows;
+  } } } });
+  expect(await qaTrialPurchasesOpen(reader as unknown as typeof db, trial, other.gameId)).toBe(true);
+  expect(published).toBe(true);
+  expect(await qaTrialStopReason(db, trial, finished.gameId)).toBeNull();
+  expect(await qaTrialPurchasesOpen(db, trial, finished.gameId)).toBe(false);
+});
+
 it.each(['absent', 'timely', 'late'])('rechecks only the sending seat when its deadline crosses during the last read (%s approval)', async approval => {
   const f = await prepare(), other = await sibling();
   const trial = state.trial, sheet = 'ast-sheet-' + f.gameId;

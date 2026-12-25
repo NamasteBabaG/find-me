@@ -282,19 +282,19 @@ async function inspectSeats(db: Db, trial: string, requiredId?: string, refresh 
     if (game.deliveredAt || game.readyAt || !QA_ACTIVE_GAME_STATES.some(s => s === game.status) ||
         !child || child.deletedAt || child.ownerId !== game.ownerId)
       return { kind: 'AUTHORITY', gameId };
+    const ownerId = game.ownerId;
+    // The publication transaction commits READY and purges the original together.
+    // A seat snapshot and a later child or progress read may straddle that write.
+    const confirmedPublication = () => db.game.findFirst({ where: {
+      id: gameId, ownerId, childProfileId: game.childProfileId,
+      deletedAt: null, status: { in: ['READY', 'DELIVERED'] }, readyAt: { not: null },
+      configJson: { not: null }, paidAt: game.paidAt,
+      childProfile: { ownerId, deletedAt: null, originalPhotoAssetId: null },
+      orders: { some: { userId: ownerId, provider: 'mock', providerPaymentId: order.providerPaymentId,
+        paymentStatus: 'PAID', paidAt: order.paidAt, refundedAt: null } },
+    }, select: { id: true } });
     if (!child.originalPhotoAssetId) {
-      // Prisma can read the game and its child in separate statements. The
-      // publication transaction commits READY and purges the original together.
-      // Confirm that completed state in one query before writing a durable stop.
-      const published = await db.game.findFirst({ where: {
-        id: gameId, ownerId: game.ownerId, childProfileId: game.childProfileId,
-        deletedAt: null, status: { in: ['READY', 'DELIVERED'] }, readyAt: { not: null },
-        configJson: { not: null }, paidAt: game.paidAt,
-        childProfile: { ownerId: game.ownerId, deletedAt: null, originalPhotoAssetId: null },
-        orders: { some: { userId: game.ownerId, provider: 'mock', providerPaymentId: order.providerPaymentId,
-          paymentStatus: 'PAID', paidAt: order.paidAt, refundedAt: null } },
-      }, select: { id: true } });
-      if (published) return;
+      if (await confirmedPublication()) return;
       return { kind: 'AUTHORITY', gameId };
     }
     const job = game.jobs.find(j => j.id === 'job_' + gameId);
@@ -327,6 +327,7 @@ async function inspectSeats(db: Db, trial: string, requiredId?: string, refresh 
         ({ progress, waits, avatarCapacity } = await qaTrialProgress(db, gameId, game.ownerId, paidAt));
         incident = observe(currentJob ?? undefined);
       }
+      if (incident?.kind === 'STALLED' && await confirmedPublication()) return;
       if (incident) return { kind: incident.kind, gameId };
     }
     if (gameId === requiredId) {
