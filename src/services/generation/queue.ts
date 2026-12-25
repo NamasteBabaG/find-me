@@ -42,6 +42,7 @@ import { env } from "../../lib/env";
 import { backgroundReviewWaiting } from "./continuity-background";
 import { SPARSE_WORKER_EXHAUSTIONS } from "../../domain/generation/head-return-worker-recovery";
 import { resumeHeadReturnWorker } from "./head-return-worker-recovery";
+import { parkedFinalArtHide, resumeParkedFinalArt, scheduledParkedFinalArtGames } from "./parked-player-art-recovery";
 
 /** kingdom-generation/v6: after a world's slice, tell the service once if it passed the alert line. Never throws. */
 async function costNotice(c: Container, gameId: string | null, hardDeadlineAt: number) {
@@ -229,6 +230,7 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
   if (await stoppedTrial(c, gameId)) return { gameId, status, pending: false };
   const job = before.jobs[0];
   const productionReviewHold = env().APP_ENV === "production" && isUnboundReviewLedgerHold(job);
+  const finalArtHold = recovery && env().APP_ENV === "production" && !!parkedFinalArtHide(job);
   const parked = productionReviewHold || job?.currentStep === LOCAL_PATCH_NEEDS_RELEASE || isOneHideWaitStep(job?.currentStep);
   if (job) {
     if (recovery && (job.currentStep === ONE_HIDE_STEP
@@ -237,7 +239,7 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
       return { gameId, status, pending: false };
     const leaseMs = before.styleVersion === LOCAL_PATCH_STYLE && before.status === "TARGETS_GENERATING"
       ? LOCAL_PATCH_LEASE_MS : PIPELINE_LEASE_MS;
-    if (isQaPlannerStop(job.currentStep) && !(recovery && productionReviewHold) ||
+    if (isQaPlannerStop(job.currentStep) && !(recovery && productionReviewHold) && !finalArtHold ||
         job.currentStep === LOCAL_PATCH_CEILING_CLOSED || !recovery && parked) return { gameId, status, pending: false };
     if ((job.nextEligibleAt?.getTime() ?? 0) > startedAt || job.status === "RUNNING" && job.updatedAt.getTime() >= startedAt - leaseMs)
       return { gameId, status, pending: true };
@@ -267,6 +269,8 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
     // has no image lease and must not spend the remainder of its turn on a retry.
     if (recovery && job?.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && SPARSE_WORKER_EXHAUSTIONS.some(reason => reason === job.lastError))
       return { gameId, status, pending: await resumeHeadReturnWorker(c, gameId, job) };
+    if (finalArtHold && job)
+      return { gameId, status, pending: await resumeParkedFinalArt(c, { ...job, gameId }, startedAt + hardMs) };
     const structuredHold = job && (productionReviewHold || job.currentStep === LOCAL_PATCH_NEEDS_RELEASE && job.lastError === STRUCTURED_REVIEW_HOLD_26);
     const resume = recovery && parked ? structuredHold ? await nextParkedWake(c, Date.now(), gameId)
       : await resumeScheduledHold(c, gameId) : true;
@@ -346,7 +350,7 @@ export async function scheduledRecoveryGames(c: Container): Promise<{ games: str
   ] }, select: { id: true } });
   const candidates = await Promise.allSettled([
     held.then(rows => rows.map(row => row.id)), nextPublishedCrownRepair(c, null), nextIdentitySourceRevision(c, null),
-    scheduledParkedGames(c), nextPropJoinRepair(c),
+    scheduledParkedGames(c), scheduledParkedFinalArtGames(c), nextPropJoinRepair(c),
     nextBoundEnvelopeReconciliation(c), nextQaCompletionRecovery(c), nextWholeSourceContextWake(c),
   ]);
   const games = [...new Set(candidates.flatMap(candidate => candidate.status === "fulfilled" && candidate.value ? candidate.value : []))];

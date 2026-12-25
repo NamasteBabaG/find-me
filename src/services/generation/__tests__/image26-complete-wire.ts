@@ -19,7 +19,8 @@ import { GOOD_V12_VERDICT, boundHide, longAnswer } from "./local-patch-dual-fixt
 
 type Rect = { left: number; top: number; width: number; height: number };
 type Figure = { head: Rect; body: Rect; crop?: Rect; identityCorrection?: boolean };
-export type SyntheticFinalArt = "deliver" | "finish-only" | "wrong-child" | "identity-spare" | "wrong-child-at-spare";
+export type SyntheticFinalArt = "deliver" | "finish-only" | "wrong-child" | "identity-spare" | "wrong-child-at-spare" | "fabric-remnant";
+export const FABRIC_FINAL_HIDE = "sweetworkshop-detectives-hide-2";
 export const IDENTITY_SPARE_HIDE = "dragoncave-detectives-hide-1";
 export const FIRST_IDENTITY_DEFECT = "The painted eyes are too close together compared to the photograph.";
 export const SECOND_IDENTITY_DEFECT = "The painted jaw is square instead of the rounded jaw in the approved illustration.";
@@ -149,7 +150,7 @@ async function targetPixels(content: Block[], prompt: string, hideId: string, fi
         throw Error("Synthetic marker missing from SHIPPING");
     }
   }
-  return { rawHead: figure.head, shippingHead, version: metadata.version, crop: figure.crop,
+  return { rawHead: figure.head, shippingHead, version: metadata.version, crop: figure.crop, returned: metadata.returned as Rect,
     candidate: origin ? undefined : hash(shipping), identityCorrection: figure.identityCorrection };
 }
 
@@ -181,9 +182,21 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     : finalArt && finalArtScenario === "wrong-child" && hideId === "sweetworkshop-detectives-hide-2"
       ? { check: "photoLikeness", where: "The returned marker is the other synthetic child, not the authorized reference." } : null;
   const identityRejected = identityFault !== null;
-  const finalSweet = finalArt && finalArtScenario !== "finish-only" && /^sweetworkshop-detectives-hide-[12]$/.test(hideId);
+  const fabricTest = playerArtV3 && finalArtScenario === "fabric-remnant" && hideId === FABRIC_FINAL_HIDE;
+  const fabricWhere = "A small edge of the original apron beside the intact target and unchanged neighbors.";
+  const limbWhere = "A standalone hand is detached from the character at the lower edge of the returned image.";
+  const cutWhere = "The lower return edge cuts through the knees and leaves the target incomplete.";
+  const finalSweet = finalArt && finalArtScenario !== "finish-only" && finalArtScenario !== "fabric-remnant" &&
+    /^sweetworkshop-detectives-hide-[12]$/.test(hideId);
   const remaining = seams.get(hideId) ?? 0;
-  if (remaining > 0) {
+  if (fabricTest && attempts === 1) {
+    Object.assign(verdict, { faults: [{ check: "pictureWhole", where: fabricWhere, severity: "cosmetic", kind: "incidental-prop-detail" }] });
+  } else if (fabricTest) {
+    const where = attempts === 2 ? limbWhere : cutWhere;
+    Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", childComplete: "fail", reason: where,
+      faults: ["pictureWhole", "childComplete"].map(check => ({ check, where, severity: "glaring", kind: "other" })) });
+    if (attempts === 3) verdict.boundaryIntegrity.bottom = { status: "fail", observation: where };
+  } else if (remaining > 0) {
     seams.set(hideId, remaining - 1);
     const ground = hideId === "sydney-detectives-hide-3" || severity && ["giza-detectives-hide-1", "paris-detectives-hide-1"].includes(hideId) && remaining === 1;
     const where = ground ? "Synthetic visitor's foot merges with the next visitor above the sand"
@@ -251,13 +264,19 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
       kind: cosmetic ? "incidental-prop-detail" : finalSweet && !identityRejected && edge === "top" ? "micro-texture-or-registration" : "other",
     });
   }
+  const anatomy = JSON.parse(longAnswer(hideId, 250, 250, 100));
+  if (fabricTest && attempts > 1) Object.assign(anatomy.cases[0], {
+    state: "broken", faults: [{ kind: attempts === 2 ? "disconnected-limb" : "hard-cut", where: attempts === 2 ? limbWhere : cutWhere }],
+  });
+  const artDetails = fabricTest && attempts === 1 ? [{ kind: "fabric-remnant", severity: "cosmetic", where: fabricWhere,
+    neighbor: { sourceId: "source-child", afterRef: "fabric" } }] : [];
   const answer = {
     version: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, doubt: false, doubtReason: null,
     head: { version: head.version, rawHead: head.rawHead, shippingHead: head.shippingHead,
       rawCrown: "pass", shippingCrown: "pass", observation: "Synthetic returned area includes the complete marker head.",
       ...(registered ? { face: { newFace: inset(head.shippingHead), sourceFace: inset(JSON.parse(registered)),
         observation: "Controlled synthetic inner face measurements." } } : {}) },
-    continuity: { ...JSON.parse(longAnswer(hideId, 250, 250, 100)), ...(playerArtV2 ? { artDetails: [] } : {}) },
+    continuity: { ...anatomy, ...(playerArtV2 ? { artDetails } : {}) },
     assessment: { version: SUBJECT_QUALITY_BUNDLE_VERSION,
       quality: { hides: [{ hideId, evidenceIds: localPatchHideEvidenceIds(hideId), verdict }] },
       subject: { hideId, subjectPolicy: SUBJECT_POLICY_V2,
@@ -279,7 +298,8 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const bound = records.length === 1 ? JSON.parse(records[0]![1]!) : null;
   const candidate = head.candidate ?? (typeof bound?.candidateSha256 === "string" ? bound.candidateSha256 : undefined);
   if (!candidate || source && candidate !== bound?.candidateSha256) throw Error("Neighbor and shipping candidates differ");
-  const neighbors: SourceNeighborContract["neighbors"] = source ? JSON.parse(source).contract.neighbors : [];
+  const contract = source ? JSON.parse(source).contract as SourceNeighborContract : undefined;
+  const neighbors = contract?.neighbors ?? [];
   const target: StructuredMediumTarget = { version: STRUCTURED_MEDIUM_REVIEW, hideId, headVersion: head.version,
     faceScale: !!scale, crowd: false, candidateSha256: candidate, ...(severity ? { severity: true } : {}),
     ...(playerArtV2 ? { playerArtV2: true } : {}),
@@ -295,6 +315,23 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
       contractSha256: bound.contractSha256, candidateSha256: candidate, neighbors: neighbors.map((item, i) => {
         const replaces = head.crop && (item.sourceId === "source-child" || item.sourceId === "greatwall-source-dumpling-child");
         const rect = replaces ? shift(head.shippingHead, head.crop!.left, head.crop!.top) : item.head;
+        if (fabricTest && attempts === 1 && item.sourceId === "source-child") {
+          if (!head.crop) throw Error("Missing synthetic fabric crop in the placement evidence");
+          const crop = head.crop;
+          const box = shift(head.returned, crop.left, crop.top);
+          const intersects = (a: Rect, b: Rect) => a.left < b.left + b.width && b.left < a.left + a.width &&
+            a.top < b.top + b.height && b.top < a.top + a.height;
+          const strip = [box.left, box.left + Math.floor((box.width - 73) / 2), box.left + box.width - 73]
+            .flatMap(left => [box.top + box.height - 26, box.top + box.height - 55, box.top]
+              .map(top => ({ left, top, width: 73, height: 55 })))
+            .find(part => part.top + part.height <= crop.top + crop.height &&
+              !intersects(part, rect) && neighbors.every(neighbor => !intersects(part, neighbor.head)));
+          if (!strip) throw Error("Synthetic fabric strip overlaps protected heads");
+          const figure = { left: Math.max(0, rect.left - 30), top: Math.max(0, rect.top - 8), width: 289, height: 354 };
+          return { sourceId: item.sourceId, status: "fail", outcome: "fragmented",
+            after: [{ ref: "synthetic-target", rect: figure }, { ref: "fabric", rect: strip }],
+            remnants: "present", occluder: null, observation: fabricWhere };
+        }
         return { sourceId: item.sourceId, status: "pass", outcome: replaces ? "replaced-whole" : "preserved",
           after: [{ ref: "synthetic-" + i, rect }], remnants: "none", occluder: null,
           observation: "One corresponding synthetic marker in the candidate." };

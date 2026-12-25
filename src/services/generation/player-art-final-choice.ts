@@ -1,12 +1,12 @@
 import type { Prisma, TargetVariantAsset } from "@prisma/client";
 import { comparePlayerArtCandidates, gradePlayerArtSeam, hasIllustratedPlayerArtFace, isPlayerArtFinalChoice,
-  PLAYER_ART_FINAL_CHOICE_V3, playerArtVisibleGrade, usesPlayerArtDetails, type PlayerArtFinalChoice } from "../../domain/generation/player-art-faults";
+  PLAYER_ART_FINAL_CHOICE_V3, PLAYER_ART_FINAL_FABRIC, playerArtVisibleGrade, usesPlayerArtDetails, type PlayerArtFinalChoice } from "../../domain/generation/player-art-faults";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, readSingleVisualReview } from "../../domain/generation/single-visual-review";
 import { sourcePlacementSha256 as hash } from "../../domain/scene/source-placement-release";
 import { localPatchRuntimeContinuityVerdict } from "../../domain/scene/local-patch-body-continuity";
 import { LOCAL_PATCH_CROP } from "../../domain/scene/local-patch-hides";
 import { authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
-import { qualityStageRaw, readContinuityStage, readPlayerArtStageDetails, readQualityStage, verifiedDualStage,
+import { qualityStageRaw, readContinuityStage, readFinalPlayerArtFabric, readPlayerArtStageDetails, readQualityStage, verifiedDualStage,
   type DualReviewProof } from "./local-patch-dual-evidence";
 import { answerFaultRows, localPatchQualityDisposition } from "./local-patch-judge";
 import { localPatchPublicationGeometryHash, recordLocalPatchPublicationPolicy, type LocalPatchPublicationBinding } from "./local-patch-publication-policy";
@@ -26,23 +26,27 @@ import { spareProvenUnavailable, verifiedClosedSpareReview, type SpareChoice } f
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const rankingMode = (policy: PlayerArtFinalChoice, reason: FinalArtDecision["reason"]) =>
   reason !== "compare-primary-paints" ? true : policy === PLAYER_ART_FINAL_CHOICE_V3 ? "rank-primary-finish" as const : false;
+type ChoiceMode = ReturnType<typeof rankingMode> | typeof PLAYER_ART_FINAL_FABRIC;
 
 /** Validate the retained visual evidence before comparing two paid paintings.
  * Payment, identity and exact pixels are still checked at the use site. */
 export function readPlayerArtFinalQuality(proof: Pick<DualReviewProof, "quality" | "continuity" | "version">, hideId: string,
-    sceneVersion: number, choiceMode: ReturnType<typeof rankingMode>) {
+    sceneVersion: number, choiceMode: ChoiceMode) {
   if (!proof.continuity || readSingleVisualReview(proof.quality.raw)?.doubt !== false ||
       proof.quality.playerArtContext === PLAYER_ART_FINAL_CHOICE_V3 &&
         !hasIllustratedPlayerArtFace(qualityStageRaw(proof.quality), hideId)) return null;
   const normal = readQualityStage(proof.quality, hideId, sceneVersion);
   const improved = readQualityStage(proof.quality, hideId, sceneVersion, true);
-  const playable = improved?.verdict === "pass" ? improved
+  const fabric = choiceMode === PLAYER_ART_FINAL_FABRIC ? readFinalPlayerArtFabric(proof.quality, hideId) : null;
+  if (choiceMode === PLAYER_ART_FINAL_FABRIC && (!fabric || !normal || improved?.verdict === "pass" ||
+      localPatchQualityDisposition(normal, sceneVersion, { hideId }).faults.join() !== "neighborsIntact")) return null;
+  const playable = !fabric && improved?.verdict === "pass" ? improved
     : choiceMode ? readQualityStage(proof.quality, hideId, sceneVersion, true, choiceMode) : null;
   const continuity = readContinuityStage(proof.continuity, hideId, proof.version, proof.quality);
   if (!normal || normal.verdict === "pass" || !playable ||
       !continuity || localPatchRuntimeContinuityVerdict(continuity).disposition !== "pass") return null;
   const disposition = localPatchQualityDisposition(playable, sceneVersion, { hideId });
-  return disposition.state === "acceptable" ? { normal, playable, disposition, finishOnly: improved?.verdict !== "pass" } : null;
+  return disposition.state === "acceptable" ? { normal, playable, disposition, fabric, finishOnly: !fabric && improved?.verdict !== "pass" } : null;
 }
 
 /** Keep the exact terminal, readable review. No wire error is interpreted as an art finding. */
@@ -56,7 +60,7 @@ export async function rememberReviewedFinalArt(tx: Prisma.TransactionClient, sco
 }
 
 async function rankCandidate(db: Prisma.TransactionClient, scope: FinalArtScope, shot: FinalArtShot, ownerId: string,
-  policy: PlayerArtFinalChoice, choiceMode: ReturnType<typeof rankingMode>, spareChoiceSha256?: string) {
+  policy: PlayerArtFinalChoice, choiceMode: ChoiceMode, spareChoiceSha256?: string) {
   const receipt = JSON.parse(shot.judgeJson);
   const proof = receipt?.boardReview?.dual as DualReviewProof | undefined;
   const seam = gradePlayerArtSeam(receipt?.seam);
@@ -77,7 +81,7 @@ async function rankCandidate(db: Prisma.TransactionClient, scope: FinalArtScope,
 
   const reading = readPlayerArtFinalQuality(proof, scope.hideId, scope.sceneVersion, choiceMode);
   if (!reading || !same(reading.normal, receipt.verdict)) return null;
-  const { normal, playable, disposition, finishOnly } = reading;
+  const { normal, playable, disposition, finishOnly, fabric } = reading;
   if (policy === PLAYER_ART_FINAL_CHOICE_V3) {
     const identity = await subjectUpgradeOf(db, scope.gameId);
     const { allowedDualSubject } = await import("./local-patch-dual-publication");
@@ -101,19 +105,26 @@ async function rankCandidate(db: Prisma.TransactionClient, scope: FinalArtScope,
       allowSingle: true, authoredReviewBinding: authoredLocalPatchReviewBinding(proof),
     })) return null;
 
-  return { shot, proof, seam, policy, visible, finishOnly, faults: new Set(answerFaultRows(normal.faults).map(f => f.where)).size,
+  const fabricDecision: FinalArtDecision["fabric"] = fabric ? {
+    policy: PLAYER_ART_FINAL_FABRIC, originalVerdict: "fail", imageSha256: proof.imageSha256,
+    severity: fabric.annotation.severity, width: fabric.width, height: fabric.height,
+  } : undefined;
+  return { shot, proof, seam, policy, visible, finishOnly, fabric: fabricDecision,
+    faults: new Set(answerFaultRows(normal.faults).map(f => f.where)).size,
     receipt: { ...receipt, verdict: playable, qualityDisposition: disposition } };
 }
 
 async function rank(db: Prisma.TransactionClient, scope: FinalArtScope, shots: readonly FinalArtShot[],
-  reason: FinalArtDecision["reason"], spareChoiceSha256?: string) {
+  reason: FinalArtDecision["reason"], spareChoiceSha256?: string, allowFabric = false) {
   const policy = (await readPlayerArtReviewPin(db, scope.gameId))?.context;
   if (!isPlayerArtFinalChoice(policy)) return null;
   const game = await db.game.findUnique({ where: { id: scope.gameId }, select: { ownerId: true, deletedAt: true } });
   if (!game?.ownerId || game.deletedAt) return null;
-  const candidates = await Promise.all(shots.map(shot => rankCandidate(db, scope, shot, game.ownerId!, policy,
-    rankingMode(policy, reason), spareChoiceSha256)));
-  return candidates.flatMap(candidate => candidate ? [candidate] : []).sort(comparePlayerArtCandidates)[0] ?? null;
+  const best = async (mode: ChoiceMode) => (await Promise.all(shots.map(shot => rankCandidate(db, scope, shot, game.ownerId!, policy,
+    mode, spareChoiceSha256)))).flatMap(candidate => candidate ? [candidate] : []).sort(comparePlayerArtCandidates)[0] ?? null;
+  const normal = await best(rankingMode(policy, reason));
+  if (normal || !allowFabric || reason !== "spare-failed" || shots.length !== 3 || policy !== PLAYER_ART_FINAL_CHOICE_V3) return normal;
+  return best(PLAYER_ART_FINAL_FABRIC);
 }
 
 function selectionReceipt(winner: NonNullable<Awaited<ReturnType<typeof rank>>>, decision: FinalArtDecision) {
@@ -141,11 +152,12 @@ export async function deliverFinalArt(tx: Prisma.TransactionClient, input: Final
   if (row.assetId) retained.add(row.assetId);
   const shots = (await Promise.all(attempts.map(attempt => readFinalArtShot(tx, scope, attempt))))
     .flatMap(shot => shot && retained.has(shot.assetId) ? [shot] : []);
-  const winner = await rank(tx, scope, shots, reason, spare?.choiceSha256);
+  const winner = await rank(tx, scope, shots, reason, spare?.choiceSha256, true);
   if (!winner) return false;
   const decision: FinalArtDecision = { ...scope, sceneVersion: scope.sceneVersion, policy: winner.policy, reason,
     attempts: row.attempts as 2 | 3, ...(spare ? { spareChoiceSha256: spare.choiceSha256 } : {}),
-    selectedAttempt: winner.shot.attempt, shots: shots.map(shot => ({ attempt: shot.attempt, sha256: hash(shot) })) };
+    selectedAttempt: winner.shot.attempt, shots: shots.map(shot => ({ attempt: shot.attempt, sha256: hash(shot) })),
+    ...(winner.fabric ? { fabric: winner.fabric } : {}) };
   await storeFinalArtDecision(tx, decision);
   const { assetId, rectJson, hitRectJson, headAnchorJson } = winner.shot;
   const judgeJson = selectionReceipt(winner, decision);
@@ -174,11 +186,11 @@ export async function playerArtFinalAttempt(db: Prisma.TransactionClient, bindin
     return shot && hash(shot) === saved.sha256 ? [shot] : [];
   }))).flat();
   if (shots.length !== decision.shots.length) return null;
-  const winner = await rank(db, binding, shots, decision.reason, decision.spareChoiceSha256);
+  const winner = await rank(db, binding, shots, decision.reason, decision.spareChoiceSha256, !!decision.fabric);
   if (!winner || winner.policy !== decision.policy || winner.shot.attempt !== decision.selectedAttempt || winner.shot.assetId !== binding.assetId ||
     winner.proof.imageSha256 !== binding.imageSha256 || winner.proof.geometrySha256 !== binding.geometrySha256 ||
-    selectionReceipt(winner, decision) !== binding.judgeJson) return null;
-  return { attempt: decision.selectedAttempt, finalChoice: rankingMode(decision.policy, decision.reason) };
+    !same(winner.fabric, decision.fabric) || selectionReceipt(winner, decision) !== binding.judgeJson) return null;
+  return { attempt: decision.selectedAttempt, finalChoice: decision.fabric ? PLAYER_ART_FINAL_FABRIC : rankingMode(decision.policy, decision.reason) };
 }
 
 /** A malformed spare render or exhausted structured answer can leave no

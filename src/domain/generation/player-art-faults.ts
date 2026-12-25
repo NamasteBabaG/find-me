@@ -5,6 +5,7 @@ export const PLAYER_ART_GAME_VIEW = "player-art-game-view/v1" as const;
 export const PLAYER_ART_FINAL_CHOICE = "player-art-final-choice/v1" as const;
 export const PLAYER_ART_FINAL_CHOICE_V2 = "player-art-final-choice/v2" as const;
 export const PLAYER_ART_FINAL_CHOICE_V3 = "player-art-final-choice/v3" as const;
+export const PLAYER_ART_FINAL_FABRIC = "source-fabric-at-final-choice/v1" as const;
 export const playerArtFinalChoiceSchema = z.enum([PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V2, PLAYER_ART_FINAL_CHOICE_V3]);
 export type PlayerArtFinalChoice = z.infer<typeof playerArtFinalChoiceSchema>;
 export const playerArtContextSchema = z.enum([PLAYER_ART_GAME_VIEW, ...playerArtFinalChoiceSchema.options]);
@@ -145,6 +146,27 @@ export function hasIllustratedPlayerArtFace(raw: string | null, hideId: string) 
     const row = parsed.success ? parsed.data.hides[0] : undefined;
     return !!row && row.hideId === hideId && hasIllustratedFace(row.verdict);
   } catch { return false; }
+}
+
+/** Allow precisely the already graded fabric location in a final selection.
+ * Other checks and the original paid answer remain intact. */
+export function readPlayerArtFinalFabricQuality(raw: string | null, hideId: string, detail: PlayerArtDetail): string | null {
+  try {
+    const parsed = quality.safeParse(JSON.parse(raw ?? ""));
+    const row = parsed.success ? parsed.data.hides[0] : undefined;
+    if (!parsed.success || !row || row.hideId !== hideId || detail.kind !== "fabric-remnant" ||
+        !hasIllustratedFace(row.verdict)) return null;
+    const verdict = row.verdict;
+    if (!["pass", "fail"].includes(String(verdict.neighborsIntact)) || verdict.verdict !== verdict.neighborsIntact ||
+        verdict.pictureWhole !== "pass" || !verdict.faults.length ||
+        verdict.faults.some(fault => fault.where !== detail.where || fault.severity !== detail.severity ||
+          fault.kind !== "incidental-prop-detail" || !["neighborsIntact", "pictureWhole"].includes(fault.check)) ||
+        Object.values(verdict.boundaryIntegrity).some(edge => edge.status !== "pass" || edge.severity !== "none")) return null;
+    const derived = JSON.stringify({ ...parsed.data, hides: [{ ...row, verdict: {
+      ...verdict, neighborsIntact: "pass", verdict: "pass", faults: [],
+    } }] });
+    return readPlayerArtQuality(derived, hideId, false, PLAYER_ART_FINAL_CHOICE_V3);
+  } catch { return null; }
 }
 
 /** Read only the quality projection of an authenticated structured answer.

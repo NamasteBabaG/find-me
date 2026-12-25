@@ -5,7 +5,7 @@ import { singleMediumReviewPolicy, STRUCTURED_MEDIUM_REVIEW, structuredMediumPol
 import { structuredMediumFault, structuredMediumFormat, structuredMediumTarget, type StructuredMediumTarget } from '@/domain/generation/structured-medium-review';
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from '@/domain/generation/subject-quality-bundle';
 import { SUBJECT_POLICY_V2 } from '@/domain/generation/subject-policy';
-import { gradePlayerArtSeam, PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V2, PLAYER_ART_FINAL_CHOICE_V3, PLAYER_ART_FAULT_SEVERITY,
+import { gradePlayerArtSeam, PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V2, PLAYER_ART_FINAL_CHOICE_V3, PLAYER_ART_FINAL_FABRIC, PLAYER_ART_FAULT_SEVERITY,
   PLAYER_ART_FINAL_CHOICE_DIRECTION, PLAYER_ART_FINAL_CHOICE_V2_DIRECTION, PLAYER_ART_FINAL_CHOICE_V3_DIRECTION,
   PLAYER_ART_GAME_VIEW_DIRECTION, playerArtVisibleGrade } from '@/domain/generation/player-art-faults';
 import { CONTINUITY_READER_BOUNDED, CONTINUITY_READER_CROWD, localPatchRuntimeContinuityVerdict } from '@/domain/scene/local-patch-body-continuity';
@@ -237,6 +237,83 @@ describe('player-art-final-choice/v2 on complete retained documents', () => {
     doc.continuity.cases[0]!.faults.push({ kind: 'hard-cut', where: edge });
     expect(localPatchRuntimeContinuityVerdict(continuityOf(stageOf(doc))!).disposition).toBe('repair');
   });
+
+  it('keeps a large reported fabric remnant separate from a harmless source speck', () => {
+    const doc = paint(1);
+    const verdict = doc.assessment.assessment.quality.hides[0]!.verdict;
+    Object.assign(verdict, { pictureWhole: 'pass', faults: [
+      { check: 'neighborsIntact', where: minor, severity: 'cosmetic', kind: 'incidental-prop-detail' },
+    ] });
+    const after = doc.assessment.sourceNeighbors.neighbors[0]!.after;
+    expect(after).toHaveLength(2);
+    const speck = stageOf(doc);
+    expect(readQualityStage(speck, hideId, 13, true, true)?.verdict).toBe('pass');
+
+    // Only the dimensions and classification are carried over. No production
+    // asset, identifying text, geometry coordinates or review payload is used.
+    Object.assign(after[1]!.rect, { width: 73, height: 55 });
+    const remnant = stageOf(doc);
+    expect(structuredMediumFault(remnant.raw, structured)).toBeNull();
+    expect(readQualityStage(remnant, hideId, 13, true, true))
+      .toMatchObject({ verdict: 'fail', neighborsIntact: 'fail', faceLikeness: 'pass',
+        faceReadable: 'pass', childComplete: 'pass', pictureWhole: 'pass' });
+  });
+
+  const finalFabricShot = () => {
+    const doc = paint(1);
+    doc.continuity.cases[0]!.faults = [];
+    const verdict = doc.assessment.assessment.quality.hides[0]!.verdict;
+    Object.assign(verdict, { pictureWhole: 'pass', neighborsIntact: 'pass', verdict: 'pass',
+      faults: [{ check: 'pictureWhole', where: minor, severity: 'cosmetic', kind: 'incidental-prop-detail' }],
+      faceRendering: { status: 'illustrated', observation: 'The complete face has clear painted lines and colour.' } });
+    const after = doc.assessment.sourceNeighbors.neighbors[0]!.after;
+    Object.assign(after[0]!.rect, { left: 62, width: 289, height: 354 });
+    // The fabric crosses the bottom of the return by 29 pixels, inside the crop.
+    Object.assign(after[1]!.rect, { left: 230, top: 454, width: 73, height: 55 });
+    return doc;
+  };
+  const readFinalFabric = (doc: ReturnType<typeof finalFabricShot>) => {
+    const quality = stageOf(doc, PLAYER_ART_FINAL_CHOICE_V3);
+    const continuity = { ...quality, reading: undefined, reader: CONTINUITY_READER_BOUNDED, playerArtContext: PLAYER_ART_FINAL_CHOICE_V3 };
+    return readPlayerArtFinalQuality({ quality, continuity, version: DUAL_VISUAL_REVIEW_VERSION }, hideId, 13, PLAYER_ART_FINAL_FABRIC);
+  };
+
+  it('admits exact mapped fabric as a final choice while preserving the original refusal', () => {
+    const doc = finalFabricShot();
+    const staged = stageOf(doc, PLAYER_ART_FINAL_CHOICE_V3);
+    expect(readQualityStage(staged, hideId, 13, true, true)).toMatchObject({ verdict: 'fail', neighborsIntact: 'fail' });
+    const selected = readFinalFabric(doc);
+    expect(selected?.fabric).toMatchObject({ width: 73, height: 55, annotation: { severity: 'cosmetic' } });
+    expect(selected?.normal).toMatchObject({ verdict: 'fail', neighborsIntact: 'fail' });
+    expect(selected?.playable).toMatchObject({ verdict: 'pass', neighborsIntact: 'pass' });
+  });
+
+  it.each(['extra-person', 'loose-hand', 'cut-body', 'photographic', 'unreadable', 'wrong-child', 'doubt', 'glaring',
+    'off-crop', 'off-return', 'hits-neighbor', 'two-details'] as const)(
+    'does not use the final fabric decision to publish %s', kind => {
+      const doc = finalFabricShot();
+      const verdict = doc.assessment.assessment.quality.hides[0]!.verdict;
+      const mapped = doc.assessment.sourceNeighbors.neighbors[0]!;
+      const trace = doc.continuity.cases[0]!;
+      if (kind === 'extra-person') Object.assign(mapped.after[1]!.rect, { width: 140, height: 275 });
+      if (kind === 'off-crop') mapped.after[1]!.rect.left = 500;
+      if (kind === 'off-return') mapped.after[1]!.rect.top = 486;
+      if (kind === 'hits-neighbor') Object.assign(doc.assessment.sourceNeighbors.neighbors[1]!.after[0]!.rect,
+        { left: 260, top: 450, width: 60, height: 70 });
+      if (kind === 'two-details') doc.continuity.artDetails.push({ kind: 'prop-edge', severity: 'cosmetic',
+        where: 'A second visible detail is unrelated to the registered apron.', neighbor: null });
+      if (kind === 'loose-hand') Object.assign(trace, { state: 'broken', faults: [{ kind: 'disconnected-limb', where: minor }] });
+      if (kind === 'cut-body') Object.assign(verdict, { childComplete: 'fail', pictureWhole: 'fail', severeSeam: 'fail' });
+      if (kind === 'photographic' || kind === 'unreadable') Object.assign(verdict, {
+        faceRendering: { status: kind, observation: 'The target face does not meet the required illustration check.' },
+      });
+      if (kind === 'wrong-child') Object.assign(verdict, { faceLikeness: 'fail' });
+      if (kind === 'doubt') doc.doubt = true;
+      if (kind === 'glaring') Object.assign(verdict, { faults: [
+        { check: 'pictureWhole', where: minor, severity: 'glaring', kind: 'incidental-prop-detail' },
+      ] });
+      expect(readFinalFabric(doc)).toBeNull();
+    });
 
   it('keeps legacy generic shading behind the original style check', () => {
     const doc = paint(1);

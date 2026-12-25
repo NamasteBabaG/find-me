@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { playerArtFinalChoiceSchema } from "../../domain/generation/player-art-faults";
+import { PLAYER_ART_FINAL_CHOICE_V3, PLAYER_ART_FINAL_FABRIC, playerArtFinalChoiceSchema } from "../../domain/generation/player-art-faults";
 import { sourcePlacementSha256 as hash } from "../../domain/scene/source-placement-release";
 import type { LocalPatchPublicationBinding } from "./local-patch-publication-policy";
 
@@ -24,8 +24,13 @@ const choice = z.strictObject({
   reason: z.enum(["compare-primary-paints", "spare-unavailable", "spare-failed"]),
   attempts: z.union([z.literal(2), z.literal(3)]), spareChoiceSha256: digest.optional(),
   selectedAttempt: ordinal, shots: z.array(z.strictObject({ attempt: ordinal, sha256: digest })).min(1).max(3),
+  fabric: z.strictObject({
+    policy: z.literal(PLAYER_ART_FINAL_FABRIC), originalVerdict: z.literal("fail"),
+    imageSha256: digest, severity: z.enum(["cosmetic", "noticeable"]), width: z.int().positive(), height: z.int().positive(),
+  }).optional(),
 }).refine(r => (r.reason === "spare-failed") === (r.attempts === 3) &&
   (r.attempts === 3) === (r.spareChoiceSha256 !== undefined) &&
+  (!r.fabric || r.policy === PLAYER_ART_FINAL_CHOICE_V3 && r.reason === "spare-failed") &&
   r.shots.some(s => s.attempt === r.selectedAttempt) &&
   r.shots.every((s, index) => s.attempt <= r.attempts && (index === 0 || r.shots[index - 1]!.attempt < s.attempt)));
 export type FinalArtDecision = z.infer<typeof choice>;

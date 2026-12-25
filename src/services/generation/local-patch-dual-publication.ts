@@ -102,7 +102,7 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
     if (receipt.sourceFigureReturn !== undefined && (proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
       || !await (await import('./source-figure-return')).sourceFigurePublicationMatches(db, input))) return false;
     if (receipt.sourceFigureReturn === undefined && input.assetId.startsWith('ast_fgr_')) return false;
-    if (!await sourceNeighborPublicationMatches(db, input, proof.quality)) return false;
+    if (!await sourceNeighborPublicationMatches(db, input, proof.quality, finalArt?.finalChoice)) return false;
     if (!equal(proof.authoredReturn, receipt.authoredReturn) || !equal(proof.authoredRecovery, receipt.authoredRecovery)) return false;
     if (receipt.compositionVersion !== RETAINED_WINDOW_VERSION && receipt.compositionVersion !== LOCAL_PATCH_COMPOSITION_VERSION && receipt.compositionVersion !== AUTHORED_PATCH_COMPOSITION_VERSION && receipt.compositionVersion !== AUTHORED_RECOVERY_COMPOSITION_VERSION && receipt.compositionVersion !== SOURCE_CROWN_COMPOSITION_VERSION) {
       if (receipt.compositionVersion !== SELF_REPAIR_COMPOSITION_VERSION || receipt.selfRepair?.version !== SELF_REPAIR_VERSION

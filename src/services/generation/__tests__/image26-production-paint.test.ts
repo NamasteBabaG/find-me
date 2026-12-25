@@ -8,7 +8,7 @@ import { isPlannerDelayed } from "../../../domain/generation-health";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHILD_PROVIDER_GRANT, grantedRoute, type GrantCall } from "../../../domain/generation/child-provider-grant";
-import { PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V3 } from "../../../domain/generation/player-art-faults";
+import { PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V3, PLAYER_ART_FINAL_FABRIC } from "../../../domain/generation/player-art-faults";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
 import { QA_PLANNER_FAULT } from "../../../domain/generation/qa-generation-watch";
 import { MEDIUM_MISSING_GRACE_MS } from "../../../domain/generation/background-review-round";
@@ -29,7 +29,7 @@ import { runScheduledGeneration, scheduledGenerationGames, scheduledRecoveryGame
 import { sealDetectiveSourceFamily } from "../source-family-scope";
 import { DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
 import { WORLD_COST_RULE } from "../world-cost-rule";
-import { FIRST_IDENTITY_DEFECT, IDENTITY_SPARE_HIDE, SECOND_IDENTITY_DEFECT, syntheticImage26Wire, type SyntheticFinalArt } from "./image26-complete-wire";
+import { FABRIC_FINAL_HIDE, FIRST_IDENTITY_DEFECT, IDENTITY_SPARE_HIDE, SECOND_IDENTITY_DEFECT, syntheticImage26Wire, type SyntheticFinalArt } from "./image26-complete-wire";
 import { FINAL_ART_CHOICE_ACTION, FINAL_ART_SHOT_ACTION, readFinalArtShot, type FinalArtDecision } from "../player-art-final-receipt";
 import { resolveLocalPatchBoardsForGame } from "../source-placement-release";
 import { readSpareIdentityCorrection, SPARE_IDENTITY_CORRECTION } from "../spare-choice";
@@ -37,6 +37,7 @@ import { assertRestoredPlacement } from "./image26-restored-placement";
 import { collectProductionHeldReviews, observeProductionWorld, watchProductionWorld } from "../production-holds";
 import { LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, UNBOUND_REVIEW_LEDGER } from "../structured-server-marker";
 import { boundHide } from "./local-patch-dual-fixtures";
+import * as retainedReview from "../local-patch-dual-evidence";
 
 /**
  * image26-production/v1, enrollment steps 6 and 7 (painting, reviews and recovery): a production world sealed at
@@ -483,6 +484,47 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     } })).toBe(27);
     expect((await db.game.findUniqueOrThrow({ where: { id: gameId } })).status).toBe("DELIVERED");
     expect(mail.mock.calls.map(([message]) => (message as EmailMessage).tag)).toEqual(["game-ready"]);
+  }, 900_000);
+
+  it("resumes a paid last-hide hold by selecting the bound fabric shot and sends one ready mail with zero new provider calls", async () => {
+    state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
+    const previousDecision = vi.spyOn(retainedReview, "readFinalPlayerArtFabric").mockReturnValue(null);
+    let providerCalls = 0;
+    const { ctx, gameId, failure, ungranted, wire, mail } = await deliveredProductionWorld("prod-parked-fabric", {
+      finalArt: "fabric-remnant", world: "kingdom", observeCall: () => { providerCalls++; },
+    });
+    previousDecision.mockRestore();
+    expect(failure).toBeNull();
+    expect(ungranted).toEqual([]);
+    expect(wire.stats().errors).toEqual([]);
+    const parked = await db.generationJob.findUniqueOrThrow({ where: { id: "job_" + gameId } });
+    expect(parked.lastError).toBe("NO_PATH SPARE_ALREADY_REJECTED " + FABRIC_FINAL_HIDE);
+    expect(await db.targetVariantAsset.count({ where: {
+      status: "GENERATED", targetInstance: { gameScene: { gameId } },
+    } })).toBe(26);
+    expect(mail).not.toHaveBeenCalled();
+    const ledgerBefore = await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId: boardWizardWorldId(gameId) } });
+    const callsBefore = providerCalls;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(parked.updatedAt.getTime() + 65_000);
+    expect((await scheduledRecoveryGames(ctx)).games).toContain(gameId);
+    await runScheduledGeneration(ctx, gameId, 30_000, 270_000, true);
+    expect((await scheduledRecoveryGames(ctx)).games).not.toContain(gameId);
+    for (let turn = 0; turn < 4; turn++) {
+      await runScheduledGeneration(ctx, gameId, 30_000, 270_000);
+      vi.setSystemTime(Date.now() + 65_000);
+    }
+    const choice = await db.auditLog.findFirstOrThrow({ where: { entityId: gameId, action: FINAL_ART_CHOICE_ACTION } });
+    expect(JSON.parse(choice.metaJson!)).toMatchObject({ hideId: FABRIC_FINAL_HIDE, selectedAttempt: 1, reason: "spare-failed", fabric: {
+      policy: PLAYER_ART_FINAL_FABRIC, originalVerdict: "fail", width: 73, height: 55, imageSha256: wire.reviewed(FABRIC_FINAL_HIDE)[0]!.imageSha256,
+    } });
+    const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    expect(game.status).toBe("DELIVERED");
+    expect(JSON.parse(game.configJson!).scenes.flatMap((scene: { targets: unknown[] }) => scene.targets)).toHaveLength(27);
+    expect(mail.mock.calls.map(([message]) => (message as EmailMessage).tag)).toEqual(["game-ready"]);
+    expect(providerCalls).toBe(callsBefore);
+    expect((await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId: boardWizardWorldId(gameId) } })).snapshotJson)
+      .toBe(ledgerBefore.snapshotJson);
   }, 900_000);
 
   it.each(["identity-spare", "wrong-child-at-spare"] as const)("carries the second paint's confirmed identity correction into %s", async finalArt => {
