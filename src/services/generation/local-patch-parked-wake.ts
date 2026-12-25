@@ -11,6 +11,9 @@ import { registeredInterruptionKey } from "../../domain/scene/local-patch-image-
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
 import { verifiedEmptyImage } from "./local-patch-empty-image";
+import { env } from "../../lib/env";
+import { QA_PLANNER_FAULT } from "../../domain/generation/qa-generation-watch";
+import { isUnboundReviewLedgerHold, UNBOUND_REVIEW_LEDGER } from "./structured-server-marker";
 
 export { parkedHoldSha256 };
 
@@ -83,15 +86,17 @@ export async function scheduledParkedGames(c: Pick<Container, "db">, now = Date.
 }
 
 async function* eligibleParkedWakes(c: Pick<Container, "db">, now: number, gameId?: string): AsyncGenerator<ParkedWake> {
+  const production = env().APP_ENV === "production" && !env().QA_IMAGE26_TRIAL;
   const jobs = await c.db.generationJob.findMany({
-    where: { ...(gameId ? { gameId } : {}), status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE,
-      OR: [{ lastError: { startsWith: "self-repair:board:", contains: " its charge cannot be stated (" } },
-        { lastError: { startsWith: `${LOCAL_PATCH_CONTINUE_IN_SLICE}: ` } }],
+    where: { ...(gameId ? { gameId } : {}), status: "FAILED",
+      OR: [{ currentStep: LOCAL_PATCH_NEEDS_RELEASE, OR: [{ lastError: { startsWith: "self-repair:board:", contains: " its charge cannot be stated (" } },
+        { lastError: { startsWith: `${LOCAL_PATCH_CONTINUE_IN_SLICE}: ` } }] },
+        ...(production ? [{ currentStep: QA_PLANNER_FAULT, lastError: UNBOUND_REVIEW_LEDGER }] : [])],
       game: { status: "TARGETS_GENERATING", deletedAt: null, styleVersion: LOCAL_PATCH_STYLE } },
-    orderBy: { updatedAt: "desc" }, select: { id: true, gameId: true, attempts: true, lastError: true, updatedAt: true, nextEligibleAt: true } });
+    orderBy: { updatedAt: "desc" }, select: { id: true, gameId: true, status: true, currentStep: true, attempts: true, lastError: true, updatedAt: true, nextEligibleAt: true } });
   for (const job of jobs) {
     // A pin that cannot be read is the world's own slice to refuse; it never stops the scheduled tick for every other world.
-    const structured = job.lastError === STRUCTURED_REVIEW_HOLD_26;
+    const structured = job.lastError === STRUCTURED_REVIEW_HOLD_26 || production && isUnboundReviewLedgerHold(job);
     if (structured && (job.id !== "job_" + job.gameId || (job.nextEligibleAt?.getTime() ?? 0) > now)) continue;
     const emptyImage = !structured && await holdsEmptyImage(c, job.gameId, job.lastError).catch(() => false);
     const ordinary = LOCAL_PATCH_INTERRUPTION_HOLD.test(job.lastError ?? "") || emptyImage

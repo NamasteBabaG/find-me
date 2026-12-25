@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHILD_PROVIDER_GRANT, grantedRoute, type GrantCall } from "../../../domain/generation/child-provider-grant";
 import { PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V3 } from "../../../domain/generation/player-art-faults";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
+import { QA_PLANNER_FAULT } from "../../../domain/generation/qa-generation-watch";
+import { MEDIUM_MISSING_GRACE_MS } from "../../../domain/generation/background-review-round";
 import { IDENTITY_FEATURES, SHEET_CHECKS, SOFT_IDENTITY_POLICY_V2, softIdentityPrompt } from "../../../domain/generation/identity-sheet-decision";
 import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
 import { OpenAiBackgroundReviews } from "../../../infra/generation/openai-background-review";
@@ -32,7 +34,9 @@ import { FINAL_ART_CHOICE_ACTION, FINAL_ART_SHOT_ACTION, readFinalArtShot, type 
 import { resolveLocalPatchBoardsForGame } from "../source-placement-release";
 import { readSpareIdentityCorrection, SPARE_IDENTITY_CORRECTION } from "../spare-choice";
 import { assertRestoredPlacement } from "./image26-restored-placement";
-import { observeProductionWorld, watchProductionWorld } from "../production-holds";
+import { collectProductionHeldReviews, observeProductionWorld, watchProductionWorld } from "../production-holds";
+import { UNBOUND_REVIEW_LEDGER } from "../structured-server-marker";
+import { boundHide } from "./local-patch-dual-fixtures";
 
 /**
  * image26-production/v1, enrollment steps 6 and 7 (painting, reviews and recovery): a production world sealed at
@@ -83,19 +87,24 @@ const softAnswer = JSON.stringify({ sourcePhoto: { visibility: "clear", note: "S
 const repaintAnswer = JSON.stringify({ ...JSON.parse(softAnswer), features: { ...JSON.parse(softAnswer).features,
   hairColour: { source: "synthetic hairColour", sheet: "synthetic other hairColour", match: "different" } },
   fixes: ["Paint the hair colour as in the photo."] });
+const interruptedHide = "antarctica-detectives-hide-2", pendingHide = "tokyo-detectives-hide-3";
 
 /**
  * A declined-then-paid production world, from the scheduled worker turn to the parent's ready mail (enrollment steps 6
  * to 8): every provider POST is matched against the grant, the mailer is the mock Resend sender.
  */
 async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[];
-    finalArt?: SyntheticFinalArt; world?: "journey" | "kingdom"; maxTurns?: number; observeCall?: (url: string, init?: RequestInit) => void } = {}) {
+    finalArt?: SyntheticFinalArt; world?: "journey" | "kingdom"; maxTurns?: number; observedProductionHold?: "available" | "expired";
+    observeCall?: (url: string, init?: RequestInit) => void } = {}) {
     const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
     const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
     const f = await paidProduction(name, image, options.world);
     const gameId = f.gameId;
     const wire = syntheticImage26Wire(13, [], 2, false, options.finalArt);
     const routes = new Map<string, number>(), ungranted: string[] = [];
+    const firstResponses = new Map<string, string>();
+    const reviewTiers = new Map<string, string[]>();
+    let parkedFixture = false;
     let softReviews = 0;
     const send: typeof fetch = async (url, init) => {
       options.observeCall?.(url instanceof Request ? url.url : String(url), init);
@@ -113,6 +122,29 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
         const content = options.repaintFirstSheet && softReviews === 1 ? repaintAnswer : softAnswer;
         return Response.json({ model: body.model, usage: { prompt_tokens: 2000, completion_tokens: 400 },
           choices: [{ finish_reason: "stop", message: { content } }] }, { headers: { "x-request-id": "req_synthetic_prod_" + softReviews } });
+      }
+      const path = new URL(String(url)).pathname;
+      if (options.observedProductionHold && path === "/v1/responses" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        const { hideId } = boundHide(body.input[0].content[0].text);
+        const ack = await wire.send(url, init);
+        if (hideId === interruptedHide || hideId === pendingHide) {
+          if (!firstResponses.has(hideId)) firstResponses.set(hideId, (await ack.clone().json()).id);
+          reviewTiers.set(hideId, [...(reviewTiers.get(hideId) ?? []), body.service_tier]);
+        }
+        return ack;
+      }
+      if (options.observedProductionHold && init?.method === "GET" && path.startsWith("/v1/responses/")) {
+        const id = path.split("/").at(-1)!;
+        if (id === firstResponses.get(interruptedHide)) return firstResponses.has(pendingHide)
+          ? Response.json({ id, status: "failed", model: "gpt-6.1-sol", service_tier: "flex", usage: null, output: [],
+            error: { code: "server_error", message: "Synthetic transport failure" } })
+          : Response.json({ id, status: "in_progress" });
+        if (id === firstResponses.get(pendingHide)) {
+          if (!parkedFixture) return Response.json({ id, status: "in_progress" });
+          if (options.observedProductionHold === "expired") return Response.json({ error: { type: "invalid_request_error",
+            code: "response_not_found", param: "response_id" } }, { status: 404 });
+        }
       }
       return wire.send(url, init);
     };
@@ -134,6 +166,7 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
     vi.useFakeTimers({ toFake: ["Date"] });
     let idle = 0, failure: unknown = null;
     for (let turn = 0; turn < (options.maxTurns ?? 120); turn++) {
+      if (parkedFixture) await collectProductionHeldReviews(ctx, { deadlineAt: Date.now() + 55_000 });
       const generation = await scheduledGenerationGames(ctx);
       const recovery = (await scheduledRecoveryGames(ctx)).games;
       if (generation.includes(gameId) || recovery.includes(gameId)) {
@@ -141,12 +174,24 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
         try { await runScheduledGeneration(ctx, gameId, 30_000, 270_000, !generation.includes(gameId)); }
         catch (error) { failure = error; break; }
       } else if (++idle >= 8) break;
+      if (options.observedProductionHold && !parkedFixture && firstResponses.size === 2) {
+        const audit = await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId));
+        if (audit.unknownRequestKeys.some(key => key.startsWith("self-repair:board:antarctica:")) &&
+            audit.pendingRequestKeys.some(key => key.startsWith("self-repair:board:tokyo:"))) {
+          // Freeze the exact persisted state of the previous release. Every
+          // recovery turn after this point is a normal production cron turn.
+          await db.generationJob.update({ where: { id: f.claim.jobId }, data: { status: "FAILED", currentStep: QA_PLANNER_FAULT,
+            lastError: UNBOUND_REVIEW_LEDGER, nextEligibleAt: null } });
+          parkedFixture = true;
+          if (options.observedProductionHold === "expired") vi.setSystemTime(Date.now() + MEDIUM_MISSING_GRACE_MS);
+        }
+      }
       if (wire.stats().errors.length || ungranted.length) break;
       if ((await db.game.findUniqueOrThrow({ where: { id: gameId } })).status === "DELIVERED") break;
       vi.setSystemTime(Date.now() + 65_000);
     }
     vi.useRealTimers();
-    return { f, gameId, image, ctx, wire, routes, ungranted, softReviews: () => softReviews, forbidden, mail, failure, blobsBefore };
+    return { f, gameId, image, ctx, wire, routes, ungranted, softReviews: () => softReviews, forbidden, mail, failure, blobsBefore, parkedFixture, reviewTiers };
 }
 
 /** The request as the child grant reads it (the same canonical form `grantedChildRouteId` takes), or null. */
@@ -310,6 +355,34 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect(audit.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
     expect((await image26EnrollmentOf(db, gameId))!.authority.kind).toBe("production");
     expect(await qaRows(gameId)).toBe(0);
+  }, 900_000);
+
+  it.each(["available", "expired"] as const)("delivers a parked production game when its submitted sibling is %s", async sibling => {
+    state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
+    const { gameId, ctx, wire, failure, mail, parkedFixture, ungranted, reviewTiers } =
+      await deliveredProductionWorld("prod-review-ledger-" + sibling, { observedProductionHold: sibling });
+    const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    const audit = await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId));
+    const job = await db.generationJob.findUniqueOrThrow({ where: { id: "job_" + gameId } });
+    expect({ parkedFixture, status: game.status, step: job.currentStep, error: job.lastError, failure: failure ? String(failure) : null,
+      ungranted, stats: wire.stats() }).toMatchObject({ parkedFixture: true, status: "DELIVERED", failure: null,
+      ungranted: [], stats: { images: 28, reviews: sibling === "available" ? 28 : 29, errors: [] } });
+    const interrupted = wire.reviewed(interruptedHide), pending = wire.reviewed(pendingHide);
+    expect(interrupted).toHaveLength(2);
+    expect(interrupted[0]).toEqual(interrupted[1]);
+    expect(reviewTiers.get(interruptedHide)).toEqual(["flex", "default"]);
+    expect(pending).toHaveLength(sibling === "available" ? 1 : 2);
+    expect(reviewTiers.get(pendingHide)).toEqual(sibling === "available" ? ["flex"] : ["flex", "default"]);
+    if (sibling === "expired") expect(pending[0]).toEqual(pending[1]);
+    expect(JSON.parse(game.configJson!).scenes.flatMap((scene: { targets: unknown[] }) => scene.targets)).toHaveLength(27);
+    expect(mail.mock.calls.filter(([message]) => (message as EmailMessage).tag === "game-ready")).toHaveLength(1);
+    expect(audit).toMatchObject({ held: false, pendingRequestKeys: [], unknownRequestKeys: expect.arrayContaining([
+      expect.stringContaining("self-repair:board:antarctica:"),
+      ...(sibling === "expired" ? [expect.stringContaining("self-repair:board:tokyo:")] : []),
+    ]) });
+    expect(audit.unknownRequestKeys).toHaveLength(sibling === "available" ? 1 : 2);
+    expect(audit.reservedMicroUsd).toBeGreaterThan(0);
+    expect(audit.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
   }, 900_000);
 
   it("refills an unused review slot with the next first paint in a pinned wide Kingdom Detectives world", async () => {

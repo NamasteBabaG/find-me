@@ -15,7 +15,7 @@ import { sweepQualityBatches } from "@/services/generation/quality-batch";
 import { scheduledRecoveryGames } from "@/services/generation/queue";
 import { dispatchGenerationWorkers, jobCronAuthorized } from "@/services/generation/worker-dispatch";
 import { deliverLocalPatchNotifications } from "@/services/local-patch-notifications";
-import { watchProductionHolds } from "@/services/generation/production-holds";
+import { collectProductionHeldReviews, watchProductionHolds } from "@/services/generation/production-holds";
 import { alertStuckPayPlusCharges } from "@/services/payment-stuck-charge.service";
 import { runRetentionIfDue } from "@/services/retention.service";
 import { deliverOwnerArtChoices } from "@/services/generation/owner-art-notices";
@@ -69,6 +69,9 @@ export async function POST(request: Request) {
     const dispatch = await dispatchGenerationWorkers(c, request, candidates.games, true);
     if (candidates.discoveryFailed || dispatch.failed) throw new Error("Incomplete recovery dispatch");
   });
+  const reviewCollection = maintain("production-review-collection", 55_000, async options => {
+    if (await collectProductionHeldReviews(c, options)) throw new Error("Incomplete production review collection");
+  });
   await maintain("notification-retry", 20_000, options => retryFailedAdminAlerts(c, options));
   await maintain("ready-mail", 20_000, options => deliverLocalPatchNotifications(c, undefined, options));
   await maintain("owner-art-choices", 20_000, options => deliverOwnerArtChoices(c, options));
@@ -84,8 +87,6 @@ export async function POST(request: Request) {
   });
   await maintain("generation-health", 15_000, options => alertStalledGeneration(c, options));
   await maintain("generation-capacity", 15_000, options => alertGenerationCapacity(c, options));
-  // image26-production/v1 (enrollment step 9): every held production world of the new engine, recorded and told once
-  // per hold episode. Production only; it buys, claims and changes nothing in a world.
   await maintain("production-holds", 20_000, async options => {
     if ((await watchProductionHolds(c, options)).failed) throw new Error("Incomplete production hold watch");
   });
@@ -93,6 +94,7 @@ export async function POST(request: Request) {
   await maintain("quality-batch-sweep", 90_000, options => sweepQualityBatches(c, options));
   if (hardDeadline - Date.now() >= 30_000) await maintain("retention", 30_000, () => runRetentionIfDue(c));
   await recovery;
+  await reviewCollection;
   return NextResponse.json({ ok: failures.length === 0, failed: failures.length }, { status: failures.length ? 503 : 200, headers: noStore });
 }
 

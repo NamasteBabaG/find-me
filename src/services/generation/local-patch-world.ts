@@ -8,7 +8,9 @@ import { approvedSiblingReservations26 } from "./same-pixel-review";
 import { isolatedByGame } from './isolated-failures';
 import { reviewTargets26, unresolved26 } from '../../domain/generation/planner/local-patch26';
 import { image26EnrollmentOf, image26Selection } from './image26-enrollment';
-import { structuredServerRetry26 } from "./structured-server-marker";
+import { isUnboundReviewLedgerHold, LOCAL_PATCH_CONTINUE_IN_SLICE, LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26,
+  structuredServerRetry26, UNBOUND_REVIEW_LEDGER } from "./structured-server-marker";
+export { LOCAL_PATCH_CONTINUE_IN_SLICE, LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26 } from "./structured-server-marker";
 import { generationWorkMode, REVIEW_EXISTING_WORK_MODE, type GenerationWorkMode } from '../../domain/generation/work-mode';
 import { QA_SUNBURST_TAIL_CAP } from '../../domain/generation/qa-sunburst-tail-completion';
 import { boardConditioningHash } from "./board-conditioned-source";
@@ -176,7 +178,6 @@ export const LOCAL_PATCH_HIDES_PER_SLICE = 1;
  * forever without buying or finishing anything. This is what stops that, and
  * what tells whoever looks why.
  */
-export const LOCAL_PATCH_NEEDS_RELEASE = "local-patch:needs-release";
 /** Terminal visual/technical quality failure, not an accounting operator hold. */
 export const LOCAL_PATCH_QUALITY_FAILED = "local-patch:quality-failed";
 /** Operational budget outage: stay in generation, retry with backoff, never ask the parent to approve pictures. */
@@ -197,9 +198,6 @@ export const LOCAL_PATCH_IMAGE_REPLACEMENT_WAIT = "local-patch:image-replacement
  */
 export const LOCAL_PATCH_RECOVERY_EXHAUSTED = "local-patch:recovery-exhausted";
 const PARKED_STEPS = [...QA_PLANNER_STOPS, LOCAL_PATCH_NEEDS_RELEASE, LOCAL_PATCH_RECOVERY_EXHAUSTED, LOCAL_PATCH_CEILING_CLOSED, ONE_HIDE_AWAITING_OWNER];
-export const LOCAL_PATCH_CONTINUE_IN_SLICE = "local-patch-continue-in-slice/v1";
-export const STRUCTURED_REVIEW_HOLD_26 = LOCAL_PATCH_CONTINUE_IN_SLICE +
-  ": A structured review needs its original settled receipt. Unknown charges remain reserved.";
 /**
  * The hold the engine itself writes when a review answer's charge cannot be stated (`paid-operation.ts`):
  * `<requestKey>: the result is kept but its charge cannot be stated (…)`, or `…: the provider answered and its charge
@@ -227,15 +225,16 @@ export const LOCAL_PATCH_INTERRUPTION_HOLD = /^self-repair:board:[a-z0-9-]+:[0-9
  * local-patch-lean-review-recovery/v1: a hold a person released this world from (`boundLeanRecoveryHold`: the exact
  * job, reason and moment they read) is resumed the same way, on the held requests their release names.
  */
-async function resumeParkedInterruption(c: Container, gameId: string, observed: { id: string; attempts: number; lastError: string | null; updatedAt: Date },
+async function resumeParkedInterruption(c: Container, gameId: string, observed: { id: string; attempts: number; status: string;
+    currentStep: string | null; lastError: string | null; updatedAt: Date },
   deps: Pick<LocalPatchBoardReviewDeps, "readBoardArt">, deadlineAt: number, structuredKeys?: readonly string[]): Promise<void> {
   if (await identityRevisionPending(c.db, gameId)) return;
-  const unchanged = { id: observed.id, attempts: observed.attempts, status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: observed.lastError, updatedAt: observed.updatedAt };
+  const unchanged = { id: observed.id, attempts: observed.attempts, status: "FAILED", currentStep: observed.currentStep, lastError: observed.lastError, updatedAt: observed.updatedAt };
   const writeUnrevisedHold = async (data: { lastError: string | null; status?: string; currentStep?: string }) => withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, gameId);
     if (!await identityRevisionPending(tx, gameId)) await tx.generationJob.updateMany({ where: unchanged, data });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-  if (observed.lastError === STRUCTURED_REVIEW_HOLD_26) {
+  if (observed.lastError === STRUCTURED_REVIEW_HOLD_26 || env().APP_ENV === "production" && isUnboundReviewLedgerHold(observed)) {
     if (!structuredKeys?.length) return;
     // The worker proved the original keys immediately before the wake. The
     // continuation rereads ALL open charges after polling, including any new
@@ -443,7 +442,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     : options.hardDeadlineAt - LOCAL_PATCH_BOARD_REVIEW_MIN_MS - LOCAL_PATCH_PHASE_MARGIN_MS;
   const ahead = await c.db.generationJob.findUnique({ where: { id: `job_${gameId}` } });
   if (!ahead) return { ...empty, pending: false, claimed: false, paused: false };
-  const retryHold26 = ahead.currentStep === LOCAL_PATCH_NEEDS_RELEASE && ahead.lastError === STRUCTURED_REVIEW_HOLD_26;
+  const retryHold26 = ahead.currentStep === LOCAL_PATCH_NEEDS_RELEASE && ahead.lastError === STRUCTURED_REVIEW_HOLD_26 ||
+    !!productionPin && isUnboundReviewLedgerHold(ahead);
   if ((retryHold26 || options.structuredWake) && (!retryHold26 || !trial || !options.structuredWake?.keys.length ||
       ahead.status !== "FAILED" || options.structuredWake.holdSha256 !== parkedHoldSha256(ahead) ||
       (ahead.nextEligibleAt?.getTime() ?? 0) > Date.now()))
@@ -476,7 +476,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   }
 
   // local-patch-continue-in-slice/v1: a world the engine parked on one of its own interruptions that is now admitted.
-  if (!finalizingTail && automatic && job.currentStep === LOCAL_PATCH_NEEDS_RELEASE && await subjectUpgradeOf(c.db, gameId)) {
+  if (!finalizingTail && automatic && (retryHold26 || job.currentStep === LOCAL_PATCH_NEEDS_RELEASE) && await subjectUpgradeOf(c.db, gameId)) {
     if (retryHold26 && (job.status !== "FAILED" || job.attempts !== ahead.attempts ||
         parkedHoldSha256(job) !== options.structuredWake?.holdSha256 || (job.nextEligibleAt?.getTime() ?? 0) > Date.now()))
       return { ...empty, pending: false, claimed: false, paused: false, attention: job.lastError };
@@ -1488,8 +1488,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
               review.holdType === "RATE_LIMIT" ? "TEMPORARY" : "TERMINAL");
             continue;
           }
-          await parkExhausted("FAULT UNBOUND_REVIEW_LEDGER");
-          return { ...empty, claimed: true, pending: false, paused: false, attention: "FAULT UNBOUND_REVIEW_LEDGER" };
+          await parkExhausted(UNBOUND_REVIEW_LEDGER);
+          return { ...empty, claimed: true, pending: false, paused: false, attention: UNBOUND_REVIEW_LEDGER };
         }
         visitedBoards.add(scene.id);
         reviewedScenes.add(scene.id);

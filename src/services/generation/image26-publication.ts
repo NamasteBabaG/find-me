@@ -76,8 +76,8 @@ export async function image26PublicationAllowed(c: Container, db: Prisma.Transac
  * enrolled authority holds on this runtime (the live child grant, PayPlus, durable storage, generation on, no QA trial
  * here); the production seal and pin read back; the webhook's PayPlus sale is the order (`productionPaidOrder`: a
  * declined card then a paid order holds); the owner is the parent the ready mail goes to, never a fallback inbox; and
- * the world's $6 ledger is complete: nothing pending, unknown, conflicted, overrun or held, and settled within the cap
- * (production has no isolated-failure allowance). There is no tester list and no synthetic source: a production photo
+ * the world's $6 ledger is complete: nothing pending, conflicted, overrun or held, and any proven first transport
+ * failure remains reserved in full. There is no tester list and no synthetic source: a production photo
  * is a real family photo, so it is proven present and private before publication and proven purged before the mail.
  *
  * Enrollment step 9: the refusal is named (null when the world may publish), so a held production world is recorded
@@ -118,7 +118,9 @@ export async function productionPublicationRefusal(c: Container, db: Prisma.Tran
   const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(gameId + ':board-wizard');
   if (!ledger) return 'ledger-missing';
   const audit = auditWorldBudget(ledger.snapshot, WORLD_COST_RULE_CEILING_MICRO_USD);
-  if (audit.held || audit.pendingRequestKeys.length || audit.unknownRequestKeys.length || audit.conflictRequestKeys.length)
+  if (audit.held || audit.pendingRequestKeys.length || audit.conflictRequestKeys.length ||
+      audit.unknownRequestKeys.length &&
+        !await (await import('./structured-server-recovery')).productionReviewReservesConfirmed(db, gameId, audit.unknownRequestKeys))
     return 'ledger-unresolved';
   if (audit.overCapMicroUsd || audit.overrunRequestKeys.length || audit.settledMicroUsd > WORLD_COST_RULE_CEILING_MICRO_USD)
     return 'ledger-over-cap';

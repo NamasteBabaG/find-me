@@ -207,6 +207,12 @@ async function productionReservationOpen(c: Container, tx: Prisma.TransactionCli
   const written = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(worldId);
   demand(written && await worldCeilingMicroUsdOf(tx, gameId) === 6_000_000 && !auditWorldBudget(written.snapshot, 6_000_000).overCapMicroUsd,
     "IMAGE26: a production reservation must stay within its $6 world");
+  const unknowns = written.snapshot.requests.filter(request => request.state === "unknown");
+  if (unknowns.length) {
+    const { productionReviewReservesConfirmed } = await import("./structured-server-recovery");
+    demand(await productionReviewReservesConfirmed(tx, gameId, unknowns.map(request => request.requestKey)),
+      "IMAGE26: a production reservation must retain proof for every unknown review");
+  }
 }
 
 type PendingSpend = { requestKey: string; operationFingerprint: string; scope?: "image" | "judge" } | IdentityCapacityBinding;

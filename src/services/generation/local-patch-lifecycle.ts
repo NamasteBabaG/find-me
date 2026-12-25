@@ -22,7 +22,8 @@ export async function fenceLocalPatchImages(tx: Prisma.TransactionClient, gameId
  * must not save a new envelope or start the subsequent judge purchase. */
 export class LocalPatchRetainedPurchaseStore implements RetainedPurchaseStore {
   constructor(private readonly c: Container, private readonly gameId: string,
-    private readonly ledger: Pick<PurchaseLedger, "settle" | "markUnknown">, private readonly retentionDeadlineAt?: number) {}
+    private readonly ledger: Pick<PurchaseLedger, "settle" | "markUnknown">, private readonly retentionDeadlineAt?: number,
+    private readonly retainFence?: (tx: Prisma.TransactionClient) => Promise<void>) {}
 
   get(worldId: string, requestKey: string) {
     this.checkWorld(worldId);
@@ -48,6 +49,7 @@ export class LocalPatchRetainedPurchaseStore implements RetainedPurchaseStore {
           entered = true;
           await beginTrialWrite(tx);
           await fenceLocalPatchImages(tx, this.gameId);
+          await this.retainFence?.(tx);
           await new PrismaRetainedPurchaseStore(tx).put(worldId, requestKey, value);
         }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait, timeout: Math.min(20_000, remaining - maxWait - 1_000) });
       }, {

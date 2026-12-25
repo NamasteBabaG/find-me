@@ -71,7 +71,7 @@ export const productionAuthorityLive = (pin: Image26Enrollment, rt: { paymentId:
  * webhook's PayPlus order is the sale (`productionPaidOrder`: a declined card then a paid order holds); the world is
  * the $6 world and this exact request is its pending, unconflicted reservation; nothing is over the $6 cap; and the
  * day is within GENERATION_DAILY_CENTS, which a production must have (zero is closed, not unlimited). No trial seat,
- * no QA stop ledger, no $18 group cap and no isolated-failure allowance (an owner decision not yet taken).
+ * no QA stop ledger, no $18 group cap. Prior unanswered structured reviews keep their full charge reserved.
  */
 export async function productionSpendConfirmed(tx: Prisma.TransactionClient, gameId: string,
     stage: 'AVATAR_GENERATING' | 'TARGETS_GENERATING', request: WorldReservationInput,
@@ -96,6 +96,8 @@ export async function productionSpendConfirmed(tx: Prisma.TransactionClient, gam
       pending.conflicts.length || pending.unknownReasons.length) return false;
   const audit = auditWorldBudget(ledger.snapshot, 6_000_000);
   if (audit.held || audit.overCapMicroUsd || audit.overrunRequestKeys.length) return false;
+  if (audit.unknownRequestKeys.length &&
+      !await (await import('./structured-server-recovery')).productionReviewReservesConfirmed(tx, gameId, audit.unknownRequestKeys)) return false;
   return settings.GENERATION_DAILY_CENTS > 0 && (await dailyGenerationSpend(tx)).totalCents <= settings.GENERATION_DAILY_CENTS;
 }
 
@@ -104,8 +106,8 @@ type Runtime = { paymentId: string; storageId: string };
 /**
  * image26-production/v1 (enrollment steps 6 and 7): the final financial check of a painting or review POST of
  * either authority. With a QA trial on this deployment it is exactly `trialSpendConfirmed`; without one, exactly
- * `productionSpendConfirmed` (which refuses every enrollment that is not a production one). The production rule has
- * no isolated-failure allowance: an unknown request stays counted against the $6 world (owner decision: zero).
+ * `productionSpendConfirmed` (which refuses every enrollment that is not a production one). Every unknown request
+ * stays counted against the $6 world.
  */
 export async function image26SpendConfirmed(tx: Prisma.TransactionClient, gameId: string,
     stage: 'AVATAR_GENERATING' | 'TARGETS_GENERATING', request: WorldReservationInput, rt?: Runtime) {

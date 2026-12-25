@@ -192,7 +192,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     Object.assign(verdict, { verdict:"fail", ...Object.fromEntries(faults.map(k => [k,"fail"])), reason:where,
       faults:faults.map(check => ({ check, where, ...(severity ? { severity: "glaring", kind: "other" } : {}) })) });
     if (!ground) verdict.boundaryIntegrity.top = { status:"fail", observation:where };
-  } else if (finalArt && hideId === "amazon-detectives-hide-3") {
+  } else if (finalArt && finalArtScenario && hideId === "amazon-detectives-hide-3") {
     const measured = line(prompt, PLAYER_ART_SEAM_MEASUREMENT);
     const grade = gradePlayerArtSeam(measured ? JSON.parse(measured) : null);
     if (grade?.grade !== "glaring" || grade.borderMeanDiff <= 24) throw Error("Amazon review lacks its measured boundary");

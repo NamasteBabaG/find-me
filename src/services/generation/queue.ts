@@ -25,7 +25,8 @@ import { generationWorkMode, REVIEW_EXISTING_WORK_MODE, type GenerationWorkMode 
 import { LOCAL_PATCH_EVIDENCE_RETRY_BACKOFF_MS } from "./local-patch-review-recovery";
 import { LOCAL_PATCH_SPEND_PAUSED, LOCAL_PATCH_SPEND_PAUSE_RECHECK_MS, paidRetryProvider, pauseLocalPatchForSpendGuard } from "./local-patch-spend-pause";
 import { claimParkedWake, nextParkedWake, parkedHoldSha256, scheduledParkedGames, type ParkedWake } from "./local-patch-parked-wake";
-import { verifiedRetryOrder } from "../../domain/spend-policy";
+import { productionPaidOrder, verifiedRetryOrder } from "../../domain/spend-policy";
+import { isUnboundReviewLedgerHold } from "./structured-server-marker";
 import { selfRepairEnabled } from "../../domain/scene/local-patch-self-repair";
 import { transitionGame } from "../game-status";
 import { SYSTEM } from "../audit.service";
@@ -227,7 +228,8 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
   const status = statusOf(before);
   if (await stoppedTrial(c, gameId)) return { gameId, status, pending: false };
   const job = before.jobs[0];
-  const parked = job?.currentStep === LOCAL_PATCH_NEEDS_RELEASE || isOneHideWaitStep(job?.currentStep);
+  const productionReviewHold = env().APP_ENV === "production" && isUnboundReviewLedgerHold(job);
+  const parked = productionReviewHold || job?.currentStep === LOCAL_PATCH_NEEDS_RELEASE || isOneHideWaitStep(job?.currentStep);
   if (job) {
     if (recovery && (job.currentStep === ONE_HIDE_STEP
       || job.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && job.lastError === ONE_HIDE_FINAL_HOLD
@@ -235,7 +237,8 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
       return { gameId, status, pending: false };
     const leaseMs = before.styleVersion === LOCAL_PATCH_STYLE && before.status === "TARGETS_GENERATING"
       ? LOCAL_PATCH_LEASE_MS : PIPELINE_LEASE_MS;
-    if (isQaPlannerStop(job.currentStep) || job.currentStep === LOCAL_PATCH_CEILING_CLOSED || !recovery && parked) return { gameId, status, pending: false };
+    if (isQaPlannerStop(job.currentStep) && !(recovery && productionReviewHold) ||
+        job.currentStep === LOCAL_PATCH_CEILING_CLOSED || !recovery && parked) return { gameId, status, pending: false };
     if ((job.nextEligibleAt?.getTime() ?? 0) > startedAt || job.status === "RUNNING" && job.updatedAt.getTime() >= startedAt - leaseMs)
       return { gameId, status, pending: true };
     // Scheduling records the turn without refreshing the engine's lease.
@@ -264,7 +267,7 @@ export async function runScheduledGeneration(c: Container, gameId: string, budge
     // has no image lease and must not spend the remainder of its turn on a retry.
     if (recovery && job?.currentStep === LOCAL_PATCH_RECOVERY_EXHAUSTED && SPARSE_WORKER_EXHAUSTIONS.some(reason => reason === job.lastError))
       return { gameId, status, pending: await resumeHeadReturnWorker(c, gameId, job) };
-    const structuredHold = job?.currentStep === LOCAL_PATCH_NEEDS_RELEASE && job.lastError === STRUCTURED_REVIEW_HOLD_26;
+    const structuredHold = job && (productionReviewHold || job.currentStep === LOCAL_PATCH_NEEDS_RELEASE && job.lastError === STRUCTURED_REVIEW_HOLD_26);
     const resume = recovery && parked ? structuredHold ? await nextParkedWake(c, Date.now(), gameId)
       : await resumeScheduledHold(c, gameId) : true;
     if (structuredHold && (!resume || resume === true || !resume.structured26 || parkedHoldSha256(job) !== resume.holdSha256))
@@ -439,10 +442,12 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
     const terminal = await c.db.generationJob.findUnique({ where: { id: `job_${id}` }, select: {
       id: true, status: true, currentStep: true, lastError: true, updatedAt: true, nextEligibleAt: true,
     } });
-    if (isQaPlannerStop(terminal?.currentStep))
+    const productionReviewRecovery = structuredRecovery && env().APP_ENV === "production" && isUnboundReviewLedgerHold(terminal);
+    if (isQaPlannerStop(terminal?.currentStep) && !productionReviewRecovery)
       return { gameId: id, status: statusOf(before), pending: false, attention: terminal?.lastError };
     if (parkedWake && (env().GENERATION_ENABLED !== "on" || parkedWake.gameId !== id || before.status !== "TARGETS_GENERATING"
-      || terminal?.id !== parkedWake.jobId || terminal.status !== "FAILED" || terminal.currentStep !== LOCAL_PATCH_NEEDS_RELEASE
+      || terminal?.id !== parkedWake.jobId || terminal.status !== "FAILED" ||
+      terminal.currentStep !== LOCAL_PATCH_NEEDS_RELEASE && !productionReviewRecovery
       || parkedHoldSha256(terminal) !== parkedWake.holdSha256 || (terminal.nextEligibleAt?.getTime() ?? 0) > now))
       return { gameId: id, status: statusOf(before), pending: false };
     if (terminal?.currentStep === LOCAL_PATCH_NEEDS_RELEASE && terminal.lastError === STRUCTURED_REVIEW_HOLD_26 &&
@@ -498,7 +503,8 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
     if (parkedWake?.requiresPaidRetry) {
       const paid = await c.db.game.findFirst({ where: { id, ...paidGameWhere, readyAt: null, deliveredAt: null },
         select: { ownerId: true, orders: { include: { events: true } } } });
-      if (!paid || !verifiedRetryOrder(paid.orders, paid.ownerId, paidRetryProvider(c)))
+      if (!paid || !(productionReviewRecovery ? productionPaidOrder(paid.orders, paid.ownerId) :
+        verifiedRetryOrder(paid.orders, paid.ownerId, paidRetryProvider(c))))
         return { gameId: id, status: statusOf(before), pending: false };
     }
     if (parkedWake && !await claimParkedWake(c, parkedWake)) return { gameId: id, status: statusOf(before), pending: false };

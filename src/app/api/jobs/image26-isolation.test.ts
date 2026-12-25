@@ -30,6 +30,7 @@ vi.mock('@/services/local-patch-notifications', () => ({ deliverLocalPatchNotifi
 vi.mock('@/services/payment-stuck-charge.service', () => ({ alertStuckPayPlusCharges: f.sweep }));
 vi.mock('@/services/retention.service', () => ({ runRetentionIfDue: f.sweep }));
 vi.mock('@/services/generation/production-holds', () => ({
+  collectProductionHeldReviews: async () => 0,
   watchProductionHolds: async (...args: unknown[]) => { await f.sweep(...args); return { watched: 0, opened: 0, cleared: 0, failed: 0 }; } }));
 
 const gameId = 'synthetic-web-game';

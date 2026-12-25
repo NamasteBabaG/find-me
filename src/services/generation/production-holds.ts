@@ -2,15 +2,18 @@ import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { EVENT_HOLD_REASONS, PRODUCTION_HOLD_VERSION, PROVIDER_CAPACITY_NOTICE_MS, productionHolds, type ProductionHold, type ProductionHoldReason,
   type ProductionWorldObservation } from "../../domain/generation/production-hold";
+import { QA_PLANNER_FAULT } from "../../domain/generation/qa-generation-watch";
 import { auditWorldBudget } from "../../domain/generation/world-budget";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { retryDatabaseWrite } from "../../infra/db/retry-write-conflict";
 import { env } from "../../lib/env";
 import type { Container } from "../container";
+import { collectSubmittedReviews } from "./collect-submitted-reviews";
 import { image26EnrollmentOf } from "./image26-enrollment";
 import { image26Runtime, productionAuthorityLive, productionEnrollment } from "./image26-financial";
 import { providerCapacitySince } from "./provider-capacity-watch";
 import { observeAvatarCapacity } from "./local-patch-image-capacity";
+import { LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, UNBOUND_REVIEW_LEDGER } from "./structured-server-marker";
 
 /**
  * image26-production/v1 (enrollment step 9): production must never stall silently. Every hold of a paid production
@@ -172,9 +175,32 @@ export async function watchProductionWorld(c: Container, gameId: string): Promis
   return { opened, cleared };
 }
 
+/** Protect the already submitted IDs before the general hold scan. */
+export async function collectProductionHeldReviews(c: Container, options: { deadlineAt: number }): Promise<number> {
+  if (env().APP_ENV !== "production" || env().QA_IMAGE26_TRIAL || !c.backgroundReview) return 0;
+  const jobs = await c.db.generationJob.findMany({ where: { status: "FAILED", OR: [
+    { currentStep: QA_PLANNER_FAULT, lastError: UNBOUND_REVIEW_LEDGER },
+    { currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: STRUCTURED_REVIEW_HOLD_26 },
+  ], game: { status: "TARGETS_GENERATING", styleVersion: LOCAL_PATCH_STYLE, deletedAt: null, paidAt: { not: null },
+    orders: { none: { OR: [{ paymentStatus: "REFUNDED" }, { refundedAt: { not: null } }] } },
+  } }, orderBy: { gameId: "asc" }, select: { gameId: true } });
+  const games = [...new Set(jobs.map(job => job.gameId))];
+  if (!games.length) return 0;
+  const minute = Math.floor(Date.now() / 60_000);
+  const start = minute % games.length, turn = Math.floor(minute / games.length);
+  let failed = 0;
+  for (const gameId of [...games.slice(start), ...games.slice(0, start)]) {
+    if (options.deadlineAt - Date.now() < 40_000) break;
+    try {
+      await collectSubmittedReviews(c, gameId, { ...options, turn, current: async () => Date.now() < options.deadlineAt });
+    } catch { failed++; console.error("[production-hold] submitted review collection unavailable"); }
+  }
+  return failed;
+}
+
 /**
  * The minute watch: every paid, live local-patch world of a production deployment that is a production enrollment.
- * Bounded by the deadline; one world's failure never stops another's. Nothing is bought, claimed or changed in a world.
+ * Bounded by the deadline; one world's failure never stops another's.
  */
 export async function watchProductionHolds(c: Container, options: { deadlineAt: number }): Promise<{ watched: number; opened: number; cleared: number; failed: number }> {
   const outcome = { watched: 0, opened: 0, cleared: 0, failed: 0 };
@@ -198,6 +224,7 @@ export async function watchProductionHolds(c: Container, options: { deadlineAt: 
   // A world that finished (delivered, refunded, deleted) is no longer held by what the watch saw.
   const stale = await c.db.auditLog.findMany({ where: { action: PRODUCTION_HOLD_OPEN, entityType: "Game" }, select: { id: true, entityId: true, metaJson: true }, take: 200 });
   for (const row of stale) {
+    if (Date.now() >= options.deadlineAt) return outcome;
     const meta = metaOf(row.metaJson);
     if (!meta) continue;
     const game = await c.db.game.findUnique({ where: { id: row.entityId }, select: { status: true, deletedAt: true } });

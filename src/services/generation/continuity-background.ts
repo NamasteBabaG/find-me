@@ -84,6 +84,7 @@ type Ctx = Omit<BackgroundAsk, "question"> & {
   readonly production?: Image26Enrollment;
   readonly question: Pick<PreparedVisualReview, "policy" | "fingerprint">;
   readonly c: Container; readonly roundId: string;
+  readonly retainFence?: Fence;
   verifyExtraClaim?: (db: Prisma.TransactionClient) => Promise<boolean>;
   verifyOptionalReserve?: (db: Prisma.TransactionClient) => Promise<boolean>;
 };
@@ -367,7 +368,7 @@ function replyBytes(ctx: Pick<Ctx, 'binding' | 'question'>, reply: LocalPatchJud
     ...(ctx.binding.authoredReviewBinding ? { authoredReviewBinding: ctx.binding.authoredReviewBinding } : {}), ...extra }));
 }
 async function keep(ctx: Ctx, bytes: Buffer, outcome: Pick<RetainedPurchase, "evidence" | "unknownReason">) {
-  const budget = boardWizardBudgetOf(ctx.c), store = new LocalPatchRetainedPurchaseStore(ctx.c, ctx.gameId, budget);
+  const budget = boardWizardBudgetOf(ctx.c), store = new LocalPatchRetainedPurchaseStore(ctx.c, ctx.gameId, budget, undefined, ctx.retainFence);
   await store.put(ctx.worldId, ctx.requestKey, { version: RETAINED_PURCHASE_VERSION, worldId: ctx.worldId, requestKey: ctx.requestKey, scope: "judge",
     operationFingerprint: ctx.question.fingerprint, payloadSha256: retainedPayloadDigest(bytes), bytes, ...outcome });
 }
@@ -809,7 +810,7 @@ async function reconcileTerminalReceipt(ctx: Ctx, round: BackgroundReviewRound, 
   }
   if (current) {
     // The independent collector has no generation claim. It can account only
-    // for a submitted QA response with its original, independently priced bill.
+    // for a submitted response with its original, independently priced bill.
     if (terminal.kind !== "outcome" || !round.submitted || round.claimAt === null || !Number.isSafeInteger(round.claimAt)
       || round.claimAt <= 0 || round.claimAt > round.submitted.at || !Number.isSafeInteger(terminal.at)
       || terminal.at < round.submitted.at || terminal.at > Date.now() || request.origin !== "reserved"
@@ -1106,7 +1107,7 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
  */
 export async function advanceContinuityInBackground(c: Container, gameId: string,
   options: { deadlineAt?: number; running?: Set<string>; turn?: number;
-    collection?: { current: () => Promise<boolean>; fence: Fence } } = {}): Promise<number> {
+    collection?: { current: () => Promise<boolean>; fence: Fence; retainFence?: Fence } } = {}): Promise<number> {
   const { running, turn, collection, ...window } = options;
   // Prioritise expiring submitted responses over accounting for receipts
   // already on disk. Rotate among the live IDs, not every historical intent.
@@ -1114,7 +1115,7 @@ export async function advanceContinuityInBackground(c: Container, gameId: string
   // already have their own valid submission, binding and ledger reservation.
   const faults: Error[] = [];
   const worldId = `${gameId}:board-wizard`, budget = boardWizardBudgetOf(c);
-  // A stopped trial has no regular turn to finish a terminal event whose
+  // A parked game has no regular turn to finish a terminal event whose
   // settlement failed. Limit the collector's event reads to open reviews.
   const pending = collection ? (await PrismaWorldBudgetStore.forReadOnlyTransaction(c.db).read(worldId))?.snapshot.requests
     .filter(r => r.scope === "judge" && r.state === "pending" && r.requestKey.startsWith("self-repair:board:"))
@@ -1164,7 +1165,7 @@ export async function advanceContinuityInBackground(c: Container, gameId: string
     if (round.terminal?.kind === "refused") { await reconcileRefusedBackgroundRound(c, gameId, worldId, intent.requestKey); continue; }
     const ctx: Ctx = { c, gameId, worldId, roundId: intent.roundId, requestKey: intent.requestKey, reserveMicroUsd: intent.reserveMicroUsd,
       binding: intent.binding, question: { fingerprint: intent.fingerprint, policy: backgroundPolicyOfIntent(intent) },
-      fence: collection?.fence ?? (async () => {}), ...window };
+      fence: collection?.fence ?? (async () => {}), retainFence: collection?.retainFence, ...window };
     if (round.terminal) {
       if (collection && !await collection.current()) break;
       if (await reconcileTerminalReceipt(ctx, round, collection?.current)) advanced++;

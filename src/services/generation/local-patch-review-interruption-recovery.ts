@@ -35,7 +35,7 @@ import { SUBJECT_REVIEW_RECOVERY, subjectUpgradeOf } from "./subject-enrollment"
 import { BACKGROUND_REVIEW_TRANSPORT, expiredMediumResponse, type BackgroundReviewRound } from "../../domain/generation/background-review-round";
 import type { WorldBudgetRequest } from "../../domain/generation/world-budget";
 import type { RetainedPurchase } from "../../domain/generation/retained-purchase";
-import { verifiedRetryOrder } from "../../domain/spend-policy";
+import { paidRetryOrder, verifiedRetryOrder } from "../../domain/spend-policy";
 import { paidRetryProvider } from "./local-patch-spend-pause";
 import { backgroundRoundOfKey, backgroundRoundsOnImage, backgroundRoundTerminal, providerEndedFailed } from "./continuity-background";
 import { backgroundFailureKind } from "../../domain/generation/background-provider-error";
@@ -478,7 +478,7 @@ async function recordInterruptions(c: Container, prepared: Prepared, planned: re
   const structured = first.proof.structuredServer === STRUCTURED_SERVER_RETRY;
   return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, game.id); await fence?.(tx);
-    // The trial may never unlock the ledger separately from recording which
+    // A structured recovery may never unlock the ledger separately from recording which
     // exact candidate can use the one new key. Recheck under the same fence.
     const atomicStore = first.operator || structured ? PrismaWorldBudgetStore.forContinuationApprovalTransaction(tx) : null;
     if (structured) {
@@ -498,7 +498,7 @@ async function recordInterruptions(c: Container, prepared: Prepared, planned: re
     if (currentGame.status !== "TARGETS_GENERATING" || currentGame.ownerId !== game.ownerId || currentGame.configJson
       || currentGame.deletedAt || currentGame.readyAt || !paidGame(currentGame)
       || authorized.some(one => one.shape === "expired") && (!currentGame.paidAt || currentGame.deliveredAt
-        || !verifiedRetryOrder(currentGame.orders, currentGame.ownerId, paidRetryProvider(c)))
+        || !(structured ? paidRetryOrder : verifiedRetryOrder)(currentGame.orders, currentGame.ownerId, paidRetryProvider(c)))
       || currentGame.scenes.length !== 9 || currentGame.scenes.some(s => s.sceneVersion !== prepared.scene.sceneVersion)
       || prepared.scene.sceneVersion === 13 && !await detectiveAutomaticRecoveryQualified(tx, game.id))
       throw Error("Interrupted review game changed before recovery");

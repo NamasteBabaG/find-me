@@ -3,13 +3,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EmailMessage } from "../../../infra/email/types";
 import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
 import { PRODUCTION_PARK_GRACE_MS, PROVIDER_CAPACITY_NOTICE_MS, READY_MAIL_ALERT_AFTER } from "../../../domain/generation/production-hold";
-import { QA_PLANNER_NO_PATH } from "../../../domain/generation/qa-generation-watch";
+import { QA_PLANNER_FAULT, QA_PLANNER_NO_PATH } from "../../../domain/generation/qa-generation-watch";
+import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../../domain/generation/single-visual-review";
+import { PrismaRetainedPurchaseStore } from "../../../infra/db/prisma-retained-purchase-store";
+import { OpenAiBackgroundReviews } from "../../../infra/generation/openai-background-review";
 import type { Container } from "../../container";
 import { deleteGame } from "../../game.service";
+import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
+import { askContinuityInBackground } from "../continuity-background";
 import { sealImage26 } from "../image26-enrollment";
-import { noteProductionReadyMailRefusal, PRODUCTION_HOLD_CLEARED, PRODUCTION_HOLD_OPEN, watchProductionHolds } from "../production-holds";
+import { collectProductionHeldReviews, noteProductionReadyMailRefusal, PRODUCTION_HOLD_CLEARED, PRODUCTION_HOLD_OPEN, watchProductionHolds } from "../production-holds";
 import { sealDetectiveSourceFamily } from "../source-family-scope";
+import { LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, UNBOUND_REVIEW_LEDGER } from "../structured-server-marker";
+import { prepareVisualReview, visualReviewMaxCharge } from "../visual-review";
 import * as capacityWatch from "../provider-capacity-watch";
+import { syntheticSydneyReview } from "./structured-medium-fixture";
 
 /**
  * image26-production/v1, enrollment step 9: a held production world is recorded with a named reason and told to the
@@ -134,6 +142,75 @@ describe("holds and alerts of a production world (enrollment step 9)", () => {
     await watch();
     expect((await holdsOf(f.gameId)).map(h => [h.reason, h.detail])).toEqual([["production-authority-not-live", "authority"],
       ["reviews-in-held-world", "judge=1"]]);
+  });
+
+  it.each(["live", "refund while reading", "structured hold"] as const)("collects an existing review in a production hold (%s)", async condition => {
+    const { gameId } = await paidProduction("prod-mixed-" + condition.replaceAll(" ", "-"));
+    const { ctx, watch, alerts } = context();
+    const worldId = boardWizardWorldId(gameId), budget = boardWizardBudgetOf(ctx);
+    await db.worldBudgetLedger.create({ data: { worldId, snapshotJson: JSON.stringify({ worldId, requests: [] }) } });
+    const questions = [1, 2].map(n => {
+      const hideId = "sydney-detectives-hide-" + n, imageSha256 = String(n).repeat(64);
+      const { target, answer } = syntheticSydneyReview(gameId, imageSha256);
+      const question = prepareVisualReview({ role: "scene-quality", effort: "medium", transport: "responses-background",
+        tier: "flex", judge: "gpt-6.1-sol", combined: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION,
+        prompt: "Synthetic assessment of " + hideId, images: [Buffer.from("89504e470d0a1a0a0000000d494844520000008000000080", "hex")],
+        labels: ["synthetic-" + n], structured: { ...target, hideId } });
+      const bound = visualReviewMaxCharge(question);
+      if (!bound.ok) throw Error("Unbounded synthetic question");
+      return { gameId, worldId, question, requestKey: "self-repair:board:sydney:" + question.fingerprint, reserveMicroUsd: bound.microUsd,
+        fence: async () => {}, binding: { hideId, variantId: "mock-variant-" + n, imageSha256, geometrySha256: "b".repeat(64),
+          identitySha256: "c".repeat(64), authoredReviewBinding: "7".repeat(64) },
+        text: JSON.stringify(answer).replaceAll(target.hideId, hideId) };
+    });
+    let sent = 0, failedFirst = false, parked = false;
+    const transport = vi.fn<typeof fetch>(async (url, init) => {
+      if (!parked && init?.method === "POST") return Response.json({ id: "resp_synthetic_" + ++sent, status: "queued" });
+      const id = String(url).split("/").at(-1);
+      expect(init?.method).toBe("GET");
+      if (!parked && id === "resp_synthetic_1" && failedFirst) return Response.json({ id, status: "failed",
+        model: "gpt-6.1-sol", service_tier: "flex", usage: null, output: [], error: { code: "server_error", message: "Synthetic failure" } });
+      if (!parked) return Response.json({ id, status: "in_progress" });
+      expect(id).toBe("resp_synthetic_2");
+      if (condition === "refund while reading") await db.order.update({ where: { id: "ord-" + gameId },
+        data: { paymentStatus: "REFUNDED", refundedAt: new Date() } });
+      return Response.json({ id, status: "completed", model: "gpt-6.1-sol", service_tier: "flex",
+        usage: { input_tokens: 2000, output_tokens: 500 }, output: [
+          { type: "reasoning", summary: [], content: [] },
+          { type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", annotations: [], text: questions[1]!.text }] },
+        ] });
+    });
+    ctx.backgroundReview = new OpenAiBackgroundReviews("synthetic", transport);
+    for (const question of questions) expect(await askContinuityInBackground(ctx, question)).toMatchObject({ kind: "waiting", running: true });
+    expect(sent).toBe(2);
+    failedFirst = true;
+    await askContinuityInBackground(ctx, questions[0]!);
+    const where = { id: "job_" + gameId };
+    const hold = condition === "structured hold" ? { currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: STRUCTURED_REVIEW_HOLD_26 }
+      : { currentStep: QA_PLANNER_FAULT, lastError: UNBOUND_REVIEW_LEDGER };
+    const held = await db.generationJob.update({ where, data: { status: "FAILED", ...hold } });
+    parked = true;
+    transport.mockClear();
+    const [unknown, pending] = questions.map(q => q.requestKey) as [string, string];
+    const receipts = new PrismaRetainedPurchaseStore(db);
+    expect(await budget.audit(worldId)).toMatchObject({ unknownRequestKeys: [unknown], pendingRequestKeys: [pending] });
+    const before = await receipts.original(worldId, unknown);
+    expect(before).toMatchObject({ evidence: null });
+    const collect = () => collectProductionHeldReviews(ctx, { deadlineAt: Date.now() + 55_000 });
+    const refunded = condition === "refund while reading";
+    await watch();
+    expect(await collect()).toBe(refunded ? 1 : 0);
+    expect(await collect()).toBe(0);
+    await watch();
+    expect(transport.mock.calls.map(([url, init]) => [String(url).split("/").at(-1), init?.method])).toEqual([["resp_synthetic_2", "GET"]]);
+    expect(await receipts.original(worldId, unknown)).toEqual(before);
+    expect(await budget.audit(worldId)).toMatchObject({ unknownRequestKeys: [unknown], pendingRequestKeys: refunded ? [pending] : [] });
+    const recovered = await receipts.original(worldId, pending);
+    if (refunded) expect(recovered).toBeNull();
+    else expect(recovered?.evidence?.providerRequestId).toBe("resp_synthetic_2");
+    expect(await db.generationJob.findUniqueOrThrow({ where })).toEqual(held);
+    expect(await db.game.findUniqueOrThrow({ where: { id: gameId } })).toMatchObject({ status: "TARGETS_GENERATING", readyAt: null, deliveredAt: null });
+    expect(alerts()).toHaveLength(condition === "structured hold" ? 0 : 2);
   });
 
   it("names the refusal of a painted world's publication, and an unresolved request in its ledger, after the grace", async () => {

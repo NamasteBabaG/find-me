@@ -1,7 +1,21 @@
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../domain/generation/single-visual-review";
+import { QA_PLANNER_FAULT } from "../../domain/generation/qa-generation-watch";
 
 export const STRUCTURED_SERVER_RETRY = "structured-unanswered-transport/v1";
 export const STRUCTURED_SERVER_DIRECTION = "\nThe earlier request ended without an assessment. Inspect these unchanged pixels once under every requirement above.";
+export const LOCAL_PATCH_NEEDS_RELEASE = "local-patch:needs-release";
+export const LOCAL_PATCH_CONTINUE_IN_SLICE = "local-patch-continue-in-slice/v1";
+export const STRUCTURED_REVIEW_HOLD_26 = LOCAL_PATCH_CONTINUE_IN_SLICE +
+  ": A structured review needs its original settled receipt. Unknown charges remain reserved.";
+export const UNBOUND_REVIEW_LEDGER = "FAULT UNBOUND_REVIEW_LEDGER";
+type Hold = { status: string; currentStep: string | null; lastError: string | null };
+export function isUnboundReviewLedgerHold(job?: Hold | null) {
+  return job?.status === "FAILED" && job.currentStep === QA_PLANNER_FAULT && job.lastError === UNBOUND_REVIEW_LEDGER;
+}
+export function isStructuredReviewCollectionHold(job?: Hold | null) {
+  return isUnboundReviewLedgerHold(job) || job?.status === "FAILED" && job.currentStep === LOCAL_PATCH_NEEDS_RELEASE &&
+    job.lastError === STRUCTURED_REVIEW_HOLD_26;
+}
 
 /** Scheduling only. An actual send also requires the original failed round,
  * retained receipt, reserved bill, SYSTEM authorization and rebuilt question. */

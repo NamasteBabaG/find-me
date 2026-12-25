@@ -6,7 +6,7 @@ import { IMAGE26 } from "../../domain/generation/planner/image26";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../domain/generation/single-visual-review";
 import { isStructuredMediumPolicy } from "../../domain/generation/visual-review-policy";
 import { auditWorldBudget, getMatchingUnknownContinuationApproval, WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT } from "../../domain/generation/world-budget";
-import { verifiedRetryOrder } from "../../domain/spend-policy";
+import { productionPaidOrder, verifiedRetryOrder } from "../../domain/spend-policy";
 import { localPatchBoardForVersion } from "../../domain/scene/local-patch-catalog";
 import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
@@ -14,6 +14,7 @@ import { env } from "../../lib/env";
 import { backgroundPolicyOfIntent, backgroundRoundOfKey, onlyFirstReviewAfterCapacity } from "./continuity-background";
 import { sha256Bytes } from "./fixed-sprite";
 import { image26EnrollmentOf, image26Selection } from "./image26-enrollment";
+import { productionAuthorityLive } from "./image26-financial";
 import { authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
 import { localPatchPublicationGeometryHash } from "./local-patch-publication-policy";
 import { singleMediumReviewPolicyOf } from "./single-medium-policy";
@@ -40,14 +41,23 @@ function failedWithoutAnswer(round: BackgroundReviewRound, wire: Record<string, 
   });
 }
 
-/** A first unanswered structured MEDIUM request on a paid v12/v13 trial.
+/** The same sealed classifier is used for QA and for paid production releases. */
+export async function structuredReviewRecoveryPin(db: Prisma.TransactionClient, gameId: string) {
+  const settings = env(), pin = await image26EnrollmentOf(db, gameId);
+  if (!pin?.structuredReview || ![12, 13].includes(pin.version) || settings.GENERATION_MODEL !== IMAGE26) return null;
+  const live = pin.authority.kind === "production"
+    ? !settings.QA_IMAGE26_TRIAL && productionAuthorityLive(pin, { paymentId: settings.PAYMENT_PROVIDER, storageId: settings.STORAGE_PROVIDER })
+    : settings.APP_ENV === "qa" && !!settings.QA_IMAGE26_TRIAL && pin.trial === settings.QA_IMAGE26_TRIAL && settings.PAYMENT_PROVIDER === "mock";
+  return live ? pin : null;
+}
+
+/** A first unanswered structured MEDIUM request on a paid v12/v13 world.
  * Read-only, including when called inside the dispatch transaction. A paid
  * answer, cancellation, second failure or unrelated hold grants nothing. */
 async function readProof({ db }: Reader, gameId: string, worldId: string, requestKey: string, reservationOnly: boolean) {
-  const settings = env(), pin = await image26EnrollmentOf(db, gameId);
-  if (!pin?.structuredReview || ![12, 13].includes(pin.version) || pin.trial !== settings.QA_IMAGE26_TRIAL ||
-      settings.APP_ENV !== "qa" || settings.PAYMENT_PROVIDER !== "mock" || settings.GENERATION_MODEL !== IMAGE26 ||
-      worldId !== gameId + ":board-wizard") return null;
+  const pin = await structuredReviewRecoveryPin(db, gameId);
+  if (!pin || worldId !== gameId + ":board-wizard") return null;
+  const production = pin.authority.kind === "production";
   const round = await backgroundRoundOfKey(db, gameId, worldId, requestKey);
   if (!round || !round.submitted || round.claimAt === null || round.cancelAt !== null || round.terminal?.kind !== "outcome") return null;
   const { intent, terminal, submitted } = round, { binding } = intent;
@@ -78,10 +88,20 @@ async function readProof({ db }: Reader, gameId: string, worldId: string, reques
       expiredMediumResponse(round, { ...held, gameId, worldId, fingerprint: held.operationFingerprint }, wire, explorer ? "pinned-v12" : true)
       ? "expired" as const : null;
   if (!shape) return null;
-  const game = await db.game.findUnique({ where: { id: gameId }, include: { scenes: true, orders: { include: { events: true } } } });
-  if (!game?.ownerId || game.status !== "TARGETS_GENERATING" || !game.paidAt || game.readyAt || game.deletedAt ||
-      game.configJson || game.deliveredAt || game.styleVersion !== "local-patch-world-v1" ||
-      !verifiedRetryOrder(game.orders, game.ownerId, "mock") || image26Selection(game.scenes, game.searchLevel).world !== pin.world) return null;
+  const game = await db.game.findUnique({ where: { id: gameId }, select: {
+    ownerId: true, paidAt: true, status: true, readyAt: true, deletedAt: true, configJson: true, deliveredAt: true,
+    styleVersion: true, searchLevel: true, scenes: { select: { id: true, sceneSlug: true, sceneVersion: true } },
+    childProfile: { select: { ownerId: true, deletedAt: true } },
+    orders: { select: { userId: true, provider: true, providerPaymentId: true, paymentStatus: true, paidAt: true,
+      refundedAt: true, events: { select: { kind: true, provider: true, providerEventId: true } } } },
+  } });
+  if (!game?.ownerId || !game.paidAt || game.deletedAt || game.deliveredAt || game.styleVersion !== "local-patch-world-v1" ||
+      !(production ? productionPaidOrder(game.orders, game.ownerId) : verifiedRetryOrder(game.orders, game.ownerId, "mock"))) return null;
+  if (production && (game.childProfile?.ownerId !== game.ownerId || game.childProfile.deletedAt)) return null;
+  const building = game.status === "TARGETS_GENERATING" && !game.readyAt && !game.configJson;
+  const ready = production && reservationOnly && game.status === "READY" && !!game.readyAt && !!game.configJson;
+  const selection = image26Selection(game.scenes, game.searchLevel);
+  if ((!building && !ready) || selection.world !== pin.world || selection.level !== pin.level) return null;
   const policy = await singleMediumReviewPolicyOf(db, gameId);
   if (!policy || policy.worldCapMicroUsd !== 6_000_000 || policy.sceneVersion !== pin.version || policy.identitySha256 !== binding.identitySha256) return null;
   const row = await db.targetVariantAsset.findUnique({ where: { id: binding.variantId }, include: { targetInstance: true } });
@@ -140,6 +160,14 @@ export function structuredServerProof26(c: Reader, gameId: string, worldId: stri
  * Never use this historical check to authorize a send on the failed request. */
 export async function structuredServerReservation26(c: Reader, gameId: string, worldId: string, requestKey: string) {
   return (await readProof(c, gameId, worldId, requestKey, true))?.approved === true;
+}
+
+/** Keep every unresolved amount in exposure. Only the exact, durably authorized
+ * first structured transport failures can coexist with continued judging or delivery. */
+export async function productionReviewReservesConfirmed(db: Prisma.TransactionClient, gameId: string, keys: readonly string[]) {
+  if (keys.length > WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT) return false;
+  for (const key of keys) if (!await structuredServerReservation26({ db }, gameId, gameId + ":board-wizard", key)) return false;
+  return true;
 }
 
 export async function structuredServerFailure26(c: Reader, gameId: string, worldId: string, requestKey: string) {
