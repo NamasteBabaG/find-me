@@ -13,6 +13,7 @@ import { isLocalPatchAdvisoryVersion } from "../../domain/scene/local-patch-cata
 import { effectiveReplacement, isKingdomAlternate, resolveLocalPatchBoardsForGame, selectedSpare, usesKingdomFallbackPrimary } from "./source-placement-release";
 import { spareAdventure, spareSlot } from "../../domain/scene/spare-placement";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../domain/generation/single-visual-review";
+import { env } from "../../lib/env";
 import { newId } from "../../lib/ids";
 import type { Container } from "../container";
 import { signedAssetUrl } from "../asset.service";
@@ -248,7 +249,11 @@ export async function finishLocalPatchGame(c: Container, gameId: string, fence: 
       demand(await localPatchBudgetReadyForPublication(budget, worldId, contentVersion,
         { reviewRecoveryV2: enrolled, reviewRecoveryV3: enrolled && (contentVersion === 13 ? await detectiveAutomaticRecoveryQualified(tx, gameId) : !!await leanReviewRecoveryOf(tx, gameId)),
           capacityContinuation: approval => capacityContinuationPublishable(tx, gameId, approval),
-          singleLowContinuation: approval => singleLowContinuationPublishable(tx, gameId, approval),
+          singleLowContinuation: async approval => {
+            if (env().APP_ENV === "production" && !env().QA_IMAGE26_TRIAL &&
+                await (await import("./structured-server-recovery")).structuredServerReservation26({ db: tx }, gameId, worldId, approval.requestKey)) return true;
+            return singleLowContinuationPublishable(tx, gameId, approval);
+          },
           sourceReferenceContinuation: approval => identityRevisionContinuationPublishable(tx, budget, gameId, approval),
           journeyProviderRetryContinuation: async approval => (await import("./journey-source-head-recovery")).journeyWallProviderRetryPublishable(tx, gameId, approval) }),
         "unresolved spending must be reconciled before publication");

@@ -35,7 +35,7 @@ import { resolveLocalPatchBoardsForGame } from "../source-placement-release";
 import { readSpareIdentityCorrection, SPARE_IDENTITY_CORRECTION } from "../spare-choice";
 import { assertRestoredPlacement } from "./image26-restored-placement";
 import { collectProductionHeldReviews, observeProductionWorld, watchProductionWorld } from "../production-holds";
-import { UNBOUND_REVIEW_LEDGER } from "../structured-server-marker";
+import { LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, UNBOUND_REVIEW_LEDGER } from "../structured-server-marker";
 import { boundHide } from "./local-patch-dual-fixtures";
 
 /**
@@ -180,8 +180,9 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
             audit.pendingRequestKeys.some(key => key.startsWith("self-repair:board:tokyo:"))) {
           // Freeze the exact persisted state of the previous release. Every
           // recovery turn after this point is a normal production cron turn.
-          await db.generationJob.update({ where: { id: f.claim.jobId }, data: { status: "FAILED", currentStep: QA_PLANNER_FAULT,
-            lastError: UNBOUND_REVIEW_LEDGER, nextEligibleAt: null } });
+          const hold = options.observedProductionHold === "expired" ? { currentStep: QA_PLANNER_FAULT, lastError: UNBOUND_REVIEW_LEDGER }
+            : { currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: STRUCTURED_REVIEW_HOLD_26 };
+          await db.generationJob.update({ where: { id: f.claim.jobId }, data: { ...hold, status: "FAILED", nextEligibleAt: null } });
           parkedFixture = true;
           if (options.observedProductionHold === "expired") vi.setSystemTime(Date.now() + MEDIUM_MISSING_GRACE_MS);
         }

@@ -442,12 +442,13 @@ export async function tickGeneration(c: Container, gameId: string | null, budget
     const terminal = await c.db.generationJob.findUnique({ where: { id: `job_${id}` }, select: {
       id: true, status: true, currentStep: true, lastError: true, updatedAt: true, nextEligibleAt: true,
     } });
-    const productionReviewRecovery = structuredRecovery && env().APP_ENV === "production" && isUnboundReviewLedgerHold(terminal);
-    if (isQaPlannerStop(terminal?.currentStep) && !productionReviewRecovery)
+    const productionReviewRecovery = structuredRecovery && env().APP_ENV === "production";
+    const unboundReviewRecovery = productionReviewRecovery && isUnboundReviewLedgerHold(terminal);
+    if (isQaPlannerStop(terminal?.currentStep) && !unboundReviewRecovery)
       return { gameId: id, status: statusOf(before), pending: false, attention: terminal?.lastError };
     if (parkedWake && (env().GENERATION_ENABLED !== "on" || parkedWake.gameId !== id || before.status !== "TARGETS_GENERATING"
       || terminal?.id !== parkedWake.jobId || terminal.status !== "FAILED" ||
-      terminal.currentStep !== LOCAL_PATCH_NEEDS_RELEASE && !productionReviewRecovery
+      terminal.currentStep !== LOCAL_PATCH_NEEDS_RELEASE && !unboundReviewRecovery
       || parkedHoldSha256(terminal) !== parkedWake.holdSha256 || (terminal.nextEligibleAt?.getTime() ?? 0) > now))
       return { gameId: id, status: statusOf(before), pending: false };
     if (terminal?.currentStep === LOCAL_PATCH_NEEDS_RELEASE && terminal.lastError === STRUCTURED_REVIEW_HOLD_26 &&

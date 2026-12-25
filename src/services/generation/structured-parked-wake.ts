@@ -1,10 +1,11 @@
 import { auditWorldBudget, getMatchingUnknownContinuationApproval, WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT } from "../../domain/generation/world-budget";
+import { isStructuredMediumPolicy } from "../../domain/generation/visual-review-policy";
 import { productionPaidOrder, verifiedRetryOrder } from "../../domain/spend-policy";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { env } from "../../lib/env";
 import type { Container } from "../container";
 import { image26Selection } from "./image26-enrollment";
-import { backgroundRoundOfKey } from "./continuity-background";
+import { backgroundPolicyOfIntent, backgroundRoundOfKey } from "./continuity-background";
 import { continuationRecorded } from "./local-patch-review-interruption-recovery";
 import { structuredReviewRecoveryPin, structuredServerFailure26 } from "./structured-server-recovery";
 
@@ -40,7 +41,8 @@ export async function structuredHoldKeys26(c: Pick<Container, "db">, gameId: str
   if (production) for (const request of ledger.snapshot.requests) {
     if (request.state !== "pending" || request.scope !== "judge" || !request.requestKey.startsWith("self-repair:board:")) continue;
     const round = await backgroundRoundOfKey(c.db, gameId, worldId, request.requestKey);
-    if (round?.submitted && (!round.terminal || round.terminal.kind === "outcome")) return null;
+    if (round?.submitted && isStructuredMediumPolicy(backgroundPolicyOfIntent(round.intent)) &&
+        (!round.terminal || round.terminal.kind === "outcome")) return null;
   }
   if (audit.unknownRequestKeys.length > WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT) return null;
   const keys: string[] = [], recorded: string[] = [];
