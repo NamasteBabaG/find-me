@@ -46,7 +46,7 @@ import { sceneBySlug } from "../scene-catalog.service";
 import type { BudgetJson } from "./world-budget";
 import { LOCAL_PATCH_COMPOSITION_VERSION, LOCAL_PATCH_RETURN_GUARD } from "./local-patch-seam";
 import { AUTHORED_PATCH_COMPOSITION_VERSION, localPatchReturnRegion } from "../../domain/scene/local-patch-return-region";
-import { isKingdomAlternate, resolveLocalPatchBoardsForGame, effectiveReplacement, sourcePlacementForHide } from "./source-placement-release";
+import { isKingdomAlternate, resolveLocalPatchBoardsForGame, effectiveReplacement, selectedSpare, sourcePlacementForHide } from "./source-placement-release";
 import { AUTHORED_RECOVERY_COMPOSITION_VERSION } from "../../domain/scene/local-patch-authored-recovery";
 import type { PatchRectangle } from "../../domain/scene/local-patch-return-region";
 import { authoredLocalPatchReturnMatches, authoredLocalPatchReviewBinding, authoredLocalPatchRecoveryEvidenceMatches } from "./local-patch-authored-return";
@@ -235,7 +235,8 @@ export async function prepareLocalPatchBoardReview(c: Container, input: { gameId
       sourceHeads.push(...authority.sourcePeople.map(p => ({ ...p.head, left: crop.left + p.head.left, top: crop.top + p.head.top })));
     }
     const reviewContextRect = annotated ? sourceNeighborReviewContext(crop, { width: meta.width!, height: meta.height! },
-      sourceHeads, scene.sceneVersion, placementContext.reviewContext) : undefined;
+      sourceHeads, scene.sceneVersion, placementContext.reviewContext,
+      scene.sceneVersion === 12 && !!selectedSpare(placementContext, hide.id)) : undefined;
     if (annotated && reviewContextRect) demand(annotated.contract.neighbors.every(n => n.head.left >= reviewContextRect.left
       && n.head.top >= reviewContextRect.top && n.head.left + n.head.width <= reviewContextRect.left + reviewContextRect.width
       && n.head.top + n.head.height <= reviewContextRect.top + reviewContextRect.height), "Annotated source head is outside the actual review context");
