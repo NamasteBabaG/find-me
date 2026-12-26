@@ -36,10 +36,18 @@ export default async function CreateScenesPage({ searchParams }: { searchParams:
   const terms = await searchLevelTerms(c, draft);
   if (version === null || terms.stale && !terms.openPayment) redirect(creationDraftHref("name", params?.draft));
   const worlds = await worldsForDraft(c, draft.styleVersion, level, draft.id);
-  // Said where worlds are chosen: a world without its own Detectives boards is not on this list.
-  const explorersOnly = level === "detectives"
-    ? (await worldsForDraft(c, draft.styleVersion, "explorers", draft.id)).filter(w => !worlds.some(d => d.slug === w.slug)).map(w => pick(w.name, locale))
-    : [];
+  // The note compares the public catalogues. Only the selectable cards above
+  // use the draft's authority, which is valid for exactly one level.
+  const explorersOnly: string[] = [];
+  if (level === "detectives") {
+    const [explorers, detectives] = await Promise.all([
+      worldsForDraft(c, draft.styleVersion, "explorers"),
+      worldsForDraft(c, draft.styleVersion, "detectives"),
+    ]);
+    for (const world of explorers) {
+      if (!detectives.some(d => d.slug === world.slug)) explorersOnly.push(pick(world.name, locale));
+    }
+  }
   const heldBoards = new Set(draft.scenes.map((s) => s.sceneSlug));
   const chosen = worlds.filter((w) => boardSlugs(w).every((slug) => heldBoards.has(slug)));
 

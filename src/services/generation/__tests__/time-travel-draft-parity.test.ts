@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import sharp from "sharp";
+import React from "react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { JOURNEY_FOOTWEAR_RELEASE } from "../../../../content/detectives/journey-window-release-v1";
 import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
@@ -16,7 +17,12 @@ import { mockPhotoSafety } from "../../../infra/photo-safety/types";
 import { DbStorage } from "../../../infra/storage/db";
 import { applyTestSchema } from "../../../lib/test-schema";
 import type { Container } from "../../container";
-import { attachPhoto, createDraft, searchLevelTerms, selectWorlds, worldsForDraft } from "../../create-flow.service";
+import { attachPhoto, createDraft, loadDraft, searchLevelTerms, selectWorlds, worldsForDraft } from "../../create-flow.service";
+import CreateScenesPage from "@/app/create/scenes/page";
+import CreateNamePage from "@/app/create/page";
+import CreatePhotoPage from "@/app/create/photo/page";
+import CheckoutPage from "@/app/checkout/page";
+import { en } from "@/i18n/dictionaries/en";
 import { chooseDraftChild } from "../../family.service";
 import { startCheckout } from "../../order.service";
 import { beginWorldPurchase } from "../../world-purchase.service";
@@ -79,6 +85,10 @@ class Till extends MockPaymentProvider {
   override readonly id = "payplus" as never;
 }
 let directory: string, db: PrismaClient, c: Container, photo: Buffer;
+vi.mock("@/services/container", () => ({ getContainer: () => c }));
+vi.mock("@/lib/server/session", () => ({ currentUser: async () => null, isAdminEmail: () => false }));
+vi.mock("@/lib/server/current-draft", () => ({ currentDraft: (id?: string) => (id ? loadDraft(c, id) : null) }));
+vi.mock("@/i18n/server", () => ({ getI18n: async () => ({ t: en, locale: "en" }), getCurrency: async () => "ILS" }));
 const forbidden = vi.fn(async () => {
   throw Error("External action forbidden");
 });
@@ -201,6 +211,25 @@ for (const level of ["explorers", "detectives"] as const)
     }, 60_000);
 
 for (const level of ["explorers", "detectives"] as const) {
+  for (const offer of ["off", "on", "pre-switch"] as const) {
+    it(`renders the actual wizard pages for ${level}, offer: ${offer}`, async () => {
+      vi.stubGlobal("React", React);
+      vi.stubEnv("TIME_TRAVEL_OFFER", offer === "on" ? "v1" : undefined);
+      expect((await CreateNamePage({ searchParams: Promise.resolve({}) })).props.step).toBe(0);
+      const d = await draft(level);
+      if (offer === "pre-switch") vi.stubEnv("TIME_TRAVEL_OFFER", "v1");
+      const input = { searchParams: Promise.resolve({ draft: d.gameId }) };
+      expect((await CreatePhotoPage(input)).props.step).toBe(1);
+      const page = await CreateScenesPage(input);
+      expect(page.props.step).toBe(2);
+      const picker = page.props.children.props;
+      const slugs = picker.scenes.map((option: { slug: string }) => option.slug);
+      expect(slugs.sort()).toEqual(offer === "on" ? ["journey", "kingdom", "time-travel"] : ["journey", "kingdom"]);
+      expect(picker.note).toBeUndefined();
+      expect(await selectWorlds(c, d.gameId, [offer === "on" ? "time-travel" : "journey"])).toEqual({ ok: true });
+      expect((await CheckoutPage(input)).props.step).toBe(3);
+    }, 60_000);
+  }
   it(`draft opened before the switch, ${level}`, async () => {
     vi.stubEnv("TIME_TRAVEL_OFFER", undefined);
     const d = await draft(level);
