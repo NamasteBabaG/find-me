@@ -26,6 +26,7 @@ const sceneHashes = {
 };
 const timelineHash = "5cecb65dca13b4f9aeb7c748e6b1480a6d3024740e05efe33c7023bd6724ec77";
 export const timeTravelPin = (level: Level) => ({
+  reviewContext: "fit-source-heads/v1" as const,
   version: "time-travel-placement/v1" as const, level, sceneVersion: families[level].version, sha256: families[level].digest,
   sceneSha256: sceneHashes[level], timelineSha256: timelineHash,
 });
@@ -120,5 +121,6 @@ export function timeTravelPlacements(pin: ReturnType<typeof timeTravelPin>) {
     if (found.size !== choices.length) throw Error("TIME_TRAVEL: unknown spare");
     return { rows, adventure };
   }
-  return { world, scenes, project, spares: boards.flatMap(b => b.missions.map(m => structuredClone(m.release))) };
+  return { world, scenes, project, boards: boards.map(b => structuredClone(b.board)),
+    spares: boards.flatMap(b => b.missions.map(m => structuredClone(m.release))) };
 }

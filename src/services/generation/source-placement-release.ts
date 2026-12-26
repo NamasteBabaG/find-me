@@ -226,6 +226,7 @@ export async function localPatchSourceSelectionAllowed(db: Reader,
 const contextBrand: unique symbol = Symbol("trusted-source-placement-context");
 export type TrustedSourcePlacementContext = {
   readonly [contextBrand]: true;
+  readonly reviewContext?: "fit-source-heads/v1";
   readonly gameId: string; readonly sceneVersion: number;
   readonly boards: readonly LocalPatchBoard[];
   readonly release: SourcePlacementReleasePin | null;
@@ -250,6 +251,7 @@ function freeze<T>(value: T): T {
 }
 function contextDigest(c: TrustedSourcePlacementContext) {
   return sourcePlacementSha256({ gameId: c.gameId, sceneVersion: c.sceneVersion,
+    ...(c.reviewContext ? { reviewContext: c.reviewContext } : {}),
     ...(c.completion ? { completion: c.completion } : {}),
     boards: c.boards, release: c.release, manifestSha256: c.manifestSha256, primary: c.primaryPlacement, greatWallPrimarySha256: c.greatWallPrimarySha256, spares: c.spares });
 }

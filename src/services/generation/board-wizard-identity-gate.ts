@@ -10,10 +10,10 @@ import { IDENTITY_SOURCE_REJUDGE_VERSION, IDENTITY_SOURCE_REJUDGE_ACTION, identi
 import { FULL_SOURCE_STRICT_RESPONSE_FORMAT } from "../../infra/generation/identity-style-reviewer";
 import { localPatchFamilyForVersion } from "../../domain/scene/local-patch-family";
 import { DETECTIVES_SCENE_VERSION } from "../../domain/scene/local-patch-versions";
-import { DETECTIVE_IDENTITY_STYLE_CATALOG_SHA256 } from "../../../content/detectives/identity-style-release";
+import { DETECTIVE_FAMILIES } from "../../../content/detectives/families";
 import { KINGDOM_DETECTIVE_IDENTITY_STYLE_CATALOG_SHA256 } from "../../../content/detectives/kingdom/identity-style-release";
 import { sourcePlacementReleaseOf } from './source-placement-release';
-const detectiveStyleHashes: readonly string[] = [DETECTIVE_IDENTITY_STYLE_CATALOG_SHA256, KINGDOM_DETECTIVE_IDENTITY_STYLE_CATALOG_SHA256];
+const registeredDetectiveStyle = (digest: string) => DETECTIVE_FAMILIES.some(family => family.styleSha256 === digest);
 import { childBodyDirection } from "../../domain/child-body";
 import sharp from "sharp";
 import { z } from "zod";
@@ -412,7 +412,7 @@ export async function reviewBoardWizardIdentity(deps: {
   }
   demand(!fullSource || localPatchFamilyForVersion(input.contentVersion)?.capabilities.fullSourceIdentity, "Full-source identity is qualified only for v12 or the separately pinned Detective family");
   demand(input.contentVersion !== DETECTIVES_SCENE_VERSION || fullSource
-    && detectiveStyleHashes.includes(provenance.style.catalogSha256), "Detective identity requires its full-source style catalog");
+    && registeredDetectiveStyle(provenance.style.catalogSha256), "Detective identity requires its full-source style catalog");
   if (input.contentVersion === DETECTIVES_SCENE_VERSION && provenance.style.catalogSha256 === KINGDOM_DETECTIVE_IDENTITY_STYLE_CATALOG_SHA256) {
     const family=await sourcePlacementReleaseOf(deps.db,input.gameId);
     demand(family?.baseSceneVersion===13 && family.worldSlug==='kingdom' && family.identityStyleSha256===provenance.style.catalogSha256,'Kingdom identity requires its sealed source family');
@@ -860,7 +860,7 @@ export function identityReceiptReadyForPublication(value: unknown, contentVersio
   // v12 accepts its integrated style (v4) and the same style with the reference's own hair (v5).
   const style = receipt.provenance.style.version;
   if (contentVersion === DETECTIVES_SCENE_VERSION && (!isFullSourceGate(receipt.version)
-    || !detectiveStyleHashes.includes(receipt.provenance.style.catalogSha256))) return false;
+    || !registeredDetectiveStyle(receipt.provenance.style.catalogSha256))) return false;
   if (isFullSourceGate(receipt.version)) return !!localPatchFamilyForVersion(contentVersion)?.capabilities.fullSourceIdentity && style === "board-matched-identity/v6"
     && receipt.approved && fullSourceChecksSchema.safeParse(receipt.checks).success
     // Soft: the schema already re-derived this decision from the retained raw answer.

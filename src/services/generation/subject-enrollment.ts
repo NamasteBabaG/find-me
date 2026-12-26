@@ -99,6 +99,7 @@ export function subjectPlanOfHide(hideId: string, sceneVersion = 12, placement?:
     return authored ? subjectPlanFor(authored.board, hideId) : null;
   }
   const boardId = /^([a-z]+)-v12-[123]$/.exec(hideId)?.[1];
-  const board = boardId ? localPatchBoardForVersion(boardId, 12) : null;
+  const board = boardId ? localPatchBoardForVersion(boardId, 12)
+    : localPatchHideForVersion(hideId, 12)?.board;
   return board ? subjectPlanFor(board, hideId) : null;
 }

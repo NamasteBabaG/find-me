@@ -8,6 +8,8 @@ import { localPatchBoardsForVersion } from "@/domain/scene/local-patch-catalog";
 import { SlotSchema } from "@/domain/scene/schema";
 import { foregroundRecord, matchesForegroundReceipt, occludeLocalPatch } from "../local-patch-foreground";
 import { timeTravelPin, timeTravelPlacements } from "../time-travel-placement";
+import { sourceNeighborReviewContext } from "@/domain/scene/local-patch-review-context";
+import { boardReviewKey } from "@/domain/scene/board-review-key";
 
 const verdict = (remaining: VerifiedRest26[]) => decide({ mode:"VERIFIED_WORLD", active:true, now:1,
   completion:FINISH_INDEPENDENT_WORK, remaining, pendingReviews:0,
@@ -15,12 +17,42 @@ const verdict = (remaining: VerifiedRest26[]) => decide({ mode:"VERIFIED_WORLD",
 const image = (value: number) => sharp(Buffer.alloc(512*768*3,value),{raw:{width:512,height:768,channels:3}}).png().toBuffer();
 const marks = ["hide-1","hide-2","hide-3"] as const;
 
+it("recognizes full board keys without treating separators as part of the fingerprint",()=>{
+  const fingerprint="f".repeat(64);
+  for(const board of ["giza","time-cave-paintings","time-flying-sandals"]) {
+    expect(boardReviewKey("self-repair:board:"+board+":"+fingerprint)).toEqual({board,fingerprint});
+  }
+  for(const invalid of ["","time-","-time","time--cave","test:board","/app","Time","a".repeat(81)])
+    expect(boardReviewKey("self-repair:board:"+invalid+":"+fingerprint)).toBeNull();
+  for(const invalid of ["a".repeat(63),"a".repeat(65),fingerprint+":extra",fingerprint.toUpperCase()])
+    expect(boardReviewKey("self-repair:board:giza:"+invalid)).toBeNull();
+});
+
 for (const level of ["explorers","detectives"] as const) describe("isolated placement release / " + level, () => {
   const pin = timeTravelPin(level), family = timeTravelPlacements(pin);
   const primary = family.project([]);
   function choices(target: typeof marks[number]) {
     return family.spares.filter(s => s.profile.targetId === target).map(s=>({hideId:s.profile.hideId,sha256:s.sha256}));
   }
+  it("keeps every annotated head visible in primary and replacement review images",()=>{
+    const clipped=new Set<string>();
+    for(const selection of [[],...marks.map(choices)]) {
+      for(const r of family.project(selection).rows.filter(r=>r.isSpare===!!selection.length)) {
+        const {effective:{crop},source,sourceNeighbors}=r.contract;
+        const heads=sourceNeighbors!.contract.neighbors.map(n=>n.head);
+        const fits=(rect:typeof crop)=>heads.every(h=>h.left>=rect.left && h.top>=rect.top &&
+          h.left+h.width<=rect.left+rect.width && h.top+h.height<=rect.top+rect.height);
+        const old=sourceNeighborReviewContext(crop,source,heads,12);
+        if(!fits(old))clipped.add(r.isSpare?r.boardId:r.hide.id);
+        const context=sourceNeighborReviewContext(crop,source,heads,pin.sceneVersion,pin.reviewContext);
+        expect(fits(context),r.hide.id).toBe(true);
+        if(fits(old))expect(context).toEqual(old);
+        expect(context.left+context.width).toBeLessThanOrEqual(source.width);
+        expect(context.top+context.height).toBeLessThanOrEqual(source.height);
+      }
+    }
+    expect(clipped.size).toBe(level==="explorers"?9:7);
+  });
   it("keeps the old catalogs separate and refuses a wrong pin, a stale receipt and a double claim", () => {
     expect(localPatchBoardsForVersion(pin.sceneVersion).some(b=>b.board.startsWith("time-"))).toBe(false);
     const other = timeTravelPin(level === "explorers" ? "detectives" : "explorers");

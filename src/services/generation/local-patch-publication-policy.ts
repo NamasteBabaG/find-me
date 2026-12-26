@@ -24,7 +24,7 @@ import { sourceNeighborPublicationMatches } from "./local-patch-dual-evidence";
 import { authoredLocalPatchFixedScenery, authoredLocalPatchForeground } from "../../domain/scene/local-patch-foreground";
 import { foregroundBound, foregroundForPinnedPrompt, foregroundPlanConflict } from "./local-patch-foreground";
 import { TOKYO_SPARE_HIDE, TOKYO_SPARE_WINDOW_SHA256 } from "../../../content/detectives/tokyo-spare-window-v1";
-import { REVISED_BOARD_SPARES } from "./board-spare-release";
+import { REGISTERED_BOARD_SPARES, REVISED_BOARD_SPARES } from "./board-spare-release";
 import { SWEET_BAKER } from "../../../content/detectives/kingdom/sweet-workshop-v3";
 
 export const LOCAL_PATCH_PUBLICATION_POLICY = "publish-with-visual-warnings/v1";
@@ -261,11 +261,26 @@ export async function localPatchForegroundPublishable(db: Prisma.TransactionClie
   const revised = input.sceneVersion === 13 && REVISED_BOARD_SPARES.find(r => r.profile.hideId === input.hideId &&
     (r.sha256 === manifest || receipt?.foreground !== undefined ||
       (input.hideId === TOKYO_SPARE_HIDE && manifest === TOKYO_SPARE_WINDOW_SHA256)));
-  if (!baker && !revised && !authoredLocalPatchForeground(input.hideId) && !authoredLocalPatchFixedScenery(input.hideId) &&
+  // The fourth position shares a mission id with its primary but has its own
+  // crop and foreground. Only the exact registered and claimed release may
+  // supply that geometry. Membership alone cannot authorize a replacement.
+  const timeline = (input.sceneVersion === 12 || input.sceneVersion === 13) && input.hideId.startsWith("time-") &&
+    REGISTERED_BOARD_SPARES.find(r => r.profile.hideId === input.hideId);
+  if (!timeline && !baker && !revised && !authoredLocalPatchForeground(input.hideId) && !authoredLocalPatchFixedScenery(input.hideId) &&
       receipt?.foreground === undefined) return true;
   let hide = hasLocalPatchCapability(input.sceneVersion, "integratedQuality")
     ? localPatchHideForVersion(input.hideId, input.sceneVersion)?.hide : undefined;
-  if (baker) {
+  if (timeline) {
+    const { resolveLocalPatchBoardsForGame, selectedSpare, sourcePlacementManifestForHide } = await import("./source-placement-release");
+    const context = await resolveLocalPatchBoardsForGame(db, input.gameId, input.sceneVersion);
+    if (context.reviewContext !== "fit-source-heads/v1" || !manifest ||
+        sourcePlacementManifestForHide(context, input.hideId) !== manifest) return false;
+    const spent = selectedSpare(context, input.hideId);
+    if (spent ? !spent.choice || spent.release.sha256 !== timeline.sha256 || manifest !== timeline.sha256 ||
+        spent.choice.second.rowId !== input.variantId || spent.choice.second.identitySha256 !== input.identitySha256 ||
+        input.attempts !== 3 : input.attempts !== 1 && input.attempts !== 2) return false;
+    hide = context.boards.find(b => b.board === timeline.profile.boardId)?.hides.find(h => h.id === input.hideId);
+  } else if (baker) {
     // Both the initial counter and the flour-floor spare have foreground art.
     // A foreground record alone is not proof that a spare was purchased.
     const { resolveLocalPatchBoardForGame, sourcePlacementManifestForHide } = await import("./source-placement-release");

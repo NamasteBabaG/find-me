@@ -235,7 +235,7 @@ export async function prepareLocalPatchBoardReview(c: Container, input: { gameId
       sourceHeads.push(...authority.sourcePeople.map(p => ({ ...p.head, left: crop.left + p.head.left, top: crop.top + p.head.top })));
     }
     const reviewContextRect = annotated ? sourceNeighborReviewContext(crop, { width: meta.width!, height: meta.height! },
-      sourceHeads, scene.sceneVersion) : undefined;
+      sourceHeads, scene.sceneVersion, placementContext.reviewContext) : undefined;
     if (annotated && reviewContextRect) demand(annotated.contract.neighbors.every(n => n.head.left >= reviewContextRect.left
       && n.head.top >= reviewContextRect.top && n.head.left + n.head.width <= reviewContextRect.left + reviewContextRect.width
       && n.head.top + n.head.height <= reviewContextRect.top + reviewContextRect.height), "Annotated source head is outside the actual review context");

@@ -89,7 +89,7 @@ async function syntheticPatch(form: FormData, style: Blob, width: number, height
   const token = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' +
     '<rect x="' + (head.left - x) + '" width="' + side + '" height="' + side + '" fill="#f4b94a"/>' +
     [.3, .7].map(f => '<circle cx="' + (head.left - x + side * f) + '" cy="' + side * .4 + '" r="' + eye + '" fill="#132d47"/>').join("") +
-    '<rect y="' + side + '" width="' + w + '" height="' + body.height + '" fill="rgb(' + (40 + serial * 5) + ',92,160)"/></svg>');
+    '<rect y="' + side + '" width="' + w + '" height="' + body.height + '" fill="rgb(' + ((40 + serial * 5) % 256) + ',92,160)"/></svg>');
   let source = src;
   // The Amazon receipt used this authored crop. Produce a returned border
   // above the local threshold while keeping the center and marker intact.
@@ -170,7 +170,7 @@ async function targetPixels(content: Block[], prompt: string, hideId: string, fi
 
 const observed = (status = "pass") => ({ status, observation: "Controlled observation of a synthetic candidate." });
 async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, figures: Map<string, Figure>, seams: Map<string,number>,
-    finalArtScenario?: SyntheticFinalArt) {
+    finalArtScenario?: SyntheticFinalArt, bodyRefusals?: ReadonlyMap<string,number>) {
   const prompt = content[0]?.text ?? "", { hideId, attempts } = boundHide(prompt);
   const plan = subjectPlanOfHide(hideId, sceneVersion);
   const index = localPatchBoardsForVersion(sceneVersion).flatMap(board => board.hides).findIndex(h => h.id === hideId);
@@ -199,6 +199,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const fabricTest = playerArtV3 && finalArtScenario === "fabric-remnant" && hideId === FABRIC_FINAL_HIDE;
   const sleeve = playerArtV3 && finalArtScenario === "giza-sleeve" && hideId === GIZA_FOOTWEAR_AUTHORING.hideId;
   const plain = finalArtScenario?.startsWith("v3-");
+  const refuseBody = attempts <= (bodyRefusals?.get(hideId) ?? 0);
   const ranked = playerArtV3 && (finalArtScenario === "v3-restored" ? hideId === FABRIC_FINAL_HIDE
     : finalArtScenario === "sweet-ranked-spare" ? hideId === "sweetworkshop-detectives-hide-3"
     : finalArtScenario === "paris-ranked-spare" ? hideId === "paris-detectives-hide-1"
@@ -241,7 +242,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     Object.assign(verdict, { faults: [{ check: "neighborsIntact", where: sleeveWhere, severity: "cosmetic", kind: "incidental-prop-detail" }] });
   } else if (fabricTest && attempts === 1) {
     Object.assign(verdict, { faults: [{ check: "pictureWhole", where: fabricWhere, severity: "cosmetic", kind: "incidental-prop-detail" }] });
-  } else if (fabricTest || sleeve || ranked) {
+  } else if (fabricTest || sleeve || ranked || refuseBody) {
     const where = attempts === 2 ? limbWhere : cutWhere;
     Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", childComplete: "fail", reason: where,
       faults: ["pictureWhole", "childComplete"].map(check => ({ check, where, severity: "glaring", kind: "other" })) });
@@ -319,7 +320,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     });
   }
   const anatomy = JSON.parse(longAnswer(hideId, 250, 250, 100));
-  if ((fabricTest || ranked) && attempts > 1 || sleeve && attempts === 3) Object.assign(anatomy.cases[0], {
+  if ((fabricTest || ranked) && attempts > 1 || sleeve && attempts === 3 || refuseBody) Object.assign(anatomy.cases[0], {
     state: "broken", faults: [{ kind: attempts === 2 ? "disconnected-limb" : "hard-cut", where: attempts === 2 ? limbWhere : cutWhere }],
   });
   if (shoeCut || tokyoSpareCut) Object.assign(anatomy.cases[0], { state: "broken", faults: [{ kind: "hard-cut", where: shoeWhere }] });
@@ -405,7 +406,8 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
 // This is an entirely local wire stub. It cannot contact a provider. Keep the
 // product's real scheduling, authorizations, pricing, pixels, evidence and mail.
 export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly string[] = [], refusalRounds = 2, gameViewSeam = false,
-  finalArt?: SyntheticFinalArt, savedPaintForCrop?: (crop: Rect) => Buffer | undefined) {
+  finalArt?: SyntheticFinalArt, savedPaintForCrop?: (crop: Rect) => Buffer | undefined,
+  stress?: { imageLimit: 28 | 46 | 64; bodyRefusals: ReadonlyMap<string,number> }) {
   const seams = new Map(refused.map(hideId => [hideId, refusalRounds]));
   const figures = new Map<string, Figure>();
   const finalArtSeams = finalArt && !finalArt.startsWith("v3-") && finalArt !== "sweet-ranked-spare" && finalArt !== "owner-choice" && finalArt !== "paris-ranked-spare" && !finalArt.startsWith("giza-")
@@ -421,7 +423,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
       if (portrait) portraits++;
       const [width, height] = String(form.get("size")).split("x").map(Number);
       const serial = ++images;
-      if (serial > (refused.length ? 34 : 33) || !width || !height || width * height > 2_000_000) throw Error("Unexpected image dimensions or volume");
+      if (serial > (stress?.imageLimit ?? (refused.length ? 34 : 33)) || !width || !height || width * height > 2_000_000) throw Error("Unexpected image dimensions or volume");
       const style = form.get("image[]");
       if (!(style instanceof Blob)) throw Error("Missing style reference");
       const color = { r: 40 + serial * 5, g: 92, b: 160 };
@@ -455,7 +457,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
           !["default", "flex"].includes(body.service_tier)) throw Error("Unexpected judge contract");
       const id = "resp_qa26_" + (responses.size + 1);
       responses.set(id, { model: body.model, tier: body.service_tier,
-        ...await review(body.input[0].content, body.text.format, version, figures, seams, finalArt) });
+        ...await review(body.input[0].content, body.text.format, version, figures, seams, finalArt, stress?.bodyRefusals) });
       return Response.json({ id, status: "queued" });
     }
     const id = path.split("/").at(-1)!;

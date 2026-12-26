@@ -1,3 +1,4 @@
+import { boardReviewKey } from "../../domain/scene/board-review-key";
 import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import type { NativeDetailEvidence } from "../../domain/generation/native-detail";
 import { BOUND_SUBJECT_QUALITY_ENVELOPE_READER, BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2, readBoundSubjectQualityEnvelopeV2, readExactOuterPair,
@@ -577,8 +578,7 @@ export async function verifiedDualStage(db: Prisma.TransactionClient, worldId: s
       ...STRUCTURED_MEDIUM_POLICIES] : [])];
   if (!allowed.some(policy => equal(stage.policy, policy)) || !visualStageReadable(stage)
     || !Number.isSafeInteger(stage.attempt) || stage.attempt < 1
-    || !/^self-repair:board:[a-z]+:[a-f0-9]{64}$/.test(stage.requestKey)
-    || !stage.requestKey.endsWith(`:${stage.fingerprint}`)) return null;
+    || !stage.fingerprint || boardReviewKey(stage.requestKey)?.fingerprint !== stage.fingerprint) return null;
   const ledger = await PrismaWorldBudgetStore.forContinuationApprovalTransaction(db).read(worldId);
   if (!ledger) return null;
   const bill = ledger.snapshot.requests.find(r => r.requestKey === stage.requestKey);

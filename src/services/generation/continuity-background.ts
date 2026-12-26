@@ -16,6 +16,7 @@ import { isBackgroundReviewPolicy, isLeanReviewPolicy, isSingleMediumReviewPolic
 import { isStructuredMediumPolicy, STRUCTURED_MEDIUM_REVIEW } from "../../domain/generation/visual-review-policy";
 import { localPatchBoardForVersion } from "../../domain/scene/local-patch-catalog";
 import { worldOfBoard } from "../../../content/worlds";
+import { boardReviewKey } from "../../domain/scene/board-review-key";
 import { SAME_PIXEL_DIRECTION } from "../../domain/generation/structured-medium-review";
 import { STRUCTURED_SERVER_DIRECTION } from "./structured-server-marker";
 import { solBackgroundReviewBody } from "../../infra/generation/openai-background-review";
@@ -936,7 +937,7 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
     throw Error('BACKGROUND_REVIEW: unbound structured question');
   if (enrolled) {
     const rebuilt = prepareVisualReview(question), bound = visualReviewMaxCharge(rebuilt);
-    const board = /^self-repair:board:([a-z]+):[0-9a-f]{64}$/.exec(ask.requestKey)?.[1];
+    const board = boardReviewKey(ask.requestKey)?.board;
     if (!enrolled.structuredReview || enrolled.gameId !== ask.gameId || ask.worldId !== ask.gameId + ':board-wizard' ||
         !board || worldOfBoard(board)?.slug !== enrolled.world ||
         !localPatchBoardForVersion(board, enrolled.version)?.hides.some(h => h.id === ask.binding.hideId) ||
