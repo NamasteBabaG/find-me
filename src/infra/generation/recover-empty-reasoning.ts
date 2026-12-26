@@ -1,3 +1,4 @@
+import { boardReviewKey } from "../../domain/scene/board-review-key";
 import { BACKGROUND_REVIEW_TRANSPORT } from "../../domain/generation/background-review-round";
 import { duplicates } from "../../domain/generation/planner/evidence";
 import { RETAINED_PURCHASE_VERSION, retainedPayloadDigest, type RetainedPurchase } from "../../domain/generation/retained-purchase";
@@ -22,7 +23,7 @@ export function recoverEmptyReasoning(original: RetainedPurchase, responseText: 
     const { bytes, evidence, operationFingerprint: fingerprint, requestKey, worldId } = original;
     requireMatch(original.version === RETAINED_PURCHASE_VERSION && original.scope === "judge" && original.recoveredFromPayloadSha256 === undefined &&
       typeof worldId === "string" && worldId.length <= 240 && /^[A-Za-z0-9_.-]+:board-wizard$/.test(worldId) &&
-      typeof requestKey === "string" && requestKey.length <= 240 && /^self-repair:board:[a-z]+:[a-f0-9]{64}$/.test(requestKey) &&
+      typeof requestKey === "string" && requestKey.length <= 240 && boardReviewKey(requestKey) !== null &&
       digest(fingerprint) && requestKey.endsWith(":" + fingerprint) && original.unknownReason === null && evidence &&
       Buffer.isBuffer(bytes) && retainedPayloadDigest(bytes) === original.payloadSha256 && typeof responseText === "string");
 

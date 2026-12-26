@@ -57,7 +57,57 @@ import { spareSlot } from "@/domain/scene/spare-placement";
 import { contains } from "@/domain/adventure/content";
 
 type Level = "explorers" | "detectives";
-type Run = "clean" | "spares" | "refused";
+const outages = ["busy","server","timeout","restart","dropped"] as const;
+type Outage = typeof outages[number];
+
+// The synthetic provider keeps its own request log across worker instances.
+// Losing a client acknowledgement must not erase a request already accepted.
+function interruptedWire(wire: ReturnType<typeof syntheticImage26Wire>, mode: Outage | undefined) {
+  const accepted = new Set<string>();
+  let duplicates = 0, posts = 0, reads = 0, injected = 0, first = "";
+  const send: typeof fetch = async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    if (init?.method === "POST" && path === "/v1/responses") {
+      posts++;
+      if (posts === 1 && mode === "busy") {
+        injected++;
+        return Response.json({error:{type:"tokens",code:"rate_limit_exceeded",message:"Synthetic capacity"}},{status:429});
+      }
+      const digest = sha256Bytes(Buffer.from(String(init.body)));
+      if (accepted.has(digest)) duplicates++;
+      accepted.add(digest);
+      const result = await wire.send(url,init);
+      if (!first) {
+        first = (await result.clone().json()).id;
+        if (mode === "timeout") {
+          injected++;
+          throw new DOMException("Synthetic acknowledgement timeout", "TimeoutError");
+        }
+      }
+      return result;
+    }
+    if (first && path === "/v1/responses/"+first && init?.method==="GET") {
+      reads++;
+      if (mode === "server") {
+        injected=1;
+        return Response.json({id:first,status:"failed",model:"gpt-6.1-sol",service_tier:"flex",usage:null,output:[],
+          error:{code:"server_error",message:"Synthetic server failure"}});
+      }
+      const response = await wire.send(url,init);
+      if (mode==="dropped" && reads===1) {
+        const reply = await response.json();
+        if (reply.status !== "completed") throw Error("expected completed provider result");
+        injected++;
+        throw Error("Synthetic collector lost result before persistence");
+      }
+      return response;
+    }
+    return wire.send(url,init);
+  };
+  return {send,stats:()=>({posts,accepted:accepted.size,reads,duplicates,injected})};
+}
+
+type Run = "clean" | "spares" | "refused" | Outage;
 type Context = placements.TrustedSourcePlacementContext;
 type Family = ReturnType<typeof timeTravelPlacements>;
 type Projection = ReturnType<Family["project"]>;
@@ -393,25 +443,26 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 for (const level of ["explorers", "detectives"] as const)
-  for (const run of ["clean", "spares", "refused"] as const)
+  for (const run of ["clean", "spares", "refused", ...outages] as const)
     it(
       "time worker " + level + " " + run,
       async () => {
         const { gameId, pin, family } = await start(level, run);
+        const outage = outages.find(entry=>entry===run);
         const refused = family.boards.flatMap((b, i) =>
-          run === "clean" ? [] : run === "spares" ? [b.hides[i % 3]!.id] : b.hides.map((h) => h.id),
+          run === "clean" || outage ? [] : run === "spares" ? [b.hides[i % 3]!.id] : b.hides.map((h) => h.id),
         );
         const wire = syntheticImage26Wire(pin.sceneVersion, [], 2, false, undefined, undefined, {
           imageLimit: run === "refused" ? 64 : run === "spares" ? 46 : 28,
           bodyRefusals: new Map(refused.map((id) => [id, run === "refused" ? 3 : 2])),
         });
-        const send = wire.send;
-        vi.stubGlobal("fetch", send);
+        const incident = interruptedWire(wire,outage);
+        vi.stubGlobal("fetch", incident.send);
         const forbidden = vi.fn(async () => {
           throw Error("Not in the production grant");
         });
         const mail = vi.fn(async (_message: unknown) => ({ id: "synthetic-mail-receipt" }));
-        const ctx = {
+        const newWorker = () => ({
           ...c,
           payment: { id: "payplus" },
           avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }),
@@ -434,16 +485,37 @@ for (const level of ["explorers", "detectives"] as const)
           detectivesOperationalRelease: DETECTIVES_OPERATIONAL_RELEASE,
           explorersOperationalRelease: EXPLORERS_OPERATIONAL_RELEASE,
           worldCostRule: WORLD_COST_RULE,
-        } as unknown as Container;
+        } as unknown as Container);
+        let ctx=newWorker(), restarted=false;
         vi.useFakeTimers({ toFake: ["Date"] });
         let idle = 0;
         for (let turn = 0; turn < 112; turn++) {
           const generation = await scheduledGenerationGames(ctx);
-          const recovery = (await scheduledRecoveryGames(ctx)).games;
+          const discovery = await scheduledRecoveryGames(ctx);
+          if (discovery.discoveryFailed) throw Error("recovery discovery failed");
+          const recovery = discovery.games;
           if (generation.includes(gameId) || recovery.includes(gameId)) {
             idle = 0;
             await runScheduledGeneration(ctx, gameId, 30000, 270000, !generation.includes(gameId));
-          } else if (++idle > 3) break;
+            if (outage==="restart" && !restarted && wire.stats().reviews>0) {
+              expect(wire.stats().reviews).toBeLessThan(27);
+              await db.$disconnect();
+              ctx=newWorker();
+              restarted=true;
+              vi.setSystemTime(Date.now()+360_000);
+            }
+          } else if (++idle > (outage==="server" ? 15 : 3)) {
+            if (outage) {
+              const held = await db.generationJob.findUnique({where:{id:"job_"+gameId}});
+              if (held?.nextEligibleAt && held.nextEligibleAt.getTime()>Date.now() && idle<10) {
+                vi.setSystemTime(held.nextEligibleAt.getTime()+1);
+                continue;
+              }
+              console.log("Idle hold",held?.currentStep,held?.lastError,(await (await import("../structured-parked-wake")).structuredHoldKeys26(ctx,gameId))?.length,
+                (await (await import("../local-patch-parked-wake")).nextParkedWake(ctx,Date.now(),gameId))?.attempt);
+            }
+            break;
+          }
           if (
             (await db.game.findUniqueOrThrow({ where: { id: gameId } })).status === "DELIVERED" ||
             wire.stats().errors.length
@@ -475,7 +547,7 @@ for (const level of ["explorers", "detectives"] as const)
             approved: rows.filter((v) => v.status === "GENERATED").length,
             attempts: rows.reduce((a, r) => a + r.attempts, 0),
             ready: ready.length,
-            ...stats,
+            ...stats, ...incident.stats(), restarted, pending:budget.pendingRequestKeys.length, unknown:budget.unknownRequestKeys.length,
           }),
         );
         expect(stats.errors).toEqual([]);
@@ -483,15 +555,42 @@ for (const level of ["explorers", "detectives"] as const)
         expect(stats.portraits).toBe(1);
         expect(stats.portraitChecks).toBe(1);
         expect(budget.pendingRequestKeys).toEqual([]);
-        expect(budget.unknownRequestKeys).toEqual([]);
+        const replay = outage==="timeout" || outage==="server";
+        const observed = incident.stats();
+        if (outage) {
+          expect(observed.duplicates).toBe(0);
+          expect(observed.accepted).toBe(stats.reviews);
+          expect(observed.posts).toBe(observed.accepted+(outage==="busy"?1:0));
+          expect(outage==="restart"?Number(restarted):observed.injected).toBe(1);
+          if(outage==="dropped")expect(observed.reads).toBeGreaterThanOrEqual(2);
+          if(replay) {
+            expect(budget.unknownRequestKeys).toHaveLength(1);
+            expect(budget.reservedMicroUsd).toBeGreaterThan(0);
+          }
+        }
+        if(!replay) expect(budget.unknownRequestKeys).toEqual([]);
         expect(budget.overCapMicroUsd).toBe(0);
+        if (outage === "timeout") {
+          expect(job?.status).toBe("FAILED");
+          expect(job?.lastError).toBe("FAULT UNBOUND_REVIEW_LEDGER");
+          const key = budget.unknownRequestKeys[0]!;
+          const held = await boardWizardBudgetOf(ctx).readRequest(boardWizardWorldId(gameId), key);
+          expect(held?.unknownReasons).toContain(key + ": the background create's answer was lost; the charge is unknown and kept in full");
+          expect(observed.accepted).toBe(1);
+          expect(game.configJson).toBeNull();
+          expect(ready).toHaveLength(0);
+          expect(rows.every(r=>r.attempts===1)).toBe(true);
+          return;
+        }
         expect(rows).toHaveLength(27);
         const choices = family.spares.flatMap((s) =>
           selections.has(s.sha256) ? [{ hideId: s.profile.hideId, sha256: s.sha256 }] : [],
         );
         const { rows: projected } = family.project(choices);
         for (const r of projected) {
-          const history = wire.reviewed(r.hide.id);
+          const attempts = wire.reviewed(r.hide.id);
+          const history = replay && attempts.length === 2 ? attempts.slice(1) : attempts;
+          if (history !== attempts) expect(attempts[0]).toEqual(attempts[1]);
           const variant = rows.find(
             (v) => v.targetInstance.targetId === r.hide.targetId && v.targetInstance.gameScene.sceneSlug === r.boardId,
           )!;
@@ -514,8 +613,8 @@ for (const level of ["explorers", "detectives"] as const)
           }
         }
         expect(stats.images).toBe(1 + rows.reduce((sum, r) => sum + r.attempts, 0));
-        expect(stats.reviews).toBe(stats.images - 1);
-        expect(selections.size).toBe(run === "clean" ? 0 : 9);
+        expect(stats.reviews).toBe(stats.images - 1 + (replay ? 1 : 0));
+        expect(selections.size).toBe(run === "clean" || outage ? 0 : 9);
         if (run === "refused") {
           expect(game.configJson).toBeNull();
           expect(game.readyAt).toBeNull();
@@ -575,7 +674,7 @@ for (const level of ["explorers", "detectives"] as const)
           for (const slot of t.slots)
             expect(slot).toMatchObject({ x, y, scale, hintZone, hintText: profile.replacement.hint![config.locale] });
         }
-        expect(tall).toBe(run === "clean" ? 0 : level === "explorers" ? 5 : 1);
+        expect(tall).toBe(run === "clean" || outage ? 0 : level === "explorers" ? 5 : 1);
       },
       1800000,
     );

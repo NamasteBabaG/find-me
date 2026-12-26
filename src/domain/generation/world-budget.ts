@@ -365,7 +365,8 @@ export function validateUnknownContinuationApproval(value: WorldContinuationReco
     || value.settledFlexRequestKey !== undefined && (value.policyId !== DEFAULT_OVERLOAD_AFTER_FLEX
       || typeof value.settledFlexRequestKey !== "string" || value.settledFlexRequestKey === value.requestKey)
     || value.scope !== "judge" || !Number.isSafeInteger(value.reserveMicroUsd) || value.reserveMicroUsd < 1 || value.reserveMicroUsd > 250_000
-    || !interruptedLocalPatchReviewRequest(value.requestKey, value.operationFingerprint)
+    || (!interruptedLocalPatchReviewRequest(value.requestKey, value.operationFingerprint)
+      && !interruptedLocalPatchReviewRequest(value.requestKey, value.operationFingerprint, 13))
     || !/^[a-f0-9]{64}$/.test(value.grantSha256) || !/^[a-f0-9]{64}$/.test(value.imageSha256)
     || !/^[A-Za-z0-9_:-]{1,240}$/.test(value.variantId)
     || value.completionGrantSha256!==undefined && (value.policyId!=="single-sol-medium-transport-recovery/v1"

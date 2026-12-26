@@ -1,3 +1,4 @@
+import { boardReviewKey } from "../../domain/scene/board-review-key";
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { singleMediumReviewPolicyOf } from "./single-medium-policy";
 import { STRUCTURED_SERVER_RETRY } from "./structured-server-marker";
@@ -116,7 +117,7 @@ export async function verifiedExpiredReviewHold(c: Pick<Container, "db">, gameId
   const suffix = " is an unknown charge the automatic continuation does not admit (The background response expired before its result was read); a person reconciles or authorizes it";
   if (!reason?.startsWith(prefix) || !reason.endsWith(suffix)) return null;
   const key = reason.slice(prefix.length, -suffix.length);
-  if (!/^self-repair:board:[a-z]+:[0-9a-f]{64}$/.test(key)) return null;
+  if (!boardReviewKey(key)) return null;
   const worldId = boardWizardWorldId(gameId);
   const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(c.db).read(worldId);
   const request = ledger?.snapshot.requests.find(row => row.requestKey === key);
@@ -316,7 +317,7 @@ async function checkInterruption(c: Container, prepared: Prepared, question: Int
   const policyId = release === "v1" ? REVIEW_INTERRUPTION_POLICY : release === "v2" ? REVIEW_INTERRUPTION_POLICY_V2 : release === "v3" ? REVIEW_INTERRUPTION_POLICY_V3 : release === "v4" ? CAPACITY_REVIEW_POLICY : singlePolicyId;
   const { game, scene, request, worldId, budget } = prepared, { requestKey, fingerprint } = question;
   if (!hasLocalPatchCapability(scene.sceneVersion, "integratedQuality") || prepared.extraPlan || request.reviewScope !== "ready-only/v1"
-    || request.hides.length !== 1 || !interruptedLocalPatchReviewRequest(requestKey, fingerprint)) return null;
+    || request.hides.length !== 1 || interruptedLocalPatchReviewRequest(requestKey, fingerprint, scene.sceneVersion)?.board !== scene.sceneSlug) return null;
   const selected = prepared.entries.find(e => e.hide.id === request.hides[0]!.hideId);
   if (!selected || prepared.protectedRows.has(selected.row.id)) return null;
   const live = await c.db.game.findUnique({ where: { id: game.id }, include: { scenes: true, orders: { include: { events: true } } } });

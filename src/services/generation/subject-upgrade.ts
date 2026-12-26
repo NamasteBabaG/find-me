@@ -1,3 +1,4 @@
+import { boardReviewKey } from "../../domain/scene/board-review-key";
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { detectiveAutomaticRecoveryQualified } from "./detective-automatic-recovery";
 import { structuredServerProof26, structuredServerReservation26 } from "./structured-server-recovery";
@@ -117,7 +118,7 @@ export async function planSubjectUpgrade(c: Container, input: { gameId: string; 
   const candidates = new Map<string, string>();
   const version = await dualVisualReviewVersion(c.db, game.id);
   const uncontinued = await Promise.all(audit.unknownRequestKeys.map(async key => await budget.readContinuationApproval(worldId, key) ? null : key));
-  const unknownBoards = new Set(uncontinued.flatMap(key => key ? /^self-repair:board:([a-z]+):/.exec(key)?.[1] ?? [] : []));
+  const unknownBoards = new Set(uncontinued.flatMap(key => key ? boardReviewKey(key)?.board ?? [] : []));
   if (version && game.status === "TARGETS_GENERATING" && !game.deletedAt) for (const scene of game.scenes) {
     if (!unknownBoards.has(scene.sceneSlug)) continue;
     for (const hide of localPatchBoardForVersion(scene.sceneSlug, 12)?.hides ?? []) {

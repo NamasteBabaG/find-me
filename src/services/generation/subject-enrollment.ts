@@ -1,3 +1,4 @@
+import { patchHideId } from "../../domain/scene/patch-hide-id";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
@@ -98,8 +99,7 @@ export function subjectPlanOfHide(hideId: string, sceneVersion = 12, placement?:
     const authored = localPatchHideForVersion(hideId, sceneVersion);
     return authored ? subjectPlanFor(authored.board, hideId) : null;
   }
-  const boardId = /^([a-z]+)-v12-[123]$/.exec(hideId)?.[1];
-  const board = boardId ? localPatchBoardForVersion(boardId, 12)
-    : localPatchHideForVersion(hideId, 12)?.board;
+  const parsed = patchHideId(hideId);
+  const board = parsed?.version === 12 ? localPatchBoardForVersion(parsed.board, 12) : null;
   return board ? subjectPlanFor(board, hideId) : null;
 }

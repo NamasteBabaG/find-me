@@ -1,3 +1,4 @@
+import { patchHideId } from "./patch-hide-id";
 import { QA_FLOWERS_SHA256, registeredPrimary } from "../../../content/detectives/spare-release";
 import { KINGDOM_FALLBACK_PLACEMENT, KINGDOM_FALLBACK_PLACEMENT_SHA256 } from "../../../content/detectives/kingdom/fallback-placement-v1";
 import { kingdomFallbackBoard } from "./kingdom-fallback-placement";
@@ -28,15 +29,18 @@ export function initialDetectivePlacement(hideId: string, primaryDigest?: string
 /** Both accounting authority and recovery use the catalog's exact pose, never
  * a second pose enum that can silently omit a valid child placement. */
 export function interruptedLocalPatchImageRequest(key: string, primaryDigest?: string): { board: LocalPatchBoard; hide: LocalPatchHide; attempt: number; sceneVersion?: 13 } | null {
-  const match = /^([a-z]+)-v12-([123]):([^:]+):render:([12])$/.exec(key);
-  if (!match) {
-    const modern = /^([a-z0-9-]+):([^:]+):render:([12])$/.exec(key);
-    const authored = modern ? initialDetectivePlacement(modern[1]!, primaryDigest) : null;
-    return authored && authored.hide.pose === modern![2] ? { ...authored, attempt: Number(modern![3]), sceneVersion: 13 as const } : null;
+  const match = /^([^:]+):([^:]+):render:([12])$/.exec(key);
+  if (!match) return null;
+  const [, id, pose, n] = match;
+  const parsed = patchHideId(id!);
+  if (parsed?.version === 13) {
+    const authored = initialDetectivePlacement(id!, primaryDigest);
+    return authored && authored.hide.pose === pose ? { ...authored, attempt: Number(n), sceneVersion: 13 as const } : null;
   }
-  const board = localPatchBoardForVersion(match[1]!, 12);
-  const hide = board?.hides.find(h => h.id === `${match[1]}-v12-${match[2]}` && h.pose === match[3]);
-  return board && hide ? { board, hide, attempt: Number(match[4]) } : null;
+  if (parsed?.version !== 12) return null;
+  const board = localPatchBoardForVersion(parsed.board, 12);
+  const hide = board?.hides.find(h => h.id === id && h.pose === pose);
+  return board && hide ? { board, hide, attempt: Number(n) } : null;
 }
 
 /** Shape checks only. Actual recovery must use the specific game's sealed release. */

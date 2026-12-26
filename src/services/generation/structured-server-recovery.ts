@@ -1,3 +1,5 @@
+import { boardReviewKey } from "../../domain/scene/board-review-key";
+import { explorerHideOnBoard } from "../../domain/scene/patch-hide-id";
 import type { Prisma } from "@prisma/client";
 import { isDeepStrictEqual } from "node:util";
 import { sanitizeProviderError } from "../../domain/generation/background-provider-error";
@@ -61,9 +63,9 @@ async function readProof({ db }: Reader, gameId: string, worldId: string, reques
   const round = await backgroundRoundOfKey(db, gameId, worldId, requestKey);
   if (!round || !round.submitted || round.claimAt === null || round.cancelAt !== null || round.terminal?.kind !== "outcome") return null;
   const { intent, terminal, submitted } = round, { binding } = intent;
-  const board = /^self-repair:board:([a-z]+):[0-9a-f]{64}$/.exec(requestKey)?.[1];
+  const board = boardReviewKey(requestKey)?.board;
   const explorer = pin.version === 12 && pin.level === "explorers" && binding.authoredReviewBinding === undefined &&
-    binding.hideId.startsWith(board + "-v12-") && [binding.imageSha256, binding.identitySha256, binding.geometrySha256].every(v => digest.test(v));
+    explorerHideOnBoard(binding.hideId, board) && [binding.imageSha256, binding.identitySha256, binding.geometrySha256].every(v => digest.test(v));
   if (!board || !isStructuredMediumPolicy(backgroundPolicyOfIntent(intent)) ||
       intent.gameId !== gameId || intent.worldId !== worldId || intent.requestKey !== requestKey ||
       !requestKey.endsWith(":" + intent.fingerprint) || !digest.test(intent.bodySha256) ||

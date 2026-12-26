@@ -1,3 +1,5 @@
+import { boardReviewKey } from "../../domain/scene/board-review-key";
+import { explorerHideOnBoard } from "../../domain/scene/patch-hide-id";
 import type { Prisma } from '@prisma/client';
 import { isDeepStrictEqual } from 'node:util';
 import { IMAGE26 } from '../../domain/generation/planner/image26';
@@ -106,9 +108,9 @@ export async function isolatedFailures(db: Reader, snapshot: WorldBudgetSnapshot
     if (!round?.terminal || !round.claimAt || round.terminal.at < round.claimAt || round.cancelAt !== null) continue;
     const { intent, terminal, submitted } = round;
     const binding = intent.binding, contract = backgroundPolicyOfIntent(intent);
-    const board = /^self-repair:board:([a-z]+):[0-9a-f]{64}$/.exec(key)?.[1];
+    const board = boardReviewKey(key)?.board;
     const explorer = pin.version === 12 && binding.authoredReviewBinding === undefined &&
-      binding.hideId.startsWith(board + '-v12-');
+      explorerHideOnBoard(binding.hideId, board);
     if (!board || !isStructuredMediumPolicy(contract) || intent.gameId !== gameId || intent.worldId !== worldId ||
       intent.fingerprint !== request.operationFingerprint || intent.requestKey !== key || !key.endsWith(':' + intent.fingerprint) ||
       intent.reserveMicroUsd !== request.reserveMicroUsd || intent.reserveMicroUsd > 250_000 ||

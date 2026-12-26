@@ -1,3 +1,5 @@
+import { boardReviewKey } from "../scene/board-review-key";
+import { explorerHideOnBoard } from "../scene/patch-hide-id";
 /**
  * One Sol continuity question asked as an OpenAI background response and polled
  * across worker slices (`openai-responses-background/v1`). Pure: no HTTP or DB.
@@ -109,7 +111,7 @@ export function expiredMediumRound(round: BackgroundReviewRound, request: Missin
   const policy = intent.policyVersion && leanReviewPolicyOf(intent.policyVersion);
   const b = intent.binding;
   const explorer = allowStructured === "pinned-v12" && b.authoredReviewBinding === undefined &&
-    /^[a-z]+-v12-[123]$/.test(b.hideId) && !!b.variantId &&
+    explorerHideOnBoard(b.hideId, boardReviewKey(intent.requestKey)?.board) && !!b.variantId &&
     [b.identitySha256, b.imageSha256, b.geometrySha256, intent.bodySha256].every(d => /^[a-f0-9]{64}$/.test(d));
   // A structured recovery additionally requires the caller's pinned enrollment
   // and a bound authored question. Existing readers retain their old contract.
