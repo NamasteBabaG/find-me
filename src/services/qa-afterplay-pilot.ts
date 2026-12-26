@@ -7,6 +7,7 @@ import { emptyProgress } from "@/domain/game/progress";
 import { DETECTIVES_SCENE_VERSION } from "@/domain/scene/local-patch-versions";
 import { afterCopy } from "@/i18n/dictionaries/afterplay";
 import type { Locale } from "@/i18n/config";
+import { retryDatabaseWrite } from "@/infra/db/retry-write-conflict";
 import { hashToken } from "@/lib/ids";
 import type { Container } from "./container";
 import { signedAssetUrl } from "./asset.service";
@@ -72,8 +73,8 @@ export async function pilotShelf(c: Container, code: string, locale: Locale, now
 export async function purgeOldPilotCopies(c: Container, now: Date) {
   const createdAt = { lte: new Date(now.getTime() - WEEK) };
   const storagePath = { startsWith: PROVIDER + "/" };
-  await c.db.$transaction([
+  await retryDatabaseWrite(() => c.db.$transaction([
     c.db.asset.deleteMany({ where: { provider: PROVIDER, type: "TARGET_SPRITE", storagePath, createdAt } }),
     c.db.fileBlob.deleteMany({ where: { key: storagePath, createdAt } }),
-  ]);
+  ]));
 }

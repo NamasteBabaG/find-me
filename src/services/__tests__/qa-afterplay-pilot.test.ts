@@ -88,4 +88,24 @@ describe("private QA afterplay copy", () => {
     expect(db.fileBlob.deleteMany).toHaveBeenCalledWith({ where: { key: { startsWith: "qa-afterplay-v1/" }, createdAt: { lte: createdAt } } });
     expect(db.$transaction).toHaveBeenCalledTimes(1);
   });
+  it("rebuilds both deletes with the same cutoff after a confirmed rollback", async () => {
+    const { c, db, createdAt } = rig();
+    db.asset.deleteMany.mockReturnValueOnce("assets-1").mockReturnValueOnce("assets-2");
+    db.fileBlob.deleteMany.mockReturnValueOnce("blobs-1").mockReturnValueOnce("blobs-2");
+    db.$transaction.mockRejectedValueOnce(Object.assign(new Error("rollback"), { code: "40001" }))
+      .mockResolvedValueOnce([]);
+    await purgeOldPilotCopies(c, new Date(createdAt.getTime() + 7 * 86400000));
+    expect(db.$transaction.mock.calls).toEqual([[["assets-1", "blobs-1"]], [["assets-2", "blobs-2"]]]);
+    for (const remove of [db.asset.deleteMany, db.fileBlob.deleteMany]) {
+      expect(remove.mock.calls[1]).toEqual(remove.mock.calls[0]);
+      expect(remove.mock.calls[1]![0].where.createdAt.lte).toEqual(createdAt);
+    }
+  });
+  it("does not replay a cleanup whose commit outcome is unknown", async () => {
+    const { c, db } = rig();
+    const lost = new Error("connection lost during commit");
+    db.$transaction.mockRejectedValueOnce(lost);
+    await expect(purgeOldPilotCopies(c, new Date())).rejects.toBe(lost);
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+  });
 });
