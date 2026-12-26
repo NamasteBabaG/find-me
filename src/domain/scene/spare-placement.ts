@@ -1,4 +1,5 @@
 import { z } from "zod";
+import tallTimeTravel from "../../../content/time-travel/v1/tall-spares.json";
 import { PlacementContractSchema, SlotSchema } from "./schema";
 import { AdventureCatalogSchema, contains, overlaps, type AdventureCatalog } from "../adventure/content";
 import { assertPlaceable, cropOf, LocalPatchBoardSchema, LocalPatchHideSchema, LOW_POSES, maskForHide, type LocalPatchBoard } from "./local-patch-hides";
@@ -25,6 +26,11 @@ export type SpareProfile = z.infer<typeof spareProfileSchema>;
 export type SpareRelease = { profile: SpareProfile; sha256: string };
 export const spareSceneVersion = (profile: SpareProfile) => profile.version === "spare-placement/v2" ? profile.sceneVersion : 13;
 
+// The base decoder stays at .25. Only the exact reviewed v2 replacements
+// in the separate Time Travel catalog may use the larger standing height.
+const tallSlot = SlotSchema.extend({ scale: z.number().min(0.015).max(0.33) });
+const tallProfiles: Readonly<Record<string, string>> = tallTimeTravel;
+
 // Only slot metadata. The sprite's measured geometry and targetGeometry
 // remain authoritative for actual taps, hint centres, head and zoom.
 export function spareSlot(p: SpareProfile) {
@@ -35,7 +41,9 @@ export function spareSlot(p: SpareProfile) {
     : replacement.pose === "walking" ? "standing"
     : replacement.pose === "kneeling" ? "crouching"
     : replacement.pose === "sitting-cross-legged" ? "seated" : replacement.pose;
-  return SlotSchema.parse({ id:p.placementId, x, y, scale:standingHeight, hintText:replacement.hint,
+  const schema = standingHeight > 0.25 && p.version === "spare-placement/v2" &&
+    tallProfiles[p.placementId] === hash(p) ? tallSlot : SlotSchema;
+  return schema.parse({ id:p.placementId, x, y, scale:standingHeight, hintText:replacement.hint,
     hintZone:{ x,y,r:p.hintRadius }, placement:{ pose, support, occlusion, instructions:lighting,
       contract:{ standingHeight, visibleFraction, supportPoint, comparators } } });
 }

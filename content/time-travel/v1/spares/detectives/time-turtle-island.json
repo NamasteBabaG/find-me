@@ -1,0 +1,588 @@
+{
+  "place": {
+    "replaces": "rock-pool-boy",
+    "bodyShown": 1,
+    "why": "One crouching child on the rocks at the right, seen whole. The backpack and skirt of the child with the net and the toy boat are drawn back from the board."
+  },
+  "windowContract": {
+    "hideId": "time-turtle-island-detectives-spare",
+    "childOutline": [
+      [
+        3393,
+        1054
+      ],
+      [
+        3418,
+        1059
+      ],
+      [
+        3431,
+        1069
+      ],
+      [
+        3446,
+        1074
+      ],
+      [
+        3453,
+        1095
+      ],
+      [
+        3452,
+        1115
+      ],
+      [
+        3446,
+        1127
+      ],
+      [
+        3470,
+        1132
+      ],
+      [
+        3490,
+        1142
+      ],
+      [
+        3506,
+        1157
+      ],
+      [
+        3521,
+        1174
+      ],
+      [
+        3532,
+        1188
+      ],
+      [
+        3548,
+        1198
+      ],
+      [
+        3553,
+        1212
+      ],
+      [
+        3548,
+        1225
+      ],
+      [
+        3550,
+        1245
+      ],
+      [
+        3546,
+        1268
+      ],
+      [
+        3533,
+        1286
+      ],
+      [
+        3513,
+        1298
+      ],
+      [
+        3490,
+        1301
+      ],
+      [
+        3466,
+        1301
+      ],
+      [
+        3464,
+        1315
+      ],
+      [
+        3457,
+        1334
+      ],
+      [
+        3447,
+        1350
+      ],
+      [
+        3438,
+        1349
+      ],
+      [
+        3430,
+        1340
+      ],
+      [
+        3420,
+        1334
+      ],
+      [
+        3406,
+        1351
+      ],
+      [
+        3385,
+        1351
+      ],
+      [
+        3377,
+        1343
+      ],
+      [
+        3384,
+        1328
+      ],
+      [
+        3396,
+        1312
+      ],
+      [
+        3388,
+        1300
+      ],
+      [
+        3370,
+        1280
+      ],
+      [
+        3363,
+        1262
+      ],
+      [
+        3359,
+        1235
+      ],
+      [
+        3354,
+        1222
+      ],
+      [
+        3358,
+        1208
+      ],
+      [
+        3365,
+        1199
+      ],
+      [
+        3369,
+        1182
+      ],
+      [
+        3377,
+        1168
+      ],
+      [
+        3365,
+        1152
+      ],
+      [
+        3353,
+        1143
+      ],
+      [
+        3339,
+        1136
+      ],
+      [
+        3332,
+        1120
+      ],
+      [
+        3335,
+        1100
+      ],
+      [
+        3347,
+        1085
+      ],
+      [
+        3359,
+        1070
+      ],
+      [
+        3378,
+        1061
+      ]
+    ],
+    "fixedScenery": {
+      "hideId": "time-turtle-island-detectives-spare",
+      "regions": [
+        {
+          "what": "the child with the fishing net at the right",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                414,
+                164
+              ],
+              [
+                512,
+                164
+              ],
+              [
+                512,
+                551
+              ],
+              [
+                392,
+                551
+              ],
+              [
+                406,
+                526
+              ],
+              [
+                406,
+                514
+              ],
+              [
+                396,
+                506
+              ],
+              [
+                379,
+                502
+              ],
+              [
+                370,
+                480
+              ],
+              [
+                370,
+                473
+              ],
+              [
+                365,
+                460
+              ],
+              [
+                349,
+                450
+              ],
+              [
+                345,
+                445
+              ],
+              [
+                361,
+                389
+              ],
+              [
+                352,
+                383
+              ],
+              [
+                343,
+                372
+              ],
+              [
+                339,
+                357
+              ],
+              [
+                339,
+                347
+              ],
+              [
+                344,
+                328
+              ],
+              [
+                359,
+                311
+              ],
+              [
+                386,
+                300
+              ],
+              [
+                414,
+                284
+              ]
+            ]
+          ]
+        },
+        {
+          "what": "the toy sailing boat",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                0,
+                565
+              ],
+              [
+                153,
+                565
+              ],
+              [
+                160,
+                577
+              ],
+              [
+                172,
+                590
+              ],
+              [
+                172,
+                615
+              ],
+              [
+                195,
+                616
+              ],
+              [
+                203,
+                625
+              ],
+              [
+                193,
+                636
+              ],
+              [
+                166,
+                656
+              ],
+              [
+                166,
+                684
+              ],
+              [
+                0,
+                684
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    "stays": [],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-turtle-island-v13-rock-pool-hide-1-v1",
+      "boardId": "time-turtle-island",
+      "hideId": "time-turtle-island-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "0cbd4d5f77bdb4c96e6f79417d26a9866ae37a1da78206a285a9a899fbec2e41",
+      "originalCrop": {
+        "left": 2485,
+        "top": 1343,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3186,
+        "top": 736,
+        "pose": "crouching",
+        "wardrobe": "navy and plum waistcoat over a cream shirt with rolled sleeves, grey-green breeches",
+        "mask": {
+          "left": 174,
+          "top": 318,
+          "width": 164,
+          "height": 297
+        },
+        "returnRect": {
+          "left": 114,
+          "top": 286,
+          "width": 286,
+          "height": 362
+        },
+        "hint": {
+          "en": "Who is touching the rock beside the toy boat?",
+          "he": "מי נוגע בסלע ליד סירת הצעצוע?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 490,
+          "support": "Crouch on the wet rock at the edge of the water, look down to the left and touch the rock with one hand, beside the toy sailing boat.",
+          "lighting": "Turquoise water bounce under warm tropical daylight. Keep the direction of every contact shadow and water ripple.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the child with the fishing net at the right; the toy sailing boat.",
+          "comparators": "Match the child originally centred at board pixel (3393, 1115) with a head close to 122 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.22685185185185186,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.8963541666666667,
+        "y": 0.625462962962963
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 3332,
+            "top": 1054,
+            "width": 122,
+            "height": 122
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 3604,
+            "top": 922,
+            "width": 140,
+            "height": 116
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-turtle-island-v13-rock-pool-hide-2-v1",
+      "boardId": "time-turtle-island",
+      "hideId": "time-turtle-island-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "0cbd4d5f77bdb4c96e6f79417d26a9866ae37a1da78206a285a9a899fbec2e41",
+      "originalCrop": {
+        "left": 1169,
+        "top": 852,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3186,
+        "top": 736,
+        "pose": "crouching",
+        "wardrobe": "navy and plum waistcoat over a cream shirt with rolled sleeves, grey-green breeches",
+        "mask": {
+          "left": 174,
+          "top": 318,
+          "width": 164,
+          "height": 297
+        },
+        "returnRect": {
+          "left": 114,
+          "top": 286,
+          "width": 286,
+          "height": 362
+        },
+        "hint": {
+          "en": "Who is touching the rock beside the toy boat?",
+          "he": "מי נוגע בסלע ליד סירת הצעצוע?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 490,
+          "support": "Crouch on the wet rock at the edge of the water, look down to the left and touch the rock with one hand, beside the toy sailing boat.",
+          "lighting": "Turquoise water bounce under warm tropical daylight. Keep the direction of every contact shadow and water ripple.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the child with the fishing net at the right; the toy sailing boat.",
+          "comparators": "Match the child originally centred at board pixel (3393, 1115) with a head close to 122 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.22685185185185186,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.8963541666666667,
+        "y": 0.625462962962963
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 3332,
+            "top": 1054,
+            "width": 122,
+            "height": 122
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 3604,
+            "top": 922,
+            "width": 140,
+            "height": 116
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-turtle-island-v13-rock-pool-hide-3-v1",
+      "boardId": "time-turtle-island",
+      "hideId": "time-turtle-island-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "0cbd4d5f77bdb4c96e6f79417d26a9866ae37a1da78206a285a9a899fbec2e41",
+      "originalCrop": {
+        "left": 1736,
+        "top": 1086,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3186,
+        "top": 736,
+        "pose": "crouching",
+        "wardrobe": "navy and plum waistcoat over a cream shirt with rolled sleeves, grey-green breeches",
+        "mask": {
+          "left": 174,
+          "top": 318,
+          "width": 164,
+          "height": 297
+        },
+        "returnRect": {
+          "left": 114,
+          "top": 286,
+          "width": 286,
+          "height": 362
+        },
+        "hint": {
+          "en": "Who is touching the rock beside the toy boat?",
+          "he": "מי נוגע בסלע ליד סירת הצעצוע?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 490,
+          "support": "Crouch on the wet rock at the edge of the water, look down to the left and touch the rock with one hand, beside the toy sailing boat.",
+          "lighting": "Turquoise water bounce under warm tropical daylight. Keep the direction of every contact shadow and water ripple.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the child with the fishing net at the right; the toy sailing boat.",
+          "comparators": "Match the child originally centred at board pixel (3393, 1115) with a head close to 122 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.22685185185185186,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.8963541666666667,
+        "y": 0.625462962962963
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 3332,
+            "top": 1054,
+            "width": 122,
+            "height": 122
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 3604,
+            "top": 922,
+            "width": 140,
+            "height": 116
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

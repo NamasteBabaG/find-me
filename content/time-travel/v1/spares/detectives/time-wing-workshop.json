@@ -1,0 +1,682 @@
+{
+  "place": {
+    "replaces": "pinwheel-girl",
+    "bodyShown": 1,
+    "why": "One running child on open paving. The running child at the right, the girl in the headscarf and the woman behind are drawn back from the board."
+  },
+  "windowContract": {
+    "hideId": "time-wing-workshop-detectives-spare",
+    "childOutline": [
+      [
+        1745,
+        960
+      ],
+      [
+        1770,
+        938
+      ],
+      [
+        1800,
+        932
+      ],
+      [
+        1822,
+        945
+      ],
+      [
+        1828,
+        965
+      ],
+      [
+        1820,
+        975
+      ],
+      [
+        1822,
+        1000
+      ],
+      [
+        1812,
+        1015
+      ],
+      [
+        1795,
+        1018
+      ],
+      [
+        1805,
+        1030
+      ],
+      [
+        1808,
+        1075
+      ],
+      [
+        1818,
+        1095
+      ],
+      [
+        1845,
+        1092
+      ],
+      [
+        1858,
+        1088
+      ],
+      [
+        1862,
+        1100
+      ],
+      [
+        1840,
+        1115
+      ],
+      [
+        1810,
+        1125
+      ],
+      [
+        1798,
+        1120
+      ],
+      [
+        1808,
+        1140
+      ],
+      [
+        1827,
+        1160
+      ],
+      [
+        1818,
+        1175
+      ],
+      [
+        1805,
+        1183
+      ],
+      [
+        1800,
+        1215
+      ],
+      [
+        1775,
+        1240
+      ],
+      [
+        1768,
+        1265
+      ],
+      [
+        1772,
+        1290
+      ],
+      [
+        1787,
+        1303
+      ],
+      [
+        1785,
+        1316
+      ],
+      [
+        1755,
+        1318
+      ],
+      [
+        1727,
+        1312
+      ],
+      [
+        1725,
+        1298
+      ],
+      [
+        1738,
+        1290
+      ],
+      [
+        1745,
+        1260
+      ],
+      [
+        1750,
+        1225
+      ],
+      [
+        1755,
+        1200
+      ],
+      [
+        1735,
+        1215
+      ],
+      [
+        1705,
+        1230
+      ],
+      [
+        1685,
+        1245
+      ],
+      [
+        1672,
+        1272
+      ],
+      [
+        1660,
+        1275
+      ],
+      [
+        1650,
+        1255
+      ],
+      [
+        1655,
+        1225
+      ],
+      [
+        1672,
+        1213
+      ],
+      [
+        1690,
+        1212
+      ],
+      [
+        1715,
+        1195
+      ],
+      [
+        1710,
+        1175
+      ],
+      [
+        1680,
+        1170
+      ],
+      [
+        1672,
+        1155
+      ],
+      [
+        1652,
+        1145
+      ],
+      [
+        1655,
+        1130
+      ],
+      [
+        1668,
+        1115
+      ],
+      [
+        1655,
+        1105
+      ],
+      [
+        1662,
+        1085
+      ],
+      [
+        1690,
+        1060
+      ],
+      [
+        1685,
+        1045
+      ],
+      [
+        1705,
+        1030
+      ],
+      [
+        1735,
+        1018
+      ],
+      [
+        1690,
+        1040
+      ],
+      [
+        1650,
+        1045
+      ],
+      [
+        1640,
+        1030
+      ],
+      [
+        1645,
+        1005
+      ],
+      [
+        1690,
+        990
+      ],
+      [
+        1735,
+        985
+      ]
+    ],
+    "fixedScenery": {
+      "hideId": "time-wing-workshop-detectives-spare",
+      "regions": [
+        {
+          "what": "the running child at the right",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                512,
+                431
+              ],
+              [
+                449,
+                432
+              ],
+              [
+                437,
+                456
+              ],
+              [
+                433,
+                474
+              ],
+              [
+                437,
+                493
+              ],
+              [
+                423,
+                498
+              ],
+              [
+                423,
+                516
+              ],
+              [
+                431,
+                536
+              ],
+              [
+                403,
+                544
+              ],
+              [
+                391,
+                571
+              ],
+              [
+                391,
+                598
+              ],
+              [
+                403,
+                606
+              ],
+              [
+                427,
+                604
+              ],
+              [
+                455,
+                566
+              ],
+              [
+                470,
+                591
+              ],
+              [
+                450,
+                634
+              ],
+              [
+                460,
+                651
+              ],
+              [
+                490,
+                660
+              ],
+              [
+                512,
+                660
+              ]
+            ]
+          ]
+        },
+        {
+          "what": "the girl in the red headscarf",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                0,
+                621
+              ],
+              [
+                125,
+                624
+              ],
+              [
+                178,
+                633
+              ],
+              [
+                211,
+                633
+              ],
+              [
+                220,
+                651
+              ],
+              [
+                220,
+                755
+              ],
+              [
+                203,
+                755
+              ],
+              [
+                197,
+                761
+              ],
+              [
+                200,
+                768
+              ],
+              [
+                0,
+                768
+              ]
+            ]
+          ]
+        },
+        {
+          "what": "the dress of the woman behind",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                255,
+                0
+              ],
+              [
+                395,
+                0
+              ],
+              [
+                395,
+                301
+              ],
+              [
+                255,
+                301
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    "stays": [
+      "the pinwheel and its stick",
+      "the pink flowers"
+    ],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-wing-workshop-v13-pinwheel-hide-1-v1",
+      "boardId": "time-wing-workshop",
+      "hideId": "time-wing-workshop-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "10e23279f5ffadc57bbbff89e8dc0a3a792849bbf2d0d9c3dff4c0576b24b143",
+      "originalCrop": {
+        "left": 1522,
+        "top": 1392,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1435,
+        "top": 624,
+        "pose": "walking",
+        "wardrobe": "yellow bodice or waistcoat, cream sleeves, short apron and brown shoes",
+        "mask": {
+          "left": 222,
+          "top": 308,
+          "width": 165,
+          "height": 386
+        },
+        "returnRect": {
+          "left": 55,
+          "top": 276,
+          "width": 405,
+          "height": 492
+        },
+        "hint": {
+          "en": "Who is running after the colourful pinwheel?",
+          "he": "מי רץ אחרי השבשבת הצבעונית?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 410,
+          "support": "Run to the right across the paving, back foot raised and one hand reaching toward the stick of the pinwheel.",
+          "lighting": "Amber stone bounce under broad daylight, local shade under the canvas glider. Preserve wood grain.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the pinwheel and its stick; the pink flowers. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the running child at the right; the girl in the red headscarf; the dress of the woman behind.",
+          "comparators": "Match the child originally centred at board pixel (1786, 977) with a head close to 88 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.18981481481481483,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.4529947916666667,
+        "y": 0.6101851851851852
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 1742,
+            "top": 933,
+            "width": 88,
+            "height": 88
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1503,
+            "top": 1258,
+            "width": 152,
+            "height": 121
+          }
+        },
+        {
+          "sourceId": "bystander-2",
+          "head": {
+            "left": 1903,
+            "top": 925,
+            "width": 110,
+            "height": 110
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-wing-workshop-v13-pinwheel-hide-2-v1",
+      "boardId": "time-wing-workshop",
+      "hideId": "time-wing-workshop-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "10e23279f5ffadc57bbbff89e8dc0a3a792849bbf2d0d9c3dff4c0576b24b143",
+      "originalCrop": {
+        "left": 894,
+        "top": 796,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1435,
+        "top": 624,
+        "pose": "walking",
+        "wardrobe": "yellow bodice or waistcoat, cream sleeves, short apron and brown shoes",
+        "mask": {
+          "left": 222,
+          "top": 308,
+          "width": 165,
+          "height": 386
+        },
+        "returnRect": {
+          "left": 55,
+          "top": 276,
+          "width": 405,
+          "height": 492
+        },
+        "hint": {
+          "en": "Who is running after the colourful pinwheel?",
+          "he": "מי רץ אחרי השבשבת הצבעונית?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 410,
+          "support": "Run to the right across the paving, back foot raised and one hand reaching toward the stick of the pinwheel.",
+          "lighting": "Amber stone bounce under broad daylight, local shade under the canvas glider. Preserve wood grain.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the pinwheel and its stick; the pink flowers. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the running child at the right; the girl in the red headscarf; the dress of the woman behind.",
+          "comparators": "Match the child originally centred at board pixel (1786, 977) with a head close to 88 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.18981481481481483,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.4529947916666667,
+        "y": 0.6101851851851852
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 1742,
+            "top": 933,
+            "width": 88,
+            "height": 88
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1503,
+            "top": 1258,
+            "width": 152,
+            "height": 121
+          }
+        },
+        {
+          "sourceId": "bystander-2",
+          "head": {
+            "left": 1903,
+            "top": 925,
+            "width": 110,
+            "height": 110
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-wing-workshop-v13-pinwheel-hide-3-v1",
+      "boardId": "time-wing-workshop",
+      "hideId": "time-wing-workshop-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "10e23279f5ffadc57bbbff89e8dc0a3a792849bbf2d0d9c3dff4c0576b24b143",
+      "originalCrop": {
+        "left": 2805,
+        "top": 508,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1435,
+        "top": 624,
+        "pose": "walking",
+        "wardrobe": "yellow bodice or waistcoat, cream sleeves, short apron and brown shoes",
+        "mask": {
+          "left": 222,
+          "top": 308,
+          "width": 165,
+          "height": 386
+        },
+        "returnRect": {
+          "left": 55,
+          "top": 276,
+          "width": 405,
+          "height": 492
+        },
+        "hint": {
+          "en": "Who is running after the colourful pinwheel?",
+          "he": "מי רץ אחרי השבשבת הצבעונית?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 410,
+          "support": "Run to the right across the paving, back foot raised and one hand reaching toward the stick of the pinwheel.",
+          "lighting": "Amber stone bounce under broad daylight, local shade under the canvas glider. Preserve wood grain.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the pinwheel and its stick; the pink flowers. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the running child at the right; the girl in the red headscarf; the dress of the woman behind.",
+          "comparators": "Match the child originally centred at board pixel (1786, 977) with a head close to 88 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.18981481481481483,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.4529947916666667,
+        "y": 0.6101851851851852
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 1742,
+            "top": 933,
+            "width": 88,
+            "height": 88
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1503,
+            "top": 1258,
+            "width": 152,
+            "height": 121
+          }
+        },
+        {
+          "sourceId": "bystander-2",
+          "head": {
+            "left": 1903,
+            "top": 925,
+            "width": 110,
+            "height": 110
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

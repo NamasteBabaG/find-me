@@ -1,0 +1,647 @@
+{
+  "place": {
+    "replaces": "station-stairs-boy",
+    "bodyShown": 0.95,
+    "why": "One child alone on the station steps, far from the crowd. The guard in front and the passenger behind the post are drawn back from the board and both faces are registered."
+  },
+  "windowContract": {
+    "hideId": "time-steam-sheep-explorers-spare",
+    "childOutline": [
+      [
+        814,
+        306
+      ],
+      [
+        778,
+        316
+      ],
+      [
+        760,
+        349
+      ],
+      [
+        764,
+        374
+      ],
+      [
+        785,
+        384
+      ],
+      [
+        760,
+        402
+      ],
+      [
+        739,
+        441
+      ],
+      [
+        728,
+        477
+      ],
+      [
+        731,
+        506
+      ],
+      [
+        740,
+        513
+      ],
+      [
+        742,
+        534
+      ],
+      [
+        756,
+        543
+      ],
+      [
+        756,
+        563
+      ],
+      [
+        744,
+        620
+      ],
+      [
+        735,
+        684
+      ],
+      [
+        739,
+        699
+      ],
+      [
+        729,
+        731
+      ],
+      [
+        739,
+        740
+      ],
+      [
+        771,
+        736
+      ],
+      [
+        774,
+        706
+      ],
+      [
+        781,
+        713
+      ],
+      [
+        778,
+        736
+      ],
+      [
+        803,
+        741
+      ],
+      [
+        830,
+        736
+      ],
+      [
+        832,
+        720
+      ],
+      [
+        831,
+        700
+      ],
+      [
+        830,
+        688
+      ],
+      [
+        830,
+        672
+      ],
+      [
+        829,
+        653
+      ],
+      [
+        812,
+        651
+      ],
+      [
+        809,
+        646
+      ],
+      [
+        815,
+        639
+      ],
+      [
+        824,
+        631
+      ],
+      [
+        828,
+        622
+      ],
+      [
+        827,
+        612
+      ],
+      [
+        822,
+        603
+      ],
+      [
+        815,
+        595
+      ],
+      [
+        813,
+        588
+      ],
+      [
+        820,
+        582
+      ],
+      [
+        833,
+        578
+      ],
+      [
+        849,
+        575
+      ],
+      [
+        856,
+        527
+      ],
+      [
+        871,
+        520
+      ],
+      [
+        878,
+        506
+      ],
+      [
+        871,
+        456
+      ],
+      [
+        871,
+        427
+      ],
+      [
+        931,
+        345
+      ],
+      [
+        935,
+        331
+      ],
+      [
+        960,
+        309
+      ],
+      [
+        974,
+        281
+      ],
+      [
+        967,
+        276
+      ],
+      [
+        946,
+        295
+      ],
+      [
+        921,
+        320
+      ],
+      [
+        906,
+        331
+      ],
+      [
+        853,
+        374
+      ],
+      [
+        844,
+        366
+      ],
+      [
+        847,
+        341
+      ],
+      [
+        835,
+        313
+      ]
+    ],
+    "fixedScenery": {
+      "hideId": "time-steam-sheep-explorers-spare",
+      "regions": [
+        {
+          "what": "the guard",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                317,
+                444
+              ],
+              [
+                367,
+                448
+              ],
+              [
+                373,
+                451
+              ],
+              [
+                394,
+                451
+              ],
+              [
+                395,
+                459
+              ],
+              [
+                512,
+                459
+              ],
+              [
+                512,
+                674
+              ],
+              [
+                287,
+                674
+              ],
+              [
+                299,
+                612
+              ],
+              [
+                290,
+                594
+              ],
+              [
+                272,
+                594
+              ],
+              [
+                269,
+                525
+              ],
+              [
+                251,
+                522
+              ],
+              [
+                252,
+                518
+              ],
+              [
+                264,
+                507
+              ],
+              [
+                268,
+                499
+              ],
+              [
+                267,
+                484
+              ],
+              [
+                263,
+                476
+              ],
+              [
+                255,
+                467
+              ],
+              [
+                254,
+                463
+              ],
+              [
+                260,
+                458
+              ],
+              [
+                273,
+                454
+              ],
+              [
+                287,
+                452
+              ],
+              [
+                290,
+                447
+              ]
+            ]
+          ]
+        },
+        {
+          "what": "the passenger behind the post",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                512,
+                274
+              ],
+              [
+                347,
+                274
+              ],
+              [
+                321,
+                311
+              ],
+              [
+                321,
+                442
+              ],
+              [
+                317,
+                446
+              ],
+              [
+                367,
+                450
+              ],
+              [
+                397,
+                462
+              ],
+              [
+                512,
+                462
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    "stays": [],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-steam-sheep-v12-station-stairs-hide-1-v1",
+      "boardId": "time-steam-sheep",
+      "hideId": "time-steam-sheep-explorers-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "52b28380c19f43e24aa5a5820adcd29f3a15ea2a71369945eafdbcb5a6d7a78f",
+      "originalCrop": {
+        "left": 1076,
+        "top": 625,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 563,
+        "top": 126,
+        "pose": "standing",
+        "wardrobe": "green jacket over a rust shirt and scarf, brown trousers and laced boots",
+        "mask": {
+          "left": 165,
+          "top": 150,
+          "width": 146,
+          "height": 292
+        },
+        "returnRect": {
+          "left": 133,
+          "top": 118,
+          "width": 311,
+          "height": 530
+        },
+        "hint": {
+          "en": "Who is pointing up on the stairs?",
+          "he": "מי מצביע למעלה על המדרגות?"
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 435,
+          "support": "Stand on the lower steps beside the green post, look up to the right and point up with the arm on the right-hand side of the picture.",
+          "lighting": "Diffuse glass-roof light, amber lamps and darker ironwork. Keep deep plum shadows and warm cheeks.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the guard; the passenger behind the post.",
+          "comparators": "Match the child originally centred at board pixel (804, 347) with a head close to 94 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2013888888888889,
+      "visibleFraction": 0.95,
+      "supportPoint": {
+        "x": 0.20859375,
+        "y": 0.26296296296296295
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 757,
+            "top": 307,
+            "width": 94,
+            "height": 81
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 812,
+            "top": 578,
+            "width": 145,
+            "height": 142
+          }
+        },
+        {
+          "sourceId": "bystander-2",
+          "head": {
+            "left": 903,
+            "top": 432,
+            "width": 64,
+            "height": 72
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-steam-sheep-v12-station-stairs-hide-2-v1",
+      "boardId": "time-steam-sheep",
+      "hideId": "time-steam-sheep-explorers-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "52b28380c19f43e24aa5a5820adcd29f3a15ea2a71369945eafdbcb5a6d7a78f",
+      "originalCrop": {
+        "left": 1590,
+        "top": 455,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 563,
+        "top": 126,
+        "pose": "standing",
+        "wardrobe": "green jacket over a rust shirt and scarf, brown trousers and laced boots",
+        "mask": {
+          "left": 165,
+          "top": 150,
+          "width": 146,
+          "height": 292
+        },
+        "returnRect": {
+          "left": 133,
+          "top": 118,
+          "width": 311,
+          "height": 530
+        },
+        "hint": {
+          "en": "Who is pointing up on the stairs?",
+          "he": "מי מצביע למעלה על המדרגות?"
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 435,
+          "support": "Stand on the lower steps beside the green post, look up to the right and point up with the arm on the right-hand side of the picture.",
+          "lighting": "Diffuse glass-roof light, amber lamps and darker ironwork. Keep deep plum shadows and warm cheeks.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the guard; the passenger behind the post.",
+          "comparators": "Match the child originally centred at board pixel (804, 347) with a head close to 94 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2013888888888889,
+      "visibleFraction": 0.95,
+      "supportPoint": {
+        "x": 0.20859375,
+        "y": 0.26296296296296295
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 757,
+            "top": 307,
+            "width": 94,
+            "height": 81
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 812,
+            "top": 578,
+            "width": 145,
+            "height": 142
+          }
+        },
+        {
+          "sourceId": "bystander-2",
+          "head": {
+            "left": 903,
+            "top": 432,
+            "width": 64,
+            "height": 72
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-steam-sheep-v12-station-stairs-hide-3-v1",
+      "boardId": "time-steam-sheep",
+      "hideId": "time-steam-sheep-explorers-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "52b28380c19f43e24aa5a5820adcd29f3a15ea2a71369945eafdbcb5a6d7a78f",
+      "originalCrop": {
+        "left": 3084,
+        "top": 518,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 563,
+        "top": 126,
+        "pose": "standing",
+        "wardrobe": "green jacket over a rust shirt and scarf, brown trousers and laced boots",
+        "mask": {
+          "left": 165,
+          "top": 150,
+          "width": 146,
+          "height": 292
+        },
+        "returnRect": {
+          "left": 133,
+          "top": 118,
+          "width": 311,
+          "height": 530
+        },
+        "hint": {
+          "en": "Who is pointing up on the stairs?",
+          "he": "מי מצביע למעלה על המדרגות?"
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 435,
+          "support": "Stand on the lower steps beside the green post, look up to the right and point up with the arm on the right-hand side of the picture.",
+          "lighting": "Diffuse glass-roof light, amber lamps and darker ironwork. Keep deep plum shadows and warm cheeks.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the guard; the passenger behind the post.",
+          "comparators": "Match the child originally centred at board pixel (804, 347) with a head close to 94 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2013888888888889,
+      "visibleFraction": 0.95,
+      "supportPoint": {
+        "x": 0.20859375,
+        "y": 0.26296296296296295
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 757,
+            "top": 307,
+            "width": 94,
+            "height": 81
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 812,
+            "top": 578,
+            "width": 145,
+            "height": 142
+          }
+        },
+        {
+          "sourceId": "bystander-2",
+          "head": {
+            "left": 903,
+            "top": 432,
+            "width": 64,
+            "height": 72
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

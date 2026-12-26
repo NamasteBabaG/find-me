@@ -1,0 +1,32 @@
+{
+  "worldSlug": "time-travel",
+  "version": "time-travel-hides/v1",
+  "active": false,
+  "status": "authoring-only",
+  "sourcePixels": [
+    1672,
+    941
+  ],
+  "boardPixels": [
+    3840,
+    2160
+  ],
+  "levels": [
+    {
+      "level": "explorers",
+      "sceneVersion": 12,
+      "bundle": "explorers.json",
+      "boards": 9,
+      "hides": 27,
+      "discoveries": 54
+    },
+    {
+      "level": "detectives",
+      "sceneVersion": 13,
+      "bundle": "detectives.json",
+      "boards": 9,
+      "hides": 27,
+      "discoveries": 54
+    }
+  ]
+}

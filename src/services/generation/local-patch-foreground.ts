@@ -47,13 +47,17 @@ export function foregroundForPinnedPrompt(hide: LocalPatchHide, promptVersion: s
   if (promptVersion === LOCAL_PATCH_FIXED_SCENERY_PROMPT_VERSION) {
     const scenery = gizaSpareFixedScenery(hide) ?? tokyoSpareFixedScenery(hide) ?? sweetFixedScenery(hide) ?? authoredLocalPatchFixedScenery(hide.id);
     if (!scenery) return null;
-    const alpha = assertLocalPatchFixedScenery(hide, scenery);
-    return { foreground: fixedSceneryOutline(scenery), alpha, scenery, regions: scenery.regions.map(region => ({ what: region.what, role: region.role,
-      bounds: localPatchForegroundBounds(localPatchForegroundAlpha(fixedSceneryOutline(scenery, [region]))) })) };
+    return applyFixedScenery(hide, scenery);
   }
   if (promptVersion !== LOCAL_PATCH_FOREGROUND_PROMPT_VERSION) return null;
   const foreground = authoredLocalPatchForeground(hide.id);
   return foreground ? { foreground, alpha: assertLocalPatchForeground(hide, foreground) } : null;
+}
+
+export function applyFixedScenery(hide: LocalPatchHide, scenery: LocalPatchFixedScenery): AppliedForeground {
+  const alpha = assertLocalPatchFixedScenery(hide, scenery);
+  return { foreground: fixedSceneryOutline(scenery), alpha, scenery, regions: scenery.regions.map(region => ({ what: region.what, role: region.role,
+    bounds: localPatchForegroundBounds(localPatchForegroundAlpha(fixedSceneryOutline(scenery, [region]))) })) };
 }
 
 type PlanRect = { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
@@ -106,7 +110,11 @@ export function foregroundRecord(applied: AppliedForeground, restoredPixels: num
  * of another outline, or a path that forgot to apply it never publishes.
  */
 export function foregroundBound(receipt: { foreground?: unknown } | null | undefined, hide: LocalPatchHide, promptVersion: string | null | undefined, imageSha256: string): boolean {
-  const expected = foregroundForPinnedPrompt(hide, promptVersion), record = receipt?.foreground as Partial<LocalPatchForegroundRecord> | undefined;
+  return matchesForegroundReceipt(receipt, hide, foregroundForPinnedPrompt(hide, promptVersion), imageSha256);
+}
+
+export function matchesForegroundReceipt(receipt: { foreground?: unknown } | null | undefined, hide: LocalPatchHide, expected: AppliedForeground | null, imageSha256: string): boolean {
+  const record = receipt?.foreground as Partial<LocalPatchForegroundRecord> | undefined;
   if (!expected) return record === undefined;
   const identity = identityOf(expected);
   return !!record && record.version === identity.version && record.hideId === hide.id

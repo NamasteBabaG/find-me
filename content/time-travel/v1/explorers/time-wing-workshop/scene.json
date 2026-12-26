@@ -1,0 +1,260 @@
+{
+  "id": "scene_time-wing-workshop",
+  "slug": "time-wing-workshop",
+  "name": {
+    "he": "בית הספר הראשון לתעופה",
+    "en": "The First Flying School"
+  },
+  "tagline": {
+    "he": "הילדים ממציאים כנפיים מעץ ובד. מכל המכונות בסדנה, דווקא זו שסוחבת תרנגולת מצליחה להמריא.",
+    "en": "A hen is the first passenger to get off the ground in the flying workshop."
+  },
+  "wardrobe": "linen work shirts with rolled sleeves and short aprons",
+  "version": 12,
+  "playMode": "find-any",
+  "appearancesPerBoard": 3,
+  "findsRequiredToAdvance": 3,
+  "active": false,
+  "artStatus": "draft",
+  "art": {
+    "base": "/scenes/time-wing-workshop-explorers-v1/base.webp",
+    "sha256": "3b84115764af1949567f573d00d66397e94475c6690cc99ef8cfc5e59b1d2d1d",
+    "width": 3840,
+    "height": 2160,
+    "thumbnail": "/scenes/time-wing-workshop-explorers-v1/base.webp",
+    "palette": {
+      "sky": "#bfdce0",
+      "ground": "#b78655",
+      "accent": "#377787"
+    }
+  },
+  "ambient": [],
+  "sounds": {},
+  "celebration": {
+    "kind": "sparkles",
+    "completeText": {
+      "he": "מצאתם את {name} שלוש פעמים!",
+      "en": "You found {name} three times!"
+    }
+  },
+  "collectible": {
+    "id": "time-wing-workshop-card",
+    "icon": "🦋",
+    "name": {
+      "he": "בית הספר הראשון לתעופה",
+      "en": "The First Flying School"
+    }
+  },
+  "targets": [
+    {
+      "id": "hide-1",
+      "targetType": "time-wing-workshop_v12_1",
+      "bodyTemplate": "robotlab_bigbot",
+      "difficulty": 1,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "wave",
+      "action": "Carry the roll diagonally across the chest and step down the central stair. Preserve the small automaton farther above.",
+      "slots": [
+        {
+          "id": "hide-1-A",
+          "x": 0.5936197916666667,
+          "y": 0.46319444444444446,
+          "scale": 0.23657407407407408,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.5936197916666667,
+            "y": 0.46319444444444446,
+            "r": 0.11828703703703704
+          },
+          "hintText": {
+            "he": "מי יורד במדרגות עם גליל נייר?",
+            "en": "Who is coming down the steps with a paper roll?"
+          }
+        },
+        {
+          "id": "hide-1-B",
+          "x": 0.5936197916666667,
+          "y": 0.46319444444444446,
+          "scale": 0.23657407407407408,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.5936197916666667,
+            "y": 0.46319444444444446,
+            "r": 0.11828703703703704
+          },
+          "hintText": {
+            "he": "מי יורד במדרגות עם גליל נייר?",
+            "en": "Who is coming down the steps with a paper roll?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-2",
+      "targetType": "time-wing-workshop_v12_2",
+      "bodyTemplate": "robotlab_bigbot",
+      "difficulty": 2,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "peek",
+      "action": "Kneel on the sunlit paving under the flying hen and reach for the falling feather. Preserve its shadow and the wing model below.",
+      "slots": [
+        {
+          "id": "hide-2-A",
+          "x": 0.262109375,
+          "y": 0.5694444444444444,
+          "scale": 0.16018518518518518,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.262109375,
+            "y": 0.5694444444444444,
+            "r": 0.08009259259259259
+          },
+          "hintText": {
+            "he": "חפשו ליד הנוצה שמתחת לדאון.",
+            "en": "Look beside the feather under the glider."
+          }
+        },
+        {
+          "id": "hide-2-B",
+          "x": 0.262109375,
+          "y": 0.5694444444444444,
+          "scale": 0.16018518518518518,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.262109375,
+            "y": 0.5694444444444444,
+            "r": 0.08009259259259259
+          },
+          "hintText": {
+            "he": "חפשו ליד הנוצה שמתחת לדאון.",
+            "en": "Look beside the feather under the glider."
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-3",
+      "targetType": "time-wing-workshop_v12_3",
+      "bodyTemplate": "robotlab_bigbot",
+      "difficulty": 3,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "bounce",
+      "action": "Kneel on the paving to the right of the big flower pot, facing right, with one hand on the wheel of the flying cycle.",
+      "slots": [
+        {
+          "id": "hide-3-A",
+          "x": 0.7786458333333334,
+          "y": 0.5085648148148149,
+          "scale": 0.1587962962962963,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.7786458333333334,
+            "y": 0.5085648148148149,
+            "r": 0.07939814814814815
+          },
+          "hintText": {
+            "en": "Who is fixing the wheel of the flying cycle?",
+            "he": "מי מתקן את הגלגל של אופני התעופה?"
+          }
+        },
+        {
+          "id": "hide-3-B",
+          "x": 0.7786458333333334,
+          "y": 0.5085648148148149,
+          "scale": 0.1587962962962963,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.7786458333333334,
+            "y": 0.5085648148148149,
+            "r": 0.07939814814814815
+          },
+          "hintText": {
+            "en": "Who is fixing the wheel of the flying cycle?",
+            "he": "מי מתקן את הגלגל של אופני התעופה?"
+          }
+        }
+      ]
+    }
+  ]
+}

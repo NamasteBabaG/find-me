@@ -1,0 +1,489 @@
+{
+  "place": {
+    "replaces": "red-bird-girl",
+    "bodyShown": 0.85,
+    "why": "One child against bare rock at the right end of the board, visible down to the shins behind the paint bowl."
+  },
+  "windowContract": {
+    "hideId": "time-cave-paintings-explorers-spare",
+    "childOutline": [
+      [
+        3641,
+        168
+      ],
+      [
+        3603,
+        175
+      ],
+      [
+        3582,
+        198
+      ],
+      [
+        3577,
+        227
+      ],
+      [
+        3582,
+        264
+      ],
+      [
+        3599,
+        277
+      ],
+      [
+        3612,
+        281
+      ],
+      [
+        3570,
+        302
+      ],
+      [
+        3545,
+        335
+      ],
+      [
+        3532,
+        335
+      ],
+      [
+        3524,
+        302
+      ],
+      [
+        3520,
+        272
+      ],
+      [
+        3499,
+        268
+      ],
+      [
+        3488,
+        293
+      ],
+      [
+        3499,
+        314
+      ],
+      [
+        3512,
+        318
+      ],
+      [
+        3516,
+        368
+      ],
+      [
+        3503,
+        398
+      ],
+      [
+        3516,
+        443
+      ],
+      [
+        3545,
+        477
+      ],
+      [
+        3549,
+        527
+      ],
+      [
+        3566,
+        552
+      ],
+      [
+        3560,
+        592
+      ],
+      [
+        3645,
+        592
+      ],
+      [
+        3645,
+        606
+      ],
+      [
+        3712,
+        612
+      ],
+      [
+        3784,
+        602
+      ],
+      [
+        3778,
+        560
+      ],
+      [
+        3762,
+        518
+      ],
+      [
+        3787,
+        514
+      ],
+      [
+        3805,
+        481
+      ],
+      [
+        3787,
+        435
+      ],
+      [
+        3766,
+        377
+      ],
+      [
+        3768,
+        347
+      ],
+      [
+        3753,
+        318
+      ],
+      [
+        3728,
+        268
+      ],
+      [
+        3708,
+        235
+      ],
+      [
+        3695,
+        210
+      ],
+      [
+        3674,
+        181
+      ]
+    ],
+    "fixedScenery": {
+      "hideId": "time-cave-paintings-explorers-spare",
+      "regions": [
+        {
+          "what": "the child sitting beside and the paint bowl",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                0,
+                422
+              ],
+              [
+                127,
+                422
+              ],
+              [
+                142,
+                442
+              ],
+              [
+                146,
+                453
+              ],
+              [
+                158,
+                491
+              ],
+              [
+                164,
+                537
+              ],
+              [
+                191,
+                548
+              ],
+              [
+                211,
+                585
+              ],
+              [
+                230,
+                592
+              ],
+              [
+                310,
+                592
+              ],
+              [
+                313,
+                604
+              ],
+              [
+                315,
+                768
+              ],
+              [
+                0,
+                768
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    "stays": [
+      "the red bird on its stick"
+    ],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-cave-paintings-v12-red-bird-hide-1-v1",
+      "boardId": "time-cave-paintings",
+      "hideId": "time-cave-paintings-explorers-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "627b3e61a297f0001e387d5d14f8cf35c9299f5bc803af4bc7dba64e78dda0c0",
+      "originalCrop": {
+        "left": 392,
+        "top": 1119,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3328,
+        "top": 8,
+        "pose": "standing",
+        "wardrobe": "cream belted tunic with a russet woven shawl over one shoulder",
+        "mask": {
+          "left": 226,
+          "top": 160,
+          "width": 251,
+          "height": 430
+        },
+        "returnRect": {
+          "left": 128,
+          "top": 128,
+          "width": 382,
+          "height": 509
+        },
+        "hint": {
+          "en": "Who is holding a stick with a red bird?",
+          "he": "מי מחזיק מקל עם ציפור אדומה?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 526,
+          "support": "Stand against the rock wall behind the paint bowl, look to the left and hold up the stick with the red bird in the left-hand side of the picture.",
+          "lighting": "Golden side light on ochre rock with cool shadows by the stream and soft reflected light on cheeks.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the red bird on its stick. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the child sitting beside and the paint bowl.",
+          "comparators": "Match the child originally centred at board pixel (3638, 227) with a head close to 124 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.24351851851851852,
+      "visibleFraction": 0.85,
+      "supportPoint": {
+        "x": 0.958203125,
+        "y": 0.27685185185185185
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 3576,
+            "top": 170,
+            "width": 124,
+            "height": 115
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 3310,
+            "top": 305,
+            "width": 130,
+            "height": 125
+          }
+        },
+        {
+          "sourceId": "bystander-2",
+          "head": {
+            "left": 3596,
+            "top": 685,
+            "width": 172,
+            "height": 150
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-cave-paintings-v12-red-bird-hide-2-v1",
+      "boardId": "time-cave-paintings",
+      "hideId": "time-cave-paintings-explorers-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "627b3e61a297f0001e387d5d14f8cf35c9299f5bc803af4bc7dba64e78dda0c0",
+      "originalCrop": {
+        "left": 2620,
+        "top": 0,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3328,
+        "top": 8,
+        "pose": "standing",
+        "wardrobe": "cream belted tunic with a russet woven shawl over one shoulder",
+        "mask": {
+          "left": 226,
+          "top": 160,
+          "width": 251,
+          "height": 430
+        },
+        "returnRect": {
+          "left": 128,
+          "top": 128,
+          "width": 382,
+          "height": 509
+        },
+        "hint": {
+          "en": "Who is holding a stick with a red bird?",
+          "he": "מי מחזיק מקל עם ציפור אדומה?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 526,
+          "support": "Stand against the rock wall behind the paint bowl, look to the left and hold up the stick with the red bird in the left-hand side of the picture.",
+          "lighting": "Golden side light on ochre rock with cool shadows by the stream and soft reflected light on cheeks.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the red bird on its stick. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the child sitting beside and the paint bowl.",
+          "comparators": "Match the child originally centred at board pixel (3638, 227) with a head close to 124 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.24351851851851852,
+      "visibleFraction": 0.85,
+      "supportPoint": {
+        "x": 0.958203125,
+        "y": 0.27685185185185185
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 3576,
+            "top": 170,
+            "width": 124,
+            "height": 115
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 3310,
+            "top": 305,
+            "width": 130,
+            "height": 125
+          }
+        },
+        {
+          "sourceId": "bystander-2",
+          "head": {
+            "left": 3596,
+            "top": 685,
+            "width": 172,
+            "height": 150
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-cave-paintings-v12-red-bird-hide-3-v1",
+      "boardId": "time-cave-paintings",
+      "hideId": "time-cave-paintings-explorers-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "627b3e61a297f0001e387d5d14f8cf35c9299f5bc803af4bc7dba64e78dda0c0",
+      "originalCrop": {
+        "left": 3026,
+        "top": 1085,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3328,
+        "top": 8,
+        "pose": "standing",
+        "wardrobe": "cream belted tunic with a russet woven shawl over one shoulder",
+        "mask": {
+          "left": 226,
+          "top": 160,
+          "width": 251,
+          "height": 430
+        },
+        "returnRect": {
+          "left": 128,
+          "top": 128,
+          "width": 382,
+          "height": 509
+        },
+        "hint": {
+          "en": "Who is holding a stick with a red bird?",
+          "he": "מי מחזיק מקל עם ציפור אדומה?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 526,
+          "support": "Stand against the rock wall behind the paint bowl, look to the left and hold up the stick with the red bird in the left-hand side of the picture.",
+          "lighting": "Golden side light on ochre rock with cool shadows by the stream and soft reflected light on cheeks.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the red bird on its stick. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the child sitting beside and the paint bowl.",
+          "comparators": "Match the child originally centred at board pixel (3638, 227) with a head close to 124 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.24351851851851852,
+      "visibleFraction": 0.85,
+      "supportPoint": {
+        "x": 0.958203125,
+        "y": 0.27685185185185185
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 3576,
+            "top": 170,
+            "width": 124,
+            "height": 115
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 3310,
+            "top": 305,
+            "width": 130,
+            "height": 125
+          }
+        },
+        {
+          "sourceId": "bystander-2",
+          "head": {
+            "left": 3596,
+            "top": 685,
+            "width": 172,
+            "height": 150
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

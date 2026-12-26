@@ -1,0 +1,260 @@
+{
+  "id": "scene_time-steam-sheep",
+  "slug": "time-steam-sheep",
+  "name": {
+    "he": "הרכבת שפלטה כבשים",
+    "en": "The Train That Puffed Out Sheep"
+  },
+  "tagline": {
+    "he": "מארובת הקטר יוצאים ענני קיטור עם אוזניים ורגליים. כבש אחד כבר נרדם בתוך מזוודה פתוחה.",
+    "en": "A cloud of steam grows four feet and a woolly tail. A lamb naps inside a suitcase."
+  },
+  "wardrobe": "Victorian waistcoats, cotton collars and button boots",
+  "version": 12,
+  "playMode": "find-any",
+  "appearancesPerBoard": 3,
+  "findsRequiredToAdvance": 3,
+  "active": false,
+  "artStatus": "draft",
+  "art": {
+    "base": "/scenes/time-steam-sheep-explorers-v1/base.webp",
+    "sha256": "52b28380c19f43e24aa5a5820adcd29f3a15ea2a71369945eafdbcb5a6d7a78f",
+    "width": 3840,
+    "height": 2160,
+    "thumbnail": "/scenes/time-steam-sheep-explorers-v1/base.webp",
+    "palette": {
+      "sky": "#abbab8",
+      "ground": "#95654d",
+      "accent": "#a93b39"
+    }
+  },
+  "ambient": [],
+  "sounds": {},
+  "celebration": {
+    "kind": "hearts",
+    "completeText": {
+      "he": "מצאתם את {name} שלוש פעמים!",
+      "en": "You found {name} three times!"
+    }
+  },
+  "collectible": {
+    "id": "time-steam-sheep-card",
+    "icon": "🦋",
+    "name": {
+      "he": "הרכבת שפלטה כבשים",
+      "en": "The Train That Puffed Out Sheep"
+    }
+  },
+  "targets": [
+    {
+      "id": "hide-1",
+      "targetType": "time-steam-sheep_v12_1",
+      "bodyTemplate": "steamrail_trolley",
+      "difficulty": 1,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "wave",
+      "action": "Stand on the platform behind the kettle, look up to the right and write in an open notebook with a pencil.",
+      "slots": [
+        {
+          "id": "hide-1-A",
+          "x": 0.35494791666666664,
+          "y": 0.4666666666666667,
+          "scale": 0.25,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.35494791666666664,
+            "y": 0.4666666666666667,
+            "r": 0.1388888888888889
+          },
+          "hintText": {
+            "en": "Who is writing in a notebook and looking up?",
+            "he": "מי כותב במחברת ומביט למעלה?"
+          }
+        },
+        {
+          "id": "hide-1-B",
+          "x": 0.35494791666666664,
+          "y": 0.4666666666666667,
+          "scale": 0.25,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.35494791666666664,
+            "y": 0.4666666666666667,
+            "r": 0.1388888888888889
+          },
+          "hintText": {
+            "en": "Who is writing in a notebook and looking up?",
+            "he": "מי כותב במחברת ומביט למעלה?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-2",
+      "targetType": "time-steam-sheep_v12_2",
+      "bodyTemplate": "steamrail_trolley",
+      "difficulty": 2,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "peek",
+      "action": "Stand in front of the arch with arms lifting the small basket toward the steam. Preserve the basket, boy behind, and wool on the bench.",
+      "slots": [
+        {
+          "id": "hide-2-A",
+          "x": 0.4734375,
+          "y": 0.3525462962962963,
+          "scale": 0.15416666666666667,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.4734375,
+            "y": 0.3525462962962963,
+            "r": 0.07708333333333334
+          },
+          "hintText": {
+            "he": "מי מרים סל גבוה מתחת לכבשת הקיטור?",
+            "en": "Who is lifting a basket toward the steam sheep?"
+          }
+        },
+        {
+          "id": "hide-2-B",
+          "x": 0.4734375,
+          "y": 0.3525462962962963,
+          "scale": 0.15416666666666667,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.4734375,
+            "y": 0.3525462962962963,
+            "r": 0.07708333333333334
+          },
+          "hintText": {
+            "he": "מי מרים סל גבוה מתחת לכבשת הקיטור?",
+            "en": "Who is lifting a basket toward the steam sheep?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-3",
+      "targetType": "time-steam-sheep_v12_3",
+      "bodyTemplate": "steamrail_trolley",
+      "difficulty": 3,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "bounce",
+      "action": "Stand facing left beside the man in the flat cap and support the golden birdcage from below with both hands. The feet are hidden behind the old man's shoulder.",
+      "slots": [
+        {
+          "id": "hide-3-A",
+          "x": 0.8888020833333333,
+          "y": 0.4324074074074074,
+          "scale": 0.2324074074074074,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.8888020833333333,
+            "y": 0.4324074074074074,
+            "r": 0.1162037037037037
+          },
+          "hintText": {
+            "en": "Who is holding a cage with a yellow bird?",
+            "he": "מי מחזיק כלוב עם ציפור צהובה?"
+          }
+        },
+        {
+          "id": "hide-3-B",
+          "x": 0.8888020833333333,
+          "y": 0.4324074074074074,
+          "scale": 0.2324074074074074,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.8888020833333333,
+            "y": 0.4324074074074074,
+            "r": 0.1162037037037037
+          },
+          "hintText": {
+            "en": "Who is holding a cage with a yellow bird?",
+            "he": "מי מחזיק כלוב עם ציפור צהובה?"
+          }
+        }
+      ]
+    }
+  ]
+}

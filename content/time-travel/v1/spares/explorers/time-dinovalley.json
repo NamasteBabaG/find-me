@@ -1,0 +1,507 @@
+{
+  "place": {
+    "replaces": "leaf-branch-girl",
+    "bodyShown": 0.95,
+    "why": "One standing child on the rock beside the green dinosaur, seen whole except for one foot behind the back plates. No other person is in the window."
+  },
+  "windowContract": {
+    "hideId": "time-dinovalley-explorers-spare",
+    "childOutline": [
+      [
+        600,
+        395
+      ],
+      [
+        625,
+        365
+      ],
+      [
+        660,
+        350
+      ],
+      [
+        700,
+        352
+      ],
+      [
+        725,
+        378
+      ],
+      [
+        738,
+        405
+      ],
+      [
+        740,
+        435
+      ],
+      [
+        725,
+        452
+      ],
+      [
+        712,
+        465
+      ],
+      [
+        735,
+        468
+      ],
+      [
+        770,
+        478
+      ],
+      [
+        780,
+        490
+      ],
+      [
+        815,
+        440
+      ],
+      [
+        822,
+        405
+      ],
+      [
+        835,
+        390
+      ],
+      [
+        855,
+        388
+      ],
+      [
+        857,
+        405
+      ],
+      [
+        845,
+        425
+      ],
+      [
+        820,
+        450
+      ],
+      [
+        795,
+        495
+      ],
+      [
+        775,
+        525
+      ],
+      [
+        755,
+        520
+      ],
+      [
+        742,
+        530
+      ],
+      [
+        745,
+        575
+      ],
+      [
+        752,
+        600
+      ],
+      [
+        768,
+        680
+      ],
+      [
+        775,
+        735
+      ],
+      [
+        768,
+        760
+      ],
+      [
+        752,
+        790
+      ],
+      [
+        750,
+        815
+      ],
+      [
+        725,
+        822
+      ],
+      [
+        728,
+        850
+      ],
+      [
+        718,
+        880
+      ],
+      [
+        705,
+        880
+      ],
+      [
+        700,
+        830
+      ],
+      [
+        665,
+        825
+      ],
+      [
+        650,
+        860
+      ],
+      [
+        648,
+        920
+      ],
+      [
+        655,
+        935
+      ],
+      [
+        640,
+        945
+      ],
+      [
+        590,
+        945
+      ],
+      [
+        580,
+        930
+      ],
+      [
+        592,
+        905
+      ],
+      [
+        588,
+        870
+      ],
+      [
+        595,
+        838
+      ],
+      [
+        612,
+        825
+      ],
+      [
+        595,
+        810
+      ],
+      [
+        600,
+        785
+      ],
+      [
+        598,
+        755
+      ],
+      [
+        605,
+        715
+      ],
+      [
+        595,
+        700
+      ],
+      [
+        600,
+        680
+      ],
+      [
+        625,
+        640
+      ],
+      [
+        640,
+        600
+      ],
+      [
+        630,
+        580
+      ],
+      [
+        622,
+        545
+      ],
+      [
+        620,
+        510
+      ],
+      [
+        605,
+        540
+      ],
+      [
+        598,
+        570
+      ],
+      [
+        585,
+        600
+      ],
+      [
+        565,
+        605
+      ],
+      [
+        560,
+        585
+      ],
+      [
+        572,
+        555
+      ],
+      [
+        580,
+        510
+      ],
+      [
+        598,
+        475
+      ],
+      [
+        592,
+        440
+      ]
+    ],
+    "fixedScenery": null,
+    "stays": [
+      "the dinosaur's back plates in front of the leg",
+      "the leafy branch"
+    ],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-dinovalley-v12-leaf-branch-hide-1-v1",
+      "boardId": "time-dinovalley",
+      "hideId": "time-dinovalley-explorers-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "06f996fd1c57b9c8caf74bc7aa87fdb3e63779f9fddf200616dda7ffe416ce71",
+      "originalCrop": {
+        "left": 14,
+        "top": 276,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 528,
+        "top": 262,
+        "pose": "standing",
+        "wardrobe": "russet pinafore or long vest over a cream shirt, wide sash and striped leggings",
+        "mask": {
+          "left": 32,
+          "top": 138,
+          "width": 297,
+          "height": 545
+        },
+        "returnRect": {
+          "left": 0,
+          "top": 56,
+          "width": 362,
+          "height": 660
+        },
+        "hint": {
+          "en": "Who is feeding the dinosaur leaves?",
+          "he": "מי מאכיל את הדינוזאור בעלים?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 595,
+          "support": "Stand on the rock behind the back of the green dinosaur, face right and reach up to the leafy branch with one hand.",
+          "lighting": "Warm filtered daylight under the canopy, reflected stream light, soft contact shadows.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the dinosaur's back plates in front of the leg; the leafy branch.",
+          "comparators": "Match the child originally centred at board pixel (671, 405) with a head close to 123 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.27546296296296297,
+      "visibleFraction": 0.95,
+      "supportPoint": {
+        "x": 0.18450520833333334,
+        "y": 0.4375
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 604,
+            "top": 348,
+            "width": 135,
+            "height": 114
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 296,
+            "top": 474,
+            "width": 142,
+            "height": 126
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-dinovalley-v12-leaf-branch-hide-2-v1",
+      "boardId": "time-dinovalley",
+      "hideId": "time-dinovalley-explorers-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "06f996fd1c57b9c8caf74bc7aa87fdb3e63779f9fddf200616dda7ffe416ce71",
+      "originalCrop": {
+        "left": 1773,
+        "top": 505,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 528,
+        "top": 262,
+        "pose": "standing",
+        "wardrobe": "russet pinafore or long vest over a cream shirt, wide sash and striped leggings",
+        "mask": {
+          "left": 32,
+          "top": 138,
+          "width": 297,
+          "height": 545
+        },
+        "returnRect": {
+          "left": 0,
+          "top": 56,
+          "width": 362,
+          "height": 660
+        },
+        "hint": {
+          "en": "Who is feeding the dinosaur leaves?",
+          "he": "מי מאכיל את הדינוזאור בעלים?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 595,
+          "support": "Stand on the rock behind the back of the green dinosaur, face right and reach up to the leafy branch with one hand.",
+          "lighting": "Warm filtered daylight under the canopy, reflected stream light, soft contact shadows.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the dinosaur's back plates in front of the leg; the leafy branch.",
+          "comparators": "Match the child originally centred at board pixel (671, 405) with a head close to 123 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.27546296296296297,
+      "visibleFraction": 0.95,
+      "supportPoint": {
+        "x": 0.18450520833333334,
+        "y": 0.4375
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 604,
+            "top": 348,
+            "width": 135,
+            "height": 114
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 296,
+            "top": 474,
+            "width": 142,
+            "height": 126
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-dinovalley-v12-leaf-branch-hide-3-v1",
+      "boardId": "time-dinovalley",
+      "hideId": "time-dinovalley-explorers-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "06f996fd1c57b9c8caf74bc7aa87fdb3e63779f9fddf200616dda7ffe416ce71",
+      "originalCrop": {
+        "left": 1920,
+        "top": 1312,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 528,
+        "top": 262,
+        "pose": "standing",
+        "wardrobe": "russet pinafore or long vest over a cream shirt, wide sash and striped leggings",
+        "mask": {
+          "left": 32,
+          "top": 138,
+          "width": 297,
+          "height": 545
+        },
+        "returnRect": {
+          "left": 0,
+          "top": 56,
+          "width": 362,
+          "height": 660
+        },
+        "hint": {
+          "en": "Who is feeding the dinosaur leaves?",
+          "he": "מי מאכיל את הדינוזאור בעלים?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 595,
+          "support": "Stand on the rock behind the back of the green dinosaur, face right and reach up to the leafy branch with one hand.",
+          "lighting": "Warm filtered daylight under the canopy, reflected stream light, soft contact shadows.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the dinosaur's back plates in front of the leg; the leafy branch.",
+          "comparators": "Match the child originally centred at board pixel (671, 405) with a head close to 123 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.27546296296296297,
+      "visibleFraction": 0.95,
+      "supportPoint": {
+        "x": 0.18450520833333334,
+        "y": 0.4375
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 604,
+            "top": 348,
+            "width": 135,
+            "height": 114
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 296,
+            "top": 474,
+            "width": 142,
+            "height": 126
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

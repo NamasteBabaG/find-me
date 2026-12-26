@@ -1,0 +1,612 @@
+{
+  "place": {
+    "replaces": "treasure-chest-girl",
+    "bodyShown": 0.75,
+    "why": "One child in the open boat at the lower left. The chest hides part of the legs, and the two children playing above are drawn back from the board."
+  },
+  "windowContract": {
+    "hideId": "time-turtle-island-explorers-spare",
+    "childOutline": [
+      [
+        947,
+        1541
+      ],
+      [
+        900,
+        1553
+      ],
+      [
+        867,
+        1577
+      ],
+      [
+        847,
+        1603
+      ],
+      [
+        847,
+        1627
+      ],
+      [
+        793,
+        1683
+      ],
+      [
+        800,
+        1688
+      ],
+      [
+        840,
+        1683
+      ],
+      [
+        825,
+        1707
+      ],
+      [
+        827,
+        1730
+      ],
+      [
+        840,
+        1743
+      ],
+      [
+        850,
+        1730
+      ],
+      [
+        853,
+        1757
+      ],
+      [
+        843,
+        1793
+      ],
+      [
+        847,
+        1803
+      ],
+      [
+        810,
+        1850
+      ],
+      [
+        873,
+        1852
+      ],
+      [
+        933,
+        1850
+      ],
+      [
+        967,
+        1852
+      ],
+      [
+        985,
+        1860
+      ],
+      [
+        998,
+        1873
+      ],
+      [
+        1009,
+        1889
+      ],
+      [
+        1013,
+        1910
+      ],
+      [
+        970,
+        1933
+      ],
+      [
+        967,
+        1940
+      ],
+      [
+        987,
+        1947
+      ],
+      [
+        967,
+        1967
+      ],
+      [
+        970,
+        1973
+      ],
+      [
+        987,
+        1980
+      ],
+      [
+        1007,
+        1973
+      ],
+      [
+        1033,
+        1967
+      ],
+      [
+        1093,
+        1953
+      ],
+      [
+        1147,
+        1927
+      ],
+      [
+        1200,
+        1900
+      ],
+      [
+        1193,
+        1860
+      ],
+      [
+        1167,
+        1820
+      ],
+      [
+        1137,
+        1797
+      ],
+      [
+        1133,
+        1780
+      ],
+      [
+        1110,
+        1753
+      ],
+      [
+        1107,
+        1720
+      ],
+      [
+        1080,
+        1690
+      ],
+      [
+        1040,
+        1679
+      ],
+      [
+        1030,
+        1673
+      ],
+      [
+        1032,
+        1647
+      ],
+      [
+        1023,
+        1620
+      ],
+      [
+        1020,
+        1573
+      ],
+      [
+        993,
+        1550
+      ],
+      [
+        970,
+        1541
+      ]
+    ],
+    "fixedScenery": {
+      "hideId": "time-turtle-island-explorers-spare",
+      "regions": [
+        {
+          "what": "the two children playing above",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                0,
+                23
+              ],
+              [
+                512,
+                23
+              ],
+              [
+                512,
+                158
+              ],
+              [
+                266,
+                158
+              ],
+              [
+                245,
+                160
+              ],
+              [
+                215,
+                157
+              ],
+              [
+                192,
+                157
+              ],
+              [
+                181,
+                158
+              ],
+              [
+                172,
+                162
+              ],
+              [
+                154,
+                162
+              ],
+              [
+                152,
+                170
+              ],
+              [
+                116,
+                195
+              ],
+              [
+                97,
+                221
+              ],
+              [
+                55,
+                241
+              ],
+              [
+                0,
+                242
+              ]
+            ]
+          ]
+        },
+        {
+          "what": "the treasure chest and the boat's edge",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                0,
+                469
+              ],
+              [
+                61,
+                480
+              ],
+              [
+                157,
+                481
+              ],
+              [
+                189,
+                480
+              ],
+              [
+                220,
+                476
+              ],
+              [
+                238,
+                484
+              ],
+              [
+                252,
+                498
+              ],
+              [
+                261,
+                511
+              ],
+              [
+                264,
+                521
+              ],
+              [
+                264,
+                528
+              ],
+              [
+                263,
+                531
+              ],
+              [
+                220,
+                553
+              ],
+              [
+                216,
+                566
+              ],
+              [
+                233,
+                573
+              ],
+              [
+                216,
+                590
+              ],
+              [
+                221,
+                602
+              ],
+              [
+                243,
+                610
+              ],
+              [
+                248,
+                610
+              ],
+              [
+                291,
+                597
+              ],
+              [
+                349,
+                583
+              ],
+              [
+                396,
+                561
+              ],
+              [
+                460,
+                528
+              ],
+              [
+                512,
+                518
+              ],
+              [
+                512,
+                768
+              ],
+              [
+                0,
+                768
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    "stays": [],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-turtle-island-v12-treasure-chest-hide-1-v1",
+      "boardId": "time-turtle-island",
+      "hideId": "time-turtle-island-explorers-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "d1794ffc7854f606e5f2f02e223b22211eab4baf2b5f7292c718de11c2c9b1a6",
+      "originalCrop": {
+        "left": 3063,
+        "top": 0,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 745,
+        "top": 1377,
+        "pose": "kneeling",
+        "wardrobe": "cream shirt, madder-red sailor vest and dark skirt or breeches, hair visible",
+        "mask": {
+          "left": 155,
+          "top": 164,
+          "width": 300,
+          "height": 309
+        },
+        "returnRect": {
+          "left": 16,
+          "top": 132,
+          "width": 472,
+          "height": 504
+        },
+        "hint": {
+          "en": "Who is opening the treasure chest in the boat?",
+          "he": "מי פותח את תיבת האוצר בסירה?"
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 700,
+          "support": "Kneel in the open boat behind the treasure chest, look down to the left and rest both hands on the sides of the chest.",
+          "lighting": "Turquoise water bounce under warm tropical daylight. Keep the direction of every contact shadow and water ripple.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the two children playing above; the treasure chest and the boat's edge.",
+          "comparators": "Match the child originally centred at board pixel (967, 1627) with a head close to 108 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.32407407407407407,
+      "visibleFraction": 0.75,
+      "supportPoint": {
+        "x": 0.2734375,
+        "y": 0.8564814814814815
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 897,
+            "top": 1541,
+            "width": 140,
+            "height": 172
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 270,
+            "top": 1460,
+            "width": 240,
+            "height": 170
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-turtle-island-v12-treasure-chest-hide-2-v1",
+      "boardId": "time-turtle-island",
+      "hideId": "time-turtle-island-explorers-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "d1794ffc7854f606e5f2f02e223b22211eab4baf2b5f7292c718de11c2c9b1a6",
+      "originalCrop": {
+        "left": 2524,
+        "top": 0,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 745,
+        "top": 1377,
+        "pose": "kneeling",
+        "wardrobe": "cream shirt, madder-red sailor vest and dark skirt or breeches, hair visible",
+        "mask": {
+          "left": 155,
+          "top": 164,
+          "width": 300,
+          "height": 309
+        },
+        "returnRect": {
+          "left": 16,
+          "top": 132,
+          "width": 472,
+          "height": 504
+        },
+        "hint": {
+          "en": "Who is opening the treasure chest in the boat?",
+          "he": "מי פותח את תיבת האוצר בסירה?"
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 700,
+          "support": "Kneel in the open boat behind the treasure chest, look down to the left and rest both hands on the sides of the chest.",
+          "lighting": "Turquoise water bounce under warm tropical daylight. Keep the direction of every contact shadow and water ripple.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the two children playing above; the treasure chest and the boat's edge.",
+          "comparators": "Match the child originally centred at board pixel (967, 1627) with a head close to 108 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.32407407407407407,
+      "visibleFraction": 0.75,
+      "supportPoint": {
+        "x": 0.2734375,
+        "y": 0.8564814814814815
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 897,
+            "top": 1541,
+            "width": 140,
+            "height": 172
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 270,
+            "top": 1460,
+            "width": 240,
+            "height": 170
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-turtle-island-v12-treasure-chest-hide-3-v1",
+      "boardId": "time-turtle-island",
+      "hideId": "time-turtle-island-explorers-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "d1794ffc7854f606e5f2f02e223b22211eab4baf2b5f7292c718de11c2c9b1a6",
+      "originalCrop": {
+        "left": 2715,
+        "top": 1164,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 745,
+        "top": 1377,
+        "pose": "kneeling",
+        "wardrobe": "cream shirt, madder-red sailor vest and dark skirt or breeches, hair visible",
+        "mask": {
+          "left": 155,
+          "top": 164,
+          "width": 300,
+          "height": 309
+        },
+        "returnRect": {
+          "left": 16,
+          "top": 132,
+          "width": 472,
+          "height": 504
+        },
+        "hint": {
+          "en": "Who is opening the treasure chest in the boat?",
+          "he": "מי פותח את תיבת האוצר בסירה?"
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 700,
+          "support": "Kneel in the open boat behind the treasure chest, look down to the left and rest both hands on the sides of the chest.",
+          "lighting": "Turquoise water bounce under warm tropical daylight. Keep the direction of every contact shadow and water ripple.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the two children playing above; the treasure chest and the boat's edge.",
+          "comparators": "Match the child originally centred at board pixel (967, 1627) with a head close to 108 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.32407407407407407,
+      "visibleFraction": 0.75,
+      "supportPoint": {
+        "x": 0.2734375,
+        "y": 0.8564814814814815
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 897,
+            "top": 1541,
+            "width": 140,
+            "height": 172
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 270,
+            "top": 1460,
+            "width": 240,
+            "height": 170
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

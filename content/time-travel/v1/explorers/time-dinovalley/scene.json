@@ -1,0 +1,260 @@
+{
+  "id": "scene_time-dinovalley",
+  "slug": "time-dinovalley",
+  "name": {
+    "he": "עמק הדינוזאורים",
+    "en": "Dinosaur Valley"
+  },
+  "tagline": {
+    "he": "בזמן שהדינוזאורים שותים מהנחל, זוג קטנטנים בוקע מהביצים בקן.",
+    "en": "When the herd wades into the stream, tiny snouts appear in the nest."
+  },
+  "wardrobe": "linen expedition tunics, woven vests and soft boots",
+  "version": 12,
+  "playMode": "find-any",
+  "appearancesPerBoard": 3,
+  "findsRequiredToAdvance": 3,
+  "active": false,
+  "artStatus": "draft",
+  "art": {
+    "base": "/scenes/time-dinovalley-explorers-v1/base.webp",
+    "sha256": "06f996fd1c57b9c8caf74bc7aa87fdb3e63779f9fddf200616dda7ffe416ce71",
+    "width": 3840,
+    "height": 2160,
+    "thumbnail": "/scenes/time-dinovalley-explorers-v1/base.webp",
+    "palette": {
+      "sky": "#b3d7d9",
+      "ground": "#827248",
+      "accent": "#efad46"
+    }
+  },
+  "ambient": [],
+  "sounds": {},
+  "celebration": {
+    "kind": "leaves",
+    "completeText": {
+      "he": "מצאתם את {name} שלוש פעמים!",
+      "en": "You found {name} three times!"
+    }
+  },
+  "collectible": {
+    "id": "time-dinovalley-card",
+    "icon": "🦋",
+    "name": {
+      "he": "עמק הדינוזאורים",
+      "en": "Dinosaur Valley"
+    }
+  },
+  "targets": [
+    {
+      "id": "hide-1",
+      "targetType": "time-dinovalley_v12_1",
+      "bodyTemplate": "dinovalley_nest",
+      "difficulty": 1,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "wave",
+      "action": "Kneel on the upper left rock and steady the leaf basket at its left rim. Preserve the basket and the girl feeding the long neck.",
+      "slots": [
+        {
+          "id": "hide-1-A",
+          "x": 0.08880208333333334,
+          "y": 0.3053240740740741,
+          "scale": 0.1699074074074074,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.08880208333333334,
+            "y": 0.3053240740740741,
+            "r": 0.0849537037037037
+          },
+          "hintText": {
+            "he": "חפשו ליד הסל המלא בעלים.",
+            "en": "Look near the basket of leaves."
+          }
+        },
+        {
+          "id": "hide-1-B",
+          "x": 0.08880208333333334,
+          "y": 0.3053240740740741,
+          "scale": 0.1699074074074074,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.08880208333333334,
+            "y": 0.3053240740740741,
+            "r": 0.0849537037037037
+          },
+          "hintText": {
+            "he": "חפשו ליד הסל המלא בעלים.",
+            "en": "Look near the basket of leaves."
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-2",
+      "targetType": "time-dinovalley_v12_2",
+      "bodyTemplate": "dinovalley_nest",
+      "difficulty": 2,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "peek",
+      "action": "Stand on the stream bank facing left with an open notebook in both hands and a leather bag at the hip. The front boot rests on the stone behind the boy who is lying down.",
+      "slots": [
+        {
+          "id": "hide-2-A",
+          "x": 0.5497395833333333,
+          "y": 0.3773148148148148,
+          "scale": 0.22870370370370371,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.5497395833333333,
+            "y": 0.3773148148148148,
+            "r": 0.11435185185185186
+          },
+          "hintText": {
+            "en": "Who is holding a notebook behind the friend resting on the rock?",
+            "he": "מי מחזיק מחברת מאחורי מי ששוכב על הסלע?"
+          }
+        },
+        {
+          "id": "hide-2-B",
+          "x": 0.5497395833333333,
+          "y": 0.3773148148148148,
+          "scale": 0.22870370370370371,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.5497395833333333,
+            "y": 0.3773148148148148,
+            "r": 0.11435185185185186
+          },
+          "hintText": {
+            "en": "Who is holding a notebook behind the friend resting on the rock?",
+            "he": "מי מחזיק מחברת מאחורי מי ששוכב על הסלע?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-3",
+      "targetType": "time-dinovalley_v12_3",
+      "bodyTemplate": "dinovalley_nest",
+      "difficulty": 3,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "bounce",
+      "action": "Kneel by the bank and look down at the spiral fossil drawn in the open notebook. Hold the notebook with both hands on the lap.",
+      "slots": [
+        {
+          "id": "hide-3-A",
+          "x": 0.5669270833333333,
+          "y": 0.7847222222222222,
+          "scale": 0.25,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.5669270833333333,
+            "y": 0.7847222222222222,
+            "r": 0.1388888888888889
+          },
+          "hintText": {
+            "he": "מי מצייר מאובן במחברת?",
+            "en": "Who is sketching a fossil in a notebook?"
+          }
+        },
+        {
+          "id": "hide-3-B",
+          "x": 0.5669270833333333,
+          "y": 0.7847222222222222,
+          "scale": 0.25,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.5669270833333333,
+            "y": 0.7847222222222222,
+            "r": 0.1388888888888889
+          },
+          "hintText": {
+            "he": "מי מצייר מאובן במחברת?",
+            "en": "Who is sketching a fossil in a notebook?"
+          }
+        }
+      ]
+    }
+  ]
+}

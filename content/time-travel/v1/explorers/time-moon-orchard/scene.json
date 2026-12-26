@@ -1,0 +1,260 @@
+{
+  "id": "scene_time-moon-orchard",
+  "slug": "time-moon-orchard",
+  "name": {
+    "he": "קטיף ראשון על הירח",
+    "en": "First Harvest on the Moon"
+  },
+  "tagline": {
+    "he": "כשקוטפים פרי בירח הוא נופל למעלה. הילדים תופסים אותו ברשתות, ובתוך מלון שקוף מתגלה ביצת דינוזאור.",
+    "en": "When the fruit falls up, the gardeners reach for their nets."
+  },
+  "wardrobe": "soft gardening overalls with pockets, ankle boots and utility straps",
+  "version": 12,
+  "playMode": "find-any",
+  "appearancesPerBoard": 3,
+  "findsRequiredToAdvance": 3,
+  "active": false,
+  "artStatus": "draft",
+  "art": {
+    "base": "/scenes/time-moon-orchard-explorers-v1/base.webp",
+    "sha256": "f000afbc917180f316a11bcdef3f84bb6130356d46f43caebce0e5ce0e8c11cd",
+    "width": 3840,
+    "height": 2160,
+    "thumbnail": "/scenes/time-moon-orchard-explorers-v1/base.webp",
+    "palette": {
+      "sky": "#36557d",
+      "ground": "#70804a",
+      "accent": "#e2a64b"
+    }
+  },
+  "ambient": [],
+  "sounds": {},
+  "celebration": {
+    "kind": "stars",
+    "completeText": {
+      "he": "מצאתם את {name} שלוש פעמים!",
+      "en": "You found {name} three times!"
+    }
+  },
+  "collectible": {
+    "id": "time-moon-orchard-card",
+    "icon": "🦋",
+    "name": {
+      "he": "קטיף ראשון על הירח",
+      "en": "First Harvest on the Moon"
+    }
+  },
+  "targets": [
+    {
+      "id": "hide-1",
+      "targetType": "time-moon-orchard_v12_1",
+      "bodyTemplate": "futurecity_planter",
+      "difficulty": 1,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "wave",
+      "action": "Stand behind the two grown-ups who sort fruit, look up to the left and grip the handle of the fruit net with both hands. The legs are hidden behind the grown-ups.",
+      "slots": [
+        {
+          "id": "hide-1-A",
+          "x": 0.597265625,
+          "y": 0.36435185185185187,
+          "scale": 0.1398148148148148,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.597265625,
+            "y": 0.36435185185185187,
+            "r": 0.0699074074074074
+          },
+          "hintText": {
+            "en": "Who is holding the net with the giant fruit?",
+            "he": "מי מחזיק את הרשת עם הפרי הענק?"
+          }
+        },
+        {
+          "id": "hide-1-B",
+          "x": 0.597265625,
+          "y": 0.36435185185185187,
+          "scale": 0.1398148148148148,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.597265625,
+            "y": 0.36435185185185187,
+            "r": 0.0699074074074074
+          },
+          "hintText": {
+            "en": "Who is holding the net with the giant fruit?",
+            "he": "מי מחזיק את הרשת עם הפרי הענק?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-2",
+      "targetType": "time-moon-orchard_v12_2",
+      "bodyTemplate": "futurecity_planter",
+      "difficulty": 2,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "peek",
+      "action": "Lean on the counter between the fruit scale and the girl in the sunflower shirt, elbows down and chin in both hands, looking up to the left. The counter hides everything below the chest.",
+      "slots": [
+        {
+          "id": "hide-2-A",
+          "x": 0.15638020833333333,
+          "y": 0.4423611111111111,
+          "scale": 0.12175925925925926,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.15638020833333333,
+            "y": 0.4423611111111111,
+            "r": 0.06087962962962963
+          },
+          "hintText": {
+            "en": "Who is resting their chin on their hands by the melon on the scale?",
+            "he": "מי משעין את הראש על הידיים ליד המלון שעל המשקל?"
+          }
+        },
+        {
+          "id": "hide-2-B",
+          "x": 0.15638020833333333,
+          "y": 0.4423611111111111,
+          "scale": 0.12175925925925926,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.15638020833333333,
+            "y": 0.4423611111111111,
+            "r": 0.06087962962962963
+          },
+          "hintText": {
+            "en": "Who is resting their chin on their hands by the melon on the scale?",
+            "he": "מי משעין את הראש על הידיים ליד המלון שעל המשקל?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-3",
+      "targetType": "time-moon-orchard_v12_3",
+      "bodyTemplate": "futurecity_planter",
+      "difficulty": 3,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "bounce",
+      "action": "Stand on the right garden landing and hold the flower stem in one hand. Preserve the glass railing, leaves and the reader seated to the left.",
+      "slots": [
+        {
+          "id": "hide-3-A",
+          "x": 0.9415364583333333,
+          "y": 0.3349537037037037,
+          "scale": 0.2375,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.9415364583333333,
+            "y": 0.3349537037037037,
+            "r": 0.11875
+          },
+          "hintText": {
+            "he": "חפשו ליד הפרחים הלבנים בגשר העליון.",
+            "en": "Look by the white blossoms on the upper walkway."
+          }
+        },
+        {
+          "id": "hide-3-B",
+          "x": 0.9415364583333333,
+          "y": 0.3349537037037037,
+          "scale": 0.2375,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.9415364583333333,
+            "y": 0.3349537037037037,
+            "r": 0.11875
+          },
+          "hintText": {
+            "he": "חפשו ליד הפרחים הלבנים בגשר העליון.",
+            "en": "Look by the white blossoms on the upper walkway."
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,488 @@
+{
+  "place": {
+    "replaces": "reed-dye-girl",
+    "bodyShown": 1,
+    "why": "One crouching child on a stone at the water. The boy at the next stone is drawn back from the board."
+  },
+  "windowContract": {
+    "hideId": "time-cave-paintings-detectives-spare",
+    "childOutline": [
+      [
+        905,
+        1500
+      ],
+      [
+        925,
+        1465
+      ],
+      [
+        950,
+        1448
+      ],
+      [
+        985,
+        1445
+      ],
+      [
+        1010,
+        1450
+      ],
+      [
+        1040,
+        1475
+      ],
+      [
+        1058,
+        1490
+      ],
+      [
+        1062,
+        1508
+      ],
+      [
+        1040,
+        1510
+      ],
+      [
+        1085,
+        1535
+      ],
+      [
+        1115,
+        1560
+      ],
+      [
+        1130,
+        1600
+      ],
+      [
+        1140,
+        1620
+      ],
+      [
+        1148,
+        1650
+      ],
+      [
+        1145,
+        1690
+      ],
+      [
+        1130,
+        1720
+      ],
+      [
+        1110,
+        1740
+      ],
+      [
+        1070,
+        1748
+      ],
+      [
+        1050,
+        1735
+      ],
+      [
+        1035,
+        1715
+      ],
+      [
+        990,
+        1715
+      ],
+      [
+        985,
+        1735
+      ],
+      [
+        970,
+        1750
+      ],
+      [
+        950,
+        1745
+      ],
+      [
+        950,
+        1715
+      ],
+      [
+        930,
+        1718
+      ],
+      [
+        910,
+        1705
+      ],
+      [
+        905,
+        1685
+      ],
+      [
+        922,
+        1665
+      ],
+      [
+        920,
+        1620
+      ],
+      [
+        905,
+        1605
+      ],
+      [
+        908,
+        1590
+      ],
+      [
+        925,
+        1545
+      ],
+      [
+        922,
+        1520
+      ],
+      [
+        908,
+        1512
+      ]
+    ],
+    "fixedScenery": {
+      "hideId": "time-cave-paintings-detectives-spare",
+      "regions": [
+        {
+          "what": "the boy at the next dye stone",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                352,
+                105
+              ],
+              [
+                512,
+                105
+              ],
+              [
+                512,
+                705
+              ],
+              [
+                397,
+                705
+              ],
+              [
+                402,
+                505
+              ],
+              [
+                330,
+                497
+              ],
+              [
+                319,
+                474
+              ],
+              [
+                320,
+                455
+              ],
+              [
+                333,
+                437
+              ],
+              [
+                342,
+                411
+              ],
+              [
+                341,
+                409
+              ],
+              [
+                325,
+                405
+              ],
+              [
+                322,
+                389
+              ],
+              [
+                334,
+                366
+              ],
+              [
+                337,
+                327
+              ],
+              [
+                337,
+                318
+              ],
+              [
+                333,
+                317
+              ],
+              [
+                333,
+                294
+              ],
+              [
+                328,
+                285
+              ],
+              [
+                333,
+                240
+              ],
+              [
+                333,
+                192
+              ],
+              [
+                338,
+                192
+              ],
+              [
+                340,
+                188
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    "stays": [
+      "the yellow reeds standing in the dye",
+      "the red dye in the water",
+      "the stone"
+    ],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-cave-paintings-v13-reed-dye-hide-1-v1",
+      "boardId": "time-cave-paintings",
+      "hideId": "time-cave-paintings-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "92691dd4f2835ea4123fca2729f5f216be84c6feb46e7a9d96f02102b6d7b403",
+      "originalCrop": {
+        "left": 1591,
+        "top": 1208,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 838,
+        "top": 1195,
+        "pose": "crouching",
+        "wardrobe": "burnt orange wrapped tunic with a checked hem",
+        "mask": {
+          "left": 67,
+          "top": 250,
+          "width": 243,
+          "height": 305
+        },
+        "returnRect": {
+          "left": 35,
+          "top": 177,
+          "width": 441,
+          "height": 411
+        },
+        "hint": {
+          "en": "Who is dyeing reeds red?",
+          "he": "מי צובע קנים בצבע אדום?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 510,
+          "support": "Crouch on the stone at the edge of the water, look down to the left and dip the yellow reeds into the red dye with both hands.",
+          "lighting": "Golden side light on ochre rock with cool shadows by the stream and soft reflected light on cheeks.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the yellow reeds standing in the dye; the red dye in the water; the stone. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the boy at the next dye stone.",
+          "comparators": "Match the child originally centred at board pixel (989, 1497) with a head close to 142 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2361111111111111,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.26731770833333335,
+        "y": 0.8101851851851852
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 918,
+            "top": 1444,
+            "width": 142,
+            "height": 107
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1172,
+            "top": 1388,
+            "width": 130,
+            "height": 124
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-cave-paintings-v13-reed-dye-hide-2-v1",
+      "boardId": "time-cave-paintings",
+      "hideId": "time-cave-paintings-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "92691dd4f2835ea4123fca2729f5f216be84c6feb46e7a9d96f02102b6d7b403",
+      "originalCrop": {
+        "left": 3328,
+        "top": 461,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 838,
+        "top": 1195,
+        "pose": "crouching",
+        "wardrobe": "burnt orange wrapped tunic with a checked hem",
+        "mask": {
+          "left": 67,
+          "top": 250,
+          "width": 243,
+          "height": 305
+        },
+        "returnRect": {
+          "left": 35,
+          "top": 177,
+          "width": 441,
+          "height": 411
+        },
+        "hint": {
+          "en": "Who is dyeing reeds red?",
+          "he": "מי צובע קנים בצבע אדום?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 510,
+          "support": "Crouch on the stone at the edge of the water, look down to the left and dip the yellow reeds into the red dye with both hands.",
+          "lighting": "Golden side light on ochre rock with cool shadows by the stream and soft reflected light on cheeks.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the yellow reeds standing in the dye; the red dye in the water; the stone. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the boy at the next dye stone.",
+          "comparators": "Match the child originally centred at board pixel (989, 1497) with a head close to 142 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2361111111111111,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.26731770833333335,
+        "y": 0.8101851851851852
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 918,
+            "top": 1444,
+            "width": 142,
+            "height": 107
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1172,
+            "top": 1388,
+            "width": 130,
+            "height": 124
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-cave-paintings-v13-reed-dye-hide-3-v1",
+      "boardId": "time-cave-paintings",
+      "hideId": "time-cave-paintings-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "92691dd4f2835ea4123fca2729f5f216be84c6feb46e7a9d96f02102b6d7b403",
+      "originalCrop": {
+        "left": 60,
+        "top": 864,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 838,
+        "top": 1195,
+        "pose": "crouching",
+        "wardrobe": "burnt orange wrapped tunic with a checked hem",
+        "mask": {
+          "left": 67,
+          "top": 250,
+          "width": 243,
+          "height": 305
+        },
+        "returnRect": {
+          "left": 35,
+          "top": 177,
+          "width": 441,
+          "height": 411
+        },
+        "hint": {
+          "en": "Who is dyeing reeds red?",
+          "he": "מי צובע קנים בצבע אדום?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 510,
+          "support": "Crouch on the stone at the edge of the water, look down to the left and dip the yellow reeds into the red dye with both hands.",
+          "lighting": "Golden side light on ochre rock with cool shadows by the stream and soft reflected light on cheeks.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the yellow reeds standing in the dye; the red dye in the water; the stone. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the boy at the next dye stone.",
+          "comparators": "Match the child originally centred at board pixel (989, 1497) with a head close to 142 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2361111111111111,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.26731770833333335,
+        "y": 0.8101851851851852
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 918,
+            "top": 1444,
+            "width": 142,
+            "height": 107
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1172,
+            "top": 1388,
+            "width": 130,
+            "height": 124
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

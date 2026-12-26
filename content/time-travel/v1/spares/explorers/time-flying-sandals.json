@@ -1,0 +1,678 @@
+{
+  "place": {
+    "replaces": "white-runner-boy",
+    "bodyShown": 1,
+    "why": "One runner on the open track, seen whole. The spectators and the other runners at the edges are drawn back from the board."
+  },
+  "windowContract": {
+    "hideId": "time-flying-sandals-explorers-spare",
+    "childOutline": [
+      [
+        2632,
+        775
+      ],
+      [
+        2640,
+        735
+      ],
+      [
+        2660,
+        716
+      ],
+      [
+        2700,
+        714
+      ],
+      [
+        2738,
+        725
+      ],
+      [
+        2760,
+        755
+      ],
+      [
+        2760,
+        787
+      ],
+      [
+        2745,
+        825
+      ],
+      [
+        2745,
+        870
+      ],
+      [
+        2765,
+        885
+      ],
+      [
+        2775,
+        920
+      ],
+      [
+        2770,
+        960
+      ],
+      [
+        2790,
+        955
+      ],
+      [
+        2810,
+        965
+      ],
+      [
+        2813,
+        985
+      ],
+      [
+        2795,
+        1000
+      ],
+      [
+        2760,
+        1005
+      ],
+      [
+        2752,
+        1035
+      ],
+      [
+        2735,
+        1045
+      ],
+      [
+        2740,
+        1090
+      ],
+      [
+        2765,
+        1105
+      ],
+      [
+        2778,
+        1125
+      ],
+      [
+        2770,
+        1150
+      ],
+      [
+        2740,
+        1180
+      ],
+      [
+        2720,
+        1210
+      ],
+      [
+        2695,
+        1260
+      ],
+      [
+        2680,
+        1310
+      ],
+      [
+        2690,
+        1335
+      ],
+      [
+        2708,
+        1355
+      ],
+      [
+        2700,
+        1365
+      ],
+      [
+        2665,
+        1360
+      ],
+      [
+        2630,
+        1340
+      ],
+      [
+        2620,
+        1325
+      ],
+      [
+        2640,
+        1300
+      ],
+      [
+        2650,
+        1240
+      ],
+      [
+        2665,
+        1180
+      ],
+      [
+        2650,
+        1165
+      ],
+      [
+        2620,
+        1210
+      ],
+      [
+        2560,
+        1235
+      ],
+      [
+        2510,
+        1290
+      ],
+      [
+        2490,
+        1320
+      ],
+      [
+        2488,
+        1375
+      ],
+      [
+        2478,
+        1382
+      ],
+      [
+        2455,
+        1360
+      ],
+      [
+        2458,
+        1330
+      ],
+      [
+        2455,
+        1285
+      ],
+      [
+        2480,
+        1270
+      ],
+      [
+        2520,
+        1200
+      ],
+      [
+        2555,
+        1185
+      ],
+      [
+        2570,
+        1155
+      ],
+      [
+        2553,
+        1140
+      ],
+      [
+        2560,
+        1090
+      ],
+      [
+        2590,
+        1045
+      ],
+      [
+        2608,
+        1020
+      ],
+      [
+        2588,
+        1000
+      ],
+      [
+        2590,
+        960
+      ],
+      [
+        2630,
+        935
+      ],
+      [
+        2620,
+        905
+      ],
+      [
+        2590,
+        905
+      ],
+      [
+        2560,
+        930
+      ],
+      [
+        2550,
+        985
+      ],
+      [
+        2550,
+        1020
+      ],
+      [
+        2540,
+        1037
+      ],
+      [
+        2510,
+        1020
+      ],
+      [
+        2505,
+        1005
+      ],
+      [
+        2525,
+        970
+      ],
+      [
+        2530,
+        910
+      ],
+      [
+        2555,
+        875
+      ],
+      [
+        2620,
+        850
+      ],
+      [
+        2673,
+        843
+      ],
+      [
+        2660,
+        826
+      ],
+      [
+        2648,
+        812
+      ],
+      [
+        2632,
+        790
+      ]
+    ],
+    "fixedScenery": {
+      "hideId": "time-flying-sandals-explorers-spare",
+      "regions": [
+        {
+          "what": "the seated spectators above and at the right",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                0,
+                0
+              ],
+              [
+                512,
+                0
+              ],
+              [
+                512,
+                219
+              ],
+              [
+                419,
+                219
+              ],
+              [
+                415,
+                156
+              ],
+              [
+                410,
+                131
+              ],
+              [
+                413,
+                85
+              ],
+              [
+                410,
+                56
+              ],
+              [
+                408,
+                50
+              ],
+              [
+                384,
+                41
+              ],
+              [
+                329,
+                41
+              ],
+              [
+                325,
+                39
+              ],
+              [
+                298,
+                41
+              ],
+              [
+                244,
+                41
+              ],
+              [
+                243,
+                71
+              ],
+              [
+                222,
+                77
+              ],
+              [
+                181,
+                74
+              ],
+              [
+                0,
+                75
+              ]
+            ]
+          ]
+        },
+        {
+          "what": "the runners at the right",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                502,
+                399
+              ],
+              [
+                512,
+                399
+              ],
+              [
+                512,
+                710
+              ],
+              [
+                472,
+                701
+              ],
+              [
+                454,
+                689
+              ],
+              [
+                457,
+                674
+              ],
+              [
+                434,
+                654
+              ],
+              [
+                450,
+                610
+              ],
+              [
+                452,
+                580
+              ],
+              [
+                427,
+                579
+              ],
+              [
+                409,
+                558
+              ],
+              [
+                409,
+                523
+              ],
+              [
+                461,
+                430
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    "stays": [
+      "the running track"
+    ],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-flying-sandals-v12-white-runner-hide-1-v1",
+      "boardId": "time-flying-sandals",
+      "hideId": "time-flying-sandals-explorers-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "3d8713d5cc7c8e97372d7c122d52059bd0c680dab9432587c2720d1b9e43a9bd",
+      "originalCrop": {
+        "left": 237,
+        "top": 618,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2378,
+        "top": 671,
+        "pose": "walking",
+        "wardrobe": "ivory short chiton with a teal border and a teal sash, bare feet",
+        "mask": {
+          "left": 244,
+          "top": 156,
+          "width": 164,
+          "height": 555
+        },
+        "returnRect": {
+          "left": 45,
+          "top": 21,
+          "width": 423,
+          "height": 723
+        },
+        "hint": {
+          "en": "Who is running and looking to the side?",
+          "he": "מי רץ ומסתכל הצידה?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 670,
+          "support": "Run to the right on the red track, back foot raised, elbows bent and the face turned to look over the shoulder.",
+          "lighting": "Sunlit ochre track, soft reflected marble light, defined contact shadows, detail retained in ivory cloth.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the running track. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the seated spectators above and at the right; the runners at the right.",
+          "comparators": "Match the child originally centred at board pixel (2693, 784) with a head close to 101 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.3101851851851852,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.7041666666666667,
+        "y": 0.6398148148148148
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2631,
+            "top": 719,
+            "width": 125,
+            "height": 131
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 2757,
+            "top": 598,
+            "width": 112,
+            "height": 92
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-flying-sandals-v12-white-runner-hide-2-v1",
+      "boardId": "time-flying-sandals",
+      "hideId": "time-flying-sandals-explorers-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "3d8713d5cc7c8e97372d7c122d52059bd0c680dab9432587c2720d1b9e43a9bd",
+      "originalCrop": {
+        "left": 2508,
+        "top": 1392,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2378,
+        "top": 671,
+        "pose": "walking",
+        "wardrobe": "ivory short chiton with a teal border and a teal sash, bare feet",
+        "mask": {
+          "left": 244,
+          "top": 156,
+          "width": 164,
+          "height": 555
+        },
+        "returnRect": {
+          "left": 45,
+          "top": 21,
+          "width": 423,
+          "height": 723
+        },
+        "hint": {
+          "en": "Who is running and looking to the side?",
+          "he": "מי רץ ומסתכל הצידה?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 670,
+          "support": "Run to the right on the red track, back foot raised, elbows bent and the face turned to look over the shoulder.",
+          "lighting": "Sunlit ochre track, soft reflected marble light, defined contact shadows, detail retained in ivory cloth.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the running track. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the seated spectators above and at the right; the runners at the right.",
+          "comparators": "Match the child originally centred at board pixel (2693, 784) with a head close to 101 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.3101851851851852,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.7041666666666667,
+        "y": 0.6398148148148148
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2631,
+            "top": 719,
+            "width": 125,
+            "height": 131
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 2757,
+            "top": 598,
+            "width": 112,
+            "height": 92
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-flying-sandals-v12-white-runner-hide-3-v1",
+      "boardId": "time-flying-sandals",
+      "hideId": "time-flying-sandals-explorers-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "3d8713d5cc7c8e97372d7c122d52059bd0c680dab9432587c2720d1b9e43a9bd",
+      "originalCrop": {
+        "left": 1319,
+        "top": 587,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2378,
+        "top": 671,
+        "pose": "walking",
+        "wardrobe": "ivory short chiton with a teal border and a teal sash, bare feet",
+        "mask": {
+          "left": 244,
+          "top": 156,
+          "width": 164,
+          "height": 555
+        },
+        "returnRect": {
+          "left": 45,
+          "top": 21,
+          "width": 423,
+          "height": 723
+        },
+        "hint": {
+          "en": "Who is running and looking to the side?",
+          "he": "מי רץ ומסתכל הצידה?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 670,
+          "support": "Run to the right on the red track, back foot raised, elbows bent and the face turned to look over the shoulder.",
+          "lighting": "Sunlit ochre track, soft reflected marble light, defined contact shadows, detail retained in ivory cloth.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the running track. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the seated spectators above and at the right; the runners at the right.",
+          "comparators": "Match the child originally centred at board pixel (2693, 784) with a head close to 101 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.3101851851851852,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.7041666666666667,
+        "y": 0.6398148148148148
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2631,
+            "top": 719,
+            "width": 125,
+            "height": 131
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 2757,
+            "top": 598,
+            "width": 112,
+            "height": 92
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

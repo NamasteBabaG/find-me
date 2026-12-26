@@ -1,0 +1,675 @@
+{
+  "place": {
+    "replaces": "purple-runner-boy",
+    "bodyShown": 1,
+    "why": "One runner on the open track, seen from head to feet. Every neighbour at the edges is drawn back from the board."
+  },
+  "windowContract": {
+    "hideId": "time-flying-sandals-detectives-spare",
+    "childOutline": [
+      [
+        2593,
+        860
+      ],
+      [
+        2630,
+        890
+      ],
+      [
+        2633,
+        933
+      ],
+      [
+        2623,
+        963
+      ],
+      [
+        2613,
+        975
+      ],
+      [
+        2643,
+        997
+      ],
+      [
+        2633,
+        1053
+      ],
+      [
+        2673,
+        1077
+      ],
+      [
+        2693,
+        1068
+      ],
+      [
+        2703,
+        1087
+      ],
+      [
+        2683,
+        1097
+      ],
+      [
+        2627,
+        1099
+      ],
+      [
+        2597,
+        1087
+      ],
+      [
+        2610,
+        1167
+      ],
+      [
+        2610,
+        1213
+      ],
+      [
+        2613,
+        1333
+      ],
+      [
+        2663,
+        1337
+      ],
+      [
+        2667,
+        1350
+      ],
+      [
+        2607,
+        1383
+      ],
+      [
+        2593,
+        1373
+      ],
+      [
+        2563,
+        1253
+      ],
+      [
+        2560,
+        1220
+      ],
+      [
+        2537,
+        1200
+      ],
+      [
+        2500,
+        1230
+      ],
+      [
+        2420,
+        1233
+      ],
+      [
+        2373,
+        1275
+      ],
+      [
+        2365,
+        1260
+      ],
+      [
+        2400,
+        1197
+      ],
+      [
+        2480,
+        1187
+      ],
+      [
+        2450,
+        1160
+      ],
+      [
+        2430,
+        1140
+      ],
+      [
+        2447,
+        1093
+      ],
+      [
+        2500,
+        1067
+      ],
+      [
+        2497,
+        1027
+      ],
+      [
+        2520,
+        995
+      ],
+      [
+        2477,
+        995
+      ],
+      [
+        2433,
+        1050
+      ],
+      [
+        2420,
+        1083
+      ],
+      [
+        2399,
+        1067
+      ],
+      [
+        2403,
+        1050
+      ],
+      [
+        2453,
+        977
+      ],
+      [
+        2547,
+        960
+      ],
+      [
+        2520,
+        930
+      ],
+      [
+        2520,
+        900
+      ],
+      [
+        2547,
+        877
+      ]
+    ],
+    "fixedScenery": {
+      "hideId": "time-flying-sandals-detectives-spare",
+      "regions": [
+        {
+          "what": "the seated spectator below",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                0,
+                518
+              ],
+              [
+                66,
+                518
+              ],
+              [
+                98,
+                528
+              ],
+              [
+                99,
+                575
+              ],
+              [
+                164,
+                575
+              ],
+              [
+                164,
+                613
+              ],
+              [
+                176,
+                623
+              ],
+              [
+                181,
+                702
+              ],
+              [
+                189,
+                768
+              ],
+              [
+                0,
+                768
+              ]
+            ]
+          ]
+        },
+        {
+          "what": "the runner in the white tunic",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                0,
+                0
+              ],
+              [
+                120,
+                0
+              ],
+              [
+                121,
+                28
+              ],
+              [
+                136,
+                58
+              ],
+              [
+                133,
+                103
+              ],
+              [
+                146,
+                104
+              ],
+              [
+                165,
+                116
+              ],
+              [
+                165,
+                138
+              ],
+              [
+                145,
+                146
+              ],
+              [
+                120,
+                140
+              ],
+              [
+                101,
+                178
+              ],
+              [
+                100,
+                194
+              ],
+              [
+                129,
+                218
+              ],
+              [
+                132,
+                241
+              ],
+              [
+                115,
+                268
+              ],
+              [
+                86,
+                293
+              ],
+              [
+                72,
+                320
+              ],
+              [
+                64,
+                348
+              ],
+              [
+                69,
+                368
+              ],
+              [
+                86,
+                388
+              ],
+              [
+                56,
+                395
+              ],
+              [
+                0,
+                395
+              ]
+            ]
+          ]
+        },
+        {
+          "what": "the feet of the spectators above",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                216,
+                0
+              ],
+              [
+                512,
+                0
+              ],
+              [
+                512,
+                66
+              ],
+              [
+                216,
+                66
+              ]
+            ]
+          ]
+        },
+        {
+          "what": "the runner in purple below",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                510,
+                565
+              ],
+              [
+                512,
+                768
+              ],
+              [
+                306,
+                768
+              ],
+              [
+                306,
+                712
+              ],
+              [
+                325,
+                666
+              ],
+              [
+                358,
+                631
+              ],
+              [
+                390,
+                618
+              ],
+              [
+                399,
+                612
+              ],
+              [
+                404,
+                612
+              ],
+              [
+                405,
+                608
+              ],
+              [
+                428,
+                587
+              ],
+              [
+                453,
+                578
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    "stays": [],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-flying-sandals-v13-purple-runner-hide-1-v1",
+      "boardId": "time-flying-sandals",
+      "hideId": "time-flying-sandals-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "766d5129040e16c9948ff30241018beffa53bcd057d7f0bbeb8916e00f44c64e",
+      "originalCrop": {
+        "left": 874,
+        "top": 624,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2264,
+        "top": 772,
+        "pose": "walking",
+        "wardrobe": "lilac short chiton with a thin belt and a patterned hem, bare feet",
+        "mask": {
+          "left": 167,
+          "top": 88,
+          "width": 237,
+          "height": 523
+        },
+        "returnRect": {
+          "left": 40,
+          "top": 56,
+          "width": 432,
+          "height": 656
+        },
+        "hint": {
+          "en": "Who is running in purple and smiling?",
+          "he": "מי רץ בבגד סגול ומחייך?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 525,
+          "support": "Run to the right on the red track with one arm forward and the back leg raised.",
+          "lighting": "Sunlit ochre track, soft reflected marble light, defined contact shadows, detail retained in ivory cloth.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the seated spectator below; the runner in the white tunic; the feet of the spectators above; the runner in purple below.",
+          "comparators": "Match the child originally centred at board pixel (2574, 911) with a head close to 116 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.24305555555555555,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.6639322916666667,
+        "y": 0.6402777777777777
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2516,
+            "top": 858,
+            "width": 116,
+            "height": 107
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 2318,
+            "top": 1348,
+            "width": 110,
+            "height": 122
+          }
+        },
+        {
+          "sourceId": "bystander-2",
+          "head": {
+            "left": 2286,
+            "top": 710,
+            "width": 102,
+            "height": 90
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-flying-sandals-v13-purple-runner-hide-2-v1",
+      "boardId": "time-flying-sandals",
+      "hideId": "time-flying-sandals-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "766d5129040e16c9948ff30241018beffa53bcd057d7f0bbeb8916e00f44c64e",
+      "originalCrop": {
+        "left": 1830,
+        "top": 1392,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2264,
+        "top": 772,
+        "pose": "walking",
+        "wardrobe": "lilac short chiton with a thin belt and a patterned hem, bare feet",
+        "mask": {
+          "left": 167,
+          "top": 88,
+          "width": 237,
+          "height": 523
+        },
+        "returnRect": {
+          "left": 40,
+          "top": 56,
+          "width": 432,
+          "height": 656
+        },
+        "hint": {
+          "en": "Who is running in purple and smiling?",
+          "he": "מי רץ בבגד סגול ומחייך?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 525,
+          "support": "Run to the right on the red track with one arm forward and the back leg raised.",
+          "lighting": "Sunlit ochre track, soft reflected marble light, defined contact shadows, detail retained in ivory cloth.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the seated spectator below; the runner in the white tunic; the feet of the spectators above; the runner in purple below.",
+          "comparators": "Match the child originally centred at board pixel (2574, 911) with a head close to 116 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.24305555555555555,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.6639322916666667,
+        "y": 0.6402777777777777
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2516,
+            "top": 858,
+            "width": 116,
+            "height": 107
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 2318,
+            "top": 1348,
+            "width": 110,
+            "height": 122
+          }
+        },
+        {
+          "sourceId": "bystander-2",
+          "head": {
+            "left": 2286,
+            "top": 710,
+            "width": 102,
+            "height": 90
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-flying-sandals-v13-purple-runner-hide-3-v1",
+      "boardId": "time-flying-sandals",
+      "hideId": "time-flying-sandals-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "766d5129040e16c9948ff30241018beffa53bcd057d7f0bbeb8916e00f44c64e",
+      "originalCrop": {
+        "left": 2725,
+        "top": 921,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2264,
+        "top": 772,
+        "pose": "walking",
+        "wardrobe": "lilac short chiton with a thin belt and a patterned hem, bare feet",
+        "mask": {
+          "left": 167,
+          "top": 88,
+          "width": 237,
+          "height": 523
+        },
+        "returnRect": {
+          "left": 40,
+          "top": 56,
+          "width": 432,
+          "height": 656
+        },
+        "hint": {
+          "en": "Who is running in purple and smiling?",
+          "he": "מי רץ בבגד סגול ומחייך?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 525,
+          "support": "Run to the right on the red track with one arm forward and the back leg raised.",
+          "lighting": "Sunlit ochre track, soft reflected marble light, defined contact shadows, detail retained in ivory cloth.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the seated spectator below; the runner in the white tunic; the feet of the spectators above; the runner in purple below.",
+          "comparators": "Match the child originally centred at board pixel (2574, 911) with a head close to 116 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.24305555555555555,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.6639322916666667,
+        "y": 0.6402777777777777
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2516,
+            "top": 858,
+            "width": 116,
+            "height": 107
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 2318,
+            "top": 1348,
+            "width": 110,
+            "height": 122
+          }
+        },
+        {
+          "sourceId": "bystander-2",
+          "head": {
+            "left": 2286,
+            "top": 710,
+            "width": 102,
+            "height": 90
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

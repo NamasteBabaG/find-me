@@ -1,0 +1,430 @@
+{
+  "place": {
+    "replaces": "straw-barrow-boy",
+    "bodyShown": 0.95,
+    "why": "One child among the flower beds at the far right. The woman resting her chin below is drawn back from the board and registered."
+  },
+  "windowContract": {
+    "hideId": "time-snail-knights-detectives-spare",
+    "childOutline": [
+      [
+        3481,
+        1305
+      ],
+      [
+        3506,
+        1280
+      ],
+      [
+        3544,
+        1277
+      ],
+      [
+        3588,
+        1299
+      ],
+      [
+        3609,
+        1349
+      ],
+      [
+        3600,
+        1377
+      ],
+      [
+        3578,
+        1383
+      ],
+      [
+        3606,
+        1418
+      ],
+      [
+        3653,
+        1474
+      ],
+      [
+        3669,
+        1511
+      ],
+      [
+        3688,
+        1543
+      ],
+      [
+        3678,
+        1564
+      ],
+      [
+        3713,
+        1599
+      ],
+      [
+        3709,
+        1639
+      ],
+      [
+        3688,
+        1611
+      ],
+      [
+        3650,
+        1589
+      ],
+      [
+        3606,
+        1598
+      ],
+      [
+        3600,
+        1621
+      ],
+      [
+        3594,
+        1668
+      ],
+      [
+        3569,
+        1679
+      ],
+      [
+        3538,
+        1675
+      ],
+      [
+        3541,
+        1664
+      ],
+      [
+        3569,
+        1649
+      ],
+      [
+        3559,
+        1593
+      ],
+      [
+        3553,
+        1568
+      ],
+      [
+        3525,
+        1564
+      ],
+      [
+        3500,
+        1543
+      ],
+      [
+        3528,
+        1514
+      ],
+      [
+        3513,
+        1505
+      ],
+      [
+        3500,
+        1480
+      ],
+      [
+        3469,
+        1464
+      ],
+      [
+        3478,
+        1449
+      ],
+      [
+        3494,
+        1418
+      ],
+      [
+        3513,
+        1389
+      ],
+      [
+        3494,
+        1358
+      ],
+      [
+        3494,
+        1318
+      ]
+    ],
+    "fixedScenery": {
+      "hideId": "time-snail-knights-detectives-spare",
+      "regions": [
+        {
+          "what": "the woman resting her chin below",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                71,
+                538
+              ],
+              [
+                214,
+                538
+              ],
+              [
+                214,
+                637
+              ],
+              [
+                274,
+                667
+              ],
+              [
+                285,
+                768
+              ],
+              [
+                0,
+                768
+              ],
+              [
+                0,
+                542
+              ],
+              [
+                70,
+                541
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    "stays": [
+      "the wheelbarrow"
+    ],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-snail-knights-v13-straw-barrow-hide-1-v1",
+      "boardId": "time-snail-knights",
+      "hideId": "time-snail-knights-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "bfabb13331e2e54d40ef5725d434f845ef8982ad4bc7761a8fe23ef427700b18",
+      "originalCrop": {
+        "left": 1239,
+        "top": 1392,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3286,
+        "top": 1053,
+        "pose": "walking",
+        "wardrobe": "green waistcoat over a cream shirt, mustard breeches and a soft red beret pushed back",
+        "mask": {
+          "left": 217,
+          "top": 224,
+          "width": 210,
+          "height": 402
+        },
+        "returnRect": {
+          "left": 54,
+          "top": 192,
+          "width": 406,
+          "height": 484
+        },
+        "hint": {
+          "en": "Who is pushing a wheelbarrow of straw?",
+          "he": "מי דוחף מריצה עם קש?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 410,
+          "support": "Walk to the left between the flower beds and push the wheelbarrow of straw by its handles.",
+          "lighting": "Open meadow daylight with soft green bounce and short shadows. Match the muted red and gold textiles.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the wheelbarrow. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the woman resting her chin below.",
+          "comparators": "Match the child originally centred at board pixel (3543, 1333) with a head close to 126 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.18981481481481483,
+      "visibleFraction": 0.95,
+      "supportPoint": {
+        "x": 0.9395833333333333,
+        "y": 0.7773148148148148
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 3480,
+            "top": 1278,
+            "width": 126,
+            "height": 110
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 3358,
+            "top": 1592,
+            "width": 142,
+            "height": 120
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-snail-knights-v13-straw-barrow-hide-2-v1",
+      "boardId": "time-snail-knights",
+      "hideId": "time-snail-knights-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "bfabb13331e2e54d40ef5725d434f845ef8982ad4bc7761a8fe23ef427700b18",
+      "originalCrop": {
+        "left": 91,
+        "top": 160,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3286,
+        "top": 1053,
+        "pose": "walking",
+        "wardrobe": "green waistcoat over a cream shirt, mustard breeches and a soft red beret pushed back",
+        "mask": {
+          "left": 217,
+          "top": 224,
+          "width": 210,
+          "height": 402
+        },
+        "returnRect": {
+          "left": 54,
+          "top": 192,
+          "width": 406,
+          "height": 484
+        },
+        "hint": {
+          "en": "Who is pushing a wheelbarrow of straw?",
+          "he": "מי דוחף מריצה עם קש?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 410,
+          "support": "Walk to the left between the flower beds and push the wheelbarrow of straw by its handles.",
+          "lighting": "Open meadow daylight with soft green bounce and short shadows. Match the muted red and gold textiles.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the wheelbarrow. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the woman resting her chin below.",
+          "comparators": "Match the child originally centred at board pixel (3543, 1333) with a head close to 126 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.18981481481481483,
+      "visibleFraction": 0.95,
+      "supportPoint": {
+        "x": 0.9395833333333333,
+        "y": 0.7773148148148148
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 3480,
+            "top": 1278,
+            "width": 126,
+            "height": 110
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 3358,
+            "top": 1592,
+            "width": 142,
+            "height": 120
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-snail-knights-v13-straw-barrow-hide-3-v1",
+      "boardId": "time-snail-knights",
+      "hideId": "time-snail-knights-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "bfabb13331e2e54d40ef5725d434f845ef8982ad4bc7761a8fe23ef427700b18",
+      "originalCrop": {
+        "left": 2300,
+        "top": 699,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3286,
+        "top": 1053,
+        "pose": "walking",
+        "wardrobe": "green waistcoat over a cream shirt, mustard breeches and a soft red beret pushed back",
+        "mask": {
+          "left": 217,
+          "top": 224,
+          "width": 210,
+          "height": 402
+        },
+        "returnRect": {
+          "left": 54,
+          "top": 192,
+          "width": 406,
+          "height": 484
+        },
+        "hint": {
+          "en": "Who is pushing a wheelbarrow of straw?",
+          "he": "מי דוחף מריצה עם קש?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 410,
+          "support": "Walk to the left between the flower beds and push the wheelbarrow of straw by its handles.",
+          "lighting": "Open meadow daylight with soft green bounce and short shadows. Match the muted red and gold textiles.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the wheelbarrow. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the woman resting her chin below.",
+          "comparators": "Match the child originally centred at board pixel (3543, 1333) with a head close to 126 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.18981481481481483,
+      "visibleFraction": 0.95,
+      "supportPoint": {
+        "x": 0.9395833333333333,
+        "y": 0.7773148148148148
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 3480,
+            "top": 1278,
+            "width": 126,
+            "height": 110
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 3358,
+            "top": 1592,
+            "width": 142,
+            "height": 120
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

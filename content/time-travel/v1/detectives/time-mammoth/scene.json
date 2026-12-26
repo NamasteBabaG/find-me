@@ -1,0 +1,260 @@
+{
+  "id": "scene_time-mammoth",
+  "slug": "time-mammoth",
+  "name": {
+    "he": "מי גרב לממותה גרב?",
+    "en": "Who Put a Sock on the Mammoth?"
+  },
+  "tagline": {
+    "he": "הממותה הצעירה מצאה גרב צמר עצומה. היא בטוחה שהגרב נועדה לחדק.",
+    "en": "One giant red sock has found the coldest trunk in camp."
+  },
+  "wardrobe": "wool-lined hide coats, knitted scarves and winter boots",
+  "version": 13,
+  "playMode": "find-any",
+  "appearancesPerBoard": 3,
+  "findsRequiredToAdvance": 3,
+  "active": false,
+  "artStatus": "draft",
+  "art": {
+    "base": "/scenes/time-mammoth-detectives-v1/base.webp",
+    "sha256": "6e39fd529a07d452516841510ecb6619d80fe1c395c85b21371d7db82dcc7c1e",
+    "width": 3840,
+    "height": 2160,
+    "thumbnail": "/scenes/time-mammoth-detectives-v1/base.webp",
+    "palette": {
+      "sky": "#c4e6f5",
+      "ground": "#b8cbd8",
+      "accent": "#b54132"
+    }
+  },
+  "ambient": [],
+  "sounds": {},
+  "celebration": {
+    "kind": "snow",
+    "completeText": {
+      "he": "מצאתם את {name} שלוש פעמים!",
+      "en": "You found {name} three times!"
+    }
+  },
+  "collectible": {
+    "id": "time-mammoth-card",
+    "icon": "🦋",
+    "name": {
+      "he": "מי גרב לממותה גרב?",
+      "en": "Who Put a Sock on the Mammoth?"
+    }
+  },
+  "targets": [
+    {
+      "id": "hide-1",
+      "targetType": "time-mammoth_v13_1",
+      "bodyTemplate": "icepalace_fountain",
+      "difficulty": 1,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "wave",
+      "action": "Walk to the right through the snow and pull the sled behind by its wooden poles, one hand low at the hip. Both boots stay in the snow above the red yarn.",
+      "slots": [
+        {
+          "id": "hide-1-A",
+          "x": 0.86171875,
+          "y": 0.46296296296296297,
+          "scale": 0.1648148148148148,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.86171875,
+            "y": 0.46296296296296297,
+            "r": 0.0824074074074074
+          },
+          "hintText": {
+            "en": "Who is pulling a sled in the snow?",
+            "he": "מי מושך מזחלת בשלג?"
+          }
+        },
+        {
+          "id": "hide-1-B",
+          "x": 0.86171875,
+          "y": 0.46296296296296297,
+          "scale": 0.1648148148148148,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.86171875,
+            "y": 0.46296296296296297,
+            "r": 0.0824074074074074
+          },
+          "hintText": {
+            "en": "Who is pulling a sled in the snow?",
+            "he": "מי מושך מזחלת בשלג?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-2",
+      "targetType": "time-mammoth_v13_2",
+      "bodyTemplate": "icepalace_fountain",
+      "difficulty": 2,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "peek",
+      "action": "Take a careful step on the left lip of the footprint and shade the brow, eyes visible. Preserve the tape laid across the print.",
+      "slots": [
+        {
+          "id": "hide-2-A",
+          "x": 0.43671875,
+          "y": 0.7606481481481482,
+          "scale": 0.1935185185185185,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.43671875,
+            "y": 0.7606481481481482,
+            "r": 0.09675925925925925
+          },
+          "hintText": {
+            "he": "חפשו ליד העקבה הענקית בשלג.",
+            "en": "Look near the giant print in the snow."
+          }
+        },
+        {
+          "id": "hide-2-B",
+          "x": 0.43671875,
+          "y": 0.7606481481481482,
+          "scale": 0.1935185185185185,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.43671875,
+            "y": 0.7606481481481482,
+            "r": 0.09675925925925925
+          },
+          "hintText": {
+            "he": "חפשו ליד העקבה הענקית בשלג.",
+            "en": "Look near the giant print in the snow."
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-3",
+      "targetType": "time-mammoth_v13_3",
+      "bodyTemplate": "icepalace_fountain",
+      "difficulty": 3,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "bounce",
+      "action": "Kneel at the left shoulder of the snow sculpture, one hand at its trunk. Keep its tusk, the child above and the animal silhouette intact.",
+      "slots": [
+        {
+          "id": "hide-3-A",
+          "x": 0.7055989583333333,
+          "y": 0.7129629629629629,
+          "scale": 0.175,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.7055989583333333,
+            "y": 0.7129629629629629,
+            "r": 0.0875
+          },
+          "hintText": {
+            "he": "מי בונה ממותה משלג מצד שמאל?",
+            "en": "Who is shaping the snow mammoth on its left side?"
+          }
+        },
+        {
+          "id": "hide-3-B",
+          "x": 0.7055989583333333,
+          "y": 0.7129629629629629,
+          "scale": 0.175,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.7055989583333333,
+            "y": 0.7129629629629629,
+            "r": 0.0875
+          },
+          "hintText": {
+            "he": "מי בונה ממותה משלג מצד שמאל?",
+            "en": "Who is shaping the snow mammoth on its left side?"
+          }
+        }
+      ]
+    }
+  ]
+}

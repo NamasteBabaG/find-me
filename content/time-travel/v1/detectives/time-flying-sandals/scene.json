@@ -1,0 +1,260 @@
+{
+  "id": "scene_time-flying-sandals",
+  "slug": "time-flying-sandals",
+  "name": {
+    "he": "מרוץ הסנדלים המעופפים",
+    "en": "The Flying Sandal Race"
+  },
+  "tagline": {
+    "he": "הסנדלים קיבלו כנפיים ויצאו למרוץ בלי הרצים. אחד מהם כבר נח בקן של ציפור.",
+    "en": "The sandals have sprouted wings and decided to race on their own."
+  },
+  "wardrobe": "short woven chitons, ornamental hems and lace-up sandals",
+  "version": 13,
+  "playMode": "find-any",
+  "appearancesPerBoard": 3,
+  "findsRequiredToAdvance": 3,
+  "active": false,
+  "artStatus": "draft",
+  "art": {
+    "base": "/scenes/time-flying-sandals-detectives-v1/base.webp",
+    "sha256": "766d5129040e16c9948ff30241018beffa53bcd057d7f0bbeb8916e00f44c64e",
+    "width": 3840,
+    "height": 2160,
+    "thumbnail": "/scenes/time-flying-sandals-detectives-v1/base.webp",
+    "palette": {
+      "sky": "#b4d3e2",
+      "ground": "#c28c6a",
+      "accent": "#437582"
+    }
+  },
+  "ambient": [],
+  "sounds": {},
+  "celebration": {
+    "kind": "confetti",
+    "completeText": {
+      "he": "מצאתם את {name} שלוש פעמים!",
+      "en": "You found {name} three times!"
+    }
+  },
+  "collectible": {
+    "id": "time-flying-sandals-card",
+    "icon": "🦋",
+    "name": {
+      "he": "מרוץ הסנדלים המעופפים",
+      "en": "The Flying Sandal Race"
+    }
+  },
+  "targets": [
+    {
+      "id": "hide-1",
+      "targetType": "time-flying-sandals_v13_1",
+      "bodyTemplate": "tournament_tents",
+      "difficulty": 1,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "wave",
+      "action": "Walk to the right on the stone edge of the track with a small red plate balanced on the head and both arms held out for balance.",
+      "slots": [
+        {
+          "id": "hide-1-A",
+          "x": 0.274609375,
+          "y": 0.4361111111111111,
+          "scale": 0.1824074074074074,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.274609375,
+            "y": 0.4361111111111111,
+            "r": 0.0912037037037037
+          },
+          "hintText": {
+            "en": "Who is walking with a red plate on their head?",
+            "he": "מי הולך עם צלחת אדומה על הראש?"
+          }
+        },
+        {
+          "id": "hide-1-B",
+          "x": 0.274609375,
+          "y": 0.4361111111111111,
+          "scale": 0.1824074074074074,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.274609375,
+            "y": 0.4361111111111111,
+            "r": 0.0912037037037037
+          },
+          "hintText": {
+            "en": "Who is walking with a red plate on their head?",
+            "he": "מי הולך עם צלחת אדומה על הראש?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-2",
+      "targetType": "time-flying-sandals_v13_2",
+      "bodyTemplate": "tournament_tents",
+      "difficulty": 2,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "peek",
+      "action": "Sit cross-legged left of the little board, hand under chin. Preserve the mosaic, pieces, wooden board and tortoise in front.",
+      "slots": [
+        {
+          "id": "hide-2-A",
+          "x": 0.54296875,
+          "y": 0.8780092592592592,
+          "scale": 0.19027777777777777,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.54296875,
+            "y": 0.8780092592592592,
+            "r": 0.09513888888888888
+          },
+          "hintText": {
+            "he": "חפשו ליד אבני המשחק שעל הרצפה.",
+            "en": "Look beside the game pieces on the floor."
+          }
+        },
+        {
+          "id": "hide-2-B",
+          "x": 0.54296875,
+          "y": 0.8780092592592592,
+          "scale": 0.19027777777777777,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.54296875,
+            "y": 0.8780092592592592,
+            "r": 0.09513888888888888
+          },
+          "hintText": {
+            "he": "חפשו ליד אבני המשחק שעל הרצפה.",
+            "en": "Look beside the game pieces on the floor."
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-3",
+      "targetType": "time-flying-sandals_v13_3",
+      "bodyTemplate": "tournament_tents",
+      "difficulty": 3,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "bounce",
+      "action": "Run in front of the finish holding a branch across the torso. Preserve the surrounding leaves, finish tape and runner behind.",
+      "slots": [
+        {
+          "id": "hide-3-A",
+          "x": 0.7822916666666667,
+          "y": 0.6043981481481482,
+          "scale": 0.24675925925925926,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.7822916666666667,
+            "y": 0.6043981481481482,
+            "r": 0.12337962962962963
+          },
+          "hintText": {
+            "he": "מי רץ עם ענף זית גדול?",
+            "en": "Who is running with the big olive branch?"
+          }
+        },
+        {
+          "id": "hide-3-B",
+          "x": 0.7822916666666667,
+          "y": 0.6043981481481482,
+          "scale": 0.24675925925925926,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.7822916666666667,
+            "y": 0.6043981481481482,
+            "r": 0.12337962962962963
+          },
+          "hintText": {
+            "he": "מי רץ עם ענף זית גדול?",
+            "en": "Who is running with the big olive branch?"
+          }
+        }
+      ]
+    }
+  ]
+}

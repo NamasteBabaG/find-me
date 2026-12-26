@@ -1,0 +1,260 @@
+{
+  "id": "scene_time-flying-sandals",
+  "slug": "time-flying-sandals",
+  "name": {
+    "he": "מרוץ הסנדלים המעופפים",
+    "en": "The Flying Sandal Race"
+  },
+  "tagline": {
+    "he": "הסנדלים קיבלו כנפיים ויצאו למרוץ בלי הרצים. אחד מהם כבר נח בקן של ציפור.",
+    "en": "The sandals have sprouted wings and decided to race on their own."
+  },
+  "wardrobe": "short woven chitons, ornamental hems and lace-up sandals",
+  "version": 12,
+  "playMode": "find-any",
+  "appearancesPerBoard": 3,
+  "findsRequiredToAdvance": 3,
+  "active": false,
+  "artStatus": "draft",
+  "art": {
+    "base": "/scenes/time-flying-sandals-explorers-v1/base.webp",
+    "sha256": "3d8713d5cc7c8e97372d7c122d52059bd0c680dab9432587c2720d1b9e43a9bd",
+    "width": 3840,
+    "height": 2160,
+    "thumbnail": "/scenes/time-flying-sandals-explorers-v1/base.webp",
+    "palette": {
+      "sky": "#b4d3e2",
+      "ground": "#c28c6a",
+      "accent": "#437582"
+    }
+  },
+  "ambient": [],
+  "sounds": {},
+  "celebration": {
+    "kind": "confetti",
+    "completeText": {
+      "he": "מצאתם את {name} שלוש פעמים!",
+      "en": "You found {name} three times!"
+    }
+  },
+  "collectible": {
+    "id": "time-flying-sandals-card",
+    "icon": "🦋",
+    "name": {
+      "he": "מרוץ הסנדלים המעופפים",
+      "en": "The Flying Sandal Race"
+    }
+  },
+  "targets": [
+    {
+      "id": "hide-1",
+      "targetType": "time-flying-sandals_v12_1",
+      "bodyTemplate": "tournament_tents",
+      "difficulty": 1,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "wave",
+      "action": "Lean forward while walking and guide the hoop on the running track. Keep the hoop rim and the dog at right unchanged.",
+      "slots": [
+        {
+          "id": "hide-1-A",
+          "x": 0.158203125,
+          "y": 0.4722222222222222,
+          "scale": 0.25,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.158203125,
+            "y": 0.4722222222222222,
+            "r": 0.13425925925925927
+          },
+          "hintText": {
+            "he": "חפשו ליד החישוק והכלב.",
+            "en": "Look near the hoop and the dog."
+          }
+        },
+        {
+          "id": "hide-1-B",
+          "x": 0.158203125,
+          "y": 0.4722222222222222,
+          "scale": 0.25,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.158203125,
+            "y": 0.4722222222222222,
+            "r": 0.13425925925925927
+          },
+          "hintText": {
+            "he": "חפשו ליד החישוק והכלב.",
+            "en": "Look near the hoop and the dog."
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-2",
+      "targetType": "time-flying-sandals_v12_2",
+      "bodyTemplate": "tournament_tents",
+      "difficulty": 2,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "peek",
+      "action": "Kneel on the mosaic at the right of the goat, with hands gently adjusting the wreath. Preserve both ears and the leaf tips.",
+      "slots": [
+        {
+          "id": "hide-2-A",
+          "x": 0.7194010416666666,
+          "y": 0.8629629629629629,
+          "scale": 0.20925925925925926,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.7194010416666666,
+            "y": 0.8629629629629629,
+            "r": 0.10462962962962963
+          },
+          "hintText": {
+            "he": "מי מקשט את העז בעלי זית?",
+            "en": "Who is dressing the goat in olive leaves?"
+          }
+        },
+        {
+          "id": "hide-2-B",
+          "x": 0.7194010416666666,
+          "y": 0.8629629629629629,
+          "scale": 0.20925925925925926,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.7194010416666666,
+            "y": 0.8629629629629629,
+            "r": 0.10462962962962963
+          },
+          "hintText": {
+            "he": "מי מקשט את העז בעלי זית?",
+            "en": "Who is dressing the goat in olive leaves?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-3",
+      "targetType": "time-flying-sandals_v12_3",
+      "bodyTemplate": "tournament_tents",
+      "difficulty": 3,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "bounce",
+      "action": "Run to the right on the far lane, golden tunic fluttering and one heel raised. Protect the runner in white at left and the white track lines.",
+      "slots": [
+        {
+          "id": "hide-3-A",
+          "x": 0.4049479166666667,
+          "y": 0.44907407407407407,
+          "scale": 0.21481481481481482,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.4049479166666667,
+            "y": 0.44907407407407407,
+            "r": 0.10740740740740741
+          },
+          "hintText": {
+            "he": "מי רץ בבגד צהוב מאחורי הסנדלים המעופפים?",
+            "en": "Who is running in yellow behind the flying sandals?"
+          }
+        },
+        {
+          "id": "hide-3-B",
+          "x": 0.4049479166666667,
+          "y": 0.44907407407407407,
+          "scale": 0.21481481481481482,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.4049479166666667,
+            "y": 0.44907407407407407,
+            "r": 0.10740740740740741
+          },
+          "hintText": {
+            "he": "מי רץ בבגד צהוב מאחורי הסנדלים המעופפים?",
+            "en": "Who is running in yellow behind the flying sandals?"
+          }
+        }
+      ]
+    }
+  ]
+}

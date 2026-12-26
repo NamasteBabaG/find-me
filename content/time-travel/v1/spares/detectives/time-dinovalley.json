@@ -1,0 +1,398 @@
+{
+  "place": {
+    "replaces": "rope-bridge-girl",
+    "bodyShown": 1,
+    "why": "One child alone at the left end of the wooden bridge, seen from head to feet. No other person is in the window."
+  },
+  "windowContract": {
+    "hideId": "time-dinovalley-detectives-spare",
+    "childOutline": [
+      [
+        2897,
+        788
+      ],
+      [
+        2927,
+        803
+      ],
+      [
+        2935,
+        823
+      ],
+      [
+        2923,
+        850
+      ],
+      [
+        2910,
+        873
+      ],
+      [
+        2890,
+        870
+      ],
+      [
+        2897,
+        890
+      ],
+      [
+        2927,
+        927
+      ],
+      [
+        2983,
+        918
+      ],
+      [
+        3010,
+        913
+      ],
+      [
+        3012,
+        925
+      ],
+      [
+        2983,
+        940
+      ],
+      [
+        2920,
+        963
+      ],
+      [
+        2897,
+        980
+      ],
+      [
+        2903,
+        1050
+      ],
+      [
+        2909,
+        1103
+      ],
+      [
+        2890,
+        1107
+      ],
+      [
+        2890,
+        1167
+      ],
+      [
+        2923,
+        1197
+      ],
+      [
+        2920,
+        1209
+      ],
+      [
+        2853,
+        1210
+      ],
+      [
+        2850,
+        1183
+      ],
+      [
+        2857,
+        1107
+      ],
+      [
+        2833,
+        1107
+      ],
+      [
+        2813,
+        1150
+      ],
+      [
+        2803,
+        1183
+      ],
+      [
+        2813,
+        1203
+      ],
+      [
+        2760,
+        1207
+      ],
+      [
+        2763,
+        1190
+      ],
+      [
+        2793,
+        1110
+      ],
+      [
+        2751,
+        1083
+      ],
+      [
+        2777,
+        1017
+      ],
+      [
+        2807,
+        967
+      ],
+      [
+        2793,
+        943
+      ],
+      [
+        2790,
+        923
+      ],
+      [
+        2813,
+        870
+      ],
+      [
+        2843,
+        850
+      ],
+      [
+        2843,
+        823
+      ],
+      [
+        2867,
+        797
+      ]
+    ],
+    "fixedScenery": null,
+    "stays": [
+      "the bridge planks and the rope rail"
+    ],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-dinovalley-v13-rope-bridge-hide-1-v1",
+      "boardId": "time-dinovalley",
+      "hideId": "time-dinovalley-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "1c369cc3a5242d18a18e35722a2da5a1839fdf6461f14654165a4e047ab1e7cd",
+      "originalCrop": {
+        "left": 537,
+        "top": 534,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2625,
+        "top": 615,
+        "pose": "walking",
+        "wardrobe": "plum patterned pinafore or tunic, cream sleeves and laced boots",
+        "mask": {
+          "left": 126,
+          "top": 173,
+          "width": 261,
+          "height": 422
+        },
+        "returnRect": {
+          "left": 94,
+          "top": 141,
+          "width": 326,
+          "height": 487
+        },
+        "hint": {
+          "en": "Who is stepping onto the wooden bridge?",
+          "he": "מי נכנס לגשר העץ?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 423,
+          "support": "Step to the right onto the wooden bridge with both hands on the rope rail.",
+          "lighting": "Warm filtered daylight under the canopy, reflected stream light, soft contact shadows.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the bridge planks and the rope rail.",
+          "comparators": "Match the child originally centred at board pixel (2889, 831) with a head close to 96 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.19583333333333333,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.750390625,
+        "y": 0.5601851851851852
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2841,
+            "top": 786,
+            "width": 96,
+            "height": 91
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 3145,
+            "top": 766,
+            "width": 130,
+            "height": 96
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-dinovalley-v13-rope-bridge-hide-2-v1",
+      "boardId": "time-dinovalley",
+      "hideId": "time-dinovalley-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "1c369cc3a5242d18a18e35722a2da5a1839fdf6461f14654165a4e047ab1e7cd",
+      "originalCrop": {
+        "left": 2731,
+        "top": 1385,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2625,
+        "top": 615,
+        "pose": "walking",
+        "wardrobe": "plum patterned pinafore or tunic, cream sleeves and laced boots",
+        "mask": {
+          "left": 126,
+          "top": 173,
+          "width": 261,
+          "height": 422
+        },
+        "returnRect": {
+          "left": 94,
+          "top": 141,
+          "width": 326,
+          "height": 487
+        },
+        "hint": {
+          "en": "Who is stepping onto the wooden bridge?",
+          "he": "מי נכנס לגשר העץ?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 423,
+          "support": "Step to the right onto the wooden bridge with both hands on the rope rail.",
+          "lighting": "Warm filtered daylight under the canopy, reflected stream light, soft contact shadows.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the bridge planks and the rope rail.",
+          "comparators": "Match the child originally centred at board pixel (2889, 831) with a head close to 96 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.19583333333333333,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.750390625,
+        "y": 0.5601851851851852
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2841,
+            "top": 786,
+            "width": 96,
+            "height": 91
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 3145,
+            "top": 766,
+            "width": 130,
+            "height": 96
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-dinovalley-v13-rope-bridge-hide-3-v1",
+      "boardId": "time-dinovalley",
+      "hideId": "time-dinovalley-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "1c369cc3a5242d18a18e35722a2da5a1839fdf6461f14654165a4e047ab1e7cd",
+      "originalCrop": {
+        "left": 1722,
+        "top": 833,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2625,
+        "top": 615,
+        "pose": "walking",
+        "wardrobe": "plum patterned pinafore or tunic, cream sleeves and laced boots",
+        "mask": {
+          "left": 126,
+          "top": 173,
+          "width": 261,
+          "height": 422
+        },
+        "returnRect": {
+          "left": 94,
+          "top": 141,
+          "width": 326,
+          "height": 487
+        },
+        "hint": {
+          "en": "Who is stepping onto the wooden bridge?",
+          "he": "מי נכנס לגשר העץ?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 423,
+          "support": "Step to the right onto the wooden bridge with both hands on the rope rail.",
+          "lighting": "Warm filtered daylight under the canopy, reflected stream light, soft contact shadows.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the bridge planks and the rope rail.",
+          "comparators": "Match the child originally centred at board pixel (2889, 831) with a head close to 96 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.19583333333333333,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.750390625,
+        "y": 0.5601851851851852
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2841,
+            "top": 786,
+            "width": 96,
+            "height": 91
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 3145,
+            "top": 766,
+            "width": 130,
+            "height": 96
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

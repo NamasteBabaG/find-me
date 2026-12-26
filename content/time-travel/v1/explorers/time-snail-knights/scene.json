@@ -1,0 +1,260 @@
+{
+  "id": "scene_time-snail-knights",
+  "slug": "time-snail-knights",
+  "name": {
+    "he": "הטורניר הכי איטי בעולם",
+    "en": "The Slowest Tournament"
+  },
+  "tagline": {
+    "he": "האבירים רוכבים על חלזונות ענק. בזמן שאחד מהם עוצר לחסה, צב קטן עומד לנצח.",
+    "en": "While the snail knights stop for lettuce, a tortoise creeps up to the finish."
+  },
+  "wardrobe": "linen shirts, wool doublets, simple belts and soft shoes",
+  "version": 12,
+  "playMode": "find-any",
+  "appearancesPerBoard": 3,
+  "findsRequiredToAdvance": 3,
+  "active": false,
+  "artStatus": "draft",
+  "art": {
+    "base": "/scenes/time-snail-knights-explorers-v1/base.webp",
+    "sha256": "5d2f585da2cee992dfd031cc3060ca18453f8795f4b636554973952a51d17550",
+    "width": 3840,
+    "height": 2160,
+    "thumbnail": "/scenes/time-snail-knights-explorers-v1/base.webp",
+    "palette": {
+      "sky": "#b1d5ec",
+      "ground": "#83914b",
+      "accent": "#bc4438"
+    }
+  },
+  "ambient": [],
+  "sounds": {},
+  "celebration": {
+    "kind": "leaves",
+    "completeText": {
+      "he": "מצאתם את {name} שלוש פעמים!",
+      "en": "You found {name} three times!"
+    }
+  },
+  "collectible": {
+    "id": "time-snail-knights-card",
+    "icon": "🦋",
+    "name": {
+      "he": "הטורניר הכי איטי בעולם",
+      "en": "The Slowest Tournament"
+    }
+  },
+  "targets": [
+    {
+      "id": "hide-1",
+      "targetType": "time-snail-knights_v12_1",
+      "bodyTemplate": "tournament_tents",
+      "difficulty": 1,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "wave",
+      "action": "Walk across the grass toward the viewer and carry the basket with the giant cabbage at the right hip in both hands. The feet stay behind the duckling and the goose.",
+      "slots": [
+        {
+          "id": "hide-1-A",
+          "x": 0.5557291666666667,
+          "y": 0.7506944444444444,
+          "scale": 0.25,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.5557291666666667,
+            "y": 0.7506944444444444,
+            "r": 0.16041666666666668
+          },
+          "hintText": {
+            "en": "Who is carrying a giant cabbage?",
+            "he": "מי סוחב כרוב ענק?"
+          }
+        },
+        {
+          "id": "hide-1-B",
+          "x": 0.5557291666666667,
+          "y": 0.7506944444444444,
+          "scale": 0.25,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.5557291666666667,
+            "y": 0.7506944444444444,
+            "r": 0.16041666666666668
+          },
+          "hintText": {
+            "en": "Who is carrying a giant cabbage?",
+            "he": "מי סוחב כרוב ענק?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-2",
+      "targetType": "time-snail-knights_v12_2",
+      "bodyTemplate": "tournament_tents",
+      "difficulty": 2,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "peek",
+      "action": "Sit on the low bench in front of the wooden fence, feet on the grass, and hold the right side of the daisy wreath with both hands.",
+      "slots": [
+        {
+          "id": "hide-2-A",
+          "x": 0.375,
+          "y": 0.31180555555555556,
+          "scale": 0.1587962962962963,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.375,
+            "y": 0.31180555555555556,
+            "r": 0.07939814814814815
+          },
+          "hintText": {
+            "en": "Who is holding a daisy wreath by the fence?",
+            "he": "מי מחזיק זר חרציות ליד הגדר?"
+          }
+        },
+        {
+          "id": "hide-2-B",
+          "x": 0.375,
+          "y": 0.31180555555555556,
+          "scale": 0.1587962962962963,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.375,
+            "y": 0.31180555555555556,
+            "r": 0.07939814814814815
+          },
+          "hintText": {
+            "en": "Who is holding a daisy wreath by the fence?",
+            "he": "מי מחזיק זר חרציות ליד הגדר?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-3",
+      "targetType": "time-snail-knights_v12_3",
+      "bodyTemplate": "tournament_tents",
+      "difficulty": 3,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "bounce",
+      "action": "Walk across the low stair landing beside the flower carrier. Turn slightly toward the crowd. Preserve the woman and the stair edges.",
+      "slots": [
+        {
+          "id": "hide-3-A",
+          "x": 0.5407552083333333,
+          "y": 0.26967592592592593,
+          "scale": 0.16620370370370371,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.5407552083333333,
+            "y": 0.26967592592592593,
+            "r": 0.08310185185185186
+          },
+          "hintText": {
+            "he": "חפשו על מדרגות האבן ליד סל הפרחים.",
+            "en": "Look on the stone steps by the flower basket."
+          }
+        },
+        {
+          "id": "hide-3-B",
+          "x": 0.5407552083333333,
+          "y": 0.26967592592592593,
+          "scale": 0.16620370370370371,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.5407552083333333,
+            "y": 0.26967592592592593,
+            "r": 0.08310185185185186
+          },
+          "hintText": {
+            "he": "חפשו על מדרגות האבן ליד סל הפרחים.",
+            "en": "Look on the stone steps by the flower basket."
+          }
+        }
+      ]
+    }
+  ]
+}

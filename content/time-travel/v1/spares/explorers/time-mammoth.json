@@ -1,0 +1,472 @@
+{
+  "place": {
+    "replaces": "small-stick-boy",
+    "bodyShown": 1,
+    "why": "One crouching child on open snow. Only the boots of the toddler above cross the top of the window, and they are drawn back from the board."
+  },
+  "windowContract": {
+    "hideId": "time-mammoth-explorers-spare",
+    "childOutline": [
+      [
+        2509,
+        1330
+      ],
+      [
+        2512,
+        1300
+      ],
+      [
+        2530,
+        1280
+      ],
+      [
+        2550,
+        1272
+      ],
+      [
+        2590,
+        1270
+      ],
+      [
+        2620,
+        1285
+      ],
+      [
+        2638,
+        1315
+      ],
+      [
+        2640,
+        1350
+      ],
+      [
+        2628,
+        1372
+      ],
+      [
+        2620,
+        1395
+      ],
+      [
+        2590,
+        1420
+      ],
+      [
+        2585,
+        1432
+      ],
+      [
+        2598,
+        1455
+      ],
+      [
+        2595,
+        1470
+      ],
+      [
+        2625,
+        1462
+      ],
+      [
+        2650,
+        1458
+      ],
+      [
+        2665,
+        1470
+      ],
+      [
+        2655,
+        1482
+      ],
+      [
+        2640,
+        1495
+      ],
+      [
+        2615,
+        1500
+      ],
+      [
+        2640,
+        1515
+      ],
+      [
+        2643,
+        1540
+      ],
+      [
+        2625,
+        1565
+      ],
+      [
+        2600,
+        1575
+      ],
+      [
+        2580,
+        1600
+      ],
+      [
+        2545,
+        1610
+      ],
+      [
+        2510,
+        1612
+      ],
+      [
+        2495,
+        1630
+      ],
+      [
+        2470,
+        1640
+      ],
+      [
+        2445,
+        1630
+      ],
+      [
+        2425,
+        1610
+      ],
+      [
+        2405,
+        1610
+      ],
+      [
+        2380,
+        1590
+      ],
+      [
+        2385,
+        1560
+      ],
+      [
+        2383,
+        1535
+      ],
+      [
+        2390,
+        1510
+      ],
+      [
+        2376,
+        1495
+      ],
+      [
+        2380,
+        1470
+      ],
+      [
+        2400,
+        1440
+      ],
+      [
+        2430,
+        1415
+      ],
+      [
+        2432,
+        1390
+      ],
+      [
+        2460,
+        1365
+      ],
+      [
+        2500,
+        1350
+      ]
+    ],
+    "fixedScenery": {
+      "hideId": "time-mammoth-explorers-spare",
+      "regions": [
+        {
+          "what": "the toddler's boots above",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                0,
+                0
+              ],
+              [
+                229,
+                0
+              ],
+              [
+                229,
+                127
+              ],
+              [
+                223,
+                167
+              ],
+              [
+                224,
+                212
+              ],
+              [
+                186,
+                214
+              ],
+              [
+                185,
+                272
+              ],
+              [
+                180,
+                295
+              ],
+              [
+                94,
+                299
+              ],
+              [
+                84,
+                237
+              ],
+              [
+                0,
+                237
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    "stays": [
+      "the small stick",
+      "the footprints in the snow",
+      "the bare branch"
+    ],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-mammoth-v12-small-stick-hide-1-v1",
+      "boardId": "time-mammoth",
+      "hideId": "time-mammoth-explorers-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "0d90c912629b64f08f5dfe41f60f94e0a15d6d6c9bb5507aacad74c83f6fa13d",
+      "originalCrop": {
+        "left": 1737,
+        "top": 0,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2266,
+        "top": 1073,
+        "pose": "crouching",
+        "wardrobe": "ochre hooded wool coat, dark trousers and fur boots",
+        "mask": {
+          "left": 188,
+          "top": 215,
+          "width": 211,
+          "height": 352
+        },
+        "returnRect": {
+          "left": 78,
+          "top": 165,
+          "width": 354,
+          "height": 435
+        },
+        "hint": {
+          "en": "Who is drawing in the snow with a small stick?",
+          "he": "מי מצייר בשלג עם מקל קטן?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 570,
+          "support": "Crouch on the packed snow, face right and draw in the snow with the small stick.",
+          "lighting": "Cool blue bounce from the snow and warm skin tones. Keep fine shadows on fur and the blue-grey snow texture.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the small stick; the footprints in the snow; the bare branch. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the toddler's boots above.",
+          "comparators": "Match the child originally centred at board pixel (2571, 1346) with a head close to 116 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2638888888888889,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.6665364583333333,
+        "y": 0.7592592592592593
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2510,
+            "top": 1270,
+            "width": 122,
+            "height": 152
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1978,
+            "top": 1106,
+            "width": 146,
+            "height": 160
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-mammoth-v12-small-stick-hide-2-v1",
+      "boardId": "time-mammoth",
+      "hideId": "time-mammoth-explorers-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "0d90c912629b64f08f5dfe41f60f94e0a15d6d6c9bb5507aacad74c83f6fa13d",
+      "originalCrop": {
+        "left": 1088,
+        "top": 504,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2266,
+        "top": 1073,
+        "pose": "crouching",
+        "wardrobe": "ochre hooded wool coat, dark trousers and fur boots",
+        "mask": {
+          "left": 188,
+          "top": 215,
+          "width": 211,
+          "height": 352
+        },
+        "returnRect": {
+          "left": 78,
+          "top": 165,
+          "width": 354,
+          "height": 435
+        },
+        "hint": {
+          "en": "Who is drawing in the snow with a small stick?",
+          "he": "מי מצייר בשלג עם מקל קטן?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 570,
+          "support": "Crouch on the packed snow, face right and draw in the snow with the small stick.",
+          "lighting": "Cool blue bounce from the snow and warm skin tones. Keep fine shadows on fur and the blue-grey snow texture.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the small stick; the footprints in the snow; the bare branch. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the toddler's boots above.",
+          "comparators": "Match the child originally centred at board pixel (2571, 1346) with a head close to 116 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2638888888888889,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.6665364583333333,
+        "y": 0.7592592592592593
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2510,
+            "top": 1270,
+            "width": 122,
+            "height": 152
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1978,
+            "top": 1106,
+            "width": 146,
+            "height": 160
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-mammoth-v12-small-stick-hide-3-v1",
+      "boardId": "time-mammoth",
+      "hideId": "time-mammoth-explorers-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "0d90c912629b64f08f5dfe41f60f94e0a15d6d6c9bb5507aacad74c83f6fa13d",
+      "originalCrop": {
+        "left": 1791,
+        "top": 1026,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 2266,
+        "top": 1073,
+        "pose": "crouching",
+        "wardrobe": "ochre hooded wool coat, dark trousers and fur boots",
+        "mask": {
+          "left": 188,
+          "top": 215,
+          "width": 211,
+          "height": 352
+        },
+        "returnRect": {
+          "left": 78,
+          "top": 165,
+          "width": 354,
+          "height": 435
+        },
+        "hint": {
+          "en": "Who is drawing in the snow with a small stick?",
+          "he": "מי מצייר בשלג עם מקל קטן?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 570,
+          "support": "Crouch on the packed snow, face right and draw in the snow with the small stick.",
+          "lighting": "Cool blue bounce from the snow and warm skin tones. Keep fine shadows on fur and the blue-grey snow texture.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the small stick; the footprints in the snow; the bare branch. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the toddler's boots above.",
+          "comparators": "Match the child originally centred at board pixel (2571, 1346) with a head close to 116 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2638888888888889,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.6665364583333333,
+        "y": 0.7592592592592593
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2510,
+            "top": 1270,
+            "width": 122,
+            "height": 152
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1978,
+            "top": 1106,
+            "width": 146,
+            "height": 160
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

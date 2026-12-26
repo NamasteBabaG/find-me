@@ -1,0 +1,443 @@
+{
+  "place": {
+    "replaces": "snow-ruler-boy",
+    "bodyShown": 1,
+    "why": "One crouching child on open snow beside the giant print. Only the hand and coat of the fishing child cross the top edge, and they are drawn back from the board."
+  },
+  "windowContract": {
+    "hideId": "time-mammoth-detectives-spare",
+    "childOutline": [
+      [
+        2148,
+        1474
+      ],
+      [
+        2183,
+        1484
+      ],
+      [
+        2201,
+        1509
+      ],
+      [
+        2251,
+        1493
+      ],
+      [
+        2289,
+        1515
+      ],
+      [
+        2292,
+        1537
+      ],
+      [
+        2345,
+        1571
+      ],
+      [
+        2386,
+        1618
+      ],
+      [
+        2400,
+        1693
+      ],
+      [
+        2383,
+        1703
+      ],
+      [
+        2364,
+        1709
+      ],
+      [
+        2365,
+        1759
+      ],
+      [
+        2351,
+        1778
+      ],
+      [
+        2308,
+        1781
+      ],
+      [
+        2304,
+        1753
+      ],
+      [
+        2270,
+        1743
+      ],
+      [
+        2245,
+        1709
+      ],
+      [
+        2229,
+        1740
+      ],
+      [
+        2214,
+        1768
+      ],
+      [
+        2189,
+        1765
+      ],
+      [
+        2186,
+        1746
+      ],
+      [
+        2154,
+        1743
+      ],
+      [
+        2148,
+        1731
+      ],
+      [
+        2170,
+        1715
+      ],
+      [
+        2148,
+        1681
+      ],
+      [
+        2133,
+        1668
+      ],
+      [
+        2104,
+        1690
+      ],
+      [
+        2101,
+        1721
+      ],
+      [
+        2086,
+        1740
+      ],
+      [
+        2071,
+        1724
+      ],
+      [
+        2076,
+        1703
+      ],
+      [
+        2101,
+        1659
+      ],
+      [
+        2101,
+        1634
+      ],
+      [
+        2123,
+        1587
+      ],
+      [
+        2114,
+        1559
+      ],
+      [
+        2092,
+        1543
+      ],
+      [
+        2101,
+        1509
+      ],
+      [
+        2123,
+        1484
+      ]
+    ],
+    "fixedScenery": {
+      "hideId": "time-mammoth-detectives-spare",
+      "regions": [
+        {
+          "what": "the fishing child above",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                0,
+                0
+              ],
+              [
+                512,
+                0
+              ],
+              [
+                512,
+                322
+              ],
+              [
+                269,
+                326
+              ],
+              [
+                219,
+                330
+              ],
+              [
+                169,
+                348
+              ],
+              [
+                137,
+                348
+              ],
+              [
+                131,
+                318
+              ],
+              [
+                0,
+                318
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    "stays": [
+      "the wooden measuring stick",
+      "the footprints in the snow"
+    ],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-mammoth-v13-snow-ruler-hide-1-v1",
+      "boardId": "time-mammoth",
+      "hideId": "time-mammoth-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "6e39fd529a07d452516841510ecb6619d80fe1c395c85b21371d7db82dcc7c1e",
+      "originalCrop": {
+        "left": 3183,
+        "top": 615,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1981,
+        "top": 1122,
+        "pose": "crouching",
+        "wardrobe": "blue hooded coat with a woven border, ochre trousers and high boots",
+        "mask": {
+          "left": 90,
+          "top": 352,
+          "width": 329,
+          "height": 307
+        },
+        "returnRect": {
+          "left": 58,
+          "top": 320,
+          "width": 394,
+          "height": 372
+        },
+        "hint": {
+          "en": "Who is measuring a giant footprint with a stick?",
+          "he": "מי מודד עקבה ענקית עם מקל?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 490,
+          "support": "Crouch on the snow above the giant footprint, look down to the left and hold the wooden measuring stick with both hands.",
+          "lighting": "Cool blue bounce from the snow and warm skin tones. Keep fine shadows on fur and the blue-grey snow texture.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the wooden measuring stick; the footprints in the snow. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the fishing child above.",
+          "comparators": "Match the child originally centred at board pixel (2148, 1531) with a head close to 116 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.22685185185185186,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.5821614583333333,
+        "y": 0.8245370370370371
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2090,
+            "top": 1475,
+            "width": 116,
+            "height": 113
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1672,
+            "top": 1435,
+            "width": 112,
+            "height": 130
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-mammoth-v13-snow-ruler-hide-2-v1",
+      "boardId": "time-mammoth",
+      "hideId": "time-mammoth-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "6e39fd529a07d452516841510ecb6619d80fe1c395c85b21371d7db82dcc7c1e",
+      "originalCrop": {
+        "left": 1462,
+        "top": 1261,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1981,
+        "top": 1122,
+        "pose": "crouching",
+        "wardrobe": "blue hooded coat with a woven border, ochre trousers and high boots",
+        "mask": {
+          "left": 90,
+          "top": 352,
+          "width": 329,
+          "height": 307
+        },
+        "returnRect": {
+          "left": 58,
+          "top": 320,
+          "width": 394,
+          "height": 372
+        },
+        "hint": {
+          "en": "Who is measuring a giant footprint with a stick?",
+          "he": "מי מודד עקבה ענקית עם מקל?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 490,
+          "support": "Crouch on the snow above the giant footprint, look down to the left and hold the wooden measuring stick with both hands.",
+          "lighting": "Cool blue bounce from the snow and warm skin tones. Keep fine shadows on fur and the blue-grey snow texture.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the wooden measuring stick; the footprints in the snow. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the fishing child above.",
+          "comparators": "Match the child originally centred at board pixel (2148, 1531) with a head close to 116 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.22685185185185186,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.5821614583333333,
+        "y": 0.8245370370370371
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2090,
+            "top": 1475,
+            "width": 116,
+            "height": 113
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1672,
+            "top": 1435,
+            "width": 112,
+            "height": 130
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-mammoth-v13-snow-ruler-hide-3-v1",
+      "boardId": "time-mammoth",
+      "hideId": "time-mammoth-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "6e39fd529a07d452516841510ecb6619d80fe1c395c85b21371d7db82dcc7c1e",
+      "originalCrop": {
+        "left": 2468,
+        "top": 1195,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1981,
+        "top": 1122,
+        "pose": "crouching",
+        "wardrobe": "blue hooded coat with a woven border, ochre trousers and high boots",
+        "mask": {
+          "left": 90,
+          "top": 352,
+          "width": 329,
+          "height": 307
+        },
+        "returnRect": {
+          "left": 58,
+          "top": 320,
+          "width": 394,
+          "height": 372
+        },
+        "hint": {
+          "en": "Who is measuring a giant footprint with a stick?",
+          "he": "מי מודד עקבה ענקית עם מקל?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 490,
+          "support": "Crouch on the snow above the giant footprint, look down to the left and hold the wooden measuring stick with both hands.",
+          "lighting": "Cool blue bounce from the snow and warm skin tones. Keep fine shadows on fur and the blue-grey snow texture.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the wooden measuring stick; the footprints in the snow. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the fishing child above.",
+          "comparators": "Match the child originally centred at board pixel (2148, 1531) with a head close to 116 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.22685185185185186,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.5821614583333333,
+        "y": 0.8245370370370371
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2090,
+            "top": 1475,
+            "width": 116,
+            "height": 113
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1672,
+            "top": 1435,
+            "width": 112,
+            "height": 130
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

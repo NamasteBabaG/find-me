@@ -1,0 +1,794 @@
+{
+  "place": {
+    "replaces": "fruit-net-boy",
+    "bodyShown": 0.95,
+    "why": "One child on the garden step at the right end of the net. The family sorting fruit in front is drawn back from the board and all six faces are registered."
+  },
+  "windowContract": {
+    "hideId": "time-moon-orchard-detectives-spare",
+    "childOutline": [
+      [
+        2060,
+        590
+      ],
+      [
+        2075,
+        575
+      ],
+      [
+        2110,
+        565
+      ],
+      [
+        2140,
+        580
+      ],
+      [
+        2150,
+        600
+      ],
+      [
+        2145,
+        640
+      ],
+      [
+        2120,
+        660
+      ],
+      [
+        2128,
+        685
+      ],
+      [
+        2140,
+        720
+      ],
+      [
+        2135,
+        780
+      ],
+      [
+        2148,
+        835
+      ],
+      [
+        2155,
+        855
+      ],
+      [
+        2146,
+        862
+      ],
+      [
+        2158,
+        885
+      ],
+      [
+        2167,
+        905
+      ],
+      [
+        2165,
+        918
+      ],
+      [
+        2174,
+        945
+      ],
+      [
+        2182,
+        962
+      ],
+      [
+        2189,
+        985
+      ],
+      [
+        2187,
+        1007
+      ],
+      [
+        2150,
+        1007
+      ],
+      [
+        2146,
+        985
+      ],
+      [
+        2144,
+        968
+      ],
+      [
+        2132,
+        962
+      ],
+      [
+        2131,
+        940
+      ],
+      [
+        2120,
+        935
+      ],
+      [
+        2100,
+        905
+      ],
+      [
+        2092,
+        891
+      ],
+      [
+        2087,
+        897
+      ],
+      [
+        2087,
+        917
+      ],
+      [
+        2080,
+        912
+      ],
+      [
+        2070,
+        903
+      ],
+      [
+        2058,
+        898
+      ],
+      [
+        2051,
+        892
+      ],
+      [
+        2044,
+        886
+      ],
+      [
+        2034,
+        885
+      ],
+      [
+        2023,
+        889
+      ],
+      [
+        2021,
+        870
+      ],
+      [
+        2023,
+        845
+      ],
+      [
+        2013,
+        840
+      ],
+      [
+        2015,
+        800
+      ],
+      [
+        2030,
+        740
+      ],
+      [
+        2005,
+        745
+      ],
+      [
+        1996,
+        725
+      ],
+      [
+        2000,
+        690
+      ],
+      [
+        1998,
+        665
+      ],
+      [
+        2020,
+        660
+      ],
+      [
+        2060,
+        645
+      ],
+      [
+        2055,
+        625
+      ]
+    ],
+    "fixedScenery": {
+      "hideId": "time-moon-orchard-detectives-spare",
+      "regions": [
+        {
+          "what": "the orange-clad child, the reader and the family at the fruit boxes",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                0,
+                135
+              ],
+              [
+                1,
+                171
+              ],
+              [
+                7,
+                181
+              ],
+              [
+                50,
+                194
+              ],
+              [
+                86,
+                166
+              ],
+              [
+                102,
+                182
+              ],
+              [
+                96,
+                210
+              ],
+              [
+                97,
+                214
+              ],
+              [
+                101,
+                219
+              ],
+              [
+                118,
+                226
+              ],
+              [
+                160,
+                226
+              ],
+              [
+                162,
+                228
+              ],
+              [
+                184,
+                228
+              ],
+              [
+                185,
+                244
+              ],
+              [
+                275,
+                244
+              ],
+              [
+                275,
+                362
+              ],
+              [
+                280,
+                375
+              ],
+              [
+                282,
+                394
+              ],
+              [
+                282,
+                428
+              ],
+              [
+                276,
+                439
+              ],
+              [
+                276,
+                504
+              ],
+              [
+                279,
+                509
+              ],
+              [
+                284,
+                501
+              ],
+              [
+                284,
+                435
+              ],
+              [
+                309,
+                434
+              ],
+              [
+                310,
+                443
+              ],
+              [
+                312,
+                446
+              ],
+              [
+                324,
+                442
+              ],
+              [
+                331,
+                442
+              ],
+              [
+                348,
+                457
+              ],
+              [
+                357,
+                459
+              ],
+              [
+                375,
+                474
+              ],
+              [
+                380,
+                473
+              ],
+              [
+                380,
+                453
+              ],
+              [
+                382,
+                452
+              ],
+              [
+                389,
+                464
+              ],
+              [
+                387,
+                527
+              ],
+              [
+                384,
+                539
+              ],
+              [
+                408,
+                557
+              ],
+              [
+                436,
+                557
+              ],
+              [
+                437,
+                562
+              ],
+              [
+                439,
+                564
+              ],
+              [
+                478,
+                564
+              ],
+              [
+                480,
+                562
+              ],
+              [
+                481,
+                557
+              ],
+              [
+                497,
+                557
+              ],
+              [
+                498,
+                561
+              ],
+              [
+                500,
+                555
+              ],
+              [
+                493,
+                541
+              ],
+              [
+                512,
+                494
+              ],
+              [
+                512,
+                768
+              ],
+              [
+                0,
+                768
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    "stays": [
+      "the net and its pole",
+      "the flower beds"
+    ],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-moon-orchard-v13-fruit-net-hide-1-v1",
+      "boardId": "time-moon-orchard",
+      "hideId": "time-moon-orchard-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "e20d78f7394fd4402e55fa205215d2989d50431b2cca2eed866d14361e5ad573",
+      "originalCrop": {
+        "left": 0,
+        "top": 794,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1710,
+        "top": 446,
+        "pose": "standing",
+        "wardrobe": "teal garden jacket with pockets and sand-coloured trousers",
+        "mask": {
+          "left": 286,
+          "top": 119,
+          "width": 192,
+          "height": 312
+        },
+        "returnRect": {
+          "left": 0,
+          "top": 87,
+          "width": 512,
+          "height": 597
+        },
+        "hint": {
+          "en": "Who is holding the net with the peach?",
+          "he": "מי מחזיק את הרשת עם האפרסק?"
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 440,
+          "support": "Stand on the garden step behind the family sorting fruit, look up to the left and grip the right pole of the net with both hands.",
+          "lighting": "Soft cool light through the dome with warm bounced colour from plants. Keep white petals detailed.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the net and its pole; the flower beds. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the orange-clad child, the reader and the family at the fruit boxes.",
+          "comparators": "Match the child originally centred at board pixel (2097, 611) with a head close to 111 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2037037037037037,
+      "visibleFraction": 0.95,
+      "supportPoint": {
+        "x": 0.5447916666666667,
+        "y": 0.4060185185185185
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2042,
+            "top": 561,
+            "width": 111,
+            "height": 100
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1883,
+            "top": 816,
+            "width": 103,
+            "height": 136
+          }
+        },
+        {
+          "sourceId": "bystander-2",
+          "head": {
+            "left": 1995,
+            "top": 882,
+            "width": 99,
+            "height": 146
+          }
+        },
+        {
+          "sourceId": "bystander-3",
+          "head": {
+            "left": 2082,
+            "top": 1004,
+            "width": 125,
+            "height": 112
+          }
+        },
+        {
+          "sourceId": "bystander-4",
+          "head": {
+            "left": 1836,
+            "top": 675,
+            "width": 58,
+            "height": 61
+          }
+        },
+        {
+          "sourceId": "bystander-5",
+          "head": {
+            "left": 1722,
+            "top": 875,
+            "width": 115,
+            "height": 114
+          }
+        },
+        {
+          "sourceId": "bystander-6",
+          "head": {
+            "left": 1570,
+            "top": 548,
+            "width": 140,
+            "height": 107
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-moon-orchard-v13-fruit-net-hide-2-v1",
+      "boardId": "time-moon-orchard",
+      "hideId": "time-moon-orchard-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "e20d78f7394fd4402e55fa205215d2989d50431b2cca2eed866d14361e5ad573",
+      "originalCrop": {
+        "left": 2292,
+        "top": 1008,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1710,
+        "top": 446,
+        "pose": "standing",
+        "wardrobe": "teal garden jacket with pockets and sand-coloured trousers",
+        "mask": {
+          "left": 286,
+          "top": 119,
+          "width": 192,
+          "height": 312
+        },
+        "returnRect": {
+          "left": 0,
+          "top": 87,
+          "width": 512,
+          "height": 597
+        },
+        "hint": {
+          "en": "Who is holding the net with the peach?",
+          "he": "מי מחזיק את הרשת עם האפרסק?"
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 440,
+          "support": "Stand on the garden step behind the family sorting fruit, look up to the left and grip the right pole of the net with both hands.",
+          "lighting": "Soft cool light through the dome with warm bounced colour from plants. Keep white petals detailed.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the net and its pole; the flower beds. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the orange-clad child, the reader and the family at the fruit boxes.",
+          "comparators": "Match the child originally centred at board pixel (2097, 611) with a head close to 111 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2037037037037037,
+      "visibleFraction": 0.95,
+      "supportPoint": {
+        "x": 0.5447916666666667,
+        "y": 0.4060185185185185
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2042,
+            "top": 561,
+            "width": 111,
+            "height": 100
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1883,
+            "top": 816,
+            "width": 103,
+            "height": 136
+          }
+        },
+        {
+          "sourceId": "bystander-2",
+          "head": {
+            "left": 1995,
+            "top": 882,
+            "width": 99,
+            "height": 146
+          }
+        },
+        {
+          "sourceId": "bystander-3",
+          "head": {
+            "left": 2082,
+            "top": 1004,
+            "width": 125,
+            "height": 112
+          }
+        },
+        {
+          "sourceId": "bystander-4",
+          "head": {
+            "left": 1836,
+            "top": 675,
+            "width": 58,
+            "height": 61
+          }
+        },
+        {
+          "sourceId": "bystander-5",
+          "head": {
+            "left": 1722,
+            "top": 875,
+            "width": 115,
+            "height": 114
+          }
+        },
+        {
+          "sourceId": "bystander-6",
+          "head": {
+            "left": 1570,
+            "top": 548,
+            "width": 140,
+            "height": 107
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-moon-orchard-v13-fruit-net-hide-3-v1",
+      "boardId": "time-moon-orchard",
+      "hideId": "time-moon-orchard-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "e20d78f7394fd4402e55fa205215d2989d50431b2cca2eed866d14361e5ad573",
+      "originalCrop": {
+        "left": 3259,
+        "top": 229,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 1710,
+        "top": 446,
+        "pose": "standing",
+        "wardrobe": "teal garden jacket with pockets and sand-coloured trousers",
+        "mask": {
+          "left": 286,
+          "top": 119,
+          "width": 192,
+          "height": 312
+        },
+        "returnRect": {
+          "left": 0,
+          "top": 87,
+          "width": 512,
+          "height": 597
+        },
+        "hint": {
+          "en": "Who is holding the net with the peach?",
+          "he": "מי מחזיק את הרשת עם האפרסק?"
+        },
+        "placement": {
+          "depth": "deep",
+          "standingHeightPx": 440,
+          "support": "Stand on the garden step behind the family sorting fruit, look up to the left and grip the right pole of the net with both hands.",
+          "lighting": "Soft cool light through the dome with warm bounced colour from plants. Keep white petals detailed.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the net and its pole; the flower beds. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the orange-clad child, the reader and the family at the fruit boxes.",
+          "comparators": "Match the child originally centred at board pixel (2097, 611) with a head close to 111 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2037037037037037,
+      "visibleFraction": 0.95,
+      "supportPoint": {
+        "x": 0.5447916666666667,
+        "y": 0.4060185185185185
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 2042,
+            "top": 561,
+            "width": 111,
+            "height": 100
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1883,
+            "top": 816,
+            "width": 103,
+            "height": 136
+          }
+        },
+        {
+          "sourceId": "bystander-2",
+          "head": {
+            "left": 1995,
+            "top": 882,
+            "width": 99,
+            "height": 146
+          }
+        },
+        {
+          "sourceId": "bystander-3",
+          "head": {
+            "left": 2082,
+            "top": 1004,
+            "width": 125,
+            "height": 112
+          }
+        },
+        {
+          "sourceId": "bystander-4",
+          "head": {
+            "left": 1836,
+            "top": 675,
+            "width": 58,
+            "height": 61
+          }
+        },
+        {
+          "sourceId": "bystander-5",
+          "head": {
+            "left": 1722,
+            "top": 875,
+            "width": 115,
+            "height": 114
+          }
+        },
+        {
+          "sourceId": "bystander-6",
+          "head": {
+            "left": 1570,
+            "top": 548,
+            "width": 140,
+            "height": 107
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

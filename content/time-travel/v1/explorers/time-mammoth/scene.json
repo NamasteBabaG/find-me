@@ -1,0 +1,260 @@
+{
+  "id": "scene_time-mammoth",
+  "slug": "time-mammoth",
+  "name": {
+    "he": "מי גרב לממותה גרב?",
+    "en": "Who Put a Sock on the Mammoth?"
+  },
+  "tagline": {
+    "he": "הממותה הצעירה מצאה גרב צמר עצומה. היא בטוחה שהגרב נועדה לחדק.",
+    "en": "One giant red sock has found the coldest trunk in camp."
+  },
+  "wardrobe": "wool-lined hide coats, knitted scarves and winter boots",
+  "version": 12,
+  "playMode": "find-any",
+  "appearancesPerBoard": 3,
+  "findsRequiredToAdvance": 3,
+  "active": false,
+  "artStatus": "draft",
+  "art": {
+    "base": "/scenes/time-mammoth-explorers-v1/base.webp",
+    "sha256": "0d90c912629b64f08f5dfe41f60f94e0a15d6d6c9bb5507aacad74c83f6fa13d",
+    "width": 3840,
+    "height": 2160,
+    "thumbnail": "/scenes/time-mammoth-explorers-v1/base.webp",
+    "palette": {
+      "sky": "#c4e6f5",
+      "ground": "#b8cbd8",
+      "accent": "#b54132"
+    }
+  },
+  "ambient": [],
+  "sounds": {},
+  "celebration": {
+    "kind": "snow",
+    "completeText": {
+      "he": "מצאתם את {name} שלוש פעמים!",
+      "en": "You found {name} three times!"
+    }
+  },
+  "collectible": {
+    "id": "time-mammoth-card",
+    "icon": "🦋",
+    "name": {
+      "he": "מי גרב לממותה גרב?",
+      "en": "Who Put a Sock on the Mammoth?"
+    }
+  },
+  "targets": [
+    {
+      "id": "hide-1",
+      "targetType": "time-mammoth_v12_1",
+      "bodyTemplate": "icepalace_fountain",
+      "difficulty": 1,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "wave",
+      "action": "Stand on the packed snow with both hands raised to the left end of the clothesline. Leave every hanging mitten attached.",
+      "slots": [
+        {
+          "id": "hide-1-A",
+          "x": 0.517578125,
+          "y": 0.14305555555555555,
+          "scale": 0.14537037037037037,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.517578125,
+            "y": 0.14305555555555555,
+            "r": 0.07268518518518519
+          },
+          "hintText": {
+            "he": "מי עוזר לתלות את הכפפות?",
+            "en": "Who is helping hang the mittens?"
+          }
+        },
+        {
+          "id": "hide-1-B",
+          "x": 0.517578125,
+          "y": 0.14305555555555555,
+          "scale": 0.14537037037037037,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.517578125,
+            "y": 0.14305555555555555,
+            "r": 0.07268518518518519
+          },
+          "hintText": {
+            "he": "מי עוזר לתלות את הכפפות?",
+            "en": "Who is helping hang the mittens?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-2",
+      "targetType": "time-mammoth_v12_2",
+      "bodyTemplate": "icepalace_fountain",
+      "difficulty": 2,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "peek",
+      "action": "Kneel on the snow with both hands on knitting needles. Preserve the loose red yarn leading to the sock on the trunk and the child to the right.",
+      "slots": [
+        {
+          "id": "hide-2-A",
+          "x": 0.3436197916666667,
+          "y": 0.41041666666666665,
+          "scale": 0.21157407407407408,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.3436197916666667,
+            "y": 0.41041666666666665,
+            "r": 0.10578703703703704
+          },
+          "hintText": {
+            "he": "מי סורג את הגרב האדומה של הממותה?",
+            "en": "Who is knitting the mammoth’s red sock?"
+          }
+        },
+        {
+          "id": "hide-2-B",
+          "x": 0.3436197916666667,
+          "y": 0.41041666666666665,
+          "scale": 0.21157407407407408,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.3436197916666667,
+            "y": 0.41041666666666665,
+            "r": 0.10578703703703704
+          },
+          "hintText": {
+            "he": "מי סורג את הגרב האדומה של הממותה?",
+            "en": "Who is knitting the mammoth’s red sock?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-3",
+      "targetType": "time-mammoth_v12_3",
+      "bodyTemplate": "icepalace_fountain",
+      "difficulty": 3,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "bounce",
+      "action": "Keep the raised knee, both outstretched arms and the supporting boot planted on the rim of the print. Leave the snow tracks and the measuring stick intact.",
+      "slots": [
+        {
+          "id": "hide-3-A",
+          "x": 0.5330729166666667,
+          "y": 0.6530092592592592,
+          "scale": 0.25,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.5330729166666667,
+            "y": 0.6530092592592592,
+            "r": 0.1400462962962963
+          },
+          "hintText": {
+            "he": "מי בודק אם הנעל נכנסת בעקבה הענקית?",
+            "en": "Whose boot is about to land in the giant footprint?"
+          }
+        },
+        {
+          "id": "hide-3-B",
+          "x": 0.5330729166666667,
+          "y": 0.6530092592592592,
+          "scale": 0.25,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.5330729166666667,
+            "y": 0.6530092592592592,
+            "r": 0.1400462962962963
+          },
+          "hintText": {
+            "he": "מי בודק אם הנעל נכנסת בעקבה הענקית?",
+            "en": "Whose boot is about to land in the giant footprint?"
+          }
+        }
+      ]
+    }
+  ]
+}

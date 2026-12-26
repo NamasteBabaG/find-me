@@ -1,0 +1,406 @@
+{
+  "place": {
+    "replaces": "flying-cycle-girl",
+    "bodyShown": 0.9,
+    "why": "One child alone on the seat of the flying cycle. No other person is in the window."
+  },
+  "windowContract": {
+    "hideId": "time-wing-workshop-explorers-spare",
+    "childOutline": [
+      [
+        3389,
+        829
+      ],
+      [
+        3361,
+        835
+      ],
+      [
+        3348,
+        818
+      ],
+      [
+        3323,
+        846
+      ],
+      [
+        3320,
+        881
+      ],
+      [
+        3339,
+        903
+      ],
+      [
+        3326,
+        915
+      ],
+      [
+        3304,
+        946
+      ],
+      [
+        3298,
+        984
+      ],
+      [
+        3279,
+        1009
+      ],
+      [
+        3276,
+        1040
+      ],
+      [
+        3289,
+        1071
+      ],
+      [
+        3336,
+        1081
+      ],
+      [
+        3354,
+        1115
+      ],
+      [
+        3383,
+        1096
+      ],
+      [
+        3398,
+        1074
+      ],
+      [
+        3420,
+        1115
+      ],
+      [
+        3436,
+        1143
+      ],
+      [
+        3436,
+        1171
+      ],
+      [
+        3451,
+        1176
+      ],
+      [
+        3470,
+        1159
+      ],
+      [
+        3511,
+        1137
+      ],
+      [
+        3508,
+        1124
+      ],
+      [
+        3470,
+        1128
+      ],
+      [
+        3451,
+        1118
+      ],
+      [
+        3445,
+        1099
+      ],
+      [
+        3433,
+        1071
+      ],
+      [
+        3439,
+        1053
+      ],
+      [
+        3426,
+        1031
+      ],
+      [
+        3395,
+        1015
+      ],
+      [
+        3420,
+        993
+      ],
+      [
+        3467,
+        993
+      ],
+      [
+        3489,
+        981
+      ],
+      [
+        3476,
+        971
+      ],
+      [
+        3433,
+        962
+      ],
+      [
+        3420,
+        937
+      ],
+      [
+        3401,
+        921
+      ],
+      [
+        3420,
+        909
+      ],
+      [
+        3428,
+        884
+      ],
+      [
+        3433,
+        859
+      ],
+      [
+        3417,
+        837
+      ]
+    ],
+    "fixedScenery": null,
+    "stays": [
+      "the flying cycle, its frame, handlebar and wheels"
+    ],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-wing-workshop-v12-flying-cycle-hide-1-v1",
+      "boardId": "time-wing-workshop",
+      "hideId": "time-wing-workshop-explorers-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "3b84115764af1949567f573d00d66397e94475c6690cc99ef8cfc5e59b1d2d1d",
+      "originalCrop": {
+        "left": 2038,
+        "top": 618,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3136,
+        "top": 613,
+        "pose": "crouching",
+        "wardrobe": "dusty rose work dress or long shirt with rolled sleeves, white socks and dark shoes",
+        "mask": {
+          "left": 140,
+          "top": 205,
+          "width": 235,
+          "height": 358
+        },
+        "returnRect": {
+          "left": 108,
+          "top": 173,
+          "width": 300,
+          "height": 423
+        },
+        "hint": {
+          "en": "Who is riding the flying cycle?",
+          "he": "מי רוכב על אופני התעופה?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 480,
+          "support": "Sit on the wooden seat of the flying cycle, facing right, with both hands on the handlebar and one foot on the pedal.",
+          "lighting": "Amber stone bounce under broad daylight, local shade under the canvas glider. Preserve wood grain.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the flying cycle, its frame, handlebar and wheels.",
+          "comparators": "Match the child originally centred at board pixel (3376, 874) with a head close to 115 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2222222222222222,
+      "visibleFraction": 0.9,
+      "supportPoint": {
+        "x": 0.8837239583333333,
+        "y": 0.5444444444444444
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 3319,
+            "top": 828,
+            "width": 115,
+            "height": 92
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 3520,
+            "top": 615,
+            "width": 125,
+            "height": 130
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-wing-workshop-v12-flying-cycle-hide-2-v1",
+      "boardId": "time-wing-workshop",
+      "hideId": "time-wing-workshop-explorers-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "3b84115764af1949567f573d00d66397e94475c6690cc99ef8cfc5e59b1d2d1d",
+      "originalCrop": {
+        "left": 674,
+        "top": 878,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3136,
+        "top": 613,
+        "pose": "crouching",
+        "wardrobe": "dusty rose work dress or long shirt with rolled sleeves, white socks and dark shoes",
+        "mask": {
+          "left": 140,
+          "top": 205,
+          "width": 235,
+          "height": 358
+        },
+        "returnRect": {
+          "left": 108,
+          "top": 173,
+          "width": 300,
+          "height": 423
+        },
+        "hint": {
+          "en": "Who is riding the flying cycle?",
+          "he": "מי רוכב על אופני התעופה?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 480,
+          "support": "Sit on the wooden seat of the flying cycle, facing right, with both hands on the handlebar and one foot on the pedal.",
+          "lighting": "Amber stone bounce under broad daylight, local shade under the canvas glider. Preserve wood grain.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the flying cycle, its frame, handlebar and wheels.",
+          "comparators": "Match the child originally centred at board pixel (3376, 874) with a head close to 115 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2222222222222222,
+      "visibleFraction": 0.9,
+      "supportPoint": {
+        "x": 0.8837239583333333,
+        "y": 0.5444444444444444
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 3319,
+            "top": 828,
+            "width": 115,
+            "height": 92
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 3520,
+            "top": 615,
+            "width": 125,
+            "height": 130
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-wing-workshop-v12-flying-cycle-hide-3-v1",
+      "boardId": "time-wing-workshop",
+      "hideId": "time-wing-workshop-explorers-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "3b84115764af1949567f573d00d66397e94475c6690cc99ef8cfc5e59b1d2d1d",
+      "originalCrop": {
+        "left": 2709,
+        "top": 800,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 3136,
+        "top": 613,
+        "pose": "crouching",
+        "wardrobe": "dusty rose work dress or long shirt with rolled sleeves, white socks and dark shoes",
+        "mask": {
+          "left": 140,
+          "top": 205,
+          "width": 235,
+          "height": 358
+        },
+        "returnRect": {
+          "left": 108,
+          "top": 173,
+          "width": 300,
+          "height": 423
+        },
+        "hint": {
+          "en": "Who is riding the flying cycle?",
+          "he": "מי רוכב על אופני התעופה?"
+        },
+        "placement": {
+          "depth": "middle",
+          "standingHeightPx": 480,
+          "support": "Sit on the wooden seat of the flying cycle, facing right, with both hands on the handlebar and one foot on the pedal.",
+          "lighting": "Amber stone bounce under broad daylight, local shade under the canvas glider. Preserve wood grain.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the flying cycle, its frame, handlebar and wheels.",
+          "comparators": "Match the child originally centred at board pixel (3376, 874) with a head close to 115 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2222222222222222,
+      "visibleFraction": 0.9,
+      "supportPoint": {
+        "x": 0.8837239583333333,
+        "y": 0.5444444444444444
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 3319,
+            "top": 828,
+            "width": 115,
+            "height": 92
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 3520,
+            "top": 615,
+            "width": 125,
+            "height": 130
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

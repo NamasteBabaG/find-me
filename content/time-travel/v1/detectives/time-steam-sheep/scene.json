@@ -1,0 +1,260 @@
+{
+  "id": "scene_time-steam-sheep",
+  "slug": "time-steam-sheep",
+  "name": {
+    "he": "הרכבת שפלטה כבשים",
+    "en": "The Train That Puffed Out Sheep"
+  },
+  "tagline": {
+    "he": "מארובת הקטר יוצאים ענני קיטור עם אוזניים ורגליים. כבש אחד כבר נרדם בתוך מזוודה פתוחה.",
+    "en": "A cloud of steam grows four feet and a woolly tail. A lamb naps inside a suitcase."
+  },
+  "wardrobe": "Victorian waistcoats, cotton collars and button boots",
+  "version": 13,
+  "playMode": "find-any",
+  "appearancesPerBoard": 3,
+  "findsRequiredToAdvance": 3,
+  "active": false,
+  "artStatus": "draft",
+  "art": {
+    "base": "/scenes/time-steam-sheep-detectives-v1/base.webp",
+    "sha256": "676852071b9e9428e4e72b7664098351e933d84f6d15b88226501ade8ca469ef",
+    "width": 3840,
+    "height": 2160,
+    "thumbnail": "/scenes/time-steam-sheep-detectives-v1/base.webp",
+    "palette": {
+      "sky": "#abbab8",
+      "ground": "#95654d",
+      "accent": "#a93b39"
+    }
+  },
+  "ambient": [],
+  "sounds": {},
+  "celebration": {
+    "kind": "hearts",
+    "completeText": {
+      "he": "מצאתם את {name} שלוש פעמים!",
+      "en": "You found {name} three times!"
+    }
+  },
+  "collectible": {
+    "id": "time-steam-sheep-card",
+    "icon": "🦋",
+    "name": {
+      "he": "הרכבת שפלטה כבשים",
+      "en": "The Train That Puffed Out Sheep"
+    }
+  },
+  "targets": [
+    {
+      "id": "hide-1",
+      "targetType": "time-steam-sheep_v13_1",
+      "bodyTemplate": "steamrail_trolley",
+      "difficulty": 1,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "wave",
+      "action": "Lean forward on the stair reaching left. Keep the joined hands, the child in pink above, the iron railing and the steps unchanged.",
+      "slots": [
+        {
+          "id": "hide-1-A",
+          "x": 0.18606770833333333,
+          "y": 0.25046296296296294,
+          "scale": 0.14629629629629629,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.18606770833333333,
+            "y": 0.25046296296296294,
+            "r": 0.07314814814814814
+          },
+          "hintText": {
+            "he": "מי מושיט יד לחבר במדרגות התחנה?",
+            "en": "Who is reaching out to a friend on the station steps?"
+          }
+        },
+        {
+          "id": "hide-1-B",
+          "x": 0.18606770833333333,
+          "y": 0.25046296296296294,
+          "scale": 0.14629629629629629,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.18606770833333333,
+            "y": 0.25046296296296294,
+            "r": 0.07314814814814814
+          },
+          "hintText": {
+            "he": "מי מושיט יד לחבר במדרגות התחנה?",
+            "en": "Who is reaching out to a friend on the station steps?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-2",
+      "targetType": "time-steam-sheep_v13_2",
+      "bodyTemplate": "steamrail_trolley",
+      "difficulty": 2,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "peek",
+      "action": "Sit sideways on the case covered with the red patterned cloth, facing right, and rest both hands on the front of the case. The draped cloth hides the legs.",
+      "slots": [
+        {
+          "id": "hide-2-A",
+          "x": 0.6397135416666667,
+          "y": 0.6097222222222223,
+          "scale": 0.15,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.6397135416666667,
+            "y": 0.6097222222222223,
+            "r": 0.075
+          },
+          "hintText": {
+            "en": "Who is sitting on a suitcase with a red blanket?",
+            "he": "מי יושב על מזוודה עם שמיכה אדומה?"
+          }
+        },
+        {
+          "id": "hide-2-B",
+          "x": 0.6397135416666667,
+          "y": 0.6097222222222223,
+          "scale": 0.15,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.6397135416666667,
+            "y": 0.6097222222222223,
+            "r": 0.075
+          },
+          "hintText": {
+            "en": "Who is sitting on a suitcase with a red blanket?",
+            "he": "מי יושב על מזוודה עם שמיכה אדומה?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-3",
+      "targetType": "time-steam-sheep_v13_3",
+      "bodyTemplate": "steamrail_trolley",
+      "difficulty": 3,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "bounce",
+      "action": "Kneel on the paving to the right of the lamb and hold the rim of the blue feeding bowl with both hands.",
+      "slots": [
+        {
+          "id": "hide-3-A",
+          "x": 0.8869791666666667,
+          "y": 0.7935185185185185,
+          "scale": 0.17222222222222222,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.8869791666666667,
+            "y": 0.7935185185185185,
+            "r": 0.08611111111111111
+          },
+          "hintText": {
+            "en": "Who is feeding the little lamb?",
+            "he": "מי מגיש אוכל לכבשה הקטנה?"
+          }
+        },
+        {
+          "id": "hide-3-B",
+          "x": 0.8869791666666667,
+          "y": 0.7935185185185185,
+          "scale": 0.17222222222222222,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.8869791666666667,
+            "y": 0.7935185185185185,
+            "r": 0.08611111111111111
+          },
+          "hintText": {
+            "en": "Who is feeding the little lamb?",
+            "he": "מי מגיש אוכל לכבשה הקטנה?"
+          }
+        }
+      ]
+    }
+  ]
+}

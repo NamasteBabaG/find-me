@@ -1,0 +1,260 @@
+{
+  "id": "scene_time-dinovalley",
+  "slug": "time-dinovalley",
+  "name": {
+    "he": "עמק הדינוזאורים",
+    "en": "Dinosaur Valley"
+  },
+  "tagline": {
+    "he": "בזמן שהדינוזאורים שותים מהנחל, זוג קטנטנים בוקע מהביצים בקן.",
+    "en": "When the herd wades into the stream, tiny snouts appear in the nest."
+  },
+  "wardrobe": "linen expedition tunics, woven vests and soft boots",
+  "version": 13,
+  "playMode": "find-any",
+  "appearancesPerBoard": 3,
+  "findsRequiredToAdvance": 3,
+  "active": false,
+  "artStatus": "draft",
+  "art": {
+    "base": "/scenes/time-dinovalley-detectives-v1/base.webp",
+    "sha256": "1c369cc3a5242d18a18e35722a2da5a1839fdf6461f14654165a4e047ab1e7cd",
+    "width": 3840,
+    "height": 2160,
+    "thumbnail": "/scenes/time-dinovalley-detectives-v1/base.webp",
+    "palette": {
+      "sky": "#b3d7d9",
+      "ground": "#827248",
+      "accent": "#efad46"
+    }
+  },
+  "ambient": [],
+  "sounds": {},
+  "celebration": {
+    "kind": "leaves",
+    "completeText": {
+      "he": "מצאתם את {name} שלוש פעמים!",
+      "en": "You found {name} three times!"
+    }
+  },
+  "collectible": {
+    "id": "time-dinovalley-card",
+    "icon": "🦋",
+    "name": {
+      "he": "עמק הדינוזאורים",
+      "en": "Dinosaur Valley"
+    }
+  },
+  "targets": [
+    {
+      "id": "hide-1",
+      "targetType": "time-dinovalley_v13_1",
+      "bodyTemplate": "dinovalley_nest",
+      "difficulty": 1,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "wave",
+      "action": "Stand on the ledge, turned three-quarters right, with one hand holding the tape to the nearest plate. Keep the fern tips, yellow tape, and animal skin intact.",
+      "slots": [
+        {
+          "id": "hide-1-A",
+          "x": 0.22903645833333333,
+          "y": 0.42569444444444443,
+          "scale": 0.18287037037037038,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.22903645833333333,
+            "y": 0.42569444444444443,
+            "r": 0.09143518518518519
+          },
+          "hintText": {
+            "he": "מי מודד את הגב של הדינוזאור?",
+            "en": "Who is measuring the dinosaur’s back?"
+          }
+        },
+        {
+          "id": "hide-1-B",
+          "x": 0.22903645833333333,
+          "y": 0.42569444444444443,
+          "scale": 0.18287037037037038,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.22903645833333333,
+            "y": 0.42569444444444443,
+            "r": 0.09143518518518519
+          },
+          "hintText": {
+            "he": "מי מודד את הגב של הדינוזאור?",
+            "en": "Who is measuring the dinosaur’s back?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-2",
+      "targetType": "time-dinovalley_v13_2",
+      "bodyTemplate": "dinovalley_nest",
+      "difficulty": 2,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "peek",
+      "action": "Crouch to the left of the nest and lean forward to watch the hatchling. Keep both hands behind the straw.",
+      "slots": [
+        {
+          "id": "hide-2-A",
+          "x": 0.7854166666666667,
+          "y": 0.8194444444444444,
+          "scale": 0.1388888888888889,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.7854166666666667,
+            "y": 0.8194444444444444,
+            "r": 0.06944444444444445
+          },
+          "hintText": {
+            "he": "חפשו משמאל לקן הביצים.",
+            "en": "Look to the left of the nest."
+          }
+        },
+        {
+          "id": "hide-2-B",
+          "x": 0.7854166666666667,
+          "y": 0.8194444444444444,
+          "scale": 0.1388888888888889,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.7854166666666667,
+            "y": 0.8194444444444444,
+            "r": 0.06944444444444445
+          },
+          "hintText": {
+            "he": "חפשו משמאל לקן הביצים.",
+            "en": "Look to the left of the nest."
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-3",
+      "targetType": "time-dinovalley_v13_3",
+      "bodyTemplate": "dinovalley_nest",
+      "difficulty": 3,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "bounce",
+      "action": "Stand on the dry bank just right of the tracks. Hold the satchel strap close to the chest with one hand and rest the other on the bag at the hip. Look down and left.",
+      "slots": [
+        {
+          "id": "hide-3-A",
+          "x": 0.5065104166666666,
+          "y": 0.5631944444444444,
+          "scale": 0.23287037037037037,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.5065104166666666,
+            "y": 0.5631944444444444,
+            "r": 0.11643518518518518
+          },
+          "hintText": {
+            "he": "מי נושא תיק צד מימין לעקבות הגדולות?",
+            "en": "Who carries a shoulder bag to the right of the large tracks?"
+          }
+        },
+        {
+          "id": "hide-3-B",
+          "x": 0.5065104166666666,
+          "y": 0.5631944444444444,
+          "scale": 0.23287037037037037,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.5065104166666666,
+            "y": 0.5631944444444444,
+            "r": 0.11643518518518518
+          },
+          "hintText": {
+            "he": "מי נושא תיק צד מימין לעקבות הגדולות?",
+            "en": "Who carries a shoulder bag to the right of the large tracks?"
+          }
+        }
+      ]
+    }
+  ]
+}

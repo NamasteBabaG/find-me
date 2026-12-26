@@ -1,0 +1,260 @@
+{
+  "id": "scene_time-turtle-island",
+  "slug": "time-turtle-island",
+  "name": {
+    "he": "האי שדגדגו לו את הגב",
+    "en": "The Ticklish Island"
+  },
+  "tagline": {
+    "he": "בכל פעם שחופרים בחול, האי זז. מתברר שהאוצר קבור על הגב של צבת ים ענקית.",
+    "en": "Every time the crew digs in the sand, the island gives a little wiggle."
+  },
+  "wardrobe": "loose sailor shirts, bright sashes and knee breeches",
+  "version": 12,
+  "playMode": "find-any",
+  "appearancesPerBoard": 3,
+  "findsRequiredToAdvance": 3,
+  "active": false,
+  "artStatus": "draft",
+  "art": {
+    "base": "/scenes/time-turtle-island-explorers-v1/base.webp",
+    "sha256": "d1794ffc7854f606e5f2f02e223b22211eab4baf2b5f7292c718de11c2c9b1a6",
+    "width": 3840,
+    "height": 2160,
+    "thumbnail": "/scenes/time-turtle-island-explorers-v1/base.webp",
+    "palette": {
+      "sky": "#95d2d1",
+      "ground": "#d9b680",
+      "accent": "#2c797c"
+    }
+  },
+  "ambient": [],
+  "sounds": {},
+  "celebration": {
+    "kind": "bubbles",
+    "completeText": {
+      "he": "מצאתם את {name} שלוש פעמים!",
+      "en": "You found {name} three times!"
+    }
+  },
+  "collectible": {
+    "id": "time-turtle-island-card",
+    "icon": "🦋",
+    "name": {
+      "he": "האי שדגדגו לו את הגב",
+      "en": "The Ticklish Island"
+    }
+  },
+  "targets": [
+    {
+      "id": "hide-1",
+      "targetType": "time-turtle-island_v12_1",
+      "bodyTemplate": "piratecove_chest",
+      "difficulty": 1,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "wave",
+      "action": "Stand on the wooden pier and hold the basket of tropical fruit at the waist with both hands. Both sandals rest on the planks, to the right of the mooring post.",
+      "slots": [
+        {
+          "id": "hide-1-A",
+          "x": 0.9001302083333333,
+          "y": 0.1638888888888889,
+          "scale": 0.2351851851851852,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.9001302083333333,
+            "y": 0.1638888888888889,
+            "r": 0.1175925925925926
+          },
+          "hintText": {
+            "en": "Who is holding a fruit basket on the pier?",
+            "he": "מי מחזיק סל פירות על המזח?"
+          }
+        },
+        {
+          "id": "hide-1-B",
+          "x": 0.9001302083333333,
+          "y": 0.1638888888888889,
+          "scale": 0.2351851851851852,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.9001302083333333,
+            "y": 0.1638888888888889,
+            "r": 0.1175925925925926
+          },
+          "hintText": {
+            "en": "Who is holding a fruit basket on the pier?",
+            "he": "מי מחזיק סל פירות על המזח?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-2",
+      "targetType": "time-turtle-island_v12_2",
+      "bodyTemplate": "piratecove_chest",
+      "difficulty": 2,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "peek",
+      "action": "Lean forward on the pier ramp and push the big barrel with both arms stretched to the right. Both feet stay on the planks.",
+      "slots": [
+        {
+          "id": "hide-2-A",
+          "x": 0.7061197916666667,
+          "y": 0.15439814814814815,
+          "scale": 0.15231481481481482,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.7061197916666667,
+            "y": 0.15439814814814815,
+            "r": 0.07615740740740741
+          },
+          "hintText": {
+            "en": "Who is pushing a big barrel on the pier?",
+            "he": "מי דוחף חבית גדולה על המזח?"
+          }
+        },
+        {
+          "id": "hide-2-B",
+          "x": 0.7061197916666667,
+          "y": 0.15439814814814815,
+          "scale": 0.15231481481481482,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.7061197916666667,
+            "y": 0.15439814814814815,
+            "r": 0.07615740740740741
+          },
+          "hintText": {
+            "en": "Who is pushing a big barrel on the pier?",
+            "he": "מי דוחף חבית גדולה על המזח?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-3",
+      "targetType": "time-turtle-island_v12_3",
+      "bodyTemplate": "piratecove_chest",
+      "difficulty": 3,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "bounce",
+      "action": "Sit cross-legged on the sand at the edge of the water, facing left, with the chin resting on one hand.",
+      "slots": [
+        {
+          "id": "hide-3-A",
+          "x": 0.7790364583333333,
+          "y": 0.7613425925925926,
+          "scale": 0.20972222222222223,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.7790364583333333,
+            "y": 0.7613425925925926,
+            "r": 0.10486111111111111
+          },
+          "hintText": {
+            "en": "Look on the beach beside the little sailing boat.",
+            "he": "חפשו על החוף, ליד סירת המפרש הקטנה."
+          }
+        },
+        {
+          "id": "hide-3-B",
+          "x": 0.7790364583333333,
+          "y": 0.7613425925925926,
+          "scale": 0.20972222222222223,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.7790364583333333,
+            "y": 0.7613425925925926,
+            "r": 0.10486111111111111
+          },
+          "hintText": {
+            "en": "Look on the beach beside the little sailing boat.",
+            "he": "חפשו על החוף, ליד סירת המפרש הקטנה."
+          }
+        }
+      ]
+    }
+  ]
+}

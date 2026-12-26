@@ -1,0 +1,491 @@
+{
+  "place": {
+    "replaces": "music-box-boy",
+    "bodyShown": 1,
+    "why": "One kneeling child on open paving beside the music box, seen whole. The girl in the flowered dress is drawn back from the board and registered."
+  },
+  "windowContract": {
+    "hideId": "time-steam-sheep-detectives-spare",
+    "childOutline": [
+      [
+        1117,
+        1550
+      ],
+      [
+        1147,
+        1520
+      ],
+      [
+        1193,
+        1497
+      ],
+      [
+        1240,
+        1500
+      ],
+      [
+        1263,
+        1527
+      ],
+      [
+        1261,
+        1567
+      ],
+      [
+        1260,
+        1590
+      ],
+      [
+        1300,
+        1620
+      ],
+      [
+        1317,
+        1660
+      ],
+      [
+        1353,
+        1700
+      ],
+      [
+        1370,
+        1750
+      ],
+      [
+        1363,
+        1793
+      ],
+      [
+        1383,
+        1833
+      ],
+      [
+        1392,
+        1873
+      ],
+      [
+        1373,
+        1888
+      ],
+      [
+        1327,
+        1873
+      ],
+      [
+        1287,
+        1883
+      ],
+      [
+        1227,
+        1899
+      ],
+      [
+        1193,
+        1880
+      ],
+      [
+        1181,
+        1847
+      ],
+      [
+        1180,
+        1807
+      ],
+      [
+        1163,
+        1760
+      ],
+      [
+        1167,
+        1727
+      ],
+      [
+        1153,
+        1700
+      ],
+      [
+        1157,
+        1683
+      ],
+      [
+        1200,
+        1677
+      ],
+      [
+        1190,
+        1643
+      ],
+      [
+        1160,
+        1620
+      ],
+      [
+        1153,
+        1597
+      ],
+      [
+        1133,
+        1580
+      ],
+      [
+        1117,
+        1577
+      ]
+    ],
+    "fixedScenery": {
+      "hideId": "time-steam-sheep-detectives-spare",
+      "regions": [
+        {
+          "what": "the boots of the travellers behind",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                279,
+                0
+              ],
+              [
+                512,
+                0
+              ],
+              [
+                512,
+                202
+              ],
+              [
+                406,
+                202
+              ],
+              [
+                403,
+                206
+              ],
+              [
+                398,
+                220
+              ],
+              [
+                358,
+                220
+              ],
+              [
+                314,
+                212
+              ],
+              [
+                312,
+                215
+              ],
+              [
+                310,
+                226
+              ],
+              [
+                291,
+                224
+              ],
+              [
+                290,
+                208
+              ],
+              [
+                279,
+                185
+              ]
+            ]
+          ]
+        },
+        {
+          "what": "the girl in the flowered dress",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                478,
+                229
+              ],
+              [
+                512,
+                231
+              ],
+              [
+                512,
+                507
+              ],
+              [
+                463,
+                506
+              ],
+              [
+                408,
+                492
+              ],
+              [
+                391,
+                474
+              ],
+              [
+                397,
+                440
+              ],
+              [
+                397,
+                430
+              ],
+              [
+                381,
+                385
+              ],
+              [
+                400,
+                373
+              ],
+              [
+                417,
+                346
+              ],
+              [
+                438,
+                305
+              ],
+              [
+                461,
+                252
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    "stays": [
+      "the music box and its crank",
+      "the grey cat"
+    ],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-steam-sheep-v13-music-box-hide-1-v1",
+      "boardId": "time-steam-sheep",
+      "hideId": "time-steam-sheep-detectives-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "676852071b9e9428e4e72b7664098351e933d84f6d15b88226501ade8ca469ef",
+      "originalCrop": {
+        "left": 475,
+        "top": 187,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 977,
+        "top": 1316,
+        "pose": "kneeling",
+        "wardrobe": "brown waistcoat over a cream shirt, brown breeches and a flat cap pushed back",
+        "mask": {
+          "left": 140,
+          "top": 181,
+          "width": 137,
+          "height": 402
+        },
+        "returnRect": {
+          "left": 108,
+          "top": 149,
+          "width": 340,
+          "height": 467
+        },
+        "hint": {
+          "en": "Who is turning the handle of the music box?",
+          "he": "מי מסובב את הידית של תיבת הנגינה?"
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 590,
+          "support": "Kneel on the paving to the right of the music box, face left and turn its crank with one hand.",
+          "lighting": "Diffuse glass-roof light, amber lamps and darker ironwork. Keep deep plum shadows and warm cheeks.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the music box and its crank; the grey cat. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the boots of the travellers behind; the girl in the flowered dress.",
+          "comparators": "Match the child originally centred at board pixel (1189, 1567) with a head close to 135 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.27314814814814814,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.3087239583333333,
+        "y": 0.8791666666666667
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 1116,
+            "top": 1495,
+            "width": 147,
+            "height": 145
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1446,
+            "top": 1460,
+            "width": 160,
+            "height": 142
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-steam-sheep-v13-music-box-hide-2-v1",
+      "boardId": "time-steam-sheep",
+      "hideId": "time-steam-sheep-detectives-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "676852071b9e9428e4e72b7664098351e933d84f6d15b88226501ade8ca469ef",
+      "originalCrop": {
+        "left": 2199,
+        "top": 932,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 977,
+        "top": 1316,
+        "pose": "kneeling",
+        "wardrobe": "brown waistcoat over a cream shirt, brown breeches and a flat cap pushed back",
+        "mask": {
+          "left": 140,
+          "top": 181,
+          "width": 137,
+          "height": 402
+        },
+        "returnRect": {
+          "left": 108,
+          "top": 149,
+          "width": 340,
+          "height": 467
+        },
+        "hint": {
+          "en": "Who is turning the handle of the music box?",
+          "he": "מי מסובב את הידית של תיבת הנגינה?"
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 590,
+          "support": "Kneel on the paving to the right of the music box, face left and turn its crank with one hand.",
+          "lighting": "Diffuse glass-roof light, amber lamps and darker ironwork. Keep deep plum shadows and warm cheeks.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the music box and its crank; the grey cat. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the boots of the travellers behind; the girl in the flowered dress.",
+          "comparators": "Match the child originally centred at board pixel (1189, 1567) with a head close to 135 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.27314814814814814,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.3087239583333333,
+        "y": 0.8791666666666667
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 1116,
+            "top": 1495,
+            "width": 147,
+            "height": 145
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1446,
+            "top": 1460,
+            "width": 160,
+            "height": 142
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 13,
+      "placementId": "time-steam-sheep-v13-music-box-hide-3-v1",
+      "boardId": "time-steam-sheep",
+      "hideId": "time-steam-sheep-detectives-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "676852071b9e9428e4e72b7664098351e933d84f6d15b88226501ade8ca469ef",
+      "originalCrop": {
+        "left": 3153,
+        "top": 1329,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 977,
+        "top": 1316,
+        "pose": "kneeling",
+        "wardrobe": "brown waistcoat over a cream shirt, brown breeches and a flat cap pushed back",
+        "mask": {
+          "left": 140,
+          "top": 181,
+          "width": 137,
+          "height": 402
+        },
+        "returnRect": {
+          "left": 108,
+          "top": 149,
+          "width": 340,
+          "height": 467
+        },
+        "hint": {
+          "en": "Who is turning the handle of the music box?",
+          "he": "מי מסובב את הידית של תיבת הנגינה?"
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 590,
+          "support": "Kneel on the paving to the right of the music box, face left and turn its crank with one hand.",
+          "lighting": "Diffuse glass-roof light, amber lamps and darker ironwork. Keep deep plum shadows and warm cheeks.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the music box and its crank; the grey cat. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the boots of the travellers behind; the girl in the flowered dress.",
+          "comparators": "Match the child originally centred at board pixel (1189, 1567) with a head close to 135 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.27314814814814814,
+      "visibleFraction": 1,
+      "supportPoint": {
+        "x": 0.3087239583333333,
+        "y": 0.8791666666666667
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 1116,
+            "top": 1495,
+            "width": 147,
+            "height": 145
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 1446,
+            "top": 1460,
+            "width": 160,
+            "height": 142
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

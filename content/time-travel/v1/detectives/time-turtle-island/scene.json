@@ -1,0 +1,260 @@
+{
+  "id": "scene_time-turtle-island",
+  "slug": "time-turtle-island",
+  "name": {
+    "he": "האי שדגדגו לו את הגב",
+    "en": "The Ticklish Island"
+  },
+  "tagline": {
+    "he": "בכל פעם שחופרים בחול, האי זז. מתברר שהאוצר קבור על הגב של צבת ים ענקית.",
+    "en": "Every time the crew digs in the sand, the island gives a little wiggle."
+  },
+  "wardrobe": "loose sailor shirts, bright sashes and knee breeches",
+  "version": 13,
+  "playMode": "find-any",
+  "appearancesPerBoard": 3,
+  "findsRequiredToAdvance": 3,
+  "active": false,
+  "artStatus": "draft",
+  "art": {
+    "base": "/scenes/time-turtle-island-detectives-v1/base.webp",
+    "sha256": "0cbd4d5f77bdb4c96e6f79417d26a9866ae37a1da78206a285a9a899fbec2e41",
+    "width": 3840,
+    "height": 2160,
+    "thumbnail": "/scenes/time-turtle-island-detectives-v1/base.webp",
+    "palette": {
+      "sky": "#95d2d1",
+      "ground": "#d9b680",
+      "accent": "#2c797c"
+    }
+  },
+  "ambient": [],
+  "sounds": {},
+  "celebration": {
+    "kind": "bubbles",
+    "completeText": {
+      "he": "מצאתם את {name} שלוש פעמים!",
+      "en": "You found {name} three times!"
+    }
+  },
+  "collectible": {
+    "id": "time-turtle-island-card",
+    "icon": "🦋",
+    "name": {
+      "he": "האי שדגדגו לו את הגב",
+      "en": "The Ticklish Island"
+    }
+  },
+  "targets": [
+    {
+      "id": "hide-1",
+      "targetType": "time-turtle-island_v13_1",
+      "bodyTemplate": "piratecove_chest",
+      "difficulty": 1,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "wave",
+      "action": "Sit on the low keg and tilt the dripping boot above the bucket. Preserve the water stream, handle, dog and right boot.",
+      "slots": [
+        {
+          "id": "hide-1-A",
+          "x": 0.72109375,
+          "y": 0.7986111111111112,
+          "scale": 0.24537037037037038,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.72109375,
+            "y": 0.7986111111111112,
+            "r": 0.12268518518518519
+          },
+          "hintText": {
+            "he": "מי מוציא מים מתוך מגף?",
+            "en": "Who is emptying water from a boot?"
+          }
+        },
+        {
+          "id": "hide-1-B",
+          "x": 0.72109375,
+          "y": 0.7986111111111112,
+          "scale": 0.24537037037037038,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.72109375,
+            "y": 0.7986111111111112,
+            "r": 0.12268518518518519
+          },
+          "hintText": {
+            "he": "מי מוציא מים מתוך מגף?",
+            "en": "Who is emptying water from a boot?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-2",
+      "targetType": "time-turtle-island_v13_2",
+      "bodyTemplate": "piratecove_chest",
+      "difficulty": 2,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "peek",
+      "action": "Stand on the wet sand at the edge of the water, hands on hips, and look up to the right.",
+      "slots": [
+        {
+          "id": "hide-2-A",
+          "x": 0.35598958333333336,
+          "y": 0.5715277777777777,
+          "scale": 0.2375,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.35598958333333336,
+            "y": 0.5715277777777777,
+            "r": 0.11875
+          },
+          "hintText": {
+            "en": "Who has a paper hat and hands on hips?",
+            "he": "מי עם כובע נייר וידיים על המותניים?"
+          }
+        },
+        {
+          "id": "hide-2-B",
+          "x": 0.35598958333333336,
+          "y": 0.5715277777777777,
+          "scale": 0.2375,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.35598958333333336,
+            "y": 0.5715277777777777,
+            "r": 0.11875
+          },
+          "hintText": {
+            "en": "Who has a paper hat and hands on hips?",
+            "he": "מי עם כובע נייר וידיים על המותניים?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-3",
+      "targetType": "time-turtle-island_v13_3",
+      "bodyTemplate": "piratecove_chest",
+      "difficulty": 3,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "bounce",
+      "action": "Kneel just right of the castle and smooth the sand with one hand. Preserve the turret, straw hat, shells and boat builders.",
+      "slots": [
+        {
+          "id": "hide-3-A",
+          "x": 0.5251302083333333,
+          "y": 0.65,
+          "scale": 0.15462962962962962,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.5251302083333333,
+            "y": 0.65,
+            "r": 0.07731481481481481
+          },
+          "hintText": {
+            "he": "חפשו ליד מגדל החול שחובש כובע.",
+            "en": "Look near the sand tower wearing a hat."
+          }
+        },
+        {
+          "id": "hide-3-B",
+          "x": 0.5251302083333333,
+          "y": 0.65,
+          "scale": 0.15462962962962962,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.5251302083333333,
+            "y": 0.65,
+            "r": 0.07731481481481481
+          },
+          "hintText": {
+            "he": "חפשו ליד מגדל החול שחובש כובע.",
+            "en": "Look near the sand tower wearing a hat."
+          }
+        }
+      ]
+    }
+  ]
+}

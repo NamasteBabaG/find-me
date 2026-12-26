@@ -1,0 +1,260 @@
+{
+  "id": "scene_time-cave-paintings",
+  "slug": "time-cave-paintings",
+  "name": {
+    "he": "היום שבו הציורים ברחו מהמערה",
+    "en": "The Day the Paintings Escaped"
+  },
+  "tagline": {
+    "he": "איילה קופצת מתוך ציור קיר. חצי ממנה עדיין מצויר, והרגליים הקדמיות כבר משאירות עקבות צבע על הסלע.",
+    "en": "A painted deer leaves a trail of ochre footprints as it steps off the wall."
+  },
+  "wardrobe": "woven tunics with geometric trim and leather ties",
+  "version": 13,
+  "playMode": "find-any",
+  "appearancesPerBoard": 3,
+  "findsRequiredToAdvance": 3,
+  "active": false,
+  "artStatus": "draft",
+  "art": {
+    "base": "/scenes/time-cave-paintings-detectives-v1/base.webp",
+    "sha256": "92691dd4f2835ea4123fca2729f5f216be84c6feb46e7a9d96f02102b6d7b403",
+    "width": 3840,
+    "height": 2160,
+    "thumbnail": "/scenes/time-cave-paintings-detectives-v1/base.webp",
+    "palette": {
+      "sky": "#e2bc89",
+      "ground": "#916342",
+      "accent": "#6f9381"
+    }
+  },
+  "ambient": [],
+  "sounds": {},
+  "celebration": {
+    "kind": "sparkles",
+    "completeText": {
+      "he": "מצאתם את {name} שלוש פעמים!",
+      "en": "You found {name} three times!"
+    }
+  },
+  "collectible": {
+    "id": "time-cave-paintings-card",
+    "icon": "🦋",
+    "name": {
+      "he": "היום שבו הציורים ברחו מהמערה",
+      "en": "The Day the Paintings Escaped"
+    }
+  },
+  "targets": [
+    {
+      "id": "hide-1",
+      "targetType": "time-cave-paintings_v13_1",
+      "bodyTemplate": "pyramids_blocks",
+      "difficulty": 1,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "wave",
+      "action": "Balance the cups on their saucers and step across the stream, one foot on each stone. Keep the crockery and water line intact.",
+      "slots": [
+        {
+          "id": "hide-1-A",
+          "x": 0.48046875,
+          "y": 0.69375,
+          "scale": 0.23935185185185184,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.48046875,
+            "y": 0.69375,
+            "r": 0.11967592592592592
+          },
+          "hintText": {
+            "he": "מי חוצה את הנחל עם שתי כוסות?",
+            "en": "Who is crossing with two cups?"
+          }
+        },
+        {
+          "id": "hide-1-B",
+          "x": 0.48046875,
+          "y": 0.69375,
+          "scale": 0.23935185185185184,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.48046875,
+            "y": 0.69375,
+            "r": 0.11967592592592592
+          },
+          "hintText": {
+            "he": "מי חוצה את הנחל עם שתי כוסות?",
+            "en": "Who is crossing with two cups?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-2",
+      "targetType": "time-cave-paintings_v13_2",
+      "bodyTemplate": "pyramids_blocks",
+      "difficulty": 2,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "peek",
+      "action": "Walk past the right-hand loom supporting two baskets. Preserve both baskets, woven handles and the berries.",
+      "slots": [
+        {
+          "id": "hide-2-A",
+          "x": 0.9596354166666666,
+          "y": 0.3902777777777778,
+          "scale": 0.25,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.9596354166666666,
+            "y": 0.3902777777777778,
+            "r": 0.12824074074074074
+          },
+          "hintText": {
+            "he": "חפשו את מי שסוחב סלי פירות ליד הנול.",
+            "en": "Look for the berry baskets by the loom."
+          }
+        },
+        {
+          "id": "hide-2-B",
+          "x": 0.9596354166666666,
+          "y": 0.3902777777777778,
+          "scale": 0.25,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.9596354166666666,
+            "y": 0.3902777777777778,
+            "r": 0.12824074074074074
+          },
+          "hintText": {
+            "he": "חפשו את מי שסוחב סלי פירות ליד הנול.",
+            "en": "Look for the berry baskets by the loom."
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-3",
+      "targetType": "time-cave-paintings_v13_3",
+      "bodyTemplate": "pyramids_blocks",
+      "difficulty": 3,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "bounce",
+      "action": "Sit low on the left ledge playing a reed flute angled right. Keep the flute, water and listening child intact.",
+      "slots": [
+        {
+          "id": "hide-3-A",
+          "x": 0.07135416666666666,
+          "y": 0.5770833333333333,
+          "scale": 0.22268518518518518,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.07135416666666666,
+            "y": 0.5770833333333333,
+            "r": 0.11134259259259259
+          },
+          "hintText": {
+            "he": "מאיפה מגיעים צלילי החליל ליד המים?",
+            "en": "Where is the flute music by the water coming from?"
+          }
+        },
+        {
+          "id": "hide-3-B",
+          "x": 0.07135416666666666,
+          "y": 0.5770833333333333,
+          "scale": 0.22268518518518518,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.07135416666666666,
+            "y": 0.5770833333333333,
+            "r": 0.11134259259259259
+          },
+          "hintText": {
+            "he": "מאיפה מגיעים צלילי החליל ליד המים?",
+            "en": "Where is the flute music by the water coming from?"
+          }
+        }
+      ]
+    }
+  ]
+}

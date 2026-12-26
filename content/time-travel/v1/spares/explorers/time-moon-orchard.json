@@ -1,0 +1,694 @@
+{
+  "place": {
+    "replaces": "melon-scale-boy",
+    "bodyShown": 0.85,
+    "why": "One child beside the big fruit scale at the left edge. The girl with the bubbles in front hides the feet and is drawn back from the board."
+  },
+  "windowContract": {
+    "hideId": "time-moon-orchard-explorers-spare",
+    "childOutline": [
+      [
+        236,
+        748
+      ],
+      [
+        194,
+        759
+      ],
+      [
+        161,
+        788
+      ],
+      [
+        155,
+        826
+      ],
+      [
+        169,
+        859
+      ],
+      [
+        198,
+        884
+      ],
+      [
+        194,
+        893
+      ],
+      [
+        148,
+        922
+      ],
+      [
+        115,
+        972
+      ],
+      [
+        115,
+        1009
+      ],
+      [
+        136,
+        1072
+      ],
+      [
+        173,
+        1138
+      ],
+      [
+        182,
+        1147
+      ],
+      [
+        184,
+        1180
+      ],
+      [
+        190,
+        1196
+      ],
+      [
+        202,
+        1196
+      ],
+      [
+        222,
+        1200
+      ],
+      [
+        235,
+        1207
+      ],
+      [
+        246,
+        1219
+      ],
+      [
+        254,
+        1235
+      ],
+      [
+        258,
+        1250
+      ],
+      [
+        264,
+        1262
+      ],
+      [
+        271,
+        1280
+      ],
+      [
+        271,
+        1296
+      ],
+      [
+        270,
+        1307
+      ],
+      [
+        273,
+        1318
+      ],
+      [
+        271,
+        1325
+      ],
+      [
+        267,
+        1329
+      ],
+      [
+        250,
+        1333
+      ],
+      [
+        239,
+        1338
+      ],
+      [
+        233,
+        1349
+      ],
+      [
+        240,
+        1360
+      ],
+      [
+        250,
+        1369
+      ],
+      [
+        262,
+        1381
+      ],
+      [
+        275,
+        1368
+      ],
+      [
+        288,
+        1354
+      ],
+      [
+        305,
+        1339
+      ],
+      [
+        311,
+        1309
+      ],
+      [
+        316,
+        1209
+      ],
+      [
+        323,
+        1170
+      ],
+      [
+        328,
+        1155
+      ],
+      [
+        311,
+        1047
+      ],
+      [
+        315,
+        1022
+      ],
+      [
+        373,
+        976
+      ],
+      [
+        432,
+        968
+      ],
+      [
+        448,
+        945
+      ],
+      [
+        440,
+        930
+      ],
+      [
+        390,
+        913
+      ],
+      [
+        373,
+        951
+      ],
+      [
+        311,
+        972
+      ],
+      [
+        300,
+        930
+      ],
+      [
+        282,
+        909
+      ],
+      [
+        265,
+        888
+      ],
+      [
+        305,
+        876
+      ],
+      [
+        311,
+        859
+      ],
+      [
+        307,
+        820
+      ],
+      [
+        285,
+        770
+      ]
+    ],
+    "fixedScenery": {
+      "hideId": "time-moon-orchard-explorers-spare",
+      "regions": [
+        {
+          "what": "the girl with the soap bubbles",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                0,
+                511
+              ],
+              [
+                180,
+                511
+              ],
+              [
+                183,
+                515
+              ],
+              [
+                187,
+                515
+              ],
+              [
+                189,
+                519
+              ],
+              [
+                205,
+                519
+              ],
+              [
+                220,
+                522
+              ],
+              [
+                233,
+                529
+              ],
+              [
+                245,
+                542
+              ],
+              [
+                252,
+                556
+              ],
+              [
+                255,
+                570
+              ],
+              [
+                269,
+                600
+              ],
+              [
+                268,
+                630
+              ],
+              [
+                271,
+                638
+              ],
+              [
+                269,
+                645
+              ],
+              [
+                265,
+                649
+              ],
+              [
+                249,
+                652
+              ],
+              [
+                236,
+                659
+              ],
+              [
+                231,
+                671
+              ],
+              [
+                237,
+                681
+              ],
+              [
+                261,
+                704
+              ],
+              [
+                263,
+                704
+              ],
+              [
+                275,
+                692
+              ],
+              [
+                278,
+                692
+              ],
+              [
+                285,
+                685
+              ],
+              [
+                288,
+                678
+              ],
+              [
+                307,
+                661
+              ],
+              [
+                308,
+                654
+              ],
+              [
+                311,
+                651
+              ],
+              [
+                334,
+                647
+              ],
+              [
+                428,
+                647
+              ],
+              [
+                428,
+                768
+              ],
+              [
+                0,
+                768
+              ]
+            ]
+          ]
+        },
+        {
+          "what": "the visitor behind and the pink flowers",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                0,
+                0
+              ],
+              [
+                250,
+                0
+              ],
+              [
+                250,
+                67
+              ],
+              [
+                113,
+                67
+              ],
+              [
+                113,
+                116
+              ],
+              [
+                0,
+                116
+              ]
+            ]
+          ]
+        },
+        {
+          "what": "the child pouring water",
+          "role": "fixed",
+          "polygons": [
+            [
+              [
+                512,
+                768
+              ],
+              [
+                512,
+                511
+              ],
+              [
+                440,
+                511
+              ],
+              [
+                432,
+                571
+              ],
+              [
+                440,
+                611
+              ],
+              [
+                425,
+                651
+              ],
+              [
+                425,
+                671
+              ],
+              [
+                455,
+                711
+              ],
+              [
+                462,
+                761
+              ],
+              [
+                462,
+                768
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    "stays": [
+      "the fruit scale"
+    ],
+    "boardEdges": []
+  },
+  "records": [
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-moon-orchard-v12-melon-scale-hide-1-v1",
+      "boardId": "time-moon-orchard",
+      "hideId": "time-moon-orchard-explorers-hide-1",
+      "targetId": "hide-1",
+      "difficulty": "easy",
+      "sourceSha256": "f000afbc917180f316a11bcdef3f84bb6130356d46f43caebce0e5ce0e8c11cd",
+      "originalCrop": {
+        "left": 2004,
+        "top": 529,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 0,
+        "top": 679,
+        "pose": "standing",
+        "wardrobe": "olive garden waistcoat over a plum long-sleeved shirt, grey trousers and a green backpack",
+        "mask": {
+          "left": 115,
+          "top": 69,
+          "width": 333,
+          "height": 436
+        },
+        "returnRect": {
+          "left": 6,
+          "top": 37,
+          "width": 475,
+          "height": 695
+        },
+        "hint": {
+          "en": "Who is weighing a giant melon?",
+          "he": "מי שוקל מלון ענק?"
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 640,
+          "support": "Stand to the left of the fruit scale, face right and steady the pan with both hands. The feet are hidden behind the girl with the bubbles.",
+          "lighting": "Soft cool light through the dome with warm bounced colour from plants. Keep white petals detailed.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the fruit scale. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the girl with the soap bubbles; the visitor behind and the pink flowers; the child pouring water.",
+          "comparators": "Match the child originally centred at board pixel (232, 814) with a head close to 131 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2962962962962963,
+      "visibleFraction": 0.85,
+      "supportPoint": {
+        "x": 0.07330729166666666,
+        "y": 0.5481481481481482
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.04296875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 155,
+            "top": 745,
+            "width": 155,
+            "height": 138
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 20,
+            "top": 1195,
+            "width": 255,
+            "height": 200
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-moon-orchard-v12-melon-scale-hide-2-v1",
+      "boardId": "time-moon-orchard",
+      "hideId": "time-moon-orchard-explorers-hide-2",
+      "targetId": "hide-2",
+      "difficulty": "medium",
+      "sourceSha256": "f000afbc917180f316a11bcdef3f84bb6130356d46f43caebce0e5ce0e8c11cd",
+      "originalCrop": {
+        "left": 449,
+        "top": 572,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 0,
+        "top": 679,
+        "pose": "standing",
+        "wardrobe": "olive garden waistcoat over a plum long-sleeved shirt, grey trousers and a green backpack",
+        "mask": {
+          "left": 115,
+          "top": 69,
+          "width": 333,
+          "height": 436
+        },
+        "returnRect": {
+          "left": 6,
+          "top": 37,
+          "width": 475,
+          "height": 695
+        },
+        "hint": {
+          "en": "Who is weighing a giant melon?",
+          "he": "מי שוקל מלון ענק?"
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 640,
+          "support": "Stand to the left of the fruit scale, face right and steady the pan with both hands. The feet are hidden behind the girl with the bubbles.",
+          "lighting": "Soft cool light through the dome with warm bounced colour from plants. Keep white petals detailed.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the fruit scale. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the girl with the soap bubbles; the visitor behind and the pink flowers; the child pouring water.",
+          "comparators": "Match the child originally centred at board pixel (232, 814) with a head close to 131 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2962962962962963,
+      "visibleFraction": 0.85,
+      "supportPoint": {
+        "x": 0.07330729166666666,
+        "y": 0.5481481481481482
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.046875,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 155,
+            "top": 745,
+            "width": 155,
+            "height": 138
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 20,
+            "top": 1195,
+            "width": 255,
+            "height": 200
+          }
+        }
+      ]
+    },
+    {
+      "version": "spare-placement/v2",
+      "sceneVersion": 12,
+      "placementId": "time-moon-orchard-v12-melon-scale-hide-3-v1",
+      "boardId": "time-moon-orchard",
+      "hideId": "time-moon-orchard-explorers-hide-3",
+      "targetId": "hide-3",
+      "difficulty": "hard",
+      "sourceSha256": "f000afbc917180f316a11bcdef3f84bb6130356d46f43caebce0e5ce0e8c11cd",
+      "originalCrop": {
+        "left": 3328,
+        "top": 414,
+        "width": 512,
+        "height": 768
+      },
+      "replacement": {
+        "left": 0,
+        "top": 679,
+        "pose": "standing",
+        "wardrobe": "olive garden waistcoat over a plum long-sleeved shirt, grey trousers and a green backpack",
+        "mask": {
+          "left": 115,
+          "top": 69,
+          "width": 333,
+          "height": 436
+        },
+        "returnRect": {
+          "left": 6,
+          "top": 37,
+          "width": 475,
+          "height": 695
+        },
+        "hint": {
+          "en": "Who is weighing a giant melon?",
+          "he": "מי שוקל מלון ענק?"
+        },
+        "placement": {
+          "depth": "near",
+          "standingHeightPx": 640,
+          "support": "Stand to the left of the fruit scale, face right and steady the pan with both hands. The feet are hidden behind the girl with the bubbles.",
+          "lighting": "Soft cool light through the dome with warm bounced colour from plants. Keep white petals detailed.",
+          "occlusion": "This window holds the whole original child, who has to disappear completely: no hair, hand, sleeve or shoe of that child may remain. Redraw exactly as they are: the fruit scale. Drawn back from the board after the painting, so leave them where they are and stay clear of them: the girl with the soap bubbles; the visitor behind and the pink flowers; the child pouring water.",
+          "comparators": "Match the child originally centred at board pixel (232, 814) with a head close to 131 px wide. Keep the original perspective, gesture and the scale of the figures at the same depth."
+        }
+      },
+      "standingHeight": 0.2962962962962963,
+      "visibleFraction": 0.85,
+      "supportPoint": {
+        "x": 0.07330729166666666,
+        "y": 0.5481481481481482
+      },
+      "occlusionMode": "open",
+      "hintRadius": 0.05,
+      "neighbors": [
+        {
+          "sourceId": "original-child-spare",
+          "head": {
+            "left": 155,
+            "top": 745,
+            "width": 155,
+            "height": 138
+          }
+        },
+        {
+          "sourceId": "bystander-1",
+          "head": {
+            "left": 20,
+            "top": 1195,
+            "width": 255,
+            "height": 200
+          }
+        }
+      ]
+    }
+  ],
+  "omitted": []
+}

@@ -1,0 +1,124 @@
+import { placementFiles } from "../../../content/time-travel/v1/placement-files";
+import { AdventureCatalogSchema } from "../../domain/adventure/content";
+import { assertPlaceable, cropOf, LocalPatchBoardSchema, maskForHide, type LocalPatchHide } from "../../domain/scene/local-patch-hides";
+import { localPatchReturnRegion } from "../../domain/scene/local-patch-return-region";
+import { prepareSourceNeighborContract, SOURCE_NEIGHBOR_CONTRACT_VERSION } from "../../domain/scene/local-patch-source-neighbors";
+import { sourcePlacementContractSchema, sourcePlacementSha256 as hash } from "../../domain/scene/source-placement-release";
+import { spareAdventure, sparePlacement, spareProfileSchema } from "../../domain/scene/spare-placement";
+import type { LocalPatchFixedScenery } from "../../domain/scene/local-patch-foreground";
+import { applyFixedScenery } from "./local-patch-foreground";
+import { validateSceneDefinition } from "../../domain/scene/schema";
+import { WorldDefinitionSchema } from "../../domain/world";
+import timeline from "../../../content/worlds/timetravel/world.json";
+import explorers from "../../../content/time-travel/v1/explorers.json";
+import detectives from "../../../content/time-travel/v1/detectives.json";
+
+// Offline registration only. No environment switch or route enrolls a draft.
+// Both source geometry and each spare (including its hand-drawn regions) are pinned.
+const families = {
+  explorers: { pack: explorers, version: 12, digest: "b3c75b8519c4df368aa5b0e50f0a5d71ad4a9e875aedf4596a1a82442f920cbf" },
+  detectives: { pack: detectives, version: 13, digest: "f00727e92fdb5950c5821c69bf67a6824b8ce5bddebf5b75e473f72b76e89a2d" },
+} as const;
+type Level = keyof typeof families;
+const sceneHashes = {
+  explorers: "6429394161bc5eea27229939d7cecffd1b168b1a1cf6c9f90a200f2f5e113229",
+  detectives: "02993e1768c6082fd9312ecd8502b2bd63dfaeb15b11bc5e75ecca773b563ae8",
+};
+const timelineHash = "5cecb65dca13b4f9aeb7c748e6b1480a6d3024740e05efe33c7023bd6724ec77";
+export const timeTravelPin = (level: Level) => ({
+  version: "time-travel-placement/v1" as const, level, sceneVersion: families[level].version, sha256: families[level].digest,
+  sceneSha256: sceneHashes[level], timelineSha256: timelineHash,
+});
+type Window = { hideId: string; fixedScenery: LocalPatchFixedScenery | null };
+type SpareFile = { windowContract: Window; records: unknown[] };
+
+function scenery(window: Window, expected: string, hide: LocalPatchHide) {
+  if (window.hideId !== expected || (window.fixedScenery && window.fixedScenery.hideId !== expected))
+    throw Error("TIME_TRAVEL: incorrect window binding");
+  // A board has one fourth position, but its published identity is the mission it replaced.
+  return window.fixedScenery ? { ...window.fixedScenery, hideId: hide.id } : null;
+}
+
+export function timeTravelPlacements(pin: ReturnType<typeof timeTravelPin>) {
+  const { level } = pin;
+  if (!Object.hasOwn(families, level) || hash(pin) !== hash(timeTravelPin(level)))
+    throw Error("TIME_TRAVEL: invalid placement pin");
+  const { pack, version } = families[level];
+  const spares = placementFiles[level].spares as unknown as readonly SpareFile[];
+  if (pack.active || pack.sceneVersion !== version || pack.boards.length !== 9 || hash({pack,spares}) !== pin.sha256)
+    throw Error("TIME_TRAVEL: catalog differs from the pinned revision");
+  // The legacy timeline uses nine unrelated board IDs. Borrow only its route
+  // layout and bilingual shell. Do not mutate or activate the legacy offering.
+  const rawScenes: readonly unknown[] = placementFiles[level].scenes;
+  if (hash(rawScenes) !== pin.sceneSha256 || hash(timeline) !== pin.timelineSha256)
+    throw Error("TIME_TRAVEL: scene or timeline differs from the pinned revision");
+  const scenes = rawScenes.map((raw,i) => {
+    const {ok,scene} = validateSceneDefinition(raw);
+    const b = pack.boards[i]!;
+    if (!ok || !scene || scene.active || scene.slug !== b.board || scene.version !== version ||
+        scene.art.sha256 !== b.source.sha256 || "public" + scene.art.base !== b.source.path ||
+        scene.targets.length !== 3 || !scene.targets.every((t,j) => t.id === b.definition.hides[j]?.targetId))
+      throw Error("TIME_TRAVEL: invalid inactive scene " + b.board);
+    return scene;
+  });
+  const world = WorldDefinitionSchema.parse({ ...timeline, active: false, purchasable: false, slug: pack.worldSlug,
+    nodes: timeline.nodes.map(n => ({...n,boardSlug:scenes[n.routeIndex-1]!.slug})) });
+  if (new Set(world.nodes.map(n=>n.boardSlug)).size !== 9) throw Error("TIME_TRAVEL: duplicate route");
+  const catalog = AdventureCatalogSchema.parse({ version: 1, releaseId: "time-travel-" + level + "-v1",
+    boards: pack.boards.map(b => b.adventure) });
+  const boards = pack.boards.map((b,i) => {
+    const board = LocalPatchBoardSchema.parse(b.definition);
+    const source = { art: b.source.path, sha256: b.source.sha256, width: b.source.width, height: b.source.height };
+    assertPlaceable(board, source);
+    const file = spares[i]!;
+    if (board.hides.length !== 3 || file.records.length !== 3) throw Error("TIME_TRAVEL: missing mission");
+    const missions = board.hides.map((hide,j) => {
+      const crop = cropOf(hide), child = maskForHide(hide);
+      const returnRect = localPatchReturnRegion(crop, child, hide.returnRect).local;
+      const ctx = { boardId: b.board, hideId: hide.id, source, crop, returnRect };
+      const check = prepareSourceNeighborContract({ version: SOURCE_NEIGHBOR_CONTRACT_VERSION, ...ctx, ...b.sourceNeighbors[j] }, ctx);
+      if (!check.ok) throw Error("TIME_TRAVEL: invalid source neighbours");
+      const base = { crop, child, returnRect };
+      const contract = sourcePlacementContractSchema.parse({ boardId: b.board, hideId: hide.id, source, sceneVersion: version,
+        basePlacementSha256: hash({ sceneVersion: version, source, board: { ...board, hides: undefined }, hide }),
+        base, effective: base, sourceNeighbors: { contract: check.contract, contractSha256: check.contractSha256 },
+        recovery: { version: "source-placement-recovery/v1", crop: "fixed", childEnvelope: "within-authored",
+          returnWindow: "within-authored", minimumFeather: 12, sourceHeads: "intact-at-boundary" } });
+      const profile = spareProfileSchema.parse(file.records[j]);
+      if (profile.hideId !== hide.id || profile.targetId !== hide.targetId) throw Error("TIME_TRAVEL: spare mission mismatch");
+      const release = { profile, sha256: hash(profile) };
+      const moved = sparePlacement(board, contract, release);
+      const primary = scenery(b.windowContracts[j] as unknown as Window, hide.id, hide);
+      const spare = scenery(file.windowContract, b.board + "-" + level + "-spare", moved.hide);
+      return { hideId: hide.id, targetId: hide.targetId, release,
+        primary: { hide, contract, scenery: primary }, spare: { hide: moved.hide, contract: moved.contract, scenery: spare } };
+    });
+    return { board, missions };
+  });
+
+  // One choice per board. A second selection on the same board, an unknown
+  // mission or a stale release digest must never fall back to the original.
+  function project(choices: readonly { hideId: string; sha256: string }[]) {
+    const found = new Set<string>();
+    let adventure = structuredClone(catalog);
+    const rows = boards.flatMap(({board,missions}) => {
+      const selected = choices.filter(c => missions.some(m => m.hideId === c.hideId));
+      if (selected.length > 1) throw Error("TIME_TRAVEL: duplicate board spare");
+      return missions.map(m => {
+        const pick = selected.find(c => c.hideId === m.hideId);
+        if (pick) {
+          if (pick.sha256 !== m.release.sha256) throw Error("TIME_TRAVEL: wrong spare receipt");
+          found.add(pick.hideId);
+          adventure = spareAdventure(adventure, m.release);
+        }
+        const plan = pick ? m.spare : m.primary;
+        return { boardId: board.board, hide: structuredClone(plan.hide), contract: structuredClone(plan.contract), isSpare: !!pick,
+          placementSha256: hash({ pin, contract: plan.contract, scenery: plan.scenery, spare: pick?.sha256 }),
+          foreground: () => plan.scenery ? applyFixedScenery(plan.hide, structuredClone(plan.scenery)) : null };
+      });
+    });
+    if (found.size !== choices.length) throw Error("TIME_TRAVEL: unknown spare");
+    return { rows, adventure };
+  }
+  return { world, scenes, project, spares: boards.flatMap(b => b.missions.map(m => structuredClone(m.release))) };
+}

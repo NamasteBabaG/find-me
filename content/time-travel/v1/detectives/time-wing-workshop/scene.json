@@ -1,0 +1,260 @@
+{
+  "id": "scene_time-wing-workshop",
+  "slug": "time-wing-workshop",
+  "name": {
+    "he": "בית הספר הראשון לתעופה",
+    "en": "The First Flying School"
+  },
+  "tagline": {
+    "he": "הילדים ממציאים כנפיים מעץ ובד. מכל המכונות בסדנה, דווקא זו שסוחבת תרנגולת מצליחה להמריא.",
+    "en": "A hen is the first passenger to get off the ground in the flying workshop."
+  },
+  "wardrobe": "linen work shirts with rolled sleeves and short aprons",
+  "version": 13,
+  "playMode": "find-any",
+  "appearancesPerBoard": 3,
+  "findsRequiredToAdvance": 3,
+  "active": false,
+  "artStatus": "draft",
+  "art": {
+    "base": "/scenes/time-wing-workshop-detectives-v1/base.webp",
+    "sha256": "10e23279f5ffadc57bbbff89e8dc0a3a792849bbf2d0d9c3dff4c0576b24b143",
+    "width": 3840,
+    "height": 2160,
+    "thumbnail": "/scenes/time-wing-workshop-detectives-v1/base.webp",
+    "palette": {
+      "sky": "#bfdce0",
+      "ground": "#b78655",
+      "accent": "#377787"
+    }
+  },
+  "ambient": [],
+  "sounds": {},
+  "celebration": {
+    "kind": "sparkles",
+    "completeText": {
+      "he": "מצאתם את {name} שלוש פעמים!",
+      "en": "You found {name} three times!"
+    }
+  },
+  "collectible": {
+    "id": "time-wing-workshop-card",
+    "icon": "🦋",
+    "name": {
+      "he": "בית הספר הראשון לתעופה",
+      "en": "The First Flying School"
+    }
+  },
+  "targets": [
+    {
+      "id": "hide-1",
+      "targetType": "time-wing-workshop_v13_1",
+      "bodyTemplate": "robotlab_bigbot",
+      "difficulty": 1,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "wave",
+      "action": "Kneel on the paving holding the winding key near its spindle, keeping the clockwork bird, work stool and chicks intact.",
+      "slots": [
+        {
+          "id": "hide-1-A",
+          "x": 0.468359375,
+          "y": 0.8479166666666667,
+          "scale": 0.25,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.468359375,
+            "y": 0.8479166666666667,
+            "r": 0.12523148148148147
+          },
+          "hintText": {
+            "he": "מי מכוון את ציפור המתכת?",
+            "en": "Who is winding the metal bird?"
+          }
+        },
+        {
+          "id": "hide-1-B",
+          "x": 0.468359375,
+          "y": 0.8479166666666667,
+          "scale": 0.25,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.468359375,
+            "y": 0.8479166666666667,
+            "r": 0.12523148148148147
+          },
+          "hintText": {
+            "he": "מי מכוון את ציפור המתכת?",
+            "en": "Who is winding the metal bird?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-2",
+      "targetType": "time-wing-workshop_v13_2",
+      "bodyTemplate": "robotlab_bigbot",
+      "difficulty": 2,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "peek",
+      "action": "Kneel with one hand planted on the cobbles and reach right toward the feather. Preserve the glider shadow and child behind.",
+      "slots": [
+        {
+          "id": "hide-2-A",
+          "x": 0.303125,
+          "y": 0.5166666666666667,
+          "scale": 0.12962962962962962,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.303125,
+            "y": 0.5166666666666667,
+            "r": 0.06481481481481481
+          },
+          "hintText": {
+            "he": "מי מנסה לתפוס נוצה מתחת לדאון?",
+            "en": "Who is reaching for the feather beneath the glider?"
+          }
+        },
+        {
+          "id": "hide-2-B",
+          "x": 0.303125,
+          "y": 0.5166666666666667,
+          "scale": 0.12962962962962962,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.303125,
+            "y": 0.5166666666666667,
+            "r": 0.06481481481481481
+          },
+          "hintText": {
+            "he": "מי מנסה לתפוס נוצה מתחת לדאון?",
+            "en": "Who is reaching for the feather beneath the glider?"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hide-3",
+      "targetType": "time-wing-workshop_v13_3",
+      "bodyTemplate": "robotlab_bigbot",
+      "difficulty": 3,
+      "mission": {
+        "he": "מצאו את {name}",
+        "en": "Find {name}"
+      },
+      "item": {
+        "he": "הדמות המסתתרת",
+        "en": "the hidden child"
+      },
+      "success": [
+        {
+          "he": "מצאתם אותי!",
+          "en": "You found me!"
+        },
+        {
+          "he": "איזה מחבוא מצוין!",
+          "en": "What a hiding place!"
+        },
+        {
+          "he": "עוד מסע בזמן?",
+          "en": "Another trip through time?"
+        }
+      ],
+      "animation": "bounce",
+      "action": "Sit astride the winged machine with knees bent and hands on the steering bar. Keep the saddle, handlebars, wheels and guide intact.",
+      "slots": [
+        {
+          "id": "hide-3-A",
+          "x": 0.7967447916666667,
+          "y": 0.4136574074074074,
+          "scale": 0.12361111111111112,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.7967447916666667,
+            "y": 0.4136574074074074,
+            "r": 0.06180555555555556
+          },
+          "hintText": {
+            "he": "מי מנסה לרכוב על אופניים עם כנפיים?",
+            "en": "Who is testing the winged bicycle?"
+          }
+        },
+        {
+          "id": "hide-3-B",
+          "x": 0.7967447916666667,
+          "y": 0.4136574074074074,
+          "scale": 0.12361111111111112,
+          "rotation": 0,
+          "flip": false,
+          "zIndex": 10,
+          "layer": "front",
+          "hintZone": {
+            "x": 0.7967447916666667,
+            "y": 0.4136574074074074,
+            "r": 0.06180555555555556
+          },
+          "hintText": {
+            "he": "מי מנסה לרכוב על אופניים עם כנפיים?",
+            "en": "Who is testing the winged bicycle?"
+          }
+        }
+      ]
+    }
+  ]
+}
