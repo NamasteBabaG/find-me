@@ -1,5 +1,6 @@
 import { c, db, state } from "./image26-fixture";
 import { installReleasedTimeTravel, pinTimeTravelDraft } from "../time-travel-bootstrap";
+import { PLAYER_ART_FINAL_CHOICE_V3 } from "@/domain/generation/player-art-faults";
 import { pinTimelineOption, sealSelectedSource } from "../time-travel-scope";
 import { pinLocalPatchSourceFamily, localPatchSourceSelectionAllowed } from "../source-placement-release";
 import { pinDetectiveSourceScope } from "../source-family-scope";
@@ -21,7 +22,7 @@ import { LOCAL_PATCH_FIXED_SCENERY_PROMPT_VERSION } from "../local-patch-prompt"
 import { foregroundRecord } from "../local-patch-foreground";
 import { localPatchForegroundPublishable, type LocalPatchPublicationBinding } from "../local-patch-publication-policy";
 import { seedApprovedGame } from "./local-patch-fixtures";
-import { pinIdentitySourceRelease } from "../identity-source-release";
+import { pinIdentitySourceRelease, readPlayerArtReviewPin } from "../identity-source-release";
 import { pinVisualReviewRelease, DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
 import { pinLeanRelease, LOCAL_PATCH_LEAN_RELEASE } from "../lean-release";
 import { pinLocalPatchPainter, LOCAL_PATCH_SUNBURST_PAINTER } from "../painter-release";
@@ -204,7 +205,7 @@ async function start(level: Level, run: Run | "binding" | "seal") {
   state.face = true;
   vi.stubEnv("CHILD_PROVIDER_GRANT", CHILD_PROVIDER_GRANT.version);
   state.dailyLimit = 15000;
-  state.playerArtView = "v3";
+  state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
   state.spareSpots = "v3";
   state.paintWidth = "3";
   const explorer = level === "explorers";
@@ -227,6 +228,7 @@ async function start(level: Level, run: Run | "binding" | "seal") {
     await pinLeanRelease(tx, gameId, LOCAL_PATCH_LEAN_RELEASE);
     await pinLocalPatchPainter(tx, gameId, LOCAL_PATCH_SUNBURST_PAINTER);
     await pinIdentitySourceRelease(tx, gameId);
+    expect((await readPlayerArtReviewPin(tx, gameId))?.context).toBe(PLAYER_ART_FINAL_CHOICE_V3);
     await pinPaintWidth(tx, gameId);
     await pinBoardSpareRelease(tx, gameId, level);
     if (explorer) {
@@ -472,6 +474,10 @@ for (const level of ["explorers", "detectives"] as const)
           expect(rows.every((r) => r.attempts === 1)).toBe(true);
         }
         expect(rows).toHaveLength(27);
+        if (level === "explorers" && run === "clean") {
+          expect(wire.outputCaps("time-mammoth-explorers-hide-3")).toEqual([8000]);
+          expect(wire.outputCaps("time-cave-paintings-explorers-hide-3")).toEqual([10000]);
+        }
         const choices = family.spares.flatMap((s) =>
           selections.has(s.sha256) ? [{ hideId: s.profile.hideId, sha256: s.sha256 }] : [],
         );

@@ -22,7 +22,7 @@ import { STRUCTURED_SERVER_DIRECTION } from "./structured-server-marker";
 import { solBackgroundReviewBody } from "../../infra/generation/openai-background-review";
 import { visualReviewCharge } from "../../infra/generation/visual-review-pricing";
 import { BackgroundReviewRefused, type BackgroundReviewReading, type BackgroundReviewTransport } from "../../infra/generation/types";
-import { prepareVisualReview, visualReviewMaxCharge, type PreparedVisualReview } from "./visual-review";
+import { rebuildStructuredReview, type PreparedVisualReview } from "./visual-review";
 import { boardWizardBudgetOf, trialComparisonBudgetOf } from "./board-conditioned-wizard";
 import { fenceLocalPatchImages, LocalPatchRetainedPurchaseStore } from "./local-patch-lifecycle";
 import { packPlayerArtSceneContext } from "./local-patch-visual-evidence";
@@ -321,8 +321,7 @@ async function interruptedVerifier(ask: BackgroundAsk, first: BackgroundReviewRo
         terminal.state === "missing" && terminal.providerStatus === "missing" && terminal.errorCode === undefined
       )) return null;
   const prompt = route.primaryPrompt + structuredRateLimitDirection(route.primaryRefusals.length);
-  const original = prepareVisualReview({ ...question, prompt, tier });
-  const bound = visualReviewMaxCharge(original);
+  const { question: original, bound } = rebuildStructuredReview({ ...question, prompt, tier });
   const key = requestKey.slice(0, -64) + original.fingerprint;
   if (!bound.ok || bound.microUsd > 250_000 || intent.reserveMicroUsd !== bound.microUsd ||
       key === requestKey || intent.requestKey !== key || intent.roundId !== backgroundRoundIdOf(worldId, key) ||
@@ -521,8 +520,8 @@ function reviewCapacityRoute(ask: BackgroundAsk, other: readonly BackgroundRevie
   const matches = (rounds: readonly BackgroundReviewRound[], prompt: string, tier: typeof question.tier) => rounds.every((round, index) => {
     const { intent } = round;
     if (!capacityRefusal(round) || !tier) return false;
-    const submitted = prepareVisualReview({ ...question, tier, prompt: prompt + structuredRateLimitDirection(index) });
-    const bound = visualReviewMaxCharge(submitted), key = prefix + submitted.fingerprint;
+    const { question: submitted, bound } = rebuildStructuredReview({ ...question, tier, prompt: prompt + structuredRateLimitDirection(index) });
+    const key = prefix + submitted.fingerprint;
     return bound.ok && bound.microUsd <= 250_000 && intent.reserveMicroUsd === bound.microUsd && key !== requestKey &&
       intent.requestKey === key && intent.gameId === gameId && intent.worldId === worldId &&
       intent.policyVersion === submitted.policy.version && intent.fingerprint === submitted.fingerprint &&
@@ -940,7 +939,7 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
   if (!!enrolled !== isStructuredMediumPolicy(question.policy))
     throw Error('BACKGROUND_REVIEW: unbound structured question');
   if (enrolled) {
-    const rebuilt = prepareVisualReview(question), bound = visualReviewMaxCharge(rebuilt);
+    const { question: rebuilt, bound } = rebuildStructuredReview(question);
     const board = boardReviewKey(ask.requestKey)?.board;
     if (!enrolled.structuredReview || enrolled.gameId !== ask.gameId || ask.worldId !== ask.gameId + ':board-wizard' ||
         !board || worldOfBoard(board)?.slug !== enrolled.world ||

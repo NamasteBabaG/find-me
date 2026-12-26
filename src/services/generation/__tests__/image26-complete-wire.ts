@@ -414,7 +414,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
     ? new Map<string, number>() : undefined;
   let images = 0, portraits = 0, portraitChecks = 0;
   const errors: string[] = [];
-  const responses = new Map<string, { model: string; tier: string } & Awaited<ReturnType<typeof review>>>();
+  const responses = new Map<string, { model: string; tier: string; outputCap: number } & Awaited<ReturnType<typeof review>>>();
   const handle: typeof fetch = async (url, init) => {
     const path = new URL(String(url)).pathname;
     if (path === "/v1/images/edits" && init?.method === "POST" && init.body instanceof FormData) {
@@ -456,7 +456,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
           !body.text.format.strict || body.store !== false || body.background !== true || body.reasoning?.effort !== "medium" ||
           !["default", "flex"].includes(body.service_tier)) throw Error("Unexpected judge contract");
       const id = "resp_qa26_" + (responses.size + 1);
-      responses.set(id, { model: body.model, tier: body.service_tier,
+      responses.set(id, { model: body.model, tier: body.service_tier, outputCap: body.max_output_tokens,
         ...await review(body.input[0].content, body.text.format, version, figures, seams, finalArt, stress?.bodyRefusals) });
       return Response.json({ id, status: "queued" });
     }
@@ -476,5 +476,6 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
     }
   };
   return { send, stats: () => ({ images, portraits, portraitChecks, reviews: responses.size, errors }),
+    outputCaps: (hideId: string) => [...responses.values()].filter(r => r.binding.hideId === hideId).map(r => r.outputCap),
     reviewed: (hideId: string) => [...responses.values()].map(answer => answer.binding).filter(binding => binding.hideId === hideId) };
 }

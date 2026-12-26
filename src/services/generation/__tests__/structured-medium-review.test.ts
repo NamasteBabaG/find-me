@@ -22,7 +22,10 @@ import { backgroundPolicyOfIntent } from '../continuity-background';
 import { readOwnerArtQualityStage } from '../owner-art-choice';
 import { readPlayerArtFinalQuality } from '../player-art-final-choice';
 import { DUAL_VISUAL_REVIEW_VERSION, DUAL_VISUAL_REVIEW_V2 } from '../visual-review-release';
-import { prepareVisualReview, visualReviewMaxCharge } from '../visual-review';
+import { fitStructuredReview, prepareVisualReview, rebuildStructuredReview, visualReviewMaxCharge } from '../visual-review';
+import { SAME_PIXEL_DIRECTION } from '@/domain/generation/structured-medium-review';
+import { structuredRateLimitDirection } from '@/domain/generation/structured-review-capacity';
+import { STRUCTURED_SERVER_DIRECTION } from '../structured-server-marker';
 import { document } from './engine-replay/readers';
 import { located390Verdict } from './local-patch-dual-fixtures';
 import { syntheticSydneyReview } from './structured-medium-fixture';
@@ -43,6 +46,62 @@ const base = { role: 'scene-quality', effort: 'medium', combined: SINGLE_MEDIUM_
   judge: 'gpt-6.1-sol', transport: 'responses-background', prompt: 'Synthetic review JSON', labels: ['synthetic'], images: [png] } as const;
 
 describe('single MEDIUM strict QA review', () => {
+  it.each([
+    ['newyork-v12-1', false, 50_823],
+    ['newyork-detectives-hide-1', true, 57_730],
+    ['castlegate-v12-1', false, 51_002],
+    ['castlegate-detectives-hide-1', true, 29_784],
+  ] as const)('preserves the original billable bytes for %s, including the retry family', (id, crowd, tokens) => {
+    // Replay the input bounds measured with synthetic production enrollment.
+    const structured = { ...target, hideId: id, crowd, severity: true, playerArtV2: true, playerArtV3: true } as const;
+    const first = prepareVisualReview({ ...base, structured });
+    const initial = visualReviewMaxCharge(first);
+    if (!initial.ok) throw Error('invalid fixture');
+    const prompt = first.prompt + 'x'.repeat(tokens - initial.inputTokens);
+    for (const suffix of ['', SAME_PIXEL_DIRECTION, STRUCTURED_SERVER_DIRECTION, structuredRateLimitDirection(2)]) {
+      const original = prepareVisualReview({ ...first, prompt: prompt + suffix,
+        tier: suffix === STRUCTURED_SERVER_DIRECTION ? 'default' : 'flex' });
+      const rebuilt = rebuildStructuredReview(original);
+      expect(rebuilt.question.fingerprint).toBe(original.fingerprint);
+      expect(solBackgroundReviewBody(rebuilt.question)).toEqual(solBackgroundReviewBody(original));
+      expect(rebuilt.bound).toMatchObject({ ok: true, inputTokens: tokens + Buffer.byteLength(suffix), outputTokens: 10_000 });
+    }
+  });
+  for (const tier of ['flex', 'default'] as const) {
+    it(`limits only the reply for the 60,184-token Mammoth request and its rebuild on ${tier}`, () => {
+      const original = prepareVisualReview({ ...base, tier, structured: target });
+      const price = visualReviewMaxCharge(original);
+      if (!price.ok) throw Error('invalid fixture');
+      const sized = (tokens: number) => prepareVisualReview({
+        ...original, prompt: original.prompt + 'x'.repeat(tokens - price.inputTokens),
+      });
+      const exact = sized(60_000);
+      expect(fitStructuredReview(exact).question).toBe(exact);
+      for (const suffix of [SAME_PIXEL_DIRECTION, STRUCTURED_SERVER_DIRECTION, structuredRateLimitDirection(1),
+        SAME_PIXEL_DIRECTION + structuredRateLimitDirection(11), STRUCTURED_SERVER_DIRECTION + structuredRateLimitDirection(11)]) {
+        const retry = rebuildStructuredReview({ ...exact, prompt: exact.prompt + suffix,
+          tier: suffix.startsWith(STRUCTURED_SERVER_DIRECTION) ? 'default' : tier });
+        expect(retry.bound).toMatchObject({ ok: true, outputTokens: 8000 });
+        const first = rebuildStructuredReview({ ...retry.question, prompt: exact.prompt, tier });
+        expect(first.question.fingerprint).toBe(exact.fingerprint);
+        expect(solBackgroundReviewBody(first.question)).toEqual(solBackgroundReviewBody(exact));
+        expect(rebuildStructuredReview(retry.question).question.fingerprint).toBe(retry.question.fingerprint);
+      }
+      const blocked = sized(60_184);
+      expect(visualReviewMaxCharge(blocked)).toMatchObject({ microUsd: 250_460 });
+      const { question, bound } = fitStructuredReview(blocked);
+      expect(bound).toMatchObject({ ok: true, inputTokens: 60_184, outputTokens: 8000, microUsd: 230_460 });
+      expect(question.fingerprint).not.toBe(blocked.fingerprint);
+      expect(fitStructuredReview(sized(60_184)).question.fingerprint).toBe(question.fingerprint);
+      expect(fitStructuredReview(question).question).toBe(question);
+      expect(backgroundPolicyOfIntent({ policyVersion: question.policy.version })).toEqual(question.policy);
+      expect(solBackgroundReviewBody(question)).toEqual({ ...solBackgroundReviewBody(blocked), max_output_tokens: 8000 });
+      expect(fitStructuredReview(sized(69_000)).bound).toMatchObject({ ok: true, microUsd: 252_500 });
+      const existing = prepareVisualReview({ ...blocked, outputProfile: 'single-medium-6000/v1' });
+      expect(fitStructuredReview(existing).question).toBe(existing);
+      expect(rebuildStructuredReview(existing).question.fingerprint).toBe(existing.fingerprint);
+    });
+  }
   it('preserves the old request and fingerprint, accounts for the new schema in its own reservation and restores both policies', () => {
     const old = prepareVisualReview(base), fresh = prepareVisualReview({ ...base, structured: target });
     expect(old.fingerprint).toBe(sha(JSON.stringify({ policy: singleMediumReviewPolicy(), prompt: base.prompt, labels: base.labels, images: [sha(png)] })));

@@ -32,7 +32,9 @@ import { identityDispatch } from "../image26-dispatch";
 
 const state = vi.hoisted(() => ({ testers: [] as string[], trial: "", source: "", app: "qa", dailyLimit: 0, face: false, review: "strict-v5",
   /** image26-production/v1: a launched production under the child grant (no QA trial). Off by default. */
-  production: false, image26Release: "prod-v1", productionReview: "soft-v2", playerArtView: "off", paintWidth: "1", spareSpots: "off" }));
+  production: false, image26Release: "prod-v1", productionReview: "soft-v2",
+  playerArtView: "off" as "off" | import("../../../domain/generation/player-art-faults").PlayerArtContext,
+  paintWidth: "1", spareSpots: "off" }));
 vi.mock("../../../lib/env", () => ({
   env: () => ({ APP_ENV: state.app, SESSION_SECRET: "isolated-test-worker-lease", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: state.dailyLimit, QA_AUTO_APPROVE: "false",
     QA_DELIVER_WITH_PROBLEMS: "false", PAYMENT_PROVIDER: "mock", QA_WIZARD_MOCK: "off", LOCAL_PATCH_PAINTER: "sunburst-v1",

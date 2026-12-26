@@ -133,8 +133,14 @@ export function structuredMediumPolicy(tier: VisualReviewTier, bounded: boolean)
   const base = bounded ? boundedSingleMediumReviewPolicy(tier) : singleMediumReviewPolicy(tier);
   return Object.freeze({ ...base, version: base.version + '/' + STRUCTURED_MEDIUM_REVIEW });
 }
+/** Only for a structured question whose standard 10k reserve would exceed the per-review limit. */
+export function compactStructuredMediumPolicy(tier: VisualReviewTier): VisualReviewPolicy {
+  return Object.freeze({ ...singleMediumReviewPolicy(tier),
+    version: 'visual-review-quality-subject-continuity-sol-medium-background-' + tier + '/single-bounded-8000-v1/' + STRUCTURED_MEDIUM_REVIEW,
+    maxOutputTokens: 8000 });
+}
 export const STRUCTURED_MEDIUM_POLICIES = Object.freeze((['flex', 'default'] as const)
-  .flatMap(tier => [structuredMediumPolicy(tier, false), structuredMediumPolicy(tier, true)]));
+  .flatMap(tier => [structuredMediumPolicy(tier, false), structuredMediumPolicy(tier, true), compactStructuredMediumPolicy(tier)]));
 export const isStructuredMediumPolicy = (policy: Pick<VisualReviewPolicy, 'version'>) =>
   STRUCTURED_MEDIUM_POLICIES.some(known => known.version === policy.version);
 export const isSingleMediumReviewPolicy = (policy: Pick<VisualReviewPolicy, 'version'>) =>

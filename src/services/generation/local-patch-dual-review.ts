@@ -54,7 +54,7 @@ import { isLeanWorld } from "./lean-release";
 import { leanCapacityRecoveryOf } from "./lean-capacity-recovery-pin";
 import { leanReviewRecoveryOf } from "./lean-review-recovery-pin";
 import { localPatchCrowdContinuityPrompt, localPatchHeadContinuityPrompt } from "./local-patch-body-continuity";
-import { prepareVisualReview, sceneQualityQuestion, parseVisualSceneVerdicts, diagnoseVisualSceneAnswer, visualReviewMaxCharge, type PreparedVisualReview } from "./visual-review";
+import { fitStructuredReview, prepareVisualReview, sceneQualityQuestion, parseVisualSceneVerdicts, diagnoseVisualSceneAnswer, visualReviewMaxCharge, type PreparedVisualReview } from "./visual-review";
 import type { LocalPatchJudgeResult, LocalPatchBoardJudgeResult, QualityReader, QualityReadFault } from "./local-patch-judge";
 import { QUALITY_READER_STRICT, answerFaultRows, localPatchQualityDisposition, parseLocalPatchVerdict } from "./local-patch-judge";
 import type { prepareLocalPatchBoardReview, LocalPatchBoardReviewDeps } from "./local-patch-board-review";
@@ -1301,8 +1301,9 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
       question=prepareVisualReview({...compact,prompt:compact.prompt+'\n'+PLAYER_SCALE_DIRECTION,
         images:[...compact.images,play],labels:[...compact.labels,'PLAY VIEW 160x240']});
     }
-    question = pinned(question);
-    const bound = visualReviewMaxCharge(question);
+    const fitted = fitStructuredReview(pinned(question));
+    question = fitted.question;
+    const bound = fitted.bound;
     if (!bound.ok || bound.microUsd > 250_000) throw Error('KINGDOM_REVIEW: exact request exceeds its qualified maximum');
     return { binding, hideId, entry, receipt, sourceNeighbors, combined, question, bound,
       requestKey: 'self-repair:board:' + prepared.board.board + ':' + question.fingerprint,
@@ -1346,9 +1347,10 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
       }
     }
   }
-  question = pinned(question);
+  const fitted = fitStructuredReview(pinned(question));
+  question = fitted.question;
   const requestKey = 'self-repair:board:' + prepared.board.board + ':' + question.fingerprint;
-  const bound = visualReviewMaxCharge(question);
+  const bound = fitted.bound;
   if (!bound.ok) throw Error('SINGLE_REVIEW: unbounded prepared evidence: ' + bound.reason);
   if (bound.microUsd > 250_000) throw Error('SINGLE_REVIEW: exact request exceeds its qualified maximum');
   if(receipt.journeyHeadRecovery!==undefined&&bound.microUsd>journeyReviewCoverage)

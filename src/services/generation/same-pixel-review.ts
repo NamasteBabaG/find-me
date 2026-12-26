@@ -26,7 +26,7 @@ import { localPatchPublicationGeometryHash } from './local-patch-publication-pol
 import { authoredLocalPatchReviewBinding } from './local-patch-authored-return';
 import { trialRemainingCapacity } from './sunburst-review-capacity';
 import { singleMediumReviewPolicyOf } from './single-medium-policy';
-import { prepareVisualReview, visualReviewMaxCharge } from './visual-review';
+import { rebuildStructuredReview } from './visual-review';
 import { sameChargeEvidence } from './world-budget';
 import { sha256Bytes } from './fixed-sprite';
 
@@ -81,12 +81,12 @@ export function samePixelPurchaseProof(ask: BackgroundAsk, pin: Image26Enrollmen
         question.structured.candidateSha256 !== binding.imageSha256 || ask.ownerBudgetAuthorizationSha256 !== undefined) return null;
     const prompt = question.prompt.slice(0, -suffix.length) + structuredRateLimitDirection(capacity.primary);
     if (prompt.includes(SAME_PIXEL_DIRECTION)) return null;
-    const original = prepareVisualReview({ ...question, prompt });
-    const initial = visualReviewMaxCharge(original), next = visualReviewMaxCharge(question);
+    const { question: original, bound: initial } = rebuildStructuredReview({ ...question, prompt });
+    const { question: rebuilt, bound: next } = rebuildStructuredReview(question);
     const key = ask.requestKey.slice(0, -64) + original.fingerprint;
     const { intent, terminal, submitted } = prior;
     if (!initial.ok || !next.ok || next.microUsd !== ask.reserveMicroUsd || next.microUsd > 250_000 ||
-        prepareVisualReview(question).fingerprint !== question.fingerprint || !ask.requestKey.endsWith(':' + question.fingerprint) ||
+        rebuilt.fingerprint !== question.fingerprint || !ask.requestKey.endsWith(':' + question.fingerprint) ||
         key === ask.requestKey || intent.requestKey !== key || intent.gameId !== gameId || intent.worldId !== worldId ||
         intent.policyVersion !== original.policy.version || intent.fingerprint !== original.fingerprint ||
         intent.reserveMicroUsd !== initial.microUsd || intent.bodySha256 !== sha(solBackgroundReviewBody(original)) ||

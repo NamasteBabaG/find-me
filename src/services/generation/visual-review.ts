@@ -1,5 +1,5 @@
 import { isSingleVisualReviewVersion, singleVisualReviewEffort, type SingleVisualReviewVersion } from "../../domain/generation/single-visual-review";
-import { singleLowReviewPolicy, singleMediumReviewPolicy, boundedSingleMediumReviewPolicy, structuredMediumPolicy } from "../../domain/generation/visual-review-policy";
+import { singleLowReviewPolicy, singleMediumReviewPolicy, boundedSingleMediumReviewPolicy, structuredMediumPolicy, compactStructuredMediumPolicy } from "../../domain/generation/visual-review-policy";
 import { structuredMediumFormat, type StructuredMediumTarget } from "../../domain/generation/structured-medium-review";
 import { createHash } from "node:crypto";
 import { isBackgroundReviewPolicy, visualReviewPolicy, VISUAL_REVIEW_DEFAULT_EFFORT, type VisualReviewEffort, type VisualReviewJudge, type VisualReviewPolicy, type VisualReviewRole, type VisualReviewTier, type VisualReviewTransport } from "../../domain/generation/visual-review-policy";
@@ -13,7 +13,7 @@ import { requestJudgeWire, localPatchBoardJudgePrompt, localPatchBoardJudgeImage
 
 export type VisualReviewQuestion = {
   readonly combined?: SingleVisualReviewVersion;
-  readonly outputProfile?: 'single-medium-6000/v1';
+  readonly outputProfile?: 'single-medium-6000/v1' | 'structured-medium-8000/v1';
   readonly structured?: StructuredMediumTarget;
   readonly role: VisualReviewRole;
   readonly effort: VisualReviewEffort;
@@ -33,13 +33,15 @@ const sha = (value: string | Buffer) => createHash("sha256").update(value).diges
 /** Policy, labels and every image participate in the paid identity. A new
  * model/effort must never replay a historical judgement under its new name. */
 export function prepareVisualReview(question: VisualReviewQuestion): PreparedVisualReview {
-  if (question.outputProfile !== undefined && (question.outputProfile !== 'single-medium-6000/v1'
+  const shorterStructured = question.outputProfile === 'structured-medium-8000/v1' && !!question.structured;
+  if (question.outputProfile !== undefined && ((!shorterStructured && question.outputProfile !== 'single-medium-6000/v1')
     || !question.combined || singleVisualReviewEffort(question.combined) !== 'medium')) throw Error('Invalid bounded MEDIUM output profile');
   if (question.combined !== undefined && (!isSingleVisualReviewVersion(question.combined) || question.role !== "scene-quality" || question.effort !== singleVisualReviewEffort(question.combined)
     || question.judge !== "gpt-6.1-sol" || question.transport !== "responses-background" || !question.tier)) throw Error("Invalid single review policy");
   if (question.structured !== undefined && (!question.structured || !question.combined || question.effort !== 'medium'))
     throw Error('Invalid structured MEDIUM question');
-  const policy = question.structured ? structuredMediumPolicy(question.tier!, !!question.outputProfile) :
+  const policy = shorterStructured ? compactStructuredMediumPolicy(question.tier!) :
+    question.structured ? structuredMediumPolicy(question.tier!, !!question.outputProfile) :
     question.outputProfile ? boundedSingleMediumReviewPolicy(question.tier) : question.combined ? (singleVisualReviewEffort(question.combined) === "medium" ? singleMediumReviewPolicy(question.tier) : singleLowReviewPolicy(question.tier)) : visualReviewPolicy(question.role, question.effort, question.judge, question.transport, question.tier);
   if (!question.prompt.trim() || question.images.length < 1 || question.images.length > 30
     || question.labels.length !== question.images.length || question.labels.some(l => !l.trim())
@@ -69,6 +71,24 @@ export function visualReviewMaxCharge(question: PreparedVisualReview): VisualRev
     : { prompt_tokens: bound.inputTokens, completion_tokens: policy.maxOutputTokens });
   if (charge.costUnknown) return { ok: false, reason: `The rate card cannot price ${bound.inputTokens} input tokens for ${policy.model}` };
   return { ok: true, inputTokens: bound.inputTokens, outputTokens: policy.maxOutputTokens, microUsd: Math.ceil(charge.costCents * 10_000) };
+}
+
+/** Only the final, fully assembled request is priced. Never modify a question
+ * that could have been purchased. The response budget is the sole variable. */
+export function fitStructuredReview(question: PreparedVisualReview) {
+  const bound = visualReviewMaxCharge(question);
+  if (!bound.ok || bound.microUsd <= 250_000 || !question.structured || question.outputProfile
+    || question.policy.maxOutputTokens !== 10_000) return { question, bound };
+  const shorter = prepareVisualReview({ ...question, outputProfile: 'structured-medium-8000/v1' });
+  return { question: shorter, bound: visualReviewMaxCharge(shorter) };
+}
+
+/** A retry suffix can cross the pricing boundary. Reconstruct each paid
+ * question from its own prompt, never inheriting a later dynamic cap. The
+ * explicit 6000 contract belongs to the evidence and stays pinned. */
+export function rebuildStructuredReview(request: VisualReviewQuestion) {
+  const { outputProfile, ...base } = request;
+  return fitStructuredReview(prepareVisualReview(outputProfile === 'structured-medium-8000/v1' ? base : request));
 }
 
 export function sceneQualityQuestion(request: LocalPatchBoardJudgeRequest, effort: VisualReviewEffort = VISUAL_REVIEW_DEFAULT_EFFORT): VisualReviewQuestion {
