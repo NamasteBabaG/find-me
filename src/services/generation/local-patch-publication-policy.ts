@@ -25,6 +25,7 @@ import { authoredLocalPatchFixedScenery, authoredLocalPatchForeground } from "..
 import { foregroundBound, foregroundForPinnedPrompt, foregroundPlanConflict } from "./local-patch-foreground";
 import { TOKYO_SPARE_HIDE, TOKYO_SPARE_WINDOW_SHA256 } from "../../../content/detectives/tokyo-spare-window-v1";
 import { REVISED_BOARD_SPARES } from "./board-spare-release";
+import { SWEET_BAKER } from "../../../content/detectives/kingdom/sweet-workshop-v3";
 
 export const LOCAL_PATCH_PUBLICATION_POLICY = "publish-with-visual-warnings/v1";
 export const LOCAL_PATCH_STRICT_PUBLICATION_POLICY = "publish-with-severe-quality-guard/v2";
@@ -256,14 +257,25 @@ export async function localPatchForegroundPublishable(db: Prisma.TransactionClie
     selfRepair?: { decision?: unknown } } | null;
   try { receipt = JSON.parse(input.judgeJson ?? "null"); } catch { receipt = null; }
   const manifest = receipt?.authoredReturn?.sourcePlacement?.manifestSha256;
+  const baker = input.sceneVersion === 13 && input.hideId === SWEET_BAKER.hideId && manifest === SWEET_BAKER.sha256;
   const revised = input.sceneVersion === 13 && REVISED_BOARD_SPARES.find(r => r.profile.hideId === input.hideId &&
     (r.sha256 === manifest || receipt?.foreground !== undefined ||
       (input.hideId === TOKYO_SPARE_HIDE && manifest === TOKYO_SPARE_WINDOW_SHA256)));
-  if (!revised && !authoredLocalPatchForeground(input.hideId) && !authoredLocalPatchFixedScenery(input.hideId) &&
+  if (!baker && !revised && !authoredLocalPatchForeground(input.hideId) && !authoredLocalPatchFixedScenery(input.hideId) &&
       receipt?.foreground === undefined) return true;
   let hide = hasLocalPatchCapability(input.sceneVersion, "integratedQuality")
     ? localPatchHideForVersion(input.hideId, input.sceneVersion)?.hide : undefined;
-  if (revised) {
+  if (baker) {
+    // Both the initial counter and the flour-floor spare have foreground art.
+    // A foreground record alone is not proof that a spare was purchased.
+    const { resolveLocalPatchBoardForGame, sourcePlacementManifestForHide } = await import("./source-placement-release");
+    const { board, context } = await resolveLocalPatchBoardForGame(db, input.gameId, SWEET_BAKER.boardId, 13);
+    if (!receipt?.foreground || sourcePlacementManifestForHide(context, input.hideId) !== SWEET_BAKER.sha256) return false;
+    const spent = context.spares?.find(s => s.release.profile.hideId === input.hideId && s.choice);
+    if (spent ? !spent.restoredPrimary || input.attempts !== 3 || spent.choice?.second.rowId !== input.variantId ||
+        spent.choice.second.identitySha256 !== input.identitySha256 : input.attempts !== 1 && input.attempts !== 2) return false;
+    hide = board?.hides.find(spot => spot.id === input.hideId);
+  } else if (revised) {
     const { resolveLocalPatchBoardForGame, selectedSpare } = await import("./source-placement-release");
     const { board, context } = await resolveLocalPatchBoardForGame(db, input.gameId, revised.profile.boardId, 13);
     const selected = selectedSpare(context, input.hideId);

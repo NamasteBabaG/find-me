@@ -32,6 +32,7 @@ const groups = [
   ],
   [
     "authenticates the first paint at publication on giza-ranked-spare",
+    "authenticates the first paint at publication on sweet-ranked-spare",
     "alerts on a production identity capacity delay and lets two workers claim its funded retry only once",
     "paints, reviews, publishes and delivers a declined-then-paid production world, on granted routes only",
     "runs final-choice case deliver under production enrollment",

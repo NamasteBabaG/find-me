@@ -3,7 +3,7 @@ import { JOURNEY_WINDOW_MANIFEST } from '../../../../content/detectives/journey-
 import { prepareSourceNeighborContract } from '@/domain/scene/local-patch-source-neighbors';
 import { measureHeadRetention } from '@/domain/generation/head-retention';
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from '@/domain/generation/single-visual-review';
 import { singleMediumReviewPolicy, STRUCTURED_MEDIUM_REVIEW, structuredMediumPolicy } from '@/domain/generation/visual-review-policy';
 import { structuredMediumFault, structuredMediumFormat, structuredMediumTarget, type StructuredMediumTarget } from '@/domain/generation/structured-medium-review';
@@ -444,6 +444,32 @@ describe('player-art-final-choice/v2 on complete retained documents', () => {
       { check: 'faceLikeness', where: 'The inserted child is a different person from the enrolled identity.', severity: 'glaring', kind: 'other' }] });
     expect(readPlayerArtFinalQuality(withV3(doc), hideId, 13, 'rank-primary-finish')).toBeNull();
     expect(readOwnerArtQualityStage(withV3(doc), hideId, 13)).toBeNull();
+  });
+
+  it.each([1, 2, 3] as const)('binds owner review to the active claim only for a retained primary, attempt %i', async attempt => {
+    const { verifiedOwnerArtCandidate } = await import('../owner-art-choice');
+    const publication = await import('../local-patch-dual-publication');
+    const { localPatchPublicationGeometryHash } = await import('../local-patch-publication-policy');
+    const geometry = { rectJson: '[]', hitRectJson: '[]', headAnchorJson: '[]' };
+    const geometrySha256 = localPatchPublicationGeometryHash(geometry);
+    const scope = { gameId: 'synthetic', variantId: 'variant', sceneVersion: 13 as const, hideId, identitySha256: sha('identity') };
+    const stage = withV3(finishReview('styleMatch', 'other').doc);
+    const proof = { ...stage, single: SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, subject: stage.quality,
+      hideId, identitySha256: scope.identitySha256, geometrySha256, imageSha256: sha('paint') };
+    const claim = sha('claim');
+    const judgeJson = JSON.stringify({ boardReview: { dual: proof }, qualityDisposition: { state: 'retry' },
+      wireFault: null, reviewState: 'board-review-complete', judgedSha256: proof.imageSha256, geometrySha256,
+      ...(attempt === 3 ? { spareChoiceSha256: claim } : {}) });
+    type Args = Parameters<typeof verifiedOwnerArtCandidate>;
+    const game = { artContext: PLAYER_ART_FINAL_CHOICE_V3, identity: { identityAssetId: 'sheet' } } as Args[2];
+    // Reject at the subject boundary. No mock approval, asset read or mail.
+    const subject = vi.spyOn(publication, 'allowedDualSubject').mockResolvedValue(false);
+    try {
+      expect(await verifiedOwnerArtCandidate({} as Args[0], scope, game,
+        { ...geometry, attempt, judgeJson, assetId: 'synthetic' }, claim)).toBeNull();
+      expect(subject).toHaveBeenCalledOnce();
+      expect(subject.mock.calls[0]![7]).toBe(attempt === 3 ? undefined : claim);
+    } finally { subject.mockRestore(); }
   });
 
   it('offers an independently illustrated but unclassified finish to the owner only', () => {
