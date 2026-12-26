@@ -16,6 +16,7 @@ import { GameExit, type GameExitTarget } from "./GameExit";
 import { Button } from "@/ui/Button";
 import { Icon } from "@/ui/Icon";
 
+import { afterplay as accessToGames } from "@/domain/game/afterplay";
 import { ExtraGames } from "../afterplay/ExtraGames";
 
 interface Props {
@@ -170,10 +171,11 @@ function WorldMapView({ config, world, progress, onOpen, onPassport, onWorlds, w
     return { ["--sx" as string]: s.x, ["--sy" as string]: s.y, ["--wx" as string]: w.x, ["--wy" as string]: w.y };
   };
   // The trail is gold up to where the child stands; the whole of it once the world is done.
+  const games = afterplay && !demo ? accessToGames(config, world, afterplay.progress) : null;
   const walkedTo = complete ? route.length - 1 : Math.max(0, route.findIndex((n) => n.boardSlug === marker.boardSlug));
 
   return (
-    <div className="wmap" data-world={world.slug} style={{ ["--wmap-sky" as string]: world.map.palette.sky, ["--wmap-ground" as string]: world.map.palette.ground, ["--wmap-accent" as string]: world.map.palette.accent }}>
+    <div className={games?.shelf ? "wmap wmap--games" : "wmap"} data-world={world.slug} style={{ ["--wmap-sky" as string]: world.map.palette.sky, ["--wmap-ground" as string]: world.map.palette.ground, ["--wmap-accent" as string]: world.map.palette.accent }}>
       <header className="wmap__bar">
         {/* No portrait here: the marker on the map is the child on this screen, and two faces read as two children. */}
         <div className="wmap__who">
@@ -199,9 +201,7 @@ function WorldMapView({ config, world, progress, onOpen, onPassport, onWorlds, w
           </button>
         </div>
       </header>
-      {afterplay && !demo ? <ExtraGames key={world.slug} config={config} world={world} progress={afterplay.progress} owner={afterplay.owner} samplePrint={afterplay.samplePrint} openOnEntry={afterplay.openOnEntry} /> : null}
-
-      {complete ? (
+      {complete && !games?.shelf ? (
         <section className="wmap__complete" aria-labelledby={completionTitleId}>
           <div className="wmap__complete-count" aria-hidden>{free ? `${stars.found}/${stars.total}` : `${done}/${total}`}</div>
           <div className="wmap__complete-body">
@@ -277,7 +277,7 @@ function WorldMapView({ config, world, progress, onOpen, onPassport, onWorlds, w
                         </span>
                       ) : null}
                     </span>
-                    <span className="wmap__place-name" aria-hidden>{label}</span>
+                    <span className="wmap__place-name" aria-hidden>{label.replaceAll("־", "‑")}</span>
                   </button>
                   {teaser === node.boardSlug ? (
                     <span className="wmap__teaser" role="status">
@@ -319,6 +319,11 @@ function WorldMapView({ config, world, progress, onOpen, onPassport, onWorlds, w
           </span>
           <span className="fm-btn__arrow" aria-hidden />
         </Button>
+      ) : null}
+      {afterplay && games ? (
+        <ExtraGames key={world.slug} config={config} world={world} state={games} progress={afterplay.progress}
+          onPassport={onPassport} onReplay={replayBoard ? () => (onReplay ?? onOpen)(replayBoard) : undefined}
+          owner={afterplay.owner} samplePrint={afterplay.samplePrint} openOnEntry={afterplay.openOnEntry} />
       ) : null}
       {!complete && !travelling && currentBoard && onStartOver ? (
         <button type="button" className="fm-btn fm-btn--ghost wmap__again" onClick={onStartOver}>{g.replay.startOver}</button>

@@ -6,7 +6,7 @@
  * for chips, notes and buttons.
  */
 export type IconName =
-  | "camera" | "map" | "gift" | "search" | "bulb" | "heart" | "replay" | "bag" | "family" | "cake" | "plane"
+  | "person" | "print" | "camera" | "map" | "gift" | "search" | "bulb" | "heart" | "replay" | "bag" | "family" | "cake" | "plane"
   | "link" | "book" | "lock" | "key" | "pencil" | "sparkle" | "speaker" | "letter" | "globe" | "crown" | "hourglass"
   | "brush" | "star" | "cloud" | "card" | "home" | "candle" | "chevron" | "check" | "plus" | "arrow";
 
@@ -19,6 +19,8 @@ const P: Record<IconName, string[]> = {
   heart: ["M12 19.5s-7.5-4.4-7.5-9.6A4.2 4.2 0 0 1 12 7.6a4.2 4.2 0 0 1 7.5 2.3c0 5.2-7.5 9.6-7.5 9.6z"],
   replay: ["M19.5 12a7.5 7.5 0 1 1-2.2-5.3", "M19.8 3.8v4.6h-4.6"],
   bag: ["M5 8.5h14l-1 11a1 1 0 0 1-1 .9H7a1 1 0 0 1-1-.9z", "M9 10.5V7a3 3 0 0 1 6 0v3.5"],
+  person: ["M12 11.5a3.6 3.6 0 1 0 0-7.2 3.6 3.6 0 0 0 0 7.2z", "M5 20a7 7 0 0 1 14 0"],
+  print: ["M7 8.5V4h10v4.5", "M7 16.5H4.5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h15a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H17", "M7 13.5h10V20H7z"],
   family: ["M8.5 10.5a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6z", "M3.5 19.5a5 5 0 0 1 10 0", "M16.5 12a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z", "M14.6 15a3.9 3.9 0 0 1 5.9 3.4v1.1"],
   cake: ["M4.5 13h15v6.5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z", "M6 9.5h12V13H6z", "M12 9.5V7", "M12 4.2c.9 1 .9 1.8 0 2.4-.9-.6-.9-1.4 0-2.4z", "M4.5 16.2c1.3 1 2.5 1 3.8 0s2.5-1 3.7 0 2.5 1 3.7 0 2.5-1 3.8 0"],
   plane: ["M10.5 20.5 12 15l-5-1-2 2-1.5-.5 1.5-4-1.5-4L5 7l2 2 5-1-1.5-5.5h2l4 6.5h3.5a1.5 1.5 0 0 1 0 3H16.5l-4 6.5z"],

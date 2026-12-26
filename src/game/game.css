@@ -615,17 +615,17 @@
 .wmap__nodes { position: absolute; inset: 0; list-style: none; margin: 0; padding: 0; }
 .wmap__node { position: absolute; transform: translate(-50%, calc(-1 * var(--wmap-stop) / 2)); z-index: 2; display: flex; justify-content: center; width: calc(var(--wmap-stop) + var(--space-5)); }
 .wmap__node.is-here { z-index: 3; }
-.wmap__place { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--ink); font-family: var(--font-kid); font-weight: 600; transition: transform var(--dur-1) var(--ease-out); }
+.wmap__place { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-1); color: var(--ink); font-family: var(--font-kid); font-weight: 600; transition: transform var(--dur-1) var(--ease-out); }
 .wmap__medal { position: relative; display: grid; place-items: center; width: var(--wmap-stop); height: var(--wmap-stop); border-radius: 50%; background: var(--paper); border: 3px solid var(--ink); box-shadow: 0 5px 0 color-mix(in srgb, var(--wmap-ground) 45%, transparent); }
 .wmap__medal .place-emblem { width: 118%; height: auto; margin-top: 4%; }
-.wmap__place-name { max-width: calc(var(--wmap-stop) + var(--space-5)); padding: 3px 10px; border-radius: var(--radius-pill); background: var(--white); font-size: var(--fs-100); line-height: 1.2; text-align: center; overflow-wrap: anywhere; box-shadow: 0 2px 0 rgba(23, 22, 43, 0.1); }
+.wmap__place-name { max-width: calc(var(--wmap-stop) + var(--space-5)); padding: var(--space-0-5) var(--space-1); border-radius: var(--radius-pill); background: var(--white); font-size: var(--fs-100); line-height: var(--lh-50); text-align: center; overflow-wrap: normal; box-shadow: 0 2px 0 rgba(23, 22, 43, 0.1); }
 .wmap__place:hover { transform: translateY(-2px); }
 .wmap__place:active { transform: scale(0.96); }
 .wmap__place:focus-visible { outline: 3px solid var(--sun); outline-offset: 4px; border-radius: var(--radius-2); }
 /* Every hiding spot found: a gold stamp on the medal's shoulder. */
 .wmap__place-done { position: absolute; top: -6px; inset-inline-end: -6px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--sun); border: 2.5px solid var(--ink); color: var(--ink); font-size: var(--fs-100); line-height: 1; font-weight: 700; }
 /* Some found, some still hiding: the count sits on the medal's edge. */
-.wmap__place-stars { position: absolute; bottom: -10px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; padding: 0 var(--space-0-5); border-radius: var(--radius-pill); background: var(--white); color: var(--ink); box-shadow: 0 1px 0 rgba(23, 22, 43, 0.15); }
+.wmap__place-stars { position: absolute; bottom: 0; inset-inline-end: calc(-1 * var(--space-1)); display: inline-flex; align-items: center; padding: 0 var(--space-0-5); border-radius: var(--radius-pill); background: var(--white); color: var(--ink); box-shadow: 0 1px 0 rgba(23, 22, 43, 0.15); }
 /* Here: where the child stands (and the place they just chose) is the sunny one. */
 .wmap__node.is-here .wmap__medal { box-shadow: 0 0 0 5px var(--sun), 0 0 0 8px var(--white), 0 8px 18px rgba(23, 22, 43, 0.25); }
 .wmap__node.is-here .wmap__place-name { background: var(--sun); }
@@ -639,9 +639,10 @@
 .wmap__starsbtn:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 2px var(--gold), var(--shadow-glow-gold), var(--shadow-1); }
 
 /* The child stands just above the medal of the place they are at. */
-.wmap__marker { position: absolute; transform: translate(-50%, calc(-100% - var(--wmap-stop) / 2 - var(--space-1))); z-index: 5; pointer-events: none; transition: left var(--dur-3) var(--ease-in-out), top var(--dur-3) var(--ease-in-out); }
+.wmap__marker { position: absolute; transform: translate(calc(-50% - var(--wmap-stop) * .36), calc(-50% - var(--wmap-stop) * .32)); z-index: 5; pointer-events: none; transition: left var(--dur-3) var(--ease-in-out), top var(--dur-3) var(--ease-in-out); }
 /* The whole portrait, contained like the HUD face: a circular crop cut hair and ears off an illustrated child. */
-.wmap__marker .fm-sticker { width: var(--space-6); height: var(--space-6); display: block; border-radius: var(--radius-2); object-fit: contain; filter: drop-shadow(0 3px 4px rgba(23, 22, 43, 0.45)); }
+.wmap__marker:dir(rtl) { transform: translate(calc(-50% + var(--wmap-stop) * .36), calc(-50% - var(--wmap-stop) * .32)); }
+.wmap__marker .fm-sticker { width: var(--space-5); height: var(--space-5); display: block; border-radius: var(--radius-2); object-fit: contain; filter: drop-shadow(0 3px 4px rgba(23, 22, 43, 0.45)); }
 .wmap__marker--travel .fm-sticker { animation: wmap-bob 0.45s var(--ease-in-out) infinite; }
 /* "We're here!" from the marker as it lands; a small bubble, gone on its own. */
 .wmap__hello { left: 50%; top: 0; white-space: nowrap; font-size: var(--fs-200); line-height: var(--lh-200); padding: var(--space-0-5) var(--space-2); }
@@ -652,12 +653,17 @@
 
 .wmap__skip { align-self: center; min-height: var(--touch-kid); padding-inline: var(--space-3); border-radius: var(--radius-pill); background: rgba(23, 22, 43, 0.5); color: var(--white); font-size: var(--fs-100); }
 
+/* The last row can sit at 83% of the map height. Leave room below its
+   centre for half a medal, the gap, a two-line label and the shadow. */
+@media (max-width: 720px) and (orientation: portrait) {
+  .wmap__frame { min-height: calc(var(--touch-kid) * 8 + var(--space-4)); }
+}
 @media (max-width: 720px) {
   /* A phone: smaller padding, and a 76px medal (still over the child's 64px target) so three fit a row. */
   .wmap { --wmap-stop: 76px; padding: var(--space-2); gap: var(--space-1); }
   .wmap__title { font-size: var(--fs-400); line-height: var(--lh-400); }
   .wmap__emblem { width: var(--space-6); height: var(--space-6); }
-  .wmap__place-name { font-size: var(--fs-50); padding-inline: var(--space-1); }
+  .wmap__place-name { font-size: var(--fs-100); padding-inline: var(--space-1); }
   .wmap__place-done { width: 24px; height: 24px; font-size: var(--fs-50); }
   .wmap__marker .fm-sticker { width: var(--space-4); height: var(--space-4); }
   /* The star count and the hub button get their own row: beside the title
@@ -749,6 +755,8 @@
 .hub__bag .fm-btn { min-width: var(--touch-kid); min-height: var(--touch-kid); max-width: 100%; white-space: normal; }
 .wmap__actions { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; min-width: 0; max-width: 100%; }
 .wmap__actions > * { max-width: 100%; }
+.wmap .wmap__actions button, .wmap .wmap__who > :is(a, button) { border: var(--stroke-control); box-shadow: none; }
+@media (max-width:699px), (orientation:landscape) and (max-height:500px) { .wmap--games .wmap__frame { order: 2; } }
 .wmap__actions .fm-btn { white-space: normal; }
 @media (max-width: 600px) {
   .hub { padding-inline: var(--space-2); }

@@ -1,6 +1,14 @@
 "use client";
+import { MapButton } from "./MapButton";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { layerInset, pictureLayers, type Activity, type Picture, type PictureSpot, type Shelf } from "@/domain/game/afterplay";
+import {
+  layerInset,
+  pictureLayers,
+  type Activity,
+  type Picture,
+  type PictureSpot,
+  type Shelf,
+} from "@/domain/game/afterplay";
 import { ActivityTiles } from "./ActivityTiles";
 import { frame, questions, shuffleItems, type Question } from "@/domain/game/afterplay-rounds";
 import type { AfterCopy } from "@/i18n/dictionaries/afterplay";
@@ -14,7 +22,7 @@ export interface RoomProps {
   onSound?: (cue: "tap" | "success" | "fanfare" | "twinkle") => void;
   onPaper: (kind: "boards" | "hunt" | "memory", shelves: Shelf[], turn: number) => void;
   allowPrint: boolean;
-  initial?: "memory";
+  initial?: "quiz" | "pair" | "memory";
 }
 
 function Marker({ n, spot, active }: { n: number; spot: PictureSpot; active: boolean }) {
@@ -91,6 +99,7 @@ export function Photo({
           {alt}
           {retryText && (
             <button
+              className="fm-btn fm-btn--kid fm-btn--secondary"
               type="button"
               onClick={() => {
                 setReady(!loadingText);
@@ -193,8 +202,15 @@ export function PlayRoom(props: RoomProps) {
     if (mode === "hub") return null;
     return (
       <div className="ap-inner-bar">
-        <button onClick={() => menu("hub")}>{t.menu}</button>
-        {current && <button onClick={() => menu(pair ? "pair" : "quiz")}>{t.places}</button>}
+        <MapButton text={t.map} close={onExit} />
+        <button className="fm-btn fm-btn--kid fm-btn--secondary" onClick={() => menu("hub")}>
+          {t.menu}
+        </button>
+        {current && (
+          <button className="fm-btn fm-btn--kid fm-btn--secondary" onClick={() => menu(pair ? "pair" : "quiz")}>
+            {t.places}
+          </button>
+        )}
       </div>
     );
   }
@@ -203,20 +219,7 @@ export function PlayRoom(props: RoomProps) {
       return (
         <div className="ap-home">
           <div className="ap-hub-title">
-            <button type="button" onClick={onExit}>
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden
-              >
-                <path d="M20 12H4m7-7-7 7 7 7" />
-              </svg>
-              {t.map}
-            </button>
+            <MapButton text={t.map} close={onExit} />
             <h1>{t.hub}</h1>
           </div>
           <ActivityTiles copy={t} pictures={images} screenOnly={!props.allowPrint} choose={launch} />
@@ -229,13 +232,18 @@ export function PlayRoom(props: RoomProps) {
           <h2>{t.pick}</h2>
           <p>{pair ? t.pickTwo : t.pickText}</p>
           {!pair && (
-            <button className="ap-main ap-mix" onClick={() => select(null)}>
+            <button className="fm-btn fm-btn--kid ap-main ap-mix" onClick={() => select(null)}>
               {t.mixed}
             </button>
           )}
           <div className="ap-grid">
             {world.boards.map((b, i) => (
-              <button key={b.id} data-board={b.id} onClick={() => select(b)}>
+              <button
+                className="fm-btn fm-btn--kid fm-btn--secondary"
+                key={b.id}
+                data-board={b.id}
+                onClick={() => select(b)}
+              >
                 <img src={b.thumb} alt="" />
                 <strong>{b.title}</strong>
                 <small>{i + 1}</small>
@@ -252,7 +260,12 @@ export function PlayRoom(props: RoomProps) {
           <p>{t.whisper}</p>
           <div className="ap-select">
             {board.spots.map((s, i) => (
-              <button aria-label={t.area + " " + (i + 1)} key={s.id} onClick={() => secret(s)}>
+              <button
+                className="fm-btn fm-btn--kid fm-btn--secondary"
+                aria-label={t.area + " " + (i + 1)}
+                key={s.id}
+                onClick={() => secret(s)}
+              >
                 <Photo board={board} crop={frame(board, s, 1.7)} alt={t.fail} loadingText={t.busy} />
               </button>
             ))}
@@ -266,7 +279,7 @@ export function PlayRoom(props: RoomProps) {
           <h2>{t.pass}</h2>
           <p>{t.ask}</p>
           <button
-            className="ap-main"
+            className="fm-btn fm-btn--kid ap-main"
             onClick={() => {
               setPassed("play");
               cue?.("tap");
@@ -294,7 +307,7 @@ export function PlayRoom(props: RoomProps) {
               </div>
             ))}
           </div>
-          <button className="ap-main" onClick={() => select(solo)}>
+          <button className="fm-btn fm-btn--kid ap-main" onClick={() => select(solo)}>
             {t.again}
           </button>
         </section>
@@ -362,7 +375,7 @@ export function PlayRoom(props: RoomProps) {
         </p>
         {win ? (
           <button
-            className="ap-main"
+            className="fm-btn fm-btn--kid ap-main"
             onClick={() => {
               setPassed("pick");
               select(solo);
@@ -377,7 +390,7 @@ export function PlayRoom(props: RoomProps) {
                 <button
                   key={s.id}
                   aria-label={t.area + " " + (i + 1)}
-                  className={miss === i ? "ap-soft" : ""}
+                  className={"fm-btn fm-btn--kid fm-btn--secondary " + (miss === i ? "ap-soft" : "")}
                   onClick={() => answer(s, i)}
                 >
                   {i + 1}
@@ -385,11 +398,16 @@ export function PlayRoom(props: RoomProps) {
               ))}
             </div>
             <div className="ap-actions">
-              <button onClick={() => setHints((n) => Math.min(n + 1, 2))} disabled={hints === 2}>
+              <button
+                className="fm-btn fm-btn--kid fm-btn--secondary"
+                onClick={() => setHints((n) => Math.min(n + 1, 2))}
+                disabled={hints === 2}
+              >
                 {t.hint}
               </button>
               {!pair && (
                 <button
+                  className="fm-btn fm-btn--kid fm-btn--secondary"
                   onClick={() => {
                     setEasy(!easy);
                     clear();
@@ -408,11 +426,6 @@ export function PlayRoom(props: RoomProps) {
     <div className="ap-room" ref={host} tabIndex={-1} data-activity-screen={mode}>
       {header()}
       {render()}
-      {mode !== "hub" && (
-        <button type="button" className="ap-close" onClick={onExit}>
-          {t.map}
-        </button>
-      )}
     </div>
   );
 }

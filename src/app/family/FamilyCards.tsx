@@ -1,3 +1,5 @@
+import { GameMarks } from "@/game/afterplay/GameEmblem";
+import "@/game/afterplay/gate.css";
 import { afterCopy } from "@/i18n/dictionaries/afterplay";
 import type { Locale } from "@/i18n/config";
 import Link from "next/link";
@@ -51,7 +53,7 @@ export function AdventureCard({ adventure, sample = false, locale="he", child, t
       <div className="adventure__tools">
         {completed.map(w=><Link key={w.slug} prefetch={false} className="adventure__games"
           href={play+(sample ? "&world=" : "?world=")+encodeURIComponent(w.slug)+"&games=1"}>
-          <img src="/og/logo.png" alt="" width={32} height={32}/>{afterCopy[locale].parentOpen}{completed.length>1?" · "+w.name:""}
+          <GameMarks/>{afterCopy[locale].parentOpen}{completed.length>1?" · "+w.name:""}
         </Link>)}
         {manage}
         {friendWorlds.length > 0 ? <FamilyFriendSharing gameId={adventure.gameId} worlds={friendWorlds.map(world => ({ slug: world.slug, name: world.name }))}

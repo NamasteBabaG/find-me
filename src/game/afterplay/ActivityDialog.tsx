@@ -1,5 +1,8 @@
 "use client";
 
+import { Icon } from "@/ui/Icon";
+import { MapButton } from "./MapButton";
+import type { Activity } from "@/domain/game/afterplay";
 import { useEffect, useRef, useState } from "react";
 import type { Locale } from "@/i18n/config";
 import { afterCopy, type AfterCopy } from "@/i18n/dictionaries/afterplay";
@@ -20,24 +23,21 @@ function SearchBoard({ board, t }: { board: Picture; t: AfterCopy }) {
   return (
     <>
       <div className="ap-actions ap-board-tools">
-        <button type="button" aria-pressed={zoom} onClick={() => setZoom(!zoom)}>
-          <svg
-            aria-hidden
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-          >
-            <circle cx="10" cy="10" r="7" />
-            <path d="M15 15l6 6M7 10h6" />
-            {!zoom && <path d="M10 7v6" />}
-          </svg>
+        <button
+          className="fm-btn fm-btn--kid fm-btn--secondary"
+          type="button"
+          aria-pressed={zoom}
+          onClick={() => setZoom(!zoom)}
+        >
+          <Icon name="search" />
           {zoom ? t.fitBoard : t.enlarge}
         </button>
-        <button type="button" aria-pressed={reveal} onClick={() => setReveal(!reveal)}>
+        <button
+          className="fm-btn fm-btn--kid fm-btn--secondary"
+          type="button"
+          aria-pressed={reveal}
+          onClick={() => setReveal(!reveal)}
+        >
           {reveal ? t.hide : t.show}
         </button>
       </div>
@@ -103,12 +103,14 @@ function SearchBoard({ board, t }: { board: Picture; t: AfterCopy }) {
 
 export function PrintDesk({
   order,
+  close,
   lang,
   back,
   allowPrint,
   samplePrint,
 }: {
   order: PrintOrder;
+  close?: () => void;
   lang: Locale;
   back: () => void;
   allowPrint: boolean;
@@ -160,6 +162,14 @@ export function PrintDesk({
         ? shelves[0]!.boards.length
         : shelves.reduce((n, w) => n + w.boards.length, 0);
   const [printing, setPrinting] = useState(false);
+  const nav = close && (
+    <div className="ap-inner-bar">
+      <MapButton text={t.map} close={close} />
+      <button className="fm-btn fm-btn--kid fm-btn--secondary" type="button" onClick={back}>
+        {kind === "memory" ? t.back : t.menu}
+      </button>
+    </div>
+  );
   const download = allowPrint && (
     <>
       <p>{t.private}</p>
@@ -174,7 +184,7 @@ export function PrintDesk({
           </a>
         </div>
       ) : (
-        <button type="button" className="ap-main" disabled={busy} onClick={create}>
+        <button type="button" className="fm-btn fm-btn--kid ap-main" disabled={busy} onClick={create}>
           {busy ? t.making : error ? t.retry : kind === "boards" ? t.boardCreate : t.create}
           {kind === "boards" ? " · " + count : ""}
         </button>
@@ -185,10 +195,13 @@ export function PrintDesk({
     if (!hasOriginalHides(b)) {
       return (
         <div className="ap-room">
+          {nav}
           <section className="ap-print">
-            <button type="button" onClick={back}>
-              {t.back}
-            </button>
+            {!close && (
+              <button className="fm-btn fm-btn--kid fm-btn--secondary" type="button" onClick={back}>
+                {t.back}
+              </button>
+            )}
             <h2>{t.boards}</h2>
             <p role="status">{t.missingLayers}</p>
             {samplePrint && (
@@ -203,16 +216,19 @@ export function PrintDesk({
     const single = shelves.length === 1 && shelves[0]!.boards.length === 1;
     return (
       <div className="ap-room ap-board-room">
+        {nav}
         <section className="ap-print ap-search">
           <div className="ap-board-bar">
-            <button type="button" onClick={back}>
-              {t.back}
-            </button>
+            {!close && (
+              <button className="fm-btn fm-btn--kid fm-btn--secondary" type="button" onClick={back}>
+                {t.back}
+              </button>
+            )}
             <h2>{t.boards}</h2>
             {allowPrint && (
               <button
                 type="button"
-                className="ap-main"
+                className="fm-btn fm-btn--kid ap-main"
                 aria-expanded={printing}
                 onClick={() => setPrinting(!printing)}
               >
@@ -249,6 +265,7 @@ export function PrintDesk({
                     {(["one", "world", "all"] as const).map((s) =>
                       s === "all" && shelves.length === 1 ? null : (
                         <button
+                          className="fm-btn fm-btn--kid fm-btn--secondary"
                           key={s}
                           disabled={busy}
                           aria-pressed={scope === s}
@@ -277,10 +294,13 @@ export function PrintDesk({
   }
   return (
     <div className="ap-room">
+      {nav}
       <section className="ap-print">
-        <button type="button" onClick={back}>
-          {t.back}
-        </button>
+        {!close && (
+          <button className="fm-btn fm-btn--kid fm-btn--secondary" type="button" onClick={back}>
+            {t.back}
+          </button>
+        )}
         <h2>{t[kind]}</h2>
         <p>{kind === "memory" ? t.memoryShort : allowPrint ? t.huntGuide : t.sharedGuide}</p>
         {kind === "hunt" && (
@@ -288,9 +308,15 @@ export function PrintDesk({
             <strong>
               {step + 1} {t.of} {t.riddles.length}
             </strong>
-            <Photo key={step} board={shelves[0]!.boards[step * 2]!} alt={t.fail} loadingText={t.busy} retryText={t.retry} />
+            <Photo
+              key={step}
+              board={shelves[0]!.boards[step * 2]!}
+              alt={t.fail}
+              loadingText={t.busy}
+              retryText={t.retry}
+            />
             <p aria-live="polite">{t.riddles[step]}</p>
-            <button className="ap-main" onClick={() => setStep((step + 1) % t.riddles.length)}>
+            <button className="fm-btn fm-btn--kid ap-main" onClick={() => setStep((step + 1) % t.riddles.length)}>
               {step + 1 === t.riddles.length ? t.again : t.nextRiddle}
             </button>
           </div>
@@ -300,6 +326,7 @@ export function PrintDesk({
             <div className="ap-actions">
               {[true, false].map((v) => (
                 <button
+                  className="fm-btn fm-btn--kid fm-btn--secondary"
                   key={String(v)}
                   aria-pressed={v === backs}
                   disabled={busy}
@@ -323,6 +350,7 @@ export function PrintDesk({
 
 export default function ActivityDialog({
   current,
+  start,
   local,
   ownerGameId,
   samplePrint = false,
@@ -330,6 +358,7 @@ export default function ActivityDialog({
   close,
 }: {
   current: Shelf;
+  start?: Activity;
   local: Shelf[];
   ownerGameId?: string;
   samplePrint?: boolean;
@@ -340,8 +369,12 @@ export default function ActivityDialog({
   const t = afterCopy[locale];
   const [extra, setExtra] = useState<Shelf[]>([]),
     [error, setError] = useState(false);
-  const [paper, setPaper] = useState<PrintOrder | null>(null);
-  const [initial, setInitial] = useState<"memory" | undefined>();
+  const [paper, setPaper] = useState<PrintOrder | null>(() =>
+    start === "boards" || start === "hunt" ? { kind: start, shelves: [current], turn: 0 } : null,
+  );
+  const [initial, setInitial] = useState<"quiz" | "pair" | "memory" | undefined>(
+    start === "boards" || start === "hunt" ? undefined : start,
+  );
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
@@ -396,7 +429,8 @@ export default function ActivityDialog({
           samplePrint={samplePrint}
           allowPrint={!!ownerGameId || samplePrint}
           lang={locale}
-          order={paper}
+          order={paper.kind === "memory" ? paper : { ...paper, shelves: unique }}
+          close={close}
           back={() => {
             setInitial(paper.kind === "memory" ? "memory" : undefined);
             setPaper(null);

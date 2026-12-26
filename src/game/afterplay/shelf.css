@@ -1,0 +1,239 @@
+.gshelf {
+  width: 100%;
+  max-width: var(--container);
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+.gshelf__head {
+  min-width: 0;
+}
+.gshelf h2 {
+  font: 800 var(--fs-500)/var(--lh-500) var(--font-kid);
+  color: var(--ink);
+  margin: 0;
+}
+.gshelf p {
+  font-size: var(--fs-200);
+  line-height: var(--lh-200);
+  color: var(--ink-2);
+  margin: 0;
+}
+.gshelf__more {
+  display: flex;
+  gap: var(--space-2);
+  flex: none;
+}
+.gshelf__more .fm-btn {
+  font-family: var(--font-kid);
+  padding-inline: var(--space-2);
+}
+.gshelf .fm-icon {
+  width: var(--space-3);
+  height: var(--space-3);
+  flex: none;
+}
+.gshelf__row {
+  grid-column: 1/-1;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-2);
+  padding-block-end: var(--space-0-5);
+}
+.gtile {
+  min-height: var(--touch-kid);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+  border: var(--stroke);
+  border-radius: var(--radius-3);
+  box-shadow: var(--lift);
+  background: var(--white);
+  color: var(--ink);
+  overflow: hidden;
+  text-align: center;
+  cursor: pointer;
+  min-width: 0;
+}
+.gtile__art {
+  display: block;
+  height: var(--space-16);
+  padding: var(--space-1);
+  border-block-end: var(--stroke);
+}
+.gtile__text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-0-5);
+  padding: var(--space-1) var(--space-1) var(--space-2);
+}
+.gtile b {
+  font: 700 var(--fs-300)/var(--lh-300) var(--font-kid);
+}
+.gtile small {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  font: 600 var(--fs-100)/var(--lh-100) var(--font-body);
+  color: var(--ink-2);
+}
+.gtile small .fm-icon {
+  width: var(--space-2);
+  height: var(--space-2);
+}
+
+.gtile__art {
+  background: var(--tile-color);
+}
+.gtile__description {
+  position: absolute;
+  clip-path: inset(50%);
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+}
+.gtile:focus-visible {
+  outline: var(--space-0-5) solid var(--sea-deep);
+  outline-offset: var(--space-0-5);
+}
+.gtile:active {
+  transform: translateY(var(--space-0-5));
+  box-shadow: var(--lift-pressed);
+}
+@media (hover: hover) {
+  .gtile:hover {
+    box-shadow: var(--lift-hover);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gshelf[data-celebrate="true"] .gtile {
+    animation: game-unlock var(--dur-2) var(--ease-pop) var(--delay, 0s) backwards;
+  }
+  .gtile:nth-child(2) {
+    --delay: calc(var(--dur-1) / 2);
+  }
+  .gtile:nth-child(3) {
+    --delay: var(--dur-1);
+  }
+  .gtile:nth-child(4) {
+    --delay: calc(var(--dur-1) * 1.5);
+  }
+  .gtile:nth-child(5) {
+    --delay: var(--dur-2);
+  }
+  @keyframes game-unlock {
+    from {
+      transform: translateY(var(--space-2));
+      opacity: 0;
+    }
+  }
+}
+@media (min-width: 700px) and (min-height: 501px) {
+  .gshelf {
+    order: 1;
+  }
+}
+@media (max-width: 960px), (max-height: 750px) {
+  .gshelf {
+    gap: var(--space-1);
+  }
+  .gshelf__row {
+    gap: var(--space-1);
+  }
+  .gshelf__more {
+    gap: var(--space-1);
+  }
+  .gshelf__more .fm-btn {
+    font-size: var(--fs-200);
+    padding-inline: var(--space-1);
+  }
+  .gtile b {
+    font-size: var(--fs-200);
+    line-height: var(--lh-200);
+  }
+  .gtile__art {
+    height: var(--space-12);
+    padding: 0;
+  }
+  .gtile__text {
+    padding: var(--space-1);
+  }
+  .gtile small {
+    line-height: var(--lh-50);
+  }
+}
+@media (max-width: 699px) {
+  .gshelf {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+  .gshelf__row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+  .gtile:first-child {
+    grid-column: 1/-1;
+    flex-direction: row;
+  }
+  .gtile:first-child .gtile__art {
+    flex: 0 0 42%;
+    border-block-end: none;
+    border-inline-end: var(--stroke);
+  }
+  .gtile:first-child .gtile__text {
+    flex: 1;
+    justify-content: center;
+  }
+  .gshelf__more .fm-btn {
+    flex: 1;
+    white-space: normal;
+    line-height: var(--lh-50);
+  }
+}
+@media (max-height: 750px) {
+  .gtile__art {
+    height: var(--space-8);
+  }
+  .gshelf p {
+    display: none;
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .gshelf {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+  .gshelf h2 {
+    font-size: var(--fs-300);
+    line-height: var(--lh-300);
+  }
+  .gshelf__row {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--space-1);
+  }
+  .gtile:first-child {
+    grid-column: auto;
+    flex-direction: column;
+  }
+  .gtile:first-child .gtile__art {
+    flex: auto;
+    border-inline-end: none;
+    border-block-end: var(--stroke);
+  }
+  .gtile small {
+    display: none;
+  }
+  .gtile b {
+    font-size: var(--fs-100);
+    line-height: var(--lh-50);
+  }
+}

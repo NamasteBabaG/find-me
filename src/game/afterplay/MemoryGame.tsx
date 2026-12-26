@@ -113,7 +113,7 @@ function Deck({
               <div className="ap-side" key={side} data-side={side} data-active={current}>
                 <button
                   type="button"
-                  className="ap-tally"
+                  className="fm-btn fm-btn--kid fm-btn--secondary ap-tally"
                   aria-label={label(side) + ", " + cards.length + ", " + t.seePairs}
                   aria-expanded={view === side}
                   aria-disabled={!cards.length || picks.length === 2}
@@ -173,14 +173,14 @@ function Deck({
                   {t.players[0]} · {won[0].length}　{t.players[1]} · {won[1].length}
                 </p>
               )}
-              <button className="ap-main" disabled={busy} onClick={again}>
+              <button className="fm-btn fm-btn--kid ap-main" disabled={busy} onClick={again}>
                 {t.again}
               </button>
             </div>
           )}
           {view !== null && (
             <section className="ap-album">
-              <button autoFocus onClick={() => setView(null)}>
+              <button className="fm-btn fm-btn--kid fm-btn--secondary" autoFocus onClick={() => setView(null)}>
                 {t.closePairs}
               </button>
               <h3>
@@ -208,16 +208,17 @@ function Deck({
         {confirm ? (
           <div className="ap-actions">
             <span>{t.shuffle}</span>
-            <button autoFocus onClick={() => setConfirm(false)}>
+            <button className="fm-btn fm-btn--kid fm-btn--secondary" autoFocus onClick={() => setConfirm(false)}>
               {t.keep}
             </button>
-            <button disabled={busy} onClick={again}>
+            <button className="fm-btn fm-btn--kid fm-btn--secondary" disabled={busy} onClick={again}>
               {t.reset}
             </button>
           </div>
         ) : (
           !complete && (
             <button
+              className="fm-btn fm-btn--kid fm-btn--secondary"
               disabled={busy || picks.length === 2}
               onClick={() => {
                 setView(null);
@@ -283,6 +284,7 @@ export function MemoryGame({ shelves, copy: t, onSound, onPaper, allowPrint }: R
               <div>
                 {choices.map((option) => (
                   <button
+                    className="fm-btn fm-btn--kid fm-btn--secondary"
                     key={option.id}
                     aria-pressed={scope === option.id}
                     disabled={busy}
@@ -303,6 +305,7 @@ export function MemoryGame({ shelves, copy: t, onSound, onPaper, allowPrint }: R
           <div className="ap-actions ap-people" role="group" aria-label={t.people}>
             {[false, true].map((v) => (
               <button
+                className="fm-btn fm-btn--kid fm-btn--secondary"
                 key={String(v)}
                 aria-pressed={two === v}
                 onClick={() => {
@@ -317,11 +320,15 @@ export function MemoryGame({ shelves, copy: t, onSound, onPaper, allowPrint }: R
           </div>
           <p>{two ? t.twoRule : t.oneRule}</p>
           <div className="ap-actions">
-            <button className="ap-main" disabled={busy} onClick={() => start(turn)}>
+            <button className="fm-btn fm-btn--kid ap-main" disabled={busy} onClick={() => start(turn)}>
               {t.play}
             </button>
             {allowPrint && (
-              <button disabled={busy} onClick={() => onPaper("memory", selected, turn)}>
+              <button
+                className="fm-btn fm-btn--kid fm-btn--secondary"
+                disabled={busy}
+                onClick={() => onPaper("memory", selected, turn)}
+              >
                 {t.papers}
               </button>
             )}
@@ -342,11 +349,15 @@ export function MemoryGame({ shelves, copy: t, onSound, onPaper, allowPrint }: R
             again={() => void start(turn + 1)}
           />
           <div className="ap-actions">
-            <button onClick={() => setFaces(null)} disabled={busy}>
+            <button className="fm-btn fm-btn--kid fm-btn--secondary" onClick={() => setFaces(null)} disabled={busy}>
               {choices.length > 1 ? t.pickAgain : t.back}
             </button>
             {allowPrint && (
-              <button onClick={() => onPaper("memory", selected, turn)} disabled={busy}>
+              <button
+                className="fm-btn fm-btn--kid fm-btn--secondary"
+                onClick={() => onPaper("memory", selected, turn)}
+                disabled={busy}
+              >
                 {t.papers}
               </button>
             )}
