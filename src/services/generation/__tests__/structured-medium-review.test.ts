@@ -1,3 +1,7 @@
+import { DETECTIVE_SOURCE_PLACEMENT_RELEASE } from '../../../../content/detectives/source-placement-release';
+import { JOURNEY_WINDOW_MANIFEST } from '../../../../content/detectives/journey-window-release-v1';
+import { prepareSourceNeighborContract } from '@/domain/scene/local-patch-source-neighbors';
+import { measureHeadRetention } from '@/domain/generation/head-retention';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from '@/domain/generation/single-visual-review';
@@ -277,6 +281,84 @@ describe('player-art-final-choice/v2 on complete retained documents', () => {
     const continuity = { ...quality, reading: undefined, reader: CONTINUITY_READER_BOUNDED, playerArtContext: PLAYER_ART_FINAL_CHOICE_V3 };
     return readPlayerArtFinalQuality({ quality, continuity, version: DUAL_VISUAL_REVIEW_VERSION }, hideId, 13, PLAYER_ART_FINAL_FABRIC);
   };
+
+  function sleeveShot(attempt: 1 | 2) {
+    const id = JOURNEY_WINDOW_MANIFEST.entries[2].hideId;
+    const entry = DETECTIVE_SOURCE_PLACEMENT_RELEASE.inventory.find(row => row.hideId === id)!;
+    const context = { boardId: entry.boardId, hideId: id, source: entry.source,
+      crop: entry.effective.crop, returnRect: JOURNEY_WINDOW_MANIFEST.entries[2].returned };
+    const prepared = prepareSourceNeighborContract({ ...entry.sourceNeighbors!.contract, ...context }, context);
+    if (!prepared.ok) throw Error('Synthetic sleeve contract');
+    const doc = finalFabricShot();
+    const child = document(id);
+    const face = attempt === 1 ? { left: 178, top: 202, width: 94, height: 100 }
+      : { left: 169, top: 179, width: 92, height: 105 };
+    Object.assign(doc.head, { rawHead: face, shippingHead: face, version: TARGET_HEAD_VISIBLE_VERSION });
+    const check = doc.assessment.assessment.quality.hides[0]!;
+    Object.assign(check, { hideId: id, evidenceIds: child.assessment.quality.hides[0]!.evidenceIds });
+    Object.assign(check.verdict, { faults: [{ check: 'neighborsIntact', where: minor, severity: 'cosmetic', kind: 'incidental-prop-detail' }] });
+    doc.assessment.assessment.subject = child.assessment.subject;
+    doc.continuity.cases = child.continuity.cases;
+    const sourceId = 'source-purple-hoop-child';
+    const mark = { left: 2519, top: 987 + attempt, width: 7, height: 11 - attempt };
+    doc.continuity.artDetails = [{ ...fabric, neighbor: { ...mapped, sourceId } }];
+    const source = doc.assessment.sourceNeighbors;
+    source.contractSha256 = prepared.contractSha256;
+    source.neighbors = prepared.contract.neighbors.map((n, i) => ({
+      ...source.neighbors[n.sourceId === sourceId ? 0 : 1]!, sourceId: n.sourceId,
+      after: n.sourceId === sourceId ? [{ ref: mapped.afterRef, rect: mark }] : [{ ref: 'neighbor-' + i, rect: n.head }],
+    }));
+    const returned = context.returnRect;
+    const pixels = { data: new Uint8Array(512 * 768 * 4), width: 512, height: 768, channels: 4 };
+    const proof = () => {
+      const base = stageOf(doc, PLAYER_ART_FINAL_CHOICE_V3);
+      const quality = { ...base, sourceNeighbors: { ...base.sourceNeighbors, contract: prepared.contract,
+        binding: { ...base.sourceNeighbors.binding, contractSha256: prepared.contractSha256 } },
+        headEvidence: { ...head, version: TARGET_HEAD_VISIBLE_VERSION, hideId: id, returned,
+          retention: measureHeadRetention(pixels, pixels, returned) } } satisfies QualityStage;
+      return { quality, version: DUAL_VISUAL_REVIEW_VERSION, continuity: { ...quality, reading: undefined,
+        reader: CONTINUITY_READER_BOUNDED, playerArtContext: PLAYER_ART_FINAL_CHOICE_V3 } } as const;
+    };
+    const read = () => readPlayerArtFinalQuality(proof(), id, 13, PLAYER_ART_FINAL_FABRIC);
+    return { read, doc, contract: prepared.contract, source, mark };
+  }
+
+  it.each([1, 2] as const)('admits only the mapped cosmetic sleeve on Giza primary %i at final choice', attempt => {
+    const { read } = sleeveShot(attempt);
+    expect(read()).toMatchObject({ normal: { verdict: 'fail', neighborsIntact: 'fail' }, playable: { verdict: 'pass' },
+      fabric: { width: 7, height: 11 - attempt, replacedSleeve: true } });
+  });
+
+  it.each(['bystander', 'extra-fragment', 'too-long', 'too-large', 'noticeable', 'overlap', 'wrong-head',
+    'wrong-sha', 'unsure-crown', 'broken', 'wrong-child', 'wrong-ref', 'outside-sleeve', 'doubt'])(
+    'rejects %s on a single reported Giza sleeve', kind => {
+      const { read, doc, contract, source, mark } = sleeveShot(2);
+      const first = source.neighbors.find(n => n.sourceId === 'source-purple-hoop-child')!;
+      const other = source.neighbors.find(n => n !== first)!;
+      const verdict = doc.assessment.assessment.quality.hides[0]!.verdict;
+      if (kind === 'bystander') {
+        Object.assign(other, { ...first, sourceId: other.sourceId });
+        doc.continuity.artDetails[0]!.neighbor!.sourceId = other.sourceId;
+        Object.assign(first, { status: 'pass', outcome: 'removed-whole', after: [], remnants: 'none' });
+      }
+      if (kind === 'extra-fragment') first.after.push({ ref: 'second', rect: { ...mark, left: mark.left - 10 } });
+      if (kind === 'too-long') Object.assign(mark, { width: 13, height: 5 });
+      if (kind === 'too-large') Object.assign(mark, { width: 11, height: 9 });
+      if (kind === 'noticeable') {
+        Object.assign(doc.continuity.artDetails[0]!, { severity: 'noticeable' });
+        Object.assign(verdict.faults[0]!, { severity: 'noticeable' });
+      }
+      if (kind === 'overlap') other.after[0]!.rect = { ...mark };
+      if (kind === 'wrong-head') Object.assign(doc.head.rawHead, { top: 325 });
+      if (kind === 'wrong-sha') contract.source = { ...contract.source, sha256: '0'.repeat(64) };
+      if (kind === 'unsure-crown') doc.head.rawCrown = 'unsure';
+      if (kind === 'broken') Object.assign(doc.continuity.cases[0], { state: 'broken', faults: [{ kind: 'hard-cut', where: edge }] });
+      if (kind === 'wrong-child') Object.assign(verdict, { faceLikeness: 'fail' });
+      if (kind === 'wrong-ref') first.after[0]!.ref = 'unmapped';
+      if (kind === 'outside-sleeve') mark.left -= 40;
+      if (kind === 'doubt') doc.doubt = true;
+      expect(read()).toBeNull();
+    });
 
   it('admits exact mapped fabric as a final choice while preserving the original refusal', () => {
     const doc = finalFabricShot();

@@ -12,15 +12,17 @@ const suite = "painting, reviews and delivery of a production world (enrollment 
 const groups = [
   [
     "delivers a parked production game when its submitted sibling is expired",
-    "resumes a paid last-hide hold by selecting the bound fabric shot and sends one ready mail with zero new provider calls",
+    "resumes a paid last-hide hold by selecting the bound fabric shot and sends one ready mail with zero new provider calls (fabric-remnant)",
     "settles the explicit paid-source case giza-footwear-fail without repainting Giza",
     "settles the explicit paid-source case giza-footwear-transport without repainting Giza",
+    "authenticates the first Giza birth on giza-compare",
     "keeps the fabric route reachable when a Giza hold has no footwear proof",
     "finishes the independent Tokyo spare before parking the rejected Giza spare on new drafts",
     "delivers the revised Sweet Workshop spare with its own foreground, hint and tap",
   ],
   [
     "delivers a parked production game when its submitted sibling is available",
+    "resumes a paid last-hide hold by selecting the bound fabric shot and sends one ready mail with zero new provider calls (giza-sleeve)",
     "refills an unused review slot with the next first paint in a pinned wide Kingdom Detectives world",
     "settles the explicit paid-source case giza-footwear without repainting Giza",
     "settles the explicit paid-source case giza-footwear-tokyo-fail without repainting Giza",
@@ -28,6 +30,7 @@ const groups = [
     "deletes everything child-derived the engine wrote when the parent deletes a delivered production world",
   ],
   [
+    "authenticates the first Giza birth on giza-ranked-spare",
     "alerts on a production identity capacity delay and lets two workers claim its funded retry only once",
     "paints, reviews, publishes and delivers a declined-then-paid production world, on granted routes only",
     "runs final-choice case deliver under production enrollment",

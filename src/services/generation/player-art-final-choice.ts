@@ -81,6 +81,7 @@ async function rankCandidate(db: Prisma.TransactionClient, scope: FinalArtScope,
 
   const reading = readPlayerArtFinalQuality(proof, scope.hideId, scope.sceneVersion, choiceMode);
   if (!reading || !same(reading.normal, receipt.verdict)) return null;
+  if (reading.fabric && "replacedSleeve" in reading.fabric && (shot.attempt === 3 || scope.sceneVersion !== 13)) return null;
   const { normal, playable, disposition, finishOnly, fabric } = reading;
   if (policy === PLAYER_ART_FINAL_CHOICE_V3) {
     const identity = await subjectUpgradeOf(db, scope.gameId);

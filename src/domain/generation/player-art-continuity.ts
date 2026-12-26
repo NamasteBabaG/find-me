@@ -3,7 +3,8 @@ import { readLocalPatchBodyContinuity, type ContinuityReader } from "../scene/lo
 import type { SourceNeighborContract, SourceNeighborReading } from "../scene/local-patch-source-neighbors";
 import { playerArtDetailsSchema, type PlayerArtDetail } from "./player-art-faults";
 import { readSingleVisualReview, readSingleVisualReviewVersion, SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "./single-visual-review";
-import { targetHeadAnswerSchema, type TargetHeadEvidence } from "./target-head-return";
+import { GIZA_HOOP_SLEEVE, JOURNEY_WINDOW_BODY_MANIFEST, JOURNEY_WINDOW_MANIFEST } from "../../../content/detectives/journey-window-release-v1";
+import { TARGET_HEAD_VISIBLE_VERSION, targetHeadAnswerSchema, type TargetHeadEvidence } from "./target-head-return";
 
 const answer = z.strictObject({ cases: z.array(z.record(z.string(), z.unknown())), artDetails: playerArtDetailsSchema });
 
@@ -81,12 +82,53 @@ export function provenPlayerArtSourceRemnant(contract: SourceNeighborContract, r
 const intersects = (a: Rect, b: Rect) => a.left < b.left + b.width && b.left < a.left + a.width &&
   a.top < b.top + b.height && b.top < a.top + a.height;
 
+// A source-neighbor answer can report just the discarded sleeve of the
+// replaced hoop player. There must be independent, measured evidence for
+// the rendered subject. Never infer a missing bystander's body from a head.
+function replacedSleeve(contract: SourceNeighborContract, reading: Extract<SourceNeighborReading, { ok: true }>,
+  annotation: PlayerArtDetail, head: TargetHeadEvidence | undefined, raw: string | null) {
+  const placement = JOURNEY_WINDOW_MANIFEST.entries[2];
+  const source = JOURNEY_WINDOW_BODY_MANIFEST.entries.find(entry => entry.hideId === placement.hideId);
+  const sameRect = (a: Rect, b: Rect) => containsRect(a, b) && containsRect(b, a);
+  if (!source || contract.hideId !== source.hideId || contract.boardId !== source.boardId ||
+      contract.source.sha256 !== source.sourceSha256 || !sameRect(contract.crop, source.crop) ||
+      !sameRect(contract.returnRect, placement.returned) || !head || !sameRect(head.returned, placement.returned) ||
+      head.hideId !== source.hideId || head.shippingSha256 !== reading.answer.candidateSha256 ||
+      head.version !== TARGET_HEAD_VISIBLE_VERSION || !head.retention || head.sourceBindingVersion ||
+      annotation.kind !== "fabric-remnant" || annotation.severity !== "cosmetic" ||
+      annotation.neighbor?.sourceId !== source.targetSourceId || reading.disposition !== "repair" ||
+      !reading.faults.length || reading.faults.some(fault => fault.sourceIds.length !== 1 ||
+        fault.sourceIds[0] !== source.targetSourceId || !["fragmented", "remnants", "explicit-failure"].includes(fault.code))) return null;
+  const before = contract.neighbors.find(person => person.sourceId === source.targetSourceId);
+  const after = reading.answer.neighbors.find(person => person.sourceId === source.targetSourceId);
+  const fragment = after?.after[0];
+  if (!before || !after || after.status !== "fail" || after.outcome !== "fragmented" ||
+      after.remnants !== "present" || after.occluder !== null || after.after.length !== 1 ||
+      !fragment || fragment.ref !== annotation.neighbor.afterRef || !raw) return null;
+  const review = readSingleVisualReview(raw);
+  if (!review || review.doubt) return null;
+  let inspected: unknown;
+  try { inspected = JSON.parse(raw)?.head; } catch { return null; }
+  const face = targetHeadAnswerSchema.safeParse(inspected);
+  if (!face.success || face.data.shippingCrown !== "pass" || face.data.rawCrown !== "pass") return null;
+  const board = (r: Rect) => ({ ...r, left: r.left + source.crop.left, top: r.top + source.crop.top });
+  const detail = fragment.rect, shipping = board(face.data.shippingHead);
+  if (Math.max(detail.width, detail.height) > 12 || area(detail) > 96 || area(detail) * 200 > area(source.child) ||
+      !containsRect(board(source.returnRect), detail) || !containsRect(board(GIZA_HOOP_SLEEVE), detail) ||
+      !centerIn(shipping, before.head) || !containsRect(board(source.returnRect), shipping) ||
+      intersects(detail, shipping) || contract.neighbors.some(person => intersects(detail, person.head)) ||
+      reading.answer.neighbors.some(person => person !== after && (person.status !== "pass" ||
+        person.remnants !== "none" || person.after.some(part => intersects(detail, part.rect))))) return null;
+  return { annotation, width: detail.width, height: detail.height, replacedSleeve: true as const };
+}
+
 /** Structural support for a final choice after the spent spare is refused.
  * The art and unmodified anatomy verdicts, and the paid proofs, still decide. */
 export function finalPlayerArtFabricRemnant(contract: SourceNeighborContract, reading: Extract<SourceNeighborReading, { ok: true }>,
   details: readonly PlayerArtDetail[], head: TargetHeadEvidence | undefined, raw: string | null) {
   const mapped = mappedPlayerArtFabric(contract, reading, details, head, raw);
-  if (!mapped || details.length !== 1) return null;
+  if (details.length !== 1) return null;
+  if (!mapped) return replacedSleeve(contract, reading, details[0]!, head, raw);
   const { annotation, sourceId, detail, whole, region, sourceHead, shippingHead } = mapped;
   // Require one distinctly smaller region of fabric and all known heads clear.
   // Neither a whole secondary figure nor an uncertain map can qualify.

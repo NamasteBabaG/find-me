@@ -45,7 +45,6 @@ const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b
  * historical strict reading, and a re-reading must describe that exact text. */
 export async function allowedDualPublication(db: Prisma.TransactionClient, input: LocalPatchPublicationBinding): Promise<boolean> {
   try {
-    if (!await ownerFourthAttemptAuthorized(db, input) && !await nativeMaskTailPublicationAuthorized(db, input)) return false;
     const version = await dualVisualReviewVersion(db, input.gameId);
     const receipt = JSON.parse(input.judgeJson ?? "null"), review = receipt?.boardReview;
     const proof = review?.dual as DualReviewProof | undefined;
@@ -87,6 +86,11 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
     const ownerArt = receipt.ownerArtChoice === undefined ? undefined
       : await (await import("./owner-art-choice")).ownerArtPublicationAttempt(db, input);
     if (finalArt === null || ownerArt === null) return false;
+    // Keep the total on the publication row. The birth marker belongs to
+    // the actual paid paint authenticated by playerArtFinalAttempt above.
+    const birthInput = finalArt && receipt.sourceBodyBirth !== undefined
+      ? { ...input, attempts: finalArt.attempt } : input;
+    if (!await ownerFourthAttemptAuthorized(db, input) && !await nativeMaskTailPublicationAuthorized(db, birthInput)) return false;
     const selectedAttempt = ownerArt?.attempt ?? finalArt?.attempt ?? (receipt.playerArtPair === undefined ? undefined
       : await (await import("./player-art-pair")).playerArtPairAttempt(db, input));
     if (selectedAttempt === null) return false;

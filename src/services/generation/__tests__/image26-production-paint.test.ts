@@ -112,7 +112,7 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
     const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
     const gizaScenario = options.finalArt?.startsWith("giza-footwear") === true;
     const gizaHide = GIZA_FOOTWEAR_AUTHORING.hideId;
-    const f = await paidProduction(name, image, options.world, gizaScenario);
+    const f = await paidProduction(name, image, options.world, options.finalArt?.startsWith("giza-") === true);
     const gameId = f.gameId;
     const wire = syntheticImage26Wire(13, [], 2, false, options.finalArt);
     const routes = new Map<string, number>(), ungranted: string[] = [];
@@ -123,13 +123,16 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
     let afterOriginalGizaHold = false;
     let interruptedFootwear: string | undefined;
     const footwearTiers: string[] = [];
-    if (gizaScenario) {
+    const sleeveScenario = options.finalArt === "giza-sleeve";
+    if (gizaScenario || sleeveScenario) {
       const paint = painting.runLocalPatchHide;
       // Preserve the incident's dispatch order before either spare is reserved.
       // A fake provider 429 here would retain a reservation that the real hold did not have.
       vi.spyOn(painting, "runLocalPatchHide").mockImplementation(async (ctx, deps, input) => {
         if (input.gameId === gameId && input.finalRepair &&
-            (input.hide.id === gizaHide && (!parkedFixture || !await retainedTokyoRefusal(gameId)) ||
+            (sleeveScenario ? input.hide.id === gizaHide && await db.auditLog.count({ where: {
+              entityId: gameId, action: "local-patch:published-by-policy",
+            } }) < 26 : input.hide.id === gizaHide && (!parkedFixture || !await retainedTokyoRefusal(gameId)) ||
              input.hide.id === pendingHide && !afterOriginalGizaHold && !(options.finishIndependent &&
                wire.reviewed(gizaHide).some(review => review.attempts === 3)))) {
           return { boardId: input.board.board, hideId: input.hide.id, targetId: input.hide.targetId, state: "stopped",
@@ -578,22 +581,53 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect(mail.mock.calls.map(([message]) => (message as EmailMessage).tag)).toEqual(["game-ready"]);
   }, 900_000);
 
-  it("resumes a paid last-hide hold by selecting the bound fabric shot and sends one ready mail with zero new provider calls", async () => {
+  it.each(["giza-compare", "giza-ranked-spare"] as const)("authenticates the first Giza birth on %s", async scenario => {
+    state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
+    const { gameId, failure, ungranted, wire, mail } = await deliveredProductionWorld("prod-" + scenario, {
+      finalArt: scenario, world: "journey", maxTurns: 190,
+    });
+    expect(failure).toBeNull();
+    expect(ungranted).toEqual([]);
+    expect(wire.stats().errors).toEqual([]);
+    const choice = await db.auditLog.findFirstOrThrow({ where: { entityId: gameId, action: FINAL_ART_CHOICE_ACTION } });
+    const pair = scenario === "giza-compare";
+    const decision = JSON.parse(choice.metaJson!);
+    const hideId = GIZA_FOOTWEAR_AUTHORING.hideId;
+    expect(decision).toMatchObject({ hideId, selectedAttempt: 1, attempts: pair ? 2 : 3,
+      reason: pair ? "compare-primary-paints" : "spare-failed" });
+    expect(decision.fabric).toBeUndefined();
+    const shot = await db.auditLog.findMany({ where: { entityId: gameId, action: "local-patch:player-art-final-shot/v1" } });
+    const original = shot.map(r => JSON.parse(r.metaJson!)).find(s => s.attempt === 1 && JSON.parse(s.judgeJson).hide === hideId);
+    const receipt = JSON.parse(original.judgeJson);
+    expect(receipt.sourceBodyBirth.attempt).toBe(1);
+    const { sourceBodyBirthPublicationAuthorized } = await import("../detectives-operational-policy");
+    const binding = { gameId, variantId: decision.variantId, hideId, attempts: 1, sceneVersion: 13 };
+    expect(await sourceBodyBirthPublicationAuthorized(db, { ...binding, judgeJson: original.judgeJson })).toBe(true);
+    receipt.sourceBodyBirth.attempt = 2;
+    expect(await sourceBodyBirthPublicationAuthorized(db, { ...binding, judgeJson: JSON.stringify(receipt) })).toBe(false);
+    expect((await db.game.findUniqueOrThrow({ where: { id: gameId } })).status).toBe("DELIVERED");
+    expect(mail.mock.calls.map(([message]) => (message as EmailMessage).tag)).toEqual(["game-ready"]);
+  }, 900_000);
+
+  it.each(["fabric-remnant", "giza-sleeve"] as const)("resumes a paid last-hide hold by selecting the bound fabric shot and sends one ready mail with zero new provider calls (%s)", async scenario => {
+    const sleeve = scenario === "giza-sleeve";
+    const hide = sleeve ? GIZA_FOOTWEAR_AUTHORING.hideId : FABRIC_FINAL_HIDE;
     state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
     const previousDecision = vi.spyOn(retainedReview, "readFinalPlayerArtFabric").mockReturnValue(null);
     let providerCalls = 0;
-    const { ctx, gameId, failure, ungranted, wire, mail } = await deliveredProductionWorld("prod-parked-fabric", {
-      finalArt: "fabric-remnant", world: "kingdom", observeCall: () => { providerCalls++; },
+    const { ctx, gameId, failure, ungranted, wire, mail } = await deliveredProductionWorld("prod-parked-" + scenario, {
+      finalArt: scenario, world: sleeve ? "journey" : "kingdom", maxTurns: 190, observeCall: () => { providerCalls++; },
     });
     previousDecision.mockRestore();
     expect(failure).toBeNull();
     expect(ungranted).toEqual([]);
     expect(wire.stats().errors).toEqual([]);
     const parked = await db.generationJob.findUniqueOrThrow({ where: { id: "job_" + gameId } });
-    expect(parked.lastError).toBe("NO_PATH SPARE_ALREADY_REJECTED " + FABRIC_FINAL_HIDE);
+    expect(parked.lastError).toBe("NO_PATH SPARE_ALREADY_REJECTED " + hide);
     expect(await db.targetVariantAsset.count({ where: {
       status: "GENERATED", targetInstance: { gameScene: { gameId } },
     } })).toBe(26);
+    if (sleeve) expect(await db.auditLog.count({ where: { entityId: gameId, action: "local-patch:published-by-policy" } })).toBe(26);
     expect(mail).not.toHaveBeenCalled();
     const ledgerBefore = await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId: boardWizardWorldId(gameId) } });
     const callsBefore = providerCalls;
@@ -607,8 +641,11 @@ describe("painting, reviews and delivery of a production world (enrollment steps
       vi.setSystemTime(Date.now() + 65_000);
     }
     const choice = await db.auditLog.findFirstOrThrow({ where: { entityId: gameId, action: FINAL_ART_CHOICE_ACTION } });
-    expect(JSON.parse(choice.metaJson!)).toMatchObject({ hideId: FABRIC_FINAL_HIDE, selectedAttempt: 1, reason: "spare-failed", fabric: {
-      policy: PLAYER_ART_FINAL_FABRIC, originalVerdict: "fail", width: 73, height: 55, imageSha256: wire.reviewed(FABRIC_FINAL_HIDE)[0]!.imageSha256,
+    const decision = JSON.parse(choice.metaJson!);
+    expect(sleeve ? [1, 2] : [1]).toContain(decision.selectedAttempt);
+    expect(decision).toMatchObject({ hideId: hide, reason: "spare-failed", fabric: {
+      policy: PLAYER_ART_FINAL_FABRIC, originalVerdict: "fail", width: sleeve ? 7 : 73,
+      height: sleeve ? 11 - decision.selectedAttempt : 55, imageSha256: wire.reviewed(hide)[decision.selectedAttempt - 1]!.imageSha256,
     } });
     const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
     expect(game.status).toBe("DELIVERED");
