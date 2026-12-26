@@ -1,6 +1,6 @@
 import { retryDatabaseWrite } from "../infra/db/retry-write-conflict";
 import { Image26TrialFull, outdatedDraftError, retryImage26Checkout, sealImage26, wizardDraftNeedsRestart } from "./generation/image26-enrollment";
-import { sealDetectiveSourceFamily } from "./generation/source-family-scope";
+import { sealSelectedSource } from "./generation/time-travel-scope";
 
 import { creationDraftHref } from "@/domain/creation-draft";
 import { Prisma } from "@prisma/client";
@@ -112,7 +112,7 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
       if (fenced.count !== 1) return { state: "busy" as const };
       // An existing order must already hold its immutable selected family.
       if (await tx.order.findFirst({where:{gameId:game.id}})) {
-        await sealDetectiveSourceFamily(tx, game.id);
+        await sealSelectedSource(tx, game.id, game.scenes);
         await sealImage26(tx, game.id, c.payment.id);
       }
       if (game.familyChildId && !await claimChildWorldForCheckout(tx, { gameId: game.id, ownerId: input.userId, familyChildId: game.familyChildId, scenes: game.scenes })) return { state: "locked" as const };
@@ -173,7 +173,7 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
             ...(legacy.checkoutUrl ? {} : { checkoutClaimUntil: leaseUntil }) } });
           if (order.checkoutUrl) return { state: "ready" as const, order };
         } else {
-          await sealDetectiveSourceFamily(tx, game.id);
+          await sealSelectedSource(tx, game.id, game.scenes);
           await sealImage26(tx, game.id, c.payment.id);
           order = await tx.order.create({ data: { id: newId("ord"), gameId: input.gameId, userId: input.userId, amountAgorot: amount, currency: input.currency,
             packageTier: game.packageTier, provider: c.payment.id, checkoutKey: key, checkoutClaimUntil: leaseUntil } });

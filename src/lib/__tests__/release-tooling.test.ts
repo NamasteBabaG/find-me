@@ -115,7 +115,7 @@ describe("reviewed release tooling", () => {
   }, 45_000);
   it("requires all complete suites before the quality gate can pass", () => {
     const workflow = readFileSync(".github/workflows/quality.yml", "utf8");
-    expect(workflow).toContain("needs: [checks, lean-world, detective-world, production-paint, durable-replay, strict-judges]");
+    expect(workflow).toContain("needs: [checks, lean-world, detective-world, production-paint, time-travel, durable-replay, strict-judges]");
     expect(workflow).toContain('test "$STRICT_RESULT" = success');
     expect(workflow).toContain("STRICT_RESULT: ${{ needs.strict-judges.result }}");
     expect(workflow).toContain("PRODUCTION_PAINT_RESULT: ${{ needs.production-paint.result }}");
@@ -126,6 +126,10 @@ describe("reviewed release tooling", () => {
     expect(core).toContain("--exclude src/services/generation/__tests__/local-patch-lean-world.test.ts");
     expect(core).toContain("--exclude src/services/generation/__tests__/detectives-single-review-world.test.ts");
     expect(core).toContain("--exclude src/services/generation/__tests__/image26-production-paint.test.ts");
+    expect(core).toContain("--exclude src/services/generation/__tests__/time-travel-worker.test.ts");
+    expect(workflow).toContain("TIMELINE_RESULT: ${{ needs.time-travel.result }}");
+    expect(workflow).toContain('test "$TIMELINE_RESULT" = success');
+    expect(workflow).toContain("node scripts/ci-production-paint.mjs --timeline --shard ${{ matrix.shard }}/3");
     const paint = workflow.slice(workflow.indexOf("  production-paint:"), workflow.indexOf("  durable-replay:"));
     expect(paint).toContain("shard: [1, 2, 3]");
     expect(paint).toContain("node scripts/ci-production-paint.mjs --shard ${{ matrix.shard }}/3");

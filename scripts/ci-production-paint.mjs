@@ -4,12 +4,18 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const PRODUCTION_PAINT_FILE = "src/services/generation/__tests__/image26-production-paint.test.ts";
+const timeline = process.argv[2] === "--timeline";
+export const PRODUCTION_PAINT_FILE = timeline ? "src/services/generation/__tests__/time-travel-worker.test.ts" : "src/services/generation/__tests__/image26-production-paint.test.ts";
 const suite = "painting, reviews and delivery of a production world (enrollment steps 6 to 8)";
 
 // Balance by observed local runtimes. The Giza refusal and transport cases
 // run separately from the Tokyo window delivery and refusal cases.
-const groups = [
+const pairs = (...cases) => cases.flatMap(name => ["explorers","detectives"].map(level => "time worker " + level + " " + name));
+const groups = timeline ? [
+  [...pairs("spares","server","restart"),"refuses a re-pin after payment, a mixed selection, modified spare catalog and substituted birth authority"],
+  [...pairs("refused","clean","busy"), "binds a time spare foreground to its claim and reviewed image / explorers"],
+  [...pairs("timeout","dropped"),"time worker detectives deleteoff","binds a time spare foreground to its claim and reviewed image / detectives"],
+] : [
   [
     "delivers a parked production game when its submitted sibling is expired",
     "resumes a paid last-hide hold by selecting the bound fabric shot and sends one ready mail with zero new provider calls (fabric-remnant)",
@@ -50,7 +56,7 @@ const groups = [
 ];
 export const PRODUCTION_PAINT_SHARDS = groups.length;
 
-const nameOf = title => `${suite} > ${title}`;
+const nameOf = title => timeline ? title : `${suite} > ${title}`;
 const isProductionFile = file => typeof file === "string" && file.replaceAll("\\", "/").endsWith("/" + PRODUCTION_PAINT_FILE);
 const sameNames = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
 const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -71,7 +77,7 @@ export function planProductionPaintShard(records, shard) {
   }
   const selected = groups[shard - 1].map(nameOf);
   // Vitest lists nested names with " > " but applies --testNamePattern to names joined with spaces.
-  const executionNames = groups[shard - 1].map(title => `${suite} ${title}`);
+  const executionNames = groups[shard - 1].map(title => timeline ? title : `${suite} ${title}`);
   const testNamePattern = `^(?:${executionNames.map(escapeRegex).join("|")})$`;
   return { shard, shards: PRODUCTION_PAINT_SHARDS, totalTests: inventory.length, selected, testNamePattern };
 }
@@ -122,4 +128,4 @@ function main(args) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(timeline ? 3 : 2));

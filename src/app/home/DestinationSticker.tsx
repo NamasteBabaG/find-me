@@ -1,5 +1,5 @@
 import React, { useId, type ReactNode } from "react";
-import { PlaceEmblem } from "./PlaceEmblem";
+import { PlaceEmblem, timeSticker } from "./PlaceEmblem";
 
 // Collectible travel stickers for the public carousel only. No board crops or discovery clues.
 const ink = "var(--ink)";
@@ -324,8 +324,9 @@ const skies: Record<string, [string,string]> = {
 
 export function DestinationSticker({ place }: { place: string }) {
   const id = useId();
-  const art = journey[place] ?? magic[place];
-  const sky = skies[place];
+  const stop=timeSticker(place);
+  const art = journey[place] ?? magic[place] ?? (stop && <g transform="translate(4 1)">{stop}</g>);
+  const sky = skies[place] ?? (stop ? ["#9bdffc","#fff0b9"] : undefined);
   if (!art || !sky) return <PlaceEmblem place={place} />;
   return (
     <svg className="place-emblem" viewBox="0 0 168 144" aria-hidden="true" focusable="false">

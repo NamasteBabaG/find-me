@@ -1,3 +1,5 @@
+import timeE from "../../../../content/time-travel/v1/explorers.json";
+import timeD from "../../../../content/time-travel/v1/detectives.json";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import sharp from "sharp";
@@ -13,6 +15,7 @@ const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const masters = [
   ...near.map(e => ({ path: `public${e.source}`, sha256: e.sourceSha256 })),
   ...journey.boards.map(b => ({ path: b.path, sha256: b.sha256 })),
+  ...[...timeE.boards, ...timeD.boards].map(({source: {path,sha256}}) => ({path,sha256})),
   ...kingdom.boards.map(b => ({ path: b.path, sha256: b.sha256 })),
 ];
 

@@ -14,7 +14,10 @@ import { activeSceneSlugs } from "./scene-catalog.service";
  */
 export async function purchasableWorlds(c: Container, sceneVersion?: number): Promise<WorldDefinition[]> {
   const active = new Set(await activeSceneSlugs(c));
-  return activeWorlds().filter((w) => w.purchasable && isOfferedWorld(w.slug) && boardSlugs(w).every((slug) =>
+  return activeWorlds().filter((w) => w.purchasable && isOfferedWorld(w.slug) &&
+    (w.slug !== "time-travel" || c.storage.id === "db" && !!c.worldCostRule && !!c.explorersOperationalRelease && !!c.detectivesOperationalRelease &&
+      !!c.leanRelease && !!c.visualReview && !!c.pinDualVisualReview && (sceneVersion === undefined || sceneVersion === 12 || sceneVersion === 13)) &&
+    boardSlugs(w).every((slug) =>
     active.has(slug) && (sceneVersion === undefined || findScene(slug, sceneVersion)?.active === true)));
 }
 

@@ -3,7 +3,12 @@ import { sourcePlacementCanonical } from "../../domain/scene/source-placement-re
 import { timeAction, timelineId, timelineReceipt, verifyTimelineSelection } from "./time-travel-runtime";
 import { sourcePlacementReleaseOf } from "./source-placement-release";
 import { boardSpareSelectionOf } from "./board-spare-release";
-import { registerLocalTimeline, timeEntry } from "../../../content/time-travel/registry";
+import {
+  registerLocalTimeline,
+  registerReleasedTimeline,
+  timelineReleased,
+  timeEntry,
+} from "../../../content/time-travel/registry";
 import { timeTravelPin, timeTravelPlacements } from "./time-travel-placement";
 
 function immutable<T>(value: T): T {
@@ -14,25 +19,29 @@ function immutable<T>(value: T): T {
   return value;
 }
 
-/** Explicit local composition only. The storefront and deployed workers do not import this bootstrap. */
+function catalog() {
+  return (["explorers", "detectives"] as const).map((level) => {
+    const pin = timeTravelPin(level),
+      family = timeTravelPlacements(pin),
+      base = family.project([]);
+    if (
+      family.world.slug !== "time-travel" ||
+      family.world.active ||
+      family.scenes.some((s) => s.active || s.artStatus !== "draft") ||
+      family.spares.length !== 27 ||
+      base.rows.length !== 27
+    )
+      throw Error("TIMELINE: expected an inactive complete family");
+    return immutable({ pin, family, base });
+  });
+}
+
 export function installLocalTimeTravel() {
-  if (timeEntry(12) && timeEntry(13)) return;
-  registerLocalTimeline(
-    (["explorers", "detectives"] as const).map((level) => {
-      const pin = timeTravelPin(level),
-        family = timeTravelPlacements(pin),
-        base = family.project([]);
-      if (
-        family.world.slug !== "time-travel" ||
-        family.world.active ||
-        family.scenes.some((s) => s.active || s.artStatus !== "draft") ||
-        family.spares.length !== 27 ||
-        base.rows.length !== 27
-      )
-        throw Error("TIMELINE: expected an inactive complete family");
-      return immutable({ pin, family, base });
-    }),
-  );
+  if (!timeEntry(12) || !timeEntry(13)) registerLocalTimeline(catalog());
+}
+/** Installed even with sales off so previously paid worlds can be completed and read. */
+export function installReleasedTimeTravel() {
+  if (!timelineReleased()) registerReleasedTimeline(catalog());
 }
 
 /** Only a new, unpaid and untouched local draft can acquire this source family. */
@@ -40,6 +49,7 @@ export async function pinTimeTravelDraft(tx: Prisma.TransactionClient, gameId: s
   const game = await verifyTimelineSelection(tx, gameId, version);
   const child = game.childProfileId && (await tx.childProfile.findUnique({ where: { id: game.childProfileId } }));
   if (
+    timelineReleased() ||
     game.status !== "DRAFT" ||
     game.paidAt ||
     game.readyAt ||

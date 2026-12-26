@@ -62,7 +62,7 @@ async function measure(family:Family) {
   for (const slug of boardSlugs(family.world)) {
     const originals = normal.rows.filter(row=>row.boardId===slug);
     const source=originals[0]!.contract.source;
-    const board=await readFile(join(process.cwd(),"content/time-travel/v1",source.art));
+    const board=await readFile(join(process.cwd(), source.art));
     expect(digest(board)).toBe(source.sha256);
     for (const row of originals) paints.set(row.placementSha256,await draw(row,board));
     for(const alt of alternatives){

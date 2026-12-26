@@ -32,7 +32,7 @@ jobs:
       - name: Typecheck and core tests
         env:
           NODE_OPTIONS: --max-old-space-size=5120
-        run: npm run check -- --maxWorkers=2 --shard=${{ matrix.shard }}/4 --exclude src/services/generation/__tests__/local-patch-lean-world.test.ts --exclude src/services/generation/__tests__/detectives-single-review-world.test.ts --exclude src/services/generation/__tests__/image26-production-paint.test.ts
+        run: npm run check -- --maxWorkers=2 --shard=${{ matrix.shard }}/4 --exclude src/services/generation/__tests__/local-patch-lean-world.test.ts --exclude src/services/generation/__tests__/detectives-single-review-world.test.ts --exclude src/services/generation/__tests__/image26-production-paint.test.ts --exclude src/services/generation/__tests__/time-travel-worker.test.ts
       - if: matrix.shard == 1
         run: npm run scenes:validate
       - if: matrix.shard == 1
@@ -130,6 +130,31 @@ jobs:
       - name: No production paint generated source drift
         run: git diff --exit-code
 
+  time-travel:
+    name: Time Travel worker (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      APP_COMMIT: ${{ github.sha }}
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run and verify every assigned Time Travel scenario
+        env:
+          NODE_OPTIONS: --max-old-space-size=5120
+        run: node scripts/ci-production-paint.mjs --timeline --shard ${{ matrix.shard }}/3
+      - name: No Time Travel generated source drift
+        run: git diff --exit-code
+
   durable-replay:
     name: Synthetic scheduler recovery and dispatch accounting
     runs-on: ubuntu-latest
@@ -223,7 +248,7 @@ jobs:
   # Preserve the required verify status. A skipped, failed or cancelled part
   # cannot turn the full quality gate green, even when the other job passed.
   verify:
-    needs: [checks, lean-world, detective-world, production-paint, durable-replay, strict-judges]
+    needs: [checks, lean-world, detective-world, production-paint, time-travel, durable-replay, strict-judges]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -233,6 +258,7 @@ jobs:
           LEAN_RESULT: ${{ needs.lean-world.result }}
           DETECTIVE_RESULT: ${{ needs.detective-world.result }}
           PRODUCTION_PAINT_RESULT: ${{ needs.production-paint.result }}
+          TIMELINE_RESULT: ${{ needs.time-travel.result }}
           REPLAY_RESULT: ${{ needs.durable-replay.result }}
           STRICT_RESULT: ${{ needs.strict-judges.result }}
-        run: test "$CORE_RESULT" = success && test "$LEAN_RESULT" = success && test "$DETECTIVE_RESULT" = success && test "$PRODUCTION_PAINT_RESULT" = success && test "$REPLAY_RESULT" = success && test "$STRICT_RESULT" = success
+        run: test "$CORE_RESULT" = success && test "$LEAN_RESULT" = success && test "$DETECTIVE_RESULT" = success && test "$PRODUCTION_PAINT_RESULT" = success && test "$TIMELINE_RESULT" = success && test "$REPLAY_RESULT" = success && test "$STRICT_RESULT" = success

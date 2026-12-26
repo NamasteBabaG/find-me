@@ -1,4 +1,5 @@
-import { timeEntry } from "../../../content/time-travel/registry";
+import { timelineAuthorized } from "./time-travel-scope";
+import { timeEntry, timelineForSale, timelineReleased, timeSet } from "../../../content/time-travel/registry";
 import { timeAction, timelinePinOf, timelineReceipt, verifyTimelineSelection } from "./time-travel-runtime";
 import { detectiveSourceScopeOf, detectiveSelectionWorld, detectiveFamilyV2Of, DETECTIVE_FAMILY_V2, type DetectiveFamilyV2Pin } from "./source-family-scope";
 import { detectivePlacementFamily } from "../../../content/detectives/family-releases";
@@ -104,11 +105,16 @@ export async function sourcePlacementReleaseOf(db: Reader, gameId: string): Prom
     db.auditLog.findUnique({ where: { id: sourcePlacementReleaseAuditId(gameId) } }),
     db.auditLog.findUnique({ where: { id: sourceFamilyAuditId(gameId) } }),
   ]);
-  demand(!(row && family), "a game cannot hold two source families");
   if (family?.action === timeAction) {
     await requireBasePins(db, gameId);
-    return timelinePinOf(family, gameId);
+    const selected = timelinePinOf(family,gameId);
+    if (timelineReleased()) {
+      demand(!!row === (selected.sceneVersion === 12) && await timelineAuthorized(db, gameId, selected.sceneVersion), "timeline authority mismatch");
+      if (row) demand(row.metaJson === sourcePlacementCanonical(qualifiedReceipt(gameId)), "timeline base drift");
+    } else demand(!row, "a game cannot hold two source families");
+    return selected;
   }
+  demand(!(row && family), "a game cannot hold two source families");
   if (family) {
     let value: unknown;
     try { value = JSON.parse(family.metaJson ?? "null"); } catch { throw Error("SOURCE_PLACEMENT: invalid family pin encoding"); }
@@ -217,6 +223,12 @@ export async function localPatchSourceSelectionAllowed(db: Reader,
   scenes?: readonly { sceneSlug: string; sceneVersion: number }[]): Promise<boolean> {
   if (game.styleVersion !== "local-patch-world-v1") return true;
   const release = await sourcePlacementReleaseOf(db, game.id);
+  if (release?.version !== "time-travel-placement/v1" && scenes?.some(s => s.sceneSlug.startsWith("time-"))) {
+    const version = level === "detectives" ? 13 : 12;
+    return timelineForSale() && !!timeSet(scenes.map(s => s.sceneSlug)) && scenes.every(s => s.sceneVersion === version)
+      && (version === 12 ? release?.baseSceneVersion === 12 : !release && !!await detectiveSourceScopeOf(db,game.id))
+      && await timelineAuthorized(db,game.id,version);
+  }
   if (!release) {
     const scope = await detectiveSourceScopeOf(db, game.id);
     if (scope) return level === "detectives" && (!scenes || scenes.length === 0 || detectiveSelectionWorld(scenes) !== null);

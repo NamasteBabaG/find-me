@@ -1,3 +1,4 @@
+import { timeEntry, timelineReleased } from "../time-travel/registry";
 import { REFRESHED_COLLECTION_VERSION, INTEGRATED_COLLECTION_VERSION } from "../../src/domain/scene/local-patch-versions";
 import { validateSceneDefinition, type SceneDefinition } from "@/domain/scene/schema";
 import amazon from "./amazon/scene.json";
@@ -111,6 +112,10 @@ const HISTORICAL_SCENES: readonly SceneDefinition[] = [...DETECTIVE_SCENES,...KI
 });
 
 export function findScene(slug: string, version?: number): SceneDefinition | undefined {
+  if (timelineReleased() && slug.startsWith("time-")) {
+    const scene = timeEntry(version ?? 12, slug)?.family.scenes.find(s => s.slug === slug);
+    if (scene) return { ...scene, active: true, artStatus: "final" };
+  }
   const current = SCENE_CATALOG.find((e) => e.scene.slug === slug)?.scene;
   if (version === undefined || current?.version === version) return current;
   return HISTORICAL_SCENES.find(scene => scene.slug === slug && scene.version === version);

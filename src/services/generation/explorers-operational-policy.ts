@@ -1,3 +1,5 @@
+import { timelineReleased } from "../../../content/time-travel/registry";
+import { SOURCE_PLACEMENT_RELEASE_SHA256 as explorerCatalog } from "../../../content/adventures/source-placement-release";
 import type { Prisma } from "@prisma/client";
 import { env } from "../../lib/env";
 import { engineLaunched } from "../../lib/engine-env";
@@ -18,10 +20,10 @@ function demand(ok: unknown, reason: string): asserts ok { if (!ok) throw Error(
 async function expected(db: Reader, gameId: string): Promise<ExplorersOperationalReceipt> {
   demand(await identitySourceReleaseOf(db, gameId) === IDENTITY_SOURCE_RELEASE, "The original full-source identity pin is required");
   const family = await sourcePlacementReleaseOf(db, gameId);
-  const record = await db.auditLog.findUnique({ where: { id: family?.version === "time-travel-placement/v1" ? sourceFamilyAuditId(gameId) : sourcePlacementReleaseAuditId(gameId) } });
+  const record = await db.auditLog.findUnique({ where: { id: family?.version === "time-travel-placement/v1" && !timelineReleased() ? sourceFamilyAuditId(gameId) : sourcePlacementReleaseAuditId(gameId) } });
   demand(family?.baseSceneVersion === 12 && record, "The exact original Explorer source placement is required");
   const body = { version: EXPLORERS_OPERATIONAL_RELEASE, gameId, worldId: gameId + ":board-wizard",
-    sourceFamilySha256: hash(record.metaJson), sourcePlacementManifestSha256: family.manifestSha256,
+    sourceFamilySha256: hash(record.metaJson), sourcePlacementManifestSha256: family.version === "time-travel-placement/v1" && timelineReleased() ? explorerCatalog : family.manifestSha256,
     reviewMode: SINGLE_VISUAL_REVIEW_VERSION, model: "gpt-6.1-sol", effort: "low", initialTier: "flex",
     oneUsableAssessmentPerImage: true, normalImageAttemptLimit: 3, worldCapMicroUsd: 4000000, automaticBudgetExtension: false };
   return explorersOperationalReceiptSchema.parse({ ...body, authorizationSha256: hash(body) });

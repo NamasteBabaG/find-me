@@ -10,12 +10,15 @@ const write = process.argv.includes("--write");
 const manifestPath = "content/board-web-art.json", RECIPE = "webp-web-q90/v1", MIN_PSNR = 36;
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const read = file => readFile(file, "utf8").then(JSON.parse);
+const timelineOnly = write && process.argv.includes("--timeline-only");
 const masters = [
   ...(await read("content/board-display-art.json")).map(row => ({ path: `public${row.source}`, sha256: row.sourceSha256 })),
   ...(await read("content/detectives/source-v1.json")).boards,
   ...(await read("content/detectives/kingdom/source-v1.json")).boards,
+  ...(await read("content/time-travel/v1/explorers.json")).boards.map(b => b.source),
+  ...(await read("content/time-travel/v1/detectives.json")).boards.map(b => b.source),
 ];
-const existing = write ? [] : await read(manifestPath);
+const existing = write && !timelineOnly ? [] : await read(manifestPath);
 sharp.cache(false); sharp.concurrency(2);
 
 async function prepare(master) {
@@ -25,7 +28,7 @@ async function prepare(master) {
   if (hasAlpha) throw Error(`Unexpected board raster: ${master.path}`);
   const url = master.path.replace(/^public/, "");
   let row = existing.find(r => r.source === url);
-  if (write) {
+  if (write && (!timelineOnly || url.startsWith("/scenes/time-"))) {
     const output = await sharp(source).webp({ quality: 90, effort: 6, smartSubsample: true }).toBuffer();
     // A board that would not get meaningfully lighter keeps the picture it has today.
     if (output.length > source.length * 0.85) return null;

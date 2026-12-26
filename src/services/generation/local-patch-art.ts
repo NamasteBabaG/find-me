@@ -5,13 +5,16 @@ import sharp from "sharp";
 import release from "../../../content/local-patch-world/art.json";
 import { sha256Bytes } from "./fixed-sprite";
 
-export async function readTimelineArt(art:string, digest:string, root:string) {
-  const source = timeEntry(12)?.base.rows.find(r => r.contract.source.art === art)?.contract.source ??
+export function timelineSource(art: string) {
+  return timeEntry(12)?.base.rows.find(r => r.contract.source.art === art)?.contract.source ??
     timeEntry(13)?.base.rows.find(r => r.contract.source.art === art)?.contract.source;
-  if (!source) return null;
+}
+export async function readTimelineArt(art:string, digest:string, root:string) {
+  const source = timelineSource(art);
+  if (!source || process.env.VERCEL === "1") return null;
   if (source.sha256 !== digest) throw Error("TIMELINE: unregistered art");
-  const dir = await realpath(path.join(root,"content","time-travel","v1"));
-  const actual = await realpath(path.resolve(dir,source.art));
+  const dir = await realpath(path.join(root,"public","scenes"));
+  const actual = await realpath(path.resolve(root,source.art));
   if (!actual.startsWith(dir+path.sep)) throw Error("TIMELINE: source outside pack");
   const bytes=await readFile(actual);
   if (sha256Bytes(bytes)!==digest) throw Error("TIMELINE: art changed");

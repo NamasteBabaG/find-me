@@ -1,4 +1,5 @@
-import { timeEntry } from "../../../content/time-travel/registry";
+import { timelineAuthorized } from "./time-travel-scope";
+import { timeEntry, timelineReleased } from "../../../content/time-travel/registry";
 import { timeAction, timelineId, timelinePinOf } from "./time-travel-runtime";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -131,7 +132,7 @@ export async function boardSpareSelectionOf(db: Reader, gameId: string): Promise
     const family=await db.auditLog.findUnique({where:{id:timelineId(gameId)}});
     if(family?.action===timeAction){
       const pin=timelinePinOf(family,gameId);
-      if(row || !await playerArtReviewOf(db,gameId))throw Error("TIMELINE: missing art policy or conflicting spare catalog");
+      if((timelineReleased() ? (!row || !await timelineAuthorized(db,gameId,pin.sceneVersion)) : !!row) || !await playerArtReviewOf(db,gameId))throw Error("TIMELINE: missing art policy or conflicting spare catalog");
       return {releases:timeEntry(pin.sceneVersion)!.family.spares,completion:FINISH_INDEPENDENT_WORK};
     }
   }

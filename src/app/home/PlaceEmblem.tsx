@@ -227,6 +227,67 @@ const emblems: Record<string, ReactNode> = {
   </>,
 };
 
+// Reuse the same hand-drawn motifs on the public stickers and on the child's map.
+const timeStops: Record<string, ReactNode> = {
+  "time-dinovalley": emblems.dinovalley,
+  "time-mammoth": <>
+    <path d="M37 86Q23 52 54 46Q75 19 105 43Q127 49 119 78Q115 103 130 92Q143 88 136 104Q122 123 105 103L89 99L86 115H70L66 98H58L57 115H41Z" fill="#bc7249"/>
+    <path d="M78 56Q54 43 56 67Q59 89 73 87Q85 86 78 56" fill={coral}/>
+    <path d="M86 77Q91 102 114 84Q96 117 79 87Z" fill={paper}/><circle cx="98" cy="62" r="3" fill="var(--ink)"/>
+    <path d="M38 99H58V116H37Q26 110 38 106Z" fill="#ff647b"/><path d="M39 104H57" stroke={paper}/>
+  </>,
+  "time-cave-paintings": <>
+    <path d="M24 112L36 62L62 35L98 26L132 53L139 110Z" fill="#bc7959"/>
+    <path d="M54 111V86Q58 59 87 59Q117 62 113 111Z" fill="#574259"/>
+    <path d="M34 84L51 50L66 59L80 41L93 46M104 45L120 55L125 79" stroke={coral} strokeWidth="6"/>
+    <path d="M62 87H93L102 71L110 75M99 77L95 66M65 87L57 81M69 87L65 99M88 87L95 99" stroke={sun} strokeWidth="5"/>
+  </>,
+  "time-flying-sandals": <>
+    <g transform="rotate(-22 80 77)"><path d="M51 80H78Q122 67 134 90L126 104H46Z" fill={sun}/>
+    <path d="M48 99H128M84 82L101 97L114 81" stroke="#b9652d" strokeWidth="5"/>
+    <path d="M70 82Q79 40 24 23L31 44L20 43L35 61L24 63Q31 83 70 82" fill={paper}/>
+    <path d="M32 45L52 57M34 62L52 68" stroke={sea}/></g>
+    <path d="M40 116H68M18 103H41M112 31V49M103 40H121" stroke={sun} strokeWidth="4"/>
+  </>,
+  "time-snail-knights": <>
+    <path d="M28 109Q76 90 93 76Q102 61 118 77L115 96Q127 109 92 112Z" fill="#a8d554"/>
+    <circle cx="65" cy="76" r="30" fill={coral}/><path d="M75 103C37 106 36 49 71 60Q96 71 74 88Q58 96 56 77Q59 68 67 75"/>
+    <path d="M90 66Q86 35 110 36Q127 37 128 65Z" fill={sea}/>
+    <path d="M109 35Q106 13 83 30L72 42L86 39Q100 26 109 35" fill="#f75c74"/>
+    <path d="M89 63H132V75H89Z" fill={paper}/><circle cx="111" cy="84" r="3" fill="var(--ink)"/>
+  </>,
+  "time-wing-workshop": <>
+    <path d="M20 83Q36 50 87 33Q135 50 143 79L95 68L81 93L66 68Z" fill={sun}/>
+    <path d="M22 83L80 111L141 79M81 111L87 33L66 68M87 33L95 68M66 68L81 111L95 68"/>
+    <path d="M65 106L100 104L88 119H74Z" fill={coral}/><path d="M41 66L62 47M111 52L129 69" stroke={paper} strokeWidth="6"/>
+  </>,
+  "time-turtle-island": <>
+    <path d="M51 100L32 114Q45 127 66 104M87 102Q100 129 111 112L104 99M99 83Q125 64 135 80Q144 98 111 100Z" fill={leaf}/>
+    <path d="M27 97Q52 32 100 68L115 102Q66 112 27 97" fill="#63be84"/>
+    <path d="M41 78L63 83L86 63M63 83L62 104"/><circle cx="126" cy="84" r="2.7" fill="var(--ink)"/>
+    <path d="M73 60L62 36" stroke="#945930" strokeWidth="6"/><path d="M63 36Q44 14 31 46L63 36Q85 16 95 39Z" fill={leaf}/>
+    <path d="M34 113Q44 122 55 114T77 114T99 114T122 114" stroke={"#398fc4"} strokeWidth="5"/>
+  </>,
+  "time-steam-sheep": <>
+    <path d="M55 31Q65 16 81 29Q98 23 101 37Q97 51 78 47Q70 56 58 47Q39 49 40 34Z" fill={paper}/>
+    <ellipse cx="49" cy="39" rx="11" ry="10" fill={violet}/><circle cx="46" cy="37" r="2" fill="var(--ink)"/>
+    <path d="M32 102V78H85V59H123V103Z" fill={coral}/><path d="M54 77L49 55H68L64 77M79 59H129V51H79Z" fill={sun}/>
+    <path d="M94 69H115V86H94Z" fill={sea}/><circle cx="52" cy="105" r="13" fill={sun}/><circle cx="101" cy="105" r="17" fill={sun}/>
+    <path d="M52 105H101" strokeWidth="6"/>
+  </>,
+  "time-moon-orchard": <>
+    <path d="M28 103Q79 76 133 102Q87 141 28 103Z" fill={paper}/><ellipse cx="54" cy="105" rx="11" ry="4" fill={violet}/>
+    <path d="M81 102V69L61 55M81 75L100 54" stroke="#984a32" strokeWidth="7"/>
+    <path d="M68 66Q36 76 43 48Q42 29 69 32Q84 8 102 33Q129 31 118 55Q114 71 97 65Z" fill={leaf}/>
+    {[56,80,103].map((x,i)=><circle key={x} cx={x} cy={i===1?42:55} r="8" fill={sun}/>)}
+    <path d="M124 27V43M116 35H132M34 68V82M27 75H41" stroke={paper} strokeWidth="4"/>
+  </>,
+};
+Object.assign(emblems,timeStops);
+export function timeSticker(place:string) {
+  return Object.hasOwn(timeStops,place) ? timeStops[place] : undefined;
+}
+
 export function hasPlaceEmblem(place: string): boolean {
   return Object.hasOwn(emblems, place);
 }

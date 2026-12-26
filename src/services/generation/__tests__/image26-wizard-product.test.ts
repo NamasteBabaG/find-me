@@ -112,7 +112,7 @@ async function startWizard(level: "explorers" | "detectives") {
   return draft;
 }
 
-async function paidWizard(world: "journey" | "kingdom", level: "explorers" | "detectives") {
+async function paidWizard(world: "journey" | "kingdom" | "time-travel", level: "explorers" | "detectives") {
   const { gameId, draftToken } = await startWizard(level);
   const crop = { x: .2, y: .2, w: .6, h: .6 };
   expect(await attachPhoto(c, gameId, { buffer: photo, mimeType: "image/png", crop })).toEqual({ ok: true });
@@ -651,3 +651,34 @@ it.each(["v1", "v2"])("keeps pinned Detectives placements through simulated deli
     expect(send).toHaveBeenCalledTimes(1);
   } finally { vi.useRealTimers(); }
 }, 900_000);
+
+it.each(["explorers", "detectives"] as const)("Time Travel sale through verified wizard payment and withdrawal / %s", async level => {
+  const { installReleasedTimeTravel } = await import("../time-travel-bootstrap");
+  const { worldsForDraft } = await import("../../create-flow.service");
+  const { carouselWorlds } = await import("../../../app/home/worlds-data");
+  const { allWorlds, findWorld } = await import("../../../../content/worlds");
+  const worlds = async () => (await worldsForDraft(c, "local-patch-world-v1", level)).map(w=>w.slug);
+  const previous = state.spares;
+  state.ownerArt=true;
+  state.spares="v3";
+  try {
+    installReleasedTimeTravel();
+    vi.stubEnv("TIME_TRAVEL_OFFER", undefined);
+    expect(await worlds()).not.toContain("time-travel");
+    vi.stubEnv("TIME_TRAVEL_OFFER", "v1");
+    const available=await worlds();
+    expect(available).toEqual(["journey","kingdom","time-travel"]);
+    expect(allWorlds().filter(w=>w.name.he==="מסע בזמן")).toHaveLength(1);
+    for(const locale of ["he","en"] as const){
+      const card=carouselWorlds(locale,[],{available}).find(w=>w.slug==="time-travel");
+      expect(card).toMatchObject({available:true,name:findWorld("time-travel")!.name[locale]});
+      expect(card!.tiles).toHaveLength(9);
+      for (const tile of card!.tiles)expect(tile.label).not.toBe(tile.key);
+    }
+    const {gameId,version}=await paidWizard("time-travel",level);
+    vi.stubEnv("TIME_TRAVEL_OFFER", "off");
+    expect(await worlds()).not.toContain("time-travel");
+    expect((await resolveLocalPatchBoardsForGame(db,gameId,version)).boards).toHaveLength(9);
+    expect(await image26EnrollmentOf(db,gameId)).toMatchObject({world:"time-travel",level});
+  } finally {state.spares=previous; state.ownerArt=false;vi.unstubAllEnvs();}
+},60000);

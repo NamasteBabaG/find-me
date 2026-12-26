@@ -49,7 +49,7 @@ const P: Record<IconName, string[]> = {
 
 /** A world's emblem, by its slug: the world JSON still carries an emoji for older saved games, but it is never drawn. */
 export function worldIconName(slug?: string | null): IconName {
-  return slug === "kingdom" ? "crown" : slug === "timetravel" ? "hourglass" : "globe";
+  return slug === "kingdom" ? "crown" : slug === "timetravel" || slug === "time-travel" ? "hourglass" : "globe";
 }
 
 export function Icon({ name, className = "fm-icon", strokeWidth = 2 }: { name: IconName; className?: string; strokeWidth?: number }) {

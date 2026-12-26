@@ -11,12 +11,15 @@ const manifestPath = "content/board-games-art.json";
 const WIDTH = 2560, RECIPE = "webp-games-2560/v1";
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const read = file => readFile(file, "utf8").then(JSON.parse);
+const timelineOnly = write && process.argv.includes("--timeline-only");
 const masters = [
   ...(await read("content/board-display-art.json")).map(row => ({ path: `public${row.source}`, sha256: row.sourceSha256 })),
   ...(await read("content/detectives/source-v1.json")).boards,
   ...(await read("content/detectives/kingdom/source-v1.json")).boards,
+  ...(await read("content/time-travel/v1/explorers.json")).boards.map(b => b.source),
+  ...(await read("content/time-travel/v1/detectives.json")).boards.map(b => b.source),
 ];
-const existing = write ? [] : await read(manifestPath);
+const existing = write && !timelineOnly ? [] : await read(manifestPath);
 const rows = [];
 sharp.cache(false); sharp.concurrency(2);
 for (const master of masters) {
@@ -27,7 +30,7 @@ for (const master of masters) {
   if (meta.width <= WIDTH || Math.abs(meta.width / meta.height - 16 / 9) > 0.002 || meta.hasAlpha) throw Error(`Unexpected board raster: ${master.path}`);
   const url = master.path.replace(/^public/, "");
   let row = existing.find(r => r.source === url);
-  if (write) {
+  if (write && (!timelineOnly || url.startsWith("/scenes/time-"))) {
     const output = await sharp(source).resize(WIDTH, HEIGHT, { kernel: "lanczos3" }).webp({ quality: 74, effort: 5, smartSubsample: true }).toBuffer();
     const gamesSha256 = sha(output), games = `${path.posix.dirname(url)}/games-${gamesSha256.slice(0, 16)}.webp`;
     await writeFile(`public${games}`, output);
@@ -40,5 +43,5 @@ for (const master of masters) {
 }
 if (write) await writeFile(manifestPath, JSON.stringify(rows, null, 2) + "\n");
 else if (existing.length !== rows.length) throw Error("Unbound games copy");
-const worlds = [0, 9, 18, 27].map(i => Math.round(rows.slice(i, i + 9).reduce((n, r) => n + r.gamesBytes, 0) / 1e5) / 10);
+const worlds = Array.from({length: rows.length/9}, (_,i) => i*9).map(i => Math.round(rows.slice(i, i + 9).reduce((n, r) => n + r.gamesBytes, 0) / 1e5) / 10);
 console.log(JSON.stringify({ verified: rows.length, megabytesPerWorld: worlds, largest: Math.max(...rows.map(r => r.gamesBytes)) }));

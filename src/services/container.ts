@@ -1,3 +1,4 @@
+import { installReleasedTimeTravel } from "./generation/time-travel-bootstrap";
 import path from "node:path";
 import { JOURNEY_WINDOW_RELEASE, JOURNEY_WINDOW_SLEEVE_RELEASE, JOURNEY_FOOTWEAR_RELEASE, type JourneyWindowRelease } from '../../content/detectives/journey-window-release-v1';
 import { EXPLORERS_OPERATIONAL_RELEASE, type ExplorersOperationalRelease } from "../domain/generation/explorers-operational-policy";
@@ -214,6 +215,7 @@ function build(db: Db): Container {
 const g = globalThis as unknown as { __findmeContainer?: Container; __findmeProductionWorkerContainer?: Container };
 
 export function getContainer(runtime?: "production-worker"): Container {
+  if (process.env.NODE_ENV !== "test") installReleasedTimeTravel();
   if (runtime === "production-worker") return g.__findmeProductionWorkerContainer ??= build(productionWorkerPrisma());
   return g.__findmeContainer ??= build(prisma);
 }

@@ -1,3 +1,6 @@
+import { pinTimelineOption } from "./generation/time-travel-scope";
+import { pinBoardSpareRelease } from "./generation/board-spare-release";
+import { pinPaintWidth } from "./generation/paint-width-release";
 import { withTransactionRetry } from "../infra/db/retry-write-conflict";
 import { pinDetectiveSourceScope } from "./generation/source-family-scope";
 import { pinExplorersOperationalPolicy } from "./generation/explorers-operational-policy";
@@ -160,6 +163,10 @@ export async function beginWorldPurchase(c: Container, input: WorldPurchaseInput
           await pinQualityChannel(tx, gameId, lean ? undefined : c.qualityChannel);
           await pinLeanRelease(tx, gameId, lean);
           await pinIdentitySourceRelease(tx, gameId);
+          if(world.slug==="time-travel"){
+            await pinBoardSpareRelease(tx,gameId,requested ?? "explorers");
+            await pinPaintWidth(tx,gameId);
+          }
           if (lean || requested === "detectives") {
             if (version === undefined) throw Error("A local-patch source family requires its exact scene version");
             const scoped = version === 13 && await pinDetectiveSourceScope(tx, gameId, c.detectivesOperationalRelease, c.storage.id);
@@ -169,6 +176,7 @@ export async function beginWorldPurchase(c: Container, input: WorldPurchaseInput
             // world-cost-rule/v1 beside the operational pin: alert above $5, stop and hold at $6. Kingdom's own pin wins at checkout.
             if(lean&&(version===12?c.explorersOperationalRelease:version===13?c.detectivesOperationalRelease:undefined))
               await pinWorldCostRule(tx,gameId,c.worldCostRule);
+            if(world.slug==="time-travel")await pinTimelineOption(tx,gameId,version);
           }
           if (lean && c.localPatchPainter === LOCAL_PATCH_SUNBURST_PAINTER) await pinLocalPatchPainter(tx, gameId, c.localPatchPainter);
         }

@@ -1,4 +1,4 @@
-import { timeEntry } from "../time-travel/registry";
+import { timeEntry, timelineWorld } from "../time-travel/registry";
 import { findScene } from "../scenes";
 import { BOARDS_PER_WORLD, WorldDefinitionSchema, boardSlugs, type WorldDefinition } from "@/domain/world";
 import journey from "./journey/world.json";
@@ -58,7 +58,7 @@ function loadCatalog(): WorldCatalogEntry[] {
 export const WORLD_CATALOG: readonly WorldCatalogEntry[] = loadCatalog();
 
 export function allWorlds(): WorldDefinition[] {
-  return WORLD_CATALOG.map((e) => e.world);
+  return WORLD_CATALOG.map(({world}) => world.slug === "timetravel" ? timelineWorld() ?? world : world);
 }
 
 export function activeWorlds(): WorldDefinition[] {
@@ -66,12 +66,13 @@ export function activeWorlds(): WorldDefinition[] {
 }
 
 export function findWorld(slug: string): WorldDefinition | undefined {
+  if (slug === "time-travel") return timelineWorld();
   return WORLD_CATALOG.find((e) => e.world.slug === slug)?.world;
 }
 
 /** Which world a board belongs to. */
 export function worldOfBoard(boardSlug: string): WorldDefinition | undefined {
   const local = timeEntry(12, boardSlug);
-  if (local) return local.family.world;
+  if (local) return timelineWorld() ?? local.family.world;
   return allWorlds().find((w) => w.nodes.some((n) => n.boardSlug === boardSlug));
 }

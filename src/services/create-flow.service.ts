@@ -1,3 +1,4 @@
+import { pinTimelineOption } from "./generation/time-travel-scope";
 import { pinDetectiveSourceScope } from "./generation/source-family-scope";
 import { pinExplorersOperationalPolicy } from "./generation/explorers-operational-policy";
 import { pinDetectivesOperationalPolicy } from "./generation/detectives-operational-policy";
@@ -109,6 +110,7 @@ export async function createDraft(c: Container, ownerId: string | null, locale: 
         // world-cost-rule/v1 beside the operational pin: alert above $5, stop and hold at $6. Kingdom's own pin wins at checkout.
         if(lean&&(selectedVersion===12?c.explorersOperationalRelease:selectedVersion===13?c.detectivesOperationalRelease:undefined))
           await pinWorldCostRule(tx,created.id,c.worldCostRule);
+      if (lean && (selectedVersion === 12 || scoped) && c.worldCostRule) await pinTimelineOption(tx,created.id,selectedVersion);
       }
       if (lean && c.localPatchPainter === LOCAL_PATCH_SUNBURST_PAINTER) await pinLocalPatchPainter(tx, created.id, c.localPatchPainter);
     }
@@ -366,7 +368,7 @@ export async function worldsForDraft(c: Container, styleVersion = newDraftStyleV
       || e.LOCAL_PATCH_PROMPT_RELEASE !== "v19" || (e.LOCAL_PATCH_IDENTITY_SOURCE !== "full-source-v1" && e.LOCAL_PATCH_IDENTITY_SOURCE !== "face-crop-v1")
       || c.leanRelease !== LOCAL_PATCH_LEAN_RELEASE || !c.pinDualVisualReview || c.dualVisualReviewRelease !== DUAL_VISUAL_REVIEW_V3 || !c.visualReview) return [];
   }
-  return (await purchasableWorlds(c, release.sceneVersion)).filter(world => release.worlds.has(world.slug) && (styleVersion !== LOCAL_PATCH_STYLE || world.slug !== "kingdom" || c.detectivesOperationalRelease === "detectives-operational/v1" && c.storage.id === "db"));
+  return (await purchasableWorlds(c, release.sceneVersion)).filter(world => world.slug === "time-travel" ? styleVersion === LOCAL_PATCH_STYLE && release.sceneVersion === 13 && !!c.detectivesOperationalRelease : release.worlds.has(world.slug) && (styleVersion !== LOCAL_PATCH_STYLE || world.slug !== "kingdom" || c.detectivesOperationalRelease === "detectives-operational/v1" && c.storage.id === "db"));
 }
 
 /** A Detectives selection is sellable only as whole worlds that are eligible

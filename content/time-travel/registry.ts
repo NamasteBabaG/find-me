@@ -1,10 +1,39 @@
 import type { timeTravelPin, timeTravelPlacements } from "../../src/services/generation/time-travel-placement";
 
-// A closed server catalog for a local build. No routing, request-supplied
+// A closed server catalog for paid games. No routing, request-supplied
 // paths, enabled storefront world or additions to old purchase manifests.
 type Family = ReturnType<typeof timeTravelPlacements>;
 type Entry = { pin: ReturnType<typeof timeTravelPin>; family: Family; base: ReturnType<Family["project"]> };
 let registered: readonly Entry[] = [];
+let released = false;
+export function registerReleasedTimeline(entries: readonly Entry[]) {
+  if (released) return;
+  if (
+    typeof window !== "undefined" ||
+    registered.length ||
+    entries.length !== 2 ||
+    entries[0]?.pin.sceneVersion !== 12 ||
+    entries[1]?.pin.sceneVersion !== 13
+  )
+    throw Error("TIMELINE: invalid server catalog");
+  registered = Object.freeze([...entries]);
+  released = true;
+}
+export const timelineReleased = () => released;
+export const timelineForSale = () => released && process.env.TIME_TRAVEL_OFFER === "v1";
+export function timelineWorld() {
+  if (!released) return undefined;
+  const world = registered[0]!.family.world;
+  return {
+    ...world,
+    active: true,
+    purchasable: timelineForSale(),
+    tagline: {
+      he: "מעמק הדינוזאורים עד למטע על הירח, תשע תחנות בזמן.",
+      en: "Nine stops in time, from Dinosaur Valley to the Moon Orchard.",
+    },
+  };
+}
 export function registerLocalTimeline(entries: readonly Entry[]) {
   if (
     registered.length ||
@@ -25,7 +54,7 @@ function localTimelineEnabled() {
   );
 }
 export function timeEntry(version: number, board?: string) {
-  if (!registered.length || !localTimelineEnabled()) return undefined;
+  if (!registered.length || (!released && !localTimelineEnabled())) return undefined;
   return registered.find(
     (entry) =>
       entry.pin.sceneVersion === version && (board === undefined || entry.family.boards.some((b) => b.board === board)),

@@ -203,7 +203,7 @@ describe("Time Travel v1 offline placement package", () => {
       expect(localPatchBoardsForVersion(sceneVersion).filter(b => expected.includes(b.board))).toEqual([]);
       const catalog = AdventureCatalogSchema.parse({ version: 1, releaseId: "time-travel-" + level + "-draft-v1",
         boards: pack.boards.map(b => b.adventure) });
-      expect(await validateAdventureAssets(catalog, join(root, "public"))).toEqual({ planned: 0, ready: 9 });
+      expect(await validateAdventureAssets(catalog, join(process.cwd(), "public"))).toEqual({ planned: 0, ready: 9 });
     });
     it.each(pack.boards)(level + " / $board binds the source, mask, guides and collection", async b => {
       const d = LocalPatchBoardSchema.parse(b.definition);
@@ -222,7 +222,7 @@ describe("Time Travel v1 offline placement package", () => {
       expect(b.sourceNeighbors).toHaveLength(3);
       expect(b.adventure.discoveries).toHaveLength(6);
       expect(b.adventure.art.sha256).toBe(s.sha256);
-      const image = await readFile(join(root, s.path));
+      const image = await readFile(join(process.cwd(), s.path));
       expect(hash(image)).toBe(s.sha256);
       for (const [j, hide] of d.hides.entries()) {
         const target = b.targets[j], crop = cropOf(hide), mask = maskForHide(hide);
@@ -273,7 +273,7 @@ describe("Time Travel v1 offline placement package", () => {
         .toEqual(hides.map(hide => ({ hide: hide.id, faults: [] })));
     });
     it.each(pack.boards)(level + " / $board brings back no strip of an original child", async b => {
-      const image = await readFile(join(root, b.source.path)), file = await spareFile(level, b.board);
+      const image = await readFile(join(process.cwd(), b.source.path)), file = await spareFile(level, b.board);
       const hides = LocalPatchBoardSchema.parse(b.definition).hides, first = spareProfileSchema.parse(file.records[0]);
       const places = [...hides.map((hide, j) => ({ hide, contract: contractsOf(b)[j]! })),
         { hide: LocalPatchHideSchema.parse({ id: file.windowContract.hideId, targetId: "spare", ...first.replacement }), contract: file.windowContract }];

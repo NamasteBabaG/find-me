@@ -1,4 +1,4 @@
-import { timeEntry } from "../../content/time-travel/registry";
+import { timeEntry, timelineForSale } from "../../content/time-travel/registry";
 import { SCENE_CATALOG, findScene } from "../../content/scenes";
 import type { SceneDefinition } from "@/domain/scene/schema";
 import type { Container } from "./container";
@@ -16,7 +16,11 @@ export async function activeScenes(c: Container): Promise<SceneDefinition[]> {
   } catch (err) {
     console.warn("[scenes] overrides unavailable, using the catalog as-is:", err instanceof Error ? err.message.split("\n")[0] : err);
   }
-  return SCENE_CATALOG.map((e) => e.scene).filter((s) => s.active && !off.has(s.slug));
+  const current = SCENE_CATALOG.map((e) => e.scene);
+  if (timelineForSale()) {
+    for (const b of timeEntry(12)!.family.boards) current.push(findScene(b.board, 12)!);
+  }
+  return current.filter((s) => s.active && !off.has(s.slug));
 }
 
 export async function activeSceneSlugs(c: Container): Promise<string[]> {

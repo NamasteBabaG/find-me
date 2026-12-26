@@ -280,6 +280,7 @@ export const en = {
       taglines: {
         journey: "From busy cities to distant landscapes — nine places to find yourselves.",
         kingdom: "Castles, fairies and dragons — a search through imaginary places.",
+        "time-travel": "Nine stops in time, from Dinosaur Valley to the Moon Orchard.",
         timetravel: "From dinosaurs to robots — adventures between past and future.",
       },
       lead: "Nine places in every world. Pick an adventure and discover each stop as you play.",

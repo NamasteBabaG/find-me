@@ -147,7 +147,7 @@ function Fallback() {
   );
 }
 
-const SCENES: Record<string, typeof Journey> = { journey: Journey, kingdom: Kingdom, timetravel: TimeTravel };
+const SCENES: Record<string, typeof Journey> = { journey: Journey, kingdom: Kingdom, timetravel: TimeTravel, "time-travel": TimeTravel };
 
 export function WorldEmblem({ slug, className }: { slug: string; className?: string }) {
   const Scene = SCENES[slug] ?? Fallback;

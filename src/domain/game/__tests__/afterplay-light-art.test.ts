@@ -1,3 +1,5 @@
+import timeE from "../../../../content/time-travel/v1/explorers.json";
+import timeD from "../../../../content/time-travel/v1/detectives.json";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -12,12 +14,12 @@ import { afterplayFixture } from "./afterplay-fixture";
 const sha = (url: string) => createHash("sha256").update(readFileSync("public" + url)).digest("hex");
 const sold = [
   ...explorers.map((e) => ({ url: e.source, sha256: e.sourceSha256 })),
-  ...[...journey.boards, ...kingdom.boards].map((b) => ({ url: b.path.replace(/^public/, ""), sha256: b.sha256 })),
+  ...[...journey.boards, ...kingdom.boards, ...[...timeE.boards, ...timeD.boards].map(b=>b.source)].map((b) => ({ url: b.path.replace(/^public/, ""), sha256: b.sha256 })),
 ];
 
 describe("light pictures for the games after the journey", () => {
   it("has one bound copy for each sold board, small enough for a phone", () => {
-    expect(sold).toHaveLength(36);
+    expect(sold).toHaveLength(54);
     for (const board of sold) {
       const row = light.find((r) => r.source === board.url);
       expect(row, board.url).toBeDefined();

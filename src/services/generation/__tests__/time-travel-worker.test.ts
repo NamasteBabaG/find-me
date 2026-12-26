@@ -1,9 +1,10 @@
 import { c, db, state } from "./image26-fixture";
-import { installLocalTimeTravel, pinTimeTravelDraft } from "../time-travel-bootstrap";
-import { activeWorlds } from "../../../../content/worlds";
-import { interruptedLocalPatchImageRequest } from "@/domain/scene/local-patch-image-request";
-import { interruptedLocalPatchReviewRequest } from "@/domain/scene/local-patch-review-request";
-import { localPatchBoardsForVersion, releasedPatchBoardsForVersion } from "@/domain/scene/local-patch-catalog";
+import { installReleasedTimeTravel, pinTimeTravelDraft } from "../time-travel-bootstrap";
+import { pinTimelineOption, sealSelectedSource } from "../time-travel-scope";
+import { pinLocalPatchSourceFamily, localPatchSourceSelectionAllowed } from "../source-placement-release";
+import { pinDetectiveSourceScope } from "../source-family-scope";
+import { pinBoardSpareRelease } from "../board-spare-release";
+import { timelineForSale } from "../../../../content/time-travel/registry";
 import { resolveLocalPatchBoardsForGame, sourcePlacementReleaseOf } from "../source-placement-release";
 import { timelineId } from "../time-travel-runtime";
 import { timeEntry } from "../../../../content/time-travel/registry";
@@ -26,7 +27,6 @@ import { pinLeanRelease, LOCAL_PATCH_LEAN_RELEASE } from "../lean-release";
 import { pinLocalPatchPainter, LOCAL_PATCH_SUNBURST_PAINTER } from "../painter-release";
 import { pinWorldCostRule, WORLD_COST_RULE } from "../world-cost-rule";
 import { pinExplorersOperationalPolicy } from "../explorers-operational-policy";
-import * as detectivePolicy from "../detectives-operational-policy";
 import { DETECTIVES_OPERATIONAL_RELEASE } from "@/domain/generation/detectives-operational-policy";
 import { EXPLORERS_OPERATIONAL_RELEASE } from "@/domain/generation/explorers-operational-policy";
 import { pinPaintWidth } from "../paint-width-release";
@@ -145,9 +145,9 @@ async function proveParentDeletion(ctx: Container, gameId: string, before: Reado
   expect(await db.auditLog.count({ where: claims })).toBe(9);
 
   if (disable) {
-    vi.stubEnv("LOCAL_TIME_TRAVEL", undefined);
-    expect(timeEntry(12)).toBeUndefined();
-    expect(timeEntry(13)).toBeUndefined();
+    vi.stubEnv("TIME_TRAVEL_OFFER", undefined);
+    expect(timelineForSale()).toBe(false);
+    expect(timeEntry(13)).toBeDefined();
   }
   expect(await deleteGame(ctx, gameId, { type: "USER", id: "different-owner" }, "different-owner")).toBe(false);
   expect(await db.fileBlob.count({ where: { key: { in: written } } })).toBe(written.length);
@@ -190,8 +190,8 @@ async function proveParentDeletion(ctx: Container, gameId: string, before: Reado
 
 type Run = "clean" | "spares" | "deleteoff" | "refused" | Outage;
 function register(level: Level) {
-  vi.stubEnv("LOCAL_TIME_TRAVEL", "local-v1");
-  installLocalTimeTravel();
+  vi.stubEnv("TIME_TRAVEL_OFFER", "v1");
+  installReleasedTimeTravel();
   return timeEntry(level === "explorers" ? 12 : 13)!;
 }
 
@@ -228,10 +228,20 @@ async function start(level: Level, run: Run | "binding" | "seal") {
     await pinLocalPatchPainter(tx, gameId, LOCAL_PATCH_SUNBURST_PAINTER);
     await pinIdentitySourceRelease(tx, gameId);
     await pinPaintWidth(tx, gameId);
-    await pinTimeTravelDraft(tx, gameId, version);
-    if (explorer) await pinExplorersOperationalPolicy(tx, gameId, EXPLORERS_OPERATIONAL_RELEASE, c.storage.id);
-    else await detectivePolicy.pinDetectivesOperationalPolicy(tx, gameId, DETECTIVES_OPERATIONAL_RELEASE, c.storage.id);
+    await pinBoardSpareRelease(tx, gameId, level);
+    if (explorer) {
+      await pinLocalPatchSourceFamily(tx, gameId, { sceneVersion: version, searchLevel: level });
+      await pinExplorersOperationalPolicy(tx, gameId, EXPLORERS_OPERATIONAL_RELEASE, c.storage.id);
+    } else await pinDetectiveSourceScope(tx, gameId, DETECTIVES_OPERATIONAL_RELEASE, c.storage.id);
     await pinWorldCostRule(tx, gameId, WORLD_COST_RULE);
+    const scenes = await tx.gameScene.findMany({ where: { gameId } });
+    expect(
+      await localPatchSourceSelectionAllowed(tx, { id: gameId, styleVersion: "local-patch-world-v1" }, level, scenes),
+    ).toBe(false);
+    await pinTimelineOption(tx, gameId, version);
+    expect(
+      await localPatchSourceSelectionAllowed(tx, { id: gameId, styleVersion: "local-patch-world-v1" }, level, scenes),
+    ).toBe(true);
   });
   const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } })
     .png()
@@ -244,7 +254,11 @@ async function start(level: Level, run: Run | "binding" | "seal") {
   await db.fileBlob.update({ where: { key: "private/photo-" + f.gameId + ".jpg" }, data: { data: new Uint8Array(image) } });
   await db.asset.update({ where: { id: f.claim.photoAssetId }, data: { bytes: image.length } });
   await db.childProfile.update({ where: { id: f.claim.childId }, data: { photoCropJson: JSON.stringify(face) } });
-  await db.$transaction((tx) => enrollment.sealImage26(tx, gameId, "payplus"));
+  await db.game.update({ where: { id: gameId }, data: { status: "PACKAGE_SELECTED" } });
+  await db.$transaction(async (tx) => {
+    await sealSelectedSource(tx, gameId, await tx.gameScene.findMany({ where: { gameId } }));
+    await enrollment.sealImage26(tx, gameId, "payplus");
+  });
   const order = (id: string, status: "FAILED" | "PAID") =>
     db.order.create({
       data: {
@@ -270,6 +284,8 @@ async function start(level: Level, run: Run | "binding" | "seal") {
   await order("declined", "FAILED");
   await order("paid", "PAID");
   await db.game.update({ where: { id: f.gameId }, data: { status: "PAID", paidAt: new Date() } });
+  // A sale switch must never strand an order that was already paid.
+  if (run === "deleteoff" || run === "restart") vi.stubEnv("TIME_TRAVEL_OFFER", undefined);
   return { family, pin, gameId };
 }
 afterEach(() => {
@@ -277,36 +293,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
-it("requires explicit local registration, keeps the storefront closed and preserves the two released catalogs", () => {
-  vi.stubEnv("LOCAL_TIME_TRAVEL", undefined);
-  expect(() => installLocalTimeTravel()).toThrow(/disabled/);
-  const live = activeWorlds().map((w) => w.slug);
-  const before = [12, 13].map((v) => hash(localPatchBoardsForVersion(v)));
-  for (const level of ["explorers", "detectives"] as const) {
-    const { pin, family } = register(level);
-    const version = pin.sceneVersion,
-      fp = hash("request");
-    expect(family.world).toMatchObject({ active: false, purchasable: false });
-    expect(activeWorlds().map((w) => w.slug)).toEqual(live);
-    expect(hash(releasedPatchBoardsForVersion(version))).toBe(before[version - 12]);
-    for (const board of family.boards) {
-      const key = "self-repair:board:" + board.board + ":" + fp;
-      expect(interruptedLocalPatchReviewRequest(key, fp, version)?.board).toBe(board.board);
-      for (const hide of board.hides) {
-        const req = interruptedLocalPatchImageRequest(hide.id + ":" + hide.pose + ":render:1");
-        expect(req?.hide.id).toBe(hide.id);
-      }
-    }
-  }
-  vi.stubEnv("VERCEL", "1");
-  expect(timeEntry(12)).toBeUndefined();
-  expect(timeEntry(13)).toBeUndefined();
-  expect([12, 13].map((v) => hash(localPatchBoardsForVersion(v)))).toEqual(before);
-  vi.stubEnv("VERCEL", undefined);
-  vi.stubEnv("NODE_ENV", "production");
-  expect(timeEntry(13)).toBeUndefined();
-});
-it("refuses a re-pin after payment, a mixed selection, modified spare catalog and a disabled worker", async () => {
+it("refuses a re-pin after payment, a mixed selection, modified spare catalog and substituted birth authority", async () => {
   const { gameId, pin } = await start("explorers", "seal");
   await expect(db.$transaction((tx) => pinTimeTravelDraft(tx, gameId, 12))).rejects.toThrow(/fresh local draft/);
   const selection = await db.gameScene.findFirstOrThrow({ where: { gameId } });
@@ -321,9 +308,10 @@ it("refuses a re-pin after payment, a mixed selection, modified spare catalog an
   await db.auditLog.update({ where, data: { metaJson: JSON.stringify(changed) } });
   await expect(sourcePlacementReleaseOf(db, gameId)).rejects.toThrow(/mismatched/);
   await db.auditLog.update({ where, data: { metaJson } });
-  vi.stubEnv("LOCAL_TIME_TRAVEL", undefined);
-  await expect(sourcePlacementReleaseOf(db, gameId)).rejects.toThrow(/inactive/);
-  await expect(enrollment.image26EnrollmentOf(db, gameId)).rejects.toThrow();
+  vi.stubEnv("TIME_TRAVEL_OFFER", undefined);
+  expect(await sourcePlacementReleaseOf(db, gameId)).toMatchObject({ worldSlug: "time-travel" });
+  await db.auditLog.update({ where: { id: "aud_timeline_scope_" + gameId }, data: { metaJson: "{}" } });
+  await expect(sourcePlacementReleaseOf(db, gameId)).rejects.toThrow(/authority/);
 });
 for (const level of ["explorers", "detectives"] as const)
   for (const run of [
