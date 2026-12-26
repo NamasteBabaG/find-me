@@ -1,3 +1,5 @@
+import { timeEntry } from "../../../content/time-travel/registry";
+import { timeAction, timelinePinOf, timelineReceipt, verifyTimelineSelection } from "./time-travel-runtime";
 import { detectiveSourceScopeOf, detectiveSelectionWorld, detectiveFamilyV2Of, DETECTIVE_FAMILY_V2, type DetectiveFamilyV2Pin } from "./source-family-scope";
 import { detectivePlacementFamily } from "../../../content/detectives/family-releases";
 import { detectiveFamilyForBoard } from "../../../content/detectives/families";
@@ -37,7 +39,7 @@ import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { SOURCE_PLACEMENT_BASE, SOURCE_PLACEMENT_RELEASE, SOURCE_PLACEMENT_RELEASE_ID,
   SOURCE_PLACEMENT_RELEASE_SHA256, assertSourcePlacementReleaseHash } from "../../../content/adventures/source-placement-release";
-import { localPatchBoardsForVersion } from "../../domain/scene/local-patch-catalog";
+import { releasedPatchBoardsForVersion } from "../../domain/scene/local-patch-catalog";
 import { LocalPatchBoardSchema, type LocalPatchBoard } from "../../domain/scene/local-patch-hides";
 import { SOURCE_PLACEMENT_POLICY_ACTION, SOURCE_PLACEMENT_POLICY_VERSION, sourcePlacementCanonical,
   sourcePlacementSha256, validateSourcePlacementRelease, type SourcePlacementHideContract } from "../../domain/scene/source-placement-release";
@@ -73,7 +75,7 @@ const detectivePinSchema = z.object({ version: z.literal(DETECTIVE_SOURCE_FAMILY
   leanPinSha256: hex, dualPinSha256: hex, identityPinSha256: hex, compositeQualificationSha256: hex,
   coverage: z.array(pinSchema.shape.coverage.element).length(27),
 }).strict();
-export type SourcePlacementReleasePin = z.infer<typeof pinSchema> | z.infer<typeof detectivePinSchema> | DetectiveFamilyV2Pin;
+export type SourcePlacementReleasePin = z.infer<typeof pinSchema> | z.infer<typeof detectivePinSchema> | DetectiveFamilyV2Pin | ReturnType<typeof timelineReceipt>;
 export const sourcePlacementReleaseAuditId = (gameId: string) => `aud_source_placement_${gameId}`;
 const hashBytes = (value: string) => createHash("sha256").update(value).digest("hex");
 const demand = (ok: unknown, reason: string): void => { if (!ok) throw Error(`SOURCE_PLACEMENT: ${reason}`); };
@@ -103,6 +105,10 @@ export async function sourcePlacementReleaseOf(db: Reader, gameId: string): Prom
     db.auditLog.findUnique({ where: { id: sourceFamilyAuditId(gameId) } }),
   ]);
   demand(!(row && family), "a game cannot hold two source families");
+  if (family?.action === timeAction) {
+    await requireBasePins(db, gameId);
+    return timelinePinOf(family, gameId);
+  }
   if (family) {
     let value: unknown;
     try { value = JSON.parse(family.metaJson ?? "null"); } catch { throw Error("SOURCE_PLACEMENT: invalid family pin encoding"); }
@@ -219,6 +225,11 @@ export async function localPatchSourceSelectionAllowed(db: Reader,
   const version = release.baseSceneVersion;
   if (level !== (version === 13 ? "detectives" : "explorers")) return false;
   if (!scenes) return true;
+  if (release.version === "time-travel-placement/v1") {
+    const entry = timeEntry(version);
+    return !!entry && scenes.length === 9 && entry.family.boards.every(b =>
+      scenes.some(s => s.sceneSlug === b.board && s.sceneVersion === version));
+  }
   const inventory = release.baseSceneVersion === 13 ? detectivePlacementFamily(release.worldSlug).manifest.inventory : SOURCE_PLACEMENT_RELEASE.inventory;
   return scenes.every(s => s.sceneVersion === version && inventory.some(e => e.boardId === s.sceneSlug));
 }
@@ -262,7 +273,27 @@ function contextDigest(c: TrustedSourcePlacementContext) {
 export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string, sceneVersion: number): Promise<TrustedSourcePlacementContext> {
   const release = await sourcePlacementReleaseOf(db, gameId);
   demand(sceneVersion !== 13 || release?.baseSceneVersion === 13, "Detective source context cannot fall back without its exact family pin");
-  let boards = localPatchBoardsForVersion(sceneVersion), contracts = new Map<string, SourcePlacementHideContract>();
+  if (release?.version === "time-travel-placement/v1") {
+    const entry = timeEntry(sceneVersion);
+    if (!entry || release.baseSceneVersion !== sceneVersion || !db.game) throw Error("TIMELINE: missing exact version or game");
+    await verifyTimelineSelection({game: db.game}, gameId, sceneVersion);
+    const { releases, completion } = await boardSpareSelectionOf(db, gameId);
+    if (releases !== entry.family.spares || !completion) throw Error("TIMELINE: spare family differs");
+    const choices = await readSpareChoices(db, gameId, releases);
+    const spares = releases.map(release => ({ release, choice: choices.get(release.sha256) ?? null }));
+    const projected = entry.family.project(spares.flatMap(s => s.choice
+      ? [{hideId:s.release.profile.hideId, sha256:s.release.sha256}] : []));
+    const boards = entry.family.boards.map(board => ({ ...board,
+      hides: projected.rows.filter(r => r.boardId === board.board).map(r => r.hide) }));
+    const context: TrustedSourcePlacementContext = freeze({ [contextBrand]:true as const, gameId, sceneVersion,
+      reviewContext: entry.pin.reviewContext, boards, release, spares, completion, manifestSha256:release.manifestSha256 });
+    trustedContexts.set(context, { digest: contextDigest(context),
+      contracts: new Map(projected.rows.map(r => [r.hide.id, freeze(r.contract)])),
+      bodies:new Map(), birthPin:null, windows:null, kingdomGeneration:null, kingdomReview:null, neighborReviewHide:null,
+      kingdomAlternate:false, kingdomFallbackRecovery:null, primaryBoards:entry.family.boards, gizaPrimary:null });
+    return context;
+  }
+  let boards = releasedPatchBoardsForVersion(sceneVersion), contracts = new Map<string, SourcePlacementHideContract>();
   if (release) {
     demand(sceneVersion === release.baseSceneVersion, "companion cannot reinterpret another scene version");
     let manifest;

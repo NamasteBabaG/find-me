@@ -13,7 +13,7 @@ import timeline from "../../../content/worlds/timetravel/world.json";
 import explorers from "../../../content/time-travel/v1/explorers.json";
 import detectives from "../../../content/time-travel/v1/detectives.json";
 
-// Offline registration only. No environment switch or route enrolls a draft.
+// Only the explicit local bootstrap can register this inactive family.
 // Both source geometry and each spare (including its hand-drawn regions) are pinned.
 const families = {
   explorers: { pack: explorers, version: 12, digest: "b3c75b8519c4df368aa5b0e50f0a5d71ad4a9e875aedf4596a1a82442f920cbf" },
@@ -121,6 +121,16 @@ export function timeTravelPlacements(pin: ReturnType<typeof timeTravelPin>) {
     if (found.size !== choices.length) throw Error("TIME_TRAVEL: unknown spare");
     return { rows, adventure };
   }
-  return { world, scenes, project, boards: boards.map(b => structuredClone(b.board)),
+  // A spare keeps the mission id. Select the foreground by the actual layout,
+  // never by a process-global "latest" choice from a different order.
+  function sceneryFor(id:string, placement: LocalPatchHide["placement"], mask?:LocalPatchHide["mask"]) {
+    const mission = boards.flatMap(b=>b.missions).find(m=>m.hideId===id);
+    if (!mission) return undefined;
+    const plans=[mission.primary,mission.spare].filter(p =>
+      hash(p.hide.placement)===hash(placement) && (mask===undefined || hash(p.hide.mask)===hash(mask)));
+    if (plans.length!==1) throw Error("TIME_TRAVEL: unregistered foreground layout");
+    return structuredClone(plans[0]!.scenery);
+  }
+  return { world, scenes, project, sceneryFor, boards: boards.map(b => structuredClone(b.board)),
     spares: boards.flatMap(b => b.missions.map(m => structuredClone(m.release))) };
 }

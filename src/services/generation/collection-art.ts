@@ -1,3 +1,4 @@
+import { readTimelineArt } from "./local-patch-art";
 import { ALL_DETECTIVE_SOURCE_BOARDS as DETECTIVE_SOURCE_BOARDS } from "../../../content/detectives/families";
 import refreshedManifest from "../../../content/adventures/wizard-refresh-art.json";
 import kingdomManifest from "../../../content/adventures/wizard-kingdom-art.json";
@@ -30,6 +31,8 @@ export function collectionArtOrigin(): string {
  * before any paid rendering. No credentials or image bytes are logged. */
 export async function readCollectionArt(art: string, expectedHash: string, root = process.cwd(),
   remote?: { fetch: typeof fetch; cookie: string }): Promise<Buffer | null> {
+  const localPack = await readTimelineArt(art, expectedHash, root);
+  if (localPack) return localPack;
   const entry = [...manifest, ...refreshedManifest, ...kingdomManifest, ...DETECTIVE_SOURCE_BOARDS].find(row => row.path === art);
   if (!entry) return null;
   if (entry.sha256 !== expectedHash || !/^public\/scenes\/(?:(?:adventure|journey|magic|kingdom)-[a-z0-9-]+|fairyforest)\/base\.webp$/.test(art)) throw Error("COLLECTION_ART: unexpected pinned artwork");

@@ -1,3 +1,4 @@
+import { timeEntry } from "../../content/time-travel/registry";
 import { SCENE_CATALOG, findScene } from "../../content/scenes";
 import type { SceneDefinition } from "@/domain/scene/schema";
 import type { Container } from "./container";
@@ -23,6 +24,8 @@ export async function activeSceneSlugs(c: Container): Promise<string[]> {
 }
 
 export function sceneBySlug(slug: string, version?: number): SceneDefinition {
+  const local = version && timeEntry(version, slug)?.family.scenes.find(s => s.slug === slug && s.version === version);
+  if (local) return { ...local, artStatus: "final" };
   const s = findScene(slug, version);
   if (!s) throw new Error(`Unknown scene "${slug}"${version === undefined ? "" : ` version ${version}`}`);
   return s;

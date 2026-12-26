@@ -30,7 +30,7 @@ import { poseOnlyV1Refusal, readSubjectAnswer, readSubjectAnswerV2, SUBJECT_POLI
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from "../../domain/generation/subject-quality-bundle";
 import { subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf, type SubjectUpgradeReceipt } from "./subject-enrollment";
 import { isLeanWorld } from "./lean-release";
-import { REGISTERED_BOARD_SPARES } from "./board-spare-release";
+import { registeredBoardSpares } from "./board-spare-release";
 import { TOKYO_SPARE_HIDE, TOKYO_SPARE_PARENT_SHA256, TOKYO_SPARE_WINDOW_SHA256 } from "../../../content/detectives/tokyo-spare-window-v1";
 import { gradePlayerArtSeam, hasIllustratedPlayerArtFace, isPlayerArtFinalChoice,
   PLAYER_ART_FAULT_SEVERITY, PLAYER_ART_FINAL_CHOICE_V3, usesPlayerArtDetails } from "../../domain/generation/player-art-faults";
@@ -156,7 +156,7 @@ export async function publicationSubjectPlan(db: Prisma.TransactionClient,
   const { KINGDOM_FALLBACK_PLACEMENT, KINGDOM_FALLBACK_PLACEMENT_SHA256 } = await import('../../../content/detectives/kingdom/fallback-placement-v1');
   const tokyoProjection = input.sceneVersion === 13 && input.hideId === TOKYO_SPARE_HIDE && manifest === TOKYO_SPARE_WINDOW_SHA256;
   const registered = tokyoProjection ? TOKYO_SPARE_PARENT_SHA256 : manifest;
-  const release = [...QA_SPARES, ...REGISTERED_BOARD_SPARES].find(r => r.sha256 === registered);
+  const release = [...QA_SPARES, ...registeredBoardSpares()].find(r => r.sha256 === registered);
   const primary = manifest === QA_FLOWERS_SHA256;
   const fallback = manifest === KINGDOM_FALLBACK_PLACEMENT_SHA256;
   const placement = release || primary || fallback

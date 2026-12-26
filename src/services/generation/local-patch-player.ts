@@ -1,3 +1,4 @@
+import { timeEntry } from "../../../content/time-travel/registry";
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { singleLowContinuationPublishable } from "./detectives-completion-budget";
 import { detectiveAutomaticRecoveryQualified } from "./detective-automatic-recovery";
@@ -200,9 +201,9 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
     scenes, worlds: [...worlds.values()], ...(game.giftJson ? { gift: JSON.parse(game.giftJson) } : {}) }));
   if (!game.scenes.every(scene => isCollectionVersion(scene.sceneVersion))) return config;
   const version = game.scenes[0]!.sceneVersion;
-  const catalog = version === 13 ? detectiveFamilyForBoard(game.scenes[0]!.sceneSlug).adventure
+  const catalog = timeEntry(version, game.scenes[0]!.sceneSlug)?.base.adventure ?? (version === 13 ? detectiveFamilyForBoard(game.scenes[0]!.sceneSlug).adventure
     : version === INTEGRATED_COLLECTION_VERSION ? INTEGRATED_WIZARD_CATALOG
-      : version === REFRESHED_COLLECTION_VERSION ? REFRESHED_WIZARD_CATALOG : WIZARD_ADVENTURE_CATALOG;
+      : version === REFRESHED_COLLECTION_VERSION ? REFRESHED_WIZARD_CATALOG : WIZARD_ADVENTURE_CATALOG);
   let base = placements.primaryPlacement ? spareAdventure(catalog, placements.primaryPlacement) : catalog;
   if (usesKingdomFallbackPrimary(placements)) base = kingdomFallbackAdventure(base);
   const adventure = (placements.spares ?? []).reduce((result, entry) =>

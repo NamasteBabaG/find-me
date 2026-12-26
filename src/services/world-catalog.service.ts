@@ -1,3 +1,4 @@
+import { timeSet } from "../../content/time-travel/registry";
 import { activeWorlds, allWorlds, findWorld, worldOfBoard } from "../../content/worlds";
 import { findScene } from "../../content/scenes";
 import { boardSlugs, type WorldDefinition } from "@/domain/world";
@@ -40,6 +41,8 @@ export function boardsOfWorlds(worldSlugs: readonly string[]): string[] {
  * add boards, which is what grants the world.
  */
 export function worldsOwned(boardSlugsInGame: readonly string[]): WorldDefinition[] {
+  const local = timeSet(boardSlugsInGame);
+  if (local) return [local];
   const held = new Set(boardSlugsInGame);
   return activeWorlds().filter((w) => boardSlugs(w).every((slug) => held.has(slug)));
 }

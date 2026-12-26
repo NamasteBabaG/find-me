@@ -1,3 +1,4 @@
+import { timeEntry } from "../../../content/time-travel/registry";
 import { retryDatabaseWrite, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { firstIdentityAttempt } from "./paid-photo-restart";
 import { IMAGE26 } from "../../domain/generation/planner/image26";
@@ -322,7 +323,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       const retained = await c.db.auditLog.findFirst({ where: { action: "sheet:painted", entityId: child.identityAssetId, entityType: "Asset" }, orderBy: { createdAt: "desc" } });
       retainedIdentityStyleVersion = identityProvenanceSchema.parse(JSON.parse(retained?.metaJson ?? "{}").identityProvenance).style.version;
     }
-    const identityWorld = localPatch && worldForBoard(game.scenes[0]!.sceneSlug)?.slug === "kingdom" ? "kingdom" : "journey";
+    const identityWorld = localPatch && contentVersion && timeEntry(contentVersion, game.scenes[0]!.sceneSlug) ? "time-travel" : localPatch && worldForBoard(game.scenes[0]!.sceneSlug)?.slug === "kingdom" ? "kingdom" : "journey";
     let identityStyle: Awaited<ReturnType<typeof buildBoardWizardIdentityStyle>> | null = null;
     try {
       // A new v12 identity takes the chosen prompt release: v16/v17 draw the sheet's

@@ -1,3 +1,4 @@
+import { timeEntry } from "../../../content/time-travel/registry";
 import { ALL_DETECTIVE_PATCH_BOARDS as DETECTIVE_PATCH_BOARDS } from "../../../content/detectives/families";
 import { REFRESHED_COLLECTION_BOARDS } from "../../../content/adventures/wizard-refresh-release";
 import { INTEGRATED_COLLECTION_BOARDS } from "../../../content/adventures/wizard-integrated-release";
@@ -19,6 +20,11 @@ export const isLocalPatchAdvisoryVersion = (version: number | undefined): boolea
 
 /** No default-to-latest: a missing historical version must never move a paid child. */
 export function localPatchBoardsForVersion(version: number): readonly LocalPatchBoard[] {
+  const original = releasedPatchBoardsForVersion(version);
+  const local = timeEntry(version);
+  return local ? [...original, ...local.family.boards] : original;
+}
+export function releasedPatchBoardsForVersion(version: number): readonly LocalPatchBoard[] {
   return version === DETECTIVES_SCENE_VERSION ? DETECTIVE_PATCH_BOARDS : version === INTEGRATED_COLLECTION_VERSION ? INTEGRATED_COLLECTION_BOARDS : version === REFRESHED_COLLECTION_VERSION ? REFRESHED_COLLECTION_BOARDS : version === COLLECTION_SCENE_VERSION ? COLLECTION_PATCH_BOARDS : version === 6 ? WORLD_LOCAL_PATCH_HIDES : isLocalPatchAdvisoryVersion(version) ? FIVE_HIDE_BOARDS : [];
 }
 export function localPatchBoardForVersion(slug: string, version: number): LocalPatchBoard | null {

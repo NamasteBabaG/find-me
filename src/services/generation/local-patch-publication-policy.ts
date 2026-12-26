@@ -24,7 +24,7 @@ import { sourceNeighborPublicationMatches } from "./local-patch-dual-evidence";
 import { authoredLocalPatchFixedScenery, authoredLocalPatchForeground } from "../../domain/scene/local-patch-foreground";
 import { foregroundBound, foregroundForPinnedPrompt, foregroundPlanConflict } from "./local-patch-foreground";
 import { TOKYO_SPARE_HIDE, TOKYO_SPARE_WINDOW_SHA256 } from "../../../content/detectives/tokyo-spare-window-v1";
-import { REGISTERED_BOARD_SPARES, REVISED_BOARD_SPARES } from "./board-spare-release";
+import { registeredBoardSpares, REVISED_BOARD_SPARES } from "./board-spare-release";
 import { SWEET_BAKER } from "../../../content/detectives/kingdom/sweet-workshop-v3";
 
 export const LOCAL_PATCH_PUBLICATION_POLICY = "publish-with-visual-warnings/v1";
@@ -265,7 +265,7 @@ export async function localPatchForegroundPublishable(db: Prisma.TransactionClie
   // crop and foreground. Only the exact registered and claimed release may
   // supply that geometry. Membership alone cannot authorize a replacement.
   const timeline = (input.sceneVersion === 12 || input.sceneVersion === 13) && input.hideId.startsWith("time-") &&
-    REGISTERED_BOARD_SPARES.find(r => r.profile.hideId === input.hideId);
+    registeredBoardSpares().find(r => r.profile.hideId === input.hideId);
   if (!timeline && !baker && !revised && !authoredLocalPatchForeground(input.hideId) && !authoredLocalPatchFixedScenery(input.hideId) &&
       receipt?.foreground === undefined) return true;
   let hide = hasLocalPatchCapability(input.sceneVersion, "integratedQuality")

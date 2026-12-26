@@ -52,7 +52,12 @@ vi.mock("../../../lib/env", () => ({
 export { state };
 export const photo = Buffer.from("synthetic-image26-fixture");
 const directory = realpathSync(mkdtempSync(path.join(realpathSync(tmpdir()), "fm-qa-26-")));
-const testUrl = "file:" + path.join(directory, "test.db").replaceAll("\\", "/");
+// The separate offline runner creates its own local database and isolated Prisma client.
+const pg = process.env.FINDME_TIMELINE_PG === "local-v1";
+if (pg && (!process.env.FINDME_LOCAL_CLIENT || !process.env.VITEST ||
+  !/^postgresql:\/\/postgres:[a-f0-9]{64}@127\.0\.0\.1:\d{1,5}\/fm_offline\?schema=fm_replay&connection_limit=1&connect_timeout=6$/.test(process.env.DATABASE_URL ?? "")))
+  throw Error("Expected a disposable local timeline database");
+const testUrl = pg ? process.env.DATABASE_URL! : "file:" + path.join(directory, "test.db").replaceAll("\\", "/");
 export const db = new PrismaClient({ datasources: { db: { url: testUrl } } });
 export const sqliteCheckoutWriter = () => new PrismaClient({ datasources: { db: { url: testUrl + "?connection_limit=1" } } });
 export const c = { db, storage: new DbStorage(db), payment: { id: "mock" }, adminEmails: [], analytics: { track: vi.fn() } } as unknown as Container;
@@ -60,7 +65,10 @@ let n = 0;
 const blockedFetch = vi.fn(async () => { throw Error("Network prohibited"); });
 beforeAll(async () => {
   vi.stubGlobal("fetch", blockedFetch);
-  await applyTestSchema(db);
+  if (pg) {
+    const [result] = await db.$queryRaw<{ ok: boolean }[]>`SELECT current_database() = 'fm_offline' AND to_regclass('fm_replay."Game"') IS NOT NULL AS ok`;
+    expect(result?.ok).toBe(true);
+  } else await applyTestSchema(db);
 });
 beforeEach(() => {
   state.trial = "synthetictrial000" + ++n;

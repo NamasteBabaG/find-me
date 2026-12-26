@@ -1,3 +1,4 @@
+import { timeEntry, timeWorld } from "../../../../content/time-travel/registry";
 import { DETECTIVES_SCENE_VERSION, INTEGRATED_COLLECTION_VERSION } from '../../scene/local-patch-versions';
 /** A separate pin for NEW synthetic requests. V1 receipts and V1 release flags never change. */
 export const IMAGE26 = 'gpt-image-2.6-sunburst' as const;
@@ -44,7 +45,7 @@ export type Image26Scope = Readonly<{
   selection?: Selection26;
   face?: FaceSelection;
   source: 'synthetic'; trial: 'authorized-copy'; worldId: string; epoch: number;
-  world: 'journey' | 'kingdom'; version: number; kingdomRelease?: string; level: 'explorers' | 'detectives';
+  world: 'journey' | 'kingdom' | 'time-travel'; version: number; kingdomRelease?: string; level: 'explorers' | 'detectives';
   verified: boolean; permitted: boolean; modelAvailable: boolean; artworkPin: string;
   identityPin: string; identityModel: string; atlas: string; catalog: string;
   prior: null | { approved: boolean; owner: string; fingerprint: string; originalModel: string; reachable: boolean };
@@ -64,7 +65,7 @@ export function identity26Route(s: Image26Scope | Family26Scope): 'STOP' | 'REUS
   if (!(s.source === 'synthetic' && s.trial === 'authorized-copy') && !family26(s)) return 'STOP';
   if (s.verified !== true || s.permitted !== true ||
       !/^[a-zA-Z0-9_-]{1,80}$/.test(s.worldId) || !Number.isSafeInteger(s.epoch) || s.epoch < 1 ||
-      !['explorers', 'detectives'].includes(s.level) || !['journey','kingdom'].includes(s.world) ||
+      !['explorers', 'detectives'].includes(s.level) || (!['journey','kingdom'].includes(s.world) && !(timeWorld(s.world) && timeEntry(s.version)?.pin.sha256 === s.catalog)) ||
       s.version !== (s.level === 'explorers' ? INTEGRATED_COLLECTION_VERSION : DETECTIVES_SCENE_VERSION) ||
       s.kingdomRelease !== kingdomRelease26(s.world, s.level)) return 'STOP';
   if (s.prior !== null) {

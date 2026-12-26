@@ -18,7 +18,7 @@ export type Wizard26Scene = { gameId: string; sceneSlug: string; sceneVersion: n
 export type Wizard26Pin = {
   contract: 'offline-new-wizard26/v1'; source: 'synthetic'; trial: 'authorized-copy';
   gameId: string; ownerId: string; childProfileId: string; orderId: string; paidEventId: string;
-  epoch: number; world: Image26Scope['world']; level: Image26Scope['level']; version: number;
+  epoch: number; world: 'journey' | 'kingdom'; level: Image26Scope['level']; version: number;
   kingdomRelease?: string; catalog: string; atlas: string;
   identityPin: string; identityModel: string; artworkPin: string; allowedChanges: readonly string[];
 };

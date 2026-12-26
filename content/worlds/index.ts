@@ -1,3 +1,4 @@
+import { timeEntry } from "../time-travel/registry";
 import { findScene } from "../scenes";
 import { BOARDS_PER_WORLD, WorldDefinitionSchema, boardSlugs, type WorldDefinition } from "@/domain/world";
 import journey from "./journey/world.json";
@@ -70,5 +71,7 @@ export function findWorld(slug: string): WorldDefinition | undefined {
 
 /** Which world a board belongs to. */
 export function worldOfBoard(boardSlug: string): WorldDefinition | undefined {
+  const local = timeEntry(12, boardSlug);
+  if (local) return local.family.world;
   return allWorlds().find((w) => w.nodes.some((n) => n.boardSlug === boardSlug));
 }

@@ -1,14 +1,30 @@
+import { timeEntry } from "../../../content/time-travel/registry";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import release from "../../../content/local-patch-world/art.json";
 import { sha256Bytes } from "./fixed-sprite";
 
+export async function readTimelineArt(art:string, digest:string, root:string) {
+  const source = timeEntry(12)?.base.rows.find(r => r.contract.source.art === art)?.contract.source ??
+    timeEntry(13)?.base.rows.find(r => r.contract.source.art === art)?.contract.source;
+  if (!source) return null;
+  if (source.sha256 !== digest) throw Error("TIMELINE: unregistered art");
+  const dir = await realpath(path.join(root,"content","time-travel","v1"));
+  const actual = await realpath(path.resolve(dir,source.art));
+  if (!actual.startsWith(dir+path.sep)) throw Error("TIMELINE: source outside pack");
+  const bytes=await readFile(actual);
+  if (sha256Bytes(bytes)!==digest) throw Error("TIMELINE: art changed");
+  return bytes;
+}
+
 /** Public WebP and frozen server PNG have different encodings but identical
  * decoded pixels. Both byte hashes and the common RGBA pixel hash are pinned in
  * the release. This reuses the already-packaged, child-free PNG without a CDN
  * fetch or another 59MB inside each server function. */
 export async function readPinnedLocalPatchArt(art: string, publishedSha256: string, root = process.cwd()): Promise<Buffer | null> {
+  const local = await readTimelineArt(art, publishedSha256, root);
+  if (local) return local;
   const board = release.boards.find(row => `public${row.base}` === art);
   if (!board) return null;
   if (board.sha256 !== publishedSha256) throw new Error(`LOCAL_PATCH_HIDE: ${art} is not the art this scene ships`);

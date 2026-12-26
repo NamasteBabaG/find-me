@@ -1,3 +1,4 @@
+import { timeEntry } from "../../../content/time-travel/registry";
 import { REFRESHED_COLLECTION_BOARDS, REFRESHED_WIZARD_CATALOG } from "../../../content/adventures/wizard-refresh-release";
 import { INTEGRATED_COLLECTION_BOARDS, INTEGRATED_WIZARD_CATALOG } from "../../../content/adventures/wizard-integrated-release";
 import { cropOf } from "../../domain/scene/local-patch-hides";
@@ -67,8 +68,29 @@ export async function buildBoardPeopleStyle(boardId: string, root = process.cwd(
   return { ...await boardPeopleTile(catalog, boardId, root), catalogSha256, version: BOARD_WIZARD_IDENTITY_STYLE_VERSION };
 }
 export async function buildBoardWizardIdentityStyle(root = process.cwd(), version: QaCharacterStyleContract["version"] = BOARD_WIZARD_IDENTITY_STYLE_VERSION,
-  worldSlug: "journey" | "kingdom" = "journey", identityArtCache?: IdentityArtCache,
+  worldSlug: "journey" | "kingdom" | "time-travel" = "journey", identityArtCache?: IdentityArtCache,
   runtimeSource?: { sceneVersion: typeof DETECTIVES_SCENE_VERSION }) {
+  if (worldSlug === "time-travel") {
+    const local = timeEntry(runtimeSource?.sceneVersion ?? 12);
+    if (!local || version !== "board-matched-identity/v6") throw Error("TIMELINE: invalid identity release");
+    const examples = [],
+      tiles = [];
+    for (const [i, board] of local.family.boards.entries()) {
+      const row = local.base.rows.find((r) => r.boardId === board.board)!;
+      const src = row.contract.source,
+        crop = row.contract.effective.crop;
+      const bytes = await readCollectionArt(src.art, src.sha256, root);
+      const native = await sharp(bytes!).extract(crop).png().toBuffer();
+      const tile = await sharp(native).resize(320, 320, { fit: "contain", background: "#e4dfd5" }).png().toBuffer();
+      examples.push({ boardId: board.board, boardSha256: src.sha256, crop, cropSha256: sha256Bytes(native) });
+      tiles.push({ input: tile, left: 16 + (i % 3) * 336, top: 16 + Math.floor(i / 3) * 336 });
+    }
+    const png = await sharp({ create: { width: 1024, height: 1024, channels: 4, background: "#e4dfd5" } })
+      .composite(tiles)
+      .png()
+      .toBuffer();
+    return { version: "board-matched-identity/v6" as const, examples, catalogSha256: local.pin.sha256, atlasSha256: sha256Bytes(png), png };
+  }
   if (runtimeSource) {
     if (runtimeSource.sceneVersion !== DETECTIVES_SCENE_VERSION || version !== "board-matched-identity/v6")
       throw Error("BOARD_IDENTITY_STYLE: Detective sources require their full-source world family");

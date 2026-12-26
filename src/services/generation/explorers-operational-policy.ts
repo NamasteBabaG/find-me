@@ -7,7 +7,7 @@ import { detectivesOperationalQualified } from "../../domain/generation/detectiv
 import { EXPLORERS_OPERATIONAL_RELEASE, explorersOperationalReceiptSchema, type ExplorersOperationalRelease, type ExplorersOperationalReceipt } from "../../domain/generation/explorers-operational-policy";
 import { SINGLE_VISUAL_REVIEW_VERSION } from "../../domain/generation/single-visual-review";
 import { boardConditioningHash as hash } from "./board-conditioned-source";
-import { sourcePlacementReleaseOf, sourcePlacementReleaseAuditId } from "./source-placement-release";
+import { sourceFamilyAuditId, sourcePlacementReleaseOf, sourcePlacementReleaseAuditId } from "./source-placement-release";
 import { leanReleaseOf } from "./lean-release";
 import { dualVisualReviewVersion } from "./visual-review-release";
 
@@ -18,7 +18,7 @@ function demand(ok: unknown, reason: string): asserts ok { if (!ok) throw Error(
 async function expected(db: Reader, gameId: string): Promise<ExplorersOperationalReceipt> {
   demand(await identitySourceReleaseOf(db, gameId) === IDENTITY_SOURCE_RELEASE, "The original full-source identity pin is required");
   const family = await sourcePlacementReleaseOf(db, gameId);
-  const record = await db.auditLog.findUnique({ where: { id: sourcePlacementReleaseAuditId(gameId) } });
+  const record = await db.auditLog.findUnique({ where: { id: family?.version === "time-travel-placement/v1" ? sourceFamilyAuditId(gameId) : sourcePlacementReleaseAuditId(gameId) } });
   demand(family?.baseSceneVersion === 12 && record, "The exact original Explorer source placement is required");
   const body = { version: EXPLORERS_OPERATIONAL_RELEASE, gameId, worldId: gameId + ":board-wizard",
     sourceFamilySha256: hash(record.metaJson), sourcePlacementManifestSha256: family.manifestSha256,

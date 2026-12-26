@@ -21,7 +21,9 @@ async function expected(db: Reader, gameId: string) {
     const family = await sourcePlacementReleaseOf(db, gameId), record = await db.auditLog.findUnique({ where: { id: 'aud_source_family_' + gameId } });
     demand(family?.baseSceneVersion === 13 && record, 'The exact pinned Detective source family is required');
     let bodyManifestSha256: string;
-    if (family?.baseSceneVersion === 13 && family.worldSlug === 'kingdom') {
+    if (family?.version === 'time-travel-placement/v1') {
+    bodyManifestSha256 = hash({version:'detectives-no-body-repair/v1', familyId:family.familyId, manifestSha256:family.manifestSha256});
+  } else if (family?.baseSceneVersion === 13 && family.worldSlug === 'kingdom') {
         // This family has its own measured bodies. Journey's two historical corrections never apply.
         demand(family.version === DETECTIVE_FAMILY_V2, 'Kingdom requires its prospective scope');
         bodyManifestSha256 = hash({version:'detectives-no-body-repair/v1',familyId:family.familyId,manifestSha256:family.manifestSha256});

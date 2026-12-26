@@ -1,3 +1,4 @@
+import { timeEntry } from "../../../content/time-travel/registry";
 import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import { DIRECT_IDENTITY26, directIdentityPrompts26, SYNTHETIC_DIRECT_REVIEW26, syntheticDirectPrompts26,
   IDENTITY26_LIMIT, identityChecks as checksSchema,
@@ -13,7 +14,7 @@ import { DETECTIVES_SCENE_VERSION } from "../../domain/scene/local-patch-version
 import { DETECTIVE_FAMILIES } from "../../../content/detectives/families";
 import { KINGDOM_DETECTIVE_IDENTITY_STYLE_CATALOG_SHA256 } from "../../../content/detectives/kingdom/identity-style-release";
 import { sourcePlacementReleaseOf } from './source-placement-release';
-const registeredDetectiveStyle = (digest: string) => DETECTIVE_FAMILIES.some(family => family.styleSha256 === digest);
+const registeredDetectiveStyle = (digest: string) => DETECTIVE_FAMILIES.some(family => family.styleSha256 === digest) || timeEntry(13)?.pin.sha256 === digest;
 import { childBodyDirection } from "../../domain/child-body";
 import sharp from "sharp";
 import { z } from "zod";

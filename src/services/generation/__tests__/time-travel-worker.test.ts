@@ -1,40 +1,30 @@
 import { c, db, state } from "./image26-fixture";
+import { installLocalTimeTravel, pinTimeTravelDraft } from "../time-travel-bootstrap";
+import { activeWorlds } from "../../../../content/worlds";
+import { interruptedLocalPatchImageRequest } from "@/domain/scene/local-patch-image-request";
+import { interruptedLocalPatchReviewRequest } from "@/domain/scene/local-patch-review-request";
+import { localPatchBoardsForVersion, releasedPatchBoardsForVersion } from "@/domain/scene/local-patch-catalog";
+import { resolveLocalPatchBoardsForGame, sourcePlacementReleaseOf } from "../source-placement-release";
+import { timelineId } from "../time-travel-runtime";
+import { timeEntry } from "../../../../content/time-travel/registry";
 import { expect, it, afterEach, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import sharp from "sharp";
-import { timeTravelPlacements, timeTravelPin } from "../time-travel-placement";
-import * as placements from "../source-placement-release";
-import * as sceneCatalog from "../../scene-catalog.service";
-import * as worldCatalog from "../../world-catalog.service";
-import * as catalog from "@/domain/scene/local-patch-catalog";
-import * as worlds from "../../../../content/worlds";
-import * as integrated from "../../../../content/adventures/wizard-integrated-release";
-import * as identityCatalog from "../local-patch-identity-catalog";
-import * as detective from "../../../../content/detectives/families";
-import * as spareCatalog from "../board-spare-release";
-import * as collectionArt from "../collection-art";
-import * as art from "../local-patch-art";
-import * as scenery from "@/domain/scene/local-patch-foreground";
 import * as enrollment from "../image26-enrollment";
 import { sourcePlacementSha256 as hash } from "@/domain/scene/source-placement-release";
-import { FINISH_INDEPENDENT_WORK } from "@/domain/generation/planner/decide";
 import { readSpareChoices } from "../spare-choice";
 import * as claims from "../spare-choice";
 import { LOCAL_PATCH_FIXED_SCENERY_PROMPT_VERSION } from "../local-patch-prompt";
 import { foregroundRecord } from "../local-patch-foreground";
 import { localPatchForegroundPublishable, type LocalPatchPublicationBinding } from "../local-patch-publication-policy";
 import { seedApprovedGame } from "./local-patch-fixtures";
-import { pinIdentitySourceRelease, readIdentitySourcePin } from "../identity-source-release";
+import { pinIdentitySourceRelease } from "../identity-source-release";
 import { pinVisualReviewRelease, DUAL_VISUAL_REVIEW_V3 } from "../visual-review-release";
 import { pinLeanRelease, LOCAL_PATCH_LEAN_RELEASE } from "../lean-release";
 import { pinLocalPatchPainter, LOCAL_PATCH_SUNBURST_PAINTER } from "../painter-release";
 import { pinWorldCostRule, WORLD_COST_RULE } from "../world-cost-rule";
 import { pinExplorersOperationalPolicy } from "../explorers-operational-policy";
 import * as detectivePolicy from "../detectives-operational-policy";
-import { detectivesOperationalReceiptSchema } from "@/domain/generation/detectives-operational-policy";
-import { SINGLE_VISUAL_REVIEW_VERSION } from "@/domain/generation/single-visual-review";
 import { DETECTIVES_OPERATIONAL_RELEASE } from "@/domain/generation/detectives-operational-policy";
 import { EXPLORERS_OPERATIONAL_RELEASE } from "@/domain/generation/explorers-operational-policy";
 import { pinPaintWidth } from "../paint-width-release";
@@ -42,11 +32,8 @@ import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wi
 import { sha256Bytes } from "../fixed-sprite";
 import { OpenAiBackgroundReviews } from "@/infra/generation/openai-background-review";
 import { syntheticImage26Wire } from "./image26-complete-wire";
-import * as style from "../board-wizard-identity-style";
 import { CHILD_PROVIDER_GRANT } from "@/domain/generation/child-provider-grant";
-import { FACE_IDENTITY26, FACE_CROP } from "@/domain/generation/child-image-policy";
 import { OpenAiAvatarProvider } from "@/infra/generation/openai";
-import * as eligibility from "@/domain/generation/planner/image26";
 import { IMAGE26 } from "@/domain/generation/planner/image26";
 import { scheduledGenerationGames, runScheduledGeneration, scheduledRecoveryGames } from "../queue";
 import type { Container } from "../../container";
@@ -57,26 +44,33 @@ import { spareSlot } from "@/domain/scene/spare-placement";
 import { contains } from "@/domain/adventure/content";
 
 type Level = "explorers" | "detectives";
-const outages = ["busy","server","timeout","restart","dropped"] as const;
-type Outage = typeof outages[number];
+const outages = ["busy", "server", "timeout", "restart", "dropped"] as const;
+type Outage = (typeof outages)[number];
 
 // The synthetic provider keeps its own request log across worker instances.
 // Losing a client acknowledgement must not erase a request already accepted.
 function interruptedWire(wire: ReturnType<typeof syntheticImage26Wire>, mode: Outage | undefined) {
   const accepted = new Set<string>();
-  let duplicates = 0, posts = 0, reads = 0, injected = 0, first = "";
+  let duplicates = 0,
+    posts = 0,
+    reads = 0,
+    injected = 0,
+    first = "";
   const send: typeof fetch = async (url, init) => {
     const path = new URL(String(url)).pathname;
     if (init?.method === "POST" && path === "/v1/responses") {
       posts++;
       if (posts === 1 && mode === "busy") {
         injected++;
-        return Response.json({error:{type:"tokens",code:"rate_limit_exceeded",message:"Synthetic capacity"}},{status:429});
+        return Response.json(
+          { error: { type: "tokens", code: "rate_limit_exceeded", message: "Synthetic capacity" } },
+          { status: 429 },
+        );
       }
       const digest = sha256Bytes(Buffer.from(String(init.body)));
       if (accepted.has(digest)) duplicates++;
       accepted.add(digest);
-      const result = await wire.send(url,init);
+      const result = await wire.send(url, init);
       if (!first) {
         first = (await result.clone().json()).id;
         if (mode === "timeout") {
@@ -86,15 +80,22 @@ function interruptedWire(wire: ReturnType<typeof syntheticImage26Wire>, mode: Ou
       }
       return result;
     }
-    if (first && path === "/v1/responses/"+first && init?.method==="GET") {
+    if (first && path === "/v1/responses/" + first && init?.method === "GET") {
       reads++;
       if (mode === "server") {
-        injected=1;
-        return Response.json({id:first,status:"failed",model:"gpt-6.1-sol",service_tier:"flex",usage:null,output:[],
-          error:{code:"server_error",message:"Synthetic server failure"}});
+        injected = 1;
+        return Response.json({
+          id: first,
+          status: "failed",
+          model: "gpt-6.1-sol",
+          service_tier: "flex",
+          usage: null,
+          output: [],
+          error: { code: "server_error", message: "Synthetic server failure" },
+        });
       }
-      const response = await wire.send(url,init);
-      if (mode==="dropped" && reads===1) {
+      const response = await wire.send(url, init);
+      if (mode === "dropped" && reads === 1) {
         const reply = await response.json();
         if (reply.status !== "completed") throw Error("expected completed provider result");
         injected++;
@@ -102,164 +103,22 @@ function interruptedWire(wire: ReturnType<typeof syntheticImage26Wire>, mode: Ou
       }
       return response;
     }
-    return wire.send(url,init);
+    return wire.send(url, init);
   };
-  return {send,stats:()=>({posts,accepted:accepted.size,reads,duplicates,injected})};
+  return { send, stats: () => ({ posts, accepted: accepted.size, reads, duplicates, injected }) };
 }
 
 type Run = "clean" | "spares" | "refused" | Outage;
-type Context = placements.TrustedSourcePlacementContext;
-type Family = ReturnType<typeof timeTravelPlacements>;
-type Projection = ReturnType<Family["project"]>;
-
-// Only this test file supplies the closed catalog. No runtime or environment
-// switch, real URL, credentials, or content under the app's public root.
-function installCatalog(gameId: string, level: Level) {
-  const pin = timeTravelPin(level),
-    family = timeTravelPlacements(pin);
-  const version = pin.sceneVersion;
-  const base = family.project([]);
-  const ids = family.scenes.map((s) => s.slug);
-  const boards = (p: Projection) =>
-    family.boards.map((b) => ({ ...b, hides: p.rows.filter((r) => r.boardId === b.board).map((r) => r.hide) }));
-  const originals = boards(base);
-  const known = new WeakMap<Context, { digest: string; projection: Projection }>();
-  const resolve = (context: Context) => {
-    const item = known.get(context);
-    if (!item || context.gameId !== gameId || hash(context) !== item.digest) throw Error("Unrecognised test placement");
-    return item.projection;
-  };
-  const rowOf = (ctx: Context, id: string) => resolve(ctx).rows.find((r) => r.hide.id === id) ?? null;
-  let current = base;
-  const localPin = { ...pin, baseSceneVersion: version, worldSlug: family.world.slug, manifestSha256: pin.sha256, gameId };
-  vi.spyOn(placements, "sourcePlacementReleaseOf").mockImplementation(async (reader, id) => {
-    const row = await reader.auditLog.findUnique({ where: { id: placements.sourcePlacementReleaseAuditId(id) } });
-    if (!row) return null;
-    if (id !== gameId || row.metaJson !== JSON.stringify(pin)) throw Error("test source changed");
-    return localPin as unknown as placements.SourcePlacementReleasePin;
-  });
-  vi.spyOn(placements, "resolveLocalPatchBoardsForGame").mockImplementation(async (reader, id, v) => {
-    if (id !== gameId || v !== version) throw Error("Wrong test world");
-    const found = await readSpareChoices(reader, id, family.spares);
-    const spares = family.spares.map((release) => ({ release, choice: found.get(release.sha256) ?? null }));
-    const projected = family.project(
-      spares.flatMap((s) => (s.choice ? [{ hideId: s.release.profile.hideId, sha256: s.release.sha256 }] : [])),
-    );
-    const ctx = {
-      gameId,
-      reviewContext: pin.reviewContext,
-      sceneVersion: version,
-      boards: boards(projected),
-      manifestSha256: pin.sha256,
-      release: localPin,
-      spares,
-      completion: FINISH_INDEPENDENT_WORK,
-    } as unknown as Context;
-    known.set(ctx, { digest: hash(ctx), projection: projected });
-    current = projected;
-    return ctx;
-  });
-  vi.spyOn(placements, "assertTrustedSourcePlacementContext").mockImplementation((value) => {
-    resolve(value as Context);
-  });
-  vi.spyOn(placements, "sourcePlacementForHide").mockImplementation((ctx, id) => rowOf(ctx, id)?.contract ?? null);
-  vi.spyOn(placements, "sourcePlacementManifestForHide").mockImplementation(
-    (ctx, id) => placements.selectedSpare(ctx, id)?.release.sha256 ?? ctx.manifestSha256,
-  );
-  vi.spyOn(placements, "selectedSpare").mockImplementation(
-    (ctx, id) => (resolve(ctx), ctx.spares!.find((s) => s.choice && s.release.profile.hideId === id) ?? null),
-  );
-  vi.spyOn(placements, "effectiveReplacement").mockImplementation(
-    (ctx, id) => placements.selectedSpare(ctx, id)?.release ?? null,
-  );
-  for (const key of [
-    "sourceBodyForHide",
-    "sourceBodyBirthForHide",
-    "kingdomGenerationWindowForHide",
-    "kingdomFallbackRecoveryFrom",
-    "kingdomReviewEvidenceForContext",
-    "gizaFootwearPrimary",
-  ] as const)
-    vi.spyOn(placements, key).mockReturnValue(null);
-  vi.spyOn(placements, "usesKingdomFallbackPrimary").mockReturnValue(false);
-  vi.spyOn(placements, "isKingdomAlternate").mockReturnValue(false);
-  vi.spyOn(placements, "retainedPrimaryBoard").mockImplementation(
-    (ctx, id) => originals.find((b) => b.board === rowOf(ctx, id)?.boardId) ?? null,
-  );
-  vi.spyOn(spareCatalog, "REGISTERED_BOARD_SPARES", "get").mockReturnValue(family.spares);
-  vi.spyOn(spareCatalog, "boardSpareSelectionOf").mockResolvedValue({
-    releases: family.spares,
-    completion: FINISH_INDEPENDENT_WORK,
-  });
-  vi.spyOn(spareCatalog, "boardSpareReleasesOf").mockResolvedValue(family.spares);
-  vi.spyOn(catalog, "localPatchBoardsForVersion").mockImplementation((v) => (v === version ? originals : []));
-  vi.spyOn(catalog, "localPatchBoardForVersion").mockImplementation((slug, v) =>
-    v === version ? (originals.find((b) => b.board === slug) ?? null) : null,
-  );
-  vi.spyOn(worldCatalog, "worldsOwned").mockImplementation((slugs) =>
-    ids.length === slugs.length && ids.every((s) => slugs.includes(s)) ? [family.world] : [],
-  );
-  vi.spyOn(worldCatalog, "worldForBoard").mockImplementation((slug) => (ids.includes(slug) ? family.world : undefined));
-  vi.spyOn(sceneCatalog, "sceneBySlug").mockImplementation((slug, v) => {
-    const scene = family.scenes.find((s) => s.slug === slug && s.version === v);
-    if (!scene || scene.active || scene.artStatus !== "draft") throw Error("Unbound test scene " + slug + "@" + v);
-    return { ...scene, artStatus: "final" };
-  });
-  vi.spyOn(worlds, "worldOfBoard").mockImplementation((slug) => (ids.includes(slug) ? family.world : undefined));
-  vi.spyOn(integrated, "INTEGRATED_WIZARD_CATALOG", "get").mockReturnValue(base.adventure);
-  vi.spyOn(scenery, "authoredLocalPatchFixedScenery").mockImplementation(
-    (id) => current.rows.find((r) => r.hide.id === id)?.foreground()?.scenery ?? null,
-  );
-  vi.spyOn(art, "readPinnedLocalPatchArt").mockImplementation(async (file, digest) => {
-    const src = base.rows.find((r) => r.contract.source.art === file)?.contract.source;
-    if (!src || src.sha256 !== digest) throw Error("Unregistered art");
-    const bytes = await readFile(join(process.cwd(), "content/time-travel/v1", src.art));
-    if (sha256Bytes(bytes) !== digest) throw Error("Art changed");
-    return bytes;
-  });
-  vi.spyOn(collectionArt, "readCollectionArt").mockImplementation((file, digest) =>
-    art.readPinnedLocalPatchArt(file, digest),
-  );
-  vi.spyOn(identityCatalog, "identityStyleCatalogSha256").mockImplementation(async (slug, v) => {
-    if (!ids.includes(slug) || v !== version) throw Error("wrong style");
-    return pin.sha256;
-  });
-  vi.spyOn(detective, "detectiveFamilyForBoard").mockImplementation((slug) => {
-    if (version !== 13 || !ids.includes(slug)) throw Error("wrong family");
-    return {
-      worldSlug: family.world.slug,
-      boards: originals,
-      adventure: base.adventure,
-      styleSha256: pin.sha256,
-    } as unknown as ReturnType<typeof detective.detectiveFamilyForBoard>;
-  });
-  if (version === 13)
-    vi.spyOn(detective, "DETECTIVE_FAMILIES", "get").mockReturnValue([detective.detectiveFamilyForBoard(ids[0]!)]);
-  vi.spyOn(style, "buildBoardWizardIdentityStyle").mockImplementation(async () => {
-    const examples = [],
-      tiles = [];
-    for (const [i, board] of originals.entries()) {
-      const row = base.rows.find((r) => r.boardId === board.board)!;
-      const src = row.contract.source,
-        crop = row.contract.effective.crop;
-      const bytes = await art.readPinnedLocalPatchArt(src.art, src.sha256);
-      const native = await sharp(bytes!).extract(crop).png().toBuffer();
-      const tile = await sharp(native).resize(320, 320, { fit: "contain", background: "#e4dfd5" }).png().toBuffer();
-      examples.push({ boardId: board.board, boardSha256: src.sha256, crop, cropSha256: sha256Bytes(native) });
-      tiles.push({ input: tile, left: 16 + (i % 3) * 336, top: 16 + Math.floor(i / 3) * 336 });
-    }
-    const png = await sharp({ create: { width: 1024, height: 1024, channels: 4, background: "#e4dfd5" } })
-      .composite(tiles)
-      .png()
-      .toBuffer();
-    return { version: "board-matched-identity/v6", examples, catalogSha256: pin.sha256, atlasSha256: sha256Bytes(png), png };
-  });
-  return { pin, family, originals };
+function register(level: Level) {
+  vi.stubEnv("LOCAL_TIME_TRAVEL", "local-v1");
+  installLocalTimeTravel();
+  return timeEntry(level === "explorers" ? 12 : 13)!;
 }
 
-async function start(level: Level, run: Run) {
+async function start(level: Level, run: Run | "binding" | "seal") {
   const gameId = "time-" + level + "-" + run;
-  const { family, pin, originals: boards } = installCatalog(gameId, level);
+  const { family, pin } = register(level);
+  const boards = family.boards;
   const version = pin.sceneVersion;
   state.production = true;
   state.face = true;
@@ -289,53 +148,9 @@ async function start(level: Level, run: Run) {
     await pinLocalPatchPainter(tx, gameId, LOCAL_PATCH_SUNBURST_PAINTER);
     await pinIdentitySourceRelease(tx, gameId);
     await pinPaintWidth(tx, gameId);
-    await tx.auditLog.create({
-      data: {
-        id: placements.sourcePlacementReleaseAuditId(gameId),
-        action: "fixture:timeline",
-        actorType: "SYSTEM",
-        entityType: "Game",
-        entityId: gameId,
-        metaJson: JSON.stringify(pin),
-      },
-    });
+    await pinTimeTravelDraft(tx, gameId, version);
     if (explorer) await pinExplorersOperationalPolicy(tx, gameId, EXPLORERS_OPERATIONAL_RELEASE, c.storage.id);
-    else {
-      const body = {
-        version: DETECTIVES_OPERATIONAL_RELEASE,
-        gameId,
-        worldId: boardWizardWorldId(gameId),
-        sourceFamilySha256: hash(pin),
-        sourcePlacementManifestSha256: pin.sha256,
-        sourceBodyManifestSha256: hash({ version: "time-test/no-body-overrides", manifest: pin.sha256 }),
-        reviewMode: SINGLE_VISUAL_REVIEW_VERSION,
-        model: "gpt-6.1-sol",
-        effort: "low",
-        initialTier: "flex",
-        oneUsableAssessmentPerImage: true,
-        normalImageAttemptLimit: 3,
-        worldCapMicroUsd: 4000000,
-        automaticBudgetExtension: false,
-      };
-      const proof = detectivesOperationalReceiptSchema.parse({ ...body, authorizationSha256: hash(body) });
-      const id = detectivePolicy.detectivesOperationalId(gameId);
-      await tx.auditLog.create({
-        data: {
-          id,
-          entityId: gameId,
-          entityType: "Game",
-          actorType: "SYSTEM",
-          action: detectivePolicy.DETECTIVES_OPERATIONAL_ACTION,
-          metaJson: JSON.stringify(proof),
-        },
-      });
-      vi.spyOn(detectivePolicy, "detectivesOperationalPolicyOf").mockImplementation(async (reader, g) => {
-        if (g !== gameId) return null;
-        const receipt = await reader.auditLog.findUnique({ where: { id } });
-        if (receipt?.metaJson !== JSON.stringify(proof)) throw Error("Detective test policy mismatch");
-        return proof;
-      });
-    }
+    else await detectivePolicy.pinDetectivesOperationalPolicy(tx, gameId, DETECTIVES_OPERATIONAL_RELEASE, c.storage.id);
     await pinWorldCostRule(tx, gameId, WORLD_COST_RULE);
   });
   const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } })
@@ -349,67 +164,7 @@ async function start(level: Level, run: Run) {
   await db.fileBlob.update({ where: { key: "private/photo-" + f.gameId + ".jpg" }, data: { data: new Uint8Array(image) } });
   await db.asset.update({ where: { id: f.claim.photoAssetId }, data: { bytes: image.length } });
   await db.childProfile.update({ where: { id: f.claim.childId }, data: { photoCropJson: JSON.stringify(face) } });
-  vi.spyOn(eligibility, "identity26Route").mockImplementation((s) => {
-    if (
-      s.worldId !== gameId ||
-      String(s.world) !== family.world.slug ||
-      s.level !== level ||
-      s.version !== version ||
-      !s.verified ||
-      !s.permitted ||
-      s.prior !== null ||
-      s.identityModel !== IMAGE26 ||
-      s.identityPin !== FACE_IDENTITY26.version ||
-      !s.modelAvailable ||
-      s.artworkPin !== IMAGE26 ||
-      s.catalog !== pin.sha256 ||
-      !s.face ||
-      !s.atlas
-    )
-      throw Error("Wrong synthetic identity request");
-    return "CREATE";
-  });
-  const check = { world: family.world.slug, level };
-  vi.spyOn(enrollment, "image26Selection").mockImplementation((scenes, searchLevel) => {
-    if (
-      searchLevel !== level ||
-      scenes.length !== 9 ||
-      !boards.every((b) => scenes.some((s) => s.sceneSlug === b.board && s.sceneVersion === version))
-    )
-      throw Error("Wrong test selection");
-    return check as ReturnType<typeof enrollment.image26Selection>;
-  });
-  const sealed = {
-    ...check,
-    gameId,
-    trial: null,
-    version,
-    model: IMAGE26,
-    contract: FACE_IDENTITY26.version,
-    source: FACE_CROP,
-    release: "generation:production-image26/v1",
-    structuredReview: true,
-    samePixelReview: "one-unreadable/v1",
-    painter: LOCAL_PATCH_SUNBURST_PAINTER,
-    kingdomRelease: null,
-  };
-  await db.auditLog.create({
-    data: {
-      id: "aud_image26_" + gameId,
-      entityId: gameId,
-      entityType: "Game",
-      actorType: "SYSTEM",
-      action: "fixture:registration",
-      metaJson: JSON.stringify(sealed),
-    },
-  });
-  vi.spyOn(enrollment, "image26EnrollmentOf").mockImplementation(async (reader, id) => {
-    const receipt = await reader.auditLog.findUnique({ where: { id: "aud_image26_" + id } });
-    const source = await readIdentitySourcePin(reader, id);
-    if (!receipt || id !== gameId || !source?.face || !source.authority || receipt.metaJson !== JSON.stringify(sealed))
-      throw Error("Test seal mismatch");
-    return { ...sealed, authority: source.authority } as unknown as enrollment.Image26Enrollment;
-  });
+  await db.$transaction((tx) => enrollment.sealImage26(tx, gameId, "payplus"));
   const order = (id: string, status: "FAILED" | "PAID") =>
     db.order.create({
       data: {
@@ -442,13 +197,61 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
+it("requires explicit local registration, keeps the storefront closed and preserves the two released catalogs", () => {
+  vi.stubEnv("LOCAL_TIME_TRAVEL", undefined);
+  expect(() => installLocalTimeTravel()).toThrow(/disabled/);
+  const live = activeWorlds().map((w) => w.slug);
+  const before = [12, 13].map((v) => hash(localPatchBoardsForVersion(v)));
+  for (const level of ["explorers", "detectives"] as const) {
+    const { pin, family } = register(level);
+    const version = pin.sceneVersion,
+      fp = hash("request");
+    expect(family.world).toMatchObject({ active: false, purchasable: false });
+    expect(activeWorlds().map((w) => w.slug)).toEqual(live);
+    expect(hash(releasedPatchBoardsForVersion(version))).toBe(before[version - 12]);
+    for (const board of family.boards) {
+      const key = "self-repair:board:" + board.board + ":" + fp;
+      expect(interruptedLocalPatchReviewRequest(key, fp, version)?.board).toBe(board.board);
+      for (const hide of board.hides) {
+        const req = interruptedLocalPatchImageRequest(hide.id + ":" + hide.pose + ":render:1");
+        expect(req?.hide.id).toBe(hide.id);
+      }
+    }
+  }
+  vi.stubEnv("VERCEL", "1");
+  expect(timeEntry(12)).toBeUndefined();
+  expect(timeEntry(13)).toBeUndefined();
+  expect([12, 13].map((v) => hash(localPatchBoardsForVersion(v)))).toEqual(before);
+  vi.stubEnv("VERCEL", undefined);
+  vi.stubEnv("NODE_ENV", "production");
+  expect(timeEntry(13)).toBeUndefined();
+});
+it("refuses a re-pin after payment, a mixed selection, modified spare catalog and a disabled worker", async () => {
+  const { gameId, pin } = await start("explorers", "seal");
+  await expect(db.$transaction((tx) => pinTimeTravelDraft(tx, gameId, 12))).rejects.toThrow(/fresh local draft/);
+  const selection = await db.gameScene.findFirstOrThrow({ where: { gameId } });
+  const scene = { where: { id: selection.id } };
+  await db.gameScene.update({ ...scene, data: { sceneVersion: 13 } });
+  await expect(resolveLocalPatchBoardsForGame(db, gameId, 12)).rejects.toThrow(/selection/);
+  await db.gameScene.update({ ...scene, data: { sceneVersion: pin.sceneVersion } });
+  const where = { id: timelineId(gameId) };
+  const { metaJson } = await db.auditLog.findUniqueOrThrow({ where });
+  const changed = JSON.parse(metaJson!);
+  changed.sparesSha256 = hash("another");
+  await db.auditLog.update({ where, data: { metaJson: JSON.stringify(changed) } });
+  await expect(sourcePlacementReleaseOf(db, gameId)).rejects.toThrow(/mismatched/);
+  await db.auditLog.update({ where, data: { metaJson } });
+  vi.stubEnv("LOCAL_TIME_TRAVEL", undefined);
+  await expect(sourcePlacementReleaseOf(db, gameId)).rejects.toThrow(/inactive/);
+  await expect(enrollment.image26EnrollmentOf(db, gameId)).rejects.toThrow();
+});
 for (const level of ["explorers", "detectives"] as const)
   for (const run of ["clean", "spares", "refused", ...outages] as const)
     it(
       "time worker " + level + " " + run,
       async () => {
         const { gameId, pin, family } = await start(level, run);
-        const outage = outages.find(entry=>entry===run);
+        const outage = outages.find((entry) => entry === run);
         const refused = family.boards.flatMap((b, i) =>
           run === "clean" || outage ? [] : run === "spares" ? [b.hides[i % 3]!.id] : b.hides.map((h) => h.id),
         );
@@ -456,37 +259,39 @@ for (const level of ["explorers", "detectives"] as const)
           imageLimit: run === "refused" ? 64 : run === "spares" ? 46 : 28,
           bodyRefusals: new Map(refused.map((id) => [id, run === "refused" ? 3 : 2])),
         });
-        const incident = interruptedWire(wire,outage);
+        const incident = interruptedWire(wire, outage);
         vi.stubGlobal("fetch", incident.send);
         const forbidden = vi.fn(async () => {
           throw Error("Not in the production grant");
         });
         const mail = vi.fn(async (_message: unknown) => ({ id: "synthetic-mail-receipt" }));
-        const newWorker = () => ({
-          ...c,
-          payment: { id: "payplus" },
-          avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }),
-          backgroundReview: new OpenAiBackgroundReviews("synthetic-never-live"),
-          // Anthropic is not in the grant: neither the batch channel nor the plain-fetch visual review may be reached.
-          qualityBatch: { create: forbidden, retrieve: forbidden, results: forbidden, cancel: forbidden },
-          visualReview: { request: forbidden },
-          secret: randomUUID(),
-          email: { id: "resend", send: mail },
-          deliverWithProblems: false,
-          autoApprove: false,
-          alertEmails: [],
-          financeEmails: [],
-          emailFallbackTo: null,
-          appUrl: "https://production.invalid",
-          pinDualVisualReview: true,
-          dualVisualReviewRelease: DUAL_VISUAL_REVIEW_V3,
-          leanRelease: LOCAL_PATCH_LEAN_RELEASE,
-          localPatchPainter: LOCAL_PATCH_SUNBURST_PAINTER,
-          detectivesOperationalRelease: DETECTIVES_OPERATIONAL_RELEASE,
-          explorersOperationalRelease: EXPLORERS_OPERATIONAL_RELEASE,
-          worldCostRule: WORLD_COST_RULE,
-        } as unknown as Container);
-        let ctx=newWorker(), restarted=false;
+        const newWorker = () =>
+          ({
+            ...c,
+            payment: { id: "payplus" },
+            avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }),
+            backgroundReview: new OpenAiBackgroundReviews("synthetic-never-live"),
+            // Anthropic is not in the grant: neither the batch channel nor the plain-fetch visual review may be reached.
+            qualityBatch: { create: forbidden, retrieve: forbidden, results: forbidden, cancel: forbidden },
+            visualReview: { request: forbidden },
+            secret: randomUUID(),
+            email: { id: "resend", send: mail },
+            deliverWithProblems: false,
+            autoApprove: false,
+            alertEmails: [],
+            financeEmails: [],
+            emailFallbackTo: null,
+            appUrl: "https://production.invalid",
+            pinDualVisualReview: true,
+            dualVisualReviewRelease: DUAL_VISUAL_REVIEW_V3,
+            leanRelease: LOCAL_PATCH_LEAN_RELEASE,
+            localPatchPainter: LOCAL_PATCH_SUNBURST_PAINTER,
+            detectivesOperationalRelease: DETECTIVES_OPERATIONAL_RELEASE,
+            explorersOperationalRelease: EXPLORERS_OPERATIONAL_RELEASE,
+            worldCostRule: WORLD_COST_RULE,
+          }) as unknown as Container;
+        let ctx = newWorker(),
+          restarted = false;
         vi.useFakeTimers({ toFake: ["Date"] });
         let idle = 0;
         for (let turn = 0; turn < 112; turn++) {
@@ -497,22 +302,27 @@ for (const level of ["explorers", "detectives"] as const)
           if (generation.includes(gameId) || recovery.includes(gameId)) {
             idle = 0;
             await runScheduledGeneration(ctx, gameId, 30000, 270000, !generation.includes(gameId));
-            if (outage==="restart" && !restarted && wire.stats().reviews>0) {
+            if (outage === "restart" && !restarted && wire.stats().reviews > 0) {
               expect(wire.stats().reviews).toBeLessThan(27);
               await db.$disconnect();
-              ctx=newWorker();
-              restarted=true;
-              vi.setSystemTime(Date.now()+360_000);
+              ctx = newWorker();
+              restarted = true;
+              vi.setSystemTime(Date.now() + 360_000);
             }
-          } else if (++idle > (outage==="server" ? 15 : 3)) {
+          } else if (++idle > (outage === "server" ? 15 : 3)) {
             if (outage) {
-              const held = await db.generationJob.findUnique({where:{id:"job_"+gameId}});
-              if (held?.nextEligibleAt && held.nextEligibleAt.getTime()>Date.now() && idle<10) {
-                vi.setSystemTime(held.nextEligibleAt.getTime()+1);
+              const held = await db.generationJob.findUnique({ where: { id: "job_" + gameId } });
+              if (held?.nextEligibleAt && held.nextEligibleAt.getTime() > Date.now() && idle < 10) {
+                vi.setSystemTime(held.nextEligibleAt.getTime() + 1);
                 continue;
               }
-              console.log("Idle hold",held?.currentStep,held?.lastError,(await (await import("../structured-parked-wake")).structuredHoldKeys26(ctx,gameId))?.length,
-                (await (await import("../local-patch-parked-wake")).nextParkedWake(ctx,Date.now(),gameId))?.attempt);
+              console.log(
+                "Idle hold",
+                held?.currentStep,
+                held?.lastError,
+                (await (await import("../structured-parked-wake")).structuredHoldKeys26(ctx, gameId))?.length,
+                (await (await import("../local-patch-parked-wake")).nextParkedWake(ctx, Date.now(), gameId))?.attempt,
+              );
             }
             break;
           }
@@ -547,7 +357,11 @@ for (const level of ["explorers", "detectives"] as const)
             approved: rows.filter((v) => v.status === "GENERATED").length,
             attempts: rows.reduce((a, r) => a + r.attempts, 0),
             ready: ready.length,
-            ...stats, ...incident.stats(), restarted, pending:budget.pendingRequestKeys.length, unknown:budget.unknownRequestKeys.length,
+            ...stats,
+            ...incident.stats(),
+            restarted,
+            pending: budget.pendingRequestKeys.length,
+            unknown: budget.unknownRequestKeys.length,
           }),
         );
         expect(stats.errors).toEqual([]);
@@ -555,31 +369,33 @@ for (const level of ["explorers", "detectives"] as const)
         expect(stats.portraits).toBe(1);
         expect(stats.portraitChecks).toBe(1);
         expect(budget.pendingRequestKeys).toEqual([]);
-        const replay = outage==="timeout" || outage==="server";
+        const replay = outage === "timeout" || outage === "server";
         const observed = incident.stats();
         if (outage) {
           expect(observed.duplicates).toBe(0);
           expect(observed.accepted).toBe(stats.reviews);
-          expect(observed.posts).toBe(observed.accepted+(outage==="busy"?1:0));
-          expect(outage==="restart"?Number(restarted):observed.injected).toBe(1);
-          if(outage==="dropped")expect(observed.reads).toBeGreaterThanOrEqual(2);
-          if(replay) {
+          expect(observed.posts).toBe(observed.accepted + (outage === "busy" ? 1 : 0));
+          expect(outage === "restart" ? Number(restarted) : observed.injected).toBe(1);
+          if (outage === "dropped") expect(observed.reads).toBeGreaterThanOrEqual(2);
+          if (replay) {
             expect(budget.unknownRequestKeys).toHaveLength(1);
             expect(budget.reservedMicroUsd).toBeGreaterThan(0);
           }
         }
-        if(!replay) expect(budget.unknownRequestKeys).toEqual([]);
+        if (!replay) expect(budget.unknownRequestKeys).toEqual([]);
         expect(budget.overCapMicroUsd).toBe(0);
         if (outage === "timeout") {
           expect(job?.status).toBe("FAILED");
           expect(job?.lastError).toBe("FAULT UNBOUND_REVIEW_LEDGER");
           const key = budget.unknownRequestKeys[0]!;
           const held = await boardWizardBudgetOf(ctx).readRequest(boardWizardWorldId(gameId), key);
-          expect(held?.unknownReasons).toContain(key + ": the background create's answer was lost; the charge is unknown and kept in full");
+          expect(held?.unknownReasons).toContain(
+            key + ": the background create's answer was lost; the charge is unknown and kept in full",
+          );
           expect(observed.accepted).toBe(1);
           expect(game.configJson).toBeNull();
           expect(ready).toHaveLength(0);
-          expect(rows.every(r=>r.attempts===1)).toBe(true);
+          expect(rows.every((r) => r.attempts === 1)).toBe(true);
           return;
         }
         expect(rows).toHaveLength(27);
@@ -684,8 +500,7 @@ for (const level of ["explorers", "detectives"] as const)
 // the real persisted claim and the independent review ledger.
 for (const level of ["explorers", "detectives"] as const) {
   it("binds a time spare foreground to its claim and reviewed image / " + level, async () => {
-    const gameId = "time-foreground-" + level;
-    const { family, pin } = installCatalog(gameId, level);
+    const { gameId, family, pin } = await start(level, "binding");
     const release = family.spares.find((s) => {
       const at = family.project([{ hideId: s.profile.hideId, sha256: s.sha256 }]);
       return at.rows.find((row) => row.isSpare)!.foreground() !== null;
@@ -699,6 +514,8 @@ for (const level of ["explorers", "detectives"] as const) {
     const decisions = new Map([[release.sha256, choice]]);
     vi.spyOn(claims, "readSpareChoices").mockResolvedValue(decisions);
     const reader = {
+      game: db.game,
+      auditLog: db.auditLog,
       targetVariantAsset: { findUnique: async () => ({ promptVersion: LOCAL_PATCH_FIXED_SCENERY_PROMPT_VERSION }) },
     };
     const foreground = foregroundRecord(row.foreground()!, 200, imageSha256);

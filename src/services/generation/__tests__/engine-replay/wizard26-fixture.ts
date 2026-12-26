@@ -21,7 +21,7 @@ const square = (width: number, background: string) =>
 /** No DB, image files, credentials, Vitest side effects or network. The red
  * border is deliberately outside the approved square. Use the actual world
  * budget and CAS repository over a fresh, process-local store per fixture. */
-export async function makeWizard26(world: Image26Scope['world'] = 'journey',
+export async function makeWizard26(world: Parameters<typeof catalog26>[0] = 'journey',
     level: Image26Scope['level'] = 'detectives', gameId = 'synthetic-game') {
   const { version, catalog, boards } = catalog26(world, level);
   const kingdomRelease = kingdomRelease26(world, level);

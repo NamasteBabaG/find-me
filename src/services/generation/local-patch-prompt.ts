@@ -1,3 +1,4 @@
+import { timelineScenery } from "./time-travel-runtime";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
 import { childBodyDirection } from "../../domain/child-body";
 import { SUBJECT_PAINTER_V2, SUBJECT_PAINTER_V3, SUBJECT_PAINTER_V4, subjectSupportPose, subjectSupportPoseV3, subjectSupportPoseV4, type SubjectPainterVersion } from "../../domain/generation/subject-painter";
@@ -406,7 +407,7 @@ export function fixedSceneryContract(hideId: string, region: LocalPatchFixedRegi
 
 /** v19: v17's request, plus one sentence per authored region where the hide has fixed scenery. */
 function fixedSceneryIntegratedPrompt(input: LocalPatchPromptInput, recoveryText?: string): string {
-  const scenery = input.hideId ? authoredLocalPatchFixedScenery(input.hideId) : null;
+  const scenery = input.hideId ? timelineScenery(input.hideId, input.placement) ?? authoredLocalPatchFixedScenery(input.hideId) : null;
   return ageBodyPropIntegratedPrompt(input, recoveryText) + (scenery ? scenery.regions.map(region => `\n${fixedSceneryContract(scenery.hideId, region)}`).join("") : "");
 }
 

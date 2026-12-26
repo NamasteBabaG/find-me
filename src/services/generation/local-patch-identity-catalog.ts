@@ -1,3 +1,4 @@
+import { timeEntry } from "../../../content/time-travel/registry";
 import { INTEGRATED_COLLECTION_BOARDS, INTEGRATED_WIZARD_CATALOG } from "../../../content/adventures/wizard-integrated-release";
 import { DETECTIVES_SCENE_VERSION, INTEGRATED_COLLECTION_VERSION } from "../../domain/scene/local-patch-versions";
 import { detectiveFamilyForBoard, detectiveFamilyForWorld, type DetectiveWorld } from "../../../content/detectives/families";
@@ -9,6 +10,8 @@ import { sha256Bytes } from "./fixed-sprite";
 /** Deployment-owned style provenance. Never take the expected hash from an
  * identity receipt: that would let its own untrusted contents approve it. */
 export async function identityStyleCatalogSha256(boardSlug: string, sceneVersion: number, root = process.cwd()): Promise<string> {
+  const local = timeEntry(sceneVersion, boardSlug);
+  if (local) return local.pin.sha256;
   if (!localPatchBoardForVersion(boardSlug, sceneVersion)) {
     throw Error("IDENTITY_STYLE_CATALOG: unknown pinned board/version");
   }

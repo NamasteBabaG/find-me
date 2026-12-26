@@ -1,3 +1,4 @@
+import { timelineScenery } from "./time-travel-runtime";
 import sharp from "sharp";
 import { tokyoSpareFixedScenery } from "../../../content/detectives/tokyo-spare-window-v1";
 import { gizaSpareFixedScenery } from "../../../content/detectives/giza-spares-v2";
@@ -45,7 +46,7 @@ export type AppliedForeground = { readonly foreground: LocalPatchForeground; rea
  * anything is bought: never skipped. */
 export function foregroundForPinnedPrompt(hide: LocalPatchHide, promptVersion: string | null | undefined): AppliedForeground | null {
   if (promptVersion === LOCAL_PATCH_FIXED_SCENERY_PROMPT_VERSION) {
-    const scenery = gizaSpareFixedScenery(hide) ?? tokyoSpareFixedScenery(hide) ?? sweetFixedScenery(hide) ?? authoredLocalPatchFixedScenery(hide.id);
+    const scenery = timelineScenery(hide.id, hide.placement, hide.mask) ?? gizaSpareFixedScenery(hide) ?? tokyoSpareFixedScenery(hide) ?? sweetFixedScenery(hide) ?? authoredLocalPatchFixedScenery(hide.id);
     if (!scenery) return null;
     return applyFixedScenery(hide, scenery);
   }

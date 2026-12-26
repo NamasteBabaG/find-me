@@ -1,6 +1,8 @@
+import { timeEntry } from "../../../content/time-travel/registry";
+import { timeAction, timelineId, timelinePinOf } from "./time-travel-runtime";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { localPatchBoardsForVersion } from "../../domain/scene/local-patch-catalog";
+import { releasedPatchBoardsForVersion } from "../../domain/scene/local-patch-catalog";
 import amazon from "../../../content/spares/journey-v12/amazon.json";
 import antarctica from "../../../content/spares/journey-v12/antarctica.json";
 import giza from "../../../content/spares/journey-v12/giza.json";
@@ -80,9 +82,13 @@ export const BOARD_SPARES_V3 = AUTHORED_BOARD_SPARES.map(record =>
   REVISED_BOARD_SPARES.find(next => next.profile.hideId === record.profile.hideId &&
     record.profile.version === "spare-placement/v2" && record.profile.sceneVersion === 13) ?? record);
 export const REGISTERED_BOARD_SPARES = [...AUTHORED_BOARD_SPARES, ...REVISED_BOARD_SPARES];
+export function registeredBoardSpares(){
+  const local = timeEntry(12);
+  return local ? [...REGISTERED_BOARD_SPARES, ...local.family.spares, ...timeEntry(13)!.family.spares] : REGISTERED_BOARD_SPARES;
+}
 const v3Hashes = BOARD_SPARES_V3.map(record => record.sha256);
 const V3_MAPPING_COUNT = 2 * 2 * 9 * 3; // two worlds, two levels, nine boards, three hides
-const required = [12, 13].flatMap(version => localPatchBoardsForVersion(version).flatMap(board =>
+const required = [12, 13].flatMap(version => releasedPatchBoardsForVersion(version).flatMap(board =>
   board.hides.map(hide => [version, board.board, hide.id].join(":"))));
 export function authoredBoardSpareGaps(catalog: readonly SpareRelease[] = AUTHORED_BOARD_SPARES) {
   const covered = new Set(catalog.flatMap(({ profile }) => profile.version === "spare-placement/v2" ?
@@ -121,6 +127,14 @@ export async function boardSpareSelectionOf(db: Reader, gameId: string): Promise
   releases: readonly SpareRelease[]; greatWallPrimarySha256?: string; parisPrimarySha256?: string;
 }> {
   const row = await db.auditLog.findUnique({ where: { id: auditId(gameId) } });
+  if (timeEntry(12)) {
+    const family=await db.auditLog.findUnique({where:{id:timelineId(gameId)}});
+    if(family?.action===timeAction){
+      const pin=timelinePinOf(family,gameId);
+      if(row || !await playerArtReviewOf(db,gameId))throw Error("TIMELINE: missing art policy or conflicting spare catalog");
+      return {releases:timeEntry(pin.sceneVersion)!.family.spares,completion:FINISH_INDEPENDENT_WORK};
+    }
+  }
   if (!row) return { releases: [] };
   if (row.actorType !== "SYSTEM" || row.actorId !== null || row.action !== BOARD_SPARE_RELEASE_ACTION || row.entityType !== "Game" ||
     row.entityId !== gameId || !row.metaJson || !await playerArtReviewOf(db, gameId))

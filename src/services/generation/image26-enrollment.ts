@@ -1,3 +1,4 @@
+import { timeWorld } from "../../../content/time-travel/registry";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Prisma } from "@prisma/client";
@@ -106,7 +107,7 @@ export async function image26SeatRetained(db: Reader, gameId: string): Promise<b
   return !!await db.auditLog.findFirst({ where: { action: seatAction, metaJson: JSON.stringify({ gameId }) }, select: { id: true } });
 }
 
-function receipt(gameId: string, trial: string, world: "journey" | "kingdom", level: "explorers" | "detectives", face: boolean) {
+function receipt(gameId: string, trial: string, world: "journey" | "kingdom" | "time-travel", level: "explorers" | "detectives", face: boolean) {
   return { release: action, gameId, trial, world, level, version: level === "detectives" ? 13 as const : 12 as const,
     model: IMAGE26, contract: face ? FACE_IDENTITY26.version : IDENTITY26.version, source: face ? FACE_CROP : "full-source-v1",
     structuredReview: true, samePixelReview: "one-unreadable/v1",
@@ -115,7 +116,7 @@ function receipt(gameId: string, trial: string, world: "journey" | "kingdom", le
 /** image26-production/v1: the same seal id (the primary key makes a QA and a production seal mutually exclusive),
  * its own action, no trial, no seat and no hash of the photo. */
 const productionAction = "generation:production-image26/v1" as const;
-function productionReceipt(gameId: string, world: "journey" | "kingdom", level: "explorers" | "detectives", grant: string) {
+function productionReceipt(gameId: string, world: "journey" | "kingdom" | "time-travel", level: "explorers" | "detectives", grant: string) {
   return { ...receipt(gameId, "", world, level, true), release: productionAction, trial: null,
     authority: "production" as const, grant, payment: "payplus" as const };
 }
@@ -141,7 +142,7 @@ export async function image26EnrollmentOf(db: Reader, gameId: string): Promise<I
     catch { throw Error("IMAGE26: invalid checkout seal"); }
     require26(body && typeof body === "object" && "world" in body && "level" in body);
     const { world, level } = body;
-    require26((world === "kingdom" || world === "journey") && (level === "detectives" || level === "explorers"));
+    require26((world === "kingdom" || world === "journey" || timeWorld(world)) && (level === "detectives" || level === "explorers"));
     const expected = productionReceipt(gameId, world, level, production.grant);
     require26(seal.metaJson === JSON.stringify(expected) && await localPatchPainterRelease(db, gameId) === expected.painter);
     return { ...expected, authority: production };
@@ -156,7 +157,7 @@ export async function image26EnrollmentOf(db: Reader, gameId: string): Promise<I
   require26(body && typeof body === "object" && "world" in body && "level" in body && "trial" in body);
   const { world, level, trial } = body;
   require26(selected === trial && (await seats(db, selected)).games.has(gameId));
-  require26((world === "kingdom" || world === "journey") && (level === "detectives" || level === "explorers"));
+  require26((world === "kingdom" || world === "journey" || timeWorld(world)) && (level === "detectives" || level === "explorers"));
   const expected = receipt(gameId, selected, world, level, source.face);
   require26(seal.metaJson === JSON.stringify(expected) && await localPatchPainterRelease(db, gameId) === expected.painter);
   return qaEnrollment(expected);
@@ -172,7 +173,7 @@ export const image26PinCurrent = (pin: Image26Enrollment) => pin.authority.kind 
 
 export function image26Selection(scenes: readonly { sceneSlug: string; sceneVersion: number }[], searchLevel: string | null) {
   const world = scenes[0] && worldOfBoard(scenes[0].sceneSlug);
-  require26(world && (world.slug === "journey" || world.slug === "kingdom") &&
+  require26(world && (world.slug === "journey" || world.slug === "kingdom" || timeWorld(world.slug)) &&
     (searchLevel === "detectives" || searchLevel === "explorers"));
   const boards = new Set(boardSlugs(world));
   require26(boards.size === 9 && scenes.length === 9 && scenes.every(s =>
@@ -223,7 +224,9 @@ export async function sealImage26(tx: Prisma.TransactionClient, gameId: string, 
   require26(await worldCeilingMicroUsdOf(tx, gameId) === 6_000_000);
   const { kingdomGenerationReleaseOf } = await import("./kingdom-generation-release");
   const { sourcePlacementReleaseOf } = await import("./source-placement-release");
-  require26((await sourcePlacementReleaseOf(tx, gameId))?.baseSceneVersion === expected.version &&
+  const placement = await sourcePlacementReleaseOf(tx, gameId);
+  require26(placement?.baseSceneVersion === expected.version &&
+    (placement.version === "time-travel-placement/v1") === (world === "time-travel") &&
     ((await kingdomGenerationReleaseOf(tx, gameId))?.version ?? null) === expected.kingdomRelease);
   const photo = await tx.asset.findUniqueOrThrow({ where: { id: child.originalPhotoAssetId } });
   require26(photo.type === "ORIGINAL_PHOTO" && photo.visibility === "PRIVATE" && photo.status === "READY" &&
@@ -273,7 +276,9 @@ async function sealProductionImage26(tx: Prisma.TransactionClient, gameId: strin
   require26(await worldCeilingMicroUsdOf(tx, gameId) === 6_000_000);
   const { kingdomGenerationReleaseOf } = await import("./kingdom-generation-release");
   const { sourcePlacementReleaseOf } = await import("./source-placement-release");
-  require26((await sourcePlacementReleaseOf(tx, gameId))?.baseSceneVersion === expected.version &&
+  const placement = await sourcePlacementReleaseOf(tx, gameId);
+  require26(placement?.baseSceneVersion === expected.version &&
+    (placement.version === "time-travel-placement/v1") === (world === "time-travel") &&
     ((await kingdomGenerationReleaseOf(tx, gameId))?.version ?? null) === expected.kingdomRelease);
   const photo = await tx.asset.findUniqueOrThrow({ where: { id: child.originalPhotoAssetId } });
   require26(photo.type === "ORIGINAL_PHOTO" && photo.visibility === "PRIVATE" && photo.status === "READY" && photo.ownerId === game.ownerId);
