@@ -53,7 +53,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   if (!purchase && !terms.openPayment && (terms.stale || terms.required && !draft.searchLevel)) redirect("/create");
   // A Detectives world withdrawn after it was chosen is chosen again where worlds are chosen.
   if (!purchase && !terms.openPayment && level === "detectives" && !await detectiveSelectionEligible(c, draft)) redirect(creationDraftHref("scenes", draft.id));
-  const [summary, worldCount] = await Promise.all([draftSummary(c, draft.id), worldsForDraft(c, draft.styleVersion, level).then(w => w.length)]);
+  const [summary, worldCount] = await Promise.all([draftSummary(c, draft.id), worldsForDraft(c, draft.styleVersion, level, draft.id).then(w => w.length)]);
   if (!summary?.pkg || summary.scenes.length !== boardsFor(summary.pkg.tier)) redirect(creationDraftHref("scenes", draft.id));
   // When the draft holds every world there is, the worlds step skips itself, so "back" means the photo.
   const backToPhoto = worldCount === summary.pkg.worldCount;

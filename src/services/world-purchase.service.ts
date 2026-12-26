@@ -1,20 +1,7 @@
-import { pinTimelineOption } from "./generation/time-travel-scope";
-import { pinBoardSpareRelease } from "./generation/board-spare-release";
-import { pinPaintWidth } from "./generation/paint-width-release";
 import { withTransactionRetry } from "../infra/db/retry-write-conflict";
-import { pinDetectiveSourceScope } from "./generation/source-family-scope";
-import { pinExplorersOperationalPolicy } from "./generation/explorers-operational-policy";
-import { pinDetectivesOperationalPolicy } from "./generation/detectives-operational-policy";
-import { pinWorldCostRule } from "./generation/world-cost-rule";
 import { Prisma, type Order } from "@prisma/client";
-import { pinVisualReviewRelease } from "./generation/visual-review-release";
-import { pinNewQaWorldBudget } from "./generation/local-patch-qa-budget";
-import { LOCAL_PATCH_SUNBURST_PAINTER, pinLocalPatchPainter } from "./generation/painter-release";
-import { pinQualityChannel } from "./generation/quality-channel";
-import { pinLeanRelease } from "./generation/lean-release";
-import { pinIdentitySourceRelease } from "./generation/identity-source-release";
 import { wizardDraftNeedsRestart } from "./generation/image26-enrollment";
-import { localPatchSourceSelectionAllowed, pinLocalPatchSourceFamily } from "./generation/source-placement-release";
+import { localPatchSourceSelectionAllowed } from "./generation/source-placement-release";
 import { createHash } from "node:crypto";
 import { validChildAge } from "@/domain/child-appearance";
 import { checkoutCloseHref } from "@/domain/creation-draft";
@@ -24,9 +11,8 @@ import { newDraftToken, newId } from "@/lib/ids";
 import { flowError, type FlowError } from "@/i18n/errors";
 import type { Locale } from "@/i18n/config";
 import type { Container } from "./container";
-import { newDraftStyleVersion, sceneVersionForLevel, searchLevelChoice, worldsForDraft } from "./create-flow.service";
+import { pinDraftEngine, newDraftStyleVersion, sceneVersionForLevel, searchLevelChoice, worldsForDraft } from "./create-flow.service";
 import { isSearchLevel, storedSearchLevel, type SearchLevel } from "@/domain/search-level";
-import { pinSearchLevelChoice } from "./search-level-policy";
 import { sceneBySlug } from "./scene-catalog.service";
 import { childHasPaidWorld } from "./child-pricing.service";
 import { outstandingCheckout } from "./draft-checkout-lock";
@@ -151,37 +137,8 @@ export async function beginWorldPurchase(c: Container, input: WorldPurchaseInput
         await tx.game.create({ data: { id: gameId, ownerId: input.ownerId, familyChildId: child.id, childProfileId: childId,
           draftToken, status: "DRAFT", locale: input.locale, ...(styleVersion ? { styleVersion } : {}), ...(requested ? { searchLevel: requested } : {}), packageTier: "ONE_WORLD", sceneCount: boards.length,
           title: input.locale === "he" ? `איפה ${child.displayName}?` : `Where's ${child.displayName}?` } });
-        // A lean draft (local-patch-lean/v1) takes its own painter, judges and four-dollar ceiling instead.
-        const lean = styleVersion === "local-patch-world-v1" ? c.leanRelease : undefined;
-        if (styleVersion === "local-patch-world-v1" && c.pinDualVisualReview) {
-          if (!c.visualReview) throw Error("Dual visual review credentials are not configured");
-          await pinVisualReviewRelease(tx, gameId, c.dualVisualReviewRelease);
-          if (!lean) await pinNewQaWorldBudget(tx, gameId, c.storage?.id ?? "", c.dualVisualReviewRelease);
-        }
-        if (styleVersion === "local-patch-world-v1") {
-          await pinLocalPatchPainter(tx, gameId, lean ? undefined : c.localPatchPainter);
-          await pinQualityChannel(tx, gameId, lean ? undefined : c.qualityChannel);
-          await pinLeanRelease(tx, gameId, lean);
-          await pinIdentitySourceRelease(tx, gameId);
-          if(world.slug==="time-travel"){
-            await pinBoardSpareRelease(tx,gameId,requested ?? "explorers");
-            await pinPaintWidth(tx,gameId);
-          }
-          if (lean || requested === "detectives") {
-            if (version === undefined) throw Error("A local-patch source family requires its exact scene version");
-            const scoped = version === 13 && await pinDetectiveSourceScope(tx, gameId, c.detectivesOperationalRelease, c.storage.id);
-            if (!scoped) await pinLocalPatchSourceFamily(tx, gameId, { sceneVersion: version, searchLevel: requested ?? "explorers" });
-            if(version===13 && !scoped)await pinDetectivesOperationalPolicy(tx,gameId,c.detectivesOperationalRelease,c.storage.id);
-            if(version===12)await pinExplorersOperationalPolicy(tx,gameId,c.explorersOperationalRelease,c.storage.id);
-            // world-cost-rule/v1 beside the operational pin: alert above $5, stop and hold at $6. Kingdom's own pin wins at checkout.
-            if(lean&&(version===12?c.explorersOperationalRelease:version===13?c.detectivesOperationalRelease:undefined))
-              await pinWorldCostRule(tx,gameId,c.worldCostRule);
-            if(world.slug==="time-travel")await pinTimelineOption(tx,gameId,version);
-          }
-          if (lean && c.localPatchPainter === LOCAL_PATCH_SUNBURST_PAINTER) await pinLocalPatchPainter(tx, gameId, c.localPatchPainter);
-        }
-        if (choice.shown) await pinSearchLevelChoice(tx, gameId);
-        await tx.gameScene.createMany({ data: boards.map((slug, orderIndex) => ({ id: newId("gsc"), gameId, sceneSlug: slug, sceneVersion: sceneBySlug(slug, version).version, orderIndex })) });
+        await pinDraftEngine(c, tx, gameId, styleVersion, requested ?? "explorers", version, choice.shown);
+    await tx.gameScene.createMany({ data: boards.map((slug, orderIndex) => ({ id: newId("gsc"), gameId, sceneSlug: slug, sceneVersion: sceneBySlug(slug, version).version, orderIndex })) });
         await tx.childWorldPurchase.upsert({ where: { familyChildId_worldSlug: { familyChildId: child.id, worldSlug: world.slug } },
           create: { id: `wpr_${createHash("sha256").update(JSON.stringify([child.id, world.slug])).digest("hex").slice(0, 32)}`, ownerId: input.ownerId, familyChildId: child.id, worldSlug: world.slug, activeGameId: gameId, returnGameId },
           update: { activeGameId: gameId, returnGameId } });

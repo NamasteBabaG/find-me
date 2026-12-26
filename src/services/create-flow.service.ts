@@ -1,4 +1,4 @@
-import { pinTimelineOption } from "./generation/time-travel-scope";
+import { pinTimelineOption, timelineAuthorized } from "./generation/time-travel-scope";
 import { pinDetectiveSourceScope } from "./generation/source-family-scope";
 import { pinExplorersOperationalPolicy } from "./generation/explorers-operational-policy";
 import { pinDetectivesOperationalPolicy } from "./generation/detectives-operational-policy";
@@ -71,6 +71,40 @@ export function gameLocale(game: { locale: string }): Locale {
   return game.locale === "he" ? "he" : "en";
 }
 
+/** The wizard and a second world both freeze the engine contract in the game creation transaction. */
+export async function pinDraftEngine(c: Container, tx: Prisma.TransactionClient, gameId: string, styleVersion: string,
+  selectedLevel: SearchLevel, selectedVersion: number | undefined | null, askSearchLevel: boolean) {
+  if (styleVersion === LOCAL_PATCH_STYLE && c.pinDualVisualReview && !c.visualReview)
+    throw Error("Dual visual review credentials are not configured");
+  const lean = styleVersion === LOCAL_PATCH_STYLE ? c.leanRelease : undefined;
+  if (styleVersion === LOCAL_PATCH_STYLE && c.pinDualVisualReview) {
+    await pinVisualReviewRelease(tx, gameId, c.dualVisualReviewRelease);
+    if (!lean) await pinNewQaWorldBudget(tx, gameId, c.storage?.id ?? "", c.dualVisualReviewRelease);
+  }
+  if (styleVersion === LOCAL_PATCH_STYLE) {
+    await pinLocalPatchPainter(tx, gameId, lean ? undefined : c.localPatchPainter);
+    await pinQualityChannel(tx, gameId, lean ? undefined : c.qualityChannel);
+    await pinLeanRelease(tx, gameId, lean);
+    await pinIdentitySourceRelease(tx, gameId);
+    await pinBoardSpareRelease(tx, gameId, selectedLevel);
+    await pinPaintWidth(tx, gameId);
+    if (lean || selectedLevel === "detectives") {
+      if (selectedVersion === null || selectedVersion === undefined) throw Error("A local-patch source family requires its exact scene version");
+      const scoped = selectedVersion === 13 && await pinDetectiveSourceScope(tx, gameId, c.detectivesOperationalRelease, c.storage.id);
+      if (scoped) await pinJourneyWindowRelease(tx, gameId, c.detectivesWindowRelease);
+      if (!scoped) await pinLocalPatchSourceFamily(tx, gameId, { sceneVersion: selectedVersion, searchLevel: selectedLevel });
+      if (selectedVersion === 13 && !scoped) await pinDetectivesOperationalPolicy(tx, gameId, c.detectivesOperationalRelease, c.storage.id);
+      if (selectedVersion === 12) await pinExplorersOperationalPolicy(tx, gameId, c.explorersOperationalRelease, c.storage.id);
+      // world-cost-rule/v1 beside the operational pin: alert above $5, stop and hold at $6. Kingdom's own pin wins at checkout.
+      if (lean && (selectedVersion === 12 ? c.explorersOperationalRelease : selectedVersion === 13 ? c.detectivesOperationalRelease : undefined))
+        await pinWorldCostRule(tx, gameId, c.worldCostRule);
+      if (lean && (selectedVersion === 12 || scoped) && c.worldCostRule) await pinTimelineOption(tx, gameId, selectedVersion);
+    }
+    if (lean && c.localPatchPainter === LOCAL_PATCH_SUNBURST_PAINTER) await pinLocalPatchPainter(tx, gameId, c.localPatchPainter);
+  }
+  if (askSearchLevel) await pinSearchLevelChoice(tx, gameId);
+}
+
 /** `askSearchLevel`: the parent was shown the Explorers/Detectives cards while
  * creating this draft, so it must answer them before payment (and only then). */
 export async function createDraft(c: Container, ownerId: string | null, locale: Locale, options: { askSearchLevel?: boolean; searchLevel?: SearchLevel } = {}): Promise<{ gameId: string; draftToken: string }> {
@@ -87,34 +121,7 @@ export async function createDraft(c: Container, ownerId: string | null, locale: 
   const game = await withTransactionRetry(c.db, async tx => {
     const created = await tx.game.create({ data: { id: newId("game"), draftToken, ownerId, status: "DRAFT", locale,
       ...(styleVersion ? { styleVersion } : {}), ...(options.searchLevel === undefined ? {} : { searchLevel: options.searchLevel }) } });
-    // A lean draft (local-patch-lean/v1) takes its own painter, judges and four-dollar ceiling instead.
-    const lean = styleVersion === LOCAL_PATCH_STYLE ? c.leanRelease : undefined;
-    if (styleVersion === LOCAL_PATCH_STYLE && c.pinDualVisualReview) {
-      await pinVisualReviewRelease(tx, created.id, c.dualVisualReviewRelease);
-      if (!lean) await pinNewQaWorldBudget(tx, created.id, c.storage?.id ?? "", c.dualVisualReviewRelease);
-    }
-    if (styleVersion === LOCAL_PATCH_STYLE) {
-      await pinLocalPatchPainter(tx, created.id, lean ? undefined : c.localPatchPainter);
-      await pinQualityChannel(tx, created.id, lean ? undefined : c.qualityChannel);
-      await pinLeanRelease(tx, created.id, lean);
-      await pinIdentitySourceRelease(tx, created.id);
-      await pinBoardSpareRelease(tx, created.id, selectedLevel);
-      await pinPaintWidth(tx, created.id);
-      if (lean || selectedLevel === "detectives") {
-        if (selectedVersion === null || selectedVersion === undefined) throw Error("A local-patch source family requires its exact scene version");
-        const scoped = selectedVersion === 13 && await pinDetectiveSourceScope(tx, created.id, c.detectivesOperationalRelease, c.storage.id);
-        if(scoped)await pinJourneyWindowRelease(tx,created.id,c.detectivesWindowRelease);
-        if (!scoped) await pinLocalPatchSourceFamily(tx, created.id, { sceneVersion: selectedVersion, searchLevel: selectedLevel });
-        if(selectedVersion===13 && !scoped)await pinDetectivesOperationalPolicy(tx,created.id,c.detectivesOperationalRelease,c.storage.id);
-        if(selectedVersion===12)await pinExplorersOperationalPolicy(tx,created.id,c.explorersOperationalRelease,c.storage.id);
-        // world-cost-rule/v1 beside the operational pin: alert above $5, stop and hold at $6. Kingdom's own pin wins at checkout.
-        if(lean&&(selectedVersion===12?c.explorersOperationalRelease:selectedVersion===13?c.detectivesOperationalRelease:undefined))
-          await pinWorldCostRule(tx,created.id,c.worldCostRule);
-      if (lean && (selectedVersion === 12 || scoped) && c.worldCostRule) await pinTimelineOption(tx,created.id,selectedVersion);
-      }
-      if (lean && c.localPatchPainter === LOCAL_PATCH_SUNBURST_PAINTER) await pinLocalPatchPainter(tx, created.id, c.localPatchPainter);
-    }
-    if (options.askSearchLevel) await pinSearchLevelChoice(tx, created.id);
+    await pinDraftEngine(c, tx, created.id, styleVersion, selectedLevel, selectedVersion, !!options.askSearchLevel);
     return created;
   }, { timeout: 15_000 });
   c.analytics.track("create_started", {});
@@ -352,7 +359,16 @@ const draftEngine = (styleVersion: string) => styleVersion || "collage-v1";
 /** The worlds a level can be sold for now. Detectives needs the choice switched on
  * AND the world's own registered release: switching the choice off stops new
  * Detectives sales, and a world without a release is never offered at that level. */
-export async function worldsForDraft(c: Container, styleVersion = newDraftStyleVersion(), level: SearchLevel = "explorers") {
+export async function worldsForDraft(c: Container, styleVersion = newDraftStyleVersion(), level: SearchLevel = "explorers", gameId?: string) {
+  const worlds = await currentWorlds(c, styleVersion, level);
+  if (!gameId || !worlds.some(w => w.slug === "time-travel")) return worlds;
+  // A switch can enable sales for future drafts. It cannot add source authority to an existing draft.
+  const version = sceneVersionForLevel(styleVersion, level);
+  if ((version === 12 || version === 13) && await timelineAuthorized(c.db, gameId, version)) return worlds;
+  return worlds.filter(w => w.slug !== "time-travel");
+}
+
+async function currentWorlds(c: Container, styleVersion: string, level: SearchLevel) {
   if (styleVersion === QA_WIZARD_MOCK_STYLE && env().QA_WIZARD_MOCK !== "on") return [];
   if (level === "explorers") return purchasableWorlds(c, sceneVersionForDraft(styleVersion));
   if (styleVersion === QA_WIZARD_MOCK_STYLE) {
@@ -380,7 +396,7 @@ export async function detectiveSelectionEligible(c: Container, game: { id?: stri
   if (game.styleVersion === LOCAL_PATCH_STYLE && (!game.id || !await localPatchSourceSelectionAllowed(c.db,
     { id: game.id, styleVersion: game.styleVersion }, "detectives", game.scenes))) return false;
   const held = new Set(game.scenes.map(scene => scene.sceneSlug));
-  const chosen = (await worldsForDraft(c, game.styleVersion, "detectives")).filter(world => boardSlugs(world).some(slug => held.has(slug)));
+  const chosen = (await worldsForDraft(c, game.styleVersion, "detectives", game.id)).filter(world => boardSlugs(world).some(slug => held.has(slug)));
   const expected = new Set(chosen.flatMap(world => boardSlugs(world)));
   return chosen.length > 0 && expected.size === game.scenes.length && held.size === game.scenes.length
     && game.scenes.every(scene => expected.has(scene.sceneSlug) && scene.sceneVersion === sceneBySlug(scene.sceneSlug, version).version);
@@ -462,7 +478,7 @@ async function savePackage(c: Container, game: DraftGame, tier: PackageTier, req
   const level = storedSearchLevel(game.searchLevel);
   const version = sceneVersionForLevel(game.styleVersion, level);
   if (version === null || !await localPatchSourceSelectionAllowed(c.db, game, level)) return levelUnavailable();
-  const worlds = await worldsForDraft(c, game.styleVersion, level);
+  const worlds = await worldsForDraft(c, game.styleVersion, level, game.id);
   if (level === "detectives" && !worlds.length) return levelUnavailable();
   if (!purchasableTiers(Math.min(WORLDS_PER_ORDER, worlds.length)).some((p) => p.tier === tier)) return flowError("PACKAGE_UNAVAILABLE", "החבילה הזאת עדיין לא זמינה.");
 
@@ -605,7 +621,7 @@ export async function selectWorlds(c: Container, gameId: string, slugs: string[]
   if (!tier) return savePackage(c, game, "ONE_WORLD", unique);
   const level = storedSearchLevel(game.searchLevel);
   if (sceneVersionForLevel(game.styleVersion, level) === null || !await localPatchSourceSelectionAllowed(c.db, game, level)) return levelUnavailable();
-  const offered = await worldsForDraft(c, game.styleVersion, level);
+  const offered = await worldsForDraft(c, game.styleVersion, level, game.id);
   if (level === "detectives" && !offered.length) return levelUnavailable();
   const available = new Set(offered.map((w) => w.slug));
   if (!unique.every((s) => available.has(s))) return flowError("SCENE_UNAVAILABLE", "אחד העולמות אינו זמין.");

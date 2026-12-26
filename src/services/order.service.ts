@@ -116,7 +116,7 @@ export async function startCheckout(c: Container, input: { gameId: string; email
     const intent = await c.db.childWorldPurchase.findUnique({ where: { activeGameId: game.id } });
     if (intent) {
       const version = sceneVersionForLevel(game.styleVersion, level);
-      const offered = honoured ? null : (await worldsForDraft(c, game.styleVersion, level)).find(w => w.slug === intent.worldSlug);
+      const offered = honoured ? null : (await worldsForDraft(c, game.styleVersion, level, game.id)).find(w => w.slug === intent.worldSlug);
       if (game.packageTier !== "ONE_WORLD" || intent.ownerId !== game.ownerId || intent.familyChildId !== game.familyChildId
         || !honoured && (!offered || !boardSlugs(offered).every(slug => game!.scenes.some(s => s.sceneSlug === slug && (version === undefined || s.sceneVersion === version))))) {
         return flowError("SCENE_UNAVAILABLE", "העולם אינו זמין להזמנה הזאת.");

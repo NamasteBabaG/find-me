@@ -40,7 +40,7 @@ import { GOOD_V12_VERDICT, dualReviewer, longAnswer, publicationBinding } from "
 const controls = vi.hoisted(() => ({ authored: true, inset: 8, testers: [] as string[] }));
 vi.mock("../../../domain/scene/local-patch-catalog", async importOriginal => {
   const real = await importOriginal<typeof import("../../../domain/scene/local-patch-catalog")>();
-  const boards = (version: number) => real.localPatchBoardsForVersion(version).map(board => {
+  const boards = (version: number, source = real.localPatchBoardsForVersion) => source(version).map(board => {
     if (!controls.authored || version !== 12 || board.board !== "giza") return board;
     const hides = board.hides.map((hide, index) => {
       if (index) return hide;
@@ -53,7 +53,10 @@ vi.mock("../../../domain/scene/local-patch-catalog", async importOriginal => {
     });
     return { ...board, hides };
   });
+  // The legacy pin reader deliberately omits optional worlds. Give it the
+  // same synthetic Giza window while preserving its real catalog boundary.
   return { ...real, localPatchBoardsForVersion: boards,
+    releasedPatchBoardsForVersion: (version: number) => boards(version, real.releasedPatchBoardsForVersion),
     localPatchBoardForVersion: (slug: string, version: number) => boards(version).find(b => b.board === slug) ?? null };
 });
 vi.mock("../../../lib/env", () => ({ env: () => ({ APP_ENV: "qa", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: 0,
