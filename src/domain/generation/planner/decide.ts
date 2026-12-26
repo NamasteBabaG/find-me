@@ -48,8 +48,11 @@ function planSlot(s: VerifiedSlot) {
   return { ...base, kind: 'RUN', action: s.action, reason: 'RECHECK_BEFORE_DISPATCH' } as const;
 }
 
+export const FINISH_INDEPENDENT_WORK = 'finish-independent-work/v1' as const;
 export type VerifiedWorld = {
   mode: 'VERIFIED_WORLD'; active: boolean; now: number;
+  /** Chosen at draft creation. Omitted for the historical first-refusal policy. */
+  completion?: typeof FINISH_INDEPENDENT_WORK;
   remaining: readonly VerifiedRest26[]; pendingReviews: number;
   ledger: Pick<WorldBudgetAudit, 'pendingRequestKeys' | 'held' | 'overCapMicroUsd' | 'conflictRequestKeys' | 'overrunRequestKeys'>;
 };
@@ -69,11 +72,12 @@ function planWorld(input: VerifiedWorld) {
   // GETs on other responses always run independently of this decision.
   if (ledger.held) return ledger.pendingRequestKeys.length
     ? result('WAIT', 'COLLECT_BEFORE_RECONCILIATION') : result('FAULT', 'UNBOUND_RESERVATION');
-  // One confirmed final substitute rules out delivery of this world. Its
-  // already-submitted answers are collected independently of new purchases.
+  // Old holds use the first refused spare as their recovery key. New drafts
+  // defer that decision until the complete inventory has no legal work left.
   const failedSpare = remaining.filter(row => row.routeProof?.twoPaint && row.routeProof.spare === 'USED')
     .map(routeInventory26).find(route => route.complete);
-  if (failedSpare) return result('NO_PATH', 'SPARE_ALREADY_REJECTED ' + failedSpare.hideId, [], [failedSpare]);
+  if (failedSpare && input.completion !== FINISH_INDEPENDENT_WORK)
+    return result('NO_PATH', 'SPARE_ALREADY_REJECTED ' + failedSpare.hideId, [], [failedSpare]);
   const runnable = remaining.filter(r => r.rest === null).map(r => r.hideId);
   if (runnable.length) return result('RUN', 'INDEPENDENT_WORK', runnable);
   if (remaining.some(r => r.rest === 'waiting') || ledger.pendingRequestKeys.length)
@@ -84,9 +88,9 @@ function planWorld(input: VerifiedWorld) {
   // routes. No unanswered review is evidence of a bad illustration.
   const proof = remaining.map(r => r.hideId + '=' + (r.evidenceKind ?? r.rest)).join(',');
   const alternatives = remaining.map(routeInventory26);
-  return alternatives.every(record => record.complete)
-    ? result('NO_PATH', 'EXHAUSTED_APPROVED_ROUTES ' + proof, [], alternatives)
-    : result('FAULT', 'UNRESOLVED_EVIDENCE ' + proof, [], alternatives);
+  if (!alternatives.every(record => record.complete)) return result('FAULT', 'UNRESOLVED_EVIDENCE ' + proof, [], alternatives);
+  return result('NO_PATH', failedSpare ? 'SPARE_ALREADY_REJECTED ' + failedSpare.hideId
+    : 'EXHAUSTED_APPROVED_ROUTES ' + proof, [], alternatives);
 }
 
 /** Applies only to a new selection. Previously pinned placements are read by their versioned adapter. */

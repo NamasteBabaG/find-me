@@ -6,6 +6,7 @@ import { spareAdventure, sparePlacement, spareSceneVersion, type SpareRelease } 
 import { INTEGRATED_WIZARD_CATALOG } from "../../../content/adventures/wizard-integrated-release";
 import { GREAT_WALL_PRIMARY_HEADS, GREAT_WALL_PRIMARY_HEADS_SHA256 } from "../../../content/adventures/greatwall-primary-heads";
 import { boardSpareSelectionOf } from "./board-spare-release";
+import { SWEET_BAKER, sweetBakerPlacement } from "../../../content/detectives/kingdom/sweet-workshop-v3";
 import { readSpareChoices, type SpareChoice } from "./spare-choice";
 import { finalArtUsesPrimary } from "./player-art-final-receipt";
 import { gizaFootwearUsesPrimary } from "./giza-footwear-record";
@@ -24,6 +25,7 @@ import type { KingdomFallbackRecovery } from './kingdom-fallback-recovery';
 import { KINGDOM_GAMEPLAY_NEIGHBOR_REVIEW, type KingdomReviewEvidence } from '../../domain/generation/kingdom-generation';
 import { kingdomGenerationWindows } from '../../../content/detectives/retained-window-v1';
 import { JOURNEY_WINDOW_MANIFEST, JOURNEY_WINDOW_BODY_MANIFEST, JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST,
+  JOURNEY_FOOTWEAR_BODY, JOURNEY_FOOTWEAR_MANIFEST, JOURNEY_FOOTWEAR_RELEASE,
   JOURNEY_WINDOW_SLEEVE_RELEASE } from '../../../content/detectives/journey-window-release-v1';
 import { readSourceBodyRepairPin } from './source-body-repair-pin';
 import { ownerArtUsesPrimary } from "./owner-art-choice-record";
@@ -229,6 +231,7 @@ export type TrustedSourcePlacementContext = {
   readonly release: SourcePlacementReleasePin | null;
   readonly primaryPlacement?: SpareRelease;
   readonly greatWallPrimarySha256?: string;
+  readonly completion?: import("../../domain/generation/planner/decide").VerifiedWorld["completion"];
   readonly spares?: readonly { readonly release: SpareRelease; readonly choice: SpareChoice | null;
     readonly restoredPrimary?: true; readonly projected?: SpareRelease }[];
   readonly manifestSha256: string | null;
@@ -246,6 +249,7 @@ function freeze<T>(value: T): T {
 }
 function contextDigest(c: TrustedSourcePlacementContext) {
   return sourcePlacementSha256({ gameId: c.gameId, sceneVersion: c.sceneVersion,
+    ...(c.completion ? { completion: c.completion } : {}),
     boards: c.boards, release: c.release, manifestSha256: c.manifestSha256, primary: c.primaryPlacement, greatWallPrimarySha256: c.greatWallPrimarySha256, spares: c.spares });
 }
 
@@ -290,7 +294,9 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
   const birthPin=sceneVersion===13?await detectivesOperationalPolicyOf(db,gameId):null;
   const prospective=sceneVersion===13?await journeyWindowReleaseOf(db,gameId):null;
   const windows=prospective&&release?.manifestSha256===JOURNEY_WINDOW_MANIFEST.parentManifestSha256?prospective:null;
-  const windowBodyManifest = windows?.version === JOURNEY_WINDOW_SLEEVE_RELEASE
+  const footwear = windows?.version === JOURNEY_FOOTWEAR_RELEASE;
+  const windowManifest = footwear ? JOURNEY_FOOTWEAR_MANIFEST : JOURNEY_WINDOW_MANIFEST;
+  const windowBodyManifest = footwear ? JOURNEY_FOOTWEAR_BODY : windows?.version === JOURNEY_WINDOW_SLEEVE_RELEASE
     ? JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST : JOURNEY_WINDOW_BODY_MANIFEST;
   const bodyManifest = windows ? windowBodyManifest : SOURCE_BODY_REPAIR_MANIFEST;
   demand(release?.version!==DETECTIVE_FAMILY_V2 || birthPin,"sealed Detective family requires its original operational policy");
@@ -310,7 +316,7 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
     boards=freeze(boards.map(b=>LocalPatchBoardSchema.parse({...b,hides:b.hides.map(h=>bodies.has(h.id)?{...h,returnRect:bodies.get(h.id)!.returnRect}:h)})));
   }
   if(windows){
-    for(const change of JOURNEY_WINDOW_MANIFEST.entries){const entry=contracts.get(change.hideId);
+    for(const change of windowManifest.entries){const entry=contracts.get(change.hideId);
       demand(entry?.sourceNeighbors,'Prospective window requires complete original neighbours');
       const active=entry!.effective.returnRect;
       demand(sourcePlacementCanonical(active)===sourcePlacementCanonical(change.parent)
@@ -322,7 +328,7 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
       contracts.set(change.hideId,freeze({...entry!,effective,sourceNeighbors:prepared.ok?{contract:prepared.contract,contractSha256:prepared.contractSha256}:null}));
     }
     boards=freeze(boards.map(b=>LocalPatchBoardSchema.parse({...b,hides:b.hides.map(h=>{
-      const change=JOURNEY_WINDOW_MANIFEST.entries.find(c=>c.hideId===h.id);
+      const change=windowManifest.entries.find(c=>c.hideId===h.id);
       if(!change)return h;
       const wardrobe='wardrobeReplacement'in change?(()=>{demand(h.wardrobe?.includes(change.wardrobeReplacement.from),'Public wardrobe parent differs');
         return h.wardrobe!.replace(change.wardrobeReplacement.from,change.wardrobeReplacement.to);})():null;
@@ -344,6 +350,14 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
     contracts.set(kingdomAlternate.hideId, freeze(contract));
   }
   const authored = release ? await boardSpareSelectionOf(db, gameId) : null;
+  if (authored?.completion && release?.baseSceneVersion === 13 && release.worldSlug === "kingdom") {
+    const parent = boards.find(item => item.board === SWEET_BAKER.boardId);
+    const original = contracts.get(SWEET_BAKER.hideId);
+    demand(parent && original && hasAlternate, "Sweet Workshop needs the signed candy-tray placement");
+    const updated = sweetBakerPlacement(parent!, original!);
+    boards = freeze(boards.map(board => board === parent ? updated.board : board));
+    contracts.set(SWEET_BAKER.hideId, freeze(updated.contract));
+  }
   const greatWallPrimarySha256 = sceneVersion === 12 ? authored?.greatWallPrimarySha256 : undefined;
   if (greatWallPrimarySha256) {
     const { hideId, boardId, parentSha256, returnRect, neighbors } = GREAT_WALL_PRIMARY_HEADS;
@@ -432,6 +446,7 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
     }
   }
   const context: TrustedSourcePlacementContext = Object.freeze({ [contextBrand]: true as const, gameId, sceneVersion,
+    ...(authored?.completion ? { completion: authored.completion } : {}),
     ...(primaryPlacement ? { primaryPlacement: freeze(primaryPlacement) } : {}),
     ...(greatWallPrimarySha256 ? { greatWallPrimarySha256 } : {}),
     ...(spares.length ? { spares: freeze(spares) } : {}), boards, release: release ? freeze(release) : null, manifestSha256: release?.manifestSha256 ?? null });
@@ -487,6 +502,8 @@ export function effectiveReplacement(context: TrustedSourcePlacementContext, hid
 export function sourcePlacementManifestForHide(context:TrustedSourcePlacementContext,hideId:string){assertTrustedSourcePlacementContext(context);const pin=trustedContexts.get(context)!.windows;
  const selected = selectedSpare(context,hideId);
  if (selected) return (selected.projected ?? selected.release).sha256;
+ if (hideId === SWEET_BAKER.hideId && context.sceneVersion === 13 && context.completion &&
+     context.release?.baseSceneVersion === 13 && context.release.worldSlug === "kingdom") return SWEET_BAKER.sha256;
  if (context.primaryPlacement?.profile.hideId === hideId) return QA_FLOWERS_SHA256;
  if (hideId === GREAT_WALL_PRIMARY_HEADS.hideId && context.greatWallPrimarySha256) return context.greatWallPrimarySha256;
  if (isKingdomAlternate(context, hideId)) return KINGDOM_FALLBACK_PLACEMENT_SHA256;

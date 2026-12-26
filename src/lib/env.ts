@@ -75,8 +75,8 @@ const EnvSchema = z.object({
   LOCAL_PATCH_IDENTITY_REVIEW: z.enum(["strict-v5", "soft-v1", "soft-v2"]).prefault("strict-v5"),
   LOCAL_PATCH_PROMPT_RELEASE: z.enum(["v15", "v16", "v17", "v18", "v19"]).prefault("v15"),
   /** Explicit QA opt-in, pinned before the photo. Never changes an existing game. */
-  DETECTIVES_WINDOW_RELEASE: z.enum(["off", "v1", "v2"]).prefault("off"),
-  LOCAL_PATCH_SPARE_SPOTS: z.enum(["off", "v1", "v2"]).prefault("off"),
+  DETECTIVES_WINDOW_RELEASE: z.enum(["off", "v1", "v2", "v3"]).prefault("off"),
+  LOCAL_PATCH_SPARE_SPOTS: z.enum(["off", "v1", "v2", "v3"]).prefault("off"),
   /** paint-width/v1: hides one NEW draft may paint at once, pinned at draft creation. "1" keeps every game serial. */
   LOCAL_PATCH_PAINT_WIDTH: z.enum(["1", "3"]).prefault("1"),
   /** Prospective Kingdom-only release, selected at checkout in real QA. */
@@ -229,6 +229,9 @@ export function env(): Env {
   const parsed = EnvSchema.safeParse(raw);
   if (!parsed.success) {
     throw new Error(`Invalid environment: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(", ")}`);
+  }
+  if ((parsed.data.DETECTIVES_WINDOW_RELEASE === "v3") !== (parsed.data.LOCAL_PATCH_SPARE_SPOTS === "v3")) {
+    throw new Error("DETECTIVES_WINDOW_RELEASE and LOCAL_PATCH_SPARE_SPOTS must opt into v3 together");
   }
   if (parsed.data.NODE_ENV === "production" && parsed.data.SESSION_SECRET === DEV_SESSION_SECRET) {
     throw new Error("SESSION_SECRET is still the development default — set a real one before deploying (it signs sessions and asset URLs).");

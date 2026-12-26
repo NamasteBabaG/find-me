@@ -1,5 +1,5 @@
 import path from "node:path";
-import { JOURNEY_WINDOW_RELEASE, JOURNEY_WINDOW_SLEEVE_RELEASE, type JourneyWindowRelease } from '../../content/detectives/journey-window-release-v1';
+import { JOURNEY_WINDOW_RELEASE, JOURNEY_WINDOW_SLEEVE_RELEASE, JOURNEY_FOOTWEAR_RELEASE, type JourneyWindowRelease } from '../../content/detectives/journey-window-release-v1';
 import { EXPLORERS_OPERATIONAL_RELEASE, type ExplorersOperationalRelease } from "../domain/generation/explorers-operational-policy";
 import { DETECTIVES_OPERATIONAL_RELEASE, detectivesOperationalQualified, type DetectivesOperationalRelease } from "../domain/generation/detectives-operational-policy";
 import { WORLD_COST_RULE, type WorldCostRule } from "./generation/world-cost-rule";
@@ -124,7 +124,8 @@ function build(db: Db): Container {
   const engine = engineEnvironment();
   const qualifiedDetectives=detectivesOperationalQualified({appEnv:e.APP_ENV,launch:engineLaunched(),promptRelease:e.LOCAL_PATCH_PROMPT_RELEASE,identitySource:e.LOCAL_PATCH_IDENTITY_SOURCE,
     reviewRelease:e.LOCAL_PATCH_VISUAL_REVIEW==='dual-high-v3'?DUAL_VISUAL_REVIEW_V3:undefined,leanRelease:e.LOCAL_PATCH_LEAN==='lean-v1'?LOCAL_PATCH_LEAN_RELEASE:undefined});
-  const detectivesWindowRelease = e.DETECTIVES_WINDOW_RELEASE === 'v2' ? JOURNEY_WINDOW_SLEEVE_RELEASE
+  const detectivesWindowRelease = e.DETECTIVES_WINDOW_RELEASE === 'v3' ? JOURNEY_FOOTWEAR_RELEASE
+    : e.DETECTIVES_WINDOW_RELEASE === 'v2' ? JOURNEY_WINDOW_SLEEVE_RELEASE
     : e.DETECTIVES_WINDOW_RELEASE === 'v1' ? JOURNEY_WINDOW_RELEASE : undefined;
   if(detectivesWindowRelease&&(!qualifiedDetectives||e.STORAGE_PROVIDER!=='db'))throw Error('DETECTIVES_WINDOW_RELEASE requires the qualified QA engine and DB storage');
   const storageRoot = path.resolve(process.cwd(), e.STORAGE_LOCAL_DIR);

@@ -21,7 +21,7 @@ import { GIZA_FOOTWEAR_AUTHORING } from "../../../../content/detectives/giza-foo
 type Rect = { left: number; top: number; width: number; height: number };
 type Figure = { head: Rect; body: Rect; crop?: Rect; identityCorrection?: boolean };
 export type SyntheticFinalArt = "deliver" | "finish-only" | "wrong-child" | "identity-spare" | "wrong-child-at-spare" | "fabric-remnant" |
-  "giza-footwear" | "giza-footwear-fail" | "giza-footwear-tokyo-fail";
+  "giza-footwear" | "giza-footwear-fail" | "giza-footwear-tokyo-fail" | "giza-footwear-spare-pass" | "sweet-flour-pass";
 export const FABRIC_FINAL_HIDE = "sweetworkshop-detectives-hide-2";
 export const IDENTITY_SPARE_HIDE = "dragoncave-detectives-hide-1";
 export const FIRST_IDENTITY_DEFECT = "The painted eyes are too close together compared to the photograph.";
@@ -193,6 +193,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const footwearScenario = finalArtScenario?.startsWith("giza-footwear") === true;
   const footwearFollowup = prompt.includes("GIZA FOOTWEAR RETURN.");
   const shoeCut = footwearScenario && hideId === GIZA_FOOTWEAR_AUTHORING.hideId &&
+    (attempts !== 3 || finalArtScenario !== "giza-footwear-spare-pass") &&
     (!footwearFollowup || finalArtScenario === "giza-footwear-fail");
   const tokyoCase = footwearScenario && hideId === "tokyo-detectives-hide-3";
   const propCut = tokyoCase && attempts !== 3;
@@ -201,7 +202,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const fabricWhere = "A small edge of the original apron beside the intact target and unchanged neighbors.";
   const limbWhere = "A standalone hand is detached from the character at the lower edge of the returned image.";
   const cutWhere = "The lower return edge cuts through the knees and leaves the target incomplete.";
-  const finalSweet = finalArt && finalArtScenario !== "finish-only" && finalArtScenario !== "fabric-remnant" &&
+  const finalSweet = finalArt && finalArtScenario !== "finish-only" && finalArtScenario !== "fabric-remnant" && finalArtScenario !== "sweet-flour-pass" &&
     /^sweetworkshop-detectives-hide-[12]$/.test(hideId);
   const remaining = seams.get(hideId) ?? 0;
   if (shoeCut || tokyoSpareCut) {
@@ -209,7 +210,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
       faults: ["pictureWhole", "childComplete", "severeSeam", "boundaryIntegrity.bottom"].map(check =>
         ({ check, where: shoeWhere, severity: "glaring", kind: "other" })) });
     verdict.boundaryIntegrity.bottom = { status: "fail", observation: shoeWhere };
-  } else if (propCut) {
+  } else if (propCut || finalArtScenario === "sweet-flour-pass" && hideId === FABRIC_FINAL_HIDE && attempts < 3) {
     const where = "The displaced tray hangs in the air without the visible hand that supported it.";
     Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", neighborsIntact: "fail", reason: where,
       faults: ["pictureWhole", "neighborsIntact"].map(check => ({ check, where, severity: "glaring", kind: "other" })) });

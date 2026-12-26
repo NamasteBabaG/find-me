@@ -3,21 +3,26 @@ import { z } from 'zod';
 import { detectiveSourceScopeOf } from './source-family-scope';
 import { sourcePlacementSha256 as hash } from '../../domain/scene/source-placement-release';
 import { JOURNEY_WINDOW_RELEASE, JOURNEY_WINDOW_SLEEVE_RELEASE, JOURNEY_WINDOW_MANIFEST_SHA256,
+  JOURNEY_FOOTWEAR_RELEASE, JOURNEY_FOOTWEAR_SHA256, JOURNEY_FOOTWEAR_BODY_SHA256,
   JOURNEY_WINDOW_BODY_SHA256, JOURNEY_WINDOW_SLEEVE_BODY_SHA256, type JourneyWindowRelease } from '../../../content/detectives/journey-window-release-v1';
 
 type Reader=Pick<Prisma.TransactionClient,'auditLog'>;
 const action='generation:journey-window-release/v1';
 export const journeyWindowReleaseId=(gameId:string)=>'aud_journey_windows_'+gameId;
-const schema=z.object({version:z.enum([JOURNEY_WINDOW_RELEASE,JOURNEY_WINDOW_SLEEVE_RELEASE]),gameId:z.string(),scopeSha256:z.string().regex(/^[a-f0-9]{64}$/),
-  manifestSha256:z.literal(JOURNEY_WINDOW_MANIFEST_SHA256),bodyManifestSha256:z.enum([JOURNEY_WINDOW_BODY_SHA256,JOURNEY_WINDOW_SLEEVE_BODY_SHA256]),
+const versions = z.enum([JOURNEY_WINDOW_RELEASE, JOURNEY_WINDOW_SLEEVE_RELEASE, JOURNEY_FOOTWEAR_RELEASE]);
+const schema=z.object({version:versions,gameId:z.string(),scopeSha256:z.string().regex(/^[a-f0-9]{64}$/),
+  manifestSha256:z.enum([JOURNEY_WINDOW_MANIFEST_SHA256,JOURNEY_FOOTWEAR_SHA256]),
+  bodyManifestSha256:z.enum([JOURNEY_WINDOW_BODY_SHA256,JOURNEY_WINDOW_SLEEVE_BODY_SHA256,JOURNEY_FOOTWEAR_BODY_SHA256]),
   repeatWindowStop:z.literal('repeat-window-stop/v1'),authorizationSha256:z.string().regex(/^[a-f0-9]{64}$/)}).strict();
 export type JourneyWindowPin=z.infer<typeof schema>;
 const demand=(v:unknown,m:string):void=>{if(!v)throw Error('JOURNEY_WINDOWS: '+m);};
 async function expected(db: Reader, gameId: string, version: JourneyWindowRelease) {
   const scope = await detectiveSourceScopeOf(db, gameId);
   demand(scope, 'original before-photo source scope required');
-  const bodyManifestSha256 = version === JOURNEY_WINDOW_SLEEVE_RELEASE ? JOURNEY_WINDOW_SLEEVE_BODY_SHA256 : JOURNEY_WINDOW_BODY_SHA256;
-  const body = { version, gameId, scopeSha256: scope!.scopeSha256, manifestSha256: JOURNEY_WINDOW_MANIFEST_SHA256,
+  const bodyManifestSha256 = version === JOURNEY_FOOTWEAR_RELEASE ? JOURNEY_FOOTWEAR_BODY_SHA256
+    : version === JOURNEY_WINDOW_SLEEVE_RELEASE ? JOURNEY_WINDOW_SLEEVE_BODY_SHA256 : JOURNEY_WINDOW_BODY_SHA256;
+  const manifestSha256 = version === JOURNEY_FOOTWEAR_RELEASE ? JOURNEY_FOOTWEAR_SHA256 : JOURNEY_WINDOW_MANIFEST_SHA256;
+  const body = { version, gameId, scopeSha256: scope!.scopeSha256, manifestSha256,
     bodyManifestSha256, repeatWindowStop: 'repeat-window-stop/v1' as const };
   return schema.parse({ ...body, authorizationSha256: hash(body) });
 }
@@ -28,7 +33,7 @@ export async function journeyWindowReleaseOf(db:Reader,gameId:string):Promise<Jo
     &&row.metaJson===JSON.stringify(want)&&JSON.stringify(pin)===JSON.stringify(want),'foreign or changed authoring companion');return Object.freeze(want);}
 /** Called only within ordinary fresh draft creation after the source scope. */
 export async function pinJourneyWindowRelease(tx:Prisma.TransactionClient,gameId:string,release:JourneyWindowRelease|undefined){if(release===undefined)return;
-  demand(release===JOURNEY_WINDOW_RELEASE||release===JOURNEY_WINDOW_SLEEVE_RELEASE,'unsupported release');const game=await tx.game.findUniqueOrThrow({where:{id:gameId},include:{childProfile:true}});
+  demand(versions.safeParse(release).success,'unsupported release');const game=await tx.game.findUniqueOrThrow({where:{id:gameId},include:{childProfile:true}});
   demand(game.status==='DRAFT'&&game.searchLevel==='detectives'&&!game.deletedAt&&!game.paidAt&&!game.readyAt&&!game.configJson
     &&!game.childProfile?.originalPhotoAssetId&&!game.childProfile?.identityAssetId&&!game.childProfile?.avatarAssetId,'prospective draft before photo only');
   demand(!await tx.order.findFirst({where:{gameId}})&&!await tx.generationJob.findFirst({where:{gameId}})

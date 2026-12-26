@@ -94,14 +94,18 @@ async function verifiedPrimary(db: Prisma.TransactionClient, scope: FinalArtScop
   return { shot, old, proof, asset, identity };
 }
 
+function historicalPrimary(context: Awaited<ReturnType<typeof resolveLocalPatchBoardsForGame>>) {
+  const primary = gizaFootwearPrimary(context);
+  return primary && same(primary.entry.effective.returnRect, GIZA_FOOTWEAR_AUTHORING.parentReturn) ? primary : null;
+}
+
 async function calculate(db: Prisma.TransactionClient, scope: FinalArtScope, ownerId: string,
   context: Awaited<ReturnType<typeof resolveLocalPatchBoardsForGame>>, beforePng?: Buffer) {
-  const primary = gizaFootwearPrimary(context);
+  const primary = historicalPrimary(context);
   const hide = primary?.board.hides.find(h => h.id === scope.hideId);
   const source = primary?.entry.source;
   const baseline = primary && hide && source ? await verifiedPrimary(db, scope, ownerId) : null;
-  if (!baseline || !primary || !hide || !source || !context.manifestSha256 ||
-      !same(primary.entry.effective.returnRect, GIZA_FOOTWEAR_AUTHORING.parentReturn)) return null;
+  if (!baseline || !primary || !hide || !source || !context.manifestSha256) return null;
   const manifestSha256 = primary.manifestSha256;
   const author = authoredLocalPatchReturnContract({ contentVersion: sceneVersion, boardId: primary.board.board,
     hideId: scope.hideId, source, crop: primary.entry.effective.crop, child: primary.entry.effective.child,
@@ -161,7 +165,7 @@ export async function scheduledGizaFootwearGames(c: Container): Promise<string[]
   const matches = await Promise.allSettled(jobs.map(async ({ gameId }) => {
     const context = await resolveLocalPatchBoardsForGame(c.db, gameId, sceneVersion);
     const spare = context.spares?.find(item => item.release.profile.hideId === GIZA_FOOTWEAR_HIDE && !item.restoredPrimary)?.choice;
-    if (!spare || !gizaFootwearPrimary(context)) return null;
+    if (!spare || !historicalPrimary(context)) return null;
     const scope = { gameId, variantId: spare.second.rowId, hideId: GIZA_FOOTWEAR_HIDE, sceneVersion,
       identitySha256: spare.second.identitySha256 };
     return await primaryRefusal(c.db, scope) && await usableCapacity(c.db, gameId, scope.variantId) ? gameId : null;

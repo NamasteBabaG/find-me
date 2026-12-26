@@ -6,6 +6,8 @@ import { IDENTITY_REVIEW_POLICY_ACTION, IDENTITY_SOURCE_ACTION, IDENTITY_SOURCE_
   identitySourceAuditId, identitySourceReceipt, identitySourceReleaseOf, pinIdentitySourceRelease, playerArtReviewOf,
   readIdentityReviewPolicy, readIdentitySourcePin, readPlayerArtReviewPin } from "../identity-source-release";
 import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
+import { FINISH_INDEPENDENT_WORK } from "../../../domain/generation/planner/decide";
+import { boardSpareSelectionOf, pinBoardSpareRelease } from "../board-spare-release";
 import { FACE_IDENTITY26 } from "../../../domain/generation/child-image-policy";
 import { PRODUCTION_IMAGE26 } from "../../../domain/generation/enrollment-authority";
 import { PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V2, PLAYER_ART_FINAL_CHOICE_V3, PLAYER_ART_GAME_VIEW } from "../../../domain/generation/player-art-faults";
@@ -103,6 +105,45 @@ const rowsOf = (create: ReturnType<typeof vi.fn>) => ({ auditLog: { findUnique: 
 
 describe("QA trial receipts stay byte-identical (image26-production/v1)", () => {
   afterEach(reset);
+  it("reads the completion rule only from the exact saved catalog, preserving historical drafts", async () => {
+    Object.assign(config, QA_TRIAL, { LOCAL_PATCH_IDENTITY_REVIEW: "soft-v2", LOCAL_PATCH_PLAYER_ART_VIEW: PLAYER_ART_FINAL_CHOICE_V3 });
+    for (const completion of [undefined, FINISH_INDEPENDENT_WORK] as const) {
+      const gameId = completion ? "new-draft" : "sealed-draft";
+      const f = fixture();
+      await pinIdentitySourceRelease(f.tx, gameId);
+      const db = rowsOf(f.create);
+      db.auditLog.create = f.create;
+      config.LOCAL_PATCH_SPARE_SPOTS = completion ? "v3" : "v1";
+      await pinBoardSpareRelease(db, gameId, "detectives");
+      config.LOCAL_PATCH_SPARE_SPOTS = completion ? "v1" : "v3";
+      const row = f.create.mock.calls.at(-1)![0].data;
+      expect(Object.hasOwn(JSON.parse(row.metaJson), "completion")).toBe(!!completion);
+      expect((await boardSpareSelectionOf(db, gameId)).completion).toBe(completion);
+      const saved = row.metaJson;
+      if (!completion) {
+        const explorer = fixture();
+        await pinIdentitySourceRelease(explorer.tx, gameId);
+        const explorerDb = rowsOf(explorer.create);
+        explorerDb.auditLog.create = explorer.create;
+        await pinBoardSpareRelease(explorerDb, gameId, "explorers");
+        expect(explorer.create.mock.calls.at(-1)![0].data.metaJson).toBe(saved);
+      }
+      row.metaJson = saved.replace(gameId, "other");
+      await expect(boardSpareSelectionOf(db, gameId)).rejects.toThrow("invalid authored record list");
+      if (completion) {
+        row.metaJson = saved.replace(FINISH_INDEPENDENT_WORK, "invented");
+        await expect(boardSpareSelectionOf(db, gameId)).rejects.toThrow("invalid authored record list");
+        const partial = JSON.parse(saved);
+        partial.records.pop();
+        row.metaJson = JSON.stringify(partial);
+        await expect(boardSpareSelectionOf(db, gameId)).rejects.toThrow("incomplete independent-work receipt");
+        const missingPrimary = JSON.parse(saved);
+        delete missingPrimary.parisPrimarySha256;
+        row.metaJson = JSON.stringify(missingPrimary);
+        await expect(boardSpareSelectionOf(db, gameId)).rejects.toThrow("incomplete independent-work receipt");
+      }
+    }
+  });
   it("pins player-art decisions for a fresh synthetic soft v2 draft", async () => {
     Object.assign(config, QA_TRIAL, { LOCAL_PATCH_IDENTITY_REVIEW: "soft-v2" });
     const game = fixture();

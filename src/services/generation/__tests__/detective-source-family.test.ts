@@ -3,8 +3,10 @@ import { pinDetectiveSourceScope, sealDetectiveSourceFamily } from '../source-fa
 import { pinJourneyWindowRelease, journeyWindowReleaseOf, journeyWindowReleaseId } from '../journey-window-release';
 import { DETECTIVES_OPERATIONAL_RELEASE } from '../../../domain/generation/detectives-operational-policy';
 import { GIZA_HOOP_SLEEVE, JOURNEY_WINDOW_RELEASE, JOURNEY_WINDOW_MANIFEST, JOURNEY_WINDOW_BODY_SHA256,
+  JOURNEY_FOOTWEAR_BODY_SHA256, JOURNEY_FOOTWEAR_RELEASE, JOURNEY_FOOTWEAR_SHA256,
   JOURNEY_WINDOW_SLEEVE_BODY_SHA256, JOURNEY_WINDOW_SLEEVE_RELEASE, type JourneyWindowRelease } from '../../../../content/detectives/journey-window-release-v1';
 import { sourceBodyAlpha } from '../../../domain/scene/source-body-repair';
+import { LOCAL_PATCH_RETURN_FEATHER } from '../../../domain/scene/local-patch-return-region';
 import { seamAuthority } from '../../../domain/generation/source-body-seam';
 import { SOURCE_BODY_REPAIR_MANIFEST_SHA256 } from '../../../../content/detectives/source-body-repair';
 import { RETAINED_WINDOW_AUTHORITIES } from '../../../../content/detectives/retained-window-v1';
@@ -117,6 +119,47 @@ describe('prospective Journey windows preserve old games and ordinary quality',(
     // Re-resolving a historical game after a new game cannot mutate its bytes.
     expect((await resolveLocalPatchBoardsForGame(old.tx,old.state.game.id,13)).boards).toEqual(a.boards);
     expect(()=>sourcePlacementForHide({...b},'giza-detectives-hide-2')).toThrow('untrusted');
+  });
+  it('keeps the hoop and bystanders in the source and opens the entire stick and shoes only on new v3 drafts', async () => {
+    const old = await scopedWindows(true, false, JOURNEY_WINDOW_SLEEVE_RELEASE);
+    const fresh = await scopedWindows(true, false, JOURNEY_FOOTWEAR_RELEASE);
+    const a = await resolveLocalPatchBoardsForGame(old.tx, old.state.game.id, 13);
+    const b = await resolveLocalPatchBoardsForGame(fresh.tx, fresh.state.game.id, 13);
+    const id = 'giza-detectives-hide-2';
+    const before = sourceBodyForHide(a, id)!, current = sourceBodyForHide(b, id)!;
+    expect(await journeyWindowReleaseOf(fresh.tx, fresh.state.game.id)).toMatchObject({
+      version: JOURNEY_FOOTWEAR_RELEASE, manifestSha256: JOURNEY_FOOTWEAR_SHA256, bodyManifestSha256: JOURNEY_FOOTWEAR_BODY_SHA256,
+    });
+    expect(sourcePlacementManifestForHide(b, id)).toBe(JOURNEY_FOOTWEAR_BODY_SHA256);
+    expect(sourcePlacementManifestForHide(a, id)).toBe(JOURNEY_WINDOW_SLEEVE_BODY_SHA256);
+    expect(current.returnRect).toEqual({ left: 94, top: 150, width: 256, height: 502 });
+    expect(seamAuthority(current)).toBeNull();
+    const { child, returnRect: rect } = current;
+    expect(Math.min(child.left - rect.left, child.top - rect.top, rect.left + rect.width - child.left - child.width,
+      rect.top + rect.height - child.top - child.height) - LOCAL_PATCH_RETURN_FEATHER).toBeGreaterThanOrEqual(20);
+    expect(before.returnRect).toEqual({ left: 118, top: 150, width: 232, height: 448 });
+    expect(current.child).toEqual(before.child);
+    expect(b.boards).toEqual(a.boards.map(board => ({ ...board, hides: board.hides.map(hide =>
+      hide.id === id ? { ...hide, returnRect: current.returnRect } : hide) })));
+    const alpha = sourceBodyAlpha(current);
+    // Every point from the fingers down to the rim can be redrawn or erased
+    // in one piece. A strip of the old stick may never be copied back.
+    for (let y = 390; y < 516; y++) {
+      const centre = Math.round(170 - (y - 390) * 55 / 125);
+      for (let dx = -3; dx <= 3; dx++) expect(alpha[512 * y + centre + dx]).toBe(255);
+    }
+    for (const [x, y] of [[132, 431], [128, 455], [114, 516], [136, 555], [141, 570], [301, 590],
+      [145, 612], [164, 614], [178, 620]] as const)
+      expect(alpha[y * 512 + x]).toBe(0);
+    for (const [x, y] of [[130, 516], [150, 575], [178, 590], [170, 598], [170, 608], [197, 610]] as const)
+      expect(alpha[y * 512 + x]).toBe(255);
+    for (const [x, y] of [[188, 600], [218, 615], [273, 590], [322, 558]] as const)
+      expect(alpha[y * 512 + x]).toBe(255);
+    expect(current.propDirections).toContain('remove the entire stick');
+    const row = fresh.rows.get(journeyWindowReleaseId(fresh.state.game.id))!;
+    expect(row.metaJson).toContain(JOURNEY_FOOTWEAR_BODY_SHA256);
+    row.metaJson = row.metaJson!.replace(JOURNEY_FOOTWEAR_BODY_SHA256, JOURNEY_WINDOW_SLEEVE_BODY_SHA256);
+    await expect(journeyWindowReleaseOf(fresh.tx, fresh.state.game.id)).rejects.toThrow('JOURNEY_WINDOWS');
   });
   it('opens only the authored Giza sleeve on v2 and preserves the paid v1 mask and other boards', async () => {
     const old = await scopedWindows(true), fresh = await scopedWindows(true, false, JOURNEY_WINDOW_SLEEVE_RELEASE);

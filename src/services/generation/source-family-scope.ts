@@ -60,7 +60,7 @@ export async function pinDetectiveSourceScope(tx:Prisma.TransactionClient,gameId
     &&!await tx.worldBudgetLedger.findUnique({where:{worldId:gameId+':board-wizard'}})
     &&!await tx.auditLog.findUnique({where:{id:'aud_source_family_'+gameId}})&&!await tx.auditLog.findUnique({where:{id:'aud_source_placement_'+gameId}}),'existing work cannot gain scope');
   const prior = await detectiveSourceScopeOf(tx,gameId);
-  const selected = e.LOCAL_PATCH_SPARE_SPOTS==='v2' ? QA_FLOWERS_SHA256 :
+  const selected = e.LOCAL_PATCH_SPARE_SPOTS==='v2' || e.LOCAL_PATCH_SPARE_SPOTS==='v3' ? QA_FLOWERS_SHA256 :
     e.LOCAL_PATCH_SPARE_SPOTS==='v1' ? QA_SPARES_SHA256 : undefined;
   const enroll = e.APP_ENV==='qa' && e.PAYMENT_PROVIDER==='mock' &&
     e.GENERATION_MODEL==='gpt-image-2.6-sunburst' && !!e.QA_IMAGE26_TRIAL && !!e.QA_IMAGE26_SYNTHETIC_SHA256;

@@ -16,6 +16,8 @@ const groups = [
     "settles the explicit paid-source case giza-footwear-fail without repainting Giza",
     "settles the explicit paid-source case giza-footwear-transport without repainting Giza",
     "keeps the fabric route reachable when a Giza hold has no footwear proof",
+    "finishes the independent Tokyo spare before parking the rejected Giza spare on new drafts",
+    "delivers the revised Sweet Workshop spare with its own foreground, hint and tap",
   ],
   [
     "delivers a parked production game when its submitted sibling is available",
@@ -29,6 +31,7 @@ const groups = [
     "alerts on a production identity capacity delay and lets two workers claim its funded retry only once",
     "paints, reviews, publishes and delivers a declined-then-paid production world, on granted routes only",
     "runs final-choice case deliver under production enrollment",
+    "delivers both new spares with the camel path tap and hint without a recovery projection",
     "runs final-choice case wrong-child under production enrollment",
     "chooses between two finish-only refusals before using the Kingdom spare, then delivers the full game",
     "carries the second paint's confirmed identity correction into wrong-child-at-spare",

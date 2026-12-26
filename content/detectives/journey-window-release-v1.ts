@@ -34,7 +34,8 @@ export const JOURNEY_WINDOW_BODY_MANIFEST = immutable(sourceBodyManifestSchema.p
 }));
 export const JOURNEY_WINDOW_BODY_SHA256 = sourcePlacementSha256(JOURNEY_WINDOW_BODY_MANIFEST);
 export const JOURNEY_WINDOW_SLEEVE_RELEASE = 'journey-window-release/v2' as const;
-export type JourneyWindowRelease = typeof JOURNEY_WINDOW_RELEASE | typeof JOURNEY_WINDOW_SLEEVE_RELEASE;
+export const JOURNEY_FOOTWEAR_RELEASE = 'journey-window-release/v3' as const;
+export type JourneyWindowRelease = typeof JOURNEY_WINDOW_RELEASE | typeof JOURNEY_WINDOW_SLEEVE_RELEASE | typeof JOURNEY_FOOTWEAR_RELEASE;
 
 // The original hoop player's sleeve reaches across the old mask at this edge.
 // The reviewed addition is within the public return and clear of other people.
@@ -46,6 +47,45 @@ export const JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST = immutable(sourceBodyManifestS
     : geometry),
 }));
 export const JOURNEY_WINDOW_SLEEVE_BODY_SHA256 = sourcePlacementSha256(JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST);
+
+// Fresh drafts only. The old paid-source repair retains its own exact geometry.
+const hoopPlayer = JOURNEY_WINDOW_MANIFEST.entries[2];
+const footwearReturn = { left: 94, top: 150, width: 256, height: 502 } as const;
+export const JOURNEY_FOOTWEAR_MANIFEST = immutable({
+  ...JOURNEY_WINDOW_MANIFEST, version: JOURNEY_FOOTWEAR_RELEASE,
+  entries: JOURNEY_WINDOW_MANIFEST.entries.map(entry => entry.hideId === hoopPlayer.hideId
+    ? { ...entry, returned: footwearReturn } : entry),
+});
+export const JOURNEY_FOOTWEAR_BODY = immutable(sourceBodyManifestSchema.parse({
+  ...JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST,
+  entries: JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST.entries.map(g => g.hideId === hoopPlayer.hideId ? {
+    ...g, returnRect: footwearReturn,
+    editableRects: [...g.editableRects, { left: 130, top: 540, width: 207, height: 76 }],
+    // The thin stick runs from the fingers to the very top of the hoop.
+    // The old rectangular protection for the green shoe kept part of the
+    // stick even when the painter moved the hand. Keep the shoe contour only.
+    editablePolygons: [...g.editablePolygons, [[158,386],[182,386],[123,516],[107,516]]],
+    protectedRects: [
+      { left: 90, top: 412, width: 50, height: 35 },
+      { left: 90, top: 447, width: 46, height: 10 },
+      { left: 90, top: 457, width: 41, height: 13 },
+      { left: 275, top: 570, width: 67, height: 63 },
+      // Follow the original hoop and the ribbon below it. A rectangular
+      // margin across the floor used to restore source over the left toe.
+      { left: 0, top: 516, width: 130, height: 8 },
+      { left: 0, top: 524, width: 135, height: 8 },
+      { left: 0, top: 532, width: 139, height: 8 },
+      { left: 0, top: 540, width: 141, height: 25 },
+      { left: 0, top: 565, width: 144, height: 25 },
+      { left: 0, top: 590, width: 141, height: 21 },
+      { left: 0, top: 611, width: 165, height: 4 },
+      { left: 0, top: 615, width: 185, height: 153 },
+    ],
+    propDirections: "Keep the wooden hoop exactly in place. Draw one continuous thin stick from the new child's closed hand to the top of the hoop. If the hand cannot hold it naturally, remove the entire stick. Never leave a floating piece. Keep the ribbon, green player's shoe, kneeling child and orange runner intact. Draw both shoes completely on the sand.",
+  } : g),
+}));
+export const JOURNEY_FOOTWEAR_SHA256 = sourcePlacementSha256(JOURNEY_FOOTWEAR_MANIFEST);
+export const JOURNEY_FOOTWEAR_BODY_SHA256 = sourcePlacementSha256(JOURNEY_FOOTWEAR_BODY);
 /** Same scooter anchor and protected upper pixels; only its exact return binding
  * changes. Its correction remains a candidate requiring ordinary fresh review. */
 export const JOURNEY_WINDOW_PROP_JOIN=immutable(propJoinContractSchema.parse({...DETECTIVE_PROP_JOIN,returned:JOURNEY_WINDOW_MANIFEST.entries[0].returned}));
@@ -59,7 +99,7 @@ export function assertJourneyWindowRelease(){
     ||sourcePlacementSha256(JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST)!==JOURNEY_WINDOW_SLEEVE_BODY_SHA256
     ||!same(JOURNEY_WINDOW_PROP_JOIN,{...DETECTIVE_PROP_JOIN,returned:JOURNEY_WINDOW_MANIFEST.entries[0].returned}))throw Error('JOURNEY_WINDOWS: authoring digest changed');
   if(new Set(JOURNEY_WINDOW_MANIFEST.entries.map(e=>e.hideId)).size!==3)throw Error('JOURNEY_WINDOWS: exact three unique windows required');
-  for(const g of [...JOURNEY_WINDOW_BODY_MANIFEST.entries, ...JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST.entries]){const entry=DETECTIVE_SOURCE_PLACEMENT_RELEASE.inventory.find(e=>e.hideId===g.hideId)!;
+  for(const g of [...JOURNEY_WINDOW_BODY_MANIFEST.entries, ...JOURNEY_WINDOW_SLEEVE_BODY_MANIFEST.entries, ...JOURNEY_FOOTWEAR_BODY.entries]){const entry=DETECTIVE_SOURCE_PLACEMENT_RELEASE.inventory.find(e=>e.hideId===g.hideId)!;
     const parent=authoredLocalPatchReturnContract({contentVersion:13,boardId:entry.boardId,hideId:entry.hideId,source:entry.source,
       crop:entry.effective.crop,child:entry.effective.child,authored:entry.effective.returnRect,
       sourcePlacement:{manifestSha256:JOURNEY_WINDOW_MANIFEST.parentManifestSha256,basePlacementSha256:entry.basePlacementSha256}});

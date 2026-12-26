@@ -39,7 +39,7 @@ import { LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, UNBOUND_REVIEW_LE
 import { boundHide } from "./local-patch-dual-fixtures";
 import * as retainedReview from "../local-patch-dual-evidence";
 import { GIZA_FOOTWEAR_AUTHORING } from "../../../../content/detectives/giza-footwear-return-v1";
-import { gizaFootwearHold } from "../giza-footwear-recovery";
+import { gizaFootwearHold, scheduledGizaFootwearGames } from "../giza-footwear-recovery";
 import { GIZA_FOOTWEAR_ACTION } from "../giza-footwear-record";
 import { pinUnstartedTokyoSpareWindow, TOKYO_SPARE_WINDOW_ACTION } from "../tokyo-spare-window";
 import { retainedPurchaseKey } from "../../../infra/db/prisma-retained-purchase-store";
@@ -107,7 +107,7 @@ const interruptedHide = "antarctica-detectives-hide-2", pendingHide = "tokyo-det
  */
 async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[];
     finalArt?: SyntheticFinalArt; world?: "journey" | "kingdom"; maxTurns?: number; observedProductionHold?: "available" | "expired";
-    gizaReviewTransport?: boolean; observeCall?: (url: string, init?: RequestInit) => void } = {}) {
+    finishIndependent?: boolean; gizaReviewTransport?: boolean; observeCall?: (url: string, init?: RequestInit) => void } = {}) {
     const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
     const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
     const gizaScenario = options.finalArt?.startsWith("giza-footwear") === true;
@@ -130,7 +130,8 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
       vi.spyOn(painting, "runLocalPatchHide").mockImplementation(async (ctx, deps, input) => {
         if (input.gameId === gameId && input.finalRepair &&
             (input.hide.id === gizaHide && (!parkedFixture || !await retainedTokyoRefusal(gameId)) ||
-             input.hide.id === pendingHide && !afterOriginalGizaHold)) {
+             input.hide.id === pendingHide && !afterOriginalGizaHold && !(options.finishIndependent &&
+               wire.reviewed(gizaHide).some(review => review.attempts === 3)))) {
           return { boardId: input.board.board, hideId: input.hide.id, targetId: input.hide.targetId, state: "stopped",
             reason: "Synthetic pre-reservation scheduling delay", attempt: 3, attempts: 2, assetId: null,
             geometry: null, geometryBasis: null, renderCents: 0, judgeCents: 0, costUnknown: false, replayed: false,
@@ -540,6 +541,43 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect(mail.mock.calls.map(([message]) => (message as EmailMessage).tag)).toEqual(["game-ready"]);
   }, 900_000);
 
+  it("delivers the revised Sweet Workshop spare with its own foreground, hint and tap", async () => {
+    state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
+    state.spareSpots = "v3";
+    const armRule = "reaching forearm must be fully hidden";
+    let askedPainter = false, askedJudge = false;
+    const { gameId, failure, ungranted, wire, mail } = await deliveredProductionWorld("prod-sweet-floor", {
+      finalArt: "sweet-flour-pass", world: "kingdom", maxTurns: 190,
+      observeCall: (_url, init) => {
+        const body = init?.body;
+        if (body instanceof FormData && String(body.get("prompt")).includes(armRule)) askedPainter = true;
+        if (typeof body === "string" && body.includes(armRule) && body.includes("neighborsIntact")) askedJudge = true;
+      },
+    });
+    expect({ failure, ungranted, errors: wire.stats().errors }).toEqual({ failure: null, ungranted: [], errors: [] });
+    expect(wire.reviewed(FABRIC_FINAL_HIDE).map(review => review.attempts)).toEqual([1, 2, 3]);
+    expect({ askedPainter, askedJudge }).toEqual({ askedPainter: true, askedJudge: true });
+    const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    expect(game.status).toBe("DELIVERED");
+    state.spareSpots = "v1";
+    const placement = await resolveLocalPatchBoardsForGame(db, gameId, 13);
+    const { choice, release } = placement.spares!.find(s => s.release.profile.hideId === FABRIC_FINAL_HIDE)!;
+    expect(release.profile.placementId).toBe("sweetworkshop-v13-flour-floor-hide-2-v2");
+    const row = await db.targetVariantAsset.findUniqueOrThrow({ where: { id: choice!.second.rowId } });
+    expect(row).toMatchObject({ attempts: 3, status: "GENERATED" });
+    expect(JSON.parse(row.judgeJson!)).toMatchObject({
+      foreground: { hideId: FABRIC_FINAL_HIDE, version: "local-patch-foreground/v2" },
+      authoredReturn: { sourcePlacement: { manifestSha256: release.sha256 } },
+    });
+    const config: GameConfig = JSON.parse(game.configJson!);
+    expect(config.scenes.flatMap(scene => scene.targets)).toHaveLength(27);
+    const target = config.scenes.find(s => s.slug === release.profile.boardId)?.targets.find(t => t.id === release.profile.targetId);
+    expect(target?.sprite).toMatchObject({ rect: JSON.parse(row.rectJson!), hitRect: JSON.parse(row.hitRectJson!),
+      anchor: JSON.parse(row.headAnchorJson!) });
+    expect(target?.slots[0]?.hintZone).toEqual(spareSlot(release.profile).hintZone);
+    expect(mail.mock.calls.map(([message]) => (message as EmailMessage).tag)).toEqual(["game-ready"]);
+  }, 900_000);
+
   it("resumes a paid last-hide hold by selecting the bound fabric shot and sends one ready mail with zero new provider calls", async () => {
     state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
     const previousDecision = vi.spyOn(retainedReview, "readFinalPlayerArtFabric").mockReturnValue(null);
@@ -601,6 +639,7 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     const job = () => db.generationJob.findUniqueOrThrow({ where: { id: "job_" + gameId } });
     const held = await job();
     expect(gizaFootwearHold(held), [held.status, held.currentStep, held.lastError].join(" ")).toBe(true);
+    expect(await scheduledGizaFootwearGames(ctx)).toContain(gameId);
     expect(await retainedTokyoRefusal(gameId)).toBe(true);
     expect(wire.reviewed(pendingHide).map(review => review.attempts)).toEqual([1, 2]);
     const worldId = boardWizardWorldId(gameId);
@@ -733,6 +772,88 @@ describe("painting, reviews and delivery of a production world (enrollment steps
       expect(wire.stats().images).toBe(beforeImageRequests);
       expect(mail.mock.calls.some(([message]) => (message as EmailMessage).tag === "game-ready")).toBe(false);
     }
+  }, 900_000);
+
+  it("finishes the independent Tokyo spare before parking the rejected Giza spare on new drafts", async () => {
+    state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
+    state.spareSpots = "v3";
+    const { gameId, ctx, wire, mail, failure, ungranted, parkedFixture } = await deliveredProductionWorld("prod-finish-independent", {
+      finalArt: "giza-footwear", world: "journey", observedProductionHold: "available", maxTurns: 190, finishIndependent: true,
+    });
+    const job = await db.generationJob.findUniqueOrThrow({ where: { id: "job_" + gameId } });
+    expect({ failure, ungranted, parkedFixture, errors: wire.stats().errors }).toEqual({
+      failure: null, ungranted: [], parkedFixture: true, errors: [],
+    });
+    expect(gizaFootwearHold(job), [job.status, job.currentStep, job.lastError].join(" ")).toBe(true);
+    state.spareSpots = "v1";
+    expect(await scheduledGizaFootwearGames(ctx)).not.toContain(gameId);
+    const placement = await resolveLocalPatchBoardsForGame(db, gameId, 13);
+    expect(placement.completion).toBe("finish-independent-work/v1");
+    const giza = placement.spares!.find(entry => entry.release.profile.hideId === GIZA_FOOTWEAR_AUTHORING.hideId)!;
+    expect(giza.release.profile.placementId).toBe("giza-v13-camel-path-hide-2-v2");
+    expect(giza.choice?.requestKey).toContain(":kneeling:render:3");
+    const tokyo = placement.spares!.find(entry => entry.release.profile.hideId === pendingHide)!;
+    expect(tokyo.projected).toBeUndefined();
+    expect(tokyo.release.profile.placementId).toBe("tokyo-v13-toy-car-table-hide-3-v2");
+    const budget = boardWizardBudgetOf(ctx);
+    const worldId = boardWizardWorldId(gameId);
+    for (const hideId of [GIZA_FOOTWEAR_AUTHORING.hideId, pendingHide]) {
+      const spare = placement.spares!.find(entry => entry.release.profile.hideId === hideId)!.choice!;
+      const row = await db.targetVariantAsset.findUniqueOrThrow({ where: { id: spare.second.rowId } });
+      expect(row).toMatchObject({ attempts: 3, status: hideId === pendingHide ? "GENERATED" : "FAILED" });
+      expect(wire.reviewed(hideId).map(review => review.attempts)).toEqual([1, 2, 3]);
+      expect(await budget.readRequest(worldId, spare.requestKey)).toMatchObject({ state: "settled" });
+    }
+    expect((await budget.audit(worldId)).remainingMicroUsd).toBeGreaterThanOrEqual(0);
+    expect((await db.game.findUniqueOrThrow({ where: { id: gameId } })).configJson).toBeNull();
+    expect(mail.mock.calls.some(([message]) => (message as EmailMessage).tag === "game-ready")).toBe(false);
+  }, 900_000);
+
+  it("delivers both new spares with the camel path tap and hint without a recovery projection", async () => {
+    state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
+    state.spareSpots = "v3";
+    const { gameId, ctx, wire, mail, failure, ungranted } = await deliveredProductionWorld("prod-camel-path", {
+      finalArt: "giza-footwear-spare-pass", world: "journey", observedProductionHold: "available", maxTurns: 190, finishIndependent: true,
+    });
+    expect({ failure, ungranted, errors: wire.stats().errors }).toEqual({ failure: null, ungranted: [], errors: [] });
+    const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    const job = await db.generationJob.findUniqueOrThrow({ where: { id: "job_" + gameId } });
+    expect(game.status, [job.status, job.currentStep, job.lastError].join(" ")).toBe("DELIVERED");
+    const config: GameConfig = JSON.parse(game.configJson!);
+    expect(config.scenes.flatMap(scene => scene.targets)).toHaveLength(27);
+    // The reader deployment must also resolve a delivered game after rollback.
+    state.spareSpots = "v1";
+    const placement = await resolveLocalPatchBoardsForGame(db, gameId, 13);
+    const { childProfile } = await db.game.findUniqueOrThrow({ where: { id: gameId }, include: { childProfile: true } });
+    const budget = boardWizardBudgetOf(ctx);
+    const worldId = boardWizardWorldId(gameId);
+    for (const hideId of [GIZA_FOOTWEAR_AUTHORING.hideId, pendingHide]) {
+      const { release, projected, choice } = placement.spares!.find(entry => entry.release.profile.hideId === hideId)!;
+      expect(projected).toBeUndefined();
+      const p = release.profile;
+      expect(p.placementId).toBe(hideId === pendingHide ? "tokyo-v13-toy-car-table-hide-3-v2" : "giza-v13-camel-path-hide-2-v2");
+      const row = await db.targetVariantAsset.findUniqueOrThrow({ where: { id: choice!.second.rowId } });
+      expect(row).toMatchObject({ attempts: 3, status: "GENERATED" });
+      const receipt = JSON.parse(row.judgeJson!);
+      expect(receipt.authoredReturn.sourcePlacement.manifestSha256).toBe(release.sha256);
+      expect(receipt.foreground).toMatchObject({ hideId, version: "local-patch-foreground/v2" });
+      const binding = { gameId, variantId: row.id, hideId, sceneVersion: 13, attempts: 3,
+        identityAssetId: childProfile!.identityAssetId!, identitySha256: choice!.second.identitySha256, assetId: row.assetId!,
+        imageSha256: receipt.judgedSha256, geometrySha256: localPatchPublicationGeometryHash(row), judgeJson: row.judgeJson };
+      expect(await localPatchForegroundPublishable(db, binding)).toBe(true);
+      expect(await localPatchForegroundPublishable(db, { ...binding,
+        judgeJson: JSON.stringify({ ...receipt, foreground: undefined }) })).toBe(false);
+      expect(await localPatchForegroundPublishable(db, { ...binding, variantId: "unrelated-synthetic-row" })).toBe(false);
+      const target = config.scenes.find(scene => scene.slug === p.boardId)?.targets.find(t => t.id === p.targetId);
+      expect(target?.sprite).toMatchObject({ rect: JSON.parse(row.rectJson!), hitRect: JSON.parse(row.hitRectJson!),
+        anchor: JSON.parse(row.headAnchorJson!) });
+      expect(target?.slots[0]?.hintZone).toEqual(spareSlot(p).hintZone);
+      expect(Object.values(p.replacement.hint)).toContain(target?.slots[0]?.hintText);
+      expect(wire.reviewed(hideId).map(review => review.attempts)).toEqual([1, 2, 3]);
+      expect(await budget.readRequest(worldId, choice!.requestKey)).toMatchObject({ state: "settled" });
+    }
+    expect((await budget.audit(worldId)).remainingMicroUsd).toBeGreaterThanOrEqual(0);
+    expect(mail.mock.calls.filter(([message]) => (message as EmailMessage).tag === "game-ready")).toHaveLength(1);
   }, 900_000);
 
   it("keeps the fabric route reachable when a Giza hold has no footwear proof", async () => {

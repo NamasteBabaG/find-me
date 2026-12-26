@@ -4,6 +4,7 @@ import { windowStoppedRows } from './repeat-window-stop';
 import { QA_PLANNER_STOPS, QA_PLANNER_FAULT, QA_PLANNER_NO_PATH } from '../../domain/generation/qa-generation-watch';
 import { reviewedFailure26, routeInventory26, type RouteProof26, type VerifiedRest26 } from '../../domain/generation/planner/route-inventory26';
 import { decide, type Incident } from '../../domain/generation/planner/decide';
+import { refusedSparePass } from "./refused-spare-pass";
 import { approvedSiblingReservations26 } from "./same-pixel-review";
 import { isolatedByGame } from './isolated-failures';
 import { reviewTargets26, unresolved26 } from '../../domain/generation/planner/local-patch26';
@@ -53,7 +54,7 @@ import { legacyHeadCorrectionCandidate } from "../../domain/generation/legacy-pa
 import { reconcileVisibleHeadPolicy } from "./visible-head-policy-recovery";
 import { restoreRetainedNormalHeadOnce } from "./retained-normal-head-scan";
 import { correctHeadPixels, resumeKingdomHeadEdge } from "./head-pixel-correction";
-import { AUTHORED_BOARD_SPARES } from "./board-spare-release";
+import { REGISTERED_BOARD_SPARES } from "./board-spare-release";
 import { boardSpareFailure } from "../../domain/generation/spare-choice";
 import { readSpareChoices, spareProvenUnavailable, verifiedClosedSpareReview } from "./spare-choice";
 import { QA_FLOWERS_SHA256, QA_SPARES, registeredPrimary } from "../../../content/detectives/spare-release";
@@ -420,6 +421,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const placementContexts = await Promise.all([...new Set(game.scenes.map(scene => scene.sceneVersion))]
     .map(version => resolveLocalPatchBoardsForGame(c.db, gameId, version)));
   const spares = placementContexts.flatMap(context => context.spares ?? []);
+  const completion = twoPrimaryPaints && placementContexts.length === 1 ? placementContexts[0]?.completion : undefined;
   const spareRow = (row: { id:string } | undefined) => !!row && spares.some(s => s.choice?.second.rowId === row.id);
   // Another review in this slice may have atomically replaced a primary window.
   // Resume with the newly authenticated board before planning another purchase.
@@ -1031,7 +1033,9 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     return !!await verifiedDualStage(c.db, boardWizardWorldId(gameId), proof.quality, "scene-quality", { allowSingle: true,
       authoredReviewBinding: authoredLocalPatchReviewBinding(proof) });
   };
+  const sparePass = refusedSparePass(completion);
   const stopRefusedSpare = async (rows: readonly OwnerWaitRow[]): Promise<{ restored: true } | { reason: string } | null> => {
+    sparePass.reset();
     if (!twoPrimaryPaints || !trial) return null;
     if (finalArt && spares.some(entry => entry.choice)) {
       const releases = spares.map(entry => entry.release);
@@ -1074,6 +1078,11 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         if (result.restored) return { restored: true };
         closed = result.closed && !!JSON.parse(row.judgeJson ?? "null")?.renderFault;
       }
+      // Both calls (after reviews and after painting) see a partial slice.
+      // Keep restoration above, but let the whole-world pass below decide
+      // when the last independent sibling has settled. A failed third paint
+      // remains ineligible for painting and cannot enter publication.
+      if (sparePass.defer(row, closed)) continue;
       if (!rejected && !closed) {
         // An unusable final review is an evidence incident, never a poor
         // picture by inference. Let its admitted same-pixel retry finish.
@@ -2205,7 +2214,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       // All saved-answer, local transform and signed geometry passes have
       // run above. A counter alone cannot justify closing the order.
       const entry = spares.find(s => s.release.profile.hideId === item.hide.id);
-      const reviewed = row.status === "FAILED" && (finalWindowStops.has(row.id)
+      const reviewed = row.status === "FAILED" && (finalWindowStops.has(row.id) || sparePass.proved(row)
         || (twoPrimaryPaints ? await confirmedPlayerArtRejection(row, item.hide.id, trial.version)
           : reviewedFailure26(row, item.hide.id, trial.version)));
       const noRepairLeft = !journeyPainting(row) && !headPainting(row) && !contextPainting(row)
@@ -2224,7 +2233,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       } };
     }));
     if (trial) {
-      const decision = decide({ mode: "VERIFIED_WORLD", active: true, remaining: rests,
+      const decision = decide({ mode: "VERIFIED_WORLD", active: true, remaining: rests, completion,
         pendingReviews, ledger: currentBudget, now: Date.now() });
       if (decision.kind === "FAULT" || decision.kind === "NO_PATH") {
         // Exhausted artwork is a persistent decision request. Independent
@@ -2435,7 +2444,7 @@ export async function localPatchPrivateInventory(c: { db: Pick<Prisma.Transactio
       if (!requestKeys.includes(key)) requestKeys.push(key);
     }
   }
-  for (const { profile } of [...QA_SPARES, ...AUTHORED_BOARD_SPARES]) {
+  for (const { profile } of [...QA_SPARES, ...REGISTERED_BOARD_SPARES]) {
     const alternate = [profile.hideId,profile.replacement.pose,"render",3].join(":");
     if (!requestKeys.includes(alternate)) requestKeys.push(alternate);
   }

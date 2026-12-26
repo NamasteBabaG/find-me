@@ -40,7 +40,8 @@ export function qaWorkerDeployment(mode: QaWorkerScope['mode'], pausedAllowed = 
           settings.GENERATION_MODEL !== IMAGE26 || settings.LOCAL_PATCH_PROMPT_RELEASE !== 'v19' ||
           settings.LOCAL_PATCH_VISUAL_REVIEW !== 'dual-high-v3' || settings.LOCAL_PATCH_LEAN !== 'lean-v1' ||
           settings.KINGDOM_GENERATION_RELEASE !== 'v8' || settings.SEARCH_LEVEL_CHOICE !== 'on' ||
-          (settings.DETECTIVES_WINDOW_RELEASE !== 'v1' && settings.DETECTIVES_WINDOW_RELEASE !== 'v2') ||
+          (settings.DETECTIVES_WINDOW_RELEASE !== 'v1' && settings.DETECTIVES_WINDOW_RELEASE !== 'v2' &&
+            settings.DETECTIVES_WINDOW_RELEASE !== 'v3') ||
           !settings.QA_IMAGE26_TRIAL || !/^[a-z0-9]{16,48}$/.test(settings.QA_IMAGE26_TRIAL) ||
           !sources || !/^[a-f0-9]{64}(,[a-f0-9]{64}){0,2}$/.test(sources) ||
           settings.DATABASE_URL !== process.env.DATABASE_URL) return null;

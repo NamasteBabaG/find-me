@@ -97,7 +97,7 @@ export async function createDraft(c: Container, ownerId: string | null, locale: 
       await pinQualityChannel(tx, created.id, lean ? undefined : c.qualityChannel);
       await pinLeanRelease(tx, created.id, lean);
       await pinIdentitySourceRelease(tx, created.id);
-      await pinBoardSpareRelease(tx, created.id);
+      await pinBoardSpareRelease(tx, created.id, selectedLevel);
       await pinPaintWidth(tx, created.id);
       if (lean || selectedLevel === "detectives") {
         if (selectedVersion === null || selectedVersion === undefined) throw Error("A local-patch source family requires its exact scene version");

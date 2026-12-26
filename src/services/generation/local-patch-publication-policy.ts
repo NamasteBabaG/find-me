@@ -24,6 +24,7 @@ import { sourceNeighborPublicationMatches } from "./local-patch-dual-evidence";
 import { authoredLocalPatchFixedScenery, authoredLocalPatchForeground } from "../../domain/scene/local-patch-foreground";
 import { foregroundBound, foregroundForPinnedPrompt, foregroundPlanConflict } from "./local-patch-foreground";
 import { TOKYO_SPARE_HIDE, TOKYO_SPARE_WINDOW_SHA256 } from "../../../content/detectives/tokyo-spare-window-v1";
+import { REVISED_BOARD_SPARES } from "./board-spare-release";
 
 export const LOCAL_PATCH_PUBLICATION_POLICY = "publish-with-visual-warnings/v1";
 export const LOCAL_PATCH_STRICT_PUBLICATION_POLICY = "publish-with-severe-quality-guard/v2";
@@ -254,16 +255,24 @@ export async function localPatchForegroundPublishable(db: Prisma.TransactionClie
   let receipt: { foreground?: unknown; authoredReturn?: { sourcePlacement?: { manifestSha256?: unknown } };
     selfRepair?: { decision?: unknown } } | null;
   try { receipt = JSON.parse(input.judgeJson ?? "null"); } catch { receipt = null; }
-  const tokyoProjection = input.sceneVersion === 13 && input.hideId === TOKYO_SPARE_HIDE &&
-    (receipt?.foreground !== undefined || receipt?.authoredReturn?.sourcePlacement?.manifestSha256 === TOKYO_SPARE_WINDOW_SHA256);
-  if (!tokyoProjection && !authoredLocalPatchForeground(input.hideId) && !authoredLocalPatchFixedScenery(input.hideId) &&
+  const manifest = receipt?.authoredReturn?.sourcePlacement?.manifestSha256;
+  const revised = input.sceneVersion === 13 && REVISED_BOARD_SPARES.find(r => r.profile.hideId === input.hideId &&
+    (r.sha256 === manifest || receipt?.foreground !== undefined ||
+      (input.hideId === TOKYO_SPARE_HIDE && manifest === TOKYO_SPARE_WINDOW_SHA256)));
+  if (!revised && !authoredLocalPatchForeground(input.hideId) && !authoredLocalPatchFixedScenery(input.hideId) &&
       receipt?.foreground === undefined) return true;
   let hide = hasLocalPatchCapability(input.sceneVersion, "integratedQuality")
     ? localPatchHideForVersion(input.hideId, input.sceneVersion)?.hide : undefined;
-  if (tokyoProjection) {
+  if (revised) {
     const { resolveLocalPatchBoardForGame, selectedSpare } = await import("./source-placement-release");
-    const { board, context } = await resolveLocalPatchBoardForGame(db, input.gameId, "tokyo", 13);
-    if (!selectedSpare(context, input.hideId)?.projected) return false;
+    const { board, context } = await resolveLocalPatchBoardForGame(db, input.gameId, revised.profile.boardId, 13);
+    const selected = selectedSpare(context, input.hideId);
+    // A new draft buys the widened placement directly. An older draft must
+    // still have the authenticated projection of its original third claim.
+    if (!selected || !selected.choice || selected.choice.second.rowId !== input.variantId || input.attempts !== 3 ||
+        (selected.projected ?? selected.release).sha256 !== manifest) return false;
+    if (selected.projected ? input.hideId !== TOKYO_SPARE_HIDE || manifest !== TOKYO_SPARE_WINDOW_SHA256
+      : revised.sha256 !== manifest) return false;
     hide = board?.hides.find(spot => spot.id === input.hideId);
   }
   const row = await db.targetVariantAsset.findUnique({ where: { id: input.variantId }, select: { promptVersion: true } });

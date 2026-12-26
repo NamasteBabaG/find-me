@@ -1,5 +1,28 @@
 # Prospective Detective window correction
 
+## V3 for new Detective drafts
+
+Deploy the reader first with the existing production pair at v1 and v1.
+Check protected health, old games and recovery before a separate activation
+of `DETECTIVES_WINDOW_RELEASE=v3` together with `LOCAL_PATCH_SPARE_SPOTS=v3`.
+Startup rejects a split V3 pair. Verify the Journey manifest and
+`visualReview.detectivePlayerArtNewDrafts` in the protected health response.
+After activation the rollback target must be the reader build with both
+previous values. Older builds cannot resolve the new receipts in the player.
+Changing flags affects new drafts only. Never rewrite a saved receipt.
+
+The Giza hoop player keeps the old tap placement. The authored return
+and body mask expose the complete stick and shoe area while preserving
+the hoop, ribbon and runner. The historical footwear recovery selects
+only the original return. The new mask has no legacy seam waiver.
+
+Sweet Workshop 2 uses a signed primary guide and a deeper return on the
+same board crop. The original baker, tools, cake, trays and brass post
+are restored from source. The source child's apron must be fully replaced.
+This overlay operates alongside the candy-tray third hide. A selected spare
+has its own placement digest, foreground, normal quality review and hint.
+See [spare placement and completion](SPARE_SPOTS.md).
+
 `journey-window-release/v1` is an additive companion to the frozen Journey scene13 family. It is off by default. Only `DETECTIVES_WINDOW_RELEASE=v1` in the qualified QA composition root enrolls a fresh Detective draft, before its photo, checkout, job or ledger exists. The pin binds the original source scope, the new window and body manifests, and `repeat-window-stop/v1`. A malformed or foreign pin fails closed. A runtime flag never enrolls an existing game. Kingdom keeps its own geometry.
 
 Health advertises the selected companion and new Journey body hash only with the explicit qualified flag. An incompatible flagged deployment fails health. With the flag off, historical policy fields keep their previous values.

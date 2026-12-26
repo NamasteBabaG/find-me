@@ -27,19 +27,19 @@ import { seedApprovedGame } from "./local-patch-fixtures";
 import { sha256Bytes } from "../fixed-sprite";
 import { sealImage26 } from "../image26-enrollment";
 import { pinJourneyWindowRelease } from "../journey-window-release";
-import { JOURNEY_WINDOW_RELEASE } from "../../../../content/detectives/journey-window-release-v1";
+import { JOURNEY_FOOTWEAR_RELEASE, JOURNEY_WINDOW_RELEASE } from "../../../../content/detectives/journey-window-release-v1";
 import { identityDispatch } from "../image26-dispatch";
 
 const state = vi.hoisted(() => ({ testers: [] as string[], trial: "", source: "", app: "qa", dailyLimit: 0, face: false, review: "strict-v5",
   /** image26-production/v1: a launched production under the child grant (no QA trial). Off by default. */
-  production: false, image26Release: "prod-v1", productionReview: "soft-v2", playerArtView: "off", paintWidth: "1" }));
+  production: false, image26Release: "prod-v1", productionReview: "soft-v2", playerArtView: "off", paintWidth: "1", spareSpots: "off" }));
 vi.mock("../../../lib/env", () => ({
   env: () => ({ APP_ENV: state.app, SESSION_SECRET: "isolated-test-worker-lease", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: state.dailyLimit, QA_AUTO_APPROVE: "false",
     QA_DELIVER_WITH_PROBLEMS: "false", PAYMENT_PROVIDER: "mock", QA_WIZARD_MOCK: "off", LOCAL_PATCH_PAINTER: "sunburst-v1",
     GENERATION_PROVIDER: "openai", OPENAI_API_KEY: "synthetic-never-live", GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_QUALITY: "medium", LOCAL_PATCH_PROMPT_RELEASE: "v19",
     LOCAL_PATCH_IDENTITY_SOURCE: state.face ? "face-crop-v1" : "full-source-v1", LOCAL_PATCH_IDENTITY_REVIEW: state.review, KINGDOM_GENERATION_RELEASE: "v8", QA_IMAGE26_TRIAL: state.trial || undefined,
     ALERT_EMAILS: "ops@example.invalid", QA_IMAGE26_SYNTHETIC_SHA256: state.source || undefined,
-    LOCAL_PATCH_PLAYER_ART_VIEW: state.playerArtView,
+    LOCAL_PATCH_PLAYER_ART_VIEW: state.playerArtView, LOCAL_PATCH_SPARE_SPOTS: state.spareSpots,
     LOCAL_PATCH_PAINT_WIDTH: state.paintWidth,
     ...(state.production ? { APP_ENV: "production", ENGINE_RELEASE: "launch-v1", ENGINE_IMAGE26_RELEASE: state.image26Release,
       PAYMENT_PROVIDER: "payplus", PAYPLUS_ENVIRONMENT: "live", PURCHASING_ENABLED: "on", STORAGE_PROVIDER: "db", LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1",
@@ -70,6 +70,7 @@ beforeEach(() => {
   state.image26Release = "prod-v1";
   state.productionReview = "soft-v2";
   state.playerArtView = "off";
+  state.spareSpots = "off";
   state.paintWidth = "1";
   state.dailyLimit = 0;
   state.testers.length = 0;
@@ -99,10 +100,11 @@ export async function draft(gameId: string, world = "journey", detectives = true
     await pinLeanRelease(tx, gameId, LOCAL_PATCH_LEAN_RELEASE);
     await pinIdentitySourceRelease(tx, gameId);
     await pinPaintWidth(tx, gameId);
-    await pinBoardSpareRelease(tx, gameId);
+    await pinBoardSpareRelease(tx, gameId, level);
     if (detectives) {
       await pinDetectiveSourceScope(tx, gameId, DETECTIVES_OPERATIONAL_RELEASE, c.storage.id);
-      if (journeyWindows && world === "journey") await pinJourneyWindowRelease(tx, gameId, JOURNEY_WINDOW_RELEASE);
+      if (journeyWindows && world === "journey") await pinJourneyWindowRelease(tx, gameId,
+        state.spareSpots === "v3" ? JOURNEY_FOOTWEAR_RELEASE : JOURNEY_WINDOW_RELEASE);
     } else {
       await pinLocalPatchSourceFamily(tx, gameId, { sceneVersion: version, searchLevel: level });
       await pinExplorersOperationalPolicy(tx, gameId, EXPLORERS_OPERATIONAL_RELEASE, c.storage.id);

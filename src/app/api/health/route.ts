@@ -2,6 +2,7 @@ import { EXPLORERS_OPERATIONAL_RELEASE } from "@/domain/generation/explorers-ope
 import { DETECTIVES_OPERATIONAL_RELEASE, detectivesOperationalQualified } from "@/domain/generation/detectives-operational-policy";
 import { SOURCE_BODY_REPAIR_MANIFEST_SHA256 } from "../../../../content/detectives/source-body-repair";
 import { JOURNEY_WINDOW_RELEASE, JOURNEY_WINDOW_MANIFEST_SHA256, JOURNEY_WINDOW_BODY_SHA256,
+  JOURNEY_FOOTWEAR_RELEASE, JOURNEY_FOOTWEAR_BODY_SHA256, JOURNEY_FOOTWEAR_SHA256,
   JOURNEY_WINDOW_SLEEVE_RELEASE, JOURNEY_WINDOW_SLEEVE_BODY_SHA256 } from '../../../../content/detectives/journey-window-release-v1';
 import { promises as dns } from "node:dns";
 import { qaAccessDenied } from "@/lib/server/qa-access";
@@ -15,6 +16,7 @@ import { env } from "@/lib/env";
 import { engineLaunched } from "@/lib/engine-env";
 import { purchaseTesters } from "@/lib/purchasing";
 import { BOARD_JUDGE_VERSION } from "@/infra/generation/board-verdict";
+import { FINISH_INDEPENDENT_WORK } from "@/domain/generation/planner/decide";
 import { deliverWithProblemsOf } from "@/services/container";
 import { visualReviewPolicy } from "@/domain/generation/visual-review-policy";
 import { DUAL_VISUAL_REVIEW_V3 } from "@/services/generation/visual-review-release";
@@ -84,7 +86,8 @@ export async function GET(req: Request) {
     leanRelease: leanRequested ? "local-patch-lean/v1" : undefined,
   });
   const sleeveWindows = e.DETECTIVES_WINDOW_RELEASE === 'v2';
-  const windowsRequested = sleeveWindows || e.DETECTIVES_WINDOW_RELEASE === 'v1';
+  const footwearWindows = e.DETECTIVES_WINDOW_RELEASE === 'v3';
+  const windowsRequested = footwearWindows || sleeveWindows || e.DETECTIVES_WINDOW_RELEASE === 'v1';
   const windowsEnabled = windowsRequested && detectivesNewPolicy;
   const leanConfigured = !leanRequested || (e.GENERATION_PROVIDER === "openai" && !!e.OPENAI_API_KEY?.trim());
   const kingdomGeneration = detectivesNewPolicy && sunburstRequested && sunburstConfigured && leanConfigured && e.QA_WIZARD_MOCK !== 'on';
@@ -120,17 +123,24 @@ export async function GET(req: Request) {
     qualityGate: { version: BOARD_JUDGE_VERSION, autoApproveClean: e.QA_AUTO_APPROVE === "true", deliverWithProblems: deliverWithProblemsOf(e.QA_AUTO_APPROVE === "true", e.APP_ENV, e.QA_DELIVER_WITH_PROBLEMS === "true") },
     visualReview: { newGames: e.APP_ENV === "qa" ? e.LOCAL_PATCH_VISUAL_REVIEW : "legacy",
       configured: dualConfigured,
+      detectivePlayerArtNewDrafts: {
+        spareSetting: e.LOCAL_PATCH_SPARE_SPOTS ?? "off",
+        catalog: e.LOCAL_PATCH_SPARE_SPOTS === "v3" ? "board-spares/v3" : "original",
+        completion: e.LOCAL_PATCH_SPARE_SPOTS === "v3" ? FINISH_INDEPENDENT_WORK : "first-refused-spare",
+        prospectiveOnly: true,
+      },
       quality: { model: visualReviewPolicy("scene-quality").model, effort: "high" },
       continuity: { model: visualReviewPolicy("head-continuity").model, effort: "high" },
       explorersNewGames: detectivesNewPolicy ? {version:EXPLORERS_OPERATIONAL_RELEASE,reviewMode:"single-sol-medium/v1",model:"gpt-6.1-sol",effort:"medium",birthReviewMode:"single-sol-low/v1",birthEffort:"low",nativeHeadReturnEvidence:true,initialTier:"flex",oneUsableAssessmentPerImage:true,normalImageAttemptLimit:3,worldCapMicroUsd:4000000,automaticBudgetExtension:false,worldCostRule:WORLD_COST_RULE_HEALTH} : null,
       detectivesNewGames: detectivesNewPolicy ? {version:DETECTIVES_OPERATIONAL_RELEASE,reviewMode:"single-sol-medium/v1",model:"gpt-6.1-sol",effort:"medium",birthReviewMode:"single-sol-low/v1",birthEffort:"low",nativeHeadReturnEvidence:true,initialTier:"flex",oneUsableAssessmentPerImage:true,normalImageAttemptLimit:3,worldCapMicroUsd:4000000,automaticBudgetExtension:false,worldCostRule:WORLD_COST_RULE_HEALTH,
         sourceBodyManifestSha256: windowsEnabled
-          ? (sleeveWindows ? JOURNEY_WINDOW_SLEEVE_BODY_SHA256 : JOURNEY_WINDOW_BODY_SHA256)
+          ? (footwearWindows ? JOURNEY_FOOTWEAR_BODY_SHA256 : sleeveWindows ? JOURNEY_WINDOW_SLEEVE_BODY_SHA256 : JOURNEY_WINDOW_BODY_SHA256)
           : SOURCE_BODY_REPAIR_MANIFEST_SHA256,
         ...(kingdomGeneration ? { kingdomGenerationRelease: newKingdomGenerationPolicy() } : {}),
         ...(windowsEnabled ? { journeyWindowRelease: {
-          version: sleeveWindows ? JOURNEY_WINDOW_SLEEVE_RELEASE : JOURNEY_WINDOW_RELEASE,
-          manifestSha256: JOURNEY_WINDOW_MANIFEST_SHA256, prospectiveOnly: true, repeatWindowStop: 'repeat-window-stop/v1',
+          version: footwearWindows ? JOURNEY_FOOTWEAR_RELEASE : sleeveWindows ? JOURNEY_WINDOW_SLEEVE_RELEASE : JOURNEY_WINDOW_RELEASE,
+          manifestSha256: footwearWindows ? JOURNEY_FOOTWEAR_SHA256 : JOURNEY_WINDOW_MANIFEST_SHA256,
+          prospectiveOnly: true, repeatWindowStop: 'repeat-window-stop/v1',
         } } : {}) } : null },
     // Which wording NEW hides and identities receive; stored ones keep their own.
     promptRelease: e.LOCAL_PATCH_PROMPT_RELEASE,

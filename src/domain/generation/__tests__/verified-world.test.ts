@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { reviewedFailure26 } from '../planner/route-inventory26';
-import { chooseSpareRoute, decide, diagnose, type VerifiedSlot, type VerifiedWorld } from '../planner/decide';
+import { chooseSpareRoute, decide, diagnose, FINISH_INDEPENDENT_WORK, type VerifiedSlot, type VerifiedWorld } from '../planner/decide';
 
 const slot: VerifiedSlot = { mode: 'VERIFIED_SLOT', active: true, action: 'REVIEW', hideId: 'sydney',
   now: 30_000, sent: false, approved: false, repeatedWindow: false };
@@ -71,6 +71,31 @@ describe('actual slot and world decisions from synthetic checkpoints, no provide
     expect(decide({ ...world, remaining: [{ hideId: 'sydney', rest: 'evidence' }] }).kind).toBe('FAULT');
     expect(chooseSpareRoute(refusal)).toBe(true);
     expect(decide({ ...slot, action: 'PAINT' }).kind).toBe('RUN');
+  });
+  describe.each([12, 13] as const)('independent work after a refused v%s spare', version => {
+    const spare = { hideId: 'spent', rest: 'spent', routeProof: { version, attempts: 3, historical: false,
+      qualityRejected: true, noReviewOwed: true, noRepairLeft: true, spare: 'USED', twoPaint: true } } as const;
+    const sibling = { hideId: 'other', rest: null };
+    const next = { ...world, completion: FINISH_INDEPENDENT_WORK, remaining: [spare, sibling] };
+    it('after the review pass, dispatches only the independent sibling on a new draft', () => {
+      expect(decide({ ...world, remaining: next.remaining }).kind).toBe('NO_PATH');
+      for (const remaining of [next.remaining, [sibling, spare]])
+        expect(decide({ ...next, remaining })).toMatchObject({ kind: 'RUN', runnable: ['other'] });
+      for (const block of [{ held: true }, { overCapMicroUsd: 1 }, { conflictRequestKeys: ['conflict'] }, { overrunRequestKeys: ['over'] }])
+        expect(decide({ ...next, ledger: { ...world.ledger, ...block } })).toMatchObject({ kind: 'FAULT', runnable: [] });
+      expect(decide({ ...next, active: false }).kind).toBe('STOP');
+    });
+    it('after painting, collects the saved review and waits for the last receipt before parking', () => {
+      expect(decide({ ...world, remaining: [spare], pendingReviews: 1 }).kind).toBe('NO_PATH');
+      expect(decide({ ...next, remaining: [spare], pendingReviews: 1 })).toMatchObject({
+        kind: 'RUN', reason: 'RUN REVIEW_SAVED_PIXELS', runnable: [] });
+      expect(decide({ ...next, remaining: [spare, { ...sibling, rest: 'waiting' }] })).toMatchObject({
+        kind: 'WAIT', checkAt: world.now + 60_000 });
+      expect(decide({ ...next, remaining: [spare], ledger: { ...world.ledger, pendingRequestKeys: ['open'] } }).kind).toBe('WAIT');
+      expect(decide({ ...next, remaining: [spare, { ...sibling, rest: 'evidence' }] }).kind).toBe('FAULT');
+      expect(decide({ ...next, remaining: [spare] })).toMatchObject({
+        kind: 'NO_PATH', reason: 'NO_PATH SPARE_ALREADY_REJECTED spent', alternatives: [{ complete: true }] });
+    });
   });
   it('requires the reviewed pixels, rejected asset, geometry and slot before declaring a quality refusal', () => {
     const dual = { imageSha256: 'a'.repeat(64), geometrySha256: 'b'.repeat(64), hideId: 'sydney', sceneVersion: 13 };

@@ -53,8 +53,8 @@ const protectedScenery: LocalPatchFixedScenery = {
 export const TOKYO_SPARE_PROTECTED_SHA256 = localPatchFixedScenerySha256(protectedScenery);
 
 export function tokyoSpareFixedScenery(hide: LocalPatchHide): LocalPatchFixedScenery | null {
-  if (hide.id !== TOKYO_SPARE_HIDE || hide.pose !== "crouching" || hide.left !== crop.left || hide.top !== crop.top ||
+  if (!/^tokyo-detectives-hide-[123]$/.test(hide.id) || hide.pose !== "crouching" || hide.left !== crop.left || hide.top !== crop.top ||
       hash(cropOf(hide)) !== hash(crop) || hash(maskForHide(hide)) !== hash(child) ||
       !hide.returnRect || hash(hide.returnRect) !== hash(TOKYO_SPARE_WINDOW_RETURN)) return null;
-  return protectedScenery;
+  return hide.id === TOKYO_SPARE_HIDE ? protectedScenery : { ...protectedScenery, hideId: hide.id };
 }

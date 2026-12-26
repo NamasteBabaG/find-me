@@ -5,6 +5,7 @@ vi.mock("@/lib/env", () => ({ env: () => f.environment }));
 vi.mock("@/services/container", () => ({ getContainer: () => ({ db: { $queryRaw: async () => [{ value: 1 }] } }), deliverWithProblemsOf: () => false }));
 import { GET } from "../route";
 import { JOURNEY_WINDOW_MANIFEST_SHA256, JOURNEY_WINDOW_BODY_SHA256,
+  JOURNEY_FOOTWEAR_BODY_SHA256, JOURNEY_FOOTWEAR_SHA256,
   JOURNEY_WINDOW_SLEEVE_BODY_SHA256 } from '../../../../../content/detectives/journey-window-release-v1';
 import { SOURCE_BODY_REPAIR_MANIFEST_SHA256 } from '../../../../../content/detectives/source-body-repair';
 import { KINGDOM_GENERATION_WINDOWS_V2_SHA256 } from '../../../../../content/detectives/retained-window-v1';
@@ -72,7 +73,20 @@ describe('health reports the prospective Detective judge separately from histori
   Object.assign(f.environment,{DETECTIVES_WINDOW_RELEASE:'v1'});
   const next=await health();expect(next.status).toBe(200);expect(next.body.visualReview.detectivesNewGames).toMatchObject({sourceBodyManifestSha256:JOURNEY_WINDOW_BODY_SHA256,
     journeyWindowRelease:{version:'journey-window-release/v1',manifestSha256:JOURNEY_WINDOW_MANIFEST_SHA256,prospectiveOnly:true,repeatWindowStop:'repeat-window-stop/v1'},worldCapMicroUsd:4000000,automaticBudgetExtension:false});
+  Object.assign(f.environment, { LOCAL_PATCH_SPARE_SPOTS: 'v1' });
+  expect((await health()).body.visualReview.detectivePlayerArtNewDrafts).toEqual({
+    spareSetting: 'v1', catalog: 'original', completion: 'first-refused-spare', prospectiveOnly: true,
+  });
+  Object.assign(f.environment, { DETECTIVES_WINDOW_RELEASE: 'v3', LOCAL_PATCH_SPARE_SPOTS: 'v3' });
+  expect((await health()).body.visualReview.detectivePlayerArtNewDrafts).toEqual({
+    spareSetting: 'v3', catalog: 'board-spares/v3', completion: 'finish-independent-work/v1', prospectiveOnly: true,
+  });
+  expect(await health()).toMatchObject({ status: 200, body: { visualReview: { detectivesNewGames: {
+    sourceBodyManifestSha256: JOURNEY_FOOTWEAR_BODY_SHA256,
+    journeyWindowRelease: { version: 'journey-window-release/v3', manifestSha256: JOURNEY_FOOTWEAR_SHA256, prospectiveOnly: true },
+  } } } });
   f.environment.DETECTIVES_WINDOW_RELEASE = 'v2';
+  Object.assign(f.environment, { LOCAL_PATCH_SPARE_SPOTS: 'v1' });
   expect(await health()).toMatchObject({ status: 200, body: { visualReview: { detectivesNewGames: {
     sourceBodyManifestSha256: JOURNEY_WINDOW_SLEEVE_BODY_SHA256,
     journeyWindowRelease: { version: 'journey-window-release/v2', manifestSha256: JOURNEY_WINDOW_MANIFEST_SHA256, prospectiveOnly: true },
