@@ -8,10 +8,12 @@ import type { Container } from "../container";
 const LEASE_MS = 60_000;
 // Allow reconciliation before the email provider's 24-hour idempotency window ends.
 const RETRY_WINDOW_MS = 23 * 60 * 60_000;
-const MAX_ATTEMPTS = 5;
+// Only buyer receipts get the long retry schedule. Urgent notices keep their existing timing.
+const RECEIPT_DELAYS_MIN = [1, 5, 15, 60, 180, 360, 720] as const;
+const NOTICE_MAX_ATTEMPTS = 5;
 const schema = z.strictObject({
   payloadSha256: z.string().regex(/^[a-f0-9]{64}$/),
-  attempts: z.number().int().min(0).max(MAX_ATTEMPTS),
+  attempts: z.number().int().min(0).max(RECEIPT_DELAYS_MIN.length + 1),
   firstAttemptAt: z.number().int().positive().nullable(),
   retryAt: z.number().int().nonnegative(),
 });
@@ -46,22 +48,27 @@ export async function deliverDurableNotice(c: Container, address: NoticeAddress,
   if (row.action !== actions.pending) return "reconcile";
   const prior = schema.parse(JSON.parse(row.metaJson ?? "null"));
   const now = Date.now(), pending = { ...identity, action: actions.pending, metaJson: row.metaJson };
+  const receipt = input.tag === "payment-receipt";
+  const maxAttempts = receipt ? RECEIPT_DELAYS_MIN.length + 1 : NOTICE_MAX_ATTEMPTS;
   if (prior.retryAt > now) return "deferred";
-  if (prior.payloadSha256 !== payloadSha256 || prior.attempts >= MAX_ATTEMPTS ||
+  if (prior.payloadSha256 !== payloadSha256 || prior.attempts >= maxAttempts ||
       (prior.firstAttemptAt !== null && (prior.firstAttemptAt > now || now - prior.firstAttemptAt >= RETRY_WINDOW_MS)) ||
       (prior.attempts > 0) !== (prior.firstAttemptAt !== null)) {
     await saveNotice({ where: pending, data: { action: actions.reconcile } });
     return "reconcile";
   }
-  const lease = { payloadSha256, attempts: prior.attempts + 1, firstAttemptAt: prior.firstAttemptAt ?? now, retryAt: now + LEASE_MS };
+  const firstAttemptAt = prior.firstAttemptAt ?? now;
+  const delay = receipt ? (RECEIPT_DELAYS_MIN[prior.attempts] ?? 1) * 60_000 : LEASE_MS;
+  const lease = { payloadSha256, attempts: prior.attempts + 1, firstAttemptAt,
+    retryAt: Math.min(now + delay, firstAttemptAt + RETRY_WINDOW_MS) };
   const metaJson = JSON.stringify(lease);
   if ((await saveNotice({ where: pending, data: { metaJson } }, deadlineAt)).count !== 1) return "deferred";
-  const dispatchUntil = Math.min(deadlineAt, lease.retryAt, lease.firstAttemptAt + RETRY_WINDOW_MS);
+  const dispatchUntil = Math.min(deadlineAt, now + LEASE_MS, lease.retryAt, lease.firstAttemptAt + RETRY_WINDOW_MS);
   const authorized = await stillAuthorized().catch(() => false);
   if (!authorized || dispatchUntil - Date.now() < 4_000) {
     // This lease could not dispatch. Keep any earlier, potentially ambiguous transport attempts.
     await saveNotice({ where: { ...pending, metaJson }, data: {
-      metaJson: JSON.stringify({ ...prior, retryAt: lease.retryAt }),
+      metaJson: JSON.stringify({ ...prior, retryAt: now + LEASE_MS }),
     } });
     return "retry";
   }

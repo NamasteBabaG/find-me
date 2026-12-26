@@ -14,15 +14,15 @@ export default async function ReceiptNoticePage({ searchParams }: {
   await requireQaAccess();
   const [{ t }, user, query] = await Promise.all([getI18n(), currentUser(), searchParams]);
   const order = typeof query.order === "string" && receiptOrderId(query.order) ? query.order : null;
-  let state: "not-ready" | "unavailable" | "not-found" | "refunded" = "not-found";
-  if (user && order && (query.state === "not-ready" || query.state === "unavailable")) {
+  let state: "open" | "not-ready" | "unavailable" | "not-found" | "refunded" = "not-found";
+  if (user && order && (query.state === "open" || query.state === "not-ready" || query.state === "unavailable")) {
     try {
       const receipt = await receiptOrderStatusForOwner(getContainer(), order, user.id);
       if (receipt === "refunded") state = "refunded";
       if (receipt === "paid") state = query.state;
     } catch { state = "unavailable"; }
   }
-  const retry = order && (state === "not-ready" || state === "unavailable") ? receiptPath(order) : null;
+  const retry = order && (state === "open" || state === "not-ready" || state === "unavailable") ? receiptPath(order) : null;
   const copy = t.receiptStatus;
   return <>
     <SiteHeader user={user} isAdmin={isAdminEmail(user?.email)} />
@@ -31,8 +31,8 @@ export default async function ReceiptNoticePage({ searchParams }: {
         <h1 id="receipt-status-title">{copy[state].title}</h1>
         <p className="fm-lead">{copy[state].body}</p>
         <div className="fm-row">
-          {retry && <a className="fm-btn" href={retry}>{copy.retry}</a>}
-          {state !== "not-ready" && <a className={retry ? "fm-btn fm-btn--secondary" : "fm-btn"} href="/support">{copy.support}</a>}
+          {retry && <a className="fm-btn" href={retry} referrerPolicy="no-referrer">{state === "open" ? copy.openButton : copy.retry}</a>}
+          {state !== "open" && state !== "not-ready" && <a className={retry ? "fm-btn fm-btn--secondary" : "fm-btn"} href="/support">{copy.support}</a>}
         </div>
       </section>
     </main>

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { receiptNoticePath, receiptOrderId, receiptPath, type ReceiptNoticeState } from "@/lib/receipt-url";
+import { receiptNoticePath, receiptOrderId, type ReceiptNoticeState } from "@/lib/receipt-url";
 import { familySignInHref } from "@/lib/safe-redirect";
 import { qaAccessDenied } from "@/lib/server/qa-access";
 import { currentUser } from "@/lib/server/session";
@@ -29,7 +29,7 @@ export async function GET(request: Request, context: { params: Promise<{ orderId
   try {
     const c = getContainer();
     const user = await currentUser(c);
-    if (!user) return new NextResponse(null, { status: 303, headers: { ...headers, Location: familySignInHref(receiptPath(orderId)) } });
+    if (!user) return new NextResponse(null, { status: 303, headers: { ...headers, Location: familySignInHref(receiptNoticePath("open", orderId)) } });
     const unavailableOrNotFound = async () => notice(browser &&
       await receiptOrderStatusForOwner(c, orderId, user.id) === "refunded" ? "unavailable" : "not-found");
     const order = await findSettledReceiptOrder(c, orderId, user.id);

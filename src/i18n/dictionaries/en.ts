@@ -664,6 +664,8 @@ export const en = {
   },
   notFound: { title: "This page hid a little too well", lead: "This address doesn't lead to an active page. You can return to the homepage." },
   receiptStatus: {
+    open: { title: "Your receipt", body: "Open your receipt securely on our payment provider’s website." },
+    openButton: "Open receipt",
     "not-ready": { title: "Your receipt isn't ready yet", body: "Please try again in a few minutes." },
     unavailable: { title: "We couldn't open your receipt right now", body: "Please try again or contact us for help." },
     "not-found": { title: "We couldn't find a receipt in this account", body: "Check that you signed in with the email address where you received the receipt." },

@@ -91,7 +91,7 @@ async function deliverReceiptAlert(c: Container, order: SettledReceiptOrder, rea
   const summary = `PayPlus receipt requires attention. Order ${order.id} (${detail}).`;
   let allSettled = true;
   for (const to of recipients) {
-    const id = "aud_receipt_alert_" + noticeDigest(order.id, to);
+    const id = "aud_receipt_alert_" + noticeDigest(order.id, to, detail);
     const result = await deliverDurableNotice(c, { id, entityType: "Order", entityId: order.id }, alertActions,
       { to, subject: "Payment receipt requires attention", text: summary, html: `<p>${escapeHtml(summary)}</p>`, tag: "admin-alert" },
       deadlineAt, async () => allNoticeRecipients(c).includes(to) && await sameCharge(c, order));

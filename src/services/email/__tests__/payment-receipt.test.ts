@@ -35,7 +35,10 @@ describe("the parent's receipt email", () => {
     const mail = paymentReceiptEmail({ ...input, locale: "en", worldTitle });
     expect(mail.html).not.toContain(worldTitle);
     expect(mail.html).toContain(escapeHtml(worldTitle));
-    expect(mail.html).not.toMatch(/<img/i);
+    expect(mail.html.match(/<img[^>]+>/gi)).toEqual([expect.stringContaining('src="https://example.invalid/og/logo.png"')]);
+    expect(mail.html).toContain("mso-padding-alt:");
+    expect(mail.html.indexOf(input.orderId + "</bdi>")).toBeGreaterThan(mail.html.indexOf("mso-padding-alt:"));
+    expect(mail.text).toContain(input.orderId);
   });
 
   it("keeps dollars and agorot exact", () => {

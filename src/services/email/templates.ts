@@ -33,7 +33,8 @@ export const EMAIL_FONT = "Rubik,'Segoe UI',Helvetica,Arial,sans-serif";
 const FONT = EMAIL_FONT;
 
 interface LayoutOptions {
-  /** A friendly mark in the sunny band at the top of the card. */
+  /** Static, public brand image, never a game or customer asset. */
+  brandMark?: string;
   /** Inbox preview line, shown in the list and hidden in the message. */
   preheader?: string;
   /** Short messages read best centred; lists (the admin mail) keep the reading edge. */
@@ -91,7 +92,7 @@ export function layout(locale: Locale, title: string, bodyHtml: string, options:
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${P.page}" style="background:${P.page};"><tr><td align="center" style="padding:32px 14px 40px;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="${dir}" style="max-width:520px;font-family:${FONT};color:${P.ink};">
     <tr><td style="padding:0 6px 18px;text-align:${start};">
-      <span style="display:inline-block;vertical-align:middle;font-size:17px;font-weight:700;color:${P.ink};">${t.common.brand}</span>
+      ${options.brandMark ? `<img src="${escapeHtml(options.brandMark)}" width="40" height="40" alt="" role="presentation" style="border:0;vertical-align:middle;margin:0 6px;" /> ` : ""}<span style="display:inline-block;vertical-align:middle;font-size:17px;font-weight:700;color:${P.ink};">${t.common.brand}</span>
     </td></tr>
     <tr><td bgcolor="${P.card}" style="background:${P.card};border-radius:28px;box-shadow:0 14px 34px rgba(23,22,43,0.07);">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">

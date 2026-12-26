@@ -160,7 +160,7 @@ describe("owner-only receipt route", () => {
     runtime.jar.delete(SESSION_COOKIE);
     const signIn = await requests();
     expect(signIn.status).toBe(303);
-    expect(signIn.headers.get("location")).toBe("/family?next=%2Fapi%2Forders%2Ford_receipt%2Freceipt");
+    expect(signIn.headers.get("location")).toBe("/family?next=%2Freceipt%3Fstate%3Dopen%26order%3Dord_receipt");
     expect(read).not.toHaveBeenCalled();
     runtime.jar.set(SESSION_COOKIE, session);
     const first = await requests();
@@ -239,7 +239,7 @@ describe("owner-only receipt route", () => {
     const loginForm = elements(React.createElement(I18nProvider, { locale: "en", dict: en, children: family })).querySelector("form");
     if (!loginForm) throw Error("Missing the family sign-in form");
     const form = new FormData(loginForm);
-    expect(form.get("next")).toBe(new URL(urlFromReceipt).pathname);
+    expect(form.get("next")).toBe("/receipt?state=open&order=ord_receipt");
     form.set("email", loginEmail);
     await expect(requestMagicLinkAction(null, form)).resolves.toMatchObject({ ok: true });
 
@@ -263,19 +263,22 @@ describe("owner-only receipt route", () => {
       method: "POST", headers: { origin: appUrl, "content-type": "application/x-www-form-urlencoded" }, body: values.toString(),
     }));
     expect(confirmed.status).toBe(303);
-    expect(confirmed.headers.get("location")).toBe(urlFromReceipt);
+    expect(confirmed.headers.get("location")).toBe(new URL(next, appUrl).href);
     expect(runtime.jar.has(SESSION_COOKIE)).toBe(true);
     expect(read).not.toHaveBeenCalled();
-    const returned = await openReceipt(new Request(confirmed.headers.get("location")!, { headers: browser }),
-      { params: Promise.resolve({ orderId: order.id }) });
+    // The POST terminates on our own origin. Only a fresh buyer navigation can open PayPlus.
+    const landing = await noticeFor(confirmed.headers.get("location"));
+    expect(read).not.toHaveBeenCalled();
+    const action = landing.querySelector("main a[href^='/api/orders/']");
     if (loginEmail === contact) {
-      expect(returned.headers.get("location")).toBe(providerUrl);
+      expect(action?.textContent).toBe(en.receiptStatus.openButton);
+      expect(action?.getAttribute("href")).toBe(new URL(urlFromReceipt).pathname);
+      expect(action?.getAttribute("referrerpolicy")).toBe("no-referrer");
+      expect((await requests(order.id, browser)).headers.get("location")).toBe(providerUrl);
       expect(read).toHaveBeenCalledOnce();
     } else {
-      const unknown = await requests("ord_unknown", browser);
-      expect(returned.headers.get("location")).toBe(unknown.headers.get("location"));
-      const missing = await noticeFor(returned.headers.get("location"));
-      expect(missing.querySelector("h1")?.textContent).toBe(en.receiptStatus["not-found"].title);
+      expect(action).toBeNull();
+      expect(landing.querySelector("h1")?.textContent).toBe(en.receiptStatus["not-found"].title);
       expect(read).not.toHaveBeenCalled();
     }
   });
@@ -476,6 +479,49 @@ describe("receipt journal through verified payment and maintenance", () => {
     expect(mail).not.toHaveBeenCalled();
     await sweep();
     expect(await db.auditLog.count({ where: { action: closed } })).toBe(1);
+  });
+
+  it("survives two hours of email outage with one envelope and one delivery", async () => {
+    const { order } = await seed();
+    await record(order);
+    const accepted: string[] = [];
+    mail.mockImplementation(async message => {
+      if (Date.now() < startedAt + 120 * minute) throw Error("synthetic outage");
+      accepted.push(message.idempotencyKey!);
+      return { id: "ok" };
+    });
+    for (const minutes of [0, 1, 2, 5, 6, 15, 21, 80, 81, 120, 260]) {
+      vi.setSystemTime(startedAt + minutes * minute);
+      await sweep();
+    }
+    expect(mail).toHaveBeenCalledTimes(5);
+    expect(accepted).toEqual([]);
+    vi.setSystemTime(startedAt + 261 * minute);
+    await Promise.all([sweep(), sweep()]);
+    await sweep();
+    expect(accepted).toHaveLength(1);
+    expect(new Set(mail.mock.calls.map(([msg]) => msg.idempotencyKey)).size).toBe(1);
+    expect(await db.auditLog.count({ where: { action: "payment:receipt-mail-sent/v1" } })).toBe(1);
+  });
+
+  it("distinguishes delayed document and unconfirmed delivery for the same order and operator", async () => {
+    const { order } = await seed();
+    await record(order);
+    read.mockResolvedValueOnce({ state: "pending" }).mockResolvedValueOnce({ state: "pending" });
+    await sweep();
+    vi.setSystemTime(startedAt + 60 * minute);
+    await sweep();
+    mail.mockRejectedValueOnce(Error("synthetic receipt acceptance ambiguous"));
+    vi.setSystemTime(startedAt + 70 * minute);
+    await sweep();
+    vi.setSystemTime(startedAt + 25 * 60 * minute);
+    await sweep();
+    await sweep();
+    const alerts = mail.mock.calls.map(([msg]) => msg).filter(msg => msg.tag === "admin-alert");
+    expect(alerts).toHaveLength(2);
+    expect(alerts[0]!.text).toContain("document-unavailable-after-one-hour");
+    expect(alerts[1]!.text).toContain("delivery-unconfirmed");
+    expect(alerts[0]!.idempotencyKey).not.toEqual(alerts[1]!.idempotencyKey);
   });
 
   it("requests reconciliation after an ambiguous send outlives the provider's retry window", async () => {
