@@ -12,7 +12,9 @@ import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import * as enrollment from "../image26-enrollment";
 import { sourcePlacementSha256 as hash } from "@/domain/scene/source-placement-release";
-import { readSpareChoices } from "../spare-choice";
+import { deleteGame } from "../../game.service";
+import { retainedPurchaseKey } from "@/infra/db/prisma-retained-purchase-store";
+import { BOARD_SPARE_CHOICE, readSpareChoices } from "../spare-choice";
 import * as claims from "../spare-choice";
 import { LOCAL_PATCH_FIXED_SCENERY_PROMPT_VERSION } from "../local-patch-prompt";
 import { foregroundRecord } from "../local-patch-foreground";
@@ -108,7 +110,85 @@ function interruptedWire(wire: ReturnType<typeof syntheticImage26Wire>, mode: Ou
   return { send, stats: () => ({ posts, accepted: accepted.size, reads, duplicates, injected }) };
 }
 
-type Run = "clean" | "spares" | "refused" | Outage;
+// Derive the before-set independently from the bytes written and the ledger.
+// Enumerating current catalogs here could hide the exact leak under test.
+async function proveParentDeletion(ctx: Container, gameId: string, before: ReadonlySet<string>, disable: boolean) {
+  const game = await db.game.findUniqueOrThrow({ where: { id: gameId }, include: { childProfile: true } });
+  const owner = game.ownerId,
+    child = game.childProfile;
+  if (game.status !== "DELIVERED" || !owner || !child?.identityAssetId) throw Error("missing delivered identity");
+  const identity = await db.asset.findUniqueOrThrow({ where: { id: child.identityAssetId } });
+  const worldId = boardWizardWorldId(gameId);
+  const ledger = await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId } });
+  const requests = (JSON.parse(ledger.snapshotJson).requests as { requestKey: string }[]).map((r) => r.requestKey);
+  const written = (await db.fileBlob.findMany({ select: { key: true } })).map((b) => b.key).filter((k) => !before.has(k));
+  expect(written).toContain(identity.storagePath);
+  const answers = requests
+    .filter((key) => key.startsWith("self-repair:board:time-"))
+    .map((key) => retainedPurchaseKey(worldId, key));
+  expect(answers.length).toBeGreaterThanOrEqual(27);
+  expect(answers.every((key) => written.includes(key))).toBe(true);
+  const variants = { targetInstance: { gameScene: { gameId } } };
+  const images = await db.targetVariantAsset.findMany({
+    where: { ...variants, variant: "A" },
+    select: { attempts: true, assetId: true },
+  });
+  expect(images).toHaveLength(27);
+  expect(images.filter((v) => v.attempts === 3)).toHaveLength(9);
+  const paths = await db.asset.findMany({
+    where: { id: { in: images.map((v) => v.assetId!) } },
+    select: { storagePath: true },
+  });
+  expect(paths).toHaveLength(27);
+  expect(paths.every((p) => written.includes(p.storagePath))).toBe(true);
+  const claims = { entityType: "Game", entityId: gameId, action: BOARD_SPARE_CHOICE, metaJson: { not: null } };
+  expect(await db.auditLog.count({ where: claims })).toBe(9);
+
+  if (disable) {
+    vi.stubEnv("LOCAL_TIME_TRAVEL", undefined);
+    expect(timeEntry(12)).toBeUndefined();
+    expect(timeEntry(13)).toBeUndefined();
+  }
+  expect(await deleteGame(ctx, gameId, { type: "USER", id: "different-owner" }, "different-owner")).toBe(false);
+  expect(await db.fileBlob.count({ where: { key: { in: written } } })).toBe(written.length);
+  expect(await deleteGame(ctx, gameId, { type: "USER", id: owner }, owner)).toBe(true);
+  expect(await db.game.findUniqueOrThrow({ where: { id: gameId } })).toMatchObject({ status: "DELETED", configJson: null });
+  expect(await db.childProfile.findUniqueOrThrow({ where: { id: child.id } })).toMatchObject({
+    identityAssetId: null,
+    avatarAssetId: null,
+    originalPhotoAssetId: null,
+    photoCropJson: null,
+  });
+  expect(await db.asset.count({ where: { ownerId: owner, status: { not: "DELETED" } } })).toBe(0);
+  expect(
+    await db.targetVariantAsset.count({
+      where: {
+        ...variants,
+        OR: [
+          { assetId: { not: null } },
+          { judgeJson: { not: null } },
+          { usageJson: { not: null } },
+          { rejectedAssetIdsJson: { not: null } },
+        ],
+      },
+    }),
+  ).toBe(0);
+  expect(await db.auditLog.count({ where: claims })).toBe(0);
+  expect(await db.shareLink.count({ where: { gameId, active: true } })).toBe(0);
+  expect(await db.fileBlob.count({ where: { key: { in: answers } } })).toBe(0);
+  expect(await db.fileBlob.count({ where: { key: identity.storagePath } })).toBe(0);
+  const after = new Set((await db.fileBlob.findMany({ select: { key: true } })).map((b) => b.key));
+  expect(after).toEqual(before);
+  expect(await db.worldBudgetLedger.count({ where: { worldId } })).toBe(1);
+  console.log("Time deletion", {
+    disabled: disable,
+    answers: answers.length,
+    blobs: written.length,
+    remaining: after.size - before.size,
+  });
+}
+
+type Run = "clean" | "spares" | "deleteoff" | "refused" | Outage;
 function register(level: Level) {
   vi.stubEnv("LOCAL_TIME_TRAVEL", "local-v1");
   installLocalTimeTravel();
@@ -246,17 +326,25 @@ it("refuses a re-pin after payment, a mixed selection, modified spare catalog an
   await expect(enrollment.image26EnrollmentOf(db, gameId)).rejects.toThrow();
 });
 for (const level of ["explorers", "detectives"] as const)
-  for (const run of ["clean", "spares", "refused", ...outages] as const)
+  for (const run of [
+    "clean",
+    "spares",
+    "refused",
+    ...outages,
+    ...(level === "detectives" ? ["deleteoff" as const] : []),
+  ] as const)
     it(
       "time worker " + level + " " + run,
       async () => {
+        const spareRun = run === "spares" || run === "deleteoff";
+        const before = spareRun ? new Set((await db.fileBlob.findMany({ select: { key: true } })).map((b) => b.key)) : null;
         const { gameId, pin, family } = await start(level, run);
         const outage = outages.find((entry) => entry === run);
         const refused = family.boards.flatMap((b, i) =>
-          run === "clean" || outage ? [] : run === "spares" ? [b.hides[i % 3]!.id] : b.hides.map((h) => h.id),
+          run === "clean" || outage ? [] : spareRun ? [b.hides[i % 3]!.id] : b.hides.map((h) => h.id),
         );
         const wire = syntheticImage26Wire(pin.sceneVersion, [], 2, false, undefined, undefined, {
-          imageLimit: run === "refused" ? 64 : run === "spares" ? 46 : 28,
+          imageLimit: run === "refused" ? 64 : spareRun ? 46 : 28,
           bodyRefusals: new Map(refused.map((id) => [id, run === "refused" ? 3 : 2])),
         });
         const incident = interruptedWire(wire, outage);
@@ -491,6 +579,7 @@ for (const level of ["explorers", "detectives"] as const)
             expect(slot).toMatchObject({ x, y, scale, hintZone, hintText: profile.replacement.hint![config.locale] });
         }
         expect(tall).toBe(run === "clean" || outage ? 0 : level === "explorers" ? 5 : 1);
+        if (before) await proveParentDeletion(ctx, gameId, before, run === "deleteoff");
       },
       1800000,
     );

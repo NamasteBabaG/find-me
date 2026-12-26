@@ -12,7 +12,7 @@ assert.equal(process.cwd(), path.resolve(__dirname, "../.."));
 const filter = process.argv[3] || "all";
 assert.match(
   filter,
-  /^(?:all|(?:explorers|detectives)-(?:clean|spares|refused|busy|server|timeout|restart|dropped|bindings))$/,
+  /^(?:all|detectives-deleteoff|(?:explorers|detectives)-(?:clean|spares|refused|busy|server|timeout|restart|dropped|bindings))$/,
 );
 const prefix = path.join(require("node:os").tmpdir(), "findme-timeline-");
 const out = fs.mkdtempSync(prefix);
@@ -176,7 +176,7 @@ async function main() {
   const log = String(result.stdout) + "\n" + String(result.stderr);
   for (const line of log
     .split(/\r?\n/)
-    .filter((x) => /Time worker result|Tests  |FAIL|→ |Error| ❯ |Idle hold/.test(x))
+    .filter((x) => /Time worker result|Time deletion|Tests  |FAIL|→ |Error| ❯ |Idle hold/.test(x))
     .slice(-30)) {
     console.log(
       line
@@ -187,7 +187,7 @@ async function main() {
   }
   assert.equal(fs.existsSync(env.FINDME_EGRESS_MARKER), false);
   assert.equal(result.status, 0);
-  assert.equal((log.match(/Time worker result/g) || []).length, filter === "all" ? 16 : run === "bindings" ? 0 : 1);
+  assert.equal((log.match(/Time worker result/g) || []).length, filter === "all" ? 17 : run === "bindings" ? 0 : 1);
   console.log("PASS", filter, "offline loopback PostgreSQL");
 }
 main()
