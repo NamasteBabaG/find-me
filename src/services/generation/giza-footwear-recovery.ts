@@ -1,6 +1,7 @@
 import type { GenerationJob, Prisma } from "@prisma/client";
 import sharp from "sharp";
 import { GIZA_FOOTWEAR_AUTHORING, GIZA_FOOTWEAR_AUTHORING_SHA256 } from "../../../content/detectives/giza-footwear-return-v1";
+import { TOKYO_SPARE_HIDE } from "../../../content/detectives/tokyo-spare-window-v1";
 import { composeGizaFootwearReturn, GIZA_FOOTWEAR_HIDE, GIZA_FOOTWEAR_RETURN, readGizaFootwearRefusal } from "../../domain/generation/giza-footwear-return";
 import { PLAYER_ART_FINAL_CHOICE_V3 } from "../../domain/generation/player-art-faults";
 import { QA_PLANNER_NO_PATH } from "../../domain/generation/qa-generation-watch";
@@ -26,7 +27,8 @@ import { localPatchPublicationGeometryHash } from "./local-patch-publication-pol
 import { continuationRecorded } from "./local-patch-review-interruption-recovery";
 import { readFinalArtShot, type FinalArtScope } from "./player-art-final-receipt";
 import { readSettledTargetRaw } from "./single-review-head-evidence";
-import { gizaFootwearPrimary, resolveLocalPatchBoardsForGame } from "./source-placement-release";
+import { gizaFootwearPrimary, resolveLocalPatchBoardsForGame, selectedSpare } from "./source-placement-release";
+import { pinUnstartedTokyoSpareWindow } from "./tokyo-spare-window";
 import { verifiedClosedSpareReview } from "./spare-choice";
 import { subjectUpgradeOf } from "./subject-enrollment";
 import { worldCeilingMicroUsdOf } from "./world-cost-rule";
@@ -195,6 +197,12 @@ export async function resumeGizaFootwear(c: Container, hold: Hold, deadlineAt: n
     const scope = { gameId, variantId: row.id, hideId: GIZA_FOOTWEAR_HIDE, sceneVersion, identitySha256: spare.second.identitySha256 };
     const image = await calculate(tx, scope, game.ownerId, context);
     if (!image || !rejected.includes(image.shot.assetId) || game.childProfile.identityAssetId !== image.identity.identityAssetId) return false;
+    const tokyo = selectedSpare(context, TOKYO_SPARE_HIDE);
+    if (tokyo?.choice && await pinUnstartedTokyoSpareWindow(tx, { gameId, ownerId: game.ownerId,
+      identitySha256: scope.identitySha256, selected: tokyo.release, choice: tokyo.choice })) {
+      const projected = selectedSpare(await resolveLocalPatchBoardsForGame(tx, gameId, sceneVersion), TOKYO_SPARE_HIDE);
+      if (!projected?.projected) throw Error("TOKYO_SPARE_WINDOW: wake did not resolve its corrected placement");
+    }
     const newImageSha256 = sha(image.png), assetId = artKey(gameId, newImageSha256);
     const proof: GizaFootwearReceipt = {
       policy: GIZA_FOOTWEAR_RETURN, authoritySha256: GIZA_FOOTWEAR_AUTHORING_SHA256, gameId, variantId: row.id,

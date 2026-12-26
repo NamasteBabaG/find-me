@@ -1,6 +1,8 @@
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { sourcePlacementSha256 } from "../../domain/scene/source-placement-release";
 import { readSpareChoice, readSpareIdentityCorrection, rememberFirstRefusal } from "./spare-choice";
+import { readTokyoSpareWindow } from "./tokyo-spare-window";
+import { TOKYO_SPARE_PARENT_SHA256 } from "../../../content/detectives/tokyo-spare-window-v1";
 import { nativeDetailRepairOf } from "./native-detail-evidence";
 import { sunburstRequiredPaintCapacity, sunburstReservationHeadroom } from "./sunburst-review-capacity";
 import { LOCAL_PATCH_SUNBURST_IMAGE_POLICY, localPatchRenderPolicySha256 } from "../../infra/generation/openai-local-patch";
@@ -571,8 +573,14 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     } });
     demand(claimed.count === 1, "Painting row changed before its recipe could be pinned");
     if (enrollment && attempt === 2) await rememberFirstRefusal(tx,gameId,enrollment.release,row,hide);
-    if (enrollment && attempt === 3) demand((await readSpareChoice(tx,gameId,enrollment.release))?.choiceSha256
-      === spare?.choiceSha256, "Placement changed since this slice resolved its boards");
+    if (enrollment && attempt === 3) {
+      const current = await readSpareChoice(tx, gameId, enrollment.release);
+      demand(current?.choiceSha256 === spare?.choiceSha256, "Placement changed since this slice resolved its boards");
+      if (current && enrollment.release.sha256 === TOKYO_SPARE_PARENT_SHA256) {
+        const projected = await readTokyoSpareWindow(tx, gameId, enrollment.release, current);
+        demand(projected?.sha256 === enrollment.projected?.sha256, "Tokyo spare window changed before the paint was pinned");
+      }
+    }
     if (!ownerResume) await recordWindowAttemptSource(tx,gameId,row,attempt);
   });
   // A reviewed Explorer failure can produce the exact same request on

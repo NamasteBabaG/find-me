@@ -41,6 +41,12 @@ import * as retainedReview from "../local-patch-dual-evidence";
 import { GIZA_FOOTWEAR_AUTHORING } from "../../../../content/detectives/giza-footwear-return-v1";
 import { gizaFootwearHold } from "../giza-footwear-recovery";
 import { GIZA_FOOTWEAR_ACTION } from "../giza-footwear-record";
+import { pinUnstartedTokyoSpareWindow, TOKYO_SPARE_WINDOW_ACTION } from "../tokyo-spare-window";
+import { retainedPurchaseKey } from "../../../infra/db/prisma-retained-purchase-store";
+import { localPatchForegroundPublishable, localPatchPublicationGeometryHash } from "../local-patch-publication-policy";
+import { sourcePlacementSha256 as placementHash } from "../../../domain/scene/source-placement-release";
+import { spareSlot } from "../../../domain/scene/spare-placement";
+import type { GameConfig } from "../../../domain/game/config";
 import * as parkedArt from "../parked-player-art-recovery";
 import * as painting from "../local-patch-hide";
 
@@ -104,7 +110,7 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
     gizaReviewTransport?: boolean; observeCall?: (url: string, init?: RequestInit) => void } = {}) {
     const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
     const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
-    const gizaScenario = options.finalArt === "giza-footwear" || options.finalArt === "giza-footwear-fail";
+    const gizaScenario = options.finalArt?.startsWith("giza-footwear") === true;
     const gizaHide = GIZA_FOOTWEAR_AUTHORING.hideId;
     const f = await paidProduction(name, image, options.world, gizaScenario);
     const gameId = f.gameId;
@@ -575,12 +581,18 @@ describe("painting, reviews and delivery of a production world (enrollment steps
       .toBe(ledgerBefore.snapshotJson);
   }, 900_000);
 
-  it.each(["giza-footwear", "giza-footwear-fail", "giza-footwear-transport"] as const)("settles the explicit paid-source case %s without repainting Giza", async scenario => {
+  it.each(["giza-footwear", "giza-footwear-fail", "giza-footwear-transport", "giza-footwear-tokyo-fail"] as const)("settles the explicit paid-source case %s without repainting Giza", async scenario => {
     state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
     const gizaReviewTransport = scenario === "giza-footwear-transport";
-    const refused = scenario === "giza-footwear-fail";
+    const refused = scenario === "giza-footwear-fail", tokyoRefused = scenario === "giza-footwear-tokyo-fail";
+    const protectedPaints: string[] = [];
     const { ctx, gameId, failure, ungranted, wire, mail, parkedFixture, footwearTiers } = await deliveredProductionWorld("prod-" + scenario, {
-      finalArt: refused ? "giza-footwear-fail" : "giza-footwear", world: "journey", observedProductionHold: "available", maxTurns: 190, gizaReviewTransport,
+      finalArt: gizaReviewTransport ? "giza-footwear" : scenario, world: "journey", observedProductionHold: "available", maxTurns: 190, gizaReviewTransport,
+      observeCall: (_url, init) => {
+        if (!(init?.body instanceof FormData)) return;
+        const prompt = init.body.get("prompt");
+        if (typeof prompt === "string" && prompt.includes("Keep the board's left table leg")) protectedPaints.push(prompt);
+      },
     });
     expect(failure).toBeNull();
     expect(ungranted).toEqual([]);
@@ -594,8 +606,10 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     const worldId = boardWizardWorldId(gameId);
     const budget = boardWizardBudgetOf(ctx);
     const placement = await resolveLocalPatchBoardsForGame(db, gameId, 13);
-    const tokyoSpare = placement.spares?.find(spare => spare.release.profile.hideId === pendingHide)?.choice;
+    const tokyoBefore = placement.spares?.find(spare => spare.release.profile.hideId === pendingHide);
+    const tokyoSpare = tokyoBefore?.choice;
     expect(tokyoSpare).toBeTruthy();
+    expect(tokyoBefore?.projected).toBeUndefined();
     expect(await db.targetVariantAsset.findUniqueOrThrow({ where: { id: tokyoSpare!.second.rowId } }))
       .toMatchObject({ status: "FAILED", attempts: 2 });
     expect(await budget.readRequest(worldId, tokyoSpare!.requestKey)).toBeNull();
@@ -605,11 +619,43 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     const beforeImageRequests = wire.stats().images, beforeReviewRequests = wire.stats().reviews;
     const gizaSiblings = ["giza-detectives-hide-1", "giza-detectives-hide-3"];
     const beforeSiblingReviews = gizaSiblings.map(hide => wire.reviewed(hide).length);
+    if (scenario === "giza-footwear") {
+      const unchanged = new Error("roll back the synthetic old render receipt");
+      await expect(db.$transaction(async tx => {
+        const { ownerId } = await tx.game.findUniqueOrThrow({ where: { id: gameId }, select: { ownerId: true } });
+        await tx.fileBlob.create({ data: { key: retainedPurchaseKey(worldId, tokyoSpare!.requestKey),
+          contentType: "application/json", data: Buffer.from("synthetic existing receipt") } });
+        expect(await pinUnstartedTokyoSpareWindow(tx, { gameId, ownerId: ownerId!, identitySha256: tokyoSpare!.second.identitySha256,
+          selected: tokyoBefore!.release, choice: tokyoSpare! })).toBe(false);
+        expect(await tx.auditLog.count({ where: { action: TOKYO_SPARE_WINDOW_ACTION, entityId: gameId } })).toBe(0);
+        throw unchanged;
+      })).rejects.toBe(unchanged);
+    }
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(held.updatedAt.getTime() + 65_000);
+    expect((await scheduledGenerationGames(ctx)).includes(gameId)).toBe(false);
+    await runScheduledGeneration(ctx, gameId, 30_000, 270_000);
+    expect((await job()).status).toBe("FAILED");
+    expect(await budget.readRequest(worldId, tokyoSpare!.requestKey)).toBeNull();
     expect((await scheduledRecoveryGames(ctx)).games).toContain(gameId);
     await runScheduledGeneration(ctx, gameId, 30_000, 270_000, true);
     expect((await job()).status).toBe("QUEUED");
+    const pinned = (await resolveLocalPatchBoardsForGame(db, gameId, 13)).spares?.find(spare => spare.release.profile.hideId === pendingHide);
+    expect(pinned?.choice).toEqual(tokyoSpare);
+    expect(pinned?.release.sha256).toBe(tokyoBefore!.release.sha256);
+    expect(pinned?.projected?.sha256).not.toBe(pinned?.release.sha256);
+    expect(pinned?.projected?.profile.replacement).toMatchObject({
+      left: 1340, top: 1392, mask: { left: 289, top: 356, width: 186, height: 372 },
+      returnRect: { left: 253, top: 320, width: 258, height: 444 },
+    });
+    expect(protectedPaints).toHaveLength(0);
+    const staleBoard = placement.boards.find(item => item.board === "tokyo")!;
+    const staleHide = staleBoard.hides.find(hide => hide.id === pendingHide)!;
+    const staleRender = vi.fn<Parameters<typeof painting.runLocalPatchHide>[1]["render"]>(async () => { throw Error("old recipe bought again"); });
+    await expect(painting.runLocalPatchHide(ctx, { render: staleRender, renderPolicySha256: "stale", fence: async () => {} },
+      { gameId, board: staleBoard, hide: staleHide, finalRepair: true })).rejects.toThrow(/placement|return/i);
+    expect(staleRender).not.toHaveBeenCalled();
+    expect(await budget.readRequest(worldId, tokyoSpare!.requestKey)).toBeNull();
     expect(wire.stats().images).toBe(beforeImageRequests);
     expect(wire.stats().reviews).toBe(beforeReviewRequests);
     expect(await budget.audit(worldId)).toEqual(before);
@@ -630,12 +676,57 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect(wire.stats().errors).toEqual([]);
     expect(wire.stats().reviews).toBe(beforeReviewRequests + (refused ? 1 : 2) + Number(gizaReviewTransport));
     const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    const corrected = pinned!.projected!;
     if (!refused) {
-      expect(game.status).toBe("DELIVERED");
-      expect(JSON.parse(game.configJson!).scenes.flatMap((scene: { targets: unknown[] }) => scene.targets)).toHaveLength(27);
       expect(wire.reviewed(pendingHide).filter(r => r.attempts === 3)).toHaveLength(1);
       expect(wire.stats().images).toBe(beforeImageRequests + 1);
-      expect(mail.mock.calls.map(([message]) => (message as EmailMessage).tag)).toEqual(["game-ready"]);
+      expect(protectedPaints).toHaveLength(1);
+      expect(protectedPaints[0]?.includes("Keep the existing blue-shirt boy's knee and the original hands exactly where they are.")).toBe(true);
+      const third = await db.targetVariantAsset.findUniqueOrThrow({ where: { id: tokyoSpare!.second.rowId } });
+      const reviewed = JSON.parse(third.judgeJson!);
+      expect(third.attempts).toBe(3);
+      expect(reviewed.authoredReturn.sourcePlacement.manifestSha256).toBe(corrected.sha256);
+      expect(reviewed.spareChoiceSha256).toBe(tokyoSpare!.choiceSha256);
+      expect(reviewed.foreground).toMatchObject({ hideId: pendingHide, version: "local-patch-foreground/v2" });
+      expect(await budget.readRequest(worldId, tokyoSpare!.requestKey)).toMatchObject({ state: "settled" });
+      if (tokyoRefused) {
+        expect(third.status).toBe("FAILED");
+        expect(reviewed.boardReview.dual.quality.raw).toContain("The shoes are complete and visible in RAW");
+        expect((await job()).lastError).toBe("NO_PATH SPARE_ALREADY_REJECTED " + pendingHide);
+        expect(game.configJson).toBeNull();
+        expect(mail.mock.calls.some(([message]) => (message as EmailMessage).tag === "game-ready")).toBe(false);
+      } else {
+        expect(game.status).toBe("DELIVERED");
+        const config: GameConfig = JSON.parse(game.configJson!);
+        expect(config.scenes.flatMap(scene => scene.targets)).toHaveLength(27);
+        const slot = spareSlot(corrected.profile), oldSlot = spareSlot(tokyoBefore!.release.profile);
+        const published = config.scenes.find(scene => scene.slug === "tokyo")?.targets.find(target => target.id === "hide-3");
+        expect(published?.sprite).toMatchObject({ kind: "image", rect: JSON.parse(third.rectJson!),
+          hitRect: JSON.parse(third.hitRectJson!), anchor: JSON.parse(third.headAnchorJson!) });
+        expect(published?.slots[0]?.hintZone).toEqual(slot.hintZone);
+        expect(published?.slots[0]?.hintZone).not.toEqual(oldSlot.hintZone);
+        const identityAssetId = (await db.game.findUniqueOrThrow({ where: { id: gameId },
+          include: { childProfile: true } })).childProfile?.identityAssetId;
+        expect(identityAssetId).toBeTruthy();
+        const binding = { gameId, variantId: third.id, hideId: pendingHide, sceneVersion: 13, attempts: 3,
+          identityAssetId: identityAssetId!, identitySha256: tokyoSpare!.second.identitySha256, assetId: third.assetId!,
+          imageSha256: reviewed.judgedSha256, geometrySha256: localPatchPublicationGeometryHash(third), judgeJson: third.judgeJson };
+        expect(await localPatchForegroundPublishable(db, binding)).toBe(true);
+        expect(await localPatchForegroundPublishable(db, { ...binding,
+          judgeJson: JSON.stringify({ ...reviewed, foreground: undefined }) })).toBe(false);
+        expect(mail.mock.calls.map(([message]) => (message as EmailMessage).tag)).toEqual(["game-ready"]);
+      }
+      const auditBeforeReplay = await budget.audit(worldId);
+      const callCounts = [wire.stats().images, wire.stats().reviews, mail.mock.calls.length];
+      vi.setSystemTime(Date.now() + 65_000);
+      await runScheduledGeneration(ctx, gameId, 30_000, 270_000);
+      await runScheduledGeneration(ctx, gameId, 30_000, 270_000, true);
+      expect(await budget.audit(worldId)).toEqual(auditBeforeReplay);
+      expect([wire.stats().images, wire.stats().reviews, mail.mock.calls.length]).toEqual(callCounts);
+      const rows = await db.auditLog.findMany({ where: { action: TOKYO_SPARE_WINDOW_ACTION, entityId: gameId } });
+      expect(rows).toHaveLength(1);
+      expect(JSON.parse(rows[0]!.metaJson!)).toMatchObject({ parentSha256: tokyoBefore!.release.sha256,
+        projectedSha256: placementHash(corrected.profile), requestKey: tokyoSpare!.requestKey });
     } else {
       expect((await job()).lastError).toContain("GIZA_FOOTWEAR_REVIEW_REFUSED");
       expect(game.configJson).toBeNull();

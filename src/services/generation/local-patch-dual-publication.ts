@@ -31,6 +31,7 @@ import { SUBJECT_QUALITY_BUNDLE_VERSION } from "../../domain/generation/subject-
 import { subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf, type SubjectUpgradeReceipt } from "./subject-enrollment";
 import { isLeanWorld } from "./lean-release";
 import { AUTHORED_BOARD_SPARES } from "./board-spare-release";
+import { TOKYO_SPARE_HIDE, TOKYO_SPARE_PARENT_SHA256, TOKYO_SPARE_WINDOW_SHA256 } from "../../../content/detectives/tokyo-spare-window-v1";
 import { gradePlayerArtSeam, hasIllustratedPlayerArtFace, isPlayerArtFinalChoice,
   PLAYER_ART_FAULT_SEVERITY, PLAYER_ART_FINAL_CHOICE_V3, usesPlayerArtDetails } from "../../domain/generation/player-art-faults";
 import { playerArtReviewOf, readPlayerArtReviewPin } from "./identity-source-release";
@@ -148,15 +149,19 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
 export async function allowedDualSubject(db: Prisma.TransactionClient, worldId: string, upgrade: SubjectUpgradeReceipt, proof: DualReviewProof,
   input: LocalPatchPublicationBinding, lean = false, single = false): Promise<boolean> {
   const { KINGDOM_FALLBACK_PLACEMENT_SHA256 } = await import('../../../content/detectives/kingdom/fallback-placement-v1');
-  const release = [...QA_SPARES, ...AUTHORED_BOARD_SPARES].find(r => r.sha256 === proof.authoredReturn?.sourcePlacement?.manifestSha256);
-  const isSpare = !!release;
-  const primary = proof.authoredReturn?.sourcePlacement?.manifestSha256 === QA_FLOWERS_SHA256;
-  const placement = isSpare || primary || proof.authoredReturn?.sourcePlacement?.manifestSha256 === KINGDOM_FALLBACK_PLACEMENT_SHA256
+  const manifest = proof.authoredReturn?.sourcePlacement?.manifestSha256;
+  const tokyoProjection = input.sceneVersion === 13 && input.hideId === TOKYO_SPARE_HIDE && manifest === TOKYO_SPARE_WINDOW_SHA256;
+  const registered = tokyoProjection ? TOKYO_SPARE_PARENT_SHA256 : manifest;
+  const release = [...QA_SPARES, ...AUTHORED_BOARD_SPARES].find(r => r.sha256 === registered);
+  const primary = manifest === QA_FLOWERS_SHA256;
+  const placement = release || primary || manifest === KINGDOM_FALLBACK_PLACEMENT_SHA256
     ? await (await import('./source-placement-release')).resolveLocalPatchBoardsForGame(db, input.gameId, input.sceneVersion) : undefined;
   if (primary && (placement?.primaryPlacement?.profile.hideId !== input.hideId ||
     JSON.parse(input.judgeJson ?? "null")?.spareChoiceSha256 !== undefined)) return false;
-  if (isSpare) {
-    const choice = placement?.spares?.find(s => s.release.sha256 === release.sha256)?.choice;
+  if (release) {
+    const selected = placement?.spares?.find(s => s.release.sha256 === release.sha256);
+    if ((selected?.projected ?? selected?.release)?.sha256 !== manifest) return false;
+    const choice = selected?.choice;
     if (!choice || choice.second.rowId !== input.variantId || choice.second.hideId !== input.hideId
       || choice.second.identitySha256 !== input.identitySha256 || input.attempts !== 3
       || proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || JSON.parse(input.judgeJson!).spareChoiceSha256 !== choice.choiceSha256

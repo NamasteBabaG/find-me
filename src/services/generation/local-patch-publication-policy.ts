@@ -23,6 +23,7 @@ import { allowedDualPublication } from "./local-patch-dual-publication";
 import { sourceNeighborPublicationMatches } from "./local-patch-dual-evidence";
 import { authoredLocalPatchFixedScenery, authoredLocalPatchForeground } from "../../domain/scene/local-patch-foreground";
 import { foregroundBound, foregroundForPinnedPrompt, foregroundPlanConflict } from "./local-patch-foreground";
+import { TOKYO_SPARE_HIDE, TOKYO_SPARE_WINDOW_SHA256 } from "../../../content/detectives/tokyo-spare-window-v1";
 
 export const LOCAL_PATCH_PUBLICATION_POLICY = "publish-with-visual-warnings/v1";
 export const LOCAL_PATCH_STRICT_PUBLICATION_POLICY = "publish-with-severe-quality-guard/v2";
@@ -250,11 +251,21 @@ export async function hasLocalPatchPublicationPolicy(c: Pick<Container, "db">, i
  * outline that claim none are not looked up at all. A recovery candidate also needs
  * a plan the outline clears - the join refuses any other, and so does publication. */
 export async function localPatchForegroundPublishable(db: Prisma.TransactionClient, input: LocalPatchPublicationBinding): Promise<boolean> {
-  let receipt: { foreground?: unknown; selfRepair?: { decision?: unknown } } | null;
+  let receipt: { foreground?: unknown; authoredReturn?: { sourcePlacement?: { manifestSha256?: unknown } };
+    selfRepair?: { decision?: unknown } } | null;
   try { receipt = JSON.parse(input.judgeJson ?? "null"); } catch { receipt = null; }
-  if (!authoredLocalPatchForeground(input.hideId) && !authoredLocalPatchFixedScenery(input.hideId) && receipt?.foreground === undefined) return true;
-  const authored = localPatchHideForVersion(input.hideId, input.sceneVersion);
-  const hide = hasLocalPatchCapability(input.sceneVersion, "integratedQuality") ? authored?.hide : undefined;
+  const tokyoProjection = input.sceneVersion === 13 && input.hideId === TOKYO_SPARE_HIDE &&
+    (receipt?.foreground !== undefined || receipt?.authoredReturn?.sourcePlacement?.manifestSha256 === TOKYO_SPARE_WINDOW_SHA256);
+  if (!tokyoProjection && !authoredLocalPatchForeground(input.hideId) && !authoredLocalPatchFixedScenery(input.hideId) &&
+      receipt?.foreground === undefined) return true;
+  let hide = hasLocalPatchCapability(input.sceneVersion, "integratedQuality")
+    ? localPatchHideForVersion(input.hideId, input.sceneVersion)?.hide : undefined;
+  if (tokyoProjection) {
+    const { resolveLocalPatchBoardForGame, selectedSpare } = await import("./source-placement-release");
+    const { board, context } = await resolveLocalPatchBoardForGame(db, input.gameId, "tokyo", 13);
+    if (!selectedSpare(context, input.hideId)?.projected) return false;
+    hide = board?.hides.find(spot => spot.id === input.hideId);
+  }
   const row = await db.targetVariantAsset.findUnique({ where: { id: input.variantId }, select: { promptVersion: true } });
   if (!hide || !row || !foregroundBound(receipt, hide, row.promptVersion, input.imageSha256)) return false;
   const applied = foregroundForPinnedPrompt(hide, row.promptVersion), plan = selfRepairDecisionSchema.safeParse(receipt?.selfRepair?.decision);

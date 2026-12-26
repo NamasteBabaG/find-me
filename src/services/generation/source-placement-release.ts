@@ -9,6 +9,8 @@ import { boardSpareSelectionOf } from "./board-spare-release";
 import { readSpareChoices, type SpareChoice } from "./spare-choice";
 import { finalArtUsesPrimary } from "./player-art-final-receipt";
 import { gizaFootwearUsesPrimary } from "./giza-footwear-record";
+import { readTokyoSpareWindow } from "./tokyo-spare-window";
+import { TOKYO_SPARE_PARENT_SHA256 } from "../../../content/detectives/tokyo-spare-window-v1";
 import { GIZA_FOOTWEAR_AUTHORING } from "../../../content/detectives/giza-footwear-return-v1";
 import { createHash } from "node:crypto";
 import { detectivesOperationalPolicyOf } from "./detectives-operational-policy";
@@ -228,7 +230,7 @@ export type TrustedSourcePlacementContext = {
   readonly primaryPlacement?: SpareRelease;
   readonly greatWallPrimarySha256?: string;
   readonly spares?: readonly { readonly release: SpareRelease; readonly choice: SpareChoice | null;
-    readonly restoredPrimary?: true }[];
+    readonly restoredPrimary?: true; readonly projected?: SpareRelease }[];
   readonly manifestSha256: string | null;
 };
 type ContextProof = { digest: string; contracts: Map<string, SourcePlacementHideContract>; bodies: Map<string, SourceBodyGeometry>; birthPin: DetectivesOperationalReceipt|null; windows:JourneyWindowPin|null; kingdomGeneration:string|null; kingdomReview: KingdomReviewEvidence | null; neighborReviewHide: string | null;
@@ -410,15 +412,19 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
   for (const registered of boardSpares) {
     const { boardId, hideId } = registered.profile, parent = beforeBoardSpares.find(board => board.board === boardId);
     demand(parent, "Authored spare requires its original board");
-    const projected = sparePlacement(parent!, contracts.get(hideId)!, registered);
+    const choice = authoredChoices.get(registered.sha256) ?? null;
+    const corrected = choice && registered.sha256 === TOKYO_SPARE_PARENT_SHA256
+      ? await readTokyoSpareWindow(db, gameId, registered, choice) : null;
+    const effective = corrected ?? registered;
+    const projected = sparePlacement(parent!, contracts.get(hideId)!, effective);
     let catalog = sceneVersion === 12 ? INTEGRATED_WIZARD_CATALOG : detectiveFamilyForBoard(boardId).adventure;
     if (primaryPlacement?.profile.boardId === boardId) catalog = spareAdventure(catalog, primaryPlacement);
     if (hasAlternate && boardId === kingdomAlternate.boardId) catalog = kingdomFallbackAdventure(catalog);
-    spareAdventure(catalog, registered);
-    const choice = authoredChoices.get(registered.sha256) ?? null;
+    spareAdventure(catalog, effective);
     const restoredPrimary = choice && (await finalArtUsesPrimary(db, gameId, choice) || await ownerArtUsesPrimary(db, gameId, choice) ||
       await gizaFootwearUsesPrimary(db, gameId, choice));
-    spares.push({ release: registered, choice, ...(restoredPrimary ? { restoredPrimary: true as const } : {}) });
+    spares.push({ release: registered, choice, ...(restoredPrimary ? { restoredPrimary: true as const } : {}),
+      ...(corrected ? { projected: corrected } : {}) });
     if (choice && !restoredPrimary) {
       boards = freeze(boards.map(board => board.board === boardId ? projected.board : board));
       contracts.set(hideId, freeze(projected.contract));
@@ -473,14 +479,14 @@ export function selectedSpare(context: TrustedSourcePlacementContext, hideId: st
 /** Placement only. A first-paint release is never proof of two prior refusals. */
 export function effectiveReplacement(context: TrustedSourcePlacementContext, hideId: string) {
   const selected = selectedSpare(context, hideId);
-  if (selected) return selected.release;
+  if (selected) return selected.projected ?? selected.release;
   if (context.primaryPlacement?.profile.hideId !== hideId) return null;
   assertTrustedSourcePlacementContext(context);
   return context.primaryPlacement;
 }
 export function sourcePlacementManifestForHide(context:TrustedSourcePlacementContext,hideId:string){assertTrustedSourcePlacementContext(context);const pin=trustedContexts.get(context)!.windows;
  const selected = selectedSpare(context,hideId);
- if (selected) return selected.release.sha256;
+ if (selected) return (selected.projected ?? selected.release).sha256;
  if (context.primaryPlacement?.profile.hideId === hideId) return QA_FLOWERS_SHA256;
  if (hideId === GREAT_WALL_PRIMARY_HEADS.hideId && context.greatWallPrimarySha256) return context.greatWallPrimarySha256;
  if (isKingdomAlternate(context, hideId)) return KINGDOM_FALLBACK_PLACEMENT_SHA256;

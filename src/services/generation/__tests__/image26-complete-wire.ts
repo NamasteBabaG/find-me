@@ -21,7 +21,7 @@ import { GIZA_FOOTWEAR_AUTHORING } from "../../../../content/detectives/giza-foo
 type Rect = { left: number; top: number; width: number; height: number };
 type Figure = { head: Rect; body: Rect; crop?: Rect; identityCorrection?: boolean };
 export type SyntheticFinalArt = "deliver" | "finish-only" | "wrong-child" | "identity-spare" | "wrong-child-at-spare" | "fabric-remnant" |
-  "giza-footwear" | "giza-footwear-fail";
+  "giza-footwear" | "giza-footwear-fail" | "giza-footwear-tokyo-fail";
 export const FABRIC_FINAL_HIDE = "sweetworkshop-detectives-hide-2";
 export const IDENTITY_SPARE_HIDE = "dragoncave-detectives-hide-1";
 export const FIRST_IDENTITY_DEFECT = "The painted eyes are too close together compared to the photograph.";
@@ -190,11 +190,13 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
       ? { check: "photoLikeness", where: "The returned marker is the other synthetic child, not the authorized reference." } : null;
   const identityRejected = identityFault !== null;
   const fabricTest = playerArtV3 && finalArtScenario === "fabric-remnant" && hideId === FABRIC_FINAL_HIDE;
-  const footwearScenario = finalArtScenario === "giza-footwear" || finalArtScenario === "giza-footwear-fail";
+  const footwearScenario = finalArtScenario?.startsWith("giza-footwear") === true;
   const footwearFollowup = prompt.includes("GIZA FOOTWEAR RETURN.");
   const shoeCut = footwearScenario && hideId === GIZA_FOOTWEAR_AUTHORING.hideId &&
     (!footwearFollowup || finalArtScenario === "giza-footwear-fail");
-  const propCut = footwearScenario && hideId === "tokyo-detectives-hide-3" && attempts !== 3;
+  const tokyoCase = footwearScenario && hideId === "tokyo-detectives-hide-3";
+  const propCut = tokyoCase && attempts !== 3;
+  const tokyoSpareCut = tokyoCase && attempts === 3 && finalArtScenario === "giza-footwear-tokyo-fail";
   const shoeWhere = "SHIPPING cuts the lower shoe contours against the bottom return. The shoes are complete and visible in RAW.";
   const fabricWhere = "A small edge of the original apron beside the intact target and unchanged neighbors.";
   const limbWhere = "A standalone hand is detached from the character at the lower edge of the returned image.";
@@ -202,7 +204,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const finalSweet = finalArt && finalArtScenario !== "finish-only" && finalArtScenario !== "fabric-remnant" &&
     /^sweetworkshop-detectives-hide-[12]$/.test(hideId);
   const remaining = seams.get(hideId) ?? 0;
-  if (shoeCut) {
+  if (shoeCut || tokyoSpareCut) {
     Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", childComplete: "fail", severeSeam: "fail", reason: shoeWhere,
       faults: ["pictureWhole", "childComplete", "severeSeam", "boundaryIntegrity.bottom"].map(check =>
         ({ check, where: shoeWhere, severity: "glaring", kind: "other" })) });
@@ -290,7 +292,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   if (fabricTest && attempts > 1) Object.assign(anatomy.cases[0], {
     state: "broken", faults: [{ kind: attempts === 2 ? "disconnected-limb" : "hard-cut", where: attempts === 2 ? limbWhere : cutWhere }],
   });
-  if (shoeCut) Object.assign(anatomy.cases[0], { state: "broken", faults: [{ kind: "hard-cut", where: shoeWhere }] });
+  if (shoeCut || tokyoSpareCut) Object.assign(anatomy.cases[0], { state: "broken", faults: [{ kind: "hard-cut", where: shoeWhere }] });
   const artDetails = fabricTest && attempts === 1 ? [{ kind: "fabric-remnant", severity: "cosmetic", where: fabricWhere,
     neighbor: { sourceId: "source-child", afterRef: "fabric" } }] : [];
   const answer = {
@@ -370,7 +372,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
   finalArt?: SyntheticFinalArt) {
   const seams = new Map(refused.map(hideId => [hideId, refusalRounds]));
   const figures = new Map<string, Figure>();
-  const finalArtSeams = finalArt && finalArt !== "giza-footwear" && finalArt !== "giza-footwear-fail"
+  const finalArtSeams = finalArt && !finalArt.startsWith("giza-footwear")
     ? new Map<string, number>() : undefined;
   let images = 0, portraits = 0, portraitChecks = 0;
   const errors: string[] = [];
@@ -390,7 +392,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
       const png = portrait
         ? await sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer()
         : await syntheticPatch(form, style, width, height, serial, figures, gameViewSeam, finalArtSeams,
-          finalArt === "giza-footwear" || finalArt === "giza-footwear-fail");
+          finalArt?.startsWith("giza-footwear") === true);
       return Response.json({ model: IMAGE26, status: "completed", quality: form.get("quality"), complexity: form.get("complexity"),
         data: [{ b64_json: png.toString("base64") }],
         usage: { input_tokens_details: { text_tokens: 10, image_tokens: 100 }, input_tokens: 110, output_tokens: 2000, total_tokens: 2110 } },

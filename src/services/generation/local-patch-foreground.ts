@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { tokyoSpareFixedScenery } from "../../../content/detectives/tokyo-spare-window-v1";
 import { LOCAL_PATCH_CROP, type LocalPatchHide } from "../../domain/scene/local-patch-hides";
 import { assertLocalPatchFixedScenery, assertLocalPatchForeground, authoredLocalPatchFixedScenery, authoredLocalPatchForeground, fixedSceneryOutline,
   localPatchFixedScenerySha256, localPatchForegroundAlpha, localPatchForegroundAlphaSha256, localPatchForegroundBounds, localPatchForegroundPlanConflict,
@@ -42,7 +43,7 @@ export type AppliedForeground = { readonly foreground: LocalPatchForeground; rea
  * anything is bought: never skipped. */
 export function foregroundForPinnedPrompt(hide: LocalPatchHide, promptVersion: string | null | undefined): AppliedForeground | null {
   if (promptVersion === LOCAL_PATCH_FIXED_SCENERY_PROMPT_VERSION) {
-    const scenery = authoredLocalPatchFixedScenery(hide.id);
+    const scenery = tokyoSpareFixedScenery(hide) ?? authoredLocalPatchFixedScenery(hide.id);
     if (!scenery) return null;
     const alpha = assertLocalPatchFixedScenery(hide, scenery);
     return { foreground: fixedSceneryOutline(scenery), alpha, scenery, regions: scenery.regions.map(region => ({ what: region.what, role: region.role,
