@@ -30,8 +30,9 @@ export function structuredServerRetry26(row: { status: string; assetId?: string 
         row.assetId !== undefined && m.assetId !== row.assetId ||
         b?.raw !== null || b.dual !== undefined || b.costUnknown !== true || b.evidenceReviewAttempt !== 1 ||
         b.requestKey !== m.requestKey || b.fingerprint !== m.operationFingerprint || j.wireFault !== m.wireFault ||
-        !(m.providerFailed === "background-provider-failed/v1" && m.wireFault === "http" && !m.expiredResponse ||
-          m.expiredResponse === true && m.wireFault === "timeout" && !m.providerFailed)) return false;
+        !(m.providerFailed === "background-provider-failed/v1" && m.wireFault === "http" && !m.expiredResponse && !m.lostCreate ||
+          m.expiredResponse === true && m.wireFault === "timeout" && !m.providerFailed && !m.lostCreate ||
+          m.lostCreate === true && m.responseId === null && m.wireFault === "timeout" && !m.providerFailed && !m.expiredResponse)) return false;
     const history = j.evidenceAttempts.filter((a: { imageSha256?: string }) => a.imageSha256 === j.judgedSha256);
     return history.length === 1 && history[0].attempt === 1 && history[0].role === "quality" &&
       history[0].kind === "transport" && history[0].code === m.wireFault && history[0].single === m.single;

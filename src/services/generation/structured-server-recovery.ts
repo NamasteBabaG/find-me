@@ -41,6 +41,21 @@ function failedWithoutAnswer(round: BackgroundReviewRound, wire: Record<string, 
   });
 }
 
+// A missing create acknowledgement may have been billed. Require the exact
+// immutable, answer-free receipt recorded by recordLost, not an arbitrary timeout.
+function lostWithoutId(round: BackgroundReviewRound, wire: Record<string, unknown>, reasons: readonly string[]) {
+  const { intent } = round;
+  return round.terminal?.kind === "lost" && !round.submitted && reasons.length === 1 &&
+    reasons[0] === intent.requestKey + ": the background create's answer was lost; the charge is unknown and kept in full" &&
+    isDeepStrictEqual(wire, {
+      verdict: null, raw: null, usage: null, requestId: null, model: null, finishReason: null,
+      wireFault: "timeout", costUnknown: true, policy: backgroundPolicyOfIntent(intent),
+      fingerprint: intent.fingerprint, transport: BACKGROUND_REVIEW_TRANSPORT,
+      ...(intent.binding.authoredReviewBinding ? { authoredReviewBinding: intent.binding.authoredReviewBinding } : {}),
+      backgroundState: "lost",
+    });
+}
+
 /** The same sealed classifier is used for QA and for paid production releases. */
 export async function structuredReviewRecoveryPin(db: Prisma.TransactionClient, gameId: string) {
   const settings = env(), pin = await image26EnrollmentOf(db, gameId);
@@ -59,7 +74,7 @@ async function readProof({ db }: Reader, gameId: string, worldId: string, reques
   if (!pin || worldId !== gameId + ":board-wizard") return null;
   const production = pin.authority.kind === "production";
   const round = await backgroundRoundOfKey(db, gameId, worldId, requestKey);
-  if (!round || !round.submitted || round.claimAt === null || round.cancelAt !== null || round.terminal?.kind !== "outcome") return null;
+  if (!round || round.claimAt === null || round.cancelAt !== null || !round.terminal) return null;
   const { intent, terminal, submitted } = round, { binding } = intent;
   const board = /^self-repair:board:([a-z]+):[0-9a-f]{64}$/.exec(requestKey)?.[1];
   const explorer = pin.version === 12 && pin.level === "explorers" && binding.authoredReviewBinding === undefined &&
@@ -68,8 +83,11 @@ async function readProof({ db }: Reader, gameId: string, worldId: string, reques
       intent.gameId !== gameId || intent.worldId !== worldId || intent.requestKey !== requestKey ||
       !requestKey.endsWith(":" + intent.fingerprint) || !digest.test(intent.bodySha256) ||
       !explorer && !digest.test(binding.authoredReviewBinding ?? "") || intent.reserveMicroUsd > 250_000 ||
+      ![round.claimAt, terminal.at].every(at => Number.isSafeInteger(at) && at > 0) || round.claimAt > terminal.at) return null;
+  if (terminal.kind === "lost") {
+    if (submitted) return null;
+  } else if (terminal.kind !== "outcome" || !submitted || !Number.isSafeInteger(submitted.at) ||
       !/^resp_[A-Za-z0-9_-]{1,200}$/.test(submitted.responseId) || submitted.responseId !== terminal.responseId ||
-      ![round.claimAt, submitted.at, terminal.at].every(at => Number.isSafeInteger(at) && at > 0) ||
       round.claimAt > submitted.at || submitted.at > terminal.at) return null;
   const record = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId);
   if (!record) return null;
@@ -86,7 +104,8 @@ async function readProof({ db }: Reader, gameId: string, worldId: string, reques
   const shape = saved.unknownReason === "Background review charge could not be verified" && failedWithoutAnswer(round, wire, held.unknownReasons)
     ? "provider-failed" as const : saved.unknownReason === "The background response expired before its result was read" &&
       expiredMediumResponse(round, { ...held, gameId, worldId, fingerprint: held.operationFingerprint }, wire, explorer ? "pinned-v12" : true)
-      ? "expired" as const : null;
+      ? "expired" as const : saved.unknownReason === "Grouped review charge could not be verified" &&
+        lostWithoutId(round, wire, held.unknownReasons) ? "lost-create" as const : null;
   if (!shape) return null;
   const game = await db.game.findUnique({ where: { id: gameId }, select: {
     ownerId: true, paidAt: true, status: true, readyAt: true, deletedAt: true, configJson: true, deliveredAt: true,
@@ -119,6 +138,9 @@ async function readProof({ db }: Reader, gameId: string, worldId: string, reques
   if (!approval) {
     if (reservationOnly) return null;
     const approvals = snapshot.unknownContinuationApprovals?.filter(a => a.version === v5) ?? [];
+    // Bound this exception to one lost create per game, even across different images.
+    if (shape === "lost-create" && approvals.some(a => a.unknownReasons.some(reason =>
+        reason === a.requestKey + ": the background create's answer was lost; the charge is unknown and kept in full"))) return null;
     if (approvals.length >= WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT ||
         approvals.some(a => a.variantId === row.id && a.imageSha256 === binding.imageSha256) ||
         row.status !== "GENERATED" || j.reviewState !== "pending-board-review" || j.boardReview || j.reviewInterruption ||
@@ -140,10 +162,12 @@ async function readProof({ db }: Reader, gameId: string, worldId: string, reques
         proof.gameId !== gameId || proof.sceneId !== scene.id || proof.ownerId !== game.ownerId ||
         proof.variantId !== row.id || proof.requestKey !== requestKey ||
         proof.operationFingerprint !== intent.fingerprint || proof.identitySha256 !== binding.identitySha256 ||
-        proof.bodySha256 !== intent.bodySha256 || proof.responseId !== submitted.responseId ||
+        proof.bodySha256 !== intent.bodySha256 || proof.responseId !== (submitted?.responseId ?? null) ||
         proof.retainedPayloadSha256 !== saved.payloadSha256 || proof.grantSha256 !== approval.grantSha256 ||
         !isDeepStrictEqual(proof.unknownReasons, held.unknownReasons) ||
-        (shape === "expired" ? proof.expiredResponse !== true || proof.wireFault !== "timeout" || proof.providerFailed !== undefined
+        proof.lostCreate !== (shape === "lost-create" ? true : undefined) ||
+        (shape === "lost-create" ? proof.wireFault !== "timeout" || proof.expiredResponse !== undefined || proof.providerFailed !== undefined
+          : shape === "expired" ? proof.expiredResponse !== true || proof.wireFault !== "timeout" || proof.providerFailed !== undefined
           : proof.providerFailed !== "background-provider-failed/v1" || proof.wireFault !== "http" || proof.expiredResponse !== undefined)) return null;
     if (!reservationOnly && (proof.attempts !== row.attempts || !isDeepStrictEqual(j.reviewInterruption,
         { ...proof, recoveryId: approval.approvalId, reservedMicroUsd: held.reserveMicroUsd }))) return null;

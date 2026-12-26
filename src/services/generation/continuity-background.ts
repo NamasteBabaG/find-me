@@ -310,8 +310,12 @@ async function interruptedVerifier(ask: BackgroundAsk, first: BackgroundReviewRo
   const { intent, terminal, submitted } = first;
   const tier = backgroundPolicyOfIntent(intent).serviceTier;
   if (!tier || question.tier !== "default" || ask.ownerBudgetAuthorizationSha256 !== undefined ||
-      first.cancelAt !== null || first.claimAt === null || !submitted || terminal?.kind !== "outcome" ||
-      terminal.responseId !== submitted.responseId || !(
+      first.cancelAt !== null || first.claimAt === null) return null;
+  // No response id exists for a lost create. Admission still proves the original
+  // body, reserve and signed-off continuation again under the claim transaction.
+  if (terminal?.kind === "lost") {
+    if (submitted) return null;
+  } else if (!submitted || terminal?.kind !== "outcome" || terminal.responseId !== submitted.responseId || !(
         terminal.state === "unpriced" && terminal.providerStatus === "failed" && terminal.errorCode === "server_error" ||
         terminal.state === "missing" && terminal.providerStatus === "missing" && terminal.errorCode === undefined
       )) return null;
