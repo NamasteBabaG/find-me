@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useLayoutEffect, useState } from "react";
 import type { Activity } from "@/domain/game/afterplay";
 import { ACTIVITIES } from "@/domain/game/afterplay-rounds";
 import type { AfterCopy } from "@/i18n/dictionaries/afterplay";
@@ -23,20 +23,21 @@ export default function GamesShelf({
   worldKey: string;
 }) {
   const id = useId();
-  const [celebrate, setCelebrate] = useState(false);
-  useEffect(() => {
+  const [entranceWorld, setEntranceWorld] = useState<string | null>(null);
+  // Set the animation before the first paint, including when the shelf loads lazily.
+  useLayoutEffect(() => {
     const key = "fm:games-opened:" + worldKey;
     try {
       if (localStorage.getItem(key)) return;
       localStorage.setItem(key, "1");
-      setCelebrate(true);
+      setEntranceWorld(worldKey);
     } catch {
       /* A storage restriction must never block play. */
     }
   }, [worldKey]);
 
   return (
-    <section className="gshelf" aria-labelledby={id} data-celebrate={celebrate}>
+    <section className="gshelf" aria-labelledby={id} data-celebrate={entranceWorld === worldKey}>
       <div className="gshelf__head">
         <h2 id={id}>{t.unlocked}</h2>
         <p>{t.pickNext}</p>

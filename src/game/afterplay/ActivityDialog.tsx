@@ -378,6 +378,9 @@ export default function ActivityDialog({
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
+    // Native modal autofocus can scroll the first control past the safe-area
+    // padding. Restore the inset after focus, only when opening the room.
+    dialog.scrollTop = 0;
     const finish = () => close();
     const ctrl = new AbortController();
     const token = "findMeExtra";

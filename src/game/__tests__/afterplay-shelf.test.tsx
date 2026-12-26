@@ -12,7 +12,8 @@ beforeEach(() => {
   vi.stubGlobal("React", React);
   Object.defineProperties(HTMLDialogElement.prototype, {
     scrollTo: { configurable:true, value:vi.fn() },
-    showModal: { configurable:true, value(this: HTMLDialogElement) {this.open = true;} },
+    // Native showModal can scroll past the top inset to focus its first child.
+    showModal: { configurable:true, value(this: HTMLDialogElement) {this.open = true; this.scrollTop = 16;} },
     close: { configurable:true, value(this: HTMLDialogElement) {this.open = false;} },
   });
   vi.spyOn(history, "back").mockImplementation(() => {});
@@ -35,7 +36,9 @@ describe("completed world games", () => {
     const tile = await view.findByRole("button", { name: t[activity] });
     expect(document.getElementById(tile.getAttribute("aria-describedby")!)?.textContent).toBeTruthy();
     fireEvent.click(tile);
-    const dialog = within(await view.findByRole("dialog", {}, { timeout: 5_000 }));
+    const element = await view.findByRole("dialog", {}, { timeout: 5_000 });
+    expect(element.scrollTop).toBe(0);
+    const dialog = within(element);
     expect(dialog.queryByText(t.hub)).toBeNull();
     if (activity === "boards" || activity === "hunt") expect(dialog.getByText(t[activity])).toBeTruthy();
     else expect(view.container.querySelector('[data-activity-screen="' + activity + '"]')).toBeTruthy();
@@ -53,6 +56,13 @@ describe("completed world games", () => {
     const next = mount();
     await next.view.findByText(t.unlocked);
     expect(next.view.container.querySelector(".gshelf")?.getAttribute("data-celebrate")).toBe("false");
+  });
+  it("keeps all games playable without storage for the entrance animation", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
+    const { view, t } = mount();
+    await view.findByText(t.unlocked);
+    expect(view.container.querySelectorAll(".gtile")).toHaveLength(ACTIVITIES.length);
+    expect(view.container.querySelector(".gshelf")?.getAttribute("data-celebrate")).toBe("false");
   });
   it("shows the last-board hint without a disabled or early game button", () => {
     const { view,t } = mount(true, 8);
