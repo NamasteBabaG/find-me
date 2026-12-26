@@ -21,7 +21,7 @@ import { GIZA_FOOTWEAR_AUTHORING } from "../../../../content/detectives/giza-foo
 type Rect = { left: number; top: number; width: number; height: number };
 type Figure = { head: Rect; body: Rect; crop?: Rect; identityCorrection?: boolean };
 export type SyntheticFinalArt = "deliver" | "finish-only" | "wrong-child" | "identity-spare" | "wrong-child-at-spare" | "fabric-remnant" | "giza-sleeve" | "giza-compare" | "giza-ranked-spare" |
-  "giza-footwear" | "giza-footwear-fail" | "giza-footwear-tokyo-fail" | "giza-footwear-spare-pass" | "sweet-flour-pass" | "owner-choice" | "paris-ranked-spare" | "sweet-ranked-spare";
+  "giza-footwear" | "giza-footwear-fail" | "giza-footwear-tokyo-fail" | "giza-footwear-spare-pass" | "sweet-flour-pass" | "owner-choice" | "paris-ranked-spare" | "sweet-ranked-spare" | "v3-first" | "v3-second" | "v3-restored";
 export const FABRIC_FINAL_HIDE = "sweetworkshop-detectives-hide-2";
 export const IDENTITY_SPARE_HIDE = "dragoncave-detectives-hide-1";
 export const FIRST_IDENTITY_DEFECT = "The painted eyes are too close together compared to the photograph.";
@@ -198,7 +198,9 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const identityRejected = identityFault !== null;
   const fabricTest = playerArtV3 && finalArtScenario === "fabric-remnant" && hideId === FABRIC_FINAL_HIDE;
   const sleeve = playerArtV3 && finalArtScenario === "giza-sleeve" && hideId === GIZA_FOOTWEAR_AUTHORING.hideId;
-  const ranked = playerArtV3 && (finalArtScenario === "sweet-ranked-spare" ? hideId === "sweetworkshop-detectives-hide-3"
+  const plain = finalArtScenario?.startsWith("v3-");
+  const ranked = playerArtV3 && (finalArtScenario === "v3-restored" ? hideId === FABRIC_FINAL_HIDE
+    : finalArtScenario === "sweet-ranked-spare" ? hideId === "sweetworkshop-detectives-hide-3"
     : finalArtScenario === "paris-ranked-spare" ? hideId === "paris-detectives-hide-1"
     : hideId === GIZA_FOOTWEAR_AUTHORING.hideId && (finalArtScenario === "giza-compare" || finalArtScenario === "giza-ranked-spare"));
   const sleeveWhere = "A tiny fleck of purple fabric beside the intact synthetic hoop player.";
@@ -214,15 +216,17 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const fabricWhere = "A small edge of the original apron beside the intact target and unchanged neighbors.";
   const limbWhere = "A standalone hand is detached from the character at the lower edge of the returned image.";
   const cutWhere = "The lower return edge cuts through the knees and leaves the target incomplete.";
-  const finalSweet = finalArt && finalArtScenario !== "sweet-ranked-spare" && finalArtScenario !== "finish-only" && finalArtScenario !== "fabric-remnant" && finalArtScenario !== "sweet-flour-pass" &&
+  const finalSweet = finalArt && !plain && finalArtScenario !== "sweet-ranked-spare" && finalArtScenario !== "finish-only" && finalArtScenario !== "fabric-remnant" && finalArtScenario !== "sweet-flour-pass" &&
     /^sweetworkshop-detectives-hide-[12]$/.test(hideId);
   const remaining = seams.get(hideId) ?? 0;
-  if (shoeCut || tokyoSpareCut) {
+  if (plain && !ranked && !(finalArtScenario === "v3-second" && hideId === FABRIC_FINAL_HIDE && attempts === 1)) {
+    // No injected defect on the ordinary v3 publication path.
+  } else if (shoeCut || tokyoSpareCut) {
     Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", childComplete: "fail", severeSeam: "fail", reason: shoeWhere,
       faults: ["pictureWhole", "childComplete", "severeSeam", "boundaryIntegrity.bottom"].map(check =>
         ({ check, where: shoeWhere, severity: "glaring", kind: "other" })) });
     verdict.boundaryIntegrity.bottom = { status: "fail", observation: shoeWhere };
-  } else if (propCut || finalArtScenario === "sweet-flour-pass" && hideId === FABRIC_FINAL_HIDE && attempts < 3) {
+  } else if (propCut || finalArtScenario === "v3-second" || finalArtScenario === "sweet-flour-pass" && hideId === FABRIC_FINAL_HIDE && attempts < 3) {
     const where = "The displaced tray hangs in the air without the visible hand that supported it.";
     Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", neighborsIntact: "fail", reason: where,
       faults: ["pictureWhole", "neighborsIntact"].map(check => ({ check, where, severity: "glaring", kind: "other" })) });
@@ -404,7 +408,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
   finalArt?: SyntheticFinalArt, savedPaintForCrop?: (crop: Rect) => Buffer | undefined) {
   const seams = new Map(refused.map(hideId => [hideId, refusalRounds]));
   const figures = new Map<string, Figure>();
-  const finalArtSeams = finalArt && finalArt !== "sweet-ranked-spare" && finalArt !== "owner-choice" && finalArt !== "paris-ranked-spare" && !finalArt.startsWith("giza-")
+  const finalArtSeams = finalArt && !finalArt.startsWith("v3-") && finalArt !== "sweet-ranked-spare" && finalArt !== "owner-choice" && finalArt !== "paris-ranked-spare" && !finalArt.startsWith("giza-")
     ? new Map<string, number>() : undefined;
   let images = 0, portraits = 0, portraitChecks = 0;
   const errors: string[] = [];

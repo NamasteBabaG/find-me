@@ -15,6 +15,8 @@ const groups = [
     "resumes a paid last-hide hold by selecting the bound fabric shot and sends one ready mail with zero new provider calls (fabric-remnant)",
     "settles the explicit paid-source case giza-footwear-fail without repainting Giza",
     "settles the explicit paid-source case giza-footwear-transport without repainting Giza",
+    "publishes the signed v3 primary in kingdom",
+    "publishes the signed v3 primary in kingdom-second",
     "authenticates the first paint at publication on giza-compare",
     "keeps the fabric route reachable when a Giza hold has no footwear proof",
     "finishes the independent Tokyo spare before parking the rejected Giza spare on new drafts",
@@ -22,6 +24,7 @@ const groups = [
   ],
   [
     "delivers a parked production game when its submitted sibling is available",
+    "publishes the signed v3 primary in kingdom-restored",
     "authenticates the first paint at publication on paris-ranked-spare",
     "resumes a paid last-hide hold by selecting the bound fabric shot and sends one ready mail with zero new provider calls (giza-sleeve)",
     "refills an unused review slot with the next first paint in a pinned wide Kingdom Detectives world",
@@ -32,6 +35,7 @@ const groups = [
   ],
   [
     "authenticates the first paint at publication on giza-ranked-spare",
+    "publishes the signed v3 primary in journey",
     "authenticates the first paint at publication on sweet-ranked-spare",
     "alerts on a production identity capacity delay and lets two workers claim its funded retry only once",
     "paints, reviews, publishes and delivers a declined-then-paid production world, on granted routes only",

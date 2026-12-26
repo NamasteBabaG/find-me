@@ -113,7 +113,7 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
     const gizaScenario = options.finalArt?.startsWith("giza-footwear") === true;
     const gizaHide = GIZA_FOOTWEAR_AUTHORING.hideId;
     const f = await paidProduction(name, image, options.world,
-      options.finalArt?.startsWith("giza-") === true || options.finalArt === "paris-ranked-spare");
+      options.finalArt?.startsWith("giza-") === true || options.finalArt === "paris-ranked-spare" || options.finalArt === "v3-first" && options.world === "journey");
     const gameId = f.gameId;
     const wire = syntheticImage26Wire(13, [], 2, false, options.finalArt);
     const routes = new Map<string, number>(), ungranted: string[] = [];
@@ -581,6 +581,51 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect(target?.slots[0]?.hintZone).toEqual(spareSlot(release.profile).hintZone);
     expect(mail.mock.calls.map(([message]) => (message as EmailMessage).tag)).toEqual(["game-ready"]);
   }, 900_000);
+
+  it.each(["journey", "kingdom", "kingdom-second", "kingdom-restored"] as const)(
+    "publishes the signed v3 primary in %s", async scenario => {
+      state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
+      state.spareSpots = "v3";
+      const restored = scenario === "kingdom-restored", second = scenario === "kingdom-second";
+      const { gameId, failure, ungranted, wire, mail } = await deliveredProductionWorld("prod-primary-" + scenario, {
+        world: scenario === "journey" ? "journey" : "kingdom",
+        finalArt: restored ? "v3-restored" : second ? "v3-second" : "v3-first", maxTurns: 190,
+      });
+      expect({ failure, ungranted, errors: wire.stats().errors }).toEqual({ failure: null, ungranted: [], errors: [] });
+      const live = await resolveLocalPatchBoardsForGame(db, gameId, 13);
+      expect(live.completion).toBeTruthy();
+      const rows = await db.targetVariantAsset.findMany({ where: { variant: "A", targetInstance: { gameScene: { gameId } } } });
+      expect(rows).toHaveLength(27);
+      const { SWEET_BAKER } = await import("../../../../content/detectives/kingdom/sweet-workshop-v3");
+      const { localPatchForegroundPublishable } = await import("../local-patch-publication-policy");
+      for (const row of rows) {
+        const receipt = JSON.parse(row.judgeJson!);
+        expect(row.status).toBe("GENERATED");
+        const baker = receipt.hide === SWEET_BAKER.hideId;
+        expect(row.attempts, receipt.hide).toBe(baker && restored ? 3 : baker && second ? 2 : 1);
+        if (!baker) continue;
+        const proof = receipt.boardReview.dual;
+        expect(proof.authoredReturn.sourcePlacement.manifestSha256).toBe(SWEET_BAKER.sha256);
+        expect(receipt.foreground.imageSha256).toBe(proof.imageSha256);
+        const binding = { gameId, sceneVersion: 13, variantId: row.id, hideId: receipt.hide, attempts: row.attempts,
+          identitySha256: proof.identitySha256, identityAssetId: "unused", assetId: row.assetId!,
+          judgeJson: row.judgeJson, geometrySha256: proof.geometrySha256, imageSha256: proof.imageSha256 };
+        expect(await localPatchForegroundPublishable(db, binding)).toBe(true);
+        expect(await localPatchForegroundPublishable(db, { ...binding, attempts: restored ? 1 : 3 })).toBe(false);
+        expect(await localPatchForegroundPublishable(db, { ...binding, imageSha256: "0".repeat(64) })).toBe(false);
+        expect(await localPatchForegroundPublishable(db, { ...binding,
+          judgeJson: JSON.stringify({ ...receipt, foreground: undefined }) })).toBe(false);
+        if (restored) {
+          const saved = await db.auditLog.findFirstOrThrow({ where: { entityId: gameId, action: FINAL_ART_CHOICE_ACTION } });
+          expect(JSON.parse(saved.metaJson!)).toMatchObject({ hideId: receipt.hide, selectedAttempt: 1, attempts: 3 });
+          expect(await localPatchForegroundPublishable(db, { ...binding, identitySha256: "0".repeat(64) })).toBe(false);
+        }
+      }
+      if (scenario !== "journey") expect(wire.reviewed(SWEET_BAKER.hideId).map(r => r.attempts))
+        .toEqual(restored ? [1, 2, 3] : second ? [1, 2] : [1]);
+      expect((await db.game.findUniqueOrThrow({ where: { id: gameId } })).status).toBe("DELIVERED");
+      expect(mail.mock.calls.map(([message]) => (message as EmailMessage).tag)).toEqual(["game-ready"]);
+    }, 900_000);
 
   it.each(["giza-compare", "giza-ranked-spare", "paris-ranked-spare", "sweet-ranked-spare"] as const)("authenticates the first paint at publication on %s", async scenario => {
     state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
