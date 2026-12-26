@@ -116,6 +116,10 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/(.*)", headers: securityHeaders },
+      // The name carries the picture's own hash, so the bytes behind it never change: keep it.
+      { source: "/scenes/:board/:file((?:web|games|display-near60)-[0-9a-f]{16}\\.webp)", headers: [
+        { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+      ] },
       { source: "/feedback/:path*", headers: [
         { key: "Referrer-Policy", value: "no-referrer" },
         { key: "Cache-Control", value: "private, no-store" },

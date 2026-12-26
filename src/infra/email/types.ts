@@ -11,7 +11,7 @@ export interface EmailMessage {
   html: string;
   text: string;
   /** Free-form tag for the outbox / provider dashboard (never PII). */
-  tag: "magic-link" | "game-ready" | "game-delayed" | "game-refunded" | "gift" | "admin-alert" | "first-play-feedback" | "owner-art-choice";
+  tag: "magic-link" | "game-ready" | "game-delayed" | "game-refunded" | "gift" | "admin-alert" | "first-play-feedback" | "owner-art-choice" | "payment-receipt";
   senderName?: string;
   /** MIME headers, distinct from the provider API's HTTP headers. */
   headers?: Readonly<Record<string, string>>;

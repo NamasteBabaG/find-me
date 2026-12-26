@@ -8,11 +8,13 @@ import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../../domain/generation/
 import { PrismaRetainedPurchaseStore } from "../../../infra/db/prisma-retained-purchase-store";
 import { OpenAiBackgroundReviews } from "../../../infra/generation/openai-background-review";
 import type { Container } from "../../container";
+import { gameDelayedEmail } from "../../email/templates";
 import { deleteGame } from "../../game.service";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import { askContinuityInBackground } from "../continuity-background";
 import { sealImage26 } from "../image26-enrollment";
-import { collectProductionHeldReviews, noteProductionReadyMailRefusal, PRODUCTION_HOLD_CLEARED, PRODUCTION_HOLD_OPEN, watchProductionHolds } from "../production-holds";
+import { OWNER_ART_STEP, ownerArtCheckpoint, storeOwnerArtRequest, updateOwnerArtRequest } from "../owner-art-choice-record";
+import { collectProductionHeldReviews, noteProductionReadyMailRefusal, PRODUCTION_HOLD_CLEARED, PRODUCTION_HOLD_OPEN, watchProductionHolds, watchProductionWorld } from "../production-holds";
 import { sealDetectiveSourceFamily } from "../source-family-scope";
 import { LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, UNBOUND_REVIEW_LEDGER } from "../structured-server-marker";
 import { prepareVisualReview, visualReviewMaxCharge } from "../visual-review";
@@ -27,6 +29,8 @@ beforeEach(() => {
   state.production = true;
   state.face = true;
   state.dailyLimit = 15_000;
+  vi.stubEnv("GENERATION_PARENT_DELAY_EMAIL", "off");
+  vi.stubEnv("LOCAL_PATCH_OWNER_ART_CHOICE", "off");
   vi.stubEnv("CHILD_PROVIDER_GRANT", CHILD_PROVIDER_GRANT.version);
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
@@ -42,13 +46,14 @@ async function paidProduction(name: string, status = "TARGETS_GENERATING") {
   return f;
 }
 
-function context() {
+function context(gameId?: string) {
   const mail = vi.fn(async (_message: EmailMessage) => ({ id: "synthetic-alert-receipt" }));
   const ctx = { ...c, payment: { id: "payplus" }, email: { id: "resend", send: mail }, adminEmails: [], alertEmails: ["ops@example.invalid"],
     financeEmails: [], emailFallbackTo: null, appUrl: "https://production.invalid" } as unknown as Container;
-  const watch = () => watchProductionHolds(ctx, { deadlineAt: Date.now() + 60_000 });
+  const watch = () => gameId ? watchProductionWorld(ctx, gameId) : watchProductionHolds(ctx, { deadlineAt: Date.now() + 60_000 });
   const alerts = () => mail.mock.calls.map(([m]) => m).filter(m => m.tag === "admin-alert");
-  return { ctx, mail, watch, alerts };
+  const delays = () => mail.mock.calls.map(([m]) => m).filter(m => m.tag === "game-delayed");
+  return { ctx, mail, watch, alerts, delays };
 }
 const holdsOf = async (gameId: string) => (await db.auditLog.findMany({ where: { entityType: "Game", entityId: gameId,
   action: { in: [PRODUCTION_HOLD_OPEN, PRODUCTION_HOLD_CLEARED] } }, orderBy: { createdAt: "asc" } }))
@@ -81,6 +86,7 @@ describe("holds and alerts of a production world (enrollment step 9)", () => {
 
   it("closes a recovered provider hold and alerts once for a distinct later wait", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
+    vi.stubEnv("GENERATION_PARENT_DELAY_EMAIL", "on");
     const f = await paidProduction("prod-provider-capacity-wait");
     const { watch, mail, alerts } = context();
     let waitStarted: number | null = Date.now();
@@ -114,7 +120,7 @@ describe("holds and alerts of a production world (enrollment step 9)", () => {
       lastError: "board-wizard: identity-new-photo-needed; retained evidence requires reconciliation; no automatic repurchase" } });
     const parked = await paidProduction("prod-hold-parked");
     await db.generationJob.update({ where: { id: "job_" + parked.gameId }, data: { status: "FAILED", currentStep: "local-patch:needs-release" } });
-    const { watch, alerts } = context();
+    const { watch, alerts, delays } = context();
     await watch();
     expect(await holdsOf(planner.gameId)).toEqual([{ action: PRODUCTION_HOLD_OPEN, reason: "planner-stop", detail: "NO_PATH", episode: 0 }]);
     expect(await holdsOf(identity.gameId)).toEqual([{ action: PRODUCTION_HOLD_OPEN, reason: "identity-held", detail: "identity-new-photo-needed", episode: 0 }]);
@@ -128,6 +134,7 @@ describe("holds and alerts of a production world (enrollment step 9)", () => {
       detail: "local-patch:needs-release", episode: 0 }]);
     expect(alerts().map(m => m.text.includes(planner.gameId) ? "planner" : m.text.includes(identity.gameId) ? "identity" : "parked").sort())
       .toEqual(["identity", "parked", "planner"]);
+    expect(delays()).toEqual([]);
   });
 
   it("adds the submitted reviews of a held world", async () => {
@@ -294,5 +301,156 @@ describe("holds and alerts of a production world (enrollment step 9)", () => {
     await watch();
     expect(await db.auditLog.count({ where: { entityId: f.gameId, action: { startsWith: "production-hold" } } })).toBe(0);
     expect(alerts()).toEqual([]);
+  });
+});
+
+async function parkPlanner(gameId: string, step: string = QA_PLANNER_NO_PATH) {
+  await db.generationJob.update({ where: { id: "job_" + gameId }, data: { status: "FAILED", currentStep: step } });
+}
+
+async function parkOwnerChoice(gameId: string) {
+  const scene = await db.gameScene.findFirstOrThrow({ where: { gameId }, select: { id: true } });
+  const hide = await db.targetInstance.create({ data: { id: "tgt-" + gameId, gameSceneId: scene.id,
+    targetId: "hide-1", targetType: "child", slotAId: "A", slotBId: "B" } });
+  const variant = await db.targetVariantAsset.create({ data: { id: "tva-" + gameId, targetInstanceId: hide.id,
+    variant: "A", slotId: "A", attempts: 2, status: "FAILED" } });
+  const now = Date.now();
+  const request = await storeOwnerArtRequest(db, { gameId, variantId: variant.id, hideId: hide.targetId, sceneVersion: 13,
+    identitySha256: "1".repeat(64), attempts: 2, stoppedShotSha256: ownerArtCheckpoint(variant), issuedAt: now,
+    recipientSha256: "2".repeat(64), candidates: [{ attempt: 1, assetId: "ast_lp_" + "3".repeat(24),
+      imageSha256: "4".repeat(64), geometrySha256: "5".repeat(64), shotSha256: "6".repeat(64), reason: "seam" }] });
+  await db.generationJob.update({ where: { id: "job_" + gameId }, data: { currentStep: OWNER_ART_STEP, updatedAt: new Date(now),
+    nextEligibleAt: new Date(now + 24 * 60 * 60_000) } });
+  if (!request) throw Error("Missing synthetic owner request");
+  return request;
+}
+
+describe("parent delay mail for a paid production game", () => {
+  beforeEach(() => vi.stubEnv("GENERATION_PARENT_DELAY_EMAIL", "on"));
+
+  it.each([[QA_PLANNER_NO_PATH, "he"], [QA_PLANNER_FAULT, "en"]] as const)(
+    "sends one %s notice in %s per verified order even across concurrent watches and a reopened hold", async (step, locale) => {
+      const f = await paidProduction("parent-delay-" + locale);
+      await db.game.update({ where: { id: f.gameId }, data: { locale } });
+      await db.order.create({ data: { id: "declined-" + f.gameId, gameId: f.gameId, userId: f.userId,
+        provider: "payplus", packageTier: "ONE_WORLD", paymentStatus: "FAILED", amountAgorot: 2900 } });
+      await parkPlanner(f.gameId, step);
+      const { watch, delays, alerts } = context(f.gameId);
+      await Promise.all([watch(), watch()]);
+      await watch();
+      expect(delays()).toEqual([{ ...gameDelayedEmail(f.email, locale), idempotencyKey: expect.stringMatching(/^aud_production_delay_/) }]);
+      expect(alerts()).toHaveLength(1);
+      await db.generationJob.update({ where: { id: "job_" + f.gameId }, data: { status: "QUEUED", currentStep: "local-patch" } });
+      expect((await watch()).cleared).toBe(1);
+      await parkPlanner(f.gameId, step);
+      expect((await watch()).opened).toBe(1);
+      expect(delays()).toHaveLength(1);
+      expect(alerts()).toHaveLength(2);
+    });
+
+  it("retries the same provider key and payload when an accepted send loses its response", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const f = await paidProduction("parent-delay-lost-receipt");
+    await parkPlanner(f.gameId);
+    const { watch, mail, delays } = context(f.gameId);
+    const accepted = new Map<string, EmailMessage>();
+    mail.mockImplementation(async message => {
+      if (message.tag !== "game-delayed") return { id: "synthetic-admin-receipt" };
+      const key = message.idempotencyKey!;
+      if (!accepted.has(key)) {
+        accepted.set(key, message);
+        throw Error("Synthetic receipt lost after acceptance");
+      }
+      expect(message).toEqual(accepted.get(key));
+      return { id: "synthetic-parent-receipt" };
+    });
+    await watch(); await watch();
+    expect(delays()).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 61_000);
+    await watch(); await watch();
+    expect(delays()).toEqual([delays()[0], delays()[0]]);
+    expect(accepted.size).toBe(1);
+    expect(await db.auditLog.findUnique({ where: { id: delays()[0]!.idempotencyKey! } })).toMatchObject({
+      action: "generation:production-delay-sent/v1",
+    });
+  });
+
+  it.each(["refund", "delivery", "resume"] as const)("rechecks authority when %s lands after claiming the notice", async outcome => {
+    const f = await paidProduction("parent-delay-race-" + outcome);
+    await parkPlanner(f.gameId);
+    const { ctx, delays } = context();
+    let revoked = false;
+    const racingDb = db.$extends({ query: { auditLog: { async updateMany({ args, query }) {
+      const result = await query(args);
+      if (revoked || result.count !== 1 || args.where?.action !== "generation:production-delay-pending/v1") return result;
+      revoked = true;
+      if (outcome === "refund") await db.order.update({ where: { id: "ord-" + f.gameId },
+        data: { paymentStatus: "REFUNDED", refundedAt: new Date() } });
+      if (outcome === "delivery") await db.game.update({ where: { id: f.gameId },
+        data: { status: "DELIVERED", deliveredAt: new Date() } });
+      if (outcome === "resume") await db.generationJob.update({ where: { id: "job_" + f.gameId },
+        data: { status: "QUEUED", currentStep: "local-patch" } });
+      return result;
+    } } } });
+    await watchProductionWorld({ ...ctx, db: racingDb as unknown as Container["db"] }, f.gameId);
+    expect(revoked).toBe(true);
+    expect(delays()).toEqual([]);
+  });
+
+  it("requires a verified paid event and leaves an owner-art wait alone", async () => {
+    const unproven = await paidProduction("parent-delay-without-webhook");
+    await parkPlanner(unproven.gameId);
+    await db.paymentEvent.delete({ where: { id: "evt-" + unproven.gameId } });
+    const awaitingOwner = await paidProduction("parent-delay-awaiting-owner");
+    await db.generationJob.update({ where: { id: "job_" + awaitingOwner.gameId },
+      data: { currentStep: "local-patch:awaiting-owner-art", nextEligibleAt: new Date(Date.now() + 60_000) } });
+    const { ctx, delays } = context();
+    await watchProductionWorld(ctx, unproven.gameId);
+    await watchProductionWorld(ctx, awaitingOwner.gameId);
+    expect(delays()).toEqual([]);
+  });
+
+  it("counts 30 minutes at the owner step and shares the same key with a later planner stop", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const f = await paidProduction("parent-delay-owner-grace");
+    await db.game.update({ where: { id: f.gameId }, data: { locale: "he" } });
+    const start = Date.now();
+    await parkOwnerChoice(f.gameId);
+    const { watch, delays } = context(f.gameId);
+    vi.stubEnv("LOCAL_PATCH_OWNER_ART_CHOICE", "v1");
+    vi.setSystemTime(start + 30 * 60_000 - 1);
+    await watch();
+    expect(delays()).toEqual([]);
+    vi.setSystemTime(start + 30 * 60_000);
+    await Promise.all([watch(), watch()]);
+    expect(delays()).toEqual([{ ...gameDelayedEmail(f.email, "he"), idempotencyKey: expect.stringMatching(/^aud_production_delay_/) }]);
+    await parkPlanner(f.gameId);
+    await watch();
+    expect(delays()).toHaveLength(1);
+  });
+
+  it("cancels an owner wait notice when the owner selects a picture after claim, with the job step still stale", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const f = await paidProduction("parent-delay-owner-race");
+    const start = Date.now();
+    const request = await parkOwnerChoice(f.gameId);
+    vi.setSystemTime(start + 30 * 60_000);
+    const { ctx, delays } = context();
+    await watchProductionWorld(ctx, f.gameId);
+    expect(delays()).toEqual([]);
+    vi.stubEnv("LOCAL_PATCH_OWNER_ART_CHOICE", "v1");
+    let answered = false;
+    const racingDb = db.$extends({ query: { auditLog: { async updateMany({ args, query }) {
+      const result = await query(args);
+      if (answered || result.count !== 1 || args.where?.action !== "generation:production-delay-pending/v1") return result;
+      answered = await updateOwnerArtRequest(db, request.metaJson, { ...request.choice,
+        decision: { action: 1, at: Date.now(), waitStartedAt: start } });
+      return result;
+    } } } });
+    await watchProductionWorld({ ...ctx, db: racingDb as unknown as Container["db"] }, f.gameId);
+    expect(answered).toBe(true);
+    expect(await db.generationJob.findUnique({ where: { id: "job_" + f.gameId } })).toMatchObject({ currentStep: OWNER_ART_STEP });
+    await watchProductionWorld(ctx, f.gameId);
+    expect(delays()).toEqual([]);
   });
 });

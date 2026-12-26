@@ -29,6 +29,7 @@ import { boardSlugs } from "@/domain/world";
 import { checkoutCloseReceiptId, closeReceiptState } from "./checkout-close.service";
 import { payPlusDashboardRefundHeld } from "./payment-charge-reconciliation.service";
 import { outdatedDraftError, wizardDraftNeedsRestart } from "./generation/image26-enrollment";
+import { queuePaymentReceipt } from "./payment-receipt.service";
 
 /**
  * Checkout + payment webhook. The webhook is the single source of truth for
@@ -354,7 +355,7 @@ async function notifyTeam(c: Container, gameId: string, kind: "order-paid" | "or
 }
 
 type Applied = { body: string; track: Array<{ name: "payment_completed"; props: Record<string, string> }>; rejectionStatus?: 400 | 503; partial?: boolean };
-type OrderRow = Pick<Order, "id" | "gameId" | "paymentStatus" | "packageTier" | "provider" | "providerPaymentId" | "paidAt">;
+type OrderRow = Pick<Order, "id" | "gameId" | "userId" | "paymentStatus" | "packageTier" | "provider" | "providerPaymentId" | "paidAt">;
 
 /**
  * Idempotent, monotonic and reconciling, inside the caller's transaction.
@@ -434,7 +435,10 @@ async function applyPaymentEvent(c: Container, tx: Prisma.TransactionClient, ord
     const first = order.paymentStatus !== "PAID";
     const previousPaid = await tx.order.findFirst({ where: { gameId: order.gameId, NOT: { id: order.id },
       OR: [{ paymentStatus: { in: ["PAID", "REFUNDED"] } }, { paidAt: { not: null } }] }, select: { id: true } });
-    if (first) await tx.order.update({ where: { id: order.id }, data: { paymentStatus: "PAID", paidAt: new Date(), providerPaymentId: ev.providerPaymentId } });
+      if (first) {
+        await tx.order.update({ where: { id: order.id }, data: { paymentStatus: "PAID", paidAt: new Date(), providerPaymentId: ev.providerPaymentId } });
+        await queuePaymentReceipt(c, tx, order, ev.providerPaymentId);
+      }
     if (previousPaid) {
       if (first) await audit(c, WEBHOOK, "payment:duplicate-order-paid", "Game", order.gameId,
         { orderId: order.id, previousOrderId: previousPaid.id, provider: c.payment.id, providerEventId: ev.providerEventId }, tx);

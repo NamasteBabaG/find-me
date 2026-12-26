@@ -9,6 +9,7 @@ import { gameWorlds, type GameConfig, type SceneConfig } from "@/domain/game/con
 import { readPassportPreferences, keepPassportPreference } from "../engine/passport-storage";
 import { PassportMemory } from "./PassportMemory";
 import { AlbumCrop } from "./Album";
+import { playArt } from "../engine/board-display";
 import { sounds } from "../audio/sounds";
 import { useGameText } from "../i18n";
 import { CelebrationOverlay } from "./CelebrationOverlay";
@@ -125,7 +126,7 @@ export function PassportCompletion({ store, scene, onStay }: { store: PlayStore;
           <PassportStamp className="passport-finale__stamp" isNew={Boolean(delta?.stamp)} label={copy.stamped} />
           <span className="passport-finale__folio" aria-hidden="true">{folio}</span>
         </div>
-        <div className="passport-finale__collection"><h3>{copy.collected}</h3><ul className="passport-finale__items">{board.discoveries.map((item, i) => <li key={item.id} data-new={delta?.discoveryIds.includes(item.id) ?? false} data-collected={found.has(item.id)} style={{ "--arrival": `${80 + i * 45}ms`, "--seek": seekOrder.get(item.id) ?? 0 } as CSSProperties}>{found.has(item.id) ? <><AlbumCrop art={scene.art} crop={item.cardCrop} label={item.name} /><span>{item.name}</span></> : <span aria-label={copy.unknown}>?</span>}</li>)}</ul><span className="passport-finale__folio" aria-hidden="true">{folio + 1}</span></div>
+        <div className="passport-finale__collection"><h3>{copy.collected}</h3><ul className="passport-finale__items">{board.discoveries.map((item, i) => <li key={item.id} data-new={delta?.discoveryIds.includes(item.id) ?? false} data-collected={found.has(item.id)} style={{ "--arrival": `${80 + i * 45}ms`, "--seek": seekOrder.get(item.id) ?? 0 } as CSSProperties}>{found.has(item.id) ? <><AlbumCrop art={playArt(scene, board)} crop={item.cardCrop} label={item.name} /><span>{item.name}</span></> : <span aria-label={copy.unknown}>?</span>}</li>)}</ul><span className="passport-finale__folio" aria-hidden="true">{folio + 1}</span></div>
       </div>
       </div>
       <p className="passport-finale__status" role="status">{store.demo ? copy.demo : saveIssue ?? (saving ? copy.saving : failed ? copy.unavailable : store.albumMode === "owner" ? copy.savedAccount : copy.savedLocal)}</p>

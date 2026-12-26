@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import entries from "../../../../content/board-display-art.json";
+import web from "../../../../content/board-web-art.json";
 import journey from "../../../../content/adventures/wizard-refresh-art.json";
 import kingdom from "../../../../content/adventures/wizard-kingdom-art.json";
 import type { SceneConfig } from "@/domain/game/config";
@@ -56,7 +57,7 @@ describe("immutable source-bound player transport", () => {
     for (const e of entries) {
       const scene = sceneFor(e), board = { artSha256: e.sourceSha256, art: { base: e.source } };
       const saved = JSON.stringify([scene, board]);
-      expect(resolveDisplayBoardUrl(scene, board)).toBe(e.display);
+      expect(resolveDisplayBoardUrl(scene, board)).toBe(web.find(w => w.source === e.source)?.web ?? e.display);
       expect(resolveDisplayBoardUrl(scene)).toBe(e.source);
       expect(resolveDisplayBoardUrl(scene, { ...board, artSha256: "f".repeat(64) })).toBe(e.source);
       expect(resolveDisplayBoardUrl(scene, { ...board, art: { base: "/other.webp" } })).toBe(e.source);

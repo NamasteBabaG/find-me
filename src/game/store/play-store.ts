@@ -164,6 +164,7 @@ export function createPlayStore(config: GameConfig, opts: PlayStoreOptions) {
   // the browser draw the same first map (a fixed date keeps the two identical;
   // hydrate() replaces this state before anything is saved).
   const initialProgress: GameProgress = demo ? { v: 1, gameId: config.gameId, revealed: true, scenes: {} }
+    : opts.readOnlyPreview && opts.initialAlbum ? adoptFinds(emptyProgress(config.gameId), config, opts.initialAlbum.finds, new Date(0)).progress
     : seededAlbum || friendFinds.length ? adoptFinds(emptyProgress(config.gameId), config, seededAlbum?.finds ?? friendFinds, new Date(0)).progress : emptyProgress(config.gameId);
   const demoScene = demo ? config.scenes[0]?.slug : undefined;
   // A passport deep link may need account progress before its board unlocks.

@@ -21,7 +21,7 @@ import { GIZA_FOOTWEAR_AUTHORING } from "../../../../content/detectives/giza-foo
 type Rect = { left: number; top: number; width: number; height: number };
 type Figure = { head: Rect; body: Rect; crop?: Rect; identityCorrection?: boolean };
 export type SyntheticFinalArt = "deliver" | "finish-only" | "wrong-child" | "identity-spare" | "wrong-child-at-spare" | "fabric-remnant" | "giza-sleeve" | "giza-compare" | "giza-ranked-spare" |
-  "giza-footwear" | "giza-footwear-fail" | "giza-footwear-tokyo-fail" | "giza-footwear-spare-pass" | "sweet-flour-pass";
+  "giza-footwear" | "giza-footwear-fail" | "giza-footwear-tokyo-fail" | "giza-footwear-spare-pass" | "sweet-flour-pass" | "owner-choice" | "paris-ranked-spare";
 export const FABRIC_FINAL_HIDE = "sweetworkshop-detectives-hide-2";
 export const IDENTITY_SPARE_HIDE = "dragoncave-detectives-hide-1";
 export const FIRST_IDENTITY_DEFECT = "The painted eyes are too close together compared to the photograph.";
@@ -60,7 +60,8 @@ function opening(alpha: Buffer, box: Rect) {
 }
 
 async function syntheticPatch(form: FormData, style: Blob, width: number, height: number, serial: number,
-    figures: Map<string, Figure>, gameViewSeam: boolean, finalArtSeams?: Map<string, number>, addFootwear = false, sleeve = false) {
+    figures: Map<string, Figure>, gameViewSeam: boolean, finalArtSeams?: Map<string, number>, addFootwear = false, sleeve = false,
+    savedPaintForCrop?: (crop: Rect) => Buffer | undefined) {
   const mask = form.get("mask");
   if (!(mask instanceof Blob) || width !== 768 || height !== 1152) throw Error("Missing native edit mask or frame");
   const src = Buffer.from(await style.arrayBuffer()), edit = sharp(Buffer.from(await mask.arrayBuffer()));
@@ -111,7 +112,11 @@ async function syntheticPatch(form: FormData, style: Blob, width: number, height
     }
     source = await sharp(pixels, { raw: { ...native, channels: 4 } }).png().toBuffer();
   }
-  const patches = [{ input: token, left: x, top: y }];
+  // Keep the current edit window and bind new fixture evidence to the result.
+  // A retained crop can supply pixels without copying its old review receipt.
+  const savedPaint = registered && savedPaintForCrop?.(registered.crop);
+  const subject = savedPaint ? await sharp(savedPaint).extract({ left: x, top: y, width: w, height: h }).png().toBuffer() : token;
+  const patches = [{ input: subject, left: x, top: y }];
   if (addFootwear && registered?.crop.left === 2210 && registered.crop.top === 650) patches.push({
     input: await sharp({ create: { width: 52, height: 25, channels: 4, background: "#51433c" } }).png().toBuffer(),
     left: 204, top: 576,
@@ -193,8 +198,8 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const identityRejected = identityFault !== null;
   const fabricTest = playerArtV3 && finalArtScenario === "fabric-remnant" && hideId === FABRIC_FINAL_HIDE;
   const sleeve = playerArtV3 && finalArtScenario === "giza-sleeve" && hideId === GIZA_FOOTWEAR_AUTHORING.hideId;
-  const ranked = playerArtV3 && hideId === GIZA_FOOTWEAR_AUTHORING.hideId &&
-    (finalArtScenario === "giza-compare" || finalArtScenario === "giza-ranked-spare");
+  const ranked = playerArtV3 && (finalArtScenario === "paris-ranked-spare" ? hideId === "paris-detectives-hide-1"
+    : hideId === GIZA_FOOTWEAR_AUTHORING.hideId && (finalArtScenario === "giza-compare" || finalArtScenario === "giza-ranked-spare"));
   const sleeveWhere = "A tiny fleck of purple fabric beside the intact synthetic hoop player.";
   const footwearScenario = finalArtScenario?.startsWith("giza-footwear") === true;
   const footwearFollowup = prompt.includes("GIZA FOOTWEAR RETURN.");
@@ -245,13 +250,17 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     Object.assign(verdict, { verdict:"fail", ...Object.fromEntries(faults.map(k => [k,"fail"])), reason:where,
       faults:faults.map(check => ({ check, where, ...(severity ? { severity: "glaring", kind: "other" } : {}) })) });
     if (!ground) verdict.boundaryIntegrity.top = { status:"fail", observation:where };
-  } else if (finalArt && finalArtScenario && !footwearScenario && !finalArtScenario.startsWith("giza-") && hideId === "amazon-detectives-hide-3") {
+  } else if (finalArt && finalArtScenario && !footwearScenario && !finalArtScenario.startsWith("giza-") && finalArtScenario !== "paris-ranked-spare" && hideId === "amazon-detectives-hide-3") {
     const measured = line(prompt, PLAYER_ART_SEAM_MEASUREMENT);
     const grade = gradePlayerArtSeam(measured ? JSON.parse(measured) : null);
     if (grade?.grade !== "glaring" || grade.borderMeanDiff <= 24) throw Error("Amazon review lacks its measured boundary");
     const where = "A visible texture change in the outer foliage that leaves the people and scene coherent.";
     Object.assign(verdict, { verdict: "fail", severeSeam: "fail", reason: where,
       faults: [{ check: "severeSeam", where, severity: "noticeable", kind: "micro-texture-or-registration" }] });
+  } else if (playerArtV3 && finalArtScenario === "owner-choice" && hideId === "greatwall-v12-3") {
+    const where = "A prominent illustration finish difference needs an operator to choose. The illustrated child and scene are intact.";
+    Object.assign(verdict, { verdict: "fail", styleMatch: "fail", reason: where,
+      faults: [{ check: "styleMatch", where, severity: "glaring", kind: "other" }] });
   } else if (playerArtV3 && finalArtScenario === "finish-only" && hideId === "sweetworkshop-detectives-hide-1") {
     const where = "The shading technique differs from the surrounding art. The child and other figures remain intact.";
     Object.assign(verdict, { verdict: "fail", styleMatch: "fail", reason: where,
@@ -280,7 +289,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     Object.assign(verdict, { verdict: "fail", childComplete: "fail", pictureWhole: "fail", neighborsIntact: "fail", reason: where,
       faults: ["childComplete", "pictureWhole", "neighborsIntact"].map(check =>
         ({ check, where, severity: "cosmetic", kind: "incidental-prop-detail" })) });
-  } else if (severity && hideId === "greatwall-v12-2") {
+   } else if (severity && finalArtScenario !== "owner-choice" && hideId === "greatwall-v12-2") {
     const where = "Discernible texture on a secondary pot that remains intact and playable.";
     const faults = [{ check: "pictureWhole", where, severity: "noticeable", kind: "incidental-prop-detail" }];
     if (attempts === 2) faults.push({ check: "severeSeam", where: "Slightly shifted texture on a secondary stool leg.",
@@ -391,10 +400,10 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
 // This is an entirely local wire stub. It cannot contact a provider. Keep the
 // product's real scheduling, authorizations, pricing, pixels, evidence and mail.
 export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly string[] = [], refusalRounds = 2, gameViewSeam = false,
-  finalArt?: SyntheticFinalArt) {
+  finalArt?: SyntheticFinalArt, savedPaintForCrop?: (crop: Rect) => Buffer | undefined) {
   const seams = new Map(refused.map(hideId => [hideId, refusalRounds]));
   const figures = new Map<string, Figure>();
-  const finalArtSeams = finalArt && !finalArt.startsWith("giza-")
+  const finalArtSeams = finalArt && finalArt !== "owner-choice" && finalArt !== "paris-ranked-spare" && !finalArt.startsWith("giza-")
     ? new Map<string, number>() : undefined;
   let images = 0, portraits = 0, portraitChecks = 0;
   const errors: string[] = [];
@@ -414,7 +423,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
       const png = portrait
         ? await sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer()
         : await syntheticPatch(form, style, width, height, serial, figures, gameViewSeam, finalArtSeams,
-          finalArt?.startsWith("giza-footwear") === true, finalArt === "giza-sleeve");
+          finalArt?.startsWith("giza-footwear") === true, finalArt === "giza-sleeve", savedPaintForCrop);
       return Response.json({ model: IMAGE26, status: "completed", quality: form.get("quality"), complexity: form.get("complexity"),
         data: [{ b64_json: png.toString("base64") }],
         usage: { input_tokens_details: { text_tokens: 10, image_tokens: 100 }, input_tokens: 110, output_tokens: 2000, total_tokens: 2110 } },

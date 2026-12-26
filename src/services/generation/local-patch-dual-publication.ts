@@ -26,7 +26,7 @@ import { AUTHORED_RECOVERY_COMPOSITION_VERSION } from "../../domain/scene/local-
 import { authoredLocalPatchPublicationMatches, authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
 import type { LocalPatchPublicationBinding } from "./local-patch-publication-policy";
 import { poseOnlyV1Refusal, readSubjectAnswer, readSubjectAnswerV2, SUBJECT_POLICY_V2, SUBJECT_POLICY_VERSION, SUBJECT_READER,
-  SUBJECT_READER_V2 } from "../../domain/generation/subject-policy";
+  SUBJECT_READER_V2, subjectPlanFor } from "../../domain/generation/subject-policy";
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from "../../domain/generation/subject-quality-bundle";
 import { subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf, type SubjectUpgradeReceipt } from "./subject-enrollment";
 import { isLeanWorld } from "./lean-release";
@@ -151,7 +151,7 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
  * policy decides by: all eight under v1; under v2 the five of who the child is, with no
  * collection refusal. Each stage is read only by its own policy's reader. */
 export async function allowedDualSubject(db: Prisma.TransactionClient, worldId: string, upgrade: SubjectUpgradeReceipt, proof: DualReviewProof,
-  input: LocalPatchPublicationBinding, lean = false, single = false): Promise<boolean> {
+  input: LocalPatchPublicationBinding, lean = false, single = false, rankingClaim?: string): Promise<boolean> {
   const { KINGDOM_FALLBACK_PLACEMENT_SHA256 } = await import('../../../content/detectives/kingdom/fallback-placement-v1');
   const manifest = proof.authoredReturn?.sourcePlacement?.manifestSha256;
   const tokyoProjection = input.sceneVersion === 13 && input.hideId === TOKYO_SPARE_HIDE && manifest === TOKYO_SPARE_WINDOW_SHA256;
@@ -171,7 +171,25 @@ export async function allowedDualSubject(db: Prisma.TransactionClient, worldId: 
       || proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || JSON.parse(input.judgeJson!).spareChoiceSha256 !== choice.choiceSha256
       || [choice.first, choice.second].some(f => f.imageSha256 === input.imageSha256 || f.reviewRequestKey === proof.quality.requestKey)) return false;
   }
-  const subject = proof.subject, plan = subjectPlanOfHide(input.hideId, input.sceneVersion, placement);
+  const subject = proof.subject;
+  let plan = subjectPlanOfHide(input.hideId, input.sceneVersion, placement);
+  if (primary && placement?.primaryPlacement) {
+    const { selectedSpare, retainedPrimaryBoard } = await import("./source-placement-release");
+    const claim = selectedSpare(placement, input.hideId)?.choice;
+    if (claim) {
+      // While ranking a failed spare the active board already describes paint 3.
+      // Recover the original plan only for a specific reviewed shot of that claim.
+      const prior = input.attempts === 1 ? claim.first : input.attempts === 2 ? claim.second : null;
+      if (!rankingClaim || claim.choiceSha256 !== rankingClaim || input.sceneVersion !== 13 ||
+        proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || !prior || prior.attempt !== input.attempts ||
+        prior.rowId !== input.variantId || prior.hideId !== input.hideId || prior.identitySha256 !== input.identitySha256 ||
+        prior.imageSha256 !== input.imageSha256 || prior.reviewRequestKey !== proof.quality.requestKey ||
+        prior.reviewFingerprint !== proof.quality.fingerprint) return false;
+      const board = retainedPrimaryBoard(placement, input.hideId);
+      if (!board) return false;
+      plan = { ...subjectPlanFor(board, input.hideId), action: placement.primaryPlacement.profile.replacement.placement.support };
+    }
+  }
   const crown=JSON.parse(input.judgeJson??"null")?.crownReturn;
   if(subject?.recompositionAnchor&&crown===undefined)return false;
   if(crown!==undefined){const repair=await(await import("./published-crown-repair")).publishedCrownRepairOf(db,input.gameId);if(repair?.pin.selected.some(s=>s.rowId===input.variantId)&&!subject?.recompositionAnchor)return false;}

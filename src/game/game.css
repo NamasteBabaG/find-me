@@ -150,7 +150,9 @@
 /* Three familiar gold stars visibly take turns while pixels are on their way.
    Only transforms/opacity animate; no frame loop, image fetch or minimum wait.
    This status sits ABOVE the opaque clouds, not behind their aria-hidden art. */
-.scene__loading { position: absolute; inset: 0; z-index: calc(var(--z-ui) - 1); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); padding: var(--space-4); color: var(--ink); font-family: var(--font-kid); font-size: var(--fs-400); font-weight: 600; line-height: var(--lh-400); text-align: center; }
+/* A swipe that starts while the cover is still closed belongs to the painting:
+   without this the browser took it as its own back gesture and left the game. */
+.scene__loading { touch-action: none; position: absolute; inset: 0; z-index: calc(var(--z-ui) - 1); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); padding: var(--space-4); color: var(--ink); font-family: var(--font-kid); font-size: var(--fs-400); font-weight: 600; line-height: var(--lh-400); text-align: center; }
 .scene__loading > span:last-child { max-width: 24ch; padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: var(--white); box-shadow: var(--shadow-1); }
 .scene__loading-stars { display: flex; align-items: center; gap: var(--space-2); height: var(--space-8); }
 .scene__loading-stars > span { display: block; width: var(--space-5); height: var(--space-5); animation: cloud-loading-star var(--dur-4) ease-in-out infinite; }

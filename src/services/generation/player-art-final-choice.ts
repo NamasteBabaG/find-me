@@ -89,7 +89,7 @@ async function rankCandidate(db: Prisma.TransactionClient, scope: FinalArtScope,
     if (!identity || identity.ownerId !== ownerId || !await allowedDualSubject(db, scope.gameId + ":board-wizard", identity, proof, {
       ...scope, identityAssetId: identity.identityAssetId, assetId: shot.assetId, attempts: shot.attempt,
       imageSha256: proof.imageSha256, geometrySha256: proof.geometrySha256, judgeJson: shot.judgeJson,
-    }, true, true)) return null;
+    }, true, true, shot.attempt === 3 ? undefined : spareChoiceSha256)) return null;
   }
   const visible = usesPlayerArtDetails(policy) ? playerArtVisibleGrade(qualityStageRaw(proof.quality), scope.hideId,
     readPlayerArtStageDetails(proof.quality, scope.hideId)) : undefined;

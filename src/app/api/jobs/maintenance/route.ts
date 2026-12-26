@@ -19,6 +19,7 @@ import { collectProductionHeldReviews, watchProductionHolds } from "@/services/g
 import { alertStuckPayPlusCharges } from "@/services/payment-stuck-charge.service";
 import { runRetentionIfDue } from "@/services/retention.service";
 import { deliverOwnerArtChoices } from "@/services/generation/owner-art-notices";
+import { sweepPaymentReceipts } from "@/services/payment-receipt.service";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -91,6 +92,7 @@ export async function POST(request: Request) {
     if ((await watchProductionHolds(c, options)).failed) throw new Error("Incomplete production hold watch");
   });
   await maintain("payment-stuck-scan", 25_000, options => alertStuckPayPlusCharges(c, options));
+  if (settings.PAYMENT_RECEIPT_EMAIL === "on") await maintain("payment-receipts", 20_000, options => sweepPaymentReceipts(c, options));
   await maintain("quality-batch-sweep", 90_000, options => sweepQualityBatches(c, options));
   if (hardDeadline - Date.now() >= 30_000) await maintain("retention", 30_000, () => runRetentionIfDue(c));
   await recovery;

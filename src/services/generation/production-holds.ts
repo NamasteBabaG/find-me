@@ -1,19 +1,24 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { EVENT_HOLD_REASONS, PRODUCTION_HOLD_VERSION, PROVIDER_CAPACITY_NOTICE_MS, productionHolds, type ProductionHold, type ProductionHoldReason,
   type ProductionWorldObservation } from "../../domain/generation/production-hold";
-import { QA_PLANNER_FAULT } from "../../domain/generation/qa-generation-watch";
+import { QA_PLANNER_FAULT, QA_PLANNER_STOPS } from "../../domain/generation/qa-generation-watch";
 import { auditWorldBudget } from "../../domain/generation/world-budget";
+import { productionPaidOrder } from "../../domain/spend-policy";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { retryDatabaseWrite } from "../../infra/db/retry-write-conflict";
 import { env } from "../../lib/env";
 import type { Container } from "../container";
 import { collectSubmittedReviews } from "./collect-submitted-reviews";
+import { gameDelayedEmail } from "../email/templates";
 import { image26EnrollmentOf } from "./image26-enrollment";
 import { image26Runtime, productionAuthorityLive, productionEnrollment } from "./image26-financial";
 import { providerCapacitySince } from "./provider-capacity-watch";
 import { observeAvatarCapacity } from "./local-patch-image-capacity";
 import { LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, UNBOUND_REVIEW_LEDGER } from "./structured-server-marker";
+import { OWNER_ART_STEP, ownerArtWaitActive } from "./owner-art-choice-record";
+import { deliverWatchNotice, watchDigest } from "./qa-watch-notice";
 
 /**
  * image26-production/v1 (enrollment step 9): production must never stall silently. Every hold of a paid production
@@ -163,8 +168,49 @@ export async function observeProductionWorld(c: Container, gameId: string): Prom
     readyMail };
 }
 
+const OWNER_ART_PARENT_DELAY_MS = 30 * 60_000;
+function ownerArtDelayDue(job: ProductionWorldObservation["job"], now: number) {
+  return env().LOCAL_PATCH_OWNER_ART_CHOICE === "v1" && job?.status === "QUEUED" &&
+    job.currentStep === OWNER_ART_STEP && now - job.updatedAt >= OWNER_ART_PARENT_DELAY_MS;
+}
+
+async function parentDelayRecipient(c: Container, gameId: string) {
+  if (env().GENERATION_PARENT_DELAY_EMAIL !== "on" || !await productionPin(c, gameId)) return null;
+  const game = await c.db.game.findFirst({
+    where: { id: gameId, styleVersion: LOCAL_PATCH_STYLE, status: "TARGETS_GENERATING", paidAt: { not: null },
+      deletedAt: null, readyAt: null, deliveredAt: null, configJson: null },
+    select: { ownerId: true, locale: true, owner: { select: { email: true } },
+      jobs: { where: { id: "job_" + gameId }, select: { status: true, currentStep: true, updatedAt: true } },
+      childProfile: { select: { ownerId: true, deletedAt: true } },
+      orders: { select: { id: true, userId: true, provider: true, paymentStatus: true, paidAt: true, refundedAt: true,
+        providerPaymentId: true, events: { select: { provider: true, providerEventId: true, kind: true } } } } },
+  });
+  const buyer = z.email().safeParse(game?.owner?.email.trim().toLowerCase());
+  const sale = game?.orders.find(order => order.paymentStatus === "PAID");
+  if (!game?.ownerId || !buyer.success || !game.childProfile || game.childProfile.deletedAt ||
+      game.childProfile.ownerId !== game.ownerId || !sale || !productionPaidOrder(game.orders, game.ownerId) ||
+      (game.locale !== "he" && game.locale !== "en")) return null;
+  const job = game.jobs[0];
+  const plannerStopped = job?.status === "FAILED" && QA_PLANNER_STOPS.some(step => step === job.currentStep);
+  if (!plannerStopped && (!job || !ownerArtDelayDue({ ...job, updatedAt: job.updatedAt.getTime() }, Date.now()) ||
+      !await ownerArtWaitActive(c.db, gameId, job))) return null;
+  return { orderId: sale.id, ownerId: game.ownerId, email: buyer.data, locale: game.locale } as const;
+}
+
+async function sendParentDelay(c: Container, gameId: string, deadlineAt: number) {
+  const recipient = await parentDelayRecipient(c, gameId);
+  if (!recipient) return;
+  const key = watchDigest("delay", recipient.orderId);
+  await deliverWatchNotice(c, gameId, { key, mail: gameDelayedEmail(recipient.email, recipient.locale) }, deadlineAt,
+    async () => {
+      const current = await parentDelayRecipient(c, gameId);
+      return current !== null && current.orderId === recipient.orderId && current.ownerId === recipient.ownerId &&
+        current.email === recipient.email && current.locale === recipient.locale;
+    }, "production-delay");
+}
+
 /** One world: open what it is held by, clear what no longer holds it. Event reasons are left as recorded. */
-export async function watchProductionWorld(c: Container, gameId: string): Promise<{ opened: number; cleared: number }> {
+export async function watchProductionWorld(c: Container, gameId: string, deadlineAt = Date.now() + 20_000): Promise<{ opened: number; cleared: number }> {
   const observed = await observeProductionWorld(c, gameId);
   if (!observed) return { opened: 0, cleared: 0 };
   const holds = productionHolds(observed), rows = await holdRows(c, gameId);
@@ -172,6 +218,10 @@ export async function watchProductionWorld(c: Container, gameId: string): Promis
   for (const hold of holds) if (await openHold(c, gameId, hold, rows)) opened++;
   for (const row of rows) if (row.action === PRODUCTION_HOLD_OPEN && !EVENT_HOLD_REASONS.has(row.meta.reason) &&
       !holds.some(hold => hold.reason === row.meta.reason) && await clearHold(c, row)) cleared++;
+  if (env().GENERATION_PARENT_DELAY_EMAIL === "on" && c.email.id === "resend" && deadlineAt - Date.now() >= 4_000 &&
+      (holds.some(hold => hold.reason === "planner-stop") || ownerArtDelayDue(observed.job, observed.now))) {
+    await sendParentDelay(c, gameId, deadlineAt);
+  }
   return { opened, cleared };
 }
 
@@ -214,7 +264,7 @@ export async function watchProductionHolds(c: Container, options: { deadlineAt: 
     for (const { id } of games) {
       if (options.deadlineAt - Date.now() < 4_000) return outcome;
       try {
-        const result = await watchProductionWorld(c, id);
+        const result = await watchProductionWorld(c, id, options.deadlineAt);
         outcome.watched++; outcome.opened += result.opened; outcome.cleared += result.cleared;
       } catch { outcome.failed++; console.error("[production-hold] world watch unavailable"); }
     }

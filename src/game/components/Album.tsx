@@ -9,6 +9,7 @@ import type { GameConfig, SceneConfig } from "@/domain/game/config";
 import type { AlbumStatus } from "../engine/album-storage";
 import { useGameText } from "../i18n";
 import { StarTray } from "./StarTray";
+import { playArt } from "../engine/board-display";
 import "./collection.css";
 import { Icon } from "@/ui/Icon";
 
@@ -159,7 +160,7 @@ export function AlbumSection({ config, album, mode, state, onOpen }: { config: G
               <div className="album__postcards">
                 <h4 className="album__kind">{g.album.postcards}</h4>
                 {boardView?.postcard ? (
-                  <Postcard scene={scene} postcard={boardView.postcard} className="album__postcard" lazy />
+                  <Postcard scene={{ ...scene, art: playArt(scene, board) }} postcard={boardView.postcard} className="album__postcard" lazy />
                 ) : (
                   <div className="album__postcard-wait" data-postcard-remaining={remaining}>
                     <span className="album__postcard-stamp" aria-hidden><Icon name="letter" /></span>
@@ -178,7 +179,7 @@ export function AlbumSection({ config, album, mode, state, onOpen }: { config: G
                       <li key={d.id} className={`album__sticker${collected ? " album__sticker--got" : ""}`} data-discovery={d.id} data-collected={collected}>
                         <div className={`sticker${collected ? " sticker--got" : ""}`} role="img" aria-label={collected ? tf(c.collectedAria, { name: d.name }) : reveal ? tf(c.pending, { name: d.name }) : g.album.notYet}>
                           <span className="sticker__face">
-                            {reveal ? <AlbumCrop art={scene.art} crop={d.cardCrop} className="sticker__picture" lazy /> : <span className="sticker__blank" aria-hidden>?</span>}
+                            {reveal ? <AlbumCrop art={playArt(scene, board)} crop={d.cardCrop} className="sticker__picture" lazy /> : <span className="sticker__blank" aria-hidden>?</span>}
                             {/* The same green tick as on the board: one language for "found", in the bag too. */}
                             {collected ? <span className="sticker__check" aria-hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 13l4.5 4.5L19 7" /></svg></span> : null}
                           </span>

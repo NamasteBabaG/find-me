@@ -8,7 +8,7 @@ import { hashToken } from "@/lib/ids";
 import { parseGameConfig } from "@/domain/game/config";
 import { emptyGuestSnapshot, type GuestSnapshot } from "@/domain/guest-sharing";
 import { guestConfig } from "./guest-sharing-fixture";
-import { cleanupGuestSharing, guestMedia, guestOwnerReport, guestPlay, guestSession, manageGuestShare, saveGuestProgress } from "../guest-sharing.service";
+import { checkGuestPlay, cleanupGuestSharing, guestMedia, guestOwnerReport, guestPlay, guestSession, manageGuestShare, saveGuestProgress } from "../guest-sharing.service";
 import { ownerAdventureAlbum } from "../adventure-album.service";
 import { deleteGame } from "../game.service";
 import { runRetentionIfDue } from "../retention.service";
@@ -54,6 +54,14 @@ function mediaInput(config: Awaited<ReturnType<typeof guestPlay>>["config"], cre
 }
 
 describe("frozen one-world friends sharing against SQLite", () => {
+  it("rechecks an open extra game without granting a new participant or accepting a revoked link", async () => {
+    const f = await fixture(), p = await join(f.token);
+    const check = () => checkGuestPlay(c(), f.token, p.credential, p.participantId);
+    await expect(check()).resolves.toBeUndefined();
+    await expect(checkGuestPlay(c(), f.token, null, p.participantId)).rejects.toThrow("unavailable");
+    await manageGuestShare(c(), owner, { gameId: f.gameId, worldSlug: "world-1", operation: "revoke" });
+    await expect(check()).rejects.toThrow("unavailable");
+  });
   it("stores only secret hashes, discloses the URL once, and never adopts foreign/unpaid games", async () => {
     const f = await fixture(), row = await db.guestShare.findUniqueOrThrow({ where: { id: f.shareId } });
     expect(row.tokenHash).toBe(hashToken(f.token.split(".")[1]!)); expect(row.configJson).not.toContain(f.token);

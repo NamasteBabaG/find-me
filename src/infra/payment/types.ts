@@ -36,6 +36,18 @@ export type CheckoutChargeQuery = Pick<CheckoutRequest, "orderId" | "amountAgoro
 /** A provider lookup can corroborate a signed callback or inform checkout status. */
 export type CheckoutChargeEvidence = "matching-charge" | "unconfirmed" | "review" | "unavailable";
 
+export type PaymentReceiptLookup =
+  | { state: "available"; url: string }
+  | { state: "pending" }
+  | { state: "failed" };
+
+export type PaymentReceiptQuery = {
+  /** The confirmed charge UID, as recorded by the signed settlement webhook. */
+  transactionId: string;
+  paidAt: Date;
+  deadlineAt?: number;
+};
+
 /** Sanitized telemetry for a checkout return. No transaction references or payload values leave the adapter. */
 export type CheckoutReturnObservation = {
   source: "ipn" | "view";
@@ -100,6 +112,8 @@ export interface PaymentProvider {
    * checkout session reference does not match the stored one; it corroborates that callback and settles nothing alone.
    */
   confirmCallbackCharge?(query: CheckoutChargeQuery & { providerPaymentId: string }): Promise<CheckoutChargeEvidence>;
+  /** Read an issued receipt. The provider URL is resolved on demand, never part of an email or an order. */
+  lookupReceipt?(query: PaymentReceiptQuery): Promise<PaymentReceiptLookup>;
   parseWebhook(rawBody: string, headers: Record<string, string | undefined>): Promise<WebhookParseResult>;
   /** An adapter bounds this call well inside a minute: the ceiling refund's attempt window assumes it (kingdom-ceiling-refund/v1). */
   refund(providerPaymentId: string, amountAgorot: number): Promise<{ ok: boolean; providerRefundId?: string }>;

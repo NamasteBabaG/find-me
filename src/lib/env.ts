@@ -31,6 +31,8 @@ const EnvSchema = z.object({
   PAYMENT_PROVIDER: z.enum(["mock", "payplus"]).prefault("mock"),
   /** PayPlus return diagnostics. Unknown values disable the lookup. */
   PAYMENT_RETURN_CONFIRM: z.enum(["off", "observe"]).catch("off"),
+  /** Enable Find Me's receipt links and enqueue mail for newly settled live PayPlus orders. */
+  PAYMENT_RECEIPT_EMAIL: z.enum(["off", "on"]).catch("off"),
   /** Production creation and checkout stay closed until explicitly launched. QA/dev retain their existing flow.
    * "testers": production is open only to PURCHASE_TESTER_EMAILS (signed in, and as the checkout email): the first
    * real-card charges and refunds before launch. */
@@ -112,6 +114,7 @@ const EnvSchema = z.object({
   ADMIN_EMAILS: z.string().prefault(""),
   GENERATION_RECOVERY_OWNER_EMAIL: z.string().trim().prefault(""),
   LOCAL_PATCH_OWNER_ART_CHOICE: z.enum(["off", "v1"]).prefault("off"),
+  GENERATION_PARENT_DELAY_EMAIL: z.enum(["off", "on"]).prefault("off"),
   QA_WORKER_SETTLEMENT: z.enum(["off", "v1"]).prefault("off"),
   /** team-notices/v1: the inbox for every game alert and order notice (comma-separated). Unset: the admins. Grants nothing. */
   ALERT_EMAILS: z.string().prefault(""),

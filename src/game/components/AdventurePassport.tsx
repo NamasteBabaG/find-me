@@ -11,6 +11,7 @@ import type { PassportView } from "@/domain/passport/passport";
 import { readPassportPreferences, keepPassportPreference } from "../engine/passport-storage";
 import { PassportMemory } from "./PassportMemory";
 import { AlbumCrop } from "./Album";
+import { playArt } from "../engine/board-display";
 import { FriendDiscoveries } from "@/ui/friends/FriendDiscoveries";
 import { guestWorldEligible } from "@/domain/guest-sharing";
 import { cachedOwnerPassport, prefetchOwnerPassport, type RemoteBook } from "../engine/owner-passport-preload";
@@ -51,8 +52,9 @@ export function AdventurePassport({ store }: { store: PlayStore }) {
       if (!src.includes("|")) return <img src={src} alt={label} />;
       const [board, kind, id] = src.split("|");
       const scene = store.config.scenes.find(s => s.slug === board);
-      const item = store.config.adventure!.boards.find(b => b.boardSlug === board)?.discoveries.find(d => d.id === id);
-      return kind === "photo" && store.album ? <PassportMemory config={store.config} progress={store.album} boardSlug={board!} targetId={id!} label={label} /> : scene && item ? <AlbumCrop art={scene.art} crop={item.cardCrop} label={label} /> : null;
+      const bound = store.config.adventure!.boards.find(b => b.boardSlug === board);
+      const item = bound?.discoveries.find(d => d.id === id);
+      return kind === "photo" && store.album ? <PassportMemory config={store.config} progress={store.album} boardSlug={board!} targetId={id!} label={label} /> : scene && item ? <AlbumCrop art={playArt(scene, bound)} crop={item.cardCrop} label={label} /> : null;
     }} /> : (
       // The book's own space is held while it opens, so nothing jumps when it arrives, and a failure is
       // said inside the same frame with its way back.

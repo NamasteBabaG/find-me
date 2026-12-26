@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const f = vi.hoisted(() => ({ tick: vi.fn(), scheduledGames: vi.fn(), heartbeat: vi.fn(), restore: vi.fn(), tail:vi.fn(), notify: vi.fn(), health: vi.fn(), retention: vi.fn(), user:vi.fn(), stuck: vi.fn(), appEnv:'qa', storageId:'db' }));
+const f = vi.hoisted(() => ({ tick: vi.fn(), scheduledGames: vi.fn(), heartbeat: vi.fn(), restore: vi.fn(), tail:vi.fn(), notify: vi.fn(), health: vi.fn(), retention: vi.fn(), user:vi.fn(), stuck: vi.fn(), receipts: vi.fn(), receiptEmail: "off", appEnv:'qa', storageId:'db' }));
 vi.mock("@/services/payment-stuck-charge.service", () => ({ alertStuckPayPlusCharges: f.stuck }));
+vi.mock("@/services/payment-receipt.service", () => ({ sweepPaymentReceipts: f.receipts }));
 vi.mock('@/services/generation/retained-window-recovery', () => ({ restoreRetainedWindow: f.restore }));
 vi.mock('@/services/generation/journey-source-head-recovery',()=>({resumeJourneySunburstTailHead:f.tail}));
 vi.mock("@/services/container", () => ({ getContainer: () => ({ appUrl: "https://qa.example", storage:{id:f.storageId} }) }));
 vi.mock("@/lib/server/qa-access", () => ({ qaAccessDenied: async () => null }));
-vi.mock("@/lib/env", () => ({ env: () => ({ CRON_SECRET: "synthetic-cron", APP_ENV:f.appEnv, APP_URL: "https://qa.example" }) }));
+vi.mock("@/lib/env", () => ({ env: () => ({ CRON_SECRET: "synthetic-cron", APP_ENV:f.appEnv, APP_URL: "https://qa.example", PAYMENT_RECEIPT_EMAIL: f.receiptEmail }) }));
 vi.mock("@/lib/server/session", () => ({ currentUser: f.user }));
 vi.mock("@/services/generation/queue", () => ({
   tickGeneration: f.tick, scheduledGenerationGames: f.scheduledGames,
@@ -25,6 +26,7 @@ const request = (pathname = "/api/jobs/tick") => new Request("https://qa.example
 const named = () => request("/api/jobs/tick?gameId=synthetic");
 beforeEach(() => {
   f.appEnv='qa';f.storageId='db';
+  f.receiptEmail = "off";
   vi.useFakeTimers(); vi.clearAllMocks();
   f.user.mockResolvedValue(null);
   vi.spyOn(console, "info").mockImplementation(() => {}); vi.spyOn(console, "error").mockImplementation(() => {});
@@ -122,6 +124,16 @@ describe("tick diagnostics and remaining budget", () => {
     expect(f.health).toHaveBeenCalledOnce();
     expect(f.stuck).toHaveBeenCalledOnce();
     expect(f.stuck.mock.calls[0]?.[1].deadlineAt - Date.now()).toBeLessThanOrEqual(25_000);
+    expect(f.receipts).not.toHaveBeenCalled();
+    expect(f.tick).not.toHaveBeenCalled();
+  });
+  it("drives receipt delivery from the authenticated maintenance clock, independently of a generation worker", async () => {
+    f.receiptEmail = "on";
+    expect((await maintenance(new Request("https://qa.example/api/jobs/maintenance", { method: "POST" }))).status).toBe(403);
+    expect(f.receipts).not.toHaveBeenCalled();
+    expect((await maintenance(request("/api/jobs/maintenance"))).ok).toBe(true);
+    expect(f.receipts).toHaveBeenCalledOnce();
+    expect(f.receipts.mock.calls[0]?.[1].deadlineAt - Date.now()).toBeLessThanOrEqual(20_000);
     expect(f.tick).not.toHaveBeenCalled();
   });
   it("payment-stuck/v1: a failed stuck-charge scan is logged without leaking payment details", async () => {

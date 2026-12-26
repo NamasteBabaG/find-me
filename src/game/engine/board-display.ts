@@ -1,4 +1,5 @@
 import displayArt from "../../../content/board-display-art.json";
+import webArt from "../../../content/board-web-art.json";
 import demoBoard from "../../../content/home/demo-board.json";
 import hero from "../../../content/home/hero-found.json";
 import type { SceneConfig, SpriteRef } from "@/domain/game/config";
@@ -33,8 +34,18 @@ export function resolveDemoDisplay(scene: SceneConfig, board: { artSha256: strin
  */
 export function resolveDisplayBoardUrl(scene: SceneConfig, board?: { artSha256: string; art?: { base: string } }): string {
   if (!board || (board.art && board.art.base !== scene.art.base)) return scene.art.base;
-  const match = displayArt.find(entry => entry.source === scene.art.base
-    && entry.sourceSha256 === board.artSha256 && entry.width === scene.art.width
-    && entry.height === scene.art.height && entry.recipe === "webp-near60/v1");
-  return match?.display ?? scene.art.base;
+  const bound = (entry: { source: string; sourceSha256: string; width: number; height: number }) =>
+    entry.source === scene.art.base && entry.sourceSha256 === board.artSha256
+    && entry.width === scene.art.width && entry.height === scene.art.height;
+  // The lightest faithful copy first, then the near-lossless one, then the master.
+  return webArt.find(entry => bound(entry) && entry.recipe === "webp-web-q90/v1")?.web
+    ?? displayArt.find(entry => bound(entry) && entry.recipe === "webp-near60/v1")?.display
+    ?? scene.art.base;
+}
+
+/** The same picture for every crop of the board (stickers, postcard, passport):
+ * cutting them from the master downloaded the heavy file a second time. */
+export function playArt(scene: SceneConfig, board?: { artSha256: string; art?: { base: string } }): SceneConfig["art"] {
+  const base = resolveDisplayBoardUrl(scene, board);
+  return base === scene.art.base ? scene.art : { ...scene.art, base };
 }

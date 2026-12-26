@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
@@ -8,7 +9,11 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { DETECTIVES_OPERATIONAL_RELEASE } from "../../../domain/generation/detectives-operational-policy";
 import { EXPLORERS_OPERATIONAL_RELEASE } from "../../../domain/generation/explorers-operational-policy";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
+import { PLAYER_ART_FINAL_CHOICE_V3 } from "../../../domain/generation/player-art-faults";
 import { QA_AVATAR_CAPACITY_EXPIRED, QA_PROVIDER_WAIT_DISCOUNT_MS } from "../../../domain/generation/qa-generation-watch";
+import { localPatchBoardsForVersion } from "../../../domain/scene/local-patch-catalog";
+import { cropOf } from "../../../domain/scene/local-patch-hides";
+import type { EmailMessage } from "../../../infra/email/types";
 import { selectedFacePng } from "../../../infra/generation/openai-identity26";
 import { LEGAL_VERSION } from "../../../domain/legal";
 import { verifiedRetryOrder } from "../../../domain/spend-policy";
@@ -24,6 +29,7 @@ import { handlePaymentWebhook, startCheckout } from "../../order.service";
 import { boardsOfWorlds } from "../../world-catalog.service";
 import { sha256Bytes } from "../fixed-sprite";
 import { image26EnrollmentOf, image26TrialGameIds } from "../image26-enrollment";
+import { readPlayerArtReviewPin } from "../identity-source-release";
 import { LOCAL_PATCH_LEAN_RELEASE } from "../lean-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER } from "../painter-release";
 import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
@@ -32,6 +38,8 @@ import { localPatchPainterForGame, runLocalPatchWorldSlice } from "../local-patc
 import { OpenAiBackgroundReviews } from "../../../infra/generation/openai-background-review";
 import { syntheticImage26Wire } from "./image26-complete-wire";
 import { qaWorkerJobs, qaWorkerPreflight } from "../qa-generation-worker";
+import { ownerArtBytes, pendingOwnerArtChoices } from "../owner-art-choice";
+import { OWNER_ART_DECIDED, OWNER_ART_STEP } from "../owner-art-choice-record";
 import { runGenerationPipeline } from "../pipeline";
 import { IMAGE_CAPACITY_WAIT_ACTION } from "../local-patch-image-capacity";
 import { qaTrialProgress, qaTrialStopped, qaTrialStopReason } from "../qa-trial-stop";
@@ -44,13 +52,16 @@ import { QA_SPARES, QA_FLOWERS_SHA256 } from "../../../../content/detectives/spa
 import { resolveLocalPatchBoardsForGame } from "../source-placement-release";
 import { SPARE_CHOICE, SPARE_FIRST } from "../spare-choice";
 const state = vi.hoisted(() => ({ spares: "off", source: "", email: "synthetic-wizard@example.invalid", trial: "syntheticwizardtrial26",
-  dailyLimit: 1800 }));
+  dailyLimit: 1800, ownerArt: false }));
 vi.mock("../../../lib/env", () => ({
   env: () => ({ APP_ENV: "qa", SEARCH_LEVEL_CHOICE: "on", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: state.dailyLimit,
     QA_AUTO_APPROVE: "false", QA_DELIVER_WITH_PROBLEMS: "false", PAYMENT_PROVIDER: "mock", QA_WIZARD_MOCK: "off",
     GENERATION_PROVIDER: "openai", OPENAI_API_KEY: "synthetic-never-live", GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_QUALITY: "medium",
     LOCAL_PATCH_VISUAL_REVIEW: "dual-high-v3", LOCAL_PATCH_LEAN: "lean-v1", LOCAL_PATCH_PAINTER: "sunburst-v1",
     LOCAL_PATCH_PROMPT_RELEASE: "v19", LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1", KINGDOM_GENERATION_RELEASE: "v8",
+    ...(state.ownerArt ? { LOCAL_PATCH_OWNER_ART_CHOICE: "v1", LOCAL_PATCH_PLAYER_ART_VIEW: PLAYER_ART_FINAL_CHOICE_V3,
+      LOCAL_PATCH_IDENTITY_REVIEW: "soft-v2", LOCAL_PATCH_PAINT_WIDTH: "3",
+      GENERATION_RECOVERY_OWNER_EMAIL: "ops@example.invalid", SESSION_SECRET: "synthetic-owner-art-secret-no-real-access" } : {}),
     ALERT_EMAILS: "ops@example.invalid", LOCAL_PATCH_SPARE_SPOTS: state.spares, QA_IMAGE26_TRIAL: state.trial, QA_IMAGE26_SYNTHETIC_SHA256: state.source }),
   spendGuard: () => ({ appEnv: "qa", realGeneration: true, testers: [state.email] }), flag: () => false, adminEmails: () => [],
 }));
@@ -67,6 +78,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   state.dailyLimit = 1800;
+  state.ownerArt = false;
   vi.stubGlobal("fetch", forbidden);
   forbidden.mockClear();
   screen.mockClear();
@@ -146,6 +158,77 @@ async function paidWizard(world: "journey" | "kingdom", level: "explorers" | "de
   expect(await db.worldBudgetLedger.count()).toBe(0);
   return { gameId, version };
 }
+
+const ownerRehearsalPaintDir = process.env.FINDME_OWNER_ART_REPLAY_PAINT_DIR;
+it.runIf(!!ownerRehearsalPaintDir)("rehearses case A to one actionable owner request at 26 of 27", async () => {
+  if (!ownerRehearsalPaintDir) throw Error("The rehearsal needs its two saved synthetic paints");
+  const target = localPatchBoardsForVersion(12).find(board => board.board === "greatwall")!.hides.find(h => h.id === "greatwall-v12-3")!;
+  const primaryCrop = cropOf(target);
+  // This opt-in rehearsal reads its private synthetic fixture outside the repository.
+  const saved = await Promise.all([1, 2].map(async attempt => {
+    const paint = await readFile(path.join(ownerRehearsalPaintDir, `saved-candidate-${attempt}.png`));
+    expect(await sharp(paint).metadata()).toMatchObject({ format: "png", width: 512, height: 768 });
+    return paint;
+  }));
+  expect(sha256Bytes(saved[0]!)).not.toBe(sha256Bytes(saved[1]!));
+  let reused = 0;
+  const wire = syntheticImage26Wire(12, [], 2, false, "owner-choice", crop => {
+    if (crop.left !== primaryCrop.left || crop.top !== primaryCrop.top ||
+        crop.width !== primaryCrop.width || crop.height !== primaryCrop.height) return undefined;
+    const paint = saved[reused++];
+    if (!paint) throw Error("Missing archived paint for the rehearsal edit");
+    return paint;
+  });
+  state.ownerArt = true;
+  state.spares = "v2";
+  const { gameId } = await paidWizard("journey", "explorers").finally(() => { state.spares = "off"; });
+  expect(await readPlayerArtReviewPin(db, gameId)).toMatchObject({ context: PLAYER_ART_FINAL_CHOICE_V3 });
+  vi.stubGlobal("fetch", wire.send);
+  const send = vi.fn(async (_message: EmailMessage) => ({ id: "synthetic-owner-art-message" }));
+  const ctx: Container = { ...c, avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }),
+    backgroundReview: new OpenAiBackgroundReviews("synthetic-never-live", wire.send),
+    secret: randomUUID(), email: { id: "resend", send }, alertEmails: ["ops@example.invalid"], emailFallbackTo: null };
+
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    for (let turn = 0; turn < 150; turn++) {
+      const jobs = qaWorkerJobs(ctx, { mode: "authorized-qa", commit: "a".repeat(40) }, async () => true);
+      const work = await jobs.discover();
+      expect(work.failures).toBe(0);
+      const recovery = work.recovery.includes(gameId);
+      if (work.generation.includes(gameId) || recovery) await jobs.run(gameId, recovery);
+      const job = await db.generationJob.findUnique({ where: { id: "job_" + gameId }, select: { currentStep: true } });
+      if (job?.currentStep === OWNER_ART_STEP || work.notices.includes(gameId) || wire.stats().errors.length) break;
+      vi.setSystemTime(Date.now() + 65_000);
+    }
+    expect(wire.stats().errors).toEqual([]);
+    expect(reused).toBe(2);
+    const choices = await pendingOwnerArtChoices(db, gameId);
+    expect(choices).toHaveLength(1);
+    const choice = choices[0]!;
+    expect(choice).toMatchObject({ hideId: target.id, attempts: 3, spareChoiceSha256: expect.any(String) });
+    expect(choice.candidates.length).toBeGreaterThan(0);
+    expect(choice.decision).toBeUndefined();
+    const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    expect(game).toMatchObject({ status: "TARGETS_GENERATING", readyAt: null, deliveredAt: null, configJson: null });
+    expect(await db.generationJob.findUnique({ where: { id: "job_" + gameId } })).toMatchObject({ status: "QUEUED", currentStep: OWNER_ART_STEP });
+    const rows = await db.targetVariantAsset.findMany({ where: { variant: "A", targetInstance: { gameScene: { gameId } } } });
+    expect(rows).toHaveLength(27);
+    expect(rows.filter(row => row.status === "GENERATED" && JSON.parse(row.judgeJson ?? "null")?.qualityDisposition?.state === "acceptable"))
+      .toHaveLength(26);
+    expect(await db.auditLog.count({ where: { entityId: gameId, action: OWNER_ART_DECIDED } })).toBe(0);
+    const notices = send.mock.calls.map(([message]) => message);
+    expect(notices.map(message => [message.tag, message.to])).toEqual([["owner-art-choice", "ops@example.invalid"]]);
+    const notice = notices[0]!;
+    expect(notice.attachments).toHaveLength(choice.candidates.length);
+    for (const candidate of choice.candidates) {
+      expect(await ownerArtBytes(db, gameId, game.ownerId!, candidate)).toBeInstanceOf(Buffer);
+      expect(notice.html).toContain(`cid:owner-art-choice-${candidate.attempt}`);
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+}, 360_000);
 
 it.each([
   ["journey", "explorers", true], ["journey", "detectives", true], ["kingdom", "explorers", true],

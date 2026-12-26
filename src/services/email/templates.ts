@@ -12,7 +12,7 @@ import { MINIMAL_NOTICE_KINDS, type TeamNoticeKind } from "@/domain/team-notices
  * The only picture is the ready mail's cloud illustration (`ready-hero.ts`);
  * every message reads and works with pictures blocked.
  */
-const P = {
+export const EMAIL_PALETTE = {
   page: "#FBF6EC",
   card: "#FFFFFF",
   ink: "#17162B",
@@ -28,7 +28,9 @@ const P = {
   rim: "#CBC9D8",
   line: "#D9D6E2",
 };
-const FONT = "Rubik,'Segoe UI',Helvetica,Arial,sans-serif";
+const P = EMAIL_PALETTE;
+export const EMAIL_FONT = "Rubik,'Segoe UI',Helvetica,Arial,sans-serif";
+const FONT = EMAIL_FONT;
 
 interface LayoutOptions {
   /** A friendly mark in the sunny band at the top of the card. */
@@ -63,7 +65,7 @@ const tintOf = (hero: ReadyMailHero) => /^#[0-9A-Fa-f]{6}$/.test(hero.tint) ? he
 const worldPill = (hero: ReadyMailHero) =>
   `<p style="margin:0 0 14px;"><span style="display:inline-block;padding:6px 16px;border-radius:999px;background:${tintOf(hero)};font-family:${FONT};font-size:14px;line-height:20px;font-weight:700;color:${P.ink};">${escapeHtml(hero.worldTitle)}</span></p>`;
 
-function layout(locale: Locale, title: string, bodyHtml: string, options: LayoutOptions = {}): string {
+export function layout(locale: Locale, title: string, bodyHtml: string, options: LayoutOptions = {}): string {
   const t = getDict(locale);
   const dir = dirOf(locale);
   const start = dir === "rtl" ? "right" : "left";
@@ -74,7 +76,7 @@ function layout(locale: Locale, title: string, bodyHtml: string, options: Layout
   const kicker = options.kicker
     ? `<p style="margin:0 0 14px;"><span style="display:inline-block;padding:6px 14px;border-radius:999px;background:${P.sunSoft};font-family:${FONT};font-size:14px;line-height:20px;font-weight:700;color:${P.ink};">${escapeHtml(options.kicker)}</span></p>`
     : "";
-  const heading = `<h1 style="margin:0 0 12px;font-family:${FONT};font-size:28px;line-height:36px;font-weight:800;color:${P.ink};">${escapeHtml(title)}</h1>`;
+  const heading = `<h1 style="margin:0 0 12px;font-family:${FONT};font-size:28px;line-height:36px;font-weight:700;color:${P.ink};">${escapeHtml(title)}</h1>`;
   const cap = options.cap
     ? `<tr><td bgcolor="${P.sunSoft}" style="background:${P.sunSoft};border-radius:28px 28px 0 0;border-bottom:2px dashed ${P.sun};padding:32px 30px 26px;text-align:${align};">
           ${kicker}${heading.replace("margin:0 0 12px", "margin:0")}
@@ -109,7 +111,7 @@ function layout(locale: Locale, title: string, bodyHtml: string, options: Layout
 
 /** A pill that stays a pill where it can, and a clear block everywhere else. Sun is the action; ink is the
  * gift mail's one call, which sits under a sun-soft cap where another sun would disappear. */
-function button(href: string, label: string, align: "center" | "start" = "center", tone: "sun" | "ink" = "sun"): string {
+export function button(href: string, label: string, align: "center" | "start" = "center", tone: "sun" | "ink" = "sun"): string {
   const fill = tone === "ink" ? P.ink : P.sun;
   const glow = tone === "ink" ? "rgba(23,22,43,0.18)" : P.sunGlow;
   const color = tone === "ink" ? P.card : P.ink;
@@ -118,7 +120,7 @@ function button(href: string, label: string, align: "center" | "start" = "center
   </td></tr></table>`;
 }
 
-const paragraph = (text: string, size = 17) =>
+export const paragraph = (text: string, size = 17) =>
   `<p style="margin:0 auto;max-width:430px;font-family:${FONT};font-size:${size}px;line-height:${size + 10}px;color:${P.text};">${escapeHtml(text)}</p>`;
 
 /** How much the character looked like the child, as a three-dot scale: drawn with a plain text glyph, never an

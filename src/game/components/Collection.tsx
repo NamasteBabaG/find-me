@@ -6,6 +6,7 @@ import type { SceneConfig } from "@/domain/game/config";
 import type { DiscoveryHintLevel } from "@/domain/adventure/discovery-guidance";
 import { useGameText } from "../i18n";
 import { AlbumCrop } from "./Album";
+import { playArt } from "../engine/board-display";
 import { ToolIcon } from "./ToolIcon";
 import { flightLift } from "./StarFlight";
 import "./collection.css";
@@ -77,6 +78,7 @@ export function Collection({ board, scene, collectedIds, selectedId, hintLevel, 
   const previewTitleId = useId();
   const total = board.discoveries.length;
   const count = board.discoveries.filter((d) => collectedIds.includes(d.id)).length;
+  const art = playArt(scene, board);
   const complete = total > 0 && count === total;
   const selected = board.discoveries.find((d) => d.id === selectedId) ?? null;
   const selectedCollected = !!selected && collectedIds.includes(selected.id);
@@ -296,7 +298,7 @@ export function Collection({ board, scene, collectedIds, selectedId, hintLevel, 
           onClick={() => pick(seeking ? null : d.id)}
         >
           <span className="sticker__face">
-            <AlbumCrop art={scene.art} crop={d.cardCrop} className="sticker__picture" />
+            <AlbumCrop art={art} crop={d.cardCrop} className="sticker__picture" />
             {/* The one difference between found and not: an addition, never a colour taken away. */}
             {shown ? (
               <span className="sticker__check" aria-hidden>
@@ -329,7 +331,7 @@ export function Collection({ board, scene, collectedIds, selectedId, hintLevel, 
           <circle className="collect__ring-fill" cx="24" cy="24" r="21" style={{ strokeDasharray: ring, strokeDashoffset: ring * (1 - (total ? count / total : 0)) }} />
         </svg>
         <span className="collect__fab-face">
-          {latest ? <AlbumCrop art={scene.art} crop={latest.cardCrop} className="sticker__picture" /> : <span aria-hidden>✦</span>}
+          {latest ? <AlbumCrop art={art} crop={latest.cardCrop} className="sticker__picture" /> : <span aria-hidden>✦</span>}
         </span>
         <b key={bump} className={`collect__count${bump ? " collect__count--bump" : ""}`} aria-hidden>{tally}</b>
         {leftBadge ? <span className="collect__left" aria-hidden><span>✦</span> {tf(c.left, { n: total - count })}</span> : null}
@@ -338,7 +340,7 @@ export function Collection({ board, scene, collectedIds, selectedId, hintLevel, 
       {selected && !showSheet ? (
         <div className="collect__seek" dir={dir} role="status" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onSelect(null); trigger.current?.focus(); } }}>
           <button ref={inspectTrigger} type="button" className="collect__inspect" disabled={disabled} aria-haspopup="dialog" aria-label={tf(c.inspectPicture, { name: selected.name })} onClick={() => setInspectedId(selected.id)}>
-            <AlbumCrop art={scene.art} crop={selected.cardCrop} className="collect__seek-thumb" />
+            <AlbumCrop art={art} crop={selected.cardCrop} className="collect__seek-thumb" />
             <span className="collect__inspect-mark" aria-hidden="true"><ToolIcon name="zoom-in" /></span>
           </button>
           <div className="collect__seek-body">
@@ -386,7 +388,7 @@ export function Collection({ board, scene, collectedIds, selectedId, hintLevel, 
         <header className="collect__preview-head"><h2 id={previewTitleId}>{inspected.name}</h2>
           <button type="button" className="collect__close" autoFocus onClick={closePreview} aria-label={c.closePicture}><span aria-hidden="true">×</span></button>
         </header>
-        <AlbumCrop art={scene.art} crop={inspected.cardCrop} className="collect__preview-picture" label={inspected.name} />
+        <AlbumCrop art={art} crop={inspected.cardCrop} className="collect__preview-picture" label={inspected.name} />
         {!selectedCollected && hintLevel > 0 ? <p className="collect__preview-hint">{hintLevel === 1 ? inspected.hint : hintLevel === 2 ? c.hintBroad : c.hintPrecise}</p> : null}
         {canSpeak ? <button type="button" className="collect__speak" disabled={muted} aria-label={c.listen} onClick={() => speak(hintLevel === 1 ? inspected.hint : inspected.name)}><Icon name="speaker" /></button> : null}
       </dialog> : null}
@@ -400,7 +402,7 @@ export function Collection({ board, scene, collectedIds, selectedId, hintLevel, 
         >
           <div className="collect__fly-arc">
             <div className="collect__fly-sticker">
-              {(() => { const d = board.discoveries.find((x) => x.id === flight.id); return d ? <AlbumCrop art={scene.art} crop={d.cardCrop} className="sticker__picture" /> : null; })()}
+              {(() => { const d = board.discoveries.find((x) => x.id === flight.id); return d ? <AlbumCrop art={art} crop={d.cardCrop} className="sticker__picture" /> : null; })()}
             </div>
           </div>
         </div>

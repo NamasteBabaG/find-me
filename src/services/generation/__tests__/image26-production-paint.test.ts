@@ -112,7 +112,8 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
     const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
     const gizaScenario = options.finalArt?.startsWith("giza-footwear") === true;
     const gizaHide = GIZA_FOOTWEAR_AUTHORING.hideId;
-    const f = await paidProduction(name, image, options.world, options.finalArt?.startsWith("giza-") === true);
+    const f = await paidProduction(name, image, options.world,
+      options.finalArt?.startsWith("giza-") === true || options.finalArt === "paris-ranked-spare");
     const gameId = f.gameId;
     const wire = syntheticImage26Wire(13, [], 2, false, options.finalArt);
     const routes = new Map<string, number>(), ungranted: string[] = [];
@@ -581,8 +582,28 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect(mail.mock.calls.map(([message]) => (message as EmailMessage).tag)).toEqual(["game-ready"]);
   }, 900_000);
 
-  it.each(["giza-compare", "giza-ranked-spare"] as const)("authenticates the first Giza birth on %s", async scenario => {
+  it.each(["giza-compare", "giza-ranked-spare", "paris-ranked-spare"] as const)("authenticates the first paint at publication on %s", async scenario => {
     state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
+    let verifiedRanking = false;
+    if (scenario === "paris-ranked-spare") {
+      state.spareSpots = "v3";
+      // Exercise the real reader while paint 3 is still active, before the durable decision restores the primary.
+      const publication = await import("../local-patch-dual-publication");
+      const read = publication.allowedDualSubject;
+      vi.spyOn(publication, "allowedDualSubject").mockImplementation(async (...args) => {
+        const [tx, world, identity, proof, input, lean, single, claim] = args;
+        if (claim && input.attempts === 1 && input.hideId === "paris-detectives-hide-1" && !verifiedRanking) {
+          expect(await read(tx, world, identity, proof, input, lean, single)).toBe(false);
+          expect(await read(tx, world, identity, proof, input, lean, single, "not-the-claim")).toBe(false);
+          expect(await read(tx, world, identity, proof, { ...input, attempts: 2 }, lean, single, claim)).toBe(false);
+          expect(await read(tx, world, identity, proof, { ...input, variantId: "different-row" }, lean, single, claim)).toBe(false);
+          expect(await read(tx, world, identity, { ...proof, quality: { ...proof.quality, fingerprint: "0".repeat(64) } },
+            input, lean, single, claim)).toBe(false);
+          verifiedRanking = true;
+        }
+        return read(...args);
+      });
+    }
     const { gameId, failure, ungranted, wire, mail } = await deliveredProductionWorld("prod-" + scenario, {
       finalArt: scenario, world: "journey", maxTurns: 190,
     });
@@ -592,19 +613,32 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     const choice = await db.auditLog.findFirstOrThrow({ where: { entityId: gameId, action: FINAL_ART_CHOICE_ACTION } });
     const pair = scenario === "giza-compare";
     const decision = JSON.parse(choice.metaJson!);
-    const hideId = GIZA_FOOTWEAR_AUTHORING.hideId;
+    const hideId = scenario === "paris-ranked-spare" ? "paris-detectives-hide-1" : GIZA_FOOTWEAR_AUTHORING.hideId;
     expect(decision).toMatchObject({ hideId, selectedAttempt: 1, attempts: pair ? 2 : 3,
       reason: pair ? "compare-primary-paints" : "spare-failed" });
     expect(decision.fabric).toBeUndefined();
     const shot = await db.auditLog.findMany({ where: { entityId: gameId, action: "local-patch:player-art-final-shot/v1" } });
     const original = shot.map(r => JSON.parse(r.metaJson!)).find(s => s.attempt === 1 && JSON.parse(s.judgeJson).hide === hideId);
     const receipt = JSON.parse(original.judgeJson);
-    expect(receipt.sourceBodyBirth.attempt).toBe(1);
-    const { sourceBodyBirthPublicationAuthorized } = await import("../detectives-operational-policy");
-    const binding = { gameId, variantId: decision.variantId, hideId, attempts: 1, sceneVersion: 13 };
-    expect(await sourceBodyBirthPublicationAuthorized(db, { ...binding, judgeJson: original.judgeJson })).toBe(true);
-    receipt.sourceBodyBirth.attempt = 2;
-    expect(await sourceBodyBirthPublicationAuthorized(db, { ...binding, judgeJson: JSON.stringify(receipt) })).toBe(false);
+    if (scenario === "paris-ranked-spare") {
+      const { QA_FLOWERS_SHA256 } = await import("../../../../content/detectives/spare-release");
+      expect(verifiedRanking).toBe(true);
+      expect(receipt.sourceBodyBirth).toBeUndefined();
+      expect(receipt.boardReview.dual.authoredReturn.sourcePlacement.manifestSha256).toBe(QA_FLOWERS_SHA256);
+      const placement = await resolveLocalPatchBoardsForGame(db, gameId, 13);
+      const entry = placement.spares?.find(s => s.choice?.choiceSha256 === decision.spareChoiceSha256);
+      expect(entry?.restoredPrimary).toBe(true);
+      expect(entry?.choice?.first).toMatchObject({ rowId: decision.variantId, hideId, imageSha256: receipt.judgedSha256 });
+      const row = await db.targetVariantAsset.findUniqueOrThrow({ where: { id: decision.variantId } });
+      expect(row).toMatchObject({ status: "GENERATED", assetId: original.assetId, rectJson: original.rectJson, attempts: 3 });
+    } else {
+      expect(receipt.sourceBodyBirth.attempt).toBe(1);
+      const { sourceBodyBirthPublicationAuthorized } = await import("../detectives-operational-policy");
+      const binding = { gameId, variantId: decision.variantId, hideId, attempts: 1, sceneVersion: 13 };
+      expect(await sourceBodyBirthPublicationAuthorized(db, { ...binding, judgeJson: original.judgeJson })).toBe(true);
+      receipt.sourceBodyBirth.attempt = 2;
+      expect(await sourceBodyBirthPublicationAuthorized(db, { ...binding, judgeJson: JSON.stringify(receipt) })).toBe(false);
+    }
     expect((await db.game.findUniqueOrThrow({ where: { id: gameId } })).status).toBe("DELIVERED");
     expect(mail.mock.calls.map(([message]) => (message as EmailMessage).tag)).toEqual(["game-ready"]);
   }, 900_000);

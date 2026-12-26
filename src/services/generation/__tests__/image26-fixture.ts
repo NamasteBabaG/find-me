@@ -39,6 +39,8 @@ vi.mock("../../../lib/env", () => ({
     GENERATION_PROVIDER: "openai", OPENAI_API_KEY: "synthetic-never-live", GENERATION_MODEL: "gpt-image-2.6-sunburst", GENERATION_QUALITY: "medium", LOCAL_PATCH_PROMPT_RELEASE: "v19",
     LOCAL_PATCH_IDENTITY_SOURCE: state.face ? "face-crop-v1" : "full-source-v1", LOCAL_PATCH_IDENTITY_REVIEW: state.review, KINGDOM_GENERATION_RELEASE: "v8", QA_IMAGE26_TRIAL: state.trial || undefined,
     ALERT_EMAILS: "ops@example.invalid", QA_IMAGE26_SYNTHETIC_SHA256: state.source || undefined,
+    GENERATION_PARENT_DELAY_EMAIL: process.env.GENERATION_PARENT_DELAY_EMAIL,
+    LOCAL_PATCH_OWNER_ART_CHOICE: process.env.LOCAL_PATCH_OWNER_ART_CHOICE,
     LOCAL_PATCH_PLAYER_ART_VIEW: state.playerArtView, LOCAL_PATCH_SPARE_SPOTS: state.spareSpots,
     LOCAL_PATCH_PAINT_WIDTH: state.paintWidth,
     ...(state.production ? { APP_ENV: "production", ENGINE_RELEASE: "launch-v1", ENGINE_IMAGE26_RELEASE: state.image26Release,

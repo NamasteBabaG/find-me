@@ -120,7 +120,10 @@ export function missionReducer(state: MissionState, action: MissionAction, copy:
   switch (action.type) {
     case "START": {
       if (state.phase !== "intro") return state;
-      return { ...state, phase: Object.keys(state.found).length >= state.plan.order.length ? "complete" : "searching", missionStartedAt: action.now, lastFeedback: null };
+      // Finds adopted from the account during the intro may include the child
+      // this board was about to show: open on the first one still hidden.
+      const hidden = state.plan.order.findIndex(id => !isFound(state, id));
+      return { ...state, phase: hidden < 0 ? "complete" : "searching", currentIndex: hidden < 0 ? state.currentIndex : hidden, missionStartedAt: action.now, lastFeedback: null };
     }
 
     case "TAP_TARGET": {

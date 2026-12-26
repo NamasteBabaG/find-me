@@ -21,6 +21,66 @@ function provider(answer: (endpoint: string, body: Record<string, unknown>) => u
     callbackUrl: "https://shop.example/api/webhooks/payment", fetch: fetcher as unknown as typeof fetch });
   return { payplus, calls, fetcher };
 }
+
+describe("issued PayPlus receipts", () => {
+  const copy = "https://documents.payplus.co.il/synthetic/receipt-copy.pdf?reference=fixture";
+  const doc = { type: "Invoice Receipt", status: "success", date: "24/12/2026 23:50",
+    copy_doc_url: copy, original_doc_url: "https://documents.payplus.co.il/synthetic/receipt.pdf" };
+  const query = { transactionId: "trx-synthetic", paidAt: new Date("2026-12-24T22:01:00Z") };
+
+  it("POSTs the signed charge reference and both date filters, and returns only the chosen document link", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-25T22:01:00Z"));
+    try {
+      const { payplus, calls, fetcher } = provider(() => ({ invoices: [doc] }));
+      await expect(payplus.lookupReceipt(query)).resolves.toEqual({ state: "available", url: copy });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ url: "https://restapidev.payplus.co.il/api/v1.0/Invoice/GetDocuments",
+        body: { transaction_uid: "trx-synthetic", filter: { fromDate: "2026-12-24", untilDate: "2026-12-27" } } });
+      expect(fetcher.mock.calls[0]?.[1]).toMatchObject({ method: "POST", redirect: "error", cache: "no-store" });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each([
+    { invoices: [] },
+    { invoices: [{ ...doc, type: "Invoice" }] },
+    { invoices: [{ ...doc, status: "pending" }] },
+  ])("recognizes a valid response without an issued sale receipt", async answer => {
+    await expect(provider(() => answer).payplus.lookupReceipt(query)).resolves.toEqual({ state: "pending" });
+  });
+
+  it.each([
+    undefined,
+    { data: { invoices: [] } },
+    { invoices: [null] },
+    { invoices: [{ ...doc, type: "Unexpected document type" }] },
+    { invoices: [{ ...doc, type: "Credit Invoice" }, doc] },
+    { invoices: [doc, { ...doc, copy_doc_url: copy + "-second" }] },
+    { invoices: [], results: { status: "error" } },
+    new TypeError("synthetic link failure"),
+  ])("fails closed for an unproven receipt", async answer => {
+    await expect(provider(() => answer).payplus.lookupReceipt(query)).resolves.toEqual({ state: "failed" });
+  });
+
+  it.each([
+    "https://sandbox.d.greeninvoice.co.il/synthetic/receipt",
+    "http://documents.payplus.co.il/synthetic/receipt",
+    "https://payplus.co.il.outside.invalid/synthetic/receipt",
+    "https://user@documents.payplus.co.il/synthetic/receipt",
+    "https://documents.payplus.co.il:444/synthetic/receipt",
+  ])("refuses a document link outside the PayPlus HTTPS policy", async url => {
+    const { payplus } = provider(() => ({ invoices: [{ ...doc, copy_doc_url: url, original_doc_url: url }] }));
+    await expect(payplus.lookupReceipt(query)).resolves.toEqual({ state: "failed" });
+  });
+
+  it("refuses an invalid transaction or expired deadline before the transport", async () => {
+    const { payplus, fetcher } = provider(() => ({ invoices: [doc] }));
+    await expect(payplus.lookupReceipt({ ...query, transactionId: "" })).resolves.toEqual({ state: "failed" });
+    await expect(payplus.lookupReceipt({ ...query, deadlineAt: Date.now() - 1 })).resolves.toEqual({ state: "failed" });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
 const checkout = { orderId: "ord_1", amountAgorot: 2990, currency: "ils", description: "איפה נועה? — הרפתקה ראשונה",
   customerEmail: "parent@example.invalid", successUrl: "https://shop.example/creating/game_1", cancelUrl: "https://shop.example/checkout?game=game_1&cancelled=1" };
 const linkAnswer = { results: { status: "success", code: 0, description: "payment page link is been generated" },

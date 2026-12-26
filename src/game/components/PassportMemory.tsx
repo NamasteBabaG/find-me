@@ -5,6 +5,7 @@ import type { AdventureProgress } from "@/domain/adventure/progress";
 import type { CSSProperties } from "react";
 import { passportPhoto, passportPhotoCrop } from "@/domain/passport/passport";
 import { AlbumCrop } from "./Album";
+import { playArt } from "../engine/board-display";
 
 /** Guest rendering uses pixels already authorized for this player, no image API. */
 export function PassportMemory({ config, demoScene, progress, boardSlug, targetId, label }: { config: GameConfig; demoScene?: SceneConfig; progress: AdventureProgress; boardSlug: string; targetId: string; label: string }) {
@@ -17,5 +18,5 @@ export function PassportMemory({ config, demoScene, progress, boardSlug, targetI
   const sprite = target?.spriteByVariant?.[photo.variant] ?? target?.sprite;
   if (!binding || sprite?.kind !== "image" || !sprite.rect) return null;
   const crop = passportPhotoCrop(binding.hitRect, scene.art), rect = sprite.rect;
-  return <div className="passport-memory-fit" style={{ "--memory-aspect": crop.w * scene.art.width / (crop.h * scene.art.height) } as CSSProperties}><AlbumCrop art={scene.art} crop={crop} label={label} className="passport-memory"><img src={sprite.url} alt="" draggable={false} style={{ position: "absolute", maxWidth: "none", left: `${(rect.x - crop.x) / crop.w * 100}%`, top: `${(rect.y - crop.y) / crop.h * 100}%`, width: `${rect.w / crop.w * 100}%`, height: `${rect.h / crop.h * 100}%` }} /></AlbumCrop></div>;
+  return <div className="passport-memory-fit" style={{ "--memory-aspect": crop.w * scene.art.width / (crop.h * scene.art.height) } as CSSProperties}><AlbumCrop art={playArt(scene, board)} crop={crop} label={label} className="passport-memory"><img src={sprite.url} alt="" draggable={false} style={{ position: "absolute", maxWidth: "none", left: `${(rect.x - crop.x) / crop.w * 100}%`, top: `${(rect.y - crop.y) / crop.h * 100}%`, width: `${rect.w / crop.w * 100}%`, height: `${rect.h / crop.h * 100}%` }} /></AlbumCrop></div>;
 }

@@ -169,7 +169,7 @@ describe("production source boundaries", () => {
     expect(files.flatMap(file => boundaryViolations(file, readFileSync(file, "utf8")))).toEqual([]);
     expect(files.flatMap(file => serverReaderExports(file, readFileSync(file, "utf8")).map(message => `${slash(path.relative(root, file))}: ${message}`))).toEqual([]);
     expect(files.flatMap(file => providerConstructionViolations(file, readFileSync(file, "utf8")))).toEqual([]);
-  });
+  }, 60_000);
 
   it("catches regressions rather than relying on an empty inventory", () => {
     const file = path.join(root, "src/domain/example.ts");

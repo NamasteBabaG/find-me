@@ -1,6 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { paymentReturnUrl } from "@/lib/payment-return-url";
-import type { CheckoutChargeEvidence, CheckoutChargeQuery, CheckoutRequest, CheckoutReturnObservation, CheckoutSession, PaymentProvider, PaymentWebhookEvent, WebhookParseResult } from "./types";
+import type { CheckoutChargeEvidence, CheckoutChargeQuery, CheckoutRequest, CheckoutReturnObservation, CheckoutSession, PaymentProvider,
+  PaymentReceiptLookup, PaymentReceiptQuery, PaymentWebhookEvent, WebhookParseResult } from "./types";
+import { parsePayPlusReceipt, payPlusReceiptFilter } from "./payplus-receipt";
 
 /**
  * PayPlus adapter (Guy, 2026-11-30: PayPlus as the gateway; the acquirer is a setting of the terminal, not of this
@@ -40,7 +42,7 @@ export interface PayPlusOptions {
   fetch?: typeof fetch;
 }
 
-type Answer = { results?: { status?: unknown; code?: unknown; description?: unknown }; data?: unknown };
+type Answer = { results?: { status?: unknown; code?: unknown; description?: unknown }; data?: unknown; invoices?: unknown };
 type CallbackTransaction = { uid?: unknown; payment_request_uid?: unknown; status_code?: unknown; amount?: unknown; currency?: unknown; more_info?: unknown };
 
 /** An answer whose outcome is unknown: PayPlus may or may not have acted. Never a reason to repeat money movement. */
@@ -49,6 +51,7 @@ export class PayPlusUnknownOutcome extends Error {
 }
 
 const APPROVED = "000";
+export const payPlusPaymentEventId = (type: "charge" | "refund", uid: string) => `payplus:${type}:${uid}`;
 const CALLBACK_DIAGNOSTIC_FIELDS = new Set([
   "amount", "approval_number", "currency", "more_info", "page_request_uid", "payment_page_request_uid", "payment_request_uid",
   "status_code", "transaction_uid", "type", "uid",
@@ -164,7 +167,7 @@ export class PayPlusProvider implements PaymentProvider {
   }
 
   /** POST one documented endpoint. A transport failure, timeout or non-JSON body is an unknown outcome. */
-  private async post(endpoint: "PaymentPages/generateLink" | "Transactions/RefundByTransactionUID" | "Transactions/View" | "PaymentPages/ipn",
+  private async post(endpoint: "PaymentPages/generateLink" | "Transactions/RefundByTransactionUID" | "Transactions/View" | "PaymentPages/ipn" | "Invoice/GetDocuments",
     body: Record<string, unknown>, timeoutMs = this.timeoutMs): Promise<{ http: number; answer: Answer }> {
     let response: Response;
     try {
@@ -178,6 +181,20 @@ export class PayPlusProvider implements PaymentProvider {
     try { answer = await response.json(); } catch { throw new PayPlusUnknownOutcome(endpoint, `non-JSON answer (HTTP ${response.status})`); }
     if (!answer || typeof answer !== "object" || Array.isArray(answer)) throw new PayPlusUnknownOutcome(endpoint, `unexpected answer (HTTP ${response.status})`);
     return { http: response.status, answer: answer as Answer };
+  }
+
+  async lookupReceipt(query: PaymentReceiptQuery): Promise<PaymentReceiptLookup> {
+    const now = Date.now();
+    const timeoutMs = Math.min(this.timeoutMs, 5_000, (query.deadlineAt ?? Infinity) - now);
+    if (timeoutMs < 1 || !/^[A-Za-z0-9_-]{1,160}$/.test(query.transactionId) || !Number.isFinite(+query.paidAt))
+      return { state: "failed" };
+    try {
+      const { http, answer } = await this.post("Invoice/GetDocuments", {
+        transaction_uid: query.transactionId, filter: payPlusReceiptFilter(query.paidAt, now),
+      }, timeoutMs);
+      if (http !== 200 || (answer.results != null && answer.results.status !== "success")) return { state: "failed" };
+      return parsePayPlusReceipt(answer.invoices);
+    } catch { return { state: "failed" }; }
   }
 
   async createCheckout(req: CheckoutRequest): Promise<CheckoutSession> {
@@ -235,7 +252,7 @@ export class PayPlusProvider implements PaymentProvider {
     if (amount === null || !currency) return ignore("callback without amount or currency");
     const checkoutSessionId = typeof t.payment_request_uid === "string" && t.payment_request_uid ? t.payment_request_uid : undefined;
     const event: PaymentWebhookEvent = {
-      providerEventId: `payplus:${type}:${uid}`, orderId, kind,
+      providerEventId: payPlusPaymentEventId(kind === "PAID" ? "charge" : "refund", uid), orderId, kind,
       // A charge's uid is what a refund is made against; it replaces the page request uid stored at checkout. A refund
       // callback's uid is the refund's own transaction (no documented field names the original charge), so the order
       // service records it as a refund of another sale and the order's refund is recorded from the refund answer itself.
