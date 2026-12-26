@@ -129,7 +129,7 @@ export async function verifiedOwnerArtCandidate(db: Db, scope: OwnerOperation, g
   if (!quality || !await allowedDualSubject(db, scope.gameId + ":board-wizard", game.identity, proof, {
     ...scope, attempts: shot.attempt, imageSha256: proof.imageSha256, geometrySha256: proof.geometrySha256,
     assetId: shot.assetId, identityAssetId: game.identity.identityAssetId, judgeJson: shot.judgeJson,
-  }, true, true) || !await verifiedDualStage(db, scope.gameId + ":board-wizard", proof.quality, "scene-quality", {
+  }, true, true, shot.attempt === 3 ? undefined : spareChoiceSha256) || !await verifiedDualStage(db, scope.gameId + ":board-wizard", proof.quality, "scene-quality", {
     allowLean: true, allowSingle: true, authoredReviewBinding: authoredLocalPatchReviewBinding(proof),
   })) return null;
   const verdict = readQualityStage(proof.quality, scope.hideId, scope.sceneVersion);

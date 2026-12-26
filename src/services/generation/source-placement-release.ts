@@ -238,6 +238,7 @@ export type TrustedSourcePlacementContext = {
 };
 type ContextProof = { digest: string; contracts: Map<string, SourcePlacementHideContract>; bodies: Map<string, SourceBodyGeometry>; birthPin: DetectivesOperationalReceipt|null; windows:JourneyWindowPin|null; kingdomGeneration:string|null; kingdomReview: KingdomReviewEvidence | null; neighborReviewHide: string | null;
   kingdomAlternate: boolean; kingdomFallbackRecovery: KingdomFallbackRecovery | null;
+  primaryBoards: readonly LocalPatchBoard[];
   gizaPrimary: { board: LocalPatchBoard; entry: SourcePlacementHideContract; body: SourceBodyGeometry; manifestSha256: string } | null };
 const trustedContexts = new WeakMap<object, ContextProof>();
 function freeze<T>(value: T): T {
@@ -453,6 +454,7 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
   const kingdomGeneration = kingdomPin?.windowsSha256 ?? null;
   const neighborReview = kingdomPin && await (await import('./kingdom-neighbor-review')).kingdomNeighborReviewOf(db, gameId);
   trustedContexts.set(context, { digest: contextDigest(context), contracts, bodies, birthPin:birthPin?freeze(birthPin):null, windows, kingdomGeneration,
+    primaryBoards: beforeBoardSpares,
     kingdomReview: kingdomPin && 'reviewEvidence' in kingdomPin ? kingdomPin.reviewEvidence ?? null : null,
     neighborReviewHide: neighborReview?.hideId ?? null, kingdomAlternate: hasAlternate,
     kingdomFallbackRecovery: kingdomFallbackRecovery ? freeze(kingdomFallbackRecovery) : null, gizaPrimary });
@@ -485,6 +487,15 @@ export async function resolveLocalPatchBoardForGame(db: Reader, gameId: string, 
 }
 
 export function sourceBodyForHide(context:TrustedSourcePlacementContext,hideId:string){assertTrustedSourcePlacementContext(context);return trustedContexts.get(context)!.bodies.get(hideId)??null;}
+/** Frozen primary board before applying an authored spare. This snapshot is
+ * internal to a verified context and never changes a game's placement hash. */
+export function retainedPrimaryBoard(context: TrustedSourcePlacementContext, hideId: string) {
+  assertTrustedSourcePlacementContext(context);
+  const proof = trustedContexts.get(context)!;
+  const boardId = context.primaryPlacement?.profile.hideId === hideId ? context.primaryPlacement.profile.boardId
+    : proof.kingdomAlternate && kingdomAlternate.hideId === hideId ? kingdomAlternate.boardId : null;
+  return boardId ? proof.primaryBoards.find(board => board.board === boardId) ?? null : null;
+}
 export function selectedSpare(context: TrustedSourcePlacementContext, hideId: string) {
   const selected = context.spares?.find(item => item.choice && !item.restoredPrimary && item.release.profile.hideId === hideId);
   if (!selected) return null;
