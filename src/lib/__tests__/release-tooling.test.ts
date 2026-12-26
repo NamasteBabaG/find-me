@@ -88,16 +88,47 @@ describe("reviewed release tooling", () => {
       [{ name: "", file: "/synthetic/" + WORLD_TEST_FILE }]]) expect(() => planWorldShard(invalid, 1)).toThrow();
     for (const invalid of [0, 5, 1.5]) expect(() => planWorldShard(inventory, invalid)).toThrow();
   });
-  it("requires core, lean, Detective, replay and strict judge jobs before the quality gate can pass", () => {
+  it("assigns every collected production paint case once and requires a pass for each selection", async () => {
+    const { planProductionPaintShard, verifyProductionPaintResults, PRODUCTION_PAINT_FILE, PRODUCTION_PAINT_SHARDS } = await import(
+      pathToFileURL(path.resolve("scripts/ci-production-paint.mjs")).href);
+    const inventory = JSON.parse(execFileSync(process.execPath,
+      ["node_modules/vitest/vitest.mjs", "list", PRODUCTION_PAINT_FILE, "--json"], { encoding: "utf8" })) as { name: string; file: string }[];
+    const plans = Array.from({ length: PRODUCTION_PAINT_SHARDS }, (_, index) => planProductionPaintShard(inventory, index + 1));
+    expect(plans.flatMap(plan => plan.selected).sort()).toEqual(inventory.map(record => record.name).sort());
+    for (const { name } of inventory) {
+      const executionName = name.replace(" > ", " ");
+      expect(plans.filter(plan => new RegExp(plan.testNamePattern).test(executionName))).toHaveLength(1);
+    }
+    const [first] = inventory;
+    expect(() => planProductionPaintShard(inventory.slice(1), 1)).toThrow(/Missing:/);
+    expect(() => planProductionPaintShard([...inventory, { ...first!, name: "new unassigned production case" }], 1)).toThrow(/Unassigned:/);
+    expect(() => planProductionPaintShard([...inventory, first!], 1)).toThrow(/duplicate/);
+    const [plan] = plans;
+    const assertionResults = plan!.selected.map((name: string) => {
+      const [suite, title] = name.split(" > ");
+      return { ancestorTitles: [suite], title, status: "passed" };
+    });
+    const report = { success: true, testResults: [{ name: first!.file, assertionResults }] };
+    expect(() => verifyProductionPaintResults(report, plan!.selected)).not.toThrow();
+    assertionResults[0]!.status = "skipped";
+    expect(() => verifyProductionPaintResults(report, plan!.selected)).toThrow(/every assigned case/);
+  }, 45_000);
+  it("requires all complete suites before the quality gate can pass", () => {
     const workflow = readFileSync(".github/workflows/quality.yml", "utf8");
-    expect(workflow).toContain("needs: [checks, lean-world, detective-world, durable-replay, strict-judges]");
+    expect(workflow).toContain("needs: [checks, lean-world, detective-world, production-paint, durable-replay, strict-judges]");
     expect(workflow).toContain('test "$STRICT_RESULT" = success');
     expect(workflow).toContain("STRICT_RESULT: ${{ needs.strict-judges.result }}");
+    expect(workflow).toContain("PRODUCTION_PAINT_RESULT: ${{ needs.production-paint.result }}");
+    expect(workflow).toContain('test "$PRODUCTION_PAINT_RESULT" = success');
     const core = workflow.slice(workflow.indexOf("  checks:"), workflow.indexOf("  lean-world:"));
     expect(core).toContain("shard: [1, 2, 3, 4]");
     expect(core).toContain("--maxWorkers=2 --shard=${{ matrix.shard }}/4");
     expect(core).toContain("--exclude src/services/generation/__tests__/local-patch-lean-world.test.ts");
     expect(core).toContain("--exclude src/services/generation/__tests__/detectives-single-review-world.test.ts");
+    expect(core).toContain("--exclude src/services/generation/__tests__/image26-production-paint.test.ts");
+    const paint = workflow.slice(workflow.indexOf("  production-paint:"), workflow.indexOf("  durable-replay:"));
+    expect(paint).toContain("shard: [1, 2, 3]");
+    expect(paint).toContain("node scripts/ci-production-paint.mjs --shard ${{ matrix.shard }}/3");
     expect(core).toMatch(/Production build and private-asset audit\r?\n        if: matrix\.shard == 1/);
     const requiredScenarios = [
       "strict-identities", "strict-hides", "strict-fifth", "repeat",
