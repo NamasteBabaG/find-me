@@ -113,6 +113,7 @@ import { OWNER_ART_LIFETIME_MS, OWNER_ART_RETRY_MS, OWNER_ART_STEP, ownerArtChec
 import { deliverOwnerArtChoices } from "./owner-art-notices";
 import { finalArtUsesPrimary } from "./player-art-final-receipt";
 import { closedUnusableArtSpare, deliverFinalArt } from "./player-art-final-choice";
+import { GIZA_FOOTWEAR_AUTHORING } from "../../../content/detectives/giza-footwear-return-v1";
 import { structuredWireHide } from "./structured-wire-replay";
 import { hasDualVisualReview } from "./visual-review-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease, painterReleasePolicy, type LocalPatchPainterRelease } from "./painter-release";
@@ -1527,6 +1528,18 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     if (dual && (newKingdomHeadEdge(rows) || newBodyJoin(rows))) return yieldToContinue();
   }
   const unresolvedQuality = strict && rows.find(row => row.status === "FAILED" && row.lastError?.startsWith("quality-unresolved:"));
+  const giza = work.find(item => item.hide.id === GIZA_FOOTWEAR_AUTHORING.hideId);
+  const footwearReview = giza && stateOf(giza.sceneId, giza.hide.targetId);
+  const footwearReceipt = footwearReview && JSON.parse(footwearReview.judgeJson ?? "null");
+  if (footwearReview && footwearReceipt?.gizaFootwearReturn !== undefined) {
+    if (footwearReview.status === "FAILED" && !structuredServerRetry26(footwearReview)) {
+      const reason = "NO_PATH GIZA_FOOTWEAR_REVIEW_REFUSED " + GIZA_FOOTWEAR_AUTHORING.hideId;
+      await parkExhausted(reason, [{ hideId: GIZA_FOOTWEAR_AUTHORING.hideId, rest: "spent" }], "NO_PATH");
+      return { ...empty, pending: false, claimed: true, paused: false, attention: reason };
+    }
+    if (footwearReceipt.reviewState !== "board-review-complete" || footwearReceipt.qualityDisposition?.state !== "acceptable")
+      return yieldToContinue({ pollAt: Date.now() + 60_000 });
+  }
   if (unresolvedQuality && !automatic) {
     const attention = `local-patch: ${unresolvedQuality.lastError}`;
     await failStrictQuality(attention);

@@ -26,6 +26,8 @@ import { identityProvenanceSchema } from "../board-wizard-identity-gate";
 import { seedApprovedGame } from "./local-patch-fixtures";
 import { sha256Bytes } from "../fixed-sprite";
 import { sealImage26 } from "../image26-enrollment";
+import { pinJourneyWindowRelease } from "../journey-window-release";
+import { JOURNEY_WINDOW_RELEASE } from "../../../../content/detectives/journey-window-release-v1";
 import { identityDispatch } from "../image26-dispatch";
 
 const state = vi.hoisted(() => ({ testers: [] as string[], trial: "", source: "", app: "qa", dailyLimit: 0, face: false, review: "strict-v5",
@@ -82,7 +84,7 @@ afterAll(async () => {
     rmSync(directory, { recursive: true, maxRetries: 6, retryDelay: 100 });
 });
 
-export async function draft(gameId: string, world = "journey", detectives = true) {
+export async function draft(gameId: string, world = "journey", detectives = true, journeyWindows = false) {
   const version = detectives ? 13 : 12;
   const level = detectives ? "detectives" : "explorers";
   const f = await seedApprovedGame(c, db, { gameId, approved: false, styleVersion: "local-patch-world-v1", status: "DRAFT",
@@ -100,6 +102,7 @@ export async function draft(gameId: string, world = "journey", detectives = true
     await pinBoardSpareRelease(tx, gameId);
     if (detectives) {
       await pinDetectiveSourceScope(tx, gameId, DETECTIVES_OPERATIONAL_RELEASE, c.storage.id);
+      if (journeyWindows && world === "journey") await pinJourneyWindowRelease(tx, gameId, JOURNEY_WINDOW_RELEASE);
     } else {
       await pinLocalPatchSourceFamily(tx, gameId, { sceneVersion: version, searchLevel: level });
       await pinExplorersOperationalPolicy(tx, gameId, EXPLORERS_OPERATIONAL_RELEASE, c.storage.id);

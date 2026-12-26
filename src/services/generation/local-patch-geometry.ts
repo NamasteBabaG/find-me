@@ -15,6 +15,7 @@ import { JOURNEY_SOURCE_HEAD_AUTHORITIES } from '../../../content/detectives/jou
 import { JOURNEY_SUNBURST_TAIL_AUTHORITIES } from '../../../content/detectives/journey-sunburst-tail-v1';
 import { assertJourneySunburstTailManifest } from '../../domain/generation/journey-sunburst-tail';
 import { assertJourneyHeadManifest, journeyHeadHash, type JourneyHeadAuthority } from '../../domain/generation/journey-source-head';
+import { GIZA_FOOTWEAR_AUTHORING } from "../../../content/detectives/giza-footwear-return-v1";
 
 /**
  * Where a finished hide is drawn, where the child in it can be tapped, and where
@@ -76,6 +77,7 @@ export async function localPatchGeometry(input: {
   readonly retainedWindow?: RetainedWindowAuthority;
   /** The unchanged SOURCE body remains tappable, not just its newly drawn face. */
   readonly journeyHead?: JourneyHeadAuthority;
+  readonly gizaFootwear?: true;
 }): Promise<LocalPatchGeometry> {
   const { hide } = input;
   const art = input.board ?? LOCAL_PATCH_BOARD;
@@ -91,6 +93,12 @@ export async function localPatchGeometry(input: {
   const bottom = Math.min(crop.height - SEAM_LIMITS.bandPx, requested.top + requested.height + 24);
   let box = isLocalPatchStrictVersion(input.contentVersion)
     ? { left, top, width: right - left, height: bottom - top } : requested;
+  if (input.gizaFootwear) {
+    const { hideId, sceneVersion, returned } = GIZA_FOOTWEAR_AUTHORING;
+    if (hide.id !== hideId || input.contentVersion !== sceneVersion || input.sourceFigure || input.retainedWindow || input.journeyHead)
+      throw Error("Giza footwear geometry requires its authored primary hide");
+    box = { ...box, height: returned.top + returned.height - box.top };
+  }
   if (input.sourceFigure) {
     const a = input.sourceFigure; assertSourceFigureAuthority(a);
     if (hide.id !== a.hideId || input.contentVersion !== a.sceneVersion || hide.pose !== a.pose

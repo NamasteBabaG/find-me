@@ -16,10 +16,12 @@ import { structuredMediumFormat, structuredMediumFault, type StructuredMediumTar
 import { subjectPlanOfHide } from "../subject-enrollment";
 import { localPatchHideEvidenceIds } from "../local-patch-judge";
 import { GOOD_V12_VERDICT, boundHide, longAnswer } from "./local-patch-dual-fixtures";
+import { GIZA_FOOTWEAR_AUTHORING } from "../../../../content/detectives/giza-footwear-return-v1";
 
 type Rect = { left: number; top: number; width: number; height: number };
 type Figure = { head: Rect; body: Rect; crop?: Rect; identityCorrection?: boolean };
-export type SyntheticFinalArt = "deliver" | "finish-only" | "wrong-child" | "identity-spare" | "wrong-child-at-spare" | "fabric-remnant";
+export type SyntheticFinalArt = "deliver" | "finish-only" | "wrong-child" | "identity-spare" | "wrong-child-at-spare" | "fabric-remnant" |
+  "giza-footwear" | "giza-footwear-fail";
 export const FABRIC_FINAL_HIDE = "sweetworkshop-detectives-hide-2";
 export const IDENTITY_SPARE_HIDE = "dragoncave-detectives-hide-1";
 export const FIRST_IDENTITY_DEFECT = "The painted eyes are too close together compared to the photograph.";
@@ -58,7 +60,7 @@ function opening(alpha: Buffer, box: Rect) {
 }
 
 async function syntheticPatch(form: FormData, style: Blob, width: number, height: number, serial: number,
-    figures: Map<string, Figure>, gameViewSeam: boolean, finalArtSeams?: Map<string, number>) {
+    figures: Map<string, Figure>, gameViewSeam: boolean, finalArtSeams?: Map<string, number>, addFootwear = false) {
   const mask = form.get("mask");
   if (!(mask instanceof Blob) || width !== 768 || height !== 1152) throw Error("Missing native edit mask or frame");
   const src = Buffer.from(await style.arrayBuffer()), edit = sharp(Buffer.from(await mask.arrayBuffer()));
@@ -107,7 +109,12 @@ async function syntheticPatch(form: FormData, style: Blob, width: number, height
     }
     source = await sharp(pixels, { raw: { ...native, channels: 4 } }).png().toBuffer();
   }
-  const painted = await sharp(source).composite([{ input: token, left: x, top: y }]).png().toBuffer();
+  const patches = [{ input: token, left: x, top: y }];
+  if (addFootwear && registered?.crop.left === 2210 && registered.crop.top === 650) patches.push({
+    input: await sharp({ create: { width: 52, height: 25, channels: 4, background: "#51433c" } }).png().toBuffer(),
+    left: 204, top: 576,
+  });
+  const painted = await sharp(source).composite(patches).png().toBuffer();
   const png = await sharp(painted).resize(width, height, { fit: "fill" }).png().toBuffer();
   const normalized = await sharp(png).resize(native.width, native.height, { fit: "fill" }).png().toBuffer();
   figures.set(hash(normalized), { head, body, crop: registered?.crop,
@@ -183,13 +190,28 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
       ? { check: "photoLikeness", where: "The returned marker is the other synthetic child, not the authorized reference." } : null;
   const identityRejected = identityFault !== null;
   const fabricTest = playerArtV3 && finalArtScenario === "fabric-remnant" && hideId === FABRIC_FINAL_HIDE;
+  const footwearScenario = finalArtScenario === "giza-footwear" || finalArtScenario === "giza-footwear-fail";
+  const footwearFollowup = prompt.includes("GIZA FOOTWEAR RETURN.");
+  const shoeCut = footwearScenario && hideId === GIZA_FOOTWEAR_AUTHORING.hideId &&
+    (!footwearFollowup || finalArtScenario === "giza-footwear-fail");
+  const propCut = footwearScenario && hideId === "tokyo-detectives-hide-3" && attempts !== 3;
+  const shoeWhere = "SHIPPING cuts the lower shoe contours against the bottom return. The shoes are complete and visible in RAW.";
   const fabricWhere = "A small edge of the original apron beside the intact target and unchanged neighbors.";
   const limbWhere = "A standalone hand is detached from the character at the lower edge of the returned image.";
   const cutWhere = "The lower return edge cuts through the knees and leaves the target incomplete.";
   const finalSweet = finalArt && finalArtScenario !== "finish-only" && finalArtScenario !== "fabric-remnant" &&
     /^sweetworkshop-detectives-hide-[12]$/.test(hideId);
   const remaining = seams.get(hideId) ?? 0;
-  if (fabricTest && attempts === 1) {
+  if (shoeCut) {
+    Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", childComplete: "fail", severeSeam: "fail", reason: shoeWhere,
+      faults: ["pictureWhole", "childComplete", "severeSeam", "boundaryIntegrity.bottom"].map(check =>
+        ({ check, where: shoeWhere, severity: "glaring", kind: "other" })) });
+    verdict.boundaryIntegrity.bottom = { status: "fail", observation: shoeWhere };
+  } else if (propCut) {
+    const where = "The displaced tray hangs in the air without the visible hand that supported it.";
+    Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", neighborsIntact: "fail", reason: where,
+      faults: ["pictureWhole", "neighborsIntact"].map(check => ({ check, where, severity: "glaring", kind: "other" })) });
+  } else if (fabricTest && attempts === 1) {
     Object.assign(verdict, { faults: [{ check: "pictureWhole", where: fabricWhere, severity: "cosmetic", kind: "incidental-prop-detail" }] });
   } else if (fabricTest) {
     const where = attempts === 2 ? limbWhere : cutWhere;
@@ -205,7 +227,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     Object.assign(verdict, { verdict:"fail", ...Object.fromEntries(faults.map(k => [k,"fail"])), reason:where,
       faults:faults.map(check => ({ check, where, ...(severity ? { severity: "glaring", kind: "other" } : {}) })) });
     if (!ground) verdict.boundaryIntegrity.top = { status:"fail", observation:where };
-  } else if (finalArt && finalArtScenario && hideId === "amazon-detectives-hide-3") {
+  } else if (finalArt && finalArtScenario && !footwearScenario && hideId === "amazon-detectives-hide-3") {
     const measured = line(prompt, PLAYER_ART_SEAM_MEASUREMENT);
     const grade = gradePlayerArtSeam(measured ? JSON.parse(measured) : null);
     if (grade?.grade !== "glaring" || grade.borderMeanDiff <= 24) throw Error("Amazon review lacks its measured boundary");
@@ -268,6 +290,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   if (fabricTest && attempts > 1) Object.assign(anatomy.cases[0], {
     state: "broken", faults: [{ kind: attempts === 2 ? "disconnected-limb" : "hard-cut", where: attempts === 2 ? limbWhere : cutWhere }],
   });
+  if (shoeCut) Object.assign(anatomy.cases[0], { state: "broken", faults: [{ kind: "hard-cut", where: shoeWhere }] });
   const artDetails = fabricTest && attempts === 1 ? [{ kind: "fabric-remnant", severity: "cosmetic", where: fabricWhere,
     neighbor: { sourceId: "source-child", afterRef: "fabric" } }] : [];
   const answer = {
@@ -347,7 +370,8 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
   finalArt?: SyntheticFinalArt) {
   const seams = new Map(refused.map(hideId => [hideId, refusalRounds]));
   const figures = new Map<string, Figure>();
-  const finalArtSeams = finalArt ? new Map<string, number>() : undefined;
+  const finalArtSeams = finalArt && finalArt !== "giza-footwear" && finalArt !== "giza-footwear-fail"
+    ? new Map<string, number>() : undefined;
   let images = 0, portraits = 0, portraitChecks = 0;
   const errors: string[] = [];
   const responses = new Map<string, { model: string; tier: string } & Awaited<ReturnType<typeof review>>>();
@@ -365,7 +389,8 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
       const color = { r: 40 + serial * 5, g: 92, b: 160 };
       const png = portrait
         ? await sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer()
-        : await syntheticPatch(form, style, width, height, serial, figures, gameViewSeam, finalArtSeams);
+        : await syntheticPatch(form, style, width, height, serial, figures, gameViewSeam, finalArtSeams,
+          finalArt === "giza-footwear" || finalArt === "giza-footwear-fail");
       return Response.json({ model: IMAGE26, status: "completed", quality: form.get("quality"), complexity: form.get("complexity"),
         data: [{ b64_json: png.toString("base64") }],
         usage: { input_tokens_details: { text_tokens: 10, image_tokens: 100 }, input_tokens: 110, output_tokens: 2000, total_tokens: 2110 } },

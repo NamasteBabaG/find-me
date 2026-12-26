@@ -5,6 +5,8 @@ import { headPixelExtendedReturn } from "../../domain/generation/head-pixel-corr
 import { journeyHeadMarkerSchema, journeyHeadAuthorityFor, journeyHeadHash } from '../../domain/generation/journey-source-head';
 import { RETAINED_WINDOW_VERSION, retainedWindowMarkerSchema, retainedWindowCanonicalHash } from '../../domain/generation/retained-window';
 import { retainedWindowAuthorityFor } from '../../../content/detectives/retained-window-v1';
+import { GIZA_FOOTWEAR_AUTHORING } from "../../../content/detectives/giza-footwear-return-v1";
+import { gizaFootwearReceipt } from "./giza-footwear-record";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
@@ -31,7 +33,7 @@ import { foregroundForPinnedPrompt, foregroundPlanConflict } from "./local-patch
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const object = (value: unknown): Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 export type AuthoredLocalPatchReceipt = { compositionVersion?: unknown; authoredReturn?: unknown; authoredRecovery?: unknown;
-  retainedWindow?: unknown; journeyHeadRecovery?: unknown; headPixelCorrection?: unknown;
+  retainedWindow?: unknown; journeyHeadRecovery?: unknown; headPixelCorrection?: unknown; gizaFootwearReturn?: unknown;
   crownReturn?: unknown; propJoinCorrection?: unknown; selfRepair?: unknown; recoveryComposition?: unknown; foreground?: unknown; judgedSha256?: unknown; promptVersion?: unknown; boardReview?: unknown };
 
 /** Reconstruct from trusted pinned source data, never from a claimed receipt. */
@@ -130,7 +132,11 @@ export function authoredLocalPatchSourceNeighborContract(entry: SourcePlacementH
   const recovered = receipt.authoredRecovery !== undefined ? readAuthoredLocalPatchRecovery(parent, receipt.authoredRecovery) : null;
   const crown=receipt.crownReturn!==undefined?sourceCrownReturned(parent,receipt.crownReturn):null;
   if(receipt.crownReturn!==undefined&&(!crown||receipt.compositionVersion!==SOURCE_CROWN_COMPOSITION_VERSION||recovered))throw Error("CROWN_RETURN: invalid source-qualified return");
-  const returned = headPixelExtendedReturn(receipt) ?? crown ?? recovered?.returnWindow ?? entry.effective.returnRect;
+  const giza = receipt.gizaFootwearReturn === undefined ? null : gizaFootwearReceipt.parse(receipt.gizaFootwearReturn);
+  if (giza && (giza.hideId !== entry.hideId || giza.sourceArtSha256 !== entry.source.sha256 || recovered ||
+      !equal(entry.effective.returnRect, GIZA_FOOTWEAR_AUTHORING.parentReturn))) throw Error("Giza footwear source-neighbor authority differs");
+  const returned = giza ? GIZA_FOOTWEAR_AUTHORING.returned
+    : headPixelExtendedReturn(receipt) ?? crown ?? recovered?.returnWindow ?? entry.effective.returnRect;
   if (recovered && (receipt.compositionVersion !== AUTHORED_RECOVERY_COMPOSITION_VERSION
     || !sourcePlacementRecoveryGeometryAllowed(entry, { crop: recovered.crop, child: recovered.protectedCore, returnRect: returned })))
     throw Error("AUTHORED_RECOVERY: source-neighbor recovery window is unsafe");
@@ -190,6 +196,8 @@ export async function authoredLocalPatchRecoveryEvidenceMatches(db: Prisma.Trans
   board: LocalPatchBoard; hide: LocalPatchHide; sceneVersion: number; receipt: AuthoredLocalPatchReceipt;
   placementContext: TrustedSourcePlacementContext; promptVersion: string | null; beforePng?: Buffer; allowInterruptedReview?: boolean }): Promise<boolean> {
   const { receipt, placementContext, board, hide } = input;
+  if (receipt.gizaFootwearReturn !== undefined) return input.sceneVersion === 13 && hide.id === GIZA_FOOTWEAR_AUTHORING.hideId &&
+    await (await import("./giza-footwear-recovery")).gizaFootwearMatches(db, input.gameId, receipt as Record<string, unknown>, input.beforePng);
   const kingdomWindow = kingdomGenerationWindowForHide(placementContext, hide.id);
   if (kingdomWindow?.authority.sourceErase
     && retainedWindowMarkerSchema.safeParse(receipt.retainedWindow).data?.manifestSha256 !== kingdomWindow.manifestSha256) return false;
@@ -328,6 +336,7 @@ export async function authoredLocalPatchPublicationMatches(db: Prisma.Transactio
     const placementContext = await resolveLocalPatchBoardsForGame(db, input.gameId, input.sceneVersion);
     let receipt: AuthoredLocalPatchReceipt | null;
     try { receipt = JSON.parse(input.judgeJson ?? "null"); } catch { return !placementContext.release; }
+    if (input.assetId !== undefined && input.assetId.startsWith("ast_giza_") !== (receipt?.gizaFootwearReturn !== undefined)) return false;
     const board = placementContext.boards.find(b => b.hides.some(h => h.id === input.hideId)), hide = board?.hides.find(h => h.id === input.hideId);
     const claims = receipt?.compositionVersion === AUTHORED_PATCH_COMPOSITION_VERSION || receipt?.compositionVersion === AUTHORED_RECOVERY_COMPOSITION_VERSION
       || receipt?.authoredReturn !== undefined || receipt?.authoredRecovery !== undefined;
@@ -338,7 +347,7 @@ export async function authoredLocalPatchPublicationMatches(db: Prisma.Transactio
     if(receipt?.crownReturn!==undefined&&!await (await import("./source-crown-pixels")).sourceCrownCompositionMatches(db,input))return false;
     if (input.assetId?.startsWith("ast_prop_") && receipt?.propJoinCorrection === undefined) return false;
     if (receipt?.propJoinCorrection !== undefined && !await (await import("./prop-join-repair")).propJoinPublicationMatches(db,input)) return false;
-    if (receipt?.authoredRecovery === undefined && !sourceBodyForHide(placementContext,input.hideId)) return true;
+    if (receipt?.authoredRecovery === undefined && receipt?.gizaFootwearReturn === undefined && !sourceBodyForHide(placementContext,input.hideId)) return true;
     const row = input.variantId ? await db.targetVariantAsset.findUnique({ where: { id: input.variantId }, select: { promptVersion: true } }) : null;
     return !!row && await authoredLocalPatchRecoveryEvidenceMatches(db, { gameId: input.gameId, board, hide, sceneVersion: input.sceneVersion,
       receipt:receipt!, placementContext, promptVersion: row.promptVersion });

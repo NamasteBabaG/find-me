@@ -7,6 +7,7 @@ import { recordWindowFailure } from './repeat-window-stop';
 import { headPixelExtendedReturn } from '../../domain/generation/head-pixel-correction';
 import { RETAINED_WINDOW_VERSION, retainedWindowRegion, retainedWindowMeasurementBounds } from '../../domain/generation/retained-window';
 import { retainedWindowAuthorityFor } from '../../../content/detectives/retained-window-v1';
+import { GIZA_FOOTWEAR_AUTHORING } from "../../../content/detectives/giza-footwear-return-v1";
 import { SOURCE_CROWN_COMPOSITION_VERSION, sourceCrownReturned } from "../../domain/scene/source-crown-return";
 import { identityApprovedForDisplay, identityGateReceiptOf, validateIdentityGateBill } from "./board-wizard-identity-gate";
 import { wholeSourceContextPublicationAuthorized } from "./whole-source-context-pin";
@@ -348,7 +349,8 @@ export async function prepareLocalPatchBoardReview(c: Container, input: { gameId
       }
       const receipt = JSON.parse(e.row.judgeJson!);
       const windowAuthority = receipt.retainedWindow !== undefined ? retainedWindowAuthorityFor(receipt.authoredReturn, receipt.retainedWindow.manifestSha256) : null;
-      const returned = headPixelExtendedReturn(receipt) ?? (windowAuthority ? retainedWindowRegion(windowAuthority) : receipt.crownReturn!==undefined
+      const returned = receipt.gizaFootwearReturn !== undefined ? GIZA_FOOTWEAR_AUTHORING.returned
+        : headPixelExtendedReturn(receipt) ?? (windowAuthority ? retainedWindowRegion(windowAuthority) : receipt.crownReturn!==undefined
         ? sourceCrownReturned(receipt.authoredReturn,receipt.crownReturn)!
         : [SELF_REPAIR_COMPOSITION_VERSION, AUTHORED_RECOVERY_COMPOSITION_VERSION].includes(receipt.compositionVersion)
           ? selfRepairDecisionSchema.parse(receipt.selfRepair.decision).returnWindow
@@ -622,7 +624,8 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
       const retainedIds: unknown = JSON.parse(current.rejectedAssetIdsJson ?? "[]");
       demand(Array.isArray(retainedIds) && retainedIds.every(id => typeof id === "string"), "Rejected image inventory is malformed");
       const scope = { gameId: game.id, variantId: current.id, hideId: e.hide.id, sceneVersion: scene.sceneVersion, identitySha256: sha256Bytes(sheet) };
-      const finalArt = rejected && !reviewOnly && isPlayerArtFinalChoice(evaluated?.proof.quality.playerArtContext);
+      const finalArt = rejected && !reviewOnly && prior.gizaFootwearReturn === undefined &&
+        isPlayerArtFinalChoice(evaluated?.proof.quality.playerArtContext);
       const finalScope = { ...scope, identityAssetId: identity.id };
       if (finalArt) {
         await rememberReviewedFinalArt(tx, scope, current, judgeJson);
@@ -632,7 +635,7 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
         }
       }
       if (rejected && evaluated?.proof.quality.faultSeverity === PLAYER_ART_FAULT_SEVERITY &&
-        !reviewOnly && !finalArt) {
+        !reviewOnly && !finalArt && prior.gizaFootwearReturn === undefined) {
         const paired = await (await import("./player-art-pair")).choosePlayerArtPair(tx, scope, current, judgeJson);
         if (paired) {
           const { imageSha256, geometrySha256, ...appearance } = paired;
@@ -658,7 +661,8 @@ export async function reviewLocalPatchBoard(c: Container, input: { gameId: strin
       } : reviewOnly || evidenceOnly || retainedOnly ? { status: "GENERATED", lastError: null } : {}) } });
       if(rejected) {
         await recordWindowFailure(tx,game.id,{id:e.row.id,status:'FAILED',attempts:current.attempts,judgeJson});
-        if(scene.sceneVersion===13)await (await import('./retained-trio')).rememberTrioShot(tx,game.id,current,judgeJson);
+        if(scene.sceneVersion===13 && prior.gizaFootwearReturn === undefined)
+          await (await import('./retained-trio')).rememberTrioShot(tx,game.id,current,judgeJson);
       }
       const spare = prepared.placementContext.spares?.find(item => item.release.profile.hideId === e.hide.id);
       let granted = spare?.choice ?? undefined;

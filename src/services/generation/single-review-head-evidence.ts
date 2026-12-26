@@ -30,6 +30,9 @@ import { retainedWindowMarkerSchema, retainedWindowCanonicalHash, RETAINED_WINDO
 import { retainedWindowAuthorityFor } from '../../../content/detectives/retained-window-v1';
 import { JOURNEY_SOURCE_HEAD_VERSION, journeyHeadMarkerSchema, journeyHeadAuthorityFor, journeyHeadHash } from '../../domain/generation/journey-source-head';
 import { JOURNEY_SUNBURST_TAIL_VERSION } from '../../domain/generation/journey-sunburst-tail';
+import { GIZA_FOOTWEAR_AUTHORING } from "../../../content/detectives/giza-footwear-return-v1";
+import { GIZA_FOOTWEAR_RETURN } from "../../domain/generation/giza-footwear-return";
+import { gizaFootwearReceipt } from "./giza-footwear-record";
 
 type Receipt=Record<string,unknown>;
 const tabHash=(r:Receipt)=>sha(Buffer.from(JSON.stringify({compositionVersion:r.compositionVersion,authoredReturn:r.authoredReturn,crownTab:r.crownTab})));
@@ -39,8 +42,9 @@ const correctionHash=(r:Receipt)=>sha(Buffer.from(JSON.stringify({compositionVer
 const figureHash=(r:Receipt)=>sha(Buffer.from(JSON.stringify({compositionVersion:r.compositionVersion,authoredReturn:r.authoredReturn,authoredRecovery:r.authoredRecovery,sourceFigureReturn:r.sourceFigureReturn})));
 const windowHash=(r:Receipt)=>sha(Buffer.from(JSON.stringify({compositionVersion:r.compositionVersion,authoredReturn:r.authoredReturn,authoredRecovery:r.authoredRecovery,retainedWindow:r.retainedWindow})));
 const journeyCompositionHash=(r:Receipt)=>journeyHeadHash({journeyHeadRecovery:r.journeyHeadRecovery,journeyHeadComposition:r.journeyHeadComposition,compositionVersion:r.compositionVersion,authoredReturn:r.authoredReturn});
-const bindingOf=(r:Receipt)=>r.journeyHeadRecovery!==undefined?JOURNEY_SOURCE_HEAD_VERSION:r.retainedWindow!==undefined?RETAINED_WINDOW_VERSION:r.sourceFigureReturn!==undefined?SOURCE_FIGURE_RETURN_VERSION:r.crownTab!==undefined?CROWN_TAB_VERSION:r.retainedNormalHead!==undefined?RETAINED_NORMAL_HEAD_VERSION:r.headPixelCorrection!==undefined?HEAD_PIXEL_CORRECTION_VERSION:r.headSourceVersion??undefined;
-const compositionOf=(version:unknown,r:Receipt)=>version===JOURNEY_SOURCE_HEAD_VERSION?journeyCompositionHash(r):version===RETAINED_WINDOW_VERSION?windowHash(r):version===SOURCE_FIGURE_RETURN_VERSION?figureHash(r):version===CROWN_TAB_VERSION?tabHash(r):version===RETAINED_NORMAL_HEAD_VERSION?normalCompositionHash(r):version===HEAD_PIXEL_CORRECTION_VERSION?correctionHash(r):legacyCompositionHash(r);
+const gizaCompositionHash=(r:Receipt)=>sha(Buffer.from(JSON.stringify({authoredReturn:r.authoredReturn,gizaFootwearReturn:r.gizaFootwearReturn})));
+const bindingOf=(r:Receipt)=>r.gizaFootwearReturn!==undefined?GIZA_FOOTWEAR_RETURN:r.journeyHeadRecovery!==undefined?JOURNEY_SOURCE_HEAD_VERSION:r.retainedWindow!==undefined?RETAINED_WINDOW_VERSION:r.sourceFigureReturn!==undefined?SOURCE_FIGURE_RETURN_VERSION:r.crownTab!==undefined?CROWN_TAB_VERSION:r.retainedNormalHead!==undefined?RETAINED_NORMAL_HEAD_VERSION:r.headPixelCorrection!==undefined?HEAD_PIXEL_CORRECTION_VERSION:r.headSourceVersion??undefined;
+const compositionOf=(version:unknown,r:Receipt)=>version===GIZA_FOOTWEAR_RETURN?gizaCompositionHash(r):version===JOURNEY_SOURCE_HEAD_VERSION?journeyCompositionHash(r):version===RETAINED_WINDOW_VERSION?windowHash(r):version===SOURCE_FIGURE_RETURN_VERSION?figureHash(r):version===CROWN_TAB_VERSION?tabHash(r):version===RETAINED_NORMAL_HEAD_VERSION?normalCompositionHash(r):version===HEAD_PIXEL_CORRECTION_VERSION?correctionHash(r):legacyCompositionHash(r);
 /** The new tail changes the SOURCE head permission, never its saved authored
  * parent. Preparation and publication must rederive the same judged frame. */
 function journeyTailReturned(r:Receipt){
@@ -74,6 +78,7 @@ async function windowRetentionRaw(receipt:Receipt,raw:Buffer){
 const object=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
 /** The window a head is judged against: a crown tab adds its own rows above the return. */
 const judgedWindow=(receipt:Receipt,returned:PatchRectangle):PatchRectangle=>{
+ if(receipt.gizaFootwearReturn!==undefined)return GIZA_FOOTWEAR_AUTHORING.returned;
  if(receipt.retainedWindow!==undefined)return retainedWindowRegion(windowAuthority(receipt).a);
  if(receipt.sourceFigureReturn!==undefined){
   const m=sourceFigureReturnSchema.parse(receipt.sourceFigureReturn);
@@ -87,6 +92,13 @@ const judgedWindow=(receipt:Receipt,returned:PatchRectangle):PatchRectangle=>{
  return crownTabWindow(m.returned,m.tab);
 };
 function sourceKey(hide:Pick<LocalPatchHide,'id'|'pose'>,attempt:number,receipt:Receipt):string{
+ if(receipt.gizaFootwearReturn!==undefined){
+  const m=gizaFootwearReceipt.parse(receipt.gizaFootwearReturn);
+  if(m.hideId!==hide.id||m.attempts!==attempt||m.newImageSha256!==receipt.judgedSha256
+    ||m.geometrySha256!==receipt.geometrySha256||targetHeadVersionOfReceipt(receipt)!==TARGET_HEAD_VISIBLE_VERSION)
+   throw Error("HEAD_RETURN: invalid Giza footwear source");
+  return [hide.id,hide.pose,"render",m.sourceAttempt].join(":");
+ }
  if(receipt.rankedPainting!==undefined){
   const marker=trioSchema.parse(receipt.rankedPainting);
   if(attempt!==3||marker.hideId!==hide.id||marker.candidateSha256!==receipt.judgedSha256
@@ -276,7 +288,9 @@ export async function singleReviewHeadEvidence(db:Prisma.TransactionClient,input
  const evidence=targetHeadEvidenceSchema.parse({version,gameId:input.gameId,hideId:input.hide.id,
   sourceRequestKey:key,sourceFingerprint:paid.kept.operationFingerprint,sourcePayloadSha256:paid.kept.payloadSha256,
   normalizedRawSha256:sha(paid.normalized),shippingSha256:sha(input.shipping),geometrySha256:input.geometrySha256,
-  identitySha256:input.identitySha256,returned,feather:12,...(legacy?{sourceBindingVersion:LEGACY_PAID_JOIN_HEAD_VERSION,sourceCompositionSha256:legacyCompositionHash(input.receipt)}
+  identitySha256:input.identitySha256,returned,feather:12,...(input.receipt.gizaFootwearReturn!==undefined?
+    {sourceBindingVersion:GIZA_FOOTWEAR_RETURN,sourceCompositionSha256:gizaCompositionHash(input.receipt)}
+   :legacy?{sourceBindingVersion:LEGACY_PAID_JOIN_HEAD_VERSION,sourceCompositionSha256:legacyCompositionHash(input.receipt)}
    :input.receipt.journeyHeadRecovery!==undefined?{sourceBindingVersion:JOURNEY_SOURCE_HEAD_VERSION,sourceCompositionSha256:journeyCompositionHash(input.receipt)}
    :input.receipt.retainedWindow!==undefined?{sourceBindingVersion:RETAINED_WINDOW_VERSION,sourceCompositionSha256:windowHash(input.receipt),
     compoundHeadMask:retainedWindowHeadMask(windowAuthority(input.receipt).a,windowAuthority(input.receipt).m.sampleX,windowAuthority(input.receipt).m.sampleY)}

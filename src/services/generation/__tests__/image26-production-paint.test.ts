@@ -38,6 +38,11 @@ import { collectProductionHeldReviews, observeProductionWorld, watchProductionWo
 import { LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, UNBOUND_REVIEW_LEDGER } from "../structured-server-marker";
 import { boundHide } from "./local-patch-dual-fixtures";
 import * as retainedReview from "../local-patch-dual-evidence";
+import { GIZA_FOOTWEAR_AUTHORING } from "../../../../content/detectives/giza-footwear-return-v1";
+import { gizaFootwearHold } from "../giza-footwear-recovery";
+import { GIZA_FOOTWEAR_ACTION } from "../giza-footwear-record";
+import * as parkedArt from "../parked-player-art-recovery";
+import * as painting from "../local-patch-hide";
 
 /**
  * image26-production/v1, enrollment steps 6 and 7 (painting, reviews and recovery): a production world sealed at
@@ -56,8 +61,8 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
-async function paidProduction(name: string, image: Buffer, world: "journey" | "kingdom" = "journey") {
-  const f = await draft(name, world, true);
+async function paidProduction(name: string, image: Buffer, world: "journey" | "kingdom" = "journey", journeyWindows = false) {
+  const f = await draft(name, world, true, journeyWindows);
   // The shared seed also stores a sheet for an already approved game; a draft never links it, and this engine paints
   // its own. Removed so that every private byte this world leaves in the database is one the engine itself wrote.
   await db.asset.delete({ where: { id: "ast-sheet-" + name } });
@@ -96,10 +101,12 @@ const interruptedHide = "antarctica-detectives-hide-2", pendingHide = "tokyo-det
  */
 async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[];
     finalArt?: SyntheticFinalArt; world?: "journey" | "kingdom"; maxTurns?: number; observedProductionHold?: "available" | "expired";
-    observeCall?: (url: string, init?: RequestInit) => void } = {}) {
+    gizaReviewTransport?: boolean; observeCall?: (url: string, init?: RequestInit) => void } = {}) {
     const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
     const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
-    const f = await paidProduction(name, image, options.world);
+    const gizaScenario = options.finalArt === "giza-footwear" || options.finalArt === "giza-footwear-fail";
+    const gizaHide = GIZA_FOOTWEAR_AUTHORING.hideId;
+    const f = await paidProduction(name, image, options.world, gizaScenario);
     const gameId = f.gameId;
     const wire = syntheticImage26Wire(13, [], 2, false, options.finalArt);
     const routes = new Map<string, number>(), ungranted: string[] = [];
@@ -107,6 +114,25 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
     const reviewTiers = new Map<string, string[]>();
     let parkedFixture = false;
     let softReviews = 0;
+    let afterOriginalGizaHold = false;
+    let interruptedFootwear: string | undefined;
+    const footwearTiers: string[] = [];
+    if (gizaScenario) {
+      const paint = painting.runLocalPatchHide;
+      // Preserve the incident's dispatch order before either spare is reserved.
+      // A fake provider 429 here would retain a reservation that the real hold did not have.
+      vi.spyOn(painting, "runLocalPatchHide").mockImplementation(async (ctx, deps, input) => {
+        if (input.gameId === gameId && input.finalRepair &&
+            (input.hide.id === gizaHide && (!parkedFixture || !await retainedTokyoRefusal(gameId)) ||
+             input.hide.id === pendingHide && !afterOriginalGizaHold)) {
+          return { boardId: input.board.board, hideId: input.hide.id, targetId: input.hide.targetId, state: "stopped",
+            reason: "Synthetic pre-reservation scheduling delay", attempt: 3, attempts: 2, assetId: null,
+            geometry: null, geometryBasis: null, renderCents: 0, judgeCents: 0, costUnknown: false, replayed: false,
+            capacityRetryAt: Date.now() + 65_000 };
+        }
+        return paint(ctx, deps, input);
+      });
+    }
     const send: typeof fetch = async (url, init) => {
       options.observeCall?.(url instanceof Request ? url.url : String(url), init);
       if (init?.method === "POST" || init?.body != null) {
@@ -127,8 +153,13 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
       const path = new URL(String(url)).pathname;
       if (options.observedProductionHold && path === "/v1/responses" && init?.method === "POST") {
         const body = JSON.parse(String(init.body));
-        const { hideId } = boundHide(body.input[0].content[0].text);
+        const prompt = body.input[0].content[0].text as string;
+        const { hideId } = boundHide(prompt);
         const ack = await wire.send(url, init);
+        if (prompt.includes("GIZA FOOTWEAR RETURN.")) {
+          footwearTiers.push(body.service_tier);
+          if (options.gizaReviewTransport && !interruptedFootwear) interruptedFootwear = (await ack.clone().json()).id;
+        }
         if (hideId === interruptedHide || hideId === pendingHide) {
           if (!firstResponses.has(hideId)) firstResponses.set(hideId, (await ack.clone().json()).id);
           reviewTiers.set(hideId, [...(reviewTiers.get(hideId) ?? []), body.service_tier]);
@@ -137,6 +168,8 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
       }
       if (options.observedProductionHold && init?.method === "GET" && path.startsWith("/v1/responses/")) {
         const id = path.split("/").at(-1)!;
+        if (id === interruptedFootwear) return Response.json({ id, status: "failed", model: "gpt-6.1-sol",
+          service_tier: "flex", usage: null, output: [], error: { code: "server_error", message: "Synthetic footwear transport failure" } });
         if (id === firstResponses.get(interruptedHide)) return firstResponses.has(pendingHide)
           ? Response.json({ id, status: "failed", model: "gpt-6.1-sol", service_tier: "flex", usage: null, output: [],
             error: { code: "server_error", message: "Synthetic transport failure" } })
@@ -189,11 +222,26 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
         }
       }
       if (wire.stats().errors.length || ungranted.length) break;
+      if (gizaScenario && gizaFootwearHold(await db.generationJob.findUnique({ where: { id: f.claim.jobId } }) ?? undefined)) {
+        afterOriginalGizaHold = true;
+        break;
+      }
       if ((await db.game.findUniqueOrThrow({ where: { id: gameId } })).status === "DELIVERED") break;
       vi.setSystemTime(Date.now() + 65_000);
     }
     vi.useRealTimers();
-    return { f, gameId, image, ctx, wire, routes, ungranted, softReviews: () => softReviews, forbidden, mail, failure, blobsBefore, parkedFixture, reviewTiers };
+    return { f, gameId, image, ctx, wire, routes, ungranted, softReviews: () => softReviews, forbidden, mail, failure, blobsBefore,
+      parkedFixture, reviewTiers, footwearTiers };
+}
+
+async function retainedTokyoRefusal(gameId: string) {
+  const shots = await db.auditLog.findMany({ where: { action: FINAL_ART_SHOT_ACTION, entityId: gameId }, select: { metaJson: true } });
+  return shots.some(row => {
+    const shot = JSON.parse(row.metaJson ?? "null");
+    if (shot?.attempt !== 2 || typeof shot.judgeJson !== "string") return false;
+    const receipt = JSON.parse(shot.judgeJson);
+    return receipt.hide === pendingHide && receipt.qualityDisposition?.state === "retry";
+  });
 }
 
 /** The request as the child grant reads it (the same canonical form `grantedChildRouteId` takes), or null. */
@@ -526,6 +574,93 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect((await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId: boardWizardWorldId(gameId) } })).snapshotJson)
       .toBe(ledgerBefore.snapshotJson);
   }, 900_000);
+
+  it.each(["giza-footwear", "giza-footwear-fail", "giza-footwear-transport"] as const)("settles the explicit paid-source case %s without repainting Giza", async scenario => {
+    state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
+    const gizaReviewTransport = scenario === "giza-footwear-transport";
+    const refused = scenario === "giza-footwear-fail";
+    const { ctx, gameId, failure, ungranted, wire, mail, parkedFixture, footwearTiers } = await deliveredProductionWorld("prod-" + scenario, {
+      finalArt: refused ? "giza-footwear-fail" : "giza-footwear", world: "journey", observedProductionHold: "available", maxTurns: 190, gizaReviewTransport,
+    });
+    expect(failure).toBeNull();
+    expect(ungranted).toEqual([]);
+    expect(wire.stats().errors).toEqual([]);
+    expect(parkedFixture).toBe(true);
+    const job = () => db.generationJob.findUniqueOrThrow({ where: { id: "job_" + gameId } });
+    const held = await job();
+    expect(gizaFootwearHold(held), [held.status, held.currentStep, held.lastError].join(" ")).toBe(true);
+    expect(await retainedTokyoRefusal(gameId)).toBe(true);
+    expect(wire.reviewed(pendingHide).map(review => review.attempts)).toEqual([1, 2]);
+    const worldId = boardWizardWorldId(gameId);
+    const budget = boardWizardBudgetOf(ctx);
+    const placement = await resolveLocalPatchBoardsForGame(db, gameId, 13);
+    const tokyoSpare = placement.spares?.find(spare => spare.release.profile.hideId === pendingHide)?.choice;
+    expect(tokyoSpare).toBeTruthy();
+    expect(await db.targetVariantAsset.findUniqueOrThrow({ where: { id: tokyoSpare!.second.rowId } }))
+      .toMatchObject({ status: "FAILED", attempts: 2 });
+    expect(await budget.readRequest(worldId, tokyoSpare!.requestKey)).toBeNull();
+    const before = await budget.audit(worldId);
+    expect(before.unknownRequestKeys).toHaveLength(1);
+    expect(before.pendingRequestKeys).toHaveLength(0);
+    const beforeImageRequests = wire.stats().images, beforeReviewRequests = wire.stats().reviews;
+    const gizaSiblings = ["giza-detectives-hide-1", "giza-detectives-hide-3"];
+    const beforeSiblingReviews = gizaSiblings.map(hide => wire.reviewed(hide).length);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(held.updatedAt.getTime() + 65_000);
+    expect((await scheduledRecoveryGames(ctx)).games).toContain(gameId);
+    await runScheduledGeneration(ctx, gameId, 30_000, 270_000, true);
+    expect((await job()).status).toBe("QUEUED");
+    expect(wire.stats().images).toBe(beforeImageRequests);
+    expect(wire.stats().reviews).toBe(beforeReviewRequests);
+    expect(await budget.audit(worldId)).toEqual(before);
+    for (let turn = 0; turn < 36; turn++) {
+      vi.setSystemTime(Date.now() + 65_000);
+      await runScheduledGeneration(ctx, gameId, 30_000, 270_000);
+      if ((await job()).status !== "QUEUED") break;
+    }
+    const proof = await db.auditLog.findFirstOrThrow({ where: { entityId: gameId, action: GIZA_FOOTWEAR_ACTION } });
+    expect(JSON.parse(proof.metaJson!)).toMatchObject({ sourceAttempt: 2, attempts: 3, hideId: GIZA_FOOTWEAR_AUTHORING.hideId });
+    expect(wire.reviewed(GIZA_FOOTWEAR_AUTHORING.hideId).map(r => r.attempts)).toEqual(gizaReviewTransport ? [1, 2, 3, 3, 3] : [1, 2, 3, 3]);
+    expect(footwearTiers).toEqual(gizaReviewTransport ? ["flex", "default"] : ["flex"]);
+    expect(gizaSiblings.map(hide => wire.reviewed(hide).length)).toEqual(beforeSiblingReviews);
+    const after = await budget.audit(worldId);
+    expect(after.unknownRequestKeys).toHaveLength(gizaReviewTransport ? 2 : 1);
+    expect(after.unknownRequestKeys).toEqual(expect.arrayContaining(before.unknownRequestKeys));
+    expect(after.overCapMicroUsd).toBe(0);
+    expect(wire.stats().errors).toEqual([]);
+    expect(wire.stats().reviews).toBe(beforeReviewRequests + (refused ? 1 : 2) + Number(gizaReviewTransport));
+    const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    if (!refused) {
+      expect(game.status).toBe("DELIVERED");
+      expect(JSON.parse(game.configJson!).scenes.flatMap((scene: { targets: unknown[] }) => scene.targets)).toHaveLength(27);
+      expect(wire.reviewed(pendingHide).filter(r => r.attempts === 3)).toHaveLength(1);
+      expect(wire.stats().images).toBe(beforeImageRequests + 1);
+      expect(mail.mock.calls.map(([message]) => (message as EmailMessage).tag)).toEqual(["game-ready"]);
+    } else {
+      expect((await job()).lastError).toContain("GIZA_FOOTWEAR_REVIEW_REFUSED");
+      expect(game.configJson).toBeNull();
+      expect(wire.stats().images).toBe(beforeImageRequests);
+      expect(mail.mock.calls.some(([message]) => (message as EmailMessage).tag === "game-ready")).toBe(false);
+    }
+  }, 900_000);
+
+  it("keeps the fabric route reachable when a Giza hold has no footwear proof", async () => {
+    const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
+    const { gameId } = await paidProduction("prod-giza-fabric-routing", image, "journey", true);
+    await db.game.update({ where: { id: gameId }, data: { status: "TARGETS_GENERATING" } });
+    const hold = await db.generationJob.upsert({ where: { id: "job_" + gameId }, create: { id: "job_" + gameId, gameId,
+      status: "FAILED", currentStep: "local-patch:planner-no-path", lastError: "NO_PATH SPARE_ALREADY_REJECTED " + GIZA_FOOTWEAR_AUTHORING.hideId },
+      update: { status: "FAILED", currentStep: "local-patch:planner-no-path", lastError: "NO_PATH SPARE_ALREADY_REJECTED " + GIZA_FOOTWEAR_AUTHORING.hideId } });
+    const eligibleFabric = vi.spyOn(parkedArt, "scheduledParkedFinalArtGames").mockResolvedValue([gameId]);
+    const recoverFabric = vi.spyOn(parkedArt, "resumeParkedFinalArt").mockResolvedValue(true);
+    const ctx = { ...c, storage: new DbStorage(db) };
+    expect((await scheduledRecoveryGames(ctx)).games).toContain(gameId);
+    expect(eligibleFabric.mock.calls[0]?.[0] === ctx).toBe(true);
+    await expect(runScheduledGeneration(ctx, gameId, 30_000, 270_000, true)).resolves.toMatchObject({ pending: true });
+    expect(recoverFabric).toHaveBeenCalledOnce();
+    expect(recoverFabric.mock.calls[0]?.[1]).toMatchObject({ gameId, lastError: hold.lastError, updatedAt: hold.updatedAt });
+    expect(await db.auditLog.count({ where: { entityId: gameId, action: GIZA_FOOTWEAR_ACTION } })).toBe(0);
+  });
 
   it.each(["identity-spare", "wrong-child-at-spare"] as const)("carries the second paint's confirmed identity correction into %s", async finalArt => {
     state.playerArtView = PLAYER_ART_FINAL_CHOICE;

@@ -8,6 +8,8 @@ import { GREAT_WALL_PRIMARY_HEADS, GREAT_WALL_PRIMARY_HEADS_SHA256 } from "../..
 import { boardSpareSelectionOf } from "./board-spare-release";
 import { readSpareChoices, type SpareChoice } from "./spare-choice";
 import { finalArtUsesPrimary } from "./player-art-final-receipt";
+import { gizaFootwearUsesPrimary } from "./giza-footwear-record";
+import { GIZA_FOOTWEAR_AUTHORING } from "../../../content/detectives/giza-footwear-return-v1";
 import { createHash } from "node:crypto";
 import { detectivesOperationalPolicyOf } from "./detectives-operational-policy";
 import type { DetectivesOperationalReceipt } from "../../domain/generation/detectives-operational-policy";
@@ -230,7 +232,8 @@ export type TrustedSourcePlacementContext = {
   readonly manifestSha256: string | null;
 };
 type ContextProof = { digest: string; contracts: Map<string, SourcePlacementHideContract>; bodies: Map<string, SourceBodyGeometry>; birthPin: DetectivesOperationalReceipt|null; windows:JourneyWindowPin|null; kingdomGeneration:string|null; kingdomReview: KingdomReviewEvidence | null; neighborReviewHide: string | null;
-  kingdomAlternate: boolean; kingdomFallbackRecovery: KingdomFallbackRecovery | null };
+  kingdomAlternate: boolean; kingdomFallbackRecovery: KingdomFallbackRecovery | null;
+  gizaPrimary: { board: LocalPatchBoard; entry: SourcePlacementHideContract; body: SourceBodyGeometry; manifestSha256: string } | null };
 const trustedContexts = new WeakMap<object, ContextProof>();
 function freeze<T>(value: T): T {
   if (value !== null && typeof value === "object") {
@@ -377,6 +380,11 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
     contracts.set(hideId, freeze(projected.contract));
     bodies.delete(hideId);
   }
+  const nativeGizaBoard = windows && boards.find(board => board.board === GIZA_FOOTWEAR_AUTHORING.boardId);
+  const nativeGizaPlacement = contracts.get(GIZA_FOOTWEAR_AUTHORING.hideId);
+  const nativeGizaBody = bodies.get(GIZA_FOOTWEAR_AUTHORING.hideId);
+  const gizaPrimary = windows && nativeGizaBoard && nativeGizaPlacement && nativeGizaBody
+    ? { board: nativeGizaBoard, entry: nativeGizaPlacement, body: nativeGizaBody, manifestSha256: windows.bodyManifestSha256 } : null;
   const spares: NonNullable<TrustedSourcePlacementContext["spares"]>[number][] = [];
   if (legacySpareSha256) {
     const candidates = registeredSpares(legacySpareSha256).filter(entry => entry.sha256 !== primaryPlacement?.sha256 &&
@@ -388,7 +396,8 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
       const parent = boards.find(b => b.board === boardId);
       const { board, contract } = sparePlacement(parent!, contracts.get(hideId)!, registered);
       spareAdventure(detectiveFamilyForBoard(boardId).adventure, registered);
-      const restoredPrimary = choice && (await finalArtUsesPrimary(db, gameId, choice) || await ownerArtUsesPrimary(db, gameId, choice));
+      const restoredPrimary = choice && (await finalArtUsesPrimary(db, gameId, choice) || await ownerArtUsesPrimary(db, gameId, choice) ||
+        await gizaFootwearUsesPrimary(db, gameId, choice));
       spares.push({ release: registered, choice, ...(restoredPrimary ? { restoredPrimary: true as const } : {}) });
       if (!choice || restoredPrimary) continue;
       boards = freeze(boards.map(b => b === parent ? board : b));
@@ -407,7 +416,8 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
     if (hasAlternate && boardId === kingdomAlternate.boardId) catalog = kingdomFallbackAdventure(catalog);
     spareAdventure(catalog, registered);
     const choice = authoredChoices.get(registered.sha256) ?? null;
-    const restoredPrimary = choice && (await finalArtUsesPrimary(db, gameId, choice) || await ownerArtUsesPrimary(db, gameId, choice));
+    const restoredPrimary = choice && (await finalArtUsesPrimary(db, gameId, choice) || await ownerArtUsesPrimary(db, gameId, choice) ||
+      await gizaFootwearUsesPrimary(db, gameId, choice));
     spares.push({ release: registered, choice, ...(restoredPrimary ? { restoredPrimary: true as const } : {}) });
     if (choice && !restoredPrimary) {
       boards = freeze(boards.map(board => board.board === boardId ? projected.board : board));
@@ -424,7 +434,7 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
   trustedContexts.set(context, { digest: contextDigest(context), contracts, bodies, birthPin:birthPin?freeze(birthPin):null, windows, kingdomGeneration,
     kingdomReview: kingdomPin && 'reviewEvidence' in kingdomPin ? kingdomPin.reviewEvidence ?? null : null,
     neighborReviewHide: neighborReview?.hideId ?? null, kingdomAlternate: hasAlternate,
-    kingdomFallbackRecovery: kingdomFallbackRecovery ? freeze(kingdomFallbackRecovery) : null });
+    kingdomFallbackRecovery: kingdomFallbackRecovery ? freeze(kingdomFallbackRecovery) : null, gizaPrimary });
   return context;
 }
 
@@ -437,6 +447,11 @@ export function assertTrustedSourcePlacementContext(value: unknown): asserts val
 export function sourcePlacementForHide(context: TrustedSourcePlacementContext, hideId: string): SourcePlacementHideContract | null {
   assertTrustedSourcePlacementContext(context);
   return trustedContexts.get(context)!.contracts.get(hideId) ?? null;
+}
+
+export function gizaFootwearPrimary(context: TrustedSourcePlacementContext) {
+  assertTrustedSourcePlacementContext(context);
+  return trustedContexts.get(context)!.gizaPrimary;
 }
 export function kingdomReviewEvidenceForContext(context: TrustedSourcePlacementContext, hideId: string) {
   assertTrustedSourcePlacementContext(context);

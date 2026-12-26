@@ -1154,7 +1154,8 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     || lowContinued > 0 || receipt.boardReview?.dual?.single === SINGLE_VISUAL_REVIEW_VERSION
       && receipt.boardReview.dual.imageSha256 === binding.imageSha256;
   const singleVersion = authority?.kind === 'from-birth' && !hasLow ? SINGLE_MEDIUM_VISUAL_REVIEW_VERSION : SINGLE_VISUAL_REVIEW_VERSION;
-  const spare = prepared.placementContext.spares?.find(s => s.release.profile.hideId === hideId)?.choice;
+  const spare = prepared.placementContext.spares?.find(s => s.release.profile.hideId === hideId &&
+    !(s.restoredPrimary && receipt.gizaFootwearReturn !== undefined))?.choice;
   if (spare && spare.second.hideId === hideId && (singleVersion !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
     || entry.row.attempts !== 3 || entry.row.id !== spare.second.rowId || binding.identitySha256 !== spare.second.identitySha256
     || [spare.first.imageSha256, spare.second.imageSha256].includes(binding.imageSha256)
@@ -1195,6 +1196,9 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     const a = figure.sourceFigureAuthorityFor(receipt.authoredReturn, receipt.authoredRecovery?.returnWindow);
     if (!a || singleVersion !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION) throw Error('SOURCE_FIGURE: fresh ordinary MEDIUM evidence required');
     compositionDirections += figure.sourceFigureReviewPrompt(a);
+  }
+  if (receipt.gizaFootwearReturn !== undefined) {
+    mediumPrompt += "\nGIZA FOOTWEAR RETURN. Inspect the new SHIPPING image independently. Require coherent complete shoes or natural occlusion behind the original runner's hand, continuous ground contact, the unchanged hoop and ribbon, and all ordinary identity, anatomy, and boundary checks.";
   }
   if (receipt.sourceBodyGapFill !== undefined) {
     if (singleVersion !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION) throw Error('BODY_GAP: fresh ordinary MEDIUM required');
@@ -1241,17 +1245,12 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
       throw Error('SINGLE_REVIEW: structured question missing bound head or source evidence');
     // Only verified pre-create refusals advance the transport ordinal within
     // this assessment. The earlier paid assessment still owns its evidence.
-    const isCapacity = (round: ImageRound) => {
-      const end = round.terminal;
-      return !!round.structured && end?.kind === "refused" && end.verifiedRateLimit === true &&
-        isStructuredCapacityRefusal(end.status, end.errorType, round.tier);
-    };
     const recovering = serverRetry || samePixels;
-    const primaryIndex = recovering ? rounds.findIndex(round => !isCapacity(round)) : -1;
+    const primaryIndex = recovering ? rounds.findIndex(round => !structuredCapacityRound(round)) : -1;
     const active = recovering ? rounds.slice(primaryIndex + 1) : rounds;
     let refused = 0, veto = false;
     for (const round of active) {
-      if (!isCapacity(round)) break;
+      if (!structuredCapacityRound(round)) break;
       refused++;
       if (round.terminal?.kind === "refused" && round.terminal.retryProhibited) { veto = true; break; }
     }
@@ -1308,7 +1307,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     return { binding, hideId, entry, receipt, sourceNeighbors, combined, question, bound,
       requestKey: 'self-repair:board:' + prepared.board.board + ':' + question.fingerprint,
       attempt: samePixels || serverRetry ? 2 : attempt, continued: samePixels || serverRetry ? 1 : continued, singleVersion, head, anchor,
-      nativeDetailEvidence: evidence, playerArtReview, playerArtContext, playerArtSeam };
+      nativeDetailEvidence: evidence, playerArtReview, playerArtContext, playerArtSeam, rounds, serverRetry };
   }
   const shared = singleVersion === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? await singleMediumEvidence(assessment,anatomy,hideId) : undefined;
   const kingdomNewDefault = shared && sourceRelease?.baseSceneVersion === 13 && sourceRelease.worldSlug === 'kingdom'
@@ -1356,7 +1355,13 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     throw Error('JOURNEY_HEAD: full actual prepared MEDIUM maximum '+bound.microUsd+' input '+bound.inputTokens+' tier '+question.tier+' exceeds prospective coverage');
   return { binding, hideId, entry, receipt, sourceNeighbors, combined, question, requestKey, bound,
     attempt: samePixels || serverRetry ? 2 : attempt, continued: samePixels || serverRetry ? 1 : continued, singleVersion, head, anchor,
-    nativeDetailEvidence, playerArtReview, playerArtContext, playerArtSeam };
+    nativeDetailEvidence, playerArtReview, playerArtContext, playerArtSeam, rounds, serverRetry };
+}
+
+function structuredCapacityRound(round: ImageRound) {
+  const end = round.terminal;
+  return !!round.structured && end?.kind === "refused" && end.verifiedRateLimit === true &&
+    isStructuredCapacityRefusal(end.status, end.errorType, round.tier);
 }
 
 /** Read all roles from one existing settled question, without a reservation,
@@ -1396,11 +1401,21 @@ async function decideRetainedSingleEnvelope(c:Container,prepared:Prepared,deps:L
  * No automatic second opinion or independent second role is purchased. */
 async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatchBoardReviewDeps, version: DualVisualReviewVersion,
   subject: SubjectQuestionContext, deadlineAt?: number, retained?: {bought:Bought;prior:DualReviewProof;wireIntent?:BackgroundReviewIntent}, replayOnly: boolean | "diagnose" = false): Promise<Waiting | Reviewed> {
-  const { binding, hideId, entry, sourceNeighbors, combined, question, requestKey, bound, attempt, singleVersion, head, anchor, nativeDetailEvidence,
-    playerArtReview, playerArtContext, playerArtSeam } = await prepareSingleLowQuestion(c, prepared, version, subject);
+  const { binding, hideId, entry, receipt, sourceNeighbors, combined, question, requestKey, bound, attempt, singleVersion, head, anchor, nativeDetailEvidence,
+    playerArtReview, playerArtContext, playerArtSeam, rounds, serverRetry } = await prepareSingleLowQuestion(c, prepared, version, subject);
   const onPixels: BackgroundReviewBinding = { hideId, variantId: entry.row.id, imageSha256: binding.imageSha256,
     geometrySha256: binding.geometrySha256, identitySha256: binding.identitySha256,
     ...(binding.authoredReturn ? { authoredReviewBinding: authoredLocalPatchReviewBinding(binding)! } : {}) };
+  if (receipt.gizaFootwearReturn !== undefined && !retained && !replayOnly) {
+    const earlier = rounds.filter(round => round.requestKey !== requestKey && !structuredCapacityRound(round));
+    const end = earlier[0]?.terminal;
+    const firstQuestion = attempt === 1 && earlier.length === 0;
+    const provedTransportRetry = attempt === 2 && serverRetry && earlier.length === 1 && end?.kind === "outcome" &&
+      (end.state === "missing" || end.state === "unpriced" && end.providerStatus === "failed");
+    if (!firstQuestion && !provedTransportRetry)
+      return { kind: "waiting", outcome: { state: "held", reason: "Giza footwear already used its assessment or continuation",
+        holdType: "PERMANENT", replayed: false, costCents: 0 } };
+  }
   // Kingdom can ask again when a completed assessment cannot be read. A
   // permanent provider refusal may also have a settled bill and no usable text.
   // Check both a fresh receipt and a continuation queued by an earlier worker.
