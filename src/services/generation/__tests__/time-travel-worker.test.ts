@@ -397,7 +397,7 @@ for (const level of ["explorers", "detectives"] as const)
               restarted = true;
               vi.setSystemTime(Date.now() + 360_000);
             }
-          } else if (++idle > (outage === "server" ? 15 : 3)) {
+          } else if (++idle > (outage === "server" || outage === "timeout" ? 15 : 3)) {
             if (outage) {
               const held = await db.generationJob.findUnique({ where: { id: "job_" + gameId } });
               if (held?.nextEligibleAt && held.nextEligibleAt.getTime() > Date.now() && idle < 10) {
@@ -473,18 +473,15 @@ for (const level of ["explorers", "detectives"] as const)
         if (!replay) expect(budget.unknownRequestKeys).toEqual([]);
         expect(budget.overCapMicroUsd).toBe(0);
         if (outage === "timeout") {
-          expect(job?.status).toBe("FAILED");
-          expect(job?.lastError).toBe("FAULT UNBOUND_REVIEW_LEDGER");
+          // The first POST may be billable. Keep it in full through the sole new question.
           const key = budget.unknownRequestKeys[0]!;
           const held = await boardWizardBudgetOf(ctx).readRequest(boardWizardWorldId(gameId), key);
           expect(held?.unknownReasons).toContain(
             key + ": the background create's answer was lost; the charge is unknown and kept in full",
           );
-          expect(observed.accepted).toBe(1);
-          expect(game.configJson).toBeNull();
-          expect(ready).toHaveLength(0);
+          expect(held?.reserveMicroUsd).toBe(budget.reservedMicroUsd);
+          expect(observed.accepted).toBe(28);
           expect(rows.every((r) => r.attempts === 1)).toBe(true);
-          return;
         }
         expect(rows).toHaveLength(27);
         const choices = family.spares.flatMap((s) =>

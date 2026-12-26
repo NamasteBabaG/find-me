@@ -25,7 +25,8 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 it.each([["journey", "server_error", 13, false], ["kingdom", "missing", 13, false],
   ["journey", "missing", 12, false], ["kingdom", "server_error", 12, false],
-  ["journey", "lost", 13, false], ["kingdom", "partial", 12, false], ["kingdom", "server_error", 12, true]] as const)(
+  ["journey", "lost", 13, false], ["kingdom", "lost", 12, false], ["journey", "lost-twice", 13, false],
+  ["kingdom", "partial", 12, false], ["kingdom", "server_error", 12, true]] as const)(
   "continues one proven %s %s at v%i on identical pixels with the prior cost held, capacity=%s", async (world, failure, version, capacity) => {
     const picture = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8755aa" } }).png().toBuffer();
     state.face = true;
@@ -33,6 +34,7 @@ it.each([["journey", "server_error", 13, false], ["kingdom", "missing", 13, fals
     const { gameId, claim } = await prepare(picture, world, version === 13);
     const wire = syntheticImage26Wire(version);
     let creates = 0;
+    let lost = failure === "lost-twice" ? 2 : failure === "lost" ? 1 : 0;
     const send = vi.fn<typeof fetch>(async (url, init) => {
       if (capacity && init?.method === 'POST' && new URL(String(url)).pathname === '/v1/responses' &&
           [1, 3].includes(++creates)) {
@@ -40,7 +42,13 @@ it.each([["journey", "server_error", 13, false], ["kingdom", "missing", 13, fals
         return Response.json({ error: { type: flex ? 'server_error' : 'tokens',
           code: flex ? 'flex_unavailable' : 'rate_limit_exceeded', message: 'Synthetic temporary capacity' } }, { status: 429 });
       }
-      return wire.send(url, init);
+      const result = await wire.send(url, init);
+      // A possibly billed POST whose response was lost after acceptance.
+      if (lost && init?.method === "POST" && new URL(String(url)).pathname === "/v1/responses") {
+        lost--;
+        throw new Error("Synthetic lost acknowledgment");
+      }
+      return result;
     });
     vi.stubGlobal("fetch", send);
     const never = vi.fn(async () => { throw Error("Unexpected alternate dispatch"); });
@@ -48,7 +56,6 @@ it.each([["journey", "server_error", 13, false], ["kingdom", "missing", 13, fals
     const ctx = { ...c, visualReview: { request: never }, backgroundReview: transport,
       avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }) };
     const create = vi.spyOn(transport, "create");
-    if (failure === "lost") create.mockRejectedValueOnce(new Error("Synthetic lost acknowledgment"));
     const retrieve = transport.retrieve.bind(transport);
     let first: string | undefined;
     vi.spyOn(transport, "retrieve").mockImplementation(async (responseId, structured) => {
@@ -56,7 +63,7 @@ it.each([["journey", "server_error", 13, false], ["kingdom", "missing", 13, fals
       if (failure === "partial") return { status: "incomplete", reading: { responseId, model: "gpt-6.1-sol",
         serviceTier: "flex", finishReason: "incomplete", usage: null, raw: null } };
       if (failure === "missing" && first === responseId) return { status: "missing" };
-      if (failure === "server_error" && first !== responseId) return retrieve(responseId, structured);
+      if (failure === "lost" || failure === "server_error" && first !== responseId) return retrieve(responseId, structured);
       return { status: "failed", reading: { responseId, model: "gpt-6.1-sol", serviceTier: "flex", finishReason: "failed",
         usage: null, raw: null, providerError: { code: "server_error", message: "Synthetic server failure" } } };
     });
@@ -73,7 +80,8 @@ it.each([["journey", "server_error", 13, false], ["kingdom", "missing", 13, fals
     const hideId = JSON.parse(image.judgeJson!).hide;
     const review = () => reviewLocalPatchBoard(ctx, { gameId, sceneId }, { fence: async () => {} }, { onlyHideId: hideId });
     const budget = boardWizardBudgetOf(ctx), audit = () => budget.audit(worldId);
-    const recover = () => continueAdmittedReviewInterruptions(ctx, gameId, {}, Date.now() + 290_000);
+    const why: {reason?:string} = {};
+    const recover = () => continueAdmittedReviewInterruptions(ctx, gameId, {}, Date.now() + 290_000, undefined, why);
     if (capacity) {
       vi.useFakeTimers({ toFake: ['Date'] });
       expect(await review()).toMatchObject({ state: 'pending' });
@@ -92,7 +100,7 @@ it.each([["journey", "server_error", 13, false], ["kingdom", "missing", 13, fals
     }
     await review();
     const held = await audit();
-    if (failure === "lost" || failure === "partial") {
+    if (failure === "partial") {
       expect(held).toMatchObject({ held: false, pendingRequestKeys: [] });
       expect(held.unknownRequestKeys).toHaveLength(1);
       expect(held.reservedMicroUsd).toBeGreaterThan(0);
@@ -130,7 +138,7 @@ it.each([["journey", "server_error", 13, false], ["kingdom", "missing", 13, fals
     finally { wrong.mockRestore(); }
     // The admitted recovery runs before a terminal job failure. The QA
     // worker's separate FAILED boundary is covered by qa-trial-stop.test.ts.
-    expect(await recover()).toBe("done");
+    expect(await recover(), why.reason).toBe("done");
     expect(await recover()).toBe("none");
     const marked = await current();
     expect(structuredServerRetry26(marked)).toBe(true);
@@ -168,8 +176,14 @@ it.each([["journey", "server_error", 13, false], ["kingdom", "missing", 13, fals
       attempts: final.attempts, assetId: final.assetId!, identityAssetId: child.identityAssetId!,
       identitySha256: receipt.boardReview.dual?.identitySha256 ?? receipt.reviewInterruption.identitySha256,
       imageSha256: receipt.judgedSha256, geometrySha256: receipt.geometrySha256, judgeJson: final.judgeJson }))
-      .toBe(failure === "server_error");
-    if (failure === "server_error") {
+      .toBe(failure === "server_error" || failure === "lost");
+    if (failure === "lost" || failure === "lost-twice") {
+      expect(lost).toBe(0);
+      expect(receipt.reviewInterruption).toMatchObject({ lostCreate: true, responseId: null, wireFault: "timeout" });
+      expect(round?.terminal?.kind).toBe("lost");
+      expect(round?.submitted).toBeFalsy();
+    }
+    if (failure === "server_error" || failure === "lost") {
       expect(final.status).toBe("GENERATED");
       expect(await structuredServerAdmission26(ctx, gameId, worldId, key)).toBe(false);
       expect(await structuredServerReservation26(ctx, gameId, worldId, key)).toBe(true);

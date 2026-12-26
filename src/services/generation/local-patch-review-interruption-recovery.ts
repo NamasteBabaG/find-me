@@ -261,7 +261,7 @@ export async function recoverPreparedLocalPatchReviews(c: Container, prepared: P
 
 export type InterruptedQuestion = Question & { readonly requestKey: string; readonly fingerprint: string; readonly single?: SingleVisualReviewVersion; readonly reserveMicroUsd?: number; readonly continued?: number; readonly structuredBodySha256?: string };
 type Authorized = { question: InterruptedQuestion; policyId: string; approvalId: string; proof: Record<string, unknown>;
-  reserveMicroUsd: number; shape: "timeout" | "provider-failed" | "expired"; wireFault: "timeout" | "http";
+  reserveMicroUsd: number; shape: "timeout" | "provider-failed" | "expired" | "lost-create"; wireFault: "timeout" | "http";
   operator?: Pick<NonNullable<Awaited<ReturnType<typeof admittedUnknownReviewRecovery>>>, "hold" | "ledgerRevision"> };
 type Planned = { authorized: Authorized; recovery: WorldAutomaticReviewRecovery | WorldAutomaticReviewRecoveryV2 | WorldAutomaticReviewRecoveryV3 | WorldAutomaticReviewRecoveryV4 | WorldAutomaticReviewRecoveryV5 };
 const REVIEW_APPROVAL_V1 = "world-automatic-review-recovery/v1", REVIEW_APPROVAL_V2 = "world-automatic-review-recovery/v2";
@@ -440,6 +440,7 @@ async function checkInterruption(c: Container, prepared: Prepared, question: Int
     ...(structured ? { structuredServer: STRUCTURED_SERVER_RETRY, bodySha256: structured.intent.bodySha256 } : {}),
     ...(shape === "provider-failed" ? { providerFailed: PROVIDER_FAILED_SHAPE, responseId: reply.requestId } : {}),
     ...(shape === "expired" ? { expiredResponse: true, responseId: reply.requestId } : {}),
+    ...(shape === "lost-create" ? { lostCreate: true, responseId: null } : {}),
     // Only a v3 proof names what the provider's own record said; every v1 and v2 proof is built exactly as before.
     ...((release === "v3" || release === "v4" || overload) && failureKind ? { failureKind, ...(errorCode ? { errorCode } : {}) } : {}),
     ...(overload ? { initialTier: tier, retryTier: "default", ...(firstFlexKey ? { firstFlexKey } : {}) } : {}),
@@ -486,7 +487,7 @@ async function recordInterruptions(c: Container, prepared: Prepared, planned: re
       const current = await structuredServerProof26({ db: tx }, game.id, prepared.worldId, first.question.requestKey);
       if (!current || current.approved || current.intent.bodySha256 !== first.proof.bodySha256 ||
           current.payloadSha256 !== first.proof.retainedPayloadSha256 ||
-          current.shape !== first.shape || current.reply.responseId !== first.proof.responseId ||
+          current.shape !== first.shape || (current.shape === "lost-create" ? current.reply.requestId : current.reply.responseId) !== first.proof.responseId ||
           await identityRevisionPending(tx, game.id)) return false;
     }
     if (first.operator && atomicStore) {

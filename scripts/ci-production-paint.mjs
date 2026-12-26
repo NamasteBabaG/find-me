@@ -23,6 +23,7 @@ const groups = [
     "delivers the revised Sweet Workshop spare with its own foreground, hint and tap",
   ],
   [
+    "delivers after a lost first review acknowledgement with one distinct retry and the full unknown reserve",
     "delivers a parked production game when its submitted sibling is available",
     "publishes the signed v3 primary in kingdom-restored",
     "authenticates the first paint at publication on paris-ranked-spare",

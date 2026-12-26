@@ -106,7 +106,7 @@ const interruptedHide = "antarctica-detectives-hide-2", pendingHide = "tokyo-det
  * to 8): every provider POST is matched against the grant, the mailer is the mock Resend sender.
  */
 async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[];
-    finalArt?: SyntheticFinalArt; world?: "journey" | "kingdom"; maxTurns?: number; observedProductionHold?: "available" | "expired";
+    finalArt?: SyntheticFinalArt; world?: "journey" | "kingdom"; maxTurns?: number; lostCreate?: boolean; observedProductionHold?: "available" | "expired";
     finishIndependent?: boolean; gizaReviewTransport?: boolean; observeCall?: (url: string, init?: RequestInit) => void } = {}) {
     const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
     const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
@@ -162,6 +162,15 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
           choices: [{ finish_reason: "stop", message: { content } }] }, { headers: { "x-request-id": "req_synthetic_prod_" + softReviews } });
       }
       const path = new URL(String(url)).pathname;
+      if (options.lostCreate && init?.method === "POST" && path === "/v1/responses") {
+        const body = JSON.parse(String(init.body));
+        const { hideId } = boundHide(body.input[0].content[0].text);
+        const ack = await wire.send(url, init);
+        const tiers = [...(reviewTiers.get(hideId) ?? []), body.service_tier];
+        reviewTiers.set(hideId, tiers);
+        if (hideId === interruptedHide && tiers.length === 1) throw new Error("Acknowledgement lost after acceptance");
+        return ack;
+      }
       if (options.observedProductionHold && path === "/v1/responses" && init?.method === "POST") {
         const body = JSON.parse(String(init.body));
         const prompt = body.input[0].content[0].text as string;
@@ -416,6 +425,32 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect(audit.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
     expect((await image26EnrollmentOf(db, gameId))!.authority.kind).toBe("production");
     expect(await qaRows(gameId)).toBe(0);
+  }, 900_000);
+
+  it("delivers after a lost first review acknowledgement with one distinct retry and the full unknown reserve", async () => {
+    state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
+    const { gameId, ctx, wire, failure, mail, ungranted, reviewTiers } =
+      await deliveredProductionWorld("prod-lost-create", { lostCreate: true });
+    const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    const job = await db.generationJob.findUniqueOrThrow({ where: { id: "job_" + gameId } });
+    expect({ status: game.status, step: job.currentStep, error: job.lastError, failure: failure ? String(failure) : null,
+      ungranted, stats: wire.stats() }).toMatchObject({ status: "DELIVERED", failure: null,
+        ungranted: [], stats: { images: 28, reviews: 28, errors: [] } });
+    const attempts = wire.reviewed(interruptedHide);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]).toEqual(attempts[1]);
+    expect(reviewTiers.get(interruptedHide)).toEqual(["flex", "default"]);
+    expect(JSON.parse(game.configJson!).scenes.flatMap((scene: { targets: unknown[] }) => scene.targets)).toHaveLength(27);
+    expect(mail.mock.calls.filter(([message]) => (message as EmailMessage).tag === "game-ready")).toHaveLength(1);
+    const budget = boardWizardBudgetOf(ctx), worldId = boardWizardWorldId(gameId);
+    const audit = await budget.audit(worldId);
+    expect(audit.unknownRequestKeys).toEqual([expect.stringContaining("self-repair:board:antarctica:")]);
+    const key = audit.unknownRequestKeys[0]!;
+    expect(await budget.readRequest(worldId,key)).toMatchObject({state:"unknown",scope:"judge",reserveMicroUsd:audit.reservedMicroUsd});
+    expect(audit.pendingRequestKeys).toEqual([]);
+    expect(audit.reservedMicroUsd).toBeGreaterThan(0);
+    expect(audit.reservedMicroUsd).toBeLessThanOrEqual(250_000);
+    expect(audit.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
   }, 900_000);
 
   it.each(["available", "expired"] as const)("delivers a parked production game when its submitted sibling is %s", async sibling => {

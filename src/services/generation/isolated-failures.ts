@@ -132,6 +132,7 @@ export async function isolatedFailures(db: Reader, snapshot: WorldBudgetSnapshot
         wire.usage !== null || wire.verdict !== null || wire.wireFault !== 'timeout' ||
         kept.unknownReason !== 'Grouped review charge could not be verified' ||
         request.unknownReasons[0] !== key + ": the background create's answer was lost; the charge is unknown and kept in full") continue;
+      if (await structuredServerProof26({ db }, gameId, worldId, key)) continue;
       incident = 'NO_ACK';
     } else if (terminal.kind === 'outcome') {
       const id = submitted?.responseId;
