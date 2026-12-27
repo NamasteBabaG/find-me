@@ -2,6 +2,7 @@
 
 import { Icon } from "@/ui/Icon";
 import { MapButton } from "./MapButton";
+import { BoardPicker } from "./BoardPicker";
 import type { Activity } from "@/domain/game/afterplay";
 import { useEffect, useRef, useState } from "react";
 import type { Locale } from "@/i18n/config";
@@ -123,7 +124,8 @@ export function PrintDesk({
   const [backs, setBacks] = useState(true);
   const [url, setUrl] = useState(""),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(false);
+    [error, setError] = useState(false),
+    [done, setDone] = useState(0);
   const running = useRef<AbortController | null>(null);
   const b = shelves[0]!.boards[index]!;
   useEffect(
@@ -143,10 +145,11 @@ export function PrintDesk({
     const ctrl = new AbortController();
     running.current = ctrl;
     setBusy(true);
+    setDone(0);
     setError(false);
     try {
       const api = await import("./printFile");
-      const file = await api.printFile(order, t, lang, { index, scope, backs, signal: ctrl.signal });
+      const file = await api.printFile(order, t, lang, { index, scope, backs, signal: ctrl.signal, onPage: setDone });
       if (!ctrl.signal.aborted) setUrl(URL.createObjectURL(file));
     } catch {
       if (!ctrl.signal.aborted) setError(true);
@@ -186,7 +189,7 @@ export function PrintDesk({
       ) : (
         <button type="button" className="fm-btn fm-btn--kid ap-main" disabled={busy} onClick={create}>
           {busy ? t.making : error ? t.retry : kind === "boards" ? t.boardCreate : t.create}
-          {kind === "boards" ? " · " + count : ""}
+          {kind === "boards" ? " · " + (busy ? done + "/" + count : count) : ""}
         </button>
       )}
     </>
@@ -239,22 +242,17 @@ export function PrintDesk({
           {single ? (
             <strong>{b.title}</strong>
           ) : (
-            <select
-              value={index}
-              aria-label={t.board}
+            <BoardPicker
+              boards={shelves[0]!.boards}
+              index={index}
+              label={t.board}
               disabled={busy}
-              onChange={(e) => {
+              onChange={(next) => {
                 setUrl("");
                 setError(false);
-                setIndex(Number(e.target.value));
+                setIndex(next);
               }}
-            >
-              {shelves[0]!.boards.map((board, i) => (
-                <option value={i} key={board.id}>
-                  {i + 1} · {board.title}
-                </option>
-              ))}
-            </select>
+            />
           )}
           {allowPrint && printing && (
             <section className="ap-pdf" aria-label={t.printScope}>
@@ -276,6 +274,12 @@ export function PrintDesk({
                           }}
                         >
                           {s === "one" ? t.sheet : s === "world" ? t.world : t.bundle}
+                          {s !== "one" && (
+                            <small>
+                              {s === "world" ? shelves[0]!.boards.length : shelves.reduce((n, w) => n + w.boards.length, 0)}{" "}
+                              {t.pages}
+                            </small>
+                          )}
                         </button>
                       ),
                     )}

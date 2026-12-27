@@ -9,6 +9,11 @@ export interface PrintOrder {
   shelves: Shelf[];
   turn: number;
 }
+/** A4 at 300 dots per inch. The layout below is written on a 2480 by 1754 grid and scaled up to it. */
+const PAPER = { long: 3508, short: 2480 };
+const GRID = { long: 2480, short: 1754 };
+const DENSITY = PAPER.long / GRID.long;
+
 export type Scope = "one" | "world" | "all";
 export async function printFile(
   order: PrintOrder,
@@ -19,10 +24,11 @@ export async function printFile(
     scope: Scope;
     backs: boolean;
     signal: AbortSignal;
+    onPage?: (done: number) => void;
   },
 ) {
   const { shelves, kind } = order,
-    { index, scope, backs, signal } = options;
+    { index, scope, backs, signal, onPage } = options;
   const source = shelves[0]!;
   const out = await PDFDocument.create();
   out.setTitle(t[kind]);
@@ -31,18 +37,25 @@ export async function printFile(
   await document.fonts.ready;
   const ctx = canvas(1, 1),
     p = ctx.canvas;
+  let sheetWidth = 0,
+    sheetHeight = 0;
   const page = (wide = false) => {
-    p.width = wide ? 2480 : 1754;
-    p.height = wide ? 1754 : 2480;
+    sheetWidth = wide ? GRID.long : GRID.short;
+    sheetHeight = wide ? GRID.short : GRID.long;
+    // Resizing clears the canvas and its settings, so the scale is set again for each page.
+    p.width = wide ? PAPER.long : PAPER.short;
+    p.height = wide ? PAPER.short : PAPER.long;
+    ctx.setTransform(p.width / sheetWidth, 0, 0, p.height / sheetHeight, 0, 0);
+    ctx.imageSmoothingQuality = "high";
     ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, p.width, p.height);
+    ctx.fillRect(0, 0, sheetWidth, sheetHeight);
     ctx.textBaseline = "middle";
     ctx.direction = lang === "he" ? "rtl" : "ltr";
     ctx.textAlign = "center";
     ctx.strokeStyle = "#8196ac";
     ctx.lineWidth = 2;
   };
-  const text = (v: string, x: number, y: number, size = 42, m = p.width - 200) => {
+  const text = (v: string, x: number, y: number, size = 42, m = sheetWidth - 200) => {
     ctx.fillStyle = "#172848";
     ctx.font = "bold " + size + "px system-ui, sans-serif";
     ctx.fillText(v, x, y, m);
@@ -55,6 +68,7 @@ export async function printFile(
     const image = await out.embedJpg(await jpeg.arrayBuffer());
     const [width, height] = p.width > p.height ? [841.89, 595.28] : [595.28, 841.89];
     out.addPage([width, height]).drawImage(image, { x: 0, y: 0, width, height });
+    onPage?.(out.getPageCount());
   };
   if (kind === "boards") {
     const boards =
@@ -65,29 +79,29 @@ export async function printFile(
           : shelves.flatMap((w) => w.boards);
     if (!boards.length || !boards.every(hasOriginalHides)) throw Error("Missing saved character layers");
     for (const b of boards) {
-      const art = await composePicture(b, 2440, signal);
+      const art = await composePicture(b, Math.round(2304 * DENSITY), signal, true);
       page(true);
-      const scale = Math.min((p.width - 176) / art.width, (p.height - 287) / art.height);
+      const scale = Math.min((sheetWidth - 176) / art.width, (sheetHeight - 287) / art.height);
       const width = scale * art.width,
         height = scale * art.height;
-      ctx.drawImage(art, (p.width - width) / 2, (p.height - height) / 2, width, height);
+      ctx.drawImage(art, (sheetWidth - width) / 2, (sheetHeight - height) / 2, width, height);
       ctx.drawImage(eyes, 85, 45, 72, 72);
       text(b.title, 502, 87, 51, 620);
-      text(t.mark, p.width / 2, 87, 58, 840);
+      text(t.mark, sheetWidth / 2, 87, 58, 840);
       text("☆   ☆   ☆", 2020, 87, 70, 540);
-      text(t.paint, p.width / 2, p.height - 76);
+      text(t.paint, sheetWidth / 2, sheetHeight - 76);
       await save();
       art.width = 0;
     }
   } else if (kind === "hunt") {
     page();
-    text(t.hunt, p.width / 2, 122, 79);
-    text(t.huntGuide, p.width / 2, 229, 45);
+    text(t.hunt, sheetWidth / 2, 122, 79);
+    text(t.huntGuide, sheetWidth / 2, 229, 45);
     for (let i = 0; i < 4; i++) {
       const b = source.boards[i * 2]!,
         s = b.spots[i % 3]!;
-      const art = await composePicture(b, 2200, signal);
-      const image = square(art, frame(b, s, 2.35, 1), 568);
+      const art = await composePicture(b, b.width, signal, true);
+      const image = square(art, frame(b, s, 2.35, 1), 568 * DENSITY);
       const x = 83 + (lang === "he" ? 1 - (i % 2) : i % 2) * 794,
         y = 337 + Math.floor(i / 2) * 1010;
       ctx.setLineDash([16, 9]);
@@ -109,8 +123,8 @@ export async function printFile(
       const group = pairs.slice(half * 10, half * 10 + 10),
         cards = shuffleItems([...group, ...group]);
       page();
-      text(t.memory, p.width / 2, 123, 76);
-      text(t.memoryShort, p.width / 2, 226, 43);
+      text(t.memory, sheetWidth / 2, 123, 76);
+      text(t.memoryShort, sheetWidth / 2, 226, 43);
       for (const [n, f] of cards.entries()) {
         signal.throwIfAborted();
         const x = x0 + (n % 4) * colWidth,
@@ -126,10 +140,10 @@ export async function printFile(
       await save();
       if (backs) {
         page();
-        text(t.backs, p.width / 2, 123, 66);
-        text(t.duplex, p.width / 2, 226, 42);
+        text(t.backs, sheetWidth / 2, 123, 66);
+        text(t.duplex, sheetWidth / 2, 226, 42);
         for (let j = 0; j < 20; j++) {
-          const x = p.width - x0 - ((j % 4) + 1) * colWidth,
+          const x = sheetWidth - x0 - ((j % 4) + 1) * colWidth,
             y = y0 + Math.floor(j / 4) * rowHeight;
           ctx.fillStyle = "#ecf8fe";
           ctx.fillRect(x + 24, y + 24, colWidth - 48, rowHeight - 48);

@@ -13,6 +13,7 @@ export function canvas(w: number, h: number) {
   c.height = Math.round(h);
   const ctx = c.getContext("2d");
   if (!ctx) throw Error("canvas unavailable");
+  ctx.imageSmoothingQuality = "high";
   return ctx;
 }
 export async function loadPicture(url: string, signal: AbortSignal) {
@@ -33,11 +34,12 @@ export async function loadPicture(url: string, signal: AbortSignal) {
     signal.removeEventListener("abort", clear);
   }
 }
-export async function composePicture(b: Picture, width: number, signal: AbortSignal) {
+/** Paper needs the full-size painting; the screen games keep the light copy. */
+export async function composePicture(b: Picture, width: number, signal: AbortSignal, paper = false) {
   const w = Math.min(width, b.width),
     h = Math.round((w * b.height) / b.width);
   const ctx = canvas(w, h),
-    base = await loadPicture(b.base, signal);
+    base = await loadPicture((paper && b.print) || b.base, signal);
   if (Math.abs((base.naturalWidth * b.height) / b.width - base.naturalHeight) > 1) throw Error("version mismatch");
   ctx.drawImage(base, 0, 0, w, h);
   for (const behind of [true, false]) {
