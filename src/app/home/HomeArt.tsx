@@ -2,7 +2,6 @@ import { GoldStar } from "@/game/components/GoldStar";
 import { Icon, LogoEyes } from "@/ui/Icon";
 import { Balloon, Dragon } from "@/ui/WorldEmblem";
 import { CloudBank, FlightPath } from "../create/PrelaunchArt";
-import { Island } from "./PlaceEmblem";
 
 type Scene = "sky" | "night" | "shore" | "flight" | "mobile" | "present" | "ask" | "goodbye";
 
@@ -39,7 +38,6 @@ function Night() {
 
 function Shore() {
   return <>
-    <div className="isle"><Island /></div>
     <div className="sail"><Mark /></div>
     {Array.from({ length: 4 }, (_, i) => (
       <svg key={i} viewBox="14 82 92 20" preserveAspectRatio="none">

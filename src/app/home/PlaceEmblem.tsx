@@ -227,7 +227,7 @@ const emblems: Record<string, ReactNode> = {
   </>,
 };
 
-// Reuse the same hand-drawn motifs on the public stickers and on the child's map.
+// Time Travel's quiet emblems for the child's map and family area. Its home page stickers are in DestinationSticker.tsx.
 const timeStops: Record<string, ReactNode> = {
   "time-dinovalley": emblems.dinovalley,
   "time-mammoth": <>
@@ -284,9 +284,6 @@ const timeStops: Record<string, ReactNode> = {
   </>,
 };
 Object.assign(emblems,timeStops);
-export function timeSticker(place:string) {
-  return Object.hasOwn(timeStops,place) ? timeStops[place] : undefined;
-}
 
 export function hasPlaceEmblem(place: string): boolean {
   return Object.hasOwn(emblems, place);
@@ -303,12 +300,4 @@ export function PlaceEmblem({ place }: { place: string }) {
     <circle cx="24" cy="101" r="3" fill={sun} />
     <path d="M137 57v8m-4-4h8" stroke={sun} strokeWidth="2" strokeLinecap="round" />
   </svg>;
-}
-
-export function Island() {
-  return (
-    <svg viewBox="26 24 108 106" fill="none">
-      <g stroke="var(--ink)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">{emblems.amazon}</g>
-    </svg>
-  );
 }

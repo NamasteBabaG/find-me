@@ -95,14 +95,6 @@
 }
 .joy .j-layer > svg:nth-of-type(3) { color: var(--white); top: 51%; left: 0; }
 .joy .j-layer > svg:nth-of-type(4) { color: var(--sand); top: 55%; left: 0; }
-.joy .isle {
-  position: absolute;
-  left: 7%;
-  width: clamp(120px,14vw,248px);
-  bottom: 12%;
-  z-index: -1;
-}
-.joy .isle svg { overflow: visible; }
 .joy .sail {
   position: absolute;
   left: 68%;
@@ -151,7 +143,6 @@
   .joy .prelaunch-art__sky { left: -5%; top: -28%; }
   .joy .prelaunch-art__sky path:nth-of-type(3) { opacity: 0; }
   .joy .j-layer .deco:nth-child(3) { display: none; }
-  .joy .isle { left: 3%; bottom: 16%; }
   .joy .sail { left: 63%; width: 72px; bottom: 22%; }
   .joy .dream { width: 182px; left: 6%; top: 32px; }
   .joy .j-layer .deco:has(.world-emblem) { top: 5% !important; left: 73% !important; width: 12% !important; }
@@ -174,7 +165,6 @@
 }
 .joy .j-layer > svg:nth-of-type(4) { top: 45%; }
 .joy .sail { bottom: 10%; left: 70%; }
-.joy .isle { left: 9%; bottom: 16%; }
 .joy .j-layer .deco:has(.world-emblem) { display: block; }
 .joy .j-layer .deco:nth-child(8) { left: 69% !important; }
 @media (min-width:761px) and (max-width:1160px) {
@@ -191,13 +181,11 @@
   .joy .sail { bottom: 18%; left: 68%; }
   .joy .j-layer > svg:nth-of-type(3), .joy .j-layer > svg:nth-of-type(4) { top: 42%; width: 155%; left: 0; }
   .joy .j-layer > svg:nth-of-type(4) { top: 46%; }
-  .joy .isle { bottom: 24%; }
   .joy .j-layer .deco:has(.world-emblem--kingdom) { left: 67% !important; top: 6% !important; }
   .joy .j-layer .deco:nth-child(8) { display: none; }
 }
 @media (max-width:360px) {
   .joy .dream { width: 158px; top: 42px; }
-  .joy .j-layer .isle { width: 94px; }
   .joy .sail { bottom: 17%; width: 64px; }
 }
 .home-page > section { isolation: isolate; scroll-margin-top: 80px; }

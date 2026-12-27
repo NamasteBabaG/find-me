@@ -1,5 +1,5 @@
 import React, { useId, type ReactNode } from "react";
-import { PlaceEmblem, timeSticker } from "./PlaceEmblem";
+import { PlaceEmblem } from "./PlaceEmblem";
 
 // Collectible travel stickers for the public carousel only. No board crops or discovery clues.
 const ink = "var(--ink)";
@@ -313,6 +313,168 @@ const magic: Record<string, ReactNode> = {
   </>,
 };
 
+const time: Record<string, ReactNode> = {
+  "time-dinovalley": <>
+    <path d="M12 116L40 53H61L92 116Z" fill="#8b62d9"/>
+    <path d="M40 53H61L70 72Q64 80 59 69Q55 92 48 72Q40 84 33 69Z" fill="#ff7a45"/>
+    <Cloud x={45} y={39} s={.62}/>
+    <path d="M36 119Q21 111 17 92Q34 103 46 91Q58 74 84 77Q94 69 90 47Q88 17 116 17Q147 17 150 42Q151 61 128 61Q119 61 120 72Q127 98 118 122H101V112H76V122H56V113Q46 121 36 119Z" fill="#7fdc5b"/>
+    <path d="M99 62Q105 82 95 94Q82 106 62 100Q83 112 104 101Q117 90 111 63Z" fill="#c9f98f" stroke="none"/>
+    <path d="M51 98L59 89L64 99M69 90L77 81L83 92" stroke="#2fa866" strokeWidth="4.5"/>
+    <Eyes x={113} y={35} s={1.06}/>
+    <path d="M127 51Q136 54 143 48M140 36V37" strokeWidth="3.4"/>
+    <path d="M14 124Q17 104 31 115Q41 101 52 124ZM111 124Q115 105 128 114Q142 98 151 124Z" fill={mint}/>
+    <path d="M62 124Q59 103 72 102Q85 104 82 124Z" fill={cream}/>
+    <path d="M69 112h1m6 6h1" stroke="#ff9852" strokeWidth="5"/>
+    <Spark x={83} y={29} s={.8}/>
+  </>,
+  "time-mammoth": <>
+    <path fill="#88e4ff" d="M12 116L30 55L54 78L82 34L118 76L138 52L155 116Z"/>
+    <path fill="white" d="M22 83L30 55L48 73L38 72L33 82L28 76Z" strokeWidth="2.4"/>
+    <path d="M35 121Q25 78 41 52Q51 22 77 22Q105 22 114 53Q126 80 118 121Z" fill="#a8603c"/>
+    <path d="M45 60Q36 47 25 55Q14 66 20 83Q28 101 44 89Q50 76 45 60ZM109 60Q118 47 129 55Q140 66 134 83Q126 101 110 89Q104 76 109 60Z" fill="#c87c50"/>
+    <path d="M49 43Q50 18 70 24Q74 8 87 22Q105 19 105 44Q96 34 91 45Q83 33 77 46Q70 34 63 45Q56 35 49 43Z" fill="#6f3c30"/>
+    <Eyes x={77} y={60} s={1.12}/>
+    <path d="M66 80Q64 91 53 90Q43 88 42 74Q32 79 32 92Q35 108 52 109Q62 108 68 101ZM95 82Q104 84 104 100Q96 100 88 97Z" fill={cream}/>
+    <path d="M64 74Q61 99 68 109Q80 126 102 121Q124 115 127 87L110 82Q108 100 98 103Q90 104 89 92L90 74Z" fill="#c87c50"/>
+    <path d="M67 87Q75 91 84 88M69 99Q77 102 85 98" stroke="#8b4c31" strokeWidth="3"/>
+    <path d="M106 87L109 58Q110 50 105 47Q91 40 96 29Q102 19 116 25L131 32Q138 36 137 46L131 90Q119 96 106 87Z" fill={rose}/>
+    <path d="M95 32Q99 40 106 42Q110 32 104 23Q97 23 95 32Z" fill={cream}/>
+    <path d="M111 53Q121 58 135 54M109 67Q120 72 133 68" stroke={cream} strokeWidth="5"/>
+    <path d="M104 80Q118 87 135 82L133 94Q117 98 102 91Z" fill={cream}/>
+    <path d="M14 124Q22 104 40 113Q55 105 68 118Q90 108 105 118Q128 105 153 123Q119 132 84 131Q42 132 14 124Z" fill="white"/>
+    <Spark x={29} y={35} s={.86}/><Spark x={145} y={105} s={.6}/>
+  </>,
+  "time-cave-paintings": <>
+    <path d="M14 120L22 75L41 38L72 19L108 23L136 47L151 84L153 120Z" fill="#f0935c"/>
+    <path d="M22 75L41 38L72 19L64 38L45 52L39 78ZM136 47L151 84L153 120H138L134 82Z" fill="#c9624c"/>
+    <path d="M33 120V88Q36 47 80 45Q125 47 129 91V120Z" fill="#4b2a5e"/>
+    <path d="M47 120Q46 72 80 64Q111 69 114 120Z" fill="#6c3f7d" stroke="none"/>
+    <g fill={rose} stroke="none" transform="translate(52 84) rotate(-14)"><path d="M-7 1Q-8-6 0-6T7 1Q7 11 0 11T-7 1Z"/><path d="M-5-2L-8-12M-1-4L-2-15M3-4L5-14M6 1L12-6" stroke={rose} strokeWidth="4"/></g>
+    <g transform="translate(3 3) rotate(-9 104 82)">
+      <path d="M77 95L62 112M85 97L76 116M113 92L132 107M107 96L118 116" strokeWidth="10"/>
+      <path d="M77 95L62 112M85 97L76 116M113 92L132 107M107 96L118 116" stroke={gold} strokeWidth="4"/>
+      <path d="M68 78Q82 70 102 76Q111 70 117 57L112 50L122 52Q135 50 146 62Q146 69 134 69Q130 71 126 83Q121 100 105 98Q91 93 80 99Q66 97 68 85L59 75Z" fill={gold}/>
+      <path d="M121 53Q113 43 117 31M115 42L107 37M127 53Q129 43 139 36M131 45L130 34" strokeWidth="9"/>
+      <path d="M121 53Q113 43 117 31M115 42L107 37M127 53Q129 43 139 36M131 45L130 34" stroke={cream} strokeWidth="3.6"/>
+      <path d="M81 83h1m9 4h1m6-5h1" stroke="#e8703e" strokeWidth="5.5"/>
+      <circle cx="131" cy="60" r="2.4" fill={ink} stroke="none"/>
+    </g>
+    <path d="M12 123Q31 108 54 118Q91 110 115 119Q140 110 155 123Q126 131 84 130Q40 131 12 123Z" fill="#ffcf7d"/>
+    <path d="M57 35L68 29" stroke="#ffd0a0" strokeWidth="5"/>
+    <Spark x={28} y={36} s={.86}/>
+  </>,
+  "time-flying-sandals": <>
+    <circle cx="49" cy="56" r="29" fill="#ffb73e" stroke="none"/>
+    <path d="M121 114V49H145V114ZM115 38H151V50H115Z" fill={cream}/>
+    <path d="M129 57V106M137 57V106" stroke="#d9b98c" strokeWidth="4"/>
+    <path d="M12 123Q31 107 80 112Q130 107 154 122Q126 132 84 131Q40 132 12 123Z" fill="#f2784f"/>
+    <path d="M36 122Q82 114 131 121" stroke={cream} strokeWidth="4"/>
+    <g transform="rotate(-12 88 84)">
+      <ellipse cx="75" cy="62" rx="24" ry="9" strokeWidth="12"/><ellipse cx="75" cy="62" rx="24" ry="9" stroke={rose} strokeWidth="5"/>
+      <path d="M96 68L121 98M108 98Q109 78 125 80Q138 83 139 97" strokeWidth="13"/>
+      <path d="M96 68L121 98M108 98Q109 78 125 80Q138 83 139 97" stroke={rose} strokeWidth="6"/>
+      <path d="M50 99Q45 78 50 61Q58 70 71 71Q73 88 91 99Z" fill="#d9713a"/>
+      <path d="M47 96Q72 105 96 99Q124 92 147 93Q153 107 141 112H56Q45 109 47 96Z" fill={gold}/>
+      <path d="M60 105H134" stroke="#fff0a8" strokeWidth="3.5"/>
+      <path d="M71 82Q78 57 64 41Q48 21 19 17Q19 32 32 39Q19 38 17 42Q20 57 36 60Q26 61 27 66Q41 84 71 82Z" fill="white"/>
+      <path d="M35 41Q51 45 59 59M38 61Q51 61 61 71" stroke="#8cc3f3" strokeWidth="4.4"/>
+    </g>
+    <Spark x={99} y={35}/>
+  </>,
+  "time-snail-knights": <>
+    <path d="M22 116V36" strokeWidth="8"/><path d="M22 116V38" stroke={cream} strokeWidth="2.6"/>
+    <path d="M22 35Q35 28 45 36T67 35L58 47L65 59Q53 66 43 59T22 60Z" fill={purple}/>
+    <path d="M32 47h12" stroke={gold} strokeWidth="6"/>
+    <path d="M12 121Q40 103 82 112Q128 104 155 121Q126 132 84 131Q40 132 12 121Z" fill="#43c281"/>
+    <path d="M21 119Q41 108 57 104Q88 106 96 84Q98 55 119 55Q142 58 140 84Q143 119 111 121Z" fill="#c4f06b"/>
+    <path d="M37 115Q84 120 119 112" stroke="#7fc93f" strokeWidth="4"/>
+    <circle cx="65" cy="76" r="35" fill="#ff8e4e"/>
+    <path d="M42 57Q54 45 70 47" stroke="#ffd0a0" strokeWidth="6"/>
+    <path d="M89 101C49 113 34 63 66 58C93 57 91 92 69 90C54 87 59 71 70 75" stroke={ink} strokeWidth="4.4"/>
+    <path d="M108 32Q95 9 72 23Q79 25 81 31Q72 32 70 40Q90 37 106 43Z" fill={rose}/>
+    <path d="M89 72Q86 33 116 32Q147 33 145 72Q117 80 89 72Z" fill="#b9d6f5"/>
+    <path d="M98 55Q100 42 112 40" stroke="white" strokeWidth="5"/>
+    <path d="M94 57Q117 50 141 57V77Q117 87 94 77Z" fill="#3a3568"/>
+    <Eyes x={118} y={67} s={.98}/>
+    <path d="M86 77Q117 88 148 77V87Q117 99 86 87Z" fill={gold}/>
+    <path d="M111 104Q121 110 129 101" strokeWidth="3.6"/>
+    <Spark x={144} y={27} s={.8}/>
+  </>,
+  "time-wing-workshop": <>
+        <Cloud x={37} y={99} s={.78}/><Cloud x={130} y={107} s={.82}/>
+    <path d="M84 40Q50 13 10 57Q14 66 13 78Q27 65 40 78Q50 65 62 78Q72 68 84 74Q96 68 106 78Q118 65 128 78Q141 65 155 78Q154 66 158 57Q118 13 84 40Z" fill={gold}/>
+    <path d="M84 40Q56 34 13 78M84 40Q66 44 40 78M84 40Q74 52 62 78M84 40Q112 34 155 78M84 40Q102 44 128 78M84 40Q94 52 106 78" stroke="#b9602f" strokeWidth="3.4"/>
+    <path d="M29 48Q46 32 63 36M107 35Q121 34 134 44" stroke="#fff3b8" strokeWidth="5"/>
+    <path d="M40 78L62 101M128 78L106 101" strokeWidth="3.2"/>
+    <path d="M63 101Q59 67 84 65Q109 67 105 101Z" fill="white"/>
+    <path d="M75 66Q70 53 79 56Q82 46 87 56Q97 52 93 66Z" fill={rose}/>
+    <Eyes x={84} y={82} s={.98}/>
+    <path d="M77 93Q84 87 91 93L84 101Z" fill="#ff9a2d"/>
+    <path d="M58 100H110L103 126H65Z" fill="#c9764a"/>
+    <path d="M62 110H106M76 102L78 124M92 102L90 124" stroke="#ffbd87" strokeWidth="3.6"/>
+    <path d="M54 98H114V106H54Z" fill="#ff8e4e"/>
+    <Spark x={35} y={27} s={.8}/><Spark x={139} y={27} s={.7}/>
+  </>,
+  "time-turtle-island": <>
+    <circle cx="47" cy="50" r="27" fill="#ff9852" stroke="none"/>
+    <path d="M100 98Q98 62 114 48Q123 35 138 42Q156 50 151 70Q146 86 131 86L127 113H96Z" fill="#8ee66a"/>
+    <path d="M12 108Q15 57 65 55Q111 56 117 108Z" fill="#1fae83"/>
+    <path d="M42 62L52 79H78L88 62M52 79L40 105M78 79L90 105M22 83L46 92M108 83L84 92" stroke="#0b7566" strokeWidth="4.4"/>
+    <path d="M30 71Q43 53 64 53Q87 53 100 71Q88 65 80 71Q70 64 61 71Q46 64 30 71Z" fill="#ffdf8a"/>
+    <Palm x={65} y={27} s={.92}/>
+    <path d="M11 104Q61 113 118 103L117 115H14Z" fill="#c9f98f"/>
+    <Eyes x={127} y={60} s={.94}/>
+    <path d="M122 74Q133 81 143 73Q141 85 132 84Q124 83 122 74Z" fill={rose} strokeWidth="3"/>
+    {water}
+    <path d="M98 109Q111 94 122 111Q115 121 98 109Z" fill="#8ee66a"/>
+    <Spark x={109} y={29} s={.8}/>
+  </>,
+  "time-steam-sheep": <>
+    <path d="M12 119Q36 104 80 111Q128 104 155 119Q126 132 84 131Q40 132 12 119Z" fill="#82d751"/>
+    <path d="M17 121H150" strokeWidth="8"/><path d="M19 121H148" stroke="#d99a66" strokeWidth="3"/>
+    <path d="M94 58H138V108H94Z" fill="#e8483f"/>
+    <path d="M103 68H128V86H103Z" fill="#aef0ff"/>
+    <path d="M87 47H147L143 59H91Z" fill={gold}/>
+    <path d="M31 73H97V108H31Q21 91 31 73Z" fill={rose}/>
+    <path d="M38 81H88" stroke="#ffb2b9" strokeWidth="5"/>
+    <path d="M72 74V107" stroke={gold} strokeWidth="6"/>
+    <path d="M39 74L36 56H60L57 74Z" fill="#3a3568"/>
+    <path d="M32 50H64V59H32Z" fill={gold}/>
+    <path d="M28 98L11 118H38Z" fill={gold}/>
+    <circle cx="48" cy="110" r="12" fill={blue}/><circle cx="78" cy="110" r="12" fill={blue}/><circle cx="117" cy="106" r="17" fill={blue}/>
+    <path d="M48 110H117" strokeWidth="7"/><path d="M48 110H117" stroke={gold} strokeWidth="2.6"/>
+    <g transform="translate(58 29)">
+      <path d="M-24 14Q-38 11-32-1Q-34-15-19-14Q-10-26 2-17Q17-24 22-11Q36-9 30 5Q31 18 17 15Q6 23-4 15Q-15 21-24 14Z" fill="white"/>
+      <path d="M-13-7Q-27-9-27-1Q-20 4-12 1ZM13-7Q27-9 27-1Q20 4 12 1Z" fill="#51497f"/>
+      <path d="M-13-8Q0-15 13-8Q16 13 0 14Q-16 13-13-8Z" fill="#51497f"/>
+      <Eyes x={0} y={-1} s={.72}/>
+    </g>
+    <g transform="translate(113 25) scale(.62)">
+      <path d="M-24 14Q-38 11-32-1Q-34-15-19-14Q-10-26 2-17Q17-24 22-11Q36-9 30 5Q31 18 17 15Q6 23-4 15Q-15 21-24 14Z" fill="white" strokeWidth="5"/>
+      <path d="M-13-8Q0-15 13-8Q16 13 0 14Q-16 13-13-8Z" fill="#51497f" strokeWidth="5"/>
+      <path d="M-5-1V0M5-1V0" stroke="white" strokeWidth="6"/>
+    </g>
+    <Spark x={145} y={35} s={.8}/>
+  </>,
+  "time-moon-orchard": <>
+    <circle cx="136" cy="38" r="18" fill={blue}/>
+    <path d="M122 27Q132 19 139 27Q138 37 129 37Q124 41 119 37ZM139 44Q147 38 153 42Q149 54 140 55Z" fill={mint} strokeWidth="2.2"/>
+    <path d="M12 121Q22 91 82 90Q143 91 155 121Q126 132 84 131Q38 132 12 121Z" fill="#fff0c9"/>
+    <path d="M36 118Q82 128 137 117" stroke="#e2c79a" strokeWidth="5"/>
+    <ellipse cx="38" cy="109" rx="10" ry="4.5" fill="#d8b98c"/>
+    <path d="M62 105Q72 93 68 72H82Q81 94 91 105Z" fill="#c9764a"/>
+    <path d="M72 78L58 66M79 78L92 66" strokeWidth="8"/><path d="M72 78L58 66M79 78L92 66" stroke="#c9764a" strokeWidth="3"/>
+    <path d="M42 73Q22 71 27 52Q22 34 42 32Q50 12 70 19Q90 8 101 27Q118 31 113 50Q117 69 98 72Q87 82 74 73Q58 82 42 73Z" fill={mint}/>
+    <path d="M37 45Q40 37 49 36M68 28Q75 25 81 28" stroke="#b5ffdf" strokeWidth="5"/>
+    {[[49,56],[72,46],[95,55],[86,30]].map(([x,y])=><g key={x}><circle cx={x} cy={y} r="9" fill="#ff8a3d"/><path d={`M${x!-4} ${y!-3}h1`} stroke="white" strokeWidth="4"/></g>)}
+    <path d="M106 108Q104 98 112 98Q113 90 122 94Q131 88 134 98Q142 98 139 108Z" fill="#ff8a3d"/>
+    <path d="M101 106H144L139 125H106Z" fill="#a15de7"/>
+    <path d="M108 114H137" stroke="#dcb8ff" strokeWidth="4"/>
+    <Spark x={26} y={90} s={.72}/><Spark x={126} y={76} s={.72}/><Spark x={32} y={24} s={.66}/>
+  </>,
+};
+
 const skies: Record<string, [string,string]> = {
   newyork: ["#6ed9ff","#ffdfa7"], amazon: ["#67e5ca","#e4f697"], paris: ["#ffb1d7","#ffdfa2"],
   marrakech: ["#ffb8a8","#ffdf99"], giza: ["#ffd354","#ffdb9c"], tokyo: ["#ffb1d7","#ffebbc"],
@@ -320,13 +482,17 @@ const skies: Record<string, [string,string]> = {
   castlegate: ["#ffc2ec","#a7dcff"], fairyforest: ["#54d1a7","#f7ed85"], dragoncave: ["#ffa152","#f44987"],
   icepalace: ["#9790ff","#8fffff"], underwater: ["#5fedfa","#137ac9"], cloudcity: ["#62c6ff","#ffc3ec"],
   sweetworkshop: ["#ffcf89","#ff8dbe"], giantlibrary: ["#ffc084","#ffd978"], nightcarnival: ["#2e2467","#9772e2"],
+  "time-dinovalley": ["#ffc48a","#fff0a6"], "time-mammoth": ["#7f9dff","#c4f6ff"],
+  "time-cave-paintings": ["#ffb1d7","#ffdf99"], "time-flying-sandals": ["#5fd0ff","#ffe7b0"],
+  "time-snail-knights": ["#ffb1d7","#ffedbb"], "time-wing-workshop": ["#5bc8ff","#d6f6ff"],
+  "time-turtle-island": ["#7fe0ff","#fff0ae"], "time-steam-sheep": ["#ffb18a","#ffe7a6"],
+  "time-moon-orchard": ["#2e2467","#7f62d8"],
 };
 
 export function DestinationSticker({ place }: { place: string }) {
   const id = useId();
-  const stop=timeSticker(place);
-  const art = journey[place] ?? magic[place] ?? (stop && <g transform="translate(4 1)">{stop}</g>);
-  const sky = skies[place] ?? (stop ? ["#9bdffc","#fff0b9"] : undefined);
+  const art = journey[place] ?? magic[place] ?? time[place];
+  const sky = skies[place];
   if (!art || !sky) return <PlaceEmblem place={place} />;
   return (
     <svg className="place-emblem" viewBox="0 0 168 144" aria-hidden="true" focusable="false">
