@@ -5,7 +5,7 @@ import { boardSpareFailure, canChooseSpare, DISTINCT_SPARE_PAIR, sameSparePair, 
 import { chooseSpareRoute } from "../../domain/generation/planner/decide";
 import { auditWorldBudget, getMatchingUnknownContinuationApproval } from "../../domain/generation/world-budget";
 import { paidSpareRefusal } from "../../domain/generation/spare-choice";
-import { PLAYER_ART_FINAL_CHOICE_V3, warrantsInterruptedSpare } from "../../domain/generation/player-art-faults";
+import { PLAYER_ART_FINAL_CHOICE_V3 } from "../../domain/generation/player-art-faults";
 import { createHash } from "node:crypto";
 import { worldOfBoard } from "../../../content/worlds";
 import { isQaPlacementSet, registeredSpares } from "../../../content/detectives/spare-release";
@@ -16,7 +16,7 @@ import { readSingleVisualReview } from "../../domain/generation/single-visual-re
 import { readSubjectAnswerV2, SUBJECT_POLICY_V2, SUBJECT_READER_V2 } from "../../domain/generation/subject-policy";
 import { locatedDefects } from "../../domain/generation/subject-painter";
 import { authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
-import { qualityStageRaw, readPlayerArtStageDetails, subjectStageRaw, verifiedDualStage, type DualReviewProof } from "./local-patch-dual-evidence";
+import { subjectStageRaw, verifiedDualStage, type DualReviewProof } from "./local-patch-dual-evidence";
 import { boardSpareReleasesOf } from "./board-spare-release";
 import type { TrustedSourcePlacementContext } from "./source-placement-release";
 import type { LocalPatchHide } from "../../domain/scene/local-patch-hides";
@@ -226,23 +226,20 @@ export async function chooseAfterReview(tx: Prisma.TransactionClient, gameId: st
   let first: SpareChoice["first"];
   if (raw) first = spareFailureSchema.parse(raw);
   else {
-    // The ordinary best-picture choice ran first. A failure on the only
-    // available primary still has to be material and fully paid.
+    // The ordinary comparison gets first refusal. A conclusive paid rejection
+    // can use the spare even when its grade alone would not be glaring.
     const j = JSON.parse(row.judgeJson!);
     const proof = j.boardReview.dual as DualReviewProof;
     const key = [hide.id, hide.pose, "render", 1].join(":");
     const approval = getMatchingUnknownContinuationApproval(ledger.snapshot, key);
     const { confirmedImageReservation } = await import("./image-interruption-reservation");
-    if (!playerArt || !proof.subject || proof.quality.playerArtContext !== PLAYER_ART_FINAL_CHOICE_V3 ||
+    if (!playerArt || !proof.subject || j.verdict?.verdict !== "fail" || proof.quality.playerArtContext !== PLAYER_ART_FINAL_CHOICE_V3 ||
         approval?.version !== "world-automatic-image-recovery/v1" || second.attempt !== 2 ||
         second.imageSha256 !== review.imageSha256 || readSingleVisualReview(proof.quality.raw)?.doubt !== false ||
         !paidSpareRefusal(second, ledger.snapshot.requests) ||
         ledger.snapshot.requests.some(r => r.requestKey.startsWith(hide.id + ":") &&
           /:(render:([3-9]|\d{2,})(:send:\d+)?|self-repair:\d+)$/.test(r.requestKey)) ||
         !await confirmedImageReservation(tx, gameId, ledger.snapshot, key) || !await verifiedClosedSpareReview(tx,gameId,row)) return;
-    if (!warrantsInterruptedSpare(qualityStageRaw(proof.quality), hide.id,
-      readPlayerArtStageDetails(proof.quality, hide.id), !!proof.subject.failedChecks?.length,
-      j.verdict?.childComplete === "fail")) return;
     first = interruptedFirst.parse({ kind: "interrupted-first/v1", attempt: 1, hideId: hide.id, rowId: row.id,
       renderRequestKey: key, renderFingerprint: approval.operationFingerprint, authorizationSha256: approval.authorizationSha256,
       imageSha256: null, reviewRequestKey: null });

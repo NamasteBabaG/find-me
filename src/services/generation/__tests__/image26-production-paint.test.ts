@@ -111,7 +111,8 @@ const interruptedHide = "antarctica-detectives-hide-2", pendingHide = "tokyo-det
  */
 const lossCases = ["second-look", "server", "rate", "replacement-look", "paint-503",
   "journey-12", "kingdom-12", "kingdom-13", "unproven",
-  "replacement-small", "replacement-glaring", "replacement-identity", "replacement-occupied"] as const;
+  "replacement-small", "replacement-glaring", "replacement-identity", "replacement-occupied",
+  "replacement-noticeable", "replacement-spare-small", "replacement-both-wrong"] as const;
 type LossCase = typeof lossCases[number];
 
 async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[]; loss?: LossCase;
@@ -158,7 +159,8 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
             (!marked || key.startsWith(lossTarget + ":"))) {
           lostKey = key;
           if (marked) wire.lossReadings.set(lossTarget, loss === "replacement-small" ? "small" :
-            loss === "replacement-identity" ? "identity" : "glaring");
+            loss === "replacement-identity" ? "identity" : loss === "replacement-noticeable" ? "noticeable" :
+            loss === "replacement-spare-small" ? "spare-small" : loss === "replacement-both-wrong" ? "both-wrong" : "glaring");
           throw cut;
         }
         return put.call(this, worldId, key, value);
@@ -413,7 +415,7 @@ describe("painting, reviews and delivery of a production world (enrollment steps
       await deliveredProductionWorld("prod-reserve-" + loss, { loss, finalArt: "v3-first",
         world: loss.startsWith("kingdom") ? "kingdom" : "journey",
         ...(loss === "unproven" ? { maxTurns: 5, alertEmails: ["ops@example.invalid"] } :
-          loss === "replacement-occupied" ? { alertEmails: ["ops@example.invalid"] } : {}) });
+          loss === "replacement-occupied" || loss === "replacement-both-wrong" ? { alertEmails: ["ops@example.invalid"] } : {}) });
     const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
     const job = await db.generationJob.findUniqueOrThrow({ where: { id: f.claim.jobId } });
     const audit = await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId));
@@ -431,12 +433,15 @@ describe("painting, reviews and delivery of a production world (enrollment steps
       expect(alerts[0]!.text).toMatch(/planner|charge|fault/i);
       return;
     }
-    if (loss === "replacement-occupied") {
+    if (loss === "replacement-occupied" || loss === "replacement-both-wrong") {
+      const occupied = loss === "replacement-occupied";
       expect(job.status).toBe("FAILED");
       expect(game.deliveredAt).toBeNull();
-      expect(wire.reviewed("newyork-detectives-hide-1").map(r => r.attempts)).toEqual([1, 2, 3]);
-      expect(wire.reviewed(affected).map(r => r.attempts)).toEqual([2]);
-      expect(wire.stats().images).toBe(31);
+      if (occupied) expect(wire.reviewed("newyork-detectives-hide-1").map(r => r.attempts)).toEqual([1, 2, 3]);
+      expect(wire.reviewed(affected).map(r => r.attempts)).toEqual(occupied ? [2] : [2, 3]);
+      expect(wire.stats().images).toBe(occupied ? 31 : 30);
+      expect(audit.unknownRequestKeys).toEqual([lostKey]);
+      expect(audit.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
       await watchProductionWorld(ctx, gameId);
       await watchProductionWorld(ctx, gameId);
       expect(mail.mock.calls.filter(([m]) => (m as EmailMessage).tag === "admin-alert")).toHaveLength(1);
@@ -447,7 +452,8 @@ describe("painting, reviews and delivery of a production world (enrollment steps
       error: job.lastError, stats: wire.stats(), attempts: wire.reviewed(affected).map(r => r.attempts) })).toMatchObject({
       status: "DELIVERED", failure: null, ungranted: [], stats: { errors: [] } });
     expect(firstPaintFailed).toBe(loss === "paint-503");
-    const spare = loss === "replacement-glaring" || loss === "replacement-identity";
+    const spare = loss === "replacement-glaring" || loss === "replacement-identity" ||
+      loss === "replacement-noticeable" || loss === "replacement-spare-small";
     expect(wire.stats().images).toBe(spare ? 30 : firstPaintFailed ? 28 : 29);
     if (!firstPaintFailed) {
       expect(lostKey).toMatch(/:render:1$/);
@@ -467,6 +473,11 @@ describe("painting, reviews and delivery of a production world (enrollment steps
         const selected = await db.targetVariantAsset.findUniqueOrThrow({ where: { id: choice.second.rowId } });
         expect(selected).toMatchObject({ status: "GENERATED", attempts: 3 });
         expect(JSON.parse(selected.judgeJson!)).toMatchObject({ hide: affected, spareChoiceSha256: choice.choiceSha256 });
+        if (loss === "replacement-spare-small") {
+          const { readFinalArtDecision } = await import("../player-art-final-receipt");
+          const decision = await readFinalArtDecision(db, { gameId, variantId: selected.id });
+          expect(decision).toMatchObject({ reason: "spare-failed", selectedAttempt: 3, shots: [{ attempt: 2 }, { attempt: 3 }] });
+        }
       } else if (reviews.length === 2) expect(reviews[0]).toEqual(reviews[1]);
       if (loss === "replacement-look") expect(reviews.map(r => r.attempts)).toEqual([2, 2]);
     }
