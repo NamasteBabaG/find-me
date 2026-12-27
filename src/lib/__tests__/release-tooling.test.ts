@@ -58,10 +58,12 @@ describe("reviewed release tooling", () => {
   it("requires passing evidence for the exact commit and latest quality run", () => {
     const moduleUrl = pathToFileURL(path.resolve("scripts/qa-ci-proof.mjs")).href;
     const evaluate = (runs: unknown) => spawnSync(process.execPath, ["--input-type=module", "-e",
-      `import { passingQaCiRun } from ${JSON.stringify(moduleUrl)}; console.log(passingQaCiRun(JSON.parse(process.argv[1]), process.argv[2]));`, JSON.stringify(runs), "a".repeat(40)], { encoding: "utf8" });
-    const pass = { databaseId: 123, headSha: "a".repeat(40), workflowName: "Quality gate", status: "completed", conclusion: "success" };
+      `import { passingQaCiRun, fullJobNames } from ${JSON.stringify(moduleUrl)}; const runs=JSON.parse(process.argv[1]);
+      for(const run of runs) run.jobs ??= fullJobNames.map(name=>({name,status:"completed",conclusion:"success"}));
+      console.log(passingQaCiRun(runs, process.argv[2]));`, JSON.stringify(runs), "a".repeat(40)], { encoding: "utf8" });
+    const pass = { databaseId: 123, event: "workflow_dispatch", headSha: "a".repeat(40), workflowName: "Quality gate", status: "completed", conclusion: "success" };
     expect(evaluate([pass]).stdout.trim()).toBe("123");
-    for (const runs of [[], [{ ...pass, headSha: "b".repeat(40) }], [{ ...pass, status: "in_progress" }], [{ ...pass, conclusion: "failure" }, pass], [{ ...pass, workflowName: "Other workflow" }]]) {
+    for (const runs of [[], [{ ...pass, event: "push" }], [{ ...pass, jobs: [] }], [{ ...pass, headSha: "b".repeat(40) }], [{ ...pass, status: "in_progress" }], [{ ...pass, conclusion: "failure" }, pass], [{ ...pass, workflowName: "Other workflow" }]]) {
       expect(evaluate(runs).stderr).toContain("Refusing QA deployment");
     }
   });
@@ -115,32 +117,37 @@ describe("reviewed release tooling", () => {
   }, 45_000);
   it("requires all complete suites before the quality gate can pass", () => {
     const workflow = readFileSync(".github/workflows/quality.yml", "utf8");
-    expect(workflow).toContain("needs: [checks, lean-world, detective-world, production-paint, time-travel, durable-replay, strict-judges]");
+    expect(workflow).toContain("needs: [checks, extended, lean-world, detective-world, production-paint, time-travel, durable-replay, strict-judges]");
     expect(workflow).toContain('test "$STRICT_RESULT" = success');
     expect(workflow).toContain("STRICT_RESULT: ${{ needs.strict-judges.result }}");
     expect(workflow).toContain("PRODUCTION_PAINT_RESULT: ${{ needs.production-paint.result }}");
     expect(workflow).toContain('test "$PRODUCTION_PAINT_RESULT" = success');
     const core = workflow.slice(workflow.indexOf("  checks:"), workflow.indexOf("  lean-world:"));
-    expect(core).toContain("shard: [1, 2, 3, 4]");
-    expect(core).toContain("--maxWorkers=2 --shard=${{ matrix.shard }}/4");
-    expect(core).toContain("--exclude src/services/generation/__tests__/local-patch-lean-world.test.ts");
-    expect(core).toContain("--exclude src/services/generation/__tests__/detectives-single-review-world.test.ts");
-    expect(core).toContain("--exclude src/services/generation/__tests__/image26-production-paint.test.ts");
-    expect(core).toContain("--exclude src/services/generation/__tests__/time-travel-worker.test.ts");
+    expect(core).toContain("FM_CI_TIER: core");
+    expect(core).toContain("npm run check -- --config vitest.ci.config.mjs --maxWorkers=2");
+    expect(core).toContain("shard: [1, 2, 3]");
+    expect(core).toContain("FM_CI_TIER: extended-${{ matrix.shard }}");
+    expect(core).toContain("npm run test -- --config vitest.ci.config.mjs --maxWorkers=2");
+    expect(workflow).toContain("EXTENDED_RESULT: ${{ needs.extended.result }}");
+    expect(workflow).toContain('test "$EXTENDED_RESULT" = success');
     expect(workflow).toContain("TIMELINE_RESULT: ${{ needs.time-travel.result }}");
     expect(workflow).toContain('test "$TIMELINE_RESULT" = success');
     expect(workflow).toContain("node scripts/ci-production-paint.mjs --timeline --shard ${{ matrix.shard }}/3");
     const paint = workflow.slice(workflow.indexOf("  production-paint:"), workflow.indexOf("  durable-replay:"));
     expect(paint).toContain("shard: [1, 2, 3, 4, 5]");
     expect(paint).toContain("node scripts/ci-production-paint.mjs --shard ${{ matrix.shard }}/5");
-    expect(core).toMatch(/Production build and private-asset audit\r?\n        if: matrix\.shard == 1/);
+    expect(core.split("  extended:")[0]!.match(/Production build and private-asset audit/g)).toHaveLength(1);
     const requiredScenarios = [
       "strict-identities", "strict-hides", "strict-fifth", "repeat",
       "player-art-three", "player-art-three-spare-stop",
       "player-art-three-transport", "player-art-three-transport-qa-worlds", "player-art-three-game-view",
       "player-art-three-final-choice", "player-art-three-final-choice-hard-stop",
     ];
-    expect(workflow).toContain(`scenario: [${requiredScenarios.join(", ")}]`);
+    const batches = [...workflow.matchAll(/scenarios: (.+)/g)].map(match => match[1]!.trim().split(" "));
+    expect(batches).toHaveLength(2);
+    expect(batches.flat().sort()).toEqual(requiredScenarios.sort());
+    expect(workflow).toContain('for SCENARIO in ${SCENARIOS:?}; do');
+    expect(workflow).toContain('exit "$failed"');
     expect(workflow).toContain("scripts/audit-board-alternatives.ts --require-complete");
     expect(workflow).toContain('paid-worlds-pg.cjs --offline --"$SCENARIO"');
     expect(workflow).toContain("paid-worlds-pg.cjs --offline --outage");
@@ -149,7 +156,8 @@ describe("reviewed release tooling", () => {
     expect(workflow).toContain("shard: [1, 2, 3, 4]");expect(workflow).toContain("fail-fast: false");
     expect(workflow).toContain("node scripts/ci-detective-worlds.mjs --shard ${{ matrix.shard }}/4");
     expect(workflow).toContain('test "$DETECTIVE_RESULT" = success');
-    expect(workflow).toContain("--exclude src/services/generation/__tests__/detectives-single-review-world.test.ts");
+    expect(workflow).toContain("node node_modules/vitest/vitest.mjs run src/services/generation/__tests__/image26-checkout.postgres.test.ts");
+    expect(workflow).toContain("npm run test -- src/services/generation/__tests__/local-patch-lean-world.test.ts --maxWorkers=1");
   });
   it("requires a clean commit on a freshly verified remote, while allowing detached release snapshots", () => {
     const root = mkdtempSync(path.join(tmpdir(), "findme-release-guard-"));
@@ -166,13 +174,37 @@ describe("reviewed release tooling", () => {
       writeFileSync(path.join(repo, ".gitignore"), ".vercel/\n");
       writeFileSync(path.join(repo, "guard.mjs"), readFileSync("scripts/deploy-qa-clean.mjs"));
       writeFileSync(path.join(repo, "qa-ci-proof.mjs"), readFileSync("scripts/qa-ci-proof.mjs"));
+      writeFileSync(path.join(repo, "fake-gh.mjs"), `
+        import cp from "node:child_process";
+        import { syncBuiltinESMExports } from "node:module";
+        import { fullJobNames } from "./qa-ci-proof.mjs";
+        const real = cp.execFileSync;
+        cp.execFileSync = (cmd, args, options) => {
+          if (cmd === "git") return real(cmd, args, options);
+          if (!["gh", "gh.exe"].includes(cmd)) throw Error("Unexpected deployment command");
+          const run = { headSha: real("git", ["rev-parse", "HEAD"], {encoding:"utf8"}).trim(),
+            event: process.env.FAKE_GATE === "push" ? "push" : "workflow_dispatch",
+            databaseId: 123, workflowName:"Quality gate", status:"completed", conclusion:"success" };
+          if (args[1] === "list" && args.includes("workflow_dispatch")) return JSON.stringify([run]);
+          if (args[1] === "view" && args.includes("123")) return JSON.stringify({...run, jobs:fullJobNames.map(name =>
+            ({name,status:"completed",conclusion:process.env.FAKE_GATE === "skip" && name === "Production paint and delivery (5/5)" ? "skipped":"success"}))});
+          throw Error("Unexpected evidence request");
+        };
+        syncBuiltinESMExports();
+      `);
       mkdirSync(path.join(repo, ".vercel"));
       const project = path.join(repo, ".vercel/project.json");
       const valid = { projectId: "prj_LbqCRqwU8WfZpeaWU7HTXM4SsfG4", orgId: "team_2bLUDGyHayGB1UHIvcCBgyWh" };
       writeFileSync(project, JSON.stringify(valid));
       git("add", "."); git("commit", "-m", "synthetic base"); git("push", "find-me", "HEAD");
-      const check = () => spawnSync(process.execPath, ["guard.mjs", "--check"], { cwd: repo, env: fixtureEnv, encoding: "utf8" });
+      const check = () => spawnSync(process.execPath, ["--import", "./fake-gh.mjs", "guard.mjs", "--check"], { cwd: repo, env: fixtureEnv, encoding: "utf8" });
       expect(check().status).toBe(0);
+      for (const FAKE_GATE of ["push", "skip"]) {
+        const result = spawnSync(process.execPath, ["--import", "./fake-gh.mjs", "guard.mjs", "--deploy"],
+          { cwd: repo, env: { ...fixtureEnv, FAKE_GATE }, encoding: "utf8" });
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain("Refusing QA deployment");
+      }
       writeFileSync(path.join(repo, "new.txt"), "fixture");
       expect(check().stderr).toContain("dirty release tree");
       git("add", "new.txt"); git("commit", "-m", "not pushed");
