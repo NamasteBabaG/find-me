@@ -58,6 +58,12 @@ const groups = [
     "protects a declined-then-paid world after paint loss plus kingdom-13",
     "protects a declined-then-paid world after paint loss plus unproven",
   ],
+  [
+    "protects a declined-then-paid world after paint loss plus replacement-small",
+    "protects a declined-then-paid world after paint loss plus replacement-glaring",
+    "protects a declined-then-paid world after paint loss plus replacement-identity",
+    "protects a declined-then-paid world after paint loss plus replacement-occupied",
+  ],
 ];
 export const PRODUCTION_PAINT_SHARDS = groups.length;
 

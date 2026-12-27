@@ -106,13 +106,13 @@ jobs:
         run: git diff --exit-code
 
   production-paint:
-    name: Production paint and delivery (${{ matrix.shard }}/4)
+    name: Production paint and delivery (${{ matrix.shard }}/5)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     env:
       APP_COMMIT: ${{ github.sha }}
       NEXT_TELEMETRY_DISABLED: 1
@@ -126,7 +126,7 @@ jobs:
       - name: Run and verify every assigned production paint scenario
         env:
           NODE_OPTIONS: --max-old-space-size=5120
-        run: node scripts/ci-production-paint.mjs --shard ${{ matrix.shard }}/4
+        run: node scripts/ci-production-paint.mjs --shard ${{ matrix.shard }}/5
       - name: No production paint generated source drift
         run: git diff --exit-code
 

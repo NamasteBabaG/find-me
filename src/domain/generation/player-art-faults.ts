@@ -237,6 +237,15 @@ export function readPlayerArtQuality(raw: string | null, hideId: string, acceptN
   } catch { return null; }
 }
 
+/** A lost first paint is not evidence of a visible fault. The only surviving
+ * primary must itself have a confirmed serious defect before using a spare. */
+export function warrantsInterruptedSpare(raw: string | null, hideId: string, details: readonly PlayerArtDetail[],
+  failedSubject: boolean, brokenBody: boolean) {
+  const grade = playerArtVisibleGrade(raw, hideId, details);
+  return !!grade && (grade.severity === severityOrder.glaring || failedSubject || brokenBody ||
+    !hasIllustratedPlayerArtFace(raw, hideId));
+}
+
 /** Order only already playable pictures: visible faults first, then their distinct locations. */
 export function playerArtVisibleGrade(raw: string | null, hideId: string, details: readonly PlayerArtDetail[] = []) {
   try {

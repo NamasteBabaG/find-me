@@ -127,8 +127,8 @@ describe("reviewed release tooling", () => {
     expect(core).toContain("--exclude src/services/generation/__tests__/detectives-single-review-world.test.ts");
     expect(core).toContain("--exclude src/services/generation/__tests__/image26-production-paint.test.ts");
     const paint = workflow.slice(workflow.indexOf("  production-paint:"), workflow.indexOf("  durable-replay:"));
-    expect(paint).toContain("shard: [1, 2, 3, 4]");
-    expect(paint).toContain("node scripts/ci-production-paint.mjs --shard ${{ matrix.shard }}/4");
+    expect(paint).toContain("shard: [1, 2, 3, 4, 5]");
+    expect(paint).toContain("node scripts/ci-production-paint.mjs --shard ${{ matrix.shard }}/5");
     expect(core).toMatch(/Production build and private-asset audit\r?\n        if: matrix\.shard == 1/);
     const requiredScenarios = [
       "strict-identities", "strict-hides", "strict-fifth", "repeat",
