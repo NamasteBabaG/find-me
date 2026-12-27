@@ -9,7 +9,7 @@ import { retainedRestylePrompt } from "../local-patch-restyle";
 import { wholeSourceContextPrompt } from "../whole-source-context-prompt";
 import { planWholeSourceContext } from "@/domain/scene/whole-source-context";
 import { timelinePinOf, timelineReceipt, timeAction } from "../time-travel-runtime";
-import { sourcePlacementCanonical } from "@/domain/scene/source-placement-release";
+import { sourcePlacementCanonical, sourcePlacementSha256 } from "@/domain/scene/source-placement-release";
 import { it, expect } from "vitest";
 import { localPatchBoardsForVersion } from "@/domain/scene/local-patch-catalog";
 import { subjectPlanFor } from "@/domain/generation/subject-policy";
@@ -31,6 +31,69 @@ const request = (boardId: string, hideId: string, contentVersion: number) => ({
 });
 const fingerprint = (prompt: string) => prepareVisualReview({ role: "scene-quality", effort: "high",
   prompt, images: [pixel], labels: ["SYNTHETIC"] }).fingerprint;
+
+// Complete receipt hashes recorded before the in-place pre-sale correction at 307ad544.
+// Keep this fixture independent of the current catalogue, including the original style pin.
+const previousOutlineSeals = {
+  12: {
+    digest: "b3c75b8519c4df368aa5b0e50f0a5d71ad4a9e875aedf4596a1a82442f920cbf",
+    original: "bc18d17bd351599f97e5650ecf6f6e7a0afdbd9d4747ecc35ca4c98c7ff2fdc1",
+    modelled: "52efcd15f5f97b29f427f8f6d9514fc3ad564d0cf4f57cb5e6d70dd91124ea7e",
+  },
+  13: {
+    digest: "f00727e92fdb5950c5821c69bf67a6824b8ce5bddebf5b75e473f72b76e89a2d",
+    original: "a96f6e1b6ea32741c38eb59aa0384cfa70454bba2f0b0e59ad09cd8ebf449ae0",
+    modelled: "6811b2416f33a1c51a2b1baa1f824039b2511221fe1720cefd98946f532e63d9",
+  },
+} as const;
+
+it.each([12, 13] as const)("refuses superseded outlines and accepts the current catalogue with either render pin v%i", version => {
+  installReleasedTimeTravel();
+  const gameId = "outline-revision-" + version;
+  const prior = previousOutlineSeals[version];
+  const read = (receipt: unknown) => timelinePinOf({
+    actorType: "SYSTEM", actorId: null, entityType: "Game", entityId: gameId,
+    action: timeAction, metaJson: sourcePlacementCanonical(receipt),
+  }, gameId);
+  for (const style of [undefined, TIME_RENDER]) {
+    const current = timelineReceipt(gameId, version, style);
+    const old = { ...current, sha256: prior.digest, manifestSha256: prior.digest };
+    expect(sourcePlacementSha256(old)).toBe(style ? prior.modelled : prior.original);
+    expect(() => read(old)).toThrow("TIMELINE: mismatched family");
+    expect(read(current)).toEqual(current);
+    expect(() => read({ ...current, manifestSha256: prior.digest })).toThrow("TIMELINE: mismatched family");
+  }
+});
+
+it("keeps the neighbour opaque and releases the adjacent painted pixels in the corrected primary outlines", () => {
+  installReleasedTimeTravel();
+  const primaries = [12, 13].flatMap(version => timeEntry(version)!.base.rows);
+  // Local 512 x 768 coordinates, protected neighbour followed by formerly occluded ground.
+  const points = [
+    ["time-mammoth-explorers-hide-1", 190, 501, 256, 526],
+    ["time-flying-sandals-explorers-hide-1", 244, 565, 271, 547],
+    ["time-wing-workshop-explorers-hide-3", 156, 533, 243, 519],
+    ["time-steam-sheep-explorers-hide-1", 173, 403, 184, 505],
+    ["time-dinovalley-detectives-hide-1", 174, 391, 190, 353],
+    ["time-mammoth-detectives-hide-3", 108, 571, 155, 540],
+    ["time-cave-paintings-detectives-hide-3", 422, 282, 386, 238],
+    ["time-flying-sandals-detectives-hide-1", 84, 558, 140, 524],
+    ["time-flying-sandals-detectives-hide-3", 92, 424, 86, 399],
+    ["time-snail-knights-detectives-hide-1", 137, 226, 154, 268],
+    ["time-snail-knights-detectives-hide-3", 51, 282, 119, 333],
+    ["time-wing-workshop-detectives-hide-2", 385, 502, 320, 478],
+    ["time-turtle-island-detectives-hide-1", 98, 135, 121, 116],
+    ["time-turtle-island-detectives-hide-2", 391, 478, 329, 430],
+    ["time-turtle-island-detectives-hide-3", 114, 526, 187, 496],
+    ["time-steam-sheep-detectives-hide-1", 263, 539, 215, 517],
+  ] as const;
+  for (const [id, x, y, u, v] of points) {
+    const row = primaries.find(r => r.hide.id === id)!;
+    const layer = row.foreground()!;
+    expect(layer.alpha[y * 512 + x], id).toBe(255);
+    expect(layer.alpha[v * 512 + u], id).toBe(0);
+  }
+});
 
 // Captured independently from the unmodified 759024b8 checkout.
 it("preserves both legacy worlds, both levels, sheet, paint, repairs, questions and review fingerprints", () => {

@@ -16,8 +16,8 @@ import detectives from "../../../content/time-travel/v1/detectives.json";
 // Only the explicit local bootstrap can register this inactive family.
 // Both source geometry and each spare (including its hand-drawn regions) are pinned.
 const families = {
-  explorers: { pack: explorers, version: 12, digest: "b3c75b8519c4df368aa5b0e50f0a5d71ad4a9e875aedf4596a1a82442f920cbf" },
-  detectives: { pack: detectives, version: 13, digest: "f00727e92fdb5950c5821c69bf67a6824b8ce5bddebf5b75e473f72b76e89a2d" },
+  explorers: { pack: explorers, version: 12, digest: "ef948b6712e035f7facd1f2611ae8920e4dcdc3eb6ac64c07facaffdc61ba412" },
+  detectives: { pack: detectives, version: 13, digest: "11941eef8b0daebe7fb0e5368de11aae43662c96fffbb38c0774e561e0d1ef45" },
 } as const;
 type Level = keyof typeof families;
 const sceneHashes = {
