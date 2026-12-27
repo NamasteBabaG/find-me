@@ -125,12 +125,19 @@ describe("search sheets from the finished game", () => {
         async decode() {}
       },
     );
+    const painting = { width: board.width, height: board.height, close: vi.fn() };
+    const fetched = vi.fn(async (_url: URL) => ({ ok: true, blob: async () => new Blob() }));
+    vi.stubGlobal("fetch", fetched);
+    vi.stubGlobal("createImageBitmap", async () => painting);
     const signal = new AbortController().signal;
     await composePicture(board, board.width, signal);
+    expect(fetched).not.toHaveBeenCalled();
     expect(drawImage.mock.calls[0]![0].src).toContain("/light.webp");
     drawImage.mockClear();
     await composePicture(board, board.width, signal, true);
-    expect(drawImage.mock.calls[0]![0].src).toContain("/full.webp");
+    expect(String(fetched.mock.calls[0]![0])).toContain("/full.webp");
+    expect(drawImage.mock.calls[0]![0]).toBe(painting);
+    expect(painting.close).toHaveBeenCalledOnce();
   });
 
   it("offers the family one, nine or all of their own completed boards", () => {
