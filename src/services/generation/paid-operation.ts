@@ -1,4 +1,4 @@
-import { ImageCapacityRefusal } from "../../domain/generation/image-capacity";
+import { ImageCapacityRefusal, UnsentPaint, type UnsentPaintReason } from "../../domain/generation/image-capacity";
 import { historicalReplayChargeReason, retainedChargeReason } from "../../domain/generation/retained-charge";
 import { RETAINED_PURCHASE_VERSION, RetainedPurchaseRefused, retainedPayloadDigest, type RetainedPurchase, type RetainedPurchaseStore } from "../../domain/generation/retained-purchase";
 export { RETAINED_PURCHASE_VERSION, RetainedPurchaseRefused, retainedPayloadDigest, type RetainedPurchase, type RetainedPurchaseStore } from "../../domain/generation/retained-purchase";
@@ -57,7 +57,7 @@ export type ImageCapacityBinding = Readonly<{
 
 export type ImageCapacityPermit = {
   claim(binding: ImageCapacityBinding): Promise<"claimed" | { retryAt: number } | null>;
-  defer(binding: ImageCapacityBinding, retryAfterMs: number, retryProhibited?: boolean): Promise<number>;
+  defer(binding: ImageCapacityBinding, retryAfterMs: number, retryProhibited?: boolean, unsent?: UnsentPaintReason): Promise<number>;
 };
 
 export type PurchaseOutcome =
@@ -285,7 +285,7 @@ export async function purchaseOnce(
   if (window) {
     timeoutMs = window.deadlineAt - Date.now() - window.retainMs;
     if (timeoutMs <= 0) {
-      if (permit) return capacityWait(await permit.defer(binding, 0));
+      if (permit) return capacityWait(await permit.defer(binding, 0, false, "window"));
       return { kind: "deferred", reserved: true,
         reason: `${requestKey} was reserved and NOT dispatched: the ledger itself outlasted the window, so no charge happened and the reservation needs releasing by hand` };
     }
@@ -295,6 +295,10 @@ export async function purchaseOnce(
   try {
     bought = await input.buy({ timeoutMs });
   } catch (error) {
+    if (permit && error instanceof UnsentPaint && error.worldId === worldId && error.requestKey === requestKey &&
+        error.fingerprint === binding.operationFingerprint) {
+      return capacityWait(await permit.defer(binding, 0, false, error.category));
+    }
     if (permit && error instanceof ImageCapacityRefusal)
       return capacityWait(await permit.defer(binding, error.retryAfterMs, error.retryProhibited));
     // Dispatched and lost by this worker, which DOES know its own call failed.

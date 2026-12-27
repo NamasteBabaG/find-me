@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ImageCapacityRefusal } from "../../domain/generation/image-capacity";
+import { ImageCapacityRefusal, UnsentPaint } from "../../domain/generation/image-capacity";
 import { openAiCapacityTiming, verifiedOpenAiCapacity429 } from "./openai-capacity-response";
 import { IMAGE26, usage26 } from "../../domain/generation/planner/image26";
 import { boundedImageBase64, readImageResponse, type ImageReadFailure } from "./openai-image-response";
@@ -124,6 +124,7 @@ export interface FixedSourceRequest {
   expectedFingerprint: string;
   /** The caller can persist and re-claim a proven pre-acceptance refusal. */
   deferCapacity?: boolean;
+  paintFingerprint?: string;
   /** Optional final grant for an enrolled QA edit, evaluated against the privately copied inputs. */
   beforeImageSend?: (capture: { identitySha256: string; referenceSha256?: readonly string[] }) => Promise<void>;
 }
@@ -389,7 +390,9 @@ export class BudgetedOpenAiFixedSourceProvider {
         signal.throwIfAborted();
         if (this.live && !authorized()) fail("invalid_input", "Image dispatch authority expired or changed");
       } catch (error) {
-        if (input.deferCapacity && error instanceof ImageCapacityRefusal) throw error;
+        if (input.deferCapacity && (error instanceof ImageCapacityRefusal || error instanceof UnsentPaint)) throw error;
+        if (input.deferCapacity && input.paintFingerprint)
+          throw new UnsentPaint(worldId, requestKey, input.paintFingerprint, signal.aborted ? "timeout" : "authority");
         fail("invalid_input", "Image dispatch authority expired or changed");
       }
     }

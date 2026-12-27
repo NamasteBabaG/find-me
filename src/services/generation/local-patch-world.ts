@@ -97,8 +97,8 @@ import { needsPlayerReview, playerReviewEnabled } from "./local-patch-player-rev
 import { runLocalPatchSelfRepair, savedApplyingRepairOf, SELF_REPAIR_REQUEST_ACTION, type SelfRepairDeps } from "./local-patch-self-repair";
 import { WorldBudgetError } from "./world-budget";
 import { recoverLocalPatchImageInterruptions } from "./local-patch-interruption-recovery";
-import { nextFundedImageCapacity, pendingImageCapacity } from "./local-patch-image-capacity";
-import { ImageCapacityRefusal } from "../../domain/generation/image-capacity";
+import { nextFundedImageCapacity, pendingImageCapacity, stoppedUnsentPaint } from "./local-patch-image-capacity";
+import { ImageCapacityRefusal, UnsentPaint } from "../../domain/generation/image-capacity";
 import { generationAdmissionTimeout } from "../../infra/db/generation-admission";
 import { reconcilePendingLocalPatchImages } from "./local-patch-pending-image";
 import { PENDING_IMAGE_LEASE_MS } from "../../domain/generation/pending-image-lease";
@@ -1116,6 +1116,14 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     }
   }
   const paintCapacity = trial ? await pendingImageCapacity(c.db, gameId) : new Map<string, number>();
+  if (paintCapacity.size) {
+    const stopped = await stoppedUnsentPaint(c.db, gameId);
+    if (stopped) {
+      const attention = "FAULT UNSENT_PAINT_BLOCKED " + stopped;
+      await parkExhausted(attention);
+      return { ...empty, claimed: true, pending: false, paused: false, attention };
+    }
+  }
   const capacityWakeByHide = new Map<string, number>();
   for (const item of work) {
     const row = stateOf(item.sceneId, item.hide.targetId);
@@ -2364,15 +2372,22 @@ export async function localPatchPainterForGame(c: Container, gameId: string, con
   // journey head pin in runLocalPatchHide can select it for the Paris request.
   const head = deps && contentVersion === 13 ? localPatchPainterDeps(c, 13, LOCAL_PATCH_SUNBURST_PAINTER) : null;
   if (pin && deps) {
-    const { trialPaintGuard, productionPaintGuard } = await import("./local-patch-subject-review");
+    const { trialPaintGuard, productionPaintGuard, PaintSpendUnavailable, SubjectEvidenceUnavailable } = await import("./local-patch-subject-review");
     const paintGuard = production ? productionPaintGuard : trialPaintGuard;
     const guard = (render: LocalPatchHideDeps["render"]): LocalPatchHideDeps["render"] => async input => {
-      const capacityError = (error: unknown) =>
-        input.deferCapacity && (generationAdmissionTimeout(error) ||
-          error instanceof GenerationPaused && error.why === "qa-traffic-drain");
+      // This handler belongs to the two checks only. Never wrap render() or
+      // fetch here: once a send might have started we must retain exposure.
       const unavailable = (error: unknown): never => {
-        if (capacityError(error)) throw new ImageCapacityRefusal(0);
-        throw error;
+        if (!input.deferCapacity || !input.operationFingerprint) throw error;
+        if (error instanceof GenerationPaused && error.why === "qa-traffic-drain") throw new ImageCapacityRefusal(0);
+        const code = error && typeof error === "object" && "code" in error ? error.code : null;
+        const category = error instanceof PaintSpendUnavailable || error instanceof ImageCapacityRefusal ? "spend"
+          : error instanceof SubjectEvidenceUnavailable ? "subject"
+          : error instanceof GenerationPaused ? "authority"
+          : generationAdmissionTimeout(error) || code === "P2034" ? "db-contention"
+          : code === "P2028" || code === "P1008" || code === "P1017" ? "db-unavailable"
+          : error instanceof Error && error.name === "TimeoutError" ? "timeout" : "guard";
+        throw new UnsentPaint(input.worldId, input.requestKey, input.operationFingerprint, category);
       };
       const check = await paintGuard(c, pin, input).catch(unavailable);
       return render({ ...input, beforeImageSend: capture => check(capture).catch(unavailable) });

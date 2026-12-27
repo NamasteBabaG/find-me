@@ -10,6 +10,7 @@ import { resolveLocalPatchBoardsForGame, sourcePlacementReleaseOf } from "../sou
 import { timelineId } from "../time-travel-runtime";
 import { timeEntry } from "../../../../content/time-travel/registry";
 import { expect, it, afterEach, vi } from "vitest";
+import * as subjectGuard from "../local-patch-subject-review";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import * as enrollment from "../image26-enrollment";
@@ -189,7 +190,7 @@ async function proveParentDeletion(ctx: Container, gameId: string, before: Reado
   });
 }
 
-type Run = "clean" | "spares" | "deleteoff" | "refused" | Outage;
+type Run = "clean" | "spares" | "deleteoff" | "refused" | "guard-spares" | "guard-server" | Outage;
 function register(level: Level) {
   vi.stubEnv("TIME_TRAVEL_OFFER", "v1");
   installReleasedTimeTravel();
@@ -321,15 +322,28 @@ for (const level of ["explorers", "detectives"] as const)
     "spares",
     "refused",
     ...outages,
-    ...(level === "detectives" ? ["deleteoff" as const] : []),
+    ...(level === "detectives" ? (["deleteoff", "guard-spares", "guard-server"] as const) : []),
   ] as const)
     it(
       "time worker " + level + " " + run,
       async () => {
-        const spareRun = run === "spares" || run === "deleteoff";
+        const spareRun = run === "spares" || run === "deleteoff" || run === "guard-spares";
         const before = spareRun ? new Set((await db.fileBlob.findMany({ select: { key: true } })).map((b) => b.key)) : null;
         const { gameId, pin, family } = await start(level, run);
-        const outage = outages.find((entry) => entry === run);
+        const outage = run === "guard-server" ? "server" : outages.find((entry) => entry === run);
+        const guardCase = run === "guard-spares" || run === "guard-server";
+        let checks = 0;
+        if (guardCase) {
+          const realGuard = subjectGuard.productionPaintGuard;
+          vi.spyOn(subjectGuard, "productionPaintGuard").mockImplementation(async (...args) => {
+            const check = await realGuard(...args);
+            return async capture => {
+              await check(capture);
+              if (args[2].requestKey === "time-turtle-island-detectives-hide-1:crouching:render:1" && ++checks === 1)
+                throw Object.assign(new Error("synthetic transaction conflict before send"), { code: "P2034" });
+            };
+          });
+        }
         const refused = family.boards.flatMap((b, i) =>
           run === "clean" || outage ? [] : spareRun ? [b.hides[i % 3]!.id] : b.hides.map((h) => h.id),
         );
@@ -442,6 +456,7 @@ for (const level of ["explorers", "detectives"] as const)
             unknown: budget.unknownRequestKeys.length,
           }),
         );
+        if (guardCase) expect(checks).toBe(2);
         expect(stats.errors).toEqual([]);
         expect(forbidden).not.toHaveBeenCalled();
         expect(stats.portraits).toBe(1);

@@ -38,6 +38,7 @@ type Prepared = Extract<Awaited<ReturnType<typeof prepareLocalPatchBoardReview>>
 export class SubjectEvidenceUnavailable extends Error {
   constructor(reason: string) { super(`SUBJECT_REVIEW: ${reason}; no subject acceptance is possible without it`); this.name = "SubjectEvidenceUnavailable"; }
 }
+export class PaintSpendUnavailable extends SubjectEvidenceUnavailable {}
 
 /**
  * The privately owned original photograph, exactly the one the enrollment pinned,
@@ -112,10 +113,11 @@ export async function trialPaintGuard(c: Container, pin: Image26Enrollment,
     await withTransactionRetry(c.db, async tx => {
       if (JSON.stringify(await subjectUpgradeOf(tx, gameId)) !== JSON.stringify(subject) ||
           !await trialSubjectMatches(tx, pin, subject)) throw refuse();
-      if (!/^[a-f0-9]{64}$/.test(operationFingerprint) || !await tx.generationJob.findFirst({ where: { ...step, ...lease } }) ||
-          !await trialSpendConfirmed(tx, gameId, "TARGETS_GENERATING", { requestKey, scope: "image",
-            reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, operationFingerprint }, true))
+      if (!/^[a-f0-9]{64}$/.test(operationFingerprint) || !await tx.generationJob.findFirst({ where: { ...step, ...lease } }))
         throw refuse();
+      if (!await trialSpendConfirmed(tx, gameId, "TARGETS_GENERATING", { requestKey, scope: "image",
+        reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, operationFingerprint }, true))
+        throw new PaintSpendUnavailable("trial painting spend check refused");
     }, { isolationLevel: "Serializable", timeout: 15_000 });
     await requireQaTrialSend(c.db, pin.trial, gameId);
   };
@@ -158,10 +160,11 @@ export async function productionPaintGuard(c: Container, pin: Image26Enrollment,
     await withTransactionRetry(c.db, async tx => {
       if (JSON.stringify(await subjectUpgradeOf(tx, gameId)) !== JSON.stringify(subject) ||
           !await trialSubjectMatches(tx, pin, subject, rt)) throw refuse();
-      if (!/^[a-f0-9]{64}$/.test(operationFingerprint) || !await tx.generationJob.findFirst({ where: { ...step, ...lease } }) ||
-          !await productionSpendConfirmed(tx, gameId, "TARGETS_GENERATING", { requestKey, scope: "image",
-            reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, operationFingerprint }, rt, true))
+      if (!/^[a-f0-9]{64}$/.test(operationFingerprint) || !await tx.generationJob.findFirst({ where: { ...step, ...lease } }))
         throw refuse();
+      if (!await productionSpendConfirmed(tx, gameId, "TARGETS_GENERATING", { requestKey, scope: "image",
+        reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, operationFingerprint }, rt, true))
+        throw new PaintSpendUnavailable("production painting spend check refused");
     }, { isolationLevel: "Serializable", timeout: 15_000 });
     await requireImage26Send(c.db, pin, gameId, rt);
   };

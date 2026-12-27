@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
-import { ImageCapacityRefusal } from "../../../domain/generation/image-capacity";
+import { ImageCapacityRefusal, UnsentPaint } from "../../../domain/generation/image-capacity";
 import { BudgetedOpenAiFixedSourceProvider, prepareFixedSource, type FixedSourcePolicy } from "../openai-fixed-source";
 import { WorldBudget, type WorldBudgetSnapshot } from "../../../services/generation/world-budget";
 import { CasWorldBudgetRepository, type AtomicWorldBudgetStore, type VersionedWorldBudgetSnapshot } from "../../db/world-budget-repository";
@@ -350,6 +350,20 @@ describe("explicit Sunburst transport without live requests", () => {
     await expect(f.provider.generate({ ...f.input, deferCapacity: true })).rejects.toMatchObject({ code: "cost_unknown" });
     expect(await f.budget.readRequest(f.input.worldId, f.input.requestKey)).toMatchObject({ state: "unknown" });
     expect(f.fetchOnce).toHaveBeenCalledOnce();
+  });
+
+  it("distinguishes a guard rejection from an identical exception after dispatch", async () => {
+    const fingerprint = "b".repeat(64);
+    const f = await fixture(async () => Response.json({}), sunburst);
+    const proof = new UnsentPaint(f.input.worldId, f.input.requestKey, fingerprint, "db-unavailable");
+    await expect(f.provider.generate({ ...f.input, deferCapacity: true, paintFingerprint: fingerprint,
+      beforeImageSend: async () => { throw proof; } })).rejects.toBe(proof);
+    expect(f.fetchOnce).not.toHaveBeenCalled();
+    const after = await fixture(async () => { throw proof; }, sunburst);
+    await expect(after.provider.generate({ ...after.input, deferCapacity: true, paintFingerprint: fingerprint,
+      beforeImageSend: async () => {} })).rejects.toMatchObject({ code: "cost_unknown" });
+    expect(after.fetchOnce).toHaveBeenCalledOnce();
+    expect(await after.budget.readRequest(after.input.worldId, after.input.requestKey)).toMatchObject({ state: "unknown" });
   });
 
   it("returns a verified no-send wait when a rate limit explicitly vetoes retries", async () => {

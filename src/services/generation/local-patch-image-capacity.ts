@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { IMAGE_CAPACITY_PROBE_MS, imageCapacityRetryAt } from "../../domain/generation/image-capacity";
+import { IMAGE_CAPACITY_PROBE_MS, imageCapacityRetryAt, MAX_UNSENT_PAINT_DEFERRALS, UNSENT_PAINT_REASONS } from "../../domain/generation/image-capacity";
 import { QA_PROVIDER_WAIT_DISCOUNT_MS, QA_STALL_AFTER_MS } from "../../domain/generation/qa-generation-watch";
 import type { WorldBudgetRequest } from "../../domain/generation/world-budget";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
@@ -29,6 +29,7 @@ const notice = z.object({
   refusals: z.number().int().positive(),
   state: z.enum(["waiting", "claimed"]),
   retryProhibited: z.literal(true).optional(),
+  unsent: z.object({ reason: z.enum(UNSENT_PAINT_REASONS), count: z.number().int().positive() }).strict().optional(),
   avatar: z.object({ childId: z.string().min(1), photoAssetId: z.string().min(1), identityAssetId: z.string().min(1).nullable(),
     jobAttempt: z.number().int().positive(), claimedAt: z.number().int().positive().optional() }).strict().optional(),
 }).strict();
@@ -187,6 +188,14 @@ export async function nextFundedImageCapacity(db: Prisma.TransactionClient, game
   return active.length ? Math.min(...active.map(wait => capacityWakeTime(wait, now))) : null;
 }
 
+/** The dispatch permit also vetoes this key. Only a still-funded, bound
+ * paint can park its own enrolled world. Never infer this from an old error. */
+export async function stoppedUnsentPaint(db: Prisma.TransactionClient, gameId: string) {
+  const stopped = (await fundedWaitingImages(db, gameId)).find(w => w.unsent && w.retryProhibited &&
+    (w.unsent.reason === "subject" || w.unsent.reason === "authority" || w.unsent.count > MAX_UNSENT_PAINT_DEFERRALS));
+  return stopped?.unsent?.reason;
+}
+
 /** Alert only on current, proved waits for unclaimed reservations. */
 export async function providerImageCapacitySince(db: Prisma.TransactionClient, gameId: string) {
   const active = await fundedWaitingImages(db, gameId);
@@ -298,7 +307,8 @@ export function localPatchImageCapacity(c: Container, gameId: string,
         return consumed.count === 1 ? "claimed" : null;
       });
     },
-    async defer(binding, retryAfterMs, retryProhibited) {
+    async defer(binding, retryAfterMs, retryProhibited, reason) {
+      if (reason && (!fence || binding.scope || subject)) throw Error("IMAGE_CAPACITY: expected a fenced hide");
       const refusedAt = Date.now();
       const id = idOf(binding.worldId, binding.requestKey);
       return withTransactionRetry(c.db, async tx => {
@@ -307,16 +317,25 @@ export function localPatchImageCapacity(c: Container, gameId: string,
         const old = existing ? read(existing, gameId) : null;
         if (old && (!matches(old, binding) || old.state !== "claimed"))
           throw Error("IMAGE_CAPACITY: refusal does not follow the claimed operation");
+        const count = (old?.unsent?.count ?? 0) + 1;
+        const unsent = reason ? { reason, count } : old?.unsent;
+        const blocked = !!reason && (reason === "subject" || reason === "authority" || count > MAX_UNSENT_PAINT_DEFERRALS);
         const retryAt = imageCapacityRetryAt(refusedAt, old?.refusals ?? 0,
           retryProhibited ? Math.max(IMAGE_CAPACITY_PROBE_MS, retryAfterMs) : retryAfterMs);
         const firstRefusedAt = old?.firstRefusedAt ?? old?.refusedAt ?? refusedAt;
         const metaJson = JSON.stringify({ ...binding, refusedAt, firstRefusedAt,
           retryAt, refusals: (old?.refusals ?? 0) + 1, state: "waiting",
           ...(subject ? { avatar: subject } : {}),
-          ...(retryProhibited ? { retryProhibited: true } : {}) });
+          ...(unsent ? { unsent } : {}),
+          ...(retryProhibited || blocked ? { retryProhibited: true } : {}) });
         if (existing) await tx.auditLog.update({ where: { id }, data: { metaJson } });
         else await tx.auditLog.create({ data: { id, action: IMAGE_CAPACITY_WAIT_ACTION, actorType: "SYSTEM",
           entityType: "Game", entityId: gameId, metaJson } });
+        if (reason) {
+          console.warn("[generation/unsent-paint]", { reason, count, blocked });
+          // Internal guard delays do not earn a provider outage discount.
+          return blocked ? refusedAt + 1 : retryAt;
+        }
         const until = Math.min(retryAt, firstRefusedAt + QA_PROVIDER_WAIT_DISCOUNT_MS);
         if (until > refusedAt) await recordQaProviderWait(tx, { gameId,
           reason: binding.scope === "judge" ? "judge-capacity" : "image-capacity", from: refusedAt, until });

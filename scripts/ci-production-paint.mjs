@@ -13,8 +13,8 @@ const suite = "painting, reviews and delivery of a production world (enrollment 
 const pairs = (...cases) => cases.flatMap(name => ["explorers","detectives"].map(level => "time worker " + level + " " + name));
 const groups = timeline ? [
   [...pairs("spares","server","restart"),"refuses a re-pin after payment, a mixed selection, modified spare catalog and substituted birth authority"],
-  [...pairs("refused","clean","busy"), "binds a time spare foreground to its claim and reviewed image / explorers"],
-  [...pairs("timeout","dropped"),"time worker detectives deleteoff","binds a time spare foreground to its claim and reviewed image / detectives"],
+  [...pairs("refused","clean","busy"), "time worker detectives guard-server", "binds a time spare foreground to its claim and reviewed image / explorers"],
+  [...pairs("timeout","dropped"),"time worker detectives guard-spares","time worker detectives deleteoff","binds a time spare foreground to its claim and reviewed image / detectives"],
 ] : [
   [
     "delivers a parked production game when its submitted sibling is expired",

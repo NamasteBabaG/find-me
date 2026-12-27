@@ -7,7 +7,7 @@ import { PLACEMENT_GUIDE_VERSION, PLACEMENT_GUIDE_V2_VERSION, type PlacementGuid
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
 import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from "../../domain/generation/sunburst-painter";
 import { createHash } from "node:crypto";
-import { ImageCapacityRefusal } from "../../domain/generation/image-capacity";
+import { ImageCapacityRefusal, UnsentPaint } from "../../domain/generation/image-capacity";
 import sharp from "sharp";
 import { isLocalPatchAdvisoryVersion } from "../../domain/scene/local-patch-catalog";
 import {
@@ -296,9 +296,10 @@ export async function buyLocalPatch(apiKey: string, input: LocalPatchRenderInput
   let answer;
   try {
     answer = await provider.generate({ ...request, worldId: input.worldId, requestKey: input.requestKey,
-      expectedFingerprint: prepared.fingerprint, beforeImageSend: input.beforeImageSend, deferCapacity: input.deferCapacity });
+      expectedFingerprint: prepared.fingerprint, beforeImageSend: input.beforeImageSend, deferCapacity: input.deferCapacity,
+      paintFingerprint: input.operationFingerprint });
   } catch (error) {
-    if (error instanceof ImageCapacityRefusal) throw error;
+    if (error instanceof ImageCapacityRefusal || error instanceof UnsentPaint) throw error;
     if (input.beforeImageSend && error instanceof FixedSourceError && error.code === "invalid_input") throw error;
     const why = error instanceof FixedSourceError ? `${error.code}: ${error.message}` : error instanceof Error ? error.message : String(error);
     const rejected = `${input.requestKey} was dispatched and no usable image came back (${why})`;

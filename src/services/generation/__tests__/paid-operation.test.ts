@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ImageCapacityRefusal } from "@/domain/generation/image-capacity";
+import { ImageCapacityRefusal, UnsentPaint } from "@/domain/generation/image-capacity";
 import {
   RETAINED_PURCHASE_VERSION, abandonReservation, purchaseOnce, retainedPayloadDigest,
   RetainedPurchaseRefused,
@@ -100,6 +100,39 @@ describe("a verified image capacity refusal", () => {
     };
     return { imageCapacity, clock: (time: number) => { now = time; } };
   }
+
+  it("rechecks a proved unsent paint once after restart under the same funded reservation", async () => {
+    const w = world(), first = w.process();
+    const { imageCapacity } = permits();
+    const input = request({ imageCapacity });
+    const reserve = vi.spyOn(first.deps.ledger, "reserve");
+    const before = new UnsentPaint(input.worldId, input.requestKey, input.operationFingerprint, "db-contention");
+    expect(await purchaseOnce(first.deps, { ...input, buy: async () => { throw before; } })).toMatchObject({
+      kind: "deferred", reserved: true,
+    });
+    const cold = w.process();
+    const attempts = await Promise.all(["a","b"].map(id => purchaseOnce(cold.deps, { ...input, buy: cold.buy(id,"paint") })));
+    expect(attempts.filter(r => r.kind === "bought")).toHaveLength(1);
+    expect(reserve).toHaveBeenCalledOnce();
+    expect(cold.dispatched).toHaveLength(1);
+    expect(w.rows.size).toBe(1);
+  });
+
+  it.each([
+    new Error("Paint blocked before send: timeout"),
+    new UnsentPaint("world-B", "sydney-2:render:1", FINGERPRINT_A, "timeout"),
+    new UnsentPaint("world-A", "sydney-2:render:2", FINGERPRINT_A, "timeout"),
+    new UnsentPaint("world-A", "sydney-2:render:1", "f".repeat(64), "timeout"),
+  ])("keeps an unproved or mismatched exception fully reserved", async error => {
+    const w = world(), first = w.process();
+    const { imageCapacity } = permits();
+    const input = request({ imageCapacity });
+    expect(await purchaseOnce(first.deps, { ...input, buy: async () => { throw error; } })).toMatchObject({ kind: "unresolved" });
+    const cold = w.process();
+    await purchaseOnce(cold.deps, { ...input, buy: cold.buy("second", "paint") });
+    expect(cold.dispatched).toEqual([]);
+    expect(w.rows.values().next().value).toMatchObject({ state: "unknown", reserveMicroUsd: 120_000 });
+  });
 
   it("retains one reservation over waits and only one request is accepted", async () => {
     const w = world();

@@ -7,6 +7,20 @@ export class ImageCapacityRefusal extends Error {
   }
 }
 
+/** Only the pre-transport checks can issue this signal. A sibling, old attempt,
+ * generic provider exception or a log message cannot authorize a replay. */
+export const UNSENT_PAINT_REASONS = ["window", "timeout", "db-contention", "db-unavailable",
+  "subject", "authority", "spend", "guard"] as const;
+export type UnsentPaintReason = typeof UNSENT_PAINT_REASONS[number];
+export const MAX_UNSENT_PAINT_DEFERRALS = 2;
+export class UnsentPaint extends Error {
+  constructor(readonly worldId: string, readonly requestKey: string,
+    readonly fingerprint: string, readonly category: UnsentPaintReason) {
+    super("Paint blocked before send: " + category);
+    this.name = "UnsentPaint";
+  }
+}
+
 export const IMAGE_CAPACITY_PROBE_MS = 30 * 60_000;
 
 export function imageCapacityRetryAt(now: number, priorRefusals: number, retryAfterMs: number) {

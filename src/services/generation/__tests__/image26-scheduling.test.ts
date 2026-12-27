@@ -23,7 +23,7 @@ import * as legacyRest from "../../../domain/scene/local-patch-progress";
 import * as engine from "../../../domain/generation/planner/decide";
 import { enrollLeanWorld } from "../lean-enrollment";
 import { resolveLocalPatchBoardsForGame } from "../source-placement-release";
-import { IMAGE_CAPACITY_WAIT_ACTION, localPatchImageCapacity } from "../local-patch-image-capacity";
+import { IMAGE_CAPACITY_WAIT_ACTION, localPatchImageCapacity, stoppedUnsentPaint } from "../local-patch-image-capacity";
 import { LEAN_RECOVERY_BACKOFF_MS, LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, runLocalPatchWorldSlice } from "../local-patch-world";
 import * as server from "../structured-server-recovery";
 import * as interruptions from "../subject-upgrade";
@@ -473,6 +473,43 @@ it("schedules the next claim one minute later and ends stale waits with a bounde
   expect(await f.job()).toMatchObject({ status: "FAILED", noProgressClaims: 5, currentStep: "local-patch:planner-fault" });
   expect(f.reviewed).not.toHaveBeenCalled();
   await f.check();
+});
+
+it.each(["db-contention","subject","authority"] as const)("bounds a blocked %s paint under the original worker fence", async reason => {
+  const f = await world(["approved", "approved"]);
+  const [id] = f.ids;
+  const hide = (await resolveLocalPatchBoardsForGame(db, f.gameId, 13)).boards
+    .flatMap(board => board.hides).find(h => h.id === id)!;
+  await db.targetVariantAsset.update({ where: { id: f.variant(id!) },
+    data: { status: "PENDING", assetId: null, attempts: 1 } });
+  const binding = { worldId: f.worldId, requestKey: [hide.id, hide.pose, "render", 1].join(":"),
+    operationFingerprint: "c".repeat(64), reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD };
+  const { worldId, ...reservation } = binding;
+  await f.budget.reserve(worldId, { ...reservation, scope: "image" });
+  let now = Date.now();
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  const permit = () => localPatchImageCapacity(f.ctx, f.gameId, async () => {});
+  const stale = localPatchImageCapacity(f.ctx, f.gameId, async () => { throw Error("lost fence"); });
+  await expect(stale.defer(binding, 0, false, reason)).rejects.toThrow("lost fence");
+  expect(await permit().claim(binding)).toBeNull();
+  for (let i = 0; i < (reason === "db-contention" ? 2 : 0); i++) {
+    const retry = await permit().defer(binding, 0, false, reason);
+    expect(await stoppedUnsentPaint(db, f.gameId)).toBeUndefined();
+    expect(await permit().claim(binding)).toEqual({ retryAt: retry });
+    now = retry;
+    expect(await permit().claim(binding)).toBe("claimed");
+    expect(await permit().claim(binding)).toBeNull();
+  }
+  await permit().defer(binding, 0, false, reason);
+  now += 86400000;
+  expect(await stoppedUnsentPaint(db, f.gameId)).toBe(reason);
+  expect(await f.run()).toMatchObject({ pending: false, attention: "FAULT UNSENT_PAINT_BLOCKED " + reason });
+  expect(await db.generationJob.findUniqueOrThrow({ where: f.where })).toMatchObject({
+    status: "FAILED", currentStep: "local-patch:planner-fault", lastError: "FAULT UNSENT_PAINT_BLOCKED " + reason,
+  });
+  expect(f.render).not.toHaveBeenCalled();
+  expect(await permit().claim(binding)).not.toBe("claimed");
+  expect(await f.budget.readRequest(f.worldId, binding.requestKey)).toMatchObject({ state: "pending", unknownReasons: [] });
 });
 
 it("retains a funded image capacity wait through a restart, a sibling budget deferral and a missed checkpoint", async () => {
