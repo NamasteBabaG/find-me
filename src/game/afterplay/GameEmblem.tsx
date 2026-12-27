@@ -1,7 +1,67 @@
 import React, { type ReactNode } from "react";
 import type { Activity } from "@/domain/game/afterplay";
+import { Eyes, Spark, StickerFrame } from "@/ui/StickerFrame";
 import { ACTIVITIES } from "@/domain/game/afterplay-rounds";
 
+const gold = "var(--sun)";
+const cream = "#fff4cc";
+const rose = "#ff537c";
+const mint = "#45dfad";
+const blue = "#40c6ff";
+const purple = "#9361ec";
+
+type Sticker = "boards" | "memory";
+
+const stickers: Record<Sticker, ReactNode> = {
+  // Search pictures: someone hides in the frame, and the glass has found them.
+  boards: (
+    <>
+      <path d="M14 27H132V113H14Z" fill="#ff8e4e" />
+      <path d="M20 33H126" stroke="#ffc79c" strokeWidth="4" />
+      <path d="M26 39H120V101H26Z" fill="#8fe3ff" />
+      <circle cx="44" cy="55" r="9" fill={gold} />
+      <path d="M26 101V84L46 62L62 79L82 55L120 92V101Z" fill={mint} />
+      <path d="M26 101V93Q44 82 62 92Q80 84 96 101Z" fill="#1fae83" />
+      <path d="M126 111L146 129" strokeWidth="15" />
+      <path d="M127 112L145 128" stroke={rose} strokeWidth="7.4" />
+      <circle cx="107" cy="89" r="30" fill={gold} />
+      <circle cx="107" cy="89" r="22" fill="#e9fbff" />
+      <Eyes x={106} y={90} s={1.04} />
+      <Spark x={140} y={38} s={0.9} />
+      <Spark x={27} y={124} s={0.6} />
+    </>
+  ),
+  // Memory: a pair that matches, and one card still to turn.
+  memory: (
+    <>
+      <g transform="rotate(-15 45 74)">
+        <rect x="19" y="34" width="50" height="76" rx="10" fill={purple} />
+        <rect x="26" y="41" width="36" height="62" rx="5" stroke="#cdb3ff" strokeWidth="3" />
+        <path d="M36 66Q36 58 44 58T52 66Q52 71 44 74V78M44 87V87.2" stroke="white" strokeWidth="5" />
+      </g>
+      <g transform="rotate(13 122 74)">
+        <rect x="98" y="34" width="50" height="76" rx="10" fill={blue} />
+        <rect x="104" y="40" width="38" height="64" rx="6" fill={cream} />
+        <Eyes x={122} y={66} s={0.98} />
+        <path d="M115 84Q122 90 130 84" />
+      </g>
+      <rect x="55" y="27" width="54" height="82" rx="11" fill={blue} />
+      <rect x="62" y="34" width="40" height="68" rx="6" fill={cream} />
+      <Eyes x={81} y={62} s={1.06} />
+      <path d="M73 81Q81 88 90 81" />
+      <path d="M36 122Q84 134 132 122" stroke={gold} strokeWidth="5" />
+      <Spark x={123} y={25} s={0.9} />
+      <Spark x={29} y={24} s={0.7} />
+    </>
+  ),
+};
+
+const skies: Record<Sticker, readonly [string, string]> = {
+  boards: ["#a98bff", "#d9c8ff"],
+  memory: ["#6fdc8f", "#d3f59a"],
+};
+
+// The quieter first drawings, kept only for the games that are on their way out.
 const sun = "var(--sun)",
   sea = "#86bec5",
   leaf = "#9dc9b0",
@@ -9,7 +69,7 @@ const sun = "var(--sun)",
   violet = "#b9abd3",
   paper = "#fffaf0";
 
-const emblems: Record<Activity, ReactNode> = {
+const quiet: Record<Exclude<Activity, Sticker>, ReactNode> = {
   quiz: (
     <>
       <path d="M40 48l56-9 10 62-56 9z" fill={paper} />
@@ -30,17 +90,6 @@ const emblems: Record<Activity, ReactNode> = {
       <path d="M75 36q0-5 6-5t6 5q0 4-6 6v2m0 5v.2" />
     </>
   ),
-  boards: (
-    <>
-      <path d="M31 40h78v60H31z" fill={violet} />
-      <path d="M39 48h62v44H39z" fill={paper} />
-      <circle cx="54" cy="61" r="6" fill={sun} />
-      <path d="M39 92l18-21 13 11 12-15 19 25z" fill={leaf} />
-      <path d="M117 104l5-5 15 15-5 5z" fill={coral} />
-      <circle cx="106" cy="87" r="18" fill="#dff0f2" />
-      <path d="M99 86v1m13-1v1m-11 6q5 4 10 0" />
-    </>
-  ),
   hunt: (
     <>
       <path d="M42 70h68v44H42z" fill={paper} />
@@ -51,20 +100,15 @@ const emblems: Record<Activity, ReactNode> = {
       <path d="M109 86l3 6 7 .4-5 4.8 1.8 6.6-6-3.2-5.6 4 .7-6.8-5.5-4 6.6-1.2z" fill={paper} />
     </>
   ),
-  memory: (
-    <>
-      <path d="M36 52l40-9 13 57-40 9z" fill={violet} />
-      <path d="M52 66l4 8 8 1-6 6 2 8" />
-      <path d="M77 42l41 7-10 59-41-7z" fill={sun} />
-      <ellipse cx="87" cy="74" rx="7" ry="9" transform="rotate(10 87 74)" fill="#fff" />
-      <ellipse cx="103" cy="77" rx="7" ry="9" transform="rotate(10 103 77)" fill="#fff" />
-      <circle cx="89" cy="76" r="3" fill="var(--ink)" />
-      <circle cx="105" cy="79" r="3" fill="var(--ink)" />
-    </>
-  ),
 };
 
 export function GameEmblem({ activity }: { activity: Activity }) {
+  if (activity === "boards" || activity === "memory")
+    return (
+      <StickerFrame className="gemb" sky={skies[activity]}>
+        {stickers[activity]}
+      </StickerFrame>
+    );
   return (
     <svg className="gemb" viewBox="0 0 160 140" fill="none" aria-hidden="true" focusable="false">
       <path
@@ -73,7 +117,7 @@ export function GameEmblem({ activity }: { activity: Activity }) {
         opacity=".6"
       />
       <g stroke="var(--ink)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        {emblems[activity]}
+        {quiet[activity]}
       </g>
     </svg>
   );
