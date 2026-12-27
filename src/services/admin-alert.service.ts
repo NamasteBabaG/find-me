@@ -9,7 +9,7 @@ import { failedSpotsForAdmin, generationCostForDisplay } from "./admin.service";
 import { adminAlertEmail, type AdminAlertKind } from "./email/templates";
 import type { EmailMessage } from "../infra/email/types";
 import { deliverLocalPatchNotifications } from "./local-patch-notifications";
-import { generationHealthConcern } from "./generation-health.service";
+import { readStall } from "./generation-stall-observation";
 import { adminAlertNotificationPrefix } from "./admin-alert-deletion";
 import { MONEY_NOTICE_KINDS, TEAM_NOTICE_KINDS, allNoticeRecipients, noticeRecipients } from "../domain/team-notices";
 export { adminAlertNotificationPrefix } from "./admin-alert-deletion";
@@ -60,7 +60,7 @@ type Notice = z.infer<typeof noticeSchema>;
 type Event = { id: string; action: string; entityId: string; metaJson: string | null };
 
 export interface AdminAlertInput { gameId: string; kind: AdminAlertKind; problems?: string[]; error?: string; orderId?: string;
-  /** production-hold/v1: one notice per episode (a code such as `planner-stop#0`). Only the production-held kind uses it. */
+  /** production-hold/v1: one notice per episode (a code such as `planner-stop#0`). Stalled notices also bind the milestone and reminder sequence. */
   dedupeKey?: string }
 export interface AdminAlertOutcome { sent: string[]; failed: string[]; skipped: string[] }
 interface AlertMeta { sentTo: string[]; failedTo: string[]; noticeId?: string }
@@ -95,7 +95,7 @@ function relevant(input: AdminAlertInput, current: Awaited<ReturnType<typeof con
   if (input.kind === "cost-above-alert") return true;
   if (input.kind === "ready-mail-failed") return game.status === "READY";
   if (["READY", "DELIVERED"].includes(game.status)) return false;
-  if (input.kind === "generation-stalled") return generationHealthConcern(game, Date.now()) !== null;
+  if (input.kind === "generation-stalled") return false; // Only through readStall, including READY awaiting delivery.
   if (input.kind === "needs-new-photo") return game.status === "NEEDS_NEW_PHOTO";
   if (input.kind === "held-for-review") return ["QA_PENDING", "MANUAL_REVIEW"].includes(game.status);
   return game.status === "GENERATION_FAILED" || (["PAID", "AVATAR_GENERATING", "TARGETS_GENERATING", "SCENES_COMPOSING", "NEEDS_REGENERATION", "MANUAL_REVIEW"].includes(game.status)
@@ -124,24 +124,37 @@ async function historicalState(c: Container, input: AdminAlertInput, to: string)
   return rows.some(row => parseMeta(row.metaJson).failedTo.includes(to)) ? "unknown" : null;
 }
 async function ensureNotice(c: Container, input: AdminAlertInput, to: string): Promise<Event | null> {
-  const dedupeKey = input.kind === "production-held" ? input.dedupeKey : undefined;
+  const stall = input.kind === "generation-stalled" ? await readStall(c, input.gameId) : null;
+  if (input.kind === "generation-stalled" && !stall) return null;
+  const dedupeKey = stall ? input.dedupeKey ?? `${stall.episode}:0` : input.kind === "production-held" ? input.dedupeKey : undefined;
+  if (stall && !dedupeKey?.startsWith(stall.episode + ":")) return null;
   if (input.kind === "production-held" && dedupeKey === undefined) return null;
   const id = noticeId(input.gameId, input.kind, to, dedupeKey), existing = await c.db.auditLog.findUnique({ where: { id } });
   if (existing) return existing;
-  // An episode key is new by construction: no notice from before the keyed format can stand for it.
   const historical = dedupeKey === undefined ? await historicalState(c, input, to) : null;
   if (historical) return seedTerminal(c, input, to, historical);
-  const current = await context(c, input);
-  if (!relevant(input, current, true)) return null;
-  const { game, failedSpots } = current;
-  const message: EmailMessage = { ...adminAlertEmail({ kind: input.kind, gameId: input.gameId,
-    adminUrl: `${c.appUrl}/admin/orders/${encodeURIComponent(input.gameId)}`,
-    childName: game.childProfile?.displayName ?? "", ownerEmail: game.owner?.email ?? null,
-    status: statusOf(game), sceneCount: game.scenes.length, problems: input.problems ?? [],
-    failedSpots: failedSpots.map(f => ({ where: `${f.sceneSlug}/${f.targetId}/${f.variant}`, attempts: f.attempts, reason: f.lastError ?? "" })),
-    costCents: await generationCostForDisplay(c, input.gameId), error: input.error,
-    ...(MONEY_NOTICE_KINDS.has(input.kind) ? { orders: orderLines(game.orders) } : {}),
-    ...(input.orderId ? { orderId: input.orderId } : {}) }), to, idempotencyKey: id };
+  const adminUrl = `${c.appUrl}/admin/orders/${encodeURIComponent(input.gameId)}`;
+  let game: { ownerId: string | null; status: string; updatedAt: Date };
+  let message: EmailMessage;
+  if (stall) {
+    game = stall.game;
+    message = { ...adminAlertEmail({ kind: "generation-stalled", gameId: input.gameId, adminUrl, status: game.status,
+      childName: "", ownerEmail: null, sceneCount: 0, problems: [], failedSpots: [], costCents: null,
+      stall: { reason: stall.reason, minutes: Math.max(0, Math.floor((Date.now() - stall.since) / 60_000)),
+        reminder: dedupeKey !== stall.episode + ":0" } }), to, idempotencyKey: id };
+  } else {
+    const current = await context(c, input);
+    if (!relevant(input, current, true)) return null;
+    game = current.game;
+    const { failedSpots } = current;
+    message = { ...adminAlertEmail({ kind: input.kind, gameId: input.gameId, adminUrl,
+      childName: current.game.childProfile?.displayName ?? "", ownerEmail: current.game.owner?.email ?? null,
+      status: statusOf(current.game), sceneCount: current.game.scenes.length, problems: input.problems ?? [],
+      failedSpots: failedSpots.map(f => ({ where: `${f.sceneSlug}/${f.targetId}/${f.variant}`, attempts: f.attempts, reason: f.lastError ?? "" })),
+      costCents: await generationCostForDisplay(c, input.gameId), error: input.error,
+      ...(MONEY_NOTICE_KINDS.has(input.kind) ? { orders: orderLines(current.game.orders) } : {}),
+      ...(input.orderId ? { orderId: input.orderId } : {}) }), to, idempotencyKey: id };
+  }
   const bytes = Buffer.from(JSON.stringify(message)), payloadKey = `${adminAlertNotificationPrefix(input.gameId)}${id}.json`;
   const notice: Notice = { version: "admin-alert-notification/v1", kind: input.kind, state: "pending",
     payloadKey, payloadSha256: sha(bytes), recipientSha256: sha(to), attempts: 0,
@@ -174,6 +187,8 @@ async function deliverNotice(c: Container, event: Event, to: string, deadlineAt:
     await retryDatabaseWrite(() => c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: JSON.stringify(notice) },
       data: { action: `admin-alert:notification-${state}`, metaJson: JSON.stringify({ ...notice, state, leaseUntil: 0 }) } }));
   };
+  // A pre-upgrade stalled payload may contain identifying information.
+  if (notice.kind === "generation-stalled" && !notice.dedupeKey) { await finish("cancelled"); return "skipped"; }
   if (!recipients(c, notice.kind).includes(to)) { await finish("cancelled"); return "skipped"; }
   if (notice.attempts >= MAX_ATTEMPTS || (notice.firstAttemptAt !== null && Date.now() - notice.firstAttemptAt >= RETRY_WINDOW_MS)) {
     await finish("unknown"); return "skipped";
@@ -198,14 +213,22 @@ async function deliverNotice(c: Container, event: Event, to: string, deadlineAt:
   notice = sending;
   try {
     // Recheck lifecycle and the current heartbeat after claiming the message.
-    const current = await context(c, { gameId: event.entityId, kind: notice.kind });
-    if (!recipients(c, notice.kind).includes(to) || !relevant({ gameId: event.entityId, kind: notice.kind }, current, true)) { await finish("cancelled"); return "skipped"; }
-    if (notice.kind === "delivered-with-problems" && current.game.status === "READY") {
-      // The customer notification can still be pending after publication. Keep
-      // the report until delivery without spending a transport retry attempt.
-      const waiting: Notice = { ...parsed.data, state: "pending", nextAttemptAt: Date.now() + 60_000, leaseUntil: 0 };
-      await retryDatabaseWrite(() => c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: JSON.stringify(sending) }, data: { metaJson: JSON.stringify(waiting) } }));
-      return "skipped";
+    if (notice.kind === "generation-stalled") {
+      // Even if the game has stalled again, the previous episode must not be replayed.
+      const live = await readStall(c, event.entityId);
+      if (!live || !notice.dedupeKey?.startsWith(live.episode + ":") || !recipients(c, notice.kind).includes(to)) {
+        await finish("cancelled"); return "skipped";
+      }
+    } else {
+      const current = await context(c, { gameId: event.entityId, kind: notice.kind });
+      if (!recipients(c, notice.kind).includes(to) || !relevant({ gameId: event.entityId, kind: notice.kind }, current, true)) { await finish("cancelled"); return "skipped"; }
+      if (notice.kind === "delivered-with-problems" && current.game.status === "READY") {
+        // The customer notification can still be pending after publication. Keep
+        // the report until delivery without spending a transport retry attempt.
+        const waiting: Notice = { ...parsed.data, state: "pending", nextAttemptAt: Date.now() + 60_000, leaseUntil: 0 };
+        await retryDatabaseWrite(() => c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: JSON.stringify(sending) }, data: { metaJson: JSON.stringify(waiting) } }));
+        return "skipped";
+      }
     }
     if (deadlineAt - Date.now() < 4_000) {
       await retryDatabaseWrite(() => c.db.auditLog.updateMany({ where: { id: event.id, action: ADMIN_ALERT_PENDING_ACTION, metaJson: JSON.stringify(sending) }, data: { metaJson: event.metaJson } }));

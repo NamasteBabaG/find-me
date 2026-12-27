@@ -209,7 +209,7 @@ describe("durable internal admin notifications", () => {
     atMinute(33); f.game().jobs[0]!.updatedAt = new Date(); await retryFailedAdminAlerts(f.c);
     expect(f.send).toHaveBeenCalledTimes(1); expect(f.meta().state).toBe("cancelled");
     const old = fakes(); old.game().status = "MANUAL_REVIEW"; old.game().orders = [{ paymentStatus: "PAID", paidAt: new Date(start.getTime() - 2 * 86400_000), refundedAt: null }];
-    await sendAdminAlert(old.c, { ...input, kind: "generation-stalled" }); expect(old.send).not.toHaveBeenCalled();
+    await sendAdminAlert(old.c, { ...input, kind: "generation-stalled" }); expect(old.send).toHaveBeenCalledOnce();
   });
 
   it("defers a published problem report until customer delivery without consuming attempts", async () => {

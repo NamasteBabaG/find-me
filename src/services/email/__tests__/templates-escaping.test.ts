@@ -23,14 +23,20 @@ describe("transactional email HTML boundaries", () => {
     const ready = gameReadyEmail({ to: "parent@example.invalid", childName: "Synthetic", playLink: link, libraryLink: link, sceneCount: 9, locale: "he" });
     expect(ready.html.match(/&quot; onclick=&quot;/g)).toHaveLength(2);
   });
-  it("escapes admin titles as well as failure details and supports the operational stalled alert", () => {
+  it("escapes admin titles and failure details and strips them from the operational stalled alert", () => {
     const childName = "<b>Fixture</b>", issue = '<a href="//invalid">test</a>';
-    const mail = adminAlertEmail({ kind: "generation-stalled", gameId: "synthetic", childName, ownerEmail: null, status: "PAID", sceneCount: 9, problems: [issue], failedSpots: [], costCents: null, adminUrl: 'https://example.invalid/?x="&y=2' });
+    const mail = adminAlertEmail({ kind: "generation-failed", gameId: "synthetic", childName, ownerEmail: null, status: "PAID", sceneCount: 9, problems: [issue], failedSpots: [], costCents: null, adminUrl: 'https://example.invalid/?x="&y=2' });
     expect(mail.html).not.toContain(childName);
     expect(mail.html).not.toContain(issue);
     expect(mail.html).toContain(escapeHtml(childName));
     expect(mail.html).toContain(escapeHtml(issue));
     expect(mail.subject).toContain(childName);
     expect(mail.text).toContain(issue);
+    const minimal = adminAlertEmail({ kind: "generation-stalled", gameId: "synthetic", childName,
+      ownerEmail: "private@example.invalid", status: "PAID", sceneCount: 9, problems: [issue], failedSpots: [],
+      error: "raw-provider-detail", costCents: 123, adminUrl: "https://example.invalid/admin/orders/synthetic" });
+    expect(JSON.stringify(minimal)).not.toMatch(/Fixture|private@example|invalid&gt;test|raw-provider-detail/);
+    expect(minimal.text).not.toContain(issue);
+    expect(minimal.text).toContain("synthetic");
   });
 });

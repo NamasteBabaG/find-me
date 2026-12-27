@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -6,7 +7,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { applyTestSchema } from "@/lib/test-schema";
 import type { Container } from "../container";
 import type { EmailMessage } from "../../infra/email/types";
-import { ADMIN_ALERT_PENDING_ACTION, retryFailedAdminAlerts, sendAdminAlert } from "../admin-alert.service";
+import { alertStalledGeneration } from "../generation-health.service";
+import { adminAlertNotificationPrefix, ADMIN_ALERT_PENDING_ACTION, retryFailedAdminAlerts, sendAdminAlert } from "../admin-alert.service";
 
 vi.mock("../local-patch-notifications", () => ({ deliverLocalPatchNotifications: vi.fn(async () => undefined) }));
 vi.mock("../admin.service", () => ({ failedSpotsForAdmin: vi.fn(async () => []), generationCostForDisplay: vi.fn(async () => null) }));
@@ -160,4 +162,107 @@ describe("durable admin notifications with real SQLite", () => {
     expect((await notices()).every(row => row.action === "admin-alert:notification-sent")).toBe(true);
     expect(f.requests).toHaveLength(42);
   }, 20_000);
+});
+
+describe("paid generation stall episodes", () => {
+  const minute = 60_000;
+  const id = input.gameId;
+  const at = (minutes: number) => vi.setSystemTime(start + minutes * minute);
+  async function paidWorld() {
+    await game(id, "AVATAR_GENERATING");
+    const paidAt = new Date(start);
+    await db.game.update({ where: { id }, data: { styleVersion: "local-patch-world-v1", paidAt } });
+    await db.order.create({ data: { id: "order_alert", gameId: id, userId: "parent_test", provider: "mock",
+      packageTier: "ONE_WORLD", amountAgorot: 100, paidAt, paymentStatus: "PAID" } });
+    await db.generationJob.create({ data: { id: "job_" + id, gameId: id, currentStep: "local-patch", updatedAt: paidAt } });
+    return container();
+  }
+  async function hide(slot: number, suffix = "") {
+    await db.auditLog.create({ data: { id: "publish_" + slot + suffix, actorType: "SYSTEM",
+      entityId: id, entityType: "Game", action: "local-patch:published-by-policy", createdAt: new Date(),
+      metaJson: JSON.stringify({ decision: "allowed-by-policy", gameId: id, variantId: "slot_" + slot, identityAssetId: "sheet" }) } });
+  }
+  it("ignores normal gaps, recognizes a real approval, re-arms and sends one reminder across two workers", async () => {
+    const f = await paidWorld();
+    const sweep = () => alertStalledGeneration(f.c);
+    at(22); await sweep();
+    await db.childProfile.create({ data: { id: "child_clock", displayName: "SyntheticSecret", identityAssetId: "sheet", ownerId: "parent_test" } });
+    await db.game.update({ where: { id }, data: { childProfileId: "child_clock", status: "TARGETS_GENERATING" } });
+    await db.auditLog.create({ data: { id: "selected", actorType: "SYSTEM", entityType: "Asset",
+      entityId: "sheet", action: "board-wizard:identity-style-reviewed", createdAt: new Date(),
+      metaJson: JSON.stringify({ approved: true, identityAssetId: "sheet", automaticSelection: { selectedIdentityAssetId: "sheet" } }) } });
+    at(32); await sweep(); expect(f.requests).toHaveLength(0);
+    await hide(1);
+    at(43); await hide(1, "_duplicate"); await sweep(); expect(f.requests).toHaveLength(0);
+    at(44); await Promise.all([sweep(), sweep()]);
+    expect(f.requests).toHaveLength(1);
+    expect(f.requests[0]!.text).toContain("12");
+    at(73); await sweep(); expect(f.requests).toHaveLength(1);
+    at(74); await Promise.all([sweep(), sweep()]);
+    expect(f.requests).toHaveLength(2);
+    expect(f.requests[1]!.subject).toContain("תזכורת");
+    at(75); await hide(2); await sweep();
+    at(86); await sweep(); expect(f.requests).toHaveLength(2);
+    at(87); await sweep(); expect(f.requests).toHaveLength(3);
+    expect(f.requests[2]!.subject).not.toContain("תזכורת");
+    expect(new Set(f.requests.map(m => m.idempotencyKey)).size).toBe(3);
+    expect(JSON.stringify(f.requests)).not.toMatch(/SyntheticSecret|parent@example|Synthetic current problem/);
+    await db.game.update({ where: { id }, data: { deliveredAt: new Date() } });
+    at(1600); await sweep(); expect(f.requests).toHaveLength(3);
+  });
+  it("does not mistake a fresh job claim for a successful identity after 24 minutes", async () => {
+    const f = await paidWorld();
+    at(23); await alertStalledGeneration(f.c); expect(f.send).not.toHaveBeenCalled();
+    at(24); await db.generationJob.update({ where: { id: "job_" + id }, data: { updatedAt: new Date() } });
+    await alertStalledGeneration(f.c); expect(f.send).toHaveBeenCalledOnce();
+  });
+  it("cancels an old outbox entry even if the next episode is already late by the retry", async () => {
+    const f = await paidWorld();
+    at(30); f.send.mockRejectedValueOnce(Error("temporary"));
+    await alertStalledGeneration(f.c);
+    at(31); await hide(1);
+    at(45); await retryFailedAdminAlerts(f.c);
+    expect(f.send).toHaveBeenCalledOnce();
+    expect((await notices())[0]?.action).toBe("admin-alert:notification-cancelled");
+    await alertStalledGeneration(f.c); expect(f.requests).toHaveLength(1);
+  });
+  it("retires a queued pre-upgrade email without ever resending its personal fields", async () => {
+    const f = await paidWorld();
+    at(30);
+    const sha = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
+    const to = "ops@example.invalid", kind = "generation-stalled";
+    const key = "aud_aan_" + sha(JSON.stringify([id, kind, to])).slice(0, 40);
+    const bytes = Buffer.from(JSON.stringify({ tag: "admin-alert", to, idempotencyKey: key,
+      subject: "SyntheticSecret", html: "parent@example.invalid", text: "parent@example.invalid" }));
+    const payloadKey = adminAlertNotificationPrefix(id) + key + ".json";
+    await db.fileBlob.create({ data: { key: payloadKey, contentType: "application/json", data: new Uint8Array(bytes) } });
+    await db.auditLog.create({ data: { id: key, actorType: "SYSTEM", action: ADMIN_ALERT_PENDING_ACTION,
+      entityId: id, entityType: "Game", createdAt: new Date(), metaJson: JSON.stringify({
+        version: "admin-alert-notification/v1", kind, state: "pending", payloadKey, payloadSha256: sha(bytes),
+        recipientSha256: sha(to), attempts: 0, firstAttemptAt: null, nextAttemptAt: 0, leaseUntil: 0,
+      }) } });
+    await retryFailedAdminAlerts(f.c);
+    expect(f.send).not.toHaveBeenCalled();
+    expect((await notices())[0]?.action).toBe("admin-alert:notification-cancelled");
+    await alertStalledGeneration(f.c);
+    expect(f.requests).toHaveLength(1);
+    expect(JSON.stringify(f.requests)).not.toMatch(/SyntheticSecret|parent@example/);
+  });
+  it("starts a fresh clock at READY and stops when delivery is recorded", async () => {
+    const f = await paidWorld();
+    at(27);
+    await db.game.update({ where: { id }, data: { status: "READY", readyAt: new Date() } });
+    at(38); await alertStalledGeneration(f.c); expect(f.requests).toHaveLength(0);
+    at(39); await alertStalledGeneration(f.c); expect(f.requests).toHaveLength(1);
+    await db.game.update({ where: { id }, data: { status: "DELIVERED", deliveredAt: new Date() } });
+    at(70); await alertStalledGeneration(f.c); expect(f.requests).toHaveLength(1);
+  });
+  it.each(["REFUNDED", "CANCELLED", "DELIVERED", "DELETED"])("reminds an old paid order only until %s", async status => {
+    const f = await paidWorld();
+    at(1500); await alertStalledGeneration(f.c);
+    expect(f.send).toHaveBeenCalledOnce();
+    if (status === "REFUNDED") await db.order.update({ where: { id: "order_alert" }, data: { paymentStatus: status, refundedAt: new Date() } });
+    else await db.game.update({ where: { id }, data: { status } });
+    at(1600); await alertStalledGeneration(f.c); expect(f.send).toHaveBeenCalledOnce();
+  });
 });

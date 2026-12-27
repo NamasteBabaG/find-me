@@ -278,7 +278,7 @@ const ALERT_HEAD: Record<AdminAlertKind, { subject: string; lead: string }> = {
   "ceiling-refunded": { subject: "↩️ העולם של {name} הגיע לתקרת $7 והוחזר", lead: "העולם הגיע לתקרה הקשיחה של $7 בלי להשלים את כל המחבואים. הוא נסגר וההזמנה הוחזרה אוטומטית; הודעה להורה נשלחת בנפרד. כדאי לבדוק באדמין מה עצר אותו." },
   "ceiling-notice-failed": { subject: "📭 הודעת ההחזר להורה של {name} לא נשלחה", lead: "ההחזר בתקרת $7 בוצע, אבל ההודעה להורה לא נשלחה אחרי שלושה ניסיונות. יש ליצור קשר עם ההורה." },
   "ready-mail-failed": { subject: "📭 מייל ״המשחק מוכן״ של {name} לא נשלח", lead: "המשחק מוכן ואפשר לשחק בו, אבל המייל להורה לא נשלח אחרי שלושה ניסיונות. אפשר לשלוח שוב מדף המשחק באדמין או ליצור קשר עם ההורה." },
-  "generation-stalled": { subject: "⏳ ההכנה של {name} מתעכבת", lead: "המשחק שולם אך ההכנה אינה מתקדמת או ממתינה לקיבולת שירות. לפתוח באדמין ולברר את חסימת התפעול. אין לבקש אישור איכות מההורה, לפרסם מחבואים פגומים או לחרוג מתקציב העולם." },
+  "generation-stalled": { subject: "⏳ עיכוב בהכנת משחק {order}", lead: "נדרשת בדיקת צוות." },
   "delivered-with-problems": { subject: "⚠️ המשחק של {name} נשלח עם בעיות", lead: "המשחק נשלח להורה בכל מקרה. אלה הבעיות שנמצאו לפני השליחה:" },
   "held-for-review": { subject: "🔎 המשחק של {name} ממתין לבדיקה", lead: "המשחק סיים עם בעיות ולא נשלח להורה: הוא מחכה לאדם. לפתוח באדמין, להסתכל על המחבואים, ולאשר או להריץ מחדש." },
   "generation-failed": { subject: "❌ יצירת המשחק של {name} נכשלה", lead: "הצינור נעצר בשגיאה והמשחק לא נשלח. לפתוח באדמין, לקרוא את השגיאה ולהריץ מחדש." },
@@ -307,12 +307,19 @@ export function adminAlertEmail(input: {
   failedSpots: Array<{ where: string; attempts: number; reason: string }>;
   costCents: number | null;
   error?: string;
+  stall?: { reason: string; minutes: number; reminder: boolean };
   /** The world's orders, one line each (amount, currency, state, dates). Only order notices carry them. */
   orders?: string[];
   /** The order a payment-stuck/v1 notice is about. */
   orderId?: string;
 }): Omit<EmailMessage, "to"> {
   const head = ALERT_HEAD[input.kind];
+  if (input.kind === "generation-stalled") {
+    const stall = input.stall;
+    return minimalAlertEmail({ gameId: input.gameId, adminUrl: input.adminUrl, status: input.status,
+      problems: stall ? [`דקות מאז ההתקדמות האחרונה: ${stall.minutes}`, stall.reason] : [] },
+      stall?.reminder ? { ...head, subject: "תזכורת · " + head.subject } : head);
+  }
   if (MINIMAL_NOTICE_KINDS.has(input.kind)) return minimalAlertEmail(input, head);
   const subject = tf(head.subject, { name: input.childName || input.gameId });
   const facts = [

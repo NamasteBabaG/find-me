@@ -8,8 +8,9 @@ import type { Container } from "../container";
 
 const send = vi.hoisted(() => vi.fn());
 vi.mock("../admin-alert.service", () => ({ sendAdminAlert: send }));
-import { alertStalledGeneration, generationConcern, generationHealthConcern, GENERATION_ALERT_FRESH_MS } from "../generation-health.service";
+import { alertStalledGeneration, generationConcern, generationHealthConcern } from "../generation-health.service";
 
+const DAY = 86_400_000;
 let scratch: string, db: PrismaClient, c: Container;
 beforeAll(async () => {
   scratch = await mkdtemp(path.join(tmpdir(), "findme-generation-health-"));
@@ -39,12 +40,12 @@ async function seed(id: string, options: { status?: string; step?: string; refun
 }
 
 describe("review P0-3: a local-patch world is judged by its real progress", () => {
-  it("alerts for a world claimed every minute with nothing new for 30 minutes, and not for one whose ledger moved", async () => {
+  it("does not let a moving ledger or a worker heartbeat reset a stalled world", async () => {
     await seed("looping-world", { stale: false }); await seed("progressing-world", { stale: false });
     await db.game.updateMany({ where: { id: { in: ["looping-world", "progressing-world"] } }, data: { styleVersion: "local-patch-world-v1" } });
     await db.worldBudgetLedger.create({ data: { worldId: "progressing-world:board-wizard", snapshotJson: "{}" } });
-    expect(await alertStalledGeneration(c)).toEqual({ attempted: 1 });
-    expect(send.mock.calls.map(([, notice]) => notice.gameId)).toEqual(["looping-world"]);
+    expect(await alertStalledGeneration(c)).toEqual({ attempted: 2 });
+    expect(send.mock.calls.map(([, notice]) => notice.gameId).sort()).toEqual(["looping-world", "progressing-world"]);
   });
   it("alerts once when a no-progress job parks even though its ledger and lease just moved", async () => {
     await seed("parked-stall", { stale: false, step: "local-patch:recovery-exhausted" });
@@ -81,23 +82,18 @@ describe("bounded discovery of stalled paid games", () => {
     expect(send).toHaveBeenCalledOnce();
     expect(JSON.parse((await db.auditLog.findFirstOrThrow()).metaJson!)).toMatchObject({ state: "done", leaseUntil: 0 });
   });
-  it("keeps the same successful claim across six-hour buckets and later fresh payment evidence", async () => {
+  it("paces reminders from the last attempt without catch-up bursts, even after a day", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const start = Date.now();
     await seed("stable", { createdAt: new Date(start - 60_000) });
-    expect(await alertStalledGeneration(c)).toEqual({ attempted: 1 });
-    const claim = await db.auditLog.findFirstOrThrow();
-    vi.setSystemTime(start + 6 * 60 * 60_000 + 1);
-    expect(await alertStalledGeneration(c)).toEqual({ attempted: 0 });
-    vi.setSystemTime(start + GENERATION_ALERT_FRESH_MS + 1);
-    expect(await alertStalledGeneration(c)).toEqual({ attempted: 0 });
-    // A recent verified payment must not renew the already-reported incident.
-    await db.order.update({ where: { id: "ord_stable" }, data: { paidAt: new Date(Date.now() - 31 * 60_000) } });
-    expect(await alertStalledGeneration(c)).toEqual({ attempted: 0 });
-    expect(send).toHaveBeenCalledOnce();
-    expect(await db.auditLog.findMany()).toEqual([claim]);
+    for (const [minute, attempted] of [[0,1],[29,0],[30,1],[89,0],[90,1],[150,1],[389,0],[390,1],[1500,1],[1501,0]] as const) {
+      vi.setSystemTime(start + minute * 60_000);
+      expect(await alertStalledGeneration(c)).toEqual({ attempted });
+    }
+    expect(new Set(send.mock.calls.map(([, notice]) => notice.dedupeKey)).size).toBe(6);
+    expect(await db.auditLog.count()).toBe(1);
   });
-  it("seeds permanent done claims from historical delivered alerts, bucket claims and durable sender receipts", async () => {
+  it("seeds the first reminder clock from historical delivered alerts, bucket claims and durable sender receipts", async () => {
     for (const id of ["legacy_alert", "legacy_bucket", "outbox_sent", "failed_only", "unknown_only", "wrong_kind"]) await seed(id);
     await db.auditLog.createMany({ data: [
       { id: "old_alert", action: "admin-alert:generation-stalled", entityType: "Game", entityId: "legacy_alert", metaJson: JSON.stringify({ sentTo: ["ops@example.invalid"] }) },
@@ -133,13 +129,12 @@ describe("bounded discovery of stalled paid games", () => {
     expect(send).not.toHaveBeenCalled();
     expect(JSON.parse((await db.auditLog.findFirstOrThrow({ where: { id: { startsWith: "aud_ghealth_" } } })).metaJson!).state).toBe("done");
   });
-  it("ignores old paid games even when created recently, and includes old drafts paid recently", async () => {
-    await seed("old_paid", { paidAt: new Date(Date.now() - GENERATION_ALERT_FRESH_MS - 60_000), createdAt: new Date(Date.now() - 1_000), step: "local-patch:needs-release" });
-    await seed("old_draft", { createdAt: new Date(Date.now() - 7 * GENERATION_ALERT_FRESH_MS) });
+  it("includes old open paid games and old drafts paid recently", async () => {
+    await seed("old_paid", { paidAt: new Date(Date.now() - DAY - 60_000), createdAt: new Date(Date.now() - 1_000), step: "local-patch:needs-release" });
+    await seed("old_draft", { createdAt: new Date(Date.now() - 7 * DAY) });
     const games = await db.game.findMany(), jobs = await db.generationJob.findMany();
-    expect(await alertStalledGeneration(c)).toEqual({ attempted: 1 });
-    expect(send.mock.calls[0]![1].gameId).toBe("old_draft");
-    expect(await db.auditLog.count({ where: { entityId: "old_paid" } })).toBe(0);
+    expect(await alertStalledGeneration(c)).toEqual({ attempted: 2 });
+    expect(send.mock.calls.map(([, notice]) => notice.gameId).sort()).toEqual(["old_draft", "old_paid"]);
     expect(await db.game.findMany()).toEqual(games);
     expect(await db.generationJob.findMany()).toEqual(jobs);
   });
@@ -149,7 +144,7 @@ describe("bounded discovery of stalled paid games", () => {
     const row = await db.auditLog.findFirstOrThrow();
     expect(JSON.parse(row.metaJson!)).toMatchObject({ state: "pending", leaseUntil: 0 });
     expect(await alertStalledGeneration(c)).toEqual({ attempted: 0 });
-    await db.auditLog.update({ where: { id: row.id }, data: { metaJson: JSON.stringify({ state: "pending", leaseUntil: 0, nextAttemptAt: 0 }) } });
+    await db.auditLog.update({ where: { id: row.id }, data: { metaJson: JSON.stringify({ ...JSON.parse(row.metaJson!), nextAttemptAt: 0 }) } });
     send.mockResolvedValue({ sent: ["ops@example.invalid"], failed: [], skipped: [] });
     expect(await alertStalledGeneration(c)).toEqual({ attempted: 1 });
     expect(JSON.parse((await db.auditLog.findFirstOrThrow()).metaJson!)).toMatchObject({ state: "done" });
@@ -173,12 +168,12 @@ describe("bounded discovery of stalled paid games", () => {
     const now = Date.now();
     expect(generationConcern({ id: "recent", status: "TARGETS_GENERATING", paidAt: new Date(now - 31 * 60_000), updatedAt: new Date(),
       jobs: [{ status: "RUNNING", currentStep: "local-patch", updatedAt: new Date(now) }] }, now)).toBeNull();
-    expect(generationConcern({ id: "nojob", status: "PAID", paidAt: new Date(now - 31 * 60_000), updatedAt: new Date(), jobs: [] }, now)).toContain("30 minutes");
+    expect(generationConcern({ id: "nojob", status: "PAID", paidAt: new Date(now - 31 * 60_000), updatedAt: new Date(), jobs: [] }, now)).toContain("12 minutes");
   });
   it("review P0-3: a world claimed every minute without real progress for 30 minutes is stale; progress clears it", () => {
     const now = Date.now(), looping = { id: "looping", status: "TARGETS_GENERATING", paidAt: new Date(now - 60 * 60_000), updatedAt: new Date(now),
       jobs: [{ status: "FAILED", currentStep: "local-patch", updatedAt: new Date(now - 30_000) }] };
-    expect(generationConcern({ ...looping, progressAt: new Date(now - 31 * 60_000) }, now)).toContain("30 minutes");
+    expect(generationConcern({ ...looping, progressAt: new Date(now - 31 * 60_000) }, now)).toContain("12 minutes");
     expect(generationConcern({ ...looping, progressAt: new Date(now - 60_000) }, now)).toBeNull();
     // Unreadable progress falls back to the job's own time, as before.
     expect(generationConcern({ ...looping, progressAt: null }, now)).toBeNull();
@@ -187,12 +182,12 @@ describe("bounded discovery of stalled paid games", () => {
     const now = Date.now(), paidAt = new Date(now - 31 * 60_000);
     const game = { id: "current", status: "TARGETS_GENERATING", paidAt, updatedAt: new Date(now), deletedAt: null,
       orders: [{ paymentStatus: "PAID", paidAt, refundedAt: null }], jobs: [{ status: "RUNNING", currentStep: "local-patch", updatedAt: paidAt }] };
-    expect(generationHealthConcern(game, now)).toContain("30 minutes");
+    expect(generationHealthConcern(game, now)).toContain("12 minutes");
     expect(generationHealthConcern({ ...game, jobs: [{ ...game.jobs[0]!, updatedAt: new Date(now) }] }, now)).toBeNull();
     expect(generationHealthConcern({ ...game, status: "DELIVERED" }, now)).toBeNull();
     expect(generationHealthConcern({ ...game, deletedAt: new Date(now) }, now)).toBeNull();
     expect(generationHealthConcern({ ...game, orders: [{ paymentStatus: "REFUNDED", paidAt, refundedAt: new Date(now) }] }, now)).toBeNull();
-    expect(generationHealthConcern({ ...game, orders: [{ ...game.orders[0]!, paidAt: new Date(now - GENERATION_ALERT_FRESH_MS - 1) }] }, now)).toBeNull();
+    expect(generationHealthConcern({ ...game, orders: [{ ...game.orders[0]!, paidAt: new Date(now - DAY - 1) }] }, now)).toContain("12 minutes");
     expect(generationHealthConcern({ ...game, orders: [{ ...game.orders[0]!, paidAt: new Date(now + 1) }] }, now)).toBeNull();
     expect(generationHealthConcern({ ...game, orders: [] }, now)).toBeNull();
   });
