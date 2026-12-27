@@ -41,7 +41,7 @@ function qualificationFixture() {
     credentialsConfigured: { ...base.credentialsConfigured, payplusApiKey: true, payplusSecretKey: true,
       payplusPaymentPageUid: true, purchaseTesterEmails: true, openAi: true, anthropic: true, resend: true, adminEmails: true } };
 }
-const passing = { databaseId: 42, headSha: commit, workflowName: "Quality gate", status: "completed", conclusion: "success" };
+const passing = { databaseId: 42, event: "workflow_dispatch", headSha: commit, workflowName: "Quality gate", status: "completed", conclusion: "success" };
 const cronSecret = "synthetic-health-verification";
 
 /** Real guard functions/command orchestrator, with every CLI and filesystem
@@ -51,6 +51,7 @@ function evaluate(operation: "proof" | "run" | "args", options: Record<string, u
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
     import {assertProductionPrelaunchProof,productionPrelaunchDeployArgs} from ${JSON.stringify(helperUrl)};
     import {runProductionPrelaunch} from ${JSON.stringify(commandUrl)};
+    import {fullJobNames} from ${JSON.stringify(pathToFileURL(path.resolve("scripts/qa-ci-proof.mjs")).href)};
     const input=JSON.parse(process.argv[1]),calls=[],printed=[],requests=[];
     let afterCi=false,statusReads=0,headReads=0;
     const now=()=>Date.parse(input.now)+(afterCi&&input.expireAfterCi?16*60_000:0);
@@ -68,7 +69,13 @@ function evaluate(operation: "proof" | "run" | "args", options: Record<string, u
         if(args[0]==='fetch')return '';
         if(args[0]==='for-each-ref')return input.unpushed?'':'find-me/codex/prelaunch';
       }
-      if(command==='gh'){afterCi=true;return JSON.stringify(input.runs);}
+      if(command==='gh'){
+        afterCi=true;
+        if(args[1]==='list')return JSON.stringify(input.runs);
+        if(args[1]==='view')return JSON.stringify({...input.runs[0],jobs:fullJobNames.map(name=>({
+          name,status:'completed',conclusion:input.skipHeavy && name==='Time Travel worker (2/3)'?'skipped':'success'
+        }))});
+      }
       if(command==='vercel')return '';
       throw Error('Unexpected external command');
     };
@@ -217,6 +224,13 @@ describe("closed production foundation deployment", () => {
   it.each([[], [{ ...passing, status: "in_progress" }], [{ ...passing, headSha: "b".repeat(40) }], [{ ...passing, conclusion: "failure" }, passing]].map(runs => ({ runs })))("cannot deploy without latest completed exact-CI proof ($runs)", ({ runs }) => {
     const result = evaluate("run", { runs, mode: "--deploy" });
     expect(result.ok).toBe(false); expect(result.calls.some(call => call.command === "vercel")).toBe(false);
+  });
+
+  it.each([{ runs: [{ ...passing, event: "push" }] }, { skipHeavy: true }])("refuses Core or a skipped heavy job before staging production", options => {
+    const result = evaluate("run", { ...options, mode: "--deploy" });
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("full Quality gate");
+    expect(result.calls.some(call => call.command === "vercel")).toBe(false);
   });
 
   it("pins every build/runtime flag off/mock and the exact target, never promoting an alias", () => {
