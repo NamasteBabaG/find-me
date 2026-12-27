@@ -55,7 +55,7 @@ describe("review P0-3: a local-patch world is judged by its real progress", () =
     await db.worldBudgetLedger.create({ data: { worldId: "parked-stall:board-wizard", snapshotJson: "{}" } });
     expect(await alertStalledGeneration(c)).toEqual({ attempted: 1 });
     expect(send.mock.calls[0]?.[1]).toMatchObject({ gameId: "parked-stall",
-      problems: [expect.stringContaining("repeated turns")] });
+      problems: [expect.stringContaining("ניסיונות חוזרים")] });
     expect(await alertStalledGeneration(c)).toEqual({ attempted: 0 });
   });
 });
@@ -170,7 +170,7 @@ describe("bounded discovery of stalled paid games", () => {
     vi.setSystemTime(start + 60_000);
     expect(await alertStalledGeneration(c)).toEqual({ attempted: 2 });
     expect(send.mock.calls.map(([, n]) => [n.gameId, n.problems[0]])).toEqual([
-      ["active", expect.stringContaining("24 minutes")], ["queued", expect.stringContaining("ממתין בתור")],
+      ["active", expect.stringContaining("24 דקות")], ["queued", expect.stringContaining("ממתין בתור")],
     ]);
     expect(await db.generationJob.count({ where: { status: "QUEUED", attempts: 0 } })).toBe(1);
   });
@@ -188,6 +188,16 @@ describe("bounded discovery of stalled paid games", () => {
     expect(await alertStalledGeneration(c)).toEqual({ attempted: 1 });
     expect(send.mock.calls[5]![1].gameId).toBe("old_4");
   });
+  it("respects the dedicated owner art decision while the request is active", async () => {
+    await seed("owner_wait", { step: "local-patch:awaiting-owner-art" });
+    const records = await import("../generation/owner-art-choice-record");
+    const waiting = vi.spyOn(records, "ownerArtWaitActive").mockResolvedValueOnce(true);
+    try {
+      expect(await alertStalledGeneration(c)).toEqual({ attempted: 0 });
+      expect(waiting).toHaveBeenCalledOnce();
+    } finally { waiting.mockRestore(); }
+    expect(await alertStalledGeneration(c)).toEqual({ attempted: 1 });
+  });
   it("does no work without recipients or request time", async () => {
     await seed("waiting");
     expect(await alertStalledGeneration({ ...c, adminEmails: [] })).toEqual({ attempted: 0 });
@@ -198,12 +208,12 @@ describe("bounded discovery of stalled paid games", () => {
     const now = Date.now();
     expect(generationConcern({ id: "recent", status: "TARGETS_GENERATING", paidAt: new Date(now - 31 * 60_000), updatedAt: new Date(),
       jobs: [{ status: "RUNNING", currentStep: "local-patch", updatedAt: new Date(now) }] }, now)).toBeNull();
-    expect(generationConcern({ id: "nojob", status: "PAID", paidAt: new Date(now - 31 * 60_000), updatedAt: new Date(), jobs: [] }, now)).toContain("12 minutes");
+    expect(generationConcern({ id: "nojob", status: "PAID", paidAt: new Date(now - 31 * 60_000), updatedAt: new Date(), jobs: [] }, now)).toContain("12 דקות");
   });
   it("review P0-3: a world claimed every minute without real progress for 30 minutes is stale; progress clears it", () => {
     const now = Date.now(), looping = { id: "looping", status: "TARGETS_GENERATING", paidAt: new Date(now - 60 * 60_000), updatedAt: new Date(now),
       jobs: [{ status: "FAILED", currentStep: "local-patch", updatedAt: new Date(now - 30_000) }] };
-    expect(generationConcern({ ...looping, progressAt: new Date(now - 31 * 60_000) }, now)).toContain("12 minutes");
+    expect(generationConcern({ ...looping, progressAt: new Date(now - 31 * 60_000) }, now)).toContain("12 דקות");
     expect(generationConcern({ ...looping, progressAt: new Date(now - 60_000) }, now)).toBeNull();
     // Unreadable progress falls back to the job's own time, as before.
     expect(generationConcern({ ...looping, progressAt: null }, now)).toBeNull();
@@ -212,12 +222,12 @@ describe("bounded discovery of stalled paid games", () => {
     const now = Date.now(), paidAt = new Date(now - 31 * 60_000);
     const game = { id: "current", status: "TARGETS_GENERATING", paidAt, updatedAt: new Date(now), deletedAt: null,
       orders: [{ paymentStatus: "PAID", paidAt, refundedAt: null }], jobs: [{ status: "RUNNING", currentStep: "local-patch", updatedAt: paidAt }] };
-    expect(generationHealthConcern(game, now)).toContain("12 minutes");
+    expect(generationHealthConcern(game, now)).toContain("12 דקות");
     expect(generationHealthConcern({ ...game, jobs: [{ ...game.jobs[0]!, updatedAt: new Date(now) }] }, now)).toBeNull();
     expect(generationHealthConcern({ ...game, status: "DELIVERED" }, now)).toBeNull();
     expect(generationHealthConcern({ ...game, deletedAt: new Date(now) }, now)).toBeNull();
     expect(generationHealthConcern({ ...game, orders: [{ paymentStatus: "REFUNDED", paidAt, refundedAt: new Date(now) }] }, now)).toBeNull();
-    expect(generationHealthConcern({ ...game, orders: [{ ...game.orders[0]!, paidAt: new Date(now - DAY - 1) }] }, now)).toContain("12 minutes");
+    expect(generationHealthConcern({ ...game, orders: [{ ...game.orders[0]!, paidAt: new Date(now - DAY - 1) }] }, now)).toContain("12 דקות");
     expect(generationHealthConcern({ ...game, orders: [{ ...game.orders[0]!, paidAt: new Date(now + 1) }] }, now)).toBeNull();
     expect(generationHealthConcern({ ...game, orders: [] }, now)).toBeNull();
   });

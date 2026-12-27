@@ -316,9 +316,11 @@ export function adminAlertEmail(input: {
   const head = ALERT_HEAD[input.kind];
   if (input.kind === "generation-stalled") {
     const stall = input.stall;
+    const photo = input.status === "NEEDS_NEW_PHOTO";
+    const copy = photo ? { subject: "ממתינים לקבלת תמונה חדשה · {order}", lead: "המשפחה התבקשה להעלות תמונה חדשה." } : head;
     return minimalAlertEmail({ gameId: input.gameId, adminUrl: input.adminUrl, status: input.status,
-      problems: stall ? [`דקות מאז ההתקדמות האחרונה: ${stall.minutes}`, stall.reason] : [] },
-      stall?.reminder ? { ...head, subject: "תזכורת · " + head.subject } : head);
+      problems: stall ? [photo ? `דקות מאז הבקשה: ${stall.minutes}` : `דקות מאז ההתקדמות האחרונה: ${stall.minutes}`, stall.reason] : [] },
+      stall?.reminder ? { ...copy, subject: "תזכורת · " + copy.subject } : copy);
   }
   if (MINIMAL_NOTICE_KINDS.has(input.kind)) return minimalAlertEmail(input, head);
   const subject = tf(head.subject, { name: input.childName || input.gameId });

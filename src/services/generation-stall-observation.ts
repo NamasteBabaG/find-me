@@ -1,3 +1,4 @@
+import { ownerArtWaitActive } from "./generation/owner-art-choice-record";
 import type { Prisma } from "@prisma/client";
 import { activity, generationHealthConcern } from "@/domain/generation-stall";
 import { QA_HIDE_PUBLICATION, QA_IDENTITY_SELECTION } from "@/domain/generation/qa-progress";
@@ -47,8 +48,17 @@ async function progress(c: Container, game: Game, paidAt: Date, now: number) {
 
 export async function observeStall(c: Container, game: Game, now: number) {
   const paid = game.orders.find(o => o.paymentStatus === "PAID" && o.paidAt && o.paidAt.getTime() <= now)?.paidAt;
-  if (!paid) return null;
+  if (!paid || await ownerArtWaitActive(c.db, game.id, game.jobs[0])) return null;
   const paidAt = game.paidAt ?? paid;
+  if (game.status === "NEEDS_NEW_PHOTO") {
+    const requested = await c.db.auditLog.findFirst({ where: { entityType: "Game", entityId: game.id,
+      action: { startsWith: "status:", endsWith: "->NEEDS_NEW_PHOTO" }, createdAt: { gte: paidAt } },
+      orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    const progressAt = requested?.createdAt ?? game.updatedAt;
+    const reason = generationHealthConcern({ ...game, paidAt, progressAt }, now);
+    const since = progressAt.getTime();
+    return reason === null ? null : { since, reason, episode: `stall:photo:${since}`, photoWait: true };
+  }
   const milestones = game.styleVersion === "local-patch-world-v1" && !game.readyAt
     ? await progress(c, game, paidAt, now) : undefined;
   const observed = { ...game, paidAt, ...milestones };
@@ -56,7 +66,7 @@ export async function observeStall(c: Container, game: Game, now: number) {
   if (!reason) return null;
   const since = activity(observed).getTime();
   const stage = game.readyAt ? "ready" : milestones ? milestones.awaitingIdentity ? "identity" : "hide" + milestones.count : "job";
-  return { since, reason, episode: `stall:${stage}:${since}` };
+  return { since, reason, episode: `stall:${stage}:${since}`, photoWait: false };
 }
 
 export async function readStall(c: Container, gameId: string) {

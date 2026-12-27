@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { Container } from "./container";
 import { sendAdminAlert } from "./admin-alert.service";
-import { reminderDelay, watchedStatuses } from "@/domain/generation-stall";
+import { TEAM_MIN_INTERVAL_MS, reminderDelay, watchedStatuses } from "@/domain/generation-stall";
 import { alertRecipients } from "@/domain/team-notices";
 import { observeStall, stallFields } from "./generation-stall-observation";
 
@@ -14,7 +14,7 @@ const SEND_LIMIT = 5;
 const LEASE_MS = 60_000;
 const HISTORY_PAGE_SIZE = 100;
 
-type Claim = { episode: string; sequence: number; state: "sending" | "pending" | "done"; leaseUntil: number; nextAttemptAt: number };
+type Claim = { lastSentAt: number | null; episode: string; sequence: number; state: "sending" | "pending" | "done"; leaseUntil: number; nextAttemptAt: number };
 
 function claimId(gameId: string): string {
   return `aud_ghealth_${createHash("sha256").update(gameId).digest("hex").slice(0, 40)}`;
@@ -35,7 +35,7 @@ async function legacySuccess(c: Container, gameId: string, since: number, deadli
     const rows = await c.db.auditLog.findMany({
       where: { entityType: "Game", entityId: gameId, createdAt: { gte: new Date(since) },
         action: { in: [ACTION, "admin-alert:generation-stalled", "admin-alert:notification-sent"] } },
-      orderBy: { id: "asc" }, take: HISTORY_PAGE_SIZE,
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: HISTORY_PAGE_SIZE,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       select: { id: true, action: true, metaJson: true, createdAt: true },
     });
@@ -52,28 +52,36 @@ async function legacySuccess(c: Container, gameId: string, since: number, deadli
   return undefined;
 }
 
-async function reserve(c: Container, gameId: string, episode: string, since: number, deadlineAt: number, firstOnly: boolean) {
+type Incident = NonNullable<Awaited<ReturnType<typeof observeStall>>>;
+async function reserve(c: Container, gameId: string, incident: Incident, deadlineAt: number, firstOnly: boolean) {
+  const { episode, since, photoWait } = incident;
   const id = claimId(gameId);
   const previous = await c.db.auditLog.findUnique({ where: { id } });
   const prior = metadata(previous?.metaJson ?? null);
   const now = Date.now();
   if (Number(prior?.leaseUntil) > now) return;
+  let lastSentAt = typeof prior?.lastSentAt === "number" ? prior.lastSentAt : null;
+  if (lastSentAt !== null && lastSentAt + TEAM_MIN_INTERVAL_MS > now) return;
   let sequence = 0, seedUntil = 0;
   if (prior?.episode === episode) {
     if (Number(prior.nextAttemptAt) > now) return;
     sequence = Number(prior.sequence) + (prior.state === "done" ? 1 : 0);
     if (!Number.isSafeInteger(sequence) || sequence < 0) return;
-  } else if (!prior?.episode) {
-    const sent = await legacySuccess(c, gameId, since, deadlineAt);
+  } else if (!prior?.episode || prior.state !== "done") {
+    // A separate outbox retry might have succeeded while this clock was pending.
+    const sent = await legacySuccess(c, gameId, Math.min(since, now - TEAM_MIN_INTERVAL_MS), deadlineAt);
     if (sent === undefined) return;
     if (sent !== null) {
-      if (sent + reminderDelay(0) > now) seedUntil = sent + reminderDelay(0);
+      lastSentAt = sent;
+      if (sent < since) {
+        if (sent + TEAM_MIN_INTERVAL_MS > now) return;
+      } else if (sent + reminderDelay(0, photoWait) > now) seedUntil = sent + reminderDelay(0, photoWait);
       else sequence = 1;
     }
   }
   if (deadlineAt - Date.now() < 4_000) return;
   if (firstOnly && sequence > 0) return "reminder";
-  const claim: Claim = { episode, sequence, state: seedUntil ? "done" : "sending",
+  const claim: Claim = { lastSentAt, episode, sequence, state: seedUntil ? "done" : "sending",
     leaseUntil: seedUntil ? 0 : now + LEASE_MS, nextAttemptAt: seedUntil };
   const metaJson = JSON.stringify(claim);
   if (previous) {
@@ -98,10 +106,9 @@ export async function alertStalledGeneration(c: Container, options: { deadlineAt
   if (!alertRecipients(c).length) return { attempted };
   // Defer reminders without taking a lease or consuming a send slot. New
   // episodes on later pages get first use of the bounded mail budget.
-  type Incident = NonNullable<Awaited<ReturnType<typeof observeStall>>>;
   const reminders: { gameId: string; incident: Incident }[] = [];
   async function dispatch(gameId: string, incident: Incident, firstOnly: boolean) {
-    const won = await reserve(c, gameId, incident.episode, incident.since, deadlineAt, firstOnly);
+    const won = await reserve(c, gameId, incident, deadlineAt, firstOnly);
     if (!won) return;
     if (won === "reminder") {
       if (reminders.length < SEND_LIMIT) reminders.push({ gameId, incident });
@@ -111,9 +118,11 @@ export async function alertStalledGeneration(c: Container, options: { deadlineAt
     attempted++;
     const result = await sendAdminAlert(c, { gameId, kind: "generation-stalled",
       dedupeKey: `${incident.episode}:${claim.sequence}`, problems: [incident.reason] }, { deadlineAt });
-    const recorded = result.failed.length === 0 && result.sent.length + result.skipped.length > 0;
+    const recorded = result.failed.length === 0 && result.sent.length + result.skipped.length === alertRecipients(c).length;
+    const finishedAt = Date.now();
     const outcome: Claim = { ...claim, state: recorded ? "done" : "pending", leaseUntil: 0,
-      nextAttemptAt: Date.now() + (recorded ? reminderDelay(claim.sequence) : 60_000) };
+      lastSentAt: recorded || result.sent.length ? finishedAt : claim.lastSentAt,
+      nextAttemptAt: finishedAt + (recorded ? reminderDelay(claim.sequence, incident.photoWait) : 60_000) };
     await c.db.auditLog.updateMany({ where: { id, action: ACTION, metaJson }, data: { metaJson: JSON.stringify(outcome) } });
   }
   const passAt = new Date();

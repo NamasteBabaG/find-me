@@ -4,10 +4,13 @@ import { QA_ACTIVE_GAME_STATES, isQaPlannerStop } from "./generation/qa-generati
 const minute = 60_000;
 export const TEAM_IDENTITY_STALE_MS = 24 * minute;
 export const TEAM_GENERATION_STALE_MS = 12 * minute;
+export const TEAM_MIN_INTERVAL_MS = 30 * minute;
+export const TEAM_PHOTO_WAIT_MS = 24 * 60 * minute;
 export const watchedStatuses = [...QA_ACTIVE_GAME_STATES, "READY", "NEEDS_NEW_PHOTO"] as string[];
 
-export function reminderDelay(sequence: number) {
-  return (sequence === 0 ? 30 : sequence < 3 ? 60 : 240) * minute;
+export function reminderDelay(sequence: number, photoWait = false) {
+  if (photoWait) return TEAM_PHOTO_WAIT_MS;
+  return sequence === 0 ? TEAM_MIN_INTERVAL_MS : (sequence < 3 ? 60 : 240) * minute;
 }
 
 type Candidate = {
@@ -22,26 +25,28 @@ export type HealthCandidate = Candidate & {
 };
 
 export function activity(game: Candidate) {
+  if (game.status === "NEEDS_NEW_PHOTO") return game.progressAt ?? game.updatedAt;
   return game.readyAt ?? game.progressAt ?? game.jobs[0]?.noProgressSince ?? game.jobs[0]?.updatedAt ?? game.paidAt ?? game.updatedAt;
 }
 
 export function generationConcern(game: Candidate, now: number): string | null {
   const job = game.jobs[0], step = job?.currentStep;
-  if (game.status !== "READY" && game.status !== "NEEDS_NEW_PHOTO") {
-    if (step === "local-patch:needs-release") return "Operation or accounting record unresolved";
-    if (step === "local-patch:recovery-budget-wait") return "Waiting for authorized service budget capacity";
+  if (game.status === "NEEDS_NEW_PHOTO")
+    return now - activity(game).getTime() >= TEAM_PHOTO_WAIT_MS ? "ממתינים למשפחה שתעלה תמונה חדשה" : null;
+  if (game.status !== "READY") {
+    if (step === "local-patch:needs-release") return "נדרשת בדיקה של פעולה או חיוב שטרם הוכרעו";
+    if (step === "local-patch:recovery-budget-wait") return "ממתינים לתקציב הפקה זמין";
     if (step === "local-patch:recovery-exhausted" || isQaPlannerStop(step)) {
-      return job?.noProgressClaims ? "Automatic generation recorded repeated turns without progress" : "Automatic recovery exhausted";
+      return job?.noProgressClaims ? "ניסיונות חוזרים ללא התקדמות" : "ניסיונות השחזור הסתיימו ללא הצלחה";
     }
-    if (game.status === "MANUAL_REVIEW") return "Service investigation required";
+    if (game.status === "MANUAL_REVIEW") return "נדרשת בדיקת צוות";
   }
   const threshold = game.awaitingIdentity ? TEAM_IDENTITY_STALE_MS : TEAM_GENERATION_STALE_MS;
   if (now - activity(game).getTime() < threshold) return null;
-  if (game.status === "READY") return "Ready game awaiting delivery";
-  if (game.status === "NEEDS_NEW_PHOTO") return "Waiting for replacement photo";
+  if (game.status === "READY") return "המשחק מוכן וממתין למסירה";
   if (job?.status === "QUEUED" && job.attempts === 0 && (game.status === "PAID" || game.awaitingIdentity))
     return "ממתין בתור לתחילת ההפקה";
-  return `No approved progress for at least ${threshold / minute} minutes`;
+  return `אין התקדמות מאושרת לפחות ${threshold / minute} דקות`;
 }
 
 export function generationHealthConcern(game: HealthCandidate, now: number): string | null {

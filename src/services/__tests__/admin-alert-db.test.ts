@@ -203,12 +203,52 @@ describe("paid generation stall episodes", () => {
     expect(f.requests[1]!.subject).toContain("תזכורת");
     at(75); await hide(2); await sweep();
     at(86); await sweep(); expect(f.requests).toHaveLength(2);
-    at(87); await sweep(); expect(f.requests).toHaveLength(3);
+    at(87); await sweep(); expect(f.requests).toHaveLength(2);
+    at(103); await sweep(); expect(f.requests).toHaveLength(2);
+    at(104); await sweep(); expect(f.requests).toHaveLength(3);
     expect(f.requests[2]!.subject).not.toContain("תזכורת");
     expect(new Set(f.requests.map(m => m.idempotencyKey)).size).toBe(3);
     expect(JSON.stringify(f.requests)).not.toMatch(/SyntheticSecret|parent@example|Synthetic current problem/);
     await db.game.update({ where: { id }, data: { deliveredAt: new Date() } });
     at(1600); await sweep(); expect(f.requests).toHaveLength(3);
+  });
+  it("does not send on every hide in a slow world with a first approval every 13 minutes", async () => {
+    const f = await paidWorld();
+    const mailed: number[] = [];
+    for (let t = 1; t <= 27 * 13; t++) {
+      at(t);
+      if (t % 13 === 1) await hide(1 + Math.floor(t / 13));
+      if (t % 13 === 0 || t % 13 === 1) {
+        const before = f.requests.length;
+        await alertStalledGeneration(f.c);
+        if (f.requests.length > before) mailed.push(t);
+      }
+    }
+    expect(mailed).toEqual([13, 52, 91, 130, 169, 208, 247, 286, 325]);
+  });
+  it("paces an immediate block even if other hides continue to land", async () => {
+    const f = await paidWorld();
+    await db.generationJob.update({ where: { id: "job_" + id }, data: { currentStep: "local-patch:needs-release" } });
+    for (const t of [1, 2, 5, 30, 31]) {
+      at(t); await hide(t); await alertStalledGeneration(f.c);
+      expect(f.requests).toHaveLength(t === 31 ? 2 : 1);
+    }
+    expect(f.requests[0]!.text).toContain("נדרשת בדיקה");
+  });
+  it("starts photo follow-up at the request, even after a much older payment, then at most daily", async () => {
+    const f = await paidWorld();
+    at(1500);
+    await db.game.update({ where: { id }, data: { status: "NEEDS_NEW_PHOTO", updatedAt: new Date() } });
+    await db.auditLog.create({ data: { id: "photo_request", actorType: "SYSTEM", entityId: id, entityType: "Game",
+      action: "status:AVATAR_GENERATING->NEEDS_NEW_PHOTO", createdAt: new Date() } });
+    at(2939); await db.game.update({ where: { id }, data: { updatedAt: new Date() } });
+    for (const [t, count] of [[2939, 0], [2940, 1], [2970, 1], [4379, 1], [4380, 2]] as const) {
+      at(t); await alertStalledGeneration(f.c); expect(f.requests).toHaveLength(count);
+    }
+    expect(f.requests[0]!.subject).toContain("תמונה חדשה");
+    expect(f.requests[1]!.text).toContain("ממתינים למשפחה");
+    await db.game.update({ where: { id }, data: { status: "DELIVERED", deliveredAt: new Date() } });
+    at(6000); await alertStalledGeneration(f.c); expect(f.requests).toHaveLength(2);
   });
   it("does not mistake a fresh job claim for a successful identity after 24 minutes", async () => {
     const f = await paidWorld();
