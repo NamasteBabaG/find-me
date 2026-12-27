@@ -1,7 +1,8 @@
 import Link from "next/link";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { LanguageSwitcher } from "@/i18n/LanguageSwitcher";
-import { Icon, LogoEyes } from "./Icon";
+import { HeaderTone } from "./HeaderTone";
+import { LogoEyes } from "./Icon";
 
 /** The account mark: a head and shoulders, in the toolbar's stroke language. */
 function AccountMark() {
@@ -13,7 +14,8 @@ function AccountMark() {
   );
 }
 
-/** Adult-facing page chrome. The game itself never shows this header. */
+/** Adult-facing page chrome. The game itself never shows this header. `clear`: the home page's, which starts with no
+ *  ground of its own and takes the colour of the section behind it. */
 export function SiteHeaderContent({ t, user, isAdmin, clear = false }: { t: Dictionary; user: { email: string } | null; isAdmin: boolean; clear?: boolean }) {
   const accountLabel = user ? t.common.myGames : t.common.signIn;
   return (
@@ -28,10 +30,10 @@ export function SiteHeaderContent({ t, user, isAdmin, clear = false }: { t: Dict
           </span>
         </Link>
         <nav className="fm-nav fm-nav--main" aria-label={t.nav.main}>
-          <Link href="/#demo">{clear ? <Icon name="search" /> : null}{t.nav.demo}</Link>
-          <Link href="/#how">{clear ? <Icon name="book" /> : null}{t.nav.how}</Link>
-          <Link href="/#gift">{clear ? <Icon name="gift" /> : null}{t.nav.gift}</Link>
-          <Link href="/#pricing">{clear ? <Icon name="card" /> : null}{t.nav.pricing}</Link>
+          <Link href="/#demo">{t.nav.demo}</Link>
+          <Link href="/#how">{t.nav.how}</Link>
+          <Link href="/#gift">{t.nav.gift}</Link>
+          <Link href="/#pricing">{t.nav.pricing}</Link>
           {isAdmin ? <Link href="/admin/orders">{t.common.admin}</Link> : null}
         </nav>
         <div className="fm-header__cta">
@@ -40,7 +42,7 @@ export function SiteHeaderContent({ t, user, isAdmin, clear = false }: { t: Dict
               860px, which left a parent on a phone with no route to their
               library except the foot of a very long page. It stays; on a
               narrow header it is the mark alone, with its name still read. */}
-          <Link href="/family" className="fm-btn fm-btn--secondary fm-btn--sm fm-header__account" aria-label={accountLabel} title={accountLabel}>
+          <Link href="/family" className="fm-header__account" aria-label={accountLabel} title={accountLabel}>
             <AccountMark />
             <span className="fm-header__account-label">{accountLabel}</span>
           </Link>
@@ -49,6 +51,7 @@ export function SiteHeaderContent({ t, user, isAdmin, clear = false }: { t: Dict
           </Link>
         </div>
       </div>
+      {clear ? <HeaderTone /> : null}
     </header>
   );
 }

@@ -269,7 +269,7 @@ export function Hero({ child, children }: { child: Child; children?: ReactNode }
   );
 
   return (
-    <section ref={rootRef} className="hero4" aria-labelledby="hero-title">
+    <section ref={rootRef} data-header-tone="sky" className="hero4" aria-labelledby="hero-title">
       <SkyClouds variant="hero" />
       <HomeMotion />
       <Joy which="sky" />

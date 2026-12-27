@@ -191,21 +191,12 @@
   .hero4__hand, .hero4__spark, .hero4__fly-star { opacity: 0; }
 }
 
-/* Desktop: the nav is glass at the very top — the hero runs underneath it —
-   and turns back into paper as the page scrolls (scroll-driven where the
-   browser can; elsewhere it simply stays glass on the home hero). The hero
-   climbs under it by exactly the header's height and pads itself back. */
+/* The home page runs under its header, on every width: the whole page climbs, not the hero alone, because .home-page
+   clips what leaves it. Each hero layout pads itself back. */
+.home-page { margin-top: calc(var(--header-h) * -1); }
 @media (min-width: 721px) {
-  .fm-header--clear { background: transparent; backdrop-filter: none; box-shadow: none; }
-  /* Links, not buttons (Guy): no pill, no shadow, no movement; a mouse on one turns it the deep yellow. */
-  .fm-header--clear .fm-nav a:hover { background: transparent; box-shadow: none; color: var(--sun-deep); }
-  @supports (animation-timeline: scroll()) {
-    .fm-header--clear { animation: fm-header-solidify linear both; animation-timeline: scroll(); animation-range: 0 200px; }
-  }
-  .hero4 { margin-top: calc(var(--space-10) * -1); }
   .hero4__grid { padding-top: calc(var(--space-10) + var(--space-8)); }
 }
-@keyframes fm-header-solidify { to { background: color-mix(in srgb, var(--paper) 82%, transparent); backdrop-filter: saturate(1.4) blur(16px); box-shadow: 0 1px 0 var(--line); } }
 /* A half-width tablet column makes the preview HUD microscopic.
    Give the devices a full row before switching to the frameless mobile card. */
 @media (min-width: 721px) and (max-width: 1023px) {
@@ -267,10 +258,9 @@
   .demo__frame { aspect-ratio: auto; height: clamp(420px, 78svh, 760px); }
 }
 @media (max-height: 480px) and (max-width: 1024px) and (orientation: landscape) {
-  .hero4 { margin-top: 0; }
-  .hero4__grid { padding-top: var(--space-6); }
+  .hero4__grid { padding-top: calc(var(--header-h) + var(--space-6)); }
   .demo__frame { aspect-ratio: auto; height: calc(100dvh - 60px); min-height: 240px; }
-  .fm-header__inner { min-height: 52px; gap: 8px; }
+  .fm-header__inner { gap: 8px; }
   .fm-logo__mark { width: 36px; height: 36px; font-size: 24px; border-radius: 10px; }
   .fm-header__cta .fm-btn, .fm-header__cta .fm-lang__btn { min-height: var(--touch-min); padding-block: 4px; }
   .fm-nav--main { display: none; }
@@ -1415,11 +1405,6 @@
 
 /* Worlds: the place tiles are pictures inside the carousel, not frames: a soft edge and a soft shadow. */
 .places > .world { border: var(--stroke-soft); box-shadow: var(--shadow-1); }
-
-/* Header: the sun "create" button is the one stroked key; signing in is a quiet control beside it. */
-.fm-header__cta .fm-btn--secondary { border: var(--stroke-control); box-shadow: none; }
-.fm-header__cta .fm-btn--secondary:hover { transform: none; background: var(--sun-soft); box-shadow: none; }
-.fm-header__cta .fm-btn--secondary:active { transform: translateY(1px); box-shadow: none; }
 
 /* The passport demo sits on the sky band (its own sheet set paper-2). */
 .passport-demo.band--sky { background: var(--band-sky); }

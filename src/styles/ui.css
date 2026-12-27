@@ -189,13 +189,34 @@ a.fm-btn[aria-disabled="true"] { pointer-events: none; }
 
 /* Header / footer */
 .fm-header { position: sticky; top: 0; z-index: var(--z-sticky); background: color-mix(in srgb, var(--paper) 82%, transparent); backdrop-filter: saturate(1.4) blur(16px); box-shadow: 0 1px 0 var(--line); }
-.fm-header__inner { min-height: var(--space-10); display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: nowrap; }
+.fm-header__inner { min-height: var(--header-h); display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: nowrap; }
+/* The home header (HeaderTone.tsx) has no ground of its own at the top of the page: the sky runs under it. Once the
+   page moves it becomes glass in the colour of the section behind it, with white words over the deep ones. The tint
+   is dense enough for the words to keep AA contrast over whatever passes underneath. */
+.fm-header--clear { --header-ground: var(--white); --header-ink: var(--ink); color: var(--header-ink); background: color-mix(in srgb, var(--header-ground) 86%, transparent); box-shadow: none; transition: background-color var(--dur-2) linear, color var(--dur-2) linear; }
+.fm-header--clear :is(.fm-logo, .fm-nav a, .fm-nav a:hover) { color: inherit; }
+.fm-header--clear:is([data-tone="sky"], :not([data-tone])) { --header-ground: var(--sea-soft); }
+.fm-header--clear[data-tone="sun"] { --header-ground: color-mix(in srgb, var(--sun) 72%, var(--white)); }
+.fm-header--clear[data-tone="lilac"] { --header-ground: var(--band-lilac); }
+.fm-header--clear[data-tone="mint"] { --header-ground: var(--band-mint); }
+.fm-header--clear[data-tone="sea"] { --header-ground: var(--band-sea); }
+.fm-header--clear[data-tone="night"] { --header-ground: var(--night); }
+.fm-header--clear[data-tone="ink"] { --header-ground: var(--ink); }
+.fm-header--clear:is([data-tone="sea"], [data-tone="night"], [data-tone="ink"]) { --header-ink: var(--white); --header-hover: rgba(255, 255, 255, 0.16); }
+.fm-header--clear:is([data-tone="sea"], [data-tone="night"], [data-tone="ink"]) :focus-visible { outline-color: var(--sun); }
+.fm-header--clear:not([data-scrolled]) { background: transparent; backdrop-filter: none; }
+/* Until the script is awake to name a tone, a browser that can ties the glass to the scroll itself. */
+@supports (animation-timeline: scroll()) {
+  .fm-header--clear:not([data-tone]) { animation: fm-header-glass linear both; animation-timeline: scroll(); animation-range: 0 80px; }
+}
+@keyframes fm-header-glass { from { background: transparent; backdrop-filter: blur(0); } to { background: color-mix(in srgb, var(--sea-soft) 86%, transparent); backdrop-filter: blur(16px); } }
+@media (prefers-reduced-motion: reduce) { .fm-header--clear { transition: none; } }
 .fm-logo { font-family: var(--font-display); font-weight: 900; font-size: var(--fs-400); letter-spacing: -0.02em; text-decoration: none; color: var(--ink); display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; min-height: var(--touch-min); }
 .fm-logo__mark { width: var(--space-6); height: var(--space-6); border-radius: var(--radius-2); background: var(--grad-sun); display: grid; place-items: center; font-size: var(--fs-400); transform: rotate(-6deg); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -2px 0 rgba(201, 122, 0, 0.25), var(--shadow-1); transition: transform var(--dur-3) var(--ease-pop); }
 .fm-logo:hover .fm-logo__mark { transform: rotate(4deg) scale(1.06); }
 /* The name beside the mark in the header: the brand is read, not guessed from an icon. */
 .fm-logo__word { font-size: var(--fs-300); line-height: var(--lh-300); font-weight: 900; letter-spacing: -0.02em; }
-@media (max-width: 420px) { .fm-header .fm-logo__word { display: none; } }
+@media (max-width: 520px) { .fm-header .fm-logo__word { display: none; } }
 .fm-logo__eyes { width: 72%; height: 72%; color: var(--ink); }
 .fm-eyes__white { fill: var(--white); }
 /* The brand is looking for someone: every few seconds the eyes glance one way, then the other, and blink.
@@ -246,14 +267,22 @@ a.fm-btn[aria-disabled="true"] { pointer-events: none; }
 [dir="rtl"] .fm-nav a::after { transform-origin: right center; }
 .fm-nav a:hover { color: var(--ink); }
 .fm-nav a:hover::after { transform: scaleX(1); }
+.fm-nav--main a { white-space: nowrap; }
+@media (max-width: 1279px) { .fm-nav--main a { padding-inline: var(--space-1); } .fm-nav--main a::after { inset-inline: var(--space-1); } }
+@media (min-width: 1360px) { .fm-nav--main a, .fm-header__cta :is(.fm-lang__btn, .fm-header__account) { font-size: var(--fs-200); } }
 .fm-header__cta { display: flex; align-items: center; gap: var(--space-1); }
+.fm-header__cta > .fm-btn { margin-inline-start: var(--space-1); }
+.fm-header__account { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: var(--touch-min); min-width: var(--touch-min); padding-inline: var(--space-1); border-radius: var(--radius-pill); color: inherit; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-100); text-decoration: none; white-space: nowrap; transition: background var(--dur-1); }
+.fm-header__account:hover { background: var(--header-hover, rgba(23, 22, 43, 0.07)); }
 .fm-header__cta .fm-btn--sm, .fm-header__cta .fm-lang__btn { min-height: var(--touch-min); }
 .fm-lang { position: relative; display: inline-flex; }
-.fm-lang__btn { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--touch-min); min-inline-size: var(--touch-min); padding-inline: var(--space-2); border-radius: var(--radius-pill); background: var(--white); box-shadow: inset 0 0 0 1px var(--ink-4), 0 1px 2px rgba(23, 22, 43, 0.05); font-family: var(--font-display); font-weight: 800; font-size: var(--fs-100); color: var(--ink); transition: box-shadow var(--dur-1); }
-.fm-lang__btn:hover, .fm-lang__btn[aria-expanded="true"] { box-shadow: inset 0 0 0 1px var(--ink-3), var(--shadow-1); }
+/* Quiet, like the links beside it: the sun "create" button is the header's only drawn button. */
+.fm-lang__btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-0-5); min-height: var(--touch-min); min-inline-size: var(--touch-min); padding-inline: var(--space-1); border-radius: var(--radius-pill); background: transparent; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-100); color: inherit; transition: background var(--dur-1); }
+.fm-lang__btn:hover, .fm-lang__btn[aria-expanded="true"] { background: var(--header-hover, rgba(23, 22, 43, 0.07)); }
 .fm-lang__btn:disabled, .fm-lang__btn[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
 .fm-flag { width: 20px; height: 15px; border-radius: 3px; flex: none; box-shadow: 0 0 0 1px rgba(23, 22, 43, 0.12); }
-.fm-lang__chev { font-size: var(--fs-50); line-height: 1; color: var(--ink-2); }
+.fm-lang__chev { width: var(--space-2); height: var(--space-2); background: currentColor; -webkit-mask: var(--icon-chevron) center / contain no-repeat; mask: var(--icon-chevron) center / contain no-repeat; transition: transform var(--dur-2) var(--ease-out); }
+.fm-lang__btn[aria-expanded="true"] .fm-lang__chev { transform: rotate(180deg); }
 .fm-lang__menu { position: absolute; top: calc(100% + var(--space-1)); inset-inline-end: 0; min-width: 184px; padding: var(--space-1); display: grid; gap: 2px; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius-3, 16px); box-shadow: var(--shadow-3, 0 16px 40px rgba(23, 22, 43, 0.18)); z-index: var(--z-popover, 60); transform-origin: top; animation: fm-lang-in var(--dur-2) var(--ease-expo); }
 [dir="rtl"] .fm-lang__menu { transform-origin: top left; }
 @keyframes fm-lang-in { from { opacity: 0; transform: translateY(-6px) scale(0.97); } to { opacity: 1; transform: none; } }
@@ -329,13 +358,13 @@ a.fm-btn[aria-disabled="true"] { pointer-events: none; }
 .rv.is-in { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) { .rv { opacity: 1; transform: none; } }
 
-/* The account link: the words on a wide header, the mark alone on a narrow one.
+/* The account link: the mark and the words on a wide header, the mark alone on a narrow one.
    Its accessible name is on the link itself, so it never loses it. */
-.fm-header__account-icon { display: none; width: var(--space-3); height: var(--space-3); flex: none; }
+.fm-header__account-icon { width: 20px; height: 20px; flex: none; }
 @media (max-width: 860px) {
-  .fm-header__account { width: var(--touch-min); min-width: var(--touch-min); padding-inline: 0; }
+  .fm-header__account { padding-inline: 0; }
   .fm-header__account-label { display: none; }
-  .fm-header__account-icon { display: block; }
+  .fm-header__account-icon { width: var(--space-3); height: var(--space-3); }
   /* A header control is still a control a parent taps: 48px, the adult floor. */
   .fm-header__cta .fm-btn--sm, .fm-header__cta .fm-lang__btn { min-height: var(--touch-min); }
 }
@@ -350,7 +379,6 @@ a.fm-btn[aria-disabled="true"] { pointer-events: none; }
 @media (max-width: 720px) {
   .fm-section { padding-block: var(--space-3); }
   .fm-card--pad-4, .fm-card--pad-6 { padding: var(--space-3); }
-  .fm-header__inner { min-height: var(--space-8); }
   .fm-sheet { padding: var(--space-5) var(--space-3); }
 }
 /* Keep the English CTA and language picker inside a 320px viewport. */
@@ -361,8 +389,7 @@ a.fm-btn[aria-disabled="true"] { pointer-events: none; }
   .fm-header__inner { gap: var(--space-1); }
   .fm-header__cta .fm-btn--sm, .fm-header__cta .fm-lang__btn { padding-inline: var(--space-1); }
   .fm-header__cta .fm-btn--sm { font-size: var(--fs-100); }
-  .fm-header__cta .fm-lang__btn { min-width: var(--touch-min); gap: var(--space-0-5); }
-  .fm-header__cta .fm-flag { display: none; }
+  .fm-header__cta { gap: 0; }
   .fm-header__cta .fm-lang__menu { inset-inline-start: 0; inset-inline-end: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .fm-notice, .fm-dialog[open], .fm-dialog[open]::backdrop { animation: none; } }

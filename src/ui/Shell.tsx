@@ -16,7 +16,7 @@ export async function SiteFooter() {
   const { t, locale } = await getI18n();
   const service = serviceCopy[locale];
   return (
-    <footer className="fm-footer">
+    <footer className="fm-footer" data-header-tone="ink">
       <div className="fm-container">
         <div className="fm-footer__grid">
           <div className="fm-footer__col">
