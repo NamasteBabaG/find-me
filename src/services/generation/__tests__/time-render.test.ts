@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { nativeDetailPaintDirection, nativeDetailRepairDirection, nativeDetailReviewDirection, NATIVE_DETAIL_VERSION } from "@/domain/generation/native-detail";
+import { nativeDetailSubjectDirection } from "../native-detail-painter";
+import { withNativeDetailRepair } from "../local-patch-render";
 import { installReleasedTimeTravel } from "../time-travel-bootstrap";
 import { timeEntry } from "../../../../content/time-travel/registry";
 import { TIME_RENDER, timePaint, timeStyleReview, timeSheetReview } from "@/domain/generation/time-render";
@@ -54,8 +57,21 @@ it("preserves both legacy worlds, both levels, sheet, paint, repairs, questions 
   }
 });
 
-const oldStyle = /ink[- ]and[- ]gouache|visible ink|bold economical|separated flat|flat gouache|flat-painted|not fine strands|sparse painted accents|purposeful ink|discrete matte|economical painted|grouped dark locks|discrete shadow|no fine strand|simple ink marks|simplified brushwork/i;
+const oldStyle = /ink[- ]and[- ]gouache|visible ink|bold economical|separated flat|flat gouache|flat-painted|not fine strands|sparse painted accents|purposeful ink|discrete matte|economical painted|grouped dark locks|discrete shadow|no fine strand|simple ink marks|simplified brushwork|micro-hairs|grouped painted shapes|matte planes|group the paint and hair strokes|matte paint shapes/i;
 const render = TIME_RENDER;
+
+it("preserves the three native-detail texts of 759024b8 without the modelled pin", () => {
+  const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+  expect(digest(nativeDetailPaintDirection())).toBe("806535cbf3751243cb8dc81b0b4645f178a62c760dc9c9b5889db06fd6232774");
+  expect(digest(nativeDetailRepairDirection())).toBe("e7b4647927ff90e73fa7d6f99fe91a9f474dcee7becd9d8808a239949da1bf50");
+  expect(digest(nativeDetailReviewDirection())).toBe("5eeda1d6b9dcc0cdf2e11ff24768dd93056a3dabb03f8cef1f2c7c586ef51f90");
+  for (const text of [nativeDetailPaintDirection(render), nativeDetailRepairDirection(render), nativeDetailReviewDirection(render)]) {
+    expect(text).toContain("fine painted hair");
+    expect(text).toContain("photographic");
+    expect(text).toContain("oversharpened");
+    expect(text).not.toMatch(oldStyle);
+  }
+});
 
 it("applies the new surface to the crop-only and full source while keeping their image roles", () => {
   for (const full of [false, true]) {
@@ -100,7 +116,15 @@ it.each([12, 13] as const)("checks the sealed timeline and every primary, altern
       expect(fingerprint(question)).not.toBe(fingerprint(localPatchBoardJudgePrompt(q)));
       expect(localPatchJudgePrompt(h.id, { ageYears: 8, render }, contentVersion)).toContain(timeStyleReview);
       expect(localPatchPrompt(input)).toContain("INK-AND-GOUACHE");
-      const texts = [first, second, restyle];
+      const direction = nativeDetailSubjectDirection({ text: subject, photoPng: pixel, photoSha256: "1".repeat(64),
+        quality: "high", policySha256: "2".repeat(64), sha256: "3".repeat(64) }, render)!;
+      const evidence = { version: NATIVE_DETAIL_VERSION, sourceCropSha256: "4".repeat(64),
+        rawSha256: "5".repeat(64), shippingSha256: "6".repeat(64), width: 512, height: 768 } as const;
+      const repaired = withNativeDetailRepair(second + "\n\n" + direction.text, evidence, render);
+      expect(repaired).toContain(nativeDetailRepairDirection(render));
+      expect(repaired).toContain(JSON.stringify(evidence));
+      expect(direction.text).toContain(nativeDetailPaintDirection(render));
+      const texts = [first + "\n\n" + direction.text, repaired, restyle];
       const contract = r.contract.sourceNeighbors!.contract;
       const { crop } = contract;
       if (contract.neighbors.some(({ head }) => head.left < crop.left || head.top < crop.top ||
@@ -116,7 +140,7 @@ it.each([12, 13] as const)("checks the sealed timeline and every primary, altern
         } else {
           const plan = planWholeSourceContext(contract, input.mask);
           texts.push(wholeSourceContextPrompt({ plan, render, hide: h, ground: input.ground, ageYears: 8,
-            wardrobe: input.wardrobe ?? "local clothing", subjectDirection: subject }));
+            wardrobe: input.wardrobe ?? "local clothing", subjectDirection: direction.text }));
           contexts++;
         }
       }

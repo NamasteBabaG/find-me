@@ -7,6 +7,7 @@ import { pinDetectiveSourceScope } from "../source-family-scope";
 import { pinBoardSpareRelease } from "../board-spare-release";
 import { timelineForSale } from "../../../../content/time-travel/registry";
 import { resolveLocalPatchBoardsForGame, sourcePlacementReleaseOf } from "../source-placement-release";
+import { nativeDetailPaintDirection, nativeDetailReviewDirection } from "@/domain/generation/native-detail";
 import { TIME_RENDER } from "@/domain/generation/time-render";
 import { sourcePlacementCanonical } from "@/domain/scene/source-placement-release";
 import { timelineId } from "../time-travel-runtime";
@@ -406,6 +407,7 @@ for (const level of ["explorers", "detectives"] as const)
           bodyRefusals: new Map(refused.map((id) => [id, run === "refused" ? 3 : 2])),
         });
         const incident = interruptedWire(wire, outage);
+        const native = { paints: 0, reviews: 0, conflicts: 0 };
         const styles = { sheets: 0, judges: 0, paints: 0, reviews: 0 };
         const verifiedSend: typeof fetch = async (url, init) => {
           const body = init?.body;
@@ -415,6 +417,12 @@ for (const level of ["explorers", "detectives"] as const)
               String(url).endsWith("/responses") ? "reviews" : "judges";
             const text = form ? String(body.get("prompt")) : String(body);
             if (text.includes("TIME TRAVEL (modelled-v1)")) styles[key]++;
+            if (run === "spares") {
+              // Inspect the final transport, including guidance appended after the base recipe.
+              if (key === "paints" && text.includes(nativeDetailPaintDirection(TIME_RENDER))) native.paints++;
+              if (key === "reviews" && text.includes(JSON.stringify(nativeDetailReviewDirection(TIME_RENDER)).slice(1, -1))) native.reviews++;
+              if (/micro-hairs|grouped painted shapes|matte planes|group the paint and hair strokes|matte paint shapes/i.test(text)) native.conflicts++;
+            }
           }
           return incident.send(url, init);
         };
@@ -505,6 +513,7 @@ for (const level of ["explorers", "detectives"] as const)
         if (run === "spares") {
           expect(styles).toMatchObject({ sheets: 1, judges: 1, paints: 45 });
           expect(styles.reviews).toBeGreaterThanOrEqual(45);
+          expect(native).toEqual({ paints: styles.paints, reviews: styles.reviews, conflicts: 0 });
         }
         console.log(
           "Time worker result",

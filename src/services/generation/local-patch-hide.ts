@@ -625,7 +625,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   // An enrolled world's subject plan for this appearance; absent for every other world.
   const subjectDirection = nativeDetailSubjectDirection(await subjectDirectionFor(c, gameId, hide.id, scene.sceneVersion, fallback || spare ? null : row.judgeJson,
     { basePolicySha256: paint.renderPolicySha256, attemptNumber: attempt, placement: placementContext,
-      spareIdentityCorrection }));
+      spareIdentityCorrection, render }), render);
   const nativeDetailRepair=!journeyRecovery&&repairChecks?.includes('styleMatch') ? nativeDetailRepairOf(row.judgeJson,hide.id,scene.sceneVersion) : undefined;
   // paint-width/v1: the Sunburst floor above is an early refusal only. The binding check runs again inside the
   // reservation's own ledger CAS and counts sibling paintings already reserved; a parallel paint also holds the

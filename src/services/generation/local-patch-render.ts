@@ -1,5 +1,5 @@
 import { type TimeRender } from "../../domain/generation/time-render";
-import { NATIVE_DETAIL_REPAIR_DIRECTION, nativeDetailEvidenceSchema, type NativeDetailEvidence } from "../../domain/generation/native-detail";
+import { nativeDetailRepairDirection, nativeDetailEvidenceSchema, type NativeDetailEvidence } from "../../domain/generation/native-detail";
 import { sourceHeadMarkerSchema, sourceHeadAuthorityForPlacement, sourceHeadHash, sourceHeadPaintDirection,
   type SourceHeadMarker, type SourceHeadAuthority } from '../../domain/generation/source-head-recovery';
 import { sourceHeadMaskPng, applySourceHeadPixels } from './source-head-pixels';
@@ -134,6 +134,11 @@ export type LocalPatchRenderDeps = {
   /** Overridable so a test can answer without a network. */
   readonly judge?: (request: LocalPatchJudgeRequest) => Promise<LocalPatchJudgeResult>;
 };
+
+export function withNativeDetailRepair(prompt: string, evidence: NativeDetailEvidence | undefined, render?: TimeRender) {
+  return evidence ? prompt + "\n\n" + nativeDetailRepairDirection(render) +
+    "\nNATIVE_DETAIL_REFUSED_EVIDENCE: " + JSON.stringify(evidence) : prompt;
+}
 
 export type SubjectRenderDirection = { readonly text: string; readonly wardrobe?: string; readonly sha256: string;
   readonly photoPng: Buffer; readonly photoSha256: string; readonly policySha256: string; readonly quality: "low" | "medium" | "high";
@@ -674,8 +679,8 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
     return directed + '\n\n' + permission + (input.nativeMaskTail ? '\n\n'+nativeMaskTailDirections : '');
   };
   const nativeDetailRepair=input.nativeDetailRepair ? nativeDetailEvidenceSchema.parse(input.nativeDetailRepair) : undefined;
-  const promptWith=(plan:SubjectRenderDirection|undefined)=>basePromptWith(plan)+(kingdomWindow ? '\n\n'+kingdomWindow.direction : '')+(nativeDetailRepair
-    ? '\n\n'+NATIVE_DETAIL_REPAIR_DIRECTION+'\nNATIVE_DETAIL_REFUSED_EVIDENCE: '+JSON.stringify(nativeDetailRepair) : '');
+  const promptWith = (plan: SubjectRenderDirection | undefined) => withNativeDetailRepair(
+    basePromptWith(plan) + (kingdomWindow ? '\n\n' + kingdomWindow.direction : ''), nativeDetailRepair, input.render);
 
   const meta = await sharp(input.composedPng, { limitInputPixels: 8_294_400 }).metadata();
   const pinnedSource = authoredReturn?.source ?? guidedReturn?.source;

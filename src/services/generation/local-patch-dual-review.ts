@@ -1330,7 +1330,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     const legacy = await prepared.budget.readRequest(prepared.worldId,legacyKey);
     if (legacy && enrollment) throw Error('SINGLE_REVIEW: incompatible historical purchase for a structured game');
     if(!legacy){
-      const native=await nativeDetailQuestion(question,{hideId,
+      const native=await nativeDetailQuestion(question,{hideId, render: prepared.request.render,
         source:await sharp(prepared.composed).extract(entry.crop).png().toBuffer(),raw:head!.raw,shipping:entry.bytes});
       question=native.question;nativeDetailEvidence=native.evidence;
       if (receipt.playerScale!==undefined) {

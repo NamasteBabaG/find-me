@@ -1,5 +1,6 @@
 import sharp from "sharp";
-import { NATIVE_DETAIL_REVIEW_DIRECTION, NATIVE_DETAIL_VERSION, nativeDetailRefused, type NativeDetailEvidence } from "../../domain/generation/native-detail";
+import type { TimeRender } from "../../domain/generation/time-render";
+import { nativeDetailReviewDirection, NATIVE_DETAIL_VERSION, nativeDetailRefused, type NativeDetailEvidence } from "../../domain/generation/native-detail";
 import { readQualityStage, type QualityStage } from "./local-patch-dual-evidence";
 import { prepareVisualReview, type PreparedVisualReview } from "./visual-review";
 import { sha256Bytes } from "./fixed-sprite";
@@ -7,7 +8,7 @@ import { sha256Bytes } from "./fixed-sprite";
 /** Add only the native source: the final two existing inputs already carry RAW
  * and SHIPPING. Their positions stay last, and every old input stays exact. */
 export async function nativeDetailQuestion(question: PreparedVisualReview, input: {
-  hideId: string; source: Buffer; raw: Buffer; shipping: Buffer;
+  render?: TimeRender; hideId: string; source: Buffer; raw: Buffer; shipping: Buffer;
 }) {
   const tail = question.images.slice(-2);
   if (!/^[A-Za-z0-9_:.-]+$/.test(input.hideId) || tail.length !== 2 || !tail[0]!.equals(input.raw) || !tail[1]!.equals(input.shipping))
@@ -20,7 +21,7 @@ export async function nativeDetailQuestion(question: PreparedVisualReview, input
   const labels=existing<0 ? [...question.labels.slice(0,at),sourceLabel,...question.labels.slice(at)] : question.labels.map((label,index)=>index===existing?label+' | ALSO '+sourceLabel:label);
   return { evidence, question:prepareVisualReview({...question,
     images,labels,
-    prompt:question.prompt+"\n"+NATIVE_DETAIL_REVIEW_DIRECTION+"\nNATIVE_DETAIL_EVIDENCE: "+JSON.stringify(evidence)}) };
+    prompt:question.prompt+"\n"+nativeDetailReviewDirection(input.render)+"\nNATIVE_DETAIL_EVIDENCE: "+JSON.stringify(evidence)}) };
 }
 
 export async function nativeDetailForCrops(input: { source: Buffer; raw: Buffer; shipping: Buffer }): Promise<NativeDetailEvidence> {

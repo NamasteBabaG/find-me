@@ -263,7 +263,7 @@ export async function subjectDirectionFor(c: Pick<Container, "db" | "storage">, 
   contentVersion: number, judgeJson: string | null,
   painter: { basePolicySha256?: string; attemptNumber?: number; forceMedium?: boolean;
     placement?: import('./source-placement-release').TrustedSourcePlacementContext;
-    spareIdentityCorrection?: SpareIdentityCorrection } = {}): Promise<LocalPatchAttemptInput["subjectDirection"]> {
+    render?: LocalPatchAttemptInput["render"]; spareIdentityCorrection?: SpareIdentityCorrection } = {}): Promise<LocalPatchAttemptInput["subjectDirection"]> {
   if (!hasLocalPatchCapability(contentVersion, "subjectEnrollment")) return undefined;
   const upgrade = await subjectUpgradeOf(c.db, gameId);
   if (!upgrade) return undefined;
@@ -320,7 +320,7 @@ export async function subjectDirectionFor(c: Pick<Container, "db" | "storage">, 
       correction.located.map(line => `The reviewer observed: ${JSON.stringify(line)}`).join(" ");
     // A purchase already sent with the former direction must replay at its exact fingerprint.
     return { ...lean(text + identityRepair, true), painterVersion: SUBJECT_PAINTER_V4,
-      legacy: [nativeDetailSubjectDirection(current)!, current, ...current.legacy] };
+      legacy: [nativeDetailSubjectDirection(current, painter.render)!, current, ...current.legacy] };
   }
   return { ...v3, legacy };
 }
