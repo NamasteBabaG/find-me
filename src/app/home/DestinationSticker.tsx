@@ -1,6 +1,5 @@
 import React, { type ReactNode } from "react";
 import { Eyes, Spark, StickerFrame } from "@/ui/StickerFrame";
-import { PlaceEmblem } from "./PlaceEmblem";
 
 // Collectible travel stickers for the home page, the child's map, the family area and the completion card. No board crops or discovery clues.
 const ink = "var(--ink)";
@@ -476,13 +475,15 @@ const skies: Record<string, [string,string]> = {
   "time-moon-orchard": ["#2e2467","#7f62d8"],
 };
 
+// A place without a sticker of its own. The drawings of places not launched yet stay out of the child's player: see WorldsCarousel.
+const compass = <><circle cx="84" cy="75" r="31" fill={cream} /><path d="M84 47l11 28-11 28-11-28z" fill={gold} /></>;
+
 export function hasDestinationSticker(place: string): boolean {
   return Object.hasOwn(skies, place);
 }
 
 export function DestinationSticker({ place }: { place: string }) {
-  const art = journey[place] ?? magic[place] ?? time[place];
-  const sky = skies[place];
-  if (!art || !sky) return <PlaceEmblem place={place} />;
+  const art = journey[place] ?? magic[place] ?? time[place] ?? compass;
+  const sky = skies[place] ?? ["#cbecff", cream];
   return <StickerFrame className="place-emblem" sky={sky}>{art}</StickerFrame>;
 }
