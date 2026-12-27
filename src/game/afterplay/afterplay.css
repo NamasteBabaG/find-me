@@ -79,7 +79,7 @@
 }
 .ap-tiles {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: stretch;
   gap: var(--space-3);
   width: 100%;
@@ -87,7 +87,6 @@
   margin-inline: auto;
 }
 .ap-tiles .ap-tile {
-  grid-column: span 2;
   display: flex;
   align-items: stretch;
   justify-content: flex-start;
@@ -104,9 +103,6 @@
   min-width: 0;
   line-height: 1.18;
   text-align: start;
-}
-.ap-tiles .ap-tile:nth-child(4) {
-  grid-column: 2 / span 2;
 }
 .ap-hero {
   position: relative;
@@ -152,14 +148,11 @@
   background: var(--sun);
   padding: var(--space-2);
 }
-.ap-pair .ap-caption {
-  background: var(--aqua);
-}
 .ap-boards .ap-caption {
   background: var(--lavender);
 }
-.ap-hunt .ap-caption {
-  background: var(--coral-soft);
+.ap-puzzle .ap-caption {
+  background: var(--sun);
 }
 .ap-memory .ap-caption {
   background: var(--leaf-soft);
@@ -191,7 +184,7 @@
 .ap-go .fm-btn__arrow:dir(rtl) {
   transform: scaleX(-1);
 }
-.ap-room :is(.ap-picker, .ap-trial, .ap-memory-view, .ap-handoff, .ap-end, .ap-print) {
+.ap-room :is(.ap-picker, .ap-memory-view, .ap-print) {
   display: flex;
   align-items: center;
   flex-direction: column;
@@ -228,9 +221,9 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
 }
-.ap-grid .fm-btn,
-.ap-select .fm-btn {
+.ap-grid .fm-btn {
   overflow: hidden;
+  justify-content: flex-start;
   box-shadow: var(--lift-sm);
   display: flex;
   flex-direction: column;
@@ -292,28 +285,12 @@
   display: block;
   pointer-events: none;
 }
-.ap-round {
-  width: min(100%, var(--container-narrow));
-  display: grid;
-  grid-template-columns: 1fr 1.7fr;
-  align-items: center;
-  gap: var(--space-4);
-}
-.ap-round.ap-secret {
-  grid-template-columns: 1fr;
-  max-width: 660px;
-}
-.ap-snap,
-.ap-plate,
-.ap-select > div {
+.ap-plate {
   background: var(--white);
   box-shadow: var(--lift);
   padding: var(--space-1);
   border-radius: var(--radius-3);
   width: 100%;
-}
-.ap-snap {
-  transform: rotate(2deg);
 }
 .ap-plate {
   border: var(--stroke);
@@ -340,34 +317,6 @@
   outline: 4px solid var(--sun);
   width: 13%;
   box-shadow: 0 0 0 6px var(--ink);
-}
-.ap-answers button {
-  border-radius: 50%;
-  padding: 0;
-  font-size: var(--fs-500);
-  background: var(--ink);
-  color: var(--white);
-}
-.ap-answers button.ap-soft {
-  background: var(--white);
-  color: var(--ink);
-}
-.ap-select {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-2);
-  max-width: var(--container-narrow);
-  width: 100%;
-}
-.ap-select strong {
-  display: block;
-  margin-top: var(--space-1);
-}
-.ap-handoff {
-  padding-block: 10vh;
-}
-.ap-handoff img {
-  border-radius: var(--radius-3);
 }
 
 .ap-room small {
@@ -454,9 +403,6 @@
     max-width: 550px;
     grid-template-columns: 1fr;
   }
-  .ap-tiles .ap-tile:nth-child(n) {
-    grid-column: 1;
-  }
   .ap-tiles .ap-tile {
     padding: 0;
   }
@@ -500,26 +446,8 @@
     place-items: center;
     font-size: var(--fs-100);
   }
-  .ap-select {
-    grid-template-columns: 1fr;
-    width: min(100%, 300px);
-  }
-  .ap-round {
-    grid-template-columns: 1fr;
-    gap: var(--space-2);
-    max-width: 490px;
-  }
-  .ap-snap {
-    max-width: 260px;
-    width: min(62%, 30svh);
-    margin: auto;
-    padding: var(--space-0-5);
-  }
   .ap-plate {
     padding: var(--space-0-5);
-  }
-  .ap-room .ap-trial {
-    gap: var(--space-1);
   }
   .ap-pin {
     font-size: var(--fs-100);
@@ -589,9 +517,6 @@
 .ap-room .ap-deck button {
   min-width: var(--touch-kid);
   min-height: var(--touch-kid);
-}
-.ap-room .ap-answers button {
-  font-variant-numeric: tabular-nums;
 }
 
 .ap-dialog {
@@ -888,12 +813,6 @@
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
-}
-.ap-at-home {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-2);
-  max-width: var(--container-narrow);
 }
 .ap-current {
   display: flex;
@@ -1284,4 +1203,18 @@
 }
 .ap-room .ap-side[data-active="true"] {
   z-index: 2;
+}
+/* The way back is quieter than the game. It looks as tall as a control for adults, and the area that
+   answers a finger keeps the size a child needs. */
+.ap-room :is(.ap-inner-bar .fm-btn, .ap-hub-title .fm-btn, .ap-puzzle-view > .ap-actions .fm-btn--secondary) {
+  position: relative;
+  min-height: var(--touch-min);
+  padding-block: 0;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-200);
+}
+.ap-room :is(.ap-inner-bar .fm-btn, .ap-hub-title .fm-btn, .ap-puzzle-view > .ap-actions .fm-btn--secondary)::after {
+  content: "";
+  position: absolute;
+  inset: calc((var(--touch-min) - var(--touch-kid)) / 2 - 3px) 0;
 }

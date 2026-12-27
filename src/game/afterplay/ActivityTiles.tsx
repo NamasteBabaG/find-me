@@ -19,11 +19,11 @@ export function ActivityTiles({
   return (
     <div className="ap-tiles">
       {ACTIVITIES.map((a, i) => {
-        const tag = activityTag(a, screenOnly);
+        const tag = activityTag(screenOnly);
         const contents = (
           <>
             <span className="ap-hero">
-              <img loading={i > 2 ? "lazy" : "eager"} alt="" src={pictures[i]} />
+              <img alt="" src={pictures[i]} />
               {a === "memory" && (
                 <span className="ap-pile" aria-hidden>
                   <img alt="" src={pictures[i]} />
@@ -32,14 +32,14 @@ export function ActivityTiles({
                 </span>
               )}
               <span className="ap-tag">
-                <Icon name={tag === "solo" ? "person" : tag === "duo" ? "family" : "print"} />
+                <Icon name={tag === "solo" ? "person" : "print"} />
                 {t[tag]}
               </span>
             </span>
             <span className="ap-caption">
               <span>
                 <b>{t[a]}</b>
-                <small>{screenOnly && a === "hunt" ? t.sharedHunt : t[(a + "Text") as "quizText"]}</small>
+                <small>{t[`${a}Text`]}</small>
               </span>
               {choose && (
                 <span aria-hidden className="ap-go">

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { findWorld } from "../../../content/worlds";
 import { hashToken } from "@/lib/ids";
 import { layerInset, pictureLayers } from "@/domain/game/afterplay";
-import { memoryPairs, questions } from "@/domain/game/afterplay-rounds";
+import { memoryPairs } from "@/domain/game/afterplay-rounds";
 import type { Container } from "../container";
 import { pilotShelf, purgeOldPilotCopies } from "../qa-afterplay-pilot";
 import { verifyAssetSignature } from "../asset.service";
@@ -44,7 +44,6 @@ describe("private QA afterplay copy", () => {
     expect(JSON.stringify(shelf)).not.toContain(hashToken(code));
     expect(new Set(memoryPairs([shelf!]).map(m => m.id)).size).toBe(20);
     for (const b of shelf!.boards) {
-      expect(questions([b], b)).toHaveLength(3);
       expect(b.front).toBeUndefined();
       const layers = pictureLayers(b, false);
       expect(layers).toHaveLength(3);

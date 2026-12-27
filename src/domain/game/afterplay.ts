@@ -5,7 +5,7 @@ import { gameWorlds, type ArtRect, type GameConfig, type PlayWorld, type SceneCo
 import { sceneIsComplete, sceneProgress, type GameProgress } from "./progress";
 import { isCollectionVersion } from "../scene/local-patch-versions";
 
-export type Activity = "quiz" | "pair" | "boards" | "hunt" | "memory";
+export type Activity = "boards" | "puzzle" | "memory";
 
 export interface PictureSpot {
   id: string;

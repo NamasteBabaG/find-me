@@ -44,8 +44,7 @@ export default function GamesShelf({
       </div>
       <div className="gshelf__row">
         {ACTIVITIES.map((activity) => {
-          const tag = activityTag(activity, screenOnly);
-          const description = screenOnly && activity === "hunt" ? t.sharedHunt : t[`${activity}Text`];
+          const tag = activityTag(screenOnly);
           return (
             <button
               type="button"
@@ -62,11 +61,11 @@ export default function GamesShelf({
               <span className="gtile__text">
                 <b>{t[activity]}</b>
                 <small>
-                  <Icon name={tag === "solo" ? "person" : tag === "duo" ? "family" : "print"} />
+                  <Icon name={tag === "solo" ? "person" : "print"} />
                   {t[tag]}
                 </small>
                 <span className="gtile__description" id={id + activity}>
-                  {description}
+                  {t[`${activity}Text`]}
                 </span>
               </span>
             </button>

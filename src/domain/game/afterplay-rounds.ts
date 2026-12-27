@@ -1,7 +1,7 @@
 import { BOARDS_PER_WORLD, MISSIONS_PER_BOARD } from "../package";
 import type { ArtRect } from "./config";
 import type { Activity, Picture, PictureSpot, Shelf } from "./afterplay";
-export const ACTIVITIES: readonly Activity[] = ["quiz", "pair", "boards", "hunt", "memory"];
+export const ACTIVITIES: readonly Activity[] = ["boards", "puzzle", "memory"];
 export function shuffleItems<T>(items: readonly T[], random = Math.random): T[] {
   const rows = [...items];
   for (let i = rows.length - 1; i > 0; i--) {
@@ -10,17 +10,6 @@ export function shuffleItems<T>(items: readonly T[], random = Math.random): T[] 
   }
   return rows;
 }
-export type Question = { board: Picture; spot: PictureSpot; choices: PictureSpot[] };
-/** One board gives all three of its hides. A tour draws one hide from each of three different boards. */
-export function questions(boards: Picture[], choice: Picture | null, random = Math.random): Question[] {
-  const shuffled = <T>(a: T[]) => shuffleItems(a, random);
-  return choice
-    ? shuffled(choice.spots).map((spot) => ({ board: choice, spot, choices: shuffled(choice.spots) }))
-    : shuffled(boards)
-        .slice(0, 3)
-        .map((board) => ({ board, spot: shuffled(board.spots)[0]!, choices: shuffled(board.spots) }));
-}
-
 export function frame(b: Picture, spot: PictureSpot, factor: number, aspect = 1.45): ArtRect {
   const a = spot.area;
   const ratio = (aspect * b.height) / b.width;

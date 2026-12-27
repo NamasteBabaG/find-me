@@ -157,7 +157,6 @@ export function PrintDesk({
       if (!ctrl.signal.aborted) setBusy(false);
     }
   };
-  const [step, setStep] = useState(0);
   const count =
     scope === "one"
       ? 1
@@ -305,47 +304,25 @@ export function PrintDesk({
             {t.back}
           </button>
         )}
-        <h2>{t[kind]}</h2>
-        <p>{kind === "memory" ? t.memoryShort : allowPrint ? t.huntGuide : t.sharedGuide}</p>
-        {kind === "hunt" && (
-          <div className="ap-at-home">
-            <strong>
-              {step + 1} {t.of} {t.riddles.length}
-            </strong>
-            <Photo
-              key={step}
-              board={shelves[0]!.boards[step * 2]!}
-              alt={t.fail}
-              loadingText={t.busy}
-              retryText={t.retry}
-            />
-            <p aria-live="polite">{t.riddles[step]}</p>
-            <button className="fm-btn fm-btn--kid ap-main" onClick={() => setStep((step + 1) % t.riddles.length)}>
-              {step + 1 === t.riddles.length ? t.again : t.nextRiddle}
+        <h2>{t.memory}</h2>
+        <p>{t.memoryShort}</p>
+        <div className="ap-actions">
+          {[true, false].map((v) => (
+            <button
+              className="fm-btn fm-btn--kid fm-btn--secondary"
+              key={String(v)}
+              aria-pressed={v === backs}
+              disabled={busy}
+              onClick={() => {
+                setBacks(v);
+                setUrl("");
+              }}
+            >
+              {v ? t.backs : t.fronts}
             </button>
-          </div>
-        )}
-        {kind === "memory" && (
-          <>
-            <div className="ap-actions">
-              {[true, false].map((v) => (
-                <button
-                  className="fm-btn fm-btn--kid fm-btn--secondary"
-                  key={String(v)}
-                  aria-pressed={v === backs}
-                  disabled={busy}
-                  onClick={() => {
-                    setBacks(v);
-                    setUrl("");
-                  }}
-                >
-                  {v ? t.backs : t.fronts}
-                </button>
-              ))}
-            </div>
-            {backs && <p>{t.duplex}</p>}
-          </>
-        )}
+          ))}
+        </div>
+        {backs && <p>{t.duplex}</p>}
         {download}
       </section>
     </div>
@@ -374,10 +351,10 @@ export default function ActivityDialog({
   const [extra, setExtra] = useState<Shelf[]>([]),
     [error, setError] = useState(false);
   const [paper, setPaper] = useState<PrintOrder | null>(() =>
-    start === "boards" || start === "hunt" ? { kind: start, shelves: [current], turn: 0 } : null,
+    start === "boards" ? { kind: start, shelves: [current], turn: 0 } : null,
   );
-  const [initial, setInitial] = useState<"quiz" | "pair" | "memory" | undefined>(
-    start === "boards" || start === "hunt" ? undefined : start,
+  const [initial, setInitial] = useState<"puzzle" | "memory" | undefined>(
+    start === "boards" ? undefined : start,
   );
   useEffect(() => {
     const dialog = ref.current!;
@@ -448,6 +425,7 @@ export default function ActivityDialog({
           allowPrint={!!ownerGameId || samplePrint}
           shelves={unique}
           copy={t}
+          lang={locale}
           initial={initial}
           onSound={cue}
           onExit={close}

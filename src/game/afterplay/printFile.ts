@@ -1,11 +1,11 @@
 import { PDFDocument } from "pdf-lib";
 import { hasOriginalHides, type Shelf } from "@/domain/game/afterplay";
-import { frame, memoryPairs, shuffleItems } from "@/domain/game/afterplay-rounds";
-import { canvas, composePicture, loadPicture, makeCards, square } from "./pictures";
+import { memoryPairs, shuffleItems } from "@/domain/game/afterplay-rounds";
+import { canvas, composePicture, loadPicture, makeCards } from "./pictures";
 import type { AfterCopy } from "@/i18n/dictionaries/afterplay";
 
 export interface PrintOrder {
-  kind: "boards" | "hunt" | "memory";
+  kind: "boards" | "memory";
   shelves: Shelf[];
   turn: number;
 }
@@ -93,26 +93,6 @@ export async function printFile(
       await save();
       art.width = 0;
     }
-  } else if (kind === "hunt") {
-    page();
-    text(t.hunt, sheetWidth / 2, 122, 79);
-    text(t.huntGuide, sheetWidth / 2, 229, 45);
-    for (let i = 0; i < 4; i++) {
-      const b = source.boards[i * 2]!,
-        s = b.spots[i % 3]!;
-      const art = await composePicture(b, b.width, signal, true);
-      const image = square(art, frame(b, s, 2.35, 1), 568 * DENSITY);
-      const x = 83 + (lang === "he" ? 1 - (i % 2) : i % 2) * 794,
-        y = 337 + Math.floor(i / 2) * 1010;
-      ctx.setLineDash([16, 9]);
-      ctx.strokeRect(x, y, 794, 1010);
-      text(i + 1 + " · " + t.steps[i]!, x + 397, y + 95, 43, 696);
-      ctx.drawImage(image, x + 113, y + 167, 568, 568);
-      text(t.riddles[i]!, x + 397, y + 838, 39, 723);
-      art.width = 0;
-      image.width = 0;
-    }
-    await save();
   } else {
     const pairs = await makeCards(memoryPairs(shelves, order.turn), signal);
     const rowHeight = 411,
