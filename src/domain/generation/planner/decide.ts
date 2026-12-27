@@ -94,9 +94,9 @@ function planWorld(input: VerifiedWorld) {
 }
 
 /** Applies only to a new selection. Previously pinned placements are read by their versioned adapter. */
-export function chooseSpareRoute(input: { enabled: boolean; authorized: boolean; refused: number;
+export function chooseSpareRoute(input: { enabled: boolean; authorized: boolean; refused: number; interruptedFirst?: true;
   differentGeometry: boolean; compatible: boolean; alreadySelected: boolean; approved: boolean }): boolean {
-  return input.enabled === true && input.authorized === true && input.refused === 2 &&
+  return input.enabled === true && input.authorized === true && input.refused === (input.interruptedFirst === true ? 1 : 2) &&
     input.differentGeometry === true && input.compatible === true &&
     input.alreadySelected === false && input.approved === false;
 }

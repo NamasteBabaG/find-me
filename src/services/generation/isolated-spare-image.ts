@@ -161,7 +161,7 @@ export async function isolatedThirdImage(db: Reader, snapshot: WorldBudgetSnapsh
   if (selected) {
     if (pin.world !== "journey" || version !== 13 || context.release?.version !== DETECTIVE_FAMILY_V2 ||
         context.release.worldSlug !== "journey" || !isQaPlacementSet(context.release.sparePlacementSha256) ||
-        !choice || choice.requestKey !== key || choice.second.identitySha256 !== policy.identitySha256 ||
+        !choice || choice.first.kind === "interrupted-first/v1" || choice.requestKey !== key || choice.second.identitySha256 !== policy.identitySha256 ||
         !canChooseSpare(choice.first, choice.second, snapshot.requests.filter(r => r.requestKey !== key), choice.pairPolicy)) return null;
   } else if (pin.source !== "face-crop-v1" || hide.pose !== pose || !await isLeanWorld(db, gameId)) return null;
 

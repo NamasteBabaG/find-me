@@ -107,6 +107,10 @@ export function spareCapacity(room: { held:boolean; capMicroUsd:number; remainin
 export function canChooseSpare(a: SpareFailure, b: SpareFailure, bills: readonly Bill[], policy?: typeof DISTINCT_SPARE_PAIR) {
   if (!sameSparePair(a,b,policy) || bills.some(r => r.requestKey.startsWith(a.hideId + ":")
     && /:(render:([3-9]|\d{2,})(:send:\d+)?|self-repair:\d+)$/.test(r.requestKey))) return false;
+  return paidSpareRefusal(a, bills) && paidSpareRefusal(b, bills);
+}
+
+export function paidSpareRefusal(f: SpareFailure, bills: readonly Bill[]) {
   const paid = (key: string, fingerprint: string, scope: "image" | "judge") => {
     const bill = bills.find(x => x.requestKey === key);
     const evidence = bill?.evidence as { costBasis?: unknown; amountMicroUsd?: number } | undefined;
@@ -114,6 +118,5 @@ export function canChooseSpare(a: SpareFailure, b: SpareFailure, bills: readonly
       windowFailureChargeSettled(bill, key, fingerprint, scope) && evidence?.costBasis !== "verified-not-dispatched"
       && Number.isSafeInteger(evidence?.amountMicroUsd) && (evidence?.amountMicroUsd ?? 0) > 0;
   };
-  return [a,b].every(f => paid(f.renderRequestKey, f.renderFingerprint, "image")
-    && paid(f.reviewRequestKey, f.reviewFingerprint, "judge"));
+  return paid(f.renderRequestKey, f.renderFingerprint, "image") && paid(f.reviewRequestKey, f.reviewFingerprint, "judge");
 }

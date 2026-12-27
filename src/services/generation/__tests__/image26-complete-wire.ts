@@ -168,9 +168,10 @@ async function targetPixels(content: Block[], prompt: string, hideId: string, fi
     candidate: origin ? undefined : hash(shipping), identityCorrection: figure.identityCorrection };
 }
 
+type LossReading = "small" | "glaring" | "identity" | "occupied" | "noticeable" | "spare-small" | "both-wrong";
 const observed = (status = "pass") => ({ status, observation: "Controlled observation of a synthetic candidate." });
 async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, figures: Map<string, Figure>, seams: Map<string,number>,
-    finalArtScenario?: SyntheticFinalArt, bodyRefusals?: ReadonlyMap<string,number>) {
+    finalArtScenario?: SyntheticFinalArt, bodyRefusals?: ReadonlyMap<string,number>, afterLoss?: LossReading) {
   const prompt = content[0]?.text ?? "", { hideId, attempts } = boundHide(prompt);
   const plan = subjectPlanOfHide(hideId, sceneVersion);
   const index = localPatchBoardsForVersion(sceneVersion).flatMap(board => board.hides).findIndex(h => h.id === hideId);
@@ -190,7 +191,9 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const finalArt = playerArtV2 || prompt.includes(PLAYER_ART_FINAL_CHOICE_DIRECTION);
   const identitySpare = finalArt && hideId === IDENTITY_SPARE_HIDE &&
     (finalArtScenario === "identity-spare" || finalArtScenario === "wrong-child-at-spare");
-  const identityFault = identitySpare && (attempts < 3 || !head.identityCorrection || finalArtScenario === "wrong-child-at-spare")
+  const identityFault = (afterLoss === "identity" && attempts === 2 || afterLoss === "both-wrong")
+    ? { check: "photoLikeness", where: FIRST_IDENTITY_DEFECT }
+    : identitySpare && (attempts < 3 || !head.identityCorrection || finalArtScenario === "wrong-child-at-spare")
     ? attempts === 1 ? { check: "photoLikeness", where: FIRST_IDENTITY_DEFECT }
       : { check: "canonicalAgreement", where: SECOND_IDENTITY_DEFECT }
     : finalArt && finalArtScenario === "wrong-child" && hideId === "sweetworkshop-detectives-hide-2"
@@ -220,7 +223,15 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const finalSweet = finalArt && !plain && finalArtScenario !== "sweet-ranked-spare" && finalArtScenario !== "finish-only" && finalArtScenario !== "fabric-remnant" && finalArtScenario !== "sweet-flour-pass" &&
     /^sweetworkshop-detectives-hide-[12]$/.test(hideId);
   const remaining = seams.get(hideId) ?? 0;
-  if (plain && !ranked && !(finalArtScenario === "v3-second" && hideId === FABRIC_FINAL_HIDE && attempts === 1)) {
+  if ((afterLoss === "small" || afterLoss === "noticeable") && attempts === 2 || afterLoss === "spare-small" && attempts === 3) {
+    const where = "Tiny colour variation in a background prop, with every person intact.";
+    Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", reason: where,
+      faults: [{ check: "pictureWhole", where, severity: "noticeable", kind: afterLoss === "noticeable" ? "other" : "incidental-prop-detail" }] });
+  } else if ((afterLoss === "glaring" || afterLoss === "occupied" || afterLoss === "spare-small") && attempts < 3) {
+    const where = "A neighbouring figure loses an entire forearm at the middle of the returned picture.";
+    Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", neighborsIntact: "fail", reason: where,
+      faults: ["pictureWhole", "neighborsIntact"].map(check => ({ check, where, severity: "glaring", kind: "other" })) });
+  } else if (plain && !ranked && !(finalArtScenario === "v3-second" && hideId === FABRIC_FINAL_HIDE && attempts === 1)) {
     // No injected defect on the ordinary v3 publication path.
   } else if (shoeCut || tokyoSpareCut) {
     Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", childComplete: "fail", severeSeam: "fail", reason: shoeWhere,
@@ -409,6 +420,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
   finalArt?: SyntheticFinalArt, savedPaintForCrop?: (crop: Rect) => Buffer | undefined,
   stress?: { imageLimit: 28 | 46 | 64; bodyRefusals: ReadonlyMap<string,number> }) {
   const seams = new Map(refused.map(hideId => [hideId, refusalRounds]));
+  const lossReadings = new Map<string, LossReading>();
   const figures = new Map<string, Figure>();
   const finalArtSeams = finalArt && !finalArt.startsWith("v3-") && finalArt !== "sweet-ranked-spare" && finalArt !== "owner-choice" && finalArt !== "paris-ranked-spare" && !finalArt.startsWith("giza-")
     ? new Map<string, number>() : undefined;
@@ -457,7 +469,8 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
           !["default", "flex"].includes(body.service_tier)) throw Error("Unexpected judge contract");
       const id = "resp_qa26_" + (responses.size + 1);
       responses.set(id, { model: body.model, tier: body.service_tier, outputCap: body.max_output_tokens,
-        ...await review(body.input[0].content, body.text.format, version, figures, seams, finalArt, stress?.bodyRefusals) });
+        ...await review(body.input[0].content, body.text.format, version, figures, seams, finalArt, stress?.bodyRefusals,
+          lossReadings.size ? lossReadings.get(boundHide(body.input[0].content[0].text).hideId) : undefined) });
       return Response.json({ id, status: "queued" });
     }
     const id = path.split("/").at(-1)!;
@@ -476,6 +489,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
     }
   };
   return { send, stats: () => ({ images, portraits, portraitChecks, reviews: responses.size, errors }),
+    lossReadings,
     outputCaps: (hideId: string) => [...responses.values()].filter(r => r.binding.hideId === hideId).map(r => r.outputCap),
     reviewed: (hideId: string) => [...responses.values()].map(answer => answer.binding).filter(binding => binding.hideId === hideId) };
 }

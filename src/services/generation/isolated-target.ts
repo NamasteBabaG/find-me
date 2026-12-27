@@ -138,7 +138,7 @@ export async function isolatedTarget(db: Reader, snapshot: WorldBudgetSnapshot, 
     }
     if (!release) return null;
     const choice = await readSpareChoice(db, gameId, release);
-    if (!choice || choice.requestKey !== key || choice.choiceSha256 !== j.spareChoiceSha256 ||
+    if (!choice || choice.first.kind === "interrupted-first/v1" || choice.requestKey !== key || choice.choiceSha256 !== j.spareChoiceSha256 ||
         choice.second.rowId !== row.id || choice.second.imageSha256 !== j.judgedSha256 ||
         choice.second.identitySha256 !== (await singleMediumReviewPolicyOf(db, gameId))?.identitySha256 ||
         [choice.first, choice.second].some(f => f.renderRequestKey !== [hideId, hide.pose, 'render', f.attempt].join(':') ||

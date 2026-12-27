@@ -64,6 +64,15 @@ const groups = timeline ? [
     "protects a declined-then-paid world after paint loss plus kingdom-13",
     "protects a declined-then-paid world after paint loss plus unproven",
   ],
+  [
+    "protects a declined-then-paid world after paint loss plus replacement-small",
+    "protects a declined-then-paid world after paint loss plus replacement-glaring",
+    "protects a declined-then-paid world after paint loss plus replacement-identity",
+    "protects a declined-then-paid world after paint loss plus replacement-occupied",
+    "protects a declined-then-paid world after paint loss plus replacement-noticeable",
+    "protects a declined-then-paid world after paint loss plus replacement-spare-small",
+    "protects a declined-then-paid world after paint loss plus replacement-both-wrong",
+  ],
 ];
 export const PRODUCTION_PAINT_SHARDS = groups.length;
 

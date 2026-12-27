@@ -183,7 +183,8 @@ export async function publicationSubjectPlan(db: Prisma.TransactionClient,
       // Recover the original plan only for a specific reviewed shot of that claim.
       const prior = input.attempts === 1 ? claim.first : input.attempts === 2 ? claim.second : null;
       if (!rankingClaim || claim.choiceSha256 !== rankingClaim || input.sceneVersion !== 13 ||
-        proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || !prior || prior.attempt !== input.attempts ||
+        proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || !prior || prior.kind === "interrupted-first/v1" ||
+        prior.attempt !== input.attempts ||
         prior.rowId !== input.variantId || prior.hideId !== input.hideId || prior.identitySha256 !== input.identitySha256 ||
         prior.imageSha256 !== input.imageSha256 || prior.reviewRequestKey !== proof.quality.requestKey ||
         prior.reviewFingerprint !== proof.quality.fingerprint) return null;

@@ -44,7 +44,7 @@ it.each(["kingdom", "journey"])(
     });
     for (const release of releases) {
       const { hideId, placementId } = release.profile;
-      const fact = (attempt: 1 | 2): records.SpareChoice["first"] => ({
+      const fact = (attempt: 1 | 2): records.SpareChoice["second"] => ({
         attempt,
         rowId: "row-" + hideId,
         hideId,

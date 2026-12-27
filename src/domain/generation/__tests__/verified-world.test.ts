@@ -70,6 +70,10 @@ describe('actual slot and world decisions from synthetic checkpoints, no provide
       kind: 'FAULT', owner: 'generation-operations' });
     expect(decide({ ...world, remaining: [{ hideId: 'sydney', rest: 'evidence' }] }).kind).toBe('FAULT');
     expect(chooseSpareRoute(refusal)).toBe(true);
+    expect(chooseSpareRoute({ ...refusal, refused: 1 })).toBe(false);
+    expect(chooseSpareRoute({ ...refusal, interruptedFirst: true, refused: 1 })).toBe(true);
+    expect(chooseSpareRoute({ ...refusal, interruptedFirst: true, refused: 1, authorized: false })).toBe(false);
+    expect(chooseSpareRoute({ ...refusal, interruptedFirst: true, refused: 1, alreadySelected: true })).toBe(false);
     expect(decide({ ...slot, action: 'PAINT' }).kind).toBe('RUN');
   });
   describe.each([12, 13] as const)('independent work after a refused v%s spare', version => {
