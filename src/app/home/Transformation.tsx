@@ -19,7 +19,7 @@ export async function Transformation() {
   const hasPhoto = existsSync(path.join(process.cwd(), "public", example.photo));
 
   return (
-    <section id="transform" className="tf" aria-labelledby="tf-title">
+    <section id="transform" data-header-tone="white" className="tf" aria-labelledby="tf-title">
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2 id="tf-title">{tr.title}</h2>

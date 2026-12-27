@@ -221,6 +221,9 @@
      128px left whole screens of empty paper between sections on a laptop (2026-11-26). */
   --section-y: var(--space-12);
 
+  /* The site header's height. The home page climbs under it by exactly this much. */
+  --header-h: 72px;
+
   /* Layers */
   --z-ui: 10;
   --z-sticky: 20;
@@ -243,6 +246,9 @@
     --fs-600: 32px; --lh-600: 40px;
   }
 }
+
+@media (max-width: 720px) { :root { --header-h: 64px; } }
+@media (max-height: 480px) and (max-width: 1024px) and (orientation: landscape) { :root { --header-h: 56px; } }
 
 @media (max-width: 600px) {
   :root {

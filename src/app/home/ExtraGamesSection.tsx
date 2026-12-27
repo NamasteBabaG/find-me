@@ -14,7 +14,7 @@ const pictures = [
 export function ExtraGamesSection({ locale }: { locale: Locale }) {
   const t = afterCopy[locale];
   return (
-    <section id="extra-games" className="ap-site" aria-labelledby="extra-title">
+    <section id="extra-games" data-header-tone="sky" className="ap-site" aria-labelledby="extra-title">
       <h2 id="extra-title">{t.site}</h2>
       <p>{t.siteText}</p>
       <ActivityTiles copy={t} pictures={pictures} />

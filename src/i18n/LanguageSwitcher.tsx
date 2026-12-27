@@ -46,7 +46,7 @@ function Flag({ locale }: { locale: Locale }) {
   );
 }
 
-/** Header language menu: shows the current language (flag + code); the menu lists both languages by their native names. */
+/** Header language menu: shows the current language's code; the menu lists both languages by their native names. */
 export function LanguageSwitcher() {
   const { locale, t } = useI18n();
   const router = useRouter();
@@ -124,11 +124,8 @@ export function LanguageSwitcher() {
           setOpen(true);
         }}
       >
-        <Flag locale={locale} />
         <span className="fm-lang__code">{CODES[locale]}</span>
-        <span className="fm-lang__chev" aria-hidden>
-          ▾
-        </span>
+        <span className="fm-lang__chev" aria-hidden />
       </button>
       {open ? (
         <div className="fm-lang__menu" role="menu" id={menuId} aria-label={t.common.language} onKeyDown={(event) => {

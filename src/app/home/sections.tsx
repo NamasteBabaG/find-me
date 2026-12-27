@@ -44,7 +44,7 @@ export function Marquee({ scenes, locale }: { scenes: SceneDefinition[]; locale:
 export function HowItWorks({ t }: SectionProps) {
   const h = t.home.how;
   return (
-    <section id="how" className="how band band--white">
+    <section id="how" data-header-tone="white" className="how band band--white">
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2>{h.title}</h2>
@@ -74,7 +74,7 @@ export function HowItWorks({ t }: SectionProps) {
 export function Levels({ t }: { t: Dictionary }) {
   const l = t.create.level;
   return (
-    <section id="levels" className="levels-sec band band--mint">
+    <section id="levels" data-header-tone="mint" className="levels-sec band band--mint">
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2>{l.title}</h2>
@@ -104,7 +104,7 @@ const INSIDE_ICONS: readonly IconName[] = ["search", "bulb", "heart", "replay", 
 export function Inside({ t }: SectionProps) {
   const s = t.home.inside;
   return (
-    <section id="inside" className="fm-section band band--sea">
+    <section id="inside" data-header-tone="sea" className="fm-section band band--sea">
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2>{s.title}</h2>
@@ -132,7 +132,7 @@ export function Inside({ t }: SectionProps) {
 export function GiftSection({ t }: SectionProps) {
   const g = t.home.gift;
   return (
-    <section id="gift" className="gift-sec band band--lilac">
+    <section id="gift" data-header-tone="lilac" className="gift-sec band band--lilac">
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2>{g.title}</h2>
@@ -177,7 +177,9 @@ export function GiftSection({ t }: SectionProps) {
 export function Worlds({ t, carousel }: { t: Dictionary; carousel: CarouselWorld[] }) {
   const w = t.home.worlds;
   return (
-    <section id="worlds" className="worlds-sec band band--white">
+    <section id="worlds" data-header-tone="white" className="worlds-sec band band--white">
+      {/* The night this section opens with, for the header above it (HeaderTone); the rest is light. */}
+      <span className="worlds-sec__night" data-header-tone="night" aria-hidden />
       <Joy which="night" />
       <div className="fm-container">
         <Reveal className="sec-head">
@@ -212,7 +214,7 @@ export function Pricing({ t, locale, allowedTiers, currency, prices }: SectionPr
   const money = (amount: number) => formatMoney(amount, currency, locale);
   const bundles = PACKAGE_ORDER.filter(tier => tier !== "ONE_WORLD" && allowedTiers.includes(tier));
   return (
-    <section id="pricing" className="pricing-sec band band--sea">
+    <section id="pricing" data-header-tone="sea" className="pricing-sec band band--sea">
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2>{p.title}</h2>
@@ -253,7 +255,7 @@ export function Pricing({ t, locale, allowedTiers, currency, prices }: SectionPr
 export function Trust({ t }: SectionProps) {
   const tr = t.home.trust;
   return (
-    <section id="trust" className="trust-sec band band--mint">
+    <section id="trust" data-header-tone="mint" className="trust-sec band band--mint">
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2>{tr.title}</h2>
@@ -278,7 +280,7 @@ export function Trust({ t }: SectionProps) {
 export function Faq({ t }: SectionProps) {
   const f = t.home.faq;
   return (
-    <section id="faq" className="faq-sec band band--white">
+    <section id="faq" data-header-tone="white" className="faq-sec band band--white">
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2>{f.title}</h2>

@@ -47,7 +47,7 @@ export function DemoSection({ config }: { config: GameConfig }) {
   const art = config.scenes[0]?.art;
   const [frame, near] = useNearViewport<HTMLDivElement>();
   return (
-    <section id="demo" className="demo">
+    <section id="demo" data-header-tone="sun" className="demo">
       <SkyClouds variant="sun" />
       <div className="fm-container demo__inner">
         <Reveal className="demo__head">

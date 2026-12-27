@@ -10,7 +10,7 @@ export function FinalCta() {
   const { t } = useI18n();
   const f = t.home.final;
   return (
-    <section id="final" className="final band band--white">
+    <section id="final" data-header-tone="white" className="final band band--white">
       <div className="fm-container">
         <div className="fm-sheet final__sheet">
           <SkyClouds variant="sun" />
