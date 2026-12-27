@@ -134,6 +134,20 @@ describe("a verified image capacity refusal", () => {
     expect(w.rows.values().next().value).toMatchObject({ state: "unknown", reserveMicroUsd: 120_000 });
   });
 
+  it("cannot buy again if both the guard and saving its deferral fail", async () => {
+    const w = world(), first = w.process();
+    const { imageCapacity } = permits();
+    const input = request({ imageCapacity });
+    vi.spyOn(imageCapacity, "defer").mockRejectedValueOnce(Error("database offline"));
+    await expect(purchaseOnce(first.deps, { ...input, buy: async () => {
+      throw new UnsentPaint(input.worldId, input.requestKey, input.operationFingerprint, "db-unavailable");
+    } })).rejects.toThrow("database offline");
+    const cold = w.process();
+    expect(await purchaseOnce(cold.deps, { ...input, buy: cold.buy("duplicate","paint") })).toMatchObject({ kind: "in-progress" });
+    expect(w.rows.values().next().value).toMatchObject({ state: "pending", reserveMicroUsd: 120_000 });
+    expect(cold.dispatched).toEqual([]);
+  });
+
   it("retains one reservation over waits and only one request is accepted", async () => {
     const w = world();
     const p = w.process();

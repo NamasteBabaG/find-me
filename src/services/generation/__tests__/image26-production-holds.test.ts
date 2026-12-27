@@ -151,7 +151,7 @@ describe("holds and alerts of a production world (enrollment step 9)", () => {
       ["reviews-in-held-world", "judge=1"]]);
   });
 
-  it.each(["live", "refund while reading", "structured hold"] as const)("collects an existing review in a production hold (%s)", async condition => {
+  it.each(["live", "refund while reading", "structured hold", "unsent paint"] as const)("collects an existing review in a production hold (%s)", async condition => {
     const { gameId } = await paidProduction("prod-mixed-" + condition.replaceAll(" ", "-"));
     const { ctx, watch, alerts } = context();
     const worldId = boardWizardWorldId(gameId), budget = boardWizardBudgetOf(ctx);
@@ -194,7 +194,7 @@ describe("holds and alerts of a production world (enrollment step 9)", () => {
     await askContinuityInBackground(ctx, questions[0]!);
     const where = { id: "job_" + gameId };
     const hold = condition === "structured hold" ? { currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: STRUCTURED_REVIEW_HOLD_26 }
-      : { currentStep: QA_PLANNER_FAULT, lastError: UNBOUND_REVIEW_LEDGER };
+      : { currentStep: QA_PLANNER_FAULT, lastError: condition === "unsent paint" ? "FAULT UNSENT_PAINT_BLOCKED guard" : UNBOUND_REVIEW_LEDGER };
     const held = await db.generationJob.update({ where, data: { status: "FAILED", ...hold } });
     parked = true;
     transport.mockClear();

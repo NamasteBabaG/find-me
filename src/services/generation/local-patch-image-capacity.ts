@@ -1,13 +1,17 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { IMAGE_CAPACITY_PROBE_MS, imageCapacityRetryAt, MAX_UNSENT_PAINT_DEFERRALS, UNSENT_PAINT_REASONS } from "../../domain/generation/image-capacity";
+import { IMAGE_CAPACITY_PROBE_MS, imageCapacityRetryAt, UNSENT_PAINT_FAILURE_MIN_COUNT, UNSENT_PAINT_FAILURE_MIN_MS, UNSENT_PAINT_REASONS } from "../../domain/generation/image-capacity";
 import { QA_PROVIDER_WAIT_DISCOUNT_MS, QA_STALL_AFTER_MS } from "../../domain/generation/qa-generation-watch";
 import type { WorldBudgetRequest } from "../../domain/generation/world-budget";
 import { PrismaWorldBudgetStore } from "../../infra/db/prisma-world-budget-store";
 import { retainedPurchaseKey } from "../../infra/db/prisma-retained-purchase-store";
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import type { Container } from "../container";
+import type { Actor } from "../audit.service";
+import { QA_PLANNER_FAULT } from "../../domain/generation/qa-generation-watch";
+import { productionPaidOrder, verifiedRetryOrder } from "../../domain/spend-policy";
+import { UNSENT_PAINT_STOP } from "./structured-server-marker";
 import { fenceLocalPatchImages } from "./local-patch-lifecycle";
 import type { ImageCapacityBinding, ImageCapacityPermit } from "./paid-operation";
 import { qaSandboxTrafficOpen } from "./qa-sandbox-traffic";
@@ -29,7 +33,7 @@ const notice = z.object({
   refusals: z.number().int().positive(),
   state: z.enum(["waiting", "claimed"]),
   retryProhibited: z.literal(true).optional(),
-  unsent: z.object({ reason: z.enum(UNSENT_PAINT_REASONS), count: z.number().int().positive() }).strict().optional(),
+  unsent: z.object({ reason: z.enum(UNSENT_PAINT_REASONS), count: z.number().int().positive(), since: z.number().int().positive() }).strict().optional(),
   avatar: z.object({ childId: z.string().min(1), photoAssetId: z.string().min(1), identityAssetId: z.string().min(1).nullable(),
     jobAttempt: z.number().int().positive(), claimedAt: z.number().int().positive().optional() }).strict().optional(),
 }).strict();
@@ -51,6 +55,8 @@ function read(row: Row, gameId: string): Notice {
       row.entityType !== "Game" || row.entityId !== gameId) throw Error("IMAGE_CAPACITY: wrong audit scope");
   const value = notice.parse(JSON.parse(row.metaJson ?? "null"));
   if (value.worldId !== gameId + ":board-wizard" || idOf(value.worldId, value.requestKey) !== row.id ||
+      value.unsent && (value.scope || value.avatar || value.unsent.since > value.refusedAt ||
+        value.unsent.count > value.refusals || shouldBlock(value.unsent, value.refusedAt) !== !!value.retryProhibited) ||
       value.retryAt <= value.refusedAt || (value.firstRefusedAt ?? value.refusedAt) > value.refusedAt ||
       value.avatar && (!isIdentityCapacity(value) || (value.state === "claimed") !== (value.avatar.claimedAt !== undefined) ||
         value.avatar.claimedAt !== undefined && value.avatar.claimedAt < value.retryAt))
@@ -188,12 +194,66 @@ export async function nextFundedImageCapacity(db: Prisma.TransactionClient, game
   return active.length ? Math.min(...active.map(wait => capacityWakeTime(wait, now))) : null;
 }
 
+function shouldBlock(failure: NonNullable<Notice["unsent"]>, now: number) {
+  return failure.reason === "subject" || failure.reason === "authority" ||
+    failure.count >= UNSENT_PAINT_FAILURE_MIN_COUNT && now - failure.since >= UNSENT_PAINT_FAILURE_MIN_MS;
+}
+
 /** The dispatch permit also vetoes this key. Only a still-funded, bound
  * paint can park its own enrolled world. Never infer this from an old error. */
 export async function stoppedUnsentPaint(db: Prisma.TransactionClient, gameId: string) {
-  const stopped = (await fundedWaitingImages(db, gameId)).find(w => w.unsent && w.retryProhibited &&
-    (w.unsent.reason === "subject" || w.unsent.reason === "authority" || w.unsent.count > MAX_UNSENT_PAINT_DEFERRALS));
+  const stopped = (await fundedWaitingImages(db, gameId)).find(w => w.unsent && w.retryProhibited);
   return stopped?.unsent?.reason;
+}
+
+/** Explicit internal operator action. No HTTP route, spend, new reservation
+ * or automatic legacy release. Only re-enable the normal guard on the exact
+ * still-pending claim inspected by the operator. A failed recheck stays
+ * blocked. The previous proof is preserved in the audit trail. */
+export async function recheckUnsentPaint(c: Container, actor: Actor, gameId: string,
+  expected: { binding: ImageCapacityBinding; attempts: number; updatedAt: Date }) {
+  if (actor.type !== "ADMIN" || !actor.id || expected.binding.scope) return false;
+  const { image26EnrollmentOf } = await import("./image26-enrollment");
+  return withTransactionRetry(c.db, async tx => {
+    const admin = await tx.user.findUnique({ where: { id: actor.id }, select: { email: true } });
+    if (!admin || !c.adminEmails?.some(v => v.trim().toLowerCase() === admin.email.trim().toLowerCase())) return false;
+    const game = await tx.game.findUnique({ where: { id: gameId }, select: {
+      status: true, paidAt: true, readyAt: true, deliveredAt: true, deletedAt: true, ownerId: true,
+      childProfile: { select: { deletedAt: true, ownerId: true } },
+      orders: { select: { userId: true, provider: true, providerPaymentId: true, paymentStatus: true,
+        paidAt: true, refundedAt: true, events: { select: { kind: true, provider: true, providerEventId: true } } } },
+    } });
+    if (!game?.paidAt || game.status !== "TARGETS_GENERATING" || game.readyAt || game.deliveredAt || game.deletedAt ||
+        !game.ownerId || !game.childProfile || game.childProfile.deletedAt || game.childProfile.ownerId !== game.ownerId) return false;
+    const pin = await image26EnrollmentOf(tx, gameId);
+    if (!pin || !(pin.authority.kind === "production" ? productionPaidOrder(game.orders, game.ownerId)
+        : verifiedRetryOrder(game.orders, game.ownerId, "mock"))) return false;
+    const { worldId, requestKey } = expected.binding;
+    const id = idOf(worldId, requestKey);
+    const row = await tx.auditLog.findUnique({ where: { id } });
+    if (!row || row.entityId !== gameId) return false;
+    const wait = read(row, gameId);
+    if (!wait.unsent || !wait.retryProhibited || wait.state !== "waiting" || !matches(wait, expected.binding) ||
+        !(await fundedWaitingImages(tx, gameId)).some(w => matches(w, wait)) ||
+        await tx.fileBlob.findUnique({ where: { key: retainedPurchaseKey(worldId, requestKey) }, select: { key: true } })) return false;
+    const wake = await tx.generationJob.updateMany({ where: { id: "job_" + gameId, gameId,
+      status: "FAILED", currentStep: QA_PLANNER_FAULT, lastError: UNSENT_PAINT_STOP + wait.unsent.reason,
+      attempts: expected.attempts, updatedAt: expected.updatedAt },
+      data: { status: "QUEUED", currentStep: "local-patch", lastError: null, noProgressClaims: 0,
+        noProgressSince: null, nextEligibleAt: null } });
+    if (!wake.count) return false;
+    await fenceLocalPatchImages(tx, gameId);
+    const { unsent, retryProhibited, ...rest } = wait;
+    const written = await tx.auditLog.updateMany({ where: { id, metaJson: row.metaJson }, data: {
+      metaJson: JSON.stringify({ ...rest, retryAt: wait.refusedAt + 1 }),
+    } });
+    if (written.count !== 1) throw Error("IMAGE_CAPACITY: blocked paint changed");
+    await tx.auditLog.create({ data: {
+      id: "aud_unsent_recheck_" + createHash("sha256").update(JSON.stringify([id, expected.attempts, expected.updatedAt])).digest("hex"),
+      actorType: "ADMIN", actorId: actor.id, entityType: "Game", entityId: gameId,
+      action: "generation:unsent-paint-recheck/v1", metaJson: JSON.stringify({ id, previous: wait, attempts: expected.attempts }) } });
+    return true;
+  }, { isolationLevel: "Serializable" });
 }
 
 /** Alert only on current, proved waits for unclaimed reservations. */
@@ -318,8 +378,10 @@ export function localPatchImageCapacity(c: Container, gameId: string,
         if (old && (!matches(old, binding) || old.state !== "claimed"))
           throw Error("IMAGE_CAPACITY: refusal does not follow the claimed operation");
         const count = (old?.unsent?.count ?? 0) + 1;
-        const unsent = reason ? { reason, count } : old?.unsent;
-        const blocked = !!reason && (reason === "subject" || reason === "authority" || count > MAX_UNSENT_PAINT_DEFERRALS);
+        // Count a continuous sequence only. A normal wait (including a
+        // provider 429 after a successful guard) breaks that sequence.
+        const unsent = reason ? { reason, count, since: old?.unsent?.since ?? refusedAt } : undefined;
+        const blocked = !!unsent && shouldBlock(unsent, refusedAt);
         const retryAt = imageCapacityRetryAt(refusedAt, old?.refusals ?? 0,
           retryProhibited ? Math.max(IMAGE_CAPACITY_PROBE_MS, retryAfterMs) : retryAfterMs);
         const firstRefusedAt = old?.firstRefusedAt ?? old?.refusedAt ?? refusedAt;

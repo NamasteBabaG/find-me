@@ -9,10 +9,11 @@ export class ImageCapacityRefusal extends Error {
 
 /** Only the pre-transport checks can issue this signal. A sibling, old attempt,
  * generic provider exception or a log message cannot authorize a replay. */
-export const UNSENT_PAINT_REASONS = ["window", "timeout", "db-contention", "db-unavailable",
+export const UNSENT_PAINT_REASONS = ["timeout", "db-contention", "db-unavailable",
   "subject", "authority", "spend", "guard"] as const;
 export type UnsentPaintReason = typeof UNSENT_PAINT_REASONS[number];
-export const MAX_UNSENT_PAINT_DEFERRALS = 2;
+export const UNSENT_PAINT_FAILURE_MIN_COUNT = 3;
+export const UNSENT_PAINT_FAILURE_MIN_MS = 15 * 60_000;
 export class UnsentPaint extends Error {
   constructor(readonly worldId: string, readonly requestKey: string,
     readonly fingerprint: string, readonly category: UnsentPaintReason) {

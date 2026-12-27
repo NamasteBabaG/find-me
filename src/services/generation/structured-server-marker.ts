@@ -12,8 +12,11 @@ type Hold = { status: string; currentStep: string | null; lastError: string | nu
 export function isUnboundReviewLedgerHold(job?: Hold | null) {
   return job?.status === "FAILED" && job.currentStep === QA_PLANNER_FAULT && job.lastError === UNBOUND_REVIEW_LEDGER;
 }
+export const UNSENT_PAINT_STOP = "FAULT UNSENT_PAINT_BLOCKED ";
 export function isStructuredReviewCollectionHold(job?: Hold | null) {
-  return isUnboundReviewLedgerHold(job) || job?.status === "FAILED" && job.currentStep === LOCAL_PATCH_NEEDS_RELEASE &&
+  return isUnboundReviewLedgerHold(job) ||
+    job?.status === "FAILED" && job.currentStep === QA_PLANNER_FAULT && !!job.lastError?.startsWith(UNSENT_PAINT_STOP) ||
+    job?.status === "FAILED" && job.currentStep === LOCAL_PATCH_NEEDS_RELEASE &&
     job.lastError === STRUCTURED_REVIEW_HOLD_26;
 }
 

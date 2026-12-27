@@ -285,7 +285,7 @@ export async function purchaseOnce(
   if (window) {
     timeoutMs = window.deadlineAt - Date.now() - window.retainMs;
     if (timeoutMs <= 0) {
-      if (permit) return capacityWait(await permit.defer(binding, 0, false, "window"));
+      if (permit) return capacityWait(await permit.defer(binding, 0));
       return { kind: "deferred", reserved: true,
         reason: `${requestKey} was reserved and NOT dispatched: the ledger itself outlasted the window, so no charge happened and the reservation needs releasing by hand` };
     }

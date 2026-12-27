@@ -23,7 +23,7 @@ import * as legacyRest from "../../../domain/scene/local-patch-progress";
 import * as engine from "../../../domain/generation/planner/decide";
 import { enrollLeanWorld } from "../lean-enrollment";
 import { resolveLocalPatchBoardsForGame } from "../source-placement-release";
-import { IMAGE_CAPACITY_WAIT_ACTION, localPatchImageCapacity, stoppedUnsentPaint } from "../local-patch-image-capacity";
+import { IMAGE_CAPACITY_WAIT_ACTION, localPatchImageCapacity, recheckUnsentPaint, stoppedUnsentPaint } from "../local-patch-image-capacity";
 import { LEAN_RECOVERY_BACKOFF_MS, LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, runLocalPatchWorldSlice } from "../local-patch-world";
 import * as server from "../structured-server-recovery";
 import * as interruptions from "../subject-upgrade";
@@ -492,7 +492,7 @@ it.each(["db-contention","subject","authority"] as const)("bounds a blocked %s p
   const stale = localPatchImageCapacity(f.ctx, f.gameId, async () => { throw Error("lost fence"); });
   await expect(stale.defer(binding, 0, false, reason)).rejects.toThrow("lost fence");
   expect(await permit().claim(binding)).toBeNull();
-  for (let i = 0; i < (reason === "db-contention" ? 2 : 0); i++) {
+  for (let i = 0; i < (reason === "db-contention" ? 4 : 0); i++) {
     const retry = await permit().defer(binding, 0, false, reason);
     expect(await stoppedUnsentPaint(db, f.gameId)).toBeUndefined();
     expect(await permit().claim(binding)).toEqual({ retryAt: retry });
@@ -500,6 +500,7 @@ it.each(["db-contention","subject","authority"] as const)("bounds a blocked %s p
     expect(await permit().claim(binding)).toBe("claimed");
     expect(await permit().claim(binding)).toBeNull();
   }
+  now += 15 * 60_000;
   await permit().defer(binding, 0, false, reason);
   now += 86400000;
   expect(await stoppedUnsentPaint(db, f.gameId)).toBe(reason);
@@ -510,6 +511,25 @@ it.each(["db-contention","subject","authority"] as const)("bounds a blocked %s p
   expect(f.render).not.toHaveBeenCalled();
   expect(await permit().claim(binding)).not.toBe("claimed");
   expect(await f.budget.readRequest(f.worldId, binding.requestKey)).toMatchObject({ state: "pending", unknownReasons: [] });
+  const { attempts, updatedAt } = await db.generationJob.findUniqueOrThrow({ where: f.where });
+  const owner = await db.game.findUniqueOrThrow({ where: { id: f.gameId }, select: { ownerId: true } });
+  const user = await db.user.findUniqueOrThrow({ where: { id: owner.ownerId! } });
+  const admin = { type: "ADMIN" as const, id: user.id };
+  const context = { ...f.ctx, adminEmails: [user.email] };
+  const expected = { attempts, updatedAt, binding };
+  expect(await recheckUnsentPaint(context, { type: "USER", id: user.id }, f.gameId, expected)).toBe(false);
+  expect(await recheckUnsentPaint({ ...context, adminEmails: [] }, admin, f.gameId, expected)).toBe(false);
+  expect(await recheckUnsentPaint(context, admin, f.gameId, { ...expected, attempts: attempts + 1 })).toBe(false);
+  expect(await recheckUnsentPaint(context, admin, f.gameId, { ...expected, binding: { ...binding, operationFingerprint: "d".repeat(64) } })).toBe(false);
+  if (reason === "subject") await db.game.update({ where: { id: f.gameId }, data: { deletedAt: new Date() } });
+  if (reason === "authority") await db.order.updateMany({ where: { gameId: f.gameId }, data: { refundedAt: new Date() } });
+  const allowed = reason === "db-contention";
+  expect(await recheckUnsentPaint(context, admin, f.gameId, expected)).toBe(allowed);
+  expect(await recheckUnsentPaint(context, admin, f.gameId, expected)).toBe(false);
+  expect(await db.auditLog.count({ where: { action: "generation:unsent-paint-recheck/v1", entityId: f.gameId } })).toBe(Number(allowed));
+  expect((await db.generationJob.findUniqueOrThrow({ where: f.where })).status).toBe(allowed ? "QUEUED" : "FAILED");
+  expect(await f.budget.readRequest(f.worldId, binding.requestKey)).toMatchObject({ state: "pending", unknownReasons: [] });
+  expect(f.render).not.toHaveBeenCalled();
 });
 
 it("retains a funded image capacity wait through a restart, a sibling budget deferral and a missed checkpoint", async () => {

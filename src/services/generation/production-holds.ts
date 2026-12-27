@@ -16,7 +16,7 @@ import { image26EnrollmentOf } from "./image26-enrollment";
 import { image26Runtime, productionAuthorityLive, productionEnrollment } from "./image26-financial";
 import { providerCapacitySince } from "./provider-capacity-watch";
 import { observeAvatarCapacity } from "./local-patch-image-capacity";
-import { LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, UNBOUND_REVIEW_LEDGER } from "./structured-server-marker";
+import { LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26, UNBOUND_REVIEW_LEDGER, UNSENT_PAINT_STOP } from "./structured-server-marker";
 import { OWNER_ART_STEP, ownerArtWaitActive } from "./owner-art-choice-record";
 import { deliverWatchNotice, watchDigest } from "./qa-watch-notice";
 
@@ -230,6 +230,7 @@ export async function collectProductionHeldReviews(c: Container, options: { dead
   if (env().APP_ENV !== "production" || env().QA_IMAGE26_TRIAL || !c.backgroundReview) return 0;
   const jobs = await c.db.generationJob.findMany({ where: { status: "FAILED", OR: [
     { currentStep: QA_PLANNER_FAULT, lastError: UNBOUND_REVIEW_LEDGER },
+    { currentStep: QA_PLANNER_FAULT, lastError: { startsWith: UNSENT_PAINT_STOP } },
     { currentStep: LOCAL_PATCH_NEEDS_RELEASE, lastError: STRUCTURED_REVIEW_HOLD_26 },
   ], game: { status: "TARGETS_GENERATING", styleVersion: LOCAL_PATCH_STYLE, deletedAt: null, paidAt: { not: null },
     orders: { none: { OR: [{ paymentStatus: "REFUNDED" }, { refundedAt: { not: null } }] } },

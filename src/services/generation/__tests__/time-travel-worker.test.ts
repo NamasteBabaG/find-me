@@ -11,6 +11,9 @@ import { timelineId } from "../time-travel-runtime";
 import { timeEntry } from "../../../../content/time-travel/registry";
 import { expect, it, afterEach, vi } from "vitest";
 import * as subjectGuard from "../local-patch-subject-review";
+import * as paid from "../paid-operation";
+import { GenerationPaused } from "../board-conditioned-wizard";
+import { ImageCapacityRefusal } from "@/domain/generation/image-capacity";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import * as enrollment from "../image26-enrollment";
@@ -190,7 +193,7 @@ async function proveParentDeletion(ctx: Container, gameId: string, before: Reado
   });
 }
 
-type Run = "clean" | "spares" | "deleteoff" | "refused" | "guard-spares" | "guard-server" | Outage;
+type Run = "clean" | "spares" | "deleteoff" | "refused" | "guard-spares" | "guard-server" | "guard-waits" | Outage;
 function register(level: Level) {
   vi.stubEnv("TIME_TRAVEL_OFFER", "v1");
   installReleasedTimeTravel();
@@ -322,7 +325,7 @@ for (const level of ["explorers", "detectives"] as const)
     "spares",
     "refused",
     ...outages,
-    ...(level === "detectives" ? (["deleteoff", "guard-spares", "guard-server"] as const) : []),
+    ...(level === "detectives" ? (["deleteoff", "guard-spares", "guard-server", "guard-waits"] as const) : []),
   ] as const)
     it(
       "time worker " + level + " " + run,
@@ -344,8 +347,49 @@ for (const level of ["explorers", "detectives"] as const)
             };
           });
         }
+        const waitKeys = new Map<string, number>();
+        let windows = 0, waitStart = 0, resumedAt = 0;
+        if (run === "guard-waits") {
+          // Simulate the window closing after reserve (or after a claimed retry)
+          // without changing the time seen by other hides in the same turn.
+          const buy = paid.purchaseOnce;
+          let lastKey: string | undefined;
+          vi.spyOn(paid, "purchaseOnce").mockImplementation((deps, input) => {
+            if (!input.imageCapacity || !input.dispatchWindow || windows === 3 ||
+                input.requestKey !== (lastKey ??= input.requestKey)) return buy(deps, input);
+            const window = input.dispatchWindow;
+            let observed = false;
+            return buy(deps, { ...input, dispatchWindow: { ...window, get deadlineAt() {
+              if (!observed) { observed = true; return window.deadlineAt; }
+              windows++;
+              return Date.now();
+            } } });
+          });
+          const gate = subjectGuard.productionPaintGuard;
+          vi.spyOn(subjectGuard, "productionPaintGuard").mockImplementation(async (...args) => {
+            const check = await gate(...args);
+            return async capture => {
+              await check(capture);
+              const key = args[2].requestKey;
+              const n = waitKeys.get(key) ?? 0;
+              waitKeys.set(key, n + 1);
+              const slot = [...waitKeys.keys()].indexOf(key);
+              if (slot === 0) {
+                waitStart ||= Date.now();
+                // Same signal as deferUnsentPaint while a sibling's charge is being proved.
+                if (Date.now() - waitStart < 600_000) throw new ImageCapacityRefusal(0);
+                resumedAt = Date.now();
+              }
+              if (slot === 1 && n < 3) throw new GenerationPaused("daily-ceiling");
+              if (slot === 2 && n < 3) throw new GenerationPaused("kill-switch");
+              if (slot === 3 && n < 3) throw new GenerationPaused("production-authority");
+              if (slot === 4 && n < 3) throw Object.assign(Error("synthetic admission"), { code: "P2024" });
+            };
+          });
+        }
+        const clean = run === "clean" || run === "guard-waits";
         const refused = family.boards.flatMap((b, i) =>
-          run === "clean" || outage ? [] : spareRun ? [b.hides[i % 3]!.id] : b.hides.map((h) => h.id),
+          clean || outage ? [] : spareRun ? [b.hides[i % 3]!.id] : b.hides.map((h) => h.id),
         );
         const wire = syntheticImage26Wire(pin.sceneVersion, [], 2, false, undefined, undefined, {
           imageLimit: run === "refused" ? 64 : spareRun ? 46 : 28,
@@ -457,6 +501,11 @@ for (const level of ["explorers", "detectives"] as const)
           }),
         );
         if (guardCase) expect(checks).toBe(2);
+        if (run === "guard-waits") {
+          expect(windows).toBe(3);
+          expect(resumedAt - waitStart).toBeGreaterThanOrEqual(600_000);
+          expect([...waitKeys.values()].slice(1, 5)).toEqual([4, 4, 4, 4]);
+        }
         expect(stats.errors).toEqual([]);
         expect(forbidden).not.toHaveBeenCalled();
         expect(stats.portraits).toBe(1);
@@ -524,7 +573,7 @@ for (const level of ["explorers", "detectives"] as const)
         }
         expect(stats.images).toBe(1 + rows.reduce((sum, r) => sum + r.attempts, 0));
         expect(stats.reviews).toBe(stats.images - 1 + (replay ? 1 : 0));
-        expect(selections.size).toBe(run === "clean" || outage ? 0 : 9);
+        expect(selections.size).toBe(clean || outage ? 0 : 9);
         if (run === "refused") {
           expect(game.configJson).toBeNull();
           expect(game.readyAt).toBeNull();
@@ -584,7 +633,7 @@ for (const level of ["explorers", "detectives"] as const)
           for (const slot of t.slots)
             expect(slot).toMatchObject({ x, y, scale, hintZone, hintText: profile.replacement.hint![config.locale] });
         }
-        expect(tall).toBe(run === "clean" || outage ? 0 : level === "explorers" ? 5 : 1);
+        expect(tall).toBe(clean || outage ? 0 : level === "explorers" ? 5 : 1);
         if (before) await proveParentDeletion(ctx, gameId, before, run === "deleteoff");
       },
       1800000,

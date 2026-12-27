@@ -10,7 +10,7 @@ import { isolatedByGame } from './isolated-failures';
 import { reviewTargets26, unresolved26 } from '../../domain/generation/planner/local-patch26';
 import { image26EnrollmentOf, image26Selection } from './image26-enrollment';
 import { isUnboundReviewLedgerHold, LOCAL_PATCH_CONTINUE_IN_SLICE, LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26,
-  structuredServerRetry26, UNBOUND_REVIEW_LEDGER } from "./structured-server-marker";
+  structuredServerRetry26, UNBOUND_REVIEW_LEDGER, UNSENT_PAINT_STOP } from "./structured-server-marker";
 export { LOCAL_PATCH_CONTINUE_IN_SLICE, LOCAL_PATCH_NEEDS_RELEASE, STRUCTURED_REVIEW_HOLD_26 } from "./structured-server-marker";
 import { generationWorkMode, REVIEW_EXISTING_WORK_MODE, type GenerationWorkMode } from '../../domain/generation/work-mode';
 import { QA_SUNBURST_TAIL_CAP } from '../../domain/generation/qa-sunburst-tail-completion';
@@ -1119,7 +1119,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   if (paintCapacity.size) {
     const stopped = await stoppedUnsentPaint(c.db, gameId);
     if (stopped) {
-      const attention = "FAULT UNSENT_PAINT_BLOCKED " + stopped;
+      const attention = UNSENT_PAINT_STOP + stopped;
       await parkExhausted(attention);
       return { ...empty, claimed: true, pending: false, paused: false, attention };
     }
@@ -2379,12 +2379,14 @@ export async function localPatchPainterForGame(c: Container, gameId: string, con
       // fetch here: once a send might have started we must retain exposure.
       const unavailable = (error: unknown): never => {
         if (!input.deferCapacity || !input.operationFingerprint) throw error;
-        if (error instanceof GenerationPaused && error.why === "qa-traffic-drain") throw new ImageCapacityRefusal(0);
+        // Capacity, admission and operator pauses already have a way back.
+        // None consumes a guard-failure attempt or weakens the next check.
+        if (error instanceof ImageCapacityRefusal) throw error;
+        if (generationAdmissionTimeout(error) || error instanceof GenerationPaused) throw new ImageCapacityRefusal(0);
         const code = error && typeof error === "object" && "code" in error ? error.code : null;
-        const category = error instanceof PaintSpendUnavailable || error instanceof ImageCapacityRefusal ? "spend"
+        const category = error instanceof PaintSpendUnavailable ? "spend"
           : error instanceof SubjectEvidenceUnavailable ? "subject"
-          : error instanceof GenerationPaused ? "authority"
-          : generationAdmissionTimeout(error) || code === "P2034" ? "db-contention"
+          : code === "P2034" ? "db-contention"
           : code === "P2028" || code === "P1008" || code === "P1017" ? "db-unavailable"
           : error instanceof Error && error.name === "TimeoutError" ? "timeout" : "guard";
         throw new UnsentPaint(input.worldId, input.requestKey, input.operationFingerprint, category);
