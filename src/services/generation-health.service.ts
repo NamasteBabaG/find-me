@@ -52,7 +52,7 @@ async function legacySuccess(c: Container, gameId: string, since: number, deadli
   return undefined;
 }
 
-async function reserve(c: Container, gameId: string, episode: string, since: number, deadlineAt: number) {
+async function reserve(c: Container, gameId: string, episode: string, since: number, deadlineAt: number, firstOnly: boolean) {
   const id = claimId(gameId);
   const previous = await c.db.auditLog.findUnique({ where: { id } });
   const prior = metadata(previous?.metaJson ?? null);
@@ -72,6 +72,7 @@ async function reserve(c: Container, gameId: string, episode: string, since: num
     }
   }
   if (deadlineAt - Date.now() < 4_000) return;
+  if (firstOnly && sequence > 0) return "reminder";
   const claim: Claim = { episode, sequence, state: seedUntil ? "done" : "sending",
     leaseUntil: seedUntil ? 0 : now + LEASE_MS, nextAttemptAt: seedUntil };
   const metaJson = JSON.stringify(claim);
@@ -95,6 +96,26 @@ export async function alertStalledGeneration(c: Container, options: { deadlineAt
   const deadlineAt = Math.min(options.deadlineAt ?? Infinity, Date.now() + 15_000);
   let attempted = 0;
   if (!alertRecipients(c).length) return { attempted };
+  // Defer reminders without taking a lease or consuming a send slot. New
+  // episodes on later pages get first use of the bounded mail budget.
+  type Incident = NonNullable<Awaited<ReturnType<typeof observeStall>>>;
+  const reminders: { gameId: string; incident: Incident }[] = [];
+  async function dispatch(gameId: string, incident: Incident, firstOnly: boolean) {
+    const won = await reserve(c, gameId, incident.episode, incident.since, deadlineAt, firstOnly);
+    if (!won) return;
+    if (won === "reminder") {
+      if (reminders.length < SEND_LIMIT) reminders.push({ gameId, incident });
+      return;
+    }
+    const { claim, id, metaJson } = won;
+    attempted++;
+    const result = await sendAdminAlert(c, { gameId, kind: "generation-stalled",
+      dedupeKey: `${incident.episode}:${claim.sequence}`, problems: [incident.reason] }, { deadlineAt });
+    const recorded = result.failed.length === 0 && result.sent.length + result.skipped.length > 0;
+    const outcome: Claim = { ...claim, state: recorded ? "done" : "pending", leaseUntil: 0,
+      nextAttemptAt: Date.now() + (recorded ? reminderDelay(claim.sequence) : 60_000) };
+    await c.db.auditLog.updateMany({ where: { id, action: ACTION, metaJson }, data: { metaJson: JSON.stringify(outcome) } });
+  }
   const passAt = new Date();
   let cursor: string | undefined;
   try {
@@ -111,20 +132,16 @@ export async function alertStalledGeneration(c: Container, options: { deadlineAt
         try {
           const incident = await observeStall(c, game, Date.now());
           if (!incident) continue;
-          const won = await reserve(c, game.id, incident.episode, incident.since, deadlineAt);
-          if (!won) continue;
-          const { claim, id, metaJson } = won;
-          attempted++;
-          const result = await sendAdminAlert(c, { gameId: game.id, kind: "generation-stalled",
-            dedupeKey: `${incident.episode}:${claim.sequence}`, problems: [incident.reason] }, { deadlineAt });
-          const recorded = result.failed.length === 0 && result.sent.length + result.skipped.length > 0;
-          const outcome: Claim = { ...claim, state: recorded ? "done" : "pending", leaseUntil: 0,
-            nextAttemptAt: Date.now() + (recorded ? reminderDelay(claim.sequence) : 60_000) };
-          await c.db.auditLog.updateMany({ where: { id, action: ACTION, metaJson }, data: { metaJson: JSON.stringify(outcome) } });
+          await dispatch(game.id, incident, true);
         } catch { console.error("[generation-health] one observation failed"); }
       }
       if (rows.length < PAGE_SIZE) break;
       cursor = rows.at(-1)!.id;
+    }
+    for (const { gameId, incident } of reminders) {
+      if (deadlineAt - Date.now() < 4_000 || attempted >= SEND_LIMIT) break;
+      try { await dispatch(gameId, incident, false); }
+      catch { console.error("[generation-health] one reminder failed"); }
     }
   } catch { console.error("[generation-health] bounded alert sweep failed"); }
   return { attempted };

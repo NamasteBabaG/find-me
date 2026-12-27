@@ -7,7 +7,7 @@ export const stallFields = {
   id: true, ownerId: true, status: true, updatedAt: true, paidAt: true, readyAt: true, deliveredAt: true, deletedAt: true, styleVersion: true,
   childProfile: { select: { identityAssetId: true } },
   orders: { select: { paymentStatus: true, paidAt: true, refundedAt: true } },
-  jobs: { select: { status: true, currentStep: true, updatedAt: true, noProgressSince: true, noProgressClaims: true },
+  jobs: { select: { status: true, attempts: true, currentStep: true, updatedAt: true, noProgressSince: true, noProgressClaims: true },
     orderBy: { updatedAt: "desc" }, take: 1 },
 } satisfies Prisma.GameSelect;
 type Game = Prisma.GameGetPayload<{ select: typeof stallFields }>;

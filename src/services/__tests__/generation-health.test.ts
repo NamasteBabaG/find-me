@@ -158,6 +158,36 @@ describe("bounded discovery of stalled paid games", () => {
     expect(await alertStalledGeneration(c)).toEqual({ attempted: 5 });
     expect(await alertStalledGeneration(c)).toEqual({ attempted: 1 });
   });
+  it("describes an unclaimed paid game behind another game as waiting in line after 24 minutes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const start = Date.now();
+    for (const id of ["active", "queued"]) {
+      await seed(id, { status: "PAID", paidAt: new Date(start - 23 * 60_000), createdAt: new Date(start - 23 * 60_000) });
+      await db.game.update({ where: { id }, data: { styleVersion: "local-patch-world-v1" } });
+    }
+    await db.generationJob.update({ where: { id: "job_active" }, data: { status: "RUNNING", attempts: 1 } });
+    expect(await alertStalledGeneration(c)).toEqual({ attempted: 0 });
+    vi.setSystemTime(start + 60_000);
+    expect(await alertStalledGeneration(c)).toEqual({ attempted: 2 });
+    expect(send.mock.calls.map(([, n]) => [n.gameId, n.problems[0]])).toEqual([
+      ["active", expect.stringContaining("24 minutes")], ["queued", expect.stringContaining("ממתין בתור")],
+    ]);
+    expect(await db.generationJob.count({ where: { status: "QUEUED", attempts: 0 } })).toBe(1);
+  });
+  it("gives a new incident priority over five due reminders even across a page boundary", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const start = Date.now();
+    for (let i = 0; i < 5; i++) await seed(`old_${i}`, { createdAt: new Date(start - 100_000 + i) });
+    expect(await alertStalledGeneration(c)).toEqual({ attempted: 5 });
+    vi.setSystemTime(start + 31 * 60_000);
+    for (let i = 0; i < 46; i++) await seed(`recent_${i}`, { stale: false, createdAt: new Date(start + 1) });
+    await seed("newest", { createdAt: new Date(start + 2) });
+    send.mockClear();
+    expect(await alertStalledGeneration(c)).toEqual({ attempted: 5 });
+    expect(send.mock.calls.map(([, n]) => n.gameId)).toEqual(["newest", "old_0", "old_1", "old_2", "old_3"]);
+    expect(await alertStalledGeneration(c)).toEqual({ attempted: 1 });
+    expect(send.mock.calls[5]![1].gameId).toBe("old_4");
+  });
   it("does no work without recipients or request time", async () => {
     await seed("waiting");
     expect(await alertStalledGeneration({ ...c, adminEmails: [] })).toEqual({ attempted: 0 });

@@ -12,7 +12,7 @@ export function reminderDelay(sequence: number) {
 
 type Candidate = {
   id: string; status: string; updatedAt: Date; paidAt: Date | null; readyAt?: Date | null;
-  jobs: Array<{ status: string; currentStep: string | null; updatedAt: Date; noProgressSince?: Date | null; noProgressClaims?: number }>;
+  jobs: Array<{ status: string; attempts?: number; currentStep: string | null; updatedAt: Date; noProgressSince?: Date | null; noProgressClaims?: number }>;
   progressAt?: Date | null;
   awaitingIdentity?: boolean;
 };
@@ -39,6 +39,8 @@ export function generationConcern(game: Candidate, now: number): string | null {
   if (now - activity(game).getTime() < threshold) return null;
   if (game.status === "READY") return "Ready game awaiting delivery";
   if (game.status === "NEEDS_NEW_PHOTO") return "Waiting for replacement photo";
+  if (job?.status === "QUEUED" && job.attempts === 0 && (game.status === "PAID" || game.awaitingIdentity))
+    return "ממתין בתור לתחילת ההפקה";
   return `No approved progress for at least ${threshold / minute} minutes`;
 }
 
