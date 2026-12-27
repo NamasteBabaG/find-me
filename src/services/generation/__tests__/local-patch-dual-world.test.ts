@@ -257,7 +257,7 @@ describe("a whole v12 world under two independent HIGH reviews", () => {
     const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
     expect(preparationState({ status: game.status, updatedAt: game.updatedAt, job, automaticRecovery: true })).toBe("delayed");
     expect(generationConcern({ id: gameId, status: game.status, updatedAt: game.updatedAt, paidAt: new Date(), jobs: [job] }, Date.now()))
-      .toContain("no action left within policy");
+      .toBe("ניסיונות השחזור הסתיימו ללא הצלחה");
     // Parked, not polled: later ticks buy, wait, paint and change nothing.
     for (let tick = 0; tick < 2; tick++) expect(await runLocalPatchWorldSlice(container, deps, gameId)).toMatchObject({ claimed: false, pending: false });
     expect(await ledger()).toEqual(before.ledger); expect(request.mock.calls.length).toBe(calls); expect(renders.length).toBe(paints);
