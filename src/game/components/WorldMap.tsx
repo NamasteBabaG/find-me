@@ -8,7 +8,7 @@ import { useGameText } from "../i18n";
 import { sounds } from "../audio/sounds";
 import { IslandGrid } from "./IslandGrid";
 import { StarCounter } from "./StarCounter";
-import { PlaceEmblem } from "@/app/home/PlaceEmblem";
+import { DestinationSticker } from "@/app/home/DestinationSticker";
 import { WorldEmblem } from "@/ui/WorldEmblem";
 import { cloudlet } from "@/ui/cloudlet";
 import { snakeSpots, trailPath, waveSpots } from "../engine/map-layout";
@@ -268,7 +268,7 @@ function WorldMapView({ config, world, progress, onOpen, onPassport, onWorlds, w
                     data-board={node.boardSlug}
                   >
                     <span className="wmap__medal" aria-hidden>
-                      <PlaceEmblem place={node.boardSlug} />
+                      <DestinationSticker place={node.boardSlug} />
                       {boardComplete ? <span className="wmap__place-done">✓</span> : null}
                       {/* The gold stars it holds, as one star and a count: what there is to come back for. */}
                       {board && count > 0 && !boardComplete ? (
@@ -310,7 +310,7 @@ function WorldMapView({ config, world, progress, onOpen, onPassport, onWorlds, w
       ) : currentBoard ? (
         <Button type="button" size="kid" className="wmap__go" onClick={() => onOpen(currentBoard.slug)}>
           <span className="wmap__go-thumb" aria-hidden>
-            <PlaceEmblem place={currentBoard.slug} />
+            <DestinationSticker place={currentBoard.slug} />
           </span>
           {/* Where the child is and the place's name, nothing more (Guy, 2026-11-20): the map already shows its stars. */}
           <span className="wmap__go-text">

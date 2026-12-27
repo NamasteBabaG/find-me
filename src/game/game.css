@@ -617,7 +617,7 @@
 .wmap__node.is-here { z-index: 3; }
 .wmap__place { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-1); color: var(--ink); font-family: var(--font-kid); font-weight: 600; transition: transform var(--dur-1) var(--ease-out); }
 .wmap__medal { position: relative; display: grid; place-items: center; width: var(--wmap-stop); height: var(--wmap-stop); border-radius: 50%; background: var(--paper); border: 3px solid var(--ink); box-shadow: 0 5px 0 color-mix(in srgb, var(--wmap-ground) 45%, transparent); }
-.wmap__medal .place-emblem { width: 118%; height: auto; margin-top: 4%; }
+.wmap__medal .place-emblem { width: 104%; height: auto; }
 .wmap__place-name { max-width: calc(var(--wmap-stop) + var(--space-5)); padding: var(--space-0-5) var(--space-1); border-radius: var(--radius-pill); background: var(--white); font-size: var(--fs-100); line-height: var(--lh-50); text-align: center; overflow-wrap: normal; box-shadow: 0 2px 0 rgba(23, 22, 43, 0.1); }
 .wmap__place:hover { transform: translateY(-2px); }
 .wmap__place:active { transform: scale(0.96); }
@@ -691,7 +691,7 @@
 .wmap__go .fm-btn__label { width: 100%; min-width: 0; }
 /* Two lines and a 48px medal: the button is the child's 64px and no taller (Guy, 2026-11-20). */
 .wmap__go-thumb { display: grid; place-items: center; width: var(--space-6); height: var(--space-6); flex-shrink: 0; border-radius: 50%; overflow: hidden; background: var(--paper); border: 2.5px solid var(--ink); }
-.wmap__go-thumb .place-emblem { width: 120%; height: auto; display: block; margin-top: 6%; }
+.wmap__go-thumb .place-emblem { width: 104%; height: auto; display: block; }
 .wmap__go-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .wmap__go-kicker { font-size: var(--fs-50); line-height: var(--lh-50); color: var(--ink-2); }
 .wmap__go-name { font-weight: 600; line-height: var(--lh-200); white-space: normal; overflow-wrap: anywhere; }
