@@ -53,6 +53,17 @@ const groups = timeline ? [
     "carries the second paint's confirmed identity correction into wrong-child-at-spare",
     "pauses painting with a named hold, and spends nothing, while the authority is withdrawn; resumes when it returns",
   ],
+  [
+    "protects a declined-then-paid world after paint loss plus second-look",
+    "protects a declined-then-paid world after paint loss plus server",
+    "protects a declined-then-paid world after paint loss plus rate",
+    "protects a declined-then-paid world after paint loss plus replacement-look",
+    "protects a declined-then-paid world after paint loss plus paint-503",
+    "protects a declined-then-paid world after paint loss plus journey-12",
+    "protects a declined-then-paid world after paint loss plus kingdom-12",
+    "protects a declined-then-paid world after paint loss plus kingdom-13",
+    "protects a declined-then-paid world after paint loss plus unproven",
+  ],
 ];
 export const PRODUCTION_PAINT_SHARDS = groups.length;
 

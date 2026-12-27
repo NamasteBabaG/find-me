@@ -14,7 +14,6 @@ import { KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT } from "../../domain/generation/
 import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from "../../domain/generation/sunburst-painter";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease } from "./painter-release";
-import { detectiveSelectionWorld } from "./source-family-scope";
 import { worldCeilingMicroUsdOf } from "./world-cost-rule";
 import { verifiedEmptyImage } from "./local-patch-empty-image";
 import { retainedChargeReason } from "../../domain/generation/retained-charge";
@@ -30,7 +29,7 @@ function systemRecord(row: { actorType: string; actorId: string | null; entityTy
 
 /** A receipt of the engine's own two observations, never an inferred provider
  * error or a zero bill. Only the prospective one-LOW policy can consume it. */
-export async function abandonedLocalPatchImageProof(c: Pick<Container, "db">, gameId: string, request: WorldBudgetRequest, rowId: string) {
+export async function abandonedLocalPatchImageProof(c: { db: Pick<Prisma.TransactionClient, "auditLog"> }, gameId: string, request: WorldBudgetRequest, rowId: string) {
   const authority = await singleLowReviewAuthorization(c.db, gameId);
   if (authority?.kind !== "from-birth" || request.scope !== "image" || request.origin !== "reserved"
     || request.conflicts.length || !["pending", "unknown"].includes(request.state)) return null;
@@ -54,8 +53,8 @@ export async function abandonedLocalPatchImageProof(c: Pick<Container, "db">, ga
  * first-image reservation. Only a later claim, after another full takeover
  * window, can conclude that no worker retained its answer. The existing image
  * interruption policy then decides whether its ONE replacement is allowed.
- * The first-painting rule also covers Journey Detectives with its own
- * immutable Sunburst painter pin. Kingdom v6 keeps its separate policy. */
+ * First paintings use the immutable painter pin across both levels.
+ * Kingdom v6 keeps its separate interruption policy. */
 export async function reconcilePendingLocalPatchImages(c: Container, gameId: string, claim: number,
   fence: (tx: Prisma.TransactionClient) => Promise<void>): Promise<number> {
   if (!engineEnvironment() || c.storage.id !== "db") return 0;
@@ -72,10 +71,8 @@ export async function reconcilePendingLocalPatchImages(c: Container, gameId: str
   const kingdom = await kingdomV6RecoveryOf(c.db, gameId);
   // The world's own pinned ceiling (kingdom v6/v7, world-cost-rule/v1), else four dollars.
   if (audit.capMicroUsd !== (await worldCeilingMicroUsdOf(c.db, gameId) ?? 4000000) || audit.overCapMicroUsd || audit.conflictRequestKeys.length || audit.overrunRequestKeys.length) return 0;
-  const journeySunburst = !kingdom && detectiveSelectionWorld(game.scenes, true) === "journey"
-    && await localPatchPainterRelease(c.db, gameId) === LOCAL_PATCH_SUNBURST_PAINTER;
-  // The draft's immutable painter pin determines the first image's reservation.
-  const expectedReserve = kingdom || journeySunburst ? SUNBURST_IMAGE_RESERVE_MICRO_USD : 120_000;
+  const sunburst = kingdom || await localPatchPainterRelease(c.db, gameId) === LOCAL_PATCH_SUNBURST_PAINTER;
+  const expectedReserve = sunburst ? SUNBURST_IMAGE_RESERVE_MICRO_USD : 120_000;
   const store = new LocalPatchRetainedPurchaseStore(c, gameId, budget);
   let closed = 0;
   const capacityWaits = await pendingImageCapacity(c.db, gameId);

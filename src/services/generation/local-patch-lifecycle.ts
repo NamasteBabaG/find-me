@@ -54,9 +54,10 @@ export class LocalPatchRetainedPurchaseStore implements RetainedPurchaseStore {
         }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait, timeout: Math.min(20_000, remaining - maxWait - 1_000) });
       }, {
         deadlineAt: until,
-        // No callback ran, so this attempt made no writes.
+        // P1008 can also be a lost commit acknowledgement. Only a timeout
+        // before callback entry is safe to retry without checking the receipt.
         retryAdditional: error => !entered && error instanceof Prisma.PrismaClientKnownRequestError &&
-          (error.code === "P2028" || error.code === "P2024"),
+          (error.code === "P2028" || error.code === "P2024" || error.code === "P1008"),
       });
     } catch (error) {
       if (!(error instanceof LocalPatchDeleted)) {

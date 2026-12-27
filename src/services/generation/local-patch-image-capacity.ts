@@ -171,6 +171,14 @@ async function fundedWaitingImages(db: Prisma.TransactionClient, gameId: string)
   return waits.filter(wait => pendingImageMatches(requests.get(wait.requestKey), wait));
 }
 
+/** No reply can still arrive for an unclaimed, funded wait. Never infer
+ * this from the key shape alone or ignore another send still in flight. */
+export async function onlyDeferredPaints(db: Prisma.TransactionClient, gameId: string, keys: readonly string[]) {
+  if (!keys.length) return false;
+  const waiting = new Set((await fundedWaitingImages(db, gameId)).map(wait => wait.requestKey));
+  return keys.every(key => waiting.has(key));
+}
+
 /** A world checkpoint may wait on a proved refusal only while the matching
  * reservation is still funded. An overdue, unclaimed wait is still owed work. */
 export async function nextFundedImageCapacity(db: Prisma.TransactionClient, gameId: string, now: number) {

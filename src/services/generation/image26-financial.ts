@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { ImageCapacityRefusal } from '../../domain/generation/image-capacity';
 import { IMAGE26 } from '../../domain/generation/planner/image26';
 import { auditWorldBudget, type WorldReservationInput } from '../../domain/generation/world-budget';
 import { productionPaidOrder, spendAllowedFor, verifiedRetryOrder } from '../../domain/spend-policy';
@@ -11,11 +12,20 @@ import { image26EnrollmentOf, image26Selection, type Image26Enrollment } from '.
 import { worldCeilingMicroUsdOf } from './world-cost-rule';
 import { qaTrialStopped } from './qa-trial-stop';
 
+// A sibling can lose its first response between this reservation and the
+// adapter's final pre-POST fence. Defer this *unsent* request under its own
+// pending key. Never treat a denial as permission to send or buy a replacement.
+function deferUnsentPaint(audit: ReturnType<typeof auditWorldBudget>, request: WorldReservationInput) {
+  if (request.scope === 'image' && audit.held && !audit.overCapMicroUsd && !audit.overrunRequestKeys.length &&
+      !audit.conflictRequestKeys.length && audit.unknownRequestKeys.some(k => k.endsWith(':render:1') && k !== request.requestKey))
+    throw new ImageCapacityRefusal(0);
+}
+
 /** Final financial check for a new trial POST. Run in the same transaction as
  * the stage's ownership/claim check, never while polling or settling a charge.
  * Pending exposure already includes this exact key, even at the daily limit. */
 export async function trialSpendConfirmed(tx: Prisma.TransactionClient, gameId: string,
-    stage: 'AVATAR_GENERATING' | 'TARGETS_GENERATING', request: WorldReservationInput) {
+    stage: 'AVATAR_GENERATING' | 'TARGETS_GENERATING', request: WorldReservationInput, beforePaintPost = false) {
   const settings = env(), pin = await image26EnrollmentOf(tx, gameId);
   if (!pin || pin.gameId !== gameId || pin.trial !== settings.QA_IMAGE26_TRIAL || settings.APP_ENV !== 'qa' ||
       settings.GENERATION_ENABLED !== 'on' || settings.GENERATION_PROVIDER !== 'openai' ||
@@ -43,6 +53,7 @@ export async function trialSpendConfirmed(tx: Prisma.TransactionClient, gameId: 
   const excluded = stage === 'TARGETS_GENERATING' && snapshot.requests.some(r => r.state === 'unknown')
     ? await (await import('./isolated-failures')).countIsolated(tx, snapshot, request) : undefined;
   const audit = auditWorldBudget(snapshot, 6_000_000, excluded);
+  if (beforePaintPost && stage === 'TARGETS_GENERATING') deferUnsentPaint(audit, request);
   if (audit.held || audit.overCapMicroUsd || audit.overrunRequestKeys.length) return false;
   return (settings.GENERATION_DAILY_CENTS === 0 ||
     (await dailyGenerationSpend(tx)).totalCents <= settings.GENERATION_DAILY_CENTS) &&
@@ -75,7 +86,8 @@ export const productionAuthorityLive = (pin: Image26Enrollment, rt: { paymentId:
  */
 export async function productionSpendConfirmed(tx: Prisma.TransactionClient, gameId: string,
     stage: 'AVATAR_GENERATING' | 'TARGETS_GENERATING', request: WorldReservationInput,
-    rt: { paymentId: string; storageId: string } = { paymentId: env().PAYMENT_PROVIDER, storageId: env().STORAGE_PROVIDER }) {
+    rt: { paymentId: string; storageId: string } = { paymentId: env().PAYMENT_PROVIDER, storageId: env().STORAGE_PROVIDER },
+    beforePaintPost = false) {
   const settings = env(), pin = productionEnrollment(await image26EnrollmentOf(tx, gameId));
   if (!pin || pin.gameId !== gameId || settings.QA_IMAGE26_TRIAL || !productionAuthorityLive(pin, rt) ||
       settings.GENERATION_PROVIDER !== 'openai' || settings.GENERATION_MODEL !== IMAGE26 ||
@@ -95,6 +107,7 @@ export async function productionSpendConfirmed(tx: Prisma.TransactionClient, gam
       pending.operationFingerprint !== request.operationFingerprint || pending.reserveMicroUsd !== request.reserveMicroUsd ||
       pending.conflicts.length || pending.unknownReasons.length) return false;
   const audit = auditWorldBudget(ledger.snapshot, 6_000_000);
+  if (beforePaintPost && stage === 'TARGETS_GENERATING') deferUnsentPaint(audit, request);
   if (audit.held || audit.overCapMicroUsd || audit.overrunRequestKeys.length) return false;
   if (audit.unknownRequestKeys.length &&
       !await (await import('./structured-server-recovery')).productionReviewReservesConfirmed(tx, gameId, audit.unknownRequestKeys)) return false;

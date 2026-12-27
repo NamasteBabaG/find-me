@@ -131,8 +131,8 @@ describe("reviewed release tooling", () => {
     expect(workflow).toContain('test "$TIMELINE_RESULT" = success');
     expect(workflow).toContain("node scripts/ci-production-paint.mjs --timeline --shard ${{ matrix.shard }}/3");
     const paint = workflow.slice(workflow.indexOf("  production-paint:"), workflow.indexOf("  durable-replay:"));
-    expect(paint).toContain("shard: [1, 2, 3]");
-    expect(paint).toContain("node scripts/ci-production-paint.mjs --shard ${{ matrix.shard }}/3");
+    expect(paint).toContain("shard: [1, 2, 3, 4]");
+    expect(paint).toContain("node scripts/ci-production-paint.mjs --shard ${{ matrix.shard }}/4");
     expect(core).toMatch(/Production build and private-asset audit\r?\n        if: matrix\.shard == 1/);
     const requiredScenarios = [
       "strict-identities", "strict-hides", "strict-fifth", "repeat",

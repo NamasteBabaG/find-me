@@ -2083,7 +2083,13 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     if (trial) {
       const route = decide({ mode: "VERIFIED_WORLD", active: true, ledger: currentBudget, now: Date.now(),
         pendingReviews, remaining: left.map(item => ({ hideId: item.hide.id, rest: "evidence" as const })) });
-      if (route.kind === "WAIT") return { ...await yieldToContinue({ pollAt: route.checkAt }), outcomes, blocked };
+      // The image recovery and its verified backoff ran above. When every
+      // pending sibling is still unsent, polling cannot settle a held first
+      // paint. Keep all reservations, surface the unproven charge immediately.
+      const noReplyDue = route.kind === "WAIT" && held && !pendingReviews &&
+        currentBudget.unknownRequestKeys.some(key => key.endsWith(":render:1")) &&
+        await (await import("./local-patch-image-capacity")).onlyDeferredPaints(c.db, gameId, currentBudget.pendingRequestKeys);
+      if (route.kind === "WAIT" && !noReplyDue) return { ...await yieldToContinue({ pollAt: route.checkAt }), outcomes, blocked };
       attention = "FAULT UNRESOLVED_CHARGE_OR_ADMISSION";
       await parkExhausted(attention);
       return { gameId, claimed: true, pending: false, paused, attention, outcomes, blocked };

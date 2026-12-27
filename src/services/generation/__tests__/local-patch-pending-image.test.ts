@@ -6,6 +6,10 @@ import { beforeAll, afterAll, afterEach, describe, expect, it, vi } from "vitest
 import { applyTestSchema } from "../../../lib/test-schema";
 import { DbStorage } from "../../../infra/storage/db";
 import { localPatchBoardsForVersion } from "../../../domain/scene/local-patch-catalog";
+import { installReleasedTimeTravel } from "../time-travel-bootstrap";
+import { productionReviewReservesConfirmed } from "../structured-server-recovery";
+import { confirmedImageReservation } from "../image-interruption-reservation";
+import { PrismaWorldBudgetStore } from "../../../infra/db/prisma-world-budget-store";
 import { PENDING_IMAGE_LEASE_MS } from "../../../domain/generation/pending-image-lease";
 import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from "../../../domain/generation/sunburst-painter";
 import type { Container } from "../../container";
@@ -30,6 +34,8 @@ vi.mock("../single-low-policy", () => ({ singleLowReviewAuthorization: async () 
 vi.mock("../detective-automatic-recovery", () => ({ detectiveAutomaticRecoveryQualified: async () => true }));
 let db: PrismaClient, c: Container, directory: string;
 const journey = new Set(boardsOfWorlds(["journey"]));
+const sunburstCatalogs = (["journey", "kingdom", "time-travel"] as const).flatMap(world =>
+  [12, 13].map(version => ({ world, version })));
 beforeAll(async () => {
   directory = realpathSync(mkdtempSync(path.join(realpathSync(tmpdir()), "findme-pending-image-")));
   db = new PrismaClient({ datasources: { db: { url: `file:${path.join(directory, "test.db").replaceAll("\\", "/")}` } } });
@@ -42,12 +48,18 @@ afterAll(async () => {
   if (path.dirname(directory) === realpathSync(tmpdir()) && path.basename(directory).startsWith("findme-pending-image-")) rmSync(directory, { recursive: true });
 });
 async function seed(id: string, count = 1, version = 12, options: {
+  world?: "journey" | "kingdom" | "time-travel";
+  attempt?: number;
   sunburst?: boolean;
   reserveMicroUsd?: number;
   placement?: { board: string; targetId: string };
 } = {}) {
   policy.version = version;
-  const boards = localPatchBoardsForVersion(version).filter(b => journey.has(b.board));
+  if (options.world === "time-travel") installReleasedTimeTravel();
+  const selected = options.world === "kingdom" ? new Set(boardsOfWorlds(["kingdom"])) : journey;
+  const boards = localPatchBoardsForVersion(version).filter(b =>
+    options.world === "time-travel" ? b.board.startsWith("time-") : selected.has(b.board));
+  expect(boards).toHaveLength(9);
   await db.user.create({ data: { id: "usr-" + id, email: id + "@example.invalid" } });
   await db.game.create({ data: { id, ownerId: "usr-" + id, packageTier: "ONE_WORLD", status: options.sunburst ? "DRAFT" : "TARGETS_GENERATING",
     styleVersion: "local-patch-world-v1", searchLevel: version === 13 ? "detectives" : "explorers", sceneCount: 9 } });
@@ -68,13 +80,14 @@ async function seed(id: string, count = 1, version = 12, options: {
   const placements = placement
     ? boards.filter(board => board.board === placement.board).map(board => ({ board, hide: board.hides.find(hide => hide.targetId === placement.targetId)! }))
     : boards.slice(0, count).map(board => ({ board, hide: board.hides[0]! }));
-  const requests = placements.map(({ hide }) => ({ requestKey: `${hide.id}:${hide.pose}:render:1`, scope: "image" as const,
+  const attempts = options.attempt ?? 1;
+  const requests = placements.map(({ hide }) => ({ requestKey: `${hide.id}:${hide.pose}:render:${attempts}`, scope: "image" as const,
     operationFingerprint: "a".repeat(64), reserveMicroUsd: options.reserveMicroUsd ?? 120_000 }));
   for (const [i, request] of requests.entries()) {
     const { board: b, hide: h } = placements[i]!;
     const slotAId = `${h.targetId}-A`, slotBId = `${h.targetId}-B`;
     await db.targetInstance.create({ data: { id: `tgt-${id}-${i}`, gameSceneId: `sc-${id}-${b.board}`, targetId: h.targetId, targetType: "child", slotAId, slotBId, status: "PENDING" } });
-    await db.targetVariantAsset.create({ data: { id: `row-${id}-${i}`, targetInstanceId: `tgt-${id}-${i}`, variant: "A", slotId: slotAId, status: "PENDING", attempts: 1, provider: "local-patch" } });
+    await db.targetVariantAsset.create({ data: { id: `row-${id}-${i}`, targetInstanceId: `tgt-${id}-${i}`, variant: "A", slotId: slotAId, status: "PENDING", attempts, provider: "local-patch" } });
     await budget.reserve(worldId, request);
   }
   const claim = async (n: number) => {
@@ -109,12 +122,13 @@ describe("pending image ownership and conservative automatic continuation", () =
     expect(await f.budget.reserve(f.worldId, { ...f.requests[0]!, requestKey: f.requests[0]!.requestKey.replace(/:1$/, ":2") })).toMatchObject({ acquired: true });
     expect(await reconcilePendingLocalPatchImages(c, f.id, 4, await f.claim(4))).toBe(0);
   });
-  it("closes a Journey Detectives Sunburst reservation at its original amount only after a later full lease", async () => {
-    const f = await seed("journey-sunburst-pending", 1, 13, {
-      sunburst: true, reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, placement: { board: "sydney", targetId: "hide-2" },
+  it.each(sunburstCatalogs)("closes a $world v$version Sunburst reservation only after a later full lease", async ({ world, version }) => {
+    const f = await seed(world + "-sunburst-pending-" + version, 1, version, {
+      world, sunburst: true, reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD,
+      ...(world === "journey" && version === 13 ? { placement: { board: "sydney", targetId: "hide-2" } } : {}),
     });
     const request = f.requests[0]!;
-    expect(request.requestKey).toBe("sydney-detectives-hide-2:kneeling:render:1");
+    if (world === "journey" && version === 13) expect(request.requestKey).toBe("sydney-detectives-hide-2:kneeling:render:1");
     vi.useFakeTimers({ toFake: ["Date"] });
     const start = Date.now();
     expect(await reconcilePendingLocalPatchImages(c, f.id, 2, await f.claim(2))).toBe(0);
@@ -130,13 +144,19 @@ describe("pending image ownership and conservative automatic continuation", () =
     expect(await recoverLocalPatchImageInterruptions(c, f.id)).toBe(1);
     expect(await recoverLocalPatchImageInterruptions(c, f.id)).toBe(0);
     expect(await f.budget.readRequest(f.worldId, request.requestKey)).toMatchObject({ state: "unknown", reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD });
+    expect(await productionReviewReservesConfirmed(db, f.id, [request.requestKey])).toBe(true);
+    const { approvedSiblingReservations26 } = await import("../same-pixel-review");
+    const target = { hideId: "other-hide", variantId: "other-row", imageSha256: "f".repeat(64) };
+    expect(await approvedSiblingReservations26(db, f.id, target)).toBe(true);
+    expect(await approvedSiblingReservations26(db, f.id, { ...target, hideId: request.requestKey.split(":")[0]! })).toBe(false);
+    expect(await approvedSiblingReservations26(db, f.id, { ...target, variantId: `row-${f.id}-0` })).toBe(false);
     expect(await f.budget.audit(f.worldId)).toMatchObject({ reservedMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD,
       settledMicroUsd: 0, capMicroUsd: WORLD_COST_RULE_CEILING_MICRO_USD, held: false, pendingRequestKeys: [] });
     expect(await db.targetVariantAsset.findUnique({ where: { id: `row-${f.id}-0` } })).toMatchObject({ status: "FAILED", attempts: 1 });
     const buy = vi.fn();
     expect(await purchaseOnce({ ledger: f.budget, store: f.store }, { worldId: f.worldId, ...request, buy })).toMatchObject({ kind: "unresolved" });
     expect(buy).not.toHaveBeenCalled();
-    expect(await localPatchBudgetReadyForPublication(f.budget, f.worldId, 13, { reviewRecoveryV3: true })).toBe(true);
+    expect(await localPatchBudgetReadyForPublication(f.budget, f.worldId, version, { reviewRecoveryV3: true })).toBe(true);
   });
   it.each([
     ["Sunburst-sized reservation without its painter pin", "journey-no-sunburst-pin", false, SUNBURST_IMAGE_RESERVE_MICRO_USD],
@@ -164,9 +184,54 @@ describe("pending image ownership and conservative automatic continuation", () =
     expect((await f.budget.readRequest(f.worldId, f.requests[0]!.requestKey))?.state).toBe("pending");
     expect(await db.auditLog.count({ where: { entityId: f.id } })).toBe(1);
   });
-  it.each([12,13])("replays a late retained paid answer in version %i instead of authorizing a replacement", async version => {
-    const f = await seed("late-kept-" + version, 1, version, version === 13 ? {
-      sunburst: true, reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, placement: { board: "sydney", targetId: "hide-2" },
+  it("requires every reserved first image to have its own unedited system evidence", async () => {
+    const f = await seed("two-lost", 2, 12, { sunburst: true, reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD });
+    const keys = f.requests.map(r => r.requestKey);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await db.paymentEvent.create({ data: { id: "paid-" + f.id, providerEventId: "evt-" + f.id, orderId: "ord-" + f.id,
+      provider: "mock", kind: "PAID", payloadJson: "{}" } });
+    expect(await reconcilePendingLocalPatchImages(c, f.id, 2, await f.claim(2))).toBe(0);
+    vi.setSystemTime(Date.now() + PENDING_IMAGE_LEASE_MS + 1);
+    expect(await reconcilePendingLocalPatchImages(c, f.id, 3, await f.claim(3))).toBe(2);
+    expect(await productionReviewReservesConfirmed(db, f.id, keys)).toBe(false);
+    expect(await recoverLocalPatchImageInterruptions(c, f.id)).toBe(2);
+    const confirmed = () => productionReviewReservesConfirmed(db, f.id, keys);
+    expect(await confirmed()).toBe(true);
+    const snapshot = (await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(f.worldId))!.snapshot;
+    expect(await confirmedImageReservation(db, "foreign-game", snapshot, keys[0]!)).toBe(false);
+    const wrong = structuredClone(snapshot);
+    Object.assign(wrong.requests[0]!, { reserveMicroUsd: 120_000 });
+    expect(await confirmedImageReservation(db, f.id, wrong, wrong.requests[0]!.requestKey)).toBe(false);
+    const id = (await f.budget.readContinuationApproval(f.worldId, keys[1]!))!.approvalId;
+    const { metaJson } = await db.auditLog.findUniqueOrThrow({ where: { id } });
+    for (const data of [{ actorType: "ADMIN" }, { actorType: "SYSTEM", entityId: "another-game" },
+      { entityId: f.id, metaJson: metaJson + " " }]) {
+      await db.auditLog.update({ where: { id }, data });
+      expect(await confirmed()).toBe(false);
+    }
+    await db.auditLog.update({ where: { id }, data: { metaJson } });
+    expect(await confirmed()).toBe(true);
+    await db.auditLog.delete({ where: { id } });
+    expect(await confirmed()).toBe(false);
+    expect(await f.budget.audit(f.worldId)).toMatchObject({ reservedMicroUsd: 300_000 });
+  });
+  it.each([2, 3])("does not authorize an extra paint after a lost attempt %i", async attempt => {
+    const f = await seed("no-extra-" + attempt, 1, 12, { sunburst: true, attempt, reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD });
+    const key = f.requests[0]!.requestKey;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    expect(await reconcilePendingLocalPatchImages(c, f.id, 2, await f.claim(2))).toBe(0);
+    vi.setSystemTime(Date.now() + PENDING_IMAGE_LEASE_MS + 1);
+    expect(await reconcilePendingLocalPatchImages(c, f.id, 3, await f.claim(3))).toBe(0);
+    expect(await f.budget.readRequest(f.worldId, key)).toMatchObject({ state: "pending" });
+    expect(await f.budget.readContinuationApproval(f.worldId, key)).toBeNull();
+    expect(await productionReviewReservesConfirmed(db, f.id, [key])).toBe(false);
+  });
+  it.each([...sunburstCatalogs.map(row => ({ ...row, sunburst: true })),
+    { world: "journey" as const, version: 12, sunburst: false }])(
+    "replays a late answer before replacement on $world v$version Sunburst=$sunburst", async ({ world, version, sunburst }) => {
+    const f = await seed(`late-kept-${world}-${version}-${sunburst}`, 1, version, sunburst ? {
+      world, sunburst: true, reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD,
+      ...(world === "journey" && version === 13 ? { placement: { board: "sydney", targetId: "hide-2" } } : {}),
     } : {});
     vi.useFakeTimers({ toFake: ["Date"] }); const start = Date.now();
     await reconcilePendingLocalPatchImages(c, f.id, 2, await f.claim(2));
@@ -234,7 +299,7 @@ describe("pending image ownership and conservative automatic continuation", () =
 });
 
 describe("parallel database admission keeps the paid answer in memory until retained", () => {
-  it.each(["P2028", "P2024", "P2034"])("retries only the same immutable put after %s, with one provider purchase", async code => {
+  it.each(["P2028", "P2024", "P2034", "P1008"])("retries only the same immutable put after %s, with one provider purchase", async code => {
     const f = await seed("retention-" + code), original = db.$transaction.bind(db);
     const tx = vi.spyOn(db, "$transaction"); tx.mockRejectedValueOnce(dbError(code));
     tx.mockImplementation(original as typeof db.$transaction);
@@ -244,10 +309,23 @@ describe("parallel database admission keeps the paid answer in memory until reta
     expect(buy).toHaveBeenCalledTimes(1); expect(tx).toHaveBeenCalledTimes(2);
     expect((await f.store.get(f.worldId, key.requestKey))?.bytes.toString()).toBe("paid-once");
   });
-  it("a lost commit acknowledgement replays the identical retained bytes", async () => {
-    const f = await seed("retention-ack"), original = db.$transaction.bind(db);
+  it("does not retry a socket timeout inside the receipt transaction", async () => {
+    const f = await seed("retention-inside"), original = db.$transaction.bind(db);
     const tx = vi.spyOn(db, "$transaction");
-    tx.mockImplementationOnce((async (...args: Parameters<typeof db.$transaction>) => { await original(...args); throw dbError(); }) as unknown as typeof db.$transaction);
+    tx.mockImplementationOnce((async (work: (client: Prisma.TransactionClient) => Promise<void>) =>
+      original(async client => { await work(client); throw dbError("P1008"); })) as unknown as typeof db.$transaction);
+    tx.mockImplementation(original as typeof db.$transaction);
+    const buy = vi.fn(async () => ({ bytes: Buffer.from("not-committed"), evidence: knownBill(f.id) }));
+    const key = { ...f.requests[0]!, requestKey: "inside-image" };
+    await expect(purchaseOnce({ ledger: f.budget, store: f.store }, { worldId: f.worldId, ...key, buy })).rejects.toMatchObject({ code: "P1008" });
+    expect(tx).toHaveBeenCalledTimes(2); // one write, one read to check for a lost acknowledgement
+    expect(await f.store.get(f.worldId, key.requestKey)).toBeNull();
+    expect(buy).toHaveBeenCalledTimes(1);
+  });
+  it.each(["P2028", "P1008"])("a lost commit acknowledgement (%s) replays the identical retained bytes", async code => {
+    const f = await seed("retention-ack-" + code), original = db.$transaction.bind(db);
+    const tx = vi.spyOn(db, "$transaction");
+    tx.mockImplementationOnce((async (...args: Parameters<typeof db.$transaction>) => { await original(...args); throw dbError(code); }) as unknown as typeof db.$transaction);
     tx.mockImplementation(original as typeof db.$transaction);
     const buy = vi.fn(async () => ({ bytes: Buffer.from("kept-before-ack"), evidence: knownBill(f.id) }));
     expect(await purchaseOnce({ ledger: f.budget, store: f.store }, { worldId: f.worldId, ...f.requests[0]!, requestKey: "ack-image", buy })).toMatchObject({ kind: "bought" });

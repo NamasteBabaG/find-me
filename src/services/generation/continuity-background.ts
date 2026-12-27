@@ -1001,7 +1001,7 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
       ctx.verifyExtraClaim = verify;
       verifySecond = () => verify(c.db);
     } else if (route.mode === "same-pixels") {
-      const { admitSamePixelReview, approvedSiblingReservations26, samePixelReservationFits } = await import('./same-pixel-review');
+      const { admitSamePixelReview, samePixelReservations26, samePixelReservationFits } = await import('./same-pixel-review');
       const capacity = { primary: route.primaryRefusals.length, secondary: route.activeRefusals.length };
       verifySecond = async () => !!await liveHistory(c.db) && admitSamePixelReview(c, ask, enrolled, route.primary!, capacity);
       if (!await verifySecond())
@@ -1009,7 +1009,7 @@ export async function askContinuityInBackground(c: Container, ask: BackgroundAsk
       if (enrolled.source === FACE_CROP)
         ctx.verifyOptionalReserve = async tx => samePixelReservationFits(tx, ask, enrolled,
           (await import('./image26-financial')).image26Runtime(c));
-      ctx.verifyExtraClaim = async db => !!await liveHistory(db) && approvedSiblingReservations26(db, ask.gameId, ask.binding);
+      ctx.verifyExtraClaim = async db => !!await liveHistory(db) && samePixelReservations26(db, ask);
     } else if (route.retryAt !== null) {
       const verify = await rateLimitVerifier(ask, liveHistory);
       if (!await verify(c.db)) return held('the original refusals do not prove a funded zero-charge continuation');
