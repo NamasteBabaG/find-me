@@ -41,12 +41,13 @@ describe("light pictures for the games after the journey", () => {
     const art = { ...config.scenes[0]!.art, base: row.source, width: row.sourceWidth, height: row.sourceHeight };
     config.scenes[0] = { ...config.scenes[0]!, art };
     const boards = afterplay(config, world, progress)!.shelf!.boards;
-    expect(boards[0]).toMatchObject({ base: row.games, width: row.sourceWidth, height: row.sourceHeight });
+    expect(boards[0]).toMatchObject({ base: row.games, print: row.source, width: row.sourceWidth, height: row.sourceHeight });
     // Detectives boards have no small picture of their own: the full painting is their thumbnail.
     config.scenes[0] = { ...config.scenes[0]!, art: { ...art, thumbnail: row.source } };
     expect(afterplay(config, world, progress)!.shelf!.boards[0]!.thumb).toBe(row.games);
     // A board without a copy, or one with another logical size, keeps its own picture.
     expect(boards[1]!.base).toBe(config.scenes[1]!.art.base);
+    expect(boards[1]!.print).toBeUndefined();
     config.scenes[0] = { ...config.scenes[0]!, art: { ...art, width: 1920, height: 1080 } };
     expect(afterplay(config, world, progress)!.shelf!.boards[0]!.base).toBe(row.source);
   });
