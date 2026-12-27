@@ -36,6 +36,21 @@ const sha = (v: unknown) => sha256Bytes(Buffer.from(JSON.stringify(v)));
  * coexist with a paid first answer here. Never discount it from capacity. */
 export async function approvedSiblingReservations26(db: Prisma.TransactionClient, gameId: string,
     target: Pick<BackgroundAsk['binding'], 'hideId' | 'variantId' | 'imageSha256'>, supplied?: WorldBudgetAudit) {
+  return reviewReservations(db, gameId, target, supplied);
+}
+
+/** Not a sibling exception. Only a funded, unchanged second paint can have
+ * a failed first paint of its own. This path is for a reread, never a paint. */
+export async function samePixelReservations26(db: Prisma.TransactionClient, ask: BackgroundAsk, supplied?: WorldBudgetAudit) {
+  if (!samePixelDirection(ask.question.prompt) || ask.worldId !== ask.gameId + ':board-wizard' ||
+      ask.question.structured?.candidateSha256 !== ask.binding.imageSha256 ||
+      ask.question.structured.hideId !== ask.binding.hideId) return false;
+  return reviewReservations(db, ask.gameId, ask.binding, supplied, ask.binding);
+}
+
+async function reviewReservations(db: Prisma.TransactionClient, gameId: string,
+    target: Pick<BackgroundAsk['binding'], 'hideId' | 'variantId' | 'imageSha256'>, supplied?: WorldBudgetAudit,
+    reread?: BackgroundAsk['binding']) {
   const worldId = gameId + ':board-wizard';
   if (!target.hideId || !target.variantId || !/^[0-9a-f]{64}$/.test(target.imageSha256)) return false;
   const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId);
@@ -48,12 +63,47 @@ export async function approvedSiblingReservations26(db: Prisma.TransactionClient
   const { structuredServerReservation26 } = await import('./structured-server-recovery');
   for (const key of audit.unknownRequestKeys) {
     if (counted.has(key)) continue;
+    if (key.endsWith(':render:1')) {
+      const { confirmedImageReservation } = await import('./image-interruption-reservation');
+      if (reread && key.split(':')[0] === target.hideId) {
+        if (!await confirmedImageReservation(db, gameId, ledger.snapshot, key) ||
+            !await replacementMatches(db, gameId, reread, key, ledger.snapshot.requests)) return false;
+      } else if (!await confirmedImageReservation(db, gameId, ledger.snapshot, key, target)) return false;
+      continue;
+    }
     const round = await backgroundRoundOfKey(db, gameId, worldId, key);
     const sibling = round?.intent.binding;
     if (!sibling || sibling.hideId === target.hideId || sibling.variantId === target.variantId ||
         sibling.imageSha256 === target.imageSha256 || !await structuredServerReservation26({ db }, gameId, worldId, key)) return false;
   }
   return true;
+}
+
+async function replacementMatches(db: Prisma.TransactionClient, gameId: string, binding: BackgroundAsk['binding'],
+    original: string, requests: readonly WorldBudgetRequest[]) {
+  const key = original.slice(0, -1) + '2';
+  const paid = requests.find(r => r.requestKey === key);
+  if (paid?.state !== 'settled' || paid.scope !== 'image' || paid.origin !== 'reserved' ||
+      paid.unknownReasons.length || paid.conflicts.length || paid.evidence.amountMicroUsd <= 0 ||
+      paid.evidence.amountMicroUsd > paid.reserveMicroUsd || paid.evidence.model !== IMAGE26) return false;
+  const row = await db.targetVariantAsset.findFirst({ where: { id: binding.variantId, attempts: 2, provider: 'local-patch',
+    variant: 'A', targetInstance: { gameScene: { gameId } } }, include: { targetInstance: { include: { gameScene: true } } } });
+  if (!row?.assetId || !row.judgeJson || !localPatchEvidenceRecovery(row)?.retry ||
+      localPatchPublicationGeometryHash(row) !== binding.geometrySha256) return false;
+  const { gameScene, targetId } = row.targetInstance;
+  const hide = localPatchBoardForVersion(gameScene.sceneSlug, gameScene.sceneVersion)?.hides.find(h => h.targetId === targetId);
+  if (!hide || hide.id !== binding.hideId || key !== hide.id + ':' + hide.pose + ':render:2') return false;
+  const kept = await new PrismaRetainedPurchaseStore(db).get(gameId + ':board-wizard', key);
+  if (!kept?.evidence || kept.scope !== 'image' || kept.unknownReason !== null ||
+      kept.operationFingerprint !== paid.operationFingerprint || !sameChargeEvidence(kept.evidence, paid.evidence) ||
+      retainedPayloadDigest(kept.bytes) !== kept.payloadSha256) return false;
+  const { RETAINED_RENDER_VERSION } = await import('./local-patch-render');
+  try {
+    const receipt = JSON.parse(row.judgeJson), paint = JSON.parse(kept.bytes.toString());
+    return receipt.judgedSha256 === binding.imageSha256 && receipt.hide === hide.id && receipt.pose === hide.pose &&
+      paint.version === RETAINED_RENDER_VERSION && paint.rejected === null && !paint.failureReceipt &&
+      typeof paint.bytesBase64 === 'string' && !!paint.bytesBase64;
+  } catch { return false; }
 }
 
 // Only the live reader below can attest to the audit it just authenticated.
@@ -207,7 +257,7 @@ export async function samePixelReservationFits(tx: Prisma.TransactionClient, ask
   const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(ask.worldId);
   if (!ledger) return false;
   const audit = auditWorldBudget(ledger.snapshot, 6_000_000);
-  if (audit.unknownRequestKeys.length && !await approvedSiblingReservations26(tx, ask.gameId, ask.binding, audit)) return false;
+  if (audit.unknownRequestKeys.length && !await samePixelReservations26(tx, ask, audit)) return false;
   return coversOtherWork(tx, ask, audit, true, async key => ledger.snapshot.requests.find(r => r.requestKey === key), pin, true);
 }
 
@@ -234,7 +284,7 @@ export async function admitSamePixelReview(c: Container, ask: BackgroundAsk, pin
     budget.readRequest(worldId, ask.requestKey),
   ]);
   const verifiedSiblings = audit.unknownRequestKeys.length &&
-    await approvedSiblingReservations26(c.db, gameId, binding, audit) ? siblingProof : undefined;
+    await samePixelReservations26(c.db, ask, audit) ? siblingProof : undefined;
   const proof = samePixelPurchaseProof(ask, pin, prior, request, retained, audit, reserved, verifiedSiblings, capacity);
   const board = ask.requestKey.split(':')[2];
   const hide = board && localPatchBoardForVersion(board, pin.version)?.hides.find(h => h.id === binding.hideId);

@@ -48,6 +48,11 @@ export async function structuredHoldKeys26(c: Pick<Container, "db">, gameId: str
   const keys: string[] = [], recorded: string[] = [];
   for (const key of audit.unknownRequestKeys) {
     const approval = getMatchingUnknownContinuationApproval(ledger.snapshot, key);
+    if (key.endsWith(":render:1")) {
+      const { confirmedImageReservation } = await import("./image-interruption-reservation");
+      if (!await confirmedImageReservation(c.db, gameId, ledger.snapshot, key)) return null;
+      continue; // Coexist with a genuine review wake, never trigger one.
+    }
     if (!approval) keys.push(key);
     else if (approval.version === "world-automatic-review-recovery/v5" &&
         approval.policyId === "single-sol-medium-transport-recovery/v1" && await continuationRecorded(c, gameId, approval))

@@ -14,7 +14,7 @@ import { pinnedImageRequest } from "./pinned-image-request";
 import { KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT, KINGDOM_IMAGE_INTERRUPTION_POLICY, kingdomImageInterruptionBackoffMs } from "../../domain/generation/kingdom-image-interruption";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
 import { verifiedEmptyImage } from "./local-patch-empty-image";
-import { verifiedRetryOrder } from "../../domain/spend-policy";
+import { paidRetryOrder } from "../../domain/spend-policy";
 import { paidRetryProvider } from "./local-patch-spend-pause";
 import { LOCAL_PATCH_SUNBURST_PAINTER, localPatchPainterRelease } from "./painter-release";
 import { worldCeilingMicroUsdOf } from "./world-cost-rule";
@@ -149,7 +149,7 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
         || await localPatchPainterRelease(c.db, gameId) !== LOCAL_PATCH_SUNBURST_PAINTER
         || await worldCeilingMicroUsdOf(c.db, gameId) !== 6_000_000) continue;
       const orders = await c.db.order.findMany({ where: { gameId }, include: { events: true } });
-      if (!verifiedRetryOrder(orders, game.ownerId, paidRetryProvider(c))) continue;
+      if (!paidRetryOrder(orders, game.ownerId, paidRetryProvider(c))) continue;
     }
     const proof = { policyId, gameId, ownerId: game.ownerId, sceneId: scene.id,
       variantId: row.id, requestKey, operationFingerprint: request.operationFingerprint, unknownReasons: request.unknownReasons, diagnostic };
@@ -177,7 +177,7 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
       const live = await tx.game.findUniqueOrThrow({ where: { id: gameId }, include: { orders: { include: { events: true } } } });
       if (live.status !== "TARGETS_GENERATING" || live.ownerId !== game.ownerId || live.configJson
         || currentSunburst && (!live.paidAt || live.deletedAt || live.readyAt || live.deliveredAt
-          || !verifiedRetryOrder(live.orders, live.ownerId, paidRetryProvider(c))
+          || !paidRetryOrder(live.orders, live.ownerId, paidRetryProvider(c))
           || await localPatchPainterRelease(tx, gameId) !== LOCAL_PATCH_SUNBURST_PAINTER
           || await worldCeilingMicroUsdOf(tx, gameId) !== 6_000_000)
         || live.orders.some(o => o.paymentStatus === "REFUNDED" || o.refundedAt)

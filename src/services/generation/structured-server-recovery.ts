@@ -186,11 +186,17 @@ export async function structuredServerReservation26(c: Reader, gameId: string, w
   return (await readProof(c, gameId, worldId, requestKey, true))?.approved === true;
 }
 
-/** Keep every unresolved amount in exposure. Only the exact, durably authorized
- * first structured transport failures can coexist with continued judging or delivery. */
+/** Keep every unresolved amount in exposure. A first paint requires its own
+ * verified interruption record, independent of the structured review proof. */
 export async function productionReviewReservesConfirmed(db: Prisma.TransactionClient, gameId: string, keys: readonly string[]) {
   if (keys.length > WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT) return false;
-  for (const key of keys) if (!await structuredServerReservation26({ db }, gameId, gameId + ":board-wizard", key)) return false;
+  const worldId = gameId + ":board-wizard";
+  for (const key of keys) {
+    if (key.endsWith(":render:1")) {
+      const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId);
+      if (!ledger || !await (await import("./image-interruption-reservation")).confirmedImageReservation(db, gameId, ledger.snapshot, key)) return false;
+    } else if (!await structuredServerReservation26({ db }, gameId, worldId, key)) return false;
+  }
   return true;
 }
 

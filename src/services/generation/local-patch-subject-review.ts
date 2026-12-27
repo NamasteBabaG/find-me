@@ -114,7 +114,7 @@ export async function trialPaintGuard(c: Container, pin: Image26Enrollment,
           !await trialSubjectMatches(tx, pin, subject)) throw refuse();
       if (!/^[a-f0-9]{64}$/.test(operationFingerprint) || !await tx.generationJob.findFirst({ where: { ...step, ...lease } }) ||
           !await trialSpendConfirmed(tx, gameId, "TARGETS_GENERATING", { requestKey, scope: "image",
-            reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, operationFingerprint }))
+            reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, operationFingerprint }, true))
         throw refuse();
     }, { isolationLevel: "Serializable", timeout: 15_000 });
     await requireQaTrialSend(c.db, pin.trial, gameId);
@@ -160,7 +160,7 @@ export async function productionPaintGuard(c: Container, pin: Image26Enrollment,
           !await trialSubjectMatches(tx, pin, subject, rt)) throw refuse();
       if (!/^[a-f0-9]{64}$/.test(operationFingerprint) || !await tx.generationJob.findFirst({ where: { ...step, ...lease } }) ||
           !await productionSpendConfirmed(tx, gameId, "TARGETS_GENERATING", { requestKey, scope: "image",
-            reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, operationFingerprint }, rt))
+            reserveMicroUsd: SUNBURST_IMAGE_RESERVE_MICRO_USD, operationFingerprint }, rt, true))
         throw refuse();
     }, { isolationLevel: "Serializable", timeout: 15_000 });
     await requireImage26Send(c.db, pin, gameId, rt);

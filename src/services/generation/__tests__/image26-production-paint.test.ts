@@ -4,6 +4,10 @@ import type { EmailMessage } from "../../../infra/email/types";
 import { deleteGame } from "../../game.service";
 import { identityGateReceiptOf } from "../board-wizard-identity-gate";
 import { image26PublicationAllowed } from "../image26-publication";
+import { LocalPatchRetainedPurchaseStore } from "../local-patch-lifecycle";
+import * as subjectGuard from "../local-patch-subject-review";
+import { productionReviewReservesConfirmed } from "../structured-server-recovery";
+import { SAME_PIXEL_DIRECTION } from "../../../domain/generation/structured-medium-review";
 import { isPlannerDelayed } from "../../../domain/generation-health";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -67,8 +71,8 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
-async function paidProduction(name: string, image: Buffer, world: "journey" | "kingdom" = "journey", journeyWindows = false) {
-  const f = await draft(name, world, true, journeyWindows);
+async function paidProduction(name: string, image: Buffer, world: "journey" | "kingdom" = "journey", journeyWindows = false, version: 12 | 13 = 13) {
+  const f = await draft(name, world, version === 13, journeyWindows);
   // The shared seed also stores a sheet for an already approved game; a draft never links it, and this engine paints
   // its own. Removed so that every private byte this world leaves in the database is one the engine itself wrote.
   await db.asset.delete({ where: { id: "ast-sheet-" + name } });
@@ -105,17 +109,54 @@ const interruptedHide = "antarctica-detectives-hide-2", pendingHide = "tokyo-det
  * A declined-then-paid production world, from the scheduled worker turn to the parent's ready mail (enrollment steps 6
  * to 8): every provider POST is matched against the grant, the mailer is the mock Resend sender.
  */
-async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[];
+const lossCases = ["second-look", "server", "rate", "replacement-look", "paint-503",
+  "journey-12", "kingdom-12", "kingdom-13", "unproven"] as const;
+type LossCase = typeof lossCases[number];
+
+async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[]; loss?: LossCase;
     finalArt?: SyntheticFinalArt; world?: "journey" | "kingdom"; maxTurns?: number; lostCreate?: boolean; observedProductionHold?: "available" | "expired";
     finishIndependent?: boolean; gizaReviewTransport?: boolean; observeCall?: (url: string, init?: RequestInit) => void } = {}) {
     const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
     const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
     const gizaScenario = options.finalArt?.startsWith("giza-footwear") === true;
     const gizaHide = GIZA_FOOTWEAR_AUTHORING.hideId;
+    const version = options.loss?.endsWith("-12") ? 12 : 13;
     const f = await paidProduction(name, image, options.world,
-      options.finalArt?.startsWith("giza-") === true || options.finalArt === "paris-ranked-spare" || options.finalArt === "v3-first" && options.world === "journey");
+      options.finalArt?.startsWith("giza-") === true || options.finalArt === "paris-ranked-spare" || options.finalArt === "v3-first" && options.world === "journey", version);
     const gameId = f.gameId;
-    const wire = syntheticImage26Wire(13, [], 2, false, options.finalArt);
+    const wire = syntheticImage26Wire(version, [], 2, false, options.finalArt);
+    let lostKey = "", affected = "", responseId = "", extraQuestions = 0, firstPaintFailed = false;
+    const loss = options.loss;
+    if (loss === "unproven" || loss === "paint-503") {
+      // Force the ordering under test: all three reservations exist, one
+      // reply is lost, then the other two reach the real pre-send fence.
+      const guard = subjectGuard.productionPaintGuard;
+      let arrivals = 0;
+      vi.spyOn(subjectGuard, "productionPaintGuard").mockImplementation(async (...args) => {
+        const check = await guard(...args);
+        return async capture => {
+          const n = ++arrivals;
+          const until = performance.now() + 15_000;
+          while (n <= 3 && (arrivals < 3 || n > 1 && !(await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId))).held)) {
+            if (performance.now() > until) throw Error("Missed synthetic pre-send barrier");
+            await new Promise(resolve => setTimeout(resolve, 40));
+          }
+          return check(capture);
+        };
+      });
+    }
+    const cut = new Error("Synthetic interrupted paint retention");
+    if (loss && loss !== "paint-503" && loss !== "unproven") {
+      const put = LocalPatchRetainedPurchaseStore.prototype.put;
+      vi.spyOn(LocalPatchRetainedPurchaseStore.prototype, "put").mockImplementation(async function (
+          this: LocalPatchRetainedPurchaseStore, worldId, key, value) {
+        if (!lostKey && worldId === boardWizardWorldId(gameId) && value.scope === "image" && key.endsWith(":render:1")) {
+          lostKey = key;
+          throw cut;
+        }
+        return put.call(this, worldId, key, value);
+      });
+    }
     const routes = new Map<string, number>(), ungranted: string[] = [];
     const firstResponses = new Map<string, string>();
     const reviewTiers = new Map<string, string[]>();
@@ -162,6 +203,37 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
           choices: [{ finish_reason: "stop", message: { content } }] }, { headers: { "x-request-id": "req_synthetic_prod_" + softReviews } });
       }
       const path = new URL(String(url)).pathname;
+      if ((loss === "paint-503" || loss === "unproven") && !firstPaintFailed &&
+          init?.body instanceof FormData && init.body.get("quality") === "high") {
+        firstPaintFailed = true;
+        if (loss === "unproven") return Response.json({ error: { type: "server_error" } }, { status: 503 });
+        return Response.json({ error: { type: "server_error", code: "server_error" } },
+          { status: 503, headers: { "x-request-id": "req_1100aabb22ff" } });
+      }
+      if (loss && lostKey && !loss.endsWith("-12") && !loss.endsWith("-13") && path === "/v1/responses" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)), prompt = body.input[0].content[0].text as string;
+        const { hideId } = boundHide(prompt);
+        if (prompt.includes(SAME_PIXEL_DIRECTION)) extraQuestions++;
+        const replacement = hideId === lostKey.split(":")[0];
+        if (!affected && (loss.startsWith("replacement-") ? replacement : !replacement &&
+            (await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId))).unknownRequestKeys.includes(lostKey))) {
+          affected = hideId;
+          if (loss === "rate") return Response.json({ error: { code: "rate_limit_exceeded", type: "rate_limit_error" } },
+            { status: 429, headers: { "retry-after": "1", "x-request-id": "req_synthetic_rate" } });
+          const ack = await wire.send(url, init);
+          responseId = (await ack.clone().json()).id;
+          return ack;
+        }
+      }
+      if (responseId && init?.method === "GET" && path === "/v1/responses/" + responseId) {
+        if (loss === "server") return Response.json({ id: responseId, status: "failed", model: "gpt-6.1-sol",
+          service_tier: "flex", usage: null, output: [], error: { code: "server_error", message: "Synthetic server failure" } });
+        if (loss === "replacement-look" || loss === "second-look") {
+          const body = await (await wire.send(url, init)).json();
+          body.output[0].content[0].text = "{}";
+          return Response.json(body);
+        }
+      }
       if (options.lostCreate && init?.method === "POST" && path === "/v1/responses") {
         const body = JSON.parse(String(init.body));
         const { hideId } = boundHide(body.input[0].content[0].text);
@@ -204,7 +276,15 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
     };
     vi.stubGlobal("fetch", send);
     const forbidden = vi.fn(async () => { throw Error("Not in the production grant"); });
-    const mail = vi.fn(async (_message: unknown) => ({ id: "synthetic-mail-receipt" }));
+    let readyChecked = false;
+    const mail = vi.fn(async (message: unknown) => {
+      if (loss && (message as EmailMessage).tag === "game-ready") {
+        const audit = await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId));
+        readyChecked = (await db.asset.findUniqueOrThrow({ where: { id: f.claim.photoAssetId } })).status === "DELETED" &&
+          audit.unknownRequestKeys.length > 0 && await productionReviewReservesConfirmed(db, gameId, audit.unknownRequestKeys);
+      }
+      return { id: "synthetic-mail-receipt" };
+    });
     const ctx = { ...c, payment: { id: "payplus" },
       avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }),
       backgroundReview: new OpenAiBackgroundReviews("synthetic-never-live"),
@@ -226,7 +306,10 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
       if (generation.includes(gameId) || recovery.includes(gameId)) {
         idle = 0;
         try { await runScheduledGeneration(ctx, gameId, 30_000, 270_000, !generation.includes(gameId)); }
-        catch (error) { failure = error; break; }
+        catch (error) {
+          if (error === cut) { vi.setSystemTime(Date.now() + 650_000); continue; }
+          failure = error; break;
+        }
       } else if (++idle >= 8) break;
       if (options.observedProductionHold && !parkedFixture && firstResponses.size === 2) {
         const audit = await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId));
@@ -251,6 +334,7 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
     }
     vi.useRealTimers();
     return { f, gameId, image, ctx, wire, routes, ungranted, softReviews: () => softReviews, forbidden, mail, failure, blobsBefore,
+      lostKey, affected, extraQuestions, firstPaintFailed, readyChecked,
       parkedFixture, reviewTiers, footwearTiers };
 }
 
@@ -314,6 +398,60 @@ function goldenWire() {
 }
 
 describe("painting, reviews and delivery of a production world (enrollment steps 6 to 8)", () => {
+  it.each(lossCases)("protects a declined-then-paid world after paint loss plus %s", async loss => {
+    state.playerArtView = PLAYER_ART_FINAL_CHOICE_V3;
+    state.paintWidth = "3";
+    state.spareSpots = "v3";
+    const { f, gameId, ctx, wire, mail, failure, ungranted, lostKey, affected, extraQuestions, firstPaintFailed, readyChecked } =
+      await deliveredProductionWorld("prod-reserve-" + loss, { loss, finalArt: "v3-first",
+        world: loss.startsWith("kingdom") ? "kingdom" : "journey",
+        ...(loss === "unproven" ? { maxTurns: 5, alertEmails: ["ops@example.invalid"] } : {}) });
+    const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    const job = await db.generationJob.findUniqueOrThrow({ where: { id: f.claim.jobId } });
+    const audit = await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId));
+    if (loss === "unproven") {
+      expect({ step: job.currentStep, reason: job.lastError, stats: wire.stats(), audit }).toMatchObject({
+        step: QA_PLANNER_FAULT, reason: expect.stringMatching(/^FAULT (UNRESOLVED_CHARGE_OR_ADMISSION|UNBOUND_REVIEW_LEDGER)$/),
+        stats: { images: 1, reviews: 0, errors: [] } });
+      expect(firstPaintFailed).toBe(true);
+      expect(audit.unknownRequestKeys).toHaveLength(1);
+      expect(audit.reservedMicroUsd).toBe(450_000);
+      await watchProductionWorld(ctx, gameId);
+      await watchProductionWorld(ctx, gameId);
+      const alerts = mail.mock.calls.map(([m]) => m as EmailMessage).filter(m => m.tag === "admin-alert");
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0]!.text).toMatch(/planner|charge|fault/i);
+      return;
+    }
+    expect({ status: game.status, step: job.currentStep, error: job.lastError, failure: failure ? String(failure) : null,
+      ungranted, lostKey, affected, extraQuestions, stats: wire.stats() }).toMatchObject({
+      status: "DELIVERED", failure: null, ungranted: [], stats: { errors: [] } });
+    expect(firstPaintFailed).toBe(loss === "paint-503");
+    expect(wire.stats().images).toBe(firstPaintFailed ? 28 : 29);
+    if (!firstPaintFailed) {
+      expect(lostKey).toMatch(/:render:1$/);
+      expect(audit.unknownRequestKeys).toContain(lostKey);
+    }
+    if (!firstPaintFailed && !loss.endsWith("-12") && !loss.endsWith("-13")) {
+      expect(affected).toBeTruthy();
+      expect(affected === lostKey.split(":")[0]).toBe(loss.startsWith("replacement-"));
+      const reviews = wire.reviewed(affected);
+      expect(reviews).toHaveLength(loss === "rate" ? 1 : 2);
+      if (reviews.length === 2) expect(reviews[0]).toEqual(reviews[1]);
+      if (loss === "replacement-look") expect(reviews.map(r => r.attempts)).toEqual([2, 2]);
+    }
+    expect(extraQuestions).toBe(loss.endsWith("look") ? 1 : 0);
+    expect(audit.pendingRequestKeys).toEqual([]);
+    expect(audit.unknownRequestKeys).toHaveLength(loss === "server" ? 2 : 1);
+    expect(audit.reservedMicroUsd).toBeGreaterThanOrEqual(150_000);
+    expect(audit.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
+    expect(JSON.parse(game.configJson!).scenes.flatMap((s: { targets: unknown[] }) => s.targets)).toHaveLength(27);
+    expect(await db.asset.findUniqueOrThrow({ where: { id: f.claim.photoAssetId } })).toMatchObject({ status: "DELETED" });
+    expect(readyChecked).toBe(true);
+    expect(await productionReviewReservesConfirmed(db, gameId, audit.unknownRequestKeys.filter(k => k.endsWith(":render:1")))).toBe(true);
+    expect(mail.mock.calls.filter(([message]) => (message as EmailMessage).tag === "game-ready")).toHaveLength(1);
+  }, 900_000);
+
   it("alerts on a production identity capacity delay and lets two workers claim its funded retry only once", async () => {
     const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
     const f = await paidProduction("prod-identity-capacity", image);
