@@ -490,7 +490,7 @@ describe('player-art-final-choice/v2 on complete retained documents', () => {
   };
   const finishTarget = structuredMediumTarget(hideId, head, false, sydney.proof.sourceNeighbors, true, true, true);
 
-  it.each([['styleMatch', 'flat-colour'], ['styleMatch', 'palette'], ['styleMatch', 'line-weight'], ['lightingMatch', 'shading']] as const)(
+  it.each([['styleMatch', 'flat-colour'], ['styleMatch', 'palette'], ['styleMatch', 'line-weight'], ['styleMatch', 'shading'], ['lightingMatch', 'shading']] as const)(
     'ranks a %s-only refusal explicitly graded as %s', (check, kind) => {
     const { doc, verdict } = finishReview(check, kind);
     const proof = withV3(doc), current = proof.quality;

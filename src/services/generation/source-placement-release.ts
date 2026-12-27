@@ -109,7 +109,7 @@ export async function sourcePlacementReleaseOf(db: Reader, gameId: string): Prom
     await requireBasePins(db, gameId);
     const selected = timelinePinOf(family,gameId);
     if (timelineReleased()) {
-      demand(!!row === (selected.sceneVersion === 12) && await timelineAuthorized(db, gameId, selected.sceneVersion), "timeline authority mismatch");
+      demand(!!row === (selected.sceneVersion === 12) && await timelineAuthorized(db, gameId, selected.sceneVersion, selected), "timeline authority mismatch");
       if (row) demand(row.metaJson === sourcePlacementCanonical(qualifiedReceipt(gameId)), "timeline base drift");
     } else demand(!row, "a game cannot hold two source families");
     return selected;

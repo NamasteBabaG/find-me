@@ -1,3 +1,4 @@
+import { timelineRenderFor } from "./time-travel-runtime";
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { sourcePlacementSha256 } from "../../domain/scene/source-placement-release";
 import { readSpareChoice, readSpareIdentityCorrection, rememberFirstRefusal } from "./spare-choice";
@@ -305,6 +306,8 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     crop: child.photoCropJson ? JSON.parse(child.photoCropJson) : null,
     contentVersion: scene.sceneVersion,
   });
+  const render = await timelineRenderFor(c.db, gameId, scene.sceneSlug);
+  demand(render === identityApproval.provenance.style.render, "Sheet and placement rendering differ");
   const boardDrawn = identityApproval.provenance.style.version === "board-matched-identity/v2";
   const legacyPromptVersion = isLocalPatchAgeVersion(scene.sceneVersion) ? LOCAL_PATCH_AGE_PROMPT_VERSION
     : isLocalPatchStrictVersion(scene.sceneVersion) ? LOCAL_PATCH_CANONICAL_PROMPT_VERSION
@@ -649,6 +652,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     playerArtContext: playerArtPin?.context,
     requireRenderChargeBound: !!ownerRepair,
     ...(hide.returnRect ? { authoredSource: { sha256: definition.art.sha256 ?? "", width: definition.art.width, height: definition.art.height } } : {}),
+    ...(render ? { render } : {}),
     expectedPromptVersion: promptVersion,
     ...(paintRecipeForPinnedPrompt(promptVersion) ? { paintRecipe: paintRecipeForPinnedPrompt(promptVersion) } : {}),
     ...identityReferences,

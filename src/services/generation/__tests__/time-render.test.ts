@@ -1,0 +1,131 @@
+import { createHash } from "node:crypto";
+import { installReleasedTimeTravel } from "../time-travel-bootstrap";
+import { timeEntry } from "../../../../content/time-travel/registry";
+import { TIME_RENDER, timePaint, timeStyleReview, timeSheetReview } from "@/domain/generation/time-render";
+import { retainedRestylePrompt } from "../local-patch-restyle";
+import { wholeSourceContextPrompt } from "../whole-source-context-prompt";
+import { planWholeSourceContext } from "@/domain/scene/whole-source-context";
+import { timelinePinOf, timelineReceipt, timeAction } from "../time-travel-runtime";
+import { sourcePlacementCanonical } from "@/domain/scene/source-placement-release";
+import { it, expect } from "vitest";
+import { localPatchBoardsForVersion } from "@/domain/scene/local-patch-catalog";
+import { subjectPlanFor } from "@/domain/generation/subject-policy";
+import { subjectRenderDirectionV4, SUBJECT_PAINTER_V4 } from "@/domain/generation/subject-painter";
+import { SOFT_IDENTITY_POLICY_V2, softIdentityPrompt } from "@/domain/generation/identity-sheet-decision";
+import { characterPrompt } from "@/infra/generation/character-prompt";
+import { localPatchPrompt } from "../local-patch-prompt";
+import { localPatchBoardJudgePrompt, localPatchJudgePrompt } from "../local-patch-judge";
+import { PLAYER_REVIEW_MODE } from "../local-patch-player-review";
+import { RETURN_EDGES } from "../local-patch-integration-evidence";
+import { prepareVisualReview } from "../visual-review";
+
+const pixel = Buffer.from("fixed synthetic evidence");
+const request = (boardId: string, hideId: string, contentVersion: number) => ({
+  boardId, contentVersion, assessmentMode: PLAYER_REVIEW_MODE, reviewScope: "ready-only/v1" as const,
+  qualityQuestion: "object-joins-lean/v1" as const,
+  hides: [{ hideId, expectation: { ageYears: 8 }, beforePng: pixel, afterPng: pixel,
+    joinDetails: RETURN_EDGES.map(edge => ({ edge, band: { left: 0, top: 0, width: 1, height: 1 }, png: pixel, joinOffset: 4, scale: 2 as const })) }],
+});
+const fingerprint = (prompt: string) => prepareVisualReview({ role: "scene-quality", effort: "high",
+  prompt, images: [pixel], labels: ["SYNTHETIC"] }).fingerprint;
+
+// Captured independently from the unmodified 759024b8 checkout.
+it("preserves both legacy worlds, both levels, sheet, paint, repairs, questions and review fingerprints", () => {
+  for (const contentVersion of [12, 13]) {
+    const hash = createHash("sha256");
+    for (const v of ["board-matched-identity/v5", "board-matched-identity/v6"] as const)
+      hash.update(characterPrompt({ styled: true, ageYears: 8, qaStyleContractVersion: v }));
+    hash.update(softIdentityPrompt(8, "face-crop", SOFT_IDENTITY_POLICY_V2));
+    const boards = localPatchBoardsForVersion(contentVersion).filter(b => !b.board.startsWith("time-"));
+    for (const b of boards) for (const h of b.hides) {
+      const input = { paintRecipe: "scene-integration-v8" as const, ground: b.ground, pose: h.pose, ageYears: 8,
+        contentVersion, wardrobe: h.wardrobe ?? b.wardrobe, placement: h.placement, mask: h.mask,
+        hideId: h.id, subjectPainter: SUBJECT_PAINTER_V4 };
+      const question = localPatchBoardJudgePrompt(request(b.board, h.id, contentVersion));
+      hash.update(JSON.stringify([b.board, h.id, localPatchPrompt(input),
+        localPatchPrompt({ ...input, repairChecks: ["styleMatch"] }),
+        localPatchJudgePrompt(h.id, { ageYears: 8 }, contentVersion), question, fingerprint(question)]));
+    }
+    const digest = hash.digest("hex");
+    expect(boards).toHaveLength(18);
+    expect(digest).toBe(contentVersion === 12
+      ? "21cdf828798a799a0d7ec5dd8ebf462387104c97a3db128aab5cff81fdf25f60"
+      : "8d45ad8d899e9871fd1ed93cedd6a42c09f723f30704d5620cd4f8fa663fc17c");
+  }
+});
+
+const oldStyle = /ink[- ]and[- ]gouache|visible ink|bold economical|separated flat|flat gouache|flat-painted|not fine strands|sparse painted accents|purposeful ink|discrete matte|economical painted|grouped dark locks|discrete shadow|no fine strand|simple ink marks|simplified brushwork/i;
+const render = TIME_RENDER;
+
+it("applies the new surface to the crop-only and full source while keeping their image roles", () => {
+  for (const full of [false, true]) {
+    const sheet = characterPrompt({ styled: true, ageYears: 8, render,
+      qaStyleContractVersion: full ? "board-matched-identity/v6" : "board-matched-identity/v5" });
+    expect(sheet).toContain("soft continuous tonal transitions");
+    expect(sheet.includes("COMPLETE original photograph")).toBe(full);
+    const review = softIdentityPrompt(8, full ? "full-photo" : "face-crop", SOFT_IDENTITY_POLICY_V2, render);
+    expect(review).toContain(timeSheetReview);
+    expect(sheet + review).not.toMatch(oldStyle);
+    expect(review).toContain("Image3 is original board art");
+  }
+});
+
+it.each([12, 13] as const)("checks the sealed timeline and every primary, alternate, repair and question v%i", contentVersion => {
+  installReleasedTimeTravel();
+  const { family } = timeEntry(contentVersion)!;
+  const gameId = "synthetic-time-render";
+  const row = (value: unknown) => ({ actorType: "SYSTEM", actorId: null, entityType: "Game", entityId: gameId,
+    action: timeAction, metaJson: sourcePlacementCanonical(value) });
+  const old = timelineReceipt(gameId, contentVersion);
+  expect(timelinePinOf(row(old), gameId).render).toBeUndefined();
+  expect(timelinePinOf(row({ ...old, render }), gameId).render).toBe(render);
+  expect(() => timelinePinOf(row({ ...old, render: "invented" }), gameId)).toThrow();
+  let count = 0, contexts = 0, tooWide = 0;
+  for (const target of [null, "hide-1", "hide-2", "hide-3"]) {
+    const picks = family.spares.filter(s => s.profile.targetId === target)
+      .map(s => ({ hideId: s.profile.hideId, sha256: s.sha256 }));
+    for (const r of family.project(picks).rows.filter(r => r.isSpare === !!target)) {
+      const h = r.hide, board = family.boards.find(b => b.board === r.boardId)!;
+      const input = { ground: board.ground, pose: h.pose, ageYears: 8, hideId: h.id,
+        paintRecipe: "scene-integration-v8" as const, contentVersion, subjectPainter: SUBJECT_PAINTER_V4,
+        wardrobe: h.wardrobe ?? board.wardrobe, placement: h.placement, mask: r.contract.effective.child };
+      const subject = subjectRenderDirectionV4(subjectPlanFor(board, h.id), 8);
+      const first = localPatchPrompt({ ...input, render });
+      const second = localPatchPrompt({ ...input, render, repairChecks: ["styleMatch", "faceLikeness"] });
+      const restyle = retainedRestylePrompt({ action: "restyle-retained", cause: "paint-style",
+        protectedCore: input.mask } as Parameters<typeof retainedRestylePrompt>[0], render);
+      const q = request(r.boardId, h.id, contentVersion);
+      const question = localPatchBoardJudgePrompt({ ...q, render });
+      expect(question).toContain(timeStyleReview);
+      expect(fingerprint(question)).not.toBe(fingerprint(localPatchBoardJudgePrompt(q)));
+      expect(localPatchJudgePrompt(h.id, { ageYears: 8, render }, contentVersion)).toContain(timeStyleReview);
+      expect(localPatchPrompt(input)).toContain("INK-AND-GOUACHE");
+      const texts = [first, second, restyle];
+      const contract = r.contract.sourceNeighbors!.contract;
+      const { crop } = contract;
+      if (contract.neighbors.some(({ head }) => head.left < crop.left || head.top < crop.top ||
+          head.left + head.width > crop.left + crop.width || head.top + head.height > crop.top + crop.height)) {
+        // This legacy repair has a finite native canvas. Do not authorize it
+        // or expand that canvas merely to exercise the wording.
+        const rects = [crop, ...contract.neighbors.map(n => n.head)];
+        const width = Math.max(...rects.map(b => b.left+b.width))-Math.min(...rects.map(b => b.left));
+        const height = Math.max(...rects.map(b => b.top+b.height))-Math.min(...rects.map(b => b.top));
+        if (width > 768 || height > 1024) {
+          expect(() => planWholeSourceContext(contract, input.mask)).toThrow(/cannot fit/);
+          tooWide++;
+        } else {
+          const plan = planWholeSourceContext(contract, input.mask);
+          texts.push(wholeSourceContextPrompt({ plan, render, hide: h, ground: input.ground, ageYears: 8,
+            wardrobe: input.wardrobe ?? "local clothing", subjectDirection: subject }));
+          contexts++;
+        }
+      }
+      for (const text of texts) expect(text).toContain(timePaint);
+      expect([...texts, subject, question].join("\n"), h.id).not.toMatch(oldStyle);
+      count++;
+    }
+  }
+  expect(count).toBe(54);
+  expect(contexts).toBeGreaterThan(0);
+  expect(tooWide).toBeGreaterThan(0);
+});

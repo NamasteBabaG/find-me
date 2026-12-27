@@ -1,3 +1,4 @@
+import { timelineRenderFor } from "./time-travel-runtime";
 import { timeEntry } from "../../../content/time-travel/registry";
 import { retryDatabaseWrite, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { firstIdentityAttempt } from "./paid-photo-restart";
@@ -353,7 +354,9 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       const original = await c.db.asset.findUniqueOrThrow({ where: { id: child.originalPhotoAssetId } });
       const photo = await readAssetBuffer(c, original.id);
       const crop = child.photoCropJson ? (JSON.parse(child.photoCropJson) as CropBox) : null;
-      const qaStyleContract = identityStyle ? { version: identityStyle.version, catalogSha256: identityStyle.catalogSha256, atlasSha256: identityStyle.atlasSha256 } : undefined;
+      const render = identityStyle && identityWorld === "time-travel"
+        ? await timelineRenderFor(c.db, gameId, game.scenes[0]!.sceneSlug) : undefined;
+      const qaStyleContract = identityStyle ? { version: identityStyle.version, catalogSha256: identityStyle.catalogSha256, atlasSha256: identityStyle.atlasSha256, ...(render ? { render } : {}) } : undefined;
       const request = { originalPhoto: photo, mimeType: original.mimeType, crop, childName: child.displayName, ageYears: child.ageYears,
         styleRef: identityStyle?.png ?? (mockWizard ? undefined : await boardStyle(c, game.scenes)), qaStyleContract,
         ...(localPatch && options.hardDeadlineAt !== undefined ? { deadlineAt: options.hardDeadlineAt - 25_000 } : {}) };

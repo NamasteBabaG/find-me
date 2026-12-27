@@ -1,3 +1,4 @@
+import { type TimeRender } from "../../domain/generation/time-render";
 import type { BackgroundProviderError } from "../../domain/generation/background-provider-error";
 
 export interface CropBox {
@@ -28,13 +29,14 @@ export interface AvatarInput {
 /** Explicit opt-in for the QA board-conditioned wizard. The atlas contains
  * original illustrated board people only, never another uploaded child's photo. */
 export interface QaCharacterStyleContract {
+  render?: TimeRender;
   version: "board-matched-identity/v1" | "board-matched-identity/v2" | "board-matched-identity/v3" | "board-matched-identity/v4" | "board-matched-identity/v5" | "board-matched-identity/v6";
   catalogSha256: string;
   atlasSha256: string;
 }
 export type ImageModel = "gpt-image-2" | "gpt-image-2.6-sunburst";
 export type IdentitySendProof = Readonly<{ sourceSha256: string; crop: CropBox | null; ageYears: number | null;
-  atlasSha256: string; catalogSha256: string; repair: boolean }>;
+  atlasSha256: string; catalogSha256: string; render?: TimeRender; repair: boolean }>;
 export interface CharacterInput extends AvatarInput {
   /** The enrolled route pins this for both creation and repair. Omitted on historical jobs. */
   imageModel?: ImageModel;

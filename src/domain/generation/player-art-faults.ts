@@ -252,9 +252,10 @@ export function playerArtVisibleGrade(raw: string | null, hideId: string, detail
 }
 
 type RankedPlayerArt = { shot: { attempt: number }; seam: PlayerArtSeamGrade;
-  visible?: NonNullable<ReturnType<typeof playerArtVisibleGrade>>; finishOnly: boolean; faults: number };
+  renderPenalty?: number; visible?: NonNullable<ReturnType<typeof playerArtVisibleGrade>>; finishOnly: boolean; faults: number };
 export function comparePlayerArtCandidates(a: RankedPlayerArt, b: RankedPlayerArt) {
-  return (a.visible && b.visible ? a.visible.severity - b.visible.severity || a.visible.locations - b.visible.locations : 0) ||
+  return (a.visible && b.visible ? a.visible.severity - b.visible.severity ||
+    (a.renderPenalty ?? 0) - (b.renderPenalty ?? 0) || a.visible.locations - b.visible.locations : 0) ||
     Number(a.finishOnly) - Number(b.finishOnly) || a.faults - b.faults ||
     comparePlayerArtSeams(a.seam, b.seam) || a.shot.attempt - b.shot.attempt;
 }
