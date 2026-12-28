@@ -29,6 +29,7 @@ import { boardSlugs } from "@/domain/world";
 import { checkoutCloseReceiptId, closeReceiptState } from "./checkout-close.service";
 import { payPlusDashboardRefundHeld } from "./payment-charge-reconciliation.service";
 import { outdatedDraftError, wizardDraftNeedsRestart } from "./generation/image26-enrollment";
+import type { Acquisition } from "@/domain/acquisition";
 import { queuePaymentReceipt } from "./payment-receipt.service";
 
 /**
@@ -53,7 +54,7 @@ async function isAccountEmail(c: Container, userId: string | null | undefined, e
   return account?.email.trim().toLowerCase() === typed;
 }
 
-export async function startCheckout(c: Container, input: { gameId: string; email: string; currency: Currency; access: CheckoutDraftAccess; legalVersion?: string; keptEmail?: string }): Promise<{ ok: true; checkoutUrl: string; userId: string } | FlowError> {
+export async function startCheckout(c: Container, input: { gameId: string; email: string; currency: Currency; access: CheckoutDraftAccess; legalVersion?: string; keptEmail?: string; acquisition?: Acquisition | null }): Promise<{ ok: true; checkoutUrl: string; userId: string } | FlowError> {
   if (!purchasingEnabled()) return purchasingClosed();
   // Open to named buyers only: the email that pays and receives the game must be one of them, whoever is signed in.
   if (!purchaseAllowedFor(input.email)) return purchasingClosed();
@@ -195,12 +196,12 @@ export async function startCheckout(c: Container, input: { gameId: string; email
   if (game.familyChildId && await c.db.childWorldPurchase.findUnique({ where: { activeGameId: game.id } })) {
     return startWorldPurchaseCheckout(c, { gameId: game.id, userId: user.id, email: user.email, currency, amount, locale,
       description,
-      legalVersion: input.legalVersion, ...(resumeOrderId ? { resumeOrderId } : {}) });
+      legalVersion: input.legalVersion, acquisition: input.acquisition, ...(resumeOrderId ? { resumeOrderId } : {}) });
   }
   return startOrdinaryCheckout(c, {
     gameId: game.id, userId: user.id, email: user.email, currency, amount, locale,
     description,
-    legalVersion: input.legalVersion, ...(resumeOrderId ? { resumeOrderId } : {}),
+    legalVersion: input.legalVersion, acquisition: input.acquisition, ...(resumeOrderId ? { resumeOrderId } : {}),
   });
 }
 

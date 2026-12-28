@@ -1,10 +1,12 @@
 import { currentUser, isAdminEmail } from "@/lib/server/session";
-import { getI18n } from "@/i18n/server";
+import { getCurrency, getI18n } from "@/i18n/server";
+import { tf } from "@/i18n";
 import { CreateFrame, CreationPrelaunch } from "./CreateLayout";
 import { NameForm } from "./NameForm";
 import { currentDraft } from "@/lib/server/current-draft";
 import { getContainer } from "@/services/container";
 import { listFamilyChildren } from "@/services/family.service";
+import { gamePriceLabel } from "@/lib/pricing";
 import { purchaseAllowedFor, purchasingEnabled } from "@/lib/purchasing";
 import { searchLevelTerms } from "@/services/create-flow.service";
 import { isSearchLevel } from "@/domain/search-level";
@@ -23,10 +25,11 @@ export default async function CreateNamePage({ searchParams }: { searchParams: P
   if (!purchasingEnabled()) return <CreationPrelaunch />;
   const params = await searchParams;
   const freshRequested = params.fresh === "1";
-  const [user, draft, { t }] = await Promise.all([
+  const [user, draft, { t, locale }, currency] = await Promise.all([
     currentUser(),
     params.child || freshRequested && !params.draft ? null : currentDraft(params.draft, "creation"),
     getI18n(),
+    getCurrency(),
   ]);
   if (!purchaseAllowedFor(user?.email)) return <CreationPrelaunch user={user} isAdmin={isAdminEmail(user?.email)} />;
   const initialName = draft?.childProfile?.displayName ?? (params.name ?? "").slice(0, 24);
@@ -52,8 +55,10 @@ export default async function CreateNamePage({ searchParams }: { searchParams: P
   const form = <NameForm draftGameId={continuing?.id} initialName={params.child === "new" ? "" : initialName} initialAge={params.child ? null : draft?.childProfile?.ageYears} children={children} initialChildId={initialChildId} fresh={startsFresh}
     levelChoice={levels.asked} freshLevelChoice={fresh.asked} allowedLevels={levels.allowedLevels} freshAllowedLevels={fresh.allowedLevels} initialLevel={initialLevel}
     draftChild={continuing?.childProfileId ? { familyChildId: continuing.familyChildId ?? "" } : null} />;
+  // The price and the refund are known before a name or a photo is given.
+  const offer = <>{tf(t.common.offerPrice, { price: gamePriceLabel(currency, locale) })}<br />{t.common.offerRefund}</>;
   return (
-    <CreateFrame step={0} title={t.create.name.title} user={user} isAdmin={isAdminEmail(user?.email)}>
+    <CreateFrame step={0} title={t.create.name.title} lead={offer} user={user} isAdmin={isAdminEmail(user?.email)}>
       {needsRestart && draft?.childProfile ? <><Notice kind="info">
         <p>{t.create.name.resumeUpdatedDraft}</p>
         {paymentOpen ? <LinkButton href={checkoutCloseHref(draft.id)} variant="ghost">{t.worldPurchase.managePayment}</LinkButton> : null}

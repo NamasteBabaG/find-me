@@ -1,81 +1,89 @@
 import React, { type ReactNode } from "react";
 import type { Activity } from "@/domain/game/afterplay";
+import { Eyes, Spark, StickerFrame } from "@/ui/StickerFrame";
 import { ACTIVITIES } from "@/domain/game/afterplay-rounds";
 
-const sun = "var(--sun)",
-  sea = "#86bec5",
-  leaf = "#9dc9b0",
-  coral = "#e8a18b",
-  violet = "#b9abd3",
-  paper = "#fffaf0";
+const gold = "var(--sun)";
+const cream = "#fff4cc";
+const rose = "#ff537c";
+const mint = "#45dfad";
+const blue = "#40c6ff";
+const purple = "#9361ec";
 
 const emblems: Record<Activity, ReactNode> = {
-  quiz: (
-    <>
-      <path d="M40 48l56-9 10 62-56 9z" fill={paper} />
-      <path d="M48 54l43-7 6 37-43 7z" fill={sea} />
-      <path d="M53 85l13-19 10 10 7-8 14 16-43 7z" fill={leaf} />
-      <path d="M114 106q-18-20-18-32a18 18 0 0 1 36 0q0 12-18 32z" fill={sun} />
-      <circle cx="114" cy="74" r="6.5" fill={paper} />
-    </>
-  ),
-  pair: (
-    <>
-      <path d="M30 117q2-22 25-22t25 22z" fill={violet} />
-      <circle cx="55" cy="80" r="16" fill={coral} />
-      <path d="M82 117q2-22 25-22t25 22z" fill={sea} />
-      <circle cx="107" cy="80" r="16" fill={sun} />
-      <path d="M49 80v1m11-1v1m-9 6q4 3 8 0m42-7v1m11-1v1m-9 6q4 3 8 0" />
-      <path d="M64 25h34q8 0 8 8v14q0 8-8 8H87l-6 8-6-8H64q-8 0-8-8V33q0-8 8-8z" fill={paper} />
-      <path d="M75 36q0-5 6-5t6 5q0 4-6 6v2m0 5v.2" />
-    </>
-  ),
+  // Search pictures: someone hides in the frame, and the glass has found them.
   boards: (
     <>
-      <path d="M31 40h78v60H31z" fill={violet} />
-      <path d="M39 48h62v44H39z" fill={paper} />
-      <circle cx="54" cy="61" r="6" fill={sun} />
-      <path d="M39 92l18-21 13 11 12-15 19 25z" fill={leaf} />
-      <path d="M117 104l5-5 15 15-5 5z" fill={coral} />
-      <circle cx="106" cy="87" r="18" fill="#dff0f2" />
-      <path d="M99 86v1m13-1v1m-11 6q5 4 10 0" />
+      <path d="M14 27H132V113H14Z" fill="#ff8e4e" />
+      <path d="M20 33H126" stroke="#ffc79c" strokeWidth="4" />
+      <path d="M26 39H120V101H26Z" fill="#8fe3ff" />
+      <circle cx="44" cy="55" r="9" fill={gold} />
+      <path d="M26 101V84L46 62L62 79L82 55L120 92V101Z" fill={mint} />
+      <path d="M26 101V93Q44 82 62 92Q80 84 96 101Z" fill="#1fae83" />
+      <path d="M126 111L146 129" strokeWidth="15" />
+      <path d="M127 112L145 128" stroke={rose} strokeWidth="7.4" />
+      <circle cx="107" cy="89" r="30" fill={gold} />
+      <circle cx="107" cy="89" r="22" fill="#e9fbff" />
+      <Eyes x={106} y={90} s={1.04} />
+      <Spark x={140} y={38} s={0.9} />
+      <Spark x={27} y={124} s={0.6} />
     </>
   ),
-  hunt: (
+  // Puzzle: the picture is nearly whole, and the last piece is looking for its place.
+  puzzle: (
     <>
-      <path d="M42 70h68v44H42z" fill={paper} />
-      <path d="M33 75l43-37 43 37-6 7-37-31-37 31z" fill={coral} />
-      <path d="M56 114V88h18v26" fill={sea} />
-      <path d="M70 101v1" />
-      <path d="M90 84l31-7 8 33-31 7z" fill={sun} />
-      <path d="M109 86l3 6 7 .4-5 4.8 1.8 6.6-6-3.2-5.6 4 .7-6.8-5.5-4 6.6-1.2z" fill={paper} />
+      <path d="M20 38H64V53C81 43 81 75 64 65V82H50C60 99 24 99 34 82H20Z" fill="#8fe3ff" />
+      <circle cx="38" cy="57" r="8.5" fill={gold} />
+      <path d="M20 82H34C24 99 60 99 50 82H64V97C81 87 81 119 64 109V126H20Z" fill={mint} />
+      <path d="M27 116Q36 106 48 114" stroke="#c4ffe6" strokeWidth="5" />
+      <path d="M64 82H79C69 65 105 65 95 82H108V126H64V109C81 119 81 87 64 97Z" fill="#ff8e4e" />
+      <path d="M85 116Q94 110 101 115" stroke="#ffc79c" strokeWidth="5" />
+      <path d="M27 45H50" stroke="white" strokeWidth="4" />
+      <g transform="translate(94 12) rotate(11) scale(1.3)">
+        <path d="M0 0H15C5-15 41-15 31 0H46V46H32C42 30 6 30 16 46H0V31C15 40 15 7 0 16Z" fill={rose} strokeWidth="2.8" />
+        <path d="M6 6H11" stroke="#ffb2c4" strokeWidth="3.6" />
+        <Eyes x={26} y={18} s={0.84} />
+      </g>
+      <Spark x={76} y={22} s={0.86} />
+      <Spark x={134} y={106} s={0.8} />
     </>
   ),
+  // Memory: a pair that matches, and one card still to turn.
   memory: (
     <>
-      <path d="M36 52l40-9 13 57-40 9z" fill={violet} />
-      <path d="M52 66l4 8 8 1-6 6 2 8" />
-      <path d="M77 42l41 7-10 59-41-7z" fill={sun} />
-      <ellipse cx="87" cy="74" rx="7" ry="9" transform="rotate(10 87 74)" fill="#fff" />
-      <ellipse cx="103" cy="77" rx="7" ry="9" transform="rotate(10 103 77)" fill="#fff" />
-      <circle cx="89" cy="76" r="3" fill="var(--ink)" />
-      <circle cx="105" cy="79" r="3" fill="var(--ink)" />
+      <g transform="rotate(-15 45 74)">
+        <rect x="19" y="34" width="50" height="76" rx="10" fill={purple} />
+        <rect x="26" y="41" width="36" height="62" rx="5" stroke="#cdb3ff" strokeWidth="3" />
+        <path d="M36 66Q36 58 44 58T52 66Q52 71 44 74V78M44 87V87.2" stroke="white" strokeWidth="5" />
+      </g>
+      <g transform="rotate(13 122 74)">
+        <rect x="98" y="34" width="50" height="76" rx="10" fill={blue} />
+        <rect x="104" y="40" width="38" height="64" rx="6" fill={cream} />
+        <Eyes x={122} y={66} s={0.98} />
+        <path d="M115 84Q122 90 130 84" />
+      </g>
+      <rect x="55" y="27" width="54" height="82" rx="11" fill={blue} />
+      <rect x="62" y="34" width="40" height="68" rx="6" fill={cream} />
+      <Eyes x={81} y={62} s={1.06} />
+      <path d="M73 81Q81 88 90 81" />
+      <path d="M36 122Q84 134 132 122" stroke={gold} strokeWidth="5" />
+      <Spark x={123} y={25} s={0.9} />
+      <Spark x={29} y={24} s={0.7} />
     </>
   ),
 };
 
+const skies: Record<Activity, readonly [string, string]> = {
+  boards: ["#a98bff", "#d9c8ff"],
+  puzzle: ["#ffb73e", "#ffe08a"],
+  memory: ["#6fdc8f", "#d3f59a"],
+};
+
 export function GameEmblem({ activity }: { activity: Activity }) {
   return (
-    <svg className="gemb" viewBox="0 0 160 140" fill="none" aria-hidden="true" focusable="false">
-      <path
-        d="M27 74c-4-32 17-53 53-53 34-2 60 23 55 57-1 28-23 49-54 47-34 2-55-20-54-51z"
-        fill="var(--white)"
-        opacity=".6"
-      />
-      <g stroke="var(--ink)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        {emblems[activity]}
-      </g>
-    </svg>
+    <StickerFrame className="gemb" sky={skies[activity]}>
+      {emblems[activity]}
+    </StickerFrame>
   );
 }
 

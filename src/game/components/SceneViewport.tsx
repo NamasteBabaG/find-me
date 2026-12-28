@@ -12,7 +12,6 @@ import { expandRect, hitPadding, hitTest, spriteRect, stageToScreen, type HitCan
 import { spriteAspect, targetGeometry } from "../engine/target-geometry";
 import { useViewport, type ViewportApi } from "../engine/useViewport";
 import { Sprite } from "./Sprite";
-import { FoundParticles } from "./FoundParticles";
 import { Icon } from "@/ui/Icon";
 
 export type Hit = { kind: "target"; id: string } | { kind: "discovery"; id: string } | { kind: "bonus" } | { kind: "ambient"; id: string } | { kind: "miss"; x: number; y: number };
@@ -390,8 +389,7 @@ export function SceneViewport({ scene, baseUrl = scene.art.base, mission, hintLe
     transform: stageTransform(transform),
   };
   const magnifierShown = hintLevel >= 3 && !!currentPlaced && mission.phase === "searching";
-  const sparkling = onBoard.some(p => isFound(mission, p.target.id) && mission.lastFeedback?.kind === "hit" && mission.lastFeedback.targetId === p.target.id);
-  followers.current = followsCamera || !!cursor || ripples.length > 0 || magnifierShown || sparkling;
+  followers.current = followsCamera || !!cursor || ripples.length > 0 || magnifierShown;
 
   // Camera frames change the containing transform and screen overlays. The
   // painting itself only changes on a mission, hint, bonus or ambient event.
@@ -408,7 +406,7 @@ export function SceneViewport({ scene, baseUrl = scene.art.base, mission, hintLe
         ? { left: rect.x * stage.width, top: rect.y * stage.height, width: rect.w * stage.width, height: rect.h * stage.height, zIndex: p.slot.zIndex, transform: p.slot.flip ? "scaleX(-1)" : undefined }
         : { left: p.anchor.x * stage.width, top: p.anchor.y * stage.height, width: w, height: h, zIndex: p.slot.zIndex, transform: `translate(-50%, -50%) rotate(${p.slot.rotation}deg)${p.slot.flip ? " scaleX(-1)" : ""}` };
       // A find changes no pixels, filters, transforms or stacking of the child.
-      // Its feedback is rendered separately, above ALL board layers, below.
+      // Its feedback is paper thrown over the whole picture (ScenePlayer's party), never a change to the paint.
       return (
         <div key={`${p.target.id}:${retryToken}`} className={`stage__target${p.isPatch ? " stage__target--patch" : ""}`} style={box} data-target={p.target.id} data-found={found}>
           <Sprite sprite={p.sprite} title={p.target.item} className="stage__sprite" />
@@ -506,14 +504,6 @@ export function SceneViewport({ scene, baseUrl = scene.art.base, mission, hintLe
             })()
           : null}
         {children?.(live)}
-      </div>
-      <div className="viewport__particles" aria-hidden>
-        {onBoard.filter(p => isFound(mission, p.target.id) && mission.lastFeedback?.kind === "hit" && mission.lastFeedback.targetId === p.target.id).map(p => {
-          const point = stageToScreen(transform, p.center.x * stage.width, p.center.y * stage.height);
-          return <FoundParticles key={p.target.id} x={point.x} y={point.y}
-            width={Math.max(48, (p.hitRect.x1 - p.hitRect.x0) * stage.width * transform.scale * 1.6)}
-            height={Math.max(48, (p.hitRect.y1 - p.hitRect.y0) * stage.height * transform.scale * 1.25)} />;
-        })}
       </div>
     </div>
   );

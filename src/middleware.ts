@@ -3,6 +3,7 @@ import { isPaymentReturnPath } from "@/lib/payment-return-url";
 import { qaAccessConfig, qaAccessConfigured, qaCronAllowed, qaDeniedResponse, qaTokenFromRequest, safeQaNext, validQaSession } from "@/lib/qa-access";
 import { LOCALE_COOKIE, LOCALE_HEADER, localeOfHomePath } from "@/i18n/config";
 import { GA4_FRAME_HOST, GA4_FRAME_PATH, isPublicAnalyticsPage } from "@/infra/analytics/ga4";
+import { rememberArrival } from "@/infra/analytics/arrival";
 
 /**
  * Passes the request on. /he and /en are the home page in one fixed language: rewritten to / with the locale in a
@@ -34,7 +35,7 @@ export async function middleware(req: NextRequest) {
     return new NextResponse(null, { status: 404, headers: { "X-Robots-Tag": "noindex", "Cache-Control": "no-store" } });
   }
   const c = qaAccessConfig();
-  if (!c.enabled) return forward(req);
+  if (!c.enabled) return rememberArrival(req, forward(req));
   const read = req.method === "GET" || req.method === "HEAD";
   // This endpoint authenticates its own exact per-choice bearer token.
   const ownerChoice = path === "/api/ops/art-choice" && (req.method === "GET" || req.method === "POST") && qaAccessConfigured(c);

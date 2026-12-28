@@ -5,7 +5,7 @@ import { gameWorlds, type ArtRect, type GameConfig, type PlayWorld, type SceneCo
 import { sceneIsComplete, sceneProgress, type GameProgress } from "./progress";
 import { isCollectionVersion } from "../scene/local-patch-versions";
 
-export type Activity = "quiz" | "pair" | "boards" | "hunt" | "memory";
+export type Activity = "boards" | "puzzle" | "memory";
 
 export interface PictureSpot {
   id: string;
@@ -18,6 +18,8 @@ export interface Picture {
   id: string;
   title: string;
   base: string;
+  // The full-size painting, for paper only. Set when the games use a lighter copy.
+  print?: string;
   front?: string;
   thumb: string;
   width: number;
@@ -123,10 +125,12 @@ export function picture(scene: SceneConfig, progress: GameProgress): Picture | n
     });
   }
   if (!protectHides(spots)) return null;
+  const base = gamesBase(scene.art);
   return {
     id: scene.slug,
     title: scene.name,
-    base: gamesBase(scene.art),
+    base,
+    ...(base === scene.art.base ? {} : { print: scene.art.base }),
     front: scene.art.foreground,
     width: scene.art.width,
     height: scene.art.height,

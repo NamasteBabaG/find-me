@@ -144,15 +144,21 @@
     radial-gradient(ellipse 18% 8% at 30% 70%, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0) 70%),
     radial-gradient(ellipse 60% 40% at 50% 100%, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0) 70%),
     linear-gradient(180deg, color-mix(in srgb, var(--scene-sky, #BFE9FF) 62%, #5b93e6) 0%, var(--scene-sky, #BFE9FF) 48%, color-mix(in srgb, var(--scene-sky, #BFE9FF) 55%, #fff) 100%);
-  transition: opacity 0ms;
+  /* It comes in behind the clouds, never ahead of them: a sky that covered the
+     picture in one frame read as a skip (Guy, 2026-12-28). */
+  transition: opacity 220ms ease-in 120ms;
 }
-.scene__curtain.is-open::before { opacity: 0; transition: opacity 360ms ease-out 120ms; }
+.scene__curtain.is-open::before { opacity: 0; transition: opacity 420ms ease-out 200ms; }
 /* Three familiar gold stars visibly take turns while pixels are on their way.
    Only transforms/opacity animate; no frame loop, image fetch or minimum wait.
    This status sits ABOVE the opaque clouds, not behind their aria-hidden art. */
 /* A swipe that starts while the cover is still closed belongs to the painting:
    without this the browser took it as its own back gesture and left the game. */
 .scene__loading { touch-action: none; position: absolute; inset: 0; z-index: calc(var(--z-ui) - 1); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); padding: var(--space-4); color: var(--ink); font-family: var(--font-kid); font-size: var(--fs-400); font-weight: 600; line-height: var(--lh-400); text-align: center; }
+/* The child's own stars between two hides; the words only if the next picture is late. */
+.scene__loading .stars { padding: var(--space-2) var(--space-3); border-radius: var(--radius-pill); background: var(--sea-deep); box-shadow: 0 0 0 4px var(--white), var(--shadow-2); }
+.scene__loading[data-turn=true] { z-index: calc(var(--z-overlay) + 1); animation: fm-pop-in var(--dur-2) var(--ease-pop) 160ms backwards; }
+.scene__loading[data-turn=true] > span:last-child { animation: fm-fade-up var(--dur-2) var(--ease-out) 1200ms backwards; }
 .scene__loading > span:last-child { max-width: 24ch; padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: var(--white); box-shadow: var(--shadow-1); }
 .scene__loading-stars { display: flex; align-items: center; gap: var(--space-2); height: var(--space-8); }
 .scene__loading-stars > span { display: block; width: var(--space-5); height: var(--space-5); animation: cloud-loading-star var(--dur-4) ease-in-out infinite; }
@@ -167,60 +173,34 @@
 .scene__retry-card { animation: fm-fade-up var(--dur-3) var(--ease-out); display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-4); border-radius: var(--radius-4); background: var(--white); box-shadow: var(--shadow-2); text-align: center; max-width: min(90vw, 360px); }
 .scene__retry-cloud { font-size: var(--fs-800); line-height: 1; }
 .scene__retry-title { font-family: var(--font-display); font-size: var(--fs-400); line-height: var(--lh-400); font-weight: 800; margin: 0; }
-/* Shutting is quick (the base transition, used when .is-open comes off) and
-   opening is slow (the .is-open transition): a page turns faster than it
-   settles. The banks overlap by a quarter of the stage while shut, so between
-   the puffs of one bank the other bank's sky shows, never the board. */
-.scene__cloud {
-  position: absolute; top: -10%; bottom: -10%; width: 50%;
-  transition: transform 520ms cubic-bezier(0.5, 0, 0.2, 1), opacity 0ms;
-  will-change: transform;
-}
-/* The whole bank is the cloud: the SVG spans the full half, solid white from
-   the outer edge to the lobed line — a 60% strip left the rest showing sky
-   and read as cut off (Guy). Drift is vertical only, so full width is safe. */
-.scene__cloud-edge, .scene__cloud-back, .scene__cloud-puffs, .scene__cloud-float { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; }
-.scene__cloud-edge { animation: cloud-drift 9s ease-in-out infinite alternate; }
-.scene__cloud--r .scene__cloud-edge { animation-delay: -4.5s; }
-.scene__cloud-svg { position: absolute; top: 0; bottom: 0; right: 0; height: 100%; width: 100%; overflow: visible; filter: drop-shadow(0 8px 14px rgba(58, 84, 140, 0.18)); }
-.scene__cloud-svg--far { filter: none; }
-.scene__cloud--l { left: 0; transform-origin: 0% 50%; }
-.scene__cloud--r { right: 0; transform-origin: 100% 50%; }
-.scene__cloud--r .scene__cloud-svg { transform: scaleX(-1); }
-/* Depth while the banks move. The far bank drifts slower and in its own time; the little travellers bob a
-   little, sideways as well as up. Shutting (the base state): the far bank comes in with the bank, the
-   travellers arrive a beat later and settle with a small bounce. Opening: the bank swells a little as it
-   leaves, the far bank lags behind it, and the travellers trail and float up as everything fades. */
-.scene__cloud-float--far { animation: cloud-drift 13s ease-in-out infinite alternate-reverse; }
-.scene__cloud-float--near { animation: cloud-bob 7s ease-in-out infinite alternate; }
-.scene__cloud--r .scene__cloud-float--near { animation-delay: -3.5s; }
-.scene__cloud-back { transition: transform 520ms cubic-bezier(0.5, 0, 0.2, 1); }
-.scene__cloud-puffs { transition: transform 640ms var(--ease-pop) 80ms; }
-.scene__curtain.is-open .scene__cloud { transition: transform 900ms cubic-bezier(0.65, 0, 0.35, 1), opacity 300ms ease 700ms; }
-.scene__curtain.is-open .scene__cloud--l { transform: translateX(-118%) scale(1.06); opacity: 0; }
-.scene__curtain.is-open .scene__cloud--r { transform: translateX(118%) scale(1.06); opacity: 0; }
-.scene__curtain.is-open .scene__cloud-back { transition: transform 900ms cubic-bezier(0.33, 0, 0.25, 1); }
-.scene__curtain.is-open .scene__cloud--l .scene__cloud-back { transform: translateX(26%); }
-.scene__curtain.is-open .scene__cloud--r .scene__cloud-back { transform: translateX(-26%); }
-.scene__curtain.is-open .scene__cloud-puffs { transition: transform 1000ms cubic-bezier(0.25, 0, 0.2, 1); }
-.scene__curtain.is-open .scene__cloud--l .scene__cloud-puffs { transform: translate(34%, -12%) scale(0.86) rotate(-3deg); }
-.scene__curtain.is-open .scene__cloud--r .scene__cloud-puffs { transform: translate(-34%, -12%) scale(0.86) rotate(3deg); }
-/* The light behind the clouds: as they part, a warm glow blooms in the gap and is gone, so the board is
-   revealed, not just uncovered. One layer, opacity and scale only, once per opening. */
-.scene__curtain::after { content: ""; position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(closest-side, color-mix(in srgb, var(--gold-light) 75%, transparent), color-mix(in srgb, var(--white) 30%, transparent) 55%, transparent); }
-.scene__curtain.is-open::after { animation: curtain-glow 1000ms var(--ease-out); }
-@keyframes curtain-glow { 0% { opacity: 0; transform: scale(0.55); } 30% { opacity: 0.7; } 100% { opacity: 0; transform: scale(1.3); } }
-/* Once the opening finishes these banks are fully transparent. Release their
-   promoted layers and stop the invisible drift until the next covered turn. */
-.scene__curtain.is-open.is-settled .scene__cloud { will-change: auto; }
-.scene__curtain.is-open.is-settled :is(.scene__cloud-edge, .scene__cloud-float) { animation-play-state: paused; }
-@keyframes cloud-drift { from { transform: translateY(-1.5%); } to { transform: translateY(1.5%); } }
-@keyframes cloud-bob { from { transform: translate(-1%, -2%); } to { transform: translate(1.5%, 2%); } }
+/* Shutting is quick and opening is slow: a page turns faster than it settles.
+   Each side is three banks, far to near (Clouds.tsx), and each bank is its own
+   layer with one transform. Every bank is wider than its half, so shut they
+   cross over the middle. Opening is flying through them: the near one leaves
+   first and grows past the eye, the others follow, slower the further away.
+   Shutting they come back far to near. Nothing here fades or filters a bank:
+   it leaves the screen, which costs the least there is. */
+.scene__cloud { position: absolute; inset: 0; z-index: 1; }
+.scene__cloud--r { transform: scaleX(-1); }
+.scene__bank { position: absolute; top: -8%; bottom: -8%; left: -14%; will-change: transform; transform-origin: 0% 50%; transition: transform 480ms cubic-bezier(0.3, 0.9, 0.35, 1); }
+.scene__bank svg { display: block; width: 100%; height: 100%; }
+.scene__bank--far { width: 84%; }
+.scene__bank--mid { width: 77%; transition-delay: 30ms; }
+.scene__bank--near { width: 69%; transition-delay: 60ms; }
+/* A breath in before they go: the banks lean together a little, then rush apart. */
+.scene__curtain.is-open .scene__bank { transform: translateX(-112%) scale(1.12); transition: transform 780ms cubic-bezier(0.55, -0.12, 0.3, 1); }
+.scene__curtain.is-open .scene__bank--mid { transition-delay: 90ms; transition-duration: 820ms; }
+.scene__curtain.is-open .scene__bank--far { transition-delay: 170ms; transition-duration: 830ms; }
+.scene__curtain.is-open .scene__bank--near { transform: translateX(-140%) scale(1.5); }
+/* Sunbeams behind the clouds, drawn only while the gap is there to show them: they turn a little and are gone, so the picture is revealed, not just uncovered. */
+.scene__curtain::after { content: ""; position: absolute; left: 50%; top: 50%; width: 100vmax; height: 100vmax; margin: -50vmax; opacity: 0; visibility: hidden; pointer-events: none; background: radial-gradient(closest-side, color-mix(in srgb, var(--gold-light) 90%, transparent), transparent 60%), repeating-conic-gradient(color-mix(in srgb, var(--gold-light) 60%, transparent) 0 9deg, transparent 11deg 20deg, color-mix(in srgb, var(--gold-light) 60%, transparent) 22deg 24deg); }
+.scene__curtain.is-open::after { animation: curtain-beams 620ms 280ms linear; }
+@keyframes curtain-beams { 0% { visibility: visible; opacity: 0; transform: scale(1.5); } 40% { opacity: 1; } 100% { visibility: visible; opacity: 0; transform: scale(2) rotate(18deg); } }
+.scene__curtain.is-open.is-settled .scene__bank { will-change: auto; visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
-  .scene__cloud, .scene__curtain.is-open .scene__cloud { transition: opacity 250ms ease; }
-  .scene__cloud-back, .scene__cloud-puffs, .scene__curtain.is-open :is(.scene__cloud-back, .scene__cloud-puffs) { transition: none; transform: none; }
-  .scene__cloud-edge, .scene__cloud-float { animation: none; }
-  .scene__curtain.is-open .scene__cloud--l, .scene__curtain.is-open .scene__cloud--r { transform: none; }
+  .scene__cloud { transition: opacity 250ms ease; }
+  .scene__bank, .scene__curtain.is-open .scene__bank { transition: none; transform: none; }
+  .scene__curtain.is-open .scene__cloud { opacity: 0; }
   .scene__curtain.is-open::after { animation: none; }
 }
 .scene__bar { position: absolute; left: 0; right: 0; top: 0; z-index: var(--z-ui); display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); padding: var(--space-2); pointer-events: none; }
@@ -291,25 +271,6 @@
 .stage__target--patch .stage__sprite { filter: none; }
 .stage__bonus { position: absolute; transform: translate(-50%, -50%); pointer-events: none; z-index: 30; animation: fm-float 3s var(--ease-in-out) infinite; }
 .stage__bonus--found { filter: drop-shadow(0 0 8px var(--sun)); animation: tgt-spin var(--dur-3) var(--ease-pop) 1; }
-/* Particle-only finds, in screen space above the complete painting and its
-   foreground. Never give the patch a halo, shadow or a higher art-layer z-index. */
-.viewport__particles { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: var(--z-overlay); }
-.found-particles { position: absolute; pointer-events: none; }
-.found-particles__spark {
-  position: absolute; left: 0; top: 0;
-  width: var(--space-1); height: var(--space-1); margin: calc(var(--space-1) / -2);
-  border-radius: var(--radius-pill);
-  background: var(--sun);
-  animation: spark-fly var(--dur-3) var(--ease-out) var(--spark-delay, 0ms) both;
-}
-@keyframes spark-fly {
-  0% { transform: translate(0, 0) scale(0.6); opacity: 0; }
-  15% { opacity: 1; }
-  100% { transform: translate(var(--spark-x), var(--spark-y)) scale(0); opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .found-particles { display: none; }
-}
 .stage__ambient { position: absolute; pointer-events: none; z-index: 25; display: grid; place-items: center; }
 .stage__ambient-glyph { display: block; line-height: 1; }
 .stage__glow { position: absolute; transform: translate(-50%, -50%); border-radius: var(--radius-pill); background: radial-gradient(circle, rgba(255, 182, 30, 0.55), rgba(255, 182, 30, 0) 70%); animation: fm-glow 1.6s var(--ease-in-out) infinite; pointer-events: none; z-index: 28; }
@@ -331,20 +292,12 @@
    the bottom-LEFT corner, which after the same turn pointed sideways. */
 .bubble::after { content: ""; position: absolute; left: 50%; bottom: -14px; width: 16px; height: 16px; background: var(--white); border-right: 3px solid var(--ink); border-bottom: 3px solid var(--ink); transform: translateX(-50%) rotate(45deg); }
 
-.celebration { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: var(--z-overlay); }
-/* Paper confetti (see CelebrationOverlay.tsx): three transform layers per
-   piece. The outer flutters side to side (phase-shifted); the middle falls at
-   the piece's own speed and leaves past the bottom; the inner is the paper
-   itself, spinning in 3D around its own random axis so it thins to a line and
-   flashes back the way falling paper does. A piece waits above the top edge
-   until its fall begins; nothing fades mid-air. The motion is set from the
-   component with the Web Animations API, not here: as CSS animations with
-   their own durations, seventy pieces woke the main thread on almost every
-   frame (React listens for animation events). */
-.celebration__p { position: absolute; will-change: transform; }
-.celebration__y { display: block; will-change: transform; }
-.celebration__s { display: block; will-change: transform; }
-/* Without motion the pieces would only hang above the top edge: show none. */
+/* Above the finish card too: the paper falls in front of it, and the card's blurred backdrop never has to be blurred again for moving paper. */
+.celebration { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: calc(var(--z-overlay) + 1); }
+/* The passport is a card in the middle of the page: its paper flies over the whole page, not up to the card's edge. */
+.passport-finale .celebration { position: fixed; }
+/* One canvas, there only while something is in the air (engine/party.ts). */
+.celebration canvas { display: block; width: 100%; height: 100%; }
 @media (prefers-reduced-motion: reduce) {
   .celebration { display: none; }
 }
@@ -617,7 +570,7 @@
 .wmap__node.is-here { z-index: 3; }
 .wmap__place { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-1); color: var(--ink); font-family: var(--font-kid); font-weight: 600; transition: transform var(--dur-1) var(--ease-out); }
 .wmap__medal { position: relative; display: grid; place-items: center; width: var(--wmap-stop); height: var(--wmap-stop); border-radius: 50%; background: var(--paper); border: 3px solid var(--ink); box-shadow: 0 5px 0 color-mix(in srgb, var(--wmap-ground) 45%, transparent); }
-.wmap__medal .place-emblem { width: 118%; height: auto; margin-top: 4%; }
+.wmap__medal .place-emblem { width: 104%; height: auto; }
 .wmap__place-name { max-width: calc(var(--wmap-stop) + var(--space-5)); padding: var(--space-0-5) var(--space-1); border-radius: var(--radius-pill); background: var(--white); font-size: var(--fs-100); line-height: var(--lh-50); text-align: center; overflow-wrap: normal; box-shadow: 0 2px 0 rgba(23, 22, 43, 0.1); }
 .wmap__place:hover { transform: translateY(-2px); }
 .wmap__place:active { transform: scale(0.96); }
@@ -691,7 +644,7 @@
 .wmap__go .fm-btn__label { width: 100%; min-width: 0; }
 /* Two lines and a 48px medal: the button is the child's 64px and no taller (Guy, 2026-11-20). */
 .wmap__go-thumb { display: grid; place-items: center; width: var(--space-6); height: var(--space-6); flex-shrink: 0; border-radius: 50%; overflow: hidden; background: var(--paper); border: 2.5px solid var(--ink); }
-.wmap__go-thumb .place-emblem { width: 120%; height: auto; display: block; margin-top: 6%; }
+.wmap__go-thumb .place-emblem { width: 104%; height: auto; display: block; }
 .wmap__go-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .wmap__go-kicker { font-size: var(--fs-50); line-height: var(--lh-50); color: var(--ink-2); }
 .wmap__go-name { font-weight: 600; line-height: var(--lh-200); white-space: normal; overflow-wrap: anywhere; }
@@ -809,13 +762,12 @@
 .stars--lg .stars__slot.is-lit, .stars--md .stars__slot.is-lit { animation: fm-star-twinkle 2.4s var(--ease-in-out) infinite; animation-delay: calc(var(--dur-4) + var(--i) * 300ms); }
 
 /* The flight (StarFlight.tsx): the straight line from the child to the tray,
-   the toss that bows it upward, and the star turning once as it goes. Three
-   grains of gold dust follow on the same path, each a few frames later. */
+   the toss that bows it upward, and the star turning once as it goes. The
+   party engine lays gold dust along the same path. */
 .starfly { position: absolute; left: 0; top: 0; z-index: var(--z-overlay); pointer-events: none; }
-.starfly__path { position: absolute; left: 0; top: 0; animation: fm-fly var(--fly-ms) linear var(--d, 0ms) both; }
-.starfly__arc { animation: fm-fly-arc var(--fly-ms) linear var(--d, 0ms) both; }
+.starfly__path { position: absolute; left: 0; top: 0; animation: fm-fly var(--fly-ms) linear both; }
+.starfly__arc { animation: fm-fly-arc var(--fly-ms) both; }
 .starfly__spin { width: var(--space-6); height: var(--space-6); margin: calc(var(--space-6) / -2) 0 0 calc(var(--space-6) / -2); animation: fm-fly-spin var(--fly-ms) var(--ease-in-out) both; filter: drop-shadow(0 0 6px var(--gold-light)) drop-shadow(0 2px 4px rgba(23, 22, 43, 0.3)); }
-.starfly__dust { display: block; width: var(--space-1); height: var(--space-1); margin: calc(var(--space-1) / -2) 0 0 calc(var(--space-1) / -2); border-radius: var(--radius-pill); background: var(--gold-light); box-shadow: 0 0 6px var(--gold); animation: fm-fly-dust var(--fly-ms) var(--ease-out) var(--d, 0ms) both; }
 
 /* The running count (StarCounter.tsx): "12/27" beside a star. Digits read
    left to right in both languages. */

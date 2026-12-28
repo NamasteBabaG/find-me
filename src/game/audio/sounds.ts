@@ -299,6 +299,7 @@ export class SoundManager {
       case "success":
         if (this.theme === "default") this.phrase(SUCCESS[this.pick(cue, SUCCESS.length)]!, t, semitones(between(-2, 2)));
         else this.themedFind(cue, t);
+        this.poppers(t + 0.14);
         break;
       case "discovery":
         this.themedFind(cue, t);
@@ -323,6 +324,7 @@ export class SoundManager {
         break;
       case "fanfare":
         this.phrase(FANFARE[this.pick(cue, FANFARE.length)]!, t, semitones(between(-1, 1)));
+        for (const at of [0, 0.5, 1.05]) this.poppers(t + at);
         break;
       case "twinkle":
         this.phrase(TWINKLE[this.pick(cue, TWINKLE.length)]!, t, semitones(between(-1, 2)));
@@ -449,6 +451,14 @@ export class SoundManager {
     if (next === previous) next = (next + 1 + Math.floor(Math.random() * (count - 1))) % count;
     this.last[cue] = next;
     return next;
+  }
+
+  /** The two paper cannons of a find (engine/party.ts), one just after the other. */
+  private poppers(at: number): void {
+    for (const beat of [at, at + 0.05]) {
+      this.sweep(320, 90, 0.07, beat, "triangle", 0.16);
+      this.noise(0.065, beat, 1500, 0.14);
+    }
   }
 
   /** Music: every phrase rings in the shared air. */

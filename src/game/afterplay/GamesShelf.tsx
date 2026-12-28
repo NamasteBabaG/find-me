@@ -1,27 +1,29 @@
 import { useId, useLayoutEffect, useState } from "react";
 import type { Activity } from "@/domain/game/afterplay";
 import { ACTIVITIES } from "@/domain/game/afterplay-rounds";
-import type { AfterCopy } from "@/i18n/dictionaries/afterplay";
+import type { Locale } from "@/i18n/config";
+import { afterCopy } from "@/i18n/dictionaries/afterplay";
 import { Icon } from "@/ui/Icon";
 import { GameEmblem } from "./GameEmblem";
 import { activityTag } from "./activity-tag";
 import "./shelf.css";
 
 export default function GamesShelf({
-  copy: t,
+  locale,
   choose,
   screenOnly,
   onPassport,
   onReplay,
   worldKey,
 }: {
-  copy: AfterCopy;
+  locale: Locale;
   choose: (activity: Activity) => void;
   screenOnly: boolean;
   onPassport: () => void;
   onReplay?: () => void;
   worldKey: string;
 }) {
+  const t = afterCopy[locale];
   const id = useId();
   const [entranceWorld, setEntranceWorld] = useState<string | null>(null);
   // Set the animation before the first paint, including when the shelf loads lazily.
@@ -44,8 +46,7 @@ export default function GamesShelf({
       </div>
       <div className="gshelf__row">
         {ACTIVITIES.map((activity) => {
-          const tag = activityTag(activity, screenOnly);
-          const description = screenOnly && activity === "hunt" ? t.sharedHunt : t[`${activity}Text`];
+          const tag = activityTag(screenOnly);
           return (
             <button
               type="button"
@@ -62,11 +63,11 @@ export default function GamesShelf({
               <span className="gtile__text">
                 <b>{t[activity]}</b>
                 <small>
-                  <Icon name={tag === "solo" ? "person" : tag === "duo" ? "family" : "print"} />
+                  <Icon name={tag === "solo" ? "person" : "print"} />
                   {t[tag]}
                 </small>
                 <span className="gtile__description" id={id + activity}>
-                  {description}
+                  {t[`${activity}Text`]}
                 </span>
               </span>
             </button>

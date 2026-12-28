@@ -6,8 +6,6 @@ import "@/game/afterplay/afterplay.css";
 const pictures = [
   "/scenes/journey-tokyo-refresh-v6/thumb.webp",
   "/scenes/magic-dragoncave-refresh-v3/thumb.webp",
-  "/scenes/journey-giza-refresh-v4/thumb.webp",
-  "/scenes/magic-sweetworkshop-refresh-v3/thumb.webp",
   "/scenes/journey-antarctica-refresh-v7/thumb.webp",
 ];
 

@@ -21,6 +21,8 @@ import { checkPayPlusCharge, holdForPayPlusDashboardRefund, recordPayPlusDashboa
 import { closeUnissuedPayPlusCheckout } from "@/services/checkout-close.service";
 import { deleteGame } from "@/services/game.service";
 import { rotatePlayerLink } from "@/services/share-link.service";
+import { recordManualRescue } from "@/services/manual-rescue.service";
+import { parseManualRescue } from "@/domain/manual-rescue";
 import { setSceneActive } from "@/services/scene-catalog.service";
 import { currentAdmin } from "@/lib/server/session";
 import { headers } from "next/headers";
@@ -39,6 +41,16 @@ async function admin() {
 
 function str(fd: FormData, key: string): string {
   return String(fd.get(key) ?? "");
+}
+
+/** Files a rescue done outside the admin buttons, so the hands-off share stops counting that game. Changes nothing else. */
+export async function recordManualRescueAction(fd: FormData): Promise<void> {
+  const actor = await admin(), gameId = str(fd, "gameId");
+  const rescue = parseManualRescue({ kind: str(fd, "kind"), reason: str(fd, "reason"), commit: str(fd, "commit") });
+  const recorded = !!rescue && await recordManualRescue(getContainer(), { gameId, adminId: actor.id, rescue });
+  const destination = `/admin/orders/${encodeURIComponent(gameId)}`;
+  revalidatePath(destination);
+  redirect(`${destination}?manualRescue=${recorded ? "recorded" : "rejected"}`);
 }
 
 /** One explicit source-bound QA capacity grant, preserving every art gate. */

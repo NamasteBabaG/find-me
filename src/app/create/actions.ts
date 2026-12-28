@@ -3,12 +3,14 @@
 import { creationDraftHref, freshCreationDraftHref } from "@/domain/creation-draft";
 import { LEGAL_VERSION } from "@/domain/legal";
 
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireQaAccess } from "@/lib/server/qa-access";
 import { getContainer } from "@/services/container";
 import { getCurrency } from "@/i18n/server";
 import { createDraft, searchLevelTerms, selectPackage, selectWorlds } from "@/services/create-flow.service";
 import { startCheckout } from "@/services/order.service";
+import { arrivalForOrder } from "@/infra/analytics/arrival";
 import { newChildAgeAllowed } from "@/domain/child-appearance";
 import { isSearchLevel, type SearchLevel } from "@/domain/search-level";
 import { currentDraft } from "@/lib/server/current-draft";
@@ -137,7 +139,8 @@ export async function checkoutAction(_prev: ActionResult | null, formData: FormD
   const keptEmail = String(formData.get("keptEmail") ?? "") || undefined;
   const currency = await getCurrency();
   const draftToken = await draftTokenFromCookie();
-  const res = await guardDb(() => startCheckout(c, { gameId: draft.id, email, currency, access: { draftToken, userId: user?.id ?? null }, legalVersion: LEGAL_VERSION, keptEmail }));
+  const acquisition = arrivalForOrder(await headers(), await cookies());
+  const res = await guardDb(() => startCheckout(c, { gameId: draft.id, email, currency, access: { draftToken, userId: user?.id ?? null }, legalVersion: LEGAL_VERSION, keptEmail, acquisition }));
   if (!res.ok) {
     if (res.code === "DRAFT_OUTDATED") redirect(gameId ? worldPurchaseDraftHref(draft.id, "checkout") : creationDraftHref("checkout", draft.id));
     return res;

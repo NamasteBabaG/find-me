@@ -34,8 +34,8 @@ export function flightLift(path: FlightPath): number {
  * Three nested moves make the arc: the outer element travels the straight
  * line from the child to the tray, the middle one lifts and drops (so the
  * path bows upward, like something tossed), and the inner one spins and
- * grows on take-off, then shrinks to the tray's size on landing. A little
- * gold dust trails behind on the same path, a few frames late.
+ * grows on take-off, then shrinks to the tray's size on landing. The gold
+ * dust behind it is the party engine's "trail", laid along this same path.
  *
  * Purely visual. It is the parent's timer, not this animation's end, that
  * lights the tray — so a browser that shows no motion still gets its star.
@@ -51,13 +51,6 @@ export function StarFlight({ path }: { path: FlightPath }) {
   } as CSSProperties;
   return (
     <div className="starfly" style={style} aria-hidden>
-      {[1, 2, 3].map((n) => (
-        <div key={n} className="starfly__path starfly__path--dust" style={{ "--d": `${n * 55}ms` } as CSSProperties}>
-          <div className="starfly__arc">
-            <span className="starfly__dust" />
-          </div>
-        </div>
-      ))}
       <div className="starfly__path">
         <div className="starfly__arc">
           <div className="starfly__spin">

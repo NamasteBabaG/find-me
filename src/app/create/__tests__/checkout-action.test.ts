@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const f = vi.hoisted(() => ({ limit: vi.fn(), checkout: vi.fn(), container: vi.fn(), user: vi.fn(), draft: { id: "draft" }, enabled: true }));
+const f = vi.hoisted(() => ({ limit: vi.fn(), checkout: vi.fn(), container: vi.fn(), user: vi.fn(), draft: { id: "draft" }, enabled: true, headers: new Headers(), cookies: new Map<string, { value: string }>() }));
+vi.mock("next/headers", () => ({ headers: async () => f.headers, cookies: async () => f.cookies }));
 vi.mock("@/lib/purchasing", async original => ({ ...await original<typeof import("@/lib/purchasing")>(), purchasingEnabled: () => f.enabled }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw Error(`REDIRECT:${url}`); } }));
 vi.mock("@/lib/server/qa-access", () => ({ requireQaAccess: async () => {} }));
@@ -12,6 +13,8 @@ vi.mock("@/services/order.service", () => ({ startCheckout: f.checkout }));
 vi.mock("@/lib/server/db-guard", () => ({ guardDb: (run: () => unknown) => run() }));
 import { checkoutAction } from "../actions";
 import { LEGAL_VERSION } from "@/domain/legal";
+import { describeArrival } from "@/domain/acquisition";
+import { ARRIVAL_COOKIE } from "@/infra/analytics/arrival";
 beforeEach(() => {
   vi.clearAllMocks(); f.limit.mockReturnValue({ ok: true });
   f.enabled = true;
@@ -52,6 +55,22 @@ describe("checkout server action rate gates", () => {
     form.set("email", "parent@xmail.com"); form.set("keptEmail", "parent@xmail.com");
     await expect(checkoutAction(null, form)).rejects.toThrow("REDIRECT:/checkout/synthetic");
     expect(f.checkout).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ email: "parent@xmail.com", keptEmail: "parent@xmail.com" }));
+  });
+  it("sends the recorded arrival to checkout only while visit measurement is allowed", async () => {
+    vi.stubEnv("APP_ENV", "production"); vi.stubEnv("VERCEL_ENV", "production");
+    const arrival = describeArrival({ params: new URLSearchParams("utm_campaign=winter"), referrer: null, linked: true, now: new Date("2026-12-28T10:00:00Z") });
+    f.headers = new Headers({ host: "findmeworlds.com", "x-vercel-ip-country": "IL" });
+    f.cookies = new Map([[ARRIVAL_COOKIE, { value: JSON.stringify(arrival) }]]);
+    const form = new FormData(); form.set("legalAccepted", "1"); form.set("legalVersion", LEGAL_VERSION);
+    try {
+      await expect(checkoutAction(null, form)).rejects.toThrow("REDIRECT:/checkout/synthetic");
+      expect(f.checkout).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ acquisition: arrival }));
+      f.headers.set("sec-gpc", "1");
+      await expect(checkoutAction(null, form)).rejects.toThrow("REDIRECT:/checkout/synthetic");
+      expect(f.checkout).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ acquisition: null }));
+    } finally {
+      vi.unstubAllEnvs(); f.headers = new Headers(); f.cookies = new Map();
+    }
   });
   it.each(["missing", "stale"])("rejects %s terms acceptance before any payment", async kind => {
     const form = new FormData();

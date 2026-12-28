@@ -28,6 +28,7 @@ import { UnknownReviewRecoveryForm } from "./UnknownReviewRecoveryForm";
 import { OneHideOwnerRecoveryForm } from "./OneHideOwnerRecoveryForm";
 import { LocalPatchPaidRepairForm } from "./LocalPatchPaidRepairForm";
 import { LocalPatchExtraAttemptForm } from "./LocalPatchExtraAttemptForm";
+import { ManualRescueForm } from "./ManualRescueForm";
 import { LocalPatchPartialReleaseForm } from "./LocalPatchPartialReleaseForm";
 import { adjustTargetAction, adminDeleteAction, adminRotateLinkAction, approveAction, checkPayPlusChargeAction, holdForPayPlusDashboardRefundAction, reconcilePayPlusOrderAction, recutAvatarAction, refundAction, regenTargetAction, requestPhotoAction, retryAction } from "../../actions";
 import { canCheckPayPlusCharge, payPlusDashboardRefundHeld, type PayPlusChargeCheck } from "@/services/payment-charge-reconciliation.service";
@@ -52,9 +53,9 @@ function judgeLabel(judge: { verdict: string; reason: string; claimedVerdict?: s
   return "? השופט לא הכריע";
 }
 
-export default async function AdminOrderPage({ params, searchParams }: { params: Promise<{ gameId: string }>; searchParams: Promise<{ v?: string; qaCompletion?: string; sourceContext?: string; repair?: string; paidRepair?: string; partialRelease?: string; delivery?: string; refund?: string; chargeCheck?: string; checkoutRecovery?: string; leanRecovery?: string; unknownReviewRecovery?: string; referenceRepair?: string; capacityRecovery?: string; detectivesBudget?: string; detectivesExtension?: string; oneHide?: string }> }) {
+export default async function AdminOrderPage({ params, searchParams }: { params: Promise<{ gameId: string }>; searchParams: Promise<{ v?: string; qaCompletion?: string; sourceContext?: string; repair?: string; paidRepair?: string; partialRelease?: string; delivery?: string; refund?: string; manualRescue?: string; chargeCheck?: string; checkoutRecovery?: string; leanRecovery?: string; unknownReviewRecovery?: string; referenceRepair?: string; capacityRecovery?: string; detectivesBudget?: string; detectivesExtension?: string; oneHide?: string }> }) {
   const actor = await requireAdmin();
-  const [{ gameId }, { v, qaCompletion, sourceContext, repair, paidRepair, partialRelease, delivery, refund, chargeCheck, checkoutRecovery, leanRecovery, unknownReviewRecovery, referenceRepair, capacityRecovery, detectivesBudget, detectivesExtension, oneHide }, { t }] = await Promise.all([params, searchParams, getI18n()]);
+  const [{ gameId }, { v, qaCompletion, sourceContext, repair, paidRepair, partialRelease, delivery, refund, manualRescue, chargeCheck, checkoutRecovery, leanRecovery, unknownReviewRecovery, referenceRepair, capacityRecovery, detectivesBudget, detectivesExtension, oneHide }, { t }] = await Promise.all([params, searchParams, getI18n()]);
   const variant: "A" | "B" = v === "B" ? "B" : "A";
   const c = getContainer();
   const detail = await orderDetailForAdmin(c, gameId);
@@ -437,6 +438,9 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
                 </button>
               </form>
             ) : null}
+            {manualRescue === "recorded" ? <Notice>{t.adminManualRescue.recorded}</Notice> : null}
+            {manualRescue === "rejected" ? <Notice kind="danger">{t.adminManualRescue.rejected}</Notice> : null}
+            {game.paidAt ? <ManualRescueForm gameId={gameId} /> : null}
             <form action={adminDeleteAction}>
               <input type="hidden" name="gameId" value={gameId} />
               <button className="fm-btn fm-btn--danger fm-btn--sm" type="submit">

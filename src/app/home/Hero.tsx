@@ -166,8 +166,9 @@ function Screen({ kind, child }: { kind: Kind; child: Child }) {
   );
 }
 
-export function Hero({ child, children }: { child: Child; children?: ReactNode }) {
-  const { t, locale } = useI18n();
+/** `price`: what one game costs now, formatted; null while not everyone can buy. */
+export function Hero({ child, price = null, children }: { child: Child; price?: string | null; children?: ReactNode }) {
+  const { t, tf, locale } = useI18n();
   const h = t.home.hero;
   const rootRef = useRef<HTMLElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -288,6 +289,12 @@ export function Hero({ child, children }: { child: Child; children?: ReactNode }
               {h.demo}
             </a>
           </div>
+          {price ? (
+            <p className="hero4__offer">
+              <strong>{tf(t.common.offerPrice, { price })}</strong>
+              <span>{t.common.offerRefund}</span>
+            </p>
+          ) : null}
           {/* The facts a parent asks first, as ticked text under the buttons, not a label over the title. */}
           <span className="hero4__pill">
             {h.pill.split(" · ").map((fact) => (

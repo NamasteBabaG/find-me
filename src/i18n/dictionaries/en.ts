@@ -32,8 +32,8 @@ export const en = {
     "blocked": "The action was refused. Check the current hold, saved drawings and remaining budget."
   },
   analyticsPrivacy: {
-    title: "Visit measurement",
-    notice: "For visits from Israel, Google Analytics measures views of the home page and public information pages. It uses visit cookies, a random visit identifier, the page address without query parameters and technical information about the browser and device. The game, orders, checkout and sign-in are outside this measurement. Form contents and account details stay out of the reports. When measurement is available, the button below turns it off for this browser.",
+    title: "Visit measurement and arrival source",
+    notice: "For visits from Israel, Google Analytics measures views of the home page and public information pages. It uses visit cookies, a random visit identifier, the page address without query parameters and technical information about the browser and device. The game, orders, checkout and sign-in are outside Google's measurement. Form contents and account details stay out of the reports. For visits from Israel we also remember, in our own cookie for up to 30 days, how you arrived: the campaign name, the referring site or a direct visit, and the date. If you start a payment, we keep these details with the order to understand which channels bring orders. We do not keep click identifiers or full addresses, and we do not send these details to advertising networks. When shown, the button below turns off both measurements in this browser.",
     enable: "Turn on visit measurement in this browser",
     disable: "Turn off visit measurement in this browser",
   },
@@ -119,6 +119,21 @@ export const en = {
     recorded: "The refund was recorded on this order.",
     review: "The refund was not confirmed in the system. Check the payment provider and this order before trying again.",
   },
+  adminManualRescue: {
+    title: "Record a manual rescue",
+    intro: "Use this when someone released the game outside the buttons on this page. It changes nothing in the game. It only keeps the game from counting as delivered without help.",
+    kindLabel: "What was done",
+    kinds: { "code-release": "A code release", script: "A script was run", settings: "A setting was changed", provider: "Handled at a provider" },
+    reasonLabel: "Why the game needed it",
+    reasons: {
+      stuck: "It stopped moving", "provider-failure": "A provider failed", identity: "The character did not look like the child",
+      "picture-quality": "Picture quality", budget: "The cost limit", delivery: "The game or its email did not arrive", other: "Something else",
+    },
+    commitLabel: "Commit (required for a code release)",
+    submit: "Record rescue",
+    recorded: "The rescue is recorded.",
+    rejected: "The rescue was not recorded. Check that the game was paid for, and that a code release has its commit.",
+  },
   adminPayPlusCharge: {
     closeUnissued: "Close unpaid order",
     recordVoid: "Check and record PayPlus cancellation",
@@ -173,6 +188,9 @@ export const en = {
     imageAlt: "A busy illustrated beach full of people, umbrellas and sandcastles to search through",
   },
   common: {
+    /** Said before the photo step, wherever the price is. The refund line follows the policy in domain/legal.ts. */
+    offerPrice: "{price} per game, one-time payment",
+    offerRefund: "Full refund up to 14 days after delivery",
     loading: "Loading…",
     brand: "Find Me Worlds",
     createGame: "Create a game",
@@ -351,8 +369,9 @@ export const en = {
       label: "Good to know",
       photoTitle: "The photo stays private",
       photoText: "It's used only to create the drawing, and it never appears in the game.",
-      payTitle: "Secure payment",
-      payText: "Card details go only to PayPlus, the card processor. They never reach us.",
+      payTitle: "Secure payment, full refund",
+      payText: "Card details go only to PayPlus, the card processor. You can cancel for a full refund up to 14 days after delivery.",
+      refundLink: "How to cancel",
       helpTitle: "We're here",
       helpText: "Questions along the way?",
       helpLink: "Write to us",

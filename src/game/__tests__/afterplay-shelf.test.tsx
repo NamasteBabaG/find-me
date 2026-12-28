@@ -40,7 +40,7 @@ describe("completed world games", () => {
     expect(element.scrollTop).toBe(0);
     const dialog = within(element);
     expect(dialog.queryByText(t.hub)).toBeNull();
-    if (activity === "boards" || activity === "hunt") expect(dialog.getByText(t[activity])).toBeTruthy();
+    if (activity === "boards") expect(dialog.getByText(t[activity])).toBeTruthy();
     else expect(view.container.querySelector('[data-activity-screen="' + activity + '"]')).toBeTruthy();
     expect(dialog.queryByText(t.create)).toBeNull();
     fireEvent.click(dialog.getByRole("button", { name: t.menu }));
@@ -67,7 +67,7 @@ describe("completed world games", () => {
   it("shows the last-board hint without a disabled or early game button", () => {
     const { view,t } = mount(true, 8);
     expect(view.getByText(t.lastBoard)).toBeTruthy();
-    expect(view.container.querySelectorAll(".gstrip svg")).toHaveLength(5);
+    expect(view.container.querySelectorAll(".gstrip svg")).toHaveLength(ACTIVITIES.length);
     expect(view.queryByRole("button")).toBeNull();
     expect(view.queryByRole("dialog")).toBeNull();
   });

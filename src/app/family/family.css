@@ -112,7 +112,7 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
 }
 .glimpse__stop:has(.glimpse__place) { transform: translate(-50%, calc(-100% + var(--medal) / 2 + var(--space-4))); }
 .glimpse__medal { position: relative; display: grid; place-items: center; width: var(--medal); height: var(--medal); border-radius: 50%; background: var(--paper); border: 3px solid var(--ink); }
-.glimpse__medal .place-emblem { width: 118%; height: auto; margin-top: 4%; }
+.glimpse__medal .place-emblem { width: 104%; height: auto; }
 .glimpse__stop--here .glimpse__medal { box-shadow: 0 0 0 4px var(--sun), 0 0 0 7px var(--white); }
 .glimpse__stop--ahead .glimpse__medal { border-color: color-mix(in srgb, var(--ink) 35%, transparent); background: color-mix(in srgb, var(--paper) 70%, var(--glimpse-sky, var(--sea-soft))); }
 .glimpse__stop--ahead .glimpse__medal .place-emblem { opacity: 0.42; filter: saturate(0.3); }

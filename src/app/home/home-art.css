@@ -295,6 +295,7 @@
   .hero4 .hero4__grid { padding-top: calc(var(--header-h) + 36px); gap: 16px; }
   .hero4__copy { text-align: start; align-items: stretch; }
   .hero4__title { font-size: clamp(48px,14vw,74px); }
+  .hero4__offer { text-align: center; }
   .hero4__pill { justify-content: center; gap: 5px; }
   .hero4 .hero4__lead { font-size: 17px; }
   .hero4__fact { font-size: 13px; gap: 4px; }
