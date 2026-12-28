@@ -119,6 +119,21 @@ export const en = {
     recorded: "The refund was recorded on this order.",
     review: "The refund was not confirmed in the system. Check the payment provider and this order before trying again.",
   },
+  adminManualRescue: {
+    title: "Record a manual rescue",
+    intro: "Use this when someone released the game outside the buttons on this page. It changes nothing in the game. It only keeps the game from counting as delivered without help.",
+    kindLabel: "What was done",
+    kinds: { "code-release": "A code release", script: "A script was run", settings: "A setting was changed", provider: "Handled at a provider" },
+    reasonLabel: "Why the game needed it",
+    reasons: {
+      stuck: "It stopped moving", "provider-failure": "A provider failed", identity: "The character did not look like the child",
+      "picture-quality": "Picture quality", budget: "The cost limit", delivery: "The game or its email did not arrive", other: "Something else",
+    },
+    commitLabel: "Commit (required for a code release)",
+    submit: "Record rescue",
+    recorded: "The rescue is recorded.",
+    rejected: "The rescue was not recorded. Check that the game was paid for, and that a code release has its commit.",
+  },
   adminPayPlusCharge: {
     closeUnissued: "Close unpaid order",
     recordVoid: "Check and record PayPlus cancellation",
