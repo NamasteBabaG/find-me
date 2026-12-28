@@ -5,7 +5,8 @@ import { AVATAR_REPAIR_LINEAGE_ACTION } from "./generation/avatar-repair-lineage
 import { TargetAdjustSchema, type GameConfig } from "@/domain/game/config";
 import { gameAssetId } from "@/domain/adventure/image-binding";
 import { isCurrency, type Currency } from "@/domain/package";
-import { isAwaitingQa, isPlayable, type GameStatus } from "@/domain/order-state";
+import { isAwaitingQa, isPlayable } from "@/domain/order-state";
+import { ADMIN_FILTER_STATUSES, type AdminFilter } from "@/domain/admin-filters";
 import type { Container } from "./container";
 import { statusOf, transitionGame } from "./game-status";
 import { persistGameConfig } from "./generation/scene-composer";
@@ -41,19 +42,9 @@ async function assertNoFixedChildGames(c: Container, childProfileId: string) {
   return games;
 }
 
-export type AdminFilter = "new" | "pending_payment" | "generating" | "qa" | "needs_photo" | "ready" | "failed" | "refunded" | "all";
+export type { AdminFilter };
 
-const FILTERS: Record<AdminFilter, GameStatus[] | null> = {
-  new: ["PAID"],
-  pending_payment: ["CHECKOUT_PENDING", "PAYMENT_FAILED"],
-  generating: ["AVATAR_GENERATING", "TARGETS_GENERATING", "SCENES_COMPOSING"],
-  qa: ["QA_PENDING", "MANUAL_REVIEW", "NEEDS_REGENERATION"],
-  needs_photo: ["NEEDS_NEW_PHOTO"],
-  ready: ["APPROVED", "READY", "DELIVERED"],
-  failed: ["GENERATION_FAILED"],
-  refunded: ["REFUNDED", "CANCELLED"],
-  all: null,
-};
+const FILTERS = ADMIN_FILTER_STATUSES;
 
 export async function listOrdersForAdmin(c: Container, filter: AdminFilter) {
   const statuses = FILTERS[filter];

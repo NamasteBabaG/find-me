@@ -117,6 +117,21 @@ export const he: Dictionary = {
     recorded: "ההחזר עודכן בהזמנה.",
     review: "לא התקבל אישור להחזר במערכת. יש לבדוק את מצב ההזמנה אצל ספק התשלום לפני ניסיון נוסף.",
   },
+  adminManualRescue: {
+    title: "רישום חילוץ ידני",
+    intro: "לרישום כשמישהו שחרר את המשחק שלא דרך הכפתורים בעמוד הזה. הרישום לא משנה דבר במשחק, ורק מונע ממנו להיספר כמשחק שנמסר בלי עזרה.",
+    kindLabel: "מה נעשה",
+    kinds: { "code-release": "העלאת קוד", script: "הרצת סקריפט", settings: "שינוי הגדרה", provider: "טיפול אצל ספק" },
+    reasonLabel: "למה היה צורך",
+    reasons: {
+      stuck: "המשחק נעצר", "provider-failure": "תקלה אצל ספק", identity: "הדמות לא דמתה לילד או לילדה",
+      "picture-quality": "איכות הציור", budget: "תקרת העלות", delivery: "המשחק או המייל לא הגיעו", other: "סיבה אחרת",
+    },
+    commitLabel: "Commit (חובה בהעלאת קוד)",
+    submit: "רישום החילוץ",
+    recorded: "החילוץ נרשם.",
+    rejected: "החילוץ לא נרשם. יש לבדוק שהמשחק שולם, ושלהעלאת קוד צוין commit.",
+  },
   adminPayPlusCharge: {
     closeUnissued: "סגירת הזמנה שלא שולמה",
     recordVoid: "בדיקה ותיעוד ביטול בפייפלוס",
