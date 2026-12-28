@@ -54,8 +54,29 @@ function grow(covered: Uint8Array, width: number, height: number, radius: number
   return out;
 }
 
+// Reviewed silhouettes leave background at the corners of these head boxes.
+// Each primary hide id includes the board, level and slot. Pin the board
+// coordinates and every antialiased alpha byte, even below the 128 cutoff.
+const tracedHeads = new Map<string, { missing: number; digest: string }>([
+  ["time-mammoth-explorers-hide-1/bystander-2", { missing: 524, digest: "ffa2079832e01cae191abb9600e4b2a2eea0cd244cc5ad47dda570ff8395a789" }],
+  ["time-mammoth-explorers-hide-1/bystander-3", { missing: 538, digest: "96e3b650de568ef0bd18ac3f5a332ca916e37bc50dd19a1ffb26c7cc761e6136" }],
+  ["time-flying-sandals-explorers-hide-1/bystander-2", { missing: 1729, digest: "ada380a798a61130e9c3e4334f8de0eba6dcb3552b5bfd4a008dcd6d70fd4190" }],
+  ["time-wing-workshop-explorers-hide-3/bystander-1", { missing: 6571, digest: "1613bdd283b54096aef4df9d21a09a959fdd6b36b57b84629ca065002eb5dffd" }],
+  ["time-steam-sheep-explorers-hide-1/bystander-1", { missing: 1821, digest: "f69016e38c68567957e8edc11a5ded4d7303e215ea2c86eab9b4991b75a33643" }],
+  ["time-dinovalley-detectives-hide-1/bystander-1", { missing: 386, digest: "6b0af6293ba6cd9a3d0047d222744f3dd41f146bde0c5680a83359e7ef4d7783" }],
+  ["time-dinovalley-detectives-hide-1/bystander-2", { missing: 856, digest: "94c22ca8584b332ac0a36ca8e965ef9d2649fb8feba54ef1d90f7b3001aa9755" }],
+  ["time-mammoth-detectives-hide-3/bystander-2", { missing: 1891, digest: "abe679ffcf9da4dcd926799f4a727a5696a728a5599cf662e7f900a0440c1930" }],
+  ["time-cave-paintings-detectives-hide-3/bystander-1", { missing: 683, digest: "8bc80d6cf4e977ee7529a0781be4428383193f7ac44d4e208edafc02c685030d" }],
+  ["time-flying-sandals-detectives-hide-1/bystander-2", { missing: 1319, digest: "2c004600cd2dd1da7aa6d564a66fb4384ff7eaa4d78208a2772d7a1745e07177" }],
+  ["time-wing-workshop-detectives-hide-2/bystander-2", { missing: 1967, digest: "89ed6e04cc9824123798d50ff213912edf145cb78ac95faa552814b5eca2147b" }],
+  ["time-turtle-island-detectives-hide-2/bystander-1", { missing: 767, digest: "55ab718e3877cae950a9e0d7c34144de527822c6fddc151338dc6eb499ebfc7d" }],
+  ["time-turtle-island-detectives-hide-3/bystander-1", { missing: 3660, digest: "14840349652984ad638252b281ce512e7ca9c421e648536f6b53135d921b3c37" }],
+  ["time-steam-sheep-detectives-hide-1/bystander-5", { missing: 710, digest: "32e086cadd134c22bfd0c14864d18e9b42b4df42f20faec122d7d17c1955ef24" }],
+]);
+
 /** Everything wrong with one window, in words. An empty list is a usable hide. */
-function windowFaults(hide: LocalPatchHide, contract: WindowContract | undefined, neighbors: Neighbor[], source: { width: number; height: number }): string[] {
+function windowFaults(hide: LocalPatchHide, contract: WindowContract | undefined, neighbors: Neighbor[],
+  source: { width: number; height: number }, primary = false): string[] {
   if (!contract) return ["no window contract"];
   const faults: string[] = [], crop = cropOf(hide), mask = maskForHide(hide);
   const region = localPatchReturnRegion(crop, mask, hide.returnRect).region;
@@ -72,7 +93,8 @@ function windowFaults(hide: LocalPatchHide, contract: WindowContract | undefined
   const size = crop.width * crop.height;
   const outline = contract.childOutline.map(([x, y]): ForegroundPoint => [x - crop.left, y - crop.top]);
   const child = localPatchForegroundAlpha({ hideId: hide.id, what: "original child", polygons: [outline] }).map(v => v >= 128 ? 1 : 0);
-  const fixed = (contract.fixedScenery ? assertLocalPatchFixedScenery(hide, contract.fixedScenery) : new Uint8Array(size)).map(v => v >= 128 ? 1 : 0);
+  const alpha = contract.fixedScenery ? assertLocalPatchFixedScenery(hide, contract.fixedScenery) : new Uint8Array(size);
+  const fixed = alpha.map(v => v >= 128 ? 1 : 0);
   const near = grow(child, crop.width, crop.height, OPAQUE_MARGIN), beside = grow(child, crop.width, crop.height, 6);
   const edge = (x: number, y: number) => contract.boardEdges.some(e => e === "left" ? x < LOCAL_PATCH_RETURN_FEATHER : e === "top" ? y < LOCAL_PATCH_RETURN_FEATHER
     : e === "right" ? x >= source.width - LOCAL_PATCH_RETURN_FEATHER : y >= source.height - LOCAL_PATCH_RETURN_FEATHER);
@@ -91,17 +113,34 @@ function windowFaults(hide: LocalPatchHide, contract: WindowContract | undefined
   if (restoredChild) faults.push(restoredChild + " px of the original child would be drawn back");
   if (inEnvelope < childArea / 2) faults.push("the new child stands beside the original one");
 
+  const remaining = new Map([...tracedHeads].filter(([key]) => primary && key.startsWith(hide.id + "/")));
   for (const { sourceId, head } of neighbors) {
     if (sourceHeadIntersectsReturnBoundary(region, head)) { faults.push("the window cuts the face of " + sourceId); continue; }
     if (sourceId.startsWith("original-child") || !rectanglesIntersect(region, head)) continue;
     if (rectanglesIntersect(envelope, head)) faults.push("the new child is drawn over " + sourceId);
-    let lost = 0;
-    for (let y = head.top; y < bottom(head); y++) for (let x = head.left; x < right(head); x++) {
-      const i = (y - crop.top) * crop.width + x - crop.left;
-      if (!fixed[i] && !beside[i]) lost++;
+    const key = hide.id + "/" + sourceId;
+    const pin = remaining.get(key);
+    const { left, top, width, height } = head;
+    const pixels = pin && Buffer.alloc(width * height);
+    let lost = 0, central = 0;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = (top + y - crop.top) * crop.width + left + x - crop.left;
+      if (pixels) pixels[y * width + x] = alpha[i]!;
+      if (fixed[i] || beside[i]) continue;
+      lost++;
+      // Pixel centres, normalized to a 67% ellipse. At 68% the wing workshop
+      // includes background. The same 6 px child margin applies throughout.
+      if (pin && Math.hypot((2 * x + 1 - width) / width, (2 * y + 1 - height) / height) <= 0.67) central++;
     }
-    if (lost) faults.push(lost + " px of the face of " + sourceId + " are not drawn back");
+    if (pin && pixels) {
+      remaining.delete(key);
+      const digest = createHash("sha256").update(JSON.stringify([left, top, width, height])).update(pixels).digest("hex");
+      if (digest !== pin.digest) faults.push("restored pixels changed for " + key);
+      if (lost !== pin.missing) faults.push("missing pixel count changed for " + key + ": " + lost);
+      if (central) faults.push(central + " missing central pixels for " + key);
+    } else if (lost) faults.push(lost + " px of the face of " + sourceId + " are not drawn back");
   }
+  for (const key of remaining.keys()) faults.push("missing reviewed face " + key);
   const words = hide.placement?.occlusion ?? "";
   if (/existing limbs|editing window/i.test(words)) faults.push("the painter is still told to keep parts of the original child");
   for (const thing of [...contract.stays, ...(contract.fixedScenery?.regions.map(r => r.what) ?? [])])
@@ -183,6 +222,45 @@ const spareFile = async (level: string, board: string) =>
 const contractsOf = (board: object) => (board as { windowContracts?: WindowContract[] }).windowContracts ?? [];
 
 describe("Time Travel v1 offline placement package", () => {
+  it("binds all 14 traced faces to a unique primary hide and neighbour", () => {
+    const ids = [explorers, detectives].flatMap(pack => pack.boards.flatMap(b =>
+      b.definition.hides.flatMap((h, i) => b.sourceNeighbors[i]!.neighbors.map(n => h.id + "/" + n.sourceId))));
+    expect(tracedHeads.size).toBe(14);
+    for (const key of tracedHeads.keys()) expect(ids.filter(id => id === key)).toHaveLength(1);
+  });
+
+  describe("reviewed head contours", () => {
+    const b = explorers.boards.find(board => board.board === "time-mammoth")!;
+    const hide = LocalPatchBoardSchema.parse(b.definition).hides[0]!;
+    const contract = contractsOf(b)[0]!, scenery = contract.fixedScenery!;
+    const neighbors = b.sourceNeighbors[0]!.neighbors;
+    const check = (fixedScenery: LocalPatchFixedScenery | null, faces = neighbors) =>
+      windowFaults(hide, { ...contract, fixedScenery }, faces, b.source, true);
+    const key = "time-mammoth-explorers-hide-1/bystander-2";
+
+    it("rejects shifting a reviewed polygon one pixel", () => {
+      const region = scenery.regions[0]!;
+      // The polygon spans the crop width. Move up to stay within its bounds.
+      const shifted = region.polygons[0]!.map(([x, y]): ForegroundPoint => [x, y - 1]);
+      expect(check({ ...scenery, regions: [{ ...region, polygons: [shifted] }] }))
+        .toContain("restored pixels changed for " + key);
+    });
+
+    it("rejects dropping the only polygon even within a reviewed head box", () => {
+      expect(scenery.regions).toHaveLength(1);
+      expect(scenery.regions[0]!.polygons).toHaveLength(1);
+      const faults = check(null);
+      expect(faults.some(f => f.startsWith("missing pixel count changed for " + key))).toBe(true);
+      expect(faults.some(f => f.endsWith("missing central pixels for " + key))).toBe(true);
+    });
+
+    it("requires the full head box for an additional face in the same spot", () => {
+      const face = neighbors.find(n => n.sourceId === "bystander-2")!;
+      expect(check(scenery, [...neighbors, { ...face, sourceId: "bystander-4" }]))
+        .toEqual(["524 px of the face of bystander-4 are not drawn back"]);
+    });
+  });
+
   it("keeps both levels separate and outside the playable catalogs", () => {
     expect(manifest).toMatchObject({ active: false, worldSlug: "time-travel", status: "authoring-only" });
     expect(manifest.levels.map(l => l.level)).toEqual(["explorers", "detectives"]);
@@ -269,7 +347,7 @@ describe("Time Travel v1 offline placement package", () => {
     it.each(pack.boards)(level + " / $board removes each original child whole and keeps every neighbour", b => {
       const hides = LocalPatchBoardSchema.parse(b.definition).hides, contracts = contractsOf(b);
       expect(hides.map((hide, j) => ({ hide: hide.id,
-        faults: windowFaults(hide, contracts[j], b.sourceNeighbors[j]?.neighbors ?? [], b.source) })))
+        faults: windowFaults(hide, contracts[j], b.sourceNeighbors[j]?.neighbors ?? [], b.source, true) })))
         .toEqual(hides.map(hide => ({ hide: hide.id, faults: [] })));
     });
     it.each(pack.boards)(level + " / $board brings back no strip of an original child", async b => {
