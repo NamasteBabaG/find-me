@@ -123,14 +123,24 @@ export function timeTravelPlacements(pin: ReturnType<typeof timeTravelPin>) {
   }
   // A spare keeps the mission id. Select the foreground by the actual layout,
   // never by a process-global "latest" choice from a different order.
-  function sceneryFor(id:string, placement: LocalPatchHide["placement"], mask?:LocalPatchHide["mask"]) {
-    const mission = boards.flatMap(b=>b.missions).find(m=>m.hideId===id);
-    if (!mission) return undefined;
+  function layoutFor(id:string, placement: LocalPatchHide["placement"], mask?:LocalPatchHide["mask"]) {
+    const entry = boards.find(b => b.missions.some(m => m.hideId === id));
+    const mission = entry?.missions.find(m => m.hideId === id);
+    if (!mission || !entry) return undefined;
     const plans=[mission.primary,mission.spare].filter(p =>
       hash(p.hide.placement)===hash(placement) && (mask===undefined || hash(p.hide.mask)===hash(mask)));
     if (plans.length!==1) throw Error("TIME_TRAVEL: unregistered foreground layout");
-    return structuredClone(plans[0]!.scenery);
+    const index = plans[0] === mission.spare ? 3 : entry.missions.indexOf(mission);
+    return { ...plans[0]!, boardId: entry.board.board, index };
   }
-  return { world, scenes, project, sceneryFor, boards: boards.map(b => structuredClone(b.board)),
+  function sizeLayoutFor(id: string, placement: LocalPatchHide["placement"]) {
+    const layout = layoutFor(id, placement);
+    if (!layout) return undefined;
+    return { boardId: layout.boardId, index: layout.index, hide: structuredClone(layout.hide) };
+  }
+  function sceneryFor(id:string, placement: LocalPatchHide["placement"], mask?:LocalPatchHide["mask"]) {
+    return structuredClone(layoutFor(id, placement, mask)?.scenery);
+  }
+  return { world, scenes, project, sceneryFor, sizeLayoutFor, boards: boards.map(b => structuredClone(b.board)),
     spares: boards.flatMap(b => b.missions.map(m => structuredClone(m.release))) };
 }

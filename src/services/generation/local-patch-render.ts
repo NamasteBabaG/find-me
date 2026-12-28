@@ -593,7 +593,7 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
   if (input.adaptiveRecovery && (attempt !== 3 || !isLocalPatchStrictVersion(input.contentVersion) || input.recoveryDirective)) {
     throw Error("ADAPTIVE_RECOVERY: a diagnosis belongs only to its final normal attempt");
   }
-  const restylePrompt = restyling ? retainedRestylePrompt(recovery, input.render) : null;
+  const restylePrompt = restyling ? retainedRestylePrompt(recovery, input.render, { hide, age: input.ageYears }) : null;
   const recipeFor = (wardrobe: string | undefined, subjectPainter?: SubjectPainterVersion) => {
     const recipePrompt = restylePrompt !== null ? restylePrompt : localPatchPrompt({ render: input.render, ground: board.ground, pose: hide.pose, ageYears: input.ageYears, repairChecks: input.repairChecks, boardPeopleReference: !!input.boardPeoplePng,
       wardrobe, placement: hide.placement, mask: paintTarget, contentVersion: input.contentVersion,

@@ -1,4 +1,4 @@
-import { isStorybookRender, storybookStyle, timePaintFor, TIME_RENDER, type TimeRender } from "./time-render";
+import { isSizedStorybook, isStorybookRender, storybookStyle, timePaintFor, TIME_RENDER, type TimeRender } from "./time-render";
 import { z } from "zod";
 
 /** New questions only. Historical paid questions keep their exact pixels,
@@ -46,7 +46,9 @@ export const NATIVE_DETAIL_REVIEW_DIRECTION = nativeDetailReviewDirection();
  * part of the next painting's fingerprint; never edits a retained question. */
 export function nativeDetailRepairDirection(render?: TimeRender) {
   return [
-    "NATIVE DETAIL REPAIR native-detail/v1: retain the canonical child's feature geometry, hair pattern, age, pose, size, location, support and occlusion. Repaint only the target's rendering surface to match the ORIGINAL Image1 people at the same depth and visible face size.",
+    isSizedStorybook(render)
+      ? "NATIVE DETAIL REPAIR native-detail/v1: retain the child's likeness, age, pose, support and occlusion. Follow the depth ruler above. Match the original illustrated surface."
+      : "NATIVE DETAIL REPAIR native-detail/v1: retain the canonical child's feature geometry, hair pattern, age, pose, size, location, support and occlusion. Repaint only the target's rendering surface to match the ORIGINAL Image1 people at the same depth and visible face size.",
     isStorybookRender(render) ? timePaintFor(render) : render === TIME_RENDER
       ? "Match their actual contour weight, painted edge softness, soft continuous tonal transitions, volume, brush-detail scale and local contrast. If blurry, redraw the real eye and mouth contours and fine painted hair clearly at that same native scale. If over-detailed, match the source's softer edge contrast without losing the hair pattern or fabric detail. Never add photographic texture, glossy 3D features or oversharpened strands. Keep the original background and neighboring people unchanged, including their own legitimate softness."
       : "Match their actual contour weight, painted edge softness, matte planes, brush-detail scale and local contrast. If the prior target was blurry, redraw its real eye/mouth/hair contours clearly at that same native scale. If it was over-detailed, group the paint and hair strokes rather than adding portrait microtexture. Keep the original background and neighboring people unchanged, including their own legitimate softness.",

@@ -1,4 +1,5 @@
-import { isStorybookRender, plateHashFor, storybookFor, TIME_RENDER, type TimeRender } from "../../domain/generation/time-render";
+import { timeMeasurements } from "../../domain/generation/time-size";
+import { isSizedStorybook, isStorybookRender, plateHashFor, matchesStorybookLevel, TIME_RENDER, type TimeRender } from "../../domain/generation/time-render";
 import { createHash } from "node:crypto";
 import { leanReleaseReceipt } from "./lean-release";
 import type { LocalPatchHide } from "../../domain/scene/local-patch-hides";
@@ -9,11 +10,12 @@ import type { Prisma } from "@prisma/client";
 /** A seal made from the approved catalog, never from a request or the row being validated. */
 export function timelineReceipt(gameId: string, version: number, render?: TimeRender) {
   const entry = timeEntry(version);
-  if (!entry || (render !== undefined && render !== TIME_RENDER && render !== storybookFor(version))) throw Error("TIMELINE: inactive");
+  if (!entry || (render !== undefined && render !== TIME_RENDER && !matchesStorybookLevel(render, version))) throw Error("TIMELINE: inactive");
   const { pin, family } = entry;
   return {
     ...pin,
     ...(render ? { render } : {}),
+    ...(isSizedStorybook(render) ? { sizeSha256: sourcePlacementSha256(timeMeasurements[pin.level]) } : {}),
     ...(isStorybookRender(render) ? { plateSha256: plateHashFor(render) } : {}),
     gameId,
     baseSceneVersion: pin.sceneVersion,

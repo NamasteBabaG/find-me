@@ -1,4 +1,4 @@
-import { storybookFor, TIME_RENDER, type TimeRender } from "../../domain/generation/time-render";
+import { sizedStorybookFor, storybookFor, TIME_RENDER, type TimeRender } from "../../domain/generation/time-render";
 import type { Prisma } from "@prisma/client";
 import { timeEntry, timelineForSale, timelineReleased } from "../../../content/time-travel/registry";
 import {
@@ -41,6 +41,8 @@ async function scopeBody(tx: Reader, gameId: string, version: number, render?: T
 }
 function scopedRender(row: { metaJson: string | null } | null, gameId: string, version: number) {
   const receipt = JSON.parse(row?.metaJson ?? "null")?.receipt;
+  const sized = sizedStorybookFor(version);
+  if (sized && receipt === digest(timelineReceipt(gameId, version, sized))) return sized;
   const storybook = storybookFor(version);
   if (storybook && receipt === digest(timelineReceipt(gameId, version, storybook))) return storybook;
   return receipt === digest(timelineReceipt(gameId, version, TIME_RENDER)) ? TIME_RENDER : undefined;
@@ -104,6 +106,7 @@ export async function pinTimelineOption(tx: Prisma.TransactionClient, gameId: st
       action,
       // The only rollout switch. Never reinterpret existing drafts when this changes.
       metaJson: await scopeBody(tx, gameId, version, process.env.TIME_TRAVEL_RENDER === "modelled-v1" ? TIME_RENDER :
+        process.env.TIME_TRAVEL_RENDER === "storybook-v3" ? sizedStorybookFor(version) :
         process.env.TIME_TRAVEL_RENDER === "storybook-v2" ? storybookFor(version) : undefined),
     },
   });
