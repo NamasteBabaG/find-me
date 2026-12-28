@@ -92,8 +92,11 @@ function PuzzleTable({
     // The finger holds the middle of the piece, tabs included.
     const dx = (e.clientX - area.left) / scale - (box.x + box.w / 2),
       dy = (e.clientY - area.top) / scale - (box.y + box.h / 2);
-    if (Math.hypot(dx, dy) < Math.min(cell.w, cell.h) * 0.55) place(start.id);
-    else onSound?.("tap");
+    if (Math.hypot(dx, dy) < Math.min(cell.w, cell.h) * 0.55) {
+      // Placing unmounts the source button before its click can clear the press.
+      press.current = null;
+      place(start.id);
+    } else onSound?.("tap");
   }
   useEffect(() => {
     if (done) root.current?.querySelector<HTMLButtonElement>(".ap-main")?.focus({ preventScroll: true });
@@ -102,10 +105,9 @@ function PuzzleTable({
 
   return (
     <div className="ap-puzzle" ref={root} data-size={puzzle.pieces.length}>
-      <div className="ap-plate ap-puzzle__frame">
+      <div className="ap-plate ap-puzzle__frame" dir="ltr">
         <div
           className="ap-puzzle__plate"
-          dir="ltr"
           ref={plate}
           data-done={done}
           style={{ aspectRatio: `${puzzle.width} / ${puzzle.height}` }}
@@ -137,6 +139,8 @@ function PuzzleTable({
                 />
               );
             })}
+        </div>
+        <div className="ap-puzzle__targets">
           {held !== null &&
             puzzle.pieces.map(({ id, cell }) =>
               placed.includes(id) ? null : (

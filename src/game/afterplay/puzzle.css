@@ -14,13 +14,26 @@
   --tray: min(92vw, 760px);
 }
 .ap-room .ap-puzzle__frame {
+  display: grid;
   max-width: none;
   width: min(100%, max(320px, calc((100dvh - 560px) * 1.78)));
 }
 .ap-room .ap-puzzle[data-size="24"] .ap-puzzle__frame {
   width: min(100%, max(420px, calc((100dvh - 450px) * 1.78)));
 }
+/* Centre the unscaled picture under a separate layer of non-overlapping tap targets. */
+.ap-puzzle__targets {
+  grid-area: 1 / 1;
+  position: relative;
+  min-height: calc(3 * var(--touch-kid));
+}
+.ap-puzzle[data-size="24"] .ap-puzzle__targets {
+  min-height: calc(4 * var(--touch-kid));
+}
 .ap-puzzle__plate {
+  grid-area: 1 / 1;
+  align-self: center;
+  width: 100%;
   position: relative;
   overflow: hidden;
   border-radius: var(--radius-2);
@@ -51,6 +64,7 @@
   pointer-events: none;
 }
 .ap-room .ap-puzzle__spot {
+  position: absolute;
   padding: 0;
   border: 0;
   background: transparent;

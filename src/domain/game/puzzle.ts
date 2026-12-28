@@ -208,6 +208,13 @@ export function puzzleSheets(
     const next = plan(mixPieces(puzzle, seed + i));
     if (next.scale > best.scale) best = next;
   }
+  if (best.scale < area.most / puzzle.width) {
+    // A piece has at most one vertical tab. Put upward tabs first and downward
+    // tabs last so the gap between rows never needs to fit two facing tabs.
+    const direction = (p: PuzzlePiece) => Math.sign(after(p).y - before(p).y);
+    const aligned = plan([...best.order].sort((a, b) => direction(a) - direction(b)));
+    if (aligned.scale > best.scale) best = aligned;
+  }
   const { order, need, wide, tall, scale } = best;
   // What is left over widens the gaps and the margins evenly.
   const gapX = Math.max(area.gap, (area.width - wide * scale) / (across + 1));
