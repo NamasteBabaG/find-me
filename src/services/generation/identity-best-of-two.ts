@@ -1,5 +1,5 @@
-import { TIME_RENDER_STORYBOOK_V2 } from "../../domain/generation/time-render";
-import { chooseStorybookSheet, storybookGap } from "../../domain/generation/identity-sheet-decision";
+import { isStorybookRender, type TimeRender } from "../../domain/generation/time-render";
+import { chooseStorybookSheet, parseSoftIdentityAnswer, storybookGap, STORYBOOK_REPAIR, storybookRepairFeedback } from "../../domain/generation/identity-sheet-decision";
 import { localPatchFamilyForVersion } from "../../domain/scene/local-patch-family";
 import { FACE_CROP } from "../../domain/generation/child-image-policy";
 import { FACE_IDENTITY26, IMAGE26 } from "../../domain/generation/planner/image26";
@@ -34,7 +34,10 @@ export const IDENTITY_FEEDBACK_ORDER = "strategy-first/v1";
 export const IDENTITY_FEEDBACK_MAX = 1200;
 const idsSchema = z.object({ identityAssetId: z.string().min(1), avatarAssetId: z.string().min(1) }).strict();
 /** identity-sheet-soft/v1: every sheet painted for this game, in order; the last one is under review. */
-const softSheetsSchema = z.object({ policy: z.enum([SOFT_IDENTITY_POLICY, SOFT_IDENTITY_POLICY_V2]), sheets: z.array(idsSchema).min(1).max(SOFT_IDENTITY_MAX_SHEETS) }).strict();
+const softSheetsSchema = z.object({
+  // Old checkpoints retain both their review schema and their paid repair fingerprint.
+  feedback: z.literal(STORYBOOK_REPAIR).optional(),
+  policy: z.enum([SOFT_IDENTITY_POLICY, SOFT_IDENTITY_POLICY_V2]), sheets: z.array(idsSchema).min(1).max(SOFT_IDENTITY_MAX_SHEETS) }).strict();
 const checkpointSchema = z.object({ policy: z.literal(IDENTITY_SELECTION_POLICY), first: idsSchema,
   second: idsSchema.optional(), selected: idsSchema.optional(), soft: softSheetsSchema.optional(),
   /** Chosen when the checkpoint is created and kept for every later attempt. */
@@ -50,7 +53,7 @@ async function storybookSelection(
 ) {
   const index = sheets.length, current = sheets[index - 1]!, prior = sheets[index - 2];
   const earlier = prior ? await review(prior.identityAssetId, index > 2, true, undefined, index - 1) : null;
-  if (prior) demand(earlier?.provenance.style.render === TIME_RENDER_STORYBOOK_V2 &&
+  if (prior) demand(earlier && earlier.provenance.style.render === reviewed.provenance.style.render &&
     earlier.soft?.attempt === index - 1 && earlier.identityAssetId === prior.identityAssetId,
     "Storybook prior receipt is not bound to its sheet");
   const choice = chooseStorybookSheet(
@@ -134,7 +137,7 @@ async function retainedTrialAttempts(c: Container, claim: BoardWizardIdentityCla
  * actual identity/age pass and diagnoses failed candidates before another
  * budgeted attempt. The first candidate remains retained across worker slices. */
 export async function selectBestIdentity(c: Container, initialClaim: BoardWizardIdentityClaim, input: {
-  atlas: Buffer; contentVersion: 9 | 10 | 11 | 12 | 13; deadlineAt?: number; initialIdentityAttempt?: number; preflight(): Promise<void>;
+  atlas: Buffer; render?: TimeRender; contentVersion: 9 | 10 | 11 | 12 | 13; deadlineAt?: number; initialIdentityAttempt?: number; preflight(): Promise<void>;
 }): Promise<BoardWizardIdentityClaim | null> {
   const budget = boardWizardBudgetOf(c), worldId = boardWizardWorldId(initialClaim.gameId);
   const firstAttempt = input.initialIdentityAttempt ?? 1;
@@ -151,7 +154,8 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
   const soft = reviewPolicy ? SOFT_IDENTITY_CONTRACTS[reviewPolicy] : null;
   if (soft) {
     demand(!checkpoint.second && !checkpoint.recovery, "Soft identity keeps no pairwise history");
-    checkpoint = { ...checkpoint, soft: checkpoint.soft ?? { policy: soft.policy, sheets: [checkpoint.first] } };
+    checkpoint = { ...checkpoint, soft: checkpoint.soft ?? { policy: soft.policy, sheets: [checkpoint.first],
+      ...(!saved && isStorybookRender(input.render) ? { feedback: STORYBOOK_REPAIR } : {}) } };
     demand(checkpoint.soft!.policy === soft.policy, "Soft sheets must use their pinned identity review policy");
     demand(checkpoint.soft!.sheets[0]!.identityAssetId === checkpoint.first.identityAssetId, "Soft sheets must start at the first sheet");
   } else demand(!checkpoint.soft, "Soft identity history without its pinned policy");
@@ -218,6 +222,7 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
     }, { gameId: claim.gameId, identityAssetId, sheet: repair ? await readAssetBuffer(c, identityAssetId) : firstSheet,
       retainedOnly, ...(directAttempt ? { directAttempt } : {}), ...(identityAttempt !== undefined ? { identityAttempt,
         ownerLineage: { childId: claim.childId, sheets: checkpoint.soft!.sheets.slice(0, identityAttempt - 1).map(sheet => sheet.identityAssetId) } } : {}),
+      storybookFeedback: checkpoint.soft?.feedback,
       photo, atlas: input.atlas, provenance, contentVersion: input.contentVersion, deadlineAt: input.deadlineAt,
       ...(compare ? { compareWith: { identityAssetId: checkpoint.first.identityAssetId, sheet: firstSheet } } : {}) });
     } catch (error) {
@@ -244,7 +249,7 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
       demand(reviewed.soft?.policy === soft.policy && reviewed.soft.attempt === index, "Soft review receipt required");
       const decision = reviewed.soft.decision;
       if ((await budget.audit(worldId)).held) return holdSoftIdentity(c, claim, "unresolved-identity", decision, index);
-      const { selected, selectedReview, styleRetry } = reviewed.provenance.style.render === TIME_RENDER_STORYBOOK_V2
+      const { selected, selectedReview, styleRetry } = isStorybookRender(reviewed.provenance.style.render)
         ? await storybookSelection(sheets, reviewed, review)
         : { selected: current, selectedReview: reviewed, styleRetry: false };
       if (selectedReview.soft?.decision.kind === "approve" && !styleRetry) {
@@ -273,7 +278,11 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
         fixes = owner.fixes;
       }
       await input.preflight(); requireLocalPatchIdentityTime(input.deadlineAt, 175_000);
-      const attempt = firstAttempt + index, feedback = softRepairFeedback(fixes, index + 1);
+      const attempt = firstAttempt + index;
+      // An owner may also buy one more sheet after an answer nobody could read. It has no codes to pass on.
+      const feedback = checkpoint.soft!.feedback === STORYBOOK_REPAIR && parseSoftIdentityAnswer(reviewed.outcome?.rawContent, reviewed.provenance.style.render)
+        ? storybookRepairFeedback(reviewed.outcome?.rawContent, index + 1, styleRetry)
+        : softRepairFeedback(fixes, index + 1);
       const provenance = identityProvenanceSchema.parse({ ...reviewed.provenance,
         repair: { policy: IDENTITY_SELECTION_POLICY, feedbackSha256: boardConditioningHash(feedback) } });
       const dispatch = await (await import("./image26-dispatch")).identityDispatch(c, claim, provenance, photo, attempt,
@@ -290,7 +299,7 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
           return { ...character, avatarPng: await avatarDisplayFromSheet(character.sheetPng, character.sheetWidth), avatarWidth: 512, avatarHeight: 512 };
         },
         onPersisted: async (tx, ids) => {
-          checkpoint = { ...checkpoint, soft: { policy: soft.policy, sheets: [...checkpoint.soft!.sheets, ids] } };
+          checkpoint = { ...checkpoint, soft: { ...checkpoint.soft!, sheets: [...checkpoint.soft!.sheets, ids] } };
           await saveCheckpoint(tx, claim.jobId, checkpoint);
           await tx.auditLog.create({ data: { id: newId("aud"), actorType: "SYSTEM", action: IDENTITY_CANDIDATE_ACTION,
             // The deletion inventory reads {first, second}: each repaint names the sheet it replaced and itself.

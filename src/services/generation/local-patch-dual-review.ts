@@ -1,6 +1,6 @@
 import { spentSpareAttempt } from "./owner-art-choice-record";
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
-import { TIME_RENDER_STORYBOOK_V2 } from "../../domain/generation/time-render";
+import { isStorybookRender } from "../../domain/generation/time-render";
 import { nativeDetailQuestion } from "./native-detail-evidence";
 import { isDeepStrictEqual } from "node:util";
 import { correctedStructuredWire, structuredWireHide } from "./structured-wire-replay";
@@ -1508,7 +1508,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     if (question.structured.crowd) qualityStage.structuredCrowd = true;
     if (question.structured.severity) qualityStage.faultSeverity = PLAYER_ART_FAULT_SEVERITY;
     if (playerArtContext) qualityStage.playerArtContext = playerArtContext;
-    if (prepared.request.render === TIME_RENDER_STORYBOOK_V2) qualityStage.styleReview = TIME_RENDER_STORYBOOK_V2;
+    if (isStorybookRender(prepared.request.render)) qualityStage.styleReview = prepared.request.render;
     if (playerArtSeam) qualityStage.playerArtSeam = playerArtSeam;
   }
   const scale=(await import('../../domain/generation/play-scale-reading')).scaleReading(JSON.parse(entry.row.judgeJson!));

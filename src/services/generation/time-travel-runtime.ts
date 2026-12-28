@@ -1,4 +1,4 @@
-import { STORYBOOK_PLATE_SHA256, TIME_RENDER_STORYBOOK_V2, TIME_RENDER, type TimeRender } from "../../domain/generation/time-render";
+import { isStorybookRender, plateHashFor, storybookFor, TIME_RENDER, type TimeRender } from "../../domain/generation/time-render";
 import { createHash } from "node:crypto";
 import { leanReleaseReceipt } from "./lean-release";
 import type { LocalPatchHide } from "../../domain/scene/local-patch-hides";
@@ -9,12 +9,12 @@ import type { Prisma } from "@prisma/client";
 /** A seal made from the approved catalog, never from a request or the row being validated. */
 export function timelineReceipt(gameId: string, version: number, render?: TimeRender) {
   const entry = timeEntry(version);
-  if (!entry || (render === TIME_RENDER_STORYBOOK_V2 && version !== 13)) throw Error("TIMELINE: inactive");
+  if (!entry || (render !== undefined && render !== TIME_RENDER && render !== storybookFor(version))) throw Error("TIMELINE: inactive");
   const { pin, family } = entry;
   return {
     ...pin,
     ...(render ? { render } : {}),
-    ...(render === TIME_RENDER_STORYBOOK_V2 ? { plateSha256: STORYBOOK_PLATE_SHA256 } : {}),
+    ...(isStorybookRender(render) ? { plateSha256: plateHashFor(render) } : {}),
     gameId,
     baseSceneVersion: pin.sceneVersion,
     worldSlug: "time-travel" as const,
@@ -66,7 +66,7 @@ export function timelinePinOf(
 ) {
   const data = JSON.parse(row.metaJson ?? "null");
   const expected = timelineReceipt(gameId, data?.sceneVersion, data?.render === TIME_RENDER ? TIME_RENDER :
-    data?.render === TIME_RENDER_STORYBOOK_V2 ? TIME_RENDER_STORYBOOK_V2 : undefined);
+    isStorybookRender(data?.render) ? data.render : undefined);
   if (
     row.actorId !== null ||
     row.actorType !== "SYSTEM" ||

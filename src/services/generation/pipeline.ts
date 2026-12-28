@@ -334,7 +334,8 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       if (qaIdentityClaim) identityStyle = await buildBoardWizardIdentityStyle(undefined, retainedIdentityStyleVersion ?? (sourceRelease ? "board-matched-identity/v6" : contentVersion === 12
         ? isAgeBodyPromptRelease(env().LOCAL_PATCH_PROMPT_RELEASE) ? "board-matched-identity/v5" : "board-matched-identity/v4"
         : isRefreshedCollectionVersion(contentVersion) ? "board-matched-identity/v3" : undefined), identityWorld, identityArtCache,
-        contentVersion === DETECTIVES_SCENE_VERSION ? { sceneVersion: DETECTIVES_SCENE_VERSION, render } : undefined);
+        contentVersion === DETECTIVES_SCENE_VERSION || (contentVersion === 12 && identityWorld === "time-travel")
+          ? { sceneVersion: contentVersion, render } : undefined);
     } finally {
       // Release the full public masters before reading private reference photos
       // or dispatching providers. Later preflights revalidate without retaining.
@@ -454,7 +455,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       const publicationClaim = { ...qaIdentityClaim, identityAssetId: current.identityAssetId, avatarAssetId: current.avatarAssetId };
       if (localPatch && (contentVersion === 9 || contentVersion === 10 || isRefreshedCollectionVersion(contentVersion) || contentVersion === DETECTIVES_SCENE_VERSION)) {
         const { selectBestIdentity } = await import("./identity-best-of-two");
-        const selected = await selectBestIdentity(c, publicationClaim, { atlas: identityStyle.png, contentVersion,
+        const selected = await selectBestIdentity(c, publicationClaim, { atlas: identityStyle.png, contentVersion, render,
           deadlineAt: options.hardDeadlineAt, preflight: preflightIdentity, initialIdentityAttempt });
         if (selected) await finishLocalPatchIdentity(c, selected, identityStyle.catalogSha256);
         return;

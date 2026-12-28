@@ -9,7 +9,7 @@ import { singleMediumReviewPolicy, STRUCTURED_MEDIUM_REVIEW, structuredMediumPol
 import { structuredMediumFault, structuredMediumFormat, structuredMediumTarget, type StructuredMediumTarget } from '@/domain/generation/structured-medium-review';
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from '@/domain/generation/subject-quality-bundle';
 import { SUBJECT_POLICY_V2 } from '@/domain/generation/subject-policy';
-import { TIME_RENDER, TIME_RENDER_STORYBOOK_V2 } from '@/domain/generation/time-render';
+import { TIME_RENDER, TIME_RENDER_EXPLORERS_V2, TIME_RENDER_STORYBOOK_V2 } from '@/domain/generation/time-render';
 import { comparePlayerArtCandidates, gradePlayerArtSeam, PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V2, PLAYER_ART_FINAL_CHOICE_V3, PLAYER_ART_FINAL_FABRIC, PLAYER_ART_FAULT_SEVERITY,
   PLAYER_ART_FINAL_CHOICE_DIRECTION, PLAYER_ART_FINAL_CHOICE_V2_DIRECTION, PLAYER_ART_FINAL_CHOICE_V3_DIRECTION,
   PLAYER_ART_GAME_VIEW_DIRECTION, playerArtVisibleGrade } from '@/domain/generation/player-art-faults';
@@ -520,6 +520,15 @@ describe('player-art-final-choice/v2 on complete retained documents', () => {
       expect(quality.raw).toBe(raw);
       expect(qualityStageRaw(quality)).toContain('portrait-like shading');
       expect(styleReviewMatches(quality, TIME_RENDER_STORYBOOK_V2)).toBe(true);
+      expect(styleReviewMatches(quality, TIME_RENDER_EXPLORERS_V2)).toBe(false);
+      if (!raw) throw Error('Missing synthetic verdict');
+      const explorerId = id.replace('detectives', 'explorers');
+      const explorer = { ...quality, styleReview: TIME_RENDER_EXPLORERS_V2,
+        raw: raw.replaceAll(id, explorerId), headEvidence: { ...head, hideId: explorerId } };
+      expect(styleReviewMatches(explorer, TIME_RENDER_EXPLORERS_V2)).toBe(true);
+      expect(styleReviewMatches(explorer, TIME_RENDER_STORYBOOK_V2)).toBe(false);
+      expect(readQualityStage(explorer, explorerId, 12)).toMatchObject({ verdict: 'pass', styleMatch: 'pass' });
+      expect(readQualityStage(explorer, explorerId, 13)).toBeNull();
       expect(styleReviewMatches(quality, TIME_RENDER)).toBe(false);
       expect(styleReviewMatches(quality, undefined)).toBe(false);
       const legacy = { ...quality, styleReview: undefined };

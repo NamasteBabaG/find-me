@@ -1,5 +1,5 @@
 import { TIME_RENDER_STORYBOOK_V2 as story } from "../time-render";
-import { chooseStorybookSheet, storybookGap, STORYBOOK_RESPONSE_FORMAT } from "../identity-sheet-decision";
+import { chooseStorybookSheet, storybookGap, STORYBOOK_RESPONSE_FORMAT, STORYBOOK_REPAIR_RESPONSE_FORMAT, storybookRepairFeedback, storybookRepairDirection } from "../identity-sheet-decision";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -226,6 +226,59 @@ describe("Detective storybook evidence", () => {
   const raw = (paintedStyle: string, styleDistance: number, faceRendering = "illustrated", features = {}) =>
     JSON.stringify({ ...answer({ checks: { paintedStyle }, features }), faceRendering, styleDistance });
   const decide = (text: string, n = 1) => decideIdentitySheetFromRaw(text, n, SOFT_IDENTITY_POLICY_V2, story);
+  it("limits the direction to a closed enum and does not infer a direction from distance or free text", () => {
+    const schema = STORYBOOK_REPAIR_RESPONSE_FORMAT.json_schema.schema;
+    expect(schema.required).toContain("styleCorrection");
+    expect(schema.properties.styleCorrection.enum).toEqual(["none", "style-too-detailed", "style-too-flat"]);
+    expect(STORYBOOK_RESPONSE_FORMAT.json_schema.schema.properties).not.toHaveProperty("styleCorrection");
+    const prior = raw("major", 4);
+    const report = JSON.parse(storybookRepairFeedback(prior, 2, true));
+    expect(report).toMatchObject({ style: "match-plate", features: [] });
+    expect(storybookRepairDirection(report)).toContain("Match the plate's level of detail");
+    expect(storybookRepairDirection({ ...report, style: "style-too-flat PRIVATE" })).toBeNull();
+    expect(storybookRepairDirection({ ...report, features: ["skinTone", "PRIVATE"] })).toBeNull();
+  });
+  it.each([
+    ["age", "Correct the apparent age"], ["sheetLayout", "one complete, uncropped view"],
+    ["viewConsistency", "Make all four views agree"],
+  ])("names the blocking %s check even with a minor finish issue", (key, direction) => {
+    const prior = JSON.stringify({ ...answer({ checks: { paintedStyle: "minor", [key]: "major" } }),
+      faceRendering: "illustrated", styleDistance: 1 });
+    const report = JSON.parse(storybookRepairFeedback(prior, 2, false));
+    expect(report.checks).toEqual([key]);
+    expect(storybookRepairDirection(report)).toContain(direction);
+    expect(storybookRepairDirection(report)).not.toMatch(/Preserve the child's likeness and age|synthetic/i);
+    expect(storybookRepairDirection({ ...report, checks: ["PRIVATE"] })).toBeNull();
+    expect(JSON.parse(storybookRepairFeedback(prior, 2, true))).not.toHaveProperty("checks");
+  });
+  it("includes only blocking checks and retains the exact legacy direction", () => {
+    const prior = JSON.stringify({ ...answer({checks:{age:"unsure",sheetLayout:"unsure",viewConsistency:"minor"}}),
+      faceRendering:"illustrated",styleDistance:0 });
+    expect(JSON.parse(storybookRepairFeedback(prior, 2, false)).checks).toEqual(["age"]);
+    expect(storybookRepairDirection({order:"storybook-repair/v1",attempt:2,style:"none",features:[]}))
+      .toBe("\nCorrect the likeness and age using Image 1. Keep all four complete views of the same child in the 2x2 layout.");
+  });
+  it("combines only the reported names and style, never the observations, fixes or reason", () => {
+    const data = { ...JSON.parse(raw("major", 3, "illustrated", { skinTone: "different", faceShape: "close" })),
+      fixes: ["PRIVATE", "style-too-flat"], reason: "PRIVATE", styleCorrection: "style-too-detailed" };
+    const wire = storybookRepairFeedback(JSON.stringify(data), 2, false);
+    expect(JSON.parse(wire)).toEqual({ order: "storybook-repair/v1", attempt: 2,
+      style: "style-too-detailed", features: ["skinTone", "faceShape"] });
+    const text = storybookRepairDirection(JSON.parse(wire));
+    expect(text).toContain("Simplify the face");
+    expect(text).toContain("skin tone, face shape");
+    expect(text).not.toMatch(/PRIVATE|synthetic|Restore the rounded/);
+    expect(JSON.parse(storybookRepairFeedback(JSON.stringify(data), 2, true)).features).toEqual([]);
+    expect(decide(JSON.stringify({ ...data, styleCorrection: "PRIVATE" }))).toEqual(decide(JSON.stringify(data)));
+    expect(decide(JSON.stringify({ ...data, styleCorrection: "style-too-flat", faceRendering: "photographic" })).kind).toBe("repaint");
+  });
+  it("never buys a repaint on the strength of a direction alone", () => {
+    for (const styleCorrection of ["style-too-flat", "style-too-detailed", "PRIVATE"]) {
+      const minor = JSON.stringify({ ...JSON.parse(raw("minor", 1)), styleCorrection });
+      expect(decide(minor).kind).toBe("approve");
+      expect(chooseStorybookSheet(storybookGap(minor), null, 1)).toBe("current");
+    }
+  });
   it("keeps the strict schemas separate and fails closed on missing, duplicate or invalid face evidence", () => {
     expect(STORYBOOK_RESPONSE_FORMAT.json_schema.schema.required).toContain("faceRendering");
     expect(SOFT_IDENTITY_RESPONSE_FORMAT.json_schema.schema.required).not.toContain("faceRendering");

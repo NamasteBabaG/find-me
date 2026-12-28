@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
+import { TIME_RENDER, TIME_RENDER_EXPLORERS_V2, TIME_RENDER_STORYBOOK_V2 } from "../../../domain/generation/time-render";
+import { STORYBOOK_REPAIR, STORYBOOK_RESPONSE_FORMAT } from "../../../domain/generation/identity-sheet-decision";
 import { DIRECT_IDENTITY26 } from "../../../domain/generation/identity-recovery26";
 import { costCentsFrom, OpenAiAvatarProvider } from "../openai";
 import { Identity26Error } from "../openai-identity26";
@@ -39,6 +41,33 @@ function wire(value: unknown, status = 200, id = "req_synthetic") {
 }
 
 describe("explicit single-dispatch Image 2.6 identity provider", () => {
+  // Captured from b928b55f before changing the repair adapter. Includes pre-upgrade storybook checkpoints.
+  it.each([
+    [undefined, "3928a5e6e4e5ae0083a103d09ba5ffb7360daf6cbbb49099fbade542f029132b"],
+    [TIME_RENDER, "7252d4685324a823a3e130c7359be371039b7b1a0a39452f1e6dbf0d130e364e"],
+    [TIME_RENDER_STORYBOOK_V2, "a870e7f71ccca88e2322d7bac303718533291d0f6b128845d9aa7960f4606eb4"],
+    [TIME_RENDER_EXPLORERS_V2, "206d8a4f73015fa2a2b3f1f8a7b7c2b9415e2584d382745dac9df701b2f2aa82"],
+  ] as const)("preserves the prior soft repair bytes for %s", async (render, expected) => {
+    const send = wire(body());
+    const request = input(true);
+    delete request.allowFullSource26;
+    request.faceCrop26 = "face-crop-v1";
+    request.qaStyleContract = { ...request.qaStyleContract!, render };
+    const coded = { order: STORYBOOK_REPAIR, attempt: 2, style: "style-too-flat", features: ["skinTone"] };
+    for (const report of [
+      { order: "soft-fixes/v1", attempt: 2, fixes: ["PRIVATE"] },
+      { ...coded, features: ["skinTone", "PRIVATE"] }, { ...coded, style: "style-too-flat PRIVATE" },
+      { ...coded, note: "PRIVATE" }, ...(!render || render === TIME_RENDER ? [coded] : []),
+    ]) {
+      request.identityRepair = { reason: JSON.stringify(report) };
+      await provider().createCharacter(request);
+      const form = send.mock.calls.at(-1)![1].body as FormData;
+      expect(hash(Buffer.from(String(form.get("prompt"))))).toBe(expected);
+    }
+    expect(hash(Buffer.from(JSON.stringify(STORYBOOK_RESPONSE_FORMAT))))
+      .toBe("8f92ce9df903db6007b6d470b18bc9b7798305b39d40586ca9c4c5f5611963e1");
+  });
+
   it("uses only closed face-repair instructions, never free text, extra images or an enlarged prompt", async () => {
     const send = wire(body());
     const render = async (attempt: number, policy = String(DIRECT_IDENTITY26), face = true) => {

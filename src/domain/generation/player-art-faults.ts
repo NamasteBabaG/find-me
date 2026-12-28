@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TIME_RENDER_STORYBOOK_V2 } from "./time-render";
+import { isStorybookRender, type StorybookRender } from "./time-render";
 
 export const PLAYER_ART_FAULT_SEVERITY = "player-art-fault-severity/v1" as const;
 export const PLAYER_ART_GAME_VIEW = "player-art-game-view/v1" as const;
@@ -179,7 +179,7 @@ export function readPlayerArtFinalFabricQuality(raw: string | null, hideId: stri
  * and re-read the original answer, including its severity observations. */
 export function readPlayerArtQuality(raw: string | null, hideId: string, acceptNoticeable = false,
   context?: PlayerArtContext, finalChoice = false, details: readonly PlayerArtDetail[] = [], rankFinish = finalChoice,
-  styleReview?: typeof TIME_RENDER_STORYBOOK_V2): string | null {
+  styleReview?: StorybookRender): string | null {
   if (!raw) return null;
   try {
     const parsed = quality.safeParse(JSON.parse(raw));
@@ -187,7 +187,7 @@ export function readPlayerArtQuality(raw: string | null, hideId: string, acceptN
     if (!parsed.success || !row || row.hideId !== hideId) return null;
     const { faceRendering, ...verdict } = row.verdict;
     const guarded = context === PLAYER_ART_FINAL_CHOICE_V3;
-    if (styleReview !== undefined && (!guarded || styleReview !== TIME_RENDER_STORYBOOK_V2 || !hideId.startsWith("time-"))) return null;
+    if (styleReview !== undefined && (!guarded || !isStorybookRender(styleReview) || !hideId.startsWith("time-"))) return null;
     const faceBlocked = guarded && !hasIllustratedFace(row.verdict);
     if (guarded && !faceRendering) return null;
     const small = (severity: string, kind: string) => severity === "cosmetic" || acceptNoticeable && severity === "noticeable" ||
@@ -195,7 +195,7 @@ export function readPlayerArtQuality(raw: string | null, hideId: string, acceptN
     const cosmeticsOnly = usesPlayerArtDetails(context);
     // Project the illustrated style note independently. It can neither explain
     // a failed edge nor invalidate the existing cosmetic exception for one.
-    const gradeStyle = styleReview === TIME_RENDER_STORYBOOK_V2 && !faceBlocked &&
+    const gradeStyle = isStorybookRender(styleReview) && !faceBlocked &&
       ["pass", "fail", "unsure"].includes(String(verdict.styleMatch)) &&
       storybookChildChecks.every(check => verdict[check] === "pass");
     const repaintStyle = gradeStyle && !rankFinish &&

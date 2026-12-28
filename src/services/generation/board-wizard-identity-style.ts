@@ -1,5 +1,6 @@
-import { STORYBOOK_PLATE_SHA256, TIME_RENDER_STORYBOOK_V2, type TimeRender } from "../../domain/generation/time-render";
-import plate from "../../../content/time-travel/v1/storybook-plate.json";
+import { isStorybookRender, storybookFor, plateHashFor, TIME_RENDER_STORYBOOK_V2, type TimeRender } from "../../domain/generation/time-render";
+import explorersPlate from "../../../content/time-travel/v1/storybook-plate-explorers.json";
+import detectivesPlate from "../../../content/time-travel/v1/storybook-plate.json";
 import { timeEntry } from "../../../content/time-travel/registry";
 import { REFRESHED_COLLECTION_BOARDS, REFRESHED_WIZARD_CATALOG } from "../../../content/adventures/wizard-refresh-release";
 import { INTEGRATED_COLLECTION_BOARDS, INTEGRATED_WIZARD_CATALOG } from "../../../content/adventures/wizard-integrated-release";
@@ -71,10 +72,12 @@ export async function buildBoardPeopleStyle(boardId: string, root = process.cwd(
 }
 export async function buildBoardWizardIdentityStyle(root = process.cwd(), version: QaCharacterStyleContract["version"] = BOARD_WIZARD_IDENTITY_STYLE_VERSION,
   worldSlug: "journey" | "kingdom" | "time-travel" = "journey", identityArtCache?: IdentityArtCache,
-  runtimeSource?: { sceneVersion: typeof DETECTIVES_SCENE_VERSION; render?: TimeRender }) {
-  const storybook = runtimeSource?.render === TIME_RENDER_STORYBOOK_V2;
-  if (storybook && (worldSlug !== "time-travel" || runtimeSource.sceneVersion !== 13 ||
-      plate.version !== TIME_RENDER_STORYBOOK_V2 || plate.plateSha256 !== STORYBOOK_PLATE_SHA256 ||
+  runtimeSource?: { sceneVersion: 12 | typeof DETECTIVES_SCENE_VERSION; render?: TimeRender }) {
+  const render = runtimeSource?.render;
+  const storybook = isStorybookRender(render);
+  const plate = runtimeSource?.sceneVersion === 12 ? explorersPlate : detectivesPlate;
+  if (storybook && (worldSlug !== "time-travel" || render !== storybookFor(runtimeSource?.sceneVersion) ||
+      plate.version !== TIME_RENDER_STORYBOOK_V2 || plate.plateSha256 !== plateHashFor(render) ||
       plate.sources.length !== 9)) throw Error("TIMELINE: invalid storybook plate source");
   if (worldSlug === "time-travel") {
     const local = timeEntry(runtimeSource?.sceneVersion ?? 12);
@@ -99,7 +102,7 @@ export async function buildBoardWizardIdentityStyle(root = process.cwd(), versio
       .composite(tiles)
       .png()
       .toBuffer();
-    if (storybook && sha256Bytes(png) !== STORYBOOK_PLATE_SHA256) throw Error("TIMELINE: mismatched style plate");
+    if (storybook && sha256Bytes(png) !== plateHashFor(render)) throw Error("TIMELINE: mismatched style plate");
     return { version: "board-matched-identity/v6" as const, examples, catalogSha256: local.pin.sha256, atlasSha256: sha256Bytes(png), png };
   }
   if (runtimeSource) {

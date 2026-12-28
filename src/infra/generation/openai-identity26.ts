@@ -1,3 +1,5 @@
+import { isStorybookRender, type TimeRender } from "../../domain/generation/time-render";
+import { storybookRepairDirection } from "../../domain/generation/identity-sheet-decision";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { validChildAge } from "../../domain/child-appearance";
@@ -75,13 +77,17 @@ export async function selectedFacePng(bytes: Buffer, crop: unknown) {
   return photo(bytes, crop, false);
 }
 
-function repairPrompt(reason: string, face: boolean): string {
+function repairPrompt(reason: string, face: boolean, render?: TimeRender): string {
   // Only known check names can enter the request. A free-text review can contain private text or instructions.
   const fields = ["identity", "age", "paintedStyle", "sheetLayout", "sourceFaceVisible", "facialVolume", "viewConsistency"];
   let issues: string[] = [];
   let focus: string | undefined;
   try {
     const report: unknown = JSON.parse(reason);
+    if (isStorybookRender(render)) {
+      const direction = storybookRepairDirection(report);
+      if (direction) return direction;
+    }
     const checks = isObject(report) && report.checks;
     if (isObject(checks)) issues = fields.filter(k => checks[k] === "fail" || checks[k] === "uncertain");
     if (face && isObject(report) && report.policy === DIRECT_IDENTITY26) {
@@ -114,7 +120,7 @@ async function requestForm(input: CharacterInput): Promise<FormData> {
   const source = Buffer.from(input.originalPhoto), box = input.crop && { ...input.crop };
   const prompt = characterPrompt({ styled: true, ageYears: input.ageYears, qaStyleContractVersion: face ? CROP26.style : contract.version, render: contract.render })
     + (face && !contract.render ? "\nUse only the selected face in image 1 for likeness. Keep the child's cheek, forehead, nose, jaw, hairline and age consistent in every view. Use matte painted volume, not flat icons. Image 2 provides drawing style only." : "")
-    + (input.identityRepair ? repairPrompt(input.identityRepair.reason, face) : "");
+    + (input.identityRepair ? repairPrompt(input.identityRepair.reason, face, contract.render) : "");
   await squarePng(atlas); // Send the exact, hash-pinned board atlas after validating its raster.
   const form = new FormData();
   const append = (bytes: Buffer, name: string) =>
