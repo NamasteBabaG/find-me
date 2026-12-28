@@ -43,7 +43,7 @@ export async function CreationPrelaunch({ user = null, isAdmin = false }: { user
  * fought over the same 880. `width="mid"` gives those steps 1120px; the title
  * and lead stay a paragraph wide inside it.
  */
-export async function CreateFrame({ step, title, lead, user, isAdmin, width = "narrow", children }: { step: number; title: string; lead?: string; user: { email: string } | null; isAdmin: boolean; width?: "narrow" | "mid"; children: ReactNode }) {
+export async function CreateFrame({ step, title, lead, user, isAdmin, width = "narrow", children }: { step: number; title: string; lead?: ReactNode; user: { email: string } | null; isAdmin: boolean; width?: "narrow" | "mid"; children: ReactNode }) {
   if (!purchasingEnabled() || !purchaseAllowedFor(user?.email)) return <CreationPrelaunch user={user} isAdmin={isAdmin} />;
   const { t } = await getI18n();
   return (
@@ -68,7 +68,7 @@ export async function CreateFrame({ step, title, lead, user, isAdmin, width = "n
   );
 }
 
-/** Three facts under every step: what happens to the photo, who sees the card, where to ask (Guy, 2026-12-08). */
+/** Three facts under every step: what happens to the photo, who sees the card and how to cancel, where to ask (Guy, 2026-12-08). */
 function CreateAssurance({ t }: { t: Dictionary }) {
   const a = t.create.assurance;
   return (
@@ -76,7 +76,7 @@ function CreateAssurance({ t }: { t: Dictionary }) {
       <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="lock" /></span>
         <p><strong>{a.photoTitle}</strong> {a.photoText}</p></div>
       <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="card" /></span>
-        <p><strong>{a.payTitle}</strong> {a.payText}</p></div>
+        <p><strong>{a.payTitle}</strong> {a.payText} <Link href="/cancellation">{a.refundLink}</Link></p></div>
       <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="letter" /></span>
         <p><strong>{a.helpTitle}</strong> {a.helpText} <Link href="/support">{a.helpLink}</Link></p></div>
     </aside>

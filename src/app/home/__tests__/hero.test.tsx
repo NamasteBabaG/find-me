@@ -10,6 +10,7 @@ vi.mock("@/i18n/client", () => ({
   useI18n: () => ({
     locale: language.locale,
     t: {
+      common: { offerPrice: "{price} per game", offerRefund: "Full refund" },
       home: { hero: { title: "Find me?", pill: "One photo", lead: "Lead", cta: "Create", demo: "Demo", found: "Found me!" } },
       game: { scene: { findChild: "Find {name}!", findAnyRules: "5 spots, find 3", hint: "Hint" } },
     },
@@ -110,6 +111,15 @@ describe("hero: the find on two devices", () => {
   it("draws the demo child's face from its HUD-sized copy, any other child from its own picture", () => {
     expect(faceOf({ name: "Noa", avatarUrl: found.face })).toBe(found.faceThumb.src);
     expect(faceOf(child)).toBe(child.avatarUrl);
+  });
+  it("says the price and the refund between the buttons and the facts, and nothing when no price is given", () => {
+    const view = render(<Hero child={child} price="$14" />);
+    const offer = view.container.querySelector(".hero4__offer")!;
+    expect(Array.from(offer.children, line => line.textContent)).toEqual(["$14 per game", "Full refund"]);
+    expect(offer.previousElementSibling?.className).toBe("hero4__cta");
+    expect(offer.nextElementSibling?.className).toBe("hero4__pill");
+    view.rerender(<Hero child={child} />);
+    expect(view.container.querySelector(".hero4__offer")).toBeNull();
   });
   it("keeps the introductory label quiet text, not a yellow button", () => {
     const view = render(<Hero child={child} />);

@@ -20,7 +20,7 @@ import { FinalCta } from "./home/FinalCta";
 import { Faq, GiftSection, HowItWorks, Inside, Levels, Marquee, Pricing, Trust, Worlds } from "./home/sections";
 import { carouselWorlds } from "./home/worlds-data";
 import { qaAccessConfig } from "@/lib/qa-access";
-import { currentPrices } from "@/lib/pricing";
+import { currentPrices, gamePriceLabel } from "@/lib/pricing";
 import { HomeQaRecovery } from "@/ui/qa/HomeQaRecovery";
 import { PublicPageView } from "@/ui/analytics/PublicPageView";
 
@@ -91,7 +91,7 @@ export default async function HomePage() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdText(structured) }} />
       <SiteHeader user={user} isAdmin={isAdminEmail(user?.email)} clear />
       <HomeQaRecovery enabled={qaAccessConfig().enabled}><main className="home-page">
-        <Hero child={demo.child}>
+        <Hero child={demo.child} price={env().PURCHASING_ENABLED === "on" ? gamePriceLabel(currency, locale) : null}>
           <Marquee scenes={scenes} locale={locale} />
         </Hero>
         {/* The three visual steps (photo → character → world) directly precede the live demo. */}
