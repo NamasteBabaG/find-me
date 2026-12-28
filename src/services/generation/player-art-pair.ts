@@ -1,3 +1,4 @@
+import { timelineRenderFor } from "./time-travel-runtime";
 import type { Prisma, TargetVariantAsset } from "@prisma/client";
 import { z } from "zod";
 import { PLAYER_ART_FAULT_SEVERITY } from "../../domain/generation/player-art-faults";
@@ -52,7 +53,7 @@ async function verifiedNoticeable(db: Prisma.TransactionClient, scope: Scope, sh
   if (!stage) return null;
 
   const faults = new Set(answerFaultRows(normal.faults).map(fault => fault.where));
-  return { shot, proof, faults: faults.size, receipt: { ...receipt, verdict: playable,
+  return { shot, proof, renderPenalty: Number(normal.styleMatch === "fail"), faults: faults.size, receipt: { ...receipt, verdict: playable,
     qualityDisposition: localPatchQualityDisposition(playable, scope.sceneVersion, { hideId: scope.hideId }) } };
 }
 
@@ -73,9 +74,10 @@ async function store(db: Prisma.TransactionClient, scope: Scope, action: string,
 }
 
 async function choose(db: Prisma.TransactionClient, scope: Scope, first: Shot | null, second: Shot) {
+  const render = await timelineRenderFor(db, scope.gameId, scope.hideId);
   const candidates = [first && await verifiedNoticeable(db, scope, first), await verifiedNoticeable(db, scope, second)];
   return candidates.flatMap(candidate => candidate ? [candidate] : []).sort((a, b) =>
-    a.faults - b.faults || a.shot.attempt - b.shot.attempt)[0] ?? null;
+    (render ? a.renderPenalty - b.renderPenalty : 0) || a.faults - b.faults || a.shot.attempt - b.shot.attempt)[0] ?? null;
 }
 
 function selectedReceipt(winner: NonNullable<Awaited<ReturnType<typeof choose>>>, selection: z.infer<typeof choiceSchema>) {

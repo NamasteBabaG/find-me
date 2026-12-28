@@ -274,7 +274,7 @@ export class OpenAiAvatarProvider implements AvatarProvider {
     }
     const photo = await prepareCharacterPhoto(input.originalPhoto, input.crop, SHEET_SIZE);
     const styled = Boolean(input.styleRef);
-    let prompt = characterPrompt({ styled, ageYears: input.ageYears, ...(contract ? { qaStyleContractVersion: contract.version } : {}) });
+    let prompt = characterPrompt({ styled, ageYears: input.ageYears, ...(contract ? { qaStyleContractVersion: contract.version, render: contract.render } : {}) });
     const images = [{ buffer: photo, name: "photo.png" }];
     if (input.styleRef) images.push({ buffer: contract ? Buffer.from(input.styleRef) : await sharp(input.styleRef).resize(SHEET_SIZE, SHEET_SIZE, { fit: "cover" }).png().toBuffer(), name: "style.png" });
     const fullSource = contract?.version === "board-matched-identity/v6";

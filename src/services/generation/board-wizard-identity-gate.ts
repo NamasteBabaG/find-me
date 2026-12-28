@@ -1,10 +1,11 @@
+import { TIME_RENDER, TIME_RENDER_STORYBOOK_V2, TIME_RENDER_EXPLORERS_V2, isStorybookRender, plateHashFor, storybookFor } from "../../domain/generation/time-render";
 import { timeEntry } from "../../../content/time-travel/registry";
 import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import { DIRECT_IDENTITY26, directIdentityPrompts26, SYNTHETIC_DIRECT_REVIEW26, syntheticDirectPrompts26,
   IDENTITY26_LIMIT, identityChecks as checksSchema,
   fullSourceChecks as fullSourceChecksSchema } from "../../domain/generation/identity-recovery26";
 import { duplicates } from "../../domain/generation/planner/evidence";
-import { SOFT_IDENTITY_CONTRACTS, SOFT_IDENTITY_GATE_VERSION, SOFT_IDENTITY_GATE_VERSION_V2, SOFT_IDENTITY_MAX_SHEETS, SOFT_IDENTITY_POLICY, SOFT_IDENTITY_POLICY_V2, SOFT_IDENTITY_RESPONSE_FORMAT, decideIdentitySheetFromRaw, softIdentityPolicyForGate, type SoftIdentityPolicy,
+import { SOFT_IDENTITY_CONTRACTS, SOFT_IDENTITY_GATE_VERSION, SOFT_IDENTITY_GATE_VERSION_V2, SOFT_IDENTITY_MAX_SHEETS, SOFT_IDENTITY_POLICY, SOFT_IDENTITY_POLICY_V2, SOFT_IDENTITY_RESPONSE_FORMAT, STORYBOOK_RESPONSE_FORMAT, STORYBOOK_REPAIR, STORYBOOK_REPAIR_RESPONSE_FORMAT, storybookAnswerSchema, decideIdentitySheetFromRaw, softIdentityPolicyForGate, type SoftIdentityPolicy,
   decisionChecks, identitySheetDecisionSchema, parseSoftIdentityAnswer, softIdentityAnswerSchema, softIdentityPrompt } from "../../domain/generation/identity-sheet-decision";
 import { IDENTITY_SOURCE_REJUDGE_VERSION, IDENTITY_SOURCE_REJUDGE_ACTION, identitySourceRejudgeId, identitySourceRejudgeKey,
   identitySourceRejudgeBindingSchema, identitySourceRejudgeBinding, type IdentitySourceRejudgeBinding } from "./identity-source-rejudge-binding";
@@ -72,7 +73,8 @@ export const identityProvenanceSchema = z.object({
   promptVersion: z.enum([LEGACY_QA_CHARACTER_PROMPT_VERSION, QA_CHARACTER_PROMPT_VERSION, "character-v5-refreshed-identity-body", "character-v6-painted-identity-geometry", "character-v7-reference-hair-identity", "character-v8-full-source-volume-identity", FACE_IDENTITY26.prompt]),
   quality: z.literal("medium"), photoAssetId: z.string(), photoSha256: digest,
   crop: z.unknown(), ageYears: z.number().int().min(2).max(10),
-  style: z.object({ version: z.enum(["board-matched-identity/v1", "board-matched-identity/v2", "board-matched-identity/v3", "board-matched-identity/v4", "board-matched-identity/v5", "board-matched-identity/v6"]), catalogSha256: digest, atlasSha256: digest }).strict(),
+  style: z.object({ version: z.enum(["board-matched-identity/v1", "board-matched-identity/v2", "board-matched-identity/v3", "board-matched-identity/v4", "board-matched-identity/v5", "board-matched-identity/v6"]), catalogSha256: digest, atlasSha256: digest, render: z.enum([TIME_RENDER, TIME_RENDER_STORYBOOK_V2, TIME_RENDER_EXPLORERS_V2]).optional() }).strict().refine(s => !isStorybookRender(s.render) ||
+    s.version === "board-matched-identity/v6" && s.atlasSha256 === plateHashFor(s.render)),
   repair: z.object({ policy: z.literal(IDENTITY_SELECTION_POLICY), feedbackSha256: digest }).strict().optional(),
 }).strict().refine(p => p.promptVersion === FACE_IDENTITY26.prompt
   ? p.style.version === FACE_IDENTITY26.style && validFaceSelection(p.crop)
@@ -223,17 +225,17 @@ function softRaw(r: Pick<ReceiptFields, "outcome" | "requestId" | "costMicroUsd"
   return raw;
 }
 /** Never stored as authority: always derived again from the saved raw judge text. */
-const softDecisionOf = (r: Pick<ReceiptFields, "outcome" | "requestId" | "costMicroUsd" | "usage">, attempt: number, policy: SoftIdentityPolicy) =>
-  decideIdentitySheetFromRaw(softRaw(r), attempt, policy);
+const softDecisionOf = (r: Pick<ReceiptFields, "provenance" | "outcome" | "requestId" | "costMicroUsd" | "usage">, attempt: number, policy: SoftIdentityPolicy) =>
+  decideIdentitySheetFromRaw(softRaw(r), attempt, policy, r.provenance.style.render);
 function validSoftReceipt(r: ReceiptFields) {
   const policy = softIdentityPolicyForGate(r.version);
   if (!r.soft) return policy === null;
   if (r.soft.policy !== policy) return false;
   // The only question a soft receipt may carry is the soft question for its own source images.
   if (r.comparison || r.direct || r.rejudge || !r.outcome || r.prompt !== softIdentityPrompt(r.provenance.ageYears,
-    r.provenance.promptVersion === FACE_IDENTITY26.prompt ? "face-crop" : "full-photo", policy)) return false;
+    r.provenance.promptVersion === FACE_IDENTITY26.prompt ? "face-crop" : "full-photo", policy, r.provenance.style.render)) return false;
   const decision = softDecisionOf(r, r.soft.attempt, policy), checks = decisionChecks(decision);
-  const answer = parseSoftIdentityAnswer(softRaw(r));
+  const answer = parseSoftIdentityAnswer(softRaw(r), r.provenance.style.render);
   return boardConditioningHash(decision) === boardConditioningHash(r.soft.decision)
     && r.approved === (decision.kind === "approve")
     && (checks === null ? r.checks === null : r.checks !== null && boardConditioningHash(checks) === boardConditioningHash(r.checks))
@@ -330,7 +332,7 @@ const worldId = (gameId: string) => `${gameId}:board-wizard`;
 type GateInput = { gameId: string; identityAssetId: string; sheet: Buffer; photo: Buffer; atlas: Buffer; provenance: IdentityProvenance; contentVersion?: number; deadlineAt?: number;
   directAttempt?: number; retainedOnly?: boolean; rejudge?: IdentitySourceRejudgeBinding; compareWith?: { identityAssetId: string; sheet: Buffer };
   /** Soft review only: which sheet of at most SOFT_IDENTITY_MAX_SHEETS this is. Ignored by every older policy. */
-  identityAttempt?: number };
+  identityAttempt?: number; storybookFeedback?: typeof STORYBOOK_REPAIR };
 type ReviewDb = Pick<Prisma.TransactionClient, "auditLog"> & Partial<Pick<Prisma.TransactionClient, "game" | "asset" | "fileBlob">>;
 
 /** A resumed sheet may predate the current claim. Re-bind its source before a
@@ -386,6 +388,8 @@ export async function reviewBoardWizardIdentity(deps: {
   recordFullSourceIntent?(input: { requestKey: string; fingerprint: string }): Promise<void>;
 }, input: GateInput): Promise<IdentityGateReceipt> {
   const provenance = identityProvenanceSchema.parse(input.provenance);
+  demand(!isStorybookRender(provenance.style.render) || provenance.style.render === storybookFor(input.contentVersion),
+    "Storybook plate belongs to another level");
   demand(sha256Bytes(input.photo) === provenance.photoSha256
     && sha256Bytes(input.atlas) === provenance.style.atlasSha256, "Source/style provenance differs from actual inputs");
   const fullSource = provenance.style.version === "board-matched-identity/v6";
@@ -435,7 +439,13 @@ export async function reviewBoardWizardIdentity(deps: {
   const settings = fullSource ? fullSourceSettings : advisory ? advisorySettings : { model: BOARD_JUDGE_MODEL, effort: "high", maxOutputTokens: BOARD_JUDGE_MAX_TOKENS } as const;
   const comparison = input.compareWith ? { firstIdentityAssetId: input.compareWith.identityAssetId,
     firstSheetSha256: sha256Bytes(input.compareWith.sheet), preferredCandidate: null } : undefined;
-  const prompt = soft ? softIdentityPrompt(provenance.ageYears, face ? "face-crop" : "full-photo", soft.policy) : identityGatePrompt(provenance.ageYears, input.rejudge ? FULL_SOURCE_IDENTITY_GATE_VERSION : version, face) + (localPatchFamilyForVersion(input.contentVersion)?.capabilities.refreshedIdentity ? "\n" + childBodyDirection(provenance.ageYears) + "\nThe atlas shows original scene contexts, not enlarged face tiles. Photo alone establishes facial identity. Explicitly compare facial geometry and hair against the photo; do not accept an atlas bystander lookalike. Report identity and body age failures separately, with concrete visible evidence." : "") + (!fullSource && input.contentVersion === 12 ? "\nPainted style also requires explicit pass. Compare the portrait's skin modelling, eye treatment, contour weight and hair detail against the original atlas people. Smooth photographic gradients, tiny individually drawn hairs or a fine-art portrait finish fail paintedStyle even when likeness is excellent. Feature geometry must remain accurate while surface detail matches the board. No automatic best-of-two selection may waive this check." : "") + (comparison
+  const storybook = isStorybookRender(provenance.style.render);
+  if (storybook) demand(soft, "Storybook requires a soft identity review");
+  const coded = input.storybookFeedback === STORYBOOK_REPAIR;
+  demand(!coded || storybook, "Style correction requires the storybook review");
+  const formatPolicy = coded ? STORYBOOK_REPAIR : storybook ? "identity-storybook-v2" as const : "identity-soft-v1" as const;
+  const format = coded ? STORYBOOK_REPAIR_RESPONSE_FORMAT : storybook ? STORYBOOK_RESPONSE_FORMAT : SOFT_IDENTITY_RESPONSE_FORMAT;
+  const prompt = soft ? softIdentityPrompt(provenance.ageYears, face ? "face-crop" : "full-photo", soft.policy, provenance.style.render) : identityGatePrompt(provenance.ageYears, input.rejudge ? FULL_SOURCE_IDENTITY_GATE_VERSION : version, face) + (localPatchFamilyForVersion(input.contentVersion)?.capabilities.refreshedIdentity ? "\n" + childBodyDirection(provenance.ageYears) + "\nThe atlas shows original scene contexts, not enlarged face tiles. Photo alone establishes facial identity. Explicitly compare facial geometry and hair against the photo; do not accept an atlas bystander lookalike. Report identity and body age failures separately, with concrete visible evidence." : "") + (!fullSource && input.contentVersion === 12 ? "\nPainted style also requires explicit pass. Compare the portrait's skin modelling, eye treatment, contour weight and hair detail against the original atlas people. Smooth photographic gradients, tiny individually drawn hairs or a fine-art portrait finish fail paintedStyle even when likeness is excellent. Feature geometry must remain accurate while surface detail matches the board. No automatic best-of-two selection may waive this check." : "") + (comparison
     ? face ? "\nCompare two candidates using only the selected face in Image1. Image2 is the SECOND candidate and Image4 the FIRST. Describe all checks for the SECOND candidate. Return preferredCandidate: first|second and concrete likeness evidence in reason. Prefer the first in a genuine tie. Never waive a failed or uncertain check."
     : fullSource
       ? "\nCompare TWO candidates: image2 is the SECOND/new candidate, image5 is the FIRST candidate. Image4 remains the complete original source; image1 selects the child. Checks describe the SECOND candidate. Add preferredCandidate: first|second to the JSON and concrete visible comparison evidence. Prefer the more recognizable, age-correct, consistent painted child; natural pose differences are allowed. A preference cannot waive any check. Prefer first if tied."
@@ -476,8 +486,8 @@ export async function reviewBoardWizardIdentity(deps: {
       : advisory ? { contentVersion: input.contentVersion, pricingVersion: CURRENT_JUDGE_PRICING_VERSION } : {}),
     ...(comparison ? { comparison } : {}),
     ...(rejudge ? { rejudge, responseFormatPolicy: "full-source-strict-v1", responseFormatSha256: boardConditioningHash(FULL_SOURCE_STRICT_RESPONSE_FORMAT) } : {}),
-    ...(soft ? { soft: { policy: soft.policy, attempt: input.identityAttempt }, responseFormatPolicy: "identity-soft-v1",
-      responseFormatSha256: boardConditioningHash(SOFT_IDENTITY_RESPONSE_FORMAT) } : {}) });
+    ...(soft ? { soft: { policy: soft.policy, attempt: input.identityAttempt }, responseFormatPolicy: formatPolicy,
+      responseFormatSha256: boardConditioningHash(format) } : {}) });
   if (saved) {
     const receipt = receiptSchema.parse(JSON.parse(saved.metaJson!));
     demand(receipt.fingerprint === fingerprint && !!receipt.direct === !!direct, "Retained approval refers to different pixels or policy");
@@ -502,7 +512,7 @@ export async function reviewBoardWizardIdentity(deps: {
   const ask = async (requestKey: string, fingerprint: string, prompt: string, images: Buffer[],
     role?: "likeness" | "style"): Promise<IdentityGateReceipt> => {
     if (deps.beforeTrialReviewSend) {
-      const bound = fullSource && !rejudge ? fullSourceReviewBound26(prompt, images, soft ? SOFT_IDENTITY_RESPONSE_FORMAT : undefined) : null;
+      const bound = fullSource && !rejudge ? fullSourceReviewBound26(prompt, images, soft ? format : undefined) : null;
       demand(bound !== null && bound <= identityReviewReserveMicroUsd(provenance, input.contentVersion),
         "Trial identity review exceeds its funded full-source request");
     }
@@ -540,7 +550,7 @@ export async function reviewBoardWizardIdentity(deps: {
         const response = await (deps.reviewer ?? new OpenAiIdentityStyleReviewer(deps.apiKey)).review({
           prompt, images, timeoutMs, ...(advisory || fullSource ? { settings } : {}),
           ...(fullSource ? { timeoutPolicy: "full-source-v1" as const } : {}),
-          ...(rejudge ? { responseFormatPolicy: "full-source-strict-v1" as const } : soft ? { responseFormatPolicy: "identity-soft-v1" as const } : {}),
+          ...(rejudge ? { responseFormatPolicy: "full-source-strict-v1" as const } : soft ? { responseFormatPolicy: formatPolicy } : {}),
           ...(capacity ? { deferCapacity: true } : {}),
         });
         if (fullSource) receipt.outcome = reviewOutcome(!response.httpOk ? "http-error"
@@ -579,11 +589,11 @@ export async function reviewBoardWizardIdentity(deps: {
           receipt.outcome.state = "json-invalid";
           const rawContent = choice!.message.content ?? "";
           const rawAnswer: unknown = JSON.parse(rawContent);
-          const answer = parseSoftIdentityAnswer(rawContent);
+          const answer = parseSoftIdentityAnswer(rawContent, provenance.style.render);
           if (answer) { receipt.reason = answer.reason; receipt.outcome.state = "decision"; }
           else {
             receipt.outcome.state = "schema-invalid";
-            const issues = softIdentityAnswerSchema.safeParse(rawAnswer).error?.issues ?? [{ path: [] as PropertyKey[], code: "duplicate-key" }];
+            const issues = (storybook ? storybookAnswerSchema : softIdentityAnswerSchema).safeParse(rawAnswer).error?.issues ?? [{ path: [] as PropertyKey[], code: "duplicate-key" }];
             receipt.outcome.schemaIssues = issues.slice(0, 8).map(issue => ({ path: issue.path.join(".").slice(0, 160), code: issue.code.slice(0, 64) }));
           }
         } else {
@@ -855,6 +865,7 @@ export function identityReceiptReadyForPublication(value: unknown, contentVersio
   const parsed = identityGateReceiptSchema.safeParse(value);
   if (!parsed.success) return false;
   const receipt = parsed.data;
+  if (isStorybookRender(receipt.provenance.style.render) && receipt.provenance.style.render !== storybookFor(contentVersion)) return false;
   if (receipt.direct && receipt.direct.contentVersion !== contentVersion) return false;
   // A bounded automated choice is not a fabricated visual pass. Keep the raw
   // verdict, but do not ask a parent to resolve subjective likeness/age doubt.

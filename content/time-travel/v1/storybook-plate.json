@@ -1,0 +1,188 @@
+{
+  "version": "time-travel/storybook-v2",
+  "width": 1024,
+  "height": 1024,
+  "plateSha256": "e0ad817a6f4a44d9cdbb4e1f0c5c25acae2053fa413382d79101a91d436271ca",
+  "sources": [
+    {
+      "boardId": "time-dinovalley",
+      "personId": "bystander-1",
+      "hide": 2,
+      "boardSha256": "1c369cc3a5242d18a18e35722a2da5a1839fdf6461f14654165a4e047ab1e7cd",
+      "head": {
+        "left": 2545,
+        "top": 1712,
+        "width": 130,
+        "height": 140
+      },
+      "crop": {
+        "left": 2521,
+        "top": 1698,
+        "width": 179,
+        "height": 179
+      },
+      "cropSha256": "11c23cf1d33bba7207402a1efe117dfa8046bfcf72fa1cffee7b0a2037d4ee58",
+      "headPxOnPlate": 250
+    },
+    {
+      "boardId": "time-mammoth",
+      "personId": "original-child-2",
+      "hide": 2,
+      "boardSha256": "6e39fd529a07d452516841510ecb6619d80fe1c395c85b21371d7db82dcc7c1e",
+      "head": {
+        "left": 1672,
+        "top": 1431,
+        "width": 138,
+        "height": 137
+      },
+      "crop": {
+        "left": 1653,
+        "top": 1416,
+        "width": 177,
+        "height": 177
+      },
+      "cropSha256": "7fcc37e40f7ad37ec8ddf625ea6e9b4672a4e21961f25c273a4df8b836a4de8f",
+      "headPxOnPlate": 249
+    },
+    {
+      "boardId": "time-cave-paintings",
+      "personId": "bystander-1",
+      "hide": 1,
+      "boardSha256": "92691dd4f2835ea4123fca2729f5f216be84c6feb46e7a9d96f02102b6d7b403",
+      "head": {
+        "left": 1511,
+        "top": 1115,
+        "width": 110,
+        "height": 125
+      },
+      "crop": {
+        "left": 1486,
+        "top": 1103,
+        "width": 160,
+        "height": 160
+      },
+      "cropSha256": "1eddf809846bd535df731285abf0d33f482ec3f1e209fada8f234b6f30a2d8f9",
+      "headPxOnPlate": 250
+    },
+    {
+      "boardId": "time-flying-sandals",
+      "personId": "original-child-2",
+      "hide": 2,
+      "boardSha256": "766d5129040e16c9948ff30241018beffa53bcd057d7f0bbeb8916e00f44c64e",
+      "head": {
+        "left": 2099,
+        "top": 1701,
+        "width": 165,
+        "height": 165
+      },
+      "crop": {
+        "left": 2076,
+        "top": 1685,
+        "width": 211,
+        "height": 211
+      },
+      "cropSha256": "f28f75d4227dc9c0482fe3788f14f50c9a40a8a58c0e67a3fe938bf21a950968",
+      "headPxOnPlate": 250
+    },
+    {
+      "boardId": "time-snail-knights",
+      "personId": "bystander-1",
+      "hide": 3,
+      "boardSha256": "bfabb13331e2e54d40ef5725d434f845ef8982ad4bc7761a8fe23ef427700b18",
+      "head": {
+        "left": 2275,
+        "top": 1148,
+        "width": 115,
+        "height": 120
+      },
+      "crop": {
+        "left": 2256,
+        "top": 1136,
+        "width": 154,
+        "height": 154
+      },
+      "cropSha256": "a4f857a27abbc8642bc3ccdc78379d29e1bd1a272c015c5f47d6313587471461",
+      "headPxOnPlate": 249
+    },
+    {
+      "boardId": "time-wing-workshop",
+      "personId": "original-child-1",
+      "hide": 1,
+      "boardSha256": "10e23279f5ffadc57bbbff89e8dc0a3a792849bbf2d0d9c3dff4c0576b24b143",
+      "head": {
+        "left": 1759,
+        "top": 1555,
+        "width": 166,
+        "height": 165
+      },
+      "crop": {
+        "left": 1736,
+        "top": 1538,
+        "width": 212,
+        "height": 212
+      },
+      "cropSha256": "665b87607dc5956af684531e306947eb1254366d6de5b5123d7eec47608513a0",
+      "headPxOnPlate": 251
+    },
+    {
+      "boardId": "time-turtle-island",
+      "personId": "bystander-1",
+      "hide": 2,
+      "boardSha256": "0cbd4d5f77bdb4c96e6f79417d26a9866ae37a1da78206a285a9a899fbec2e41",
+      "head": {
+        "left": 1454,
+        "top": 1278,
+        "width": 144,
+        "height": 162
+      },
+      "crop": {
+        "left": 1423,
+        "top": 1262,
+        "width": 207,
+        "height": 207
+      },
+      "cropSha256": "5cf8b3c9a08dd613b1f3460113ef71aec48b133dae24f56742d16ba69a447813",
+      "headPxOnPlate": 250
+    },
+    {
+      "boardId": "time-steam-sheep",
+      "personId": "bystander-2",
+      "hide": 2,
+      "boardSha256": "676852071b9e9428e4e72b7664098351e933d84f6d15b88226501ade8ca469ef",
+      "head": {
+        "left": 2505,
+        "top": 1512,
+        "width": 220,
+        "height": 190
+      },
+      "crop": {
+        "left": 2474,
+        "top": 1474,
+        "width": 282,
+        "height": 282
+      },
+      "cropSha256": "3eaa21e8607b3801c5ff0fb99548c21e2d84147fbf0681bbd9394da7bd45fc99",
+      "headPxOnPlate": 250
+    },
+    {
+      "boardId": "time-moon-orchard",
+      "personId": "bystander-2",
+      "hide": 3,
+      "boardSha256": "e20d78f7394fd4402e55fa205215d2989d50431b2cca2eed866d14361e5ad573",
+      "head": {
+        "left": 3480,
+        "top": 872,
+        "width": 142,
+        "height": 133
+      },
+      "crop": {
+        "left": 3460,
+        "top": 853,
+        "width": 182,
+        "height": 182
+      },
+      "cropSha256": "51e5036c7bd68e16141d5128af4cde51391ae0f34b88f836d450563dfe272a7f",
+      "headPxOnPlate": 250
+    }
+  ]
+}

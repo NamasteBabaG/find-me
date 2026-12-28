@@ -1,3 +1,4 @@
+import { isStorybookRender, plateHashFor, storybookFor, TIME_RENDER, type TimeRender } from "../../domain/generation/time-render";
 import { createHash } from "node:crypto";
 import { leanReleaseReceipt } from "./lean-release";
 import type { LocalPatchHide } from "../../domain/scene/local-patch-hides";
@@ -6,12 +7,14 @@ import { sourcePlacementCanonical, sourcePlacementSha256 } from "../../domain/sc
 import type { Prisma } from "@prisma/client";
 
 /** A seal made from the approved catalog, never from a request or the row being validated. */
-export function timelineReceipt(gameId: string, version: number) {
+export function timelineReceipt(gameId: string, version: number, render?: TimeRender) {
   const entry = timeEntry(version);
-  if (!entry) throw Error("TIMELINE: inactive");
+  if (!entry || (render !== undefined && render !== TIME_RENDER && render !== storybookFor(version))) throw Error("TIMELINE: inactive");
   const { pin, family } = entry;
   return {
     ...pin,
+    ...(render ? { render } : {}),
+    ...(isStorybookRender(render) ? { plateSha256: plateHashFor(render) } : {}),
     gameId,
     baseSceneVersion: pin.sceneVersion,
     worldSlug: "time-travel" as const,
@@ -61,8 +64,9 @@ export function timelinePinOf(
   },
   gameId: string,
 ) {
-  const version = JSON.parse(row.metaJson ?? "null")?.sceneVersion;
-  const expected = timelineReceipt(gameId, version);
+  const data = JSON.parse(row.metaJson ?? "null");
+  const expected = timelineReceipt(gameId, data?.sceneVersion, data?.render === TIME_RENDER ? TIME_RENDER :
+    isStorybookRender(data?.render) ? data.render : undefined);
   if (
     row.actorId !== null ||
     row.actorType !== "SYSTEM" ||
@@ -80,4 +84,15 @@ export function timelineScenery(id: string, placement: LocalPatchHide["placement
   return (
     timeEntry(12)?.family.sceneryFor(id, placement, mask) ?? timeEntry(13)?.family.sceneryFor(id, placement, mask) ?? null
   );
+}
+
+/** Do not read rollout settings during a retry, review, or publication. */
+export async function timelineRenderFor(db: Pick<Prisma.TransactionClient, "auditLog">, gameId: string, subject: string): Promise<TimeRender | undefined> {
+  if (!subject.startsWith("time-")) return;
+  const row = await db.auditLog.findUnique({ where: { id: timelineId(gameId) } });
+  if (!row) throw Error("TIMELINE: missing render authority");
+  const pin = timelinePinOf(row, gameId);
+  if (!pin.coverage.some(h => h.boardId === subject || h.hideId === subject))
+    throw Error("TIMELINE: render subject outside selected family");
+  return pin.render;
 }
