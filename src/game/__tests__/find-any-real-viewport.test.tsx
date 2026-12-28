@@ -9,7 +9,7 @@ import { guidedFixture } from "@/domain/adventure/__tests__/guided-fixture";
 import { adventureAlbum } from "@/domain/adventure/progress";
 import { parseProgress } from "@/domain/game/progress";
 import { GameI18nProvider } from "../i18n";
-import { ScenePlayer } from "../components/ScenePlayer";
+import { FINALE_MS, ScenePlayer } from "../components/ScenePlayer";
 import { createPlayStore } from "../store/play-store";
 import { targetGeometry } from "../engine/target-geometry";
 import { stageToScreen } from "../engine/viewport-math";
@@ -804,7 +804,6 @@ describe("one child at a time through the actual animated viewport", () => {
       expect(store.getState().mission!.phase).toBe("found");
       expect(visible()).toEqual([current]); // Including the fifth during its celebration.
       expect(container.querySelectorAll(".bubble")).toHaveLength(1);
-      expect(container.querySelectorAll(".found-particles")).toHaveLength(1);
       expect(store.getState().progress.scenes[scene.slug]!.foundTargetIds).toHaveLength(count);
       act(() => vi.advanceTimersByTime(2199));
       expect(visible()).toEqual([current]);
@@ -817,7 +816,7 @@ describe("one child at a time through the actual animated viewport", () => {
         expect(store.getState().mission!.phase).toBe("complete");
         expect(visible()).toEqual([]);
         expect(curtainOpen()).toBe(true);
-        act(() => vi.advanceTimersByTime(1000));
+        act(() => vi.advanceTimersByTime(FINALE_MS));
         expect(container.querySelector(".complete__card")).not.toBeNull();
         expect(curtainOpen()).toBe(true);
         expect(store.getState().progress.scenes[scene.slug]!.completed).toBe(true);

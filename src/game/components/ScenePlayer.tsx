@@ -10,15 +10,16 @@ import { stageToScreen, type ViewTransform } from "../engine/viewport-math";
 import { targetGeometry } from "../engine/target-geometry";
 import type { ViewportApi } from "../engine/useViewport";
 import { useScrollReveal } from "../engine/useScrollReveal";
+import { fireParty, warmParty } from "../engine/party-launch";
+import type { Burst } from "../engine/party";
 import { SceneViewport, targetStagePoint, type Hit } from "./SceneViewport";
 import { MissionCard } from "./MissionCard";
 import { SceneDialog } from "./SceneDialog";
 import { ToolIcon } from "./ToolIcon";
-import { CelebrationOverlay } from "./CelebrationOverlay";
 import { CloudBank } from "./Clouds";
 import { GoldStar } from "./GoldStar";
 import { resolveDemoDisplay, resolveDisplayBoardUrl } from "../engine/board-display";
-import { FLIGHT_MS, StarFlight, type FlightPath } from "./StarFlight";
+import { FLIGHT_MS, StarFlight, flightLift, type FlightPath } from "./StarFlight";
 import { StarTray } from "./StarTray";
 import { DestinationSticker } from "@/app/home/DestinationSticker";
 import { PassportCompletion } from "./PassportCompletion";
@@ -63,6 +64,8 @@ interface Props {
   onSceneComplete: () => void;
 }
 
+/** The finished picture gets its own moment, three volleys of paper and the fireworks, before any card covers it. */
+export const FINALE_MS = 1600;
 /** Long enough to read what she says. 1500 gave a reading child about a second. */
 const FOUND_MS = 2200;
 /**
@@ -99,7 +102,11 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
   // (see the SceneViewport render prop), so they stay glued to the sprite while
   // the "found" zoom plays.
   const [bubble, setBubble] = useState<{ text: string; x: number; y: number; key: number } | null>(null);
-  const [burst, setBurst] = useState<{ key: number; small: boolean } | null>(null);
+  /** The one box every burst of this picture is thrown in. */
+  const partyRef = useRef<HTMLDivElement | null>(null);
+  const flavour = scene.celebration.kind;
+  const party = useCallback((burst: Burst) => fireParty(partyRef.current, { flavour, ...burst }), [flavour]);
+  useEffect(warmParty, []);
   const [now, setNow] = useState(() => Date.now());
   const [showComplete, setShowComplete] = useState(false);
   const [staying, setStaying] = useState(false);
@@ -207,8 +214,9 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
     if (curtainOpen === curtainWasOpen.current) return;
     curtainWasOpen.current = curtainOpen;
     if (loadFailed) return;
+    party({ kind: curtainOpen ? "part" : "shut" });
     try { sounds().play(curtainOpen ? "cloudsOpen" : "cloudsClose"); } catch { /* Optional audio never holds the curtain. */ }
-  }, [curtainOpen, loadFailed]);
+  }, [curtainOpen, loadFailed, party]);
   // A visit means the board is decoded, visible and playable; prefetch/navigation are not visits.
   const visitReported = useRef(false);
   useEffect(() => {
@@ -334,7 +342,11 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
         // same bubble; there is no delayed second instance after a new event.
         placeBubble(fb.targetId, fb.bubble);
         if (free) setAnnouncement(`${fb.bubble} ${store.replay ? g.replay.stars : g.scene.starEarned}`);
-        setBurst({ key: Date.now(), small: true });
+        const camera = liveTransform.current;
+        if (target && camera) {
+          const { center } = targetGeometry(scene, target, mission.plan.variants[fb.targetId] ?? "A");
+          party({ kind: "find", step: Object.keys(mission.found).length, ...stageToScreen(camera, center.x * scene.art.width, center.y * scene.art.height) });
+        }
         // The gold star: out of the child, into the tray. The slot it lands
         // in is the next dark one; the tray lights it when the flight ends,
         // by this timer and not by the animation - a browser that draws no
@@ -342,11 +354,13 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
         {
           const foundCount = Object.keys(mission.found).length;
           const slot = foundCount - 1;
-          const land = () => {
+          const land = (at?: FlightPath["to"]) => {
             flying.current = false;
             setFlight(null);
             setLandedStars(foundCount);
-            sounds().play("star");
+            if (at) party({ kind: "land", ...at });
+            // Each star of the picture lands a little higher than the last.
+            sounds().play("star", { pitch: STAR_CLIMB_SEMITONES[Math.min(slot, STAR_CLIMB_SEMITONES.length - 1)] });
           };
           starTimers.current.forEach(clearTimeout);
           starTimers.current = [];
@@ -357,7 +371,8 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
             // flight, never the already-earned star or its visible arrival.
             if (!path || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { land(); return; }
             setFlight({ key: Date.now(), path });
-            starTimers.current.push(setTimeout(land, FLIGHT_MS));
+            party({ kind: "trail", ...path.from, to: path.to, lift: flightLift(path), ms: FLIGHT_MS });
+            starTimers.current.push(setTimeout(() => land(path.to), FLIGHT_MS));
           }, free ? STAR_LAUNCH_FREE_MS : STAR_LAUNCH_MS);
           starTimers.current.push(launch);
         }
@@ -426,8 +441,8 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
     if (mission.phase !== "complete" || !justFound) return;
     onSceneComplete();
     try { sounds().play("fanfare"); } catch { /* Optional audio cannot interrupt the earned completion. */ }
-    setBurst({ key: Date.now(), small: false });
-    const t = setTimeout(() => setShowComplete(true), 900);
+    party({ kind: "finale" });
+    const t = setTimeout(() => setShowComplete(true), FINALE_MS);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mission.phase]);
@@ -459,9 +474,9 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
           setAnnouncement(text);
           if (result === "collected") {
             if (selectedDiscovery === hit.id) { setSelectedDiscovery(null); setDiscoveryHint(0); }
-            setBurst({ key: Date.now(), small: true });
             // Guided boards watch the sticker fly into the collection; older books get the short toast.
             const transform = liveTransform.current;
+            if (transform) party({ kind: "discovery", ...stageToScreen(transform, cx, cy) });
             if (guided && transform) setArrival({ id: hit.id, from: stageToScreen(transform, cx, cy), key: Date.now() });
             else setAlbumToast({ key: Date.now(), text });
           } else if (guided) {
@@ -481,7 +496,7 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
           break;
       }
     },
-    [dispatch, turn, board, store, scene, g, tf, guided, revealed, loadFailed, mission.phase, showComplete, selectedDiscovery],
+    [dispatch, party, turn, board, store, scene, g, tf, guided, revealed, loadFailed, mission.phase, showComplete, selectedDiscovery],
   );
 
   const currentId = currentTargetId(mission);
@@ -587,7 +602,7 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
             </>;
           }}
         </SceneViewport>
-        {burst ? <CelebrationOverlay key={burst.key} kind={scene.celebration.kind} small={burst.small} seed={burst.key} /> : null}
+        <div ref={partyRef} className="celebration" aria-hidden />
         {mission.phase === "intro" ? <div className="scene__intro-veil" aria-hidden /> : null}
         <div className={`scene__curtain${curtainOpen ? ` is-open${curtainSettled ? " is-settled" : ""}` : ""}`} aria-hidden>
           <CloudBank side="l" />
@@ -599,8 +614,10 @@ export function ScenePlayer({ scene, mission, store, onBack, onSceneComplete }: 
       </div>
 
       {/* Outside aria-busy stage so assistive technology hears the loading status immediately. */}
-      {!curtainOpen && !loadFailed ? <div className="scene__loading" role="status" aria-live="polite" aria-atomic="true">
-        <span className="scene__loading-stars" aria-hidden="true"><span><GoldStar /></span><span><GoldStar /></span><span><GoldStar /></span></span>
+      {!curtainOpen && !loadFailed ? <div className="scene__loading" role="status" aria-live="polite" aria-atomic="true" data-turn={turn}>
+        {/* Between two hides the clouds hold the child's own stars, the new one among them. The words wait: they are
+            only for a picture that is late. */}
+        {turn ? <StarTray lit={foundIds.length} total={total} size={total > 3 ? "md" : "lg"} /> : <span className="scene__loading-stars" aria-hidden="true"><span><GoldStar /></span><span><GoldStar /></span><span><GoldStar /></span></span>}
         <span>{turn ? g.scene.loadingNext : g.scene.loadingWorld}</span>
       </div> : null}
 
@@ -718,8 +735,14 @@ export function SceneCompleteCard({ scene, bonusFound, hintsUsed, store, remaini
   // The board's own stars, all of them, one after another. What the world
   // has collected is for the map and the bag, not for this moment (Guy).
   const stars = scene.targets.length;
+  const starsRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    const timers = Array.from({ length: stars }, (_, i) => setTimeout(() => sounds().play("star", { pitch: STAR_CLIMB_SEMITONES[Math.min(i, STAR_CLIMB_SEMITONES.length - 1)] }), STAR_POP_START_MS + i * STAR_POP_GAP_MS + 160));
+    const timers = Array.from({ length: stars }, (_, i) => setTimeout(() => {
+      sounds().play("star", { pitch: STAR_CLIMB_SEMITONES[Math.min(i, STAR_CLIMB_SEMITONES.length - 1)] });
+      const host = starsRef.current?.closest(".scene")?.querySelector<HTMLElement>(".celebration");
+      const star = starsRef.current?.children[i]?.getBoundingClientRect(), box = host?.getBoundingClientRect();
+      if (star && box) fireParty(host, { kind: "land", x: star.left + star.width / 2 - box.left, y: star.top + star.height / 2 - box.top });
+    }, STAR_POP_START_MS + i * STAR_POP_GAP_MS + 160));
     return () => timers.forEach(clearTimeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -733,7 +756,7 @@ export function SceneCompleteCard({ scene, bonusFound, hintsUsed, store, remaini
         <h2 id="complete-title" className="complete__title">{store.demo ? tf(g.complete.demoFound, { name: store.config.child.name }) : store.replay ? g.replay.complete : scene.celebration.completeText}</h2>
         {(
           <div className="complete__stars">
-            <StarTray lit={stars} total={stars} size={stars > 3 ? "md" : "lg"} celebrate label={tf(g.stars.tray, { earned: stars, total: stars })} />
+            <StarTray ref={starsRef} lit={stars} total={stars} size={stars > 3 ? "md" : "lg"} celebrate label={tf(g.stars.tray, { earned: stars, total: stars })} />
             <p className="complete__stars-text">{tf(g.complete.goldStars, { n: stars })}</p>
           </div>
         )}
