@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TIME_RENDER_STORYBOOK_V2 } from "./time-render";
 
 export const PLAYER_ART_FAULT_SEVERITY = "player-art-fault-severity/v1" as const;
 export const PLAYER_ART_GAME_VIEW = "player-art-game-view/v1" as const;
@@ -112,6 +113,10 @@ export const playerArtFaceRendering = z.strictObject({
 
 const cosmeticChecks = new Set(["pictureWhole", "severeSeam", "neighborsIntact"]);
 const finishChecks = new Set(["styleMatch", "lightingMatch"]);
+const otherStorybookChecks = [
+  "childPresent", "childOnlyOnce", "childComplete", "pictureWhole", "scaleRight", "groundContact",
+  "faceLikeness", "faceReadable", "severeSeam", "ageAppropriate", "lightingMatch", "neighborsIntact",
+];
 export const playerArtBoundary = z.strictObject({
   status: z.enum(["pass", "fail", "unsure"]),
   observation: z.string().trim().min(12).max(600),
@@ -173,7 +178,8 @@ export function readPlayerArtFinalFabricQuality(raw: string | null, hideId: stri
  * The returned document is a derived view. Billing and publication retain
  * and re-read the original answer, including its severity observations. */
 export function readPlayerArtQuality(raw: string | null, hideId: string, acceptNoticeable = false,
-  context?: PlayerArtContext, finalChoice = false, details: readonly PlayerArtDetail[] = [], rankFinish = finalChoice): string | null {
+  context?: PlayerArtContext, finalChoice = false, details: readonly PlayerArtDetail[] = [], rankFinish = finalChoice,
+  styleReview?: typeof TIME_RENDER_STORYBOOK_V2): string | null {
   if (!raw) return null;
   try {
     const parsed = quality.safeParse(JSON.parse(raw));
@@ -181,16 +187,25 @@ export function readPlayerArtQuality(raw: string | null, hideId: string, acceptN
     if (!parsed.success || !row || row.hideId !== hideId) return null;
     const { faceRendering, ...verdict } = row.verdict;
     const guarded = context === PLAYER_ART_FINAL_CHOICE_V3;
+    if (styleReview !== undefined && (!guarded || styleReview !== TIME_RENDER_STORYBOOK_V2 || !hideId.startsWith("time-"))) return null;
     const faceBlocked = guarded && !hasIllustratedFace(row.verdict);
     if (guarded && !faceRendering) return null;
     const small = (severity: string, kind: string) => severity === "cosmetic" || acceptNoticeable && severity === "noticeable" ||
       finalChoice && isPlayerArtFinalChoice(context) && severity === "glaring" && kind === "micro-texture-or-registration";
     const cosmeticsOnly = usesPlayerArtDetails(context);
+    const pristine = Object.values(verdict.boundaryIntegrity).every(edge => edge.status === "pass" && edge.severity === "none");
+    // This recipe asks about illustration medium separately. A purely stylistic
+    // doubt (including an unclassified finish) is not a doubt about the medium.
+    // The complete raw answer, including every style note, remains on the stage.
+    const styleOnly = styleReview === TIME_RENDER_STORYBOOK_V2 && !faceBlocked && pristine && !details.length &&
+      ["pass", "fail", "unsure"].includes(String(verdict.styleMatch)) && otherStorybookChecks.every(check => verdict[check] === "pass") &&
+      verdict.faults.every(fault => fault.check === "styleMatch");
+    const repaintStyle = styleOnly && !rankFinish && verdict.faults.some(fault => fault.severity === "glaring");
     // Require a clean original boundary and explicit, located finish failures.
     // The integrated reader still has to prove all the other required checks.
     const finishOnly = guarded && !faceBlocked && rankFinish && verdict.faults.length > 0 &&
       verdict.faults.every(fault => finishChecks.has(fault.check) && namedFinish.has(fault.kind) && verdict[fault.check] === "fail") &&
-      Object.values(verdict.boundaryIntegrity).every(edge => edge.status === "pass" && edge.severity === "none");
+      pristine;
     const cosmeticCheck = (fault: ArtFault) => {
       if (cosmeticsOnly && verdict[fault.check] === "unsure") return false;
       if (hardFace.has(fault.kind) || namedFinish.has(fault.kind) && !finishChecks.has(fault.check)) return false;
@@ -213,10 +228,11 @@ export function readPlayerArtQuality(raw: string | null, hideId: string, acceptN
       return [key, { status: pass ? "pass" : edge.status === "pass" ? "unsure" : edge.status, observation: edge.observation }];
     }));
     const clearBoundaries = Object.values(effectiveBoundary).every(edge => edge.status === "pass");
-    const cosmetic = (fault: ArtFault) => !faceBlocked && (finishOnly || clearBoundaries &&
+    const cosmetic = (fault: ArtFault) => styleOnly ? !repaintStyle : !faceBlocked && (finishOnly || clearBoundaries &&
       small(fault.severity, fault.kind) && fault.kind !== "other" && cosmeticCheck(fault));
     const faults = verdict.faults.filter(fault => !cosmetic(fault));
     const effective = { ...verdict };
+    if (styleOnly) effective.styleMatch = repaintStyle ? "fail" : "pass";
     for (const fault of verdict.faults) {
       if (cosmetic(fault) && !faults.some(other => other.check === fault.check)) effective[fault.check] = "pass";
     }

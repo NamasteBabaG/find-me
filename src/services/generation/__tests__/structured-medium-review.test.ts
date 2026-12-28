@@ -9,7 +9,8 @@ import { singleMediumReviewPolicy, STRUCTURED_MEDIUM_REVIEW, structuredMediumPol
 import { structuredMediumFault, structuredMediumFormat, structuredMediumTarget, type StructuredMediumTarget } from '@/domain/generation/structured-medium-review';
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from '@/domain/generation/subject-quality-bundle';
 import { SUBJECT_POLICY_V2 } from '@/domain/generation/subject-policy';
-import { gradePlayerArtSeam, PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V2, PLAYER_ART_FINAL_CHOICE_V3, PLAYER_ART_FINAL_FABRIC, PLAYER_ART_FAULT_SEVERITY,
+import { TIME_RENDER, TIME_RENDER_STORYBOOK_V2 } from '@/domain/generation/time-render';
+import { comparePlayerArtCandidates, gradePlayerArtSeam, PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V2, PLAYER_ART_FINAL_CHOICE_V3, PLAYER_ART_FINAL_FABRIC, PLAYER_ART_FAULT_SEVERITY,
   PLAYER_ART_FINAL_CHOICE_DIRECTION, PLAYER_ART_FINAL_CHOICE_V2_DIRECTION, PLAYER_ART_FINAL_CHOICE_V3_DIRECTION,
   PLAYER_ART_GAME_VIEW_DIRECTION, playerArtVisibleGrade } from '@/domain/generation/player-art-faults';
 import { CONTINUITY_READER_BOUNDED, CONTINUITY_READER_CROWD, localPatchRuntimeContinuityVerdict } from '@/domain/scene/local-patch-body-continuity';
@@ -17,9 +18,10 @@ import { TARGET_HEAD_RETURN_VERSION, TARGET_HEAD_VISIBLE_VERSION } from '@/domai
 import { SOURCE_NEIGHBOR_ANSWER_VERSION, SOURCE_NEIGHBOR_BUNDLE_VERSION, SOURCE_NEIGHBOR_POLICY, SOURCE_NEIGHBOR_READER,
   SOURCE_NEIGHBOR_GAMEPLAY_ANSWER, SOURCE_NEIGHBOR_GAMEPLAY_POLICY, SOURCE_NEIGHBOR_GAMEPLAY_READER } from '@/domain/scene/local-patch-source-neighbors';
 import { OpenAiBackgroundReviews, solBackgroundReviewBody } from '@/infra/generation/openai-background-review';
-import { CURRENT_QUALITY_READER, qualityStageRaw, readContinuityStage, readPlayerArtStageDetails, readQualityStage, type QualityStage } from '../local-patch-dual-evidence';
+import { CURRENT_QUALITY_READER, qualityStageRaw, readContinuityStage, readPlayerArtStageDetails, readQualityStage, styleReviewMatches, type QualityStage } from '../local-patch-dual-evidence';
 import { backgroundPolicyOfIntent } from '../continuity-background';
 import { readOwnerArtQualityStage } from '../owner-art-choice';
+import { localPatchQualityDisposition } from '../local-patch-judge';
 import { readPlayerArtFinalQuality } from '../player-art-final-choice';
 import { DUAL_VISUAL_REVIEW_VERSION, DUAL_VISUAL_REVIEW_V2 } from '../visual-review-release';
 import { fitStructuredReview, prepareVisualReview, rebuildStructuredReview, visualReviewMaxCharge } from '../visual-review';
@@ -489,6 +491,85 @@ describe('player-art-final-choice/v2 on complete retained documents', () => {
       playerArtContext: PLAYER_ART_FINAL_CHOICE_V3 }, version: DUAL_VISUAL_REVIEW_VERSION } as const;
   };
   const finishTarget = structuredMediumTarget(hideId, head, false, sydney.proof.sourceNeighbors, true, true, true);
+
+  describe('Time Travel storybook-v2', () => {
+    const id = 'time-mammoth-detectives-hide-3';
+    function sample(severity: 'cosmetic' | 'noticeable' | 'glaring', kind = 'shading', face = 'illustrated', marks = 1,
+        overrides: Record<string, string> = {}) {
+      const { doc, verdict } = finishReview('styleMatch', kind);
+      Object.assign(verdict, {
+        ...overrides, faceRendering: { status: face, observation: 'The face can be seen in the shipping illustration.' },
+        faults: Array.from({ length: marks }, (_, i) => ({
+          check: 'styleMatch', kind, severity,
+          where: i ? 'The hair has finer detail than the illustrated crowd.' : 'The cheeks have more portrait-like shading.',
+        })),
+      });
+      const raw = JSON.stringify({ ...doc, assessment: doc.assessment.assessment }).replaceAll(hideId, id);
+      const proof = withV3(doc);
+      const quality: QualityStage = { ...proof.quality, raw, sourceNeighbors: undefined,
+        headEvidence: { ...head, hideId: id }, styleReview: TIME_RENDER_STORYBOOK_V2 };
+      return { ...proof, quality, continuity: { ...proof.continuity, raw } };
+    }
+
+    it.each(['cosmetic', 'noticeable'] as const)('accepts a %s finish on paint one, preserving the paid note', severity => {
+      const { quality } = sample(severity);
+      const raw = quality.raw;
+      const direct = readQualityStage(quality, id, 13);
+      expect(direct).toMatchObject({ verdict: 'pass', styleMatch: 'pass' });
+      expect(localPatchQualityDisposition(direct, 13, { hideId: id }).state).toBe('acceptable');
+      expect(quality.raw).toBe(raw);
+      expect(qualityStageRaw(quality)).toContain('portrait-like shading');
+      expect(styleReviewMatches(quality, TIME_RENDER_STORYBOOK_V2)).toBe(true);
+      expect(styleReviewMatches(quality, TIME_RENDER)).toBe(false);
+      expect(styleReviewMatches(quality, undefined)).toBe(false);
+      const legacy = { ...quality, styleReview: undefined };
+      expect(styleReviewMatches(legacy, TIME_RENDER_STORYBOOK_V2)).toBe(false);
+      if (severity === 'noticeable') expect(readQualityStage(legacy, id, 13)?.verdict).toBe('fail');
+    });
+
+    it.each(['shading', 'other'])('ranks two glaring %s mismatches before a spare', kind => {
+      const candidates = [sample('glaring', kind, 'illustrated', 2), sample('glaring', kind)].map((proof, i) => {
+        const direct = readQualityStage(proof.quality, id, 13);
+        expect(direct).toMatchObject({ verdict: 'fail', styleMatch: 'fail' });
+        expect(localPatchQualityDisposition(direct, 13, { hideId: id })).toMatchObject({ state: 'retry', faults: ['styleMatch'] });
+        const result = readPlayerArtFinalQuality(proof, id, 13, 'rank-primary-finish');
+        expect(result?.disposition.state).toBe('acceptable');
+        expect(result?.playable).toMatchObject({ verdict: 'pass', styleMatch: 'pass' });
+        expect(readQualityStage(proof.quality, id, 13, true, 'rank-primary-finish')).toEqual(result!.playable);
+        const visible = playerArtVisibleGrade(qualityStageRaw(proof.quality), id)!;
+        return { shot: { attempt: i + 1 }, visible, finishOnly: result!.finishOnly, faults: visible.locations, seam: proof.quality.playerArtSeam! };
+      });
+      expect(candidates.sort(comparePlayerArtCandidates)[0]!.shot.attempt).toBe(2);
+    });
+
+    it('allows an isolated style doubt on a confirmed illustration, even without a named finish', () => {
+      const plain = sample('noticeable', 'other');
+      const unsure = sample('noticeable', 'other', 'illustrated', 0, { styleMatch: 'unsure', verdict: 'unsure' });
+      for (const proof of [plain, unsure]) {
+        expect(readQualityStage(proof.quality, id, 13)).toMatchObject({ verdict: 'pass', styleMatch: 'pass' });
+        expect(readQualityStage({ ...proof.quality, styleReview: undefined }, id, 13)?.verdict).not.toBe('pass');
+      }
+    });
+
+    it.each(['faceLikeness', 'faceReadable', 'childComplete', 'childOnlyOnce', 'scaleRight', 'ageAppropriate'])(
+      'does not treat uncertain %s as style alone', check => {
+      const proof = sample('noticeable', 'other', 'illustrated', 1, { [check]: 'unsure' });
+      expect(readQualityStage(proof.quality, id, 13)?.styleMatch).toBe('fail');
+      expect(readPlayerArtFinalQuality(proof, id, 13, 'rank-primary-finish')).toBeNull();
+    });
+
+    it.each(['photographic-face', 'three-dimensional-face'])('lets %s override a contradictory illustrated answer', kind => {
+      const proof = sample('noticeable', kind);
+      expect(readQualityStage(proof.quality, id, 13)?.verdict).toBe('fail');
+      expect(readPlayerArtFinalQuality(proof, id, 13, 'rank-primary-finish')).toBeNull();
+    });
+
+    it.each(['photographic', 'three-dimensional', 'unreadable', 'unrendered', 'uncertain'])('never waives %s', face => {
+      const proof = sample('noticeable', 'shading', face);
+      expect(readQualityStage(proof.quality, id, 13)?.verdict).toBe('fail');
+      expect(readPlayerArtFinalQuality(proof, id, 13, 'rank-primary-finish')).toBeNull();
+    });
+  });
 
   it.each([['styleMatch', 'flat-colour'], ['styleMatch', 'palette'], ['styleMatch', 'line-weight'], ['styleMatch', 'shading'], ['lightingMatch', 'shading']] as const)(
     'ranks a %s-only refusal explicitly graded as %s', (check, kind) => {

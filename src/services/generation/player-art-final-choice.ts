@@ -1,4 +1,5 @@
 import { timelineRenderFor } from "./time-travel-runtime";
+import type { TimeRender } from "../../domain/generation/time-render";
 import type { Prisma, TargetVariantAsset } from "@prisma/client";
 import { comparePlayerArtCandidates, gradePlayerArtSeam, hasIllustratedPlayerArtFace, isPlayerArtFinalChoice,
   PLAYER_ART_FINAL_CHOICE_V3, PLAYER_ART_FINAL_FABRIC, playerArtVisibleGrade, usesPlayerArtDetails, type PlayerArtFinalChoice } from "../../domain/generation/player-art-faults";
@@ -8,7 +9,7 @@ import { localPatchRuntimeContinuityVerdict } from "../../domain/scene/local-pat
 import { LOCAL_PATCH_CROP } from "../../domain/scene/local-patch-hides";
 import { authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
 import { qualityStageRaw, readContinuityStage, readFinalPlayerArtFabric, readPlayerArtStageDetails, readQualityStage, verifiedDualStage,
-  type DualReviewProof } from "./local-patch-dual-evidence";
+  styleReviewMatches, type DualReviewProof } from "./local-patch-dual-evidence";
 import { answerFaultRows, localPatchQualityDisposition } from "./local-patch-judge";
 import { localPatchPublicationGeometryHash, recordLocalPatchPublicationPolicy, type LocalPatchPublicationBinding } from "./local-patch-publication-policy";
 import { readPlayerArtReviewPin } from "./identity-source-release";
@@ -61,7 +62,7 @@ export async function rememberReviewedFinalArt(tx: Prisma.TransactionClient, sco
 }
 
 async function rankCandidate(db: Prisma.TransactionClient, scope: FinalArtScope, shot: FinalArtShot, ownerId: string,
-  policy: PlayerArtFinalChoice, choiceMode: ChoiceMode, rankRender: boolean, spareChoiceSha256?: string) {
+  policy: PlayerArtFinalChoice, choiceMode: ChoiceMode, render: TimeRender | undefined, spareChoiceSha256?: string) {
   const receipt = JSON.parse(shot.judgeJson);
   const proof = receipt?.boardReview?.dual as DualReviewProof | undefined;
   const seam = gradePlayerArtSeam(receipt?.seam);
@@ -69,7 +70,7 @@ async function rankCandidate(db: Prisma.TransactionClient, scope: FinalArtScope,
     receipt.spareChoiceSha256 !== (shot.attempt === 3 ? spareChoiceSha256 : undefined) ||
     receipt.reviewState !== "board-review-complete" || receipt.qualityDisposition?.state !== "retry" ||
     proof?.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || !proof.continuity || !proof.subject ||
-    proof.quality?.playerArtContext !== policy || !same(seam, proof.quality.playerArtSeam) ||
+    proof.quality?.playerArtContext !== policy || !styleReviewMatches(proof.quality, render) || !same(seam, proof.quality.playerArtSeam) ||
     proof.continuity.playerArtContext !== (usesPlayerArtDetails(policy) ? policy : undefined) ||
     proof.hideId !== scope.hideId || proof.sceneVersion !== (scope.sceneVersion === 13 ? 13 : undefined) ||
     proof.imageSha256 !== receipt.judgedSha256 || proof.identitySha256 !== scope.identitySha256 ||
@@ -112,7 +113,7 @@ async function rankCandidate(db: Prisma.TransactionClient, scope: FinalArtScope,
     severity: fabric.annotation.severity, width: fabric.width, height: fabric.height,
   } : undefined;
   return { shot, proof, seam, policy, visible, finishOnly, fabric: fabricDecision,
-    ...(rankRender ? { renderPenalty: Number(normal.styleMatch === "fail") } : {}),
+    ...(render ? { renderPenalty: Number(normal.styleMatch === "fail") } : {}),
     faults: new Set(answerFaultRows(normal.faults).map(f => f.where)).size,
     receipt: { ...receipt, verdict: playable, qualityDisposition: disposition } };
 }
@@ -125,7 +126,7 @@ async function rank(db: Prisma.TransactionClient, scope: FinalArtScope, shots: r
   if (!game?.ownerId || game.deletedAt) return null;
   const render = await timelineRenderFor(db, scope.gameId, scope.hideId);
   const best = async (mode: ChoiceMode) => (await Promise.all(shots.map(shot => rankCandidate(db, scope, shot, game.ownerId!, policy,
-    mode, !!render, spareChoiceSha256)))).flatMap(candidate => candidate ? [candidate] : []).sort(comparePlayerArtCandidates)[0] ?? null;
+    mode, render, spareChoiceSha256)))).flatMap(candidate => candidate ? [candidate] : []).sort(comparePlayerArtCandidates)[0] ?? null;
   const normal = await best(rankingMode(policy, reason));
   if (normal || !allowFabric || reason !== "spare-failed" || shots.length !== 3 || policy !== PLAYER_ART_FINAL_CHOICE_V3) return normal;
   return best(PLAYER_ART_FINAL_FABRIC);

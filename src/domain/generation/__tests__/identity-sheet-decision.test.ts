@@ -1,3 +1,5 @@
+import { TIME_RENDER_STORYBOOK_V2 as story } from "../time-render";
+import { chooseStorybookSheet, storybookGap, STORYBOOK_RESPONSE_FORMAT } from "../identity-sheet-decision";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -212,5 +214,38 @@ describe("identity sheet decision (pure, no provider)", () => {
   it("stays pure TypeScript: no React, Prisma or Next", () => {
     const source = readFileSync(path.join(__dirname, "..", "identity-sheet-decision.ts"), "utf8");
     expect(source).not.toMatch(/from ["'](react|next|@prisma\/client)|from ["'][^"']*(services|infra|app)\//);
+  });
+});
+
+describe("Detective storybook evidence", () => {
+  const raw = (paintedStyle: string, styleDistance: number, faceRendering = "illustrated", features = {}) =>
+    JSON.stringify({ ...answer({ checks: { paintedStyle }, features }), faceRendering, styleDistance });
+  const decide = (text: string, n = 1) => decideIdentitySheetFromRaw(text, n, SOFT_IDENTITY_POLICY_V2, story);
+  it("keeps the strict schemas separate and fails closed on missing, duplicate or invalid face evidence", () => {
+    expect(STORYBOOK_RESPONSE_FORMAT.json_schema.schema.required).toContain("faceRendering");
+    expect(SOFT_IDENTITY_RESPONSE_FORMAT.json_schema.schema.required).not.toContain("faceRendering");
+    expect(decide(JSON.stringify(answer())).kind).toBe("hold");
+    expect(decideIdentitySheetFromRaw(raw("none", 0), 1, SOFT_IDENTITY_POLICY_V2).kind).toBe("hold");
+    expect(decide(raw("minor", 1).replace("{", '{"faceRendering":"photographic",')).kind).toBe("hold");
+    expect(decide(raw("major", 5)).kind).toBe("hold");
+  });
+  it.each(["photographic", "glossy-3d", "unsure"])("does not waive %s as style", face => {
+    expect(decide(raw("none", 0, face)).kind).toBe("repaint");
+    expect(decide(raw("minor", 1, face), 4).kind).toBe("hold");
+    expect(storybookGap(raw("major", 3, face))).toBeNull();
+  });
+  it("does not grade a different child's features as a finish gap", () => {
+    expect(decide(raw("major", 4, "illustrated", { faceShape: "different" })).severity?.identity).toBe("major");
+  });
+  it("never exhausts a world on style, and takes the better of two eligible illustrations", () => {
+    const mild = storybookGap(raw("minor", 1)), strong = storybookGap(raw("major", 3)), worse = storybookGap(raw("major", 4));
+    expect(chooseStorybookSheet(mild, null, 1)).toBe("current");
+    expect(chooseStorybookSheet(strong, null, 1)).toBe("repaint");
+    expect(chooseStorybookSheet(worse, strong, 2)).toBe("previous");
+    expect(chooseStorybookSheet(strong, worse, 2)).toBe("current");
+    expect(chooseStorybookSheet(mild, strong, 2)).toBe("current");
+    expect(chooseStorybookSheet(null, strong, 2)).toBe("previous");
+    expect(chooseStorybookSheet(strong, null, 4)).toBe("current");
+    expect(decide(raw("major", 4), 4).kind).toBe("approve");
   });
 });

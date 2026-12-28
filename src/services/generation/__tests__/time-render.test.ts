@@ -4,7 +4,7 @@ import { nativeDetailSubjectDirection } from "../native-detail-painter";
 import { withNativeDetailRepair } from "../local-patch-render";
 import { installReleasedTimeTravel } from "../time-travel-bootstrap";
 import { timeEntry } from "../../../../content/time-travel/registry";
-import { TIME_RENDER, timePaint, timeStyleReview, timeSheetReview } from "@/domain/generation/time-render";
+import { STORYBOOK_PLATE_SHA256, TIME_RENDER_STORYBOOK_V2, storybookPaint, storybookStyle, TIME_RENDER, timePaint, timeStyleReview, timeSheetReview } from "@/domain/generation/time-render";
 import { retainedRestylePrompt } from "../local-patch-restyle";
 import { wholeSourceContextPrompt } from "../whole-source-context-prompt";
 import { planWholeSourceContext } from "@/domain/scene/whole-source-context";
@@ -149,7 +149,8 @@ it("applies the new surface to the crop-only and full source while keeping their
   }
 });
 
-it.each([12, 13] as const)("checks the sealed timeline and every primary, alternate, repair and question v%i", contentVersion => {
+it.each([[12, TIME_RENDER], [13, TIME_RENDER], [13, TIME_RENDER_STORYBOOK_V2]] as const)(
+  "checks every primary, alternate, repair and question v%i %s", (contentVersion, render) => {
   installReleasedTimeTravel();
   const { family } = timeEntry(contentVersion)!;
   const gameId = "synthetic-time-render";
@@ -157,7 +158,14 @@ it.each([12, 13] as const)("checks the sealed timeline and every primary, altern
     action: timeAction, metaJson: sourcePlacementCanonical(value) });
   const old = timelineReceipt(gameId, contentVersion);
   expect(timelinePinOf(row(old), gameId).render).toBeUndefined();
-  expect(timelinePinOf(row({ ...old, render }), gameId).render).toBe(render);
+  const v2 = render === TIME_RENDER_STORYBOOK_V2;
+  const seal = timelineReceipt(gameId, contentVersion, render);
+  expect(timelinePinOf(row(seal), gameId).render).toBe(render);
+  if (v2) {
+    expect(seal.plateSha256).toBe(STORYBOOK_PLATE_SHA256);
+    expect(() => timelinePinOf(row({ ...seal, plateSha256: "0".repeat(64) }), gameId)).toThrow();
+    expect(() => timelineReceipt(gameId, 12, render)).toThrow();
+  } else expect(timelinePinOf(row({ ...old, render }), gameId).render).toBe(render);
   expect(() => timelinePinOf(row({ ...old, render: "invented" }), gameId)).toThrow();
   let count = 0, contexts = 0, tooWide = 0;
   for (const target of [null, "hide-1", "hide-2", "hide-3"]) {
@@ -175,9 +183,9 @@ it.each([12, 13] as const)("checks the sealed timeline and every primary, altern
         protectedCore: input.mask } as Parameters<typeof retainedRestylePrompt>[0], render);
       const q = request(r.boardId, h.id, contentVersion);
       const question = localPatchBoardJudgePrompt({ ...q, render });
-      expect(question).toContain(timeStyleReview);
+      expect(question).toContain(v2 ? storybookStyle : timeStyleReview);
       expect(fingerprint(question)).not.toBe(fingerprint(localPatchBoardJudgePrompt(q)));
-      expect(localPatchJudgePrompt(h.id, { ageYears: 8, render }, contentVersion)).toContain(timeStyleReview);
+      expect(localPatchJudgePrompt(h.id, { ageYears: 8, render }, contentVersion)).toContain(v2 ? storybookStyle : timeStyleReview);
       expect(localPatchPrompt(input)).toContain("INK-AND-GOUACHE");
       const direction = nativeDetailSubjectDirection({ text: subject, photoPng: pixel, photoSha256: "1".repeat(64),
         quality: "high", policySha256: "2".repeat(64), sha256: "3".repeat(64) }, render)!;
@@ -207,7 +215,10 @@ it.each([12, 13] as const)("checks the sealed timeline and every primary, altern
           contexts++;
         }
       }
-      for (const text of texts) expect(text).toContain(timePaint);
+      for (const text of texts) {
+        expect(text).toContain(v2 ? storybookPaint : timePaint);
+        if (v2) expect(text).not.toMatch(/style plate|fine painted hair|continuous tonal transitions/i);
+      }
       expect([...texts, subject, question].join("\n"), h.id).not.toMatch(oldStyle);
       count++;
     }
@@ -216,3 +227,19 @@ it.each([12, 13] as const)("checks the sealed timeline and every primary, altern
   expect(contexts).toBeGreaterThan(0);
   expect(tooWide).toBeGreaterThan(0);
 });
+
+it("rebuilds the exact approved plate from nine verified Detective crops and keeps crop-only roles", async () => {
+  installReleasedTimeTravel();
+  const { buildBoardWizardIdentityStyle } = await import("../board-wizard-identity-style");
+  const render = TIME_RENDER_STORYBOOK_V2;
+  const result = await buildBoardWizardIdentityStyle(undefined, "board-matched-identity/v6", "time-travel",
+    undefined, { sceneVersion: 13, render });
+  expect(result.atlasSha256).toBe(STORYBOOK_PLATE_SHA256);
+  expect(result.examples).toHaveLength(9);
+  const sheet = characterPrompt({ styled: true, ageYears: 8, render, qaStyleContractVersion: "board-matched-identity/v5" });
+  expect(sheet).toContain("Image 2 is the style plate");
+  expect(sheet).not.toContain("Image 3");
+  expect(softIdentityPrompt(8, "face-crop", SOFT_IDENTITY_POLICY_V2, render)).toContain("faceRendering");
+  await expect(buildBoardWizardIdentityStyle(undefined, "board-matched-identity/v6", "journey",
+    undefined, { sceneVersion: 13, render })).rejects.toThrow(/plate/);
+}, 90000);

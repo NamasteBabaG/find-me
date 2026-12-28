@@ -1,4 +1,4 @@
-import { timeStyleReview, type TimeRender } from "../../domain/generation/time-render";
+import { timeStyleReviewFor, type TimeRender } from "../../domain/generation/time-render";
 /** Identity geometry and scene rendering are independent obligations. */
 export const INTEGRATION_CHECKS = ["styleMatch", "lightingMatch", "neighborsIntact"] as const;
 export const INTEGRATION_REPAIR_DIRECTIONS = {
@@ -11,7 +11,7 @@ export function integrationReviewDirection(render?: TimeRender) {
   return [
     "INTEGRATION REVIEW: all identity/body checks AND styleMatch, lightingMatch, neighborsIntact, childPresent, childOnlyOnce, childComplete and pictureWhole require explicit pass. A recognizable face does not excuse a photographic finish, brighter lighting or a damaged neighbour.",
     "FIRST compare BEFORE and AFTER around the entire generated child and every edge of the returned patch, including people BELOW the child. Identify each neighbouring head and follow its neck, torso and limbs. neighborsIntact fails for a new head over an old face, stacked/doubled faces, a forehead/scalp cut by a planter or patch, a painted head on another person's body, an erased body part, or an anatomically inconsistent foreground overlap. Natural occlusion is valid when foreground silhouettes remain coherent. Complete intentional replacement of one person is allowed; damage to another person is not. The target may shift or change pose within the authored location: reducing its overlap with an intact foreground person is NOT damage to that person. Do not report harmless background colour drift or demand identical pixels.",
-    ...(render ? [timeStyleReview] : [
+    ...(render ? [timeStyleReviewFor(render)] : [
       "SECOND compare the target FACE AND HAIR with two original neighbouring faces at comparable visible size. styleMatch fails when the child has smoother photographic skin, more individual hairs, glassier eyes, softer portrait gradients or finer detail than those people, even if their outfit looks painted. Identity likeness must be retained through feature geometry, not photographic texture. A coloured photograph is not matching illustration.",
       "A style pass means the same illustrated contour vocabulary, discrete matte painted shapes and edge treatment at actual player scale. A clearly outlined, flat-painted face is not photographic merely because it is recognizable, faces the viewer or has curly rather than straight hair. Distinguish natural hair pattern from rendering density. Judge visible surface handling, not generic assumptions about inserted targets; identify the actual photographic cue if failing.",
     ]),
