@@ -9,7 +9,7 @@ const frame = (ms = 1000 / 60) => { now += ms; drawn = []; const due = frames; f
 
 beforeEach(() => {
   frames = []; now = 0; drawn = [];
-  pen = Object.fromEntries(["clearRect", "fillRect", "beginPath", "arc", "fill", "stroke", "lineTo"].map(name => [name, vi.fn()]));
+  pen = Object.fromEntries(["clearRect", "fillRect", "beginPath", "arc", "fill", "stroke", "lineTo"].map(name => [name, () => undefined]));
   pen.setTransform = (_a: number, _b: number, _c: number, _d: number, x: number, y: number) => { if (x || y) drawn.push({ x, y }); };
   vi.stubGlobal("Path2D", class {});
   vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => frames.push(run));

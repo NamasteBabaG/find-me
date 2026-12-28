@@ -265,7 +265,8 @@ class Party {
         p.x += (p.vx + p.sway * Math.cos(p.age * p.swayRate + p.tilt)) * dt;
         p.y += p.vy * dt;
         p.turn += p.spin * dt;
-        if (p.age > p.life || (p.y > height + 60 && p.vy > 0) || p.x < -width / 2 || p.x > width * 1.5) continue;
+        // Gone: burnt out, fallen past the bottom, or out of sight on its way outward (nothing here ever turns back).
+        if (p.age > p.life || (p.y > height + 60 && p.vy > 0) || (p.x < -90 && p.vx <= 0) || (p.x > width + 90 && p.vx >= 0)) continue;
         if (p.x > -90 && p.x < width + 90 && p.y > -90) this.paint(pen, p, d);
       }
       this.pieces[kept++] = p;
