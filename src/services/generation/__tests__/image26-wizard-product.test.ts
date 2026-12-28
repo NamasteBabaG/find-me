@@ -36,10 +36,11 @@ import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import { localPatchPainterForGame, runLocalPatchWorldSlice } from "../local-patch-world";
 import { OpenAiBackgroundReviews } from "../../../infra/generation/openai-background-review";
-import { syntheticImage26Wire, TIME_RESTORED_HIDE } from "./image26-complete-wire";
+import { syntheticImage26Wire, TIME_RESTORED } from "./image26-complete-wire";
 import { qaWorkerJobs, qaWorkerPreflight } from "../qa-generation-worker";
 import { ownerArtBytes, pendingOwnerArtChoices } from "../owner-art-choice";
 import { OWNER_ART_DECIDED, OWNER_ART_STEP } from "../owner-art-choice-record";
+import { FINAL_ART_CHOICE_ACTION } from "../player-art-final-receipt";
 import { runGenerationPipeline } from "../pipeline";
 import { IMAGE_CAPACITY_WAIT_ACTION } from "../local-patch-image-capacity";
 import { qaTrialProgress, qaTrialStopped, qaTrialStopReason } from "../qa-trial-stop";
@@ -683,15 +684,16 @@ it.each(["explorers", "detectives"] as const)("Time Travel sale through verified
   } finally {state.spares=previous; state.ownerArt=false;vi.unstubAllEnvs();}
 },60000);
 
-it("delivers Time Travel when the engine goes back to a first painting after a spent spare", async () => {
+it.each(["explorers", "detectives"] as const)("delivers Time Travel when the engine goes back to an earlier painting after a spent spare / %s", async level => {
+  const { hideId, best } = TIME_RESTORED[level], sceneVersion = level === "detectives" ? 13 : 12;
   (await import("../time-travel-bootstrap")).installReleasedTimeTravel();
   vi.stubEnv("TIME_TRAVEL_OFFER", "v1");
-  const wire = syntheticImage26Wire(12, [], 2, false, "v3-restored");
+  const wire = syntheticImage26Wire(sceneVersion, [], 2, false, "v3-restored");
   state.ownerArt = true;
   state.spares = "v3";
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
-    const { gameId } = await paidWizard("time-travel", "explorers");
+    const { gameId } = await paidWizard("time-travel", level);
     vi.stubGlobal("fetch", wire.send);
     const send = vi.fn(async (_message: EmailMessage) => ({ id: "synthetic-ready-message" }));
     const ctx: Container = { ...c, avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }),
@@ -708,16 +710,18 @@ it("delivers Time Travel when the engine goes back to a first painting after a s
       vi.setSystemTime(Date.now() + 65_000);
     }
     expect(["READY", "DELIVERED"]).toContain(await status());
-    const row = await db.targetVariantAsset.findFirstOrThrow({ where: { judgeJson: { contains: `"hide":"${TIME_RESTORED_HIDE}"` } } });
+    const row = await db.targetVariantAsset.findFirstOrThrow({ where: { judgeJson: { contains: `"hide":"${hideId}"` } } });
     expect(row).toMatchObject({ status: "GENERATED", attempts: 3 });
     const receipt = JSON.parse(row.judgeJson!), proof = receipt.boardReview.dual;
+    const saved = await db.auditLog.findMany({ where: { entityId: gameId, action: FINAL_ART_CHOICE_ACTION } });
+    expect(saved.map(entry => JSON.parse(entry.metaJson!))).toMatchObject([{ hideId, selectedAttempt: best, attempts: 3 }]);
     // The spare stays spent. The picture, its hints and its publication are the first position's.
-    const placement = await resolveLocalPatchBoardsForGame(db, gameId, 12);
-    const spare = placement.spares!.find(entry => entry.release.profile.hideId === TIME_RESTORED_HIDE)!;
+    const placement = await resolveLocalPatchBoardsForGame(db, gameId, sceneVersion);
+    const spare = placement.spares!.find(entry => entry.release.profile.hideId === hideId)!;
     expect(spare).toMatchObject({ restoredPrimary: true, choice: { second: { rowId: row.id } } });
     expect(receipt.authoredReturn.sourcePlacement.manifestSha256).not.toBe(spare.release.sha256);
     const { localPatchForegroundPublishable } = await import("../local-patch-publication-policy");
-    const binding = { gameId, sceneVersion: 12, variantId: row.id, hideId: TIME_RESTORED_HIDE, attempts: 3,
+    const binding = { gameId, sceneVersion, variantId: row.id, hideId, attempts: 3,
       identitySha256: proof.identitySha256, identityAssetId: "unused", assetId: row.assetId!,
       judgeJson: row.judgeJson, geometrySha256: proof.geometrySha256, imageSha256: proof.imageSha256 };
     expect(await localPatchForegroundPublishable(db, binding)).toBe(true);

@@ -23,7 +23,9 @@ type Figure = { head: Rect; body: Rect; crop?: Rect; identityCorrection?: boolea
 export type SyntheticFinalArt = "deliver" | "finish-only" | "wrong-child" | "identity-spare" | "wrong-child-at-spare" | "fabric-remnant" | "giza-sleeve" | "giza-compare" | "giza-ranked-spare" |
   "giza-footwear" | "giza-footwear-fail" | "giza-footwear-tokyo-fail" | "giza-footwear-spare-pass" | "sweet-flour-pass" | "owner-choice" | "paris-ranked-spare" | "sweet-ranked-spare" | "v3-first" | "v3-second" | "v3-restored";
 export const FABRIC_FINAL_HIDE = "sweetworkshop-detectives-hide-2";
-export const TIME_RESTORED_HIDE = "time-cave-paintings-explorers-hide-1";
+/** The hide of each level whose spare is refused, and which of its two primary paintings is the least broken. */
+export const TIME_RESTORED = { explorers: { hideId: "time-cave-paintings-explorers-hide-1", best: 1 },
+  detectives: { hideId: "time-cave-paintings-detectives-hide-1", best: 2 } } as const;
 export const IDENTITY_SPARE_HIDE = "dragoncave-detectives-hide-1";
 export const FIRST_IDENTITY_DEFECT = "The painted eyes are too close together compared to the photograph.";
 export const SECOND_IDENTITY_DEFECT = "The painted jaw is square instead of the rounded jaw in the approved illustration.";
@@ -204,10 +206,12 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const sleeve = playerArtV3 && finalArtScenario === "giza-sleeve" && hideId === GIZA_FOOTWEAR_AUTHORING.hideId;
   const plain = finalArtScenario?.startsWith("v3-");
   const refuseBody = attempts <= (bodyRefusals?.get(hideId) ?? 0);
-  const ranked = playerArtV3 && (finalArtScenario === "v3-restored" ? hideId === FABRIC_FINAL_HIDE || hideId === TIME_RESTORED_HIDE
+  const ranked = playerArtV3 && (finalArtScenario === "v3-restored" ? hideId === FABRIC_FINAL_HIDE || Object.values(TIME_RESTORED).some(entry => entry.hideId === hideId)
     : finalArtScenario === "sweet-ranked-spare" ? hideId === "sweetworkshop-detectives-hide-3"
     : finalArtScenario === "paris-ranked-spare" ? hideId === "paris-detectives-hide-1"
     : hideId === GIZA_FOOTWEAR_AUTHORING.hideId && (finalArtScenario === "giza-compare" || finalArtScenario === "giza-ranked-spare"));
+  const rankedBest = hideId === TIME_RESTORED.detectives.hideId ? TIME_RESTORED.detectives.best : 1;
+  const limb = attempts === 2 || ranked && attempts === 1;
   const sleeveWhere = "A tiny fleck of purple fabric beside the intact synthetic hoop player.";
   const footwearScenario = finalArtScenario?.startsWith("giza-footwear") === true;
   const footwearFollowup = prompt.includes("GIZA FOOTWEAR RETURN.");
@@ -243,7 +247,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     const where = "The displaced tray hangs in the air without the visible hand that supported it.";
     Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", neighborsIntact: "fail", reason: where,
       faults: ["pictureWhole", "neighborsIntact"].map(check => ({ check, where, severity: "glaring", kind: "other" })) });
-  } else if (ranked && attempts === 1) {
+  } else if (ranked && attempts === rankedBest) {
     const finish = finalArtScenario === "giza-compare";
     const check = finish ? "styleMatch" : "severeSeam";
     const where = finish ? "The surrounding line weight and the intact child's shading differ."
@@ -255,7 +259,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   } else if (fabricTest && attempts === 1) {
     Object.assign(verdict, { faults: [{ check: "pictureWhole", where: fabricWhere, severity: "cosmetic", kind: "incidental-prop-detail" }] });
   } else if (fabricTest || sleeve || ranked || refuseBody) {
-    const where = attempts === 2 ? limbWhere : cutWhere;
+    const where = limb ? limbWhere : cutWhere;
     Object.assign(verdict, { verdict: "fail", pictureWhole: "fail", childComplete: "fail", reason: where,
       faults: ["pictureWhole", "childComplete"].map(check => ({ check, where, severity: "glaring", kind: "other" })) });
     if (attempts === 3) verdict.boundaryIntegrity.bottom = { status: "fail", observation: where };
@@ -332,8 +336,8 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     });
   }
   const anatomy = JSON.parse(longAnswer(hideId, 250, 250, 100));
-  if ((fabricTest || ranked) && attempts > 1 || sleeve && attempts === 3 || refuseBody) Object.assign(anatomy.cases[0], {
-    state: "broken", faults: [{ kind: attempts === 2 ? "disconnected-limb" : "hard-cut", where: attempts === 2 ? limbWhere : cutWhere }],
+  if (fabricTest && attempts > 1 || ranked && attempts !== rankedBest || sleeve && attempts === 3 || refuseBody) Object.assign(anatomy.cases[0], {
+    state: "broken", faults: [{ kind: limb ? "disconnected-limb" : "hard-cut", where: limb ? limbWhere : cutWhere }],
   });
   if (shoeCut || tokyoSpareCut) Object.assign(anatomy.cases[0], { state: "broken", faults: [{ kind: "hard-cut", where: shoeWhere }] });
   const artDetails = sleeve && attempts < 3 ? [{ kind: "fabric-remnant", severity: "cosmetic", where: sleeveWhere,
