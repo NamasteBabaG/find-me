@@ -10,11 +10,21 @@ import Link from "next/link";
 import { LEGAL_VERSION, serviceCopy } from "@/domain/legal";
 import { Icon } from "@/ui/Icon";
 
+/** True the first time this tab reaches the step for this draft. The mark stays in the tab and is never sent. */
+function firstInTab(step: string, draft: string | undefined): boolean {
+  try {
+    const key = `findme_checkout_${step}_${draft ?? ""}`;
+    if (sessionStorage.getItem(key)) return false;
+    sessionStorage.setItem(key, "1");
+  } catch { /* storage is blocked: counted again on a reload */ }
+  return true;
+}
+
 /**
  * The pay half of the summary: the address the game goes to, the one tick the
  * law asks for with its terms beside it, and the button. Nothing else.
  */
-export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftGameId, lockedEmail = false }: { defaultEmail: string; priceLabel: string; outcome: "declined" | "cancelled" | null; gameId?: string; draftGameId?: string; lockedEmail?: boolean }) {
+export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftGameId, lockedEmail = false, counted = false }: { defaultEmail: string; priceLabel: string; outcome: "declined" | "cancelled" | null; gameId?: string; draftGameId?: string; lockedEmail?: boolean; counted?: boolean }) {
   const { t, tf, locale } = useI18n();
   const legal = serviceCopy[locale];
   const ck = t.create.checkout;
@@ -32,7 +42,14 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
   const emailInput = useRef<HTMLInputElement>(null);
   const termsInput = useRef<HTMLInputElement>(null);
   const keptNow = kept !== null && kept.trim().toLowerCase() === email.trim().toLowerCase() ? kept : null;
+  // Anonymous counting, only where the server allows it: this screen was seen, or seen again after the payment page.
+  const draft = gameId ?? draftGameId;
+  useEffect(() => {
+    const step = outcome ?? "opened";
+    if (counted && firstInTab(step, draft)) fetch("/api/checkout/seen", { method: "POST", body: step, keepalive: true }).catch(() => {});
+  }, [counted, outcome, draft]);
   const send = (data: FormData) => {
+    if (counted && firstInTab("pressed", draft)) data.set("firstPress", "1");
     setSubmitted({ email: String(data.get("email") ?? ""), accepted: data.get("legalAccepted") === "1" });
     startTransition(() => action(data));
   };

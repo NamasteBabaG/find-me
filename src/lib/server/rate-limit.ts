@@ -69,6 +69,8 @@ export const LIMITS = {
   magicLink: { limit: 5, windowMs: 15 * 60_000 },
   /** Starting a checkout creates an order row. */
   checkout: { limit: 10, windowMs: 10 * 60_000 },
+  /** The checkout screen reporting that it was opened: one anonymous row each. */
+  checkoutSeen: { limit: 20, windowMs: 10 * 60_000 },
   /** Webhooks are signed, but an unsigned flood should still be cheap to refuse. */
   webhook: { limit: 120, windowMs: 60_000 },
   /** Play progress is chatty by nature; this only stops a runaway loop. */

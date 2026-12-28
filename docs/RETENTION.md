@@ -16,6 +16,7 @@ from that. The clocks are in `src/services/retention.service.ts`
 | Attempt evidence (`PATCH_EVIDENCE`, private): every render, every pass-two answer, the cut-out patch, the composite the judge saw and the exact judge wire images, accepted attempts included | 14 days | deleted, and the ids stripped from the ledger in the spot rows (`renderEvidenceIds` / `removeRenderEvidence`); game deletion removes them at once |
 | Avatar sticker and hiding-spot patches (`GAME`) | as long as the game | deleted with the game (`deleteGame`) |
 | A game stuck in `GENERATION_FAILED` | 7 days of the cron retrying | moved to `MANUAL_REVIEW`; nothing deleted |
+| Checkout screen count (`checkout:*` audit rows) | indefinitely | tied to no game, order or account; holds the day, the step and a reason code (see `docs/CHECKOUT_STEPS.md`) |
 | Audit log | indefinitely | contains ids and reasons, never a picture, a name or an address |
 
 What the policy does not cover, on purpose: backups of the database (the

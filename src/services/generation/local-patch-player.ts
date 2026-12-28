@@ -1,3 +1,4 @@
+import { spentSpareAttempt } from "./owner-art-choice-record";
 import { timeEntry } from "../../../content/time-travel/registry";
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { singleLowContinuationPublishable } from "./detectives-completion-budget";
@@ -127,7 +128,8 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
           const spare = selectedSpare(placements,hide.id)?.choice;
           if (spare) {
             const evidence = JSON.parse(row.judgeJson ?? "null");
-            demand(row.status === "GENERATED" && !humanSubset && row.attempts === 3 && row.id === spare.second.rowId
+            demand(row.status === "GENERATED" && !humanSubset && row.id === spare.second.rowId
+              && await spentSpareAttempt(c.db, { gameId, variantId: row.id, hideId: hide.id, sceneVersion: scene.sceneVersion, attempts: row.attempts })
               && evidence?.spareChoiceSha256 === spare.choiceSha256 && evidence.boardReview?.dual?.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION,
               "Spare requires its own third image and verified MEDIUM decision");
           }

@@ -23,6 +23,9 @@ import { JOURNEY_SUNBURST_TAIL_ACTION } from "../../../domain/generation/journey
 import { QA_FIVE_COMPLETION_ACTION, qaFiveCompletionId } from "../../../domain/generation/qa-five-dollar-completion";
 import { QA_SUNBURST_TAIL_COMPLETION_ACTION, qaSunburstTailCompletionId } from "../../../domain/generation/qa-sunburst-tail-completion";
 import { ONE_HIDE_ACTION, ONE_HIDE_HOLD, ONE_HIDE_REVIEW_ACTION, ONE_HIDE_STEP, OWNER_HIDE_SET, oneHideDigest, oneHideKey, oneHideReviewId, ownerHideSetKey, readOwnerHidePlan } from "../one-hide-owner-record";
+import { OWNER_ART_ACTION, OWNER_ART_DECIDED, OWNER_ART_REQUEST_ATTEMPT } from "../owner-art-choice-record";
+import { OWNER_SHEET_ACTION, OWNER_SHEET_DECIDED } from "../owner-sheet-record";
+import { OWNER_ART_SHOT_ACTION } from "../player-art-final-receipt";
 import { purchaseOnce } from "../paid-operation";
 import { LOCAL_PATCH_TEST_BOARD, bill, boardPng, clearWorld, paintedCrop, paintedOk, reply, seedApprovedGame } from "./local-patch-fixtures";
 
@@ -213,6 +216,21 @@ describe("local-patch deletion through the owner/admin game action", () => {
     expect(await remove(gameId, userId)).toBe(true);
     expect(await db.auditLog.count({ where: { id: { in: ids }, metaJson: shared ? "{}" : null } })).toBe(2);
   });
+
+  it("clears every record of its owner's answers with the game, and a shared character's approval with its last game", async () => {
+    const { gameId, userId } = await seed();
+    await db.game.create({ data: { id: "sibling", ownerId: userId, childProfileId: `chl-${gameId}`, status: "PAID", styleVersion: LOCAL_PATCH_STYLE } });
+    const actions = [OWNER_ART_ACTION, OWNER_ART_DECIDED, OWNER_ART_REQUEST_ATTEMPT, OWNER_ART_SHOT_ACTION, OWNER_SHEET_ACTION, OWNER_SHEET_DECIDED];
+    await db.auditLog.createMany({ data: actions.map(action => ({ id: "own-" + action, actorType: "SYSTEM", entityType: "Game", entityId: gameId, action,
+      metaJson: JSON.stringify({ private: "synthetic review of a child" }) })) });
+    const kept = async () => (await db.auditLog.findMany({ where: { id: { startsWith: "own-" }, metaJson: { not: null } } })).map(row => row.action);
+    expect(await remove(gameId, userId)).toBe(true);
+    // The sibling still shows this character, and publishes only with the answer that approved it.
+    expect(await kept()).toEqual([OWNER_SHEET_DECIDED]);
+    expect(await remove("sibling", userId)).toBe(true);
+    expect(await kept()).toEqual([]);
+    expect(await db.auditLog.count({ where: { id: { startsWith: "own-" } } })).toBe(actions.length);
+  }, 180_000);
 
   it("preserves a child still used by another live game", async () => {
     const { gameId, userId } = await seed();

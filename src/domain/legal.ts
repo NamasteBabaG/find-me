@@ -6,7 +6,7 @@ export type LegalPage = typeof LEGAL_PATHS[number];
 export const serviceCopy = {
   he: {
     navigation: "שירות ומידע", support: "עזרה ויצירת קשר", privacy: "מדיניות פרטיות", terms: "תנאי שימוש", cancellation: "ביטול עסקה והחזרים", accessibility: "נגישות",
-    updated: "עודכן ב־28 בדצמבר 2026", business: "פרטי העסק", name: "שם העסק", number: "מספר עוסק / חברה", address: "כתובת", email: "מייל", phone: "טלפון", hours: "שעות מענה",
+    updated: "עודכן ב־29 בדצמבר 2026", business: "פרטי העסק", name: "שם העסק", number: "מספר עוסק / חברה", address: "כתובת", email: "מייל", phone: "טלפון", hours: "שעות מענה",
     pending: "פרטי העסק ודרכי ההתקשרות הנוספים יושלמו לפני פתיחת השירות לציבור. זו סביבת הכנה ובדיקה.",
     photoNotice: "ספק AI בודק את התמונה לפני ששומרים אותה. התמונה, השם והגיל משמשים ליצירת הדמות והמשחק, בעזרת ספקי AI, אחסון ואירוח. המסירה מרצון; בלי תמונה ואישור הורה לא ניתן ליצור משחק אישי. פרטי העיבוד, השיתוף וזכויות העיון והתיקון מופיעים במדיניות הפרטיות.",
     acceptance: "אני בגיל 18 ומעלה, קראתי ואני מסכים/ה לתנאי השימוש ולמדיניות הביטול.", acceptanceRequired: "יש לאשר את תנאי השימוש ומדיניות הביטול לפני התשלום.",
@@ -22,7 +22,7 @@ export const serviceCopy = {
   },
   en: {
     navigation: "Help & information", support: "Help & contact", privacy: "Privacy policy", terms: "Terms of use", cancellation: "Cancellations & refunds", accessibility: "Accessibility",
-    updated: "Updated December 28, 2026", business: "Business details", name: "Business name", number: "Business registration number", address: "Address", email: "Email", phone: "Phone", hours: "Support hours",
+    updated: "Updated December 29, 2026", business: "Business details", name: "Business name", number: "Business registration number", address: "Address", email: "Email", phone: "Phone", hours: "Support hours",
     pending: "The remaining business and contact details will be completed before public launch. This is a preparation and testing environment.",
     photoNotice: "An AI provider checks the photo before we store it. The photo, name and age are used to create the character and game with AI, storage and hosting providers. Providing them is voluntary; a personalised game requires a photo and parental permission. Our privacy policy explains processing, sharing, access and correction rights.",
     acceptance: "I am 18 or older, have read and agree to the terms of use and cancellation policy.", acceptanceRequired: "Please accept the terms of use and cancellation policy before payment.",

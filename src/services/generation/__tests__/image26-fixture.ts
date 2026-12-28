@@ -34,7 +34,7 @@ const state = vi.hoisted(() => ({ testers: [] as string[], trial: "", source: ""
   /** image26-production/v1: a launched production under the child grant (no QA trial). Off by default. */
   production: false, image26Release: "prod-v1", productionReview: "soft-v2",
   playerArtView: "off" as "off" | import("../../../domain/generation/player-art-faults").PlayerArtContext,
-  paintWidth: "1", spareSpots: "off" }));
+  paintWidth: "1", spareSpots: "off", ownerChoice: "" as "" | "off" | "v1" | "v2" }));
 vi.mock("../../../lib/env", () => ({
   env: () => ({ APP_ENV: state.app, SESSION_SECRET: "isolated-test-worker-lease", GENERATION_ENABLED: "on", GENERATION_DAILY_CENTS: state.dailyLimit, QA_AUTO_APPROVE: "false",
     QA_DELIVER_WITH_PROBLEMS: "false", PAYMENT_PROVIDER: "mock", QA_WIZARD_MOCK: "off", LOCAL_PATCH_PAINTER: "sunburst-v1",
@@ -45,6 +45,8 @@ vi.mock("../../../lib/env", () => ({
     LOCAL_PATCH_OWNER_ART_CHOICE: process.env.LOCAL_PATCH_OWNER_ART_CHOICE,
     LOCAL_PATCH_PLAYER_ART_VIEW: state.playerArtView, LOCAL_PATCH_SPARE_SPOTS: state.spareSpots,
     LOCAL_PATCH_PAINT_WIDTH: state.paintWidth,
+    ...(state.ownerChoice ? { LOCAL_PATCH_OWNER_ART_CHOICE: state.ownerChoice, GENERATION_RECOVERY_OWNER_EMAIL: "ops@example.invalid",
+      SESSION_SECRET: "synthetic-owner-choice-secret-no-real-access" } : {}),
     ...(state.production ? { APP_ENV: "production", ENGINE_RELEASE: "launch-v1", ENGINE_IMAGE26_RELEASE: state.image26Release,
       PAYMENT_PROVIDER: "payplus", PAYPLUS_ENVIRONMENT: "live", PURCHASING_ENABLED: "on", STORAGE_PROVIDER: "db", LOCAL_PATCH_IDENTITY_SOURCE: "face-crop-v1",
       LOCAL_PATCH_IDENTITY_REVIEW: state.productionReview, QA_IMAGE26_TRIAL: undefined, QA_IMAGE26_SYNTHETIC_SHA256: undefined } : {}) }),
@@ -84,6 +86,7 @@ beforeEach(() => {
   state.playerArtView = "off";
   state.spareSpots = "off";
   state.paintWidth = "1";
+  state.ownerChoice = "";
   state.dailyLimit = 0;
   state.testers.length = 0;
 });

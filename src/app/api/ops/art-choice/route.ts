@@ -5,13 +5,14 @@ import { hmacSign, safeEqual } from "@/lib/ids";
 import { getContainer } from "@/services/container";
 import { escapeHtml } from "@/services/email/html";
 import { decideOwnerArtChoice, readOwnerArtChoice } from "@/services/generation/owner-art-choice";
+import { decideOwnerSheetChoice, parseOwnerSheetToken, readOwnerSheetChoice } from "@/services/generation/owner-sheet-choice";
 import { parseOwnerArtToken } from "@/services/generation/owner-art-choice-record";
 import { dispatchGenerationWorkers } from "@/services/generation/worker-dispatch";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type ChoiceView = NonNullable<Awaited<ReturnType<typeof readOwnerArtChoice>>>;
+type ChoiceView = NonNullable<Awaited<ReturnType<typeof readOwnerArtChoice | typeof readOwnerSheetChoice>>>;
 const ROUTE = "/api/ops/art-choice";
 const MAX_FORM_BYTES = 8_192;
 const HEADERS = {
@@ -34,7 +35,7 @@ function trustedOrigin(request: Request, appUrl: string) {
 function tokenFrom(params: URLSearchParams) {
   const tokens = params.getAll("token"), token = tokens[0];
   if (tokens.length !== 1 || !token || token.length > 2_048) return null;
-  return parseOwnerArtToken(token) ? token : null;
+  return parseOwnerArtToken(token) || parseOwnerSheetToken(token) ? token : null;
 }
 
 function confirmValue(secret: string, origin: string, token: string) {
@@ -90,13 +91,19 @@ function renderChoice(view: ChoiceView, token: string, confirmation: string) {
     `<p>${escapeHtml(copy.approvedBody)}</p>`);
   if (view.state === "stopped") return page(view.locale, copy.stoppedTitle);
   if (view.state === "expired") return page(view.locale, copy.expiredTitle, `<p>${escapeHtml(copy.expiredBody)}</p>`, 410);
+  if (view.state === "retrying") return page(view.locale, copy.retryingTitle, `<p>${escapeHtml(copy.retryingBody)}</p>`);
+  if (view.state === "no-room") return page(view.locale, copy.noRoomTitle, `<p>${escapeHtml(copy.noRoomBody)}</p>`);
+  if (view.state === "superseded") return page(view.locale, copy.supersededTitle, `<p>${escapeHtml(copy.supersededBody)}</p>`);
   if (view.state !== "pending") return unavailable(view.locale);
   const stop = view.action === "stop";
-  const title = view.action === "stop" ? copy.stopTitle : tf(copy.approveTitle, { number: view.action });
-  return page(view.locale, title, `<form method="post" action="${ROUTE}">
+  const retry = view.action === "retry";
+  const title = view.action === "stop" ? copy.stopTitle : view.action === "retry" ? "sheet" in view ? copy.retrySheetTitle : copy.retryTitle : tf(copy.approveTitle, { number: view.action });
+  // Rounded up: the screen never promises less than the try may cost.
+  const cost = (Math.ceil((view.costMicroUsd ?? 0) / 10_000) / 100).toFixed(2);
+  return page(view.locale, title, `${retry ? `<p>${escapeHtml(tf(copy.retryBody, { cost }))}</p>` : ""}<form method="post" action="${ROUTE}">
 <input type="hidden" name="token" value="${escapeHtml(token)}">
 <input type="hidden" name="confirmation" value="${escapeHtml(confirmation)}">
-<button type="submit"${stop ? ' class="stop"' : ""}>${escapeHtml(stop ? copy.stopButton : copy.approveButton)}</button></form>`);
+<button type="submit"${stop ? ' class="stop"' : ""}>${escapeHtml(stop ? copy.stopButton : retry ? copy.retryButton : copy.approveButton)}</button></form>`);
 }
 
 export async function GET(request: Request) {
@@ -106,7 +113,7 @@ export async function GET(request: Request) {
   try {
     const c = getContainer(), origin = trustedOrigin(request, c.appUrl);
     if (!origin) return unavailable(locale);
-    const view = await readOwnerArtChoice(c, token);
+    const view = await (parseOwnerSheetToken(token) ? readOwnerSheetChoice : readOwnerArtChoice)(c, token);
     return view ? renderChoice(view, token, confirmValue(c.secret, origin, token)) : unavailable(locale);
   } catch { return unavailable(locale, 503); }
 }
@@ -122,9 +129,9 @@ export async function POST(request: Request) {
     const form = await readForm(request).catch(() => null), token = form && tokenFrom(form);
     const values = form?.getAll("confirmation"), confirmation = values?.[0];
     if (!token || values?.length !== 1 || !confirmation || !safeEqual(confirmValue(c.secret, origin, token), confirmation)) return unavailable(locale);
-    const view = await decideOwnerArtChoice(c, token);
+    const view = await (parseOwnerSheetToken(token) ? decideOwnerSheetChoice : decideOwnerArtChoice)(c, token);
     if (!view) return unavailable(locale);
-    if (view.state === "approved" && view.resumed && env().APP_ENV === "production") {
+    if (view.resumed && env().APP_ENV === "production") {
       try {
         after(async () => {
           try { await dispatchGenerationWorkers(c, request, [view.gameId]); }

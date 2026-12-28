@@ -1,3 +1,4 @@
+import { spentSpareAttempt } from "./owner-art-choice-record";
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { isStorybookRender } from "../../domain/generation/time-render";
 import { nativeDetailQuestion } from "./native-detail-evidence";
@@ -1158,7 +1159,8 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
   const spare = prepared.placementContext.spares?.find(s => s.release.profile.hideId === hideId &&
     !(s.restoredPrimary && receipt.gizaFootwearReturn !== undefined))?.choice;
   if (spare && spare.second.hideId === hideId && (singleVersion !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
-    || entry.row.attempts !== 3 || entry.row.id !== spare.second.rowId || binding.identitySha256 !== spare.second.identitySha256
+    || entry.row.id !== spare.second.rowId
+    || !await spentSpareAttempt(c.db, { gameId: prepared.game.id, variantId: entry.row.id, hideId, sceneVersion: prepared.scene.sceneVersion, attempts: entry.row.attempts }) || binding.identitySha256 !== spare.second.identitySha256
     || [spare.first.imageSha256, spare.second.imageSha256].includes(binding.imageSha256)
     || JSON.parse(entry.row.judgeJson!).spareChoiceSha256 !== spare.choiceSha256))
     throw Error("SPARE: fresh bound MEDIUM review required");

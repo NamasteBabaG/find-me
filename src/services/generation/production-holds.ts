@@ -170,7 +170,7 @@ export async function observeProductionWorld(c: Container, gameId: string): Prom
 
 const OWNER_ART_PARENT_DELAY_MS = 30 * 60_000;
 function ownerArtDelayDue(job: ProductionWorldObservation["job"], now: number) {
-  return env().LOCAL_PATCH_OWNER_ART_CHOICE === "v1" && job?.status === "QUEUED" &&
+  return env().LOCAL_PATCH_OWNER_ART_CHOICE !== "off" && job?.status === "QUEUED" &&
     job.currentStep === OWNER_ART_STEP && now - job.updatedAt >= OWNER_ART_PARENT_DELAY_MS;
 }
 

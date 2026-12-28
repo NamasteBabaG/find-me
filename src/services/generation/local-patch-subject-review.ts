@@ -70,7 +70,7 @@ export async function loadSubjectPhoto(c: Pick<Container, "db" | "storage">,
     // the trial's listed synthetic sources. Its sends are fenced by the enrolled authority (productionPaintGuard).
     const production = pin?.authority.kind === "production" && !env().QA_IMAGE26_TRIAL;
     if (pin?.source !== FACE_CROP || !(production || pin.trial === env().QA_IMAGE26_TRIAL && permittedSyntheticSource(bytes)) ||
-        !gate?.approved || gate.sheetSha256 !== upgrade.identitySha256 ||
+        !gate || !gate.approved && !gate.ownerSheet || gate.sheetSha256 !== upgrade.identitySha256 ||
         gate.provenance.promptVersion !== FACE_IDENTITY26.prompt || gate.provenance.photoSha256 !== upgrade.photoSha256 ||
         gate.provenance.photoAssetId !== upgrade.photoAssetId || gate.provenance.ageYears !== upgrade.ageYears)
       throw new SubjectEvidenceUnavailable("the selected face lacks its approved identity binding");

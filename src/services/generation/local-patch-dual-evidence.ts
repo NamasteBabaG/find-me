@@ -93,17 +93,17 @@ export function readSourceNeighborQualityStage(stage: SourceNeighborStage) {
   }
   return stage.sourceNeighbors ? readSourceNeighborQualityBundle(raw, { contract: stage.sourceNeighbors.contract, binding: stage.sourceNeighbors.binding }) : null;
 }
-function sourceNeighborAssessmentRaw(stage: SourceNeighborStage): string | null {
+function sourceNeighborAssessmentRaw(stage: SourceNeighborStage, acceptUnresolved = false): string | null {
   if (!stage.sourceNeighbors) return stage.policy && isSingleReviewPolicy(stage.policy) ? readSingleVisualReview(stage.raw)?.assessment ?? null : stage.raw;
   const reading = readSourceNeighborQualityStage(stage);
-  return reading?.ok && reading.sourceNeighbors.disposition !== "unresolved" ? reading.assessment.raw : null;
+  return reading?.ok && (acceptUnresolved || reading.sourceNeighbors.disposition !== "unresolved") ? reading.assessment.raw : null;
 }
 /** The companion and actual source geometry are re-resolved on every publication
  * read, including direct dual-policy reads. Cached pass flags and copied metadata
  * cannot stand in for the named wrapper in the actual retained paid answer. */
 export async function sourceNeighborPublicationMatches(db: Prisma.TransactionClient, input: { gameId: string; sceneVersion: number;
   hideId: string; imageSha256: string; judgeJson: string | null; variantId?: string }, stage: QualityStage | undefined,
-  finalChoice?: FinalArtQualityMode): Promise<boolean> {
+  finalChoice?: FinalArtQualityMode, ownerDecided = false): Promise<boolean> {
   try {
     if(stage?.scaleReading!==undefined){
       const j=JSON.parse(input.judgeJson??'null'),m=j?.sourceBodyGapFill??j?.rankedPainting;
@@ -129,6 +129,7 @@ export async function sourceNeighborPublicationMatches(db: Prisma.TransactionCli
       if (!reading || !isDeepStrictEqual(reading, marker.data)) return false;
     }
     const reading = readSourceNeighborQualityStage(stage);
+    if (ownerDecided) return !!reading?.ok;
     if (finalChoice === PLAYER_ART_FINAL_FABRIC) return !!readFinalPlayerArtFabric(stage, input.hideId) &&
       (await readPlayerArtReviewPin(db, input.gameId))?.context === PLAYER_ART_FINAL_CHOICE_V3;
     return !!reading?.ok && (reading.sourceNeighbors.disposition === "pass" ||
@@ -263,6 +264,17 @@ export function readFinalPlayerArtFabric(stage: QualityStage, hideId: string) {
   return remnant && raw ? { ...remnant, raw } : null;
 }
 
+/** The whole structured answer to this picture's own question, with no recorded fault. */
+export function structuredStageComplete(stage: QualityStage, hideId: string): boolean {
+  try {
+    return !!stage.headEvidence && !!stage.subjectBundle && stage.structuredFault === undefined &&
+      !structuredMediumFault(stage.raw, structuredMediumTarget(hideId, stage.headEvidence, stage.structuredCrowd === true, stage.sourceNeighbors,
+        stage.faultSeverity === PLAYER_ART_FAULT_SEVERITY ? true : undefined,
+        usesPlayerArtDetails(stage.playerArtContext) ? true : undefined,
+        stage.playerArtContext === PLAYER_ART_FINAL_CHOICE_V3 ? true : undefined));
+  } catch { return false; }
+}
+
 type FinalArtQualityMode = boolean | "rank-primary-finish" | typeof PLAYER_ART_FINAL_FABRIC;
 
 /** A retained quality answer read exactly as its decision was made, or null. A
@@ -279,16 +291,7 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
     : stage.playerArtSeam !== undefined) return null;
   if (stage.styleReview !== undefined && stage.styleReview !== storybookFor(sceneVersion)) return null;
   if (finalChoice && (!needsSeamGrade || stage.reading)) return null;
-  if (isStructuredMediumPolicy(stage.policy)) {
-    try {
-      if (!stage.headEvidence || !stage.subjectBundle || stage.structuredFault !== undefined ||
-          structuredMediumFault(stage.raw, structuredMediumTarget(hideId, stage.headEvidence, stage.structuredCrowd === true, stage.sourceNeighbors,
-            stage.faultSeverity === PLAYER_ART_FAULT_SEVERITY ? true : undefined,
-            usesPlayerArtDetails(stage.playerArtContext) ? true : undefined,
-            stage.playerArtContext === PLAYER_ART_FINAL_CHOICE_V3 ? true : undefined)))
-        return null;
-    } catch { return null; }
-  }
+  if (isStructuredMediumPolicy(stage.policy) && !structuredStageComplete(stage, hideId)) return null;
   const raw = qualityStageRaw(stage);
   // A deterministic authored composition already used verified paid pixels.
   // A second paint is not justified by a located, harmless prop detail alone.
@@ -343,8 +346,8 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
 }
 
 export function qualityStageRaw(stage: Pick<QualityStage, "raw" | "subjectBundle" | "sourceNeighbors" | "sourceNeighborReading"> & {
-  requestKey?: string; fingerprint?: string; policy?: VisualReviewPolicy; envelopeReader?: string }): string | null {
-  const raw = sourceNeighborAssessmentRaw(stage);
+  requestKey?: string; fingerprint?: string; policy?: VisualReviewPolicy; envelopeReader?: string }, acceptUnresolved = false): string | null {
+  const raw = sourceNeighborAssessmentRaw(stage, acceptUnresolved);
   if (!stage.subjectBundle) return stage.envelopeReader === undefined ? raw : null;
   if (stage.subjectBundle.version !== SUBJECT_QUALITY_BUNDLE_VERSION) return null;
   if (stage.envelopeReader === undefined) return readSubjectQualityBundle(raw)?.quality ?? null;
@@ -354,8 +357,8 @@ export function qualityStageRaw(stage: Pick<QualityStage, "raw" | "subjectBundle
 export function subjectStageRaw(stage: Pick<SubjectStage, "raw" | "combined" | "sourceNeighbors" | "sourceNeighborReading"> & {
   requestKey?: string; fingerprint?: string;
   policy?: VisualReviewPolicy; envelopeReader?: string; photoSha256?: string; planSha256?: string; subjectPolicy?: string;
-}): string | null {
-  const raw = sourceNeighborAssessmentRaw(stage);
+}, acceptUnresolved = false): string | null {
+  const raw = sourceNeighborAssessmentRaw(stage, acceptUnresolved);
   if (stage.envelopeReader === undefined) return stage.combined === undefined ? raw : stage.combined === SUBJECT_QUALITY_BUNDLE_VERSION
     ? readSubjectQualityBundle(raw)?.subject ?? null : null;
   if (!stage.policy || !isSingleMediumReviewPolicy(stage.policy)

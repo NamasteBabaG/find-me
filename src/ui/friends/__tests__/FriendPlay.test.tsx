@@ -54,8 +54,8 @@ describe("the friends lobby and current guest", () => {
     const page = mount();
     fireEvent.click(await page.findByRole("button", { name: "Continue as Fox" }));
     await page.findByTestId("guest-game");
-    fireEvent(window, new Event("online"));
-    await waitFor(() => expect(page.queryByTestId("guest-game")).toBeNull());
+    // The game can be on screen a moment before its listener is attached, so a single event may be missed.
+    await waitFor(() => { fireEvent(window, new Event("online")); expect(page.queryByTestId("guest-game")).toBeNull(); });
     expect(page.getByText(text.unavailable)).toBeTruthy();
   });
   it("resumes the server's current participant with their existing finds, without creating another player", async () => {

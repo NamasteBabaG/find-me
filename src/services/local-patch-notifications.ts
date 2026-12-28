@@ -229,7 +229,8 @@ export async function enqueueLocalPatchNotifications(c: Container, tx: Prisma.Tr
       ? await requireCanonicalIdentityReuse({ ...c, db: tx as Container["db"], storage: new DbStorage(tx as Container["db"]) }, { gameId }) : null;
     const receipt = reused?.ageReview ? { approved: reused.ageReview.state === "pass", reason: reused.ageReview.reason }
       : reused?.sourceReceipt ?? await identityGateReceiptOf(tx, game.childProfile.identityAssetId ?? "");
-    if (!receipt?.approved) identityConcern = typeof receipt?.reason === "string" ? receipt.reason.slice(0, 800) : "ביקורת הזהות לא אישרה את האיור; התוצר פורסם לפי מדיניות ההתראות";
+    const settledByOwner = !!receipt && "ownerSheet" in receipt && !!receipt.ownerSheet;
+    if (!receipt?.approved && !settledByOwner) identityConcern = typeof receipt?.reason === "string" ? receipt.reason.slice(0, 800) : "ביקורת הזהות לא אישרה את האיור; התוצר פורסם לפי מדיניות ההתראות";
   } catch (error) { propagateWriteConflict(error); identityConcern = "ביקורת הזהות אינה זמינה לפענוח"; }
   const messages: { kind: Notice["kind"]; message: EmailMessage; viaFallback: boolean }[] = [];
   if (ready) messages.push({ kind: "ready", message: ready.message, viaFallback: ready.viaFallback });

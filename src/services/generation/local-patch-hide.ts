@@ -11,6 +11,7 @@ import { nativeDetailSubjectDirection } from "./native-detail-painter";
 import { requireWholeSourceContextPurchase } from "./whole-source-context-repair";
 import { fenceWholeSourceContextPurchase } from "./whole-source-context-pin";
 import { selectedSpare, sourceBodyBirthForHide } from "./source-placement-release";
+import { ownerArtRetryFor } from "./owner-art-choice-record";
 import { oneHideDigest, ownerRepairCheckpoint, readOwnerHidePlan } from "./one-hide-owner-record";
 import { localPatchEvidenceRecovery } from "./local-patch-review-recovery";
 import { ownerRepairableHide, ownerRepairAttemptAllowed } from "../../domain/generation/one-hide-owner-recovery";
@@ -254,6 +255,8 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   readonly nativeMaskTail?: boolean;
   readonly sourceBodyRepair?: boolean;
   readonly ownerOneHideRepair?: string;
+  /** The next painting its owner asked for with "one more try" (owner-art-open/v1). */
+  readonly ownerArtRetry?: boolean;
   readonly ownerBudgetAuthorizationSha256?: string;
   readonly sourceHeadRecovery?: boolean;
   readonly journeyHeadRecovery?: boolean;
@@ -420,6 +423,11 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     && ownerRepair.choice.imageRequestKey === `${hide.id}:${hide.pose}:render:${ownerRepair.attemptsBefore + 1}`
     && !fallback && !bodyRepair && !headRecovery && !journeyRecovery && !wholeContext && !guidedFrame && !input.nativeMaskTail && !extra,
   "only the owner-authorized next painting is allowed");
+  // owner-art-open/v1: one press of the owner's "one more try" names this exact next painting, at the position last tried.
+  const ownerRetry = input.ownerArtRetry ? await ownerArtRetryFor(c.db, { gameId, variantId: row.id, hideId: hide.id, sceneVersion: scene.sceneVersion }, row) : null;
+  if (input.ownerArtRetry) demand(ownerRetry && deps.fence && !fallback && !ownerRepair && !extra && !guidedFrame && !input.nativeMaskTail
+    && !headRecovery && !journeyRecovery && !wholeContext && !bodyRepair,
+  "only the exact painting its owner asked for is allowed");
   const playerArtPin = !ownerRepair ? await readPlayerArtReviewPin(c.db, gameId) : undefined;
   const twoPrimaryPaints = !!playerArtPin;
   // Admission rechecks the bound spare separately. Its row's third ordinal is
@@ -427,7 +435,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   if (twoPrimaryPaints && !spare && !fallback)
     demand(!input.guidedFrame && !input.nativeMaskTail && !journeyRecovery && !headRecovery && !wholeContext && !bodyRepair && !extra,
       "The two-paint policy requires a bound alternative before another position can be rendered");
-  const attemptLimit = twoPrimaryPaints && !spare && !fallback ? LOCAL_PATCH_NORMAL_ATTEMPTS
+  const attemptLimit = ownerRetry ? ownerRetry.attempt : twoPrimaryPaints && !spare && !fallback ? LOCAL_PATCH_NORMAL_ATTEMPTS
     : ownerRepair ? 4 : fallback?.authorizedAttempt ?? (journeyRecovery ? journeyRecovery.pin.authorizedAttempt : headRecovery || wholeContext || nativeMaskTail ? 4 : extra?.authorizedAttempt ?? (input.finalRepair ? LOCAL_PATCH_MAX_ATTEMPTS : LOCAL_PATCH_NORMAL_ATTEMPTS));
   const { attempt, exhausted } = bodyRepair ? {attempt:bodyRepair.selected.authorizedAttempt,exhausted:false} : nextLocalPatchAttempt(row, attemptLimit);
   const bodyBirth=birthPolicy&&!journeyRecovery&&!exhausted?sourceBodyBirthMarkerFor(birthPolicy,row.id,hide.id,attempt):null;
@@ -437,6 +445,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   if (fallback) guidedHistory.kingdomFallback = fallback.previousJudgeSha256;
   if (spare) guidedHistory.spareChoiceSha256 = spare.choiceSha256;
   if (ownerRepair) guidedHistory.ownerOneHideRepair = oneHideDigest(ownerRepair);
+  if (ownerRetry) guidedHistory.ownerArtRetry = ownerRetry.proof;
   // judgeJson is intentionally kept while PENDING: clearing lastError must not
   // change the prompt/fingerprint when attempt 2/3 resumes after an interruption.
   // v8 corrects its own located defect on the very next attempt. The old paid
@@ -453,7 +462,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   if (row.status === "GENERATED" || row.status === "APPROVED") {
     return { ...base, attempt: row.attempts, state: "already-generated", reason: null };
   }
-  if (spare && !exhausted) {
+  if (spare && !exhausted && !ownerRetry) {
     const previous = JSON.parse(row.judgeJson ?? "{}");
     demand(deps.fence && input.finalRepair && attempt === 3 && spare.second.rowId === row.id
       && spare.requestKey === [hide.id,hide.pose,"render",attempt].join(":") && spare.second.identitySha256 === sha256Bytes(sheet)
@@ -462,7 +471,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
         || row.attempts === 3 && row.status === "PENDING" && previous.spareChoiceSha256 === spare.choiceSha256),
     "Spare requires the original refusal pair or the exact pending third paint");
   }
-  if(!spare&&!ownerRepair&&attempt===3&&!exhausted&&(await windowStoppedRows(c.db,gameId,[row])).has(row.id))
+  if(!spare&&!ownerRepair&&!ownerRetry&&attempt===3&&!exhausted&&(await windowStoppedRows(c.db,gameId,[row])).has(row.id))
     return {...base,state:'gave-up',reason:'repeat-window-stop/v1: two distinct settled judgments locate the same window defect; unchanged third painting is not bought'};
   if (exhausted) {
     return { ...base, attempt: row.attempts, state: "gave-up", reason: row.lastError ?? `gave up after ${row.attempts} attempts` };
@@ -519,7 +528,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   let placementGuide: PlacementGuide | null = null;
   const priorGuide = placementGuideOf(row.judgeJson);
   if ((scene.sceneVersion === 12 || scene.sceneVersion === 13) && !journeyRecovery && !headRecovery && !wholeContext && !bodyRepair && !bodyBirth && !nativeMaskTail && !extra
-    && (attempt <= LOCAL_PATCH_NORMAL_ATTEMPTS || !!guidedFrame || !!fallback || !!spare)) {
+    && (attempt <= LOCAL_PATCH_NORMAL_ATTEMPTS || !!guidedFrame || !!fallback || !!spare || !!ownerRetry)) {
     const authority = await singleLowReviewAuthorization(c.db, gameId);
     if (authority?.kind === "from-birth") {
       const returned = expectedGuidedLocalPatchReturn(board, hide, scene.sceneVersion, placementContext);
@@ -538,7 +547,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
   if (priorGuide?.attempt === attempt) demand(placementGuide, "Persisted placement guide cannot be removed from a started painting");
   if (placementGuide) guidedHistory = { ...guidedHistory, placementGuide };
   if (spare) demand(placementGuide, "Spare requires a fresh guide bound to the alternate mask");
-  const adaptiveRecovery = ownerRepair || fallback || journeyRecovery || headRecovery || wholeContext || guidedFrame || placementGuide || bodyRepair || bodyBirth ? null : prepareAdaptiveRecovery(row.judgeJson, row, attempt, {
+  const adaptiveRecovery = ownerRepair || ownerRetry || fallback || journeyRecovery || headRecovery || wholeContext || guidedFrame || placementGuide || bodyRepair || bodyBirth ? null : prepareAdaptiveRecovery(row.judgeJson, row, attempt, {
     gameId, rowId: row.id, contentVersion: scene.sceneVersion, promptVersion, hide,
     boardSha256: sha256Bytes(artwork), identitySha256: sha256Bytes(sheet), ageYears: child.ageYears,
     renderPolicySha256: deps.renderPolicySha256,
@@ -572,7 +581,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     const claimed = await tx.targetVariantAsset.updateMany({ where: { id: row.id, status: row.status, attempts: row.attempts, judgeJson: row.judgeJson }, data: {
       attempts: attempt, status: "PENDING", lastError: null,
       provider: LOCAL_PATCH_PROVIDER, promptVersion, slotId: target.slots[0].id,
-      ...((spare || ownerRepair || adaptiveRecovery || journeyRecovery || headRecovery || wholeContext || guidedFrame || placementGuide || bodyRepair || bodyBirth) ? { judgeJson: JSON.stringify({ ...JSON.parse(row.judgeJson ?? "{}"), ...guidedHistory, ...(adaptiveRecovery ? { adaptiveRecovery } : {}) }) } : {}),
+      ...((spare || ownerRepair || ownerRetry || adaptiveRecovery || journeyRecovery || headRecovery || wholeContext || guidedFrame || placementGuide || bodyRepair || bodyBirth) ? { judgeJson: JSON.stringify({ ...JSON.parse(row.judgeJson ?? "{}"), ...guidedHistory, ...(adaptiveRecovery ? { adaptiveRecovery } : {}) }) } : {}),
     } });
     demand(claimed.count === 1, "Painting row changed before its recipe could be pinned");
     if (enrollment && attempt === 2) await rememberFirstRefusal(tx,gameId,enrollment.release,row,hide);
@@ -663,6 +672,7 @@ export async function runLocalPatchHide(c: Container, deps: LocalPatchHideDeps, 
     ...(extra ? { recoveryDirective: extra.directive } : {}),
     ...(guidedFrame ? { guidedFrameRecovery: guidedFrame } : {}),
     ...(placementGuide ? { placementGuide } : {}),
+    ...(ownerRetry ? { ownerArtRetry: true } : {}),
     ...(nativeMaskTail ? { nativeMaskTail } : {}),
     ...(bodyRepair?{sourceBodyRepair:bodyRepair.marker}:{}),
     ...(bodyBirth?{sourceBodyBirth:bodyBirth}:{}),

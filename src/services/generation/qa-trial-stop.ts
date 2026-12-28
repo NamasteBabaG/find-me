@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
-import { OWNER_ART_DECIDED, ownerArtProof, ownerArtWaitActive, parseOwnerArtAudit } from './owner-art-choice-record';
+import { OWNER_ART_DECIDED, ownerAnsweredAt, ownerArtProof, ownerArtWaitActive, parseOwnerArtAudit } from './owner-art-choice-record';
 import { isQaPlannerStop, QA_PLANNER_NO_PATH, qaGenerationIncident, QA_ACTIVE_GAME_STATES, QA_STALL_AFTER_MS,
   QA_AVATAR_CAPACITY_EXPIRED, qaAvatarCapacityDeadline, qaPaidAt, qaProgressDeadline, qaTrialOperatorsConfigured, type QaProgressWait } from '@/domain/generation/qa-generation-watch';
 import { auditWorldBudget, type WorldBudgetSnapshot } from '@/domain/generation/world-budget';
@@ -118,9 +118,9 @@ async function receipts(db: Db, gameId: string) {
 export async function qaTrialProgress(db: Db, gameId: string, ownerId: string, paidAt: number, notification = false) {
   const ledger = notification ? await receipts(db, gameId).catch(() => null) : null;
   const now = Date.now();
-  const [waits, avatarCapacity] = await Promise.all([qaProgressWaits(db, gameId, now, paidAt),
-    now - paidAt >= QA_STALL_AFTER_MS ? observeAvatarCapacity(db, gameId, now) : null]);
-  const waiting = { ledger, waits, avatarCapacity, progress: paidAt, identityApproved: false, approved: 0 };
+  const [waits, avatarCapacity, answeredAt] = await Promise.all([qaProgressWaits(db, gameId, now, paidAt),
+    now - paidAt >= QA_STALL_AFTER_MS ? observeAvatarCapacity(db, gameId, now) : null, ownerAnsweredAt(db, gameId, now)]);
+  const waiting = { ledger, waits, avatarCapacity, progress: Math.max(paidAt, answeredAt), identityApproved: false, approved: 0 };
   // A candidate may have won during the earlier order / wallet scan. Never
   // freeze a sibling using the old (possibly null) candidate pointer.
   const profile = await db.game.findFirst({ where: { id: gameId, ownerId, deletedAt: null,
@@ -184,7 +184,8 @@ export async function qaTrialProgress(db: Db, gameId: string, ownerId: string, p
     }
   }
   return { ledger, waits, avatarCapacity, ...qaMilestones({ gameId, paidAt, now: Date.now(), slots, events, waits,
-    avatarResumeUntil: avatarCapacity?.resumeUntil, ownerArtResumes, identity: { id: identityAssetId, photoAssetId } }) };
+    avatarResumeUntil: avatarCapacity?.resumeUntil, ownerArtResumes, ownerAnsweredAt: answeredAt,
+    identity: { id: identityAssetId, photoAssetId } }) };
 }
 
 export const QA_TRIAL_CAP_MICRO_USD = 18_000_000;
@@ -318,7 +319,7 @@ async function inspectSeats(db: Db, trial: string, requiredId?: string, refresh 
         avatarResumeUntil: avatarCapacity?.resumeUntil });
       ({ progress, waits, avatarCapacity } = await qaTrialProgress(db, gameId, game.ownerId, paidAt));
       let incident = observe(job);
-      if (incident?.kind === 'STALLED' && settings.LOCAL_PATCH_OWNER_ART_CHOICE === 'v1') {
+      if (incident?.kind === 'STALLED' && settings.LOCAL_PATCH_OWNER_ART_CHOICE !== 'off') {
         // The first job snapshot can predate a hold or its atomic approval.
         // Recheck just this seat before freezing it on the absence of work.
         const currentJob = await db.generationJob.findUnique({ where: { id: 'job_' + gameId },

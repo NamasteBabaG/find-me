@@ -40,6 +40,29 @@ export function Marquee({ scenes, locale }: { scenes: SceneDefinition[]; locale:
   );
 }
 
+/* ─── What people wrote ─── */
+export function Voices({ t, names }: { t: Dictionary; names: readonly string[] }) {
+  const v = t.home.voices;
+  if (!v.items.length) return null;
+  return (
+    <section id="voices" data-header-tone="lilac" className="voices band band--lilac" aria-labelledby="voices-title">
+      <div className="fm-container">
+        <Reveal className="sec-head">
+          <h2 id="voices-title">{v.title}</h2>
+        </Reveal>
+        <ul className="voices__list" aria-labelledby="voices-title">
+          {v.items.map((item, i) => (
+            <li key={item.text} className="voice">
+              <blockquote><span>{item.text}</span></blockquote>
+              {names[i] ? <span className="voice__from">{names[i]}</span> : null}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
 /* ─── How it works ─── */
 export function HowItWorks({ t }: SectionProps) {
   const h = t.home.how;

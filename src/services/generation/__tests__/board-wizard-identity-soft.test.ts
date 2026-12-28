@@ -10,7 +10,8 @@ import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-
 import { directIdentityPrompts26, syntheticDirectPrompts26 } from "../../../domain/generation/identity-recovery26";
 import type { WorldBudgetSnapshot } from "../world-budget";
 import { boardWizardBudget } from "../board-wizard-budget";
-import { identityGateReceiptSchema, identityReceiptReadyForPublication, reviewBoardWizardIdentity, type IdentityProvenance } from "../board-wizard-identity-gate";
+import { OWNER_SHEET_ACTION, OWNER_SHEET_DECIDED, ownerSheetId, type OwnerSheetChoice } from "../owner-sheet-record";
+import { identityGateReceiptOf, identityGateReceiptSchema, identityReceiptReadyForPublication, reviewBoardWizardIdentity, validateIdentityGateBill, type IdentityProvenance } from "../board-wizard-identity-gate";
 import { identityReviewPolicyAuditId, identityReviewPolicyReceipt, IDENTITY_REVIEW_POLICY_ACTION, identitySourceAuditId, identitySourceReceipt, IDENTITY_SOURCE_ACTION } from "../identity-source-release";
 import { boardConditioningHash } from "../board-conditioned-source";
 import { sha256Bytes } from "../fixed-sprite";
@@ -35,7 +36,7 @@ const faceSourceReceipt = (gameId: string) => ({ ...identitySourceReceipt(gameId
 /** The exact production pin (same key order): a face crop, no trial, under the child-provider grant. */
 const productionSourceReceipt = (gameId: string) => ({ ...identitySourceReceipt(gameId), source: FACE_CROP, promptVersion: FACE_IDENTITY26.prompt,
   identityContract: FACE_IDENTITY26, trial: null, authority: "production", release: PRODUCTION_IMAGE26, grant: CHILD_PROVIDER_GRANT.version });
-async function fixture(opts: { soft?: boolean; v2?: boolean; face?: boolean; production?: boolean; content?: unknown; message?: Record<string, unknown>; pinRow?: Record<string, unknown> } = {}) {
+async function fixture(opts: { soft?: boolean; v2?: boolean; face?: boolean; production?: boolean; content?: unknown; message?: Record<string, unknown>; pinRow?: Record<string, unknown>; grants?: OwnerSheetChoice[] } = {}) {
   let snapshot: { revision: number; snapshot: WorldBudgetSnapshot } | null = null;
   const store: AtomicWorldBudgetStore = {
     read: async () => structuredClone(snapshot),
@@ -48,9 +49,11 @@ async function fixture(opts: { soft?: boolean; v2?: boolean; face?: boolean; pro
     entityType: "Game", entityId: GAME, metaJson: JSON.stringify(identityReviewPolicyReceipt(GAME, opts.v2 ? "soft-v2" : "soft-v1")), ...opts.pinRow };
   const sourceRow = { id: identitySourceAuditId(GAME), actorType: "SYSTEM", actorId: null, action: IDENTITY_SOURCE_ACTION,
     entityType: "Game", entityId: GAME, metaJson: JSON.stringify(opts.production ? productionSourceReceipt(GAME) : opts.face ? faceSourceReceipt(GAME) : identitySourceReceipt(GAME)) };
+  const granted = new Map((opts.grants ?? []).map(choice => [ownerSheetId(choice), { id: ownerSheetId(choice), actorType: "SYSTEM", actorId: null,
+    action: choice.decision ? OWNER_SHEET_DECIDED : OWNER_SHEET_ACTION, entityType: "Game", entityId: choice.gameId, metaJson: JSON.stringify(choice) }]));
   const db = { auditLog: {
-    findUnique: async ({ where }: { where: { id: string } }) => opts.soft && where.id === policyRow.id ? policyRow : (opts.soft || opts.face) && where.id === sourceRow.id ? sourceRow : null,
-    findFirst: async () => rows.at(-1) ?? null, create: async ({ data }: { data: { metaJson: string } }) => { rows.push(data); return data; } } } as unknown as Prisma.TransactionClient;
+    findUnique: async ({ where }: { where: { id: string } }) => granted.get(where.id) ?? (opts.soft && where.id === policyRow.id ? policyRow : (opts.soft || opts.face) && where.id === sourceRow.id ? sourceRow : null),
+    findFirst: async () => rows.at(-1) ?? null, findMany: async () => [...granted.values()], create: async ({ data }: { data: { metaJson: string } }) => { rows.push(data); return data; } } } as unknown as Prisma.TransactionClient;
   const fetchOnce = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify(body(opts.content ?? (opts.soft ? softAnswer() : v5Answer()), opts.message)),
     { headers: { "x-request-id": "req_synthetic_soft_identity" } }));
   const deps = { db, budget, apiKey: "never-live", beforeDispatch: vi.fn(async () => undefined), reviewer: new OpenAiIdentityStyleReviewer("synthetic-never-live", fetchOnce as typeof fetch),
@@ -142,6 +145,70 @@ describe("soft identity review (identity-sheet-soft/v1; synthetic transport, zer
       expect(g.fetchOnce).not.toHaveBeenCalled();
       expect((await g.budget.audit(GAME + ":board-wizard")).reservedMicroUsd).toBe(0);
     }
+  });
+
+  const sheetIds = ["sheet-1", "sheet-2", "sheet-3", "sheet-4", "sheet-5"];
+  const grant = (count: number, action: "retry" | "stop" | "none" | 1 | 4 = "retry", change: Partial<OwnerSheetChoice> = {}): OwnerSheetChoice => ({
+    policy: "owner-sheet-open/v1", gameId: GAME, childId: "synthetic-child", mayRetry: true, costMicroUsd: 900_000, recipientSha256: "c".repeat(64), issuedAt: 1,
+    sheets: sheetIds.slice(0, count).map(identityAssetId => ({ identityAssetId, avatarAssetId: "avatar-" + identityAssetId })),
+    candidates: [{ attempt: 1, sheetSha256: "d".repeat(64), reviewFingerprint: "e".repeat(64), reason: "likeness" }],
+    ...(action === "none" ? {} : { decision: { action, at: 2 } }), ...change });
+  const lineage = (count: number, childId = "synthetic-child") => ({ childId, sheets: sheetIds.slice(0, count) });
+
+  it.each([5, 6])("reviews sheet %i once under the press that asked for exactly it", async identityAttempt => {
+    const f = await fixture({ soft: true, content: softAnswer({ features: { glasses: "different" } }), grants: [grant(4), grant(5)] });
+    const input = { ...f.input, identityAttempt, ownerLineage: lineage(identityAttempt - 1) };
+    const r = await reviewBoardWizardIdentity(f.deps, input);
+    expect(r.soft).toMatchObject({ attempt: identityAttempt, decision: { kind: "hold", cause: "attempt-limit" } });
+    const spent = await f.budget.audit(GAME + ":board-wizard");
+    // The same settled answer again: no request and no reservation.
+    expect(await reviewBoardWizardIdentity(f.deps, input)).toEqual(r);
+    expect(f.fetchOnce).toHaveBeenCalledOnce();
+    expect(await f.budget.audit(GAME + ":board-wizard")).toEqual(spent);
+  });
+
+  it.each([
+    ["no press at all", 5, [], lineage(4)],
+    ["a question nobody answered", 5, [grant(4, "none")], lineage(4)],
+    ["an approval", 5, [grant(4, 1)], lineage(4)],
+    ["a stop", 5, [grant(4, "stop")], lineage(4)],
+    ["the press for sheet five, used for sheet six", 6, [grant(4)], lineage(5)],
+    ["the press for sheet five, with its old list", 6, [grant(4)], lineage(4)],
+    ["the same number of other sheets", 5, [grant(4)], { childId: "synthetic-child", sheets: ["sheet-1", "sheet-2", "sheet-3", "older-4"] }],
+    ["the same sheets in another order", 5, [grant(4)], { childId: "synthetic-child", sheets: ["sheet-2", "sheet-1", "sheet-3", "sheet-4"] }],
+    ["another child", 5, [grant(4)], lineage(4, "another-child")],
+    ["another game", 5, [grant(4, "retry", { gameId: "another-game" })], lineage(4)],
+    ["no list of the earlier sheets", 5, [grant(4)], undefined],
+    ["a seventh sheet", 7, [grant(4), grant(5)], lineage(5)],
+  ] as const)("refuses %s before any reservation or request", async (_name, identityAttempt, grants, ownerLineage) => {
+    const f = await fixture({ soft: true, grants: [...grants] });
+    await expect(reviewBoardWizardIdentity(f.deps, { ...f.input, identityAttempt, ownerLineage })).rejects.toThrow("soft identity attempt");
+    expect(f.fetchOnce).not.toHaveBeenCalled(); expect(f.deps.beforeDispatch).not.toHaveBeenCalled();
+    expect((await f.budget.audit(GAME + ":board-wizard")).reservedMicroUsd).toBe(0);
+  });
+
+  it("lets an owner's approval through only with its own recorded answer and a settled bill", async () => {
+    const f = await fixture({ soft: true, content: softAnswer({ features: { glasses: "different" } }) });
+    const review = await reviewBoardWizardIdentity(f.deps, { ...f.input, identityAttempt: 4 });
+    const asked = (change: Partial<OwnerSheetChoice["candidates"][number]> = {}, action: 1 | 4 = 4) => grant(4, action, {
+      sheets: [...sheetIds.slice(0, 3), f.input.identityAssetId].map(identityAssetId => ({ identityAssetId, avatarAssetId: "avatar" })),
+      candidates: ([1, 4] as const).map(attempt => ({ attempt, sheetSha256: review.sheetSha256, reviewFingerprint: review.fingerprint, reason: "likeness", ...change })) });
+    const read = async (choice?: OwnerSheetChoice, named = choice) => {
+      const receipt = identityGateReceiptSchema.parse({ ...review, ownerSheet: { policy: "owner-sheet-open/v1", choiceId: ownerSheetId(named ?? asked()) },
+        automaticSelection: { policy: "identity-best-of-two/v1", sourceFingerprint: review.fingerprint, candidates: [review.identityAssetId],
+          selectedIdentityAssetId: review.identityAssetId, reason: "owner-decision" } });
+      const g = await fixture({ soft: true, grants: choice ? [choice] : [] });
+      g.rows.push({ metaJson: JSON.stringify(receipt) });
+      return identityGateReceiptOf(g.deps.db, review.identityAssetId);
+    };
+    const approved = await read(asked());
+    expect(identityReceiptReadyForPublication(approved, 12)).toBe(true);
+    await validateIdentityGateBill(f.budget, GAME, approved!);
+    for (const other of [undefined, asked({}, 1), asked({ sheetSha256: "f".repeat(64) }), asked({ reviewFingerprint: "f".repeat(64) }), { ...asked(), decision: undefined }])
+      await expect(read(other)).rejects.toThrow("owner");
+    const unknown = { readRequest: async () => ({ state: "unknown", operationFingerprint: review.fingerprint }) } as unknown as Parameters<typeof validateIdentityGateBill>[0];
+    await validateIdentityGateBill(unknown, GAME, review);
+    await expect(validateIdentityGateBill(unknown, GAME, approved!)).rejects.toThrow("Unsettled review");
   });
 
   it("an unusable source photo asks for a new photo, not another paint", async () => {

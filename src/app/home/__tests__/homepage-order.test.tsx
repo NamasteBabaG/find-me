@@ -63,6 +63,7 @@ vi.mock("../Hero", () => ({
   },
 }));
 vi.mock("../Transformation", () => ({ Transformation: () => <section data-section="Transformation" /> }));
+vi.mock("../MoreChildren", () => ({ MoreChildren: () => <section data-section="MoreChildren" /> }));
 vi.mock("../ExtraGamesSection", () => ({ ExtraGamesSection: () => <section data-section="ExtraGamesSection" /> }));
 vi.mock("../PassportDemo", () => ({ PassportDemo: () => <section data-section="PassportDemo" /> }));
 vi.mock("../DemoSection", () => ({
@@ -74,6 +75,7 @@ vi.mock("../DemoSection", () => ({
 vi.mock("../FinalCta", () => ({ FinalCta: () => <section data-section="FinalCta" /> }));
 vi.mock("../sections", () => ({
   Marquee: () => <div data-section="Marquee" />,
+  Voices: () => <section data-section="Voices" />,
   HowItWorks: () => <section data-section="HowItWorks" />,
   Levels: () => <section data-section="Levels" />,
   Inside: () => <section data-section="Inside" />,
@@ -110,6 +112,8 @@ describe("homepage composition", () => {
       "Hero",
       "Transformation",
       "DemoSection",
+      "Voices",
+      "MoreChildren",
       "HowItWorks",
       "Levels",
       "Inside",

@@ -59,6 +59,14 @@ The v3 review compresses scene context just before a new provider submission. It
 
 The signed choice belongs to the exact hide, checkpoint and candidate. Approval restores the saved geometry and makes the current generation job eligible immediately. A diagnostic with no eligible picture offers Stop for 24 hours. After that window the planner can park the game with an operator alert. Candidate preparation can retry up to three times for the same checkpoint.
 
+`LOCAL_PATCH_OWNER_ART_CHOICE=v2` keeps the same signed links and confirmation page and changes who settles a doubt. The rules are in `src/domain/generation/owner-art-open.ts` and `owner-sheet-open.ts`.
+
+- The owner can approve any reviewed picture whose faults are doubts. A confirmed different child, a photographic face, a broken body or missing evidence is never offered.
+- The request has no expiry. A reminder goes out after 2 hours and then every 12 hours. Waiting for the owner is neither a stall nor a trial stop, and the progress clock restarts at the answer.
+- "One more try" grants exactly one named painting inside the world and daily ceilings. A second press, another device or a retry of the worker cannot buy another. Without room it buys nothing and the question stays open.
+- The base character has the same request when the soft review ends without an approval. The game stays in its first stage and the review receipt keeps its own verdict; the owner's decision is recorded beside it.
+- A provider answer that is lost during the extra painting follows the existing unresolved-charge path. It never buys a replacement by itself.
+
 ### Identity retry at the daily spending ceiling
 
 The first enrolled identity image and the soft-v1 or soft-v2 identity repaints and reviews may retry at the exact daily ceiling when the recorded provider refusal and original pending reservation match. The worker verifies the same request and amount again before sending. An outstanding reservation remains charged against the daily ceiling. Above the ceiling, or at the ceiling without that proof, the worker logs the daily-ceiling pause and leaves the job queued for the normal watchdog.

@@ -19,7 +19,9 @@ import { PLAYER_SCALE_ACTION } from '../../domain/generation/source-body-seam';
 import { BOARD_SPARE_RELEASE_ACTION } from "./board-spare-release";
 import { BOARD_SPARE_CHOICE } from "./spare-choice";
 import { PLAYER_ART_FIRST_SHOT, PLAYER_ART_PAIR_CHOICE } from "./player-art-pair";
-import { FINAL_ART_CHOICE_ACTION, FINAL_ART_SHOT_ACTION } from "./player-art-final-receipt";
+import { FINAL_ART_CHOICE_ACTION, FINAL_ART_SHOT_ACTION, OWNER_ART_SHOT_ACTION } from "./player-art-final-receipt";
+import { OWNER_ART_ACTION, OWNER_ART_DECIDED, OWNER_ART_REQUEST_ATTEMPT } from "./owner-art-choice-record";
+import { OWNER_SHEET_ACTION, OWNER_SHEET_DECIDED } from "./owner-sheet-record";
 import { TRIO_SELECTION,TRIO_SNAPSHOT } from '../../domain/generation/retained-trio';
 import { SCALE_ACTION } from '../../domain/generation/play-scale-reading';
 import { JOURNEY_SOURCE_HEAD_ACTION, JOURNEY_HEAD_FRAME_REPLAY_ACTION, JOURNEY_SUNBURST_HEAD_ACTION } from '../../domain/generation/journey-source-head';
@@ -121,6 +123,7 @@ async function deleteLocalPatchGameOnce(c: Container, gameId: string, actor: Act
       action: { in: ["local-patch:extra-attempt", "local-patch:partial-release", "local-patch:legacy-head-source-corrected",
         "local-patch:qa-guided-repair-context", "local-patch:visible-head-policy-corrected", "local-patch:retained-normal-head-restored",
         TRIO_SNAPSHOT, TRIO_SELECTION, PLAYER_ART_FIRST_SHOT, PLAYER_ART_PAIR_CHOICE, FINAL_ART_CHOICE_ACTION, FINAL_ART_SHOT_ACTION,
+        OWNER_ART_SHOT_ACTION, OWNER_ART_ACTION, OWNER_ART_DECIDED, OWNER_ART_REQUEST_ATTEMPT, OWNER_SHEET_ACTION,
         BOARD_SPARE_RELEASE_ACTION, BOARD_SPARE_CHOICE, SCALE_ACTION, "generation:missing-first-identity/v1",
         "generation:image-capacity-wait/v1", "generation:qa-progress-wait/v1",
         "local-patch:head-pixel-correction", SOURCE_FIGURE_ACTION, GIZA_FOOTWEAR_ACTION, TOKYO_SPARE_WINDOW_ACTION, SOURCE_BODY_GAP_ACTION, PLAYER_SCALE_ACTION, JOURNEY_SOURCE_HEAD_ACTION, JOURNEY_SUNBURST_HEAD_ACTION, JOURNEY_SUNBURST_TAIL_ACTION, JOURNEY_HEAD_FRAME_REPLAY_ACTION,
@@ -140,6 +143,12 @@ async function deleteLocalPatchGameOnce(c: Container, gameId: string, actor: Act
 
     const child = game.childProfile;
     const sharedChild = !!child && await tx.game.count({ where: { childProfileId: child.id, deletedAt: null, NOT: { id: gameId } } }) > 0;
+    if (!sharedChild) {
+      // An owner's answer about the base character stays readable while another game still publishes with it.
+      const games = child ? await tx.game.findMany({ where: { childProfileId: child.id }, select: { id: true } }) : [{ id: gameId }];
+      for (const batch of bindListBatches(games.map(row => row.id)))
+        await tx.auditLog.updateMany({ where: { entityType: "Game", entityId: { in: batch }, action: OWNER_SHEET_DECIDED }, data: { metaJson: null } });
+    }
     if (child && !sharedChild) {
       demand(child.ownerId === game.ownerId, "Child ownership changed");
       const childAssets: Array<readonly [string | null, string]> = [[child.identityAssetId, "IDENTITY_SHEET"], [child.avatarAssetId, "AVATAR"], [child.originalPhotoAssetId, "ORIGINAL_PHOTO"]];

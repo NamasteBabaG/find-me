@@ -140,7 +140,12 @@ describe("identity sheet decision (pure, no provider)", () => {
     expect([1, 2, 3, 4].map(n => decideIdentitySheet(bad, n).kind)).toEqual(["repaint", "repaint", "repaint", "hold"]);
     expect(decideIdentitySheet(bad, 4)).toMatchObject({ cause: "attempt-limit", fixes: [] });
     expect(decideIdentitySheet(answer(), 4).kind).toBe("approve");
-    for (const attempt of [0, 5, 1.5, -1, Number.NaN]) expect(decideIdentitySheet(answer(), attempt)).toMatchObject({ kind: "hold", cause: "attempt-out-of-range" });
+    // Sheets five and six exist only when the owner bought them; the gate checks that grant before any review is sent.
+    for (const attempt of [5, 6]) {
+      expect(decideIdentitySheet(answer(), attempt).kind).toBe("approve");
+      expect(decideIdentitySheet(bad, attempt)).toMatchObject({ kind: "hold", cause: "attempt-limit" });
+    }
+    for (const attempt of [0, 7, 1.5, -1, Number.NaN]) expect(decideIdentitySheet(answer(), attempt)).toMatchObject({ kind: "hold", cause: "attempt-out-of-range" });
   });
 
   it.each([null, undefined, "", "   ", "not json", "null", "[]", '{"refusal":"I cannot help with identifying people."}',

@@ -1410,3 +1410,43 @@
 
 /* The passport demo sits on the sky band (its own sheet set paper-2). */
 .passport-demo.band--sky { background: var(--band-sky); }
+
+/* ─── Three more children: photo, character, place in the drawing. A phone swipes them. ─── */
+.tf-more h2 { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: var(--fs-700); line-height: var(--lh-700); letter-spacing: -0.03em; text-align: center; }
+.tf-more__list { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+.tf-kid { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); background: var(--white); border: var(--stroke); border-radius: var(--radius-4); }
+.tf-kid img { display: block; width: 100%; height: auto; object-fit: cover; border-radius: var(--radius-3); }
+.tf-kid__faces { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-1); }
+.tf-kid__place { margin: 0; text-align: center; font-weight: 700; }
+@media (max-width: 760px) {
+  .tf-more__list { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 82%; gap: var(--space-2); overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: var(--gutter); margin-inline: calc(-1 * var(--gutter)); padding: 0 var(--gutter) var(--space-1); scrollbar-width: none; }
+  .tf-more__list::-webkit-scrollbar { display: none; }
+  .tf-kid { scroll-snap-align: start; }
+}
+.tf-more .fm-lead { margin: var(--space-1) 0 0; text-align: center; }
+.photo-care { width: 100%; max-width: 640px; margin-inline: auto; padding: var(--space-3); background: var(--white); border: var(--stroke-soft); border-radius: var(--radius-3); text-align: start; }
+.photo-care h2 { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-family: var(--font-display); font-weight: 800; font-size: var(--fs-300); line-height: var(--lh-300); }
+.photo-care ul { display: grid; gap: var(--space-1); margin: var(--space-2) 0; padding-inline-start: var(--space-3); }
+.photo-care li, .photo-care a { font-size: var(--fs-100); line-height: var(--lh-100); }
+.photo-care a { display: inline-flex; align-items: center; min-height: 48px; margin-bottom: calc(-1 * var(--space-1)); }
+@media (min-width: 961px) { .create__assure--two { grid-template-columns: repeat(2, minmax(0, 360px)); justify-content: center; } }
+
+/* ─── What people wrote: three short quotes in plain speech bubbles, the name under the tail. ─── */
+.voices, .kids-sec { padding-block: var(--space-6); }
+.voices .sec-head { margin-bottom: var(--space-3); }
+.voices__list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: var(--space-3); }
+.voice { display: flex; flex-direction: column; gap: var(--space-2); }
+.voice blockquote { position: relative; margin: 0; padding: var(--space-2) var(--space-3); background: var(--white); border: var(--stroke); border-radius: var(--radius-3); font-size: var(--fs-200); line-height: var(--lh-200); color: var(--ink); }
+.voice blockquote > span { quotes: "\201C" "\201D"; }
+.voice blockquote:lang(he) > span { quotes: "\05F4" "\05F4"; }
+.voice blockquote > span::before { content: open-quote; }
+.voice blockquote > span::after { content: close-quote; }
+/* The tail: physical right + bottom borders, so once rotated it points down in both directions. */
+.voice blockquote::after { content: ""; position: absolute; inset-inline-start: var(--space-4); bottom: -9px; width: 16px; height: 16px; background: var(--white); border-right: var(--stroke); border-bottom: var(--stroke); transform: rotate(45deg); }
+.voice__from { padding-inline-start: var(--space-3); color: var(--ink-2); font-size: var(--fs-100); line-height: var(--lh-100); font-weight: 700; }
+@media (max-width: 760px) {
+  .voices, .kids-sec { padding-block: var(--space-5); }
+  .voices__list { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .voice { width: 88%; }
+  .voice:nth-child(2) { justify-self: end; }
+}

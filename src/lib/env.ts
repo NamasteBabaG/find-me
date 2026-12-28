@@ -37,6 +37,8 @@ const EnvSchema = z.object({
    * "testers": production is open only to PURCHASE_TESTER_EMAILS (signed in, and as the checkout email): the first
    * real-card charges and refunds before launch. */
   PURCHASING_ENABLED: z.enum(["on", "off", "testers"]).prefault("off"),
+  /** First names beside the home page messages, in their order: "he|en,he|en". Kept out of the public repository. */
+  VOICE_NAMES: z.string().prefault(""),
   /** The only buyers while PURCHASING_ENABLED=testers (comma-separated). */
   PURCHASE_TESTER_EMAILS: z.string().prefault(""),
   /** Prospective first-play feedback activation in production. Unset while the email is in review. */
@@ -113,7 +115,7 @@ const EnvSchema = z.object({
 
   ADMIN_EMAILS: z.string().prefault(""),
   GENERATION_RECOVERY_OWNER_EMAIL: z.string().trim().prefault(""),
-  LOCAL_PATCH_OWNER_ART_CHOICE: z.enum(["off", "v1"]).prefault("off"),
+  LOCAL_PATCH_OWNER_ART_CHOICE: z.enum(["off", "v1", "v2"]).prefault("off"),
   GENERATION_PARENT_DELAY_EMAIL: z.enum(["off", "on"]).prefault("off"),
   QA_WORKER_SETTLEMENT: z.enum(["off", "v1"]).prefault("off"),
   /** team-notices/v1: the inbox for every game alert and order notice (comma-separated). Unset: the admins. Grants nothing. */
@@ -311,7 +313,7 @@ export function env(): Env {
       ...settings, APP_ENV: appEnv, CHILD_PROVIDER_GRANT: process.env.CHILD_PROVIDER_GRANT });
     if (gaps.length) throw new Error(`ENGINE_IMAGE26_RELEASE=${settings.ENGINE_IMAGE26_RELEASE} is missing: ${gaps.join(", ")}. Fix these or set ENGINE_IMAGE26_RELEASE=off.`);
   }
-  if (settings.LOCAL_PATCH_OWNER_ART_CHOICE === "v1") {
+  if (settings.LOCAL_PATCH_OWNER_ART_CHOICE !== "off") {
     const operator = settings.GENERATION_RECOVERY_OWNER_EMAIL.toLowerCase();
     const alerts = settings.ALERT_EMAILS.split(",").map(address => address.trim().toLowerCase());
     if ((appEnv !== "qa" && !launched) || settings.EMAIL_PROVIDER !== "resend" ||

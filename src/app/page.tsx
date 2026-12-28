@@ -16,13 +16,19 @@ import { DemoSection } from "./home/DemoSection";
 import { ExtraGamesSection } from "./home/ExtraGamesSection";
 import { PassportDemo } from "./home/PassportDemo";
 import { Transformation } from "./home/Transformation";
+import { MoreChildren } from "./home/MoreChildren";
 import { FinalCta } from "./home/FinalCta";
-import { Faq, GiftSection, HowItWorks, Inside, Levels, Marquee, Pricing, Trust, Worlds } from "./home/sections";
+import { Faq, GiftSection, HowItWorks, Inside, Levels, Marquee, Pricing, Trust, Voices, Worlds } from "./home/sections";
 import { carouselWorlds } from "./home/worlds-data";
 import { qaAccessConfig } from "@/lib/qa-access";
 import { currentPrices, gamePriceLabel } from "@/lib/pricing";
 import { HomeQaRecovery } from "@/ui/qa/HomeQaRecovery";
 import { PublicPageView } from "@/ui/analytics/PublicPageView";
+
+/** "he|en,he|en" → the names for this language, in the order of the messages. */
+function voiceNames(value: string, locale: string): string[] {
+  return value.split(",").map(pair => { const [he = "", en = ""] = pair.split("|"); return (locale === "he" ? he : en).trim(); });
+}
 
 /** The share picture and the logo, both child-free (public/og). */
 const SHARE_IMAGE = { url: "/og/find-me.jpg", width: 1200, height: 630 };
@@ -97,6 +103,8 @@ export default async function HomePage() {
         {/* The three visual steps (photo → character → world) directly precede the live demo. */}
         <Transformation />
         <DemoSection config={demo} />
+        <Voices t={t} names={voiceNames(env().VOICE_NAMES, locale)} />
+        <MoreChildren t={t} />
         <HowItWorks t={t} locale={locale} />
         {/* The two paths, only while the wizard offers them (searchLevelChoice owns that rule). */}
         {levels.shown ? <Levels t={t} /> : null}

@@ -21,7 +21,7 @@ import { GIZA_FOOTWEAR_AUTHORING } from "../../../../content/detectives/giza-foo
 type Rect = { left: number; top: number; width: number; height: number };
 type Figure = { head: Rect; body: Rect; crop?: Rect; identityCorrection?: boolean };
 export type SyntheticFinalArt = "deliver" | "finish-only" | "wrong-child" | "identity-spare" | "wrong-child-at-spare" | "fabric-remnant" | "giza-sleeve" | "giza-compare" | "giza-ranked-spare" |
-  "giza-footwear" | "giza-footwear-fail" | "giza-footwear-tokyo-fail" | "giza-footwear-spare-pass" | "sweet-flour-pass" | "owner-choice" | "paris-ranked-spare" | "sweet-ranked-spare" | "v3-first" | "v3-second" | "v3-restored";
+  "giza-footwear" | "giza-footwear-fail" | "giza-footwear-tokyo-fail" | "giza-footwear-spare-pass" | "sweet-flour-pass" | "owner-choice" | "owner-open" | "owner-settled" | "paris-ranked-spare" | "sweet-ranked-spare" | "v3-first" | "v3-second" | "v3-restored";
 export const FABRIC_FINAL_HIDE = "sweetworkshop-detectives-hide-2";
 /** The hide of each level whose spare is refused, and which of its two primary paintings is the least broken. */
 export const TIME_RESTORED = { explorers: { hideId: "time-cave-paintings-explorers-hide-1", best: 1 },
@@ -174,7 +174,7 @@ async function targetPixels(content: Block[], prompt: string, hideId: string, fi
 type LossReading = "small" | "glaring" | "identity" | "occupied" | "noticeable" | "spare-small" | "both-wrong";
 const observed = (status = "pass") => ({ status, observation: "Controlled observation of a synthetic candidate." });
 async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, figures: Map<string, Figure>, seams: Map<string,number>,
-    finalArtScenario?: SyntheticFinalArt, bodyRefusals?: ReadonlyMap<string,number>, afterLoss?: LossReading) {
+    finalArtScenario?: SyntheticFinalArt, bodyRefusals?: ReadonlyMap<string,number>, afterLoss?: LossReading, ownerHides: readonly string[] = []) {
   const prompt = content[0]?.text ?? "", { hideId, attempts } = boundHide(prompt);
   const plan = subjectPlanOfHide(hideId, sceneVersion);
   const index = localPatchBoardsForVersion(sceneVersion).flatMap(board => board.hides).findIndex(h => h.id === hideId);
@@ -283,6 +283,11 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     const where = "A prominent illustration finish difference needs an operator to choose. The illustrated child and scene are intact.";
     Object.assign(verdict, { verdict: "fail", styleMatch: "fail", reason: where,
       faults: [{ check: "styleMatch", where, severity: "glaring", kind: "other" }] });
+  } else if (playerArtV3 && finalArtScenario === "owner-open" && ownerHides.includes(hideId)) {
+    // A visible straight edge, and a face the review cannot settle. Nothing says it is another child.
+    const where = "A visible straight line beside the painted child. The child and scene are otherwise intact.";
+    Object.assign(verdict, { verdict: "fail", severeSeam: "fail", faceLikeness: "unsure", reason: where,
+      faults: [{ check: "severeSeam", where, severity: "glaring", kind: "other" }] });
   } else if (playerArtV3 && finalArtScenario === "finish-only" && hideId === "sweetworkshop-detectives-hide-1") {
     const where = "The shading technique differs from the surrounding art. The child and other figures remain intact.";
     Object.assign(verdict, { verdict: "fail", styleMatch: "fail", reason: where,
@@ -311,7 +316,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     Object.assign(verdict, { verdict: "fail", childComplete: "fail", pictureWhole: "fail", neighborsIntact: "fail", reason: where,
       faults: ["childComplete", "pictureWhole", "neighborsIntact"].map(check =>
         ({ check, where, severity: "cosmetic", kind: "incidental-prop-detail" })) });
-   } else if (severity && finalArtScenario !== "owner-choice" && hideId === "greatwall-v12-2") {
+   } else if (severity && !finalArtScenario?.startsWith("owner-") && hideId === "greatwall-v12-2") {
     const where = "Discernible texture on a secondary pot that remains intact and playable.";
     const faults = [{ check: "pictureWhole", where, severity: "noticeable", kind: "incidental-prop-detail" }];
     if (attempts === 2) faults.push({ check: "severeSeam", where: "Slightly shifted texture on a secondary stool leg.",
@@ -423,12 +428,15 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
 // product's real scheduling, authorizations, pricing, pixels, evidence and mail.
 export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly string[] = [], refusalRounds = 2, gameViewSeam = false,
   finalArt?: SyntheticFinalArt, savedPaintForCrop?: (crop: Rect) => Buffer | undefined,
-  stress?: { imageLimit: 28 | 46 | 64; bodyRefusals: ReadonlyMap<string,number> }) {
+  stress?: { imageLimit: 28 | 46 | 64; bodyRefusals: ReadonlyMap<string,number> }, /** Receipts already used by an earlier wire of the same world. */ earlier = 0,
+  /** In "owner-open": the hides the review cannot settle. */
+  ownerHides: readonly string[] = ["greatwall-v12-3"]) {
   const seams = new Map(refused.map(hideId => [hideId, refusalRounds]));
   const lossReadings = new Map<string, LossReading>();
   const figures = new Map<string, Figure>();
-  const finalArtSeams = finalArt && !finalArt.startsWith("v3-") && finalArt !== "sweet-ranked-spare" && finalArt !== "owner-choice" && finalArt !== "paris-ranked-spare" && !finalArt.startsWith("giza-")
+  const finalArtSeams = finalArt && !finalArt.startsWith("v3-") && finalArt !== "sweet-ranked-spare" && !finalArt.startsWith("owner-") && finalArt !== "paris-ranked-spare" && !finalArt.startsWith("giza-")
     ? new Map<string, number>() : undefined;
+  let ownerSettled = false;
   let images = 0, portraits = 0, portraitChecks = 0;
   const errors: string[] = [];
   const responses = new Map<string, { model: string; tier: string; outputCap: number } & Awaited<ReturnType<typeof review>>>();
@@ -451,7 +459,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
       return Response.json({ model: IMAGE26, status: "completed", quality: form.get("quality"), complexity: form.get("complexity"),
         data: [{ b64_json: png.toString("base64") }],
         usage: { input_tokens_details: { text_tokens: 10, image_tokens: 100 }, input_tokens: 110, output_tokens: 2000, total_tokens: 2110 } },
-        { headers: { "x-request-id": "req_synthetic_image_" + serial } });
+        { headers: { "x-request-id": "req_synthetic_image_" + (serial + earlier) } });
     }
     if (path === "/v1/chat/completions") {
       const body = JSON.parse(String(init?.body));
@@ -472,10 +480,10 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
       if (body.model !== "gpt-6.1-sol" || body.text?.format?.type !== "json_schema" ||
           !body.text.format.strict || body.store !== false || body.background !== true || body.reasoning?.effort !== "medium" ||
           !["default", "flex"].includes(body.service_tier)) throw Error("Unexpected judge contract");
-      const id = "resp_qa26_" + (responses.size + 1);
+      const id = "resp_qa26_" + (responses.size + 1 + earlier);
       responses.set(id, { model: body.model, tier: body.service_tier, outputCap: body.max_output_tokens,
-        ...await review(body.input[0].content, body.text.format, version, figures, seams, finalArt, stress?.bodyRefusals,
-          lossReadings.size ? lossReadings.get(boundHide(body.input[0].content[0].text).hideId) : undefined) });
+        ...await review(body.input[0].content, body.text.format, version, figures, seams, ownerSettled ? "owner-settled" : finalArt, stress?.bodyRefusals,
+          lossReadings.size ? lossReadings.get(boundHide(body.input[0].content[0].text).hideId) : undefined, ownerHides) });
       return Response.json({ id, status: "queued" });
     }
     const id = path.split("/").at(-1)!;
@@ -493,7 +501,9 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
       throw error;
     }
   };
-  return { send, stats: () => ({ images, portraits, portraitChecks, reviews: responses.size, errors }),
+  /** From now on the review has no doubt about the hide its owner was asked about. */
+  const settleOwnerHide = () => { ownerSettled = true; };
+  return { send, settleOwnerHide, stats: () => ({ images, portraits, portraitChecks, reviews: responses.size, errors }),
     lossReadings,
     outputCaps: (hideId: string) => [...responses.values()].filter(r => r.binding.hideId === hideId).map(r => r.outputCap),
     reviewed: (hideId: string) => [...responses.values()].map(answer => answer.binding).filter(binding => binding.hideId === hideId) };

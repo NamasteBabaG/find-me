@@ -10,14 +10,16 @@ export const QA_HIDE_PUBLICATION = 'local-patch:published-by-policy';
 // projection has no authority to release artwork or to manufacture a pass.
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const selection = z.object({
-  approved: z.literal(true), checks: fullSourceChecks.refine(fields => Object.values(fields).every(v => v === 'pass')),
+  approved: z.boolean(), checks: fullSourceChecks,
+  /** Present only when the owner approved the character over the review's doubt. */
+  ownerSheet: z.object({ choiceId: z.string().min(1) }).optional(),
   identityAssetId: z.string(), sheetSha256: digest, fingerprint: digest,
   provenance: z.object({ photoAssetId: z.string() }),
   automaticSelection: z.object({
     policy: z.literal('identity-best-of-two/v1'), selectedIdentityAssetId: z.string(),
     candidates: z.array(z.string()).min(1), sourceFingerprint: digest,
   }),
-});
+}).refine(r => r.ownerSheet ? !r.approved : r.approved && Object.values(r.checks).every(v => v === 'pass'));
 const publication = z.object({
   decision: z.literal('allowed-by-policy'), policy: z.string().min(1),
   gameId: z.string(), hideId: z.string().min(1), sceneVersion: z.number().int(),
@@ -44,9 +46,12 @@ export function qaMilestones(input: {
   waits?: readonly QaProgressWait[];
   avatarResumeUntil?: number | null;
   ownerArtResumes?: readonly QaOwnerArtResume[];
+  /** The owner's last answer that sent the game back to work. Waiting for them is never a stall. */
+  ownerAnsweredAt?: number;
 }) {
   const { paidAt, identity, gameId, now } = input;
-  let progress = paidAt;
+  const answeredAt = Math.max(paidAt, input.ownerAnsweredAt ?? 0);
+  let progress = answeredAt;
   let sheet: string | undefined;
   const slots = new Map(input.slots.map(v => [v.id, v]));
   const first = new Map<string, number>();
@@ -60,7 +65,7 @@ export function qaMilestones(input: {
     if (!r || r.identityAssetId !== identity.id || r.provenance.photoAssetId !== identity.photoAssetId ||
         r.automaticSelection.selectedIdentityAssetId !== identity.id || !r.automaticSelection.candidates.includes(identity.id) ||
         r.automaticSelection.sourceFingerprint !== r.fingerprint) continue;
-    if (row.createdAt.getTime() >= Math.max(qaProgressDeadline(paidAt, input.waits), input.avatarResumeUntil ?? 0)) break;
+    if (row.createdAt.getTime() >= Math.max(qaProgressDeadline(answeredAt, input.waits), input.avatarResumeUntil ?? 0)) break;
     sheet = r.sheetSha256;
     progress = row.createdAt.getTime();
     break;
@@ -84,7 +89,7 @@ export function qaMilestones(input: {
       resumedProgress = Math.max(resumedProgress, resume.at, at);
     }
   }
-  progress = resumedProgress;
+  progress = Math.max(resumedProgress, answeredAt);
   for (const [id, at] of first) {
     if (at < progress || !approved.has(id)) continue;
     if (at >= qaProgressDeadline(progress, input.waits)) break;
