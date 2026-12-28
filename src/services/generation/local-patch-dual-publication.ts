@@ -1,4 +1,5 @@
 import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
+import { timelineRenderFor } from "./time-travel-runtime";
 import { SOURCE_CROWN_COMPOSITION_VERSION } from "../../domain/scene/source-crown-return";
 import { RETAINED_WINDOW_VERSION } from '../../domain/generation/retained-window';
 import { singleReviewHeadEvidenceMatches } from "./single-review-head-evidence";
@@ -19,7 +20,7 @@ import { SELF_REPAIR_COMPOSITION_VERSION, SELF_REPAIR_VERSION, selfRepairDecisio
 import { localPatchQualityDisposition, QUALITY_READER_STRICT } from "./local-patch-judge";
 import { dualVisualReviewVersion } from "./visual-review-release";
 import { qualityStageRaw, qualityStageReader, readContinuityStage, readQualityStage, subjectStageRaw,
-  sourceNeighborPublicationMatches, verifiedDualStage, type DualReviewProof } from "./local-patch-dual-evidence";
+  sourceNeighborPublicationMatches, styleReviewMatches, verifiedDualStage, type DualReviewProof } from "./local-patch-dual-evidence";
 import { PLAYER_REVIEW_MODE } from "./local-patch-player-review";
 import { LOCAL_PATCH_COMPOSITION_VERSION } from "./local-patch-seam";
 import { AUTHORED_PATCH_COMPOSITION_VERSION } from "../../domain/scene/local-patch-return-region";
@@ -134,7 +135,8 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
     if (upgrade && !await allowedDualSubject(db, worldId, upgrade, proof, ownerDecided ? birthInput : input, lean, single, undefined, ownerDecided)) return false;
     const artPin = proof.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? await readPlayerArtReviewPin(db, input.gameId) : undefined;
     const faultSeverity = artPin ? PLAYER_ART_FAULT_SEVERITY : undefined;
-    if (proof.quality.faultSeverity !== faultSeverity || proof.quality.playerArtContext !== artPin?.context ||
+    if (!styleReviewMatches(proof.quality, await timelineRenderFor(db, input.gameId, input.hideId)) ||
+      proof.quality.faultSeverity !== faultSeverity || proof.quality.playerArtContext !== artPin?.context ||
       proof.continuity.playerArtContext !== (usesPlayerArtDetails(artPin?.context) ? artPin.context : undefined) ||
       receipt.compositionPermission === "pending-game-view-review" && !artPin?.context) return false;
     if (artPin?.context === PLAYER_ART_FINAL_CHOICE_V3 &&

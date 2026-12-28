@@ -1,3 +1,4 @@
+import { timelineRenderFor } from "./time-travel-runtime";
 import { timeEntry } from "../../../content/time-travel/registry";
 import { retryDatabaseWrite, withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { firstIdentityAttempt } from "./paid-photo-restart";
@@ -324,6 +325,8 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       retainedIdentityStyleVersion = identityProvenanceSchema.parse(JSON.parse(retained?.metaJson ?? "{}").identityProvenance).style.version;
     }
     const identityWorld = localPatch && contentVersion && timeEntry(contentVersion, game.scenes[0]!.sceneSlug) ? "time-travel" : localPatch && worldForBoard(game.scenes[0]!.sceneSlug)?.slug === "kingdom" ? "kingdom" : "journey";
+    const render = qaIdentityClaim && identityWorld === "time-travel"
+      ? await timelineRenderFor(c.db, gameId, game.scenes[0]!.sceneSlug) : undefined;
     let identityStyle: Awaited<ReturnType<typeof buildBoardWizardIdentityStyle>> | null = null;
     try {
       // A new v12 identity takes the chosen prompt release: v16/v17 draw the sheet's
@@ -331,7 +334,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       if (qaIdentityClaim) identityStyle = await buildBoardWizardIdentityStyle(undefined, retainedIdentityStyleVersion ?? (sourceRelease ? "board-matched-identity/v6" : contentVersion === 12
         ? isAgeBodyPromptRelease(env().LOCAL_PATCH_PROMPT_RELEASE) ? "board-matched-identity/v5" : "board-matched-identity/v4"
         : isRefreshedCollectionVersion(contentVersion) ? "board-matched-identity/v3" : undefined), identityWorld, identityArtCache,
-        contentVersion === DETECTIVES_SCENE_VERSION ? { sceneVersion: DETECTIVES_SCENE_VERSION } : undefined);
+        contentVersion === DETECTIVES_SCENE_VERSION ? { sceneVersion: DETECTIVES_SCENE_VERSION, render } : undefined);
     } finally {
       // Release the full public masters before reading private reference photos
       // or dispatching providers. Later preflights revalidate without retaining.
@@ -353,7 +356,7 @@ export async function runGenerationPipeline(c: Container, gameId: string, option
       const original = await c.db.asset.findUniqueOrThrow({ where: { id: child.originalPhotoAssetId } });
       const photo = await readAssetBuffer(c, original.id);
       const crop = child.photoCropJson ? (JSON.parse(child.photoCropJson) as CropBox) : null;
-      const qaStyleContract = identityStyle ? { version: identityStyle.version, catalogSha256: identityStyle.catalogSha256, atlasSha256: identityStyle.atlasSha256 } : undefined;
+      const qaStyleContract = identityStyle ? { version: identityStyle.version, catalogSha256: identityStyle.catalogSha256, atlasSha256: identityStyle.atlasSha256, ...(render ? { render } : {}) } : undefined;
       const request = { originalPhoto: photo, mimeType: original.mimeType, crop, childName: child.displayName, ageYears: child.ageYears,
         styleRef: identityStyle?.png ?? (mockWizard ? undefined : await boardStyle(c, game.scenes)), qaStyleContract,
         ...(localPatch && options.hardDeadlineAt !== undefined ? { deadlineAt: options.hardDeadlineAt - 25_000 } : {}) };

@@ -7,6 +7,9 @@ import { pinDetectiveSourceScope } from "../source-family-scope";
 import { pinBoardSpareRelease } from "../board-spare-release";
 import { timelineForSale } from "../../../../content/time-travel/registry";
 import { resolveLocalPatchBoardsForGame, sourcePlacementReleaseOf } from "../source-placement-release";
+import { nativeDetailPaintDirection, nativeDetailReviewDirection } from "@/domain/generation/native-detail";
+import { TIME_RENDER } from "@/domain/generation/time-render";
+import { sourcePlacementCanonical } from "@/domain/scene/source-placement-release";
 import { timelineId } from "../time-travel-runtime";
 import { timeEntry } from "../../../../content/time-travel/registry";
 import { expect, it, afterEach, vi } from "vitest";
@@ -201,6 +204,8 @@ function register(level: Level) {
 }
 
 async function start(level: Level, run: Run | "binding" | "seal") {
+  // New style on all three paint paths. Other runs keep the legacy recipe.
+  vi.stubEnv("TIME_TRAVEL_RENDER", run === "spares" ? "modelled-v1" : undefined);
   const gameId = "time-" + level + "-" + run;
   const { family, pin } = register(level);
   const boards = family.boards;
@@ -245,6 +250,7 @@ async function start(level: Level, run: Run | "binding" | "seal") {
       await localPatchSourceSelectionAllowed(tx, { id: gameId, styleVersion: "local-patch-world-v1" }, level, scenes),
     ).toBe(false);
     await pinTimelineOption(tx, gameId, version);
+    vi.stubEnv("TIME_TRAVEL_RENDER", undefined); // rollback between draft and checkout
     expect(
       await localPatchSourceSelectionAllowed(tx, { id: gameId, styleVersion: "local-patch-world-v1" }, level, scenes),
     ).toBe(true);
@@ -309,7 +315,12 @@ it("refuses a re-pin after payment, a mixed selection, modified spare catalog an
   await db.gameScene.update({ ...scene, data: { sceneVersion: pin.sceneVersion } });
   const where = { id: timelineId(gameId) };
   const { metaJson } = await db.auditLog.findUniqueOrThrow({ where });
+  vi.stubEnv("TIME_TRAVEL_RENDER", "modelled-v1");
   const changed = JSON.parse(metaJson!);
+  expect(changed.render).toBeUndefined();
+  // A canonical recipe for a new game is still invalid for this old draft.
+  await db.auditLog.update({ where, data: { metaJson: sourcePlacementCanonical({ ...changed, render: TIME_RENDER }) } });
+  await expect(sourcePlacementReleaseOf(db, gameId)).rejects.toThrow(/authority/);
   changed.sparesSha256 = hash("another");
   await db.auditLog.update({ where, data: { metaJson: JSON.stringify(changed) } });
   await expect(sourcePlacementReleaseOf(db, gameId)).rejects.toThrow(/mismatched/);
@@ -396,7 +407,26 @@ for (const level of ["explorers", "detectives"] as const)
           bodyRefusals: new Map(refused.map((id) => [id, run === "refused" ? 3 : 2])),
         });
         const incident = interruptedWire(wire, outage);
-        vi.stubGlobal("fetch", incident.send);
+        const native = { paints: 0, reviews: 0, conflicts: 0 };
+        const styles = { sheets: 0, judges: 0, paints: 0, reviews: 0 };
+        const verifiedSend: typeof fetch = async (url, init) => {
+          const body = init?.body;
+          if (init?.method === "POST") {
+            const form = body instanceof FormData;
+            const key = form ? body.get("quality") === "medium" ? "sheets" : "paints" :
+              String(url).endsWith("/responses") ? "reviews" : "judges";
+            const text = form ? String(body.get("prompt")) : String(body);
+            if (text.includes("TIME TRAVEL (modelled-v1)")) styles[key]++;
+            if (run === "spares") {
+              // Inspect the final transport, including guidance appended after the base recipe.
+              if (key === "paints" && text.includes(nativeDetailPaintDirection(TIME_RENDER))) native.paints++;
+              if (key === "reviews" && text.includes(JSON.stringify(nativeDetailReviewDirection(TIME_RENDER)).slice(1, -1))) native.reviews++;
+              if (/micro-hairs|grouped painted shapes|matte planes|group the paint and hair strokes|matte paint shapes/i.test(text)) native.conflicts++;
+            }
+          }
+          return incident.send(url, init);
+        };
+        vi.stubGlobal("fetch", verifiedSend);
         const forbidden = vi.fn(async () => {
           throw Error("Not in the production grant");
         });
@@ -480,6 +510,11 @@ for (const level of ["explorers", "detectives"] as const)
         const budget = await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId));
         const ready = mail.mock.calls.filter(([message]) => (message as { tag?: string }).tag === "game-ready");
         const stats = wire.stats();
+        if (run === "spares") {
+          expect(styles).toMatchObject({ sheets: 1, judges: 1, paints: 45 });
+          expect(styles.reviews).toBeGreaterThanOrEqual(45);
+          expect(native).toEqual({ paints: styles.paints, reviews: styles.reviews, conflicts: 0 });
+        }
         console.log(
           "Time worker result",
           JSON.stringify({

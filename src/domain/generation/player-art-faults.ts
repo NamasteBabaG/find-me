@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TIME_RENDER_STORYBOOK_V2 } from "./time-render";
 
 export const PLAYER_ART_FAULT_SEVERITY = "player-art-fault-severity/v1" as const;
 export const PLAYER_ART_GAME_VIEW = "player-art-game-view/v1" as const;
@@ -112,6 +113,10 @@ export const playerArtFaceRendering = z.strictObject({
 
 const cosmeticChecks = new Set(["pictureWhole", "severeSeam", "neighborsIntact"]);
 const finishChecks = new Set(["styleMatch", "lightingMatch"]);
+const storybookChildChecks = [
+  "childPresent", "childOnlyOnce", "childComplete", "scaleRight", "groundContact",
+  "faceLikeness", "faceReadable", "ageAppropriate",
+];
 export const playerArtBoundary = z.strictObject({
   status: z.enum(["pass", "fail", "unsure"]),
   observation: z.string().trim().min(12).max(600),
@@ -173,7 +178,8 @@ export function readPlayerArtFinalFabricQuality(raw: string | null, hideId: stri
  * The returned document is a derived view. Billing and publication retain
  * and re-read the original answer, including its severity observations. */
 export function readPlayerArtQuality(raw: string | null, hideId: string, acceptNoticeable = false,
-  context?: PlayerArtContext, finalChoice = false, details: readonly PlayerArtDetail[] = [], rankFinish = finalChoice): string | null {
+  context?: PlayerArtContext, finalChoice = false, details: readonly PlayerArtDetail[] = [], rankFinish = finalChoice,
+  styleReview?: typeof TIME_RENDER_STORYBOOK_V2): string | null {
   if (!raw) return null;
   try {
     const parsed = quality.safeParse(JSON.parse(raw));
@@ -181,16 +187,26 @@ export function readPlayerArtQuality(raw: string | null, hideId: string, acceptN
     if (!parsed.success || !row || row.hideId !== hideId) return null;
     const { faceRendering, ...verdict } = row.verdict;
     const guarded = context === PLAYER_ART_FINAL_CHOICE_V3;
+    if (styleReview !== undefined && (!guarded || styleReview !== TIME_RENDER_STORYBOOK_V2 || !hideId.startsWith("time-"))) return null;
     const faceBlocked = guarded && !hasIllustratedFace(row.verdict);
     if (guarded && !faceRendering) return null;
     const small = (severity: string, kind: string) => severity === "cosmetic" || acceptNoticeable && severity === "noticeable" ||
       finalChoice && isPlayerArtFinalChoice(context) && severity === "glaring" && kind === "micro-texture-or-registration";
     const cosmeticsOnly = usesPlayerArtDetails(context);
+    // Project the illustrated style note independently. It can neither explain
+    // a failed edge nor invalidate the existing cosmetic exception for one.
+    const gradeStyle = styleReview === TIME_RENDER_STORYBOOK_V2 && !faceBlocked &&
+      ["pass", "fail", "unsure"].includes(String(verdict.styleMatch)) &&
+      storybookChildChecks.every(check => verdict[check] === "pass");
+    const repaintStyle = gradeStyle && !rankFinish &&
+      verdict.faults.some(fault => fault.check === "styleMatch" && fault.severity === "glaring");
+    const ordinary = gradeStyle ? verdict.faults.filter(fault => fault.check !== "styleMatch") : verdict.faults;
+    const pristine = Object.values(verdict.boundaryIntegrity).every(edge => edge.status === "pass" && edge.severity === "none");
     // Require a clean original boundary and explicit, located finish failures.
     // The integrated reader still has to prove all the other required checks.
-    const finishOnly = guarded && !faceBlocked && rankFinish && verdict.faults.length > 0 &&
-      verdict.faults.every(fault => finishChecks.has(fault.check) && namedFinish.has(fault.kind) && verdict[fault.check] === "fail") &&
-      Object.values(verdict.boundaryIntegrity).every(edge => edge.status === "pass" && edge.severity === "none");
+    const finishOnly = guarded && !faceBlocked && rankFinish && ordinary.length > 0 &&
+      ordinary.every(fault => finishChecks.has(fault.check) && namedFinish.has(fault.kind) && verdict[fault.check] === "fail") &&
+      pristine;
     const cosmeticCheck = (fault: ArtFault) => {
       if (cosmeticsOnly && verdict[fault.check] === "unsure") return false;
       if (hardFace.has(fault.kind) || namedFinish.has(fault.kind) && !finishChecks.has(fault.check)) return false;
@@ -207,16 +223,17 @@ export function readPlayerArtQuality(raw: string | null, hideId: string, acceptN
     };
     const effectiveBoundary = Object.fromEntries(Object.entries(verdict.boundaryIntegrity).map(([key, edge]) => {
       const pass = edge.status === "pass" && edge.severity !== "glaring" || edge.status === "fail" && small(edge.severity, edge.kind) &&
-        edge.kind !== "other" && verdict.faults.some(fault => cosmeticCheck(fault) &&
+        edge.kind !== "other" && ordinary.some(fault => cosmeticCheck(fault) &&
           small(fault.severity, fault.kind) && fault.kind === edge.kind &&
           (edge.severity !== "glaring" || fault.severity === "glaring"));
       return [key, { status: pass ? "pass" : edge.status === "pass" ? "unsure" : edge.status, observation: edge.observation }];
     }));
     const clearBoundaries = Object.values(effectiveBoundary).every(edge => edge.status === "pass");
-    const cosmetic = (fault: ArtFault) => !faceBlocked && (finishOnly || clearBoundaries &&
+    const cosmetic = (fault: ArtFault) => gradeStyle && fault.check === "styleMatch" ? !repaintStyle : !faceBlocked && (finishOnly || clearBoundaries &&
       small(fault.severity, fault.kind) && fault.kind !== "other" && cosmeticCheck(fault));
     const faults = verdict.faults.filter(fault => !cosmetic(fault));
     const effective = { ...verdict };
+    if (gradeStyle) effective.styleMatch = repaintStyle ? "fail" : "pass";
     for (const fault of verdict.faults) {
       if (cosmetic(fault) && !faults.some(other => other.check === fault.check)) effective[fault.check] = "pass";
     }
@@ -252,9 +269,10 @@ export function playerArtVisibleGrade(raw: string | null, hideId: string, detail
 }
 
 type RankedPlayerArt = { shot: { attempt: number }; seam: PlayerArtSeamGrade;
-  visible?: NonNullable<ReturnType<typeof playerArtVisibleGrade>>; finishOnly: boolean; faults: number };
+  renderPenalty?: number; visible?: NonNullable<ReturnType<typeof playerArtVisibleGrade>>; finishOnly: boolean; faults: number };
 export function comparePlayerArtCandidates(a: RankedPlayerArt, b: RankedPlayerArt) {
-  return (a.visible && b.visible ? a.visible.severity - b.visible.severity || a.visible.locations - b.visible.locations : 0) ||
+  return (a.visible && b.visible ? a.visible.severity - b.visible.severity ||
+    (a.renderPenalty ?? 0) - (b.renderPenalty ?? 0) || a.visible.locations - b.visible.locations : 0) ||
     Number(a.finishOnly) - Number(b.finishOnly) || a.faults - b.faults ||
     comparePlayerArtSeams(a.seam, b.seam) || a.shot.attempt - b.shot.attempt;
 }

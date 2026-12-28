@@ -1,5 +1,6 @@
 import { spentSpareAttempt } from "./owner-art-choice-record";
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
+import { TIME_RENDER_STORYBOOK_V2 } from "../../domain/generation/time-render";
 import { nativeDetailQuestion } from "./native-detail-evidence";
 import { isDeepStrictEqual } from "node:util";
 import { correctedStructuredWire, structuredWireHide } from "./structured-wire-replay";
@@ -1332,7 +1333,7 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
     const legacy = await prepared.budget.readRequest(prepared.worldId,legacyKey);
     if (legacy && enrollment) throw Error('SINGLE_REVIEW: incompatible historical purchase for a structured game');
     if(!legacy){
-      const native=await nativeDetailQuestion(question,{hideId,
+      const native=await nativeDetailQuestion(question,{hideId, render: prepared.request.render,
         source:await sharp(prepared.composed).extract(entry.crop).png().toBuffer(),raw:head!.raw,shipping:entry.bytes});
       question=native.question;nativeDetailEvidence=native.evidence;
       if (receipt.playerScale!==undefined) {
@@ -1507,6 +1508,7 @@ async function singleLowReview(c: Container, prepared: Prepared, deps: LocalPatc
     if (question.structured.crowd) qualityStage.structuredCrowd = true;
     if (question.structured.severity) qualityStage.faultSeverity = PLAYER_ART_FAULT_SEVERITY;
     if (playerArtContext) qualityStage.playerArtContext = playerArtContext;
+    if (prepared.request.render === TIME_RENDER_STORYBOOK_V2) qualityStage.styleReview = TIME_RENDER_STORYBOOK_V2;
     if (playerArtSeam) qualityStage.playerArtSeam = playerArtSeam;
   }
   const scale=(await import('../../domain/generation/play-scale-reading')).scaleReading(JSON.parse(entry.row.judgeJson!));

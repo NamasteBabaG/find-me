@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { TIME_RENDER } from "@/domain/generation/time-render";
 import { describe,expect,it } from "vitest";
 import { nativeDetailQuestion } from "../native-detail-evidence";
 import { nativeDetailSubjectDirection } from "../native-detail-painter";
@@ -16,6 +17,21 @@ async function fixture(){
 }
 
 describe('native detail evidence and prospective painting',()=>{
+ it('changes only the native review wording and fingerprint for the sealed Time Travel recipe', async () => {
+  const f = await fixture();
+  const input = { hideId: "time-synthetic-hide", ...f };
+  const old = await nativeDetailQuestion(f.question, input);
+  const next = await nativeDetailQuestion(f.question, { ...input, render: TIME_RENDER });
+  expect(next.evidence).toEqual(old.evidence);
+  expect(next.question.images).toEqual(old.question.images);
+  expect(next.question.labels).toEqual(old.question.labels);
+  expect(next.question.fingerprint).not.toBe(old.question.fingerprint);
+  expect(old.question.prompt).toContain("matte paint shapes");
+  expect(next.question.prompt).not.toContain("matte paint shapes");
+  expect(next.question.prompt).toContain("fine painted hair");
+  expect(next.question.prompt).toContain("a photographic face or glossy 3D rendering");
+  expect(next.question.prompt).toContain("oversharpened microdetail");
+ });
  it('adds exact aligned source pixels to the same ordinary MEDIUM, preserving every RAW/shipping byte and legacy question',async()=>{
   const f=await fixture(),before={fp:f.question.fingerprint,prompt:f.question.prompt,labels:[...f.question.labels],hashes:f.question.images.map(sha256Bytes)};
   const next=await nativeDetailQuestion(f.question,{hideId:'synthetic-hide',...f});

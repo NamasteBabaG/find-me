@@ -1,3 +1,4 @@
+import { timelineRenderFor } from "./time-travel-runtime";
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import type { Container } from "../container";
 import type { IdentitySendProof } from "../../infra/generation/types";
@@ -59,6 +60,7 @@ export async function identityDispatch(c: Container, claim: BoardWizardIdentityC
       boardConditioningHash(JSON.parse(child.photoCropJson ?? "null")) === boardConditioningHash(provenance.crop) &&
       spendAllowedFor({ ...spendGuard(), realGeneration: true }, g.owner?.email) && verifiedRetryOrder(g.orders, claim.ownerId, "mock"));
     const selection = image26Selection(g.scenes, g.searchLevel);
+    demand(provenance.style.render === await timelineRenderFor(c.db, gameId, g.scenes[0]?.sceneSlug ?? ""));
     const asset = await c.db.asset.findUniqueOrThrow({ where: { id: claim.photoAssetId } });
     demand(asset.ownerId === claim.ownerId && asset.type === "ORIGINAL_PHOTO" && asset.status === "READY" &&
       asset.visibility === "PRIVATE" && sha((await c.db.fileBlob.findUniqueOrThrow({ where: { key: asset.storagePath } })).data) === provenance.photoSha256);
@@ -81,7 +83,7 @@ export async function identityDispatch(c: Container, claim: BoardWizardIdentityC
   const beforeImageSend = async (proof?: IdentitySendProof) => {
     if (face) demand(proof && proof.sourceSha256 === provenance.photoSha256 &&
       boardConditioningHash(proof.crop) === boardConditioningHash(provenance.crop) && proof.ageYears === provenance.ageYears &&
-      proof.atlasSha256 === provenance.style.atlasSha256 && proof.catalogSha256 === provenance.style.catalogSha256 &&
+      proof.atlasSha256 === provenance.style.atlasSha256 && proof.catalogSha256 === provenance.style.catalogSha256 && proof.render === provenance.style.render &&
       proof.repair === !!provenance.repair);
     await check(true);
     await requireQaTrialSend(c.db, pin.trial, gameId);
@@ -126,6 +128,7 @@ async function productionIdentityDispatch(c: Container, claim: BoardWizardIdenti
       boardConditioningHash(JSON.parse(child.photoCropJson ?? "null")) === boardConditioningHash(provenance.crop) &&
       productionPaidOrder(g.orders, claim.ownerId));
     const selection = image26Selection(g.scenes, g.searchLevel);
+    demand(provenance.style.render === await timelineRenderFor(c.db, gameId, g.scenes[0]?.sceneSlug ?? ""));
     const asset = await c.db.asset.findUniqueOrThrow({ where: { id: claim.photoAssetId } });
     demand(asset.ownerId === claim.ownerId && asset.type === "ORIGINAL_PHOTO" && asset.status === "READY" &&
       asset.visibility === "PRIVATE" && sha((await c.db.fileBlob.findUniqueOrThrow({ where: { key: asset.storagePath } })).data) === provenance.photoSha256);
@@ -147,7 +150,7 @@ async function productionIdentityDispatch(c: Container, claim: BoardWizardIdenti
   const beforeImageSend = async (proof?: IdentitySendProof) => {
     demand(proof && proof.sourceSha256 === provenance.photoSha256 &&
       boardConditioningHash(proof.crop) === boardConditioningHash(provenance.crop) && proof.ageYears === provenance.ageYears &&
-      proof.atlasSha256 === provenance.style.atlasSha256 && proof.catalogSha256 === provenance.style.catalogSha256 &&
+      proof.atlasSha256 === provenance.style.atlasSha256 && proof.catalogSha256 === provenance.style.catalogSha256 && proof.render === provenance.style.render &&
       proof.repair === !!provenance.repair);
     await check(true);
   };

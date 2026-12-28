@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { IDENTITY_FEATURES, SHEET_CHECKS, decideIdentitySheetFromRaw, SOFT_IDENTITY_POLICY_V2 } from "../identity-sheet-decision";
 import { assessOwnerSheet, ownerSheetFixes } from "../owner-sheet-open";
+import { TIME_RENDER_STORYBOOK_V2 } from "../time-render";
 
 type Change = { features?: Record<string, string>; checks?: Record<string, string>; visibility?: string };
 const answer = (change: Change = {}) => JSON.stringify({
@@ -39,5 +40,10 @@ describe("a base character the engine will not approve by itself", () => {
   it("turns the last answer into instructions for one more sheet", () => {
     expect(ownerSheetFixes(answer({ features: { glasses: "different" } }), SOFT_IDENTITY_POLICY_V2)[0]).toContain("glasses");
     expect(ownerSheetFixes(null, SOFT_IDENTITY_POLICY_V2)).toEqual([]);
+  });
+
+  it("reads a storybook answer by the rules of its own world", () => {
+    const raw = JSON.stringify({ ...JSON.parse(answer({ features: { glasses: "different" } })), faceRendering: "illustrated", styleDistance: 1 });
+    expect(ownerSheetFixes(raw, SOFT_IDENTITY_POLICY_V2, TIME_RENDER_STORYBOOK_V2)[0]).toContain("glasses");
   });
 });

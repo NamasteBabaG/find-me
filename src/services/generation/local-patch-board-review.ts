@@ -1,3 +1,4 @@
+import { timelineRenderFor } from "./time-travel-runtime";
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { isPlayerArtFinalChoice, PLAYER_ART_FAULT_SEVERITY } from "../../domain/generation/player-art-faults";
 import { chooseAfterReview } from "./spare-choice";
@@ -308,7 +309,8 @@ export async function prepareLocalPatchBoardReview(c: Container, input: { gameId
   // Historical v7 reviews its five-patch composition. V8 plays serially: the
   // original board provides context, and each AFTER is its own base+one patch.
   const composed = strict ? before : await sharp(before).composite(entries.map(e => ({ input: e.bytes, left: e.crop.left, top: e.crop.top }))).png().toBuffer();
-  let request: LocalPatchBoardJudgeRequest = { boardId: board.board, ...(strict ? { contentVersion: scene.sceneVersion } : {}),
+  const render = await timelineRenderFor(c.db, input.gameId, scene.sceneSlug);
+  let request: LocalPatchBoardJudgeRequest = { ...(render ? { render } : {}), boardId: board.board, ...(strict ? { contentVersion: scene.sceneVersion } : {}),
     ...(options.playerReview ? { assessmentMode: PLAYER_REVIEW_MODE } : {}),
     ...(readyScope ? { reviewScope: "ready-only/v1" as const } : {}),
     ...(extraPlan ? { assessmentMode: "visible-body-v1" as const } : {}),

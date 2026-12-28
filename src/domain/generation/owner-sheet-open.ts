@@ -1,4 +1,5 @@
 import { decideIdentitySheetFromRaw, type IdentitySheetDecision, type SoftIdentityPolicy } from "./identity-sheet-decision";
+import type { TimeRender } from "./time-render";
 
 /** The owner decides when the review will not approve any painted base character (owner-sheet-open/v1). */
 export const OWNER_SHEET_OPEN = "owner-sheet-open/v1" as const;
@@ -16,6 +17,6 @@ export function assessOwnerSheet(decision: IdentitySheetDecision): { approvable:
 }
 
 /** What the last review asked to correct, for the one sheet its owner bought. The stopped decision itself carries none. */
-export function ownerSheetFixes(raw: string | null | undefined, policy: SoftIdentityPolicy): readonly string[] {
-  return decideIdentitySheetFromRaw(raw, 1, policy).fixes;
+export function ownerSheetFixes(raw: string | null | undefined, policy: SoftIdentityPolicy, render?: TimeRender): readonly string[] {
+  return decideIdentitySheetFromRaw(raw, 1, policy, render).fixes;
 }

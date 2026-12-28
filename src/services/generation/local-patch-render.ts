@@ -1,4 +1,5 @@
-import { NATIVE_DETAIL_REPAIR_DIRECTION, nativeDetailEvidenceSchema, type NativeDetailEvidence } from "../../domain/generation/native-detail";
+import { type TimeRender } from "../../domain/generation/time-render";
+import { nativeDetailRepairDirection, nativeDetailEvidenceSchema, type NativeDetailEvidence } from "../../domain/generation/native-detail";
 import { sourceHeadMarkerSchema, sourceHeadAuthorityForPlacement, sourceHeadHash, sourceHeadPaintDirection,
   type SourceHeadMarker, type SourceHeadAuthority } from '../../domain/generation/source-head-recovery';
 import { sourceHeadMaskPng, applySourceHeadPixels } from './source-head-pixels';
@@ -134,11 +135,17 @@ export type LocalPatchRenderDeps = {
   readonly judge?: (request: LocalPatchJudgeRequest) => Promise<LocalPatchJudgeResult>;
 };
 
+export function withNativeDetailRepair(prompt: string, evidence: NativeDetailEvidence | undefined, render?: TimeRender) {
+  return evidence ? prompt + "\n\n" + nativeDetailRepairDirection(render) +
+    "\nNATIVE_DETAIL_REFUSED_EVIDENCE: " + JSON.stringify(evidence) : prompt;
+}
+
 export type SubjectRenderDirection = { readonly text: string; readonly wardrobe?: string; readonly sha256: string;
   readonly photoPng: Buffer; readonly photoSha256: string; readonly policySha256: string; readonly quality: "low" | "medium" | "high";
   readonly painterVersion?: SubjectPainterVersion };
 
 export type LocalPatchAttemptInput = {
+  readonly render?: TimeRender;
   /** Persisted recipe, checked before any paid operation or scene decoding. */
   readonly expectedPromptVersion?: string;
   readonly paintRecipe?: LocalPatchPaintRecipe;
@@ -588,9 +595,9 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
   if (input.adaptiveRecovery && (attempt !== 3 || !isLocalPatchStrictVersion(input.contentVersion) || input.recoveryDirective)) {
     throw Error("ADAPTIVE_RECOVERY: a diagnosis belongs only to its final normal attempt");
   }
-  const restylePrompt = restyling ? retainedRestylePrompt(recovery) : null;
+  const restylePrompt = restyling ? retainedRestylePrompt(recovery, input.render) : null;
   const recipeFor = (wardrobe: string | undefined, subjectPainter?: SubjectPainterVersion) => {
-    const recipePrompt = restylePrompt !== null ? restylePrompt : localPatchPrompt({ ground: board.ground, pose: hide.pose, ageYears: input.ageYears, repairChecks: input.repairChecks, boardPeopleReference: !!input.boardPeoplePng,
+    const recipePrompt = restylePrompt !== null ? restylePrompt : localPatchPrompt({ render: input.render, ground: board.ground, pose: hide.pose, ageYears: input.ageYears, repairChecks: input.repairChecks, boardPeopleReference: !!input.boardPeoplePng,
       wardrobe, placement: hide.placement, mask: paintTarget, contentVersion: input.contentVersion,
       hideId: hide.id, recoveryDirective: input.recoveryDirective, paintRecipe: input.paintRecipe, ...(subjectPainter ? { subjectPainter } : {}) })
       + (input.adaptiveRecovery ? `\n\n${adaptiveRecoveryPrompt(input.adaptiveRecovery, hide)}` : "")
@@ -661,7 +668,7 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
       if (!plan || plan.painterVersion !== SUBJECT_PAINTER_V4 || !input.ageYears) throw Error("WHOLE_SOURCE_CONTEXT: original enrolled subject plan required");
       const wardrobe = plan.wardrobe ?? authoredWardrobe;
       if (!wardrobe?.trim()) throw Error("WHOLE_SOURCE_CONTEXT: enrolled wardrobe is missing");
-      return wholeSourceContextPrompt({ plan: input.wholeSourceContext.plan, hide, ground: board.ground, ageYears: input.ageYears,
+      return wholeSourceContextPrompt({ render: input.render, plan: input.wholeSourceContext.plan, hide, ground: board.ground, ageYears: input.ageYears,
         wardrobe, subjectDirection: plan.text });
     }
     const base = plan ? `${recipeFor(plan.wardrobe ?? authoredWardrobe, plan.painterVersion)}\n\n${plan.text}` : recipeFor(authoredWardrobe);
@@ -674,8 +681,8 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
     return directed + '\n\n' + permission + (input.nativeMaskTail ? '\n\n'+nativeMaskTailDirections : '');
   };
   const nativeDetailRepair=input.nativeDetailRepair ? nativeDetailEvidenceSchema.parse(input.nativeDetailRepair) : undefined;
-  const promptWith=(plan:SubjectRenderDirection|undefined)=>basePromptWith(plan)+(kingdomWindow ? '\n\n'+kingdomWindow.direction : '')+(nativeDetailRepair
-    ? '\n\n'+NATIVE_DETAIL_REPAIR_DIRECTION+'\nNATIVE_DETAIL_REFUSED_EVIDENCE: '+JSON.stringify(nativeDetailRepair) : '');
+  const promptWith = (plan: SubjectRenderDirection | undefined) => withNativeDetailRepair(
+    basePromptWith(plan) + (kingdomWindow ? '\n\n' + kingdomWindow.direction : ''), nativeDetailRepair, input.render);
 
   const meta = await sharp(input.composedPng, { limitInputPixels: 8_294_400 }).metadata();
   const pinnedSource = authoredReturn?.source ?? guidedReturn?.source;
@@ -919,7 +926,7 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
   const size = { width: meta.width ?? 0, height: meta.height ?? 0 };
   const beforePng = await viewAround(input.composedPng, crop, size);
   const afterPng = await viewAround(candidate, crop, size);
-  const expectation = { support: LOCAL_PATCH_POSE_WORDING[hide.pose].support, ageYears: input.ageYears };
+  const expectation = { support: LOCAL_PATCH_POSE_WORDING[hide.pose].support, ageYears: input.ageYears, ...(input.render ? { render: input.render } : {}) };
 
   const judgeKey = `${hide.id}:${hide.pose}:judge:${attempt}`;
   // The QUESTION is part of what was bought, not just the pictures. Fingerprinting

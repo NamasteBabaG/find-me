@@ -88,7 +88,7 @@ export async function askOwnerAboutSheet(c: Container, claim: BoardWizardIdentit
   if (saved?.decision?.action === "stop") return null;
   const latest = await identityGateReceiptOf(c.db, last.identityAssetId);
   if (!latest?.soft) return null;
-  if (saved?.decision?.action === "retry") return { fixes: ownerSheetFixes(latest.outcome?.rawContent, latest.soft.policy) };
+  if (saved?.decision?.action === "retry") return { fixes: ownerSheetFixes(latest.outcome?.rawContent, latest.soft.policy, latest.provenance.style.render) };
   let request = saved;
   if (!request) {
     const game = await waitingGame(c, c.db, scope);

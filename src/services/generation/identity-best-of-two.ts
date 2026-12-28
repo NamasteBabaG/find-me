@@ -1,3 +1,5 @@
+import { TIME_RENDER_STORYBOOK_V2 } from "../../domain/generation/time-render";
+import { chooseStorybookSheet, storybookGap } from "../../domain/generation/identity-sheet-decision";
 import { localPatchFamilyForVersion } from "../../domain/scene/local-patch-family";
 import { FACE_CROP } from "../../domain/generation/child-image-policy";
 import { FACE_IDENTITY26, IMAGE26 } from "../../domain/generation/planner/image26";
@@ -39,6 +41,26 @@ const checkpointSchema = z.object({ policy: z.literal(IDENTITY_SELECTION_POLICY)
   feedback: z.literal(IDENTITY_FEEDBACK_ORDER).optional(),
   recovery: z.object({ nextAttempt: z.number().int().min(3), current: idsSchema, diagnosis: z.string(), failedIdentityIds: z.array(z.string()) }).strict().optional() }).strict();
 type Checkpoint = z.infer<typeof checkpointSchema>;
+/** Only illustrated, independently eligible sheets compete. Reconstruct the previous
+ * answer through the retained-only reader, never through another paid request. */
+async function storybookSelection(
+  sheets: NonNullable<Checkpoint["soft"]>["sheets"], reviewed: IdentityGateReceipt,
+  review: (id: string, repair: boolean, retainedOnly: true, direct: undefined, attempt: number) =>
+    Promise<IdentityGateReceipt | null>,
+) {
+  const index = sheets.length, current = sheets[index - 1]!, prior = sheets[index - 2];
+  const earlier = prior ? await review(prior.identityAssetId, index > 2, true, undefined, index - 1) : null;
+  if (prior) demand(earlier?.provenance.style.render === TIME_RENDER_STORYBOOK_V2 &&
+    earlier.soft?.attempt === index - 1 && earlier.identityAssetId === prior.identityAssetId,
+    "Storybook prior receipt is not bound to its sheet");
+  const choice = chooseStorybookSheet(
+    reviewed.approved ? storybookGap(reviewed.outcome?.rawContent) : null,
+    earlier?.approved ? storybookGap(earlier.outcome?.rawContent) : null, index);
+  if (choice === "previous" && prior && earlier)
+    return { selected: prior, selectedReview: earlier, styleRetry: false };
+  return { selected: current, selectedReview: reviewed, styleRetry: choice === "repaint" };
+}
+
 export const IDENTITY_CANDIDATE_ACTION = "identity-best-of-two:candidate";
 function demand(value: unknown, message: string): asserts value { if (!value) throw new Error(`IDENTITY_SELECTION: ${message}`); }
 
@@ -221,21 +243,26 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
       demand(reviewed.soft?.policy === soft.policy && reviewed.soft.attempt === index, "Soft review receipt required");
       const decision = reviewed.soft.decision;
       if ((await budget.audit(worldId)).held) return holdSoftIdentity(c, claim, "unresolved-identity", decision, index);
-      if (decision.kind === "approve") {
-        const receipt = identityGateReceiptSchema.parse({ ...reviewed, automaticSelection: { policy: IDENTITY_SELECTION_POLICY,
-          sourceFingerprint: reviewed.fingerprint, candidates: [current.identityAssetId], selectedIdentityAssetId: current.identityAssetId, reason: "soft-decision" } });
+      const { selected, selectedReview, styleRetry } = reviewed.provenance.style.render === TIME_RENDER_STORYBOOK_V2
+        ? await storybookSelection(sheets, reviewed, review)
+        : { selected: current, selectedReview: reviewed, styleRetry: false };
+      if (selectedReview.soft?.decision.kind === "approve" && !styleRetry) {
+        const receipt = identityGateReceiptSchema.parse({ ...selectedReview, automaticSelection: { policy: IDENTITY_SELECTION_POLICY,
+          sourceFingerprint: selectedReview.fingerprint, candidates: [selected.identityAssetId], selectedIdentityAssetId: selected.identityAssetId, reason: "soft-decision" } });
         demand(identityReceiptReadyForPublication(receipt, input.contentVersion), "Approved soft sheet is not publishable");
         await withBoardWizardIdentityClaim(c, claim, async tx => {
           await tx.auditLog.create({ data: { id: newId("aud"), actorType: "SYSTEM", action: IDENTITY_GATE_ACTION,
-            entityType: "Asset", entityId: current.identityAssetId, createdAt: new Date(), metaJson: JSON.stringify(receipt) } });
-          await tx.childProfile.update({ where: { id: claim.childId }, data: current });
-          checkpoint = { ...checkpoint, selected: current };
+            entityType: "Asset", entityId: selected.identityAssetId, createdAt: new Date(), metaJson: JSON.stringify(receipt) } });
+          await tx.childProfile.update({ where: { id: claim.childId }, data: selected });
+          checkpoint = { ...checkpoint, selected };
           await saveCheckpoint(tx, claim.jobId, checkpoint);
         });
-        return { ...claim, ...current };
+        return { ...claim, ...selected };
       }
-      let fixes: readonly string[] = decision.fixes;
-      if (decision.kind !== "repaint" || index > SOFT_IDENTITY_MAX_REPAINTS) {
+      let fixes: readonly string[] = styleRetry
+        ? ["Match the plate more closely. Simplify portrait detail or restore the rounded planes, with the same likeness."]
+        : decision.fixes;
+      if ((!styleRetry && decision.kind !== "repaint") || index > SOFT_IDENTITY_MAX_REPAINTS) {
         // owner-sheet-open/v1: a doubt goes to the owner, who approves a sheet or buys one more. Only a new photograph cannot.
         const owner = decision.kind === "needs-new-photo" ? null
           : await (await import("./owner-sheet-choice")).askOwnerAboutSheet(c, claim, sheets, firstAttempt + index);

@@ -112,8 +112,8 @@ async function requestForm(input: CharacterInput): Promise<FormData> {
   const atlas = Buffer.from(input.styleRef);
   if (createHash("sha256").update(atlas).digest("hex") !== contract.atlasSha256) throw new Identity26Error("INPUT");
   const source = Buffer.from(input.originalPhoto), box = input.crop && { ...input.crop };
-  const prompt = characterPrompt({ styled: true, ageYears: input.ageYears, qaStyleContractVersion: face ? CROP26.style : contract.version })
-    + (face ? "\nUse only the selected face in image 1 for likeness. Keep the child's cheek, forehead, nose, jaw, hairline and age consistent in every view. Use matte painted volume, not flat icons. Image 2 provides drawing style only." : "")
+  const prompt = characterPrompt({ styled: true, ageYears: input.ageYears, qaStyleContractVersion: face ? CROP26.style : contract.version, render: contract.render })
+    + (face && !contract.render ? "\nUse only the selected face in image 1 for likeness. Keep the child's cheek, forehead, nose, jaw, hairline and age consistent in every view. Use matte painted volume, not flat icons. Image 2 provides drawing style only." : "")
     + (input.identityRepair ? repairPrompt(input.identityRepair.reason, face) : "");
   await squarePng(atlas); // Send the exact, hash-pinned board atlas after validating its raster.
   const form = new FormData();
@@ -193,7 +193,7 @@ export async function createIdentity26(input: CharacterInput, settings: Settings
   const source = Buffer.from(input.originalPhoto), face = input.faceCrop26 === FACE_CROP;
   const proof = { sourceSha256: createHash("sha256").update(source).digest("hex"),
     crop: input.crop && { ...input.crop }, ageYears: input.ageYears ?? null, atlasSha256: input.qaStyleContract?.atlasSha256 ?? "",
-    catalogSha256: input.qaStyleContract?.catalogSha256 ?? "", repair: !!input.identityRepair };
+    catalogSha256: input.qaStyleContract?.catalogSha256 ?? "", ...(input.qaStyleContract?.render ? { render: input.qaStyleContract.render } : {}), repair: !!input.identityRepair };
   const deadline = Math.min(input.deadlineAt ?? Infinity, started + settings.budgetMs);
   if (typeof authorize !== "function") throw new Identity26Error("AUTHORITY");
   if (settings.quality !== pin.quality) throw new Identity26Error("INPUT");
