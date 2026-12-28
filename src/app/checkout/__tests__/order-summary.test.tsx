@@ -11,6 +11,7 @@ const f = vi.hoisted(() => ({ locale: "en" as "en" | "he",
 vi.mock("@/services/container", () => ({ getContainer: () => ({ db: { order: { findFirst: async () => null } } }) }));
 vi.mock("@/lib/server/current-draft", () => ({ currentDraft: async () => f.draft }));
 vi.mock("@/lib/server/session", () => ({ currentUser: async () => null, isAdminEmail: () => false }));
+vi.mock("@/lib/server/checkout-steps", () => ({ countsCheckoutSteps: async () => false }));
 vi.mock("@/i18n/server", () => ({ getI18n: async () => ({ t: getDict(f.locale), locale: f.locale }), getCurrency: async () => "ILS" }));
 vi.mock("@/services/create-flow.service", () => ({
   searchLevelTerms: async () => ({ openPayment: false, stale: false, required: false }),

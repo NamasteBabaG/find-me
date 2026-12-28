@@ -4,6 +4,7 @@ import { MANUAL_RESCUE_ACTION } from "@/domain/manual-rescue";
 import { measurementPeriod, type AuditFact, type CostFact, type GameFacts, type MeasurementPeriod } from "@/domain/measurement";
 import { isSearchLevel } from "@/domain/search-level";
 import { bindListBatches } from "@/infra/db/bind-list-batches";
+import { checkoutScreenReports, type CheckoutScreenReports } from "./checkout-steps.service";
 import type { Container } from "./container";
 import { worldForBoard } from "./world-catalog.service";
 
@@ -15,6 +16,7 @@ const LEDGERS_AT_ONCE = 20;
 
 /** Israel calendar days, today included. */
 export const MEASUREMENT_PERIODS = { last7Days: 7, last30Days: 30, last90Days: 90 } as const;
+type PeriodName = keyof typeof MEASUREMENT_PERIODS;
 
 export interface MeasurementReport {
   generatedAt: string;
@@ -22,7 +24,9 @@ export interface MeasurementReport {
   rescuesRecordedSince: string | null;
   /** Games left out because an internal address owns or paid for them. Anonymous test drafts cannot be told apart. */
   internalGamesExcluded: number;
-  periods: Record<keyof typeof MEASUREMENT_PERIODS, MeasurementPeriod>;
+  /** The checkout screen, counted anonymously, so it cannot be split by world or matched to the games below. */
+  checkoutScreen: CheckoutScreenReports<PeriodName>;
+  periods: Record<PeriodName, MeasurementPeriod>;
 }
 
 /** What the rules read from a game's own trail, besides every ADMIN row. */
@@ -55,11 +59,11 @@ function isParentsReadyMail(metaJson: string | null): boolean {
  */
 export async function measurementReport(c: Pick<Container, "db">, options: { internalEmails: string[]; now?: Date }): Promise<MeasurementReport> {
   const { db } = c, now = options.now ?? new Date();
-  const starts = Object.entries(MEASUREMENT_PERIODS).map(([name, days]) => [name, israelDayStartDaysAgo(now, days - 1)] as const);
+  const starts = Object.entries(MEASUREMENT_PERIODS).map(([name, days]) => [name as PeriodName, israelDayStartDaysAgo(now, days - 1)] as const);
   const since = new Date(Math.min(...starts.map(([, start]) => start.getTime())));
 
   const internalEmails = [...new Set(options.internalEmails.map(e => e.trim().toLowerCase()).filter(Boolean))];
-  const [internalUsers, rows, firstRescue] = await Promise.all([
+  const [internalUsers, rows, firstRescue, checkoutScreen] = await Promise.all([
     internalEmails.length ? db.user.findMany({ where: { email: { in: internalEmails } }, select: { id: true } }) : [],
     db.game.findMany({
       where: { OR: [{ createdAt: { gte: since } }, { orders: { some: { provider: SALES_PROVIDER, paidAt: { gte: since } } } }] },
@@ -70,6 +74,7 @@ export async function measurementReport(c: Pick<Container, "db">, options: { int
           paymentStatus: true, providerPaymentId: true, amountAgorot: true, currency: true } } },
     }),
     db.auditLog.findFirst({ where: { action: MANUAL_RESCUE_ACTION }, orderBy: { createdAt: "asc" }, select: { createdAt: true } }),
+    checkoutScreenReports(db, starts),
   ]);
   const internal = new Set(internalUsers.map(u => u.id));
   const games = rows.filter(g => !(g.ownerId && internal.has(g.ownerId)) && !g.orders.some(o => internal.has(o.userId)));
@@ -147,6 +152,7 @@ export async function measurementReport(c: Pick<Container, "db">, options: { int
     generatedAt: now.toISOString(),
     rescuesRecordedSince: rescuesRecordedSince?.toISOString() ?? null,
     internalGamesExcluded: rows.length - games.length,
+    checkoutScreen,
     periods: Object.fromEntries(starts.map(([name, start]) =>
       [name, measurementPeriod({ games: facts, since: start, now, rescuesRecordedSince })])) as MeasurementReport["periods"],
   };

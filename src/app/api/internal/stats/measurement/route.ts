@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { adminEmails, spendGuard } from "@/lib/env";
-import { purchaseTesters } from "@/lib/purchasing";
+import { internalEmails } from "@/lib/server/internal-emails";
 import { NO_STORE, statsAccessDenied } from "@/lib/server/stats-access";
 import { getContainer } from "@/services/container";
 import { measurementReport } from "@/services/measurement.service";
@@ -18,6 +17,5 @@ export const maxDuration = 60;
 export async function GET(req: Request) {
   const denied = await statsAccessDenied(req);
   if (denied) return denied;
-  const internalEmails = [...adminEmails(), ...purchaseTesters(), ...spendGuard().testers];
-  return NextResponse.json(await measurementReport(getContainer(), { internalEmails }), { headers: NO_STORE });
+  return NextResponse.json(await measurementReport(getContainer(), { internalEmails: internalEmails() }), { headers: NO_STORE });
 }

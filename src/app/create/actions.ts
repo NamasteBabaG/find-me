@@ -15,9 +15,10 @@ import { newChildAgeAllowed } from "@/domain/child-appearance";
 import { isSearchLevel, type SearchLevel } from "@/domain/search-level";
 import { currentDraft } from "@/lib/server/current-draft";
 import { currentUser, draftTokenFromCookie, setDraftCookie, requestHeaders } from "@/lib/server/session";
+import { countCheckoutStep, countsCheckoutSteps } from "@/lib/server/checkout-steps";
 import { LIMITS, rateLimit } from "@/lib/server/rate-limit";
 import { getLocale } from "@/i18n/server";
-import { flowError, type FlowResult } from "@/i18n/errors";
+import { flowError, type FlowError, type FlowResult } from "@/i18n/errors";
 import { guardDb } from "@/lib/server/db-guard";
 import { chooseDraftChild } from "@/services/family.service";
 import { wizardDraftNeedsRestart } from "@/services/generation/image26-enrollment";
@@ -112,27 +113,50 @@ export async function chooseScenesAction(_prev: ActionResult | null, formData: F
   redirect(creationDraftHref("checkout", savedGameId));
 }
 
+/** How one press of pay ended: an answer on the page, or a step elsewhere. `refused` is null only when the payment page opened. */
+type CheckoutPress = { refused: string | null; answer: FlowError } | { refused: string | null; to: string };
+const refusal = (answer: FlowError): CheckoutPress => ({ refused: answer.code, answer });
+
 export async function checkoutAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   await requireQaAccess();
-  if (await closedToVisitor()) return purchasingClosed();
+  const press = await pressPay(formData).catch(async (error: unknown) => {
+    await countPress(formData, "ERROR");
+    throw error;
+  });
+  await countPress(formData, press.refused);
+  if ("answer" in press) return press.answer;
+  redirect(press.to);
+}
+
+/** Counting never decides a payment: whatever goes wrong here, the press keeps its answer. */
+async function countPress(formData: FormData, refused: string | null): Promise<void> {
+  try {
+    if (await countsCheckoutSteps()) countCheckoutStep({ kind: "pressed", first: formData.get("firstPress") === "1", refused });
+  } catch (error) {
+    console.warn("[checkout-steps] press not counted", { error: error instanceof Error ? error.name : "Error" });
+  }
+}
+
+async function pressPay(formData: FormData): Promise<CheckoutPress> {
+  if (await closedToVisitor()) return refusal(purchasingClosed());
   const h = await requestHeaders();
   const ip = h["x-forwarded-for"]?.split(",")[0]?.trim() || h["x-real-ip"] || "unknown";
   if (!rateLimit(`checkout:${ip}`, LIMITS.checkout.limit, LIMITS.checkout.windowMs).ok) {
-    return flowError("TOO_MANY_REQUESTS", "יותר מדי ניסיונות. נסו שוב בעוד כמה דקות.");
+    return refusal(flowError("TOO_MANY_REQUESTS", "יותר מדי ניסיונות. נסו שוב בעוד כמה דקות."));
   }
   const c = getContainer();
   const gameId = String(formData.get("gameId") ?? "") || undefined;
   const user = await currentUser();
-  if (gameId && !user) redirect(worldPurchaseSignInHref(worldPurchaseDraftHref(gameId, "checkout")));
+  if (gameId && !user) return { refused: "SIGN_IN_REQUIRED", to: worldPurchaseSignInHref(worldPurchaseDraftHref(gameId, "checkout")) };
   const creationId = String(formData.get("draftGameId") ?? "") || undefined;
-  if (gameId && creationId) return flowError("DRAFT_NOT_FOUND", "הטיוטה לא נמצאה.");
+  if (gameId && creationId) return refusal(flowError("DRAFT_NOT_FOUND", "הטיוטה לא נמצאה."));
   const draft = await currentDraft(gameId ?? creationId, creationId ? "creation" : "world-purchase");
-  if (!draft) redirect("/create");
+  if (!draft) return { refused: "DRAFT_NOT_FOUND", to: "/create" };
   if (!rateLimit(`checkout-draft:${draft.id}`, LIMITS.checkout.limit, LIMITS.checkout.windowMs).ok) {
-    return flowError("TOO_MANY_REQUESTS", "יותר מדי ניסיונות. נסו שוב בעוד כמה דקות.");
+    return refusal(flowError("TOO_MANY_REQUESTS", "יותר מדי ניסיונות. נסו שוב בעוד כמה דקות."));
   }
   if (formData.get("legalAccepted") !== "1" || formData.get("legalVersion") !== LEGAL_VERSION) {
-    return flowError("TERMS_REQUIRED", "יש לאשר את תנאי השימוש ומדיניות הביטול לפני התשלום.");
+    return refusal(flowError("TERMS_REQUIRED", "יש לאשר את תנאי השימוש ומדיניות הביטול לפני התשלום."));
   }
   const email = String(formData.get("email") ?? "");
   // Set only after the parent confirmed a refused address as typed; checkout honours it for that address alone.
@@ -142,8 +166,8 @@ export async function checkoutAction(_prev: ActionResult | null, formData: FormD
   const acquisition = arrivalForOrder(await headers(), await cookies());
   const res = await guardDb(() => startCheckout(c, { gameId: draft.id, email, currency, access: { draftToken, userId: user?.id ?? null }, legalVersion: LEGAL_VERSION, keptEmail, acquisition }));
   if (!res.ok) {
-    if (res.code === "DRAFT_OUTDATED") redirect(gameId ? worldPurchaseDraftHref(draft.id, "checkout") : creationDraftHref("checkout", draft.id));
-    return res;
+    if (res.code === "DRAFT_OUTDATED") return { refused: res.code, to: gameId ? worldPurchaseDraftHref(draft.id, "checkout") : creationDraftHref("checkout", draft.id) };
+    return refusal(res);
   }
-  redirect(res.checkoutUrl);
+  return { refused: null, to: res.checkoutUrl };
 }

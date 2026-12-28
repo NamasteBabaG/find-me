@@ -18,6 +18,7 @@ import { getCurrency, getI18n } from "@/i18n/server";
 import { formatMoney, pick, tf } from "@/i18n";
 import { CreateFrame } from "../create/CreateLayout";
 import { currentDraft } from "@/lib/server/current-draft";
+import { countsCheckoutSteps } from "@/lib/server/checkout-steps";
 import { CheckoutForm } from "./CheckoutForm";
 import { worldPurchaseDraftHref, worldPurchaseHref, worldPurchaseSignInHref } from "@/domain/world-purchase";
 import { hasOutstandingCheckout, outstandingCheckout } from "@/services/draft-checkout-lock";
@@ -82,6 +83,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
     // The parent sees the path they chose before paying; a game from before the cards says nothing new.
     draft.searchLevel ? t.create.level[level].name : null].filter(Boolean).join(" · ");
   const defaultEmail = lastOrder?.user.email ?? user?.email ?? "";
+  const counted = await countsCheckoutSteps();
   const outcome = params.declined === "1" ? "declined" : params.cancelled === "1" ? "cancelled" : null;
 
   return (
@@ -131,6 +133,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
             gameId={purchase ? draft.id : undefined}
             draftGameId={purchase ? undefined : draft.id}
             lockedEmail={Boolean(purchase)}
+            counted={counted}
           />
           {user && lastOrder?.userId === user.id && outstandingCheckout(lastOrder) ? <ClosePaymentForm gameId={draft.id} orderId={lastOrder.id} /> : null}
         </div>

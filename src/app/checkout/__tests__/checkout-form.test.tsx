@@ -160,3 +160,30 @@ describe("checkout form keeps what the parent typed", () => {
     expect((actions.checkoutAction.mock.calls[2]![1] as FormData).get("keptEmail")).toBeNull();
   });
 });
+
+describe("anonymous checkout counting in the form", () => {
+  const show = (props: Partial<React.ComponentProps<typeof CheckoutForm>>) => render(<I18nProvider locale="en" dict={en}>
+    <CheckoutForm defaultEmail="parent@example.invalid" priceLabel="$10" outcome={null} draftGameId="game_synthetic" {...props} /></I18nProvider>);
+  const press = async (view: ReturnType<typeof show>) => { await act(async () => { fireEvent.submit(view.container.querySelector("form")!); }); };
+  const firstPresses = () => actions.checkoutAction.mock.calls.map(([, form]) => (form as FormData).get("firstPress"));
+  let sent: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    sessionStorage.clear(); sent = vi.fn(async () => new Response(null)); vi.stubGlobal("fetch", sent);
+    actions.checkoutAction.mockResolvedValue({ ok: false, code: "TERMS_REQUIRED" });
+  });
+
+  it("reports an opened screen once per tab, with no draft or address, and marks only the first press", async () => {
+    const view = show({ counted: true });
+    await press(view); await press(view); cleanup(); show({ counted: true });
+    expect(sent.mock.calls).toEqual([["/api/checkout/seen", { method: "POST", body: "opened", keepalive: true }]]);
+    expect(firstPresses()).toEqual(["1", null]);
+  });
+  it("reports a return from the payment page instead of a new opening", () => {
+    show({ counted: true, outcome: "declined" });
+    expect(sent.mock.calls.map(([, init]) => init.body)).toEqual(["declined"]);
+  });
+  it("sends and marks nothing when counting is off", async () => {
+    await press(show({}));
+    expect(sent).not.toHaveBeenCalled(); expect(firstPresses()).toEqual([null]); expect(sessionStorage.length).toBe(0);
+  });
+});

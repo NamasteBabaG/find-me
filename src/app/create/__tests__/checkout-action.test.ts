@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const f = vi.hoisted(() => ({ limit: vi.fn(), checkout: vi.fn(), container: vi.fn(), user: vi.fn(), draft: { id: "draft" }, enabled: true, headers: new Headers(), cookies: new Map<string, { value: string }>() }));
+const f = vi.hoisted(() => ({ limit: vi.fn(), checkout: vi.fn(), container: vi.fn(), user: vi.fn(), draft: { id: "draft" }, enabled: true, headers: new Headers(), cookies: new Map<string, { value: string }>(), counts: vi.fn(), count: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => f.headers, cookies: async () => f.cookies }));
 vi.mock("@/lib/purchasing", async original => ({ ...await original<typeof import("@/lib/purchasing")>(), purchasingEnabled: () => f.enabled }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw Error(`REDIRECT:${url}`); } }));
@@ -11,13 +11,14 @@ vi.mock("@/services/container", () => ({ getContainer: f.container }));
 vi.mock("@/lib/server/current-draft", () => ({ currentDraft: async () => f.draft }));
 vi.mock("@/services/order.service", () => ({ startCheckout: f.checkout }));
 vi.mock("@/lib/server/db-guard", () => ({ guardDb: (run: () => unknown) => run() }));
+vi.mock("@/lib/server/checkout-steps", () => ({ countsCheckoutSteps: f.counts, countCheckoutStep: f.count }));
 import { checkoutAction } from "../actions";
 import { LEGAL_VERSION } from "@/domain/legal";
 import { describeArrival } from "@/domain/acquisition";
 import { ARRIVAL_COOKIE } from "@/infra/analytics/arrival";
 beforeEach(() => {
   vi.clearAllMocks(); f.limit.mockReturnValue({ ok: true });
-  f.enabled = true;
+  f.enabled = true; f.counts.mockResolvedValue(true);
   f.user.mockResolvedValue({ id: "owner" });
   f.container.mockReturnValue({ db: { game: { findUnique: async () => ({ ...f.draft, status: "PACKAGE_SELECTED" }) } } });
   f.checkout.mockResolvedValue({ ok: true, checkoutUrl: "/checkout/synthetic" });
@@ -83,5 +84,40 @@ describe("checkout server action rate gates", () => {
     const form = new FormData(); form.set("gameId", "world-draft"); form.set("legalAccepted", "1"); form.set("legalVersion", LEGAL_VERSION);
     await expect(checkoutAction(null, form)).rejects.toThrow("REDIRECT:/family?next=%2Fcheckout%3Fgame%3Dworld-draft");
     expect(f.checkout).not.toHaveBeenCalled();
+  });
+});
+
+describe("counting the presses of pay", () => {
+  const agreed = (first = false) => {
+    const form = new FormData(); form.set("legalAccepted", "1"); form.set("legalVersion", LEGAL_VERSION); form.set("email", "parent@example.invalid");
+    if (first) form.set("firstPress", "1");
+    return form;
+  };
+  it("counts an opened payment page, and a refusal with its code alone", async () => {
+    await expect(checkoutAction(null, agreed(true))).rejects.toThrow("REDIRECT:/checkout/synthetic");
+    f.checkout.mockResolvedValue({ ok: false, code: "EMAIL_TYPO", reason: "synthetic", params: { suggestion: "other@example.invalid" } });
+    expect(await checkoutAction(null, agreed())).toMatchObject({ ok: false, code: "EMAIL_TYPO", params: { suggestion: "other@example.invalid" } });
+    expect(await checkoutAction(null, new FormData())).toMatchObject({ code: "TERMS_REQUIRED" });
+    expect(f.count.mock.calls).toEqual([[{ kind: "pressed", first: true, refused: null }], [{ kind: "pressed", first: false, refused: "EMAIL_TYPO" }],
+      [{ kind: "pressed", first: false, refused: "TERMS_REQUIRED" }]]);
+  });
+  it("counts a press that sends the parent elsewhere, and one that fails", async () => {
+    f.checkout.mockResolvedValue({ ok: false, code: "DRAFT_OUTDATED" });
+    await expect(checkoutAction(null, agreed())).rejects.toThrow("REDIRECT:/checkout?draft=draft");
+    f.checkout.mockRejectedValue(new Error("synthetic failure"));
+    await expect(checkoutAction(null, agreed())).rejects.toThrow("synthetic failure");
+    f.user.mockResolvedValue(null);
+    const form = agreed(); form.set("gameId", "world-draft");
+    await expect(checkoutAction(null, form)).rejects.toThrow("REDIRECT:/family");
+    expect(f.count.mock.calls.map(([step]) => step.refused)).toEqual(["DRAFT_OUTDATED", "ERROR", "SIGN_IN_REQUIRED"]);
+  });
+  it("counts nothing after the opt-out, and a counting fault never costs a payment", async () => {
+    f.counts.mockResolvedValueOnce(false);
+    await expect(checkoutAction(null, agreed())).rejects.toThrow("REDIRECT:/checkout/synthetic");
+    expect(f.count).not.toHaveBeenCalled();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    f.counts.mockRejectedValueOnce(new Error("synthetic"));
+    await expect(checkoutAction(null, agreed())).rejects.toThrow("REDIRECT:/checkout/synthetic");
+    warn.mockRestore();
   });
 });
