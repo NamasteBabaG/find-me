@@ -10,7 +10,7 @@ import { DETECTIVES_OPERATIONAL_RELEASE } from "../../../domain/generation/detec
 import { EXPLORERS_OPERATIONAL_RELEASE } from "../../../domain/generation/explorers-operational-policy";
 import { IMAGE26 } from "../../../domain/generation/planner/image26";
 import { PLAYER_ART_FINAL_CHOICE_V3 } from "../../../domain/generation/player-art-faults";
-import { QA_AVATAR_CAPACITY_EXPIRED, QA_PROVIDER_WAIT_DISCOUNT_MS } from "../../../domain/generation/qa-generation-watch";
+import { QA_AVATAR_CAPACITY_EXPIRED, QA_PLANNER_FAULT, QA_PROVIDER_WAIT_DISCOUNT_MS } from "../../../domain/generation/qa-generation-watch";
 import { localPatchBoardsForVersion } from "../../../domain/scene/local-patch-catalog";
 import { cropOf } from "../../../domain/scene/local-patch-hides";
 import type { EmailMessage } from "../../../infra/email/types";
@@ -325,6 +325,46 @@ it("waits for days on a doubt the review cannot settle, then ships the picture i
     await world.work();
     expect(["READY", "DELIVERED"]).toContain(await world.status());
     expect(world.wire.stats().images).toBe(images);
+  } finally { vi.useRealTimers(); }
+}, 360_000);
+
+it("reaches a person, and never pays twice, when the answer to the owner's one more try is lost", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const world = await ownerWorld();
+    const budget = boardWizardBudgetOf(world.ctx), worldId = boardWizardWorldId(world.gameId);
+    const images = world.wire.stats().images, before = await budget.audit(worldId);
+    expect(before).toMatchObject({ held: false, unknownRequestKeys: [] });
+    // The provider takes the order and paints. Its answer never arrives.
+    let lost = 0;
+    vi.stubGlobal("fetch", async (...call: Parameters<typeof fetch>) => {
+      const answer = await world.wire.send(...call);
+      if (!String(call[0]).endsWith("/v1/images/edits")) return answer;
+      lost++;
+      throw new TypeError("fetch failed");
+    });
+    expect(await decideOwnerArtChoice(world.ctx, world.link("retry"))).toMatchObject({ state: "retrying", resumed: true });
+    const job = () => db.generationJob.findUniqueOrThrow({ where: { id: "job_" + world.gameId },
+      select: { status: true, currentStep: true, lastError: true } });
+    const atRest = { status: "FAILED", currentStep: QA_PLANNER_FAULT, lastError: "FAULT UNRESOLVED_CHARGE_OR_ADMISSION" };
+    await world.work();
+    expect(lost).toBe(1);
+    expect(await job()).toEqual(atRest);
+    const held = await budget.audit(worldId);
+    expect(held).toMatchObject({ held: true, pendingRequestKeys: [], unknownRequestKeys: [expect.stringMatching(/:render:4$/)] });
+
+    // A cold turn, hours later, finds the same one reserve and buys nothing.
+    vi.setSystemTime(Date.now() + 6 * 60 * 60_000);
+    const painter = await localPatchPainterForGame(world.ctx, world.gameId, 12);
+    expect(await runLocalPatchWorldSlice(world.ctx, painter!, world.gameId, { hardDeadlineAt: Date.now() + 290_000 })).toMatchObject({ pending: false });
+    await world.work();
+    expect(world.wire.stats().images).toBe(images + 1);
+    expect(await budget.audit(worldId)).toEqual(held);
+    expect(await job()).toEqual(atRest);
+    // Nothing was approved in the owner's name.
+    expect(await world.status()).toBe("TARGETS_GENERATING");
+    const row = await db.targetVariantAsset.findFirstOrThrow({ where: { status: { not: "GENERATED" }, targetInstance: { gameScene: { gameId: world.gameId } } } });
+    expect(row).toMatchObject({ status: "PENDING", attempts: 4 });
   } finally { vi.useRealTimers(); }
 }, 360_000);
 

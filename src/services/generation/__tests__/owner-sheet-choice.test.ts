@@ -142,6 +142,29 @@ it.each(["same", "doubt"] as const)("buys exactly one more character per press (
   expect(await readOwnerSheetChoice(world.ctx, old)).toMatchObject({ state: "retrying" });
 }, 120_000);
 
+it("reaches a person, and never pays twice, when the answer to one more character is lost", async () => {
+  const world = await sheetGame("v2", ["doubt", "doubt", "doubt", "doubt", "same"]);
+  await world.work();
+  const answered = globalThis.fetch;
+  vi.stubGlobal("fetch", (async (url, init) => {
+    const response = await answered(url, init);
+    if (String(url).endsWith("/images/edits")) throw new TypeError("fetch failed");
+    return response;
+  }) as typeof fetch);
+  expect(await decideOwnerSheetChoice(world.ctx, world.link("retry"))).toMatchObject({ state: "retrying", resumed: true });
+  await world.work();
+  const budget = boardWizardBudgetOf(world.ctx), worldId = boardWizardWorldId(world.gameId), held = await budget.audit(worldId);
+  expect(world.bought()).toBe(5);
+  expect(held).toMatchObject({ held: true, pendingRequestKeys: [], unknownRequestKeys: [expect.any(String)] });
+  expect(await world.game()).toMatchObject({ status: "MANUAL_REVIEW" });
+  // A cold turn, hours later, changes nothing.
+  vi.setSystemTime(Date.now() + 6 * hour);
+  await runGenerationPipeline(world.ctx, world.gameId, { hardDeadlineAt: Date.now() + 290_000 }).catch(() => undefined);
+  expect(world.bought()).toBe(5);
+  expect(await budget.audit(worldId)).toEqual(held);
+  expect(await world.game()).toMatchObject({ status: "MANUAL_REVIEW", readyAt: null });
+}, 120_000);
+
 it("buys nothing when the world has no room left, and says so", async () => {
   const world = await sheetGame("v2", ["doubt", "doubt", "doubt", "doubt"]);
   await world.work();

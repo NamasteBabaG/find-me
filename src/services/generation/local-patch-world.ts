@@ -1764,14 +1764,24 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       }
       game.scenes.find(scene => scene.id === item.sceneId)!.generationStatus = "NEEDS_REGENERATION";
     };
+    let ownerRetryUnanswered = false;
     // The owner's own "one more try" first, one at a time: each press buys the one painting it names.
     for (const item of ownerRetries.size && workMode !== REVIEW_EXISTING_WORK_MODE ? work : []) {
       const row = stateOf(item.sceneId, item.hide.targetId);
       if (!row || !ownerRetries.has(row.id)) continue;
       if (options.hardDeadlineAt !== undefined && options.hardDeadlineAt - Date.now() < minHideMs) break;
       try {
-        outcomes.push(await runLocalPatchHide(c, { ...deps, fence }, { gameId, board: item.board, hide: item.hide, finalRepair: true, ownerArtRetry: true,
-          ...(options.hardDeadlineAt === undefined ? {} : { deadlineAt: options.hardDeadlineAt }) }));
+        const outcome = await runLocalPatchHide(c, { ...deps, fence }, { gameId, board: item.board, hide: item.hide, finalRepair: true, ownerArtRetry: true,
+          ...(options.hardDeadlineAt === undefined ? {} : { deadlineAt: options.hardDeadlineAt }) });
+        outcomes.push(outcome);
+        // Accepted, and its answer was lost: the reserve stays, nothing else starts, and the held-ledger path below
+        // takes the world to a person. Yielding here would replay the same unanswered row forever.
+        if (outcome.state === "held") {
+          imageHoldReason = (outcome.reason ?? LOCAL_PATCH_NEEDS_RELEASE).slice(0, 500);
+          attention = imageHoldReason;
+          await updateClaim({ lastError: imageHoldReason, ...(!automatic ? { status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE } : {}) });
+        }
+        if (outcome.state === "held" || outcome.state === "stopped" && outcome.costUnknown) { ownerRetryUnanswered = true; break; }
       } catch (error) {
         if (!(error instanceof WorldBudgetError) || error.code !== "cap_exceeded") throw error;
         // The room went to its siblings since the press. Nothing was bought, and the owner decides again.
@@ -1780,14 +1790,14 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       return { ...await yieldToContinue(), outcomes, blocked };
     }
     // Historical order: every repair first, then the renders.
-    for (const item of ordered ? [] : automaticWork) {
+    for (const item of ordered || ownerRetryUnanswered ? [] : automaticWork) {
       if (repairsStarted >= repairLimit) break;
       if (options.hardDeadlineAt !== undefined && options.hardDeadlineAt - Date.now() < minHideMs) break;
       await repairOne(item);
     }
     // paint-width/v1: a world pinned wide paints up to its fair share of ordinary first paintings together.
     // Every other world runs the serial loop below unchanged.
-    if (wide) {
+    if (wide && !ownerRetryUnanswered) {
       const special = (row: ReturnType<typeof stateOf>) => spareRow(row) || journeyPainting(row) || headPainting(row) || contextPainting(row)
         || bodyPainting(row) || plan.finalRepair || leanThirdPainting(row) || guidedThirdPainting(row) || nativeFourthPainting(row);
       let batch: (typeof work)[number][] = [];
@@ -1877,7 +1887,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       if (!stop) await flush();
     }
     // local-patch-progress/v1 takes repairs and renders as one ordered list.
-    for (const entry of wide ? [] : ordered ?? todo.map(item => ({ item, kind: "render" as const }))) {
+    for (const entry of wide || ownerRetryUnanswered ? [] : ordered ?? todo.map(item => ({ item, kind: "render" as const }))) {
       const item = entry.item;
       const current = stateOf(item.sceneId, item.hide.targetId);
       if (trial && proposal(item.hide.id, entry.kind === "repair" ? "REPAIR" : "PAINT", current,
