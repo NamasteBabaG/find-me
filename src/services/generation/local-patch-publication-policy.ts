@@ -276,9 +276,13 @@ export async function localPatchForegroundPublishable(db: Prisma.TransactionClie
     if (context.reviewContext !== "fit-source-heads/v1" || !manifest ||
         sourcePlacementManifestForHide(context, input.hideId) !== manifest) return false;
     const spent = selectedSpare(context, input.hideId);
+    // The spare was bought, and the recorded selection went back to the first position. The row still counts three.
+    const restored = context.spares?.find(s => s.restoredPrimary && s.release.profile.hideId === input.hideId)?.choice;
     if (spent ? !spent.choice || spent.release.sha256 !== timeline.sha256 || manifest !== timeline.sha256 ||
         spent.choice.second.rowId !== input.variantId || spent.choice.second.identitySha256 !== input.identitySha256 ||
-        input.attempts !== 3 : input.attempts !== 1 && input.attempts !== 2) return false;
+        input.attempts !== 3
+      : restored ? input.attempts !== 3 || restored.second.rowId !== input.variantId || restored.second.identitySha256 !== input.identitySha256
+      : input.attempts !== 1 && input.attempts !== 2) return false;
     hide = context.boards.find(b => b.board === timeline.profile.boardId)?.hides.find(h => h.id === input.hideId);
   } else if (baker) {
     // Both the initial counter and the flour-floor spare have foreground art.

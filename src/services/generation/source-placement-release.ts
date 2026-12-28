@@ -292,8 +292,13 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
     const { releases, completion } = await boardSpareSelectionOf(db, gameId);
     if (releases !== entry.family.spares || !completion) throw Error("TIMELINE: spare family differs");
     const choices = await readSpareChoices(db, gameId, releases);
-    const spares = releases.map(release => ({ release, choice: choices.get(release.sha256) ?? null }));
-    const projected = entry.family.project(spares.flatMap(s => s.choice
+    // A spent spare whose recorded selection went back to an earlier painting no longer places its hide.
+    const spares = await Promise.all(releases.map(async release => {
+      const choice = choices.get(release.sha256) ?? null;
+      const restoredPrimary = choice && (await finalArtUsesPrimary(db, gameId, choice) || await ownerArtUsesPrimary(db, gameId, choice));
+      return { release, choice, ...(restoredPrimary ? { restoredPrimary: true as const } : {}) };
+    }));
+    const projected = entry.family.project(spares.flatMap(s => s.choice && !s.restoredPrimary
       ? [{hideId:s.release.profile.hideId, sha256:s.release.sha256}] : []));
     const boards = entry.family.boards.map(board => ({ ...board,
       hides: projected.rows.filter(r => r.boardId === board.board).map(r => r.hide) }));

@@ -23,6 +23,7 @@ type Figure = { head: Rect; body: Rect; crop?: Rect; identityCorrection?: boolea
 export type SyntheticFinalArt = "deliver" | "finish-only" | "wrong-child" | "identity-spare" | "wrong-child-at-spare" | "fabric-remnant" | "giza-sleeve" | "giza-compare" | "giza-ranked-spare" |
   "giza-footwear" | "giza-footwear-fail" | "giza-footwear-tokyo-fail" | "giza-footwear-spare-pass" | "sweet-flour-pass" | "owner-choice" | "paris-ranked-spare" | "sweet-ranked-spare" | "v3-first" | "v3-second" | "v3-restored";
 export const FABRIC_FINAL_HIDE = "sweetworkshop-detectives-hide-2";
+export const TIME_RESTORED_HIDE = "time-cave-paintings-explorers-hide-1";
 export const IDENTITY_SPARE_HIDE = "dragoncave-detectives-hide-1";
 export const FIRST_IDENTITY_DEFECT = "The painted eyes are too close together compared to the photograph.";
 export const SECOND_IDENTITY_DEFECT = "The painted jaw is square instead of the rounded jaw in the approved illustration.";
@@ -203,7 +204,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const sleeve = playerArtV3 && finalArtScenario === "giza-sleeve" && hideId === GIZA_FOOTWEAR_AUTHORING.hideId;
   const plain = finalArtScenario?.startsWith("v3-");
   const refuseBody = attempts <= (bodyRefusals?.get(hideId) ?? 0);
-  const ranked = playerArtV3 && (finalArtScenario === "v3-restored" ? hideId === FABRIC_FINAL_HIDE
+  const ranked = playerArtV3 && (finalArtScenario === "v3-restored" ? hideId === FABRIC_FINAL_HIDE || hideId === TIME_RESTORED_HIDE
     : finalArtScenario === "sweet-ranked-spare" ? hideId === "sweetworkshop-detectives-hide-3"
     : finalArtScenario === "paris-ranked-spare" ? hideId === "paris-detectives-hide-1"
     : hideId === GIZA_FOOTWEAR_AUTHORING.hideId && (finalArtScenario === "giza-compare" || finalArtScenario === "giza-ranked-spare"));
