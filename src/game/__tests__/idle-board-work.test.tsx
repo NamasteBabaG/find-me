@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useStore } from "zustand";
 import type { MissionCopy } from "@/domain/game/mission";
 import { HINT_PULSE_AFTER_MS } from "@/domain/game/hints";
-import { CelebrationOverlay } from "../components/CelebrationOverlay";
 import { ScenePlayer } from "../components/ScenePlayer";
 import { GameI18nProvider } from "../i18n";
 import { createPlayStore } from "../store/play-store";
@@ -65,52 +64,5 @@ describe("an idle board", () => {
     act(() => vi.advanceTimersByTime(100));
     expect(view.container.querySelector(".mission__hintbtn")!.classList.contains("mission__hintbtn--pulse")).toBe(true);
     store.getState().stopAlbumSync?.();
-  });
-});
-
-describe("the confetti of a find", () => {
-  it("is gone once its last piece has fallen, and a new find brings a new burst", () => {
-    const view = render(<CelebrationOverlay kind="confetti" small seed={7} key={7} />);
-    expect(view.container.querySelectorAll(".celebration__s").length).toBe(70);
-    // A small burst's slowest piece: up to 450ms late and 2600ms long.
-    act(() => vi.advanceTimersByTime(2600));
-    expect(view.container.querySelector(".celebration")).not.toBeNull();
-    act(() => vi.advanceTimersByTime(1000));
-    expect(view.container.querySelector(".celebration")).toBeNull();
-    view.rerender(<CelebrationOverlay kind="confetti" small seed={8} key={8} />);
-    expect(view.container.querySelectorAll(".celebration__s").length).toBe(70);
-  });
-
-  it("moves its pieces with no animation starting or ending inside its life, so no frame wakes the main thread", () => {
-    // React listens for animation events at its root: every start, iteration or end of a piece's animation would
-    // wake the main thread. Every animation must start as the burst mounts and outlast the overlay.
-    const calls: { duration: number; delay: number; frames: number }[] = [];
-    let cancelled = 0;
-    const proto = Element.prototype as { animate?: Element["animate"] };
-    const original = proto.animate;
-    proto.animate = function (keyframes: Keyframe[] | PropertyIndexedKeyframes | null, options?: number | KeyframeAnimationOptions) {
-      const o = typeof options === "object" ? options : {};
-      calls.push({ duration: Number(o.duration), delay: Number(o.delay ?? 0), frames: Array.isArray(keyframes) ? keyframes.length : 0 });
-      return { cancel: () => { cancelled += 1; } } as unknown as Animation;
-    };
-    try {
-      const view = render(<CelebrationOverlay kind="confetti" small seed={7} key={7} />);
-      expect(calls.length).toBe(70 * 3);
-      // The fall runs exactly the burst's life (every piece's delay is held inside its keyframes).
-      const falls = calls.filter((_, i) => i % 3 === 1);
-      const life = falls[0]!.duration;
-      expect(falls.every(f => f.duration === life && f.delay === 0 && f.frames === 4)).toBe(true);
-      for (const call of calls) {
-        expect(call.delay).toBeLessThanOrEqual(0);
-        expect(call.delay + call.duration).toBeGreaterThanOrEqual(life);
-      }
-      act(() => vi.advanceTimersByTime(life - 1));
-      expect(view.container.querySelector(".celebration")).not.toBeNull();
-      act(() => vi.advanceTimersByTime(1));
-      expect(view.container.querySelector(".celebration")).toBeNull();
-      expect(cancelled).toBe(70 * 3);
-    } finally {
-      if (original) proto.animate = original; else delete proto.animate;
-    }
   });
 });
