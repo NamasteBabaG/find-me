@@ -29,7 +29,8 @@ export function softIdentityPolicyForGate(version: string): SoftIdentityPolicy |
 }
 /** At most three repaints after the first sheet; then stop spending and alert. */
 export const SOFT_IDENTITY_MAX_REPAINTS = 3;
-export const SOFT_IDENTITY_MAX_SHEETS = SOFT_IDENTITY_MAX_REPAINTS + 1;
+/** Those four, then only the sheets the owner asks for (owner-sheet-open/v1). A later sheet is judged, never repainted by itself. */
+export const SOFT_IDENTITY_MAX_SHEETS = SOFT_IDENTITY_MAX_REPAINTS + 3;
 
 export const IDENTITY_FEATURES = ["hairColour", "hairLength", "hairstyle", "skinTone", "eyeColour", "glasses", "marks", "faceShape", "ageBand"] as const;
 export type IdentityFeature = typeof IDENTITY_FEATURES[number];

@@ -3,17 +3,18 @@ import { z } from "zod";
 import type { Container } from "../container";
 import { ownerArtBlockedEmail, ownerArtChoiceEmail } from "../email/owner-art-choice";
 import { sceneBySlug } from "../scene-catalog.service";
-import { ownerArtGame, ownerArtSettings, verifiedOwnerArtCandidate } from "./owner-art-choice";
-import { OWNER_ART_ACTION, OWNER_ART_LIFETIME_MS, ownerArtCheckpoint, ownerArtId, ownerArtIsPending, ownerArtRecord, ownerArtToken,
+import { ownerArtGame, ownerArtSettings, shotFor, verifiedOwnerArtCandidate } from "./owner-art-choice";
+import { OWNER_ART_ACTION, OWNER_ART_LIFETIME_MS, ownerArtCheckpoint, ownerArtId, ownerArtIsPending, ownerArtMayRetry, ownerArtNoticeDue, ownerArtRecord, ownerArtToken,
   parseOwnerArtAudit, updateOwnerArtRequest, type OwnerArtAction, type OwnerArtChoice } from "./owner-art-choice-record";
-import { readFinalArtShot, type FinalArtShot } from "./player-art-final-receipt";
+import { deliverOwnerSheetChoices } from "./owner-sheet-choice";
+import type { OwnerArtShot } from "./player-art-final-receipt";
 import { sourcePlacementSha256 as hash } from "../../domain/scene/source-placement-release";
 import { readShippedBoardArt } from "./local-patch-hide";
 
 const rectSchema = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1),
   w: z.number().positive().max(1), h: z.number().positive().max(1) }).strict();
 
-async function preview(board: Buffer, image: Buffer, shot: FinalArtShot) {
+async function preview(board: Buffer, image: Buffer, shot: OwnerArtShot) {
   const rect = rectSchema.parse(JSON.parse(shot.rectJson));
   const { width, height } = await sharp(board).metadata();
   const left = Math.round(rect.x * width), top = Math.round(rect.y * height);
@@ -56,8 +57,8 @@ export async function deliverOwnerArtChoices(c: Container, options: { gameId?: s
       if (!record || !ownerArtIsPending(record.choice) || record.choice.recipientSha256 !== config.recipientSha256) continue;
       let choice = record.choice;
       const now = Date.now();
-      if (choice.noticeAt !== undefined && (!choice.candidates.length || now < choice.issuedAt + OWNER_ART_LIFETIME_MS)) continue;
-      if (now >= choice.issuedAt + OWNER_ART_LIFETIME_MS) {
+      if (choice.open ? !ownerArtNoticeDue(choice, now) : choice.noticeAt !== undefined && (!choice.candidates.length || now < choice.issuedAt + OWNER_ART_LIFETIME_MS)) continue;
+      if (!choice.open && now >= choice.issuedAt + OWNER_ART_LIFETIME_MS) {
         const renewed = { ...choice, issuedAt: now, noticeAt: undefined };
         if (!await updateOwnerArtRequest(c.db, record.metaJson, renewed)) continue;
         choice = renewed;
@@ -78,9 +79,9 @@ export async function deliverOwnerArtChoices(c: Container, options: { gameId?: s
         ? await readShippedBoardArt("public" + scene.art.base, scene.art.sha256 ?? "").catch(() => null) : null;
       const pictures = [];
       for (const candidate of choice.candidates) {
-        const shot = await readFinalArtShot(c.db, choice, candidate.attempt);
+        const shot = await shotFor(c.db, choice, candidate.attempt);
         if (!shot || hash(shot) !== candidate.shotSha256) continue;
-        const verified = await verifiedOwnerArtCandidate(c.db, choice, game, shot, choice.spareChoiceSha256);
+        const verified = await verifiedOwnerArtCandidate(c.db, choice, game, shot, choice.spareChoiceSha256, !!choice.open);
         if (!verified || verified.candidate.assetId !== candidate.assetId ||
             verified.candidate.imageSha256 !== candidate.imageSha256 || verified.candidate.geometrySha256 !== candidate.geometrySha256) continue;
         const image = board ? await preview(board, verified.bytes, shot).catch(() => verified.bytes) : verified.bytes;
@@ -91,13 +92,17 @@ export async function deliverOwnerArtChoices(c: Container, options: { gameId?: s
       if (!latest || latest.metaJson !== record.metaJson || latest.choice.decision ||
           !await ownerArtGame(c, c.db, choice) || Date.now() + 1_000 >= options.deadlineAt) continue;
       const stopLink = noticeLink(c.appUrl, choice, "stop", config.secret);
-      const message = pictures.length ? ownerArtChoiceEmail({ ...base, candidates: pictures, stopLink })
-        : ownerArtBlockedEmail({ ...base, stopLink });
+      const retry = ownerArtMayRetry(choice) ? { retryLink: noticeLink(c.appUrl, choice, "retry", config.secret) } : {};
+      const message = pictures.length ? ownerArtChoiceEmail({ ...base, candidates: pictures, ...retry, stopLink })
+        : ownerArtBlockedEmail({ ...base, ...retry, stopLink });
       // Same logical request and capability period, including transport retries.
-      const idempotencyKey = "findme-owner-art-" + hash([ownerArtId(choice), choice.issuedAt]);
+      const idempotencyKey = "findme-owner-art-" + hash([ownerArtId(choice), choice.issuedAt,
+        ...(choice.open ? [choice.stoppedShotSha256, choice.noticeCount ?? 0] : [])]);
       await c.email.send({ ...message, idempotencyKey }, { deadlineAt: options.deadlineAt });
-      await updateOwnerArtRequest(c.db, record.metaJson, { ...choice, noticeAt: Date.now() });
+      await updateOwnerArtRequest(c.db, record.metaJson, { ...choice, noticeAt: Date.now(),
+        ...(choice.open ? { noticeCount: (choice.noticeCount ?? 0) + 1 } : {}) });
     } catch { failed++; }
   }
+  await deliverOwnerSheetChoices(c, options).catch(() => { failed++; });
   if (failed) throw Error("One or more owner art notices could not be delivered");
 }

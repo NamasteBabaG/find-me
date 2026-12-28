@@ -1,3 +1,4 @@
+import { spentSpareAttempt } from "./owner-art-choice-record";
 import { throwStorageError } from "../../infra/db/private-storage-error";
 import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
@@ -278,7 +279,7 @@ export async function localPatchForegroundPublishable(db: Prisma.TransactionClie
     const spent = selectedSpare(context, input.hideId);
     if (spent ? !spent.choice || spent.release.sha256 !== timeline.sha256 || manifest !== timeline.sha256 ||
         spent.choice.second.rowId !== input.variantId || spent.choice.second.identitySha256 !== input.identitySha256 ||
-        input.attempts !== 3 : input.attempts !== 1 && input.attempts !== 2) return false;
+        !await spentSpareAttempt(db, input) : input.attempts !== 1 && input.attempts !== 2) return false;
     hide = context.boards.find(b => b.board === timeline.profile.boardId)?.hides.find(h => h.id === input.hideId);
   } else if (baker) {
     // Both the initial counter and the flour-floor spare have foreground art.
@@ -287,7 +288,7 @@ export async function localPatchForegroundPublishable(db: Prisma.TransactionClie
     const { board, context } = await resolveLocalPatchBoardForGame(db, input.gameId, SWEET_BAKER.boardId, 13);
     if (!receipt?.foreground || sourcePlacementManifestForHide(context, input.hideId) !== SWEET_BAKER.sha256) return false;
     const spent = context.spares?.find(s => s.release.profile.hideId === input.hideId && s.choice);
-    if (spent ? !spent.restoredPrimary || input.attempts !== 3 || spent.choice?.second.rowId !== input.variantId ||
+    if (spent ? !spent.restoredPrimary || !await spentSpareAttempt(db, input) || spent.choice?.second.rowId !== input.variantId ||
         spent.choice.second.identitySha256 !== input.identitySha256 : input.attempts !== 1 && input.attempts !== 2) return false;
     hide = board?.hides.find(spot => spot.id === input.hideId);
   } else if (revised) {
@@ -296,7 +297,7 @@ export async function localPatchForegroundPublishable(db: Prisma.TransactionClie
     const selected = selectedSpare(context, input.hideId);
     // A new draft buys the widened placement directly. An older draft must
     // still have the authenticated projection of its original third claim.
-    if (!selected || !selected.choice || selected.choice.second.rowId !== input.variantId || input.attempts !== 3 ||
+    if (!selected || !selected.choice || selected.choice.second.rowId !== input.variantId || !await spentSpareAttempt(db, input) ||
         (selected.projected ?? selected.release).sha256 !== manifest) return false;
     if (selected.projected ? input.hideId !== TOKYO_SPARE_HIDE || manifest !== TOKYO_SPARE_WINDOW_SHA256
       : revised.sha256 !== manifest) return false;

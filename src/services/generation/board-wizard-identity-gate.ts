@@ -1,3 +1,4 @@
+import { assessOwnerSheet, OWNER_SHEET_OPEN } from "../../domain/generation/owner-sheet-open";
 import { timeEntry } from "../../../content/time-travel/registry";
 import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import { DIRECT_IDENTITY26, directIdentityPrompts26, SYNTHETIC_DIRECT_REVIEW26, syntheticDirectPrompts26,
@@ -148,7 +149,9 @@ const receiptFields = z.object({ version: z.enum([LEGACY_IDENTITY_GATE_VERSION, 
     preferredCandidate: z.enum(["first", "second"]).nullable() }).strict().optional(),
   automaticSelection: z.object({ policy: z.literal(IDENTITY_SELECTION_POLICY), sourceFingerprint: digest,
     candidates: z.array(z.string()).min(1).max(2), selectedIdentityAssetId: z.string(),
-    reason: z.enum(["first-sufficient", "best-of-two", "budget-fallback", "direct-repair", "soft-decision"]) }).strict().optional(),
+    reason: z.enum(["first-sufficient", "best-of-two", "budget-fallback", "direct-repair", "soft-decision", "owner-decision"]) }).strict().optional(),
+  /** The owner approved this sheet over the review's doubt. The review itself stays exactly as it was. */
+  ownerSheet: z.object({ policy: z.literal(OWNER_SHEET_OPEN), choiceId: z.string().regex(/^aud_owner_sheet_[a-f0-9]{64}$/) }).strict().optional(),
   requestId: z.string().nullable(), costMicroUsd: z.number().int().nonnegative(), usage: z.record(z.string(), z.number()).nullable(),
   model: z.enum([BOARD_JUDGE_MODEL, "gpt-5.6-luna", "gpt-6.1-sol"]), effort: z.enum(["high", "low"]), prompt: z.string(),
   outcome: identityReviewOutcomeSchema.optional(), rejudge: identitySourceRejudgeBindingSchema.optional(),
@@ -170,7 +173,8 @@ export const identityGateReceiptSchema = receiptFields.refine(r => isFullSourceG
     && r.automaticSelection.sourceFingerprint === r.fingerprint
     && r.automaticSelection.selectedIdentityAssetId === r.identityAssetId
     && (r.automaticSelection.reason === "direct-repair") === !!r.direct
-    && (r.automaticSelection.reason === "soft-decision") === !!r.soft
+    && ["soft-decision", "owner-decision"].includes(r.automaticSelection.reason) === !!r.soft
+    && (r.automaticSelection.reason === "owner-decision") === !!r.ownerSheet
     && r.automaticSelection.candidates.includes(r.identityAssetId)
     && new Set(r.automaticSelection.candidates).size === r.automaticSelection.candidates.length
     && r.automaticSelection.candidates.length === (r.automaticSelection.reason === "best-of-two" ? 2 : 1)
@@ -183,6 +187,8 @@ export const identityGateReceiptSchema = receiptFields.refine(r => isFullSourceG
     "Diagnostic outcome must agree with the retained visual decision")
   .refine(r => r.version !== IDENTITY_SOURCE_REJUDGE_VERSION || !!r.outcome, "Rejudge requires retained response diagnostics")
   .refine(validDirectReceipt, "Direct review requires both bound questions and all seven original checks")
+  .refine(r => !r.ownerSheet || !!r.automaticSelection && !!r.soft && !r.approved && assessOwnerSheet(r.soft.decision).approvable,
+    "An owner decides only a sheet the review doubted")
   .refine(validSoftReceipt, "Soft review decision must be derived again from its retained answer");
 const receiptSchema = identityGateReceiptSchema;
 export type IdentityGateReceipt = z.infer<typeof receiptSchema>;
@@ -238,7 +244,7 @@ function validSoftReceipt(r: ReceiptFields) {
     && r.approved === (decision.kind === "approve")
     && (checks === null ? r.checks === null : r.checks !== null && boardConditioningHash(checks) === boardConditioningHash(r.checks))
     && (!answer || answer.reason === r.reason)
-    && (!r.automaticSelection || r.approved);
+    && (!r.automaticSelection || r.approved || !!r.ownerSheet);
 }
 function validDirectReceipt(r: ReceiptFields) {
   const direct = r.direct;
@@ -863,10 +869,12 @@ export function identityReceiptReadyForPublication(value: unknown, contentVersio
   if (contentVersion === DETECTIVES_SCENE_VERSION && (!isFullSourceGate(receipt.version)
     || !registeredDetectiveStyle(receipt.provenance.style.catalogSha256))) return false;
   if (isFullSourceGate(receipt.version)) return !!localPatchFamilyForVersion(contentVersion)?.capabilities.fullSourceIdentity && style === "board-matched-identity/v6"
-    && receipt.approved && fullSourceChecksSchema.safeParse(receipt.checks).success
-    // Soft: the schema already re-derived this decision from the retained raw answer.
-    && (softIdentityPolicyForGate(receipt.version) === null || receipt.soft?.decision.kind === "approve")
-    && Object.values(receipt.checks!).every(check => check === "pass")
+    && fullSourceChecksSchema.safeParse(receipt.checks).success
+    // The schema already re-derived what an owner may decide from the retained raw answer.
+    && (!!receipt.ownerSheet || receipt.approved
+      // Soft: the schema already re-derived this decision from the retained raw answer.
+      && (softIdentityPolicyForGate(receipt.version) === null || receipt.soft?.decision.kind === "approve")
+      && Object.values(receipt.checks!).every(check => check === "pass"))
     && !!receipt.requestId && !!receipt.usage && receipt.costMicroUsd > 0;
   if (localPatchFamilyForVersion(contentVersion)?.capabilities.refreshedIdentity && (!(contentVersion === 12 ? style === "board-matched-identity/v4" || style === "board-matched-identity/v5" : style === "board-matched-identity/v3")
     || receipt.checks?.identity !== "pass" || receipt.checks?.age !== "pass")) return false;

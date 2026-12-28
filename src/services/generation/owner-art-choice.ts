@@ -1,8 +1,12 @@
 import type { Prisma, TargetVariantAsset } from "@prisma/client";
 import { z } from "zod";
-import { localPatchRuntimeContinuityVerdict } from "../../domain/scene/local-patch-body-continuity";
+import { localPatchContinuityPersonDisposition, localPatchRuntimeContinuityVerdict } from "../../domain/scene/local-patch-body-continuity";
 import { LOCAL_PATCH_CROP } from "../../domain/scene/local-patch-hides";
 import { sourcePlacementSha256 as hash } from "../../domain/scene/source-placement-release";
+import { assessOwnerArt, OWNER_ART_OPEN } from "../../domain/generation/owner-art-open";
+import { targetHeadReturnDecision } from "../../domain/generation/target-head-return";
+import { isStructuredMediumPolicy } from "../../domain/generation/visual-review-policy";
+import { sunburstPaintRequiredCapacity } from "../../domain/generation/sunburst-painter";
 import { productionPaidOrder } from "../../domain/spend-policy";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, readSingleVisualReview } from "../../domain/generation/single-visual-review";
 import { hasIllustratedPlayerArtFace, PLAYER_ART_FINAL_CHOICE_V3, usesPlayerArtDetails } from "../../domain/generation/player-art-faults";
@@ -22,13 +26,13 @@ import { subjectUpgradeOf } from "./subject-enrollment";
 import { allowedDualSubject } from "./local-patch-dual-publication";
 import { authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
 import { qualityStageRaw, qualityStageReader, readContinuityStage, readQualityStage,
-  verifiedDualStage, type DualReviewProof } from "./local-patch-dual-evidence";
-import { answerFaultRows, INTEGRATED_REQUIRED_CHECKS, localPatchQualityDisposition, parseLocalPatchVerdict } from "./local-patch-judge";
+  readSourceNeighborQualityStage, structuredStageComplete, subjectStageRaw, verifiedDualStage, visualStageReadable, type DualReviewProof } from "./local-patch-dual-evidence";
+import { answerFaultRows, INTEGRATED_REQUIRED_CHECKS, JUDGE_CHECKS, localPatchQualityDisposition, parseLocalPatchVerdict } from "./local-patch-judge";
 import { localPatchPublicationGeometryHash, recordLocalPatchPublicationPolicy, type LocalPatchPublicationBinding } from "./local-patch-publication-policy";
-import { readFinalArtShot, type FinalArtScope, type FinalArtShot } from "./player-art-final-receipt";
+import { readFinalArtShot, readOwnerArtShot, type FinalArtScope, type OwnerArtShot } from "./player-art-final-receipt";
 import { sha256Bytes } from "./fixed-sprite";
 import { OWNER_ART_ACTION, OWNER_ART_LIFETIME_MS, OWNER_ART_STEP, ownerArtCheckpoint, ownerArtId,
-  claimOwnerArtRequestAttempt, ownerArtIsPending, ownerArtProof, ownerArtRecord, ownerArtTokenMatches, parseOwnerArtAudit, parseOwnerArtToken,
+  claimOwnerArtRequestAttempt, grantOwnerArtRetry, OWNER_ART_MAX_ATTEMPTS, ownerArtIsPending, reopenOwnerArtRequest, ownerArtProof, ownerArtRecord, ownerArtTokenMatches, parseOwnerArtAudit, parseOwnerArtToken,
   storeOwnerArtRequest, updateOwnerArtRequest, verifyOwnerArtToken, type OwnerArtAction, type OwnerArtCandidate, type OwnerArtChoice } from "./owner-art-choice-record";
 
 type Db = Prisma.TransactionClient;
@@ -61,16 +65,46 @@ export function readOwnerArtQualityStage(proof: Pick<DualReviewProof, "quality" 
   return localPatchQualityDisposition(approved, version, { hideId }).state === "acceptable" ? approved : null;
 }
 
+/** Under the open rule the owner may approve anything the review doubted. Only
+ * a wrong child, a lost or photographic face, a broken body or an answer that
+ * is not wholly about this picture stays closed (owner-art-open.ts). */
+export function readOpenOwnerArt(proof: Pick<DualReviewProof, "quality" | "continuity" | "version"> & { subject?: DualReviewProof["subject"] | DualReviewProof["quality"] },
+    hideId: string, version: number, ageYears?: number) {
+  const stage = proof.quality, { continuity: anatomy, subject } = proof;
+  if (stage.playerArtContext !== PLAYER_ART_FINAL_CHOICE_V3 || !isStructuredMediumPolicy(stage.policy) || !visualStageReadable(stage) ||
+      !structuredStageComplete(stage, hideId) || !subject || anatomy?.playerArtContext !== stage.playerArtContext ||
+      [anatomy, subject].some(role => role.requestKey !== stage.requestKey || role.fingerprint !== stage.fingerprint || role.raw !== stage.raw)) return null;
+  const continuity = readContinuityStage(anatomy, hideId, proof.version, stage);
+  const neighbors = readSourceNeighborQualityStage(stage);
+  const assessment = assessOwnerArt({ hideId, ageYears, quality: qualityStageRaw(stage, true),
+    subject: subjectStageRaw({ ...stage, ...stage.subjectBundle, combined: stage.subjectBundle!.version }, true),
+    people: continuity?.ok ? continuity.people.map(person => ({ role: person.role,
+      disposition: localPatchContinuityPersonDisposition(person, continuity.crowd) })) : null,
+    doubt: readSingleVisualReview(stage.raw)?.doubt !== false,
+    repeatedLook: "collectionRefusal" in subject && subject.collectionRefusal !== undefined,
+    neighboursPreserved: !neighbors || neighbors.ok && neighbors.sourceNeighbors.disposition === "pass",
+    headWhole: targetHeadReturnDecision(stage.raw, stage.headEvidence).disposition === "pass" });
+  if (!assessment.approvable) return null;
+  const pass = { status: "pass", observation: "The owner looked at this edge and approved the picture." };
+  const quality = parseLocalPatchVerdict({ ...Object.fromEntries(JUDGE_CHECKS.map(check => [check, "pass"])),
+    ...Object.fromEntries(INTEGRATED_REQUIRED_CHECKS.map(check => [check, "pass"])),
+    integrationEvidence: { style: "The owner looked at the picture.", lighting: "The owner looked at the picture.", neighbors: "The owner looked at the picture." },
+    boundaryIntegrity: { left: pass, top: pass, right: pass, bottom: pass },
+    faults: [], verdict: "pass", reason: "The owner looked at the picture and approved it." }, version, qualityStageReader(stage) ?? undefined);
+  return quality && localPatchQualityDisposition(quality, version, { hideId }).state === "acceptable"
+    ? { quality, reason: assessment.concerns[0] ?? "unsure" as const } : null;
+}
+
 /** A single configured operator and explicit recipient scope. No fallback to
  * customer mail, a list of admins, or a mock provider that logs the pictures. */
 export function ownerArtSettings(c: Container) {
   const settings = env();
   const to = settings.GENERATION_RECOVERY_OWNER_EMAIL?.trim().toLowerCase();
   const secret = settings.SESSION_SECRET;
-  if (settings.LOCAL_PATCH_OWNER_ART_CHOICE !== "v1" || !z.email().safeParse(to).success ||
+  if (settings.LOCAL_PATCH_OWNER_ART_CHOICE === "off" || !z.email().safeParse(to).success ||
       !to || !secret || secret.length < 32 || c.email?.id !== "resend" ||
       !(c.alertEmails ?? []).some(address => address.trim().toLowerCase() === to)) return null;
-  return { to, secret, recipientSha256: hash(to) };
+  return { to, secret, recipientSha256: hash(to), ...(settings.LOCAL_PATCH_OWNER_ART_CHOICE === "v2" ? { open: OWNER_ART_OPEN } : {}) };
 }
 
 export async function ownerArtGame(c: Container, db: Db, scope: OwnerTarget & { identitySha256?: string }) {
@@ -106,41 +140,46 @@ export async function ownerArtBytes(db: Db, gameId: string, ownerId: string, sel
   return bytes.subarray(0, png.length).equals(png) && sha256Bytes(bytes) === selected.imageSha256 ? bytes : null;
 }
 
-function selectedReceipt(shot: FinalArtShot, choice: OwnerArtChoice, quality: NonNullable<ReturnType<typeof readOwnerArtQualityStage>>) {
+function selectedReceipt(shot: OwnerArtShot, choice: OwnerArtChoice, quality: NonNullable<ReturnType<typeof readOwnerArtQualityStage>>) {
   return JSON.stringify({ ...JSON.parse(shot.judgeJson), verdict: quality,
     qualityDisposition: localPatchQualityDisposition(quality, choice.sceneVersion, { hideId: choice.hideId }),
     ownerArtChoice: ownerArtProof(choice) });
 }
 
 export async function verifiedOwnerArtCandidate(db: Db, scope: OwnerOperation, game: NonNullable<Awaited<ReturnType<typeof ownerArtGame>>>,
-    shot: FinalArtShot, spareChoiceSha256?: string) {
+    shot: OwnerArtShot, spareChoiceSha256?: string, open = false) {
   if (game.artContext !== PLAYER_ART_FINAL_CHOICE_V3) return null;
   const receipt = JSON.parse(shot.judgeJson);
   const proof = receipt?.boardReview?.dual as DualReviewProof | undefined;
   if (!proof?.quality || !proof.continuity || !proof.subject || proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ||
       receipt.wireFault !== null || receipt.renderFault || receipt.reviewState !== "board-review-complete" ||
-      receipt.qualityDisposition?.state !== "retry" || proof.hideId !== scope.hideId ||
+      !["retry", ...(open ? ["unresolved"] : [])].includes(receipt.qualityDisposition?.state) || proof.hideId !== scope.hideId ||
       proof.identitySha256 !== scope.identitySha256 || proof.imageSha256 !== receipt.judgedSha256 ||
       receipt.geometrySha256 !== proof.geometrySha256 || proof.geometrySha256 !== localPatchPublicationGeometryHash(shot) ||
-      receipt.spareChoiceSha256 !== (shot.attempt === 3 ? spareChoiceSha256 : undefined) ||
+      receipt.spareChoiceSha256 !== (shot.attempt >= 3 ? spareChoiceSha256 : undefined) ||
       ![proof.subject, proof.continuity].every(p => p.requestKey === proof.quality.requestKey &&
         p.fingerprint === proof.quality.fingerprint && p.raw === proof.quality.raw)) return null;
-  const quality = readOwnerArtQualityStage(proof, scope.hideId, scope.sceneVersion);
+  const offered = open ? readOpenOwnerArt(proof, scope.hideId, scope.sceneVersion, game.identity.ageYears) : null;
+  const quality = open ? offered?.quality : readOwnerArtQualityStage(proof, scope.hideId, scope.sceneVersion);
   if (!quality || !await allowedDualSubject(db, scope.gameId + ":board-wizard", game.identity, proof, {
     ...scope, attempts: shot.attempt, imageSha256: proof.imageSha256, geometrySha256: proof.geometrySha256,
     assetId: shot.assetId, identityAssetId: game.identity.identityAssetId, judgeJson: shot.judgeJson,
-  }, true, true, shot.attempt === 3 ? undefined : spareChoiceSha256) || !await verifiedDualStage(db, scope.gameId + ":board-wizard", proof.quality, "scene-quality", {
+  }, true, true, shot.attempt >= 3 ? undefined : spareChoiceSha256, open) || !await verifiedDualStage(db, scope.gameId + ":board-wizard", proof.quality, "scene-quality", {
     allowLean: true, allowSingle: true, authoredReviewBinding: authoredLocalPatchReviewBinding(proof),
   })) return null;
   const verdict = readQualityStage(proof.quality, scope.hideId, scope.sceneVersion);
   const checks = new Set(answerFaultRows(verdict?.faults ?? []).map(fault => fault.check));
-  const reason = checks.size === 1 && checks.has("styleMatch") ? "style"
+  const reason = offered ? offered.reason : checks.size === 1 && checks.has("styleMatch") ? "style"
     : checks.size === 1 && checks.has("lightingMatch") ? "lighting" : "composition";
   const candidate: OwnerArtCandidate = { attempt: shot.attempt, assetId: shot.assetId, imageSha256: proof.imageSha256,
     geometrySha256: proof.geometrySha256, shotSha256: hash(shot), reason };
   const bytes = await ownerArtBytes(db, scope.gameId, game.ownerId, candidate);
   return bytes ? { candidate, quality, bytes } : null;
 }
+
+/** A game asked under the open rule keeps every reviewed painting for its owner. */
+export const shotFor = (db: Db, choice: Pick<OwnerArtChoice, "gameId" | "variantId" | "open">, attempt: number): Promise<OwnerArtShot | null> =>
+  choice.open ? readOwnerArtShot(db, choice, attempt) : readFinalArtShot(db, choice, attempt as 1 | 2 | 3);
 
 /** Called only after the planner has exhausted the applicable primary/spare
  * path. Persist the immutable list before the worker lets go of its claim. */
@@ -150,8 +189,8 @@ export async function requestOwnerArtChoice(c: Container, scope: OwnerTarget, st
     fence: (tx: Db) => Promise<void>, spareChoiceSha256?: string, deadlineAt = Infinity) {
   const config = ownerArtSettings(c);
   if (!config || stopped.status !== "FAILED" || !Number.isSafeInteger(stopped.attempts) ||
-      stopped.attempts < 0 || stopped.attempts > 3 ||
-      spareChoiceSha256 && stopped.attempts !== 3) return "ineligible" as const;
+      stopped.attempts < 0 || stopped.attempts > (config.open ? OWNER_ART_MAX_ATTEMPTS : 3) ||
+      spareChoiceSha256 && (config.open ? stopped.attempts < 3 : stopped.attempts !== 3)) return "ineligible" as const;
   if (deadlineAt - Date.now() <= OWNER_ART_PREPARE_MS) return "short-slice" as const;
   const checkpoint = ownerArtCheckpoint(stopped);
   const claim = await withTransactionRetry(c.db, async tx => {
@@ -159,17 +198,21 @@ export async function requestOwnerArtChoice(c: Container, scope: OwnerTarget, st
     const current = await tx.targetVariantAsset.findUnique({ where: { id: scope.variantId } });
     if (!current || ownerArtCheckpoint(current) !== checkpoint) return "ineligible" as const;
     const existing = await ownerArtRecord(tx, ownerArtId(scope));
-    if (existing) return ownerArtIsPending(existing.choice) && existing.choice.stoppedShotSha256 === checkpoint ? "queued" as const : "ineligible" as const;
+    if (existing && ownerArtIsPending(existing.choice) && existing.choice.stoppedShotSha256 === checkpoint) return "queued" as const;
+    // Under the open rule a hide that is refused again is asked about again. Only a stop is final.
+    if (existing && (!config.open || !existing.choice.open || existing.choice.decision?.action === "stop")) return "ineligible" as const;
     if (deadlineAt - Date.now() <= OWNER_ART_PREPARE_MS) return "short-slice" as const;
     return claimOwnerArtRequestAttempt(tx, scope, checkpoint, Date.now());
-  }).catch(() => {
+  }).then(state => state === "exhausted" && config.open
+    // Building the evidence kept failing. The owner is still asked, without a picture, rather than the world stopping.
+    ? "unreadable" as const : state).catch(() => {
     // The database wrapper already retries transient contention. Without a
     // durable claim, do not schedule another uncounted turn for this request.
     console.warn("[owner-art-choice] cannot secure a request claim");
     return "exhausted" as const;
   });
-  if (claim !== "claimed") return claim;
-  return prepareOwnerArtChoice(c, scope, stopped, checkpoint, config.recipientSha256, fence, spareChoiceSha256).catch(() => {
+  if (claim !== "claimed" && claim !== "unreadable") return claim;
+  return prepareOwnerArtChoice(c, scope, stopped, checkpoint, config, fence, spareChoiceSha256, claim === "claimed").catch(() => {
     // The claim is already durable, so the next turn must count this attempt.
     console.warn("[owner-art-choice] claimed request needs another attempt");
     return "deferred" as const;
@@ -177,7 +220,7 @@ export async function requestOwnerArtChoice(c: Container, scope: OwnerTarget, st
 }
 
 async function prepareOwnerArtChoice(c: Container, target: OwnerTarget, stopped: StoppedArt, checkpoint: string,
-    recipientSha256: string, fence: (tx: Db) => Promise<void>, spareChoiceSha256?: string) {
+    { recipientSha256, open }: Pick<NonNullable<ReturnType<typeof ownerArtSettings>>, "recipientSha256" | "open">, fence: (tx: Db) => Promise<void>, spareChoiceSha256?: string, readable = true) {
   const game = await ownerArtGame(c, c.db, target);
   if (!game) return "ineligible" as const;
   const scope = { ...target, identitySha256: game.identity.identitySha256 };
@@ -186,12 +229,11 @@ async function prepareOwnerArtChoice(c: Container, target: OwnerTarget, stopped:
   const retained: unknown = JSON.parse(row.rejectedAssetIdsJson ?? "[]");
   if (!Array.isArray(retained)) return "ineligible" as const;
   const candidates: OwnerArtCandidate[] = [];
-  for (const attempt of [1, 2, 3] as const) {
-    if (attempt > stopped.attempts) break;
+  for (let attempt = 1; readable && attempt <= stopped.attempts; attempt++) {
     try {
-      const shot = await readFinalArtShot(c.db, scope, attempt);
+      const shot = await shotFor(c.db, { ...scope, open }, attempt);
       if (!shot || !retained.includes(shot.assetId) && shot.assetId !== row.assetId) continue;
-      const verified = await verifiedOwnerArtCandidate(c.db, scope, game, shot, spareChoiceSha256);
+      const verified = await verifiedOwnerArtCandidate(c.db, scope, game, shot, spareChoiceSha256, !!open);
       if (verified) candidates.push(verified.candidate);
     } catch (error) {
       if (!(error instanceof SyntaxError || error instanceof z.ZodError ||
@@ -204,10 +246,29 @@ async function prepareOwnerArtChoice(c: Container, target: OwnerTarget, stopped:
     await fence(tx);
     const current = await tx.targetVariantAsset.findUnique({ where: { id: row.id } });
     if (!current || ownerArtCheckpoint(current) !== checkpoint) return "ineligible" as const;
-    const choice = await storeOwnerArtRequest(tx, { ...scope, attempts: stopped.attempts,
+    const request: OwnerArtChoice = { ...scope, attempts: stopped.attempts,
       ...(spareChoiceSha256 ? { spareChoiceSha256 } : {}), stoppedShotSha256: checkpoint,
-      recipientSha256, issuedAt: Date.now(), candidates });
+      recipientSha256, issuedAt: Date.now(), ...(open ? { open } : {}), candidates };
+    const choice = open && await ownerArtRecord(tx, ownerArtId(scope)) ? await reopenOwnerArtRequest(tx, request)
+      : await storeOwnerArtRequest(tx, request);
     return choice && ownerArtIsPending(choice.choice) ? "queued" as const : "ineligible" as const;
+  });
+}
+
+/** A press whose painting no longer fits the world's budget buys nothing. The same question goes back to the owner. */
+export async function withdrawOwnerArtRetry(c: Container, scope: Pick<OwnerTarget, "gameId" | "variantId">, fence: (tx: Db) => Promise<void>) {
+  await withTransactionRetry(c.db, async tx => {
+    await fence(tx);
+    const saved = await ownerArtRecord(tx, ownerArtId(scope));
+    const row = await tx.targetVariantAsset.findUnique({ where: { id: scope.variantId } });
+    if (saved?.choice.decision?.action !== "retry" || !row) return;
+    if (row.status === "FAILED" && ownerArtCheckpoint(row) === saved.choice.stoppedShotSha256) {
+      const { decision: _decision, noticeAt: _noticeAt, noticeCount: _noticeCount, ...choice } = saved.choice;
+      await reopenOwnerArtRequest(tx, { ...choice, issuedAt: Date.now() }, true);
+    } else if (row.status === "PENDING" && row.attempts === saved.choice.grants!.at(-1)!.attempt) {
+      // Started, and refused by the reservation itself. It ends without a picture, and the owner is asked again.
+      await tx.targetVariantAsset.update({ where: { id: row.id }, data: { status: "FAILED", lastError: "owner-retry: no room left for this painting" } });
+    }
   });
 }
 
@@ -221,14 +282,18 @@ export async function pendingOwnerArtChoices(db: Pick<Db, "auditLog">, gameId: s
 }
 
 export type OwnerArtPickView = {
-  state: "pending" | "approved" | "stopped" | "expired"; locale: "he" | "en";
+  state: "pending" | "approved" | "retrying" | "stopped" | "expired" | "superseded" | "no-room"; locale: "he" | "en";
   action: OwnerArtAction; gameId: string; resumed?: boolean;
+  /** The most one more try may take from the world's budget: its painting and that painting's review. */
+  costMicroUsd?: number;
 };
+const RETRY_COST_MICRO_USD = sunburstPaintRequiredCapacity(0);
 
 function ownerView(choice: OwnerArtChoice, action: OwnerArtAction, locale: string): OwnerArtPickView {
-  const state = choice.decision ? choice.decision.action === "stop" ? "stopped" : "approved"
-    : Date.now() < choice.issuedAt + OWNER_ART_LIFETIME_MS ? "pending" : "expired";
-  return { state, locale: locale === "he" ? "he" : "en", action, gameId: choice.gameId };
+  const state = choice.decision ? choice.decision.action === "stop" ? "stopped" : choice.decision.action === "retry" ? "retrying" : "approved"
+    : choice.open || Date.now() < choice.issuedAt + OWNER_ART_LIFETIME_MS ? "pending" : "expired";
+  return { state, locale: locale === "he" ? "he" : "en", action, gameId: choice.gameId,
+    ...(action === "retry" ? { costMicroUsd: RETRY_COST_MICRO_USD } : {}) };
 }
 
 async function authorizedChoice(c: Container, token: string) {
@@ -236,8 +301,17 @@ async function authorizedChoice(c: Container, token: string) {
   const parsed = parseOwnerArtToken(token);
   if (!config || !parsed || !verifyOwnerArtToken(parsed, config.secret)) return null;
   const record = await ownerArtRecord(c.db, parsed.id);
-  return record?.choice.recipientSha256 === config.recipientSha256 &&
-    ownerArtTokenMatches(record.choice, parsed, config.secret) ? { ...record, ...parsed } : null;
+  if (record?.choice.recipientSha256 !== config.recipientSha256) return null;
+  const current = ownerArtTokenMatches(record.choice, parsed, config.secret);
+  // A genuine older link of an open request explains itself instead of failing. It can never decide.
+  return current || record.choice.open ? { ...record, ...parsed, current } : null;
+}
+
+/** One more try fits only under the world's own ceiling. The reservation checks it again. */
+async function retryFits(c: Container, gameId: string) {
+  const { boardWizardBudgetOf, boardWizardWorldId } = await import("./board-conditioned-wizard");
+  const room = await boardWizardBudgetOf(c).audit(boardWizardWorldId(gameId));
+  return room.remainingMicroUsd >= RETRY_COST_MICRO_USD;
 }
 
 export async function readOwnerArtChoice(c: Container, token: string): Promise<OwnerArtPickView | null> {
@@ -248,9 +322,11 @@ export async function readOwnerArtChoice(c: Container, token: string): Promise<O
   if (!game || game.deletedAt) return null;
   const view = ownerView(choice, action, game.locale);
   if (view.state !== "pending") return view;
+  if (!authorized.current) return { ...view, state: "superseded" };
   const active = await ownerArtGame(c, c.db, choice);
   const row = await c.db.targetVariantAsset.findUnique({ where: { id: choice.variantId } });
   if (!active || !row || ownerArtCheckpoint(row) !== choice.stoppedShotSha256) return null;
+  if (action === "retry") return await retryFits(c, choice.gameId) ? view : { ...view, state: "no-room" };
   return action === "stop" || active.artContext === PLAYER_ART_FINAL_CHOICE_V3 &&
     choice.candidates.some(candidate => candidate.attempt === action) ? view : null;
 }
@@ -259,6 +335,8 @@ export async function decideOwnerArtChoice(c: Container, token: string): Promise
   const authorized = await authorizedChoice(c, token);
   if (!authorized) return null;
   const { id, action } = authorized;
+  if (!authorized.current) return readOwnerArtChoice(c, token);
+  const room = action !== "retry" || await retryFits(c, authorized.choice.gameId);
   return withTransactionRetry(c.db, async tx => {
     await fenceLocalPatchImages(tx, authorized.choice.gameId);
     const record = await ownerArtRecord(tx, id);
@@ -276,8 +354,11 @@ export async function decideOwnerArtChoice(c: Container, token: string): Promise
     const parked = await tx.generationJob.findFirst({ where: { id: jobId, gameId: choice.gameId,
       status: "QUEUED", currentStep: OWNER_ART_STEP }, select: { updatedAt: true } });
     const at = Date.now();
-    if (at >= choice.issuedAt + OWNER_ART_LIFETIME_MS) return ownerView(choice, action, game.locale);
-    const next = { ...choice, decision: { action, at, ...(parked && action !== "stop" ? { waitStartedAt: parked.updatedAt.getTime() } : {}) } };
+    if (!choice.open && at >= choice.issuedAt + OWNER_ART_LIFETIME_MS) return ownerView(choice, action, game.locale);
+    if (!room) return { ...view, state: "no-room" as const };
+    const waitStartedAt = parked && action !== "stop" ? parked.updatedAt.getTime() : undefined;
+    const next = action === "retry" ? grantOwnerArtRetry(choice, at, waitStartedAt)
+      : { ...choice, decision: { action, at, ...(waitStartedAt === undefined ? {} : { waitStartedAt }) } };
     if (!await updateOwnerArtRequest(tx, record.metaJson, next)) return null;
     if (action === "stop") {
       await tx.generationJob.update({ where: { id: jobId }, data: {
@@ -286,10 +367,16 @@ export async function decideOwnerArtChoice(c: Container, token: string): Promise
       } });
       return ownerView(next, action, game.locale);
     }
+    // A running turn can finish its sibling. A waiting turn has a durable wake
+    // even when launching the named cloud worker fails after this commit.
+    await tx.generationJob.updateMany({ where: { id: jobId, status: "QUEUED", currentStep: OWNER_ART_STEP },
+      data: { currentStep: "local-patch", nextEligibleAt: null, lastError: null, ...NO_LOCAL_PATCH_STALL } });
+    // The painting itself is bought by the world's next turn, under this grant alone.
+    if (action === "retry") return { ...ownerView(next, action, game.locale), resumed: true };
     const selected = choice.candidates.find(c => c.attempt === action);
-    const shot = await readFinalArtShot(tx, choice, action);
+    const shot = await shotFor(tx, choice, action);
     const eligible = shot && selected && hash(shot) === selected.shotSha256
-      ? await verifiedOwnerArtCandidate(tx, choice, active, shot, choice.spareChoiceSha256) : null;
+      ? await verifiedOwnerArtCandidate(tx, choice, active, shot, choice.spareChoiceSha256, !!choice.open) : null;
     if (!shot || !selected || !eligible || !same(selected, { ...eligible.candidate, reason: selected.reason })) {
       throw Error("The selected artwork is no longer eligible");
     }
@@ -304,10 +391,6 @@ export async function decideOwnerArtChoice(c: Container, token: string): Promise
     await tx.targetInstance.update({ where: { id: row.targetInstanceId }, data: { status: "GENERATED", spriteKind: "image", spriteAssetId: shot.assetId } });
     await recordLocalPatchPublicationPolicy(tx, { ...choice, identityAssetId: active.identity.identityAssetId,
       assetId: shot.assetId, imageSha256: selected.imageSha256, geometrySha256: selected.geometrySha256, judgeJson });
-    // A running turn can finish its sibling. A waiting turn has a durable wake
-    // even when launching the named cloud worker fails after this commit.
-    await tx.generationJob.updateMany({ where: { id: jobId, status: "QUEUED", currentStep: OWNER_ART_STEP },
-      data: { currentStep: "local-patch", nextEligibleAt: null, lastError: null, ...NO_LOCAL_PATCH_STALL } });
     return { ...ownerView(next, action, game.locale), resumed: true };
   }, { timeout: 30_000 });
 }
@@ -318,13 +401,14 @@ export async function ownerArtPublicationAttempt(db: Db, input: LocalPatchPublic
   const record = await ownerArtRecord(db, ownerArtId(input));
   const choice = record?.choice;
   const attempt = choice?.decision?.action;
-  if (!choice || !attempt || attempt === "stop" || choice.hideId !== input.hideId || choice.sceneVersion !== input.sceneVersion ||
+  if (!choice || typeof attempt !== "number" || choice.hideId !== input.hideId || choice.sceneVersion !== input.sceneVersion ||
       choice.identitySha256 !== input.identitySha256 || choice.attempts !== input.attempts) return null;
   const selected = choice.candidates.find(c => c.attempt === attempt);
-  const shot = await readFinalArtShot(db, choice, attempt);
+  const shot = await shotFor(db, choice, attempt);
   if (!selected || !shot || hash(shot) !== selected.shotSha256 || selected.imageSha256 !== input.imageSha256 ||
       shot.assetId !== input.assetId || selected.geometrySha256 !== input.geometrySha256) return null;
   const proof = JSON.parse(shot.judgeJson).boardReview.dual as DualReviewProof;
-  const quality = readOwnerArtQualityStage(proof, choice.hideId, choice.sceneVersion);
-  return quality && selectedReceipt(shot, choice, quality) === input.judgeJson ? { attempt, quality } : null;
+  const quality = choice.open ? readOpenOwnerArt(proof, choice.hideId, choice.sceneVersion)?.quality
+    : readOwnerArtQualityStage(proof, choice.hideId, choice.sceneVersion);
+  return quality && selectedReceipt(shot, choice, quality) === input.judgeJson ? { attempt, quality, open: !!choice.open } : null;
 }

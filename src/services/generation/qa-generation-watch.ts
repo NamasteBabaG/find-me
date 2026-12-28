@@ -76,7 +76,7 @@ async function incident(c: Container, gameId: string) {
     avatarResumeUntil: avatarCapacity?.resumeUntil });
   // A pre-dispatch guard can close the seat before either notifier wakes
   // up. A late provider result or a lease change cannot cancel that alert.
-  if (observed?.kind === 'STALLED' && env().LOCAL_PATCH_OWNER_ART_CHOICE === 'v1') {
+  if (observed?.kind === 'STALLED' && env().LOCAL_PATCH_OWNER_ART_CHOICE !== 'off') {
     const latestJob = await c.db.generationJob.findUnique({ where: { id: 'job_' + gameId },
       select: { status: true, currentStep: true } });
     if (await ownerArtWaitActive(c.db, gameId, latestJob)) observed = null;

@@ -19,7 +19,7 @@ import { SOURCE_NEIGHBOR_ANSWER_VERSION, SOURCE_NEIGHBOR_BUNDLE_VERSION, SOURCE_
 import { OpenAiBackgroundReviews, solBackgroundReviewBody } from '@/infra/generation/openai-background-review';
 import { CURRENT_QUALITY_READER, qualityStageRaw, readContinuityStage, readPlayerArtStageDetails, readQualityStage, type QualityStage } from '../local-patch-dual-evidence';
 import { backgroundPolicyOfIntent } from '../continuity-background';
-import { readOwnerArtQualityStage } from '../owner-art-choice';
+import { readOpenOwnerArt, readOwnerArtQualityStage } from '../owner-art-choice';
 import { readPlayerArtFinalQuality } from '../player-art-final-choice';
 import { DUAL_VISUAL_REVIEW_VERSION, DUAL_VISUAL_REVIEW_V2 } from '../visual-review-release';
 import { fitStructuredReview, prepareVisualReview, rebuildStructuredReview, visualReviewMaxCharge } from '../visual-review';
@@ -547,6 +547,30 @@ describe('player-art-final-choice/v2 on complete retained documents', () => {
     expect(JSON.stringify(solBackgroundReviewBody(newer))).toContain('faceRendering');
     const legacyQuality = stageOf(doc);
     expect(readOwnerArtQualityStage({ ...proof, quality: legacyQuality }, hideId, 13)).toBeNull();
+  });
+
+  it('offers every doubt to the owner under the open rule, and still no confirmed wrong child or photographic face', () => {
+    const { doc, verdict } = finishReview('styleMatch', 'other');
+    const where = 'The inserted picture ends in a visible straight line beside the bench.';
+    Object.assign(verdict, { severeSeam: 'fail', faceLikeness: 'unsure', faults: [...verdict.faults,
+      { check: 'severeSeam', where, severity: 'glaring', kind: 'other' }] });
+    Object.assign(doc, { doubt: true, doubtReason: 'The review could not settle the likeness.' });
+    const read = (proof = withV3(doc)) => readOpenOwnerArt({ ...proof, subject: proof.quality }, hideId, 13);
+    expect(structuredMediumFault(withV3(doc).quality.raw, finishTarget)).toBeNull();
+    expect(readOwnerArtQualityStage(withV3(doc), hideId, 13)).toBeNull();
+    expect(read()).toMatchObject({ reason: 'likeness', quality: { verdict: 'pass', severeSeam: 'pass', faults: [] } });
+
+    // Another paid answer cannot stand in for this picture's own.
+    const other = withV3(doc);
+    expect(read({ ...other, continuity: { ...other.continuity, requestKey: 'another' } })).toBeNull();
+    expect(read({ ...other, quality: { ...other.quality, structuredFault: { code: 'shape', path: '' } as never } })).toBeNull();
+    expect(read({ ...other, quality: { ...other.quality, wireFault: 'cut' } })).toBeNull();
+
+    Object.assign(verdict, { faceRendering: { status: 'photographic', observation: 'The returned face looks like a photograph.' } });
+    expect(read()).toBeNull();
+    Object.assign(verdict, { faceRendering: { status: 'illustrated', observation: 'The returned face has clearly drawn contours.' }, faceLikeness: 'fail',
+      faults: [...verdict.faults, { check: 'faceLikeness', where: 'The inserted child is a different person.', severity: 'glaring', kind: 'other' }] });
+    expect(read()).toBeNull();
   });
 
   it.each(['photographic', 'three-dimensional', 'unreadable', 'uncertain', 'broken-body', 'unrendered'] as const)(

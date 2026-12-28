@@ -48,6 +48,29 @@ async function read(db: Reader, scope: Scope, action: string, attempt?: number) 
   return JSON.parse(row.metaJson) as unknown;
 }
 
+/** Every reviewed painting an owner may later be asked about, including one the
+ * review only doubted. A later reading of the same painting replaces its receipt;
+ * a request binds the exact text it offered, so a change can never be approved. */
+export const OWNER_ART_SHOT_ACTION = "local-patch:owner-art-shot/v1";
+const ownerShot = shot.extend({ attempt: z.union([ordinal, z.literal(4), z.literal(5)]) });
+export type OwnerArtShot = z.infer<typeof ownerShot>;
+export async function rememberOwnerArtShot(tx: Reader, scope: Scope, row: Parameters<typeof finalArtShotOf>[0], judgeJson: string) {
+  const candidate = ownerShot.safeParse({ attempt: row.attempts, assetId: row.assetId, judgeJson, rectJson: row.rectJson,
+    hitRectJson: row.hitRectJson, headAnchorJson: row.headAnchorJson }).data;
+  if (!candidate) return;
+  const id = idOf(scope, OWNER_ART_SHOT_ACTION, candidate.attempt), metaJson = JSON.stringify(candidate);
+  await tx.auditLog.upsert({ where: { id }, update: { metaJson }, create: {
+    id, actorType: "SYSTEM", action: OWNER_ART_SHOT_ACTION, entityType: "Game", entityId: scope.gameId, metaJson } });
+}
+export async function readOwnerArtShot(db: Reader, scope: Scope, attempt: number): Promise<OwnerArtShot | null> {
+  const row = await read(db, scope, OWNER_ART_SHOT_ACTION, attempt) ??
+    (attempt <= 3 ? await read(db, scope, FINAL_ART_SHOT_ACTION, attempt) : undefined);
+  if (row === undefined) return null;
+  const candidate = ownerShot.parse(row);
+  if (candidate.attempt !== attempt) throw Error("PLAYER_ART: owner shot ordinal changed");
+  return candidate;
+}
+
 async function store(tx: Reader, scope: Scope, action: string, body: unknown, attempt?: number) {
   const id = idOf(scope, action, attempt), metaJson = JSON.stringify(body);
   const row = await tx.auditLog.upsert({ where: { id }, update: {}, create: {

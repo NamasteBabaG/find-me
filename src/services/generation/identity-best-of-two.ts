@@ -138,7 +138,8 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
   if (checkpoint.selected) return claim; // Enrollment rechecks selection, pixels and billing.
   const trial = await retainedTrialAttempts(c, claim, checkpoint, firstAttempt, input.contentVersion);
   const productionIdentity = !env().QA_IMAGE26_TRIAL && (await image26EnrollmentOf(c.db, claim.gameId))?.authority.kind === "production";
-  if (trial && trial.attempt > IDENTITY26_LIMIT) {
+  // The next purchase is past the limit. A soft sheet already bought is still judged, and offered to its owner.
+  if (trial && trial.attempt > IDENTITY26_LIMIT + (checkpoint.soft ? 1 : 0)) {
     await holdBoardWizardIdentity(c, claim, "identity-attempt-limit"); return null;
   }
   if (!saved || soft && !saved.soft) await withBoardWizardIdentityClaim(c, claim, tx => saveCheckpoint(tx, claim.jobId, checkpoint));
@@ -233,11 +234,18 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
         });
         return { ...claim, ...current };
       }
-      if (decision.kind !== "repaint" || index > SOFT_IDENTITY_MAX_REPAINTS)
-        return holdSoftIdentity(c, claim, decision.kind === "needs-new-photo" ? "identity-new-photo-needed"
+      let fixes: readonly string[] = decision.fixes;
+      if (decision.kind !== "repaint" || index > SOFT_IDENTITY_MAX_REPAINTS) {
+        // owner-sheet-open/v1: a doubt goes to the owner, who approves a sheet or buys one more. Only a new photograph cannot.
+        const owner = decision.kind === "needs-new-photo" ? null
+          : await (await import("./owner-sheet-choice")).askOwnerAboutSheet(c, claim, sheets, firstAttempt + index);
+        if (owner === "waiting") return null;
+        if (!owner) return holdSoftIdentity(c, claim, decision.kind === "needs-new-photo" ? "identity-new-photo-needed"
           : decision.cause === "attempt-limit" || index > SOFT_IDENTITY_MAX_REPAINTS ? "identity-attempt-limit" : "unresolved-identity", decision, index);
+        fixes = owner.fixes;
+      }
       await input.preflight(); requireLocalPatchIdentityTime(input.deadlineAt, 175_000);
-      const attempt = firstAttempt + index, feedback = softRepairFeedback(decision.fixes, index + 1);
+      const attempt = firstAttempt + index, feedback = softRepairFeedback(fixes, index + 1);
       const provenance = identityProvenanceSchema.parse({ ...reviewed.provenance,
         repair: { policy: IDENTITY_SELECTION_POLICY, feedbackSha256: boardConditioningHash(feedback) } });
       const dispatch = await (await import("./image26-dispatch")).identityDispatch(c, claim, provenance, photo, attempt,
@@ -398,7 +406,7 @@ async function holdSoftIdentity(c: Container, claim: BoardWizardIdentityClaim,
   // Team notice only: codes and feature names, never the child's name, photo or the judge's free text.
   const { sendAdminAlert } = await import("../admin-alert.service");
   await sendAdminAlert(c, { gameId: claim.gameId, kind: "held-for-review", problems: [
-    `${decision.policy}: ${reason} at sheet ${sheet} of ${SOFT_IDENTITY_MAX_SHEETS} (${decision.kind}, ${decision.cause})`,
+    `${decision.policy}: ${reason} at sheet ${sheet} of ${SOFT_IDENTITY_MAX_REPAINTS + 1} (${decision.kind}, ${decision.cause})`,
     ...(decision.findings.length ? [`findings: ${decision.findings.join(", ")}`] : []),
   ] }).catch((e: unknown) => console.error(`[admin-alert] ${claim.gameId}:`, e));
   return null;
