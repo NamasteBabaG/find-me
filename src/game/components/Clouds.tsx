@@ -12,21 +12,24 @@ import { cloudlet } from "@/ui/cloudlet";
  * pocket of shadow where lobe meets lobe — plus a couple of small detached
  * clouds with the classic flat-bottom profile drifting off its edge.
  *
- * So this is three copies of one continuous lobed path (a soft back
- * silhouette, a shade layer peeking out along the lobes' undersides, and the
- * white body lit toward its edge), and three little flat-bottomed cloudlets.
+ * So each bank is two copies of one continuous lobed path (a shade layer
+ * peeking out along the lobes' undersides, and the body), and between the banks
+ * float three little flat-bottomed cloudlets.
  * The lobe radii are hand-tuned and irregular on purpose; nothing here is a
  * free-standing circle.
  *
  * The right bank mirrors this SVG in CSS, so one drawing serves both sides.
  *
- * Depth (Guy, 2026-11-16: more life in the clouds). The far bank, the bank
- * itself and the little travellers are three layers of the same drawing, so
- * each can move at its own pace when the curtain moves: the far bank lags (it
- * is further away), the travellers trail behind and drift up as the bank parts,
- * and when it closes they arrive last and settle with a small bounce. Every
- * layer shares one viewBox and crop, so at rest the picture is exactly the
- * single drawing it was; only transforms move, each layer rastered once.
+ * Depth (Guy, 2026-11-16: more life in the clouds; 2026-12-28: more wow). Three
+ * banks of the same drawing stand one behind the other, each a deeper sky-blue
+ * and each turned so its lobes fall between the lobes in front, with the little
+ * travellers off the edge. Opening is flying through them: the near bank rushes
+ * past and grows, the next ones follow in turn, slower the further they are.
+ * Closing, they arrive in the opposite order and meet over the middle.
+ *
+ * No filter anywhere: the shade is a painted path. Each layer is rastered once
+ * and only its transform moves, so the whole curtain costs a phone a few
+ * textures and nothing else.
  */
 
 const W = 1280;
@@ -64,52 +67,35 @@ const PUFFS: ReadonlyArray<{ x: number; y: number; w: number; o: number }> = [
 const VIEW = `0 0 ${W} ${H}`;
 const CROP = "xMaxYMid slice";
 
+/** Back to front: how each bank is painted. `flip` turns the drawing upside down, so no two edges echo each other. */
+const BANKS = [
+  { name: "far", fill: "#c4dbf6", shade: "#aecbee", flip: true },
+  { name: "mid", fill: "#e3eefc", shade: "#c9dcf5", flip: false },
+  { name: "near", fill: "#ffffff", shade: "#d5e3f7", flip: true },
+] as const;
+
 export function CloudBank({ side }: { side: "l" | "r" }) {
-  const id = `fm-cloud-${side}`;
   return (
     <div className={`scene__cloud scene__cloud--${side}`}>
-      {/* a soft farther bank behind everything */}
-      <div className="scene__cloud-back">
-        <div className="scene__cloud-float scene__cloud-float--far">
-          <svg className="scene__cloud-svg scene__cloud-svg--far" viewBox={VIEW} preserveAspectRatio={CROP} aria-hidden focusable="false">
-            <defs>
-              <filter id={`${id}-soft`} x="-15%" y="-5%" width="130%" height="110%">
-                <feGaussianBlur stdDeviation="14" />
-              </filter>
-            </defs>
-            <path d={PATH} transform="translate(-34 0)" fill="#e7effb" opacity="0.75" filter={`url(#${id}-soft)`} />
-          </svg>
-        </div>
-      </div>
-      <div className="scene__cloud-edge">
-        <svg className="scene__cloud-svg" viewBox={VIEW} preserveAspectRatio={CROP} aria-hidden focusable="false">
-          <defs>
-            {/* One light across the whole bank: deep side faintly sky-tinted, the edge bright. */}
-            <linearGradient id={`${id}-body`} x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stopColor="#f5f9ff" />
-              <stop offset="0.4" stopColor="#ffffff" />
-              <stop offset="1" stopColor="#ffffff" />
-            </linearGradient>
-          </defs>
-          {/* the shade: the same silhouette peeking out under each lobe */}
-          <path d={PATH} transform="translate(-22 20)" fill="#d8e4f6" opacity="0.85" />
-          {/* the cloud itself */}
-          <path d={PATH} fill={`url(#${id}-body)`} />
-        </svg>
-      </div>
-      {/* little travellers off the edge, flat-bottomed like every drawn cloud */}
-      <div className="scene__cloud-puffs">
-        <div className="scene__cloud-float scene__cloud-float--near">
-          <svg className="scene__cloud-svg" viewBox={VIEW} preserveAspectRatio={CROP} aria-hidden focusable="false">
-            {PUFFS.map((p, i) => (
+      {BANKS.map((bank, depth) => (
+        <div key={bank.name} className={`scene__bank scene__bank--${bank.name}`}>
+          <svg viewBox={VIEW} preserveAspectRatio={CROP} aria-hidden focusable="false">
+            {/* the mid bank sits half a lobe lower: the three walls never line up */}
+            <g transform={bank.flip ? `translate(0 ${H}) scale(1 -1)` : "translate(0 -70)"}>
+              {/* the shade: the same silhouette peeking out under each lobe */}
+              <path d={PATH} transform={`translate(16 ${bank.flip ? -20 : 20})`} fill={bank.shade} />
+              <path d={PATH} fill={bank.fill} />
+            </g>
+            {/* little travellers off the near edge, flat-bottomed like every drawn cloud */}
+            {depth === 1 ? PUFFS.map((p, i) => (
               <g key={i} transform={`translate(${p.x} ${p.y})`} opacity={p.o}>
-                <path d={cloudlet(p.w)} transform="translate(-4 5)" fill="#d8e4f6" opacity="0.8" />
+                <path d={cloudlet(p.w)} transform="translate(-4 5)" fill="#c9dcf5" />
                 <path d={cloudlet(p.w)} fill="#ffffff" />
               </g>
-            ))}
+            )) : null}
           </svg>
         </div>
-      </div>
+      ))}
     </div>
   );
 }

@@ -24,7 +24,7 @@ function GiftBow() {
  *
  * The parcel floats a little, wears a ribbon and a bow, and the button nudges
  * now and then so a four-year-old knows what to press. Tearing it makes a
- * whoosh; the cover arrives under a small shower of paper.
+ * whoosh; the cover arrives in a burst of paper and stars.
  */
 export function GiftReveal({ config, onOpen }: { config: GameConfig; onOpen: () => void }) {
   const { g, tf } = useGameText();
@@ -72,7 +72,7 @@ export function GiftReveal({ config, onOpen }: { config: GameConfig; onOpen: () 
         </div>
       ) : (
         <>
-          <CelebrationOverlay kind="stars" small seed={7} />
+          <CelebrationOverlay kind="gift" from=".gift__avatar" />
           <div className="gift__cover">
             {/* The child says hello from the sticker: the first bubble of the game, before any search. */}
             <span className="gift__sticker">
