@@ -173,6 +173,9 @@ export const en = {
     imageAlt: "A busy illustrated beach full of people, umbrellas and sandcastles to search through",
   },
   common: {
+    /** Said before the photo step, wherever the price is. The refund line follows the policy in domain/legal.ts. */
+    offerPrice: "{price} per game, one-time payment",
+    offerRefund: "Full refund up to 14 days after delivery",
     loading: "Loading…",
     brand: "Find Me Worlds",
     createGame: "Create a game",
@@ -351,8 +354,9 @@ export const en = {
       label: "Good to know",
       photoTitle: "The photo stays private",
       photoText: "It's used only to create the drawing, and it never appears in the game.",
-      payTitle: "Secure payment",
-      payText: "Card details go only to PayPlus, the card processor. They never reach us.",
+      payTitle: "Secure payment, full refund",
+      payText: "Card details go only to PayPlus, the card processor. You can cancel for a full refund up to 14 days after delivery.",
+      refundLink: "How to cancel",
       helpTitle: "We're here",
       helpText: "Questions along the way?",
       helpLink: "Write to us",
