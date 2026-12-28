@@ -83,7 +83,8 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
     // The parent sees the path they chose before paying; a game from before the cards says nothing new.
     draft.searchLevel ? t.create.level[level].name : null].filter(Boolean).join(" · ");
   const defaultEmail = lastOrder?.user.email ?? user?.email ?? "";
-  const counted = await countsCheckoutSteps();
+  // Counting never decides whether a parent sees the checkout.
+  const counted = await countsCheckoutSteps().catch(() => false);
   const outcome = params.declined === "1" ? "declined" : params.cancelled === "1" ? "cancelled" : null;
 
   return (
