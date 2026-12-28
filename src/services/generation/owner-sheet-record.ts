@@ -43,6 +43,15 @@ export async function ownerSheetRecord(db: Reader, id: string) {
   return row ? parseOwnerSheetAudit(row) : null;
 }
 
+/** One press of "one more try" names one sheet: the next after all those its owner was shown. */
+export async function ownerSheetGranted(db: Reader, gameId: string, sheet: number) {
+  const rows = await db.auditLog.findMany({ where: { entityType: "Game", entityId: gameId, action: OWNER_SHEET_DECIDED } });
+  return rows.some(row => {
+    const choice = parseOwnerSheetAudit(row)?.choice;
+    return choice?.gameId === gameId && choice.decision?.action === "retry" && choice.sheets.length === sheet - 1;
+  });
+}
+
 /** A game whose base character waits for its owner. Only the question about its current sheet counts. */
 export async function ownerSheetWaitActive(db: Pick<Prisma.TransactionClient, "auditLog" | "game">, gameId: string) {
   const rows = await db.auditLog.findMany({ where: { entityType: "Game", entityId: gameId, action: OWNER_SHEET_ACTION } });

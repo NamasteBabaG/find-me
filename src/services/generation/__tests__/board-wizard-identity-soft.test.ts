@@ -50,7 +50,7 @@ async function fixture(opts: { soft?: boolean; v2?: boolean; face?: boolean; pro
     entityType: "Game", entityId: GAME, metaJson: JSON.stringify(opts.production ? productionSourceReceipt(GAME) : opts.face ? faceSourceReceipt(GAME) : identitySourceReceipt(GAME)) };
   const db = { auditLog: {
     findUnique: async ({ where }: { where: { id: string } }) => opts.soft && where.id === policyRow.id ? policyRow : (opts.soft || opts.face) && where.id === sourceRow.id ? sourceRow : null,
-    findFirst: async () => rows.at(-1) ?? null, create: async ({ data }: { data: { metaJson: string } }) => { rows.push(data); return data; } } } as unknown as Prisma.TransactionClient;
+    findFirst: async () => rows.at(-1) ?? null, findMany: async () => [], create: async ({ data }: { data: { metaJson: string } }) => { rows.push(data); return data; } } } as unknown as Prisma.TransactionClient;
   const fetchOnce = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify(body(opts.content ?? (opts.soft ? softAnswer() : v5Answer()), opts.message)),
     { headers: { "x-request-id": "req_synthetic_soft_identity" } }));
   const deps = { db, budget, apiKey: "never-live", beforeDispatch: vi.fn(async () => undefined), reviewer: new OpenAiIdentityStyleReviewer("synthetic-never-live", fetchOnce as typeof fetch),

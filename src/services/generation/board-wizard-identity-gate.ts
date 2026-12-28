@@ -5,7 +5,7 @@ import { DIRECT_IDENTITY26, directIdentityPrompts26, SYNTHETIC_DIRECT_REVIEW26, 
   IDENTITY26_LIMIT, identityChecks as checksSchema,
   fullSourceChecks as fullSourceChecksSchema } from "../../domain/generation/identity-recovery26";
 import { duplicates } from "../../domain/generation/planner/evidence";
-import { SOFT_IDENTITY_CONTRACTS, SOFT_IDENTITY_GATE_VERSION, SOFT_IDENTITY_GATE_VERSION_V2, SOFT_IDENTITY_MAX_SHEETS, SOFT_IDENTITY_POLICY, SOFT_IDENTITY_POLICY_V2, SOFT_IDENTITY_RESPONSE_FORMAT, decideIdentitySheetFromRaw, softIdentityPolicyForGate, type SoftIdentityPolicy,
+import { SOFT_IDENTITY_CONTRACTS, SOFT_IDENTITY_GATE_VERSION, SOFT_IDENTITY_GATE_VERSION_V2, SOFT_IDENTITY_MAX_REPAINTS, SOFT_IDENTITY_MAX_SHEETS, SOFT_IDENTITY_POLICY, SOFT_IDENTITY_POLICY_V2, SOFT_IDENTITY_RESPONSE_FORMAT, decideIdentitySheetFromRaw, softIdentityPolicyForGate, type SoftIdentityPolicy,
   decisionChecks, identitySheetDecisionSchema, parseSoftIdentityAnswer, softIdentityAnswerSchema, softIdentityPrompt } from "../../domain/generation/identity-sheet-decision";
 import { IDENTITY_SOURCE_REJUDGE_VERSION, IDENTITY_SOURCE_REJUDGE_ACTION, identitySourceRejudgeId, identitySourceRejudgeKey,
   identitySourceRejudgeBindingSchema, identitySourceRejudgeBinding, type IdentitySourceRejudgeBinding } from "./identity-source-rejudge-binding";
@@ -37,6 +37,7 @@ import { selectedFacePng } from "../../infra/generation/openai-identity26";
 import { FACE_CROP, FACE_IDENTITY26, syntheticProviderScope, validFaceSelection } from "../../domain/generation/child-image-policy";
 import type { CropBox } from "../../infra/generation/types";
 import { boardConditioningHash } from "./board-conditioned-source";
+import { ownerSheetGranted } from "./owner-sheet-record";
 import { sha256Bytes } from "./fixed-sprite";
 import type { WorldBudget, BudgetJson } from "./world-budget";
 import type { ImageCapacityBinding, ImageCapacityPermit } from "./paid-operation";
@@ -412,6 +413,9 @@ export async function reviewBoardWizardIdentity(deps: {
     demand(!input.compareWith && !input.rejudge && input.directAttempt === undefined, "soft identity review judges one sheet at a time, never a comparison, rejudge or split question");
     demand(Number.isSafeInteger(input.identityAttempt) && input.identityAttempt! >= 1 && input.identityAttempt! <= SOFT_IDENTITY_MAX_SHEETS,
       "soft identity attempt is outside its cap; stop spending");
+    // Past the automatic sheets, only the exact next one its owner bought may be reviewed.
+    if (input.identityAttempt! > SOFT_IDENTITY_MAX_REPAINTS + 1)
+      demand(await ownerSheetGranted(deps.db, input.gameId, input.identityAttempt!), "soft identity attempt was not granted by its owner; stop spending");
   }
   if (face || deps.beforeTrialReviewSend) {
     demand(face && sourcePin?.face && typeof deps.beforeTrialReviewSend === "function" && !input.rejudge,
