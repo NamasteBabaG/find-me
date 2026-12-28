@@ -1,27 +1,29 @@
 import { useId, useLayoutEffect, useState } from "react";
 import type { Activity } from "@/domain/game/afterplay";
 import { ACTIVITIES } from "@/domain/game/afterplay-rounds";
-import type { AfterCopy } from "@/i18n/dictionaries/afterplay";
+import type { Locale } from "@/i18n/config";
+import { afterCopy } from "@/i18n/dictionaries/afterplay";
 import { Icon } from "@/ui/Icon";
 import { GameEmblem } from "./GameEmblem";
 import { activityTag } from "./activity-tag";
 import "./shelf.css";
 
 export default function GamesShelf({
-  copy: t,
+  locale,
   choose,
   screenOnly,
   onPassport,
   onReplay,
   worldKey,
 }: {
-  copy: AfterCopy;
+  locale: Locale;
   choose: (activity: Activity) => void;
   screenOnly: boolean;
   onPassport: () => void;
   onReplay?: () => void;
   worldKey: string;
 }) {
+  const t = afterCopy[locale];
   const id = useId();
   const [entranceWorld, setEntranceWorld] = useState<string | null>(null);
   // Set the animation before the first paint, including when the shelf loads lazily.

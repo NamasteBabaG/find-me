@@ -1,4 +1,7 @@
+import { afterGate } from "./afterplay-gate";
+
 const he = {
+  ...afterGate.he,
   pilotTitle: "מסביב לעולם · בדיקה פרטית",
   pilotNotice: "שלושה משחקים עם 27 המחבואים המקוריים. בדיקת האיכות של המחבוא הראשון בפריז עדיין פתוחה. ההתקדמות כאן לא נשמרת ואין שיתוף עם חברים.",
   pilotCode: "קוד הבדיקה של המשחק",
@@ -57,9 +60,6 @@ const he = {
   pickNext: "כל המחבואים נמצאו. במה משחקים עכשיו?",
   passport: "הדרכון שלי",
   playAgain: "עוד סיבוב",
-  waiting: "3 משחקים מחכים בסוף המסע",
-  lastBoard: "נשאר עוד ציור אחד",
-  leftBoards: "נשארו עוד {count} ציורים",
   gate: "מוצאים את כל המחבואים ב־9 הציורים ופותחים את המשחקים",
   progress: "ציורים הושלמו",
   noDiscoveries: "התגליות הן בונוס",
@@ -118,9 +118,7 @@ const he = {
   mark: "מצאו אותי 3 פעמים",
   paint: "צבעו כוכב לכל מחבוא",
   first: "התחלה",
-  fail: "לא הצלחנו לפתוח את כל האיורים. אפשר לנסות שוב.",
   retry: "לטעון מחדש",
-  busy: "פותחים את התמונות…",
   locked: "המשחקים ייפתחו בסיום העולם",
   partial: "עולמות נוספים לא נטענו. אפשר לשחק בעולם הזה.",
   noMix: "בוחרים עולם אחד או מערבבים את כולם.",
@@ -131,6 +129,7 @@ const he = {
 
 export type AfterCopy = typeof he;
 const en: AfterCopy = {
+  ...afterGate.en,
   pilotTitle: "Around the world · Private review",
   pilotNotice: "Three games with all 27 original hides. The first Paris hide still has an unresolved quality check. Progress is temporary and sharing is off.",
   pilotCode: "Game review code",
@@ -189,9 +188,6 @@ const en: AfterCopy = {
   pickNext: "You found every hiding spot. What shall we play?",
   passport: "My passport",
   playAgain: "Play again",
-  waiting: "3 games await at the end of your journey",
-  lastBoard: "One picture to go",
-  leftBoards: "{count} pictures to go",
   gate: "Find all the hiding spots in 9 pictures to unlock the games",
   progress: "pictures complete",
   noDiscoveries: "Discoveries are a bonus",
@@ -250,9 +246,7 @@ const en: AfterCopy = {
   mark: "Find me 3 times",
   paint: "Colour a star for each find",
   first: "Start",
-  fail: "We couldn’t open all the pictures. You can try again.",
   retry: "Reload",
-  busy: "Opening the pictures…",
   locked: "Finish the world to unlock the games",
   partial: "Other worlds could not be loaded. You can play this world.",
   noMix: "Pick one world or mix them all.",
