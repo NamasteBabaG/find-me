@@ -115,6 +115,11 @@ function shiftDate(date: string, days: number): string {
   return new Date(Date.UTC(year!, month! - 1, day! + days)).toISOString().slice(0, 10);
 }
 
+/** Israel midnight `days` calendar days before today's: found from the target day's noon, so a clock change in between cannot move it. */
+export function israelDayStartDaysAgo(now: Date, days: number): Date {
+  return israelDayStart(new Date(israelDayStart(now).getTime() - days * DAY_MS + 12 * HOUR_MS));
+}
+
 export interface StatsWindows {
   /** Israel midnight today, as `dayStartedAt`. */
   dayStart: Date;
@@ -130,8 +135,7 @@ export function statsWindows(now: Date): StatsWindows {
   const dayStart = israelDayStart(now);
   const today = israelDate(now);
   const days = Array.from({ length: DAILY_DAYS }, (_, i) => shiftDate(today, i - (DAILY_DAYS - 1)));
-  // Noon of the oldest day, whatever clock changes lie between, then back to its own midnight.
-  const oldestDayStart = israelDayStart(new Date(dayStart.getTime() - (DAILY_DAYS - 1) * DAY_MS + 12 * HOUR_MS));
+  const oldestDayStart = israelDayStartDaysAgo(now, DAILY_DAYS - 1);
   const starts: Record<StatsPeriod, Date> = {
     today: dayStart,
     last7Days: new Date(now.getTime() - 7 * DAY_MS),
