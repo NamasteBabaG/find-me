@@ -22,6 +22,8 @@ type Rect = { left: number; top: number; width: number; height: number };
 type Figure = { head: Rect; body: Rect; crop?: Rect; identityCorrection?: boolean };
 export type SyntheticFinalArt = "deliver" | "finish-only" | "wrong-child" | "identity-spare" | "wrong-child-at-spare" | "fabric-remnant" | "giza-sleeve" | "giza-compare" | "giza-ranked-spare" |
   "giza-footwear" | "giza-footwear-fail" | "giza-footwear-tokyo-fail" | "giza-footwear-spare-pass" | "sweet-flour-pass" | "owner-choice" | "owner-open" | "owner-settled" | "paris-ranked-spare" | "sweet-ranked-spare" | "v3-first" | "v3-second" | "v3-restored";
+/** In "owner-open": hides the review cannot settle, and hides whose first painting beats two broken ones. */
+type OwnerHides = { asks?: readonly string[]; restores?: readonly string[] };
 export const FABRIC_FINAL_HIDE = "sweetworkshop-detectives-hide-2";
 export const IDENTITY_SPARE_HIDE = "dragoncave-detectives-hide-1";
 export const FIRST_IDENTITY_DEFECT = "The painted eyes are too close together compared to the photograph.";
@@ -171,7 +173,7 @@ async function targetPixels(content: Block[], prompt: string, hideId: string, fi
 type LossReading = "small" | "glaring" | "identity" | "occupied" | "noticeable" | "spare-small" | "both-wrong";
 const observed = (status = "pass") => ({ status, observation: "Controlled observation of a synthetic candidate." });
 async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, figures: Map<string, Figure>, seams: Map<string,number>,
-    finalArtScenario?: SyntheticFinalArt, bodyRefusals?: ReadonlyMap<string,number>, afterLoss?: LossReading) {
+    finalArtScenario?: SyntheticFinalArt, bodyRefusals?: ReadonlyMap<string,number>, afterLoss?: LossReading, ownerHides: OwnerHides = {}) {
   const prompt = content[0]?.text ?? "", { hideId, attempts } = boundHide(prompt);
   const plan = subjectPlanOfHide(hideId, sceneVersion);
   const index = localPatchBoardsForVersion(sceneVersion).flatMap(board => board.hides).findIndex(h => h.id === hideId);
@@ -203,7 +205,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
   const sleeve = playerArtV3 && finalArtScenario === "giza-sleeve" && hideId === GIZA_FOOTWEAR_AUTHORING.hideId;
   const plain = finalArtScenario?.startsWith("v3-");
   const refuseBody = attempts <= (bodyRefusals?.get(hideId) ?? 0);
-  const ranked = playerArtV3 && (finalArtScenario === "v3-restored" ? hideId === FABRIC_FINAL_HIDE
+  const ranked = playerArtV3 && (ownerHides.restores?.includes(hideId) ? true : finalArtScenario === "v3-restored" ? hideId === FABRIC_FINAL_HIDE
     : finalArtScenario === "sweet-ranked-spare" ? hideId === "sweetworkshop-detectives-hide-3"
     : finalArtScenario === "paris-ranked-spare" ? hideId === "paris-detectives-hide-1"
     : hideId === GIZA_FOOTWEAR_AUTHORING.hideId && (finalArtScenario === "giza-compare" || finalArtScenario === "giza-ranked-spare"));
@@ -278,7 +280,7 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
     const where = "A prominent illustration finish difference needs an operator to choose. The illustrated child and scene are intact.";
     Object.assign(verdict, { verdict: "fail", styleMatch: "fail", reason: where,
       faults: [{ check: "styleMatch", where, severity: "glaring", kind: "other" }] });
-  } else if (playerArtV3 && finalArtScenario === "owner-open" && hideId === "greatwall-v12-3") {
+  } else if (playerArtV3 && finalArtScenario === "owner-open" && ownerHides.asks?.includes(hideId)) {
     // A visible straight edge, and a face the review cannot settle. Nothing says it is another child.
     const where = "A visible straight line beside the painted child. The child and scene are otherwise intact.";
     Object.assign(verdict, { verdict: "fail", severeSeam: "fail", faceLikeness: "unsure", reason: where,
@@ -423,7 +425,8 @@ async function review(content: Block[], format: unknown, sceneVersion: 12 | 13, 
 // product's real scheduling, authorizations, pricing, pixels, evidence and mail.
 export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly string[] = [], refusalRounds = 2, gameViewSeam = false,
   finalArt?: SyntheticFinalArt, savedPaintForCrop?: (crop: Rect) => Buffer | undefined,
-  stress?: { imageLimit: 28 | 46 | 64; bodyRefusals: ReadonlyMap<string,number> }, /** Receipts already used by an earlier wire of the same world. */ earlier = 0) {
+  stress?: { imageLimit: 28 | 46 | 64; bodyRefusals: ReadonlyMap<string,number> }, /** Receipts already used by an earlier wire of the same world. */ earlier = 0,
+  ownerHides: OwnerHides = { asks: ["greatwall-v12-3"] }) {
   const seams = new Map(refused.map(hideId => [hideId, refusalRounds]));
   const lossReadings = new Map<string, LossReading>();
   const figures = new Map<string, Figure>();
@@ -476,7 +479,7 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
       const id = "resp_qa26_" + (responses.size + 1 + earlier);
       responses.set(id, { model: body.model, tier: body.service_tier, outputCap: body.max_output_tokens,
         ...await review(body.input[0].content, body.text.format, version, figures, seams, ownerSettled ? "owner-settled" : finalArt, stress?.bodyRefusals,
-          lossReadings.size ? lossReadings.get(boundHide(body.input[0].content[0].text).hideId) : undefined) });
+          lossReadings.size ? lossReadings.get(boundHide(body.input[0].content[0].text).hideId) : undefined, ownerHides) });
       return Response.json({ id, status: "queued" });
     }
     const id = path.split("/").at(-1)!;

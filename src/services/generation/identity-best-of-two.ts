@@ -216,7 +216,8 @@ export async function selectBestIdentity(c: Container, initialClaim: BoardWizard
         await withBoardWizardIdentityClaim(c, claim, async () => undefined); },
       write: work => withBoardWizardIdentityClaim(c, claim, work),
     }, { gameId: claim.gameId, identityAssetId, sheet: repair ? await readAssetBuffer(c, identityAssetId) : firstSheet,
-      retainedOnly, ...(directAttempt ? { directAttempt } : {}), ...(identityAttempt !== undefined ? { identityAttempt } : {}),
+      retainedOnly, ...(directAttempt ? { directAttempt } : {}), ...(identityAttempt !== undefined ? { identityAttempt,
+        ownerLineage: { childId: claim.childId, sheets: checkpoint.soft!.sheets.slice(0, identityAttempt - 1).map(sheet => sheet.identityAssetId) } } : {}),
       photo, atlas: input.atlas, provenance, contentVersion: input.contentVersion, deadlineAt: input.deadlineAt,
       ...(compare ? { compareWith: { identityAssetId: checkpoint.first.identityAssetId, sheet: firstSheet } } : {}) });
     } catch (error) {

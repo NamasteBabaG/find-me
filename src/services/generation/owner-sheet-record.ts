@@ -25,7 +25,7 @@ export type OwnerSheetChoice = z.infer<typeof ownerSheetSchema>;
 export type OwnerSheetAction = NonNullable<OwnerSheetChoice["decision"]>["action"];
 
 /** Another sheet is another question, so an old link can only show what was answered then. */
-export const ownerSheetId = (choice: Pick<OwnerSheetChoice, "gameId" | "sheets">) =>
+export const ownerSheetId = (choice: { gameId: string; sheets: readonly { identityAssetId: string }[] }) =>
   "aud_owner_sheet_" + hash([choice.gameId, choice.sheets.map(sheet => sheet.identityAssetId)]);
 
 export function parseOwnerSheetAudit(row: Audit) {
@@ -43,13 +43,22 @@ export async function ownerSheetRecord(db: Reader, id: string) {
   return row ? parseOwnerSheetAudit(row) : null;
 }
 
-/** One press of "one more try" names one sheet: the next after all those its owner was shown. */
-export async function ownerSheetGranted(db: Reader, gameId: string, sheet: number) {
-  const rows = await db.auditLog.findMany({ where: { entityType: "Game", entityId: gameId, action: OWNER_SHEET_DECIDED } });
-  return rows.some(row => {
-    const choice = parseOwnerSheetAudit(row)?.choice;
-    return choice?.gameId === gameId && choice.decision?.action === "retry" && choice.sheets.length === sheet - 1;
-  });
+/** One press of "one more try" names one sheet: the next after exactly these, painted in this order for this child. */
+export async function ownerSheetGranted(db: Reader, input: { gameId: string; childId: string; sheets: readonly string[]; attempt: number }) {
+  if (input.sheets.length !== input.attempt - 1) return false;
+  const id = ownerSheetId({ gameId: input.gameId, sheets: input.sheets.map(identityAssetId => ({ identityAssetId })) });
+  const choice = (await ownerSheetRecord(db, id))?.choice;
+  return choice?.childId === input.childId && choice.decision?.action === "retry";
+}
+
+/** An approved doubt stands only with the recorded answer about these exact pixels and this exact review. */
+export async function ownerSheetApproved(db: Reader, receipt: { identityAssetId: string; sheetSha256: string; fingerprint: string; ownerSheet?: { choiceId: string } }) {
+  const choice = receipt.ownerSheet && (await ownerSheetRecord(db, receipt.ownerSheet.choiceId))?.choice;
+  const action = choice?.decision?.action;
+  if (!choice || typeof action !== "number") return false;
+  const offered = choice.candidates.find(candidate => candidate.attempt === action);
+  return choice.sheets[action - 1]!.identityAssetId === receipt.identityAssetId &&
+    offered?.sheetSha256 === receipt.sheetSha256 && offered.reviewFingerprint === receipt.fingerprint;
 }
 
 /** A game whose base character waits for its owner. Only the question about its current sheet counts. */

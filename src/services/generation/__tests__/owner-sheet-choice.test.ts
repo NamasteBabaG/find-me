@@ -12,7 +12,7 @@ import { identityGateReceiptOf, identityReceiptReadyForPublication, validateIden
 import { loadSubjectPhoto } from "../local-patch-subject-review";
 import { ownerArtWaitActive } from "../owner-art-choice-record";
 import { deliverOwnerArtChoices } from "../owner-art-notices";
-import { decideOwnerSheetChoice, readOwnerSheetChoice } from "../owner-sheet-choice";
+import { decideOwnerSheetChoice, deliverOwnerSheetChoices, readOwnerSheetChoice } from "../owner-sheet-choice";
 import { runGenerationPipeline } from "../pipeline";
 import { qaTrialPurchasesOpen, qaTrialStopped } from "../qa-trial-stop";
 import { scheduledGenerationGames } from "../queue";
@@ -164,6 +164,44 @@ it("never offers another child's face, but still offers one more try", async () 
   expect(world.link("3")).toBeTruthy();
   expect(world.link("retry")).toBeTruthy();
   expect(() => world.link("1")).toThrow("no such action");
+}, 120_000);
+
+it.each(["DELETED", "REFUNDED"] as const)("sends nothing when the game becomes %s while its mail is being prepared", async status => {
+  const world = await sheetGame("v2", ["doubt", "doubt", "doubt", "doubt"]);
+  await world.work();
+  vi.setSystemTime(Date.now() + 25 * hour);
+  let prepared = 0;
+  const during = db.$extends({ query: { fileBlob: { async findUnique({ args, query }) {
+    if (!prepared++) await db.game.update({ where: { id: world.gameId }, data: { status, ...(status === "DELETED" ? { deletedAt: new Date() } : {}) } });
+    return query(args);
+  } } } });
+  await deliverOwnerSheetChoices({ ...world.ctx, db: during as unknown as Container["db"] }, { gameId: world.gameId, deadlineAt: Date.now() + 60_000 });
+  expect(prepared).toBeGreaterThan(0);
+  expect(world.notices()).toHaveLength(1);
+}, 120_000);
+
+it("sends one reminder when two workers prepare it together", async () => {
+  const world = await sheetGame("v2", ["doubt", "doubt", "doubt", "doubt"]);
+  await world.work();
+  vi.setSystemTime(Date.now() + 25 * hour);
+  await Promise.all([world.remind(), world.remind()]);
+  const keys = world.notices().slice(1).map(message => message.idempotencyKey);
+  // Both may reach the mail provider. One key means it delivers one mail.
+  expect(new Set(keys).size).toBe(1);
+  await world.remind();
+  expect(world.notices().slice(1)).toHaveLength(keys.length);
+}, 120_000);
+
+it("takes one answer when approve and one more try are pressed together", async () => {
+  const world = await sheetGame("v2", ["doubt", "doubt", "doubt", "doubt", "same"]);
+  await world.work();
+  vi.setSystemTime(Date.now() + 60_000);
+  const answers = await Promise.all([decideOwnerSheetChoice(world.ctx, world.link("2")), decideOwnerSheetChoice(world.ctx, world.link("retry"))]);
+  expect(answers.filter(view => view?.resumed)).toHaveLength(1);
+  expect(new Set(answers.map(view => view?.state)).size).toBe(1);
+  await world.work();
+  expect(world.bought()).toBe(answers[0]!.state === "retrying" ? 5 : 4);
+  expect(await world.game()).toMatchObject({ status: "TARGETS_GENERATING" });
 }, 120_000);
 
 it("ends the game as before when its owner says stop", async () => {

@@ -19,12 +19,17 @@ describe("a base character the engine will not approve by itself", () => {
     ["an unsure face shape", { features: { faceShape: "unsure" } }, "likeness"],
     ["an age that reads wrong", { checks: { age: "major" } }, "age"],
     ["an unsure age", { checks: { age: "unsure" } }, "age"],
+    ["another haircut and missing glasses", { features: { hairColour: "different", hairLength: "different", hairstyle: "different", glasses: "different" } }, "likeness"],
+    ["one different eye colour among doubts", { features: { eyeColour: "different", skinTone: "unsure", hairColour: "unsure" } }, "likeness"],
   ])("offers %s to the owner", (_name, change, concern) => {
     expect(assess(change)).toEqual({ approvable: true, concern });
   });
 
   it.each<[string, Change]>([
     ["another face", { features: { faceShape: "different" } }],
+    ["another child with the same face shape", { features: { skinTone: "different", hairColour: "different", eyeColour: "different", ageBand: "different" } }],
+    ["other skin and other hair", { features: { skinTone: "different", hairColour: "different" } }],
+    ["other eyes and another age", { features: { eyeColour: "different", ageBand: "different" } }],
     ["a photographic or 3D face", { checks: { paintedStyle: "major" } }],
     ["four views of different children", { checks: { viewConsistency: "major" } }],
     ["a broken sheet", { checks: { sheetLayout: "major" } }],

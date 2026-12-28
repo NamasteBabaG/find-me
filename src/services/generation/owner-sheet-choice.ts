@@ -148,7 +148,9 @@ export async function deliverOwnerSheetChoices(c: Container, options: { gameId?:
       const links = { stopLink: noticeLink(c.appUrl, choice, "stop", config.secret),
         ...(choice.mayRetry ? { retryLink: noticeLink(c.appUrl, choice, "retry", config.secret) } : {}) };
       const message = pictures.length ? ownerArtChoiceEmail({ ...base, ...links, candidates: pictures }) : ownerArtBlockedEmail({ ...base, ...links });
-      if ((await ownerSheetRecord(c.db, row.id))?.metaJson !== record.metaJson || Date.now() + 1_000 >= options.deadlineAt) continue;
+      if ((await ownerSheetRecord(c.db, row.id))?.metaJson !== record.metaJson ||
+          // Preparing pictures takes time. The game may have been deleted, refunded or answered meanwhile.
+          !await waitingGame(c, c.db, choice) || Date.now() + 1_000 >= options.deadlineAt) continue;
       await c.email.send({ ...message, idempotencyKey: "findme-owner-sheet-" + hash([row.id, choice.noticeCount ?? 0]) }, { deadlineAt: options.deadlineAt });
       await c.db.auditLog.updateMany({ where: { id: row.id, action: OWNER_SHEET_ACTION, metaJson: record.metaJson },
         data: { metaJson: JSON.stringify(ownerSheetSchema.parse({ ...choice, noticeAt: Date.now(), noticeCount: (choice.noticeCount ?? 0) + 1 })) } });

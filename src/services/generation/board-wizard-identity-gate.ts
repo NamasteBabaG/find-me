@@ -38,7 +38,7 @@ import { selectedFacePng } from "../../infra/generation/openai-identity26";
 import { FACE_CROP, FACE_IDENTITY26, syntheticProviderScope, validFaceSelection } from "../../domain/generation/child-image-policy";
 import type { CropBox } from "../../infra/generation/types";
 import { boardConditioningHash } from "./board-conditioned-source";
-import { ownerSheetGranted } from "./owner-sheet-record";
+import { ownerSheetApproved, ownerSheetGranted } from "./owner-sheet-record";
 import { sha256Bytes } from "./fixed-sprite";
 import type { WorldBudget, BudgetJson } from "./world-budget";
 import type { ImageCapacityBinding, ImageCapacityPermit } from "./paid-operation";
@@ -339,7 +339,8 @@ const worldId = (gameId: string) => `${gameId}:board-wizard`;
 type GateInput = { gameId: string; identityAssetId: string; sheet: Buffer; photo: Buffer; atlas: Buffer; provenance: IdentityProvenance; contentVersion?: number; deadlineAt?: number;
   directAttempt?: number; retainedOnly?: boolean; rejudge?: IdentitySourceRejudgeBinding; compareWith?: { identityAssetId: string; sheet: Buffer };
   /** Soft review only: which sheet of at most SOFT_IDENTITY_MAX_SHEETS this is. Ignored by every older policy. */
-  identityAttempt?: number };
+  identityAttempt?: number;
+  /** Past the automatic sheets: the child, and every earlier sheet in order. */ ownerLineage?: { childId: string; sheets: readonly string[] } };
 type ReviewDb = Pick<Prisma.TransactionClient, "auditLog"> & Partial<Pick<Prisma.TransactionClient, "game" | "asset" | "fileBlob">>;
 
 /** A resumed sheet may predate the current claim. Re-bind its source before a
@@ -417,7 +418,7 @@ export async function reviewBoardWizardIdentity(deps: {
       "soft identity attempt is outside its cap; stop spending");
     // Past the automatic sheets, only the exact next one its owner bought may be reviewed.
     if (input.identityAttempt! > SOFT_IDENTITY_MAX_REPAINTS + 1)
-      demand(await ownerSheetGranted(deps.db, input.gameId, input.identityAttempt!), "soft identity attempt was not granted by its owner; stop spending");
+      demand(input.ownerLineage && await ownerSheetGranted(deps.db, { ...input.ownerLineage, gameId: input.gameId, attempt: input.identityAttempt! }), "soft identity attempt was not granted by its owner; stop spending");
   }
   if (face || deps.beforeTrialReviewSend) {
     demand(face && sourcePin?.face && typeof deps.beforeTrialReviewSend === "function" && !input.rejudge,
@@ -497,6 +498,7 @@ export async function reviewBoardWizardIdentity(deps: {
   if (saved) {
     const receipt = receiptSchema.parse(JSON.parse(saved.metaJson!));
     demand(receipt.fingerprint === fingerprint && !!receipt.direct === !!direct, "Retained approval refers to different pixels or policy");
+    demand(!receipt.ownerSheet || await ownerSheetApproved(deps.db, receipt), "The approval has no recorded owner answer");
     await validateIdentityGateBill(deps.budget, input.gameId, receipt);
     if (!rejudge && !direct && receipt.version === FULL_SOURCE_IDENTITY_GATE_VERSION && receipt.checks === null) {
       const resolved = await identityGateReceiptOf(deps.db, input.identityAssetId);
@@ -758,6 +760,7 @@ export async function identityGateReceiptOf(db: Pick<Prisma.TransactionClient, "
   const originalRow = await db.auditLog.findFirst({ where: { action: IDENTITY_GATE_ACTION, entityType: "Asset", entityId: assetId }, orderBy: { createdAt: "desc" } });
   if (!originalRow?.metaJson) return null;
   const original = receiptSchema.parse(JSON.parse(originalRow.metaJson));
+  demand(!original.ownerSheet || await ownerSheetApproved(db, original), "The approval has no recorded owner answer");
   if (original.version !== FULL_SOURCE_IDENTITY_GATE_VERSION) return original;
   if (original.checks === null) {
     const reconciled = await db.auditLog.findUnique({ where: { id: identityReasonReconciliationId(assetId) } });
@@ -819,7 +822,7 @@ export async function validateIdentityGateBill(budget: WorldBudget, gameId: stri
   if (charge.state === "settled" || charge.state === "linked") {
     demand(charge.evidence.providerRequestId === receipt.requestId && charge.evidence.amountMicroUsd === receipt.costMicroUsd
       && isTheModelWeAsked(charge.evidence.model, receipt.model) && charge.evidence.usageId === boardConditioningHash(receipt.usage), "Review billing does not match");
-  } else demand(!receipt.approved && charge.state === "unknown", "Unsettled review cannot approve identity");
+  } else demand(!receipt.approved && !receipt.ownerSheet && charge.state === "unknown", "Unsettled review cannot approve identity");
 }
 
 /**

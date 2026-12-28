@@ -8,6 +8,8 @@ import type { FinalArtScope } from "./player-art-final-receipt";
 
 export const OWNER_ART_ACTION = "local-patch:owner-art-choice/v1";
 export const OWNER_ART_DECIDED = "local-patch:owner-art-choice-decided/v1";
+/** The bounded journal of preparing one question. */
+export const OWNER_ART_REQUEST_ATTEMPT = "local-patch:owner-art-request-attempt/v1";
 export const OWNER_ART_STEP = "local-patch:awaiting-owner-art";
 export const OWNER_ART_LIFETIME_MS = 24 * 60 * 60_000;
 export const OWNER_ART_RETRY_MS = 60_000;
@@ -86,7 +88,7 @@ export function ownerArtNoticeDue(choice: Pick<OwnerArtChoice, "issuedAt" | "not
 /** One bounded attempt journal for the exact unresolved checkpoint. Claim it
  * before building candidate evidence so a crashed turn consumes its slot. */
 export async function claimOwnerArtRequestAttempt(tx: Reader, scope: Ref, checkpoint: string, now: number) {
-  const action = "local-patch:owner-art-request-attempt/v1";
+  const action = OWNER_ART_REQUEST_ATTEMPT;
   const id = "aud_owner_art_attempt_" + hash([ownerArtId(scope), checkpoint]);
   const key = { id, action, actorType: "SYSTEM", actorId: null, entityType: "Game", entityId: scope.gameId };
   const row = await tx.auditLog.upsert({ where: { id }, update: {}, create: {

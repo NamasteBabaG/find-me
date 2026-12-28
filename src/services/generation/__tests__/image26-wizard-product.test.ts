@@ -40,7 +40,7 @@ import { syntheticImage26Wire } from "./image26-complete-wire";
 import { qaWorkerJobs, qaWorkerPreflight } from "../qa-generation-worker";
 import { decideOwnerArtChoice, ownerArtBytes, pendingOwnerArtChoices, readOwnerArtChoice } from "../owner-art-choice";
 import { deliverOwnerArtChoices } from "../owner-art-notices";
-import { OWNER_ART_DECIDED, OWNER_ART_STEP } from "../owner-art-choice-record";
+import { OWNER_ART_DECIDED, OWNER_ART_STEP, ownerArtId } from "../owner-art-choice-record";
 import { runGenerationPipeline } from "../pipeline";
 import { IMAGE_CAPACITY_WAIT_ACTION } from "../local-patch-image-capacity";
 import { qaTrialProgress, qaTrialStopped, qaTrialStopReason } from "../qa-trial-stop";
@@ -233,11 +233,15 @@ it.runIf(!!ownerRehearsalPaintDir)("rehearses case A to one actionable owner req
 
 /** The first world to reach its owner's question. The other answers start from a copy of it, so it is painted once. */
 let waitingWorld: { gameId: string; now: number; bytes: Buffer } | undefined;
+const TIME_RESTORED = "time-cave-paintings-explorers-hide-1";
+const TIME_HIDES = ["time-mammoth-explorers-hide-2", "time-moon-orchard-explorers-hide-1", "time-moon-orchard-explorers-hide-2"];
 
 /** One paid synthetic world, worked by the ordinary QA worker until it waits for its owner. */
-async function ownerWorld() {
-  const file = path.join(directory, "test.db"), saved = waitingWorld;
-  const wire = syntheticImage26Wire(12, [], 2, false, "owner-open", undefined, undefined, saved ? 1_000 : 0);
+async function ownerWorld(world: "journey" | "time-travel" = "journey") {
+  const file = path.join(directory, "test.db"), saved = world === "journey" ? waitingWorld : undefined;
+  const wire = syntheticImage26Wire(12, [], 2, false, "owner-open", undefined,
+    // Four hides paint twice, and three of them once more at their drawing's spare.
+    world === "journey" ? undefined : { imageLimit: 46, bodyRefusals: new Map() }, saved ? 1_000 : 0, world === "journey" ? undefined : { asks: TIME_HIDES, restores: [TIME_RESTORED] });
   state.ownerArt = "v2";
   let gameId: string;
   if (saved) {
@@ -246,8 +250,8 @@ async function ownerWorld() {
     await writeFile(file, saved.bytes);
     vi.setSystemTime(saved.now);
   } else {
-    state.spares = "v2";
-    ({ gameId } = await paidWizard("journey", "explorers").finally(() => { state.spares = "off"; }));
+    state.spares = world === "journey" ? "v2" : "v3";
+    ({ gameId } = await paidWizard(world, "explorers").finally(() => { state.spares = "off"; }));
   }
   vi.stubGlobal("fetch", wire.send);
   const send = vi.fn(async (_message: EmailMessage) => ({ id: "synthetic-owner-art-message" }));
@@ -272,8 +276,9 @@ async function ownerWorld() {
   const notices = () => send.mock.calls.map(([message]) => message).filter(message => message.tag === "owner-art-choice");
   const remind = () => deliverOwnerArtChoices(ctx, { gameId, deadlineAt: Date.now() + 60_000 });
   /** The signed link of one action in the newest notice, as a person would press it. */
-  const link = (action: string) => {
-    const tokens = [...notices().at(-1)!.text!.matchAll(/token=(\S+)/g)].map(match => decodeURIComponent(match[1]!));
+  const link = (action: string, id = "") => {
+    const text = notices().filter(message => message.text!.includes(id)).at(-1)!.text!;
+    const tokens = [...text.matchAll(/token=(\S+)/g)].map(match => decodeURIComponent(match[1]!));
     const token = tokens.find(value => value.split(".")[1] === action);
     if (!token) throw Error("The notice has no such action");
     return token;
@@ -281,6 +286,7 @@ async function ownerWorld() {
   if (!saved) {
     await work();
     expect(await step()).toBe(OWNER_ART_STEP);
+    if (world === "time-travel") return { gameId, wire, ctx, step, status, work, notices, remind, link };
     expect(notices()).toHaveLength(1);
     await db.$disconnect();
     waitingWorld = { gameId, now: Date.now(), bytes: await readFile(file) };
@@ -354,12 +360,50 @@ it.each(["pass", "refuse"] as const)("buys exactly one more painting per press, 
     expect(world.notices()).toHaveLength(2);
     expect(await readOwnerArtChoice(world.ctx, approve)).toMatchObject({ state: "superseded" });
     expect(await decideOwnerArtChoice(world.ctx, approve)).toMatchObject({ state: "superseded" });
-    expect(await decideOwnerArtChoice(world.ctx, world.link("4"))).toMatchObject({ state: "approved", resumed: true });
+    // The last press buys the fifth painting. It can be approved, and there is no sixth.
+    expect(await decideOwnerArtChoice(world.ctx, world.link("retry"))).toMatchObject({ state: "retrying", resumed: true });
+    await world.work();
+    expect(world.wire.stats().images).toBe(images + 2);
+    expect((await pendingOwnerArtChoices(db, world.gameId))[0]).toMatchObject({ attempts: 5, candidates: [1, 2, 3, 4, 5].map(attempt => ({ attempt })) });
+    expect(() => world.link("retry")).toThrow("no such action");
+    expect(await decideOwnerArtChoice(world.ctx, world.link("5"))).toMatchObject({ state: "approved", resumed: true });
+    await world.work();
+    expect(["READY", "DELIVERED"]).toContain(await world.status());
+    expect(world.wire.stats().images).toBe(images + 2);
+  } finally { vi.useRealTimers(); }
+}, 600_000);
+
+it("delivers a Time Travel world whichever painting its owner approves, at the first position or the spare one", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  (await import("../time-travel-bootstrap")).installReleasedTimeTravel();
+  vi.stubEnv("TIME_TRAVEL_OFFER", "v1");
+  try {
+    const world = await ownerWorld("time-travel");
+    const asked = await pendingOwnerArtChoices(db, world.gameId);
+    expect(asked.map(choice => choice.hideId).sort()).toEqual([...TIME_HIDES].sort());
+    // The engine itself goes back to the first painting after a broken second one and a broken spare.
+    expect(await db.targetVariantAsset.findFirstOrThrow({ where: { judgeJson: { contains: `"hide":"${TIME_RESTORED}"` } } }))
+      .toMatchObject({ status: "GENERATED", attempts: 3, judgeJson: expect.stringContaining("playerArtFinalChoice") });
+    const alone = asked.find(choice => choice.hideId === TIME_HIDES[0])!;
+    const [first, spare] = asked.filter(choice => choice !== alone).sort((a, b) => a.attempts - b.attempts);
+    // One spare position per drawing: the neighbour that lost it has only its two paintings.
+    expect([alone.attempts, first!.attempts, spare!.attempts]).toEqual([3, 2, 3]);
+    const images = world.wire.stats().images;
+    const press = (choice: typeof alone, action: string) => decideOwnerArtChoice(world.ctx, world.link(action, ownerArtId(choice)));
+    expect(await press(alone, "1")).toMatchObject({ state: "approved" });
+    expect(await press(spare!, "3")).toMatchObject({ state: "approved" });
+    expect(await press(first!, "retry")).toMatchObject({ state: "retrying" });
+    await world.work();
+    expect(world.wire.stats().images).toBe(images + 1);
+    const [again] = await pendingOwnerArtChoices(db, world.gameId);
+    expect(again).toMatchObject({ hideId: first!.hideId, attempts: 3 });
+    expect(again!.spareChoiceSha256).toBeUndefined();
+    expect(await press(again!, "3")).toMatchObject({ state: "approved" });
     await world.work();
     expect(["READY", "DELIVERED"]).toContain(await world.status());
     expect(world.wire.stats().images).toBe(images + 1);
-  } finally { vi.useRealTimers(); }
-}, 480_000);
+  } finally { vi.useRealTimers(); vi.unstubAllEnvs(); }
+}, 900_000);
 
 it.each([
   ["journey", "explorers", true], ["journey", "detectives", true], ["kingdom", "explorers", true],
