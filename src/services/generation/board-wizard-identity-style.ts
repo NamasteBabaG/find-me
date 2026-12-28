@@ -1,3 +1,5 @@
+import { STORYBOOK_PLATE_SHA256, TIME_RENDER_STORYBOOK_V2, type TimeRender } from "../../domain/generation/time-render";
+import plate from "../../../content/time-travel/v1/storybook-plate.json";
 import { timeEntry } from "../../../content/time-travel/registry";
 import { REFRESHED_COLLECTION_BOARDS, REFRESHED_WIZARD_CATALOG } from "../../../content/adventures/wizard-refresh-release";
 import { INTEGRATED_COLLECTION_BOARDS, INTEGRATED_WIZARD_CATALOG } from "../../../content/adventures/wizard-integrated-release";
@@ -69,7 +71,11 @@ export async function buildBoardPeopleStyle(boardId: string, root = process.cwd(
 }
 export async function buildBoardWizardIdentityStyle(root = process.cwd(), version: QaCharacterStyleContract["version"] = BOARD_WIZARD_IDENTITY_STYLE_VERSION,
   worldSlug: "journey" | "kingdom" | "time-travel" = "journey", identityArtCache?: IdentityArtCache,
-  runtimeSource?: { sceneVersion: typeof DETECTIVES_SCENE_VERSION }) {
+  runtimeSource?: { sceneVersion: typeof DETECTIVES_SCENE_VERSION; render?: TimeRender }) {
+  const storybook = runtimeSource?.render === TIME_RENDER_STORYBOOK_V2;
+  if (storybook && (worldSlug !== "time-travel" || runtimeSource.sceneVersion !== 13 ||
+      plate.version !== TIME_RENDER_STORYBOOK_V2 || plate.plateSha256 !== STORYBOOK_PLATE_SHA256 ||
+      plate.sources.length !== 9)) throw Error("TIMELINE: invalid storybook plate source");
   if (worldSlug === "time-travel") {
     const local = timeEntry(runtimeSource?.sceneVersion ?? 12);
     if (!local || version !== "board-matched-identity/v6") throw Error("TIMELINE: invalid identity release");
@@ -78,10 +84,14 @@ export async function buildBoardWizardIdentityStyle(root = process.cwd(), versio
     for (const [i, board] of local.family.boards.entries()) {
       const row = local.base.rows.find((r) => r.boardId === board.board)!;
       const src = row.contract.source,
-        crop = row.contract.effective.crop;
+        face = storybook ? plate.sources.find(s => s.boardId === board.board) : undefined,
+        crop = face?.crop ?? row.contract.effective.crop;
+      if (storybook && (!face || face.boardSha256 !== src.sha256)) throw Error("TIMELINE: mismatched plate board");
       const bytes = await readCollectionArt(src.art, src.sha256, root);
       const native = await sharp(bytes!).extract(crop).png().toBuffer();
-      const tile = await sharp(native).resize(320, 320, { fit: "contain", background: "#e4dfd5" }).png().toBuffer();
+      if (face && sha256Bytes(native) !== face.cropSha256) throw Error("TIMELINE: mismatched plate crop");
+      const tile = face ? await sharp(native).resize(320, 320, { kernel: "lanczos3" }).png().toBuffer()
+        : await sharp(native).resize(320, 320, { fit: "contain", background: "#e4dfd5" }).png().toBuffer();
       examples.push({ boardId: board.board, boardSha256: src.sha256, crop, cropSha256: sha256Bytes(native) });
       tiles.push({ input: tile, left: 16 + (i % 3) * 336, top: 16 + Math.floor(i / 3) * 336 });
     }
@@ -89,6 +99,7 @@ export async function buildBoardWizardIdentityStyle(root = process.cwd(), versio
       .composite(tiles)
       .png()
       .toBuffer();
+    if (storybook && sha256Bytes(png) !== STORYBOOK_PLATE_SHA256) throw Error("TIMELINE: mismatched style plate");
     return { version: "board-matched-identity/v6" as const, examples, catalogSha256: local.pin.sha256, atlasSha256: sha256Bytes(png), png };
   }
   if (runtimeSource) {

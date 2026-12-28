@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { comparePlayerArtSeams, gradePlayerArtSeam, PLAYER_ART_FINAL_CHOICE, PLAYER_ART_GAME_VIEW,
+import { comparePlayerArtCandidates, comparePlayerArtSeams, gradePlayerArtSeam, PLAYER_ART_FINAL_CHOICE, PLAYER_ART_GAME_VIEW,
   readPlayerArtQuality, type PlayerArtContext } from "../../../domain/generation/player-art-faults";
 import { localPatchQualityDisposition, parseLocalPatchVerdict, QUALITY_READER_LOCATED_V2 } from "../local-patch-judge";
 import { GOOD_V12_VERDICT } from "./local-patch-dual-fixtures";
@@ -65,9 +65,10 @@ it("admits a noticeable registration defect after exhaustion only when the retur
   expect(decide("pictureWhole", finish, "pass", false, PLAYER_ART_GAME_VIEW, true, true)).toBe("retry");
 });
 
-it("grades large shifts and background rewrites and favors the quieter join on a visual tie", () => {
-  const metrics = { borderMeanDiff: 13.11, borderMaxDiff: 162.33, shift: { dx: 1, dy: 0 },
+const metrics = { borderMeanDiff: 13.11, borderMaxDiff: 162.33, shift: { dx: 1, dy: 0 },
     changedFraction: .5698, strayChangedFraction: 0, verdict: "misaligned" } as const;
+
+it("grades large shifts and background rewrites and favors the quieter join on a visual tie", () => {
   const close = gradePlayerArtSeam(metrics)!;
   const large = gradePlayerArtSeam({ ...metrics, shift: { dx: 3, dy: 0 } })!;
   const rewritten = gradePlayerArtSeam({ ...metrics, borderMeanDiff: 25.41, verdict: "background-rewritten" })!;
@@ -78,4 +79,14 @@ it("grades large shifts and background rewrites and favors the quieter join on a
   expect(comparePlayerArtSeams(gradePlayerArtSeam({ ...metrics, borderMeanDiff: 10 })!, close)).toBeLessThan(0);
   expect(gradePlayerArtSeam({ ...metrics, borderMeanDiff: Infinity })).toBeNull();
   expect(gradePlayerArtSeam({ ...metrics, changedFraction: NaN })).toBeNull();
+});
+
+it("favours matching render only within the same visible grade of playable art", () => {
+  const first = { shot: { attempt: 1 }, seam: gradePlayerArtSeam(metrics)!, faults: 1,
+    visible: { severity: 1, locations: 1 }, finishOnly: false };
+  const second = { ...first, shot: { attempt: 2 } };
+  expect(comparePlayerArtCandidates(first, second)).toBeLessThan(0);
+  const outlined = { ...first, renderPenalty: 1 };
+  expect(comparePlayerArtCandidates(outlined, { ...second, renderPenalty: 0 })).toBeGreaterThan(0);
+  expect(comparePlayerArtCandidates(outlined, { ...second, visible: { severity: 2, locations: 1 } })).toBeLessThan(0);
 });
