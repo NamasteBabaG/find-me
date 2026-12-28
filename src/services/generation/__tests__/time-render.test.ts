@@ -238,6 +238,9 @@ it("rebuilds the exact approved plate from nine verified Detective crops and kee
   expect(result.examples).toHaveLength(9);
   const sheet = characterPrompt({ styled: true, ageYears: 8, render, qaStyleContractVersion: "board-matched-identity/v5" });
   expect(sheet).toContain("Image 2 is the style plate");
+  expect(sheet).toContain("from a person in the style plate.");
+  expect(sheet).not.toContain("from a person in the scene.");
+  expect(storybookPaint).toContain("from a person in the scene.");
   expect(sheet).not.toContain("Image 3");
   expect(softIdentityPrompt(8, "face-crop", SOFT_IDENTITY_POLICY_V2, render)).toContain("faceRendering");
   await expect(buildBoardWizardIdentityStyle(undefined, "board-matched-identity/v6", "journey",

@@ -527,6 +527,40 @@ describe('player-art-final-choice/v2 on complete retained documents', () => {
       if (severity === 'noticeable') expect(readQualityStage(legacy, id, 13)?.verdict).toBe('fail');
     });
 
+    it.each(['edge note', 'lighting', 'edge fault', 'real seam'])('judges %s independently of a noticeable style note', which => {
+      const { quality } = sample('noticeable', 'other');
+      const doc = JSON.parse(quality.raw!);
+      const verdict = doc.assessment.quality.hides[0].verdict;
+      const where = 'The lower boundary beside the painted floor.';
+      const broken = which === 'real seam';
+      const lighting = which === 'lighting';
+      if (!lighting) Object.assign(verdict.boundaryIntegrity.bottom, {
+        status: which === 'edge note' ? 'pass' : 'fail', observation: where,
+        severity: broken ? 'glaring' : 'cosmetic', kind: 'micro-texture-or-registration',
+      });
+      if (which !== 'edge note') {
+        const check = lighting ? 'lightingMatch' : 'severeSeam';
+        verdict[check] = 'fail';
+        verdict.faults.push({ check, where, severity: broken ? 'glaring' : 'cosmetic',
+          kind: lighting ? 'shading' : 'micro-texture-or-registration' });
+      }
+      const stage = { ...quality, raw: JSON.stringify(doc) };
+      const read = readQualityStage(stage, id, 13);
+      expect(read?.styleMatch).toBe('pass');
+      expect(read?.verdict).toBe(broken ? 'fail' : 'pass');
+      if (broken) {
+        expect(read).toMatchObject({ severeSeam: 'fail' });
+        expect(read?.faults.map(f => f.check)).toEqual(['severeSeam', 'pictureWhole']);
+      }
+      expect(qualityStageRaw(stage)).toContain('portrait-like shading');
+      verdict.styleMatch = 'pass';
+      verdict.faults.shift();
+      if (verdict.faults.length === 0) verdict.verdict = 'pass';
+      const withoutStyle = readQualityStage({ ...stage, raw: JSON.stringify(doc), styleReview: undefined }, id, 13);
+      expect(read?.faults).toEqual(withoutStyle?.faults);
+      expect(read?.verdict).toEqual(withoutStyle?.verdict);
+    });
+
     it.each(['shading', 'other'])('ranks two glaring %s mismatches before a spare', kind => {
       const candidates = [sample('glaring', kind, 'illustrated', 2), sample('glaring', kind)].map((proof, i) => {
         const direct = readQualityStage(proof.quality, id, 13);

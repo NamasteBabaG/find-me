@@ -113,9 +113,9 @@ export const playerArtFaceRendering = z.strictObject({
 
 const cosmeticChecks = new Set(["pictureWhole", "severeSeam", "neighborsIntact"]);
 const finishChecks = new Set(["styleMatch", "lightingMatch"]);
-const otherStorybookChecks = [
-  "childPresent", "childOnlyOnce", "childComplete", "pictureWhole", "scaleRight", "groundContact",
-  "faceLikeness", "faceReadable", "severeSeam", "ageAppropriate", "lightingMatch", "neighborsIntact",
+const storybookChildChecks = [
+  "childPresent", "childOnlyOnce", "childComplete", "scaleRight", "groundContact",
+  "faceLikeness", "faceReadable", "ageAppropriate",
 ];
 export const playerArtBoundary = z.strictObject({
   status: z.enum(["pass", "fail", "unsure"]),
@@ -193,18 +193,19 @@ export function readPlayerArtQuality(raw: string | null, hideId: string, acceptN
     const small = (severity: string, kind: string) => severity === "cosmetic" || acceptNoticeable && severity === "noticeable" ||
       finalChoice && isPlayerArtFinalChoice(context) && severity === "glaring" && kind === "micro-texture-or-registration";
     const cosmeticsOnly = usesPlayerArtDetails(context);
+    // Project the illustrated style note independently. It can neither explain
+    // a failed edge nor invalidate the existing cosmetic exception for one.
+    const gradeStyle = styleReview === TIME_RENDER_STORYBOOK_V2 && !faceBlocked &&
+      ["pass", "fail", "unsure"].includes(String(verdict.styleMatch)) &&
+      storybookChildChecks.every(check => verdict[check] === "pass");
+    const repaintStyle = gradeStyle && !rankFinish &&
+      verdict.faults.some(fault => fault.check === "styleMatch" && fault.severity === "glaring");
+    const ordinary = gradeStyle ? verdict.faults.filter(fault => fault.check !== "styleMatch") : verdict.faults;
     const pristine = Object.values(verdict.boundaryIntegrity).every(edge => edge.status === "pass" && edge.severity === "none");
-    // This recipe asks about illustration medium separately. A purely stylistic
-    // doubt (including an unclassified finish) is not a doubt about the medium.
-    // The complete raw answer, including every style note, remains on the stage.
-    const styleOnly = styleReview === TIME_RENDER_STORYBOOK_V2 && !faceBlocked && pristine && !details.length &&
-      ["pass", "fail", "unsure"].includes(String(verdict.styleMatch)) && otherStorybookChecks.every(check => verdict[check] === "pass") &&
-      verdict.faults.every(fault => fault.check === "styleMatch");
-    const repaintStyle = styleOnly && !rankFinish && verdict.faults.some(fault => fault.severity === "glaring");
     // Require a clean original boundary and explicit, located finish failures.
     // The integrated reader still has to prove all the other required checks.
-    const finishOnly = guarded && !faceBlocked && rankFinish && verdict.faults.length > 0 &&
-      verdict.faults.every(fault => finishChecks.has(fault.check) && namedFinish.has(fault.kind) && verdict[fault.check] === "fail") &&
+    const finishOnly = guarded && !faceBlocked && rankFinish && ordinary.length > 0 &&
+      ordinary.every(fault => finishChecks.has(fault.check) && namedFinish.has(fault.kind) && verdict[fault.check] === "fail") &&
       pristine;
     const cosmeticCheck = (fault: ArtFault) => {
       if (cosmeticsOnly && verdict[fault.check] === "unsure") return false;
@@ -222,17 +223,17 @@ export function readPlayerArtQuality(raw: string | null, hideId: string, acceptN
     };
     const effectiveBoundary = Object.fromEntries(Object.entries(verdict.boundaryIntegrity).map(([key, edge]) => {
       const pass = edge.status === "pass" && edge.severity !== "glaring" || edge.status === "fail" && small(edge.severity, edge.kind) &&
-        edge.kind !== "other" && verdict.faults.some(fault => cosmeticCheck(fault) &&
+        edge.kind !== "other" && ordinary.some(fault => cosmeticCheck(fault) &&
           small(fault.severity, fault.kind) && fault.kind === edge.kind &&
           (edge.severity !== "glaring" || fault.severity === "glaring"));
       return [key, { status: pass ? "pass" : edge.status === "pass" ? "unsure" : edge.status, observation: edge.observation }];
     }));
     const clearBoundaries = Object.values(effectiveBoundary).every(edge => edge.status === "pass");
-    const cosmetic = (fault: ArtFault) => styleOnly ? !repaintStyle : !faceBlocked && (finishOnly || clearBoundaries &&
+    const cosmetic = (fault: ArtFault) => gradeStyle && fault.check === "styleMatch" ? !repaintStyle : !faceBlocked && (finishOnly || clearBoundaries &&
       small(fault.severity, fault.kind) && fault.kind !== "other" && cosmeticCheck(fault));
     const faults = verdict.faults.filter(fault => !cosmetic(fault));
     const effective = { ...verdict };
-    if (styleOnly) effective.styleMatch = repaintStyle ? "fail" : "pass";
+    if (gradeStyle) effective.styleMatch = repaintStyle ? "fail" : "pass";
     for (const fault of verdict.faults) {
       if (cosmetic(fault) && !faults.some(other => other.check === fault.check)) effective[fault.check] = "pass";
     }

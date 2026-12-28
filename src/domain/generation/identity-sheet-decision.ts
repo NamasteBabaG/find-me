@@ -230,7 +230,7 @@ export function chooseStorybookSheet(
     if (!current || (current.strong && previous.distance <= current.distance)) return "previous";
     return "current";
   }
-  return current?.strong && attempt < SOFT_IDENTITY_MAX_SHEETS ? "repaint" : "current";
+  return current?.strong && attempt === 1 ? "repaint" : "current";
 }
 
 /** The seven historical check names, for consumers that read pass/fail/uncertain.
@@ -268,6 +268,6 @@ export function softIdentityPrompt(age: number, source: SoftIdentitySource = "fu
     (render === TIME_RENDER_STORYBOOK_V2 ? "checks: give each a severity: none, minor, major, or unsure. age: major only when the face or a visible body clearly reads as a different developmental stage than the target age. Use the separate style plate instructions for paintedStyle. " : "checks: give each a severity: none, minor, major, or unsure. age: major only when the face or a visible body clearly reads as a different developmental stage than the target age. paintedStyle: major only for a photographic, glossy 3D or unrelated rendering beside the board people; ordinary detail, lighting or palette differences are minor. ") + "sheetLayout: major only when the sheet is unusable: not four complete drawings of one child in a 2x2 (head-and-shoulders top-left, standing top-right, rear three-quarter bottom-left, crouching bottom-right), a cut portrait face, or extra people. facialVolume: readable cheek, nose and chin forms; a flat face is at most minor. viewConsistency: major only when the cells clearly show different children; natural pose, gaze, expression and angle differences are none.",
     ...(render === TIME_RENDER_STORYBOOK_V2 ? [storybookSheetStyle] : render ? [timeSheetReview] : []),
     "fixes: up to six short concrete instructions for the illustrator, in terms of visible features, for any different or close feature and any major or minor check; an empty list when nothing should change.",
-    "Return JSON only, matching the response schema: sourcePhoto {visibility, note}; features {each feature: {source, sheet, match}}; checks {age, paintedStyle, sheetLayout, facialVolume, viewConsistency: {severity, note}}; fixes; reason (a short summary of the visible evidence). Use unsure when something cannot be seen; never invent certainty.",
+    "Return JSON only, matching the response schema: sourcePhoto {visibility, note}; features {each feature: {source, sheet, match}}; checks {age, paintedStyle, sheetLayout, facialVolume, viewConsistency: {severity, note}}; " + (render === TIME_RENDER_STORYBOOK_V2 ? "faceRendering; styleDistance; " : "") + "fixes; reason (a short summary of the visible evidence). Use unsure when something cannot be seen; never invent certainty.",
   ].join(" ");
 }

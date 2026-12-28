@@ -245,6 +245,8 @@ describe("Detective storybook evidence", () => {
     expect(chooseStorybookSheet(strong, worse, 2)).toBe("current");
     expect(chooseStorybookSheet(mild, strong, 2)).toBe("current");
     expect(chooseStorybookSheet(null, strong, 2)).toBe("previous");
+    expect(chooseStorybookSheet(strong, null, 2)).toBe("current");
+    expect(chooseStorybookSheet(strong, null, 3)).toBe("current");
     expect(chooseStorybookSheet(strong, null, 4)).toBe("current");
     expect(decide(raw("major", 4), 4).kind).toBe("approve");
   });
