@@ -11,6 +11,7 @@ import { worldPurchaseState } from "@/domain/world-purchase";
 import { newId } from "@/lib/ids";
 import { flowError, type FlowError } from "@/i18n/errors";
 import { LEGAL_VERSION } from "@/domain/legal";
+import { ACQUISITION_ACTION, type Acquisition } from "@/domain/acquisition";
 import type { Container } from "./container";
 import { transitionGame } from "./game-status";
 import type { Currency, Locale } from "@/i18n/config";
@@ -57,6 +58,8 @@ export async function claimChildWorldForCheckout(tx: Prisma.TransactionClient, i
 
 type CheckoutClaimInput = {
   gameId: string; userId: string; email: string; currency: Currency; amount: number; description: string; locale: Locale; legalVersion?: string;
+  /** How the buyer reached the site; null or absent when it was not recorded. */
+  acquisition?: Acquisition | null;
   /** Set only when the product can no longer be sold: this request may resume this exact
    * open order (or recover its uncertain dispatch under the same key), never create,
    * replace, reprice or adopt another. Checked under the claim transaction. */
@@ -177,6 +180,8 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
           await sealImage26(tx, game.id, c.payment.id);
           order = await tx.order.create({ data: { id: newId("ord"), gameId: input.gameId, userId: input.userId, amountAgorot: amount, currency: input.currency,
             packageTier: game.packageTier, provider: c.payment.id, checkoutKey: key, checkoutClaimUntil: leaseUntil } });
+          if (input.acquisition) await tx.auditLog.create({ data: { id: newId("aud"), actorType: "SYSTEM", action: ACQUISITION_ACTION,
+            entityType: "Order", entityId: order.id, metaJson: JSON.stringify(input.acquisition) } });
         }
       } else {
         const leased = await tx.order.updateMany({ where: { id: order.id, checkoutKey: key, paymentStatus: "PENDING", checkoutUrl: null,
