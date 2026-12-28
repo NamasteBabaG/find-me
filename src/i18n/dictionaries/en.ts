@@ -246,6 +246,15 @@ export const en = {
       foot: "Want to find a character made from your child’s photo?",
       cta: "Create your own game",
     },
+    /** Translated from the Hebrew messages people sent. First names come from VOICE_NAMES, never from the repository. */
+    voices: {
+      title: "What people wrote to us",
+      items: [
+        { text: "Buying and creating the game was easy and pleasant, and my daughter so enjoyed finding herself!" },
+        { text: "My son was really excited, and when he finished he drove me crazy to buy him another world." },
+        { text: "I bought it for my grandson, and when my granddaughter came in and saw it, she wanted one too right away. They loved it!" },
+      ],
+    },
     transform: {
       title: "Your photo. Their adventure.",
       lead: "See how a character from your photo becomes part of the game.",
@@ -258,6 +267,15 @@ export const en = {
       worldAlt: "The example character inside an adventure scene",
       previewUnavailable: "The example is temporarily unavailable. You can still try the live demo.",
       previewLoading: "Loading the example…",
+      more: {
+        title: "More children, more adventures",
+        lead: "Three examples: we turned each photo into an illustrated character and placed it in the drawing.",
+        children: {
+          carnival: { place: "The Night Carnival", photo: "Example photo of a boy with dark curls", character: "The same boy as a drawn character", scene: "The character drumming at the Night Carnival" },
+          forest: { place: "The Fairy Forest", photo: "Example photo of a girl with black hair and glasses", character: "The same girl as a drawn character", scene: "The character planting in the Fairy Forest" },
+          sydney: { place: "Sydney beach", photo: "Example photo of a red-haired boy with freckles", character: "The same boy as a drawn character", scene: "The character catching soap bubbles on a Sydney beach" },
+        },
+      },
     },
     how: {
       title: "From one photo to a personal adventure",
@@ -342,6 +360,7 @@ export const en = {
       title: "Everything you wanted to ask",
       items: [
         ["Who is the game for?", "The game is mainly for ages 4–10. Younger children may enjoy an adult's help with reading, controls and searching."],
+        ["What if the character doesn't look like my child?", "The character is drawn from the face and hair in the photo. It is an illustration, not a copy of the photo. If the result isn't right for you, you can cancel for a full refund up to 14 days after delivery."],
         ["What photo should I upload?", "Choose one child in good light with a clearly visible face. Choose the age the child should appear in the game, even if the photo is older. The photo guides facial features and hair; the chosen age guides height and body proportions. Only use a photo with permission."],
         ["When will the game be ready?", "After payment is confirmed, the game is created and checked. The progress page shows each step and says whether you can close it. Once the game is ready, you can open it from your family area."],
         ["Which devices can we play on?", "Open the game in a browser on a phone, tablet or computer. Drag and zoom the picture. Landscape gives you a wider view, but rotating the screen is optional."],
@@ -400,6 +419,11 @@ export const en = {
     photo: {
       title: "A photo of {name}",
       pickButton: "Choose a photo",
+      care: {
+        title: "What happens to the photo?",
+        points: ["It is used to make the character and the game, and does not appear in the game itself.", "We do not publish it.", "The game opens only with its own link, and you decide who gets it.", "AI services check it and draw the character from it."],
+        link: "Full details in the privacy policy",
+      },
       cropKeys: "Use the arrow keys to move the photo and + or − to zoom.",
       cropRequired: "Zoom in a little and centre the face in the circle to continue.",
       tipsTitle: "A good photo has",

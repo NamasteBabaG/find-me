@@ -60,7 +60,7 @@ export async function CreateFrame({ step, title, lead, user, isAdmin, width = "n
             {lead ? <p className="fm-lead">{lead}</p> : null}
           </div>
           {children}
-          <CreateAssurance t={t} />
+          <CreateAssurance t={t} photo={step !== 1} />
         </main>
       </div>
       <SiteFooter />
@@ -69,12 +69,13 @@ export async function CreateFrame({ step, title, lead, user, isAdmin, width = "n
 }
 
 /** Three facts under every step: what happens to the photo, who sees the card and how to cancel, where to ask (Guy, 2026-12-08). */
-function CreateAssurance({ t }: { t: Dictionary }) {
+function CreateAssurance({ t, photo }: { t: Dictionary; photo: boolean }) {
   const a = t.create.assurance;
   return (
-    <aside className="create__assure" aria-label={a.label}>
-      <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="lock" /></span>
-        <p><strong>{a.photoTitle}</strong> {a.photoText}</p></div>
+    <aside className={photo ? "create__assure" : "create__assure create__assure--two"} aria-label={a.label}>
+      {/* The photo step says this in full beside the upload. */}
+      {photo ? <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="lock" /></span>
+        <p><strong>{a.photoTitle}</strong> {a.photoText}</p></div> : null}
       <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="card" /></span>
         <p><strong>{a.payTitle}</strong> {a.payText} <Link href="/cancellation">{a.refundLink}</Link></p></div>
       <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="letter" /></span>

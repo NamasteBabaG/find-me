@@ -476,6 +476,12 @@ export function PhotoUploader({ childName, hasPhoto, rejectedCode, endpoint = "/
               <li key={tip}><Icon name="check" className="fm-icon tips__mark" strokeWidth={2.6} />{tip}</li>
             ))}
           </ul>}
+          {/* Said before a photo is chosen, not after. Every line follows the privacy policy (src/domain/legal.ts). */}
+          <section className="photo-care" aria-labelledby="photo-care-title">
+            <h2 id="photo-care-title"><Icon name="lock" />{p.care.title}</h2>
+            <ul>{p.care.points.map(point => <li key={point}>{point}</li>)}</ul>
+            <Link href="/privacy">{p.care.link}</Link>
+          </section>
         </>
       )}
     </div>

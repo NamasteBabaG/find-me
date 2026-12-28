@@ -37,6 +37,8 @@ const EnvSchema = z.object({
    * "testers": production is open only to PURCHASE_TESTER_EMAILS (signed in, and as the checkout email): the first
    * real-card charges and refunds before launch. */
   PURCHASING_ENABLED: z.enum(["on", "off", "testers"]).prefault("off"),
+  /** First names beside the home page messages, in their order: "he|en,he|en". Kept out of the public repository. */
+  VOICE_NAMES: z.string().prefault(""),
   /** The only buyers while PURCHASING_ENABLED=testers (comma-separated). */
   PURCHASE_TESTER_EMAILS: z.string().prefault(""),
   /** Prospective first-play feedback activation in production. Unset while the email is in review. */
