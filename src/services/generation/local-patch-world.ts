@@ -108,8 +108,8 @@ import { localPatchEvidenceRecovery, LOCAL_PATCH_EVIDENCE_RETRY_BACKOFF_MS } fro
 import { localPatchRetainedAnswerUndecided, localPatchContinuityPending, localPatchBoundEnvelopeUndecided, readQualityStage, verifiedDualStage, type DualReviewProof } from "./local-patch-dual-evidence";
 import { authoredLocalPatchReviewBinding } from "./local-patch-authored-return";
 import { isPlayerArtFinalChoice, PLAYER_ART_FAULT_SEVERITY, usesPlayerArtDetails } from "../../domain/generation/player-art-faults";
-import { ownerArtSettings, pendingOwnerArtChoices, requestOwnerArtChoice } from "./owner-art-choice";
-import { OWNER_ART_LIFETIME_MS, OWNER_ART_RETRY_MS, OWNER_ART_STEP, ownerArtCheckpoint, ownerArtUsesPrimary, ownerArtWaitActive,
+import { ownerArtSettings, pendingOwnerArtChoices, requestOwnerArtChoice, withdrawOwnerArtRetry } from "./owner-art-choice";
+import { OWNER_ART_LIFETIME_MS, OWNER_ART_RETRY_MS, OWNER_ART_STEP, ownerArtCheckpoint, ownerArtRetryAuthorized, ownerArtRetryFor, ownerArtUsesPrimary, ownerArtWaitActive,
   type OwnerArtChoice } from "./owner-art-choice-record";
 import { deliverOwnerArtChoices } from "./owner-art-notices";
 import { finalArtUsesPrimary } from "./player-art-final-receipt";
@@ -990,6 +990,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     else ownerArtRetry ??= "short-slice";
     return true;
   };
+  /** Paintings their owner asked for with "one more try": at most one per hide, and only the one named. */
+  const ownerRetries = new Map<string, NonNullable<Awaited<ReturnType<typeof ownerArtRetryFor>>>>();
   const waitForOwner = async () => {
     await withTransactionRetry(c.db, async tx => {
       await fence(tx);
@@ -997,7 +999,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       // job. In that case the job must stay immediately eligible.
       const pending = await pendingOwnerArtChoices(tx, gameId);
       const checkAt = pending.length ? new Date(Math.min(Date.now() + OWNER_ART_LIFETIME_MS,
-        ...pending.filter(choice => !choice.candidates.length).map(choice => choice.issuedAt + OWNER_ART_LIFETIME_MS))) : null;
+        ...pending.filter(choice => !choice.open && !choice.candidates.length).map(choice => choice.issuedAt + OWNER_ART_LIFETIME_MS))) : null;
       await tx.generationJob.update({ where: { id: job.id }, data: {
         ...NO_LOCAL_PATCH_STALL, status: "QUEUED", currentStep: checkAt ? OWNER_ART_STEP : "local-patch",
         nextEligibleAt: checkAt, lastError: null,
@@ -1616,9 +1618,21 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // A newly saved applying plan gets one ordinary slice only when its next phase fits;
   // every purchase still passes through the unchanged ledger and ceiling.
   const repairCheckpoints = new Map(rows.map(row => [row.id, JSON.stringify(selfRepairOf(row) ?? null)]));
+  if (ownerArtEnabled && trial && ownerArtSettings(c)?.open) for (const item of work) {
+    const row = stateOf(item.sceneId, item.hide.targetId);
+    if (!row || row.status !== "FAILED" && row.status !== "PENDING") continue;
+    const scope = { gameId, variantId: row.id, hideId: item.hide.id, sceneVersion: trial.version };
+    const retry = await ownerArtRetryFor(c.db, scope, row);
+    if (retry) { ownerRetries.set(row.id, retry); continue; }
+    // That painting came back and was refused too. Ask again at once, with every picture there is.
+    const evidence = row.status === "FAILED" && !ownerWaiting(row) && await ownerArtRetryAuthorized(c.db, { ...scope, attempts: row.attempts, judgeJson: row.judgeJson })
+      ? localPatchEvidenceRecovery(row) : undefined;
+    if (evidence === null || evidence?.exhausted)
+      await askOwner(item.hide.id, row, spares.find(entry => entry.choice?.second.rowId === row.id)?.choice?.choiceSha256);
+  }
   const automaticWork = automatic && !extraPlan && !journeyPins.length ? work.filter(item => {
     const row = stateOf(item.sceneId, item.hide.targetId);
-    if (spareRow(row) || fallbackRow(row) || ownerWaiting(row)) return false;
+    if (spareRow(row) || fallbackRow(row) || ownerWaiting(row) || row && ownerRetries.has(row.id)) return false;
     // The prospective policy buys at most two paintings of the primary position.
     // Dedicated in-code pixel corrections above are still available without a repaint.
     if (twoPrimaryPaints) return false;
@@ -1650,7 +1664,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
     : plan.indices.map(index => work[index]!)).filter(item => {
     if (automaticWork.includes(item)) return false;
     const candidate = stateOf(item.sceneId, item.hide.targetId);
-    if (ownerWaiting(candidate) || trial && proposal(item.hide.id, "PAINT", candidate, false,
+    if (ownerWaiting(candidate) || candidate && ownerRetries.has(candidate.id) || trial && proposal(item.hide.id, "PAINT", candidate, false,
         !!candidate && windowStops.has(candidate.id)).kind !== "RUN") return false;
     if (candidate && spareRow(candidate)) return !!trial && allowRepair &&
       (candidate.status === "FAILED" && candidate.attempts === 2 || candidate.status === "PENDING" && candidate.attempts === 3);
@@ -1750,15 +1764,40 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       }
       game.scenes.find(scene => scene.id === item.sceneId)!.generationStatus = "NEEDS_REGENERATION";
     };
+    let ownerRetryUnanswered = false;
+    // The owner's own "one more try" first, one at a time: each press buys the one painting it names.
+    for (const item of ownerRetries.size && workMode !== REVIEW_EXISTING_WORK_MODE ? work : []) {
+      const row = stateOf(item.sceneId, item.hide.targetId);
+      if (!row || !ownerRetries.has(row.id)) continue;
+      if (options.hardDeadlineAt !== undefined && options.hardDeadlineAt - Date.now() < minHideMs) break;
+      try {
+        const outcome = await runLocalPatchHide(c, { ...deps, fence }, { gameId, board: item.board, hide: item.hide, finalRepair: true, ownerArtRetry: true,
+          ...(options.hardDeadlineAt === undefined ? {} : { deadlineAt: options.hardDeadlineAt }) });
+        outcomes.push(outcome);
+        // Accepted, and its answer was lost: the reserve stays, nothing else starts, and the held-ledger path below
+        // takes the world to a person. Yielding here would replay the same unanswered row forever.
+        if (outcome.state === "held") {
+          imageHoldReason = (outcome.reason ?? LOCAL_PATCH_NEEDS_RELEASE).slice(0, 500);
+          attention = imageHoldReason;
+          await updateClaim({ lastError: imageHoldReason, ...(!automatic ? { status: "FAILED", currentStep: LOCAL_PATCH_NEEDS_RELEASE } : {}) });
+        }
+        if (outcome.state === "held" || outcome.state === "stopped" && outcome.costUnknown) { ownerRetryUnanswered = true; break; }
+      } catch (error) {
+        if (!(error instanceof WorldBudgetError) || error.code !== "cap_exceeded") throw error;
+        // The room went to its siblings since the press. Nothing was bought, and the owner decides again.
+        await withdrawOwnerArtRetry(c, { gameId, variantId: row.id }, fence);
+      }
+      return { ...await yieldToContinue(), outcomes, blocked };
+    }
     // Historical order: every repair first, then the renders.
-    for (const item of ordered ? [] : automaticWork) {
+    for (const item of ordered || ownerRetryUnanswered ? [] : automaticWork) {
       if (repairsStarted >= repairLimit) break;
       if (options.hardDeadlineAt !== undefined && options.hardDeadlineAt - Date.now() < minHideMs) break;
       await repairOne(item);
     }
     // paint-width/v1: a world pinned wide paints up to its fair share of ordinary first paintings together.
     // Every other world runs the serial loop below unchanged.
-    if (wide) {
+    if (wide && !ownerRetryUnanswered) {
       const special = (row: ReturnType<typeof stateOf>) => spareRow(row) || journeyPainting(row) || headPainting(row) || contextPainting(row)
         || bodyPainting(row) || plan.finalRepair || leanThirdPainting(row) || guidedThirdPainting(row) || nativeFourthPainting(row);
       let batch: (typeof work)[number][] = [];
@@ -1848,7 +1887,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       if (!stop) await flush();
     }
     // local-patch-progress/v1 takes repairs and renders as one ordered list.
-    for (const entry of wide ? [] : ordered ?? todo.map(item => ({ item, kind: "render" as const }))) {
+    for (const entry of wide || ownerRetryUnanswered ? [] : ordered ?? todo.map(item => ({ item, kind: "render" as const }))) {
       const item = entry.item;
       const current = stateOf(item.sceneId, item.hide.targetId);
       if (trial && proposal(item.hide.id, entry.kind === "repair" ? "REPAIR" : "PAINT", current,
@@ -2213,7 +2252,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
         reviewedFailure26(row, item.hide.id, 12);
       const rest = localPatchRestOf({ hideId: item.hide.id,
         windowStopped:!!row&&finalWindowStops.has(row.id),
-        finalSpareStatus: row && spareRow(row) && row.attempts === LOCAL_PATCH_MAX_ATTEMPTS ? row.status : undefined,
+        finalSpareStatus: row && spareRow(row) && row.attempts >= LOCAL_PATCH_MAX_ATTEMPTS ? row.status : undefined,
         evidence: recovery ? { retry: recovery.retry, waiting: recovery.waiting, exhausted: recovery.exhausted,
           ...(diagnosis ? { kind: `${diagnosis.role} ${diagnosis.kind}` } : {}) } : null,
         reviewOwed: legacyReviewOwed(row) || !!row && (progress && readyReviewOwed(row) || rejudgePending(row) || playerReviewEnabled() && needsPlayerReview(row)),

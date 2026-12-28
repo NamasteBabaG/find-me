@@ -1,3 +1,4 @@
+import { ownerArtRetryAuthorized, spentSpareAttempt } from "./owner-art-choice-record";
 import { throwStorageError } from "../../infra/db/private-storage-error";
 import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
@@ -7,6 +8,7 @@ import { createHash } from "node:crypto";
 import { PLAYER_REVIEW_MODE, PLAYER_REVIEW_VERSION, LEGACY_PLAYER_REVIEW_MODE, LEGACY_PLAYER_REVIEW_VERSION } from "./local-patch-player-review";
 import type { Prisma, TargetVariantAsset } from "@prisma/client";
 import type { Container } from "../container";
+import type { TrustedSourcePlacementContext } from "./source-placement-release";
 import { isLocalPatchAdvisoryVersion, isLocalPatchAgeVersion, isLocalPatchStrictVersion, localPatchBoardForVersion } from "../../domain/scene/local-patch-catalog";
 import { isTheModelWeAsked, localPatchOccludedAgeWarning, localPatchQualityDisposition, parseLocalPatchBoardVerdicts } from "./local-patch-judge";
 import { LOCAL_PATCH_COMPOSITION_VERSION } from "./local-patch-seam";
@@ -248,6 +250,21 @@ export async function hasLocalPatchPublicationPolicy(c: Pick<Container, "db">, i
     && row.entityType === "Game" && row.entityId === input.gameId && row.metaJson === JSON.stringify(recordOf(input));
 }
 
+/** Is this the hide's first position? The row counts every painting bought, so past two of them the
+ * counter proves nothing: the recorded selection names the painting, and only an owner's press buys a later one here. */
+async function paintedAtPrimary(db: Prisma.TransactionClient, input: LocalPatchPublicationBinding,
+    spent?: NonNullable<TrustedSourcePlacementContext["spares"]>[number]) {
+  if (!spent && (input.attempts === 1 || input.attempts === 2)) return true;
+  if (spent && (!spent.restoredPrimary || !await spentSpareAttempt(db, input) || spent.choice?.second.rowId !== input.variantId ||
+      spent.choice.second.identitySha256 !== input.identitySha256)) return false;
+  const receipt = JSON.parse(input.judgeJson ?? "null");
+  const attempt = receipt?.ownerArtChoice !== undefined ? (await (await import("./owner-art-choice")).ownerArtPublicationAttempt(db, input))?.attempt
+    : receipt?.playerArtFinalChoice !== undefined ? (await (await import("./player-art-final-choice")).playerArtFinalAttempt(db, input))?.attempt
+    : input.attempts;
+  if (attempt === 1 || attempt === 2) return true;
+  return !spent && attempt !== undefined && ownerArtRetryAuthorized(db, { ...input, attempts: attempt });
+}
+
 /** A v18 row with an authored outline publishes only with a record of that outline
  * on this exact image; every other row must carry none. Rows of hides without an
  * outline that claim none are not looked up at all. A recovery candidate also needs
@@ -276,13 +293,10 @@ export async function localPatchForegroundPublishable(db: Prisma.TransactionClie
     if (context.reviewContext !== "fit-source-heads/v1" || !manifest ||
         sourcePlacementManifestForHide(context, input.hideId) !== manifest) return false;
     const spent = selectedSpare(context, input.hideId);
-    // The spare was bought, and the recorded selection went back to the first position. The row still counts three.
-    const restored = context.spares?.find(s => s.restoredPrimary && s.release.profile.hideId === input.hideId)?.choice;
     if (spent ? !spent.choice || spent.release.sha256 !== timeline.sha256 || manifest !== timeline.sha256 ||
         spent.choice.second.rowId !== input.variantId || spent.choice.second.identitySha256 !== input.identitySha256 ||
-        input.attempts !== 3
-      : restored ? input.attempts !== 3 || restored.second.rowId !== input.variantId || restored.second.identitySha256 !== input.identitySha256
-      : input.attempts !== 1 && input.attempts !== 2) return false;
+        !await spentSpareAttempt(db, input)
+      : !await paintedAtPrimary(db, input, context.spares?.find(s => s.release.profile.hideId === input.hideId && s.choice))) return false;
     hide = context.boards.find(b => b.board === timeline.profile.boardId)?.hides.find(h => h.id === input.hideId);
   } else if (baker) {
     // Both the initial counter and the flour-floor spare have foreground art.
@@ -291,8 +305,7 @@ export async function localPatchForegroundPublishable(db: Prisma.TransactionClie
     const { board, context } = await resolveLocalPatchBoardForGame(db, input.gameId, SWEET_BAKER.boardId, 13);
     if (!receipt?.foreground || sourcePlacementManifestForHide(context, input.hideId) !== SWEET_BAKER.sha256) return false;
     const spent = context.spares?.find(s => s.release.profile.hideId === input.hideId && s.choice);
-    if (spent ? !spent.restoredPrimary || input.attempts !== 3 || spent.choice?.second.rowId !== input.variantId ||
-        spent.choice.second.identitySha256 !== input.identitySha256 : input.attempts !== 1 && input.attempts !== 2) return false;
+    if (!await paintedAtPrimary(db, input, spent)) return false;
     hide = board?.hides.find(spot => spot.id === input.hideId);
   } else if (revised) {
     const { resolveLocalPatchBoardForGame, selectedSpare } = await import("./source-placement-release");
@@ -300,7 +313,7 @@ export async function localPatchForegroundPublishable(db: Prisma.TransactionClie
     const selected = selectedSpare(context, input.hideId);
     // A new draft buys the widened placement directly. An older draft must
     // still have the authenticated projection of its original third claim.
-    if (!selected || !selected.choice || selected.choice.second.rowId !== input.variantId || input.attempts !== 3 ||
+    if (!selected || !selected.choice || selected.choice.second.rowId !== input.variantId || !await spentSpareAttempt(db, input) ||
         (selected.projected ?? selected.release).sha256 !== manifest) return false;
     if (selected.projected ? input.hideId !== TOKYO_SPARE_HIDE || manifest !== TOKYO_SPARE_WINDOW_SHA256
       : revised.sha256 !== manifest) return false;

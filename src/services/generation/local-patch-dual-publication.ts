@@ -10,6 +10,7 @@ import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, isSingleVisualReviewVersion, singl
 import { isSingleReviewPolicy, isStructuredMediumPolicy } from "../../domain/generation/visual-review-policy";
 import { DUAL_VISUAL_REVIEW_V2 } from "./visual-review-release";
 import { nativeMaskTailPublicationAuthorized } from "./detectives-completion-budget";
+import { ownerArtRetryAuthorized } from "./owner-art-choice-record";
 import { ownerFourthAttemptAuthorized } from "./one-hide-owner-record";
 import { singleLowReviewAuthorization as detectivesSingleReviewAuthorization } from "./single-low-policy";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
@@ -62,7 +63,8 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
       || ![proof.continuity, proof.subject].every(stage => stage.requestKey === proof.quality.requestKey && stage.fingerprint === proof.quality.fingerprint
         && stage.raw === proof.quality.raw && equal(stage.policy, proof.quality.policy) && stage.costMicroUsd === proof.quality.costMicroUsd
         && equal(stage.sourceNeighborReading, proof.quality.sourceNeighborReading))
-      || readSingleVisualReview(proof.quality.raw)?.doubt !== false)) return false;
+      // An owner's answer decides its own doubts below (ownerArtPublicationAttempt).
+      || receipt.ownerArtChoice === undefined && readSingleVisualReview(proof.quality.raw)?.doubt !== false)) return false;
     if (!single && proof && isSingleReviewPolicy(proof.quality.policy)) return false;
     if (!version || proof?.sceneVersion !== (input.sceneVersion === 13 ? 13 : undefined) || !hasLocalPatchCapability(input.sceneVersion, "integratedQuality") || review?.version !== version || review.effort !== (single ? singleVisualReviewEffort(proof!.single!) : "high")
       || review.assessmentMode !== PLAYER_REVIEW_MODE || review.reviewScope !== "ready-only/v1"
@@ -87,11 +89,15 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
     const ownerArt = receipt.ownerArtChoice === undefined ? undefined
       : await (await import("./owner-art-choice")).ownerArtPublicationAttempt(db, input);
     if (finalArt === null || ownerArt === null) return false;
+    // Under the open rule the owner approved these exact pixels over a doubt. The
+    // rule itself was read again above; bills, bindings and pixels are checked as usual.
+    const ownerDecided = ownerArt?.open === true;
     // Keep the total on the publication row. The birth marker belongs to
     // the actual paid paint authenticated by playerArtFinalAttempt above.
-    const birthInput = finalArt && receipt.sourceBodyBirth !== undefined
+    // An owner's answer may name an earlier painting than the last one bought.
+    const birthInput = ownerArt?.open ? { ...input, attempts: ownerArt.attempt } : finalArt && receipt.sourceBodyBirth !== undefined
       ? { ...input, attempts: finalArt.attempt } : input;
-    if (!await ownerFourthAttemptAuthorized(db, input) && !await nativeMaskTailPublicationAuthorized(db, birthInput)) return false;
+    if (!await ownerFourthAttemptAuthorized(db, input) && !await ownerArtRetryAuthorized(db, birthInput) && !await nativeMaskTailPublicationAuthorized(db, birthInput)) return false;
     const selectedAttempt = ownerArt?.attempt ?? finalArt?.attempt ?? (receipt.playerArtPair === undefined ? undefined
       : await (await import("./player-art-pair")).playerArtPairAttempt(db, input));
     if (selectedAttempt === null) return false;
@@ -108,7 +114,7 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
     if (receipt.sourceFigureReturn !== undefined && (proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
       || !await (await import('./source-figure-return')).sourceFigurePublicationMatches(db, input))) return false;
     if (receipt.sourceFigureReturn === undefined && input.assetId.startsWith('ast_fgr_')) return false;
-    if (!await sourceNeighborPublicationMatches(db, input, proof.quality, finalArt?.finalChoice)) return false;
+    if (!await sourceNeighborPublicationMatches(db, input, proof.quality, finalArt?.finalChoice, ownerDecided)) return false;
     if (!equal(proof.authoredReturn, receipt.authoredReturn) || !equal(proof.authoredRecovery, receipt.authoredRecovery)) return false;
     if (receipt.compositionVersion !== RETAINED_WINDOW_VERSION && receipt.compositionVersion !== LOCAL_PATCH_COMPOSITION_VERSION && receipt.compositionVersion !== AUTHORED_PATCH_COMPOSITION_VERSION && receipt.compositionVersion !== AUTHORED_RECOVERY_COMPOSITION_VERSION && receipt.compositionVersion !== SOURCE_CROWN_COMPOSITION_VERSION) {
       if (receipt.compositionVersion !== SELF_REPAIR_COMPOSITION_VERSION || receipt.selfRepair?.version !== SELF_REPAIR_VERSION
@@ -126,7 +132,7 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
     if (lean && !upgrade) return false;
     if (!await verifiedDualStage(db, worldId, proof.quality, "scene-quality", { allowLean: lean, allowSingle: single, authoredReviewBinding })
       || !await verifiedDualStage(db, worldId, proof.continuity, "head-continuity", { allowBackground: !!upgrade, allowLean: lean, allowSingle: single, authoredReviewBinding })) return false;
-    if (upgrade && !await allowedDualSubject(db, worldId, upgrade, proof, input, lean, single)) return false;
+    if (upgrade && !await allowedDualSubject(db, worldId, upgrade, proof, ownerDecided ? birthInput : input, lean, single, undefined, ownerDecided)) return false;
     const artPin = proof.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION ? await readPlayerArtReviewPin(db, input.gameId) : undefined;
     const faultSeverity = artPin ? PLAYER_ART_FAULT_SEVERITY : undefined;
     if (!styleReviewMatches(proof.quality, await timelineRenderFor(db, input.gameId, input.hideId)) ||
@@ -134,7 +140,7 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
       proof.continuity.playerArtContext !== (usesPlayerArtDetails(artPin?.context) ? artPin.context : undefined) ||
       receipt.compositionPermission === "pending-game-view-review" && !artPin?.context) return false;
     if (artPin?.context === PLAYER_ART_FINAL_CHOICE_V3 &&
-        (!upgrade || !hasIllustratedPlayerArtFace(qualityStageRaw(proof.quality), input.hideId))) return false;
+        (!upgrade || !ownerDecided && !hasIllustratedPlayerArtFace(qualityStageRaw(proof.quality), input.hideId))) return false;
     if (isPlayerArtFinalChoice(artPin?.context) && !proof.quality.headEvidence?.sourceBindingVersion &&
         !equal(proof.quality.playerArtSeam, gradePlayerArtSeam(receipt.seam))) return false;
     // Each answer is read by the reader its decision names, never a newer one.
@@ -144,7 +150,7 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
     return review.raw === proof.quality.raw && review.model === proof.quality.model
       && equal(quality, receipt.verdict)
       && localPatchQualityDisposition(quality ?? null, input.sceneVersion, { hideId: input.hideId, reader: qualityStageReader(proof.quality) ?? QUALITY_READER_STRICT }).state === "acceptable"
-      && !!continuity && localPatchRuntimeContinuityVerdict(continuity).disposition === "pass";
+      && !!continuity && (ownerDecided || localPatchRuntimeContinuityVerdict(continuity).disposition === "pass");
   } catch (error) { propagateWriteConflict(error); return false; }
 }
 
@@ -172,7 +178,7 @@ export async function publicationSubjectPlan(db: Prisma.TransactionClient,
     if ((selected?.projected ?? selected?.release)?.sha256 !== manifest) return null;
     const choice = selected?.choice;
     if (!choice || choice.second.rowId !== input.variantId || choice.second.hideId !== input.hideId
-      || choice.second.identitySha256 !== input.identitySha256 || input.attempts !== 3
+      || choice.second.identitySha256 !== input.identitySha256 || input.attempts !== 3 && !(input.attempts > 3 && await ownerArtRetryAuthorized(db, input))
       || proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || JSON.parse(input.judgeJson!).spareChoiceSha256 !== choice.choiceSha256
       || [choice.first, choice.second].some(f => f.imageSha256 === input.imageSha256 || f.reviewRequestKey === proof.quality.requestKey)) return null;
   }
@@ -205,7 +211,7 @@ export async function publicationSubjectPlan(db: Prisma.TransactionClient,
  * policy decides by: all eight under v1; under v2 the five of who the child is, with no
  * collection refusal. Each stage is read only by its own policy's reader. */
 export async function allowedDualSubject(db: Prisma.TransactionClient, worldId: string, upgrade: SubjectUpgradeReceipt, proof: DualReviewProof,
-  input: LocalPatchPublicationBinding, lean = false, single = false, rankingClaim?: string): Promise<boolean> {
+  input: LocalPatchPublicationBinding, lean = false, single = false, rankingClaim?: string, ownerDecided = false): Promise<boolean> {
   const subject = proof.subject;
   const plan = await publicationSubjectPlan(db, input, proof.authoredReturn?.sourcePlacement?.manifestSha256, proof, rankingClaim);
   if (!plan) return false;
@@ -215,7 +221,7 @@ export async function allowedDualSubject(db: Prisma.TransactionClient, worldId: 
   if(subject?.recompositionAnchor&&!await (await import("./published-crown-repair")).publishedCrownSubjectAnchorMatches(db,input.gameId,input.hideId,subject.recompositionAnchor,upgrade))return false;
   const v2 = subject?.subjectPolicy === SUBJECT_POLICY_V2 && subject.reader === SUBJECT_READER_V2;
   if (!subject || !(v2 || subject.subjectPolicy === SUBJECT_POLICY_VERSION && subject.reader === SUBJECT_READER)
-    || subject.collectionRefusal !== undefined
+    || !ownerDecided && subject.collectionRefusal !== undefined
     || subject.photoSha256 !== upgrade.photoSha256 || subject.planSha256 !== subjectPlanSha256(plan) || upgrade.identitySha256 !== input.identitySha256) return false;
   const game = await db.game.findUnique({ where: { id: input.gameId }, include: { childProfile: true } });
   if (!game || game.ownerId !== upgrade.ownerId || game.childProfile?.ageYears !== upgrade.ageYears
@@ -233,8 +239,8 @@ export async function allowedDualSubject(db: Prisma.TransactionClient, worldId: 
   const expected = { hideId: input.hideId, ageYears: upgrade.ageYears, plan };
   const playerArtReview = proof.single === SINGLE_MEDIUM_VISUAL_REVIEW_VERSION
     ? await playerArtReviewOf(db, input.gameId) : undefined;
-  const reading = v2 ? readSubjectAnswerV2(subjectStageRaw(subject), expected, playerArtReview) : readSubjectAnswer(subjectStageRaw(subject), expected);
-  if (!reading.ok || reading.disposition !== "pass") return false;
+  const reading = v2 ? readSubjectAnswerV2(subjectStageRaw(subject, ownerDecided), expected, playerArtReview) : readSubjectAnswer(subjectStageRaw(subject), expected);
+  if (!reading.ok || !ownerDecided && reading.disposition !== "pass") return false;
   // A v1 answer about these pixels that a v2 answer replaced may only have refused the pose plan
   // (subject-rejudge/v1): the inner answer of a separate bundle, and any answer kept as superseded.
   const v1Admits = (raw: string | null) => {

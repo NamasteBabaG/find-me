@@ -1,4 +1,4 @@
-import { ownerArtWaitActive } from "./generation/owner-art-choice-record";
+import { ownerAnsweredAt, ownerArtWaitActive } from "./generation/owner-art-choice-record";
 import type { Prisma } from "@prisma/client";
 import { activity, generationHealthConcern } from "@/domain/generation-stall";
 import { QA_HIDE_PUBLICATION, QA_IDENTITY_SELECTION } from "@/domain/generation/qa-progress";
@@ -35,14 +35,14 @@ async function progress(c: Container, game: Game, paidAt: Date, now: number) {
   const slots = new Map<string, number>();
   for (const row of rows) {
     const m = fields(row.metaJson);
-    if (row.action === QA_IDENTITY_SELECTION && m?.approved === true && m.identityAssetId === identity &&
+    if (row.action === QA_IDENTITY_SELECTION && (m?.approved === true || m?.ownerSheet !== undefined) && m?.identityAssetId === identity &&
         m.automaticSelection && typeof m.automaticSelection === "object" && "selectedIdentityAssetId" in m.automaticSelection &&
         m.automaticSelection.selectedIdentityAssetId === identity) selected ??= row.createdAt;
     if (row.action === QA_HIDE_PUBLICATION && m?.decision === "allowed-by-policy" && m.gameId === game.id &&
         (!identity || m.identityAssetId === identity) && typeof m.variantId === "string" && m.variantId && !slots.has(m.variantId))
       slots.set(m.variantId, row.createdAt.getTime());
   }
-  return { progressAt: new Date(Math.max(selected?.getTime() ?? paidAt.getTime(), ...slots.values())),
+  return { progressAt: new Date(Math.max(selected?.getTime() ?? paidAt.getTime(), ...slots.values(), await ownerAnsweredAt(c.db, game.id, now))),
     awaitingIdentity: !selected && slots.size === 0, count: slots.size };
 }
 

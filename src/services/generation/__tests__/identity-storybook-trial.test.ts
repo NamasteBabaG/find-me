@@ -22,6 +22,7 @@ import { pinPaintWidth } from "../paint-width-release";
 import { LOCAL_PATCH_SUNBURST_PAINTER, pinLocalPatchPainter } from "../painter-release";
 import { runGenerationPipeline } from "../pipeline";
 import { pinDetectiveSourceScope } from "../source-family-scope";
+import { decideOwnerSheetChoice } from "../owner-sheet-choice";
 import { installReleasedTimeTravel } from "../time-travel-bootstrap";
 import { pinTimelineOption, sealSelectedSource } from "../time-travel-scope";
 import { DUAL_VISUAL_REVIEW_V3, pinVisualReviewRelease } from "../visual-review-release";
@@ -32,6 +33,7 @@ import { seedApprovedGame } from "./local-patch-fixtures";
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  state.ownerChoice = "off";
 });
 
 async function paidDraft(gameId: string, version: 12 | 13) {
@@ -170,3 +172,46 @@ it.each([
   await validateIdentityGateBill(budget, gameId, receipt!);
   expect(await budget.audit(boardWizardWorldId(gameId))).toMatchObject({ held: false, pendingRequestKeys: [], unknownRequestKeys: [] });
 }, 120_000);
+
+it.each([[13, "glasses"], [12, "glasses"], [12, "unreadable"]] as const)(
+"storybook-v2: a doubt waits for the owner, and one press buys and reviews exactly one more sheet (v%i, %s)", async (version, last) => {
+  const gameId = "storybook-owner-retry-" + version + "-" + last;
+  await paidDraft(gameId, version);
+  state.ownerChoice = "v2";
+  const wire = syntheticImage26Wire(version), prompts: string[] = [];
+  let paints = 0, reviews = 0;
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (url, init) => {
+    if (String(url).endsWith("/images/edits") && ++paints <= 5) {
+      prompts.push(String((init!.body as FormData).get("prompt")));
+      return wire.send(url, init);
+    }
+    if (!String(url).endsWith("/chat/completions") || ++reviews > 5) throw Error("Unexpected operation");
+    const doubted = reviews < 5, body = JSON.parse(String(init?.body));
+    const verdict = {
+      faceRendering: "illustrated", styleDistance: 1, styleCorrection: "none", sourcePhoto: { visibility: "clear", note: "Synthetic." },
+      features: Object.fromEntries(IDENTITY_FEATURES.map(k => [k, { source: "synthetic", sheet: "synthetic", match: doubted && k === "glasses" ? "different" : "same" }])),
+      checks: Object.fromEntries(SHEET_CHECKS.map(k => [k, { severity: "none", note: "Synthetic." }])),
+      fixes: doubted ? ["Remove the glasses: the photograph shows none."] : [], reason: "Synthetic.",
+    };
+    return Response.json({ model: body.model, usage: { prompt_tokens: 2000, completion_tokens: 400 },
+      choices: [{ finish_reason: "stop", message: { content: last === "unreadable" && reviews === 4 ? "{}" : JSON.stringify(verdict) } }] },
+      { headers: { "x-request-id": "req_storybook_owner_" + gameId + reviews } });
+  }));
+  const send = vi.fn(async (_message: { tag?: string; text?: string }) => ({ id: "synthetic" }));
+  const ctx = { ...c, appUrl: "https://wizard.invalid", email: { id: "resend", send }, alertEmails: ["ops@example.invalid"],
+    avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }) } as unknown as typeof c;
+  const status = async () => (await db.game.findUniqueOrThrow({ where: { id: gameId } })).status;
+  const work = async (until: () => Promise<boolean>) => {
+    for (let turn = 0; turn < 8 && !await until(); turn++) await runGenerationPipeline(ctx, gameId, { hardDeadlineAt: Date.now() + 290_000 });
+  };
+  const notice = () => send.mock.calls.map(([message]) => message).find(message => message.tag === "owner-art-choice");
+  await work(async () => !!notice());
+  expect({ status: await status(), paints }).toEqual({ status: "AVATAR_GENERATING", paints: 4 });
+  const retry = [...notice()!.text!.matchAll(/token=(\S+)/g)].map(match => decodeURIComponent(match[1]!)).find(token => token.split(".")[1] === "retry")!;
+  expect(await decideOwnerSheetChoice(ctx, retry)).toMatchObject({ state: "retrying" });
+  await work(async () => await status() !== "AVATAR_GENERATING");
+  expect({ status: await status(), paints, reviews }).toEqual({ status: "TARGETS_GENERATING", paints: 5, reviews: 5 });
+  // The owner's sheet gets the same closed correction as an automatic one, and a plain one when the answer could not be read.
+  expect(prompts[4]!.includes("Match these features to Image 1: glasses.")).toBe(last === "glasses");
+  expect(prompts[4]).not.toBe(prompts[0]);
+}, 180_000);
