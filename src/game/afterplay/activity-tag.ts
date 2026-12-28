@@ -1,7 +1,4 @@
-import type { Activity } from "@/domain/game/afterplay";
-
-export function activityTag(activity: Activity, screenOnly = false) {
-  if (activity === "pair") return "duo";
-  if (activity === "hunt") return screenOnly ? "duo" : "paper";
-  return screenOnly || activity === "quiz" ? "solo" : "both";
+/** A friend plays on the screen only. The family can also print every game. */
+export function activityTag(screenOnly = false) {
+  return screenOnly ? "solo" : "both";
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { afterplay } from "../afterplay";
-import { frame, memoryPairs, questions, shuffledDeck } from "../afterplay-rounds";
+import { frame, memoryPairs, shuffledDeck } from "../afterplay-rounds";
 import { emptyProgress } from "../progress";
 import { afterplayFixture } from "./afterplay-fixture";
 
@@ -55,11 +55,9 @@ describe("extra games at the end of one world", () => {
     expect(afterplay(a.config, a.world, a.progress)).toBeNull();
   });
 
-  it("covers all three hides or three different boards and keeps the crop inside the picture", () => {
+  it("keeps the crop of every hide inside the picture", () => {
     const { boards } = shelf();
     const b = boards[8]!;
-    expect(new Set(questions(boards, b).map((q) => q.spot.id)).size).toBe(3);
-    expect(new Set(questions(boards, null).map((q) => q.board.id)).size).toBe(3);
     for (const spot of b.spots) {
       const box = frame(b, spot, 2.7);
       expect(box.x).toBeGreaterThanOrEqual(0);

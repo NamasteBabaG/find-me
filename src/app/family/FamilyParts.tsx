@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import type { WorldSummary } from "@/domain/adventure/summary";
-import { PlaceEmblem } from "@/app/home/PlaceEmblem";
+import { DestinationSticker } from "@/app/home/DestinationSticker";
 import type { FamilyAdventure } from "@/services/family-adventures.service";
 
 /** The world a child is playing now: the first one with a place still to stamp, or the last once all are. */
@@ -41,7 +41,7 @@ export function MapGlimpse({ world, avatarUrl, name }: { world: WorldSummary; av
         return (
           <span key={board} className={`glimpse__stop glimpse__stop--${state}`} style={at}>
             {board === world.here.boardSlug ? <Sticker url={avatarUrl} name={name} className="glimpse__sticker" /> : null}
-            <span className="glimpse__medal"><PlaceEmblem place={board} />{state === "stamped" ? <span className="glimpse__done">✓</span> : null}</span>
+            <span className="glimpse__medal"><DestinationSticker place={board} />{state === "stamped" ? <span className="glimpse__done">✓</span> : null}</span>
             {board === world.here.boardSlug ? <span className="glimpse__place">{world.here.name}</span> : null}
           </span>
         );

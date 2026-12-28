@@ -20,7 +20,7 @@ import { GoldStar } from "./GoldStar";
 import { resolveDemoDisplay, resolveDisplayBoardUrl } from "../engine/board-display";
 import { FLIGHT_MS, StarFlight, type FlightPath } from "./StarFlight";
 import { StarTray } from "./StarTray";
-import { PlaceEmblem } from "@/app/home/PlaceEmblem";
+import { DestinationSticker } from "@/app/home/DestinationSticker";
 import { PassportCompletion } from "./PassportCompletion";
 import { Collection, type Arrival } from "./Collection";
 import { discoveryHintRect, nextDiscoveryHint, type DiscoveryHintLevel } from "@/domain/adventure/discovery-guidance";
@@ -738,7 +738,7 @@ export function SceneCompleteCard({ scene, bonusFound, hintsUsed, store, remaini
           </div>
         )}
         <div className="complete__place">
-          <div className="complete__place-emblem" aria-hidden="true"><PlaceEmblem place={scene.slug} /></div>
+          <div className="complete__place-emblem" aria-hidden="true"><DestinationSticker place={scene.slug} /></div>
           <p className="complete__place-name">{scene.name}</p>
         </div>
         {store.demo || store.replay ? null : (

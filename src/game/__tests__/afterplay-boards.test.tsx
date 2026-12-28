@@ -19,6 +19,11 @@ function completed(slug = "journey") {
   return afterplay(config, world, progress)!.shelf!;
 }
 
+function pick(view: ReturnType<typeof render>, index: number) {
+  fireEvent.click(view.getByRole("combobox"));
+  fireEvent.click(view.getAllByRole("option")[index]!);
+}
+
 function desk(shelves: Shelf[], allowPrint: boolean) {
   return render(
     <PrintDesk order={{ kind: "boards", turn: 0, shelves }} lang="he" back={vi.fn()} allowPrint={allowPrint} />,
@@ -53,7 +58,7 @@ describe("search sheets from the finished game", () => {
     );
     for (const [i, b] of shelf.boards.entries()) {
       expect(hasOriginalHides(b)).toBe(true);
-      fireEvent.change(view.getByRole("combobox"), { target: { value: String(i) } });
+      pick(view, i);
       const nodes = Array.from(view.container.querySelectorAll<HTMLImageElement>(".ap-pan .ap-cut img"));
       expect(nodes).toHaveLength(4);
       const cut = view.container.querySelector<HTMLElement>(".ap-pan .ap-cut")!;
@@ -83,6 +88,58 @@ describe("search sheets from the finished game", () => {
     }
   });
 
+  it("shows every picture in the list and works from the keyboard without closing the room", () => {
+    const shelf = completed();
+    const view = desk([shelf], true);
+    const button = view.getByRole("combobox");
+    const selected = () => button.querySelector(".ap-choice__number")!.textContent;
+    expect(view.queryByRole("listbox")).toBeNull();
+    fireEvent.keyDown(button, { key: "ArrowDown" });
+    const options = view.getAllByRole("option");
+    expect(options.map((o) => o.querySelector("img")!.getAttribute("src"))).toEqual(shelf.boards.map((b) => b.thumb));
+    expect(options[0]!.getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(button, { key: "End" });
+    expect(button.getAttribute("aria-activedescendant")).toBe(options[8]!.id);
+    // A cancelled Escape does not reach the games window.
+    expect(fireEvent.keyDown(button, { key: "Escape" })).toBe(false);
+    expect(view.queryByRole("listbox")).toBeNull();
+    expect(selected()).toBe("1");
+    fireEvent.keyDown(button, { key: "ArrowDown" });
+    fireEvent.keyDown(button, { key: "ArrowDown" });
+    fireEvent.keyDown(button, { key: "Enter" });
+    expect(selected()).toBe("2");
+    fireEvent.click(button);
+    fireEvent.pointerDown(document.body);
+    expect(view.queryByRole("listbox")).toBeNull();
+  });
+
+  it("prints from the full-size painting while the screen keeps the light copy", async () => {
+    const board = { ...completed().boards[0]!, base: "/light.webp", print: "/full.webp" };
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+    vi.stubGlobal(
+      "Image",
+      class {
+        naturalWidth = board.width;
+        naturalHeight = board.height;
+        async decode() {}
+      },
+    );
+    const painting = { width: board.width, height: board.height, close: vi.fn() };
+    const fetched = vi.fn(async (_url: URL) => ({ ok: true, blob: async () => new Blob() }));
+    vi.stubGlobal("fetch", fetched);
+    vi.stubGlobal("createImageBitmap", async () => painting);
+    const signal = new AbortController().signal;
+    await composePicture(board, board.width, signal);
+    expect(fetched).not.toHaveBeenCalled();
+    expect(drawImage.mock.calls[0]![0].src).toContain("/light.webp");
+    drawImage.mockClear();
+    await composePicture(board, board.width, signal, true);
+    expect(String(fetched.mock.calls[0]![0])).toContain("/full.webp");
+    expect(drawImage.mock.calls[0]![0]).toBe(painting);
+    expect(painting.close).toHaveBeenCalledOnce();
+  });
+
   it("offers the family one, nine or all of their own completed boards", () => {
     const view = desk([completed(), completed("kingdom")], true);
     fireEvent.click(view.getByText(t.boardPrint));
@@ -104,7 +161,7 @@ describe("search sheets from the finished game", () => {
     fireEvent.click(view.getByText(t.show));
     expect(view.container.querySelectorAll(".ap-pin")).toHaveLength(3);
     expect(view.container.querySelectorAll(".ap-solutions .ap-picture")).toHaveLength(3);
-    fireEvent.change(view.getByRole("combobox"), { target: { value: "1" } });
+    pick(view, 1);
     expect(view.queryByText(t.hide)).toBeNull();
     expect(view.container.querySelector("a")).toBeNull();
   });

@@ -4,7 +4,7 @@ import { GameMarks } from "./GameEmblem";
 import { afterplay, type Access, type Activity } from "@/domain/game/afterplay";
 import { gameWorlds, type GameConfig, type PlayWorld } from "@/domain/game/config";
 import type { GameProgress } from "@/domain/game/progress";
-import { afterCopy } from "@/i18n/dictionaries/afterplay";
+import { afterGate } from "@/i18n/dictionaries/afterplay-gate";
 import "./gate.css";
 
 const GamesShelf = lazy(() => import("./GamesShelf"));
@@ -31,7 +31,7 @@ export function ExtraGames({
   samplePrint?: boolean;
   openOnEntry?: boolean;
 }) {
-  const t = afterCopy[config.locale];
+  const t = afterGate[config.locale];
   const [open, setOpen] = useState<Activity | "menu" | null>(openOnEntry ? "menu" : null);
   const close = useCallback(() => setOpen(null), []);
   const { shelf, completed } = state;
@@ -41,7 +41,7 @@ export function ExtraGames({
       {shelf ? (
         <Suspense fallback={<span role="status">{t.busy}</span>}>
           <GamesShelf
-            copy={t}
+            locale={config.locale}
             choose={setOpen}
             onPassport={onPassport}
             onReplay={onReplay}

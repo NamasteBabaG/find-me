@@ -53,20 +53,6 @@
   color: var(--ink-2);
   font-weight: 500;
 }
-.ap-room select {
-  font: 600 var(--fs-200)/var(--lh-200) var(--font-kid);
-  color: var(--ink);
-  min-height: var(--touch-kid);
-  padding-inline: var(--space-2) var(--space-5);
-  border: var(--stroke);
-  border-radius: var(--radius-pill);
-  appearance: none;
-  background: var(--white) var(--icon-chevron, none) no-repeat right var(--space-2) center;
-  background-size: var(--space-2);
-}
-.ap-room select:dir(rtl) {
-  background-position: left var(--space-2) center;
-}
 .ap-room .fm-btn {
   white-space: normal;
   font-family: var(--font-kid);
@@ -77,7 +63,7 @@
 .ap-room .fm-btn:dir(ltr) .fm-btn__arrow--back {
   transform: scaleX(-1);
 }
-.ap-room :is(button, a, select):focus-visible {
+.ap-room :is(button, a):focus-visible {
   outline: var(--space-0-5) solid var(--sea-deep);
   outline-offset: var(--space-0-5);
 }
@@ -93,7 +79,7 @@
 }
 .ap-tiles {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: stretch;
   gap: var(--space-3);
   width: 100%;
@@ -101,7 +87,6 @@
   margin-inline: auto;
 }
 .ap-tiles .ap-tile {
-  grid-column: span 2;
   display: flex;
   align-items: stretch;
   justify-content: flex-start;
@@ -118,9 +103,6 @@
   min-width: 0;
   line-height: 1.18;
   text-align: start;
-}
-.ap-tiles .ap-tile:nth-child(4) {
-  grid-column: 2 / span 2;
 }
 .ap-hero {
   position: relative;
@@ -166,14 +148,11 @@
   background: var(--sun);
   padding: var(--space-2);
 }
-.ap-pair .ap-caption {
-  background: var(--aqua);
-}
 .ap-boards .ap-caption {
   background: var(--lavender);
 }
-.ap-hunt .ap-caption {
-  background: var(--coral-soft);
+.ap-puzzle .ap-caption {
+  background: var(--sun);
 }
 .ap-memory .ap-caption {
   background: var(--leaf-soft);
@@ -205,7 +184,7 @@
 .ap-go .fm-btn__arrow:dir(rtl) {
   transform: scaleX(-1);
 }
-.ap-room :is(.ap-picker, .ap-trial, .ap-memory-view, .ap-handoff, .ap-end, .ap-print) {
+.ap-room :is(.ap-picker, .ap-memory-view, .ap-print) {
   display: flex;
   align-items: center;
   flex-direction: column;
@@ -242,9 +221,9 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
 }
-.ap-grid .fm-btn,
-.ap-select .fm-btn {
+.ap-grid .fm-btn {
   overflow: hidden;
+  justify-content: flex-start;
   box-shadow: var(--lift-sm);
   display: flex;
   flex-direction: column;
@@ -306,28 +285,12 @@
   display: block;
   pointer-events: none;
 }
-.ap-round {
-  width: min(100%, var(--container-narrow));
-  display: grid;
-  grid-template-columns: 1fr 1.7fr;
-  align-items: center;
-  gap: var(--space-4);
-}
-.ap-round.ap-secret {
-  grid-template-columns: 1fr;
-  max-width: 660px;
-}
-.ap-snap,
-.ap-plate,
-.ap-select > div {
+.ap-plate {
   background: var(--white);
   box-shadow: var(--lift);
   padding: var(--space-1);
   border-radius: var(--radius-3);
   width: 100%;
-}
-.ap-snap {
-  transform: rotate(2deg);
 }
 .ap-plate {
   border: var(--stroke);
@@ -354,34 +317,6 @@
   outline: 4px solid var(--sun);
   width: 13%;
   box-shadow: 0 0 0 6px var(--ink);
-}
-.ap-answers button {
-  border-radius: 50%;
-  padding: 0;
-  font-size: var(--fs-500);
-  background: var(--ink);
-  color: var(--white);
-}
-.ap-answers button.ap-soft {
-  background: var(--white);
-  color: var(--ink);
-}
-.ap-select {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-2);
-  max-width: var(--container-narrow);
-  width: 100%;
-}
-.ap-select strong {
-  display: block;
-  margin-top: var(--space-1);
-}
-.ap-handoff {
-  padding-block: 10vh;
-}
-.ap-handoff img {
-  border-radius: var(--radius-3);
 }
 
 .ap-room small {
@@ -468,9 +403,6 @@
     max-width: 550px;
     grid-template-columns: 1fr;
   }
-  .ap-tiles .ap-tile:nth-child(n) {
-    grid-column: 1;
-  }
   .ap-tiles .ap-tile {
     padding: 0;
   }
@@ -514,32 +446,11 @@
     place-items: center;
     font-size: var(--fs-100);
   }
-  .ap-select {
-    grid-template-columns: 1fr;
-    width: min(100%, 300px);
-  }
-  .ap-round {
-    grid-template-columns: 1fr;
-    gap: var(--space-2);
-    max-width: 490px;
-  }
-  .ap-snap {
-    max-width: 260px;
-    width: min(62%, 30svh);
-    margin: auto;
-    padding: var(--space-0-5);
-  }
   .ap-plate {
     padding: var(--space-0-5);
   }
-  .ap-room .ap-trial {
-    gap: var(--space-1);
-  }
   .ap-pin {
     font-size: var(--fs-100);
-  }
-  .ap-origin select {
-    font-size: var(--fs-200);
   }
   .ap-go {
     width: 36px;
@@ -607,9 +518,6 @@
   min-width: var(--touch-kid);
   min-height: var(--touch-kid);
 }
-.ap-room .ap-answers button {
-  font-variant-numeric: tabular-nums;
-}
 
 .ap-dialog {
   width: 100%;
@@ -665,11 +573,6 @@
 :is(.ap-dialog, .ap-site) .ap-tag {
   z-index: 2;
 }
-.ap-dialog .ap-print select {
-  padding-inline-end: var(--space-5);
-  max-width: 100%;
-  text-align: center;
-}
 .ap-dialog .ap-print {
   display: flex;
   flex-direction: column;
@@ -721,9 +624,94 @@
   justify-self: end;
 }
 .ap-search > strong,
-.ap-search > select {
+.ap-search > .ap-choice {
   justify-self: end;
   min-width: 0;
+}
+/* The list hangs from the whole room, not from the button, so it stays centred and on screen. */
+.ap-search {
+  position: relative;
+}
+.ap-room .ap-choice__button {
+  gap: var(--space-1);
+  max-width: 100%;
+  padding-inline: var(--space-1) var(--space-2);
+  font-size: var(--fs-200);
+}
+.ap-choice__button svg {
+  flex: none;
+  transition: transform var(--dur-2) var(--ease-out);
+}
+.ap-choice__button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.ap-choice__number {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+  border-radius: 50%;
+  background: var(--sun);
+  color: var(--ink);
+  font: 600 var(--fs-200)/1 var(--font-kid);
+}
+.ap-choice__list {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 2;
+  width: min(100%, 760px);
+  max-height: min(70dvh, 660px);
+  margin: var(--space-1) auto 0;
+  padding: var(--space-2);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  background: var(--white);
+  border: var(--stroke);
+  border-radius: var(--radius-3);
+  box-shadow: var(--lift);
+  animation: fm-fade-up var(--dur-2) var(--ease-out);
+}
+.ap-choice__list > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--touch-kid);
+  padding: var(--space-1);
+  border-radius: var(--radius-2);
+  font: 600 var(--fs-200)/1.2 var(--font-kid);
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+}
+.ap-choice__list img {
+  grid-column: 1 / -1;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: var(--paper-2);
+  border-radius: var(--radius-1);
+}
+.ap-choice__list > li[aria-selected="true"] {
+  background: var(--sun-soft);
+}
+.ap-choice__list > li[data-marked="true"] {
+  outline: var(--space-0-5) solid var(--sea-deep);
+  outline-offset: calc(-1 * var(--space-0-5));
+}
+@media (prefers-reduced-motion: reduce) {
+  .ap-choice__list {
+    animation: none;
+  }
+  .ap-choice__button svg {
+    transition: none;
+  }
 }
 .ap-search > .ap-board-tools {
   justify-self: start;
@@ -779,11 +767,24 @@
     gap: var(--space-1);
   }
   .ap-search > strong,
-  .ap-search > select,
+  .ap-search > .ap-choice,
   .ap-search > .ap-board-tools {
     justify-self: center;
   }
-  .ap-search :is(button, select) {
+  .ap-choice__list {
+    grid-template-columns: minmax(0, 1fr);
+    max-height: 62dvh;
+    padding: var(--space-1);
+    gap: var(--space-0-5);
+  }
+  .ap-choice__list > li {
+    grid-template-columns: 96px auto minmax(0, 1fr);
+    padding: var(--space-0-5);
+  }
+  .ap-choice__list img {
+    grid-column: auto;
+  }
+  .ap-search button {
     padding-inline: var(--space-1);
     font-size: var(--fs-200);
   }
@@ -812,12 +813,6 @@
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
-}
-.ap-at-home {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-2);
-  max-width: var(--container-narrow);
 }
 .ap-current {
   display: flex;
@@ -1208,4 +1203,18 @@
 }
 .ap-room .ap-side[data-active="true"] {
   z-index: 2;
+}
+/* The way back is quieter than the game. It looks as tall as a control for adults, and the area that
+   answers a finger keeps the size a child needs. */
+.ap-room :is(.ap-inner-bar .fm-btn, .ap-hub-title .fm-btn, .ap-puzzle-view > .ap-actions .fm-btn--secondary) {
+  position: relative;
+  min-height: var(--touch-min);
+  padding-block: 0;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-200);
+}
+.ap-room :is(.ap-inner-bar .fm-btn, .ap-hub-title .fm-btn, .ap-puzzle-view > .ap-actions .fm-btn--secondary)::after {
+  content: "";
+  position: absolute;
+  inset: calc((var(--touch-min) - var(--touch-kid)) / 2 - 3px) 0;
 }
