@@ -36,7 +36,7 @@ import { OpenAiAvatarProvider } from "../../../infra/generation/openai";
 import { boardWizardBudgetOf, boardWizardWorldId } from "../board-conditioned-wizard";
 import { localPatchPainterForGame, runLocalPatchWorldSlice } from "../local-patch-world";
 import { OpenAiBackgroundReviews } from "../../../infra/generation/openai-background-review";
-import { syntheticImage26Wire } from "./image26-complete-wire";
+import { syntheticImage26Wire, TIME_RESTORED_HIDE } from "./image26-complete-wire";
 import { qaWorkerJobs, qaWorkerPreflight } from "../qa-generation-worker";
 import { decideOwnerArtChoice, ownerArtBytes, pendingOwnerArtChoices, readOwnerArtChoice } from "../owner-art-choice";
 import { deliverOwnerArtChoices } from "../owner-art-notices";
@@ -233,15 +233,14 @@ it.runIf(!!ownerRehearsalPaintDir)("rehearses case A to one actionable owner req
 
 /** The first world to reach its owner's question. The other answers start from a copy of it, so it is painted once. */
 let waitingWorld: { gameId: string; now: number; bytes: Buffer } | undefined;
-const TIME_RESTORED = "time-cave-paintings-explorers-hide-1";
 const TIME_HIDES = ["time-mammoth-explorers-hide-2", "time-moon-orchard-explorers-hide-1", "time-moon-orchard-explorers-hide-2"];
 
 /** One paid synthetic world, worked by the ordinary QA worker until it waits for its owner. */
 async function ownerWorld(world: "journey" | "time-travel" = "journey") {
   const file = path.join(directory, "test.db"), saved = world === "journey" ? waitingWorld : undefined;
   const wire = syntheticImage26Wire(12, [], 2, false, "owner-open", undefined,
-    // Four hides paint twice, and three of them once more at their drawing's spare.
-    world === "journey" ? undefined : { imageLimit: 46, bodyRefusals: new Map() }, saved ? 1_000 : 0, world === "journey" ? undefined : { asks: TIME_HIDES, restores: [TIME_RESTORED] });
+    // Three hides paint twice, and two of them once more at their drawing's spare.
+    world === "journey" ? undefined : { imageLimit: 46, bodyRefusals: new Map() }, saved ? 1_000 : 0, world === "journey" ? undefined : TIME_HIDES);
   state.ownerArt = "v2";
   let gameId: string;
   if (saved) {
@@ -381,9 +380,6 @@ it("delivers a Time Travel world whichever painting its owner approves, at the f
     const world = await ownerWorld("time-travel");
     const asked = await pendingOwnerArtChoices(db, world.gameId);
     expect(asked.map(choice => choice.hideId).sort()).toEqual([...TIME_HIDES].sort());
-    // The engine itself goes back to the first painting after a broken second one and a broken spare.
-    expect(await db.targetVariantAsset.findFirstOrThrow({ where: { judgeJson: { contains: `"hide":"${TIME_RESTORED}"` } } }))
-      .toMatchObject({ status: "GENERATED", attempts: 3, judgeJson: expect.stringContaining("playerArtFinalChoice") });
     const alone = asked.find(choice => choice.hideId === TIME_HIDES[0])!;
     const [first, spare] = asked.filter(choice => choice !== alone).sort((a, b) => a.attempts - b.attempts);
     // One spare position per drawing: the neighbour that lost it has only its two paintings.
@@ -857,3 +853,46 @@ it.each(["explorers", "detectives"] as const)("Time Travel sale through verified
     expect(await image26EnrollmentOf(db,gameId)).toMatchObject({world:"time-travel",level});
   } finally {state.spares=previous; state.ownerArt="";vi.unstubAllEnvs();}
 },60000);
+
+it("delivers Time Travel when the engine goes back to a first painting after a spent spare", async () => {
+  (await import("../time-travel-bootstrap")).installReleasedTimeTravel();
+  vi.stubEnv("TIME_TRAVEL_OFFER", "v1");
+  const wire = syntheticImage26Wire(12, [], 2, false, "v3-restored");
+  state.ownerArt = "v1";
+  state.spares = "v3";
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const { gameId } = await paidWizard("time-travel", "explorers");
+    vi.stubGlobal("fetch", wire.send);
+    const send = vi.fn(async (_message: EmailMessage) => ({ id: "synthetic-ready-message" }));
+    const ctx: Container = { ...c, avatars: new OpenAiAvatarProvider("synthetic-never-live", { model: IMAGE26, quality: "medium" }),
+      backgroundReview: new OpenAiBackgroundReviews("synthetic-never-live", wire.send),
+      secret: randomUUID(), email: { id: "resend", send }, alertEmails: ["ops@example.invalid"], emailFallbackTo: null };
+    const jobs = qaWorkerJobs(ctx, { mode: "authorized-qa", commit: "a".repeat(40) }, async () => true);
+    const status = async () => (await db.game.findUniqueOrThrow({ where: { id: gameId } })).status;
+    for (let turn = 0; turn < 150 && !["READY", "DELIVERED"].includes(await status()); turn++) {
+      const due = await jobs.discover();
+      expect(due.failures).toBe(0);
+      const recovery = due.recovery.includes(gameId);
+      if (due.generation.includes(gameId) || recovery) await jobs.run(gameId, recovery);
+      expect(wire.stats().errors).toEqual([]);
+      vi.setSystemTime(Date.now() + 65_000);
+    }
+    expect(["READY", "DELIVERED"]).toContain(await status());
+    const row = await db.targetVariantAsset.findFirstOrThrow({ where: { judgeJson: { contains: `"hide":"${TIME_RESTORED_HIDE}"` } } });
+    expect(row).toMatchObject({ status: "GENERATED", attempts: 3 });
+    const receipt = JSON.parse(row.judgeJson!), proof = receipt.boardReview.dual;
+    // The spare stays spent. The picture, its hints and its publication are the first position's.
+    const placement = await resolveLocalPatchBoardsForGame(db, gameId, 12);
+    const spare = placement.spares!.find(entry => entry.release.profile.hideId === TIME_RESTORED_HIDE)!;
+    expect(spare).toMatchObject({ restoredPrimary: true, choice: { second: { rowId: row.id } } });
+    expect(receipt.authoredReturn.sourcePlacement.manifestSha256).not.toBe(spare.release.sha256);
+    const { localPatchForegroundPublishable } = await import("../local-patch-publication-policy");
+    const binding = { gameId, sceneVersion: 12, variantId: row.id, hideId: TIME_RESTORED_HIDE, attempts: 3,
+      identitySha256: proof.identitySha256, identityAssetId: "unused", assetId: row.assetId!,
+      judgeJson: row.judgeJson, geometrySha256: proof.geometrySha256, imageSha256: proof.imageSha256 };
+    expect(await localPatchForegroundPublishable(db, binding)).toBe(true);
+    for (const wrong of [{ attempts: 1 }, { attempts: 4 }, { variantId: "another-row" }, { identitySha256: "0".repeat(64) }])
+      expect(await localPatchForegroundPublishable(db, { ...binding, ...wrong })).toBe(false);
+  } finally { vi.useRealTimers(); state.ownerArt = ""; state.spares = "off"; vi.unstubAllEnvs(); }
+}, 900_000);
