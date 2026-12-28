@@ -1,4 +1,5 @@
 import { boardReviewKey } from "../../domain/scene/board-review-key";
+import { isStorybookRender, storybookFor, type StorybookRender, type TimeRender } from "../../domain/generation/time-render";
 import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import type { NativeDetailEvidence } from "../../domain/generation/native-detail";
 import { BOUND_SUBJECT_QUALITY_ENVELOPE_READER, BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2, readBoundSubjectQualityEnvelopeV2, readExactOuterPair,
@@ -169,7 +170,15 @@ export type ContinuityStage = DualStageBase & { reader?: ContinuityReader; readi
 export type QualityStage = DualStageBase & { reader?: QualityReader; reading?: QualityReReading; subjectBundle?: SubjectQualityBundleBinding;
   sourceNeighbors?: SourceNeighborQualityEvidence; headEvidence?: TargetHeadEvidence; nativeDetailEvidence?: NativeDetailEvidence; scaleReading?:ScaleReading;
   structuredFault?: StructuredMediumFault; structuredCrowd?: true; faultSeverity?: typeof PLAYER_ART_FAULT_SEVERITY;
-  playerArtContext?: PlayerArtContext; playerArtSeam?: PlayerArtSeamGrade };
+  playerArtContext?: PlayerArtContext; playerArtSeam?: PlayerArtSeamGrade; styleReview?: StorybookRender };
+
+/** The stage records a reading rule, not its authority. Recheck the immutable
+ * render selection before choosing a saved picture and again at publication. */
+export function styleReviewMatches(stage: QualityStage, render: TimeRender | undefined) {
+  return isStorybookRender(render)
+    ? stage.styleReview === render && stage.playerArtContext === PLAYER_ART_FINAL_CHOICE_V3
+    : stage.styleReview === undefined;
+}
 /** An enrolled world's subject review (subject-policy.ts): an Opus HIGH answer about the
  * same pixels against the owned photograph and the canonical face, bound to both and to the plan.
  * A v1 stage is read by subject-read/v1 for good; a v2 stage (local-patch-subject/v2) by v2. */
@@ -268,6 +277,7 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
   const needsSeamGrade = isPlayerArtFinalChoice(stage.playerArtContext) && !stage.headEvidence?.sourceBindingVersion;
   if (needsSeamGrade ? !stage.playerArtSeam || !isDeepStrictEqual(gradePlayerArtSeam(stage.playerArtSeam), stage.playerArtSeam)
     : stage.playerArtSeam !== undefined) return null;
+  if (stage.styleReview !== undefined && stage.styleReview !== storybookFor(sceneVersion)) return null;
   if (finalChoice && (!needsSeamGrade || stage.reading)) return null;
   if (isStructuredMediumPolicy(stage.policy)) {
     try {
@@ -288,7 +298,7 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
   const fabric = finalChoice === PLAYER_ART_FINAL_FABRIC ? readFinalPlayerArtFabric(stage, hideId) : null;
   if (finalChoice === PLAYER_ART_FINAL_FABRIC && !fabric) return null;
   const quality = fabric?.raw ?? (stage.faultSeverity === PLAYER_ART_FAULT_SEVERITY
-    ? readPlayerArtQuality(raw, hideId, tolerateNoticeable, stage.playerArtContext, finalChoice === true, details, !!finalChoice) : raw);
+    ? readPlayerArtQuality(raw, hideId, tolerateNoticeable, stage.playerArtContext, finalChoice === true, details, !!finalChoice, stage.styleReview) : raw);
   let verdict = parseVisualSceneVerdicts(quality, [hideId], sceneVersion, "ready-only/v1", PLAYER_REVIEW_MODE, reader)[hideId] ?? null;
   const neighbors = readSourceNeighborQualityStage(stage);
   if (neighbors && (!neighbors.ok || neighbors.sourceNeighbors.disposition === "unresolved")) return null;

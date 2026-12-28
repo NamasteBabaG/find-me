@@ -32,6 +32,7 @@ import { requireBoardWizardIdentityApproval } from "./board-wizard-identity-gate
 import { prepareLocalPatchIdentityReferences } from "./local-patch-identity-reference";
 import { fenceLocalPatchImages, LocalPatchRetainedPurchaseStore } from "./local-patch-lifecycle";
 import { LOCAL_PATCH_PROVIDER, readShippedBoardArt, type LocalPatchHideDeps } from "./local-patch-hide";
+import { timelineRenderFor } from "./time-travel-runtime";
 import { renderLocalPatchHide, RETAINED_RENDER_VERSION } from "./local-patch-render";
 import { loadSubjectPhoto, subjectDirectionFor, subjectRefusalOf } from "./local-patch-subject-review";
 import { subjectPlanOfHide, subjectUpgradeOf } from "./subject-enrollment";
@@ -553,11 +554,12 @@ export async function runLocalPatchSelfRepair(c: Container, input: { gameId: str
       await assertGenerationSpendAllowed(c, game.ownerId, gameId);
       const references = await prepareLocalPatchIdentityReferences(sheet, scene.sceneVersion);
       // A redraw in an enrolled world carries the appearance's subject plan; a surface-only repair keeps its own pixels.
+      const render = await timelineRenderFor(c.db, gameId, scene.sceneSlug);
       const subjectDirection = nativeDetailSubjectDirection(decision.action === "redraw-with-new-placement"
-        ? await subjectDirectionFor(c, gameId, hide.id, scene.sceneVersion, row.judgeJson, { forceMedium: true, basePolicySha256: deps.renderPolicySha256 }) : undefined);
+        ? await subjectDirectionFor(c, gameId, hide.id, scene.sceneVersion, row.judgeJson, { forceMedium: true, basePolicySha256: deps.renderPolicySha256, render }) : undefined, render);
       const nativeDetailRepair=decision.cause==='paint-style' ? nativeDetailRepairOf(row.judgeJson,hide.id,scene.sceneVersion) : undefined;
       const result = await renderLocalPatchHide({ ledger: budget, store, render: deps.render, renderPolicySha256: deps.renderPolicySha256 }, {
-        worldId, board, hide, composedPng: original, contentVersion: scene.sceneVersion, placementContext, ...references, ageYears: child.ageYears,
+        render, worldId, board, hide, composedPng: original, contentVersion: scene.sceneVersion, placementContext, ...references, ageYears: child.ageYears,
         ...(authoredReturn ? { authoredSource: { sha256: authoredReturn.source.sha256, width: authoredReturn.source.width, height: authoredReturn.source.height },
           authoredDiagnosis: active.authoredDiagnosis! } : {}),
         expectedPromptVersion: row.promptVersion ?? LOCAL_PATCH_AGE_PROMPT_VERSION,
