@@ -32,8 +32,8 @@ export const en = {
     "blocked": "The action was refused. Check the current hold, saved drawings and remaining budget."
   },
   analyticsPrivacy: {
-    title: "Visit measurement",
-    notice: "For visits from Israel, Google Analytics measures views of the home page and public information pages. It uses visit cookies, a random visit identifier, the page address without query parameters and technical information about the browser and device. The game, orders, checkout and sign-in are outside this measurement. Form contents and account details stay out of the reports. When measurement is available, the button below turns it off for this browser.",
+    title: "Visit measurement and arrival source",
+    notice: "For visits from Israel, Google Analytics measures views of the home page and public information pages. It uses visit cookies, a random visit identifier, the page address without query parameters and technical information about the browser and device. The game, orders, checkout and sign-in are outside Google's measurement. Form contents and account details stay out of the reports. For visits from Israel we also remember, in our own cookie for up to 30 days, how you arrived: the campaign name, the referring site or a direct visit, and the date. If you start a payment, we keep these details with the order to understand which channels bring orders. We do not keep click identifiers or full addresses, and we do not send these details to advertising networks. When shown, the button below turns off both measurements in this browser.",
     enable: "Turn on visit measurement in this browser",
     disable: "Turn off visit measurement in this browser",
   },
