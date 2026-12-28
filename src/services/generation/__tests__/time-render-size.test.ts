@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
 import { it, expect, vi } from "vitest";
+import { timelineSize } from "../time-size-direction";
+import { LOCAL_PATCH_RETURN_FEATHER } from "@/domain/scene/local-patch-return-region";
+import { guidedFrameOverlay } from "@/domain/generation/guided-frame-recovery";
 import { timeEntry } from "../../../../content/time-travel/registry";
 import { installReleasedTimeTravel } from "../time-travel-bootstrap";
 import { sourcePlacementCanonical } from "@/domain/scene/source-placement-release";
@@ -43,8 +46,7 @@ function* prompts(version: 12 | 13, render: TimeRender | undefined, ages = [3, 5
         board = family.boards.find((b) => b.board === row.boardId)!;
       const child = row.contract.effective.child,
         source = row.contract.sourceNeighbors!.contract;
-      const frame = guidedFrameGeometry(child, source.returnRect).target;
-      const guide = placementGuideDirections(child, source.returnRect, PLACEMENT_GUIDE_V2_VERSION);
+
       let plan: WholeSourceContextPlan | undefined;
       try {
         plan = planWholeSourceContext(source, child);
@@ -74,6 +76,13 @@ function* prompts(version: 12 | 13, render: TimeRender | undefined, ages = [3, 5
         };
       }
       for (const ageYears of ages) {
+        const measuredTop = timelineSize(render, h.id, h.placement, ageYears)?.top;
+        const frame = guidedFrameGeometry(child, source.returnRect, measuredTop).target;
+        const guide = placementGuideDirections(child, source.returnRect, PLACEMENT_GUIDE_V2_VERSION, false, undefined, measuredTop);
+        if (measuredTop !== undefined) {
+          expect(guide).toContain("Cyan marks the safe whole-target frame " + JSON.stringify(frame));
+          expect(guidedFrameOverlay(child, source.returnRect, measuredTop)).toContain(`x="${frame.left}" y="${frame.top}" width="${frame.width}" height="${frame.height}"`);
+        }
         const input = {
           ground: board.ground,
           pose: h.pose,
@@ -215,8 +224,9 @@ it.each([12, 13] as const)(
       )) {
         const key = h.id.split("-" + level)[0]!.slice(5);
         const record = timeMeasurements[level][key]![slot ? 3 : Number(h.targetId.at(-1)) - 1]!;
-        const size = timeSize(record, frame, ageYears);
-        const { height, min, max, crown, support, standing, pose } = size;
+        const editorTop = h.returnRect!.top + LOCAL_PATCH_RETURN_FEATHER;
+        const size = timeSize(record, frame, ageYears, editorTop);
+        const { height, min, max, crown, support, seat, pose } = size;
         const label = [h.id, slot, ageYears].join("/");
         expect(crown, label).toBeGreaterThanOrEqual(frame.top + 8);
         expect(support, label).toBeLessThan(frame.top + frame.height);
@@ -225,7 +235,23 @@ it.each([12, 13] as const)(
         expect(support - crown, label).toBeGreaterThanOrEqual(
           height * { standing: 3.35, bent: 2.9, folded: 2, "folded-hidden": 1.55, partial: 1.5 }[pose],
         );
-        if (pose.startsWith("folded")) expect(support - crown).toBeLessThan(0.7 * standing);
+        expect(frame.top, label).toBeGreaterThanOrEqual(editorTop);
+        expect(frame.top, label).toBe(size.top);
+        if (ageYears === 8) {
+          const original = support - (support - record[0]) * height / record[1];
+          if (key === "mammoth" && record[4] === undefined && record[5] !== undefined) {
+            expect(crown).toBe(207);
+          } else expect(Math.abs(crown - original), label).toBeLessThanOrEqual(0.35 * height);
+        }
+        if (/^Sit\b/i.test(h.placement!.support)) {
+          expect(seat, label).toBeDefined();
+          expect(seat!, label).toBeGreaterThan(crown + max);
+          expect(seat!, label).toBeLessThanOrEqual(support);
+          for (const prompt of [first, second, native, whole!]) {
+            expect(prompt, label).toContain("Stay seated with the hips");
+            expect(prompt, label).not.toContain("CROUCHING");
+          }
+        }
         const restyle = retainedRestylePrompt(
           { action: "restyle-retained", cause: "paint-style", protectedCore: h.mask } as Parameters<
             typeof retainedRestylePrompt
@@ -239,6 +265,7 @@ it.each([12, 13] as const)(
           expect(text, label).toContain(`crown-to-chin ${height} px (acceptable ${min}–${max} px)`);
           expect(text, label).toContain("Crown line y=" + crown);
           expect(text, label).toContain("y=" + support + ".");
+          if (seat !== undefined) expect(text, label).toContain("original surface at y=" + seat + " in the crop");
           expect(text, label).toContain("Keep hair close");
           expect(text, label).toContain("Never add detail");
           expect(text, label).not.toMatch(

@@ -1,3 +1,4 @@
+import { LOCAL_PATCH_RETURN_FEATHER } from "../../domain/scene/local-patch-return-region";
 import { timeEntry } from "../../../content/time-travel/registry";
 import { guidedFrameGeometry } from "../../domain/generation/guided-frame-recovery";
 import { SIZE_EXPLORERS, isSizedStorybook, type TimeRender } from "../../domain/generation/time-render";
@@ -10,12 +11,12 @@ export const sizedProps =
 
 // The spare retains the primary mission ID. Resolve against the sealed layout,
 // not a retry counter (which also covers repairs at the original position).
-export function timelineSizeDirection(
+
+export function timelineSize(
   render: TimeRender | undefined,
   id: string | undefined,
   placement: LocalPatchHide["placement"],
   age: number,
-  offsetY?: number,
 ) {
   if (!isSizedStorybook(render)) return undefined;
   const version = render === SIZE_EXPLORERS ? 12 : 13;
@@ -28,5 +29,16 @@ export function timelineSizeDirection(
   const measurement = timeMeasurements[level][board]?.[index];
   if (!measurement || !hide.returnRect) throw Error("TIMELINE: unknown size ruler");
   const frame = guidedFrameGeometry(maskForHide(hide), hide.returnRect).target;
-  return sizeDirection(timeSize(measurement, frame, age), age, offsetY);
+  return timeSize(measurement, frame, age, hide.returnRect.top + LOCAL_PATCH_RETURN_FEATHER);
+}
+
+export function timelineSizeDirection(
+  render: TimeRender | undefined,
+  id: string | undefined,
+  placement: LocalPatchHide["placement"],
+  age: number,
+  offsetY?: number,
+) {
+  const size = timelineSize(render, id, placement, age);
+  return size && sizeDirection(size, age, offsetY);
 }

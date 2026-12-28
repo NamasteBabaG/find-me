@@ -1,3 +1,4 @@
+import { LOCAL_PATCH_RETURN_FEATHER } from "../scene/local-patch-return-region";
 import { z } from 'zod';
 import { isSingleVisualReviewVersion, singleVisualReviewEffort, readSingleVisualReviewVersion, readSingleVisualReview } from './single-visual-review';
 
@@ -46,24 +47,31 @@ export function newGuidedFrameMarker(row: GuidedFrameRow, authorizationSha256: s
     ...(sceneVersion === 12 ? { sceneVersion: 12 } : {})});
 }
 function valid(r: GuideRect) { return [r.left,r.top,r.width,r.height].every(Number.isSafeInteger) && r.left >= 0 && r.top >= 0 && r.width > 0 && r.height > 0 && r.left+r.width <= 512 && r.top+r.height <= 768; }
-export function guidedFrameGeometry(child: GuideRect, returned: GuideRect) {
+export function guidedFrameGeometry(child: GuideRect, returned: GuideRect, measuredTop?: number) {
   if (!valid(child) || !valid(returned) || child.left < returned.left || child.top < returned.top
     || child.left+child.width > returned.left+returned.width || child.top+child.height > returned.top+returned.height)
     throw Error('GUIDED_FRAME: guide cannot expand the authored child or returned window');
   const side = Math.max(1,Math.round(child.width*0.06)), top = Math.max(1,Math.round(child.height*0.10));
   const target = { left:child.left+side, top:child.top+top, width:child.width-2*side, height:child.height-top };
+  // Only a measured timeline guide can extend upward, inside the unchanged editor opening.
+  if (measuredTop !== undefined) {
+    if (!Number.isSafeInteger(measuredTop) || measuredTop < returned.top + LOCAL_PATCH_RETURN_FEATHER || measuredTop > target.top)
+      throw Error("GUIDED_FRAME: measured crown outside editor opening");
+    target.height += target.top - measuredTop;
+    target.top = measuredTop;
+  }
   if (target.width < 30 || target.height < 60) throw Error('GUIDED_FRAME: insufficient visible target room');
   return { version: GUIDED_FRAME_RECOVERY_VERSION, child: { ...child }, returned: { ...returned }, target };
 }
-export function guidedFrameOverlay(child: GuideRect, returned: GuideRect): string {
-  const { target:t } = guidedFrameGeometry(child,returned);
+export function guidedFrameOverlay(child: GuideRect, returned: GuideRect, measuredTop?: number): string {
+  const { target:t } = guidedFrameGeometry(child,returned,measuredTop);
   return '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="768" viewBox="0 0 512 768">'
     + '<rect x="'+returned.left+'" y="'+returned.top+'" width="'+returned.width+'" height="'+returned.height+'" fill="none" stroke="#ffb020" stroke-width="2" stroke-dasharray="6 4"/>'
     + '<rect x="'+t.left+'" y="'+t.top+'" width="'+t.width+'" height="'+t.height+'" fill="#00b8ff" fill-opacity="0.13" stroke="#00b8ff" stroke-width="3"/>'
     + '<text x="'+t.left+'" y="'+Math.max(12,t.top-7)+'" fill="#003b55" stroke="white" stroke-width="2" paint-order="stroke" font-family="sans-serif" font-size="11" font-weight="bold">WHOLE TARGET INSIDE</text></svg>';
 }
-export function guidedFrameDirections(child: GuideRect, returned: GuideRect): string {
-  const g=guidedFrameGeometry(child,returned);
+export function guidedFrameDirections(child: GuideRect, returned: GuideRect, measuredTop?: number): string {
+  const g=guidedFrameGeometry(child,returned,measuredTop);
   return 'GEOMETRY GUIDE '+GUIDED_FRAME_RECOVERY_VERSION+'. The LAST reference is a marked copy of this SAME original 512x768 crop, used for position only. Edit the FIRST original image. Orange marks the unchanged maximum return window '+JSON.stringify(g.returned)+'. Cyan marks the safe whole-target frame '+JSON.stringify(g.target)+'. '
     + 'Draw the complete visible crown, hair/hat, head, torso and naturally visible limbs INSIDE cyan. Preserve the stated age and proportions, pose, depth, support and natural occlusion; do not make the child younger to fit. The whole cyan frame is a maximum, not an instruction to fill it. The editor mask covers the orange context so surrounding scenery can be reconstructed coherently, but the child must stay inside cyan. '
     + 'People continuing outside orange must remain whole at their original coordinates. No guide colour, text, outline, box or marker may appear in the final art. Never crop a head to fit the frame; paint it at the correct location before returning the final unmarked source-sized crop.';

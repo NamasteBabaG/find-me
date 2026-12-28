@@ -1,4 +1,4 @@
-import { sizedProps, timelineSizeDirection } from "./time-size-direction";
+import { sizedProps, timelineSize, timelineSizeDirection } from "./time-size-direction";
 import { timePaintFor, type TimeRender } from "../../domain/generation/time-render";
 import { timelineScenery } from "./time-travel-runtime";
 import { WHOLE_SOURCE_CONTEXT_VERSION, type WholeSourceContextPlan } from "../../domain/scene/whole-source-context";
@@ -16,7 +16,7 @@ export function wholeSourceContextPrompt(input: { render?: TimeRender; plan: Who
   const { plan, hide } = input, placement = hide.placement;
   if (!placement || !validChildAge(input.ageYears) || !input.subjectDirection.trim())
     throw Error("WHOLE_SOURCE_CONTEXT: age, authored placement and enrolled subject plan required");
-  const localTarget = guidedFrameGeometry(plan.child, plan.returned).target;
+  const localTarget = guidedFrameGeometry(plan.child, plan.returned, timelineSize(input.render, hide.id, placement, input.ageYears)?.top).target;
   const target = { ...localTarget, left: localTarget.left + plan.shippingInProvider.left,
     top: localTarget.top + plan.shippingInProvider.top };
   const ruler = timelineSizeDirection(input.render, hide.id, placement, input.ageYears, plan.shippingInProvider.top);
@@ -28,7 +28,7 @@ export function wholeSourceContextPrompt(input: { render?: TimeRender; plan: Who
       ? "Draw exactly ONE recognizable target child. Preserve the child's face geometry and natural hair shape. Never borrow another person's identity or photograph texture. " + timePaintFor(input.render)
       : "Draw exactly ONE recognizable target child, fully painted with the original neighbours' linework, matte brushwork, warm/cool modelled face planes, grouped hair shapes, light and detail scale. Preserve facial silhouette, eyes, nose, mouth and natural hair shape from the identity and photograph without copying photographic skin or reference clothing. Do not borrow a neighbour's identity.",
     ...(ruler ? [ruler] : [childAgeDirection(input.ageYears), childBodyDirection(input.ageYears)]),
-    `POSE: ${subjectSupportPoseV4(hide.pose)} WARDROBE: ${input.wardrobe}.`,
+    `POSE: ${ruler && /^Sit\b/i.test(placement.support) ? "Stay seated with the hips on the authored support. Follow the specific leg position below." : subjectSupportPoseV4(hide.pose)} WARDROBE: ${input.wardrobe}.`,
     `SUPPORT: ${input.ground}; ${ageBodyPropPlacementText(placement.support)}. DEPTH: ${placement.depth}.${ruler ? "" : " " + ageBodyPropPlacementText(placement.comparators)}`,
     `LIGHT: ${placement.lighting}. OCCLUSION: ${ageBodyPropPlacementText(placement.occlusion)}`,
     input.subjectDirection,

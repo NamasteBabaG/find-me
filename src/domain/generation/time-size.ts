@@ -4,7 +4,7 @@ import type { GuideRect } from "./guided-frame-recovery";
 // physical place may stand in for ANY of the three missions on that board.
 // These are skull landmarks, independent of hat, hair and locator rectangles.
 type Pose = "standing" | "bent" | "folded" | "partial" | "folded-hidden";
-type Measurement = readonly [crownY: number, height: number, pose: Pose, neighbourHeight?: number];
+type Measurement = readonly [crownY: number, height: number, pose: Pose, neighbourHeight?: number, seat?: number, poseCrown?: number];
 type Row = readonly [Measurement, Measurement, Measurement, Measurement];
 export const timeMeasurements: Record<"explorers" | "detectives", Record<string, Row>> = {
   detectives: {
@@ -17,18 +17,18 @@ export const timeMeasurements: Record<"explorers" | "detectives", Record<string,
     mammoth: [
       [207, 80, "standing"],
       [177, 116, "bent"],
-      [161, 99, "folded"],
+      [161, 99, "folded", undefined, undefined, 207],
       [359, 106, "folded"],
     ],
     "cave-paintings": [
       [49, 104, "standing"],
       [202, 85, "standing"],
-      [152, 100, "folded"],
+      [152, 100, "folded", undefined, 505],
       [253, 113, "folded"],
     ],
     "flying-sandals": [
       [119, 85, "standing"],
-      [307, 165, "folded"],
+      [307, 165, "folded", undefined, 695],
       [119, 93, "standing"],
       [96, 92, "standing"],
     ],
@@ -41,18 +41,18 @@ export const timeMeasurements: Record<"explorers" | "detectives", Record<string,
     "wing-workshop": [
       [170, 164, "folded"],
       [184, 83, "folded"],
-      [259, 65, "folded"],
+      [259, 65, "folded", undefined, 448],
       [311, 79, "standing"],
     ],
     "turtle-island": [
-      [130, 101, "folded"],
+      [130, 101, "folded", undefined, 496],
       [155, 78, "standing"],
       [161, 105, "folded"],
       [329, 106, "folded"],
     ],
     "steam-sheep": [
       [201, 62, "standing"],
-      [237, 92, "folded"],
+      [237, 92, "folded", undefined, 508],
       [209, 148, "folded"],
       [209, 118, "folded"],
     ],
@@ -77,7 +77,7 @@ export const timeMeasurements: Record<"explorers" | "detectives", Record<string,
       [199, 142, "folded"],
     ],
     "cave-paintings": [
-      [103, 130, "folded"],
+      [103, 130, "folded", undefined, 622],
       [138, 87, "standing"],
       [95, 165, "folded"],
       [158, 109, "partial"],
@@ -90,7 +90,7 @@ export const timeMeasurements: Record<"explorers" | "detectives", Record<string,
     ],
     "snail-knights": [
       [52, 132, "standing"],
-      [232, 86, "folded"],
+      [232, 86, "folded", undefined, 466],
       [207, 78, "standing"],
       [126, 118, "partial"],
     ],
@@ -98,12 +98,12 @@ export const timeMeasurements: Record<"explorers" | "detectives", Record<string,
       [133, 98, "standing"],
       [188, 105, "folded"],
       [134, 96, "folded"],
-      [215, 93, "folded"],
+      [215, 93, "folded", undefined, 455],
     ],
     "turtle-island": [
       [102, 82, "standing"],
       [173, 63, "standing"],
-      [267, 141, "folded"],
+      [267, 141, "folded", undefined, 687],
       [175, 158, "folded-hidden"],
     ],
     "steam-sheep": [
@@ -121,15 +121,22 @@ export const timeMeasurements: Record<"explorers" | "detectives", Record<string,
   },
 };
 
-// Illustration proportions only. Limit the visible span at the support or
-// foreground, never the depth ruler. Keep a small inside margin for the guide.
-export function timeSize(measurement: Measurement, frame: GuideRect, age: number) {
-  const [originalCrown, originalHeight, pose, neighbour] = measurement;
+// Scale the measured visible pose, never a generic standing silhouette.
+// A seat is the fixed contact for the upper body. Feet can hang below it.
+// Mammoth 3 changes a long lunge to the authored kneel on the same snow.
+export function timeSize(measurement: Measurement, frame: GuideRect, age: number, editableTop: number) {
+  const [originalCrown, originalHeight, pose, neighbour, seat, poseCrown] = measurement;
   const height = neighbour ?? originalHeight;
-  const standing = Math.round(height * (age <= 3 ? 3.7 : age <= 5 ? 4.1 : age <= 8 ? 4.6 : 5));
-  const span = Math.round(standing * (pose === "bent" ? 0.8 : pose.startsWith("folded") ? 0.68 : 1));
   const support = frame.top + frame.height - 4;
-  const crown = Math.max(frame.top + 8, support - span);
+  const pivot = seat ?? support;
+  const ageFactor = age <= 3 ? 0.8 : age <= 5 ? 0.8 + (age - 3) * 0.05 : age <= 8 ? 0.9 + (age - 5) / 30 : 1 + (age - 8) * 0.025;
+  const scaled = Math.round(pivot - (pivot - (poseCrown ?? originalCrown)) * height / originalHeight * ageFactor);
+  // For the youngest ages retain room for the visible body below the fixed-size head.
+  const minVisible = { standing: 3.35, bent: 2.9, folded: 2, "folded-hidden": 1.55, partial: 1.5 }[pose];
+  const desiredCrown = Math.min(scaled, support - Math.ceil(height * minVisible));
+  const margin = Math.max(8, Math.round(height * 0.1));
+  const top = Math.max(editableTop, Math.min(frame.top, desiredCrown - margin));
+  const crown = Math.max(top + margin, desiredCrown);
   return {
     originalCrown,
     originalHeight,
@@ -139,7 +146,9 @@ export function timeSize(measurement: Measurement, frame: GuideRect, age: number
     max: Math.floor(1.05 * height),
     crown,
     support,
-    standing,
+    seat,
+    desiredCrown,
+    top,
   };
 }
 
@@ -147,7 +156,7 @@ export function sizeDirection(size: ReturnType<typeof timeSize>, age: number, of
   const { height, min, max, crown, support, pose } = size;
   const hidden = pose === "partial" || pose === "folded-hidden";
   return [
-    `DEPTH RULER (storybook-v3): age ${age}. In the native 512x768 crop, target crown-to-chin ${height} px (acceptable ${min}–${max} px), excluding hair volume and hats. Crown line y=${crown}, ${hidden ? "visible support limit" : "support line"} y=${support}.`,
+    `DEPTH RULER (storybook-v3): age ${age}. In the native 512x768 crop, target crown-to-chin ${height} px (acceptable ${min}–${max} px), excluding hair volume and hats. Crown line y=${crown}, ${size.seat !== undefined ? "lower visible limit" : hidden ? "visible support limit" : "support line"} y=${support}.`,
     ...(offsetY === undefined
       ? []
       : [
@@ -155,6 +164,9 @@ export function sizeDirection(size: ReturnType<typeof timeSize>, age: number, of
         ]),
     "The head fixes depth. Its height barely changes from ages 4 to 12. Show age through torso and limb length and proportions, never a larger head or a closer figure. Keep this child's identity.",
     "Keep the stated contact and perspective. A seated, kneeling or crouching child must be clearly shorter than the same child standing here. Bend naturally rather than stretching to fill cyan.",
+    ...(size.seat !== undefined ? [
+      `Stay seated on the original surface at y=${size.seat} in the crop${offsetY === undefined ? "" : " (output y=" + (size.seat + offsetY) + ")"}. Keep the seat contact fixed. The lower limit is for the legs, never the seat.`,
+    ] : []),
     ...(pose === "bent" ? ["Take the step with knees bent and the upper body leaning forward as in the original."] : []),
     ...(hidden
       ? [

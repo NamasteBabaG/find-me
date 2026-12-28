@@ -432,7 +432,7 @@ function integratedScenePrompt(input: LocalPatchPromptInput, recoveryText?: stri
     ruler ?? childBodyDirection(input.ageYears),
     // v4 (a lean world's planned look) drops the standing invitation to a three-quarter face: the plan names each look.
     input.subjectPainter === SUBJECT_PAINTER_V4
-      ? `POSE: ${subjectSupportPoseV4(input.pose)} Participate in the scene naturally. WARDROBE: ${input.wardrobe}.`
+      ? `POSE: ${ruler && /^Sit\b/i.test(placement.support) ? "Stay seated with the hips on the authored support. Follow the specific leg position below." : subjectSupportPoseV4(input.pose)} Participate in the scene naturally. WARDROBE: ${input.wardrobe}.`
       : `POSE: ${input.subjectPainter === SUBJECT_PAINTER_V2 ? subjectSupportPose(input.pose) : input.subjectPainter === SUBJECT_PAINTER_V3 ? subjectSupportPoseV3(input.pose)
       : LOCAL_PATCH_POSE_WORDING[input.pose].instruction} Participate in the scene naturally; a readable three-quarter face is welcome. WARDROBE: ${input.wardrobe}.`,
     ruler ? `SUPPORT: ${input.ground}; ${placement.support}. DEPTH: ${placement.depth}.` :
