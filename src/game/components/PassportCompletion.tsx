@@ -90,6 +90,9 @@ export function PassportCompletion({ store, scene, onStay }: { store: PlayStore;
       sendSeen(childId, store.config.gameId, scene.slug, delta);
     }
   }
+  // The paper outlives the ceremony: it was thrown, so it falls to the floor, even when a tap skips the rest.
+  const celebrated = useRef(false);
+  if (phase === "playing") celebrated.current = true;
   function settle() { setPhase("settled"); acknowledge(); }
   finishRef.current = settle;
   useEffect(() => {
@@ -116,7 +119,7 @@ export function PassportCompletion({ store, scene, onStay }: { store: PlayStore;
   // The stamp's short flourish is skipped by a tap anywhere on the page, not by a fourth button.
   return <dialog ref={dialog} className={`passport-finale${store.demo ? " passport-finale--demo" : ""}`} data-phase={phase} aria-labelledby={titleId} onCancel={e => { e.preventDefault(); leave(onStay); }}>
     <div className="passport-finale__inside" onClick={() => { if (phase === "playing") settle(); }}>
-      {phase === "playing" ? <CelebrationOverlay kind={scene.celebration.kind} small seed={store.visitId} /> : null}
+      {celebrated.current ? <CelebrationOverlay kind="stamp" flavour={scene.celebration.kind} from=".passport-finale__stamp" /> : null}
       <header><p className="travel-passport__eyebrow">{scene.name}</p><h2 id={titleId}>{!delta ? copy.saving : delta.stamp ? copy.ceremony : delta.discoveryIds.length ? copy.newItems : g.replay.complete}</h2></header>
       <div className="passport-finale__binding">
       <div className="passport-finale__page">

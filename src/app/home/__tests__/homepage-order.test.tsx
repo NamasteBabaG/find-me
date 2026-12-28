@@ -3,11 +3,13 @@ import React from "react";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameConfig } from "@/domain/game/config";
-import { PACKAGES, type PackageTier } from "@/domain/package";
+import { LAUNCH_WORLD_PRICES, PACKAGES, WORLD_PRICES, formatMoney, type PackageTier } from "@/domain/package";
 
 const fixture = vi.hoisted(() => ({
   demo: { child: { name: "Anna", avatarUrl: "/demo/noa-portrait.png" } },
   heroChild: vi.fn(),
+  heroPrice: vi.fn(),
+  settings: {} as Record<string, string>,
   demoConfig: vi.fn(),
   buildDemoConfig: vi.fn(),
   unusedActiveSceneRead: vi.fn(),
@@ -38,6 +40,10 @@ vi.mock("@/services/create-flow.service", () => ({
     return fixture.offeredWorlds.map(slug => ({ slug }));
   },
 }));
+vi.mock("@/lib/env", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/lib/env")>();
+  return { ...actual, env: () => ({ ...actual.env(), ...fixture.settings }) };
+});
 vi.mock("@/services/demo", () => ({ buildDemoConfig: fixture.buildDemoConfig }));
 vi.mock("@/lib/server/session", () => ({ currentUser: async () => null, isAdminEmail: () => false }));
 vi.mock("@/i18n/server", () => ({
@@ -50,7 +56,8 @@ vi.mock("@/ui/Shell", () => ({ SiteHeader: () => <header />, SiteFooter: () => <
 vi.mock("@/ui/analytics/PublicPageView", () => ({ PublicPageView: () => null }));
 vi.mock("../worlds-data", () => ({ carouselWorlds: fixture.carousel }));
 vi.mock("../Hero", () => ({
-  Hero: ({ child, children }: { child: GameConfig["child"]; children: React.ReactNode }) => {
+  Hero: ({ child, price, children }: { child: GameConfig["child"]; price: string | null; children: React.ReactNode }) => {
+    fixture.heroPrice(price);
     fixture.heroChild(child);
     return <section data-section="Hero">{children}</section>;
   },
@@ -86,6 +93,7 @@ beforeEach(() => {
   vi.stubGlobal("React", React);
   vi.clearAllMocks();
   fixture.buildDemoConfig.mockReturnValue(fixture.demo);
+  fixture.settings = {};
   fixture.offeredWorlds = ["public-world"];
   fixture.availablePackages.mockResolvedValue([PACKAGES.ONE_WORLD]);
   fixture.carousel.mockReturnValue([]);
@@ -124,6 +132,17 @@ describe("homepage composition", () => {
     const demo = fixture.demoConfig.mock.calls[0]![0] as GameConfig;
     expect(demo).toBe(fixture.demo);
     expect(fixture.heroChild.mock.calls[0]![0]).toBe(demo.child);
+  });
+
+  it.each([
+    ["on", "2999-01-01T00:00:00Z", formatMoney(LAUNCH_WORLD_PRICES.USD.first, "USD")],
+    ["on", "2000-01-01T00:00:00Z", formatMoney(WORLD_PRICES.USD.first, "USD")],
+    ["testers", "2999-01-01T00:00:00Z", null],
+    ["off", "2999-01-01T00:00:00Z", null],
+  ])("the hero names the price in force only while everyone can buy (purchasing %s, launch until %s)", async (purchasing, until, price) => {
+    fixture.settings = { PURCHASING_ENABLED: purchasing, LAUNCH_PRICE_UNTIL: until };
+    render(await HomePage());
+    expect(fixture.heroPrice).toHaveBeenCalledExactlyOnceWith(price);
   });
 
   it("leaves the two search paths out while the wizard does not offer them", async () => {

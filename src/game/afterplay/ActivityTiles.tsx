@@ -16,30 +16,32 @@ export function ActivityTiles({
   screenOnly?: boolean;
   choose?: (a: Activity) => void;
 }) {
+  // On the home page the tiles sit far below the fold, and an eager image is preloaded alongside the hero's.
+  const loading = choose ? undefined : "lazy";
   return (
     <div className="ap-tiles">
       {ACTIVITIES.map((a, i) => {
-        const tag = activityTag(a, screenOnly);
+        const tag = activityTag(screenOnly);
         const contents = (
           <>
             <span className="ap-hero">
-              <img loading={i > 2 ? "lazy" : "eager"} alt="" src={pictures[i]} />
+              <img loading={loading} alt="" src={pictures[i]} />
               {a === "memory" && (
                 <span className="ap-pile" aria-hidden>
-                  <img alt="" src={pictures[i]} />
-                  <img className="ap-brand" alt="" src="/og/logo.png" />
-                  <img alt="" src={pictures[i]} />
+                  <img loading={loading} alt="" src={pictures[i]} />
+                  <img loading={loading} className="ap-brand" alt="" src="/og/logo.png" />
+                  <img loading={loading} alt="" src={pictures[i]} />
                 </span>
               )}
               <span className="ap-tag">
-                <Icon name={tag === "solo" ? "person" : tag === "duo" ? "family" : "print"} />
+                <Icon name={tag === "solo" ? "person" : "print"} />
                 {t[tag]}
               </span>
             </span>
             <span className="ap-caption">
               <span>
                 <b>{t[a]}</b>
-                <small>{screenOnly && a === "hunt" ? t.sharedHunt : t[(a + "Text") as "quizText"]}</small>
+                <small>{t[`${a}Text`]}</small>
               </span>
               {choose && (
                 <span aria-hidden className="ap-go">

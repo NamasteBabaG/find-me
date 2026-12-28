@@ -40,7 +40,7 @@
   grid-column: 1/-1;
   grid-row: 2;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
   padding-block-end: var(--space-0-5);
 }
@@ -121,12 +121,6 @@
   .gtile:nth-child(3) {
     --delay: var(--dur-1);
   }
-  .gtile:nth-child(4) {
-    --delay: calc(var(--dur-1) * 1.5);
-  }
-  .gtile:nth-child(5) {
-    --delay: var(--dur-2);
-  }
   @keyframes game-unlock {
     from {
       transform: translateY(var(--space-2));
@@ -175,23 +169,6 @@
     align-items: stretch;
     text-align: center;
   }
-  .gshelf__row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-2);
-  }
-  .gtile:first-child {
-    grid-column: 1/-1;
-    flex-direction: row;
-  }
-  .gtile:first-child .gtile__art {
-    flex: 0 0 42%;
-    border-block-end: none;
-    border-inline-end: var(--stroke);
-  }
-  .gtile:first-child .gtile__text {
-    flex: 1;
-    justify-content: center;
-  }
   .gshelf__more .fm-btn {
     flex: 1;
     white-space: normal;
@@ -217,17 +194,8 @@
     line-height: var(--lh-300);
   }
   .gshelf__row {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-1);
-  }
-  .gtile:first-child {
-    grid-column: auto;
-    flex-direction: column;
-  }
-  .gtile:first-child .gtile__art {
-    flex: auto;
-    border-inline-end: none;
-    border-block-end: var(--stroke);
   }
   .gtile small {
     display: none;
@@ -235,5 +203,27 @@
   .gtile b {
     font-size: var(--fs-100);
     line-height: var(--lh-50);
+  }
+}
+/* Three wide cards lie on their side, so that the row stays low and the map keeps the height. */
+@media (min-width: 700px) and (min-height: 501px) {
+  .gtile {
+    flex-direction: row;
+  }
+  .gtile__art {
+    flex: 0 0 40%;
+    height: var(--space-12);
+    border-block-end: none;
+    border-inline-end: var(--stroke);
+  }
+  .gtile__text {
+    flex: 1;
+    min-width: 0;
+    justify-content: center;
+  }
+}
+@media (max-width: 699px) {
+  .gtile small .fm-icon {
+    display: none;
   }
 }

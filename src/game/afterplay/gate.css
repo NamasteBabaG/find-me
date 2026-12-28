@@ -3,17 +3,11 @@
   width: 100%;
   height: 100%;
 }
-.gtile--quiz {
+.gtile--puzzle {
   --tile-color: var(--sun-soft);
-}
-.gtile--pair {
-  --tile-color: var(--aqua-soft);
 }
 .gtile--boards {
   --tile-color: var(--lavender-soft);
-}
-.gtile--hunt {
-  --tile-color: var(--coral-soft);
 }
 .gtile--memory {
   --tile-color: var(--leaf-soft);

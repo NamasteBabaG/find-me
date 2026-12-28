@@ -114,7 +114,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
             </div>
           ))}
           {worlds.length > 1 ? <p className="summary__meta">{tf(ck.summaryLine, { boards: shape.places, spots: shape.spots })}</p> : null}
-          <p className="summary__included"><Icon name="check" strokeWidth={3} />{t.home.pricing.passport}</p>
+          <p className="summary__included"><Icon name="check" strokeWidth={3} />{t.common.offerRefund}</p>
           <div className="summary__total">
             <span>{ck.total}</span>
             <span className="summary__price">

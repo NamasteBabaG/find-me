@@ -3,10 +3,11 @@ import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDict } from "@/i18n";
+import { WORLD_PRICES, formatMoney } from "@/domain/package";
 
-const f = vi.hoisted(() => ({ appEnv: "production", mockWizard: "off", purchasing: "off", locale: "en" as "en" | "he", draft: vi.fn(), container: vi.fn(), user: vi.fn(), needsRestart: vi.fn() }));
+const f = vi.hoisted(() => ({ appEnv: "production", mockWizard: "off", purchasing: "off", locale: "en" as "en" | "he", currency: "USD" as "USD" | "ILS", draft: vi.fn(), container: vi.fn(), user: vi.fn(), needsRestart: vi.fn() }));
 vi.mock("@/lib/env", () => ({ env: () => ({ APP_ENV: f.appEnv, QA_WIZARD_MOCK: f.mockWizard, PURCHASING_ENABLED: f.purchasing, PURCHASE_TESTER_EMAILS: "buyer@example.invalid" }) }));
-vi.mock("@/i18n/server", () => ({ getI18n: async () => ({ t: getDict(f.locale), locale: f.locale }) }));
+vi.mock("@/i18n/server", () => ({ getI18n: async () => ({ t: getDict(f.locale), locale: f.locale }), getCurrency: async () => f.currency }));
 vi.mock("@/ui/Shell", () => ({ SiteHeader: () => <header />, SiteFooter: () => <footer />, Stepper: () => <div data-testid="stepper" /> }));
 vi.mock("../ScrollToTop", () => ({ ScrollToTop: () => null }));
 vi.mock("@/lib/server/session", () => ({ currentUser: f.user, isAdminEmail: () => false }));
@@ -18,7 +19,7 @@ vi.mock("@/services/generation/image26-enrollment", () => ({ wizardDraftNeedsRes
 import CreateNamePage from "../page";
 import { CreateFrame, CreationPrelaunch } from "../CreateLayout";
 
-beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal("React", React); f.appEnv = "production"; f.mockWizard = "off"; f.purchasing = "off"; f.locale = "en"; f.needsRestart.mockResolvedValue(false); });
+beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal("React", React); f.appEnv = "production"; f.mockWizard = "off"; f.purchasing = "off"; f.locale = "en"; f.currency = "USD"; f.needsRestart.mockResolvedValue(false); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("prelaunch creation display", () => {
@@ -89,6 +90,21 @@ describe("prelaunch creation display", () => {
       expect(form.props.initialName).toBe("Synthetic");
       expect(findFirst.mock.calls[0]![0].where.gameId).toBe("synthetic-draft");
     });
+
+  it.each([["en", "USD"], ["he", "ILS"]] as const)("the name step says the price and the refund before asking for anything (%s)", async (locale, currency) => {
+    Object.assign(f, { purchasing: "on", locale, currency });
+    f.user.mockResolvedValue(null); f.draft.mockResolvedValue(null); f.container.mockReturnValue({ db: {} });
+    const page = await CreateNamePage({ searchParams: Promise.resolve({}) });
+    const view = render(<>{(page.props as { lead: React.ReactNode }).lead}</>);
+    const t = getDict(locale);
+    expect(view.container.textContent).toBe(t.common.offerPrice.replace("{price}", formatMoney(WORLD_PRICES[currency].first, currency, locale)) + t.common.offerRefund);
+  });
+
+  it("every step says how to cancel, beside the payment fact", async () => {
+    f.purchasing = "on";
+    render(await CreateFrame({ step: 1, title: "Synthetic photo", user: null, isAdmin: false, children: null }));
+    expect(screen.getByRole("link", { name: getDict("en").create.assurance.refundLink }).getAttribute("href")).toBe("/cancellation");
+  });
 
   it.each(["en", "he"] as const)("%s labels the free Wizard from the first step", async locale => {
     f.appEnv = "qa";

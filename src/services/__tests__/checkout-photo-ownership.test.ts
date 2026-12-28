@@ -13,6 +13,7 @@ import { startCheckout, handlePaymentWebhook } from "../order.service";
 import * as auth from "../auth.service";
 import { deleteGame } from "../game.service";
 import { LEGAL_VERSION } from "@/domain/legal";
+import { ACQUISITION_ACTION, describeArrival } from "@/domain/acquisition";
 
 vi.mock("../../lib/env", () => ({ env: () => ({ APP_ENV: "qa" }), spendGuard: () => ({ appEnv: "qa", realGeneration: false, testers: [] }) }));
 vi.mock("../../domain/spend-policy", () => ({ spendAllowedFor: () => true }));
@@ -50,6 +51,24 @@ async function unchangedOwners(f: Awaited<ReturnType<typeof fixture>>) {
   expect(f.pay).not.toHaveBeenCalled();
   expect(await db.order.count({ where: { gameId: f.game.id } })).toBe(0);
 }
+
+describe("how the buyer arrived is kept with the order", () => {
+  const acquisition = describeArrival({ params: new URLSearchParams("utm_source=facebook&utm_campaign=winter"), referrer: null, linked: true, now: new Date("2026-12-28T10:00:00Z") });
+  it("once, when the order is created, and not again when its checkout is reopened", async () => {
+    const f = await fixture();
+    expect(await startCheckout(f.c, { ...f.input, acquisition })).toMatchObject({ ok: true });
+    await startCheckout(f.c, { ...f.input, access: { ...f.input.access, userId: (await db.user.findUniqueOrThrow({ where: { email: f.input.email } })).id }, acquisition: { ...acquisition, campaign: "later" } });
+    const order = await db.order.findFirstOrThrow({ where: { gameId: f.game.id } });
+    const kept = await db.auditLog.findMany({ where: { action: ACQUISITION_ACTION, entityType: "Order", entityId: order.id } });
+    expect(kept.map(row => JSON.parse(row.metaJson!))).toEqual([acquisition]);
+  });
+  it("or left out when it was not recorded, without affecting the payment", async () => {
+    const f = await fixture();
+    expect(await startCheckout(f.c, { ...f.input, acquisition: null })).toMatchObject({ ok: true });
+    const order = await db.order.findFirstOrThrow({ where: { gameId: f.game.id } });
+    expect(await db.auditLog.count({ where: { action: ACQUISITION_ACTION, entityId: order.id } })).toBe(0);
+  });
+});
 
 describe("checkout adopts only its proven draft's private child photo", () => {
   it.each([4, 5])("bounds ordinary order claim retries after %i aborted inserts without an extra provider call", async aborts => {
