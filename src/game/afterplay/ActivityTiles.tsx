@@ -16,6 +16,9 @@ export function ActivityTiles({
   screenOnly?: boolean;
   choose?: (a: Activity) => void;
 }) {
+  // On the home page the tiles sit far below the fold, and an eager image is preloaded alongside the hero's.
+  const lazy = !choose;
+  const pile = lazy ? "lazy" : undefined;
   return (
     <div className="ap-tiles">
       {ACTIVITIES.map((a, i) => {
@@ -23,12 +26,12 @@ export function ActivityTiles({
         const contents = (
           <>
             <span className="ap-hero">
-              <img loading={i > 2 ? "lazy" : "eager"} alt="" src={pictures[i]} />
+              <img loading={lazy || i > 2 ? "lazy" : "eager"} alt="" src={pictures[i]} />
               {a === "memory" && (
                 <span className="ap-pile" aria-hidden>
-                  <img alt="" src={pictures[i]} />
-                  <img className="ap-brand" alt="" src="/og/logo.png" />
-                  <img alt="" src={pictures[i]} />
+                  <img loading={pile} alt="" src={pictures[i]} />
+                  <img loading={pile} className="ap-brand" alt="" src="/og/logo.png" />
+                  <img loading={pile} alt="" src={pictures[i]} />
                 </span>
               )}
               <span className="ap-tag">
