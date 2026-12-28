@@ -66,6 +66,21 @@ describe("a picture cut into a puzzle", () => {
 });
 
 describe("the printed sheets", () => {
+  it("keeps a 25 cm assembly when all random layouts of 24 pieces would require shrinking", () => {
+    const b = board("synth12");
+    const puzzle = cutPuzzle(b, 24);
+    const { scale, sheets } = puzzleSheets(puzzle, b.id, AREA);
+    expect(scale * b.width).toBeCloseTo(250);
+    expect(new Set(sheets.flat().map(({ piece }) => piece.id)).size).toBe(24);
+    for (const sheet of sheets) {
+      expect(sheet).toHaveLength(12);
+      for (const [i, a] of sheet.entries()) {
+        const below = sheet[i + 4];
+        if (below) expect(below.y - a.y - a.piece.box.h * scale).toBeGreaterThanOrEqual(AREA.gap - 0.001);
+      }
+    }
+  });
+
   it.each(PUZZLE_SIZES)("holds all %i pieces once, inside the page and apart for scissors", (size) => {
     for (const b of boards) {
       const puzzle = cutPuzzle(b, size);
