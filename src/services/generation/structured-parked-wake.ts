@@ -1,3 +1,4 @@
+import { isPaintingKey } from "../../domain/generation/owner-image-interruption";
 import { auditWorldBudget, getMatchingUnknownContinuationApproval, WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT } from "../../domain/generation/world-budget";
 import { isStructuredMediumPolicy } from "../../domain/generation/visual-review-policy";
 import { productionPaidOrder, verifiedRetryOrder } from "../../domain/spend-policy";
@@ -48,7 +49,7 @@ export async function structuredHoldKeys26(c: Pick<Container, "db">, gameId: str
   const keys: string[] = [], recorded: string[] = [];
   for (const key of audit.unknownRequestKeys) {
     const approval = getMatchingUnknownContinuationApproval(ledger.snapshot, key);
-    if (key.endsWith(":render:1")) {
+    if (isPaintingKey(key)) {
       const { confirmedImageReservation } = await import("./image-interruption-reservation");
       if (!await confirmedImageReservation(c.db, gameId, ledger.snapshot, key)) return null;
       continue; // Coexist with a genuine review wake, never trigger one.

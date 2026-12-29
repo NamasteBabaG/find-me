@@ -1,3 +1,4 @@
+import { isPaintingKey } from "../../domain/generation/owner-image-interruption";
 import { boardReviewKey } from "../../domain/scene/board-review-key";
 import { explorerHideOnBoard } from "../../domain/scene/patch-hide-id";
 import type { Prisma } from "@prisma/client";
@@ -194,7 +195,7 @@ export async function productionReviewReservesConfirmed(db: Prisma.TransactionCl
   if (keys.length > WORLD_AUTOMATIC_REVIEW_RECOVERY_V5_LIMIT) return false;
   const worldId = gameId + ":board-wizard";
   for (const key of keys) {
-    if (key.endsWith(":render:1")) {
+    if (isPaintingKey(key)) {
       const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(db).read(worldId);
       if (!ledger || !await (await import("./image-interruption-reservation")).confirmedImageReservation(db, gameId, ledger.snapshot, key)) return false;
     } else if (!await structuredServerReservation26({ db }, gameId, worldId, key)) return false;

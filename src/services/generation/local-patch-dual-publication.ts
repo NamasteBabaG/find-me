@@ -10,7 +10,7 @@ import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION, isSingleVisualReviewVersion, singl
 import { isSingleReviewPolicy, isStructuredMediumPolicy } from "../../domain/generation/visual-review-policy";
 import { DUAL_VISUAL_REVIEW_V2 } from "./visual-review-release";
 import { nativeMaskTailPublicationAuthorized } from "./detectives-completion-budget";
-import { ownerArtRetryAuthorized } from "./owner-art-choice-record";
+import { ownerArtAttemptAuthorized } from "./owner-art-choice-record";
 import { ownerFourthAttemptAuthorized } from "./one-hide-owner-record";
 import { singleLowReviewAuthorization as detectivesSingleReviewAuthorization } from "./single-low-policy";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
@@ -100,7 +100,7 @@ export async function allowedDualPublication(db: Prisma.TransactionClient, input
     // An owner's answer may name an earlier painting than the last one bought.
     const birthInput = ownerArt?.open ? { ...input, attempts: ownerArt.attempt } : finalArt && receipt.sourceBodyBirth !== undefined
       ? { ...input, attempts: finalArt.attempt } : input;
-    if (!await ownerFourthAttemptAuthorized(db, input) && !await ownerArtRetryAuthorized(db, birthInput) && !await nativeMaskTailPublicationAuthorized(db, birthInput)) return false;
+    if (!await ownerFourthAttemptAuthorized(db, input) && !await ownerArtAttemptAuthorized(db, birthInput) && !await nativeMaskTailPublicationAuthorized(db, birthInput)) return false;
     const selectedAttempt = ownerArt?.attempt ?? finalArt?.attempt ?? (receipt.playerArtPair === undefined ? undefined
       : await (await import("./player-art-pair")).playerArtPairAttempt(db, input));
     if (selectedAttempt === null) return false;
@@ -190,7 +190,7 @@ export async function publicationSubjectPlan(db: Prisma.TransactionClient,
     if ((selected?.projected ?? selected?.release)?.sha256 !== manifest) return null;
     const choice = selected?.choice;
     if (!choice || choice.second.rowId !== input.variantId || choice.second.hideId !== input.hideId
-      || choice.second.identitySha256 !== input.identitySha256 || input.attempts !== 3 && !(input.attempts > 3 && await ownerArtRetryAuthorized(db, input))
+      || choice.second.identitySha256 !== input.identitySha256 || input.attempts !== 3 && !(input.attempts > 3 && await ownerArtAttemptAuthorized(db, input))
       || proof.single !== SINGLE_MEDIUM_VISUAL_REVIEW_VERSION || JSON.parse(input.judgeJson!).spareChoiceSha256 !== choice.choiceSha256
       || [choice.first, choice.second].some(f => f.imageSha256 === input.imageSha256 || f.reviewRequestKey === proof.quality.requestKey)) return null;
   }

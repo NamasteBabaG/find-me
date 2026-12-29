@@ -464,7 +464,8 @@ export function syntheticImage26Wire(version: 12 | 13 = 12, refused: readonly st
     if (path === "/v1/chat/completions") {
       const body = JSON.parse(String(init?.body));
       if (++portraitChecks !== 1 || body.model !== "gpt-6.1-sol") throw Error("Unexpected portrait check");
-      const verdict = body.response_format?.json_schema?.name === "identity_sheet_soft_v1" ? {
+      const verdict = body.response_format?.json_schema?.name?.startsWith("identity_sheet_") ? {
+        ...(process.env.TIME_TRAVEL_RENDER?.startsWith("storybook") ? { faceRendering: "illustrated", styleDistance: 0, styleCorrection: "none" } : {}),
         sourcePhoto: { visibility: "clear", note: "Synthetic test image" },
         features: Object.fromEntries(IDENTITY_FEATURES.map(key => [key, { source: "synthetic", sheet: "synthetic", match: "same" }])),
         checks: Object.fromEntries(SHEET_CHECKS.map(key => [key, { severity: "none", note: "Synthetic test" }])),

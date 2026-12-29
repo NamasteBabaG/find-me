@@ -96,6 +96,7 @@ import { needsSelfRepair, selfRepairEnabled, nativeSizeSelfRepairWork } from "..
 import { needsPlayerReview, playerReviewEnabled } from "./local-patch-player-review";
 import { runLocalPatchSelfRepair, savedApplyingRepairOf, SELF_REPAIR_REQUEST_ACTION, type SelfRepairDeps } from "./local-patch-self-repair";
 import { WorldBudgetError } from "./world-budget";
+import { isPaintingKey } from "../../domain/generation/owner-image-interruption";
 import { recoverLocalPatchImageInterruptions } from "./local-patch-interruption-recovery";
 import { nextFundedImageCapacity, pendingImageCapacity, stoppedUnsentPaint } from "./local-patch-image-capacity";
 import { ImageCapacityRefusal, UnsentPaint } from "../../domain/generation/image-capacity";
@@ -1063,6 +1064,8 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       if (!row || row.attempts !== LOCAL_PATCH_MAX_ATTEMPTS || row.status !== "FAILED" || ownerWaiting(row)) continue;
       if (JSON.parse(row.judgeJson ?? "null")?.spareChoiceSha256 !== choice.choiceSha256) continue;
       const hideId = release.profile.hideId;
+      // Its owner already answered "one more try". That painting comes first, and the question is not asked over it.
+      if (ownerArtEnabled && await ownerArtRetryFor(c.db, { gameId, variantId: row.id, hideId, sceneVersion: trial.version }, row)) continue;
       const rejected = await confirmedPlayerArtRejection(row, hideId, trial.version);
       let closed = false;
       if (finalArt && !rejected) {
@@ -2104,9 +2107,11 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   const heldImage = outcomes.find(outcome => outcome.state === "held" && outcome.reason === attention)?.hideId;
   const imageRetryTimes: number[] = [];
   let heldImageRecovered = false;
+  let laterPaintingClosed = false;
   if (automatic) await recoverLocalPatchImageInterruptions(c, gameId, fence, {
     onWait: (retryAt, hideId) => { if (!attention || heldImage === hideId) imageRetryTimes.push(retryAt); },
     onRecovered: hideId => { if (heldImage === hideId) heldImageRecovered = true; },
+    onClosed: () => { laterPaintingClosed = true; },
   });
   const currentBudget = await boardWizardBudgetOf(c).audit(boardWizardWorldId(gameId));
   const held = currentBudget.held;
@@ -2125,6 +2130,9 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
   // parks once the wait has passed and the replacement is admitted.
   if ((held || trial && attention) && imageRetryTimes.length)
     return { ...await yieldToContinue({ retryAt: Math.min(...imageRetryTimes), verifiedWait: true }), outcomes, blocked };
+  // A painting whose answer was lost is now closed as spent. The next turn reads it fresh and asks its owner at once,
+  // instead of sleeping with the questions that were already open.
+  if (!held && !attention && laterPaintingClosed) return { ...await yieldToContinue({ verifiedWait: true }), outcomes, blocked };
   if (!held && heldImageRecovered) return { ...await yieldToContinue({ verifiedWait: true }), outcomes, blocked };
   if ((held || attention) && (automatic || !imageHoldReason)) {
     if (trial) {
@@ -2134,7 +2142,7 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       // pending sibling is still unsent, polling cannot settle a held first
       // paint. Keep all reservations, surface the unproven charge immediately.
       const noReplyDue = route.kind === "WAIT" && held && !pendingReviews &&
-        currentBudget.unknownRequestKeys.some(key => key.endsWith(":render:1")) &&
+        currentBudget.unknownRequestKeys.some(isPaintingKey) &&
         await (await import("./local-patch-image-capacity")).onlyDeferredPaints(c.db, gameId, currentBudget.pendingRequestKeys);
       if (route.kind === "WAIT" && !noReplyDue) return { ...await yieldToContinue({ pollAt: route.checkAt }), outcomes, blocked };
       attention = "FAULT UNRESOLVED_CHARGE_OR_ADMISSION";
