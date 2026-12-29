@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import assets from '../../../content/demo/passport-v1-assets.json';
+import assets from '../../../content/demo/passport-v2-assets.json';
 
 const expectedAssets = [...Object.values(assets.photos), ...Object.values(assets.discoveries)];
 
@@ -22,7 +22,7 @@ function probe(options: { type?: string | null; status?: number; corrupt?: boole
           headers: options.loginFails ? {} : { 'set-cookie': '__Host-findme_qa=synthetic-session; Path=/; Secure; HttpOnly' } });
       }
       calls.asset++;
-      if (options.loginFails || init.headers.cookie !== '__Host-findme_qa=synthetic-session' || !/^\\/demo\\/passport-v1\\/[a-f0-9]{64}\\.webp$/.test(url.pathname)) throw Error('Unexpected asset');
+      if (options.loginFails || init.headers.cookie !== '__Host-findme_qa=synthetic-session' || !/^\\/demo\\/passport-v2\\/[a-f0-9]{64}\\.webp$/.test(url.pathname)) throw Error('Unexpected asset');
       const type = Object.hasOwn(options, 'type') ? options.type : 'image/webp';
       return new Response(options.corrupt ? 'corrupt' : readFileSync('public' + url.pathname), {
         status: options.status ?? 200, headers: type === null ? {} : { 'content-type': type },

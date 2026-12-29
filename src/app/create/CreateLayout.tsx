@@ -49,7 +49,7 @@ export async function CreateFrame({ step, title, lead, user, isAdmin, width = "n
   return (
     <>
       <ScrollToTop />
-      <SiteHeader user={user} isAdmin={isAdmin} />
+      <SiteHeader user={user} isAdmin={isAdmin} flow />
       <div className="create-page">
         <CreateBackdrop />
         <main className={`fm-container fm-container--${width} fm-section create create--${width}`}>
@@ -60,23 +60,25 @@ export async function CreateFrame({ step, title, lead, user, isAdmin, width = "n
             {lead ? <p className="fm-lead">{lead}</p> : null}
           </div>
           {children}
-          <CreateAssurance t={t} photo={step !== 1} />
+          <CreateAssurance t={t} said={step === 1 ? "photo" : step === 3 ? "pay" : null} />
         </main>
       </div>
-      <SiteFooter />
+      <SiteFooter compact />
     </>
   );
 }
 
-/** Three facts under every step: what happens to the photo, who sees the card and how to cancel, where to ask (Guy, 2026-12-08). */
-function CreateAssurance({ t, photo }: { t: Dictionary; photo: boolean }) {
+/** Facts under every step: what happens to the photo, who sees the card and how to cancel, where to ask (Guy, 2026-12-08).
+ *  One note with the same three facts, as wide as the step's own cards (Guy, 2026-12-29: two of them looked odd). On a
+ *  phone, where they stack, a step that has just said one of them (`said`) leaves it out. */
+function CreateAssurance({ t, said }: { t: Dictionary; said: "photo" | "pay" | null }) {
   const a = t.create.assurance;
+  const item = (fact: "photo" | "pay") => `create__assure-item${said === fact ? " create__assure-item--said" : ""}`;
   return (
-    <aside className={photo ? "create__assure" : "create__assure create__assure--two"} aria-label={a.label}>
-      {/* The photo step says this in full beside the upload. */}
-      {photo ? <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="lock" /></span>
-        <p><strong>{a.photoTitle}</strong> {a.photoText}</p></div> : null}
-      <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="card" /></span>
+    <aside className="create__assure" aria-label={a.label}>
+      <div className={item("photo")}><span className="create__assure-icon" aria-hidden><Icon name="lock" /></span>
+        <p><strong>{a.photoTitle}</strong> {a.photoText}</p></div>
+      <div className={item("pay")}><span className="create__assure-icon" aria-hidden><Icon name="payment" /></span>
         <p><strong>{a.payTitle}</strong> {a.payText} <Link href="/cancellation">{a.refundLink}</Link></p></div>
       <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="letter" /></span>
         <p><strong>{a.helpTitle}</strong> {a.helpText} <Link href="/support">{a.helpLink}</Link></p></div>

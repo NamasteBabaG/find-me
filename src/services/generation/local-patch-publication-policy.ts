@@ -293,7 +293,7 @@ export async function localPatchForegroundPublishable(db: Prisma.TransactionClie
     if (context.reviewContext !== "fit-source-heads/v1" || !manifest ||
         sourcePlacementManifestForHide(context, input.hideId) !== manifest) return false;
     const spent = selectedSpare(context, input.hideId);
-    if (spent ? !spent.choice || spent.release.sha256 !== timeline.sha256 || manifest !== timeline.sha256 ||
+    if (spent ? !spent.choice || spent.release.sha256 !== manifest || !registeredBoardSpares().some(r => r.profile.hideId === input.hideId && r.sha256 === manifest) ||
         spent.choice.second.rowId !== input.variantId || spent.choice.second.identitySha256 !== input.identitySha256 ||
         !await spentSpareAttempt(db, input)
       : !await paintedAtPrimary(db, input, context.spares?.find(s => s.release.profile.hideId === input.hideId && s.choice))) return false;

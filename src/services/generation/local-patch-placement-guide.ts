@@ -4,9 +4,9 @@ import { guidedFrameGeometry, guidedFrameOverlay, type GuideRect } from "../../d
 /** v1 (persisted pins only): the actual original scene beyond the crop as well
  * as its local whole-body frame. This never changes the edited source, mask or return size. */
 export async function localPatchPlacementGuidePixels(input: {
-  sourcePng: Buffer; crop: GuideRect; child: GuideRect; returned: GuideRect; heads: readonly GuideRect[];
+  sourcePng: Buffer; crop: GuideRect; child: GuideRect; returned: GuideRect; heads: readonly GuideRect[]; measuredTop?: number;
 }): Promise<Buffer> {
-  const { crop, child, returned, heads } = input, geometry = guidedFrameGeometry(child, returned);
+  const { crop, child, returned, heads } = input, geometry = guidedFrameGeometry(child, returned, input.measuredTop);
   const meta = await sharp(input.sourcePng, { limitInputPixels: 8_294_400 }).metadata();
   if (!meta.width || !meta.height) throw Error("PLACEMENT_GUIDE: source dimensions required");
   const left = Math.max(0, Math.min(crop.left, ...heads.map(h => h.left)) - 80);
@@ -19,7 +19,7 @@ export async function localPatchPlacementGuidePixels(input: {
   const overlay = `<svg xmlns="http://www.w3.org/2000/svg" width="${context.width}" height="${context.height}">`
     + outline(crop, "white") + outline(returned, "#ffb020", true) + outline(geometry.target, "#00b8ff", true)
     + heads.map(h => outline(h, "#ff40b0")).join("") + "</svg>";
-  const local = await sharp(input.sourcePng).extract(crop).composite([{ input: Buffer.from(guidedFrameOverlay(child, returned)) }]).png().toBuffer();
+  const local = await sharp(input.sourcePng).extract(crop).composite([{ input: Buffer.from(guidedFrameOverlay(child, returned, input.measuredTop)) }]).png().toBuffer();
   const contextual = await sharp(input.sourcePng).extract(context).composite([{ input: Buffer.from(overlay) }]).png().toBuffer();
   const panel = await sharp(contextual).resize(512, 736, { fit: "contain", background: "#ffffff" }).png().toBuffer();
   const label = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="512" height="32"><rect width="512" height="32" fill="white"/><text x="12" y="22" font-family="sans-serif" font-size="16" fill="#202020">ORIGINAL SOURCE CONTEXT - reference only</text></svg>');
@@ -31,7 +31,7 @@ export async function localPatchPlacementGuidePixels(input: {
  * framing, with the whole-target frame and the registered heads that fall in it.
  * Nothing outside the crop is shown, so there is no second framing to copy. */
 export async function localPatchPlacementGuideV2Pixels(input: {
-  sourcePng: Buffer; crop: GuideRect; child: GuideRect; returned: GuideRect; heads: readonly GuideRect[];
+  sourcePng: Buffer; crop: GuideRect; child: GuideRect; returned: GuideRect; heads: readonly GuideRect[]; measuredTop?: number;
 }): Promise<Buffer> {
   const { crop, child, returned } = input;
   if (crop.width !== 512 || crop.height !== 768) throw Error("PLACEMENT_GUIDE: v2 guides the 512x768 crop only");
@@ -40,5 +40,5 @@ export async function localPatchPlacementGuideV2Pixels(input: {
   const outlines = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="768" viewBox="0 0 512 768">'
     + heads.map(h => `<rect x="${h.left}" y="${h.top}" width="${h.width}" height="${h.height}" fill="none" stroke="#ff40b0" stroke-width="3"/>`).join("") + "</svg>";
   return sharp(input.sourcePng, { limitInputPixels: 8_294_400 }).extract(crop)
-    .composite([{ input: Buffer.from(outlines) }, { input: Buffer.from(guidedFrameOverlay(child, returned)) }]).png().toBuffer();
+    .composite([{ input: Buffer.from(outlines) }, { input: Buffer.from(guidedFrameOverlay(child, returned, input.measuredTop)) }]).png().toBuffer();
 }

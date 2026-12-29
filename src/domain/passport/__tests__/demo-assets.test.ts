@@ -2,14 +2,14 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import sharp from 'sharp';
-import assets from '../../../../content/demo/passport-v1-assets.json';
+import assets from '../../../../content/demo/passport-v2-assets.json';
 import { demoPassport } from '../demo';
 
 it('binds every demo passport photograph and discovery to a decodable public hash-named asset', async () => {
   const urls = [...Object.values(assets.photos), ...Object.values(assets.discoveries)];
   expect(urls).toHaveLength(11);
   for (const url of urls) {
-    expect(url).toMatch(/^\/demo\/passport-v1\/[a-f0-9]{64}\.webp$/);
+    expect(url).toMatch(/^\/demo\/passport-v2\/[a-f0-9]{64}\.webp$/);
     const bytes = readFileSync(`public${url}`);
     expect(url).toContain(createHash('sha256').update(bytes).digest('hex'));
     const image = await sharp(bytes).metadata();

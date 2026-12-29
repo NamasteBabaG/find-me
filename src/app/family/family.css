@@ -58,14 +58,19 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
 .adventure .adventure__play::after { border-radius: var(--radius-4); }
 .adventure:has(.adventure__play:hover) { box-shadow: var(--shadow-2); }
 .adventure:has(.adventure__play:active, .adventure__play[data-press-feedback="true"]) { filter: brightness(0.97); }
-.adventure__tools { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); margin-block-start: var(--space-1); padding-block-start: var(--space-2); border-block-start: 1px solid var(--line); }
-.adventure__tools > .family-manage { align-self: flex-start; padding-inline: var(--space-1); font-size: var(--fs-100); line-height: var(--lh-100); }
-.adventure__tools .family-friends { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); margin: 0; }
-.adventure__tools .family-friends > .fm-btn { min-height: var(--touch-min); min-width: var(--touch-min); padding: var(--space-1); background: var(--paper); box-shadow: none; font-size: var(--fs-100); line-height: var(--lh-100); white-space: normal; text-align: center; }
-.adventure__tools .family-friends > .fm-btn:hover { background: var(--paper-2); box-shadow: var(--shadow-1); }
+/* What else a parent can do with this game: buttons of one size, read by colour. The extra games and the friends are
+   one rank (soft); managing the game is the last, on white (Guy, 2026-12-29). They share a row's width evenly. */
+.adventure__tools { position: relative; z-index: 1; display: flex; flex-flow: row wrap; gap: var(--space-1); margin-inline: var(--space-4); padding-block: var(--space-2) var(--space-3); }
+.adventure__tools .family-friends { display: contents; }
+.adventure__tools .fm-btn { flex: 1 1 100%; min-width: 0; min-height: var(--control-h); padding: var(--space-0-5) var(--space-2); white-space: normal; text-align: center; }
+.adventure__tools .fm-icon { flex: none; width: var(--space-3); height: var(--space-3); }
+/* Above the card's own hit area, so a tap on "share" never opens the game. */
+.adventure .share-game { position: relative; z-index: 1; }
+/* A page about one game reads its cards at the family area's size. */
+.family-game h2 { font-size: var(--fs-500); line-height: var(--lh-500); }
 .adventure:has(.adventure__play:focus-visible) { outline: 3px solid var(--focus); outline-offset: var(--space-0-5); }
 .adventure__map { display: block; }
-.adventure__body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-4); }
+.adventure__body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); }
 .adventure__body h2 { margin: 0; min-width: 0; font-size: var(--fs-500); line-height: var(--lh-500); overflow-wrap: anywhere; }
 .adventure__hint { margin: 0; color: var(--ink-2); font-size: var(--fs-200); line-height: var(--lh-200); }
 .adventure__title { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
@@ -92,7 +97,12 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
      column on the sea. Stretched to the column's height, it grew wider than the column and covered the words. */
   .adventure__map { display: grid; align-content: center; background: var(--sea-soft); }
   .adventure__wait { height: 100%; }
-  .adventure__body { justify-content: center; padding: var(--space-4); }
+  .adventure__body { justify-content: center; padding: var(--space-3) var(--space-4); }
+  /* The other doors run along the foot of the card, so the map and the way in stay one height. */
+  .adventure__tools { grid-column: 1 / -1; margin: 0; padding: var(--space-2) var(--space-3); border-block-start: var(--stroke-soft); }
+  .adventure__tools .fm-btn { flex-basis: 40%; }
+  /* Before the extra games open there are three: one row of three, never two and a double. */
+  .adventure__tools:not(:has(.adventure__games)) .fm-btn { flex-basis: 30%; }
   .adventure__actions { flex-direction: column; align-items: stretch; }
 }
 
@@ -120,7 +130,7 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
 .glimpse__sticker { width: var(--space-6); height: var(--space-6); animation: family-here 2400ms var(--ease-out) 600ms 3 both; }
 .glimpse__place {
   padding: var(--space-0-5) var(--space-2); border-radius: var(--radius-pill);
-  background: var(--sun); color: var(--ink); font-weight: 800; font-size: var(--fs-100); line-height: 1.25; text-align: center; max-inline-size: var(--space-16); overflow-wrap: anywhere;
+  background: var(--sun); color: var(--ink); font-weight: 800; font-size: var(--fs-100); line-height: 1.25; text-align: center; width: max-content; max-inline-size: var(--space-16); overflow-wrap: anywhere;
   box-shadow: 0 0 0 2px var(--white), var(--shadow-sticker);
 }
 /* "Here": a slow ring that leaves the sticker, three times, and then is still. */
@@ -234,7 +244,7 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
 .family-add:hover { background: var(--paper-2); color: var(--ink); }
 .family-add__plus {
   display: grid; place-items: center; width: var(--space-10); height: var(--space-10); border-radius: var(--radius-pill);
-  border: 2px dashed var(--ink-4); color: var(--ink-2); font-size: var(--fs-600); font-weight: 400; line-height: 1;
+  border: 2px dashed var(--ink-4); color: var(--ink-2); font-size: var(--fs-500); line-height: 1;
   transition: border-color var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out);
 }
 .family-add:hover .family-add__plus { border-color: var(--ink-3); background: var(--white); }
@@ -256,6 +266,7 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
   .family-hero__sticker { width: var(--space-8); height: var(--space-8); }
   .family-hero__sticker.family-sticker--initial { font-size: var(--fs-500); }
   .adventure__body, .kid__body { padding: var(--space-2) var(--space-3) var(--space-3); }
+  .adventure__tools { margin-inline: var(--space-3); }
   .adventure__actions .fm-btn { flex: 1 1 100%; }
   .glimpse { --medal: var(--space-6); }
   .glimpse__sticker { width: var(--space-5); height: var(--space-5); }
@@ -286,10 +297,9 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
 .adventure__map, .kid > :first-child:not(.kid__body) { border-block-end: var(--stroke-soft); }
 @container (min-width: 720px) { .adventure__map { border-block-end: 0; border-inline-end: var(--stroke-soft); } }
 .adventure__tools { border-block-start: var(--stroke-soft-w) dashed var(--edge-soft); }
-.adventure__tools .family-friends > .fm-btn { background: var(--white); border: var(--stroke-control); box-shadow: none; }
-.adventure__tools .family-friends > .fm-btn:hover { transform: none; background: var(--sun-soft); box-shadow: none; }
-.adventure__tools .family-friends > .fm-btn:active,
-.adventure__tools .family-friends > .fm-btn[data-press-feedback="true"] { transform: translateY(1px); box-shadow: none; }
+.adventure__manage { border: var(--stroke-control); box-shadow: none; }
+.adventure__manage:hover { transform: none; background: var(--sun-soft); box-shadow: none; }
+.adventure__manage:active { transform: translateY(1px); box-shadow: none; }
 .adventure__worlds li { background: var(--white); box-shadow: var(--ring-soft); }
 .adventure__worlds li.is-current { background: var(--sun-soft); box-shadow: var(--ring-control); }
 .tally { box-shadow: var(--ring-soft); }
@@ -311,10 +321,3 @@ img.family-sticker { border-radius: var(--radius-2); object-fit: contain; }
 .family-add__plus { border-color: var(--edge-control); color: var(--ink); background: var(--white); }
 .family-back:hover, .family-manage:hover { background: var(--white); box-shadow: var(--ring-control); }
 
-.adventure__games {
-  flex-wrap: wrap;
-  min-height: var(--touch-kid); display: flex; align-items: center; justify-content: center; gap: var(--space-1);
-  padding: var(--space-1) var(--space-2); background: var(--sea-soft); color: var(--ink);
-  border-radius: var(--radius-3); font-weight: 600; text-align: center; text-decoration: none;
-}
-.adventure__games:hover, .adventure__games:focus-visible { background: var(--sun-soft); text-decoration: underline; }

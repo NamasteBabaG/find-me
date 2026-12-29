@@ -85,6 +85,7 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
   demand((await c.storage.get(avatar.storagePath)).length > 0, "the avatar bytes are missing");
   const who = { name: child.displayName, avatarUrl: signedAssetUrl(c, avatar.id) };
   const locale = game.locale === "he" ? "he" : "en";
+  const layout = placements.release?.version === "time-travel-placement/v1" ? placements.release.layout : undefined;
   const scenes = [];
   const worlds = new Map<string, PlayWorld>();
   const assemblyStartedAt = performance.now();
@@ -97,7 +98,7 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
   for (const scene of game.scenes) {
     if (window?.deadlineAt !== undefined && window.deadlineAt - Date.now() < 50_000) throw new LocalPatchPublicationDeadline();
     const board = placements.boards.find(board => board.board === scene.sceneSlug);
-    const def = sceneBySlug(scene.sceneSlug, scene.sceneVersion);
+    const def = sceneBySlug(scene.sceneSlug, scene.sceneVersion, layout);
     demand(board && `public${def.art.base}` === board.art, `the ${scene.sceneSlug} board is not the authored artwork`);
     demand(scene.targets.length === board.hides.length, `${scene.sceneSlug} needs exactly ${board.hides.length} painted targets`);
     const includedHides = board.hides.filter(hide => !partialRelease?.omittedHideIds.includes(hide.id));
@@ -203,7 +204,7 @@ async function assembleLocalPatchGame(c: Container, gameId: string, sunburstTail
     scenes, worlds: [...worlds.values()], ...(game.giftJson ? { gift: JSON.parse(game.giftJson) } : {}) }));
   if (!game.scenes.every(scene => isCollectionVersion(scene.sceneVersion))) return config;
   const version = game.scenes[0]!.sceneVersion;
-  const catalog = timeEntry(version, game.scenes[0]!.sceneSlug)?.base.adventure ?? (version === 13 ? detectiveFamilyForBoard(game.scenes[0]!.sceneSlug).adventure
+  const catalog = timeEntry(version, game.scenes[0]!.sceneSlug, layout)?.base.adventure ?? (version === 13 ? detectiveFamilyForBoard(game.scenes[0]!.sceneSlug).adventure
     : version === INTEGRATED_COLLECTION_VERSION ? INTEGRATED_WIZARD_CATALOG
       : version === REFRESHED_COLLECTION_VERSION ? REFRESHED_WIZARD_CATALOG : WIZARD_ADVENTURE_CATALOG);
   let base = placements.primaryPlacement ? spareAdventure(catalog, placements.primaryPlacement) : catalog;

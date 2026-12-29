@@ -611,7 +611,6 @@
    They are gold, not grey: a place waiting for a sticker, not a gap. Once the stamp
    has landed, a hop runs through the empty slots one after another, each with a gold
    ring that opens and fades, and repeats every few seconds while the page is open.
-   The "?" on the keep-searching button hops last, tying the slots to the way back.
    Transform and opacity only, so a weak tablet keeps it on the compositor. */
 .passport-finale__items li[data-collected=false] {
   position: relative;
@@ -639,15 +638,7 @@
   6% { opacity: 1; transform: scale(1); }
   20% { opacity: 0; transform: scale(1.22); }
 }
-.passport-finale__seek-mark {
-  display: inline-grid; place-items: center; flex: none;
-  inline-size: var(--space-3); block-size: var(--space-3); border-radius: var(--radius-pill);
-  background: var(--gold); color: var(--ink); font-size: var(--fs-100); line-height: 1; font-weight: 800;
-  box-shadow: inset 0 0 0 2px var(--white);
-}
-.passport-finale[data-phase=settled] .passport-finale__seek-mark {
-  animation: passport-seek 3200ms calc(300ms + var(--seek-count, 6) * 110ms) cubic-bezier(.3, .7, .3, 1) infinite both;
-}
+.passport-finale__seek { text-align: center; text-wrap: balance; }
 @media (min-width: 601px) and (max-height: 800px) {
   .passport-finale header h2 { margin-bottom: var(--space-2); }
   .passport-finale__status { margin-top: var(--space-2); }

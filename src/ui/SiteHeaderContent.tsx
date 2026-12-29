@@ -15,11 +15,12 @@ function AccountMark() {
 }
 
 /** Adult-facing page chrome. The game itself never shows this header. `clear`: the home page's, which starts with no
- *  ground of its own and takes the colour of the section behind it. */
-export function SiteHeaderContent({ t, user, isAdmin, clear = false }: { t: Dictionary; user: { email: string } | null; isAdmin: boolean; clear?: boolean }) {
+ *  ground of its own and takes the colour of the section behind it. `flow`: inside an order, where the only way on is
+ *  the step itself: the logo, the language and the account, without the site's menu or a second "create a game". */
+export function SiteHeaderContent({ t, user, isAdmin, clear = false, flow = false }: { t: Dictionary; user: { email: string } | null; isAdmin: boolean; clear?: boolean; flow?: boolean }) {
   const accountLabel = user ? t.common.myGames : t.common.signIn;
   return (
-    <header className={`fm-header${clear ? " fm-header--clear" : ""}`}>
+    <header className={`fm-header${clear ? " fm-header--clear" : ""}${flow ? " fm-header--flow" : ""}`}>
       <div className="fm-container fm-header__inner">
         <Link href="/" className="fm-logo" aria-label={t.common.brand} title={t.common.brand}>
           <span className="fm-logo__mark" aria-hidden>
@@ -29,13 +30,13 @@ export function SiteHeaderContent({ t, user, isAdmin, clear = false }: { t: Dict
             {t.common.brand}
           </span>
         </Link>
-        <nav className="fm-nav fm-nav--main" aria-label={t.nav.main}>
+        {flow ? null : <nav className="fm-nav fm-nav--main" aria-label={t.nav.main}>
           <Link href="/#demo">{t.nav.demo}</Link>
           <Link href="/#how">{t.nav.how}</Link>
           <Link href="/#gift">{t.nav.gift}</Link>
           <Link href="/#pricing">{t.nav.pricing}</Link>
           {isAdmin ? <Link href="/admin/orders">{t.common.admin}</Link> : null}
-        </nav>
+        </nav>}
         <div className="fm-header__cta">
           <LanguageSwitcher />
           {/* The way back to a game already bought. It used to be hidden below
@@ -46,9 +47,9 @@ export function SiteHeaderContent({ t, user, isAdmin, clear = false }: { t: Dict
             <AccountMark />
             <span className="fm-header__account-label">{accountLabel}</span>
           </Link>
-          <Link href="/create" className="fm-btn fm-btn--sm">
+          {flow ? null : <Link href="/create" className="fm-btn fm-btn--sm">
             {t.common.createGame}
-          </Link>
+          </Link>}
         </div>
       </div>
       {clear ? <HeaderTone /> : null}

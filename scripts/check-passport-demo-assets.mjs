@@ -13,10 +13,10 @@ const login = await fetch(`${origin}/qa-access/login`, {
 });
 const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
 if (login.status !== 303 || !cookie.includes('__Host-findme_qa=')) throw Error('Normal QA login failed; no image probe performed');
-const assets = JSON.parse(readFileSync('content/demo/passport-v1-assets.json', 'utf8'));
+const assets = JSON.parse(readFileSync('content/demo/passport-v2-assets.json', 'utf8'));
 const result = [];
 for (const url of [...Object.values(assets.photos), ...Object.values(assets.discoveries)]) {
-  if (!/^\/demo\/passport-v1\/[a-f0-9]{64}\.webp$/.test(url)) throw Error('Not an approved public demo asset');
+  if (!/^\/demo\/passport-v2\/[a-f0-9]{64}\.webp$/.test(url)) throw Error('Not an approved public demo asset');
   const started = performance.now();
   const response = await fetch(`${origin}${url}`, { headers: { cookie }, redirect: 'manual', signal: AbortSignal.timeout(20000) });
   const bytes = Buffer.from(await response.arrayBuffer());

@@ -61,7 +61,6 @@
 .friend-reaction__choices button[aria-pressed="true"] { background: var(--sun); border-color: var(--ink); }
 .family-friends { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
 .family-friends__world { display: grid; gap: var(--space-1); font-weight: 700; }
-.family-friends__world select { min-height: var(--touch-min); padding: var(--space-1) var(--space-2); font: inherit; border-radius: var(--radius-2); background: var(--white); color: var(--ink); }
 .family-friends__note { font-size: var(--fs-100); color: var(--ink-2); }
 .family-friends__details { margin-block: var(--space-1); }
 /* Flex hides the native marker, so the row says it opens the way the FAQ does: a "+" that turns into "×". */
@@ -89,6 +88,6 @@
 /* Inside the dialog's frame: a 1px edge on the close, the fields and the adult panel; no offset. */
 .friend-dialog__close { box-shadow: var(--ring-control); }
 .friend-dialog__close:active { box-shadow: var(--ring-control); }
-.family-friends__world select, .family-friends__link input { border: var(--stroke-control); }
+.family-friends__link input { border: var(--stroke-control); }
 .family-friends__details > summary::after { box-shadow: var(--ring-control); }
 .family-friends__adult { border: var(--stroke-soft); }

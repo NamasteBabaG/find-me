@@ -286,7 +286,7 @@ export async function resolveLocalPatchBoardsForGame(db: Reader, gameId: string,
   const release = await sourcePlacementReleaseOf(db, gameId);
   demand(sceneVersion !== 13 || release?.baseSceneVersion === 13, "Detective source context cannot fall back without its exact family pin");
   if (release?.version === "time-travel-placement/v1") {
-    const entry = timeEntry(sceneVersion);
+    const entry = timeEntry(sceneVersion, undefined, release.layout);
     if (!entry || release.baseSceneVersion !== sceneVersion || !db.game) throw Error("TIMELINE: missing exact version or game");
     await verifyTimelineSelection({game: db.game}, gameId, sceneVersion);
     const { releases, completion } = await boardSpareSelectionOf(db, gameId);

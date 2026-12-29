@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ComponentPropsWithRef, ReactNode } from "react";
 
-type Variant = "primary" | "secondary" | "ghost" | "sea" | "berry" | "danger";
+type Variant = "primary" | "secondary" | "soft" | "ghost" | "sea" | "berry" | "danger";
 type Size = "sm" | "md" | "lg" | "kid";
 
 function classes(variant: Variant, size: Size, block: boolean, extra?: string): string {

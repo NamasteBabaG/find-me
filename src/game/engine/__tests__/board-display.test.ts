@@ -9,14 +9,14 @@ import kingdom from "../../../../content/adventures/wizard-kingdom-art.json";
 import type { SceneConfig } from "@/domain/game/config";
 import { resolveDemoDisplay, resolveDisplayBoardUrl } from "../board-display";
 import { targetGeometry } from "../target-geometry";
-import { publicBeachDemo } from "../../../../content/demo/beach-v1";
+import { publicBalloonDemo } from "../../../../content/demo/balloons-v1";
 
 const digest = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const sceneFor = (e: typeof entries[number]) => ({ art: { base: e.source, width: e.width, height: e.height } }) as SceneConfig;
 
 describe("immutable source-bound player transport", () => {
   it.each(["he", "en"] as const)("keeps the home demo below 1.5 MB including all hide patches without cropping or changing the master (%s)", async locale => {
-    const config = publicBeachDemo(locale);
+    const config = publicBalloonDemo(locale);
     const scene = config.scenes[0]!, board = config.adventure!.boards[0]!;
     const original = JSON.stringify(config);
     const shown = resolveDemoDisplay(scene, board, config.child.avatarUrl)!.scene;
@@ -34,7 +34,7 @@ describe("immutable source-bound player transport", () => {
       const patch = readFileSync(`public${after.sprite.url}`);
       totalBytes += patch.length;
       expect(after.sprite.url).toContain(digest(patch).slice(0, 16));
-      const expected = await sharp(`public${before.sprite.url}`).resize(before.sprite.width * 3 / 4).webp({ quality: 84, effort: 6 }).toBuffer();
+      const expected = await sharp(`public${before.sprite.url}`).resize(before.sprite.width * 3 / 4).webp({ quality: 58, effort: 6 }).toBuffer();
       expect(patch.equals(expected)).toBe(true);
     }
     expect(totalBytes).toBeLessThan(1_500_000);
@@ -46,9 +46,9 @@ describe("immutable source-bound player transport", () => {
   });
 
   it("ships the complete public painting scaled uniformly, without a crop", async () => {
-    const config = publicBeachDemo("en"), scene = config.scenes[0]!;
+    const config = publicBalloonDemo("en"), scene = config.scenes[0]!;
     const shown = resolveDemoDisplay(scene, config.adventure!.boards[0]!, config.child.avatarUrl)!;
-    const expected = await sharp(`public${scene.art.base}`).resize(scene.art.width * 3 / 4).webp({ quality: 84, effort: 6 }).toBuffer();
+    const expected = await sharp(`public${scene.art.base}`).resize(scene.art.width * 3 / 4).webp({ quality: 58, effort: 6 }).toBuffer();
     expect(readFileSync(`public${shown.scene.art.base}`).equals(expected)).toBe(true);
   });
 

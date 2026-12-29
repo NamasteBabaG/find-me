@@ -2,7 +2,7 @@ import { canManageGameCreation } from "@/domain/game/access";
 import { notFound } from "next/navigation";
 import { getContainer } from "@/services/container";
 import { currentUser, draftTokenFromCookie, isAdminEmail } from "@/lib/server/session";
-import { SiteHeader } from "@/ui/Shell";
+import { SiteFooter, SiteHeader } from "@/ui/Shell";
 import { CreatingStatus } from "./CreatingStatus";
 import { GameConfigSchema } from "@/domain/game/config";
 import { QA_WIZARD_MOCK_STYLE } from "@/domain/generation/qa-wizard-mock";
@@ -29,12 +29,13 @@ export default async function CreatingPage({ params }: { params: Promise<{ gameI
   }
   return (
     <>
-      <SiteHeader user={user} isAdmin={isAdminEmail(user?.email)} />
-      <main className="fm-container fm-container--narrow fm-section fm-stack fm-stack--4">
+      <SiteHeader user={user} isAdmin={isAdminEmail(user?.email)} flow />
+      <main className="fm-container fm-container--narrow fm-section fm-stack fm-stack--4 creating">
         {simulation ? <QaWizardSimulationNotice t={simulation.t} /> : null}
         {/* The review link shows for an admin session, and for a game an admin owns: on a QA box the tester who paid is the person who approves, and was reading "a person checks" about themselves. */}
         <CreatingStatus gameId={gameId} childName={name} isAdmin={isAdminEmail(user?.email) || isAdminEmail(game.owner?.email)} />
       </main>
+      <SiteFooter compact />
     </>
   );
 }

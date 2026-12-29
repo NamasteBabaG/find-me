@@ -308,7 +308,7 @@ describe("guided discoveries through the real viewport", () => {
 describe("one child at a time through the actual animated viewport", () => {
   it("uses one lightweight home board for preload, play and stickers and still accepts a tap on the head", async () => {
     const config = buildDemoConfig("he"), scene = config.scenes[0]!;
-    const player = await mountPlayer({ width: 390, height: 658 }, scene, [], false, config, true);
+    const player = await mountPlayer({ width: 1600, height: 900 }, scene, [], false, config, true);
     act(() => vi.advanceTimersByTime(2000));
     const image = player.stage.querySelector<HTMLImageElement>(".stage__base")!;
     const url = image.getAttribute("src")!;
@@ -317,7 +317,7 @@ describe("one child at a time through the actual animated viewport", () => {
     expect(LoadedImage.instances.map(i => i.src)).not.toContain(scene.art.base);
     expect([image.width, image.height]).toEqual([scene.art.width, scene.art.height]);
     const patch = player.stage.querySelector<HTMLImageElement>("[data-target] img")!.getAttribute("src");
-    expect(patch).toMatch(/^\/demo\/beach-v1\/display-/);
+    expect(patch).toMatch(/^\/demo\/balloons-v1\/display-/);
     expect(LoadedImage.instances.map(i => i.src)).toContain(patch);
     expect(player.container.querySelector(".mission__face")?.getAttribute("src")).toBe(hero.faceThumb.src);
     expect(player.curtainOpen()).toBe(true);

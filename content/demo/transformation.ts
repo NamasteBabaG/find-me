@@ -1,4 +1,4 @@
-import { publicBeachDemo } from "./beach-v1";
+import { publicBalloonDemo } from "./balloons-v1";
 import assets from "./beach-v1-assets.json";
 
 /** Demo-only artwork. No customer photograph or game asset belongs here.
@@ -8,7 +8,7 @@ import assets from "./beach-v1-assets.json";
 export const transformationExample = {
   photo: "/demo/example-photo.jpg",
   identitySheet: assets.identitySheet,
-  scene: "beach",
-  target: "sandcastle",
-  sprite: publicBeachDemo("he").scenes[0]!.targets.find(t => t.id === "sandcastle")!.sprite,
+  scene: "balloon-fair",
+  target: "pelican",
+  sprite: publicBalloonDemo("he").scenes[0]!.targets.find(t => t.id === "pelican")!.sprite,
 } as const;

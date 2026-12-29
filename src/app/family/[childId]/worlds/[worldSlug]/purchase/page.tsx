@@ -43,5 +43,5 @@ export default async function WorldPurchasePage({ params, searchParams }: {
       </section>
       {context.earlierPaymentHref ? <LinkButton href={context.earlierPaymentHref} variant="ghost">{t.worldPurchase.returnPayment}</LinkButton> : null}
       <LinkButton href={context.returnHref} variant="ghost">{t.worldPurchase.back}</LinkButton>
-    </main><SiteFooter /></>;
+    </main><SiteFooter compact /></>;
 }

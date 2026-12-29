@@ -8,7 +8,8 @@
 export type IconName =
   | "person" | "print" | "camera" | "map" | "gift" | "search" | "bulb" | "heart" | "replay" | "bag" | "family" | "cake" | "plane"
   | "link" | "book" | "lock" | "key" | "pencil" | "sparkle" | "speaker" | "letter" | "globe" | "crown" | "hourglass"
-  | "brush" | "star" | "cloud" | "card" | "home" | "candle" | "chevron" | "check" | "plus" | "arrow";
+  | "brush" | "star" | "cloud" | "card" | "home" | "candle" | "chevron" | "check" | "plus" | "arrow"
+  | "share" | "payment" | "settings";
 
 const P: Record<IconName, string[]> = {
   camera: ["M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2.2h5.6L16.3 7h2.2A1.5 1.5 0 0 1 20 8.5v9A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5z", "M12 16.2a3.4 3.4 0 1 0 0-6.8 3.4 3.4 0 0 0 0 6.8z"],
@@ -44,6 +45,9 @@ const P: Record<IconName, string[]> = {
   chevron: ["m6.5 9.5 5.5 5.5 5.5-5.5"],
   plus: ["M12 5v14", "M5 12h14"],
   arrow: ["M5 12h14", "m13 6 6 6-6 6"],
+  share: ["M12 15V4", "m7.8 8 4.2-4.2L16.2 8", "M5 12.5v6a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-6"],
+  payment: ["M4.5 5.5h15A1.5 1.5 0 0 1 21 7v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17V7a1.5 1.5 0 0 1 1.5-1.5z", "M3 10h18", "M6.5 14.8h3.5"],
+  settings: ["M4 7.5h8M18 7.5h2", "M15 10a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z", "M4 16.5h2M12 16.5h8", "M9 19a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"],
   candle: ["M9.5 10.5h5v9.5h-5z", "M12 10.5V8.6", "M12 3.6c1.3 1.4 1.3 2.7 0 3.6-1.3-.9-1.3-2.2 0-3.6z", "M6.5 20.5h11"],
 };
 

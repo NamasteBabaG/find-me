@@ -258,7 +258,7 @@ describe("passport book interaction", () => {
     expect(sources).toEqual([]);
     act(() => notify([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver));
     expect(sources).toHaveLength(6);
-    expect(sources.every(src => /^\/demo\/passport-v1\/[a-f0-9]{64}\.webp$/.test(src))).toBe(true);
+    expect(sources.every(src => /^\/demo\/passport-v2\/[a-f0-9]{64}\.webp$/.test(src))).toBe(true);
     expect(disconnect).toHaveBeenCalled();
   });
   it("shows a cached cover portrait without waiting for another load event", () => {

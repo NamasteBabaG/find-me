@@ -6,6 +6,7 @@ import type { GameConfig, SpriteRef } from "@/domain/game/config";
 import type { Locale } from "@/i18n/config";
 import { sceneBySlug } from "./scene-catalog.service";
 import { beachDemoPatches } from "../../content/demo/beach-patches";
+import { publicBalloonDemo } from "../../content/demo/balloons-v1";
 import { publicBeachDemo } from "../../content/demo/beach-v1";
 
 /**
@@ -57,7 +58,8 @@ export function demoPatchCoverage(slug: string, targets: readonly { id: string }
 
 const DEMO_NAME: Record<Locale, string> = { en: "Anna", he: "נועה" };
 
-export function buildDemoConfig(locale: Locale, slug = "beach", name?: string): GameConfig {
+export function buildDemoConfig(locale: Locale, slug = "balloon-fair", name?: string): GameConfig {
+  if (slug === "balloon-fair") return publicBalloonDemo(locale, name);
   if (slug === "beach") return publicBeachDemo(locale, name);
   const scene = sceneBySlug(slug);
   const child = { name: name ?? DEMO_NAME[locale], avatarUrl: DEMO_FACE };

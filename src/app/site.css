@@ -278,7 +278,7 @@
 .sec-head .fm-lead { max-width: 56ch; }
 
 /* The landing's one rhythm: every section breathes by the same beat. */
-.how, .gift-sec, .worlds-sec, .pricing-sec, .faq-sec, .trust-sec, .tf, #inside.fm-section { padding-block: var(--section-y); }
+.how, .gift-sec, .worlds-sec, .pricing-sec, .faq-sec, .trust-sec, .tf, .voices, .kids-sec, .ap-site, #inside.fm-section { padding-block: var(--section-y); }
 
 /* Bands (Guy, 2026-11-26: "not the whole site in one colour, blocks of slightly different grounds"). Each landing
    section runs edge to edge on its own ground, white and paper between the tinted ones, so the page reads as a
@@ -435,7 +435,12 @@
 .trust__item h3 { font-size: var(--fs-300); line-height: var(--lh-300); }
 .trust__item p { color: var(--ink-2); font-size: var(--fs-100); line-height: var(--lh-100); }
 @media (max-width: 1023px) { .trust { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 600px) { .trust { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+  /* Beside its text, as every other icon row on the page reads. */
+  .trust { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-3); }
+  .trust__item { display: grid; grid-template-columns: var(--space-6) minmax(0, 1fr); column-gap: var(--space-2); row-gap: var(--space-0-5); }
+  .trust__icon { grid-row: 1 / span 2; margin: 0; }
+}
 
 /* FAQ: a ruled list, not a stack of cards. The answer opens smoothly where the browser can animate to auto. */
 .faq { display: grid; gap: 0; max-width: var(--container-text); margin-inline: auto; border-top: 1px solid var(--line); }
@@ -501,7 +506,7 @@
 .level-choice__title { padding: 0; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-200); line-height: var(--lh-200); }
 .level-choice__same { margin: 0; font-size: var(--fs-100); line-height: var(--lh-100); color: var(--ink-2); }
 .level-choice__options { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); padding-top: var(--space-1); }
-.level-card { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "art name" "art line"; align-content: center; column-gap: var(--space-2); min-width: 0; min-height: var(--touch-min); padding: var(--space-2); text-align: start; color: var(--ink); }
+.level-card { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "art name check" "art line check"; align-content: center; column-gap: var(--space-2); min-width: 0; min-height: var(--touch-min); padding: var(--space-2); text-align: start; color: var(--ink); }
 .level-card:active { transform: scale(0.98); }
 .level-card:has(.level-card__input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 4px; }
 .level-card__input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
@@ -514,7 +519,7 @@
 .level-art__lens { fill: var(--sea-soft); }
 .level-art__spark { fill: var(--sun); }
 .level-art__step { fill: var(--ink); }
-.level-card__check { position: absolute; top: calc(var(--space-1) * -1); inset-inline-end: calc(var(--space-1) * -1); display: grid; place-items: center; width: var(--space-3); height: var(--space-3); border-radius: var(--radius-pill); background: var(--white); box-shadow: inset 0 0 0 2px var(--ink-4), var(--shadow-1); transition: background var(--dur-1), box-shadow var(--dur-1); }
+.level-card__check { grid-area: check; align-self: center; display: grid; place-items: center; width: var(--space-3); height: var(--space-3); border-radius: var(--radius-pill); background: var(--white); box-shadow: inset 0 0 0 2px var(--ink-4), var(--shadow-1); transition: background var(--dur-1), box-shadow var(--dur-1); }
 .level-card.fm-card--selected .level-card__check { background: var(--sea); box-shadow: var(--shadow-1); animation: fm-pop-in var(--dur-3) var(--ease-pop); }
 .level-card.fm-card--selected .level-card__check::after { content: ""; width: var(--space-2); height: var(--space-2); background: var(--white); -webkit-mask: var(--icon-check) center / contain no-repeat; mask: var(--icon-check) center / contain no-repeat; }
 .level-card__name { grid-area: name; font-family: var(--font-display); font-weight: 800; font-size: var(--fs-300); line-height: var(--lh-300); overflow-wrap: anywhere; }
@@ -697,6 +702,14 @@
 .summary__pay[aria-busy="true"] .fm-btn__label { visibility: visible; opacity: 1; }
 .summary__pay[aria-busy="true"] .fm-spinner { position: static; margin: 0; }
 .summary__back { display: flex; justify-content: center; }
+.summary__secure { margin: 0; font-size: var(--fs-50); line-height: var(--lh-50); color: var(--ink-2); text-align: center; }
+.summary__secure .fm-icon { display: inline-block; width: var(--space-2); height: var(--space-2); margin-inline-end: var(--space-0-5); vertical-align: -0.25em; }
+/* Beside the pay card the order card is as tall: the chosen world takes the room, instead of a hole above the total. */
+@media (min-width: 861px) {
+  .summary__world--only { flex: 1; align-content: center; padding: var(--space-3); gap: var(--space-3); }
+  .summary__world--only .summary__emblem { width: var(--space-16); height: var(--space-16); }
+  .summary__world--only .summary__world-name { font-size: var(--fs-500); line-height: var(--lh-500); }
+}
 
 /* The parent's photo as framed, in a round sticker (FramedPhoto). */
 .framed-photo { position: relative; display: block; flex: none; border-radius: var(--radius-pill); overflow: hidden; background: var(--paper-2); box-shadow: 0 0 0 3px var(--white), var(--shadow-1); }
@@ -734,9 +747,11 @@
   .pick__check { top: 50%; margin-top: calc(var(--space-4) / -2); }
   .summary { gap: var(--space-2); }
   .summary__card { padding: var(--space-2); border-radius: var(--radius-3); }
-  /* The name keeps its line; "Edit" sits under it. */
-  .summary__who { grid-template-columns: auto minmax(0, 1fr); row-gap: var(--space-1); }
-  .summary__edit { grid-column: 2; justify-self: start; }
+  /* On a phone "Edit" is its pencil alone, still 48px and still named, so the photo, the name and it share one line. */
+  .summary__edit { justify-content: center; width: var(--touch-min); padding: 0; }
+  .summary__edit-label { display: none; }
+  .summary__edit .fm-icon { width: 20px; height: 20px; }
+  .summary__docs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* A phone on its side: 375px tall. The step's content has to be on screen before anyone scrolls. */
 @media (max-height: 480px) and (orientation: landscape) {
@@ -753,10 +768,18 @@
 /* The wizard on desktop (Guy, 2026-12-08: "cramped, and missing content"). The step fills the screen down to the fold,
    sits in a small world (hills and the brand's eyes along the bottom) and reads at a desktop scale; under it, three
    facts a parent wants before paying. Phones keep their compact layout; the facts stack under the step there too. */
-.create-page { position: relative; isolation: isolate; overflow: clip; background: linear-gradient(180deg, var(--paper) 40%, var(--band-sky) 100%); }
+.create-page { position: relative; isolation: isolate; overflow: clip; background: var(--ground-sky); }
 .create-page__backdrop { display: none; }
-.create__assure { display: grid; gap: var(--space-2); grid-template-columns: minmax(0, 1fr); width: 100%; max-width: var(--container-mid); margin-inline: auto; }
-.create__assure-item { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-3); background: color-mix(in srgb, var(--white) 72%, transparent); box-shadow: var(--hairline); }
+/* One note, its lines divided by a hair: three separate cards read as three more things to do. */
+.create__assure { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; max-width: var(--container-mid); margin-inline: auto; border-radius: var(--radius-3); }
+.create__assure-item { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2); }
+.create__assure-item + .create__assure-item { border-block-start: var(--stroke-soft); }
+@media (max-width: 960px) {
+  .create__assure-item--said { display: none; }
+  .create__assure-item--said:first-child + .create__assure-item { border-block-start: 0; }
+}
+/* Side by side, the card fact is in the row under the form, so the pay button need not repeat it. */
+@media (min-width: 961px) { .summary__secure { display: none; } }
 .create__assure-item p { margin: 0; color: var(--ink-2); font-size: var(--fs-100); line-height: var(--lh-100); }
 .create__assure-item strong { display: block; color: var(--ink); font-family: var(--font-display); font-weight: 800; font-size: var(--fs-200); line-height: var(--lh-200); }
 .create__assure-icon { flex: none; display: grid; place-items: center; width: var(--space-5); height: var(--space-5); border-radius: var(--radius-2); background: var(--sun-soft); color: var(--ink); font-size: var(--fs-300); }
@@ -778,7 +801,9 @@
   .create .fm-card--pad-4, .create .fm-card--pad-6 { padding: var(--space-5) var(--space-6); border-radius: var(--radius-4); }
   .create .fm-card--pad-4.fm-stack--3, .create .fm-card--pad-6.fm-stack--3 { gap: var(--space-3); }
   /* A form step is 880px wide; the three facts take the wider row under it, centred on the step. */
-  .create__assure { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-2); align-self: center; margin-inline: 0; width: min(var(--container-mid), calc(100vw - 2 * var(--gutter))); max-width: none; }
+  .create__assure-item { padding: var(--space-3); }
+  .create__assure-item + .create__assure-item { border-block-start: 0; border-inline-start: var(--stroke-soft); }
+  .create__assure { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: var(--space-2); align-self: center; margin-inline: 0; width: min(var(--container-mid) - 2 * var(--gutter), 100vw - 2 * var(--gutter)); max-width: none; }
 }
 @keyframes create-peek { 0%, 20%, 70%, 100% { transform: translateY(0); } 32%, 58% { transform: translateY(-22px); } }
 @media (prefers-reduced-motion: reduce) { .create-page__peek { animation: none; transform: translateY(-22px); } }
@@ -840,6 +865,10 @@
   .cp-time__title { font-size: var(--fs-300); line-height: var(--lh-300); }
 }
 .cp__card { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); text-align: center; padding: var(--space-4); overflow: hidden; }
+/* Before the first answer: the same card, its circle and two lines waiting. */
+.cp__card--loading .fm-skeleton { width: 60%; height: var(--space-3); border-radius: var(--radius-pill); }
+.cp__card--loading .fm-skeleton:first-child { width: var(--space-20); height: var(--space-20); margin-block: var(--space-1); }
+.cp__card--loading .fm-skeleton:last-child { width: 80%; height: var(--space-2); }
 .cp__stage {
   position: relative; width: var(--space-20); height: var(--space-20); border-radius: var(--radius-pill);
   display: grid; place-items: center; margin: var(--space-1) auto;
@@ -857,7 +886,14 @@
 .cp__portrait { display: block; width: 100%; height: 100%; border-radius: var(--radius-pill); overflow: hidden; background: var(--white); isolation: isolate; animation: cp-pop var(--dur-3) var(--ease-out) both; }
 .cp__avatar { display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(1.18); transform-origin: 50% 42%; }
 .cp--done { gap: var(--space-3); }
-.cp__delivery { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding-top: var(--space-2); border-top: 1px solid var(--line); width: 100%; }
+.cp__actions { display: grid; gap: var(--space-2); width: 100%; max-width: 440px; margin-block: var(--space-1); }
+.cp__actions .fm-btn { white-space: normal; }
+/* The game and sharing it are one pair; managing and help stand apart below (Guy, 2026-12-29). */
+.cp__actions .share-game { margin-block-end: var(--space-2); }
+.cp__actions .fm-icon { width: 20px; height: 20px; }
+.cp__resend { min-height: var(--touch-min); padding: 0 var(--space-1); border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.cp__delivery p { margin: 0; }
+.cp__delivery { display: flex; flex-direction: column; align-items: center; gap: var(--space-0-5); padding-top: var(--space-2); border-top: 1px solid var(--line); width: 100%; }
 /* After the game itself: the parent's two other doors, side by side, wrapping on a narrow phone. */
 .cp__next { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-1); width: 100%; }
 .cp__pencil { font-size: var(--fs-800); line-height: 1; animation: cp-scribble 1.6s ease-in-out infinite; transform-origin: 80% 80%; }
@@ -913,6 +949,14 @@
 .library { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
 /* Sharing a game: the link as a ticket to send, not a long address to read (Guy, 2026-10-05). Two equal ways to send
    it, and replacing it is a quiet line below, with what it is for. */
+/* Sharing in one tap, wherever a finished game is met (ShareGame.tsx). */
+.share-game { display: flex; flex-direction: column; gap: var(--space-1); width: 100%; }
+.share-game .fm-icon, .share-actions .fm-icon { width: 20px; height: 20px; }
+/* Second in rank wherever it stands, so it keeps the ink edge and the step inside a card too. */
+.share-game .fm-btn.fm-btn--secondary { border: var(--stroke); box-shadow: var(--lift); }
+.share-game .fm-btn.fm-btn--secondary:hover { box-shadow: var(--lift-hover); }
+.share-game .fm-btn.fm-btn--secondary:active { box-shadow: var(--lift-pressed); }
+.share-game__hint { margin: 0; font-size: var(--fs-100); line-height: var(--lh-100); color: var(--ink-2); text-align: center; }
 .share-ticket { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-3); background: var(--paper-2); box-shadow: inset 0 0 0 2px var(--line); }
 .share-ticket__icon { display: grid; place-items: center; flex-shrink: 0; width: var(--space-6); height: var(--space-6); border-radius: 50%; background: var(--white); box-shadow: var(--shadow-1); font-size: var(--fs-300); }
 .share-ticket__text { display: flex; flex-direction: column; gap: var(--space-0-5); min-width: 0; }
@@ -1208,21 +1252,12 @@
    run (sun, aqua, lavender, coral) so a card never reads as a key. Kept last on purpose, as one layer over the
    rules above: it changes strokes, grounds and shadows, never layout. */
 
-/* Playful seams: each tinted band is scalloped where it meets the cream on either side. */
-.band--sky, .band--lilac, .band--mint { position: relative; }
-.band--sky::before, .band--lilac::before, .band--mint::before,
-.band--sky::after, .band--lilac::after, .band--mint::after {
-  content: ""; position: absolute; inset-inline: 0; z-index: 1; height: var(--space-2); background: var(--band); pointer-events: none;
-}
-.band--sky::before, .band--lilac::before, .band--mint::before {
-  bottom: calc(100% - 1px);
+/* The scalloped seam: the messages rise into the demo's sun. Every other seam on the site is a drawing (src/ui/Seam.tsx). */
+.voices { position: relative; }
+.voices::before {
+  content: ""; position: absolute; inset-inline: 0; bottom: calc(100% - 1px); z-index: 1; height: var(--space-2); background: var(--band); pointer-events: none;
   -webkit-mask: radial-gradient(circle at 50% 100%, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
   mask: radial-gradient(circle at 50% 100%, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
-}
-.band--sky::after, .band--lilac::after, .band--mint::after {
-  top: calc(100% - 1px);
-  -webkit-mask: radial-gradient(circle at 50% 0, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
-  mask: radial-gradient(circle at 50% 0, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
 }
 
 /* Hero: the devices stand on a sun slab (the hero's one frame); the facts and world names take a soft edge. */
@@ -1340,7 +1375,7 @@
 .summary__included .fm-icon { box-shadow: var(--ring-soft); color: var(--ink); }
 .summary__total { border-top: var(--stroke-soft-w) dashed var(--edge-control); }
 /* The reassurances under the step are notes beside the frame, not frames of their own: a soft edge, no slab. */
-.create__assure-item { background: var(--white); border: var(--stroke-soft); box-shadow: none; }
+.create__assure { background: var(--white); border: var(--stroke-soft); }
 .create__assure-icon { border: var(--stroke-soft); border-radius: var(--radius-pill); }
 /* After payment: the mock payment, the wait and the progress all stand on the same slab. */
 .psp__card, .pw__stage { border: var(--stroke); box-shadow: 8px 10px 0 var(--sun); }
@@ -1359,17 +1394,6 @@
 .band--sea { --band: var(--band-sea); position: relative; color: var(--white); }
 .band--sea .sec-head h2, .band--sea h3 { color: var(--white); }
 .band--sea .fm-lead, .band--sea .fm-small { color: var(--on-sea); }
-.band--sea::before, .band--sea::after { content: ""; position: absolute; inset-inline: 0; z-index: 1; height: var(--space-2); background: var(--band); pointer-events: none; }
-.band--sea::before {
-  bottom: calc(100% - 1px);
-  -webkit-mask: radial-gradient(circle at 50% 100%, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
-  mask: radial-gradient(circle at 50% 100%, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
-}
-.band--sea::after {
-  top: calc(100% - 1px);
-  -webkit-mask: radial-gradient(circle at 50% 0, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
-  mask: radial-gradient(circle at 50% 0, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
-}
 
 /* What's inside, on the sea: quiet panes, every icon on a sun disc. */
 .band--sea .features > .feature { background: var(--on-sea-pane); border: 0; box-shadow: none; }
@@ -1413,40 +1437,43 @@
 
 /* ─── Three more children: photo, character, place in the drawing. A phone swipes them. ─── */
 .tf-more h2 { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: var(--fs-700); line-height: var(--lh-700); letter-spacing: -0.03em; text-align: center; }
-.tf-more__list { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
-.tf-kid { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); background: var(--white); border: var(--stroke); border-radius: var(--radius-4); }
+.tf-more__list { list-style: none; margin: var(--space-6) 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
+.tf-kid { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); background: var(--white); border: var(--stroke); border-radius: var(--radius-4); }
 .tf-kid img { display: block; width: 100%; height: auto; object-fit: cover; border-radius: var(--radius-3); }
 .tf-kid__faces { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-1); }
-.tf-kid__place { margin: 0; text-align: center; font-weight: 700; }
+.tf-kid__place { margin: 0; text-align: center; font-weight: 700; font-size: var(--fs-300); line-height: var(--lh-300); }
 @media (max-width: 760px) {
   .tf-more__list { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 82%; gap: var(--space-2); overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: var(--gutter); margin-inline: calc(-1 * var(--gutter)); padding: 0 var(--gutter) var(--space-1); scrollbar-width: none; }
   .tf-more__list::-webkit-scrollbar { display: none; }
   .tf-kid { scroll-snap-align: start; }
 }
-.tf-more .fm-lead { margin: var(--space-1) 0 0; text-align: center; }
+.tf-more .fm-lead { margin: var(--space-2) 0 0; text-align: center; }
 .photo-care { width: 100%; max-width: 640px; margin-inline: auto; padding: var(--space-3); background: var(--white); border: var(--stroke-soft); border-radius: var(--radius-3); text-align: start; }
 .photo-care h2 { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-family: var(--font-display); font-weight: 800; font-size: var(--fs-300); line-height: var(--lh-300); }
 .photo-care ul { display: grid; gap: var(--space-1); margin: var(--space-2) 0; padding-inline-start: var(--space-3); }
 .photo-care li, .photo-care a { font-size: var(--fs-100); line-height: var(--lh-100); }
 .photo-care a { display: inline-flex; align-items: center; min-height: 48px; margin-bottom: calc(-1 * var(--space-1)); }
-@media (min-width: 961px) { .create__assure--two { grid-template-columns: repeat(2, minmax(0, 360px)); justify-content: center; } }
 
 /* ─── What people wrote: three short quotes in plain speech bubbles, the name under the tail. ─── */
-.voices, .kids-sec { padding-block: var(--space-6); }
-.voices .sec-head { margin-bottom: var(--space-3); }
-.voices__list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: var(--space-3); }
+.voices__list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
 .voice { display: flex; flex-direction: column; gap: var(--space-2); }
-.voice blockquote { position: relative; margin: 0; padding: var(--space-2) var(--space-3); background: var(--white); border: var(--stroke); border-radius: var(--radius-3); font-size: var(--fs-200); line-height: var(--lh-200); color: var(--ink); }
+.voice blockquote { flex: 1; position: relative; margin: 0; padding: var(--space-3) var(--space-4); background: var(--white); border: var(--stroke); border-radius: var(--radius-4); font-size: var(--fs-300); line-height: var(--lh-300); text-wrap: balance; }
 .voice blockquote > span { quotes: "\201C" "\201D"; }
 .voice blockquote:lang(he) > span { quotes: "\05F4" "\05F4"; }
 .voice blockquote > span::before { content: open-quote; }
 .voice blockquote > span::after { content: close-quote; }
 /* The tail: physical right + bottom borders, so once rotated it points down in both directions. */
-.voice blockquote::after { content: ""; position: absolute; inset-inline-start: var(--space-4); bottom: -9px; width: 16px; height: 16px; background: var(--white); border-right: var(--stroke); border-bottom: var(--stroke); transform: rotate(45deg); }
-.voice__from { padding-inline-start: var(--space-3); color: var(--ink-2); font-size: var(--fs-100); line-height: var(--lh-100); font-weight: 700; }
+.voice blockquote::after { content: ""; position: absolute; inset-inline-start: var(--space-5); bottom: -9px; width: 16px; height: 16px; background: var(--white); border-right: var(--stroke); border-bottom: var(--stroke); transform: rotate(45deg); }
+.voice__from { padding-inline-start: var(--space-4); font-family: var(--font-display); font-size: var(--fs-300); line-height: var(--lh-300); font-weight: 800; }
 @media (max-width: 760px) {
-  .voices, .kids-sec { padding-block: var(--space-5); }
-  .voices__list { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .voices__list { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
   .voice { width: 88%; }
+  .voice blockquote { padding: var(--space-2) var(--space-3); font-size: var(--fs-200); line-height: var(--lh-200); }
+  .voice blockquote::after { inset-inline-start: var(--space-4); }
+  .voice__from { padding-inline-start: var(--space-3); }
   .voice:nth-child(2) { justify-self: end; }
 }
+
+/* A seam between two grounds: as tall as its drawing on a wide screen, and never a thin line on a phone. */
+.seam { position: relative; height: max(88px, 8.34vw); overflow: hidden; margin-block: -1px; background: var(--seam-from); pointer-events: none; }
+.seam.seam > svg { position: absolute; inset: 0; width: 100%; height: 100%; }

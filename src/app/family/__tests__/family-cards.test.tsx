@@ -14,6 +14,7 @@ vi.mock("@/ui/friends/FamilyFriendSharing", () => ({
     return <button type="button" data-testid="friend-entry">Synthetic friends entry</button>;
   },
 }));
+vi.mock("@/ui/ShareGame", () => ({ ShareGame: ({ playUrl }: { playUrl: string }) => <button type="button" data-testid="share-game" data-url={playUrl} /> }));
 import { AdventureCard, ChildCard, FamilyCompanion } from "../FamilyCards";
 
 function world(overrides: Partial<WorldSummary> = {}): WorldSummary {
@@ -76,6 +77,16 @@ describe("family adventure presentation keeps the existing action destinations",
     render(<AdventureCard adventure={item} child={child([item])} t={getDict("en")} eager={false} friendIntent="private-world" />);
     expect(mocks.sharing.mock.calls[0]?.[0].initialOpen).toBe(false);
     expect(mocks.sharing.mock.calls[0]?.[0].worlds).toEqual([{ slug: "synthetic-world", name: "Synthetic world" }]);
+  });
+
+  it("offers sharing on a ready game that has a link, and never on one still being made", () => {
+    const t = getDict("en"), url = "https://example.test/play/synthetic";
+    const ready = render(<AdventureCard adventure={adventure()} child={child()} t={t} eager={false} playUrl={url} />);
+    expect(ready.getByTestId("share-game").dataset.url).toBe(url); cleanup();
+    const noLink = render(<AdventureCard adventure={adventure()} child={child()} t={t} eager={false} />);
+    expect(noLink.queryByTestId("share-game")).toBeNull(); cleanup();
+    const waiting = render(<AdventureCard adventure={adventure({ ready: false, preparation: "preparing" })} child={child()} t={t} eager={false} playUrl={url} />);
+    expect(waiting.queryByTestId("share-game")).toBeNull();
   });
 
   it("does not show friend controls when no world is eligible", () => {

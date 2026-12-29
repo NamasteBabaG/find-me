@@ -10,6 +10,7 @@ import { CREATION_MILESTONES, type CreationMilestone, type CreationState, type M
 import { isAfterPayment, isGameStatus } from "@/domain/order-state";
 import { startSerialPoll } from "@/lib/serial-poll";
 import { Icon } from "@/ui/Icon";
+import { ShareGame } from "@/ui/ShareGame";
 
 interface Status {
   status: string;
@@ -165,9 +166,9 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
   );
 
   if (!s) return (
-    <div className="fm-stack fm-stack--3">
-      <h1 className="create__title">{tf(cr.title, { name: childName })}</h1>
-      {offline ? reconnecting : <div className="fm-skeleton" style={{ height: "var(--space-16)" }} aria-busy />}
+    <div className="fm-stack fm-stack--3 cp">
+      <div className="create__head"><h1 className="create__title">{tf(cr.title, { name: childName })}</h1></div>
+      {offline ? reconnecting : <div className="fm-card cp__card cp__card--loading" aria-busy><span className="fm-skeleton" /><span className="fm-skeleton" /><span className="fm-skeleton" /></div>}
       {paymentHelp}
     </div>
   );
@@ -296,10 +297,16 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
         </div>
         <h1 className="cp__title">{tf(cr.readyTitle, { name: childName })}</h1>
         <p className="fm-lead">{cr.readyOpen}</p>
-        <LinkButton href={s.playUrl} size="lg" block className="cp__open">
-          {cr.open}
-        </LinkButton>
+        {/* One column, one size: the colour alone says what comes first (Guy, 2026-12-29). The game, sending it on, this
+            game's management (greeting, sharing, deletion), help for this order. What is only told stands under them. */}
+        <nav className="cp__actions" aria-label={cr.nextNav}>
+          <LinkButton href={s.playUrl} block className="cp__open">{cr.open}</LinkButton>
+          <ShareGame playUrl={s.playUrl} childName={childName} hint={false} />
+          <LinkButton href={`/library/${encodeURIComponent(gameId)}`} variant="soft" block><Icon name="settings" />{cr.manageGame}</LinkButton>
+          <LinkButton href={`/support?order=${encodeURIComponent(gameId)}`} variant="secondary" block><Icon name="letter" />{cr.help}</LinkButton>
+        </nav>
         <div className="cp__delivery fm-small">
+          <p>{t.library.share.hint}</p>
           <p>{mailLine}</p>
           {resend === "sent" ? (
             <strong>{cr.resent}</strong>
@@ -310,18 +317,12 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
           ) : (
             <>
               {resend === "error" ? <span>{cr.resendError} </span> : null}
-              <button type="button" className="fm-btn fm-btn--secondary fm-btn--sm" onClick={sendAgain} disabled={resend === "busy"}>
+              <button type="button" className="cp__resend" onClick={sendAgain} disabled={resend === "busy"}>
                 {cr.resend}
               </button>
             </>
           )}
         </div>
-        {/* Pilot QA (2026-11-23): the game is the one call, and the parent's two other doors are named beside it, as
-            buttons a finger can hit: this game's management (greeting, sharing, deletion) and help for this order. */}
-        <nav className="cp__next" aria-label={cr.nextNav}>
-          <LinkButton href={`/library/${encodeURIComponent(gameId)}`} variant="secondary">{cr.manageGame}</LinkButton>
-          <LinkButton href={`/support?order=${encodeURIComponent(gameId)}`} variant="ghost">{cr.help}</LinkButton>
-        </nav>
       </div>
     );
   }

@@ -1,3 +1,5 @@
+import { turtle, turtlePrimary, explorerSizes } from "../../../content/time-travel/turtle-listener-v1";
+import { LISTENER, cave, sandals, listenerId, listener, listenerNeighbors, listenerScenery, listenerSize, runnerProfile, runnerScenery } from "../../../content/time-travel/listener-v1";
 import { placementFiles } from "../../../content/time-travel/v1/placement-files";
 import { AdventureCatalogSchema } from "../../domain/adventure/content";
 import { assertPlaceable, cropOf, LocalPatchBoardSchema, maskForHide, type LocalPatchHide } from "../../domain/scene/local-patch-hides";
@@ -40,11 +42,17 @@ function scenery(window: Window, expected: string, hide: LocalPatchHide) {
   return window.fixedScenery ? { ...window.fixedScenery, hideId: hide.id } : null;
 }
 
-export function timeTravelPlacements(pin: ReturnType<typeof timeTravelPin>) {
+export function timeTravelPlacements(pin: ReturnType<typeof timeTravelPin>, layout?: typeof LISTENER) {
   const { level } = pin;
   if (!Object.hasOwn(families, level) || hash(pin) !== hash(timeTravelPin(level)))
     throw Error("TIME_TRAVEL: invalid placement pin");
   const { pack, version } = families[level];
+  const revised = layout === LISTENER;
+  function updated(id:string) {
+    if (!revised) return;
+    if (version === 12) return turtlePrimary(id);
+    if (id === listenerId) return { hide:listener, neighbors:listenerNeighbors, scenery:listenerScenery };
+  }
   const spares = placementFiles[level].spares as unknown as readonly SpareFile[];
   if (pack.active || pack.sceneVersion !== version || pack.boards.length !== 9 || hash({pack,spares}) !== pin.sha256)
     throw Error("TIME_TRAVEL: catalog differs from the pinned revision");
@@ -60,15 +68,36 @@ export function timeTravelPlacements(pin: ReturnType<typeof timeTravelPin>) {
         scene.art.sha256 !== b.source.sha256 || "public" + scene.art.base !== b.source.path ||
         scene.targets.length !== 3 || !scene.targets.every((t,j) => t.id === b.definition.hides[j]?.targetId))
       throw Error("TIME_TRAVEL: invalid inactive scene " + b.board);
+    for (const previous of b.definition.hides) {
+      const listener = updated(previous.id)?.hide;
+      if (!listener) continue;
+      const target = scene.targets.find(t => t.id === listener.targetId)!;
+      const {left,top,width,height} = listener.mask;
+      const x = (listener.left + left + width/2)/3840, y = (listener.top + top + height/2)/2160;
+      target.action = listener.placement.support;
+      for (const slot of target.slots)
+        Object.assign(slot, { x, y, scale:Math.min(0.25,height/2160), hintZone:{x,y,r:height/4320}, hintText:listener.hint });
+    }
     return scene;
   });
   const world = WorldDefinitionSchema.parse({ ...timeline, active: false, purchasable: false, slug: pack.worldSlug,
     nodes: timeline.nodes.map(n => ({...n,boardSlug:scenes[n.routeIndex-1]!.slug})) });
   if (new Set(world.nodes.map(n=>n.boardSlug)).size !== 9) throw Error("TIME_TRAVEL: duplicate route");
   const catalog = AdventureCatalogSchema.parse({ version: 1, releaseId: "time-travel-" + level + "-v1",
-    boards: pack.boards.map(b => b.adventure) });
+    boards: pack.boards.map(b => {
+      if (!revised || !(version === 13 && b.board === cave || version === 12 && b.board === turtle)) return b.adventure;
+      const relocate = <T extends {x:number;y:number}>(z:T) => {
+        const before = b.definition.hides.find(h=>z.x===h.left/3840 && z.y===h.top/2160);
+        const next = before && updated(before.id)?.hide;
+        return next ? {...z,x:next.left/3840,y:next.top/2160} : z;
+      };
+      const {postcard,personalZones} = b.adventure;
+      return {...b.adventure, personalZones:personalZones.map(relocate),postcard:{...postcard,crop:relocate(postcard.crop)}};
+    }) });
   const boards = pack.boards.map((b,i) => {
     const board = LocalPatchBoardSchema.parse(b.definition);
+    const moveRunner = revised && version === 12 && board.board === sandals;
+    board.hides = board.hides.map(h=>structuredClone(updated(h.id)?.hide ?? h));
     const source = { art: b.source.path, sha256: b.source.sha256, width: b.source.width, height: b.source.height };
     assertPlaceable(board, source);
     const file = spares[i]!;
@@ -77,7 +106,8 @@ export function timeTravelPlacements(pin: ReturnType<typeof timeTravelPin>) {
       const crop = cropOf(hide), child = maskForHide(hide);
       const returnRect = localPatchReturnRegion(crop, child, hide.returnRect).local;
       const ctx = { boardId: b.board, hideId: hide.id, source, crop, returnRect };
-      const check = prepareSourceNeighborContract({ version: SOURCE_NEIGHBOR_CONTRACT_VERSION, ...ctx, ...b.sourceNeighbors[j] }, ctx);
+      const listening = updated(hide.id);
+      const check = prepareSourceNeighborContract({ version: SOURCE_NEIGHBOR_CONTRACT_VERSION, ...ctx, ...b.sourceNeighbors[j], ...(listening ? {neighbors:listening.neighbors} : {}) }, ctx);
       if (!check.ok) throw Error("TIME_TRAVEL: invalid source neighbours");
       const base = { crop, child, returnRect };
       const contract = sourcePlacementContractSchema.parse({ boardId: b.board, hideId: hide.id, source, sceneVersion: version,
@@ -85,12 +115,14 @@ export function timeTravelPlacements(pin: ReturnType<typeof timeTravelPin>) {
         base, effective: base, sourceNeighbors: { contract: check.contract, contractSha256: check.contractSha256 },
         recovery: { version: "source-placement-recovery/v1", crop: "fixed", childEnvelope: "within-authored",
           returnWindow: "within-authored", minimumFeather: 12, sourceHeads: "intact-at-boundary" } });
-      const profile = spareProfileSchema.parse(file.records[j]);
+      const prior = spareProfileSchema.parse(file.records[j]);
+      const profile = !listening && !moveRunner ? prior : spareProfileSchema.parse(moveRunner ? runnerProfile(prior)
+        : { ...prior, originalCrop:crop, placementId:prior.placementId.replace(/-v1$/, "-v2") });
       if (profile.hideId !== hide.id || profile.targetId !== hide.targetId) throw Error("TIME_TRAVEL: spare mission mismatch");
       const release = { profile, sha256: hash(profile) };
       const moved = sparePlacement(board, contract, release);
-      const primary = scenery(b.windowContracts[j] as unknown as Window, hide.id, hide);
-      const spare = scenery(file.windowContract, b.board + "-" + level + "-spare", moved.hide);
+      const primary = listening ? listening.scenery : scenery(b.windowContracts[j] as unknown as Window, hide.id, hide);
+      const spare = moveRunner ? {...runnerScenery,hideId:hide.id} : scenery(file.windowContract, b.board + "-" + level + "-spare", moved.hide);
       return { hideId: hide.id, targetId: hide.targetId, release,
         primary: { hide, contract, scenery: primary }, spare: { hide: moved.hide, contract: moved.contract, scenery: spare } };
     });
@@ -123,14 +155,25 @@ export function timeTravelPlacements(pin: ReturnType<typeof timeTravelPin>) {
   }
   // A spare keeps the mission id. Select the foreground by the actual layout,
   // never by a process-global "latest" choice from a different order.
-  function sceneryFor(id:string, placement: LocalPatchHide["placement"], mask?:LocalPatchHide["mask"]) {
-    const mission = boards.flatMap(b=>b.missions).find(m=>m.hideId===id);
-    if (!mission) return undefined;
+  function layoutFor(id:string, placement: LocalPatchHide["placement"], mask?:LocalPatchHide["mask"]) {
+    const entry = boards.find(b => b.missions.some(m => m.hideId === id));
+    const mission = entry?.missions.find(m => m.hideId === id);
+    if (!mission || !entry) return undefined;
     const plans=[mission.primary,mission.spare].filter(p =>
       hash(p.hide.placement)===hash(placement) && (mask===undefined || hash(p.hide.mask)===hash(mask)));
     if (plans.length!==1) throw Error("TIME_TRAVEL: unregistered foreground layout");
-    return structuredClone(plans[0]!.scenery);
+    const index = plans[0] === mission.spare ? 3 : entry.missions.indexOf(mission);
+    return { ...plans[0]!, boardId: entry.board.board, index };
   }
-  return { world, scenes, project, sceneryFor, boards: boards.map(b => structuredClone(b.board)),
+  function sizeLayoutFor(id: string, placement: LocalPatchHide["placement"]) {
+    const layout = layoutFor(id, placement);
+    if (!layout) return undefined;
+    return { boardId: layout.boardId, index: layout.index, hide: structuredClone(layout.hide) };
+  }
+  function sceneryFor(id:string, placement: LocalPatchHide["placement"], mask?:LocalPatchHide["mask"]) {
+    return structuredClone(layoutFor(id, placement, mask)?.scenery);
+  }
+  const layoutDigest = revised ? hash({pin,layout,boards,scenes,catalog,size:version===13?listenerSize:explorerSizes}) : pin.sha256;
+  return { layoutDigest, world, scenes, project, sceneryFor, sizeLayoutFor, boards: boards.map(b => structuredClone(b.board)),
     spares: boards.flatMap(b => b.missions.map(m => structuredClone(m.release))) };
 }

@@ -45,7 +45,7 @@ export function Voices({ t, names }: { t: Dictionary; names: readonly string[] }
   const v = t.home.voices;
   if (!v.items.length) return null;
   return (
-    <section id="voices" data-header-tone="lilac" className="voices band band--lilac" aria-labelledby="voices-title">
+    <section id="voices" data-header-tone="white" className="voices band band--white" aria-labelledby="voices-title">
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2 id="voices-title">{v.title}</h2>
@@ -67,7 +67,7 @@ export function Voices({ t, names }: { t: Dictionary; names: readonly string[] }
 export function HowItWorks({ t }: SectionProps) {
   const h = t.home.how;
   return (
-    <section id="how" data-header-tone="white" className="how band band--white">
+    <section id="how" data-header-tone="sky" className="how band band--white">
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2>{h.title}</h2>
@@ -88,7 +88,6 @@ export function HowItWorks({ t }: SectionProps) {
           ))}
         </Reveal>
       </div>
-      <Joy which="shore" />
     </section>
   );
 }
@@ -97,7 +96,7 @@ export function HowItWorks({ t }: SectionProps) {
 export function Levels({ t }: { t: Dictionary }) {
   const l = t.create.level;
   return (
-    <section id="levels" data-header-tone="mint" className="levels-sec band band--mint">
+    <section id="levels" data-header-tone="white" className="levels-sec band band--mint">
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2>{l.title}</h2>
@@ -122,7 +121,7 @@ export function Levels({ t }: { t: Dictionary }) {
 /* ─── What's inside: six promises as one ruled table, each chip in the next tint of the run ─── */
 const INSIDE_ORDER = ["three", "hints", "noFail", "replay", "bag", "link"] as const;
 /** One picture per promise (a check on every card said nothing). */
-const INSIDE_ICONS: readonly IconName[] = ["search", "bulb", "heart", "replay", "bag", "family"];
+const INSIDE_ICONS: readonly IconName[] = ["search", "bulb", "heart", "replay", "book", "family"];
 
 export function Inside({ t }: SectionProps) {
   const s = t.home.inside;
@@ -155,7 +154,7 @@ export function Inside({ t }: SectionProps) {
 export function GiftSection({ t }: SectionProps) {
   const g = t.home.gift;
   return (
-    <section id="gift" data-header-tone="lilac" className="gift-sec band band--lilac">
+    <section id="gift" data-header-tone="sky" className="gift-sec band band--lilac">
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2>{g.title}</h2>
@@ -200,9 +199,7 @@ export function GiftSection({ t }: SectionProps) {
 export function Worlds({ t, carousel }: { t: Dictionary; carousel: CarouselWorld[] }) {
   const w = t.home.worlds;
   return (
-    <section id="worlds" data-header-tone="white" className="worlds-sec band band--white">
-      {/* The night this section opens with, for the header above it (HeaderTone); the rest is light. */}
-      <span className="worlds-sec__night" data-header-tone="night" aria-hidden />
+    <section id="worlds" data-header-tone="night" className="worlds-sec band band--white">
       <Joy which="night" />
       <div className="fm-container">
         <Reveal className="sec-head">
@@ -278,7 +275,7 @@ export function Pricing({ t, locale, allowedTiers, currency, prices }: SectionPr
 export function Trust({ t }: SectionProps) {
   const tr = t.home.trust;
   return (
-    <section id="trust" data-header-tone="mint" className="trust-sec band band--mint">
+    <section id="trust" data-header-tone="white" className="trust-sec band band--mint">
       <div className="fm-container">
         <Reveal className="sec-head">
           <h2>{tr.title}</h2>

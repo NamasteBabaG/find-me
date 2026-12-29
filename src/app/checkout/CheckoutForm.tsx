@@ -130,6 +130,7 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
       <Button type="submit" size="lg" block loading={pending} className="summary__pay">
         {pending ? ck.openingPayment : tf(ck.pay, { price: priceLabel })}
       </Button>
+      <p className="summary__secure"><Icon name="lock" />{ck.secure}</p>
     </form>
   );
 }

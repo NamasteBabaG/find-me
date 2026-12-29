@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { PassportStamp } from "@/ui/passport/StampMark";
 import { getDict } from "@/i18n";
 import { passportCeremony, passportPhoto, type PassportPreference } from "@/domain/passport/passport";
+import { afterplay } from "@/domain/game/afterplay";
 import type { PlayStore } from "../store/play-store";
 import { gameWorlds, type GameConfig, type SceneConfig } from "@/domain/game/config";
 import { readPassportPreferences, keepPassportPreference } from "../engine/passport-storage";
@@ -111,6 +112,8 @@ export function PassportCompletion({ store, scene, onStay }: { store: PlayStore;
   const seekOrder = new Map(board.discoveries.filter(item => !found.has(item.id)).map((item, i) => [item.id, i]));
   const next = store.nextScene();
   const multiWorld = gameWorlds(store.config).length > 1;
+  // The whole world is found: the map this button leads to is also where the extra games have just opened.
+  const world = gameWorlds(store.config)[0], games = !next && !multiWorld && world && afterplay(store.config, world, store.progress)?.shelf;
   const folio = store.config.scenes.findIndex(s => s.slug === scene.slug) * 2 + 1;
   const saving = store.albumMode === "owner" && ["idle", "loading", "saving"].includes(store.albumState);
   const saveIssue = store.albumState === "unsaved" ? g.album.unsaved
@@ -135,8 +138,8 @@ export function PassportCompletion({ store, scene, onStay }: { store: PlayStore;
       <p className="passport-finale__status" role="status">{store.demo ? copy.demo : saveIssue ?? (saving ? copy.saving : failed ? copy.unavailable : store.albumMode === "owner" ? copy.savedAccount : copy.savedLocal)}</p>
       {failed ? <button className="fm-btn fm-btn--ghost" onClick={() => setAttempt(n => n + 1)}>{copy.retry}</button> : null}
       <div className="passport-finale__actions">
-        {!store.demo ? <button className="fm-btn fm-btn--lg" autoFocus onClick={() => leave(next ? () => store.openScene(next) : store.round?.active ? () => store.goToMap(scene.slug) : multiWorld ? store.goToWorlds : () => store.goToMap(scene.slug))}>{next ? g.complete.next : store.round?.active ? g.replay.roundFinished : multiWorld ? g.hub.back : g.scene.backToMap}</button> : <button className="fm-btn fm-btn--lg" autoFocus onClick={() => leave(() => store.replayScene())}>{g.complete.again}</button>}
-        {remaining > 0 ? <button className="fm-btn fm-btn--secondary passport-finale__seek" style={{ "--seek-count": remaining } as CSSProperties} onClick={() => leave(onStay)}><span className="passport-finale__seek-mark" aria-hidden="true">?</span>{remaining === 1 ? g.collection.keepMoreOne : tf(g.collection.keepMore, { n: remaining })}</button> : null}
+        {!store.demo ? <button className="fm-btn fm-btn--lg" autoFocus onClick={() => leave(next ? () => store.openScene(next) : store.round?.active ? () => store.goToMap(scene.slug) : multiWorld ? store.goToWorlds : () => store.goToMap(scene.slug))}>{next ? g.complete.next : store.round?.active ? g.replay.roundFinished : multiWorld ? g.hub.back : games ? g.scene.toMapAndGames : g.scene.backToMap}</button> : <button className="fm-btn fm-btn--lg" autoFocus onClick={() => leave(() => store.replayScene())}>{g.complete.again}</button>}
+        {remaining > 0 ? <button className="fm-btn fm-btn--secondary passport-finale__seek" onClick={() => leave(onStay)}>{remaining === 1 ? g.collection.keepMoreOne : tf(g.collection.keepMore, { n: remaining })}</button> : null}
         {!store.demo ? <button className="fm-btn fm-btn--ghost" onClick={() => leave(store.openPassport)}>{copy.open}</button> : null}
       </div>
     </div>

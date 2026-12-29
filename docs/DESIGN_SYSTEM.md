@@ -208,3 +208,35 @@ Guy: more life (animation, sound, clouds, the page's vibe), never less colour. A
 - **A keepsake not found yet is a waiting place, never a failure.** Up to six dashed boxes each captioned "not found yet" put six small notices of what the child had not done down one page. It is a shallow well pressed into the paper with a single faint mark instead; the words stay in the markup for a screen reader.
 - **The book yields before the page does.** A 510px floor on a 640px-tall phone left about 130px for a toolbar, an index strip and a status line, so the page scrolled ~98px and the index fell below the fold — on the screen size a child is most likely to read on. On a short phone the floor relaxes and the contents step down with it; every viewport now sits at zero vertical and zero horizontal overflow.
 - **The crease is desktop-only.** On a phone there is one page, so there is no fold: drawn there it runs straight down the middle of the picture.
+
+## The whole-site pass (2026-12-29)
+
+- **Sharing is one tap** (`src/ui/ShareGame.tsx`): the phone's share sheet, or the link copied where there is none. It sits
+  directly under the play action on the child's page and on the finished-order card; on the game's own page it is the primary
+  action. Replacing the link stays there only.
+- **Inside an order the site steps back.** `SiteHeader flow` has no navigation and no "create a game"; `SiteFooter compact` is one
+  strip with the service and legal links. The family area uses the compact footer too.
+- **Four ranks, one size.** Buttons that stand together are the same width and height, and only the colour ranks them: sun
+  (the one way on), white on ink with the step (`secondary`, sharing), sky on a 1px edge (`soft`, more to do), white on a 1px edge
+  (managing, help). Anything a finger can press looks like a button; a small service action inside a sentence is an underlined link.
+- **Reassurance is one card with the same three facts on every step,** as wide as the step's cards. On a phone a step that has
+  just said one of them leaves it out.
+- **One icon, one meaning:** `share` sends a game, `payment` is a card, `settings` manages a game, `book` is the passport.
+- **Every drop-down uses `.fm-select`,** so the arrow and its spacing are ours on every device.
+- **The last button says where it leads.** When finding everything has just opened the extra games, the way back reads "To the map
+  and more games"; otherwise it stays "Back to the map".
+- **Messages, gallery and extra games breathe with the page.** They use `--section-y` and the landing's own heading and
+  container. The gallery and the messages share one white ground. The gallery keeps its own heading and its "three examples" line, so its children never
+  read as the message writers' own. A message is a plain bubble with the writer's first name in bold under its tail.
+  Names come from `VOICE_NAMES`; when it is missing the bubbles show without names and nothing fails, so check them after a release.
+
+## Grounds and seams (2026-12-29)
+
+- A full-width section stands on one flat ground, never on a fade: `--ground-white` (or `--ground-paper` on reading
+  pages), `--ground-sky`, `--ground-sea`, `--ground-night`, and `--ground-sun`, which belongs to the demo alone. A soft
+  spotlight behind one object (the passport, the worlds) may sit on the night as long as the edges stay the flat ground.
+- Two neighbours on the same ground follow one another with no seam. Where the ground changes, `<Seam>` (`src/ui/Seam.tsx`)
+  draws the change: `sunrise` into the demo, `clouds` into sky, night and the footer, `waves` down into the sea, `shore`
+  and `beach` out of it. The messages alone keep the scalloped edge, under the demo.
+- A new section takes a ground from this list. A new kind of seam comes from the same places (sky, sea, sun), in flat
+  layers, and ends in the ground below it.

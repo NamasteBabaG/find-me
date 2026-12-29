@@ -103,12 +103,12 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
             {purchase ? null : (
               <a className="summary__edit" href={creationDraftHref("name", draft.id)} aria-label={draft.searchLevel ? ck.editChildLevel : ck.editChild}>
                 <Icon name="pencil" />
-                {ck.edit}
+                <span className="summary__edit-label">{ck.edit}</span>
               </a>
             )}
           </div>
           {worlds.map((world) => (
-            <div key={world.slug} className="summary__world">
+            <div key={world.slug} className={`summary__world${worlds.length === 1 ? " summary__world--only" : ""}`}>
               <WorldEmblem slug={world.slug} className="summary__emblem" />
               <div className="summary__lines">
                 <h3 className="summary__world-name">{pick(world.name, locale)}</h3>

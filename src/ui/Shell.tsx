@@ -4,18 +4,37 @@ import { isDev } from "@/lib/env";
 import { getI18n } from "@/i18n/server";
 import { SiteHeaderContent } from "./SiteHeaderContent";
 import { serviceCopy } from "@/domain/legal";
+import { Seam, type Ground } from "./Seam";
 import { LogoEyes } from "./Icon";
 
 /** Adult-facing page chrome. The game itself never shows this header. */
-export async function SiteHeader({ user, isAdmin, clear = false }: { user: { email: string } | null; isAdmin: boolean; clear?: boolean }) {
+export async function SiteHeader({ user, isAdmin, clear = false, flow = false }: { user: { email: string } | null; isAdmin: boolean; clear?: boolean; flow?: boolean }) {
   const { t } = await getI18n();
-  return <SiteHeaderContent t={t} user={user} isAdmin={isAdmin} clear={clear} />;
+  return <SiteHeaderContent t={t} user={user} isAdmin={isAdmin} clear={clear} flow={flow} />;
 }
 
-export async function SiteFooter() {
+/** `compact`: one quiet strip under a page with a task of its own (an order, the family area), where the full
+ *  site map was longer than the page above it. Every service and legal page stays one tap away. */
+export async function SiteFooter({ compact = false, from = "paper" }: { compact?: boolean; from?: Ground }) {
   const { t, locale } = await getI18n();
   const service = serviceCopy[locale];
+  if (compact) return (
+    <footer className="fm-footer fm-footer--compact" data-header-tone="ink">
+      <div className="fm-container">
+        <nav className="fm-footer__row" aria-label={service.navigation}>
+          <Link href="/support">{service.support}</Link>
+          <Link href="/privacy">{service.privacy}</Link>
+          <Link href="/terms">{service.terms}</Link>
+          <Link href="/cancellation">{service.cancellation}</Link>
+          <Link href="/accessibility">{service.accessibility}</Link>
+        </nav>
+        <span>© {new Date().getFullYear()} {t.common.brand}</span>
+      </div>
+    </footer>
+  );
   return (
+    <>
+    <Seam kind="clouds" from={from} to="ink" />
     <footer className="fm-footer" data-header-tone="ink">
       <div className="fm-container">
         <div className="fm-footer__grid">
@@ -63,6 +82,7 @@ export async function SiteFooter() {
         </div>
       </div>
     </footer>
+    </>
   );
 }
 

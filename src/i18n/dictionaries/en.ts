@@ -184,8 +184,8 @@ export const en = {
   meta: {
     title: "Find Me Worlds | A personal search game starring your child",
     description: "Turn one photo into a personal browser game: children search for their illustrated selves in adventure scenes, with hints and a digital gift option.",
-    /** The share picture (a busy beach painting from the demo world). */
-    imageAlt: "A busy illustrated beach full of people, umbrellas and sandcastles to search through",
+    /** The share picture (the demo painting, with no child in it). */
+    imageAlt: "A busy illustrated balloon fair in the sky, full of people, pelicans and wooden decks to search through",
   },
   common: {
     /** Said before the photo step, wherever the price is. The refund line follows the policy in domain/legal.ts. */
@@ -485,6 +485,7 @@ export const en = {
       paymentInProgress: "Your order is saved. The preparation page will update when your payment is confirmed. If the payment has already been made, there’s no need to pay again.",
       backScenes: "Change world",
       backPhoto: "Back to the photo",
+      secure: "Card details go only to PayPlus, the card processor.",
       cancelled: "Payment was cancelled. You can return to the order summary.",
       declined: "Payment wasn't approved. Check the payment details before trying again.",
     },
@@ -595,8 +596,8 @@ export const en = {
   },
   travelPassport: {
     memory: "My memory", keepsakes: "Treasures from this place", collectionCount: "{n} of {total} discoveries", collectionHint: "Every discovery has a little story. Tap one to explore.", swipe: "Swipe to turn the page",
-    demoHeading: "The adventure comes home with you", demoLead: "Every place becomes a keepsake: a picture, a stamp and the discoveries you found. Open this example and take a look.", demoWorld: "A little seaside adventure", demoFuture: "A new place is waiting",
-    demoPlaces: { sandcastle: "By the sandcastle", library: "The beach library", trail: "The sandcastle trail", promenade: "The boardwalk stalls" },
+    demoHeading: "The adventure comes home with you", demoLead: "Every place becomes a keepsake: a picture, a stamp and the discoveries you found. Open this example and take a look.", demoWorld: "An adventure in the clouds", demoFuture: "A new place is waiting",
+    demoPlaces: { pelicans: "Pelican station", whale: "The flying whale", deck: "The great deck", clouds: "The cloud terrace" },
     enlarge: "A closer look", closePicture: "Back to my page",
     title: "My passport", subtitle: "Little discoveries. Big adventures.", open: "Open my passport", close: "Back to the cover", worlds: "Choose a world", places: "Places in this world",
     previous: "Previous page", next: "Next page", page: "Place {n} of {total}", stamped: "I was here!", progress: "{n} of {total} hiding spots found",
@@ -652,7 +653,7 @@ export const en = {
       REFUNDED: "Payment refunded",
     } as Record<string, string>,
     manageTitle: "Manage the game",
-    allGames: "Back to the family area",
+    allGames: "Family area",
     gameMeta: "{shape} · created {date}",
     playNow: "Open the game",
     notReady: "Game status: {status}.",
@@ -661,7 +662,8 @@ export const en = {
       title: "Share the adventure",
       lead: "Anyone who receives the game link can open it. Share it only with the people you choose.",
       linkAria: "Game link",
-      send: "Share the game link",
+      send: "Share the game",
+      hint: "Anyone with the link can play, no sign-up needed.",
       rotate: "Replace link",
       rotateConfirm: "The previous link will stop working. Anyone who received it will need the new link.",
       rotateTitle: "Replace the game link?",
@@ -694,6 +696,7 @@ export const en = {
       title: "Delete",
       lead: "The game will be removed from the family area and its link will stop working. It won't be playable, and this cannot be undone through the site.",
       confirm: "Delete {name}'s game?",
+      open: "Delete the game",
       button: "Yes, delete the game",
       keep: "Keep the game",
     },
@@ -726,7 +729,7 @@ export const en = {
   game: {
     /** Said once over a board when a phone is held sideways (on its side a phone cuts things off). Tablets hear nothing. */
     turnTip: "Hold the phone upright to see everything",
-    parents: "Parents' area",
+    parents: "Family area",
     gift: {
       eyebrow: "Something small is waiting",
       forName: "for {name}",
@@ -775,6 +778,7 @@ export const en = {
     },
     scene: {
       backToMap: "Back to the map",
+      toMapAndGames: "To the map and more games",
       zoomIn: "Zoom in",
       zoomOut: "Zoom out",
       reset: "Show the whole picture",

@@ -1,5 +1,5 @@
 import { boardReviewKey } from "../../domain/scene/board-review-key";
-import { isStorybookRender, storybookFor, type StorybookRender, type TimeRender } from "../../domain/generation/time-render";
+import { isStorybookRender, matchesStorybookLevel, type StorybookRender, type TimeRender } from "../../domain/generation/time-render";
 import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import type { NativeDetailEvidence } from "../../domain/generation/native-detail";
 import { BOUND_SUBJECT_QUALITY_ENVELOPE_READER, BOUND_SUBJECT_QUALITY_ENVELOPE_READER_V2, readBoundSubjectQualityEnvelopeV2, readExactOuterPair,
@@ -289,7 +289,7 @@ export function readQualityStage(stage: QualityStage, hideId: string, sceneVersi
   const needsSeamGrade = isPlayerArtFinalChoice(stage.playerArtContext) && !stage.headEvidence?.sourceBindingVersion;
   if (needsSeamGrade ? !stage.playerArtSeam || !isDeepStrictEqual(gradePlayerArtSeam(stage.playerArtSeam), stage.playerArtSeam)
     : stage.playerArtSeam !== undefined) return null;
-  if (stage.styleReview !== undefined && stage.styleReview !== storybookFor(sceneVersion)) return null;
+  if (stage.styleReview !== undefined && !matchesStorybookLevel(stage.styleReview, sceneVersion)) return null;
   if (finalChoice && (!needsSeamGrade || stage.reading)) return null;
   if (isStructuredMediumPolicy(stage.policy) && !structuredStageComplete(stage, hideId)) return null;
   const raw = qualityStageRaw(stage);

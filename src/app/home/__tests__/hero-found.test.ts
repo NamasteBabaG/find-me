@@ -7,18 +7,18 @@ import { buildDemoConfig } from "@/services/demo";
 import { targetGeometry } from "@/game/engine/target-geometry";
 
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
-const demo = buildDemoConfig("en", "beach");
+const demo = buildDemoConfig("en");
 const scene = demo.scenes[0]!;
-const geometry = targetGeometry(scene, scene.targets.find((target) => target.id === "sandcastle")!, "A");
+const geometry = targetGeometry(scene, scene.targets.find((target) => target.id === "pelican")!, "A");
 const patch = geometry.sprite;
 if (patch.kind !== "image" || !patch.rect) throw new Error("The hero's live-demo target must have an image patch");
 const rect = { x: Math.round(patch.rect.x * scene.art.width), y: Math.round(patch.rect.y * scene.art.height), w: Math.round(patch.rect.w * scene.art.width), h: Math.round(patch.rect.h * scene.art.height) };
 
-/** The hero's crops are built from the beach art and the demo patch; if either changes, `npx tsx scripts/refresh-hero-found.ts --apply`. */
+/** The hero's crops are built from the demo art and the demo patch; if either changes, `npx tsx scripts/refresh-hero-found.ts --apply`. */
 describe("hero board crops", () => {
-  it("are cut from the current beach art and the demo patch the live demo shows", () => {
+  it("are cut from the current demo art and the demo patch the live demo shows", () => {
     expect(found.scene).toBe(scene.slug);
-    expect(found.target).toBe("sandcastle");
+    expect(found.target).toBe("pelican");
     expect(found.variant).toBe("A");
     expect(found.board).toBe(scene.art.base);
     expect(found.sceneVersion).toBe(scene.version);
@@ -31,7 +31,7 @@ describe("hero board crops", () => {
     expect(found.anchorNorm).toEqual(geometry.head);
     expect(found.centerNorm).toEqual(geometry.center);
     expect(found.layer).toBe(geometry.slot.layer);
-    // The effective beach demo deliberately omits the historical parasols.
+    // Every occluder is already painted into the demo's patches.
     expect(scene.art.foreground).toBeUndefined();
     expect(found.foreground).toBeNull();
     expect(found.foregroundSha256).toBeNull();
@@ -40,7 +40,7 @@ describe("hero board crops", () => {
     const livePatch = await sharp(readFileSync(`public${patch.url}`)).resize({ width: rect.w, height: rect.h, fit: "fill" }).png().toBuffer();
     const board = await sharp(readFileSync(`public${scene.art.base}`)).composite([{ input: livePatch, left: rect.x, top: rect.y }]).png().toBuffer();
     for (const crop of Object.values(found.crops)) {
-      const expected = await sharp(board).extract(crop.sourceRect).resize({ width: crop.width }).webp({ quality: 66, effort: 6 }).toBuffer();
+      const expected = await sharp(board).extract(crop.sourceRect).resize({ width: crop.width }).webp({ quality: 52, effort: 6 }).toBuffer();
       expect(readFileSync(`public${crop.assetPath}`).equals(expected)).toBe(true);
       const box = crop.sourceRect;
       expect(crop.head.x).toBeCloseTo((geometry.head.x * scene.art.width - box.left) / box.width, 4);

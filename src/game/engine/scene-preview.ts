@@ -10,7 +10,7 @@ export function scenePreview(scene: SceneConfig, target: TargetConfig, aspect = 
   const geometry = targetGeometry(scene, target, "A");
   if (geometry.sprite.kind !== "image" || !geometry.sprite.rect) return null;
   const { width, height } = scene.art;
-  const cropH = Math.min(height, width / aspect, Math.max(height * 0.48, (geometry.hitRect.y1 - geometry.hitRect.y0) * height * 4.5));
+  const cropH = Math.min(height, width / aspect, Math.max(height * 0.48, (geometry.hitRect.y1 - geometry.hitRect.y0) * height * 2.4));
   const cropW = cropH * aspect;
   const x = clamp(geometry.center.x * width - cropW / 2, 0, width - cropW);
   const y = clamp(geometry.center.y * height - cropH / 2, 0, height - cropH);
