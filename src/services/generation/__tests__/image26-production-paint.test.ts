@@ -9,6 +9,8 @@ import * as subjectGuard from "../local-patch-subject-review";
 import { productionReviewReservesConfirmed } from "../structured-server-recovery";
 import { SAME_PIXEL_DIRECTION } from "../../../domain/generation/structured-medium-review";
 import { isPlannerDelayed } from "../../../domain/generation-health";
+import { OWNER_ART_STEP, ownerArtId } from "../owner-art-choice-record";
+import { decideOwnerArtChoice, pendingOwnerArtChoices } from "../owner-art-choice";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHILD_PROVIDER_GRANT, grantedRoute, type GrantCall } from "../../../domain/generation/child-provider-grant";
@@ -117,7 +119,9 @@ type LossCase = typeof lossCases[number];
 
 async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[]; loss?: LossCase;
     finalArt?: SyntheticFinalArt; world?: "journey" | "kingdom"; maxTurns?: number; lostCreate?: boolean; observedProductionHold?: "available" | "expired";
-    finishIndependent?: boolean; gizaReviewTransport?: boolean; observeCall?: (url: string, init?: RequestInit) => void } = {}) {
+    finishIndependent?: boolean; gizaReviewTransport?: boolean; observeCall?: (url: string, init?: RequestInit) => void;
+    /** The owner is asked about these hides, answers through `answer`, and one answer of each named painting is lost. */
+    owner?: { hides: readonly string[]; lose: number[]; answer: (ctx: Container, gameId: string, sent: readonly EmailMessage[]) => Promise<void> } } = {}) {
     const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
     const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
     const gizaScenario = options.finalArt?.startsWith("giza-footwear") === true;
@@ -126,7 +130,9 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
     const f = await paidProduction(name, image, options.world,
       options.finalArt?.startsWith("giza-") === true || options.finalArt === "paris-ranked-spare" || options.finalArt === "v3-first" && options.world === "journey", version);
     const gameId = f.gameId;
-    const wire = syntheticImage26Wire(version, [], 2, false, options.finalArt);
+    const wire = syntheticImage26Wire(version, [], 2, false, options.finalArt, undefined,
+      options.owner && { imageLimit: 46, bodyRefusals: new Map() }, 0, options.owner?.hides);
+    const imageKeys = new Set<string>();
     let lostKey = "", affected = "", responseId = "", extraQuestions = 0, firstPaintFailed = false;
     const loss = options.loss;
     const lossTarget = "newyork-detectives-hide-3";
@@ -281,6 +287,16 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
             code: "response_not_found", param: "response_id" } }, { status: 404 });
         }
       }
+      if (options.owner && path === "/v1/images/edits") {
+        const ledger = JSON.stringify(await db.worldBudgetLedger.findUnique({ where: { worldId: boardWizardWorldId(gameId) } }));
+        const fresh = [...new Set(ledger.match(/[a-z0-9-]+:[a-z-]+:render:\d/g) ?? [])].filter(key => !imageKeys.has(key));
+        fresh.forEach(key => imageKeys.add(key));
+        const answer = await wire.send(url, init), next = Number(fresh[0]?.at(-1));
+        // Two hides may reserve the same ordinal together. Losing either one is the same case.
+        if (!options.owner.lose.includes(next) || fresh.some(key => !key.endsWith(":" + next))) return answer;
+        options.owner.lose = options.owner.lose.filter(ordinal => ordinal !== next);
+        throw new TypeError("fetch failed");
+      }
       return wire.send(url, init);
     };
     vi.stubGlobal("fetch", send);
@@ -334,6 +350,8 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
         }
       }
       if (wire.stats().errors.length || ungranted.length) break;
+      if (options.owner && (await db.generationJob.findUniqueOrThrow({ where: { id: f.claim.jobId } })).currentStep === OWNER_ART_STEP)
+        await options.owner.answer(ctx, gameId, mail.mock.calls.map(([message]) => message as EmailMessage));
       if (gizaScenario && gizaFootwearHold(await db.generationJob.findUnique({ where: { id: f.claim.jobId } }) ?? undefined)) {
         afterOriginalGizaHold = true;
         break;
@@ -490,6 +508,42 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     expect(await db.asset.findUniqueOrThrow({ where: { id: f.claim.photoAssetId } })).toMatchObject({ status: "DELETED" });
     expect(readyChecked).toBe(true);
     expect(await productionReviewReservesConfirmed(db, gameId, audit.unknownRequestKeys.filter(k => k.endsWith(":render:1")))).toBe(true);
+    expect(mail.mock.calls.filter(([message]) => (message as EmailMessage).tag === "game-ready")).toHaveLength(1);
+  }, 900_000);
+
+  it("asks the owner after losing a second painting and the one more try, then delivers the paid world", async () => {
+    Object.assign(state, { playerArtView: PLAYER_ART_FINAL_CHOICE_V3, paintWidth: "3", spareSpots: "v3", ownerChoice: "v2" });
+    const hides = ["castlegate-detectives-hide-2", FABRIC_FINAL_HIDE];
+    const asked: { hideId: string; attempts: number; offered: number[] }[][] = [];
+    const { gameId, ctx, wire, mail, failure, ungranted } = await deliveredProductionWorld("prod-owner-loss", { finalArt: "owner-open", world: "kingdom",
+      alertEmails: ["ops@example.invalid"], owner: { hides, lose: [2, 4], answer: async (ctx, gameId, sent) => {
+        const open = await pendingOwnerArtChoices(db, gameId);
+        asked.push(open.map(choice => ({ hideId: choice.hideId, attempts: choice.attempts, offered: choice.candidates.map(c => c.attempt) })));
+        const press = async (choice: typeof open[number], action: string) => {
+          const token = sent.filter(m => m.tag === "owner-art-choice" && m.text!.includes(ownerArtId(choice)))
+            .flatMap(m => [...m.text!.matchAll(/token=(\S+)/g)].map(match => decodeURIComponent(match[1]!))).filter(t => t.split(".")[1] === action).at(-1)!;
+          return (await decideOwnerArtChoice(ctx, token))?.state;
+        };
+        const retry = asked.length === 1 && open.find(choice => choice.attempts === 3);
+        if (retry) expect(await press(retry, "retry")).toBe("retrying");
+        else for (const choice of open) expect(await press(choice, String(choice.candidates[0]!.attempt))).toBe("approved");
+      } } });
+    const game = await db.game.findUniqueOrThrow({ where: { id: gameId } });
+    const job = await db.generationJob.findUniqueOrThrow({ where: { id: "job_" + gameId } });
+    const audit = await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId));
+    expect({ status: game.status, step: job.currentStep, error: job.lastError, failure: failure ? String(failure) : null, ungranted, lost: [...audit.unknownRequestKeys].sort((a, b) => a.at(-1)!.localeCompare(b.at(-1)!)), asked,
+      stats: wire.stats() }).toMatchObject({ status: "DELIVERED", failure: null, ungranted: [], stats: { errors: [] },
+      lost: [expect.stringMatching(/:render:2$/), expect.stringMatching(/:render:4$/)] });
+    expect(asked).toHaveLength(2);
+    // The lost paintings are never offered, and their charges stay reserved in full after delivery.
+    for (const key of audit.unknownRequestKeys) {
+      const choice = asked[1]!.find(entry => key.startsWith(entry.hideId + ":"))!;
+      expect(choice.offered.length).toBeGreaterThan(0);
+      expect(choice.offered).not.toContain(Number(key.at(-1)));
+    }
+    expect(audit).toMatchObject({ held: false, pendingRequestKeys: [], reservedMicroUsd: 300_000 });
+    expect(audit.committedMicroUsd).toBeLessThanOrEqual(6_000_000);
+    expect(JSON.parse(game.configJson!).scenes.flatMap((s: { targets: unknown[] }) => s.targets)).toHaveLength(27);
     expect(mail.mock.calls.filter(([message]) => (message as EmailMessage).tag === "game-ready")).toHaveLength(1);
   }, 900_000);
 

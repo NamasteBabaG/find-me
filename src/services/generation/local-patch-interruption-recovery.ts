@@ -12,6 +12,8 @@ import { WorldBudgetError, type WorldAutomaticImageRecovery, type WorldBudget, t
 import type { Prisma } from "@prisma/client";
 import { pinnedImageRequest } from "./pinned-image-request";
 import { KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT, KINGDOM_IMAGE_INTERRUPTION_POLICY, kingdomImageInterruptionBackoffMs } from "../../domain/generation/kingdom-image-interruption";
+import { laterPaintingKey } from "../../domain/generation/owner-image-interruption";
+import { closeLostLaterPainting } from "./owner-image-interruption";
 import { kingdomV6RecoveryOf } from "./kingdom-generation-release";
 import { verifiedEmptyImage } from "./local-patch-empty-image";
 import { paidRetryOrder } from "../../domain/spend-policy";
@@ -64,6 +66,8 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
   fence?: (tx: Prisma.TransactionClient) => Promise<void>, options: {
     onWait?: (retryAt: number, hideId: string) => void;
     onRecovered?: (hideId: string) => void;
+    /** A lost later painting was closed without a replacement (owner-image-interruption/v1). */
+    onClosed?: (hideId: string) => void;
   } = {}): Promise<number> {
   const game = await c.db.game.findUnique({ where: { id: gameId }, include: { scenes: true, orders: true } });
   if (!game || game.styleVersion !== "local-patch-world-v1" || game.status !== "TARGETS_GENERATING" || game.deletedAt
@@ -80,6 +84,12 @@ export async function recoverLocalPatchImageInterruptions(c: Container, gameId: 
   let admitted = kingdom ? (await budget.countContinuationApprovals(worldId))["world-automatic-image-recovery/v1"] ?? 0 : 0;
   let recovered = 0, reconciled = 0;
   for (const requestKey of audit.unknownRequestKeys) {
+    if (fence && laterPaintingKey(requestKey)) {
+      // owner-image-interruption/v1: a lost later painting is never bought again. Its owner decides.
+      const hideId = await closeLostLaterPainting(c, gameId, requestKey, fence);
+      if (hideId) { recovered++; options.onRecovered?.(hideId); options.onClosed?.(hideId); }
+      continue;
+    }
     const authored = await pinnedImageRequest(c.db, gameId, requestKey);
     if (!authored || (kingdom ? authored.attempt < 1 || authored.attempt > KINGDOM_IMAGE_INTERRUPTION_MAX_ATTEMPT : authored.attempt !== 1)) continue;
     const scene = game.scenes.find(s => s.sceneSlug === authored.board.board);

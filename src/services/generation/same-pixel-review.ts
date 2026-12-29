@@ -1,3 +1,4 @@
+import { isPaintingKey } from "../../domain/generation/owner-image-interruption";
 import { isDeepStrictEqual } from 'node:util';
 import type { Prisma } from '@prisma/client';
 import { env } from '../../lib/env';
@@ -63,9 +64,9 @@ async function reviewReservations(db: Prisma.TransactionClient, gameId: string,
   const { structuredServerReservation26 } = await import('./structured-server-recovery');
   for (const key of audit.unknownRequestKeys) {
     if (counted.has(key)) continue;
-    if (key.endsWith(':render:1')) {
+    if (isPaintingKey(key)) {
       const { confirmedImageReservation } = await import('./image-interruption-reservation');
-      if (reread && key.split(':')[0] === target.hideId) {
+      if (reread && key.endsWith(':render:1') && key.split(':')[0] === target.hideId) {
         if (!await confirmedImageReservation(db, gameId, ledger.snapshot, key) ||
             !await replacementMatches(db, gameId, reread, key, ledger.snapshot.requests)) return false;
       } else if (!await confirmedImageReservation(db, gameId, ledger.snapshot, key, target)) return false;

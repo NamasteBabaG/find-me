@@ -1,6 +1,8 @@
 import type { Prisma } from "@prisma/client";
 import { getMatchingUnknownContinuationApproval, type WorldBudgetSnapshot } from "../../domain/generation/world-budget";
 import { SUNBURST_IMAGE_RESERVE_MICRO_USD } from "../../domain/generation/sunburst-painter";
+import { laterPaintingKey } from "../../domain/generation/owner-image-interruption";
+import { confirmedLaterReservation } from "./owner-image-interruption";
 import { KINGDOM_IMAGE_INTERRUPTION_POLICY } from "../../domain/generation/kingdom-image-interruption";
 import { fixedSourceFailureReceiptSchema } from "../../infra/generation/fixed-source-diagnostics";
 import { PrismaRetainedPurchaseStore } from "../../infra/db/prisma-retained-purchase-store";
@@ -18,6 +20,7 @@ import { abandonedLocalPatchImageProof } from "./local-patch-pending-image";
 export async function confirmedImageReservation(db: Prisma.TransactionClient, gameId: string,
   snapshot: WorldBudgetSnapshot, key: string, other?: { hideId: string; variantId: string }): Promise<boolean> {
   if (snapshot.worldId !== gameId + ":board-wizard") return false;
+  if (laterPaintingKey(key)) return confirmedLaterReservation(db, gameId, snapshot, key, other);
   const request = snapshot.requests.find(r => r.requestKey === key);
   if (request?.scope !== "image" || request.state !== "unknown" || request.origin !== "reserved" ||
       request.reserveMicroUsd !== SUNBURST_IMAGE_RESERVE_MICRO_USD || request.conflicts.length ||

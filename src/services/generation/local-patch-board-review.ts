@@ -2,7 +2,7 @@ import { timelineRenderFor } from "./time-travel-runtime";
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
 import { isPlayerArtFinalChoice, PLAYER_ART_FAULT_SEVERITY } from "../../domain/generation/player-art-faults";
 import { chooseAfterReview } from "./spare-choice";
-import { ownerArtRetryAuthorized } from "./owner-art-choice-record";
+import { ownerArtAttemptAuthorized } from "./owner-art-choice-record";
 import { rememberOwnerArtShot } from "./player-art-final-receipt";
 import { env } from "../../lib/env";
 import { deliverFinalArt, rememberReviewedFinalArt } from "./player-art-final-choice";
@@ -250,7 +250,7 @@ export async function prepareLocalPatchBoardReview(c: Container, input: { gameId
   const nativeFourth = !extraPlan && entries.some(entry => entry.row.attempts > LOCAL_PATCH_MAX_ATTEMPTS);
   if (nativeFourth) for (const entry of entries.filter(e => e.row.attempts > LOCAL_PATCH_MAX_ATTEMPTS)) {
     const scope = { gameId: game.id, variantId: entry.row.id, hideId: entry.hide.id, attempts: entry.row.attempts, sceneVersion: scene.sceneVersion, judgeJson: entry.row.judgeJson };
-    demand(await ownerFourthAttemptAuthorized(c.db, scope) || await ownerArtRetryAuthorized(c.db, scope) || (scene.sceneVersion === 12 ? await wholeSourceContextPublicationAuthorized(c.db,scope)
+    demand(await ownerFourthAttemptAuthorized(c.db, scope) || await ownerArtAttemptAuthorized(c.db, scope) || (scene.sceneVersion === 12 ? await wholeSourceContextPublicationAuthorized(c.db,scope)
       || await (await import('./source-head-recovery')).sourceHeadPublicationAuthorized(c.db,scope)
       : scene.sceneVersion === 13 && (entry.row.attempts === 4 || !!sourceBodyMarker(entry.row)) && await nativeMaskTailPublicationAuthorized(c.db,scope)),
       "A fourth-attempt review requires its exact immutable finite source authority");

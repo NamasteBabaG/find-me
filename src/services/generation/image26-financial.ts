@@ -1,3 +1,4 @@
+import { isPaintingKey } from "../../domain/generation/owner-image-interruption";
 import type { Prisma } from '@prisma/client';
 import { ImageCapacityRefusal } from '../../domain/generation/image-capacity';
 import { IMAGE26 } from '../../domain/generation/planner/image26';
@@ -12,12 +13,12 @@ import { image26EnrollmentOf, image26Selection, type Image26Enrollment } from '.
 import { worldCeilingMicroUsdOf } from './world-cost-rule';
 import { qaTrialStopped } from './qa-trial-stop';
 
-// A sibling can lose its first response between this reservation and the
+// A sibling can lose its response between this reservation and the
 // adapter's final pre-POST fence. Defer this *unsent* request under its own
 // pending key. Never treat a denial as permission to send or buy a replacement.
 function deferUnsentPaint(audit: ReturnType<typeof auditWorldBudget>, request: WorldReservationInput) {
   if (request.scope === 'image' && audit.held && !audit.overCapMicroUsd && !audit.overrunRequestKeys.length &&
-      !audit.conflictRequestKeys.length && audit.unknownRequestKeys.some(k => k.endsWith(':render:1') && k !== request.requestKey))
+      !audit.conflictRequestKeys.length && audit.unknownRequestKeys.some(k => isPaintingKey(k) && k !== request.requestKey))
     throw new ImageCapacityRefusal(0);
 }
 

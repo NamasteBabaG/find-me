@@ -180,6 +180,18 @@ export async function ownerArtRetryAuthorized(db: Reader, input: Ref & { hideId:
     choice.sceneVersion === input.sceneVersion && ownerArtRetryProof(choice, input.attempts) === proof;
 }
 
+/** The row's count is past the ordinary paintings only because its owner paid for them: it holds the painting of
+ * that press, or an earlier one the owner approved after that press was refused or lost. */
+export async function ownerArtAttemptAuthorized(db: Reader, input: Parameters<typeof ownerArtRetryAuthorized>[1]) {
+  if (await ownerArtRetryAuthorized(db, input)) return true;
+  let proof: unknown;
+  try { proof = JSON.parse(input.judgeJson ?? "null")?.ownerArtChoice; } catch { return false; }
+  const choice = (await ownerArtRecord(db, ownerArtId(input)))?.choice;
+  return !!choice && typeof choice.decision?.action === "number" && choice.attempts === input.attempts &&
+    !!choice.grants?.some(entry => entry.attempt === input.attempts) && choice.hideId === input.hideId &&
+    choice.sceneVersion === input.sceneVersion && proof === ownerArtProof(choice);
+}
+
 /** A spent alternate position holds the third painting, or a later one its owner bought there. */
 export async function spentSpareAttempt(db: Reader, input: Ref & { hideId: string; sceneVersion: number; attempts: number }) {
   if (input.attempts <= 3) return input.attempts === 3;

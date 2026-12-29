@@ -1,3 +1,4 @@
+import { confirmedLaterReservation } from "./owner-image-interruption";
 import { timelineRenderFor } from "./time-travel-runtime";
 import type { TimeRender } from "../../domain/generation/time-render";
 import type { Prisma, TargetVariantAsset } from "@prisma/client";
@@ -211,6 +212,8 @@ export async function closedUnusableArtSpare(tx: Prisma.TransactionClient, gameI
   const worldId = gameId + ":board-wizard";
   const ledger = await PrismaWorldBudgetStore.forReadOnlyTransaction(tx).read(worldId);
   const paid = ledger?.snapshot.requests.find(entry => entry.requestKey === spare.requestKey);
+  // Its answer was lost: the charge stays reserved, and the interruption record proves there is no picture to wait for.
+  if (ledger && paid?.state === "unknown") return confirmedLaterReservation(tx, gameId, ledger.snapshot, spare.requestKey);
   const kept = await new PrismaRetainedPurchaseStore(tx).get(worldId, spare.requestKey);
   return paid?.state === "settled" && paid.scope === "image" && !paid.conflicts.length && !paid.unknownReasons?.length &&
     kept?.scope === "image" && !!kept.evidence && paid.operationFingerprint === kept.operationFingerprint &&
