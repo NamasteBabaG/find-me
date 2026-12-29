@@ -1,4 +1,5 @@
-import { LISTENER, listener, runner, listenerId, listenerSize, runnerSize } from "../../../content/time-travel/listener-v1";
+import { explorerSizes, turtlePrimary } from "../../../content/time-travel/turtle-listener-v1";
+import { LISTENER, listener, runner, listenerId, listenerSize } from "../../../content/time-travel/listener-v1";
 import { timeMeasurements } from "../../domain/generation/time-size";
 import { isSizedStorybook, isStorybookRender, plateHashFor, matchesStorybookLevel, TIME_RENDER, type TimeRender } from "../../domain/generation/time-render";
 import { createHash } from "node:crypto";
@@ -18,7 +19,7 @@ export function timelineReceipt(gameId: string, version: number, render?: TimeRe
     ...pin,
     ...(layout ? {layout} : {}),
     ...(render ? { render } : {}),
-    ...(isSizedStorybook(render) ? { sizeSha256: sourcePlacementSha256(layout ? [timeMeasurements[pin.level],version === 13 ? listenerSize : runnerSize] : timeMeasurements[pin.level]) } : {}),
+    ...(isSizedStorybook(render) ? { sizeSha256: sourcePlacementSha256(layout ? [timeMeasurements[pin.level],version === 13 ? listenerSize : explorerSizes] : timeMeasurements[pin.level]) } : {}),
     ...(isStorybookRender(render) ? { plateSha256: plateHashFor(render) } : {}),
     gameId,
     baseSceneVersion: pin.sceneVersion,
@@ -87,7 +88,9 @@ export function timelinePinOf(
 // The spare keeps the mission id. Only a complete registered placement can
 // resolve a revised foreground or size, including on a cold replay.
 export function timelineLayoutFor(id: string, placement: LocalPatchHide["placement"]) {
-  if (id === listenerId && placement?.support === listener.placement.support ||
+  const place = turtlePrimary(id);
+  if (place && placement?.support === place.hide.placement.support ||
+      id === listenerId && placement?.support === listener.placement.support ||
       id.startsWith("time-flying-sandals-explorers-hide-") && placement?.support === runner.placement.support)
     return LISTENER;
 }

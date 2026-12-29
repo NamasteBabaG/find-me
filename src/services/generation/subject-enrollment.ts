@@ -1,4 +1,5 @@
 import { timeEntry } from "../../../content/time-travel/registry";
+import { turtle, turtlePrimary } from "../../../content/time-travel/turtle-listener-v1";
 import { LISTENER, listener, listenerId, cave } from "../../../content/time-travel/listener-v1";
 import { patchHideId } from "../../domain/scene/patch-hide-id";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
@@ -83,9 +84,13 @@ const sha = (value: string) => createHash("sha256").update(value).digest("hex");
 export const subjectPlanSha256 = (plan: SubjectPlan) => sha(subjectPlanCanonical(plan));
 
 /** The subject plan of one v12 hide, by its authored id; null for any other id. */
-export function listenerPlan(): SubjectPlan {
-  const board = timeEntry(13, cave, LISTENER)?.family.boards.find(b => b.board === cave);
+export function listenerPlan(hideId:string): SubjectPlan {
+  const place = turtlePrimary(hideId);
+  const slug = place ? turtle : cave;
+  const board = timeEntry(place ? 12 : 13, slug, LISTENER)?.family.boards.find(b => b.board === slug);
   if (!board) throw Error("TIMELINE: missing listening child");
+  if (place) return { ...subjectPlanFor(board,hideId), action:place.hide.placement.support, head:place.head, gaze:place.gaze };
+  if (hideId !== listenerId) throw Error("TIMELINE: unknown listening child");
   return { ...subjectPlanFor(board, listenerId), action:listener.placement.support,
     head:"turned to the left and tipped slightly up", gaze:"eyes on the flute player to the left" };
 }
@@ -99,8 +104,8 @@ export function subjectPlanOfHide(hideId: string, sceneVersion = 12, placement?:
     const board = placement.boards.find(item => item.board === profile.boardId)!;
     return { ...subjectPlanFor(board, hideId), action: profile.replacement.placement.support };
   }
-  if (hideId === listenerId && sceneVersion === 13 && placement?.release?.version === "time-travel-placement/v1" &&
-      placement.release.layout === LISTENER) return listenerPlan();
+  if (((hideId === listenerId && sceneVersion === 13) || (sceneVersion === 12 && turtlePrimary(hideId))) && placement?.release?.version === "time-travel-placement/v1" &&
+      placement.release.layout === LISTENER) return listenerPlan(hideId);
   if (placement && isKingdomAlternate(placement, hideId)) {
     const board = placement.boards.find(item => item.board === KINGDOM_FALLBACK_PLACEMENT.boardId)!;
     return { ...subjectPlanFor(board, hideId), action: KINGDOM_FALLBACK_PLACEMENT.fallback.placement.support };

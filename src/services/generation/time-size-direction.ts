@@ -1,5 +1,6 @@
 import { LOCAL_PATCH_RETURN_FEATHER } from "../../domain/scene/local-patch-return-region";
 import { timelineLayoutFor } from "./time-travel-runtime";
+import { turtlePrimary } from "../../../content/time-travel/turtle-listener-v1";
 import { listenerSize, runnerSize } from "../../../content/time-travel/listener-v1";
 import { timeEntry } from "../../../content/time-travel/registry";
 import { guidedFrameGeometry } from "../../domain/generation/guided-frame-recovery";
@@ -29,7 +30,7 @@ export function timelineSize(
   const { hide, boardId, index } = layout;
   const level = version === 12 ? "explorers" : "detectives";
   const board = boardId.slice("time-".length);
-  const measurement = revision ? (version === 13 ? listenerSize : runnerSize) : timeMeasurements[level][board]?.[index];
+  const measurement = revision ? (version === 13 ? listenerSize : turtlePrimary(id!)?.size ?? runnerSize) : timeMeasurements[level][board]?.[index];
   if (!measurement || !hide.returnRect) throw Error("TIMELINE: unknown size ruler");
   const frame = guidedFrameGeometry(maskForHide(hide), hide.returnRect).target;
   return timeSize(measurement, frame, age, hide.returnRect.top + LOCAL_PATCH_RETURN_FEATHER);

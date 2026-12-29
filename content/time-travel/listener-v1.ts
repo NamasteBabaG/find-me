@@ -81,7 +81,14 @@ export const listenerScenery: LocalPatchFixedScenery = {
           [302, 252],
           [304, 275],
           [300, 289],
-          [283, 310],
+          [294, 296],
+          [287, 303],
+          [283, 307],
+          [281, 310],
+          [282, 314],
+          [285, 319],
+          [290, 326],
+          [295, 333],
           [300, 341],
           [315, 345],
           [326, 352],
@@ -101,7 +108,7 @@ export const listenerScenery: LocalPatchFixedScenery = {
     },
     {
       role: "fixed",
-      what: "the ledge, stream and flowers below the sandals",
+      what: "the ledge, stream and flowers below the sandals, and the bush above the listener",
       polygons: [
         [
           [0, 520],
@@ -121,10 +128,16 @@ export const listenerScenery: LocalPatchFixedScenery = {
           [0, 768],
         ],
         [
-          [0, 0],
-          [512, 0],
-          [512, 197],
-          [0, 197],
+          [208, 0],
+          [326, 0],
+          [290, 193],
+          [284, 206],
+          [282, 199],
+          [267, 198],
+          [251, 193],
+          [257, 181],
+          [250, 172],
+          [242, 156],
         ],
       ],
     },
@@ -232,24 +245,7 @@ export const runnerScenery: LocalPatchFixedScenery = {
         ]),
       ],
     },
-    {
-      role: "fixed",
-      what: "the mosaic below the feet and the upper foliage",
-      polygons: [
-        [
-          [0, 726],
-          [512, 726],
-          [512, 768],
-          [0, 768],
-        ],
-        [
-          [0, 0],
-          [512, 0],
-          [512, 19],
-          [0, 19],
-        ],
-      ],
-    },
+
   ],
 };
 

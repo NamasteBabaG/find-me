@@ -30,6 +30,7 @@ import { poseOnlyV1Refusal, readSubjectAnswer, readSubjectAnswerV2, SUBJECT_POLI
   SUBJECT_READER_V2, subjectPlanFor } from "../../domain/generation/subject-policy";
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from "../../domain/generation/subject-quality-bundle";
 import { timeEntry } from "../../../content/time-travel/registry";
+import { turtle, turtlePrimary } from "../../../content/time-travel/turtle-listener-v1";
 import { LISTENER, listenerId, cave } from "../../../content/time-travel/listener-v1";
 import { listenerPlan, subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf, type SubjectUpgradeReceipt } from "./subject-enrollment";
 import { isLeanWorld } from "./lean-release";
@@ -163,14 +164,16 @@ export async function publicationSubjectPlan(db: Prisma.TransactionClient,
   const release = [...QA_SPARES, ...registeredBoardSpares()].find(r => r.sha256 === registered);
   const primary = manifest === QA_FLOWERS_SHA256;
   const fallback = manifest === KINGDOM_FALLBACK_PLACEMENT_SHA256;
-  const listening = input.sceneVersion === 13 && input.hideId === listenerId && !!manifest &&
-    manifest === timeEntry(13, cave, LISTENER)?.family.layoutDigest;
+  const revisedBoard = input.sceneVersion === 13 && input.hideId === listenerId ? cave :
+    input.sceneVersion === 12 && turtlePrimary(input.hideId) ? turtle : undefined;
+  const listening = revisedBoard && !!manifest &&
+    manifest === timeEntry(input.sceneVersion, revisedBoard, LISTENER)?.family.layoutDigest;
   const placement = release || primary || fallback || listening
     ? await (await import('./source-placement-release')).resolveLocalPatchBoardsForGame(db, input.gameId, input.sceneVersion) : undefined;
   if (listening) {
     if (placement?.release?.version !== "time-travel-placement/v1" || placement.release.layout !== LISTENER ||
         placement.manifestSha256 !== manifest || JSON.parse(input.judgeJson ?? "null")?.spareChoiceSha256 !== undefined) return null;
-    return listenerPlan();
+    return listenerPlan(input.hideId);
   }
   if (primary && placement?.primaryPlacement?.profile.hideId !== input.hideId) return null;
   if (fallback && (!placement || input.hideId !== KINGDOM_FALLBACK_PLACEMENT.hideId ||
