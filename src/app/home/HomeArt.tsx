@@ -3,13 +3,13 @@ import { Icon, LogoEyes } from "@/ui/Icon";
 import { Balloon, Dragon } from "@/ui/WorldEmblem";
 import { CloudBank, FlightPath } from "../create/PrelaunchArt";
 
-type Scene = "sky" | "night" | "shore" | "flight" | "mobile" | "present" | "ask" | "goodbye";
+type Scene = "sky" | "night" | "flight" | "mobile" | "present" | "ask" | "goodbye";
 
 function Mark() {
   return <span className="tile"><LogoEyes /></span>;
 }
 
-function Clouds({ layer }: { layer: "rear" | "front" | "mist" }) {
+function Clouds({ layer }: { layer: "rear" | "front" }) {
   return <div className={`banks ${layer}`}>{Array.from({ length: 5 }, (_, i) => <CloudBank key={i} />)}</div>;
 }
 
@@ -32,18 +32,6 @@ function Night() {
         {i % 3 ? <Icon name="sparkle" /> : <GoldStar />}
       </span>
     ))}
-    <Clouds layer="mist" /><Clouds layer="front" />
-  </>;
-}
-
-function Shore() {
-  return <>
-    <div className="sail"><Mark /></div>
-    {Array.from({ length: 4 }, (_, i) => (
-      <svg key={i} viewBox="14 82 92 20" preserveAspectRatio="none">
-        <path d="M14 94c14-5 30-7 44-4s30 6 48 1V102a8 8 0 0 1-8 8H22a8 8 0 0 1-8-8z" fill="currentColor" />
-      </svg>
-    ))}
   </>;
 }
 
@@ -54,7 +42,6 @@ export function Joy({ which }: { which: Scene }) {
         <div className="j-layer">
           {which === "sky" && <><Clouds layer="rear" /><Clouds layer="front" /></>}
           {which === "night" && <Night />}
-          {which === "shore" && <Shore />}
           {(which === "flight" || which === "goodbye" || which === "mobile") && (
             <div className="friend fly"><FlightPath /><Mark /><CloudBank /></div>
           )}

@@ -103,12 +103,30 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+/** The page's sections in order, without the drawn seams between them. */
+const sectionsOf = (main: HTMLElement) => Array.from(main.querySelectorAll(":scope > section"), section => section.getAttribute("data-section"));
+const ground = (seam: HTMLElement, end: "from" | "to") => seam.style.getPropertyValue(`--seam-${end}`);
+
 describe("homepage composition", () => {
+  it.each([true, false])("draws every change of ground: each seam starts on the ground the last one ended on (search paths shown: %s)", async shown => {
+    fixture.levels = { shown, detectives: shown };
+    const view = render(await HomePage());
+    const seams = Array.from(view.getByRole("main").querySelectorAll<HTMLElement>(":scope > .seam"));
+    expect(ground(seams[0]!, "to")).toBe("var(--ground-sun)");
+    // The messages leave the demo's sun by their own scalloped edge, for white.
+    let on = "var(--ground-white)";
+    for (const seam of seams.slice(1)) {
+      expect(ground(seam, "from")).toBe(on);
+      on = ground(seam, "to");
+    }
+    expect(on).toBe("var(--ground-white)");
+  });
+
   it("places the visual transformation before the demo and the purchase explanation after it, sharing one public demo identity", async () => {
     const view = render(await HomePage());
     const main = view.getByRole("main");
 
-    expect(Array.from(main.children, section => section.getAttribute("data-section"))).toEqual([
+    expect(sectionsOf(main)).toEqual([
       "Hero",
       "Transformation",
       "DemoSection",
@@ -152,7 +170,7 @@ describe("homepage composition", () => {
   it("leaves the two search paths out while the wizard does not offer them", async () => {
     fixture.levels = { shown: false, detectives: false };
     const view = render(await HomePage());
-    const sections = Array.from(view.getByRole("main").children, section => section.getAttribute("data-section"));
+    const sections = sectionsOf(view.getByRole("main"));
     expect(sections).not.toContain("Levels");
     expect(sections.indexOf("Inside")).toBe(sections.indexOf("HowItWorks") + 1);
   });

@@ -1,5 +1,5 @@
 /* Public homepage illustrations and section backgrounds. */
-.home-page { --night-edge: #14173a; overflow: clip; }
+.home-page { overflow: clip; }
 .joy .tile {
   width: 48px;
   aspect-ratio: 1;
@@ -51,7 +51,7 @@
   direction: ltr;
   container-type: inline-size;
 }
-.joy .friend .tile, .joy .sail .tile {
+.joy .friend .tile, .seam .tile {
   font-size: 32cqw;
   width: 1em;
   border: .026em solid var(--ink);
@@ -59,7 +59,7 @@
   left: 34%;
   top: 7%;
 }
-.joy .friend .fm-logo__eyes, .joy .sail .fm-logo__eyes { translate: 0 -7%; }
+.joy .friend .fm-logo__eyes, .seam .fm-logo__eyes { translate: 0 -7%; }
 .joy .friend .prelaunch-art__bank {
   bottom: 9%;
   height: 41%;
@@ -78,34 +78,6 @@
   overflow: hidden;
   isolation: isolate;
 }
-.joy .j-layer > svg {
-  position: absolute;
-  width: 120%;
-  height: 85%;
-  left: -10%;
-  top: 28%;
-  color: #a0e7f5;
-  z-index: -2;
-}
-.joy .j-layer > svg:nth-of-type(2) {
-  transform: scaleX(-1);
-  color: #53cddd;
-  top: 39%;
-  left: -25%;
-}
-.joy .j-layer > svg:nth-of-type(3) { color: var(--white); top: 51%; left: 0; }
-.joy .j-layer > svg:nth-of-type(4) { color: var(--sand); top: 55%; left: 0; }
-.joy .sail {
-  position: absolute;
-  left: 68%;
-  width: clamp(88px,8.5vw,136px);
-  bottom: 20%;
-  container-type: inline-size;
-  aspect-ratio: 1;
-  z-index: -1;
-  --x: -3.6px;
-}
-.joy .sail .tile { width: 100%; font-size: 100cqw; transform: rotate(12deg); }
 .joy .dream {
   top: 9%;
   width: clamp(220px,22%,420px);
@@ -123,7 +95,6 @@
   z-index: 2;
 }
 .joy .dream .prelaunch-art__bank path:first-child { fill: var(--lavender); }
-.joy .mist { bottom: 7%; opacity: .56; transform: scaleX(-1) scaleY(1.3); }
 .joy .j-layer .fm-icon[data-icon=sparkle] {
   width: 100%;
   color: #ffe291;
@@ -143,28 +114,15 @@
   .joy .prelaunch-art__sky { left: -5%; top: -28%; }
   .joy .prelaunch-art__sky path:nth-of-type(3) { opacity: 0; }
   .joy .j-layer .deco:nth-child(3) { display: none; }
-  .joy .sail { left: 63%; width: 72px; bottom: 22%; }
   .joy .dream { width: 182px; left: 6%; top: 32px; }
   .joy .j-layer .deco:has(.world-emblem) { top: 5% !important; left: 73% !important; width: 12% !important; }
   .joy .j-layer .deco:has(.world-emblem--kingdom) { width: 18% !important; left: 68% !important; }
   .joy .j-layer .deco:has([data-icon=sparkle]), .joy .j-layer .deco:has(.star) { top: 9% !important; }
   .joy .j-layer .deco:nth-child(n+10) { display: none; }
-  .joy .mist { bottom: 4%; }
 }
 @media (max-width:380px) {
   .joy .dream { left: 0; }
 }
-/* Keep the horizon continuous and the second hiding place tucked into the sand. */
-.joy .j-layer > svg:nth-of-type(2) { left: -14%; width: 125%; }
-.joy .j-layer > svg:nth-of-type(3), .joy .j-layer > svg:nth-of-type(4) {
-  left: -4%;
-  width: 156%;
-  height: 94%;
-  top: 41%;
-  z-index: 0;
-}
-.joy .j-layer > svg:nth-of-type(4) { top: 45%; }
-.joy .sail { bottom: 10%; left: 70%; }
 .joy .j-layer .deco:has(.world-emblem) { display: block; }
 .joy .j-layer .deco:nth-child(8) { left: 69% !important; }
 @media (min-width:761px) and (max-width:1160px) {
@@ -178,23 +136,18 @@
   .joy .j-layer .deco:has(.world-emblem) { top: 17% !important; }
 }
 @media (max-width:760px) {
-  .joy .sail { bottom: 18%; left: 68%; }
-  .joy .j-layer > svg:nth-of-type(3), .joy .j-layer > svg:nth-of-type(4) { top: 42%; width: 155%; left: 0; }
-  .joy .j-layer > svg:nth-of-type(4) { top: 46%; }
   .joy .j-layer .deco:has(.world-emblem--kingdom) { left: 67% !important; top: 6% !important; }
   .joy .j-layer .deco:nth-child(8) { display: none; }
 }
 @media (max-width:360px) {
   .joy .dream { width: 158px; top: 42px; }
-  .joy .sail { bottom: 17%; width: 64px; }
 }
 .worlds-sec { position: relative; }
-.worlds-sec__night { position: absolute; inset: 0 0 auto; height: 200px; pointer-events: none; }
 /* A link to a section stops with the section's own ground under the whole header, so the header wears its colour. */
 .home-page > section { isolation: isolate; scroll-margin-top: calc(var(--header-h) / 4 - var(--space-12)); }
 .home-page > #passport { scroll-margin-top: calc(var(--header-h) / 2 - var(--space-12)); }
 .joy { pointer-events: none; direction: ltr; }
-.joy:not(.j-shore) .j-layer { height: 100%; overflow: visible; }
+.joy .j-layer { height: 100%; overflow: visible; }
 .joy svg { display: block; width: 100%; height: auto; }
 .joy .tile svg { width: 83%; height: auto; animation: none; }
 .fm-header--clear .fm-logo__mark circle { transform: translate(var(--eye-x,var(--x,0px)),var(--eye-y,var(--y,0px))); transition: transform .15s ease-out; animation: none; }
@@ -229,7 +182,7 @@
   position: relative;
   bottom: auto;
   padding-block: 18px 0;
-  background: linear-gradient(transparent,var(--white) 82%);
+  background: var(--white);
 }
 .hero4 .j-sky { bottom: 48px; }
 .hero4 .sky--hero .sky__cloud--2 { inset-inline-start: auto; left: -3%; top: 33%; }
@@ -304,26 +257,21 @@
   .hero4__marquee { padding-top: 0; }
   .hero4 .hero4__confetto { width: 24px; }
 }
-/* The glow crosses the section boundary. Both halves share the same
-   radius and edge colour, even when the three cards stack on mobile. */
-:where(.home-page) #transform, :where(.home-page) #demo { --horizon: #ffebac; --glow: radial-gradient(ellipse 58% 360px at 50% var(--seam),#fffae4 0%,#fff6d6a6 48%,transparent 100%); }
-:where(.home-page) #transform { --band: var(--white); --seam: 100%; background: var(--glow),linear-gradient(var(--white),#fff9ec calc(100% - 240px),#fff4d9 calc(100% - 112px),var(--horizon)); }
-:where(.home-page) #demo { --seam: 0%; background: var(--glow),linear-gradient(var(--horizon),#ffdf88 144px,#ffcf5e 320px,#ffc53d 50%,#ffda82); }
+/* Five flat grounds and no fades: white, one sun (the demo's alone), sky, sea and night. Where the ground changes, a
+   drawing carries it (src/ui/Seam.tsx); neighbours on the same ground simply follow one another. */
+:where(.home-page) :is(#transform, #voices, #children, #levels, #trust, #faq, #final) { --band: var(--ground-white); background: var(--band); }
+:where(.home-page) #demo { background: var(--ground-sun); }
 :where(.home-page) #demo::before { content: none; }
-:where(.home-page) #how { padding-bottom: 0; background: linear-gradient(#ffda82,var(--white) 180px,var(--white) 60%,#dbf5ff); }
-:where(.home-page) #how .j-shore { margin-top: 16px; }
-:where(.home-page) #levels { background: linear-gradient(var(--sand),#fffaf1 22%,#e0faf5 90%); }
-:where(.home-page) #levels::before, :where(.home-page) #levels::after, :where(.home-page) #inside::after, :where(.home-page) #gift::before, :where(.home-page) #gift::after, :where(.home-page) #passport::before, :where(.home-page) #passport::after { display: none; }
-:where(.home-page) #inside { --band: var(--band-sea); background: linear-gradient(var(--band-sea),var(--night-edge)); padding-block: 88px; }
+:where(.home-page) :is(#how, #gift) { --band: var(--ground-sky); background: var(--band); }
+:where(.home-page) :is(#inside, #pricing) { --band: var(--ground-sea); background: var(--band); }
 :where(.home-page) #inside .features .feature { background: linear-gradient(145deg,#ffffff10,#ffffff06); }
 :where(.home-page) #worlds {
   overflow: hidden;
   position: relative;
   color: var(--white);
-  background: linear-gradient(var(--night-edge),transparent 300px),radial-gradient(ellipse at 50% 114%,#ffd2a3,#b692f3 31%,#5552ad 62%,#242051 88%,var(--night-edge) 100%);
-  padding-block: 88px max(180px,14vw);
+  background: radial-gradient(ellipse 64% 50% at center,#484589 0%,transparent 100%),var(--ground-night);
+  padding-block: 88px;
 }
-:where(.home-page) #worlds:has([data-kind=kingdom]) { background: linear-gradient(var(--night-edge),transparent 300px),radial-gradient(ellipse at 50% 110%,#ffd6ce,#bb69af 34%,#5a398a 69%,#201544 94%); }
 :where(.home-page) #worlds:has([data-kind=kingdom]) .world-emblem--kingdom { display: block; }
 :where(.home-page) #worlds:has([data-kind=kingdom]) .world-emblem--journey { display: none; }
 :where(.home-page) #worlds:has([data-kind=kingdom]) .dream .fm-icon { fill: var(--aqua); }
@@ -387,7 +335,6 @@
 .wc .choice button { font-size: 18px; padding-inline: 24px; color: var(--white); }
 .wc .choice button[aria-pressed=true] { background: var(--sun); color: var(--ink); }
 .wc .choice button:focus-visible { outline: 3px solid var(--white); }
-:where(.home-page) #gift { background: linear-gradient(var(--white),#f3ecff 35%,#f3ecff); }
 :where(.home-page) #gift .gift-visual { position: relative; padding-top: 84px; }
 .j-present, .j-ask { position: absolute; display: flex; justify-content: center; }
 .joy.j-present .tile, .joy.j-ask .tile {
@@ -398,9 +345,6 @@
 }
 .j-present { top: 1%; left: 20%; }
 .j-present .tile { rotate: -5deg; }
-:where(.home-page) #pricing { background: linear-gradient(135deg,var(--band-sea),#172457); }
-:where(.home-page) #trust { background: linear-gradient(#e5f7f3,var(--white)); }
-:where(.home-page) #faq { background: var(--white); }
 .faq-sec .fm-container { position: relative; }
 .j-ask {
   position: relative;
@@ -415,10 +359,9 @@
   --x: -2px;
 }
 :where(.home-page) #faq .faq { position: relative; background: var(--white); border-top: 2px solid var(--ink); }
-.final { background: var(--white); }
 .final .final__sheet {
   isolation: isolate;
-  background: radial-gradient(ellipse at 70% 20%,#fff9dd80,transparent 55%),linear-gradient(140deg,#b3eaff,#badbff 67%,#dfd7ff);
+  background: radial-gradient(ellipse at 70% 20%,#fff9dd80,transparent 55%),linear-gradient(140deg,#b3eaff,#cfeeff);
   padding-bottom: 200px;
   box-shadow: 10px 12px var(--sun);
 }
@@ -439,7 +382,7 @@
   .j-night .dream { top: 6%; }
 }
 @media (max-width:760px) {
-  #worlds { padding: 146px 0 128px; }
+  #worlds { padding: 146px 0 64px; }
   #worlds .fm-lead { max-width: 100%; }
   #worlds .places, :where(.home-page) #worlds .wc__bar { max-width: none; }
   #worlds .places { grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--space-3) 6px; }
@@ -495,8 +438,6 @@
 .joy .friend .fm-icon { max-width: none; }
 .joy .friend .prelaunch-art__bank { max-width: none; }
 .joy .j-layer .banks svg { max-width: none; }
-:where(.home-page) #how { overflow: hidden; }
-.joy .j-layer > svg { max-width: none; }
 :where(.home-page) #worlds .wc__more.fm-small { color: var(--ink); background: #fffffff0; }
 :where(.home-page) #worlds .wc__arrow { min-width: 48px; min-height: 48px; }
 :where(.home-page) #worlds .wc .choice button:active { scale: .97; }
@@ -506,9 +447,9 @@
 @media (max-width:365px) {
   .final .final__sheet { padding-inline: 10px; }
 }
-/* Keep the same ink colour on both sides of the book. */
-:where(.home-page) #passport { box-shadow: 0 -1px var(--night-edge), 0 1px var(--night-edge); background: radial-gradient(ellipse 64% 50% at center,#484589 0%,transparent 100%),var(--night-edge); padding-block: var(--space-5) var(--space-8); }
-:where(.home-page) #passport > .fm-container > header :is(h2,p), :where(.home-page) #passport .travel-passport__demo { color: var(--white); }
+:where(.home-page) #passport { background: radial-gradient(ellipse 64% 50% at center,#484589 0%,transparent 100%),var(--ground-night); padding-block: var(--space-5) var(--space-8); }
+:where(.home-page) #extra-games { background: var(--ground-night); }
+:where(.home-page) #extra-games .sec-head :is(h2,p), :where(.home-page) #passport > .fm-container > header :is(h2,p), :where(.home-page) #passport .travel-passport__demo { color: var(--white); }
 .wc .choice { width: fit-content; max-width: 100%; flex-wrap: wrap; }
 .wc .choice .wc__dot {
   transition: none;
@@ -567,3 +508,7 @@
   .wc .choice { width: 100%; max-width: 360px; }
   .wc .choice .wc__dot { white-space: normal; line-height: 1.2; }
 }
+/* The shore's hiding place: the dune covers the mark's lower half at every width. */
+.seam--shore { height: max(144px,12vw); }
+.seam--shore .tile { position: absolute; bottom: 21%; left: 69%; font-size: clamp(64px,7vw,112px); transform: rotate(12deg); --x: -3.6px; }
+@media (max-width:760px) { .seam--shore .tile { bottom: 14%; } }

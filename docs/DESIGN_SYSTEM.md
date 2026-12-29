@@ -226,6 +226,17 @@ Guy: more life (animation, sound, clouds, the page's vibe), never less colour. A
 - **The last button says where it leads.** When finding everything has just opened the extra games, the way back reads "To the map
   and more games"; otherwise it stays "Back to the map".
 - **Messages, gallery and extra games breathe with the page.** They use `--section-y` and the landing's own heading and
-  container. The grounds run sun, cream (messages), sky (gallery), sun, so the gallery's children never read as the message
-  writers' own; every seam is scalloped. A message is a plain bubble with the writer's first name in bold under its tail.
+  container. The gallery and the messages share one white ground. The gallery keeps its own heading and its "three examples" line, so its children never
+  read as the message writers' own. A message is a plain bubble with the writer's first name in bold under its tail.
   Names come from `VOICE_NAMES`; when it is missing the bubbles show without names and nothing fails, so check them after a release.
+
+## Grounds and seams (2026-12-29)
+
+- A full-width section stands on one flat ground, never on a fade: `--ground-white` (or `--ground-paper` on reading
+  pages), `--ground-sky`, `--ground-sea`, `--ground-night`, and `--ground-sun`, which belongs to the demo alone. A soft
+  spotlight behind one object (the passport, the worlds) may sit on the night as long as the edges stay the flat ground.
+- Two neighbours on the same ground follow one another with no seam. Where the ground changes, `<Seam>` (`src/ui/Seam.tsx`)
+  draws the change: `sunrise` into the demo, `clouds` into sky, night and the footer, `waves` down into the sea, `shore`
+  and `beach` out of it. The messages alone keep the scalloped edge, under the demo.
+- A new section takes a ground from this list. A new kind of seam comes from the same places (sky, sea, sun), in flat
+  layers, and ends in the ground below it.

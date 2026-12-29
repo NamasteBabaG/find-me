@@ -12,7 +12,7 @@ const pictures = [
 export function ExtraGamesSection({ locale }: { locale: Locale }) {
   const t = afterCopy[locale];
   return (
-    <section id="extra-games" data-header-tone="sky" className="ap-site band band--sky" aria-labelledby="extra-title">
+    <section id="extra-games" data-header-tone="night" className="ap-site" aria-labelledby="extra-title">
       <div className="fm-container">
         <div className="sec-head">
           <h2 id="extra-title">{t.site}</h2>
