@@ -216,7 +216,7 @@ a.fm-btn[aria-disabled="true"] { pointer-events: none; }
 .fm-logo:hover .fm-logo__mark { transform: rotate(4deg) scale(1.06); }
 /* The name beside the mark in the header: the brand is read, not guessed from an icon. */
 .fm-logo__word { font-size: var(--fs-300); line-height: var(--lh-300); font-weight: 900; letter-spacing: -0.02em; }
-@media (max-width: 520px) { .fm-header .fm-logo__word { display: none; } }
+@media (max-width: 520px) { .fm-header:not(.fm-header--flow) .fm-logo__word { display: none; } }
 .fm-logo__eyes { width: 72%; height: 72%; color: var(--ink); }
 .fm-eyes__white { fill: var(--white); }
 /* The brand is looking for someone: every few seconds the eyes glance one way, then the other, and blink.
@@ -321,6 +321,13 @@ a.fm-btn[aria-disabled="true"] { pointer-events: none; }
 .fm-footer__col a:hover { color: var(--white); text-decoration: underline; text-decoration-color: var(--sun); text-underline-offset: 4px; }
 .fm-footer__col .fm-logo { margin-bottom: var(--space-1); }
 .fm-footer__title { font-family: var(--font-display); font-weight: 800; color: var(--white); font-size: var(--fs-200); line-height: var(--lh-200); margin-bottom: var(--space-1); }
+/* One strip under a page with a task of its own. */
+/* On a page shorter than the screen it still sits at the bottom, never with paper under it. */
+.fm-footer.fm-footer--compact { position: sticky; top: 100vh; padding-block: var(--space-2); }
+.fm-footer--compact > .fm-container { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-4); }
+.fm-footer__row { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
+.fm-footer__row a { display: inline-flex; align-items: center; min-height: var(--touch-min); min-width: var(--touch-min); color: rgba(255, 255, 255, 0.74); text-decoration: none; }
+.fm-footer__row a:hover { color: var(--white); text-decoration: underline; text-decoration-color: var(--sun); text-underline-offset: 4px; }
 .fm-footer__bottom { display: flex; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; padding-top: var(--space-3); }
 
 /* Notice / alert */

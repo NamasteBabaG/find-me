@@ -8,6 +8,7 @@ import { tf, formatMoney } from "@/i18n";
 import { currentPrices } from "@/lib/pricing";
 import { childHasPaidWorld } from "@/services/child-pricing.service";
 import { getContainer } from "@/services/container";
+import { publishedPlayerLink } from "@/services/share-link.service";
 import { familyAdventures } from "@/services/family-adventures.service";
 import { backgroundWorkForGames } from "@/services/jobs-heartbeat.service";
 import { SiteHeader, SiteFooter } from "@/ui/Shell";
@@ -35,6 +36,8 @@ export default async function ChildPage({ params, searchParams }: { params: Prom
   if (!child) notFound();
   const [continuation, backgroundWork] = await Promise.all([childHasPaidWorld(c.db, { ownerId: user.id, familyChildId: child.id }),
     backgroundWorkForGames(c.db, child.adventures.filter(a => !a.ready).map(a => a.gameId))]);
+  // The link each finished game already has, so sharing is one tap from the card. Never creates one: that is delivery's job.
+  const playUrls = new Map(await Promise.all(child.adventures.filter(a => a.ready).map(async a => [a.gameId, (await publishedPlayerLink(c, a.gameId))?.url ?? null] as const)));
   const f = t.family;
   const stamps = child.adventures.filter(a => a.tracked).flatMap(a => a.worlds).reduce((sum, w) => ({ n: sum.n + w.stamped, total: sum.total + w.places }), { n: 0, total: 0 });
   return <><SiteHeader user={user} isAdmin={isAdminEmail(user.email)} />
@@ -47,9 +50,9 @@ export default async function ChildPage({ params, searchParams }: { params: Prom
       <div className="family-desk">
         <section className="family-desk__main" aria-label={tf(f.open, { name: child.name })}>
           {child.adventures.length === 0 ? <p className="fm-lead">{f.noAdventures}</p> : null}
-          {child.adventures.map((adventure, i) => <AdventureCard locale={locale} key={adventure.gameId} adventure={adventure} child={child} t={t} eager={i === 0} friendIntent={query.friends === adventure.gameId ? query.world ?? null : null} backgroundWork={backgroundWork.has(adventure.gameId)} />)}
+          {child.adventures.map((adventure, i) => <AdventureCard locale={locale} key={adventure.gameId} adventure={adventure} child={child} t={t} eager={i === 0} friendIntent={query.friends === adventure.gameId ? query.world ?? null : null} playUrl={playUrls.get(adventure.gameId)} backgroundWork={backgroundWork.has(adventure.gameId)} />)}
         </section>
         <FamilyCompanion child={child} t={t} returningPrice={continuation ? formatMoney(currentPrices().table[currency].additional, currency, locale) : null} stamps={stamps} />
       </div>
-    </main><SiteFooter /></>;
+    </main><SiteFooter compact /></>;
 }

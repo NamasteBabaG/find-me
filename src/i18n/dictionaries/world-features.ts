@@ -78,7 +78,7 @@ export const friendsEn = {
   reactions: { wow: "What a world!", loved: "I loved it!", again: "Let's play again!" },
   owner: {
     title: "Who found me?", empty: "No one has played through this invitation yet.",
-    share: "Invite friends to play", manage: "Manage invitation", create: "Create invitation", rotate: "Create a new link",
+    share: "Invite friends and see what they find", manage: "Manage invitation", create: "Create invitation", rotate: "Create a new link",
     revoke: "Close invitation", copy: "Copy link", copied: "Link copied", consent: "Share this world, its illustrated character and the child's displayed name.",
     scope: "Friends see the child's name shown in this game and play this world with their own progress. They cannot open your family area or the original photo.",
     lifetime: "The invitation lasts 30 days. Results are removed 90 days after it closes.",
@@ -120,7 +120,7 @@ export const friendsHe: typeof friendsEn = {
   reactions: { wow: "איזה עולם!", loved: "היה כיף!", again: "נשחק שוב!" },
   owner: {
     title: "מי מצא אותי?", empty: "עדיין לא שיחקו דרך ההזמנה הזאת.",
-    share: "מזמינים חברים לשחק", manage: "ניהול ההזמנה", create: "יוצרים הזמנה", rotate: "יוצרים קישור חדש",
+    share: "מזמינים חברים ורואים מה מצאו", manage: "ניהול ההזמנה", create: "יוצרים הזמנה", rotate: "יוצרים קישור חדש",
     revoke: "סוגרים את ההזמנה", copy: "העתקת קישור", copied: "הקישור הועתק", consent: "שיתוף העולם הזה, הדמות המאוירת ושם הילד שמוצג במשחק.",
     scope: "החברים רואים את שם הילד שמוצג במשחק ומשחקים בעולם הזה עם התקדמות משלהם. אין להם גישה לאזור המשפחה או לתמונה המקורית.",
     lifetime: "ההזמנה תקפה ל־30 יום. התוצאות נמחקות 90 יום לאחר סגירתה.",

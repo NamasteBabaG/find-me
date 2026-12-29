@@ -32,7 +32,7 @@ export function SupportForm({ locale, initialTopic = "help", initialOrder = "" }
   </section>;
   return <form onSubmit={submit} className="service-form fm-card fm-card--pad-4 fm-stack fm-stack--3" aria-labelledby="request-title">
     <h2 id="request-title">{c.requestTitle}</h2>
-    <label className="fm-field"><span className="fm-label">{c.topic}</span><select name="topic" className="fm-input" defaultValue={initialTopic}>{Object.entries(c.topics).map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select></label>
+    <label className="fm-field"><span className="fm-label">{c.topic}</span><span className="fm-select"><select name="topic" className="fm-input" defaultValue={initialTopic}>{Object.entries(c.topics).map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select></span></label>
     <label className="fm-field"><span className="fm-label">{c.contactEmail}</span><input className="fm-input" name="email" type="email" maxLength={254} autoComplete="email" required dir="ltr" /></label>
     <label className="fm-field"><span className="fm-label">{c.order}</span><input className="fm-input" name="order" maxLength={160} autoComplete="off" defaultValue={initialOrder} /></label>
     <label className="fm-field"><span className="fm-label">{c.message}</span><textarea className="fm-input" name="message" maxLength={2500} rows={5} /></label>

@@ -485,6 +485,7 @@ export const en = {
       paymentInProgress: "Your order is saved. The preparation page will update when your payment is confirmed. If the payment has already been made, there’s no need to pay again.",
       backScenes: "Change world",
       backPhoto: "Back to the photo",
+      secure: "Card details go only to PayPlus, the card processor.",
       cancelled: "Payment was cancelled. You can return to the order summary.",
       declined: "Payment wasn't approved. Check the payment details before trying again.",
     },
@@ -652,7 +653,7 @@ export const en = {
       REFUNDED: "Payment refunded",
     } as Record<string, string>,
     manageTitle: "Manage the game",
-    allGames: "Back to the family area",
+    allGames: "Family area",
     gameMeta: "{shape} · created {date}",
     playNow: "Open the game",
     notReady: "Game status: {status}.",
@@ -661,7 +662,8 @@ export const en = {
       title: "Share the adventure",
       lead: "Anyone who receives the game link can open it. Share it only with the people you choose.",
       linkAria: "Game link",
-      send: "Share the game link",
+      send: "Share the game",
+      hint: "Anyone with the link can play, no sign-up needed.",
       rotate: "Replace link",
       rotateConfirm: "The previous link will stop working. Anyone who received it will need the new link.",
       rotateTitle: "Replace the game link?",
@@ -694,6 +696,7 @@ export const en = {
       title: "Delete",
       lead: "The game will be removed from the family area and its link will stop working. It won't be playable, and this cannot be undone through the site.",
       confirm: "Delete {name}'s game?",
+      open: "Delete the game",
       button: "Yes, delete the game",
       keep: "Keep the game",
     },
@@ -726,7 +729,7 @@ export const en = {
   game: {
     /** Said once over a board when a phone is held sideways (on its side a phone cuts things off). Tablets hear nothing. */
     turnTip: "Hold the phone upright to see everything",
-    parents: "Parents' area",
+    parents: "Family area",
     gift: {
       eyebrow: "Something small is waiting",
       forName: "for {name}",
@@ -775,6 +778,7 @@ export const en = {
     },
     scene: {
       backToMap: "Back to the map",
+      toMapAndGames: "To the map and more games",
       zoomIn: "Zoom in",
       zoomOut: "Zoom out",
       reset: "Show the whole picture",

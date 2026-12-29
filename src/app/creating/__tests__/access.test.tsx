@@ -6,7 +6,7 @@ vi.mock("@/services/container", () => ({ getContainer: () => ({ db: { game: { fi
 vi.mock("@/lib/server/session", () => ({ currentUser: f.user, draftTokenFromCookie: async () => f.token, isAdminEmail: () => f.admin }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw Error("NOT_FOUND"); }, redirect: (href: string) => { throw Error(`REDIRECT:${href}`); } }));
 vi.mock("@/i18n/server", () => ({ getI18n: async () => ({ t: { create: { photo: { title: "Synthetic {name}" }, creating: { needsNewPhoto: "Synthetic {name}" } } } }) }));
-vi.mock("@/ui/Shell", () => ({ SiteHeader: () => null }));
+vi.mock("@/ui/Shell", () => ({ SiteHeader: () => null, SiteFooter: () => null }));
 vi.mock("@/app/create/photo/PhotoUploader", () => ({ PhotoUploader: () => null }));
 vi.mock("../[gameId]/CreatingStatus", () => ({ CreatingStatus: () => null }));
 

@@ -122,7 +122,7 @@ export function Levels({ t }: { t: Dictionary }) {
 /* ─── What's inside: six promises as one ruled table, each chip in the next tint of the run ─── */
 const INSIDE_ORDER = ["three", "hints", "noFail", "replay", "bag", "link"] as const;
 /** One picture per promise (a check on every card said nothing). */
-const INSIDE_ICONS: readonly IconName[] = ["search", "bulb", "heart", "replay", "bag", "family"];
+const INSIDE_ICONS: readonly IconName[] = ["search", "bulb", "heart", "replay", "book", "family"];
 
 export function Inside({ t }: SectionProps) {
   const s = t.home.inside;

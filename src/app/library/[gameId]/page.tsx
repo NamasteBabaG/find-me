@@ -10,6 +10,7 @@ import { getI18n } from "@/i18n/server";
 import { formatDate, tf } from "@/i18n";
 import { SiteFooter, SiteHeader, Notice } from "@/ui/Shell";
 import { LinkButton } from "@/ui/Button";
+import { Sticker } from "../../family/FamilyParts";
 import { ManageGame } from "./ManageGame";
 import "../../family/family.css";
 
@@ -34,23 +35,20 @@ export default async function ManageGamePage({ params }: { params: Promise<{ gam
   return (
     <>
       <SiteHeader user={user} isAdmin={isAdminEmail(user.email)} />
-      <main className="fm-container fm-container--narrow fm-section fm-stack fm-stack--4">
+      <main className="fm-container fm-container--narrow family family-game">
         <Link href={back.href} className="family-back">
           <span className="fm-btn__arrow fm-btn__arrow--back" aria-hidden>
             ➜
           </span>{" "}
           {back.label}
         </Link>
-        <div className="fm-row">
-          {game.childProfile?.avatarAssetId ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={signedAssetUrl(getContainer(), game.childProfile.avatarAssetId)} alt="" className="fm-sticker" width={80} height={80} style={{ width: 80, height: 80 }} />
-          ) : null}
-          <div>
+        <header className="family-hero">
+          <Sticker url={game.childProfile?.avatarAssetId ? signedAssetUrl(getContainer(), game.childProfile.avatarAssetId) : null} name={name} className="family-hero__sticker" />
+          <div className="family-hero__copy">
             <h1>{game.title}</h1>
-            <p className="fm-muted">{tf(l.gameMeta, { shape: gameShapeLabel(t, gameShape(game.scenes)), date: formatDate(game.createdAt, locale) })}</p>
+            <p>{tf(l.gameMeta, { shape: gameShapeLabel(t, gameShape(game.scenes)), date: formatDate(game.createdAt, locale) })}</p>
           </div>
-        </div>
+        </header>
 
         {playable && play ? (
           <div className="fm-row">
@@ -66,7 +64,7 @@ export default async function ManageGamePage({ params }: { params: Promise<{ gam
 
         <ManageGame gameId={game.id} playUrl={playUrl} gift={gift} childName={name} />
       </main>
-      <SiteFooter />
+      <SiteFooter compact />
     </>
   );
 }

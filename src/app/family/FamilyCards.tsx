@@ -6,15 +6,17 @@ import Link from "next/link";
 import { tf, type Dictionary } from "@/i18n";
 import type { FamilyAdventure, FamilyChild } from "@/services/family-adventures.service";
 import { LinkButton } from "@/ui/Button";
+import { Icon } from "@/ui/Icon";
+import { ShareGame } from "@/ui/ShareGame";
 import { FamilyFriendSharing } from "@/ui/friends/FamilyFriendSharing";
 import { ToolIcon } from "@/game/components/ToolIcon";
 import { currentWorld, MapGlimpse, PlaceRoute, StarTally, Sticker } from "./FamilyParts";
 
 /** `backgroundWork`: the scheduled tick is really running (jobs-heartbeat.service). Without it a world in preparation
  * moves only while its progress page is open, and the card says so instead of promising the server goes on alone. */
-export function AdventureCard({ adventure, sample = false, locale="he", child, t, eager, friendIntent, backgroundWork = false }: { adventure: FamilyAdventure; sample?: boolean; locale?: Locale; child: FamilyChild; t: Dictionary; eager: boolean; friendIntent?: string | null; backgroundWork?: boolean }) {
+export function AdventureCard({ adventure, sample = false, locale="he", child, t, eager, friendIntent, backgroundWork = false, playUrl = null }: { adventure: FamilyAdventure; sample?: boolean; locale?: Locale; child: FamilyChild; t: Dictionary; eager: boolean; friendIntent?: string | null; backgroundWork?: boolean; playUrl?: string | null }) {
   const f = t.family;
-  const manage = sample ? null : <Link href={`/library/${adventure.gameId}`} className="family-manage">{t.library.manage}</Link>;
+  const manage = sample ? null : <Link href={`/library/${adventure.gameId}`} className="family-manage"><Icon name="settings" />{t.library.manage}</Link>;
   if (!adventure.ready) {
     const state = adventure.preparation ?? "preparing";
     const copy = f.generationState[state];
@@ -26,8 +28,8 @@ export function AdventureCard({ adventure, sample = false, locale="he", child, t
         <div className="adventure__actions">{state === "attention" || state === "unavailable"
           ? <LinkButton href={`/support?order=${encodeURIComponent(adventure.gameId)}`} variant="secondary">{f.getHelp}</LinkButton>
           : <LinkButton href={`/creating/${adventure.gameId}`} variant="secondary">{t.library.viewProgress}</LinkButton>}</div>
-        <div className="adventure__tools">{manage}</div>
       </div>
+      <div className="adventure__tools">{manage}</div>
     </article>;
   }
   const world = currentWorld(adventure);
@@ -49,16 +51,17 @@ export function AdventureCard({ adventure, sample = false, locale="he", child, t
       {world ? <p className="visually-hidden">{tf(f.currentPlace, { place: world.here.name })}</p> : null}
       {adventure.worlds.length > 1 ? <ul className="adventure__worlds">{adventure.worlds.map(w => <li key={w.slug} className={w === world ? "is-current" : adventure.tracked && w.stamped === w.places ? "is-done" : undefined}>{w.name}</li>)}</ul> : null}
       {/* The play button's hit area stretches over the whole card (fm-stretch): the card is the way in, and stays one link. */}
-      <div className="adventure__actions"><LinkButton href={play} className="adventure__play fm-stretch">{label}</LinkButton></div>
-      <div className="adventure__tools">
+      <div className="adventure__actions"><LinkButton href={play} className="adventure__play fm-stretch">{label}</LinkButton>
+        {playUrl && !sample ? <ShareGame playUrl={playUrl} childName={child.name} /> : null}</div>
+    </div>
+    <div className="adventure__tools">
         {completed.map(w=><Link key={w.slug} prefetch={false} className="adventure__games"
           href={play+(sample ? "&world=" : "?world=")+encodeURIComponent(w.slug)+"&games=1"}>
           <GameMarks/>{afterCopy[locale].parentOpen}{completed.length>1?" · "+w.name:""}
         </Link>)}
-        {manage}
         {friendWorlds.length > 0 ? <FamilyFriendSharing gameId={adventure.gameId} worlds={friendWorlds.map(world => ({ slug: world.slug, name: world.name }))}
           initialOpen={Boolean(friendIntent && friendWorlds.some(world => world.slug === friendIntent))} initialWorld={friendIntent ?? undefined} /> : null}
-      </div>
+        {manage}
     </div>
   </article>;
 }
@@ -89,7 +92,7 @@ export function FamilyCompanion({ child, t, returningPrice, stamps }: { child: F
   const f = t.family;
   return <aside className="family-desk__side">
     <Link href={`/family/${child.id}/passport`} className="family-passport">
-      <span className="family-passport__crest" aria-hidden>✦</span>
+      <span className="family-passport__crest" aria-hidden><Icon name="sparkle" /></span>
       <span className="family-passport__title">{tf(f.passport, { name: child.name })}</span>
       {stamps.total > 0 ? <span className="family-passport__count">{tf(f.stamps, stamps)}</span> : null}
       <span className="family-passport__open">{f.openPassport}</span>

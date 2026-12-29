@@ -49,7 +49,7 @@ export async function CreateFrame({ step, title, lead, user, isAdmin, width = "n
   return (
     <>
       <ScrollToTop />
-      <SiteHeader user={user} isAdmin={isAdmin} />
+      <SiteHeader user={user} isAdmin={isAdmin} flow />
       <div className="create-page">
         <CreateBackdrop />
         <main className={`fm-container fm-container--${width} fm-section create create--${width}`}>
@@ -60,24 +60,26 @@ export async function CreateFrame({ step, title, lead, user, isAdmin, width = "n
             {lead ? <p className="fm-lead">{lead}</p> : null}
           </div>
           {children}
-          <CreateAssurance t={t} photo={step !== 1} />
+          <CreateAssurance t={t} photo={step !== 1} pay={step !== 3} />
         </main>
       </div>
-      <SiteFooter />
+      <SiteFooter compact />
     </>
   );
 }
 
-/** Three facts under every step: what happens to the photo, who sees the card and how to cancel, where to ask (Guy, 2026-12-08). */
-function CreateAssurance({ t, photo }: { t: Dictionary; photo: boolean }) {
+/** Facts under every step: what happens to the photo, who sees the card and how to cancel, where to ask (Guy, 2026-12-08).
+ *  One note with three lines, not three cards. A step that already says one of them in place leaves it out here: the
+ *  photo beside the upload, the card and the refund beside the pay button. */
+function CreateAssurance({ t, photo, pay }: { t: Dictionary; photo: boolean; pay: boolean }) {
   const a = t.create.assurance;
   return (
-    <aside className={photo ? "create__assure" : "create__assure create__assure--two"} aria-label={a.label}>
+    <aside className={photo && pay ? "create__assure" : "create__assure create__assure--two"} aria-label={a.label}>
       {/* The photo step says this in full beside the upload. */}
       {photo ? <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="lock" /></span>
         <p><strong>{a.photoTitle}</strong> {a.photoText}</p></div> : null}
-      <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="card" /></span>
-        <p><strong>{a.payTitle}</strong> {a.payText} <Link href="/cancellation">{a.refundLink}</Link></p></div>
+      {pay ? <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="payment" /></span>
+        <p><strong>{a.payTitle}</strong> {a.payText} <Link href="/cancellation">{a.refundLink}</Link></p></div> : null}
       <div className="create__assure-item"><span className="create__assure-icon" aria-hidden><Icon name="letter" /></span>
         <p><strong>{a.helpTitle}</strong> {a.helpText} <Link href="/support">{a.helpLink}</Link></p></div>
     </aside>

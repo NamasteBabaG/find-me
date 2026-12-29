@@ -208,3 +208,18 @@ Guy: more life (animation, sound, clouds, the page's vibe), never less colour. A
 - **A keepsake not found yet is a waiting place, never a failure.** Up to six dashed boxes each captioned "not found yet" put six small notices of what the child had not done down one page. It is a shallow well pressed into the paper with a single faint mark instead; the words stay in the markup for a screen reader.
 - **The book yields before the page does.** A 510px floor on a 640px-tall phone left about 130px for a toolbar, an index strip and a status line, so the page scrolled ~98px and the index fell below the fold — on the screen size a child is most likely to read on. On a short phone the floor relaxes and the contents step down with it; every viewport now sits at zero vertical and zero horizontal overflow.
 - **The crease is desktop-only.** On a phone there is one page, so there is no fold: drawn there it runs straight down the middle of the picture.
+
+## The whole-site pass (2026-12-29)
+
+- **Sharing is one tap** (`src/ui/ShareGame.tsx`): the phone's share sheet, or the link copied where there is none. It sits
+  directly under the play action on the child's page and on the finished-order card; on the game's own page it is the primary
+  action. Replacing the link stays there only.
+- **Inside an order the site steps back.** `SiteHeader flow` has no navigation and no "create a game"; `SiteFooter compact` is one
+  strip with the service and legal links. The family area uses the compact footer too.
+- **Secondary actions are quiet rows, not a second set of buttons.** Tools on an adventure card are an icon and a label, along
+  the card's foot on wide screens; managing the game is always last.
+- **Reassurance is one card with divided lines.** At checkout the card-details line stands under the pay button instead.
+- **One icon, one meaning:** `share` sends a game, `payment` is a card, `settings` manages a game, `book` is the passport.
+- **Every drop-down uses `.fm-select`,** so the arrow and its spacing are ours on every device.
+- **The last button says where it leads.** When finding everything has just opened the extra games, the way back reads "To the map
+  and more games"; otherwise it stays "Back to the map".

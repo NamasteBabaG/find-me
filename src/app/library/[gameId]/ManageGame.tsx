@@ -130,8 +130,8 @@ export function ManageGame({ gameId, playUrl, gift, childName }: Props) {
               </span>
             </div>
             <div className="share-actions">
-              <Button variant="sea" onClick={share} disabled={rotatePending}>
-                {l.share.send}
+              <Button onClick={share} disabled={rotatePending}>
+                <Icon name="share" />{l.share.send}
               </Button>
               <Button variant="secondary" onClick={copy} disabled={rotatePending}>
                 {copied ? l.share.copied : l.share.copy}
@@ -188,7 +188,7 @@ export function ManageGame({ gameId, playUrl, gift, childName }: Props) {
         <form ref={deleteForm} action={deleteGameAction} onSubmit={guard("delete")}>
           <input type="hidden" name="gameId" value={gameId} />
           <Button type="submit" variant="danger">
-            {l.remove.button}
+            {l.remove.open}
           </Button>
         </form>
       </section>

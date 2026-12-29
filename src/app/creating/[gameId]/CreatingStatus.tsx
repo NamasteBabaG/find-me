@@ -10,6 +10,7 @@ import { CREATION_MILESTONES, type CreationMilestone, type CreationState, type M
 import { isAfterPayment, isGameStatus } from "@/domain/order-state";
 import { startSerialPoll } from "@/lib/serial-poll";
 import { Icon } from "@/ui/Icon";
+import { ShareGame } from "@/ui/ShareGame";
 
 interface Status {
   status: string;
@@ -165,9 +166,9 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
   );
 
   if (!s) return (
-    <div className="fm-stack fm-stack--3">
-      <h1 className="create__title">{tf(cr.title, { name: childName })}</h1>
-      {offline ? reconnecting : <div className="fm-skeleton" style={{ height: "var(--space-16)" }} aria-busy />}
+    <div className="fm-stack fm-stack--3 cp">
+      <div className="create__head"><h1 className="create__title">{tf(cr.title, { name: childName })}</h1></div>
+      {offline ? reconnecting : <div className="fm-card cp__card cp__card--loading" aria-busy><span className="fm-skeleton" /><span className="fm-skeleton" /><span className="fm-skeleton" /></div>}
       {paymentHelp}
     </div>
   );
@@ -299,6 +300,7 @@ export function CreatingStatus({ gameId, childName, isAdmin }: { gameId: string;
         <LinkButton href={s.playUrl} size="lg" block className="cp__open">
           {cr.open}
         </LinkButton>
+        <ShareGame playUrl={s.playUrl} childName={childName} />
         <div className="cp__delivery fm-small">
           <p>{mailLine}</p>
           {resend === "sent" ? (

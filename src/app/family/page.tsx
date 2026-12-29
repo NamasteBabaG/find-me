@@ -9,6 +9,7 @@ import { getContainer } from "@/services/container";
 import { familyDrafts } from "@/services/family.service";
 import { familyAdventures } from "@/services/family-adventures.service";
 import { resumeFamilyDraft } from "./actions";
+import { Icon } from "@/ui/Icon";
 import { SiteHeader, SiteFooter, Notice } from "@/ui/Shell";
 import { LinkButton } from "@/ui/Button";
 import { LoginForm } from "../library/LoginForm";
@@ -43,11 +44,11 @@ export default async function FamilyPage({ searchParams }: { searchParams: Promi
           <h2>{f.empty}</h2><p>{f.emptyLead}</p><LinkButton href="/create?child=new">{t.library.createFirst}</LinkButton>
         </section> : <ul className="family-shelf">
           {children.map((child, i) => <li key={child.id}><ChildCard child={child} t={t} eager={i < 2} /></li>)}
-          <li><Link href="/create?child=new" className="family-add"><span className="family-add__plus" aria-hidden>+</span>{f.add}</Link></li>
+          <li><Link href="/create?child=new" className="family-add"><span className="family-add__plus" aria-hidden><Icon name="plus" /></span>{f.add}</Link></li>
         </ul>}
         {drafts.length > 0 ? <section className="family-drafts" aria-label={f.drafts}><h2>{f.drafts}</h2>{drafts.map(draft => <form action={resumeFamilyDraft} className="family-draft" key={draft.id}><input type="hidden" name="gameId" value={draft.id} /><strong>{draft.title || f.untitledDraft}</strong><button type="submit" className="fm-btn fm-btn--secondary">{f.resumeDraft}</button></form>)}</section> : null}
         {admin && env().APP_ENV === "qa" ? <Link href="/library?tests=1" className="family-manage">{f.tests}</Link> : null}
       </>}
-    </main><SiteFooter />
+    </main><SiteFooter compact />
   </>;
 }

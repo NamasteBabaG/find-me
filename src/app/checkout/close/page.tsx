@@ -43,7 +43,7 @@ export default async function ClosePaymentPage({ searchParams }: { searchParams:
     } catch { /* A malformed stored URL cannot become a navigation target. */ }
   }
   const back = game.familyChild && game.familyChild.ownerId === user.id && !game.familyChild.deletedAt ? `/family/${encodeURIComponent(game.familyChild.id)}` : "/family";
-  return <><SiteHeader user={user} isAdmin={isAdminEmail(user.email)} /><main className="fm-container fm-container--narrow fm-section fm-stack fm-stack--3">
+  return <><SiteHeader user={user} isAdmin={isAdminEmail(user.email)} flow /><main className="fm-container fm-container--narrow fm-section fm-stack fm-stack--3">
     <h1>{outdated ? t.worldPurchase.managePayment : t.worldPurchase.closePayment}</h1>
     {outdated ? <p>{t.worldPurchase.outdatedPayment}</p> : null}
     {returnPaymentHref ? <LinkButton href={returnPaymentHref}>{t.worldPurchase.returnPayment}</LinkButton> : null}
@@ -52,5 +52,5 @@ export default async function ClosePaymentPage({ searchParams }: { searchParams:
       <LinkButton href="/support">{t.create.assurance.helpLink}</LinkButton>
     </div> : order ? <ClosePaymentForm gameId={game.id} orderId={order.id} recovery /> : <p>{paid ? t.worldPurchase.paymentAlreadyPaid : t.worldPurchase.paymentClosed}</p>}
     <LinkButton href={back} variant="ghost">{t.worldPurchase.back}</LinkButton>
-  </main><SiteFooter /></>;
+  </main><SiteFooter compact /></>;
 }

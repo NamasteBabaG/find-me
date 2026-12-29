@@ -14,6 +14,8 @@ const audio = vi.hoisted(() => ({ muted: false, restoreMutePreference() { return
 vi.mock("../../audio/sounds", () => ({ sounds: () => audio }));
 vi.mock("../CelebrationOverlay", () => ({ CelebrationOverlay: () => <div data-testid="celebration" /> }));
 vi.mock("../PassportMemory", () => ({ PassportMemory: ({ targetId }: { targetId: string }) => <span data-testid="memory">{targetId}</span> }));
+const shelf = vi.hoisted(() => ({ open: false }));
+vi.mock("@/domain/game/afterplay", async original => ({ ...await original<object>(), afterplay: () => ({ shelf: shelf.open }) }));
 const copy = { wrongTarget: "no", wrongTargetNoItem: "no", bonus: "bonus", fallbackSuccess: "found" };
 
 beforeEach(() => {
@@ -21,7 +23,7 @@ beforeEach(() => {
   window.matchMedia = (() => ({ matches: false })) as never;
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
-  audio.play.mockClear();
+  audio.play.mockClear(); shelf.open = false;
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -48,6 +50,21 @@ describe("passport completion choreography", () => {
     fireEvent.click(screen.getByRole("button", { name: count > 1 ? g.hub.back : g.scene.backToMap }));
     expect(goToMap).toHaveBeenCalledTimes(count < 2 ? 1 : 0);
     expect(goToWorlds).toHaveBeenCalledTimes(count > 1 ? 1 : 0);
+  });
+  it.each([1, 2])("names the extra games beside the map only when a single world has opened them (%s worlds)", count => {
+    shelf.open = true;
+    const f = fixture(), goToMap = vi.fn(), goToWorlds = vi.fn(), g = getDict("en").game;
+    Object.assign(f.store.config, { world: undefined, worlds: Array.from({ length: count }, (_, i) => ({ slug: `world-${i}` })) });
+    Object.assign(f.store, { nextScene: () => null, goToMap, goToWorlds });
+    render(f.ui());
+    fireEvent.click(screen.getByRole("button", { name: count > 1 ? g.hub.back : g.scene.toMapAndGames }));
+    expect(goToMap).toHaveBeenCalledTimes(count > 1 ? 0 : 1);
+  });
+  it("still leads to the next picture while one is waiting", () => {
+    shelf.open = true;
+    const f = fixture(); render(f.ui());
+    expect(screen.queryByRole("button", { name: getDict("en").game.scene.toMapAndGames })).toBeNull();
+    expect(screen.getByRole("button", { name: getDict("en").game.complete.next })).toBeTruthy();
   });
   it("mounts the memory and six discoveries on two bound, numbered passport leaves", () => {
     const f = fixture(), view = render(f.ui());

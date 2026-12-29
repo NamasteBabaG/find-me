@@ -71,7 +71,7 @@ export function FriendDiscoveries({ gameId, worldSlug, management = false }: { g
   }, [open, report, seen, load]);
   return <>
     <Button type="button" variant="secondary" size={management ? "md" : "kid"} onClick={() => { setOpen(true); void load(); }}>
-      {text.title}{report?.hasNew ? <span className="friend-new">{text.new}</span> : null}
+      {management ? <Icon name="search" /> : null}{text.title}{report?.hasNew ? <span className="friend-new">{text.new}</span> : null}
     </Button>
     <FriendDialog open={open} title={text.title} onClose={() => setOpen(false)}>
       <div className="friend-report__toolbar"><Button variant="ghost" size="kid" loading={busy} onClick={() => void load()}>{text.refresh}</Button></div>
