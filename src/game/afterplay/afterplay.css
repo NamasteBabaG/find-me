@@ -12,19 +12,16 @@
   padding: 0 var(--space-2) var(--space-4);
   outline: none;
 }
-.ap-room *,
-.ap-site * {
+.ap-room * {
   box-sizing: border-box;
 }
-.ap-room :is(h1, h2, p),
-.ap-site :is(h2, p) {
+.ap-room :is(h1, h2, p) {
   margin: 0;
   text-align: center;
   text-wrap: balance;
 }
 .ap-room h1,
-.ap-room h2,
-.ap-site h2 {
+.ap-room h2 {
   font: 600 var(--fs-600)/1.1 var(--font-kid);
   letter-spacing: -0.025em;
 }
@@ -47,8 +44,7 @@
   border-radius: 60%;
   transform: rotate(-3deg);
 }
-.ap-room p,
-.ap-site p {
+.ap-room p {
   font-size: var(--fs-300);
   color: var(--ink-2);
   font-weight: 500;
@@ -552,17 +548,23 @@
   font-weight: 650;
   text-decoration: none;
 }
-.ap-site {
-  padding: var(--space-8) var(--space-2);
-  background: var(--sea-soft);
+/* The home band shares the landing's container, heading and rhythm (site.css); only its tiles get more room. */
+.ap-site .fm-lead {
+  text-wrap: balance;
 }
-.ap-site p {
-  max-width: var(--container-text);
-  margin: var(--space-2) auto var(--space-4);
+.ap-site .ap-tiles {
+  gap: var(--space-3);
 }
-@media (max-width: 750px) {
-  .ap-site p {
-    font-size: var(--fs-200);
+.ap-site .ap-caption {
+  padding: var(--space-2) var(--space-3);
+}
+@media (min-width: 1000px) {
+  .ap-site .ap-tiles {
+    max-width: none;
+    gap: var(--space-4);
+  }
+  .ap-site .ap-caption {
+    padding: var(--space-3);
   }
 }
 /* The map control contains the modal. Its small logo must never size the photographs inside the dialog. */
