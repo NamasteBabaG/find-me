@@ -1,5 +1,7 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import sharp from "sharp";
+import { guidedFrameGeometry } from "@/domain/generation/guided-frame-recovery";
+import { localPatchForegroundPixelsIn } from "@/domain/scene/local-patch-foreground";
 import { timeEntry } from "../../../../content/time-travel/registry";
 import { cave, sandals, LISTENER } from "../../../../content/time-travel/listener-v1";
 import { sourcePlacementCanonical } from "@/domain/scene/source-placement-release";
@@ -42,7 +44,7 @@ const cases = [
   {
     v: 12,
     slug: sandals,
-    digest: "e92b1a2c9f4ae55d0a8855fd469abd200f9236c89667c56d7ee7d3de1551e7ee",
+    digest: "812f60600e6cc9091d067cc774a3049eeec35f2baf6a4ed57c35ba133da8f453",
     erase: [
       [100, 64],
       [298, 212],
@@ -117,8 +119,18 @@ it.each(cases)("reopens both layouts independently of the current rollout for $s
       const b = current.family.project(pick(s.sha256)).rows.find((r) => r.isSpare)!;
       expect(b.hide.targetId).toBe(targetId);
       expect(b.hide.left).toBe(v === 12 ? 1240 : a.hide.left);
-      if (v === 12) expect(b.hide.left).not.toBe(a.hide.left);
-      else expect(b.hide).toEqual(a.hide);
+      if (v === 12) {
+        expect(b.hide.left).not.toBe(a.hide.left);
+        const { crop, child, returnRect } = b.contract.effective;
+        expect(child).toEqual({ left: 99, top: 30, width: 179, height: 688 });
+        expect(s.profile.supportPoint.x * 3840).toBeCloseTo(crop.left + child.left + child.width / 2);
+        const size = timelineSize(sizedStorybookFor(v), hideId, b.hide.placement, 8)!;
+        const { target } = guidedFrameGeometry(child, returnRect, size.top);
+        expect(target).toEqual({ left: 110, top: 30, width: 157, height: 688 });
+        // Check both sides for the entire stride, including the potter near the feet.
+        const corridor = { ...target, left: target.left - 12, width: target.width + 24 };
+        expect(localPatchForegroundPixelsIn(b.foreground()!.alpha, corridor)).toBe(0);
+      } else expect(b.hide).toEqual(a.hide);
       expect(b.foreground()).toBeTruthy();
       const changedRow = v === 13 ? changed[0]! : b;
       const p = changedRow.contract.effective.crop;

@@ -140,7 +140,9 @@ export const runner = {
   left: 1240,
   top: 1356,
   pose: "walking",
-  mask: rect(100, 30, 158, 688),
+  // The protected contours reach x=97 and x=279. The guide's 11 px inset
+  // leaves 12 clear columns on either side of the running pose.
+  mask: rect(99, 30, 179, 688),
   returnRect: rect(5, 0, 507, 758),
   wardrobe: "short ivory chiton with a narrow brown woven belt and bare feet",
   hint: { he: "מי רץ ליד הכד המצויר?", en: "Who is running beside the painted vase?" },
@@ -258,7 +260,7 @@ export function runnerProfile(p: SpareProfile): SpareProfile {
     replacement: runner,
     standingHeight: 696 / 2160,
     visibleFraction: 1,
-    supportPoint: { x: 1419 / 3840, y: 2074 / 2160 },
+    supportPoint: { x: (runner.left + runner.mask.left + runner.mask.width / 2) / 3840, y: 2074 / 2160 },
     hintRadius: 0.049,
     neighbors: runnerNeighbors,
   };
