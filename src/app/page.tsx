@@ -17,6 +17,7 @@ import { ExtraGamesSection } from "./home/ExtraGamesSection";
 import { PassportDemo } from "./home/PassportDemo";
 import { Transformation } from "./home/Transformation";
 import { MoreChildren } from "./home/MoreChildren";
+import { Seam } from "@/ui/Seam";
 import { FinalCta } from "./home/FinalCta";
 import { Faq, GiftSection, HowItWorks, Inside, Levels, Marquee, Pricing, Trust, Voices, Worlds } from "./home/sections";
 import { carouselWorlds } from "./home/worlds-data";
@@ -102,23 +103,30 @@ export default async function HomePage() {
         </Hero>
         {/* The three visual steps (photo → character → world) directly precede the live demo. */}
         <Transformation />
+        <Seam kind="sunrise" from="white" to="sun" tone="white" />
         <DemoSection config={demo} />
         <Voices t={t} names={voiceNames(env().VOICE_NAMES, locale)} />
         <MoreChildren t={t} />
+        <Seam kind="clouds" from="white" to="sky" tone="white" />
         <HowItWorks t={t} locale={locale} />
         {/* The two paths, only while the wizard offers them (searchLevelChoice owns that rule). */}
-        {levels.shown ? <Levels t={t} /> : null}
+        {levels.shown ? <><Seam kind="shore" from="sky" to="white" tone="sky" /><Levels t={t} /></> : null}
+        <Seam kind="waves" from={levels.shown ? "white" : "sky"} to="sea" tone={levels.shown ? "white" : "sky"} />
         <Inside t={t} locale={locale} />
+        <Seam kind="clouds" from="sea" to="night" tone="sea" />
         <PassportDemo locale={locale} />
         <ExtraGamesSection locale={locale} />
         <Worlds t={t} carousel={carouselWorlds(locale, owned, { available: worlds })} />
+        <Seam kind="clouds" from="night" to="sky" tone="night" />
         <GiftSection t={t} locale={locale} />
+        <Seam kind="waves" from="sky" to="sea" tone="sky" />
         <Pricing t={t} locale={locale} allowedTiers={packages.map(pkg => pkg.tier)} currency={currency} prices={currentPrices()} />
+        <Seam kind="beach" from="sea" to="white" tone="sea" />
         <Trust t={t} locale={locale} />
         <Faq t={t} locale={locale} />
         <FinalCta />
       </main></HomeQaRecovery>
-      <SiteFooter />
+      <SiteFooter from="white" />
       <PublicPageView page={routed ?? "home"} />
     </>
   );

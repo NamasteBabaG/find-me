@@ -59,6 +59,17 @@
   --band-sea: #0b4a74;
   --on-sea: rgba(255, 255, 255, 0.86);
   --on-sea-pane: rgba(255, 255, 255, 0.08);
+  /* The grounds a page can stand on, always flat, and the tints a seam between them uses (src/ui/Seam.tsx). */
+  --ground-white: var(--white);
+  --ground-paper: var(--paper);
+  --ground-sun: #ffcf5e;
+  --ground-sky: var(--sea-soft);
+  --ground-sea: var(--band-sea);
+  --ground-night: var(--night);
+  --ground-ink: var(--ink);
+  --seam-surf: #8fdcee;
+  --seam-mist: #edf8fd;
+  --seam-dusk: #b9c6ee;
   --ink: #17162b;
   --ink-2: #4b4a63;
   /* Tertiary text still reads as text: 5.1:1 on white, 4.9:1 on paper, 4.55:1 on paper-2 (WCAG AA 4.5:1).
