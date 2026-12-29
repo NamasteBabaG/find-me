@@ -92,7 +92,7 @@ export function PassportBook({ book, mode = "owner", onPhotoSelect, onPlay, rend
     // viewport. Never fetch an owner's private album ahead of their interaction.
     if (mode !== "demo" || renderImage || !reader.current || !page || typeof IntersectionObserver === "undefined") return;
     const urls = [page.photoUrl, ...page.discoveries.filter(d => d.collected).map(d => d.imageUrl)]
-      .filter((url): url is string => Boolean(url) && /^\/demo\/passport-v1\/[a-f0-9]{64}\.webp$/.test(url!));
+      .filter((url): url is string => Boolean(url) && /^\/demo\/passport-v2\/[a-f0-9]{64}\.webp$/.test(url!));
     const observer = new IntersectionObserver(entries => {
       if (!entries.some(entry => entry.isIntersecting)) return;
       observer.disconnect();

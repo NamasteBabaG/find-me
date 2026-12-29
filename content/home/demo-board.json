@@ -1,21 +1,21 @@
 {
-  "source": "/scenes/demo-beach-v1/base.webp",
-  "sourceSha256": "e5c2f0e04ef36aed55e3f96c3a9f234bfb87ef2b4da6e5f02420e9cea0c561c3",
+  "source": "/scenes/demo-balloons-v1/base.webp",
+  "sourceSha256": "e2f6940f73cad8051b5cdd88a232deb46f00c702ad876b48f58edabb31720db2",
   "width": 3840,
   "height": 2160,
-  "display": "/scenes/demo-beach-v1/display-aae4b814804c81a5.webp",
+  "display": "/scenes/demo-balloons-v1/display-74b44654f93616d0.webp",
   "patches": [
     {
-      "source": "/demo/beach-v1/15afabe78ed9465fc9d49f3f2463229b130f72a991a780f0b093d6369804721f.webp",
-      "display": "/demo/beach-v1/display-c512a7c3d7622700.webp"
+      "source": "/demo/balloons-v1/3cbc3dbf6b7a6a668d98f64727ab6b281e7cfba172db7c7ea63353fcab6e6f38.webp",
+      "display": "/demo/balloons-v1/display-897806cbcd227200.webp"
     },
     {
-      "source": "/demo/beach-v1/a6aa81b4567045648b015442967a8c779459f069014a1feece157c49783203dc.webp",
-      "display": "/demo/beach-v1/display-85404cb4caf60ef8.webp"
+      "source": "/demo/balloons-v1/5b7d1d68a26284fc521446fc4368a9637061375daecd57b846a6d8805c75da82.webp",
+      "display": "/demo/balloons-v1/display-bff6f17bb66b15f0.webp"
     },
     {
-      "source": "/demo/beach-v1/b8b6c50a23e0777ff4396922ff5b4491f90502bfeda244b09620e4325cd4b015.webp",
-      "display": "/demo/beach-v1/display-730bc43e99d6a827.webp"
+      "source": "/demo/balloons-v1/af7e15cdee59478319b2d23e47afc27f2a56c966762ffae52934c58f1cd6c61a.webp",
+      "display": "/demo/balloons-v1/display-b4db1de2e1d55bab.webp"
     }
   ]
 }

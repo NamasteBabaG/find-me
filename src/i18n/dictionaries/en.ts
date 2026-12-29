@@ -184,8 +184,8 @@ export const en = {
   meta: {
     title: "Find Me Worlds | A personal search game starring your child",
     description: "Turn one photo into a personal browser game: children search for their illustrated selves in adventure scenes, with hints and a digital gift option.",
-    /** The share picture (a busy beach painting from the demo world). */
-    imageAlt: "A busy illustrated beach full of people, umbrellas and sandcastles to search through",
+    /** The share picture (the demo painting, with no child in it). */
+    imageAlt: "A busy illustrated balloon fair in the sky, full of people, pelicans and wooden decks to search through",
   },
   common: {
     /** Said before the photo step, wherever the price is. The refund line follows the policy in domain/legal.ts. */
@@ -596,8 +596,8 @@ export const en = {
   },
   travelPassport: {
     memory: "My memory", keepsakes: "Treasures from this place", collectionCount: "{n} of {total} discoveries", collectionHint: "Every discovery has a little story. Tap one to explore.", swipe: "Swipe to turn the page",
-    demoHeading: "The adventure comes home with you", demoLead: "Every place becomes a keepsake: a picture, a stamp and the discoveries you found. Open this example and take a look.", demoWorld: "A little seaside adventure", demoFuture: "A new place is waiting",
-    demoPlaces: { sandcastle: "By the sandcastle", library: "The beach library", trail: "The sandcastle trail", promenade: "The boardwalk stalls" },
+    demoHeading: "The adventure comes home with you", demoLead: "Every place becomes a keepsake: a picture, a stamp and the discoveries you found. Open this example and take a look.", demoWorld: "An adventure in the clouds", demoFuture: "A new place is waiting",
+    demoPlaces: { pelicans: "Pelican station", whale: "The flying whale", deck: "The great deck", clouds: "The cloud terrace" },
     enlarge: "A closer look", closePicture: "Back to my page",
     title: "My passport", subtitle: "Little discoveries. Big adventures.", open: "Open my passport", close: "Back to the cover", worlds: "Choose a world", places: "Places in this world",
     previous: "Previous page", next: "Next page", page: "Place {n} of {total}", stamped: "I was here!", progress: "{n} of {total} hiding spots found",

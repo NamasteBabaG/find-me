@@ -1,0 +1,1190 @@
+{
+  "en": {
+    "version": 1,
+    "gameId": "demo",
+    "locale": "en",
+    "child": {
+      "name": "Anna",
+      "avatarUrl": "/demo/beach-v1/6d31eb05a6afc245428ffcb6f028d9fcbca856dbc16f3efddfc61ed5da503950.webp"
+    },
+    "styleVersion": "public-balloons-v1",
+    "packageTier": "ONE_WORLD",
+    "scenes": [
+      {
+        "slug": "balloon-fair",
+        "version": 1,
+        "worldSlug": "adventure-trail",
+        "playMode": "find-any",
+        "appearancesPerBoard": 3,
+        "findsRequiredToAdvance": 3,
+        "name": "The balloon fair",
+        "tagline": "Three hiding places and six discoveries",
+        "artStatus": "final",
+        "art": {
+          "width": 3840,
+          "height": 2160,
+          "base": "/scenes/demo-balloons-v1/base.webp",
+          "thumbnail": "/scenes/demo-balloons-v1/thumb.webp",
+          "palette": {
+            "sky": "#bedceb",
+            "ground": "#dcc091",
+            "accent": "#dbad37"
+          }
+        },
+        "targets": [
+          {
+            "id": "pelican",
+            "targetType": "personal-child",
+            "difficulty": 1,
+            "mission": "Find Anna",
+            "item": "Hiding place 1",
+            "success": [
+              "You found me!"
+            ],
+            "animation": "peek",
+            "slots": [
+              {
+                "id": "noa-fish-A",
+                "x": 0.31744791666666666,
+                "y": 0.49560185185185185,
+                "scale": 0.2,
+                "rotation": 0,
+                "zIndex": 10,
+                "layer": "front",
+                "flip": false,
+                "hintZone": {
+                  "x": 0.31744791666666666,
+                  "y": 0.49560185185185185,
+                  "r": 0.12
+                },
+                "hintText": "Who is feeding the pelican?"
+              },
+              {
+                "id": "noa-fish-B",
+                "x": 0.31744791666666666,
+                "y": 0.49560185185185185,
+                "scale": 0.2,
+                "rotation": 0,
+                "zIndex": 10,
+                "layer": "front",
+                "flip": false,
+                "hintZone": {
+                  "x": 0.31744791666666666,
+                  "y": 0.49560185185185185,
+                  "r": 0.12
+                },
+                "hintText": "Who is feeding the pelican?"
+              }
+            ],
+            "sprite": {
+              "kind": "image",
+              "url": "/demo/balloons-v1/3cbc3dbf6b7a6a668d98f64727ab6b281e7cfba172db7c7ea63353fcab6e6f38.webp",
+              "width": 512,
+              "height": 768,
+              "rect": {
+                "x": 0.23177083333333334,
+                "y": 0.3425925925925926,
+                "w": 0.13333333333333333,
+                "h": 0.35555555555555557
+              },
+              "hitRect": {
+                "x": 0.28854166666666664,
+                "y": 0.37222222222222223,
+                "w": 0.0578125,
+                "h": 0.24675925925925926
+              },
+              "anchor": {
+                "x": 0.3260416666666667,
+                "y": 0.4305555555555556
+              }
+            },
+            "spriteByVariant": {
+              "A": {
+                "kind": "image",
+                "url": "/demo/balloons-v1/3cbc3dbf6b7a6a668d98f64727ab6b281e7cfba172db7c7ea63353fcab6e6f38.webp",
+                "width": 512,
+                "height": 768,
+                "rect": {
+                  "x": 0.23177083333333334,
+                  "y": 0.3425925925925926,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.28854166666666664,
+                  "y": 0.37222222222222223,
+                  "w": 0.0578125,
+                  "h": 0.24675925925925926
+                },
+                "anchor": {
+                  "x": 0.3260416666666667,
+                  "y": 0.4305555555555556
+                }
+              }
+            }
+          },
+          {
+            "id": "whale",
+            "targetType": "personal-child",
+            "difficulty": 2,
+            "mission": "Find Anna",
+            "item": "Hiding place 2",
+            "success": [
+              "You found me!"
+            ],
+            "animation": "peek",
+            "slots": [
+              {
+                "id": "noa-cloud-A",
+                "x": 0.8125,
+                "y": 0.19467592592592592,
+                "scale": 0.2,
+                "rotation": 0,
+                "zIndex": 11,
+                "layer": "front",
+                "flip": false,
+                "hintZone": {
+                  "x": 0.8125,
+                  "y": 0.19467592592592592,
+                  "r": 0.12
+                },
+                "hintText": "Look up, just above the big blue whale."
+              },
+              {
+                "id": "noa-cloud-B",
+                "x": 0.8125,
+                "y": 0.19467592592592592,
+                "scale": 0.2,
+                "rotation": 0,
+                "zIndex": 11,
+                "layer": "front",
+                "flip": false,
+                "hintZone": {
+                  "x": 0.8125,
+                  "y": 0.19467592592592592,
+                  "r": 0.12
+                },
+                "hintText": "Look up, just above the big blue whale."
+              }
+            ],
+            "sprite": {
+              "kind": "image",
+              "url": "/demo/balloons-v1/5b7d1d68a26284fc521446fc4368a9637061375daecd57b846a6d8805c75da82.webp",
+              "width": 512,
+              "height": 768,
+              "rect": {
+                "x": 0.7447916666666666,
+                "y": 0.027777777777777776,
+                "w": 0.13333333333333333,
+                "h": 0.35555555555555557
+              },
+              "hitRect": {
+                "x": 0.7807291666666667,
+                "y": 0.09953703703703703,
+                "w": 0.06354166666666666,
+                "h": 0.19027777777777777
+              },
+              "anchor": {
+                "x": 0.809375,
+                "y": 0.1287037037037037
+              }
+            },
+            "spriteByVariant": {
+              "A": {
+                "kind": "image",
+                "url": "/demo/balloons-v1/5b7d1d68a26284fc521446fc4368a9637061375daecd57b846a6d8805c75da82.webp",
+                "width": 512,
+                "height": 768,
+                "rect": {
+                  "x": 0.7447916666666666,
+                  "y": 0.027777777777777776,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.7807291666666667,
+                  "y": 0.09953703703703703,
+                  "w": 0.06354166666666666,
+                  "h": 0.19027777777777777
+                },
+                "anchor": {
+                  "x": 0.809375,
+                  "y": 0.1287037037037037
+                }
+              }
+            }
+          },
+          {
+            "id": "bubbles",
+            "targetType": "personal-child",
+            "difficulty": 3,
+            "mission": "Find Anna",
+            "item": "Hiding place 3",
+            "success": [
+              "You found me!"
+            ],
+            "animation": "peek",
+            "slots": [
+              {
+                "id": "noa-bubbles-A",
+                "x": 0.4510416666666667,
+                "y": 0.8111111111111111,
+                "scale": 0.2,
+                "rotation": 0,
+                "zIndex": 12,
+                "layer": "front",
+                "flip": false,
+                "hintZone": {
+                  "x": 0.4510416666666667,
+                  "y": 0.8111111111111111,
+                  "r": 0.12
+                },
+                "hintText": "Look beside the dog who loves bubbles."
+              },
+              {
+                "id": "noa-bubbles-B",
+                "x": 0.4510416666666667,
+                "y": 0.8111111111111111,
+                "scale": 0.2,
+                "rotation": 0,
+                "zIndex": 12,
+                "layer": "front",
+                "flip": false,
+                "hintZone": {
+                  "x": 0.4510416666666667,
+                  "y": 0.8111111111111111,
+                  "r": 0.12
+                },
+                "hintText": "Look beside the dog who loves bubbles."
+              }
+            ],
+            "sprite": {
+              "kind": "image",
+              "url": "/demo/balloons-v1/af7e15cdee59478319b2d23e47afc27f2a56c966762ffae52934c58f1cd6c61a.webp",
+              "width": 512,
+              "height": 768,
+              "rect": {
+                "x": 0.3932291666666667,
+                "y": 0.6444444444444445,
+                "w": 0.13333333333333333,
+                "h": 0.35555555555555557
+              },
+              "hitRect": {
+                "x": 0.41328125,
+                "y": 0.7013888888888888,
+                "w": 0.07552083333333333,
+                "h": 0.21944444444444444
+              },
+              "anchor": {
+                "x": 0.4578125,
+                "y": 0.737037037037037
+              }
+            },
+            "spriteByVariant": {
+              "A": {
+                "kind": "image",
+                "url": "/demo/balloons-v1/af7e15cdee59478319b2d23e47afc27f2a56c966762ffae52934c58f1cd6c61a.webp",
+                "width": 512,
+                "height": 768,
+                "rect": {
+                  "x": 0.3932291666666667,
+                  "y": 0.6444444444444445,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.41328125,
+                  "y": 0.7013888888888888,
+                  "w": 0.07552083333333333,
+                  "h": 0.21944444444444444
+                },
+                "anchor": {
+                  "x": 0.4578125,
+                  "y": 0.737037037037037
+                }
+              }
+            }
+          }
+        ],
+        "ambient": [],
+        "celebration": {
+          "kind": "confetti",
+          "completeText": "You found all three hiding places!"
+        },
+        "collectible": {
+          "id": "balloon-fair-stamp",
+          "name": "The balloon fair",
+          "icon": "✦"
+        },
+        "sounds": {}
+      }
+    ],
+    "composedAt": "2026-12-29T00:00:00.000Z",
+    "adventure": {
+      "version": 1,
+      "releaseId": "public-balloons-v1",
+      "avatarAssetId": "demo-beach-v1-6d31eb05a6afc245428ffcb6f028d9fcbca856dbc16f3efddfc61ed5da503950",
+      "mode": "serial-collection-v1",
+      "boards": [
+        {
+          "boardSlug": "balloon-fair",
+          "worldSlug": "adventure-trail",
+          "sceneVersion": 1,
+          "artSha256": "e2f6940f73cad8051b5cdd88a232deb46f00c702ad876b48f58edabb31720db2",
+          "art": {
+            "base": "/scenes/demo-balloons-v1/base.webp",
+            "width": 3840,
+            "height": 2160
+          },
+          "targetIds": [
+            "pelican",
+            "whale",
+            "bubbles"
+          ],
+          "targetImages": [
+            {
+              "targetId": "pelican",
+              "A": {
+                "assetId": "demo-balloons-v1-3cbc3dbf6b7a6a668d98f64727ab6b281e7cfba172db7c7ea63353fcab6e6f38",
+                "rect": {
+                  "x": 0.23177083333333334,
+                  "y": 0.3425925925925926,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.28854166666666664,
+                  "y": 0.37222222222222223,
+                  "w": 0.0578125,
+                  "h": 0.24675925925925926
+                }
+              },
+              "B": {
+                "assetId": "demo-balloons-v1-3cbc3dbf6b7a6a668d98f64727ab6b281e7cfba172db7c7ea63353fcab6e6f38",
+                "rect": {
+                  "x": 0.23177083333333334,
+                  "y": 0.3425925925925926,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.28854166666666664,
+                  "y": 0.37222222222222223,
+                  "w": 0.0578125,
+                  "h": 0.24675925925925926
+                }
+              }
+            },
+            {
+              "targetId": "whale",
+              "A": {
+                "assetId": "demo-balloons-v1-5b7d1d68a26284fc521446fc4368a9637061375daecd57b846a6d8805c75da82",
+                "rect": {
+                  "x": 0.7447916666666666,
+                  "y": 0.027777777777777776,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.7807291666666667,
+                  "y": 0.09953703703703703,
+                  "w": 0.06354166666666666,
+                  "h": 0.19027777777777777
+                }
+              },
+              "B": {
+                "assetId": "demo-balloons-v1-5b7d1d68a26284fc521446fc4368a9637061375daecd57b846a6d8805c75da82",
+                "rect": {
+                  "x": 0.7447916666666666,
+                  "y": 0.027777777777777776,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.7807291666666667,
+                  "y": 0.09953703703703703,
+                  "w": 0.06354166666666666,
+                  "h": 0.19027777777777777
+                }
+              }
+            },
+            {
+              "targetId": "bubbles",
+              "A": {
+                "assetId": "demo-balloons-v1-af7e15cdee59478319b2d23e47afc27f2a56c966762ffae52934c58f1cd6c61a",
+                "rect": {
+                  "x": 0.3932291666666667,
+                  "y": 0.6444444444444445,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.41328125,
+                  "y": 0.7013888888888888,
+                  "w": 0.07552083333333333,
+                  "h": 0.21944444444444444
+                }
+              },
+              "B": {
+                "assetId": "demo-balloons-v1-af7e15cdee59478319b2d23e47afc27f2a56c966762ffae52934c58f1cd6c61a",
+                "rect": {
+                  "x": 0.3932291666666667,
+                  "y": 0.6444444444444445,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.41328125,
+                  "y": 0.7013888888888888,
+                  "w": 0.07552083333333333,
+                  "h": 0.21944444444444444
+                }
+              }
+            }
+          ],
+          "findsRequiredToAdvance": 3,
+          "collectionUi": "guided-v1",
+          "discoveries": [
+            {
+              "id": "ship-bottle",
+              "name": "Ship in a bottle",
+              "hint": "It is resting on a shelf by the pancakes.",
+              "category": "object",
+              "rarity": "common",
+              "difficulty": 1,
+              "description": "A tiny ship that dreams of sailing the clouds.",
+              "descriptionKind": "story",
+              "hitRect": {
+                "x": 0.05625,
+                "y": 0.3087962962962963,
+                "w": 0.05026041666666667,
+                "h": 0.04351851851851852
+              },
+              "cardCrop": {
+                "x": 0.053125,
+                "y": 0.30324074074074076,
+                "w": 0.05651041666666667,
+                "h": 0.05462962962962963
+              }
+            },
+            {
+              "id": "bath-duck",
+              "name": "Yellow duck",
+              "hint": "Follow the soap bubbles.",
+              "category": "object",
+              "rarity": "common",
+              "difficulty": 1,
+              "description": "Afraid of heights, but never says no to bubbles.",
+              "descriptionKind": "story",
+              "hitRect": {
+                "x": 0.35885416666666664,
+                "y": 0.7754629629629629,
+                "w": 0.02109375,
+                "h": 0.03888888888888889
+              },
+              "cardCrop": {
+                "x": 0.35572916666666665,
+                "y": 0.7699074074074074,
+                "w": 0.02734375,
+                "h": 0.05
+              }
+            },
+            {
+              "id": "watering-can",
+              "name": "Red watering can",
+              "hint": "Who waters a garden in the sky?",
+              "category": "object",
+              "rarity": "common",
+              "difficulty": 1,
+              "description": "It makes the smallest rain in the whole sky.",
+              "descriptionKind": "story",
+              "hitRect": {
+                "x": 0.9010416666666666,
+                "y": 0.6925925925925925,
+                "w": 0.042708333333333334,
+                "h": 0.05185185185185185
+              },
+              "cardCrop": {
+                "x": 0.8979166666666667,
+                "y": 0.687037037037037,
+                "w": 0.04895833333333333,
+                "h": 0.06296296296296296
+              }
+            },
+            {
+              "id": "brass-key",
+              "name": "Brass key",
+              "hint": "It hangs on a wooden post.",
+              "category": "object",
+              "rarity": "rare",
+              "difficulty": 2,
+              "description": "Nobody remembers which balloon it opens.",
+              "descriptionKind": "story",
+              "hitRect": {
+                "x": 0.3697916666666667,
+                "y": 0.5106481481481482,
+                "w": 0.01328125,
+                "h": 0.08333333333333333
+              },
+              "cardCrop": {
+                "x": 0.36666666666666664,
+                "y": 0.5050925925925925,
+                "w": 0.01953125,
+                "h": 0.09444444444444444
+              }
+            },
+            {
+              "id": "striped-sock",
+              "name": "Striped sock",
+              "hint": "Look around the kite makers' bench.",
+              "category": "object",
+              "rarity": "rare",
+              "difficulty": 2,
+              "description": "The other one flew away with the wind.",
+              "descriptionKind": "story",
+              "hitRect": {
+                "x": 0.8419270833333333,
+                "y": 0.49907407407407406,
+                "w": 0.02734375,
+                "h": 0.05648148148148148
+              },
+              "cardCrop": {
+                "x": 0.8388020833333333,
+                "y": 0.4935185185185185,
+                "w": 0.03359375,
+                "h": 0.06759259259259259
+              }
+            },
+            {
+              "id": "paper-crane",
+              "name": "Purple paper crane",
+              "hint": "Where does the music come out?",
+              "category": "object",
+              "rarity": "epic",
+              "difficulty": 3,
+              "description": "It stopped to listen to the organ.",
+              "descriptionKind": "story",
+              "hitRect": {
+                "x": 0.24427083333333333,
+                "y": 0.021296296296296296,
+                "w": 0.031510416666666666,
+                "h": 0.03518518518518519
+              },
+              "cardCrop": {
+                "x": 0.24114583333333334,
+                "y": 0.01574074074074074,
+                "w": 0.037760416666666664,
+                "h": 0.046296296296296294
+              }
+            }
+          ],
+          "postcard": {
+            "id": "balloon-fair-memory",
+            "title": "My day in the clouds",
+            "targetId": "pelican",
+            "crop": {
+              "x": 0.21588541666666666,
+              "y": 0.35648148148148145,
+              "w": 0.203125,
+              "h": 0.27824074074074073
+            }
+          }
+        }
+      ]
+    }
+  },
+  "he": {
+    "version": 1,
+    "gameId": "demo",
+    "locale": "he",
+    "child": {
+      "name": "נועה",
+      "avatarUrl": "/demo/beach-v1/6d31eb05a6afc245428ffcb6f028d9fcbca856dbc16f3efddfc61ed5da503950.webp"
+    },
+    "styleVersion": "public-balloons-v1",
+    "packageTier": "ONE_WORLD",
+    "scenes": [
+      {
+        "slug": "balloon-fair",
+        "version": 1,
+        "worldSlug": "adventure-trail",
+        "playMode": "find-any",
+        "appearancesPerBoard": 3,
+        "findsRequiredToAdvance": 3,
+        "name": "יריד הכדורים הפורחים",
+        "tagline": "שלושה מחבואים ושש תגליות",
+        "artStatus": "final",
+        "art": {
+          "width": 3840,
+          "height": 2160,
+          "base": "/scenes/demo-balloons-v1/base.webp",
+          "thumbnail": "/scenes/demo-balloons-v1/thumb.webp",
+          "palette": {
+            "sky": "#bedceb",
+            "ground": "#dcc091",
+            "accent": "#dbad37"
+          }
+        },
+        "targets": [
+          {
+            "id": "pelican",
+            "targetType": "personal-child",
+            "difficulty": 1,
+            "mission": "מצאו את נועה",
+            "item": "מחבוא 1",
+            "success": [
+              "מצאתם אותי!"
+            ],
+            "animation": "peek",
+            "slots": [
+              {
+                "id": "noa-fish-A",
+                "x": 0.31744791666666666,
+                "y": 0.49560185185185185,
+                "scale": 0.2,
+                "rotation": 0,
+                "zIndex": 10,
+                "layer": "front",
+                "flip": false,
+                "hintZone": {
+                  "x": 0.31744791666666666,
+                  "y": 0.49560185185185185,
+                  "r": 0.12
+                },
+                "hintText": "מי מאכיל את השקנאי?"
+              },
+              {
+                "id": "noa-fish-B",
+                "x": 0.31744791666666666,
+                "y": 0.49560185185185185,
+                "scale": 0.2,
+                "rotation": 0,
+                "zIndex": 10,
+                "layer": "front",
+                "flip": false,
+                "hintZone": {
+                  "x": 0.31744791666666666,
+                  "y": 0.49560185185185185,
+                  "r": 0.12
+                },
+                "hintText": "מי מאכיל את השקנאי?"
+              }
+            ],
+            "sprite": {
+              "kind": "image",
+              "url": "/demo/balloons-v1/3cbc3dbf6b7a6a668d98f64727ab6b281e7cfba172db7c7ea63353fcab6e6f38.webp",
+              "width": 512,
+              "height": 768,
+              "rect": {
+                "x": 0.23177083333333334,
+                "y": 0.3425925925925926,
+                "w": 0.13333333333333333,
+                "h": 0.35555555555555557
+              },
+              "hitRect": {
+                "x": 0.28854166666666664,
+                "y": 0.37222222222222223,
+                "w": 0.0578125,
+                "h": 0.24675925925925926
+              },
+              "anchor": {
+                "x": 0.3260416666666667,
+                "y": 0.4305555555555556
+              }
+            },
+            "spriteByVariant": {
+              "A": {
+                "kind": "image",
+                "url": "/demo/balloons-v1/3cbc3dbf6b7a6a668d98f64727ab6b281e7cfba172db7c7ea63353fcab6e6f38.webp",
+                "width": 512,
+                "height": 768,
+                "rect": {
+                  "x": 0.23177083333333334,
+                  "y": 0.3425925925925926,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.28854166666666664,
+                  "y": 0.37222222222222223,
+                  "w": 0.0578125,
+                  "h": 0.24675925925925926
+                },
+                "anchor": {
+                  "x": 0.3260416666666667,
+                  "y": 0.4305555555555556
+                }
+              }
+            }
+          },
+          {
+            "id": "whale",
+            "targetType": "personal-child",
+            "difficulty": 2,
+            "mission": "מצאו את נועה",
+            "item": "מחבוא 2",
+            "success": [
+              "מצאתם אותי!"
+            ],
+            "animation": "peek",
+            "slots": [
+              {
+                "id": "noa-cloud-A",
+                "x": 0.8125,
+                "y": 0.19467592592592592,
+                "scale": 0.2,
+                "rotation": 0,
+                "zIndex": 11,
+                "layer": "front",
+                "flip": false,
+                "hintZone": {
+                  "x": 0.8125,
+                  "y": 0.19467592592592592,
+                  "r": 0.12
+                },
+                "hintText": "הסתכלו למעלה, ממש מעל הלווייתן הכחול"
+              },
+              {
+                "id": "noa-cloud-B",
+                "x": 0.8125,
+                "y": 0.19467592592592592,
+                "scale": 0.2,
+                "rotation": 0,
+                "zIndex": 11,
+                "layer": "front",
+                "flip": false,
+                "hintZone": {
+                  "x": 0.8125,
+                  "y": 0.19467592592592592,
+                  "r": 0.12
+                },
+                "hintText": "הסתכלו למעלה, ממש מעל הלווייתן הכחול"
+              }
+            ],
+            "sprite": {
+              "kind": "image",
+              "url": "/demo/balloons-v1/5b7d1d68a26284fc521446fc4368a9637061375daecd57b846a6d8805c75da82.webp",
+              "width": 512,
+              "height": 768,
+              "rect": {
+                "x": 0.7447916666666666,
+                "y": 0.027777777777777776,
+                "w": 0.13333333333333333,
+                "h": 0.35555555555555557
+              },
+              "hitRect": {
+                "x": 0.7807291666666667,
+                "y": 0.09953703703703703,
+                "w": 0.06354166666666666,
+                "h": 0.19027777777777777
+              },
+              "anchor": {
+                "x": 0.809375,
+                "y": 0.1287037037037037
+              }
+            },
+            "spriteByVariant": {
+              "A": {
+                "kind": "image",
+                "url": "/demo/balloons-v1/5b7d1d68a26284fc521446fc4368a9637061375daecd57b846a6d8805c75da82.webp",
+                "width": 512,
+                "height": 768,
+                "rect": {
+                  "x": 0.7447916666666666,
+                  "y": 0.027777777777777776,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.7807291666666667,
+                  "y": 0.09953703703703703,
+                  "w": 0.06354166666666666,
+                  "h": 0.19027777777777777
+                },
+                "anchor": {
+                  "x": 0.809375,
+                  "y": 0.1287037037037037
+                }
+              }
+            }
+          },
+          {
+            "id": "bubbles",
+            "targetType": "personal-child",
+            "difficulty": 3,
+            "mission": "מצאו את נועה",
+            "item": "מחבוא 3",
+            "success": [
+              "מצאתם אותי!"
+            ],
+            "animation": "peek",
+            "slots": [
+              {
+                "id": "noa-bubbles-A",
+                "x": 0.4510416666666667,
+                "y": 0.8111111111111111,
+                "scale": 0.2,
+                "rotation": 0,
+                "zIndex": 12,
+                "layer": "front",
+                "flip": false,
+                "hintZone": {
+                  "x": 0.4510416666666667,
+                  "y": 0.8111111111111111,
+                  "r": 0.12
+                },
+                "hintText": "חפשו ליד הכלב שאוהב בועות"
+              },
+              {
+                "id": "noa-bubbles-B",
+                "x": 0.4510416666666667,
+                "y": 0.8111111111111111,
+                "scale": 0.2,
+                "rotation": 0,
+                "zIndex": 12,
+                "layer": "front",
+                "flip": false,
+                "hintZone": {
+                  "x": 0.4510416666666667,
+                  "y": 0.8111111111111111,
+                  "r": 0.12
+                },
+                "hintText": "חפשו ליד הכלב שאוהב בועות"
+              }
+            ],
+            "sprite": {
+              "kind": "image",
+              "url": "/demo/balloons-v1/af7e15cdee59478319b2d23e47afc27f2a56c966762ffae52934c58f1cd6c61a.webp",
+              "width": 512,
+              "height": 768,
+              "rect": {
+                "x": 0.3932291666666667,
+                "y": 0.6444444444444445,
+                "w": 0.13333333333333333,
+                "h": 0.35555555555555557
+              },
+              "hitRect": {
+                "x": 0.41328125,
+                "y": 0.7013888888888888,
+                "w": 0.07552083333333333,
+                "h": 0.21944444444444444
+              },
+              "anchor": {
+                "x": 0.4578125,
+                "y": 0.737037037037037
+              }
+            },
+            "spriteByVariant": {
+              "A": {
+                "kind": "image",
+                "url": "/demo/balloons-v1/af7e15cdee59478319b2d23e47afc27f2a56c966762ffae52934c58f1cd6c61a.webp",
+                "width": 512,
+                "height": 768,
+                "rect": {
+                  "x": 0.3932291666666667,
+                  "y": 0.6444444444444445,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.41328125,
+                  "y": 0.7013888888888888,
+                  "w": 0.07552083333333333,
+                  "h": 0.21944444444444444
+                },
+                "anchor": {
+                  "x": 0.4578125,
+                  "y": 0.737037037037037
+                }
+              }
+            }
+          }
+        ],
+        "ambient": [],
+        "celebration": {
+          "kind": "confetti",
+          "completeText": "מצאתם את שלושת המחבואים!"
+        },
+        "collectible": {
+          "id": "balloon-fair-stamp",
+          "name": "יריד הכדורים הפורחים",
+          "icon": "✦"
+        },
+        "sounds": {}
+      }
+    ],
+    "composedAt": "2026-12-29T00:00:00.000Z",
+    "adventure": {
+      "version": 1,
+      "releaseId": "public-balloons-v1",
+      "avatarAssetId": "demo-beach-v1-6d31eb05a6afc245428ffcb6f028d9fcbca856dbc16f3efddfc61ed5da503950",
+      "mode": "serial-collection-v1",
+      "boards": [
+        {
+          "boardSlug": "balloon-fair",
+          "worldSlug": "adventure-trail",
+          "sceneVersion": 1,
+          "artSha256": "e2f6940f73cad8051b5cdd88a232deb46f00c702ad876b48f58edabb31720db2",
+          "art": {
+            "base": "/scenes/demo-balloons-v1/base.webp",
+            "width": 3840,
+            "height": 2160
+          },
+          "targetIds": [
+            "pelican",
+            "whale",
+            "bubbles"
+          ],
+          "targetImages": [
+            {
+              "targetId": "pelican",
+              "A": {
+                "assetId": "demo-balloons-v1-3cbc3dbf6b7a6a668d98f64727ab6b281e7cfba172db7c7ea63353fcab6e6f38",
+                "rect": {
+                  "x": 0.23177083333333334,
+                  "y": 0.3425925925925926,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.28854166666666664,
+                  "y": 0.37222222222222223,
+                  "w": 0.0578125,
+                  "h": 0.24675925925925926
+                }
+              },
+              "B": {
+                "assetId": "demo-balloons-v1-3cbc3dbf6b7a6a668d98f64727ab6b281e7cfba172db7c7ea63353fcab6e6f38",
+                "rect": {
+                  "x": 0.23177083333333334,
+                  "y": 0.3425925925925926,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.28854166666666664,
+                  "y": 0.37222222222222223,
+                  "w": 0.0578125,
+                  "h": 0.24675925925925926
+                }
+              }
+            },
+            {
+              "targetId": "whale",
+              "A": {
+                "assetId": "demo-balloons-v1-5b7d1d68a26284fc521446fc4368a9637061375daecd57b846a6d8805c75da82",
+                "rect": {
+                  "x": 0.7447916666666666,
+                  "y": 0.027777777777777776,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.7807291666666667,
+                  "y": 0.09953703703703703,
+                  "w": 0.06354166666666666,
+                  "h": 0.19027777777777777
+                }
+              },
+              "B": {
+                "assetId": "demo-balloons-v1-5b7d1d68a26284fc521446fc4368a9637061375daecd57b846a6d8805c75da82",
+                "rect": {
+                  "x": 0.7447916666666666,
+                  "y": 0.027777777777777776,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.7807291666666667,
+                  "y": 0.09953703703703703,
+                  "w": 0.06354166666666666,
+                  "h": 0.19027777777777777
+                }
+              }
+            },
+            {
+              "targetId": "bubbles",
+              "A": {
+                "assetId": "demo-balloons-v1-af7e15cdee59478319b2d23e47afc27f2a56c966762ffae52934c58f1cd6c61a",
+                "rect": {
+                  "x": 0.3932291666666667,
+                  "y": 0.6444444444444445,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.41328125,
+                  "y": 0.7013888888888888,
+                  "w": 0.07552083333333333,
+                  "h": 0.21944444444444444
+                }
+              },
+              "B": {
+                "assetId": "demo-balloons-v1-af7e15cdee59478319b2d23e47afc27f2a56c966762ffae52934c58f1cd6c61a",
+                "rect": {
+                  "x": 0.3932291666666667,
+                  "y": 0.6444444444444445,
+                  "w": 0.13333333333333333,
+                  "h": 0.35555555555555557
+                },
+                "hitRect": {
+                  "x": 0.41328125,
+                  "y": 0.7013888888888888,
+                  "w": 0.07552083333333333,
+                  "h": 0.21944444444444444
+                }
+              }
+            }
+          ],
+          "findsRequiredToAdvance": 3,
+          "collectionUi": "guided-v1",
+          "discoveries": [
+            {
+              "id": "ship-bottle",
+              "name": "ספינה בבקבוק",
+              "hint": "נחה על מדף ליד הפנקייקים",
+              "category": "object",
+              "rarity": "common",
+              "difficulty": 1,
+              "description": "ספינה קטנטנה שחולמת להפליג בין העננים.",
+              "descriptionKind": "story",
+              "hitRect": {
+                "x": 0.05625,
+                "y": 0.3087962962962963,
+                "w": 0.05026041666666667,
+                "h": 0.04351851851851852
+              },
+              "cardCrop": {
+                "x": 0.053125,
+                "y": 0.30324074074074076,
+                "w": 0.05651041666666667,
+                "h": 0.05462962962962963
+              }
+            },
+            {
+              "id": "bath-duck",
+              "name": "ברווז צהוב",
+              "hint": "לכו בעקבות בועות הסבון",
+              "category": "object",
+              "rarity": "common",
+              "difficulty": 1,
+              "description": "קצת פחד גבהים, אבל לבועות תמיד אומרים כן.",
+              "descriptionKind": "story",
+              "hitRect": {
+                "x": 0.35885416666666664,
+                "y": 0.7754629629629629,
+                "w": 0.02109375,
+                "h": 0.03888888888888889
+              },
+              "cardCrop": {
+                "x": 0.35572916666666665,
+                "y": 0.7699074074074074,
+                "w": 0.02734375,
+                "h": 0.05
+              }
+            },
+            {
+              "id": "watering-can",
+              "name": "משפך אדום",
+              "hint": "מי משקה גינה בשמיים?",
+              "category": "object",
+              "rarity": "common",
+              "difficulty": 1,
+              "description": "ממנו יורד הגשם הכי קטן בשמיים.",
+              "descriptionKind": "story",
+              "hitRect": {
+                "x": 0.9010416666666666,
+                "y": 0.6925925925925925,
+                "w": 0.042708333333333334,
+                "h": 0.05185185185185185
+              },
+              "cardCrop": {
+                "x": 0.8979166666666667,
+                "y": 0.687037037037037,
+                "w": 0.04895833333333333,
+                "h": 0.06296296296296296
+              }
+            },
+            {
+              "id": "brass-key",
+              "name": "מפתח פליז",
+              "hint": "תלוי על עמוד עץ",
+              "category": "object",
+              "rarity": "rare",
+              "difficulty": 2,
+              "description": "איש כבר לא זוכר איזה כדור פורח הוא פותח.",
+              "descriptionKind": "story",
+              "hitRect": {
+                "x": 0.3697916666666667,
+                "y": 0.5106481481481482,
+                "w": 0.01328125,
+                "h": 0.08333333333333333
+              },
+              "cardCrop": {
+                "x": 0.36666666666666664,
+                "y": 0.5050925925925925,
+                "w": 0.01953125,
+                "h": 0.09444444444444444
+              }
+            },
+            {
+              "id": "striped-sock",
+              "name": "גרב פסים",
+              "hint": "חפשו סביב השולחן של בוני העפיפונים",
+              "category": "object",
+              "rarity": "rare",
+              "difficulty": 2,
+              "description": "הגרב השני עף עם הרוח.",
+              "descriptionKind": "story",
+              "hitRect": {
+                "x": 0.8419270833333333,
+                "y": 0.49907407407407406,
+                "w": 0.02734375,
+                "h": 0.05648148148148148
+              },
+              "cardCrop": {
+                "x": 0.8388020833333333,
+                "y": 0.4935185185185185,
+                "w": 0.03359375,
+                "h": 0.06759259259259259
+              }
+            },
+            {
+              "id": "paper-crane",
+              "name": "עגור נייר סגול",
+              "hint": "מאיפה יוצאת המוזיקה?",
+              "category": "object",
+              "rarity": "epic",
+              "difficulty": 3,
+              "description": "עצר לרגע להקשיב לעוגב.",
+              "descriptionKind": "story",
+              "hitRect": {
+                "x": 0.24427083333333333,
+                "y": 0.021296296296296296,
+                "w": 0.031510416666666666,
+                "h": 0.03518518518518519
+              },
+              "cardCrop": {
+                "x": 0.24114583333333334,
+                "y": 0.01574074074074074,
+                "w": 0.037760416666666664,
+                "h": 0.046296296296296294
+              }
+            }
+          ],
+          "postcard": {
+            "id": "balloon-fair-memory",
+            "title": "היום שלי בין העננים",
+            "targetId": "pelican",
+            "crop": {
+              "x": 0.21588541666666666,
+              "y": 0.35648148148148145,
+              "w": 0.203125,
+              "h": 0.27824074074074073
+            }
+          }
+        }
+      ]
+    }
+  }
+}

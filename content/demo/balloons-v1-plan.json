@@ -1,0 +1,325 @@
+{
+  "boardSlug": "balloon-fair",
+  "worldSlug": "adventure-trail",
+  "name": {
+    "en": "The balloon fair",
+    "he": "יריד הכדורים הפורחים"
+  },
+  "direction": {
+    "orientation": "landscape",
+    "aspect": "16:9",
+    "spread": "activity-across-width-and-height",
+    "perspective": "shallow",
+    "scaleTreatment": "similar-size-people",
+    "illustration": "storybook-hand-drawn",
+    "identityPrecedence": "reference-face-hair-age",
+    "locationCues": [
+      {
+        "en": "One giant balloon",
+        "he": "כדור פורח ענק"
+      },
+      {
+        "en": "Wooden decks among the clouds",
+        "he": "רציפי עץ בין העננים"
+      }
+    ],
+    "microStories": [
+      {
+        "en": "Riding in pelican taxis",
+        "he": "נוסעים במוניות שקנאים"
+      },
+      {
+        "en": "Washing a flying whale",
+        "he": "רוחצים לווייתן מעופף"
+      },
+      {
+        "en": "Painting propellers",
+        "he": "צובעים מדחפים"
+      },
+      {
+        "en": "Making kites",
+        "he": "בונים עפיפונים"
+      }
+    ]
+  },
+  "plannedHides": 3,
+  "collectionUi": "guided-v1",
+  "status": "ready",
+  "sceneVersion": 1,
+  "art": {
+    "base": "/scenes/demo-balloons-v1/base.webp",
+    "sha256": "e2f6940f73cad8051b5cdd88a232deb46f00c702ad876b48f58edabb31720db2",
+    "width": 3840,
+    "height": 2160
+  },
+  "personalZones": [
+    {
+      "x": 0.23177083333333334,
+      "y": 0.3425925925925926,
+      "w": 0.13333333333333333,
+      "h": 0.35555555555555557
+    },
+    {
+      "x": 0.7447916666666666,
+      "y": 0.027777777777777776,
+      "w": 0.13333333333333333,
+      "h": 0.35555555555555557
+    },
+    {
+      "x": 0.3932291666666667,
+      "y": 0.6444444444444445,
+      "w": 0.13333333333333333,
+      "h": 0.35555555555555557
+    }
+  ],
+  "discoveries": [
+    {
+      "id": "ship-bottle",
+      "name": {
+        "en": "Ship in a bottle",
+        "he": "ספינה בבקבוק"
+      },
+      "hint": {
+        "en": "It is resting on a shelf by the pancakes.",
+        "he": "נחה על מדף ליד הפנקייקים"
+      },
+      "category": "object",
+      "rarity": "common",
+      "difficulty": 1,
+      "description": {
+        "kind": "story",
+        "text": {
+          "en": "A tiny ship that dreams of sailing the clouds.",
+          "he": "ספינה קטנטנה שחולמת להפליג בין העננים."
+        }
+      },
+      "visibleRect": {
+        "x": 0.05546875,
+        "y": 0.3074074074074074,
+        "w": 0.05182291666666667,
+        "h": 0.046296296296296294
+      },
+      "hitRect": {
+        "x": 0.05625,
+        "y": 0.3087962962962963,
+        "w": 0.05026041666666667,
+        "h": 0.04351851851851852
+      },
+      "cardCrop": {
+        "x": 0.053125,
+        "y": 0.30324074074074076,
+        "w": 0.05651041666666667,
+        "h": 0.05462962962962963
+      }
+    },
+    {
+      "id": "bath-duck",
+      "name": {
+        "en": "Yellow duck",
+        "he": "ברווז צהוב"
+      },
+      "hint": {
+        "en": "Follow the soap bubbles.",
+        "he": "לכו בעקבות בועות הסבון"
+      },
+      "category": "object",
+      "rarity": "common",
+      "difficulty": 1,
+      "description": {
+        "kind": "story",
+        "text": {
+          "en": "Afraid of heights, but never says no to bubbles.",
+          "he": "קצת פחד גבהים, אבל לבועות תמיד אומרים כן."
+        }
+      },
+      "visibleRect": {
+        "x": 0.3580729166666667,
+        "y": 0.774074074074074,
+        "w": 0.02265625,
+        "h": 0.041666666666666664
+      },
+      "hitRect": {
+        "x": 0.35885416666666664,
+        "y": 0.7754629629629629,
+        "w": 0.02109375,
+        "h": 0.03888888888888889
+      },
+      "cardCrop": {
+        "x": 0.35572916666666665,
+        "y": 0.7699074074074074,
+        "w": 0.02734375,
+        "h": 0.05
+      }
+    },
+    {
+      "id": "watering-can",
+      "name": {
+        "en": "Red watering can",
+        "he": "משפך אדום"
+      },
+      "hint": {
+        "en": "Who waters a garden in the sky?",
+        "he": "מי משקה גינה בשמיים?"
+      },
+      "category": "object",
+      "rarity": "common",
+      "difficulty": 1,
+      "description": {
+        "kind": "story",
+        "text": {
+          "en": "It makes the smallest rain in the whole sky.",
+          "he": "ממנו יורד הגשם הכי קטן בשמיים."
+        }
+      },
+      "visibleRect": {
+        "x": 0.9002604166666667,
+        "y": 0.6912037037037037,
+        "w": 0.044270833333333336,
+        "h": 0.05462962962962963
+      },
+      "hitRect": {
+        "x": 0.9010416666666666,
+        "y": 0.6925925925925925,
+        "w": 0.042708333333333334,
+        "h": 0.05185185185185185
+      },
+      "cardCrop": {
+        "x": 0.8979166666666667,
+        "y": 0.687037037037037,
+        "w": 0.04895833333333333,
+        "h": 0.06296296296296296
+      }
+    },
+    {
+      "id": "brass-key",
+      "name": {
+        "en": "Brass key",
+        "he": "מפתח פליז"
+      },
+      "hint": {
+        "en": "It hangs on a wooden post.",
+        "he": "תלוי על עמוד עץ"
+      },
+      "category": "object",
+      "rarity": "rare",
+      "difficulty": 2,
+      "description": {
+        "kind": "story",
+        "text": {
+          "en": "Nobody remembers which balloon it opens.",
+          "he": "איש כבר לא זוכר איזה כדור פורח הוא פותח."
+        }
+      },
+      "visibleRect": {
+        "x": 0.3690104166666667,
+        "y": 0.5092592592592593,
+        "w": 0.01484375,
+        "h": 0.08611111111111111
+      },
+      "hitRect": {
+        "x": 0.3697916666666667,
+        "y": 0.5106481481481482,
+        "w": 0.01328125,
+        "h": 0.08333333333333333
+      },
+      "cardCrop": {
+        "x": 0.36666666666666664,
+        "y": 0.5050925925925925,
+        "w": 0.01953125,
+        "h": 0.09444444444444444
+      }
+    },
+    {
+      "id": "striped-sock",
+      "name": {
+        "en": "Striped sock",
+        "he": "גרב פסים"
+      },
+      "hint": {
+        "en": "Look around the kite makers' bench.",
+        "he": "חפשו סביב השולחן של בוני העפיפונים"
+      },
+      "category": "object",
+      "rarity": "rare",
+      "difficulty": 2,
+      "description": {
+        "kind": "story",
+        "text": {
+          "en": "The other one flew away with the wind.",
+          "he": "הגרב השני עף עם הרוח."
+        }
+      },
+      "visibleRect": {
+        "x": 0.8411458333333334,
+        "y": 0.4976851851851852,
+        "w": 0.02890625,
+        "h": 0.05925925925925926
+      },
+      "hitRect": {
+        "x": 0.8419270833333333,
+        "y": 0.49907407407407406,
+        "w": 0.02734375,
+        "h": 0.05648148148148148
+      },
+      "cardCrop": {
+        "x": 0.8388020833333333,
+        "y": 0.4935185185185185,
+        "w": 0.03359375,
+        "h": 0.06759259259259259
+      }
+    },
+    {
+      "id": "paper-crane",
+      "name": {
+        "en": "Purple paper crane",
+        "he": "עגור נייר סגול"
+      },
+      "hint": {
+        "en": "Where does the music come out?",
+        "he": "מאיפה יוצאת המוזיקה?"
+      },
+      "category": "object",
+      "rarity": "epic",
+      "difficulty": 3,
+      "description": {
+        "kind": "story",
+        "text": {
+          "en": "It stopped to listen to the organ.",
+          "he": "עצר לרגע להקשיב לעוגב."
+        }
+      },
+      "visibleRect": {
+        "x": 0.24348958333333334,
+        "y": 0.01990740740740741,
+        "w": 0.03307291666666667,
+        "h": 0.03796296296296296
+      },
+      "hitRect": {
+        "x": 0.24427083333333333,
+        "y": 0.021296296296296296,
+        "w": 0.031510416666666666,
+        "h": 0.03518518518518519
+      },
+      "cardCrop": {
+        "x": 0.24114583333333334,
+        "y": 0.01574074074074074,
+        "w": 0.037760416666666664,
+        "h": 0.046296296296296294
+      }
+    }
+  ],
+  "postcard": {
+    "id": "balloon-fair-memory",
+    "title": {
+      "en": "My day in the clouds",
+      "he": "היום שלי בין העננים"
+    },
+    "targetId": "pelican",
+    "crop": {
+      "x": 0.21588541666666666,
+      "y": 0.35648148148148145,
+      "w": 0.203125,
+      "h": 0.27824074074074073
+    }
+  }
+}

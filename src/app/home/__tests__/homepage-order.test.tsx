@@ -128,7 +128,7 @@ describe("homepage composition", () => {
     ]);
     expect(main.querySelectorAll('[data-section="Transformation"]')).toHaveLength(1);
     expect(main.querySelectorAll('[data-section="DemoSection"]')).toHaveLength(1);
-    expect(fixture.buildDemoConfig).toHaveBeenCalledExactlyOnceWith("en", "beach");
+    expect(fixture.buildDemoConfig).toHaveBeenCalledExactlyOnceWith("en");
     // Draft availability owns the catalogue; don't add an unversioned read.
     expect(fixture.unusedActiveSceneRead).not.toHaveBeenCalled();
     expect(fixture.demoConfig).toHaveBeenCalledTimes(1);
