@@ -226,6 +226,8 @@ Guy: more life (animation, sound, clouds, the page's vibe), never less colour. A
 - **The last button says where it leads.** When finding everything has just opened the extra games, the way back reads "To the map
   and more games"; otherwise it stays "Back to the map".
 - **Messages, gallery and extra games breathe with the page.** They use `--section-y` and the landing's own heading and
-  container. The grounds run sun, cream (messages), sky (gallery), sun, so the gallery's children never read as the message
-  writers' own; every seam is scalloped. A message is a plain bubble with the writer's first name in bold under its tail.
+  container. The home page is one day from morning to night, so a new section takes the light around it and never cuts it:
+  the demo's sun fades through the messages into the gallery's sky and out to white, and the extra games stay in the night
+  between the passport and the worlds. The gallery keeps its own heading and its "three examples" line, so its children never
+  read as the message writers' own. A message is a plain bubble with the writer's first name in bold under its tail.
   Names come from `VOICE_NAMES`; when it is missing the bubbles show without names and nothing fails, so check them after a release.
