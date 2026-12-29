@@ -9,7 +9,7 @@ import { singleMediumReviewPolicy, STRUCTURED_MEDIUM_REVIEW, structuredMediumPol
 import { structuredMediumFault, structuredMediumFormat, structuredMediumTarget, type StructuredMediumTarget } from '@/domain/generation/structured-medium-review';
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from '@/domain/generation/subject-quality-bundle';
 import { SUBJECT_POLICY_V2 } from '@/domain/generation/subject-policy';
-import { TIME_RENDER, TIME_RENDER_EXPLORERS_V2, TIME_RENDER_STORYBOOK_V2 } from '@/domain/generation/time-render';
+import { SIZE_EXPLORERS, TIME_RENDER, TIME_RENDER_EXPLORERS_V2, TIME_RENDER_STORYBOOK_V2 } from '@/domain/generation/time-render';
 import { comparePlayerArtCandidates, gradePlayerArtSeam, PLAYER_ART_FINAL_CHOICE, PLAYER_ART_FINAL_CHOICE_V2, PLAYER_ART_FINAL_CHOICE_V3, PLAYER_ART_FINAL_FABRIC, PLAYER_ART_FAULT_SEVERITY,
   PLAYER_ART_FINAL_CHOICE_DIRECTION, PLAYER_ART_FINAL_CHOICE_V2_DIRECTION, PLAYER_ART_FINAL_CHOICE_V3_DIRECTION,
   PLAYER_ART_GAME_VIEW_DIRECTION, playerArtVisibleGrade } from '@/domain/generation/player-art-faults';
@@ -535,6 +535,28 @@ describe('player-art-final-choice/v2 on complete retained documents', () => {
       expect(styleReviewMatches(legacy, TIME_RENDER_STORYBOOK_V2)).toBe(false);
       if (severity === 'noticeable') expect(readQualityStage(legacy, id, 13)?.verdict).toBe('fail');
     });
+
+    it.each(['A second coin appears above the wrist.', 'The coin masks the reaching fingers.'])(
+      'requests an improvement for the crab prop but keeps a playable final choice: %s', where => {
+        const { quality } = sample('cosmetic');
+        const crab = 'time-turtle-island-explorers-hide-3';
+        const answer = JSON.parse(quality.raw!.replaceAll(id, crab));
+        const verdict = answer.assessment.quality.hides[0].verdict;
+        Object.assign(verdict, { pictureWhole: 'fail', styleMatch: 'pass', reason: where,
+          faults: [{ check: 'pictureWhole', kind: 'incidental-prop-detail', severity: 'noticeable', where }] });
+        const stage = { ...quality, raw: JSON.stringify(answer), headEvidence: { ...head, hideId: crab },
+          styleReview: SIZE_EXPLORERS };
+        const first = readQualityStage(stage, crab, 12);
+        expect(first).toMatchObject({ verdict: 'fail', pictureWhole: 'fail' });
+        expect(localPatchQualityDisposition(first, 12, { hideId: crab }).state).not.toBe('acceptable');
+        const final = readQualityStage(stage, crab, 12, true, true);
+        expect(final).toMatchObject({ verdict: 'pass', pictureWhole: 'pass' });
+        expect(localPatchQualityDisposition(final, 12, { hideId: crab }).state).toBe('acceptable');
+        verdict.childComplete = 'fail';
+        verdict.faults.push({ check: 'childComplete', where: 'The entire forearm is missing.', kind: 'other', severity: 'glaring' });
+        expect(readQualityStage({ ...stage, raw: JSON.stringify(answer) }, crab, 12, true, true)?.verdict).toBe('fail');
+      },
+    );
 
     it.each(['edge note', 'lighting', 'edge fault', 'real seam'])('judges %s independently of a noticeable style note', which => {
       const { quality } = sample('noticeable', 'other');

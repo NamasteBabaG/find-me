@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { guidedFrameGeometry } from "@/domain/generation/guided-frame-recovery";
 import { localPatchForegroundPixelsIn } from "@/domain/scene/local-patch-foreground";
 import { timeEntry } from "../../../../content/time-travel/registry";
-import { turtle } from "../../../../content/time-travel/turtle-listener-v1";
+import { crabReviewDirection, turtle } from "../../../../content/time-travel/turtle-listener-v1";
 import { listenerPlan } from "../subject-enrollment";
 import { cave, sandals, LISTENER } from "../../../../content/time-travel/listener-v1";
 import { sourcePlacementCanonical } from "@/domain/scene/source-placement-release";
@@ -47,7 +47,7 @@ const cases = [
   {
     v: 12,
     slug: sandals,
-    digest: "80b90a1b94d7d7f90fea2f2f23870c522e61ea30ea1cd9e244dd580302d417f7",
+    digest: "ccda52d0427ac0779e13e3f66287e23213f4c2fcb81c8f9396d018f82127306e",
     erase: [
       [100, 64],
       [298, 212],
@@ -160,6 +160,31 @@ it.each(cases)("reopens both layouts independently of the current rollout for $s
   }
 });
 
+it("keeps the hand, one movable coin and its shadow together only at the revised crab primary", () => {
+  const { family, base } = timeEntry(12, turtle, LISTENER)!;
+  const id = turtle + "-explorers-hide-3";
+  const row = base.rows.find(r => r.hide.id === id)!;
+  const fg = row.foreground()!;
+  const { returnRect } = row.contract.effective;
+  expect(row.hide.placement!.occlusion).toContain("exactly one gold coin");
+  expect(fg.regions!.every(r => !r.what.includes("coin"))).toBe(true);
+  // The old coin, fingers, moved coin and shadow must be fully painted, above the feather.
+  for (const rect of [
+    { left: 228, top: 516, width: 53, height: 31 },
+    { left: 234, top: 547, width: 47, height: 45 },
+  ]) {
+    expect(localPatchForegroundPixelsIn(fg.alpha, rect)).toBe(0);
+    expect(rect.top + rect.height).toBeLessThanOrEqual(returnRect.top + returnRect.height - 12);
+  }
+  const prompt = crabReviewDirection(id, row.hide.placement!.support);
+  expect(prompt).toContain("noticeable incidental-prop-detail");
+  expect(prompt).toContain("pictureWhole fail");
+  const s = family.spares.find(s => s.profile.hideId === id)!;
+  const spare = family.project([{ hideId: id, sha256: s.sha256 }]).rows.find(r => r.isSpare)!;
+  for (const other of [spare, ...timeEntry(12, turtle)!.base.rows, ...base.rows.filter(r => r !== row)])
+    expect(crabReviewDirection(other.hide.id, other.hide.placement?.support)).toBe("");
+});
+
 const turtleCases = [
   {
     v: 12,
@@ -194,13 +219,18 @@ const turtleCases = [
       [314, 505],
       [468, 379],
       [461, 552],
+      [245, 536],
+      [257, 571],
+      [254, 590],
     ],
     keep: [
       [154, 314],
       [181, 325],
       [161, 522],
-      [245, 536],
+      [210, 537],
+      [227, 573],
       [402, 172],
+      [492, 600],
       [502, 573],
     ],
   },

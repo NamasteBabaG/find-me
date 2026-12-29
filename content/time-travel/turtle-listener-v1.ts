@@ -32,7 +32,7 @@ const crab = {
   top: 800,
   pose: "crouching",
   mask: rect(282, 222, 200, 342),
-  returnRect: rect(178, 187, 334, 398),
+  returnRect: rect(178, 187, 334, 425),
   wardrobe: "white short sleeved linen shirt, olive rolled trousers, bare feet",
   hint: { he: "מי מתכופף לראות מה מצא הסרטן?", en: "Who is crouching to see what the crab found?" },
   placement: {
@@ -42,10 +42,16 @@ const crab = {
       "Crouch low on the wet sand to the right of the crab, left hand reaching towards the gold coin, one knee up. Look down to the left.",
     lighting: "Warm sunlight with cool reflections from the shallow water.",
     occlusion:
-      "Replace the curly haired crouching boy completely, including his curls, bent legs, fingers and bare feet. Leave the coin on the sand. Preserve the crab, the girl on the left and her curls, the map and all hands above it.",
+      "Replace the curly haired crouching boy completely, including his curls, bent legs, fingers and bare feet. Replace the old coin and shadow completely. Paint exactly one gold coin with its shadow on wet sand just right of the crab, below the reaching fingertips. Keep the hand visible, never behind the coin. Preserve the crab, the girl on the left and her curls, the map and all hands above it.",
     comparators: "Use the crouching boy by the coin at the water's edge for depth. Keep the knees folded.",
   },
 } satisfies LocalPatchHide;
+
+// A spare inherits the mission ID. Never change its question or the old turtle question.
+export function crabReviewDirection(id: string, support: string | undefined) {
+  if (id !== crab.id || support !== crab.placement.support) return "";
+  return "\nCRAB COIN: inspect the hand and coin together in SHIPPING. A second coin or a coin visibly covering the reaching hand is a noticeable incidental-prop-detail. Report pictureWhole fail with that located fault. A single moved coin, natural fingertip contact or tiny variations pass. Judge actual anatomy separately.";
+}
 
 const surf: LocalPatchFixedScenery = {
   hideId: boat.id,
@@ -113,7 +119,7 @@ const shore: LocalPatchFixedScenery = {
     },
     {
       role: "fixed",
-      what: "the red crab, the gold coin and the scarf at lower right",
+      what: "the red crab and the scarf at lower right",
       polygons: [
         [
           [0, 532],
@@ -121,15 +127,9 @@ const shore: LocalPatchFixedScenery = {
           [163, 482],
           [204, 507],
           [218, 525],
-          [229, 523],
-          [245, 516],
-          [259, 516],
-          [275, 522],
-          [279, 538],
-          [267, 554],
-          [250, 561],
-          [228, 557],
-          [239, 581],
+          [224, 541],
+          [231, 557],
+          [233, 585],
           [219, 610],
           [0, 636],
         ],
