@@ -1,4 +1,5 @@
-import { storybookFor, TIME_RENDER, type TimeRender } from "../../domain/generation/time-render";
+import { LISTENER } from "../../../content/time-travel/listener-v1";
+import { sizedStorybookFor, storybookFor, TIME_RENDER, type TimeRender } from "../../domain/generation/time-render";
 import type { Prisma } from "@prisma/client";
 import { timeEntry, timelineForSale, timelineReleased } from "../../../content/time-travel/registry";
 import {
@@ -23,7 +24,7 @@ function requireScope(ok: unknown): asserts ok {
 
 // The ordinary draft is sealed before a parent chooses a world. Bind a separate
 // option to its original source and spare receipts without editing either.
-async function scopeBody(tx: Reader, gameId: string, version: number, render?: TimeRender) {
+async function scopeBody(tx: Reader, gameId: string, version: number, render?: TimeRender, layout?: typeof LISTENER) {
   const names = [version === 12 ? "aud_source_placement_" : "aud_source_scope_", "aud_board_spare_catalog_"];
   const originals = await Promise.all(names.map((prefix) => tx.auditLog.findUnique({ where: { id: prefix + gameId } })));
   const hashes = originals.map((row) => {
@@ -37,27 +38,32 @@ async function scopeBody(tx: Reader, gameId: string, version: number, render?: T
     );
     return digest([row.id, row.action, row.metaJson]);
   });
-  return canonical({ gameId, version, hashes, receipt: digest(timelineReceipt(gameId, version, render)) });
+  return canonical({ gameId, version, hashes, ...(layout ? {layout} : {}), receipt: digest(timelineReceipt(gameId, version, render, layout)) });
+}
+function scopedLayout(row: { metaJson: string | null } | null) {
+  return JSON.parse(row?.metaJson ?? "null")?.layout === LISTENER ? LISTENER : undefined;
 }
 function scopedRender(row: { metaJson: string | null } | null, gameId: string, version: number) {
   const receipt = JSON.parse(row?.metaJson ?? "null")?.receipt;
+  const sized = sizedStorybookFor(version);
+  if (sized && receipt === digest(timelineReceipt(gameId, version, sized, scopedLayout(row)))) return sized;
   const storybook = storybookFor(version);
   if (storybook && receipt === digest(timelineReceipt(gameId, version, storybook))) return storybook;
   return receipt === digest(timelineReceipt(gameId, version, TIME_RENDER)) ? TIME_RENDER : undefined;
 }
-export async function timelineAuthorized(tx: Reader, gameId: string, version: number, selected?: { render?: TimeRender }) {
+export async function timelineAuthorized(tx: Reader, gameId: string, version: number, selected?: { render?: TimeRender; layout?: typeof LISTENER }) {
   if (!timelineReleased() || !timeEntry(version)) return false;
   const row = await tx.auditLog.findUnique({ where: { id: id(gameId) } });
   const render = scopedRender(row, gameId, version);
   return (
     !!row &&
-    (!selected || selected.render === render) &&
+    (!selected || (selected.render === render && selected.layout === scopedLayout(row))) &&
     row.actorId === null &&
     row.actorType === "SYSTEM" &&
     row.action === action &&
     row.entityType === "Game" &&
     row.entityId === gameId &&
-    row.metaJson === (await scopeBody(tx, gameId, version, render))
+    row.metaJson === (await scopeBody(tx, gameId, version, render, scopedLayout(row)))
   );
 }
 async function untouched(tx: Prisma.TransactionClient, gameId: string) {
@@ -104,7 +110,9 @@ export async function pinTimelineOption(tx: Prisma.TransactionClient, gameId: st
       action,
       // The only rollout switch. Never reinterpret existing drafts when this changes.
       metaJson: await scopeBody(tx, gameId, version, process.env.TIME_TRAVEL_RENDER === "modelled-v1" ? TIME_RENDER :
-        process.env.TIME_TRAVEL_RENDER === "storybook-v2" ? storybookFor(version) : undefined),
+        process.env.TIME_TRAVEL_RENDER === "storybook-v3" ? sizedStorybookFor(version) :
+        process.env.TIME_TRAVEL_RENDER === "storybook-v2" ? storybookFor(version) : undefined,
+        process.env.TIME_TRAVEL_RENDER === "storybook-v3" && process.env.TIME_TRAVEL_PLACEMENT === LISTENER ? LISTENER : undefined),
     },
   });
 }
@@ -136,6 +144,7 @@ export async function sealSelectedSource(
         !child.avatarAssetId &&
         (await untouched(tx, gameId)),
     );
+    const draft = await tx.auditLog.findUnique({ where: { id: id(gameId) } });
     const scope = version === 13 ? await detectiveSourceScopeOf(tx, gameId) : null;
     requireScope(version === 12 ? await explorersOperationalPolicyOf(tx, gameId) : scope);
     await tx.auditLog.create({
@@ -145,8 +154,7 @@ export async function sealSelectedSource(
         entityType: "Game",
         entityId: gameId,
         action: timeAction,
-        metaJson: canonical(timelineReceipt(gameId, version, scopedRender(
-          await tx.auditLog.findUnique({ where: { id: id(gameId) } }), gameId, version))),
+        metaJson: canonical(timelineReceipt(gameId, version, scopedRender(draft, gameId, version), scopedLayout(draft))),
       },
     });
     if (scope) await pinDetectivesOperationalPolicy(tx, gameId, scope.operationalRelease, scope.storageId, true);

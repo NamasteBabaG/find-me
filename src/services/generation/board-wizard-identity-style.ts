@@ -1,4 +1,4 @@
-import { isStorybookRender, storybookFor, plateHashFor, TIME_RENDER_STORYBOOK_V2, type TimeRender } from "../../domain/generation/time-render";
+import { isStorybookRender, matchesStorybookLevel, plateHashFor, TIME_RENDER_STORYBOOK_V2, type TimeRender } from "../../domain/generation/time-render";
 import explorersPlate from "../../../content/time-travel/v1/storybook-plate-explorers.json";
 import detectivesPlate from "../../../content/time-travel/v1/storybook-plate.json";
 import { timeEntry } from "../../../content/time-travel/registry";
@@ -76,7 +76,7 @@ export async function buildBoardWizardIdentityStyle(root = process.cwd(), versio
   const render = runtimeSource?.render;
   const storybook = isStorybookRender(render);
   const plate = runtimeSource?.sceneVersion === 12 ? explorersPlate : detectivesPlate;
-  if (storybook && (worldSlug !== "time-travel" || render !== storybookFor(runtimeSource?.sceneVersion) ||
+  if (storybook && (worldSlug !== "time-travel" || !matchesStorybookLevel(render, runtimeSource?.sceneVersion) ||
       plate.version !== TIME_RENDER_STORYBOOK_V2 || plate.plateSha256 !== plateHashFor(render) ||
       plate.sources.length !== 9)) throw Error("TIMELINE: invalid storybook plate source");
   if (worldSlug === "time-travel") {

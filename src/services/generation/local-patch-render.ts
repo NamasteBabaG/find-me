@@ -1,3 +1,4 @@
+import { timelineSize } from "./time-size-direction";
 import { type TimeRender } from "../../domain/generation/time-render";
 import { nativeDetailRepairDirection, nativeDetailEvidenceSchema, type NativeDetailEvidence } from "../../domain/generation/native-detail";
 import { sourceHeadMarkerSchema, sourceHeadAuthorityForPlacement, sourceHeadHash, sourceHeadPaintDirection,
@@ -589,13 +590,14 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
   const guideChild = supportBottom === undefined ? authoredMask : { ...authoredMask, height: supportBottom - authoredMask.top };
   const pinnedReturn = guidedReturn?.local ?? authoredReturn?.local;
   const guideReturn = supportBottom === undefined ? pinnedReturn : { ...pinnedReturn!, height: supportBottom + 24 - pinnedReturn!.top };
-  const guideGeometry = input.guidedFrameRecovery||input.placementGuide||bodyGeometry||input.wholeSourceContext ? guidedFrameGeometry(guideChild, guideReturn!) : null;
+  const measuredTop = input.ageYears ? timelineSize(input.render, hide.id, hide.placement, input.ageYears)?.top : undefined;
+  const guideGeometry = input.guidedFrameRecovery||input.placementGuide||bodyGeometry||input.wholeSourceContext ? guidedFrameGeometry(guideChild, guideReturn!, measuredTop) : null;
   const mask = authoredMask;
   const paintTarget = guideGeometry?.target ?? guideChild;
   if (input.adaptiveRecovery && (attempt !== 3 || !isLocalPatchStrictVersion(input.contentVersion) || input.recoveryDirective)) {
     throw Error("ADAPTIVE_RECOVERY: a diagnosis belongs only to its final normal attempt");
   }
-  const restylePrompt = restyling ? retainedRestylePrompt(recovery, input.render) : null;
+  const restylePrompt = restyling ? retainedRestylePrompt(recovery, input.render, { hide, age: input.ageYears }) : null;
   const recipeFor = (wardrobe: string | undefined, subjectPainter?: SubjectPainterVersion) => {
     const recipePrompt = restylePrompt !== null ? restylePrompt : localPatchPrompt({ render: input.render, ground: board.ground, pose: hide.pose, ageYears: input.ageYears, repairChecks: input.repairChecks, boardPeopleReference: !!input.boardPeoplePng,
       wardrobe, placement: hide.placement, mask: paintTarget, contentVersion: input.contentVersion,
@@ -675,7 +677,7 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
     const directed = authoredPaint ? `${base}\n\n${authoredPaint}` : base;
     if(bodyGeometry)return directed+'\n\n'+sourceBodyDirections(bodyGeometry);
     if (!guideGeometry) return directed;
-    const guide = input.placementGuide ? placementGuideDirections(guideChild, guideReturn!, input.placementGuide.version, preserveSourceNeighbors, sourceErase) : guidedFrameDirections(guideChild, guideReturn!);
+    const guide = input.placementGuide ? placementGuideDirections(guideChild, guideReturn!, input.placementGuide.version, preserveSourceNeighbors, sourceErase, measuredTop) : guidedFrameDirections(guideChild, guideReturn!, measuredTop);
     const permission = input.nativeMaskTail ? guide.replace("The editor mask covers the orange context so surrounding scenery can be reconstructed coherently, but the child must stay inside cyan.",
       "The native editor mask covers only the ORIGINAL child envelope. Remove the original target person WHOLE inside that envelope, including hair above cyan, then draw the whole new child inside cyan. The orange return-boundary band is protected.") : guide;
     return directed + '\n\n' + permission + (input.nativeMaskTail ? '\n\n'+nativeMaskTailDirections : '');
@@ -706,11 +708,11 @@ async function renderLocalPatchHideInner(deps: LocalPatchRenderDeps, input: Loca
     protectRetainedWindowPaintAlpha(kingdomWindow.authority, { ...info, data });
     maskPng = await sharp(data, { raw: info }).png().toBuffer();
   }
-  let placementGuidePng: Buffer | undefined = guideGeometry ? await sharp(stylePng).composite([...(bodyGeometry?[{input:Buffer.from(sourceBodyOverlay(bodyGeometry))}]:[]),{ input:Buffer.from(guidedFrameOverlay(authoredMask,guideReturn!)) }]).png().toBuffer() : undefined;
+  let placementGuidePng: Buffer | undefined = guideGeometry ? await sharp(stylePng).composite([...(bodyGeometry?[{input:Buffer.from(sourceBodyOverlay(bodyGeometry))}]:[]),{ input:Buffer.from(guidedFrameOverlay(authoredMask,guideReturn!,measuredTop)) }]).png().toBuffer() : undefined;
   if (input.placementGuide) {
     const entry = sourcePlacementForHide(input.placementContext!, hide.id);
     placementGuidePng = await (guideV2 ? localPatchPlacementGuideV2Pixels : localPatchPlacementGuidePixels)({ sourcePng: input.composedPng, crop, child: guideChild,
-      returned: guideReturn!, heads: entry?.sourceNeighbors?.contract.neighbors.map(n => n.head) ?? [] });
+      returned: guideReturn!, measuredTop, heads: entry?.sourceNeighbors?.contract.neighbors.map(n => n.head) ?? [] });
   }
   // Refused before anything is reserved, not after: one frame for source, mask and guide.
   if (guideV2) for (const png of [stylePng, maskPng, placementGuidePng!]) {

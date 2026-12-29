@@ -1,4 +1,5 @@
 import { z } from "zod";
+import listenerTall from "../../../content/time-travel/listener-tall-spares.json";
 import tallTimeTravel from "../../../content/time-travel/v1/tall-spares.json";
 import { PlacementContractSchema, SlotSchema } from "./schema";
 import { AdventureCatalogSchema, contains, overlaps, type AdventureCatalog } from "../adventure/content";
@@ -29,7 +30,7 @@ export const spareSceneVersion = (profile: SpareProfile) => profile.version === 
 // The base decoder stays at .25. Only the exact reviewed v2 replacements
 // in the separate Time Travel catalog may use the larger standing height.
 const tallSlot = SlotSchema.extend({ scale: z.number().min(0.015).max(0.33) });
-const tallProfiles: Readonly<Record<string, string>> = tallTimeTravel;
+const tallProfiles: Readonly<Record<string, string>> = { ...tallTimeTravel, ...listenerTall };
 
 // Only slot metadata. The sprite's measured geometry and targetGeometry
 // remain authoritative for actual taps, hint centres, head and zoom.

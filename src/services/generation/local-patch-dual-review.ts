@@ -1,5 +1,6 @@
 import { spentSpareAttempt } from "./owner-art-choice-record";
 import { withTransactionRetry } from "../../infra/db/retry-write-conflict";
+import { crabReviewDirection } from "../../../content/time-travel/turtle-listener-v1";
 import { isStorybookRender } from "../../domain/generation/time-render";
 import { nativeDetailQuestion } from "./native-detail-evidence";
 import { isDeepStrictEqual } from "node:util";
@@ -1267,6 +1268,8 @@ async function prepareSingleLowQuestion(c: Pick<Container, "db" | "storage">, pr
         (playerArtContext === PLAYER_ART_FINAL_CHOICE ? PLAYER_ART_FINAL_CHOICE_DIRECTION
           : usesPlayerArtDetails(playerArtContext) ? PLAYER_ART_FINAL_CHOICE_V2_DIRECTION : "") +
         (illustratedQuestion ? PLAYER_ART_FINAL_CHOICE_V3_DIRECTION : "") +
+        (illustratedQuestion && sourceRelease?.version === "time-travel-placement/v1" && sourceRelease.layout === "listener-v1" && !spare
+          ? crabReviewDirection(hideId, entry.hide.placement?.support) : "") +
         (playerArtSeam ? "\n" + PLAYER_ART_SEAM_MEASUREMENT + JSON.stringify(playerArtSeam) : "") +
         (serverRetry ? STRUCTURED_SERVER_DIRECTION : samePixels ? SAME_PIXEL_DIRECTION : "") +
         structuredRateLimitDirection(refused - Number(veto)),

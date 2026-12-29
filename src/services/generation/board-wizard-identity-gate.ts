@@ -1,5 +1,5 @@
 import { assessOwnerSheet, OWNER_SHEET_OPEN } from "../../domain/generation/owner-sheet-open";
-import { TIME_RENDER, TIME_RENDER_STORYBOOK_V2, TIME_RENDER_EXPLORERS_V2, isStorybookRender, plateHashFor, storybookFor } from "../../domain/generation/time-render";
+import { TIME_RENDER, TIME_RENDER_STORYBOOK_V2, TIME_RENDER_EXPLORERS_V2, isStorybookRender, plateHashFor, matchesStorybookLevel, SIZE_DETECTIVES, SIZE_EXPLORERS } from "../../domain/generation/time-render";
 import { timeEntry } from "../../../content/time-travel/registry";
 import { propagateWriteConflict } from "../../infra/db/retry-write-conflict";
 import { DIRECT_IDENTITY26, directIdentityPrompts26, SYNTHETIC_DIRECT_REVIEW26, syntheticDirectPrompts26,
@@ -75,7 +75,7 @@ export const identityProvenanceSchema = z.object({
   promptVersion: z.enum([LEGACY_QA_CHARACTER_PROMPT_VERSION, QA_CHARACTER_PROMPT_VERSION, "character-v5-refreshed-identity-body", "character-v6-painted-identity-geometry", "character-v7-reference-hair-identity", "character-v8-full-source-volume-identity", FACE_IDENTITY26.prompt]),
   quality: z.literal("medium"), photoAssetId: z.string(), photoSha256: digest,
   crop: z.unknown(), ageYears: z.number().int().min(2).max(10),
-  style: z.object({ version: z.enum(["board-matched-identity/v1", "board-matched-identity/v2", "board-matched-identity/v3", "board-matched-identity/v4", "board-matched-identity/v5", "board-matched-identity/v6"]), catalogSha256: digest, atlasSha256: digest, render: z.enum([TIME_RENDER, TIME_RENDER_STORYBOOK_V2, TIME_RENDER_EXPLORERS_V2]).optional() }).strict().refine(s => !isStorybookRender(s.render) ||
+  style: z.object({ version: z.enum(["board-matched-identity/v1", "board-matched-identity/v2", "board-matched-identity/v3", "board-matched-identity/v4", "board-matched-identity/v5", "board-matched-identity/v6"]), catalogSha256: digest, atlasSha256: digest, render: z.enum([TIME_RENDER, TIME_RENDER_STORYBOOK_V2, TIME_RENDER_EXPLORERS_V2, SIZE_DETECTIVES, SIZE_EXPLORERS]).optional() }).strict().refine(s => !isStorybookRender(s.render) ||
     s.version === "board-matched-identity/v6" && s.atlasSha256 === plateHashFor(s.render)),
   repair: z.object({ policy: z.literal(IDENTITY_SELECTION_POLICY), feedbackSha256: digest }).strict().optional(),
 }).strict().refine(p => p.promptVersion === FACE_IDENTITY26.prompt
@@ -396,7 +396,7 @@ export async function reviewBoardWizardIdentity(deps: {
   recordFullSourceIntent?(input: { requestKey: string; fingerprint: string }): Promise<void>;
 }, input: GateInput): Promise<IdentityGateReceipt> {
   const provenance = identityProvenanceSchema.parse(input.provenance);
-  demand(!isStorybookRender(provenance.style.render) || provenance.style.render === storybookFor(input.contentVersion),
+  demand(!isStorybookRender(provenance.style.render) || matchesStorybookLevel(provenance.style.render, input.contentVersion),
     "Storybook plate belongs to another level");
   demand(sha256Bytes(input.photo) === provenance.photoSha256
     && sha256Bytes(input.atlas) === provenance.style.atlasSha256, "Source/style provenance differs from actual inputs");
@@ -878,7 +878,7 @@ export function identityReceiptReadyForPublication(value: unknown, contentVersio
   const parsed = identityGateReceiptSchema.safeParse(value);
   if (!parsed.success) return false;
   const receipt = parsed.data;
-  if (isStorybookRender(receipt.provenance.style.render) && receipt.provenance.style.render !== storybookFor(contentVersion)) return false;
+  if (isStorybookRender(receipt.provenance.style.render) && !matchesStorybookLevel(receipt.provenance.style.render, contentVersion)) return false;
   if (receipt.direct && receipt.direct.contentVersion !== contentVersion) return false;
   // A bounded automated choice is not a fabricated visual pass. Keep the raw
   // verdict, but do not ask a parent to resolve subjective likeness/age doubt.

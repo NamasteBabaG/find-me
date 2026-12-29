@@ -27,8 +27,8 @@ export async function activeSceneSlugs(c: Container): Promise<string[]> {
   return (await activeScenes(c)).map((s) => s.slug);
 }
 
-export function sceneBySlug(slug: string, version?: number): SceneDefinition {
-  const local = version && timeEntry(version, slug)?.family.scenes.find(s => s.slug === slug && s.version === version);
+export function sceneBySlug(slug: string, version?: number, layout?: "listener-v1"): SceneDefinition {
+  const local = version && timeEntry(version, slug, layout)?.family.scenes.find(s => s.slug === slug && s.version === version);
   if (local) return { ...local, artStatus: "final" };
   const s = findScene(slug, version);
   if (!s) throw new Error(`Unknown scene "${slug}"${version === undefined ? "" : ` version ${version}`}`);
