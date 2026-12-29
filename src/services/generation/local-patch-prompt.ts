@@ -1,6 +1,6 @@
 import { sizedProps, timelineSizeDirection } from "./time-size-direction";
 import { isSizedStorybook, timePaintFor, type TimeRender } from "../../domain/generation/time-render";
-import { timelineScenery } from "./time-travel-runtime";
+import { timelineLayoutFor, timelineScenery } from "./time-travel-runtime";
 import { hasLocalPatchCapability } from "../../domain/scene/local-patch-family";
 import { childBodyDirection } from "../../domain/child-body";
 import { SUBJECT_PAINTER_V2, SUBJECT_PAINTER_V3, SUBJECT_PAINTER_V4, subjectSupportPose, subjectSupportPoseV3, subjectSupportPoseV4, type SubjectPainterVersion } from "../../domain/generation/subject-painter";
@@ -438,7 +438,9 @@ function integratedScenePrompt(input: LocalPatchPromptInput, recoveryText?: stri
     ruler ? `SUPPORT: ${input.ground}; ${placement.support}. DEPTH: ${placement.depth}.` :
     `SUPPORT: ${input.ground}; ${placement.support}. DEPTH: ${placement.depth}; source-person standing height ${placement.standingHeightPx} native pixels, a reference not a cap for a different-aged child. ${placement.comparators}`,
     `LIGHT: ${placement.lighting}. OCCLUSION: ${placement.occlusion}`,
-    `Editable envelope in the original 512x768 crop: ${JSON.stringify(mask)}. Leave unused space where needed. Keep all original people, edges and framing outside this envelope exactly registered.`,
+    input.hideId && timelineLayoutFor(input.hideId, placement)
+      ? `New child envelope in the original 512x768 crop: ${JSON.stringify(mask)}. Remove the entire old target inside the returned area, including any parts outside the new child envelope. Restore exposed background. Keep every other person, edge and framing exactly registered.`
+      : `Editable envelope in the original 512x768 crop: ${JSON.stringify(mask)}. Leave unused space where needed. Keep all original people, edges and framing outside this envelope exactly registered.`,
     "INTEGRATION CONTRACT: likeness means the child's feature geometry and characteristic hair shape, not the portrait's realism. Retain WHO while matching HOW the original neighbours were drawn. All three requirements below are mandatory:",
     ...Object.values(integration),
     "Before returning, inspect every neighbouring head/neck/body below and beside the mask. Keep the original foreground silhouettes exactly registered, including anyone partly inside the edit. Never add a new neighbour face or repaint just half of an existing person. Leave the child behind intact foreground people; move their pose within the same authored support if needed.",

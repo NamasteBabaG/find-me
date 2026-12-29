@@ -3,7 +3,7 @@ import type { timeTravelPin, timeTravelPlacements } from "../../src/services/gen
 // A closed server catalog for paid games. No routing, request-supplied
 // paths, enabled storefront world or additions to old purchase manifests.
 type Family = ReturnType<typeof timeTravelPlacements>;
-type Entry = { pin: ReturnType<typeof timeTravelPin>; family: Family; base: ReturnType<Family["project"]> };
+type Entry = { listener?: Entry; pin: ReturnType<typeof timeTravelPin>; family: Family; base: ReturnType<Family["project"]> };
 let registered: readonly Entry[] = [];
 let released = false;
 export function registerReleasedTimeline(entries: readonly Entry[]) {
@@ -53,12 +53,13 @@ function localTimelineEnabled() {
     process.env.LOCAL_TIME_TRAVEL === "local-v1"
   );
 }
-export function timeEntry(version: number, board?: string) {
+export function timeEntry(version: number, board?: string, layout?: "listener-v1"): Entry | undefined {
   if (!registered.length || (!released && !localTimelineEnabled())) return undefined;
-  return registered.find(
+  const base = registered.find(
     (entry) =>
       entry.pin.sceneVersion === version && (board === undefined || entry.family.boards.some((b) => b.board === board)),
   );
+  return layout === undefined ? base : layout === "listener-v1" ? base?.listener : undefined;
 }
 export const timeWorld = (slug: unknown): slug is "time-travel" =>
   slug === "time-travel" && !!timeEntry(12) && !!timeEntry(13);

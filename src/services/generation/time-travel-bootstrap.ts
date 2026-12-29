@@ -32,7 +32,8 @@ function catalog() {
       base.rows.length !== 27
     )
       throw Error("TIMELINE: expected an inactive complete family");
-    return immutable({ pin, family, base });
+    const revised = timeTravelPlacements(pin, "listener-v1");
+    return immutable({ pin, family, base, listener:{pin, family:revised, base:revised.project([])} });
   });
 }
 

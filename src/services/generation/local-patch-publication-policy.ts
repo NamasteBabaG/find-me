@@ -278,7 +278,7 @@ export async function localPatchForegroundPublishable(db: Prisma.TransactionClie
     const spent = selectedSpare(context, input.hideId);
     // The spare was bought, and the recorded selection went back to the first position. The row still counts three.
     const restored = context.spares?.find(s => s.restoredPrimary && s.release.profile.hideId === input.hideId)?.choice;
-    if (spent ? !spent.choice || spent.release.sha256 !== timeline.sha256 || manifest !== timeline.sha256 ||
+    if (spent ? !spent.choice || spent.release.sha256 !== manifest || !registeredBoardSpares().some(r => r.profile.hideId === input.hideId && r.sha256 === manifest) ||
         spent.choice.second.rowId !== input.variantId || spent.choice.second.identitySha256 !== input.identitySha256 ||
         input.attempts !== 3
       : restored ? input.attempts !== 3 || restored.second.rowId !== input.variantId || restored.second.identitySha256 !== input.identitySha256

@@ -29,7 +29,9 @@ import type { LocalPatchPublicationBinding } from "./local-patch-publication-pol
 import { poseOnlyV1Refusal, readSubjectAnswer, readSubjectAnswerV2, SUBJECT_POLICY_V2, SUBJECT_POLICY_VERSION, SUBJECT_READER,
   SUBJECT_READER_V2, subjectPlanFor } from "../../domain/generation/subject-policy";
 import { SUBJECT_QUALITY_BUNDLE_VERSION } from "../../domain/generation/subject-quality-bundle";
-import { subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf, type SubjectUpgradeReceipt } from "./subject-enrollment";
+import { timeEntry } from "../../../content/time-travel/registry";
+import { LISTENER, listenerId, cave } from "../../../content/time-travel/listener-v1";
+import { listenerPlan, subjectPlanOfHide, subjectPlanSha256, subjectUpgradeOf, type SubjectUpgradeReceipt } from "./subject-enrollment";
 import { isLeanWorld } from "./lean-release";
 import { registeredBoardSpares } from "./board-spare-release";
 import { TOKYO_SPARE_HIDE, TOKYO_SPARE_PARENT_SHA256, TOKYO_SPARE_WINDOW_SHA256 } from "../../../content/detectives/tokyo-spare-window-v1";
@@ -161,8 +163,15 @@ export async function publicationSubjectPlan(db: Prisma.TransactionClient,
   const release = [...QA_SPARES, ...registeredBoardSpares()].find(r => r.sha256 === registered);
   const primary = manifest === QA_FLOWERS_SHA256;
   const fallback = manifest === KINGDOM_FALLBACK_PLACEMENT_SHA256;
-  const placement = release || primary || fallback
+  const listening = input.sceneVersion === 13 && input.hideId === listenerId && !!manifest &&
+    manifest === timeEntry(13, cave, LISTENER)?.family.layoutDigest;
+  const placement = release || primary || fallback || listening
     ? await (await import('./source-placement-release')).resolveLocalPatchBoardsForGame(db, input.gameId, input.sceneVersion) : undefined;
+  if (listening) {
+    if (placement?.release?.version !== "time-travel-placement/v1" || placement.release.layout !== LISTENER ||
+        placement.manifestSha256 !== manifest || JSON.parse(input.judgeJson ?? "null")?.spareChoiceSha256 !== undefined) return null;
+    return listenerPlan();
+  }
   if (primary && placement?.primaryPlacement?.profile.hideId !== input.hideId) return null;
   if (fallback && (!placement || input.hideId !== KINGDOM_FALLBACK_PLACEMENT.hideId ||
     !(await import("./source-placement-release")).usesKingdomFallbackPrimary(placement))) return null;

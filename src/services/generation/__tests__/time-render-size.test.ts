@@ -145,7 +145,7 @@ function* prompts(version: 12 | 13, render: TimeRender | undefined, ages = [3, 5
 // Pre-change bytes from 4bb674b1. Legacy Journey and Kingdom have separate golden hashes in time-render.test.ts.
 it.each([12, 13] as const)("keeps pre-size request fingerprints for every old timeline pin v%i", (version) => {
   installReleasedTimeTravel();
-  const values = [undefined, TIME_RENDER, storybookFor(version)].map((render) => {
+  const values = [undefined, TIME_RENDER, storybookFor(version), sizedStorybookFor(version)].map((render) => {
     const hash = createHash("sha256").update(JSON.stringify(timelineReceipt("baseline", version, render)));
     for (const { h, ageYears, first, second, native, whole } of prompts(version, render)) {
       const restyle = retainedRestylePrompt(
@@ -153,6 +153,7 @@ it.each([12, 13] as const)("keeps pre-size request fingerprints for every old ti
           typeof retainedRestylePrompt
         >[0],
         render,
+        { hide: h, age: ageYears },
       );
       hash.update(
         JSON.stringify([
@@ -175,11 +176,13 @@ it.each([12, 13] as const)("keeps pre-size request fingerprints for every old ti
           "591572cad41bc2f59bdf6dd1c7ceded6f3a4460c8c6805f67ab50b29ed6c45a7",
           "a2a21babb8fbc13d6d10f73958c58796d352b50be92e8cd6fdf5a7defe6967b4",
           "751b319302616691792c850b4980ddc7c9325eba405744efd124978bab4961e9",
+          "439c66c076782bad274ed1c0636a48420621251b3f91374b2c043601f57e2c80",
         ]
       : [
           "740ce268587ac851d5071e13ef1d1a3adaafbbae66a6c39ac8344b89dac2f4ed",
           "f4e7f5086ae2215edb52a8b88b94dc762758f0413edfdac16773d854845b8455",
           "bb0c74be66e392b336af247ded42fe5983a8325e2d2adf3429f7b4d82849ac3d",
+          "a683aa3b8ca94d82310290482f18f10c2d75e3c8708369fff4ef1874c9d70341",
         ],
   );
 });

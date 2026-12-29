@@ -1,4 +1,6 @@
 import { LOCAL_PATCH_RETURN_FEATHER } from "../../domain/scene/local-patch-return-region";
+import { timelineLayoutFor } from "./time-travel-runtime";
+import { listenerSize, runnerSize } from "../../../content/time-travel/listener-v1";
 import { timeEntry } from "../../../content/time-travel/registry";
 import { guidedFrameGeometry } from "../../domain/generation/guided-frame-recovery";
 import { SIZE_EXPLORERS, isSizedStorybook, type TimeRender } from "../../domain/generation/time-render";
@@ -20,13 +22,14 @@ export function timelineSize(
 ) {
   if (!isSizedStorybook(render)) return undefined;
   const version = render === SIZE_EXPLORERS ? 12 : 13;
-  const family = timeEntry(version)?.family;
+  const revision = id && timelineLayoutFor(id, placement);
+  const family = timeEntry(version, undefined, revision || undefined)?.family;
   const layout = id && family?.sizeLayoutFor(id, placement);
   if (!layout || !family) throw Error("TIMELINE: missing measured placement");
   const { hide, boardId, index } = layout;
   const level = version === 12 ? "explorers" : "detectives";
   const board = boardId.slice("time-".length);
-  const measurement = timeMeasurements[level][board]?.[index];
+  const measurement = revision ? (version === 13 ? listenerSize : runnerSize) : timeMeasurements[level][board]?.[index];
   if (!measurement || !hide.returnRect) throw Error("TIMELINE: unknown size ruler");
   const frame = guidedFrameGeometry(maskForHide(hide), hide.returnRect).target;
   return timeSize(measurement, frame, age, hide.returnRect.top + LOCAL_PATCH_RETURN_FEATHER);
