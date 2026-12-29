@@ -774,6 +774,12 @@
 .create__assure { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; max-width: var(--container-mid); margin-inline: auto; border-radius: var(--radius-3); }
 .create__assure-item { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2); }
 .create__assure-item + .create__assure-item { border-block-start: var(--stroke-soft); }
+@media (max-width: 960px) {
+  .create__assure-item--said { display: none; }
+  .create__assure-item--said:first-child + .create__assure-item { border-block-start: 0; }
+}
+/* Side by side, the card fact is in the row under the form, so the pay button need not repeat it. */
+@media (min-width: 961px) { .summary__secure { display: none; } }
 .create__assure-item p { margin: 0; color: var(--ink-2); font-size: var(--fs-100); line-height: var(--lh-100); }
 .create__assure-item strong { display: block; color: var(--ink); font-family: var(--font-display); font-weight: 800; font-size: var(--fs-200); line-height: var(--lh-200); }
 .create__assure-icon { flex: none; display: grid; place-items: center; width: var(--space-5); height: var(--space-5); border-radius: var(--radius-2); background: var(--sun-soft); color: var(--ink); font-size: var(--fs-300); }
@@ -797,7 +803,7 @@
   /* A form step is 880px wide; the three facts take the wider row under it, centred on the step. */
   .create__assure-item { padding: var(--space-3); }
   .create__assure-item + .create__assure-item { border-block-start: 0; border-inline-start: var(--stroke-soft); }
-  .create__assure { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: var(--space-2); align-self: center; margin-inline: 0; width: min(var(--container-mid), calc(100vw - 2 * var(--gutter))); max-width: none; }
+  .create__assure { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: var(--space-2); align-self: center; margin-inline: 0; width: min(var(--container-mid) - 2 * var(--gutter), 100vw - 2 * var(--gutter)); max-width: none; }
 }
 @keyframes create-peek { 0%, 20%, 70%, 100% { transform: translateY(0); } 32%, 58% { transform: translateY(-22px); } }
 @media (prefers-reduced-motion: reduce) { .create-page__peek { animation: none; transform: translateY(-22px); } }
@@ -880,7 +886,12 @@
 .cp__portrait { display: block; width: 100%; height: 100%; border-radius: var(--radius-pill); overflow: hidden; background: var(--white); isolation: isolate; animation: cp-pop var(--dur-3) var(--ease-out) both; }
 .cp__avatar { display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(1.18); transform-origin: 50% 42%; }
 .cp--done { gap: var(--space-3); }
-.cp__delivery { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding-top: var(--space-2); border-top: 1px solid var(--line); width: 100%; }
+.cp__actions { display: grid; gap: var(--space-2); width: 100%; max-width: 440px; margin-block: var(--space-1); }
+.cp__actions .fm-btn { white-space: normal; }
+.cp__actions .fm-icon { width: 20px; height: 20px; }
+.cp__resend { min-height: var(--touch-min); padding: 0 var(--space-1); border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.cp__delivery p { margin: 0; }
+.cp__delivery { display: flex; flex-direction: column; align-items: center; gap: var(--space-0-5); padding-top: var(--space-2); border-top: 1px solid var(--line); width: 100%; }
 /* After the game itself: the parent's two other doors, side by side, wrapping on a narrow phone. */
 .cp__next { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-1); width: 100%; }
 .cp__pencil { font-size: var(--fs-800); line-height: 1; animation: cp-scribble 1.6s ease-in-out infinite; transform-origin: 80% 80%; }
@@ -939,6 +950,10 @@
 /* Sharing in one tap, wherever a finished game is met (ShareGame.tsx). */
 .share-game { display: flex; flex-direction: column; gap: var(--space-1); width: 100%; }
 .share-game .fm-icon, .share-actions .fm-icon { width: 20px; height: 20px; }
+/* Second in rank wherever it stands, so it keeps the ink edge and the step inside a card too. */
+.share-game .fm-btn.fm-btn--secondary { border: var(--stroke); box-shadow: var(--lift); }
+.share-game .fm-btn.fm-btn--secondary:hover { box-shadow: var(--lift-hover); }
+.share-game .fm-btn.fm-btn--secondary:active { box-shadow: var(--lift-pressed); }
 .share-game__hint { margin: 0; font-size: var(--fs-100); line-height: var(--lh-100); color: var(--ink-2); text-align: center; }
 .share-ticket { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-3); background: var(--paper-2); box-shadow: inset 0 0 0 2px var(--line); }
 .share-ticket__icon { display: grid; place-items: center; flex-shrink: 0; width: var(--space-6); height: var(--space-6); border-radius: 50%; background: var(--white); box-shadow: var(--shadow-1); font-size: var(--fs-300); }
@@ -1456,7 +1471,6 @@
 .photo-care ul { display: grid; gap: var(--space-1); margin: var(--space-2) 0; padding-inline-start: var(--space-3); }
 .photo-care li, .photo-care a { font-size: var(--fs-100); line-height: var(--lh-100); }
 .photo-care a { display: inline-flex; align-items: center; min-height: 48px; margin-bottom: calc(-1 * var(--space-1)); }
-@media (min-width: 961px) { .create__assure--two { grid-template-columns: repeat(2, minmax(0, 360px)); justify-content: center; } }
 
 /* ─── What people wrote: three short quotes in plain speech bubbles, the name under the tail. ─── */
 .voices, .kids-sec { padding-block: var(--space-6); }

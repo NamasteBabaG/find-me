@@ -139,7 +139,7 @@ export function PassportCompletion({ store, scene, onStay }: { store: PlayStore;
       {failed ? <button className="fm-btn fm-btn--ghost" onClick={() => setAttempt(n => n + 1)}>{copy.retry}</button> : null}
       <div className="passport-finale__actions">
         {!store.demo ? <button className="fm-btn fm-btn--lg" autoFocus onClick={() => leave(next ? () => store.openScene(next) : store.round?.active ? () => store.goToMap(scene.slug) : multiWorld ? store.goToWorlds : () => store.goToMap(scene.slug))}>{next ? g.complete.next : store.round?.active ? g.replay.roundFinished : multiWorld ? g.hub.back : games ? g.scene.toMapAndGames : g.scene.backToMap}</button> : <button className="fm-btn fm-btn--lg" autoFocus onClick={() => leave(() => store.replayScene())}>{g.complete.again}</button>}
-        {remaining > 0 ? <button className="fm-btn fm-btn--secondary passport-finale__seek" style={{ "--seek-count": remaining } as CSSProperties} onClick={() => leave(onStay)}><span className="passport-finale__seek-mark" aria-hidden="true">?</span>{remaining === 1 ? g.collection.keepMoreOne : tf(g.collection.keepMore, { n: remaining })}</button> : null}
+        {remaining > 0 ? <button className="fm-btn fm-btn--secondary passport-finale__seek" onClick={() => leave(onStay)}>{remaining === 1 ? g.collection.keepMoreOne : tf(g.collection.keepMore, { n: remaining })}</button> : null}
         {!store.demo ? <button className="fm-btn fm-btn--ghost" onClick={() => leave(store.openPassport)}>{copy.open}</button> : null}
       </div>
     </div>

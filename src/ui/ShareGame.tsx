@@ -9,7 +9,7 @@ import { Icon } from "./Icon";
  * Sharing a finished game in one tap, wherever a parent meets it: the phone's own share sheet, or the link copied
  * where there is none. Only ever drawn for the game's owner. Replacing the link stays on the game's page.
  */
-export function ShareGame({ playUrl, childName }: { playUrl: string; childName: string }) {
+export function ShareGame({ playUrl, childName, hint = true }: { playUrl: string; childName: string; hint?: boolean }) {
   const { t, tf } = useI18n(), l = t.library.share;
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -44,7 +44,7 @@ export function ShareGame({ playUrl, childName }: { playUrl: string; childName: 
         <Icon name={state === "copied" ? "check" : "share"} />
         {state === "copied" ? l.copied : l.send}
       </Button>
-      <p className="share-game__hint">{l.hint}</p>
+      {hint ? <p className="share-game__hint">{l.hint}</p> : null}
       <span className="visually-hidden" role="status">{state === "copied" ? l.copied : ""}</span>
       {state === "failed" ? (
         <>

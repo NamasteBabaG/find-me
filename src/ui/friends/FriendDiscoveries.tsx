@@ -70,7 +70,7 @@ export function FriendDiscoveries({ gameId, worldSlug, management = false }: { g
     return () => clearTimeout(timer);
   }, [open, report, seen, load]);
   return <>
-    <Button type="button" variant="secondary" size={management ? "md" : "kid"} onClick={() => { setOpen(true); void load(); }}>
+    <Button type="button" variant={management ? "soft" : "secondary"} size={management ? "md" : "kid"} onClick={() => { setOpen(true); void load(); }}>
       {management ? <Icon name="search" /> : null}{text.title}{report?.hasNew ? <span className="friend-new">{text.new}</span> : null}
     </Button>
     <FriendDialog open={open} title={text.title} onClose={() => setOpen(false)}>

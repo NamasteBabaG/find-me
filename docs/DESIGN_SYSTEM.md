@@ -216,9 +216,11 @@ Guy: more life (animation, sound, clouds, the page's vibe), never less colour. A
   action. Replacing the link stays there only.
 - **Inside an order the site steps back.** `SiteHeader flow` has no navigation and no "create a game"; `SiteFooter compact` is one
   strip with the service and legal links. The family area uses the compact footer too.
-- **Secondary actions are quiet rows, not a second set of buttons.** Tools on an adventure card are an icon and a label, along
-  the card's foot on wide screens; managing the game is always last.
-- **Reassurance is one card with divided lines.** At checkout the card-details line stands under the pay button instead.
+- **Four ranks, one size.** Buttons that stand together are the same width and height, and only the colour ranks them: sun
+  (the one way on), white on ink with the step (`secondary`, sharing), sky on a 1px edge (`soft`, more to do), white on a 1px edge
+  (managing, help). Anything a finger can press looks like a button; a small service action inside a sentence is an underlined link.
+- **Reassurance is one card with the same three facts on every step,** as wide as the step's cards. On a phone a step that has
+  just said one of them leaves it out.
 - **One icon, one meaning:** `share` sends a game, `payment` is a card, `settings` manages a game, `book` is the passport.
 - **Every drop-down uses `.fm-select`,** so the arrow and its spacing are ours on every device.
 - **The last button says where it leads.** When finding everything has just opened the extra games, the way back reads "To the map

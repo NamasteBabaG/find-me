@@ -79,6 +79,10 @@ a.fm-btn[aria-disabled="true"] { pointer-events: none; }
 .fm-btn--coral { background: var(--coral); color: var(--ink); }
 .fm-btn--sea { background: var(--sea); color: var(--ink); }
 .fm-btn--berry { background: var(--berry); color: var(--ink); }
+/* The third rank: a real button, tinted, on a 1px edge. Sun first, white on ink second, this third, white on a 1px edge last. */
+.fm-btn--soft { background: var(--sea-soft); border: var(--stroke-control); box-shadow: none; }
+.fm-btn--soft:hover { background: var(--sun-soft); box-shadow: none; transform: none; }
+.fm-btn--soft:active { box-shadow: none; transform: translateY(1px); }
 .fm-btn--ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--ink-2); }
 .fm-btn--ghost:hover { background: var(--paper-2); box-shadow: none; color: var(--ink); transform: none; }
 .fm-btn--ghost:active { box-shadow: none; transform: none; }

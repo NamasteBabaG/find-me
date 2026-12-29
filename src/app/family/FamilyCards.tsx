@@ -16,7 +16,7 @@ import { currentWorld, MapGlimpse, PlaceRoute, StarTally, Sticker } from "./Fami
  * moves only while its progress page is open, and the card says so instead of promising the server goes on alone. */
 export function AdventureCard({ adventure, sample = false, locale="he", child, t, eager, friendIntent, backgroundWork = false, playUrl = null }: { adventure: FamilyAdventure; sample?: boolean; locale?: Locale; child: FamilyChild; t: Dictionary; eager: boolean; friendIntent?: string | null; backgroundWork?: boolean; playUrl?: string | null }) {
   const f = t.family;
-  const manage = sample ? null : <Link href={`/library/${adventure.gameId}`} className="family-manage"><Icon name="settings" />{t.library.manage}</Link>;
+  const manage = sample ? null : <LinkButton href={`/library/${adventure.gameId}`} variant="secondary" className="adventure__manage"><Icon name="settings" />{t.library.manage}</LinkButton>;
   if (!adventure.ready) {
     const state = adventure.preparation ?? "preparing";
     const copy = f.generationState[state];
@@ -55,7 +55,7 @@ export function AdventureCard({ adventure, sample = false, locale="he", child, t
         {playUrl && !sample ? <ShareGame playUrl={playUrl} childName={child.name} /> : null}</div>
     </div>
     <div className="adventure__tools">
-        {completed.map(w=><Link key={w.slug} prefetch={false} className="adventure__games"
+        {completed.map(w=><Link key={w.slug} prefetch={false} className="fm-btn fm-btn--soft adventure__games"
           href={play+(sample ? "&world=" : "?world=")+encodeURIComponent(w.slug)+"&games=1"}>
           <GameMarks/>{afterCopy[locale].parentOpen}{completed.length>1?" · "+w.name:""}
         </Link>)}
