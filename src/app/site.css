@@ -1253,12 +1253,12 @@
    rules above: it changes strokes, grounds and shadows, never layout. */
 
 /* Playful seams: each tinted band is scalloped where it meets the cream on either side. */
-.band--sky, .band--lilac, .band--mint, .voices { position: relative; }
-.voices::before, .band--sky::before, .band--lilac::before, .band--mint::before,
+.band--sky, .band--lilac, .band--mint { position: relative; }
+.band--sky::before, .band--lilac::before, .band--mint::before,
 .band--sky::after, .band--lilac::after, .band--mint::after {
   content: ""; position: absolute; inset-inline: 0; z-index: 1; height: var(--space-2); background: var(--band); pointer-events: none;
 }
-.voices::before, .band--sky::before, .band--lilac::before, .band--mint::before {
+.band--sky::before, .band--lilac::before, .band--mint::before {
   bottom: calc(100% - 1px);
   -webkit-mask: radial-gradient(circle at 50% 100%, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
   mask: radial-gradient(circle at 50% 100%, #000 calc(var(--space-2) - 0.5px), transparent var(--space-2)) 0 0 / var(--space-5) 100% repeat-x;
@@ -1475,7 +1475,6 @@
 .photo-care a { display: inline-flex; align-items: center; min-height: 48px; margin-bottom: calc(-1 * var(--space-1)); }
 
 /* ─── What people wrote: three short quotes in plain speech bubbles, the name under the tail. ─── */
-.kids-sec, .ap-site { --band: var(--sea-soft); z-index: 1; }
 .voices__list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
 .voice { display: flex; flex-direction: column; gap: var(--space-2); }
 .voice blockquote { flex: 1; position: relative; margin: 0; padding: var(--space-3) var(--space-4); background: var(--white); border: var(--stroke); border-radius: var(--radius-4); font-size: var(--fs-300); line-height: var(--lh-300); text-wrap: balance; }

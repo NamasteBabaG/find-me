@@ -8,7 +8,7 @@ const MORE_CHILDREN = ["carnival", "forest", "sydney"] as const;
 export function MoreChildren({ t }: { t: Dictionary }) {
   const tr = t.home.transform;
   return (
-    <section id="children" data-header-tone="sky" className="kids-sec band band--sky" aria-labelledby="kids-title">
+    <section id="children" data-header-tone="sky" className="kids-sec" aria-labelledby="kids-title">
       <div className="fm-container">
         <Reveal className="tf-more">
           <h2 id="kids-title">{tr.more.title}</h2>

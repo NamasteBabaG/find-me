@@ -1,5 +1,5 @@
 /* Public homepage illustrations and section backgrounds. */
-.home-page { --night-edge: #14173a; overflow: clip; }
+.home-page { --demo-end: #ffda82; --night-edge: #14173a; overflow: clip; }
 .joy .tile {
   width: 48px;
   aspect-ratio: 1;
@@ -308,9 +308,12 @@
    radius and edge colour, even when the three cards stack on mobile. */
 :where(.home-page) #transform, :where(.home-page) #demo { --horizon: #ffebac; --glow: radial-gradient(ellipse 58% 360px at 50% var(--seam),#fffae4 0%,#fff6d6a6 48%,transparent 100%); }
 :where(.home-page) #transform { --band: var(--white); --seam: 100%; background: var(--glow),linear-gradient(var(--white),#fff9ec calc(100% - 240px),#fff4d9 calc(100% - 112px),var(--horizon)); }
-:where(.home-page) #demo { --seam: 0%; background: var(--glow),linear-gradient(var(--horizon),#ffdf88 144px,#ffcf5e 320px,#ffc53d 50%,#ffda82); }
+:where(.home-page) #demo { --seam: 0%; background: var(--glow),linear-gradient(var(--horizon),#ffdf88 144px,#ffcf5e 320px,#ffc53d 50%,var(--demo-end)); }
 :where(.home-page) #demo::before { content: none; }
-:where(.home-page) #how { padding-bottom: 0; background: linear-gradient(#ffda82,var(--white) 180px,var(--white) 60%,#dbf5ff); }
+/* Carry the demo light through the quotes into the gallery, then fade to the shore. */
+:where(.home-page) #voices { background: linear-gradient(var(--demo-end),var(--paper) 40%,var(--band-sky)); }
+:where(.home-page) #children { background: linear-gradient(var(--band-sky),var(--sea-soft) 40%,var(--sea-soft) 75%,var(--white)); }
+:where(.home-page) #how { --band: var(--white); padding-bottom: 0; background: linear-gradient(var(--white) 60%,#dbf5ff); }
 :where(.home-page) #how .j-shore { margin-top: 16px; }
 :where(.home-page) #levels { background: linear-gradient(var(--sand),#fffaf1 22%,#e0faf5 90%); }
 :where(.home-page) #levels::before, :where(.home-page) #levels::after, :where(.home-page) #inside::after, :where(.home-page) #gift::before, :where(.home-page) #gift::after, :where(.home-page) #passport::before, :where(.home-page) #passport::after { display: none; }
@@ -508,7 +511,8 @@
 }
 /* Keep the same ink colour on both sides of the book. */
 :where(.home-page) #passport { box-shadow: 0 -1px var(--night-edge), 0 1px var(--night-edge); background: radial-gradient(ellipse 64% 50% at center,#484589 0%,transparent 100%),var(--night-edge); padding-block: var(--space-5) var(--space-8); }
-:where(.home-page) #passport > .fm-container > header :is(h2,p), :where(.home-page) #passport .travel-passport__demo { color: var(--white); }
+:where(.home-page) #extra-games { background: var(--night-edge); }
+:where(.home-page) #extra-games .sec-head :is(h2,p), :where(.home-page) #passport > .fm-container > header :is(h2,p), :where(.home-page) #passport .travel-passport__demo { color: var(--white); }
 .wc .choice { width: fit-content; max-width: 100%; flex-wrap: wrap; }
 .wc .choice .wc__dot {
   transition: none;
