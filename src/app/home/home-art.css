@@ -1,5 +1,5 @@
 /* Public homepage illustrations and section backgrounds. */
-.home-page { --demo-end: #ffda82; --night-edge: #14173a; overflow: clip; }
+.home-page { --night-edge: #14173a; overflow: clip; }
 .joy .tile {
   width: 48px;
   aspect-ratio: 1;
@@ -308,10 +308,10 @@
    radius and edge colour, even when the three cards stack on mobile. */
 :where(.home-page) #transform, :where(.home-page) #demo { --horizon: #ffebac; --glow: radial-gradient(ellipse 58% 360px at 50% var(--seam),#fffae4 0%,#fff6d6a6 48%,transparent 100%); }
 :where(.home-page) #transform { --band: var(--white); --seam: 100%; background: var(--glow),linear-gradient(var(--white),#fff9ec calc(100% - 240px),#fff4d9 calc(100% - 112px),var(--horizon)); }
-:where(.home-page) #demo { --seam: 0%; background: var(--glow),linear-gradient(var(--horizon),#ffdf88 144px,#ffcf5e 320px,#ffc53d 50%,var(--demo-end)); }
+:where(.home-page) #demo { --seam: 0%; background: var(--glow),linear-gradient(var(--horizon),#ffdf88 144px,#ffcf5e 320px,#ffc53d 50%,#ffda82); }
 :where(.home-page) #demo::before { content: none; }
-/* Carry the demo light through the quotes into the gallery, then fade to the shore. */
-:where(.home-page) #voices { background: linear-gradient(var(--demo-end),var(--paper) 40%,var(--band-sky)); }
+/* The quotes open with the page's one scalloped edge here (site.css), then fade into the gallery's sky and on to the shore. */
+:where(.home-page) #voices { background: linear-gradient(var(--paper) 40%,var(--band-sky)); }
 :where(.home-page) #children { background: linear-gradient(var(--band-sky),var(--sea-soft) 40%,var(--sea-soft) 75%,var(--white)); }
 :where(.home-page) #how { --band: var(--white); padding-bottom: 0; background: linear-gradient(var(--white) 60%,#dbf5ff); }
 :where(.home-page) #how .j-shore { margin-top: 16px; }
