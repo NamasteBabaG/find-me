@@ -8,9 +8,9 @@ import raw from '../../../content/demo/beach-v1-plan.json';
 import { ReadyAdventureBoardSchema, contains, overlaps } from '../../domain/adventure/content';
 import { gameAssetId } from '../../domain/adventure/image-binding';
 const sha=(b:Buffer)=>createHash('sha256').update(b).digest('hex');
-describe('the current one-board public beach demo',()=>{
+describe('the earlier one-board public beach demo',()=>{
  it.each(['he','en'] as const)('ships a source-bound 4K book with 3 serial hides and 6 discoveries (%s)',async locale=>{
-  const config=buildDemoConfig(locale),scene=config.scenes[0]!,plan=ReadyAdventureBoardSchema.parse(raw.plan);
+  const config=buildDemoConfig(locale,'beach'),scene=config.scenes[0]!,plan=ReadyAdventureBoardSchema.parse(raw.plan);
   expect(config.scenes).toHaveLength(1);expect(config.worlds).toBeUndefined();
   expect(config.gameId).toBe('demo');expect(scene.targets).toHaveLength(3);
   expect(scene.playMode).toBe('find-any');expect(scene.findsRequiredToAdvance).toBe(3);
@@ -31,7 +31,7 @@ describe('the current one-board public beach demo',()=>{
  it('preserves the original public example photo and isolates request names',()=>{
   expect(sha(readFileSync(`public${assets.photo}`))).toBe(assets.photoSha256);
   const a=buildDemoConfig('en','beach','Example');a.scenes[0]!.targets.splice(0);
-  const b=buildDemoConfig('en');expect(b.child.name).toBe('Anna');expect(b.scenes[0]!.targets).toHaveLength(3);
+  const b=buildDemoConfig('en','beach');expect(b.child.name).toBe('Anna');expect(b.scenes[0]!.targets).toHaveLength(3);
  });
  it('repairs only the library foot occlusion, keeping the face and bystanders pixel-identical',async()=>{
   const original='/demo/beach-v1/1926d989e528c0f428ea5a04319df626d739b8b3b45566ec70fb6260f244701b.webp';

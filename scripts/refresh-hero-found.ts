@@ -1,5 +1,5 @@
-/** The hero's board: the demo child the live demo shows (the beach sandcastle
- * patch) painted into the beach at the exact rect the game draws it, cut once
+/** The hero's board: the demo child the live demo shows (the balloon fair's
+ * pelican patch) painted into the board at the exact rect the game draws it, cut once
  * per screen at the board's FULL height and the screen's exact aspect — the
  * whole board for the tablet, a tall column around the child for the phone, a
  * 2:3 one for the mobile card — with the child's head recorded per crop, so
@@ -16,8 +16,8 @@ import { targetGeometry } from "../src/game/engine/target-geometry";
 
 const hash = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const round = (n: number) => Math.round(n * 10000) / 10000;
-const SLUG = "beach";
-const TARGET = "sandcastle";
+const SLUG = "balloon-fair";
+const TARGET = "pelican";
 const VARIANT = "A";
 // Every crop keeps the board's full height - as much of the map as the screen can
 // hold, nothing cut top or bottom (Guy) - and is cut to its screen's exact aspect,
@@ -65,7 +65,7 @@ async function main() {
   const crops: Record<string, unknown> = {};
   for (const [name, box, width] of cuts) {
     if (box.left < 0 || box.top < 0 || box.left + box.width > W || box.top + box.height > H) throw new Error(`The ${name} crop leaves the board`);
-    const bytes = await sharp(board).extract(box).resize({ width }).webp({ quality: 66, effort: 6 }).toBuffer();
+    const bytes = await sharp(board).extract(box).resize({ width }).webp({ quality: 52, effort: 6 }).toBuffer();
     const meta = await sharp(bytes).metadata();
     const assetPath = `/home/hero-found-${name}.webp`;
     const assetSha256 = hash(bytes);

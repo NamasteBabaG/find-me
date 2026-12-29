@@ -11,8 +11,8 @@ export type BookImage = z.infer<typeof BookImageSchema>;
 export function gameAssetId(url: string): string | null {
   // The public demo uses content-addressed, public example artwork. This
   // narrow immutable namespace is not a customer upload or a private URL.
-  const demoHash = /^\/demo\/beach-v1\/([a-f0-9]{64})\.webp$/.exec(url)?.[1];
-  if (demoHash) return `demo-beach-v1-${demoHash}`;
+  const demo = /^\/demo\/(beach-v1|balloons-v1)\/([a-f0-9]{64})\.webp$/.exec(url);
+  if (demo) return `demo-${demo[1]}-${demo[2]}`;
   return /^\/api\/assets\/([A-Za-z0-9_-]{1,160})(?:\?[^#]*)?$/.exec(url)?.[1] ?? null;
 }
 

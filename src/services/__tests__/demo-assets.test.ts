@@ -18,7 +18,7 @@ describe("versioned beach demo renders", () => {
   it("uses baked occlusion without the obsolete duplicated parasols, without mutating the catalog", () => {
     const authoredForeground = sceneBySlug("beach").art.foreground;
     expect(authoredForeground).toBeTruthy();
-    expect(buildDemoConfig("en").scenes[0]!.art.foreground).toBeUndefined();
+    expect(buildDemoConfig("en", "beach").scenes[0]!.art.foreground).toBeUndefined();
     expect(sceneBySlug("beach").art.foreground).toBe(authoredForeground);
   });
   it.each(fixtures)("ships the reviewed $id bytes, dimensions and opaque face interior", async ({ id, hash, face, samples }) => {
@@ -40,7 +40,7 @@ describe("versioned beach demo renders", () => {
   });
 
   it("never restores old B hats on replay, including histories from the old demo", () => {
-    const scene = buildDemoConfig("he").scenes[0]!;
+    const scene = buildDemoConfig("he", "beach").scenes[0]!;
     expect(scene.targets).toHaveLength(3);
     for (const target of scene.targets) {
       expect(usableVariants(target)).toEqual(["A"]);

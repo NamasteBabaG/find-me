@@ -31,7 +31,7 @@ function voiceNames(value: string, locale: string): string[] {
 }
 
 /** The share picture and the logo, both child-free (public/og). */
-const SHARE_IMAGE = { url: "/og/find-me.jpg", width: 1200, height: 630 };
+const SHARE_IMAGE = { url: "/og/balloon-fair.jpg", width: 1200, height: 630 };
 const LOGO = "/og/logo.png";
 
 /**
@@ -74,7 +74,7 @@ export default async function HomePage() {
   // were being counted in the headline and scrolled past in the hero marquee.
   const sellable = new Set(boardsOfWorlds(worlds));
   const scenes = SCENE_CATALOG.map((e) => e.scene).filter((s) => sellable.has(s.slug));
-  const demo = buildDemoConfig(locale, "beach");
+  const demo = buildDemoConfig(locale);
   const site = env().APP_URL.replace(/\/$/, "");
   const routed = await getRouteLocale();
   const structured = homeStructuredData({

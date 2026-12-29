@@ -47,8 +47,8 @@ describe("the photo-to-game proof", () => {
     const { data, info } = await sharp(`public${example.sprite.url}`).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
     // Manually reviewed face interior for THIS fixture, not a general face detector.
     let samples = 0;
-    for (let y = 348; y <= 392; y++) for (let x = 187; x <= 227; x++) {
-      if (((x - 207) / 20) ** 2 + ((y - 370) / 22) ** 2 > 1) continue;
+    for (let y = 170; y <= 214; y++) for (let x = 341; x <= 381; x++) {
+      if (((x - 361) / 20) ** 2 + ((y - 192) / 22) ** 2 > 1) continue;
       expect(data[(y * info.width + x) * 4 + 3]).toBe(255);
       samples++;
     }
@@ -131,7 +131,7 @@ describe("the photo-to-game proof", () => {
     expect(readFileSync(`public${prepared.src}`).length).toBeLessThan(250_000);
     const layer = await sharp(`public${prepared.source.patch}`).resize(prepared.source.rect.width, prepared.source.rect.height, { fit: "fill" }).png().toBuffer();
     const composition = await sharp(`public${prepared.source.board}`).composite([{ input: layer, left: prepared.source.rect.left, top: prepared.source.rect.top }]).png().toBuffer();
-    const expected = await sharp(composition).extract(prepared.crop).resize(720, 900).webp({ quality: 80, effort: 6 }).toBuffer();
+    const expected = await sharp(composition).extract(prepared.crop).resize(720, 900).webp({ quality: 70, effort: 6 }).toBuffer();
     expect(readFileSync(`public${prepared.src}`).equals(expected)).toBe(true);
     const scene = buildDemoConfig("en").scenes[0]!;
     const target = scene.targets.find(t => t.id === example.target)!;
@@ -177,7 +177,8 @@ describe("the photo-to-game proof", () => {
     const demo = buildDemoConfig("he");
     for (const src of [example.photo, example.identitySheet, example.sprite.url, demo.child.avatarUrl]) expect(existsSync(`public${src}`)).toBe(true);
     const hash = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
-    for (const src of [example.identitySheet, example.sprite.url, demo.child.avatarUrl]) expect(src).toBe(`/demo/beach-v1/${hash(`public${src}`)}.webp`);
-    expect(demo.scenes[0]!.targets.find(t => t.id === "sandcastle")!.sprite).toEqual(example.sprite);
+    for (const src of [example.identitySheet, demo.child.avatarUrl]) expect(src).toBe(`/demo/beach-v1/${hash(`public${src}`)}.webp`);
+    expect(example.sprite.url).toBe(`/demo/balloons-v1/${hash(`public${example.sprite.url}`)}.webp`);
+    expect(demo.scenes[0]!.targets.find(t => t.id === example.target)!.sprite).toEqual(example.sprite);
   });
 });
