@@ -1,4 +1,5 @@
 import { c, db, draft, sqliteCheckoutWriter, state } from "./image26-fixture";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import type { EmailMessage } from "../../../infra/email/types";
 import { deleteGame } from "../../game.service";
@@ -120,8 +121,8 @@ type LossCase = typeof lossCases[number];
 async function deliveredProductionWorld(name: string, options: { repaintFirstSheet?: boolean; alertEmails?: string[]; loss?: LossCase;
     finalArt?: SyntheticFinalArt; world?: "journey" | "kingdom"; maxTurns?: number; lostCreate?: boolean; observedProductionHold?: "available" | "expired";
     finishIndependent?: boolean; gizaReviewTransport?: boolean; observeCall?: (url: string, init?: RequestInit) => void;
-    /** The owner is asked about these hides, answers through `answer`, and one answer of each named painting is lost. */
-    owner?: { hides: readonly string[]; lose: number[]; answer: (ctx: Container, gameId: string, sent: readonly EmailMessage[]) => Promise<void> } } = {}) {
+    /** The owner is asked about these hides, answers through `answer`, and the answer of each painting in `lose` ("hide:ordinal") is lost. */
+    owner?: { hides: readonly string[]; lose: string[]; answer: (ctx: Container, gameId: string, sent: readonly EmailMessage[]) => Promise<void> } } = {}) {
     const image = await sharp({ create: { width: 384, height: 384, channels: 4, background: "#8aa9ab" } }).png().toBuffer();
     const blobsBefore = new Set((await db.fileBlob.findMany({ select: { key: true } })).map(b => b.key));
     const gizaScenario = options.finalArt?.startsWith("giza-footwear") === true;
@@ -132,7 +133,6 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
     const gameId = f.gameId;
     const wire = syntheticImage26Wire(version, [], 2, false, options.finalArt, undefined,
       options.owner && { imageLimit: 46, bodyRefusals: new Map() }, 0, options.owner?.hides);
-    const imageKeys = new Set<string>();
     let lostKey = "", affected = "", responseId = "", extraQuestions = 0, firstPaintFailed = false;
     const loss = options.loss;
     const lossTarget = "newyork-detectives-hide-3";
@@ -199,6 +199,11 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
         }
         return paint(ctx, deps, input);
       });
+    }
+    const paintingHide = new AsyncLocalStorage<string>();
+    if (options.owner) {
+      const paint = painting.runLocalPatchHide;
+      vi.spyOn(painting, "runLocalPatchHide").mockImplementation((ctx, deps, input) => paintingHide.run(input.hide.id, () => paint(ctx, deps, input)));
     }
     const send: typeof fetch = async (url, init) => {
       options.observeCall?.(url instanceof Request ? url.url : String(url), init);
@@ -288,13 +293,14 @@ async function deliveredProductionWorld(name: string, options: { repaintFirstShe
         }
       }
       if (options.owner && path === "/v1/images/edits") {
+        // Several second paintings are out at once, and which one is lost decides who gets the board's spare. So the call is
+        // matched to its own hide, never to the order in which the calls arrive.
+        const hideId = paintingHide.getStore();
         const ledger = JSON.stringify(await db.worldBudgetLedger.findUnique({ where: { worldId: boardWizardWorldId(gameId) } }));
-        const fresh = [...new Set(ledger.match(/[a-z0-9-]+:[a-z-]+:render:\d/g) ?? [])].filter(key => !imageKeys.has(key));
-        fresh.forEach(key => imageKeys.add(key));
-        const answer = await wire.send(url, init), next = Number(fresh[0]?.at(-1));
-        // Two hides may reserve the same ordinal together. Losing either one is the same case.
-        if (!options.owner.lose.includes(next) || fresh.some(key => !key.endsWith(":" + next))) return answer;
-        options.owner.lose = options.owner.lose.filter(ordinal => ordinal !== next);
+        const ordinal = Math.max(...[...ledger.matchAll(/([a-z0-9-]+):[a-z-]+:render:(\d)/g)].filter(match => match[1] === hideId).map(match => Number(match[2])));
+        const answer = await wire.send(url, init), lost = hideId + ":" + ordinal;
+        if (!options.owner.lose.includes(lost)) return answer;
+        options.owner.lose = options.owner.lose.filter(key => key !== lost);
         throw new TypeError("fetch failed");
       }
       return wire.send(url, init);
@@ -516,7 +522,7 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     const hides = ["castlegate-detectives-hide-2", FABRIC_FINAL_HIDE];
     const asked: { hideId: string; attempts: number; offered: number[] }[][] = [];
     const { gameId, ctx, wire, mail, failure, ungranted } = await deliveredProductionWorld("prod-owner-loss", { finalArt: "owner-open", world: "kingdom",
-      alertEmails: ["ops@example.invalid"], owner: { hides, lose: [2, 4], answer: async (ctx, gameId, sent) => {
+      alertEmails: ["ops@example.invalid"], owner: { hides, lose: ["sweetworkshop-detectives-hide-1:2", "castlegate-detectives-hide-2:4"], answer: async (ctx, gameId, sent) => {
         const open = await pendingOwnerArtChoices(db, gameId);
         asked.push(open.map(choice => ({ hideId: choice.hideId, attempts: choice.attempts, offered: choice.candidates.map(c => c.attempt) })));
         const press = async (choice: typeof open[number], action: string) => {
@@ -533,7 +539,7 @@ describe("painting, reviews and delivery of a production world (enrollment steps
     const audit = await boardWizardBudgetOf(ctx).audit(boardWizardWorldId(gameId));
     expect({ status: game.status, step: job.currentStep, error: job.lastError, failure: failure ? String(failure) : null, ungranted, lost: [...audit.unknownRequestKeys].sort((a, b) => a.at(-1)!.localeCompare(b.at(-1)!)), asked,
       stats: wire.stats() }).toMatchObject({ status: "DELIVERED", failure: null, ungranted: [], stats: { errors: [] },
-      lost: [expect.stringMatching(/:render:2$/), expect.stringMatching(/:render:4$/)] });
+      lost: [expect.stringMatching(/^sweetworkshop-detectives-hide-1:.*:render:2$/), expect.stringMatching(/^castlegate-detectives-hide-2:.*:render:4$/)] });
     expect(asked).toHaveLength(2);
     // The lost paintings are never offered, and their charges stay reserved in full after delivery.
     for (const key of audit.unknownRequestKeys) {
