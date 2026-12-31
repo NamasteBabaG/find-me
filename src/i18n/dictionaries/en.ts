@@ -1033,7 +1033,7 @@ export const en = {
     },
     delayed: {
       subject: "Your Find Me Worlds game is taking longer than expected",
-      title: "An update on your game",
+      title: "Your game needs a little longer",
       body: "We’re sorry for the wait. Your order is on file. There’s no need to order again or upload another photo.",
       next: "We’ll email you when the game is ready or if we need anything from you. You can reply to this email with any questions.",
     },
@@ -1067,7 +1067,7 @@ export const en = {
       subject: "Your Find Me Worlds receipt",
       preheader: "We received your payment for {world}. Your receipt is ready to open.",
       title: "Thank you! Your receipt is ready",
-      body: "We received your payment. Here are your order details:",
+      body: "We received your payment. Here are your order details. The button opens the official receipt.",
       world: "World",
       date: "Date",
       order: "Order",

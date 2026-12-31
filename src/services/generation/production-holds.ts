@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { EVENT_HOLD_REASONS, PRODUCTION_HOLD_VERSION, PROVIDER_CAPACITY_NOTICE_MS, productionHolds, type ProductionHold, type ProductionHoldReason,
+import { EVENT_HOLD_REASONS, PARENT_WAITING_STATUSES, parentDelayOverdue, PRODUCTION_HOLD_VERSION, PROVIDER_CAPACITY_NOTICE_MS, productionHolds, type ProductionHold, type ProductionHoldReason,
   type ProductionWorldObservation } from "../../domain/generation/production-hold";
 import { QA_PLANNER_FAULT, QA_PLANNER_STOPS } from "../../domain/generation/qa-generation-watch";
 import { auditWorldBudget } from "../../domain/generation/world-budget";
@@ -158,7 +158,7 @@ export async function observeProductionWorld(c: Container, gameId: string): Prom
     readyMail = { attempts, refusals };
   }
   return { now, authorityLive: !env().QA_IMAGE26_TRIAL && productionAuthorityLive(pin, image26Runtime(c)),
-    status: game.status, lastError: game.lastError, paid: !!game.paidAt, deleted: !!game.deletedAt,
+    status: game.status, lastError: game.lastError, paid: !!game.paidAt, paidAt: game.paidAt?.getTime() ?? null, deleted: !!game.deletedAt,
     refunded: game.orders.some(order => order.paymentStatus === "REFUNDED" || !!order.refundedAt),
     job: job ? { status: job.status, currentStep: job.currentStep, updatedAt: job.updatedAt.getTime() } : null,
     paintedAt, publicationRefusal, providerWaitSince, providerWaitDetail,
@@ -177,9 +177,9 @@ function ownerArtDelayDue(job: ProductionWorldObservation["job"], now: number) {
 async function parentDelayRecipient(c: Container, gameId: string) {
   if (env().GENERATION_PARENT_DELAY_EMAIL !== "on" || !await productionPin(c, gameId)) return null;
   const game = await c.db.game.findFirst({
-    where: { id: gameId, styleVersion: LOCAL_PATCH_STYLE, status: "TARGETS_GENERATING", paidAt: { not: null },
+    where: { id: gameId, styleVersion: LOCAL_PATCH_STYLE, status: { in: PARENT_WAITING_STATUSES }, paidAt: { not: null },
       deletedAt: null, readyAt: null, deliveredAt: null, configJson: null },
-    select: { ownerId: true, locale: true, owner: { select: { email: true } },
+    select: { ownerId: true, status: true, lastError: true, locale: true, owner: { select: { email: true } },
       jobs: { where: { id: "job_" + gameId }, select: { status: true, currentStep: true, updatedAt: true } },
       childProfile: { select: { ownerId: true, deletedAt: true } },
       orders: { select: { id: true, userId: true, provider: true, paymentStatus: true, paidAt: true, refundedAt: true,
@@ -190,9 +190,10 @@ async function parentDelayRecipient(c: Container, gameId: string) {
   if (!game?.ownerId || !buyer.success || !game.childProfile || game.childProfile.deletedAt ||
       game.childProfile.ownerId !== game.ownerId || !sale || !productionPaidOrder(game.orders, game.ownerId) ||
       (game.locale !== "he" && game.locale !== "en")) return null;
-  const job = game.jobs[0];
-  const plannerStopped = job?.status === "FAILED" && QA_PLANNER_STOPS.some(step => step === job.currentStep);
-  if (!plannerStopped && (!job || !ownerArtDelayDue({ ...job, updatedAt: job.updatedAt.getTime() }, Date.now()) ||
+  const job = game.jobs[0], drawing = game.status === "TARGETS_GENERATING";
+  const overdue = !!sale.paidAt && parentDelayOverdue(game, sale.paidAt.getTime(), Date.now());
+  const plannerStopped = drawing && job?.status === "FAILED" && QA_PLANNER_STOPS.some(step => step === job.currentStep);
+  if (!overdue && !plannerStopped && (!drawing || !job || !ownerArtDelayDue({ ...job, updatedAt: job.updatedAt.getTime() }, Date.now()) ||
       !await ownerArtWaitActive(c.db, gameId, job))) return null;
   return { orderId: sale.id, ownerId: game.ownerId, email: buyer.data, locale: game.locale } as const;
 }
@@ -219,7 +220,8 @@ export async function watchProductionWorld(c: Container, gameId: string, deadlin
   for (const row of rows) if (row.action === PRODUCTION_HOLD_OPEN && !EVENT_HOLD_REASONS.has(row.meta.reason) &&
       !holds.some(hold => hold.reason === row.meta.reason) && await clearHold(c, row)) cleared++;
   if (env().GENERATION_PARENT_DELAY_EMAIL === "on" && c.email.id === "resend" && deadlineAt - Date.now() >= 4_000 &&
-      (holds.some(hold => hold.reason === "planner-stop") || ownerArtDelayDue(observed.job, observed.now))) {
+      (holds.some(hold => hold.reason === "planner-stop") || ownerArtDelayDue(observed.job, observed.now) ||
+        observed.paidAt != null && parentDelayOverdue(observed, observed.paidAt, observed.now))) {
     await sendParentDelay(c, gameId, deadlineAt);
   }
   return { opened, cleared };
