@@ -15,6 +15,24 @@ import { ClosePaymentForm } from "../close/ClosePaymentForm";
 beforeEach(() => { vi.stubGlobal("React", React); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
+it("opens the payment page as a new document, and pay works again when the browser restores this page", async () => {
+  const assign = vi.fn();
+  vi.stubGlobal("location", { ...window.location, assign });
+  actions.checkoutAction.mockImplementation(async () => ({ ok: true, checkoutPage: "/checkout/pay?order=synthetic-order" }));
+  const view = render(<I18nProvider locale="en" dict={en}><CheckoutForm defaultEmail="parent@example.invalid" priceLabel="$10" outcome={null} /></I18nProvider>);
+  const press = () => act(async () => { fireEvent.submit(view.container.querySelector("form")!); });
+  const button = () => view.getByRole("button") as HTMLButtonElement;
+  await press();
+  expect(assign.mock.calls).toEqual([["/checkout/pay?order=synthetic-order"]]);
+  expect(button().disabled).toBe(true);
+  await press();
+  expect(actions.checkoutAction).toHaveBeenCalledOnce();
+  await act(async () => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })); });
+  expect(button().disabled).toBe(false);
+  await press();
+  expect(assign).toHaveBeenCalledTimes(2);
+});
+
 describe.each([{ locale: "he", dict: he }, { locale: "en", dict: en }] as const)("checkout feedback in $locale", ({ locale, dict }) => {
   it("keeps the original in-progress copy when a close request is unresolved", async () => {
     actions.closePaymentAction.mockResolvedValue({ ok: false, code: "CHECKOUT_IN_PROGRESS" });

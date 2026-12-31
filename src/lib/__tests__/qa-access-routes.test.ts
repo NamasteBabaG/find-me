@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQaSession, qaAccessConfig } from "../qa-access";
+import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
 import { middleware } from "@/middleware";
 import { POST as login } from "@/app/qa-access/login/route";
@@ -8,6 +9,7 @@ import { POST as paymentWebhook } from "@/app/api/webhooks/payment/route";
 import { qaAccessDenied, requireQaAccess } from "../server/qa-access";
 import { PayPlusProvider } from "@/infra/payment/payplus";
 import { paymentReturnUrl } from "@/lib/payment-return-url";
+import { PAYPLUS_FRAME_RETURN_PATH } from "@/lib/payplus-frame";
 import type { Container } from "@/services/container";
 
 const mocks = vi.hoisted(() => ({ cookie: undefined as string | undefined,
@@ -24,6 +26,7 @@ beforeEach(() => {
   vi.stubEnv("QA_ACCESS_PASSWORD", password);
   vi.stubEnv("SESSION_SECRET", "synthetic-session-key-for-tests");
   vi.stubEnv("CRON_SECRET", "synthetic-cron-key-for-tests");
+  vi.stubEnv("PAYPLUS_EMBEDDED_CHECKOUT", "off");
   mocks.cookie = undefined;
   mocks.container.mockClear();
 });
@@ -53,6 +56,19 @@ it("lets the cross-site payment return land while keeping the destination and pa
   expect(mocks.container).not.toHaveBeenCalled();
 });
 
+it("lets the enabled iframe return through QA without exposing the order or preparation page", async () => {
+  const headers = { "sec-fetch-dest": "iframe" };
+  const bridge = new NextRequest(`${origin}${PAYPLUS_FRAME_RETURN_PATH}?outcome=success`, { headers });
+  expect((await middleware(bridge)).status).toBe(401);
+  vi.stubEnv("PAYPLUS_EMBEDDED_CHECKOUT", "on");
+  const browserReturn = new NextRequest(paymentReturnUrl(origin + "/creating/game_1"), { headers });
+  expect((await middleware(browserReturn)).status).toBe(200);
+  expect((await middleware(bridge)).status).toBe(200);
+  expect((await middleware(new NextRequest(origin + "/api/games/game_1/status", { headers }))).status).toBe(401);
+  expect((await middleware(new NextRequest(origin + "/checkout/pay?order=synthetic-order", { headers }))).status).toBe(307);
+  expect(mocks.container).not.toHaveBeenCalled();
+});
+
 it("lets an anonymous production POST reach PayPlus signature verification without looking up an order", async () => {
   vi.stubEnv("APP_ENV", "production");
   const release = "a".repeat(40);
@@ -69,6 +85,46 @@ it("lets an anonymous production POST reach PayPlus signature verification witho
   expect(res.headers.get("x-findme-commit")).toBe(release);
   expect(await res.text()).toBe("rejected: bad signature");
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+describe("PayPlus Staging's server notification in QA", () => {
+  const path = "/api/webhooks/payment";
+  const notify = (url = origin + path, method = "POST", hash = "forged") => new NextRequest(url, { method,
+    headers: { "content-type": "application/json", hash }, ...(method === "POST" ? { body: "{}" } : {}) });
+  beforeEach(() => {
+    vi.stubEnv("PAYPLUS_EMBEDDED_CHECKOUT", "on");
+    vi.stubEnv("PAYMENT_PROVIDER", "payplus");
+    vi.stubEnv("PAYPLUS_ENVIRONMENT", "sandbox");
+  });
+
+  it("passes the gate only as far as the signature check, before any order is read", async () => {
+    const payment = new PayPlusProvider({ apiKey: "synthetic-api-key", secretKey: "synthetic-secret", paymentPageUid: "synthetic-page",
+      environment: "sandbox", callbackUrl: origin + path, fetch: vi.fn() });
+    mocks.container.mockReturnValue({ payment });
+    expect((await middleware(notify())).status).toBe(200);
+    const forged = await paymentWebhook(notify());
+    expect([forged.status, await forged.text()]).toEqual([400, "rejected: bad signature"]);
+    // A true signature is read as PayPlus's own; an empty body is not an order event.
+    const signed = await paymentWebhook(notify(undefined, "POST", createHmac("sha256", "synthetic-secret").update("{}").digest("base64")));
+    expect([signed.status, await signed.text()]).toEqual([200, "ignored: ignored transaction_type (none)"]);
+    mocks.container.mockReset().mockImplementation(() => { throw new Error("A locked request reached the container"); });
+  });
+
+  it.each([["PAYPLUS_EMBEDDED_CHECKOUT", "off"], ["PAYMENT_PROVIDER", "mock"], ["PAYPLUS_ENVIRONMENT", "live"], ["PAYPLUS_ENVIRONMENT", undefined]])(
+    "stays shut at both layers with %s=%s", async (key, value) => {
+      vi.stubEnv(key, value);
+      expect((await middleware(notify())).status).toBe(401);
+      expect((await paymentWebhook(notify())).status).toBe(401);
+      expect(mocks.container).not.toHaveBeenCalled();
+    });
+
+  it("opens nothing else in QA", async () => {
+    for (const request of [notify(undefined, "GET"), notify(`${origin}${path}?x=1`), notify(`${origin}${path}/extra`), notify(`${origin}/api/drafts/photo`)])
+      expect((await middleware(request)).status).toBe(401);
+    for (const page of ["/", "/create", "/checkout/pay?order=synthetic-order", "/creating/game_1"])
+      expect((await middleware(new NextRequest(origin + page))).status).toBe(307);
+    expect(mocks.container).not.toHaveBeenCalled();
+  });
 });
 
 describe("the QA login route", () => {

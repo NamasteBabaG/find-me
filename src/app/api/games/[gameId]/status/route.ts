@@ -1,4 +1,4 @@
-import { canManageGameCreation } from "@/domain/game/access";
+import { canManageGameCreation, draftBelongsTo } from "@/domain/game/access";
 import { NextResponse } from "next/server";
 import { qaAccessDenied } from "@/lib/server/qa-access";
 import { getContainer } from "@/services/container";
@@ -22,6 +22,7 @@ import { pick } from "@/i18n";
 import { BOARD_WIZARD_STYLE, readBoardWizard, readBoardWizardBudgetAuthority } from "@/services/generation/board-conditioned-wizard";
 import { characterNeedsApproval, identityApprovedForDisplay } from "@/services/generation/board-wizard-identity-gate";
 import { env } from "@/lib/env";
+import { payPlusFrameEnabled } from "@/lib/payplus-frame";
 import { engineEnvironment } from "@/lib/engine-env";
 import { auditWorldBudget } from "@/services/generation/world-budget";
 import { applyBoardWizardBudgetCap } from "@/services/generation/board-wizard-budget";
@@ -34,6 +35,22 @@ import { qaSunburstTailCompletionStatus } from "@/services/generation/qa-sunburs
 export const runtime = "nodejs";
 
 const PAINTED = new Set(["GENERATED", "APPROVED"]);
+const checkoutHeaders = { "Cache-Control": "private, no-store" };
+
+/** Read the exact checkout without running the preparation, asset or delivery logic. */
+async function checkoutPaymentState(gameId: string, orderId: string) {
+  const missing = () => NextResponse.json({ error: "not found" }, { status: 404, headers: checkoutHeaders });
+  if (!payPlusFrameEnabled() || !/^[\w-]{1,160}$/.test(orderId)) return missing();
+  const c = getContainer();
+  const [order, user, token] = await Promise.all([
+    c.db.order.findFirst({ where: { id: orderId, gameId, provider: "payplus", game: { deletedAt: null } },
+      select: { paymentStatus: true, paidAt: true, userId: true, game: { select: { ownerId: true, draftToken: true } } } }),
+    currentUser(),
+    draftTokenFromCookie(),
+  ]);
+  if (!order || order.game.ownerId !== order.userId || !draftBelongsTo(order.game, token, user?.id ?? null)) return missing();
+  return NextResponse.json({ paid: order.paymentStatus === "PAID" && order.paidAt !== null }, { headers: checkoutHeaders });
+}
 
 /**
  * Polled by /creating. Visible to the draft owner (cookie), the account owner, or an admin.
@@ -48,6 +65,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ gameId: string 
   const denied = await qaAccessDenied(req);
   if (denied) return denied;
   const { gameId } = await ctx.params;
+  const checkoutOrder = new URL(req.url).searchParams.get("checkout");
+  if (checkoutOrder !== null) return checkoutPaymentState(gameId, checkoutOrder);
   const c = getContainer();
   const [game, user, draftToken] = await Promise.all([
     c.db.game.findUnique({
