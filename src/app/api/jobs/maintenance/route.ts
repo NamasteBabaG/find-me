@@ -4,7 +4,8 @@ import { purchaseTesters } from "@/lib/purchasing";
 import { qaAccessDenied } from "@/lib/server/qa-access";
 import { retryFailedAdminAlerts } from "@/services/admin-alert.service";
 import { getContainer } from "@/services/container";
-import { feedbackActivation, sweepFirstPlayFeedback } from "@/services/first-play-feedback.service";
+import { feedbackActivation, parentMailActivation, sweepFirstPlayFeedback } from "@/services/first-play-feedback.service";
+import { sweepExtraGamesMail } from "@/services/extra-games-mail.service";
 import { alertStalledGeneration } from "@/services/generation-health.service";
 import { alertGenerationCapacity } from "@/services/generation/capacity-alert";
 import { watchQaTrial } from "@/services/generation/qa-generation-watch";
@@ -85,6 +86,11 @@ export async function POST(request: Request) {
       earliestPlay,
       excludedEmails: [...purchaseTesters(), ...(c.adminEmails ?? [])],
     });
+  });
+  await maintain("extra-games-mail", 20_000, async options => {
+    const deliveredFrom = parentMailActivation(settings.EXTRA_GAMES_EMAIL_FROM, settings, c.email?.id);
+    if (!deliveredFrom) return;
+    await sweepExtraGamesMail(c, { ...options, deliveredFrom, excludedEmails: [...purchaseTesters(), ...(c.adminEmails ?? [])] });
   });
   await maintain("generation-health", 15_000, options => alertStalledGeneration(c, options));
   await maintain("generation-capacity", 15_000, options => alertGenerationCapacity(c, options));
