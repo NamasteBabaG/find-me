@@ -239,11 +239,14 @@ const timeHides = (level: Level) => ["time-mammoth", "time-moon-orchard", "time-
 const TIME_HIDES = timeHides("explorers");
 
 /** One paid synthetic world, worked by the ordinary QA worker until it waits for its owner. */
-async function ownerWorld(world: "journey" | "time-travel" = "journey", level: Level = "explorers", loseAttempt = 0) {
-  const file = path.join(directory, "test.db"), saved = world === "journey" ? waitingWorld : undefined;
+async function ownerWorld(world: "journey" | "kingdom" | "time-travel" = "journey", level: Level = "explorers", loseAttempt = 0,
+    bad?: { hides: readonly string[]; broken: boolean }) {
+  const plain = world === "journey" && !bad;
+  const file = path.join(directory, "test.db"), saved = plain ? waitingWorld : undefined;
   const wire = syntheticImage26Wire(level === "detectives" ? 13 : 12, [], 2, false, "owner-open", undefined,
     // Three hides paint twice, and two of them once more at their drawing's spare.
-    world === "journey" ? undefined : { imageLimit: 46, bodyRefusals: new Map() }, saved ? 1_000 : 0, world === "journey" ? undefined : timeHides(level));
+    plain ? undefined : { imageLimit: 46, bodyRefusals: new Map(bad?.broken ? bad.hides.map(hide => [hide, 3]) : []) },
+    saved ? 1_000 : 0, plain ? undefined : bad ? bad.broken ? [] : bad.hides : timeHides(level));
   state.ownerArt = "v2";
   let gameId: string;
   if (saved) {
@@ -252,7 +255,7 @@ async function ownerWorld(world: "journey" | "time-travel" = "journey", level: L
     await writeFile(file, saved.bytes);
     vi.setSystemTime(saved.now);
   } else {
-    state.spares = world === "journey" ? "v2" : "v3";
+    state.spares = plain ? "v2" : "v3";
     ({ gameId } = await paidWizard(world, level).finally(() => { state.spares = "off"; }));
   }
   // The provider paints the first hide of this ordinal that was refused before, and its answer never arrives.
@@ -292,8 +295,11 @@ async function ownerWorld(world: "journey" | "time-travel" = "journey", level: L
       const recovery = due.recovery.includes(gameId);
       if (due.generation.includes(gameId) || recovery) await jobs.run(gameId, recovery);
       if (await step() === OWNER_ART_STEP || wire.stats().errors.length || await status() !== "TARGETS_GENERATING" && turn > 3) break;
-      vi.setSystemTime(Date.now() + 65_000);
+      // Rows are stamped by the real clock. A world of many slices must not look idle to the trial's stall watch.
+      vi.setSystemTime(Date.now() + (bad ? 30_000 : 65_000));
     }
+    // Nor may its owner answer before the real stamp of the question.
+    if (bad) vi.setSystemTime(Math.max(Date.now(), Math.ceil(performance.timeOrigin + performance.now())) + 1_000);
     expect(wire.stats().errors).toEqual([]);
   };
   const notices = () => send.mock.calls.map(([message]) => message).filter(message => message.tag === "owner-art-choice");
@@ -309,7 +315,7 @@ async function ownerWorld(world: "journey" | "time-travel" = "journey", level: L
   if (!saved) {
     await work();
     expect(await step()).toBe(OWNER_ART_STEP);
-    if (world === "time-travel") return { gameId, wire, ctx, step, status, work, notices, remind, link, lost };
+    if (!plain) return { gameId, wire, ctx, step, status, work, notices, remind, link, lost };
     expect(notices()).toHaveLength(1);
     await db.$disconnect();
     waitingWorld = { gameId, now: Date.now(), bytes: await readFile(file) };
@@ -522,6 +528,44 @@ it("delivers a Time Travel world whichever painting its owner approves, at the f
     expect(["READY", "DELIVERED"]).toContain(await world.status());
     expect(world.wire.stats().images).toBe(images + 1);
   } finally { vi.useRealTimers(); vi.unstubAllEnvs(); }
+}, 900_000);
+
+/** One spare position per drawing, and more than one bad hide in it. */
+it.each([
+  { world: "journey", level: "explorers", kind: "broken", count: 2 },
+  { world: "journey", level: "detectives", kind: "broken", count: 2 },
+  { world: "kingdom", level: "explorers", kind: "doubted", count: 3 },
+] as const)(
+  "delivers a $world $level world with $count $kind hides in one drawing", async ({ world: slug, level, kind, count }) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const board = slug === "journey" ? "greatwall" : "sweetworkshop";
+    const hides = localPatchBoardsForVersion(level === "detectives" ? 13 : 12).find(entry => entry.board === board)!.hides.map(h => h.id).slice(0, count);
+    const world = await ownerWorld(slug, level, 0, { hides, broken: kind === "broken" });
+    const asked = await pendingOwnerArtChoices(db, world.gameId);
+    expect(asked.map(choice => choice.hideId).sort()).toEqual([...hides].sort());
+    // One hide took the spare. The others stop at two paintings.
+    expect(asked.map(choice => choice.attempts).sort()).toEqual([...Array(count - 1).fill(2), 3]);
+    for (const choice of asked) expect(choice.candidates).toHaveLength(kind === "broken" ? 0 : choice.attempts);
+    const images = world.wire.stats().images;
+    let bought = 0;
+    for (let round = 0; round < 4; round++) {
+      const open = await pendingOwnerArtChoices(db, world.gameId);
+      if (!open.length) break;
+      // Doubtful paintings are answered one at a time: the questions left open hold the world and stay answerable.
+      if (kind === "doubted") expect(open).toHaveLength(count - round);
+      for (const choice of kind === "doubted" ? open.slice(0, 1) : open) {
+        const action = String(choice.candidates.at(-1)?.attempt ?? "retry");
+        const pressed = await decideOwnerArtChoice(world.ctx, world.link(action, ownerArtId(choice)));
+        expect(pressed?.state).toBe(action === "retry" ? "retrying" : "approved");
+        if (action === "retry") bought++;
+      }
+      await world.work();
+    }
+    expect(["READY", "DELIVERED"]).toContain(await world.status());
+    expect(world.wire.stats().images).toBe(images + bought);
+    expect(bought).toBe(kind === "broken" ? 3 : 0);
+  } finally { vi.useRealTimers(); }
 }, 900_000);
 
 it.each([
