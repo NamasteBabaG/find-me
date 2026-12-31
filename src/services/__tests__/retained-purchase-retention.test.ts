@@ -12,7 +12,8 @@ import type { Container } from "../container";
 import { dailyGenerationSpend } from "../generation/daily-generation-spend";
 import { purchaseOnce } from "../generation/paid-operation";
 import { WorldBudget } from "../generation/world-budget";
-import { FINISHED_GAME_ACTION, finishedGamesToPurge, purgeFinishedGame } from "../retained-purchase-retention";
+import { deleteLocalPatchGame } from "../generation/local-patch-deletion";
+import { FINISHED_GAME_ACTION, FINISHED_GAMES_PER_RUN, finishedGamesToPurge, purgeFinishedGame, purgeFinishedGames } from "../retained-purchase-retention";
 import { runRetention } from "../retention.service";
 
 let db: PrismaClient, scratch: string, counter = 0;
@@ -69,13 +70,34 @@ async function game(status: "DELIVERED" | "REFUNDED" | "TARGETS_GENERATING", fin
 }
 const stored = async (a: { storagePath: string }) => await db.fileBlob.count({ where: { key: a.storagePath } }) === 1;
 
+/** The first character draft was turned down; the child profile holds the second. */
+async function withDrafts(g: { id: string }) {
+  const n = ++counter, ownerId = `fin-parent-${n}`, childId = `fin-child-${n}`;
+  await db.user.create({ data: { id: ownerId, email: `${ownerId}@example.invalid` } });
+  const draft = async (which: string, type: "IDENTITY_SHEET" | "AVATAR") => {
+    const visibility = type === "AVATAR" ? "GAME" : "PRIVATE";
+    const asset = { id: `ast_${which}_${type}_${n}`, storagePath: `${visibility.toLowerCase()}/ast_${which}_${type}_${n}.png` };
+    await new DbStorage(db).put(asset.storagePath, Buffer.from(which), "image/png");
+    await db.asset.create({ data: { ...asset, type, visibility, ownerId, mimeType: "image/png", status: "READY", provider: "openai" } });
+    return asset;
+  };
+  const old = [await draft("old", "IDENTITY_SHEET"), await draft("old", "AVATAR")], chosen = [await draft("new", "IDENTITY_SHEET"), await draft("new", "AVATAR")];
+  await db.childProfile.create({ data: { id: childId, ownerId, displayName: "Synthetic", identityAssetId: chosen[0]!.id, avatarAssetId: chosen[1]!.id } });
+  await db.game.update({ where: { id: g.id }, data: { ownerId, childProfileId: childId } });
+  await db.asset.updateMany({ where: { providerRequestId: g.id }, data: { ownerId } });
+  await db.auditLog.create({ data: { id: `fin-aud-${n}`, actorType: "SYSTEM", action: "identity-best-of-two:candidate", entityType: "Game", entityId: g.id,
+    metaJson: JSON.stringify({ childId, first: { identityAssetId: old[0]!.id, avatarAssetId: old[1]!.id }, second: { identityAssetId: chosen[0]!.id, avatarAssetId: chosen[1]!.id } }) } });
+  return { ownerId, childId, old, chosen };
+}
+const all = (assets: { storagePath: string }[]) => Promise.all(assets.map(stored));
+
 describe("a finished game's raw answers and turned-down drawings", () => {
   it.each(["DELIVERED", "REFUNDED"] as const)("go 14 days after %s, and nothing the game or a friend's link shows goes with them", async status => {
     const g = await game(status, 15), c = container();
     const ledger = await db.worldBudgetLedger.findUniqueOrThrow({ where: { worldId: g.worldId } });
     const before = await db.fileBlob.findUniqueOrThrow({ where: { key: g.key } });
     expect(await finishedGamesToPurge(c)).toEqual([g.id]);
-    expect(await purgeFinishedGame(c, g.id)).toEqual({ answers: 1, drawings: 1 });
+    expect(await purgeFinishedGame(c, g.id)).toEqual({ answers: 1, drawings: 1, drafts: 0, done: true });
 
     const after = await db.fileBlob.findUniqueOrThrow({ where: { key: g.key } });
     expect(Buffer.from(after.data).toString()).not.toContain("bytesBase64");
@@ -118,10 +140,55 @@ describe("a finished game's raw answers and turned-down drawings", () => {
     const g = await game("DELIVERED", 15), c = container(), key = "paris-1:standing:render:2";
     await ledgerOf().reserve(g.worldId, { requestKey: key, scope: "image", operationFingerprint: "b".repeat(64), reserveMicroUsd: 100_000 });
     const pending = await db.fileBlob.create({ data: { key: retainedPurchaseKey(g.worldId, key), contentType: "application/vnd.findme.retained-purchase+json", data: new Uint8Array(Buffer.from("synthetic unsettled answer")) } });
-    expect(await purgeFinishedGame(c, g.id)).toEqual({ answers: 1, drawings: 1 });
+    expect(await purgeFinishedGame(c, g.id)).toEqual({ answers: 1, drawings: 1, drafts: 0, done: false });
     expect(await finishedGamesToPurge(c)).toEqual([g.id]);
-    expect(await purgeFinishedGame(c, g.id)).toEqual({ answers: 0, drawings: 0 });
+    expect(await purgeFinishedGame(c, g.id)).toEqual({ answers: 0, drawings: 0, drafts: 0, done: false });
     expect(await db.fileBlob.findUniqueOrThrow({ where: { key: pending.key } })).toEqual(pending);
+  });
+
+  it("removes the character drafts nobody chose and keeps the chosen ones", async () => {
+    const g = await game("DELIVERED", 15), d = await withDrafts(g);
+    expect(await purgeFinishedGame(container(), g.id)).toMatchObject({ drafts: 2, done: true });
+    expect([await all(d.old), await all(d.chosen)]).toEqual([[false, false], [true, true]]);
+    expect(await db.asset.count({ where: { id: { in: d.old.map(a => a.id) }, status: "DELETED" } })).toBe(2);
+  });
+
+  it("keeps the drafts while another game of the child is open, then removes them", async () => {
+    const g = await game("DELIVERED", 15), d = await withDrafts(g), other = await game("TARGETS_GENERATING", 0), c = container();
+    await db.game.update({ where: { id: other.id }, data: { ownerId: d.ownerId, childProfileId: d.childId } });
+    expect(await purgeFinishedGame(c, g.id)).toEqual({ answers: 1, drawings: 1, drafts: 0, done: false });
+    expect(await all(d.old)).toEqual([true, true]);
+    await db.game.update({ where: { id: other.id }, data: { status: "DELIVERED", deliveredAt: daysAgo(15) } });
+    expect(await purgeFinishedGame(c, g.id)).toMatchObject({ drafts: 2, done: true });
+    expect(await all(d.old)).toEqual([false, false]);
+  });
+
+  it("keeps a draft another record still shows", async () => {
+    const g = await game("DELIVERED", 15), d = await withDrafts(g);
+    await db.guestShare.updateMany({ where: { gameId: g.id }, data: { configJson: JSON.stringify({ url: `/api/assets/${d.old[1]!.id}` }) } });
+    await db.childProfile.create({ data: { id: `${d.childId}-b`, ownerId: d.ownerId, displayName: "Synthetic", identityAssetId: d.old[0]!.id } });
+    expect(await purgeFinishedGame(container(), g.id)).toMatchObject({ drafts: 0 });
+    expect(await all(d.old)).toEqual([true, true]);
+  });
+
+  it("a cleaned game can still be deleted by its owner", async () => {
+    const g = await game("DELIVERED", 15), d = await withDrafts(g), c = container();
+    // The fixture lists a drawing of another game and stores this one's in an older place; a real game does neither.
+    await db.guestShare.deleteMany({ where: { gameId: g.id } });
+    await db.targetVariantAsset.update({ where: { id: g.row }, data: { rejectedAssetIdsJson: JSON.stringify([g.refused.id]) } });
+    await db.asset.update({ where: { id: g.guest.id }, data: { providerRequestId: "another-game" } });
+    expect(await purgeFinishedGame(c, g.id)).toMatchObject({ drafts: 2, drawings: 1 });
+    expect(await deleteLocalPatchGame({ ...c, storage: new DbStorage(db) }, g.id, { type: "USER", id: d.ownerId }, d.ownerId)).toBe(true);
+    expect([await all(d.chosen), await stored(g.shown), await db.fileBlob.count({ where: { key: g.key } })]).toEqual([[false, false], false, 0]);
+  });
+
+  it("games that still wait do not hold up the others", async () => {
+    const c = container(), key = "paris-1:standing:render:2";
+    for (let i = 0; i < FINISHED_GAMES_PER_RUN; i++)
+      await ledgerOf().reserve((await game("DELIVERED", 20)).worldId, { requestKey: key, scope: "image", operationFingerprint: "b".repeat(64), reserveMicroUsd: 100_000 });
+    const free = await game("DELIVERED", 15);
+    await purgeFinishedGames(c, new Date(), (_, work) => work());
+    expect(await stored(free.refused)).toBe(false);
   });
 
   it("does nothing in the hourly run until RETENTION_POLICY=v2", async () => {

@@ -7,7 +7,7 @@ import { deleteAsset, sweepPendingPhotos } from "./asset.service";
 import { statusOf, transitionGame } from "./game-status";
 import { SYSTEM, audit } from "./audit.service";
 import { removeRenderEvidence } from "./generation/render-evidence";
-import { finishedGamesToPurge, purgeFinishedGame } from "./retained-purchase-retention";
+import { purgeFinishedGames } from "./retained-purchase-retention";
 import { purgeSupportContent } from "./support.service";
 import { cleanupGuestSharing } from "./guest-sharing.service";
 import { purgePersonalDetails, retentionPolicyV2, type PersonalDetailsReport } from "./personal-details-retention";
@@ -176,12 +176,10 @@ export async function runRetention(c: Container, now = new Date(), days: Retenti
     }
   }
 
-  // 3b. Raw provider answers and turned-down drawings of games finished 14 days ago. Off until RETENTION_POLICY=v2:
+  // 3b. Raw provider answers, turned-down drawings and unchosen character drafts of games finished 14 days ago. Off until RETENTION_POLICY=v2:
   // the first run also reaches games that are already delivered.
   if (retentionPolicyV2()) {
-    await attempt("finished-games", "list", async () => {
-      for (const id of await finishedGamesToPurge(c, now)) await attempt("finished-game", id, () => purgeFinishedGame(c, id, now));
-    });
+    await attempt("finished-games", "list", () => purgeFinishedGames(c, now, (id, work) => attempt("finished-game", id, work)));
   }
 
   // 4. A failure the cron has been retrying for a week is not going to fix itself.
