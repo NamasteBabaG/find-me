@@ -1,6 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import { auditWorldBudget, type WorldBudgetSnapshot } from "./world-budget";
-import { retainedPurchaseKey, RetainedPurchaseError } from "../../infra/db/prisma-retained-purchase-store";
+import { EXPIRED_PURCHASE_TYPE, retainedPurchaseKey, RetainedPurchaseError } from "../../infra/db/prisma-retained-purchase-store";
 
 type AssetCost = { provider: string | null; providerRequestId: string | null; costCents: number };
 type SpotCost = { provider: string | null; costCents: number; gameId: string };
@@ -65,7 +65,8 @@ export async function dailyGenerationSpend(db: Pick<PrismaClient, "asset" | "tar
       targetInstance: { select: { gameScene: { select: { gameId: true } } } } } }),
     // A ledger untouched today can still carry an unresolved reservation.
     db.worldBudgetLedger.findMany({ select: { worldId: true, snapshotJson: true, updatedAt: true } }),
-    db.fileBlob.findMany({ where: { contentType: "application/vnd.findme.retained-purchase+json" }, select: { key: true, createdAt: true } }),
+    // An answer removed after its game was finished still says when it was bought.
+    db.fileBlob.findMany({ where: { contentType: { in: ["application/vnd.findme.retained-purchase+json", EXPIRED_PURCHASE_TYPE] } }, select: { key: true, createdAt: true } }),
   ]);
   return sumDailyGenerationSpend({ assets, spots: spots.map(s => ({ provider: s.provider, costCents: s.costCents, gameId: s.targetInstance.gameScene.gameId })),
     ledgers: ledgers.map(l => JSON.parse(l.snapshotJson) as WorldBudgetSnapshot), since: start, until: end,
