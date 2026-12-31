@@ -103,6 +103,17 @@ function fixture(secondFaults = 1, full = false) {
 }
 
 describe("retained non-body attempts after an authorized empty first image", () => {
+  it("leaves a third painting its owner bought to that owner", async () => {
+    const f = fixture(1);
+    const bought = JSON.stringify({ ...JSON.parse(f.row.judgeJson), ownerArtRetry: "a".repeat(64) });
+    f.row.judgeJson = bought;
+    f.shots[2]!.judgeJson = bought;
+    const record = f.records.get(trioId(gameId, rowId, 3))!;
+    f.records.set(record.id, { ...record, metaJson: JSON.stringify(f.shots[2]) });
+    expect(await f.recover()).toBe(false);
+    expect(f.row).toMatchObject({ status: "FAILED", judgeJson: bought });
+  });
+
   it.each([[1, 2], [2, 3]] as const)("ranks by faults then original index, second faults=%i winner=%i", async (faults, winner) => {
     const f = fixture(faults);
     expect(await f.recover()).toBe(true);
