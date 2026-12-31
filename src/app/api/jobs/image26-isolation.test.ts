@@ -19,7 +19,7 @@ vi.mock('@/services/jobs-heartbeat.service', () => ({ recordCronHeartbeat: f.hea
 vi.mock('@/services/generation/queue', () => ({ tickGeneration: f.turn, runScheduledGeneration: f.turn,
   scheduledGenerationGames: f.scheduled, scheduledRecoveryGames: f.recovery }));
 vi.mock('@/services/admin-alert.service', () => ({ retryFailedAdminAlerts: f.sweep }));
-vi.mock('@/services/first-play-feedback.service', () => ({ feedbackActivation: () => false, sweepFirstPlayFeedback: f.sweep }));
+vi.mock('@/services/first-play-feedback.service', () => ({ feedbackActivation: () => false, parentMailActivation: () => null, sweepFirstPlayFeedback: f.sweep }));
 vi.mock('@/services/generation-health.service', () => ({ alertStalledGeneration: f.sweep }));
 vi.mock('@/services/generation/qa-worker-gate', () => ({ qaWorkerDeployment: f.deployment }));
 vi.mock('@/services/generation/qa-generation-watch', () => ({ watchQaTrial: f.watch }));

@@ -19,20 +19,28 @@ const capabilityInput = z.discriminatedUnion("kind", [
 type Capability = z.infer<typeof capabilityInput>;
 const purpose = "first-play-feedback-v1:";
 
-export function feedbackActivation(settings: ReturnType<typeof env>, mailProvider: string): Date | null {
-  if (!settings.FIRST_PLAY_FEEDBACK_FROM || settings.APP_ENV !== "production" || settings.PAYPLUS_ENVIRONMENT !== "live"
+export const feedbackActivation = (settings: ReturnType<typeof env>, mailProvider: string) =>
+  parentMailActivation(settings.FIRST_PLAY_FEEDBACK_FROM, settings, mailProvider);
+
+/** Mail that is not about an order goes out only from the real shop, and only from the time set for it. */
+export function parentMailActivation(from: string | undefined, settings: ReturnType<typeof env>, mailProvider: string): Date | null {
+  if (!from || settings.APP_ENV !== "production" || settings.PAYPLUS_ENVIRONMENT !== "live"
     || settings.PAYMENT_PROVIDER !== "payplus" || mailProvider !== "resend") return null;
   const db = URL.canParse(settings.DATABASE_URL) ? new URL(settings.DATABASE_URL) : null;
   if (!db || !["postgresql:", "postgres:"].includes(db.protocol)) return null;
   // The production qualification gate pins the schema to app.
   const schemas = db.searchParams.getAll("schema");
-  return schemas.length === 1 && schemas[0] === "app" ? new Date(settings.FIRST_PLAY_FEEDBACK_FROM) : null;
+  return schemas.length === 1 && schemas[0] === "app" ? new Date(from) : null;
 }
 
 export function feedbackToken(secret: string, value: Capability): string {
   const data = Buffer.from(JSON.stringify(value)).toString("base64url");
   return `${data}.${hmacSign(purpose + data, secret)}`;
 }
+
+/** One opt-out covers every mail that is not about an order or a finished game. */
+export const optOutLink = (c: Container, ownerId: string, now: number) =>
+  new URL(`/feedback/${feedbackToken(c.secret, { kind: "optout", ownerId, expires: now + linkLifetime })}`, c.appUrl).href;
 
 export function readFeedbackToken(secret: string, token: string, now = Date.now()): Capability | null {
   const [data, signature, trailing] = token.split(".");
@@ -163,7 +171,7 @@ export async function sweepFirstPlayFeedback(c: Container, options: {
       to: game.owner.email, childName: game.childProfile.displayName,
       locale: isLocale(game.locale) ? game.locale : "en",
       links: game.giftJson ? { gift: link({ ...base, kind: "reply" }) } : { choices },
-      unsubscribe: link({ kind: "optout", ownerId: game.owner.id, expires: base.expires }),
+      unsubscribe: optOutLink(c, game.owner.id, +at),
     });
     const stillEligible = await c.db.game.count({
       where: { ...eligibleFeedback(options.earliestPlay, clock(), options.excludedEmails),
