@@ -2294,7 +2294,11 @@ async function runLocalPatchSlice(c: Container, deps: LocalPatchHideDeps, gameId
       } };
     }));
     if (trial) {
-      const decision = decide({ mode: "VERIFIED_WORLD", active: true, remaining: rests, completion,
+      // A hide whose question is already with its owner has left the scheduler. Counted here it reads as a provider
+      // still working, and a sibling that needs a question of its own is never asked about.
+      const undecided = rests.filter((_, index) => !ownerWaiting(after.find(r =>
+        r.targetInstance.gameSceneId === left[index]!.sceneId && r.targetInstance.targetId === left[index]!.hide.targetId)));
+      const decision = decide({ mode: "VERIFIED_WORLD", active: true, remaining: undecided, completion,
         pendingReviews, ledger: currentBudget, now: Date.now() });
       if (decision.kind === "FAULT" || decision.kind === "NO_PATH") {
         // Exhausted artwork is a persistent decision request. Independent

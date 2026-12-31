@@ -35,4 +35,6 @@ export function trioShot(row:TrioRow) {
       && seamRefusal(j.verdict);
   } catch {return false;}
 }
-export const trioCandidate=(row:TrioRow)=>row.attempts===3&&trioShot(row);
+// A third painting its owner bought goes back to that owner. It never buys a comparison that picks one for them.
+const ownerPainted=(row:TrioRow)=>JSON.parse(row.judgeJson!).ownerArtRetry!==undefined;
+export const trioCandidate=(row:TrioRow)=>row.attempts===3&&trioShot(row)&&!ownerPainted(row);
