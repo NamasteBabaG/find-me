@@ -40,6 +40,10 @@ import { readWorkerFileBlob, type FileBlobReadClient } from "./worker-file-blobs
 
 const PREFIX = "private:retained-purchase:v1:";
 const CONTENT_TYPE = "application/vnd.findme.retained-purchase+json";
+/** What stands in an answer's place after its game is finished (retained-purchase-retention.ts). It carries no picture
+ * and no reply; its row keeps the purchase date. */
+export const EXPIRED_PURCHASE_TYPE = "application/vnd.findme.retained-purchase-expired+json";
+export const expiredPurchaseBytes = (at: Date) => Buffer.from(JSON.stringify({ version: "retained-purchase-expired/v1", expiredAt: at.toISOString() }), "utf8");
 
 export const RETAINED_PURCHASE_LIMITS = Object.freeze({
   /** One render at the sizes this route buys, with room to spare. */
@@ -61,9 +65,9 @@ export const RETAINED_PURCHASE_LIMITS = Object.freeze({
  * bill usable. A read that did not happen and a concurrent writer are not, and
  * a caller that mistook one for the other would hold a world over a blip.
  */
-const PERMANENT = new Set(["invalid-scope", "invalid-record", "oversized", "corrupt"]);
+const PERMANENT = new Set(["invalid-scope", "invalid-record", "oversized", "corrupt", "expired"]);
 export class RetainedPurchaseError extends RetainedPurchaseRefused {
-  constructor(readonly code: "invalid-scope" | "invalid-record" | "oversized" | "corrupt" | "conflict" | "storage-unavailable", message: string) {
+  constructor(readonly code: "invalid-scope" | "invalid-record" | "oversized" | "corrupt" | "expired" | "conflict" | "storage-unavailable", message: string) {
     super(`RETAINED_PURCHASE: ${message}`, PERMANENT.has(code));
     this.name = "RetainedPurchaseError";
   }
@@ -97,6 +101,8 @@ export function retainedPurchaseKeysFor(worldId: string, requestKeys: readonly s
 // digest and billing. A subsequent GET has a separate, private evidence key.
 const rereadKey = (key: string) => key + ":response-get-v1";
 const REREAD_TYPE = "application/vnd.findme.review-get+json";
+/** Every row that still holds something a provider answered. */
+export const RETAINED_PURCHASE_TYPES = [CONTENT_TYPE, REREAD_TYPE] as const;
 function qaRereadsEnabled() {
   return process.env.APP_ENV === "qa" && process.env.PAYMENT_PROVIDER === "mock" &&
     /^[a-z0-9]{16,48}$/.test(process.env.QA_IMAGE26_TRIAL ?? "") &&
@@ -215,6 +221,8 @@ export class PrismaRetainedPurchaseStore implements RetainedPurchaseStore {
   private async read(worldId: string, requestKey: string): Promise<Buffer | null> {
     const row = await this.find(retainedPurchaseKey(worldId, requestKey), worldId);
     if (!row) return null;
+    // Bought, answered, and its picture removed on schedule. Never "nothing retained": that would allow buying it again.
+    if (row.contentType === EXPIRED_PURCHASE_TYPE) fail("expired", `${requestKey} was paid for and its answer was removed after its game was finished`);
     if (row.contentType !== CONTENT_TYPE || row.data.byteLength > RETAINED_PURCHASE_LIMITS.recordBytes) fail("corrupt", "retained record content type or size is invalid");
     return Buffer.from(row.data);
   }
