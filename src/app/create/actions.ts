@@ -11,6 +11,7 @@ import { getCurrency } from "@/i18n/server";
 import { createDraft, searchLevelTerms, selectPackage, selectWorlds } from "@/services/create-flow.service";
 import { startCheckout } from "@/services/order.service";
 import { arrivalForOrder } from "@/infra/analytics/arrival";
+import { payPlusCheckoutHref } from "@/lib/payplus-frame";
 import { newChildAgeAllowed } from "@/domain/child-appearance";
 import { isSearchLevel, type SearchLevel } from "@/domain/search-level";
 import { currentDraft } from "@/lib/server/current-draft";
@@ -114,10 +115,13 @@ export async function chooseScenesAction(_prev: ActionResult | null, formData: F
 }
 
 /** How one press of pay ended: an answer on the page, or a step elsewhere. `refused` is null only when the payment page opened. */
-type CheckoutPress = { refused: string | null; answer: FlowError } | { refused: string | null; to: string };
+type CheckoutPress = { refused: string | null; answer: FlowError } | { refused: string | null; to: string; newDocument?: true };
 const refusal = (answer: FlowError): CheckoutPress => ({ refused: answer.code, answer });
 
-export async function checkoutAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
+/** `checkoutPage` needs a new document: the frame policy of the payment page belongs to that document. */
+export type CheckoutActionResult = { ok: true; checkoutPage: string } | FlowError;
+
+export async function checkoutAction(_prev: CheckoutActionResult | null, formData: FormData): Promise<CheckoutActionResult> {
   await requireQaAccess();
   const press = await pressPay(formData).catch(async (error: unknown) => {
     await countPress(formData, "ERROR");
@@ -125,6 +129,7 @@ export async function checkoutAction(_prev: ActionResult | null, formData: FormD
   });
   await countPress(formData, press.refused);
   if ("answer" in press) return press.answer;
+  if (press.newDocument) return { ok: true, checkoutPage: press.to };
   redirect(press.to);
 }
 
@@ -169,5 +174,6 @@ async function pressPay(formData: FormData): Promise<CheckoutPress> {
     if (res.code === "DRAFT_OUTDATED") return { refused: res.code, to: gameId ? worldPurchaseDraftHref(draft.id, "checkout") : creationDraftHref("checkout", draft.id) };
     return refusal(res);
   }
-  return { refused: null, to: res.checkoutUrl };
+  const destination = c.payment.id === "payplus" ? payPlusCheckoutHref(res.orderId, res.checkoutUrl) : res.checkoutUrl;
+  return { refused: null, to: destination, ...(destination !== res.checkoutUrl ? { newDocument: true as const } : {}) };
 }

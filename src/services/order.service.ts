@@ -6,7 +6,7 @@ import { boardsFor, PACKAGES, isPackageTier, isCurrency, priceFor } from "@/doma
 import { emailTypoSuggestion } from "@/domain/email-typo";
 import { currentPrices } from "@/lib/pricing";
 import { type Currency, pick, type Locale } from "@/i18n/config";
-import { flowError, type FlowError } from "@/i18n/errors";
+import { flowError } from "@/i18n/errors";
 import type { Container } from "./container";
 import { spendAllowedFor } from "@/domain/spend-policy";
 import { spendGuard } from "@/lib/env";
@@ -22,7 +22,7 @@ import { WEBHOOK, audit, type Actor } from "./audit.service";
 import { recordConfirmedOrderRefund, runManualRefund } from "./payment-refund.service";
 import { bindCheckoutFamilyChild, reconcilePaidFamilyChildren, UNVERIFIED_ADOPTION_ACTION } from "./family.service";
 import { childHasPaidWorld } from "./child-pricing.service";
-import { checkoutClaimConflict, checkoutStatusUnavailable, claimChildWorldForCheckout, startOrdinaryCheckout, startWorldPurchaseCheckout } from "./world-purchase-checkout.service";
+import { checkoutClaimConflict, checkoutStatusUnavailable, claimChildWorldForCheckout, startOrdinaryCheckout, startWorldPurchaseCheckout, type CheckoutClaimResult } from "./world-purchase-checkout.service";
 import { DraftCheckoutInProgress, outstandingCheckoutOrder } from "./draft-checkout-lock";
 import { retryWriteConflict } from "../infra/db/retry-write-conflict";
 import { boardSlugs } from "@/domain/world";
@@ -54,7 +54,7 @@ async function isAccountEmail(c: Container, userId: string | null | undefined, e
   return account?.email.trim().toLowerCase() === typed;
 }
 
-export async function startCheckout(c: Container, input: { gameId: string; email: string; currency: Currency; access: CheckoutDraftAccess; legalVersion?: string; keptEmail?: string; acquisition?: Acquisition | null }): Promise<{ ok: true; checkoutUrl: string; userId: string } | FlowError> {
+export async function startCheckout(c: Container, input: { gameId: string; email: string; currency: Currency; access: CheckoutDraftAccess; legalVersion?: string; keptEmail?: string; acquisition?: Acquisition | null }): Promise<CheckoutClaimResult> {
   if (!purchasingEnabled()) return purchasingClosed();
   // Open to named buyers only: the email that pays and receives the game must be one of them, whoever is signed in.
   if (!purchaseAllowedFor(input.email)) return purchasingClosed();

@@ -2,7 +2,7 @@
 export function startSerialPoll(options: {
   poll: (signal: AbortSignal) => Promise<boolean>;
   onError: () => void;
-  intervalMs?: number;
+  intervalMs?: number | (() => number);
   timeoutMs?: number;
 }) {
   let disposed = false;
@@ -24,7 +24,10 @@ export function startSerialPoll(options: {
     } finally {
       clearTimeout(deadline);
       inFlight = false;
-      if (!disposed && !settled) timer = setTimeout(() => void refresh(), options.intervalMs ?? 2500);
+      if (!disposed && !settled) {
+        const delay = typeof options.intervalMs === "function" ? options.intervalMs() : options.intervalMs ?? 2500;
+        timer = setTimeout(() => void refresh(), delay);
+      }
     }
   };
   void refresh();

@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { GA4_FRAME_CSP, GA4_FRAME_ORIGIN, GA4_FRAME_PATH } from "./src/infra/analytics/ga4";
+import { PAYPLUS_CHECKOUT_PATH, PAYPLUS_FRAME_RETURN_SCRIPT, PAYPLUS_RETURN_ROUTE, payPlusFrameEnabled, payPlusFrameOrigin } from "./src/lib/payplus-frame";
 
 const isDev = process.env.NODE_ENV !== "production";
 const databaseSchemaTrace = /^postgres(ql)?:\/\//.test(process.env.DATABASE_URL ?? "")
@@ -60,12 +62,16 @@ if (activeBoardCatalog.boards.length !== 9 || activeBoardAssetPaths.length !== 3
  * every page: a policy belongs to the document, and the wizard reaches the
  * photo step by client-side navigation from wherever the visit began.
  */
+const frameSources = `frame-src 'self' ${GA4_FRAME_ORIGIN}${GA4_FRAME_PATH}/`;
+const privatePermissions = "camera=(), microphone=(), geolocation=()";
+const payPlusReturnSource = `${PAYPLUS_RETURN_ROUTE}/:target([A-Za-z0-9_-]+)`;
+const payPlusReturnScriptHash = createHash("sha256").update(PAYPLUS_FRAME_RETURN_SCRIPT).digest("base64");
 const csp = [
   "default-src 'self'",
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
-  `frame-src 'self' ${GA4_FRAME_ORIGIN}${GA4_FRAME_PATH}/`,
+  frameSources,
   "object-src 'none'",
   "img-src 'self' data: blob:",
   "media-src 'self' data:",
@@ -80,7 +86,7 @@ const securityHeaders = [
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  { key: "Permissions-Policy", value: privatePermissions },
   { key: "Content-Security-Policy", value: csp },
 ];
 
@@ -129,6 +135,18 @@ const nextConfig: NextConfig = {
         { key: "Content-Security-Policy", value: GA4_FRAME_CSP },
         { key: "Referrer-Policy", value: "no-referrer" },
       ] },
+      { source: payPlusReturnSource, headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
+      ...(payPlusFrameEnabled() ? [
+        { source: PAYPLUS_CHECKOUT_PATH, headers: [
+          { key: "Content-Security-Policy", value: csp.replace(frameSources, `${frameSources} ${payPlusFrameOrigin()}`) },
+          { key: "Permissions-Policy", value: `${privatePermissions}, payment=("${payPlusFrameOrigin()}")` },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "private, no-store" },
+        ] },
+        { source: payPlusReturnSource, has: [{ type: "header" as const, key: "sec-fetch-dest", value: "iframe" }], headers: [
+          { key: "Content-Security-Policy", value: `default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; script-src 'sha256-${payPlusReturnScriptHash}'` },
+        ] },
+      ] : []),
     ];
   },
 };

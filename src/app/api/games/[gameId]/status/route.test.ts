@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   game: vi.fn(), order: vi.fn(), asset: vi.fn(), job: vi.fn(), user: vi.fn(), denied: vi.fn(), link: vi.fn(), proof: vi.fn(), hash: vi.fn(), wizard: vi.fn(), ledger: vi.fn(),
@@ -75,6 +75,76 @@ beforeEach(() => {
   mocks.detectivesBudget.mockResolvedValue(null); mocks.completionBudget.mockResolvedValue(null); mocks.capacityBudget.mockResolvedValue(null); mocks.admittedInterruptions.mockResolvedValue("blocked"); mocks.extraPlan.mockResolvedValue(null);
 });
 async function response() { return GET(new Request("https://example.invalid/api/games/synthetic/status"), { params: Promise.resolve({ gameId: "synthetic" }) }); }
+
+describe("embedded checkout settlement", () => {
+  const paidAt = new Date("2026-12-25T09:00:00Z");
+  const checkout = (orderId = "synthetic-order") => GET(
+    new Request(`https://example.invalid/api/games/synthetic/status?checkout=${encodeURIComponent(orderId)}`),
+    { params: Promise.resolve({ gameId: game.id }) },
+  );
+  const order = {
+    paymentStatus: "PAID", paidAt, userId: "owner",
+    game: { ownerId: "owner", draftToken: "synthetic-draft" },
+  };
+
+  beforeEach(() => {
+    vi.stubEnv("PAYPLUS_EMBEDDED_CHECKOUT", "on");
+    mocks.order.mockResolvedValue(order);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    expect(mocks.game).not.toHaveBeenCalled();
+    expect(mocks.job).not.toHaveBeenCalled();
+    expect(mocks.asset).not.toHaveBeenCalled();
+    expect(mocks.link).not.toHaveBeenCalled();
+    expect(mocks.ledger).not.toHaveBeenCalled();
+  });
+
+  it("does not look up an order when the feature is off", async () => {
+    vi.stubEnv("PAYPLUS_EMBEDDED_CHECKOUT", undefined);
+    expect((await checkout()).status).toBe(404);
+    expect(mocks.order).not.toHaveBeenCalled();
+  });
+
+  it("reads the exact PayPlus order without leaking its details", async () => {
+    const result = await checkout();
+    expect(await result.json()).toEqual({ paid: true });
+    expect(result.headers.get("cache-control")).toBe("private, no-store");
+    expect(mocks.order).toHaveBeenCalledExactlyOnceWith({
+      where: { id: "synthetic-order", gameId: game.id, provider: "payplus", game: { deletedAt: null } },
+      select: {
+        paymentStatus: true, paidAt: true, userId: true,
+        game: { select: { ownerId: true, draftToken: true } },
+      },
+    });
+  });
+
+  it.each([
+    { paymentStatus: "PENDING", paidAt: null },
+    { paymentStatus: "PAID", paidAt: null },
+    { paymentStatus: "REFUNDED", paidAt },
+  ])("waits without verified settlement for $paymentStatus with $paidAt", async state => {
+    mocks.order.mockResolvedValue({ ...order, ...state });
+    expect(await (await checkout()).json()).toEqual({ paid: false });
+  });
+
+  it("returns status to the original draft and hides it from a different draft or account", async () => {
+    mocks.user.mockResolvedValue(null);
+    mocks.token = order.game.draftToken;
+    expect(await (await checkout()).json()).toEqual({ paid: true });
+    mocks.user.mockResolvedValue({ id: "another-owner" });
+    mocks.token = "another-draft";
+    expect((await checkout()).status).toBe(404);
+  });
+
+  it("hides missing and inconsistent orders", async () => {
+    mocks.order.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...order, userId: "another-owner" });
+    expect((await checkout()).status).toBe(404);
+    expect((await checkout()).status).toBe(404);
+  });
+});
+
 function assembled(status = "MANUAL_REVIEW") {
   mocks.game.mockResolvedValue({ ...game, status, configJson: "{}" });
   mocks.proof.mockReturnValue({ state: "staged", gameId: game.id, ownerId: game.ownerId, childProfileId: game.childProfileId, configSha256: "synthetic-hash" });

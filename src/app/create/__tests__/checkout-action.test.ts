@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const f = vi.hoisted(() => ({ limit: vi.fn(), checkout: vi.fn(), container: vi.fn(), user: vi.fn(), draft: { id: "draft" }, enabled: true, headers: new Headers(), cookies: new Map<string, { value: string }>(), counts: vi.fn(), count: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => f.headers, cookies: async () => f.cookies }));
 vi.mock("@/lib/purchasing", async original => ({ ...await original<typeof import("@/lib/purchasing")>(), purchasingEnabled: () => f.enabled }));
@@ -20,9 +20,10 @@ beforeEach(() => {
   vi.clearAllMocks(); f.limit.mockReturnValue({ ok: true });
   f.enabled = true; f.counts.mockResolvedValue(true);
   f.user.mockResolvedValue({ id: "owner" });
-  f.container.mockReturnValue({ db: { game: { findUnique: async () => ({ ...f.draft, status: "PACKAGE_SELECTED" }) } } });
+  f.container.mockReturnValue({ payment: { id: "mock" }, db: { game: { findUnique: async () => ({ ...f.draft, status: "PACKAGE_SELECTED" }) } } });
   f.checkout.mockResolvedValue({ ok: true, checkoutUrl: "/checkout/synthetic" });
 });
+afterEach(() => vi.unstubAllEnvs());
 describe("checkout server action rate gates", () => {
   it("prelaunch refuses before any checkout or draft lookup", async () => {
     f.enabled = false;
@@ -44,6 +45,23 @@ describe("checkout server action rate gates", () => {
     await expect(checkoutAction(null, form)).rejects.toThrow("REDIRECT:/checkout/synthetic");
     expect(f.checkout).toHaveBeenCalledOnce();
     expect(f.limit).toHaveBeenNthCalledWith(1, "checkout:192.0.2.1", 10, 600000);
+  });
+  it.each(["on", undefined])("routes a saved PayPlus link with the embedded setting %s", async setting => {
+    vi.stubEnv("PAYPLUS_EMBEDDED_CHECKOUT", setting);
+    f.container.mockReturnValue({ payment: { id: "payplus" } });
+    const checkoutUrl = "https://payments.payplus.co.il/fixture/checkout";
+    f.checkout.mockResolvedValue({ ok: true, checkoutUrl, orderId: "synthetic-order" });
+    const form = new FormData();
+    form.set("legalAccepted", "1");
+    form.set("legalVersion", LEGAL_VERSION);
+    if (setting === "on") {
+      expect(await checkoutAction(null, form)).toEqual({ ok: true, checkoutPage: "/checkout/pay?order=synthetic-order" });
+    } else {
+      await expect(checkoutAction(null, form)).rejects.toThrow(`REDIRECT:${checkoutUrl}`);
+    }
+    expect(f.checkout).toHaveBeenCalledOnce();
+    // Both ways count as a press that opened the payment page (measurement report).
+    expect(f.count.mock.calls).toEqual([[expect.objectContaining({ kind: "pressed", refused: null })]]);
   });
   it("reloads the authorized checkout route after a stale tab submits an outdated draft", async () => {
     f.checkout.mockResolvedValue({ ok: false, code: "DRAFT_OUTDATED" });
