@@ -1,3 +1,4 @@
+import { withTransactionRetry } from "../infra/db/retry-write-conflict";
 import type { Container } from "./container";
 import { deleteAsset } from "./asset.service";
 import { SYSTEM, audit } from "./audit.service";
@@ -60,7 +61,8 @@ export async function purgePersonalDetails(c: Container, now: Date, attempt: Att
   };
   for (const { id } of await c.db.childProfile.findMany({ where: closed, select: { id: true } })) {
     let cleared = false;
-    const done = await attempt("child-details", id, () => c.db.$transaction(async tx => {
+    const done = await attempt("child-details", id, () => withTransactionRetry(c.db, async tx => {
+      cleared = false; // a retried step proves its own
       if ((await tx.childProfile.updateMany({ where: { id, ...closed }, data: { displayName: "", ageYears: null } })).count !== 1) return;
       await tx.game.updateMany({ where: { childProfileId: id }, data: { title: null, giftJson: null } });
       cleared = true;
