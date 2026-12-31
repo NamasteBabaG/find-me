@@ -256,15 +256,25 @@ async function ownerWorld(world: "journey" | "time-travel" = "journey", level: L
     ({ gameId } = await paidWizard(world, level).finally(() => { state.spares = "off"; }));
   }
   // The provider paints the first hide of this ordinal that was refused before, and its answer never arrives.
-  const lost: string[] = [], seen = new Set<string>();
+  // Hides are painted side by side, so the call names its own hide: the crop it sends. The ledger only gives its ordinal.
+  const lost: string[] = [];
+  const paintingOf = async (body: unknown) => {
+    const placement = /^AUTHORITATIVE PLACEMENT DATA: (.+?)\.?$/m.exec(String((body as FormData).get("prompt")))?.[1];
+    const crop = placement && JSON.stringify(JSON.parse(placement).crop);
+    const { boards } = await resolveLocalPatchBoardsForGame(db, gameId, level === "detectives" ? 13 : 12);
+    const hides = boards.flatMap(board => board.hides).filter(hide => JSON.stringify(cropOf(hide)) === crop);
+    if (hides.length !== 1) return undefined;
+    const ledger = await db.worldBudgetLedger.findUnique({ where: { worldId: boardWizardWorldId(gameId) } });
+    // One hide is never painted twice at once: its newest painting is this call.
+    return [...new Set(JSON.stringify(ledger).match(/[a-z0-9-]+:[a-z-]+:render:\d/g) ?? [])]
+      .filter(key => key.startsWith(hides[0]!.id + ":")).sort((a, b) => Number(a.at(-1)) - Number(b.at(-1))).at(-1);
+  };
   vi.stubGlobal("fetch", async (...call: Parameters<typeof fetch>) => {
     if (!loseAttempt || lost.length || !String(call[0]).endsWith("/v1/images/edits")) return wire.send(...call);
-    const ledger = await db.worldBudgetLedger.findUnique({ where: { worldId: boardWizardWorldId(gameId) } });
-    const fresh = [...new Set(JSON.stringify(ledger).match(/[a-z0-9-]+:[a-z-]+:render:\d/g) ?? [])].filter(key => !seen.has(key));
-    fresh.forEach(key => seen.add(key));
+    const key = await paintingOf(call[1]?.body);
     const answer = await wire.send(...call);
-    if (fresh.length !== 1 || !fresh[0]!.endsWith(":render:" + loseAttempt) || lost.length) return answer;
-    lost.push(fresh[0]!);
+    if (!key?.endsWith(":render:" + loseAttempt) || lost.length) return answer;
+    lost.push(key);
     throw new TypeError("fetch failed");
   });
   const send = vi.fn(async (_message: EmailMessage) => ({ id: "synthetic-owner-art-message" }));
