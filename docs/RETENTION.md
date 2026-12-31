@@ -17,7 +17,14 @@ from that. The clocks are in `src/services/retention.service.ts`
 | Avatar sticker and hiding-spot patches (`GAME`) | as long as the game | deleted with the game (`deleteGame`) |
 | A game stuck in `GENERATION_FAILED` | 7 days of the cron retrying | moved to `MANUAL_REVIEW`; nothing deleted |
 | Checkout screen count (`checkout:*` audit rows) | indefinitely | tied to no game, order or account; holds the day, the step and a reason code (see `docs/CHECKOUT_STEPS.md`) |
+| Photo of a refunded game (*) | 14 days after the refund | deleted, unless another live game uses it |
+| Child's name and age, gift text (*) | until every game made from them is a closed unpaid draft or deleted | cleared; a cancelled draft that ever opened an order is left alone |
+| Expired login links and sessions (*) | 30 days after expiry | deleted |
 | Audit log | indefinitely | contains ids and reasons, never a picture, a name or an address |
+
+(*) Runs only with `RETENTION_POLICY=v2` (`src/services/personal-details-retention.ts`), because the first run also
+reaches rows stored before the rule existed. Set it only with the owner's approval, together with the privacy page
+text that describes it.
 
 What the policy does not cover, on purpose: backups of the database (the
 hosting provider's retention applies; the picture bytes live in the `db`
