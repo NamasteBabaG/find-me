@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isPaymentReturnPath } from "@/lib/payment-return-url";
+import { isPayPlusFramedReturn, qaSandboxWebhook } from "@/lib/payplus-frame";
 import { qaAccessConfig, qaAccessConfigured, qaCronAllowed, qaDeniedResponse, qaTokenFromRequest, safeQaNext, validQaSession } from "@/lib/qa-access";
 import { LOCALE_COOKIE, LOCALE_HEADER, localeOfHomePath } from "@/i18n/config";
 import { GA4_FRAME_HOST, GA4_FRAME_PATH, isPublicAnalyticsPage } from "@/infra/analytics/ga4";
@@ -41,9 +42,13 @@ export async function middleware(req: NextRequest) {
   const ownerChoice = path === "/api/ops/art-choice" && (req.method === "GET" || req.method === "POST") && qaAccessConfigured(c);
   const publicGate = (read && (path === "/qa-access" || path.startsWith("/_next/static/") || mailPicture(path))) ||
     (req.method === "POST" && path === "/qa-access/login") || ownerChoice;
-  // A cross-site payment return arrives without the SameSite=Lax QA cookie.
-  // This handler only issues a local redirect. The next GET checks QA access normally.
-  if (req.method === "POST" && isPaymentReturnPath(path)) return NextResponse.next();
+  // SameSite=Lax can omit the QA cookie on a cross-site POST or its framed return.
+  // Only the data-stripping redirect and its empty bridge qualify here. The
+  // checkout and preparation pages still check QA access.
+  if ((req.method === "POST" || read && isPayPlusFramedReturn(req.headers)) && isPaymentReturnPath(path)) {
+    return NextResponse.next();
+  }
+  if (qaSandboxWebhook(req)) return NextResponse.next();
   if (publicGate || await qaCronAllowed(req, c) || await validQaSession(qaTokenFromRequest(req, c), c)) {
     const response = forward(req);
     response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");

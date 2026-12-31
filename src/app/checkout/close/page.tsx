@@ -11,6 +11,7 @@ import { ClosePaymentForm } from "./ClosePaymentForm";
 import { purchaseAllowedFor, purchasingEnabled } from "@/lib/purchasing";
 import { payPlusDashboardRefundHeld } from "@/services/payment-charge-reconciliation.service";
 import { wizardDraftNeedsRestart } from "@/services/generation/image26-enrollment";
+import { payPlusCheckoutHref } from "@/lib/payplus-frame";
 
 export const metadata = { robots: { index: false, follow: false } };
 
@@ -22,7 +23,7 @@ export default async function ClosePaymentPage({ searchParams }: { searchParams:
   if (!user) redirect(worldPurchaseSignInHref(`/checkout/close?${new URLSearchParams({ game: gameId })}`));
   const c = getContainer();
   const game = await c.db.game.findFirst({ where: { id: gameId, ownerId: user.id }, select: {
-    id: true, styleVersion: true, familyChild: { select: { id: true, ownerId: true, deletedAt: true } },
+    id: true, status: true, styleVersion: true, familyChild: { select: { id: true, ownerId: true, deletedAt: true } },
     orders: { where: { userId: user.id, paymentStatus: { in: ["PENDING", "FAILED", "CANCELLED", "PAID"] } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { id: true, provider: true, paymentStatus: true, refundedAt: true, checkoutUrl: true, checkoutClaimUntil: true, providerPaymentId: true } },
   } });
@@ -39,14 +40,19 @@ export default async function ClosePaymentPage({ searchParams }: { searchParams:
     && (order.provider !== "payplus" || !await payPlusDashboardRefundHeld(c.db, order.id))) {
     try {
       const target = new URL(order.checkoutUrl, c.appUrl);
-      if (["http:", "https:"].includes(target.protocol) && !target.username && !target.password) returnPaymentHref = target.toString();
+      if (["http:", "https:"].includes(target.protocol) && !target.username && !target.password) {
+        const payable = ["PENDING", "FAILED"].includes(order.paymentStatus) && ["CHECKOUT_PENDING", "PAYMENT_FAILED"].includes(game.status);
+        returnPaymentHref = order.provider === "payplus" && payable
+          ? payPlusCheckoutHref(order.id, target.toString())
+          : target.toString();
+      }
     } catch { /* A malformed stored URL cannot become a navigation target. */ }
   }
   const back = game.familyChild && game.familyChild.ownerId === user.id && !game.familyChild.deletedAt ? `/family/${encodeURIComponent(game.familyChild.id)}` : "/family";
   return <><SiteHeader user={user} isAdmin={isAdminEmail(user.email)} flow /><main className="fm-container fm-container--narrow fm-section fm-stack fm-stack--3">
     <h1>{outdated ? t.worldPurchase.managePayment : t.worldPurchase.closePayment}</h1>
     {outdated ? <p>{t.worldPurchase.outdatedPayment}</p> : null}
-    {returnPaymentHref ? <LinkButton href={returnPaymentHref}>{t.worldPurchase.returnPayment}</LinkButton> : null}
+    {returnPaymentHref ? <a className="fm-btn" href={returnPaymentHref}>{t.worldPurchase.returnPayment}</a> : null}
     {needsSupport ? <div className="fm-stack fm-stack--2">
       <p>{t.worldPurchase.outdatedPaymentSupport}</p>
       <LinkButton href="/support">{t.create.assurance.helpLink}</LinkButton>

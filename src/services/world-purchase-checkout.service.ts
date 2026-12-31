@@ -65,7 +65,7 @@ type CheckoutClaimInput = {
    * replace, reprice or adopt another. Checked under the claim transaction. */
   resumeOrderId?: string;
 };
-type CheckoutClaimResult = { ok: true; checkoutUrl: string; userId: string } | FlowError;
+export type CheckoutClaimResult = { ok: true; checkoutUrl: string; userId: string; orderId: string } | FlowError;
 
 const checkoutOpenFailed = () => flowError("CHECKOUT_OPEN_FAILED", "לא הצלחנו לפתוח את התשלום. אפשר לנסות שוב.");
 export const checkoutStatusUnavailable = () => flowError("CHECKOUT_STATUS_UNAVAILABLE", "כרגע אי אפשר לבדוק את מצב ההזמנה. אם התשלום כבר בוצע, אין צורך לשלם שוב.");
@@ -200,7 +200,7 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
     if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034", "P1008"].includes(error.code)) return checkoutClaimConflict(c, input.gameId);
     throw error;
   }
-  if (claimed.state === "ready") return { ok: true, checkoutUrl: claimed.order.checkoutUrl!, userId: input.userId };
+  if (claimed.state === "ready") return { ok: true, checkoutUrl: claimed.order.checkoutUrl!, userId: input.userId, orderId: claimed.order.id };
   if (claimed.state === "outdated") return outdatedDraftError();
   if (claimed.state === "resume-lost") return flowError("SEARCH_LEVEL_UNAVAILABLE", "התשלום הקודם נסגר, ומסלול הבלשים כבר לא פתוח בעולם הזה.");
   if (claimed.state === "busy") return checkoutClaimConflict(c, input.gameId);
@@ -221,7 +221,7 @@ async function startClaimedCheckout(c: Container, input: CheckoutClaimInput, req
     if (!saved) return checkoutStatusUnavailable();
     if (saved.count !== 1) return flowError("DRAFT_LOCKED", "ההזמנה השתנתה לפני פתיחת התשלום.");
     c.analytics.track("checkout_started", { gameId: input.gameId, packageTier: claimed.order.packageTier });
-    return { ok: true, checkoutUrl: session.checkoutUrl, userId: input.userId };
+    return { ok: true, checkoutUrl: session.checkoutUrl, userId: input.userId, orderId: claimed.order.id };
   } catch {
     // Retain the same order/key after an unknown provider result; a supported
     // adapter retries it after the lease, never purchases a new session.

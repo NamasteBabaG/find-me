@@ -68,9 +68,12 @@ describe("the PayPlus money path, end to end through the services", () => {
       data: { transaction: { uid: "trx-refund-path", status_code: "000", amount: body.amount } } } }));
 
     // Checkout: one hosted page, VAT-exempt, for the list price, against our order id.
-    const started = await startCheckout(c, { gameId: game.id, email: "buyer@example.invalid", currency: "ILS", access: { userId: "parent", draftToken: game.draftToken } });
+    const input = { gameId: game.id, email: "buyer@example.invalid", currency: "ILS" as const, access: { userId: "parent", draftToken: game.draftToken } };
+    const started = await startCheckout(c, input);
     expect(started).toMatchObject({ ok: true, checkoutUrl: "https://payments.payplus.co.il/page-req-path" });
     const order = await db.order.findFirstOrThrow({ where: { gameId: game.id } });
+    expect(started).toMatchObject({ orderId: order.id });
+    expect(await startCheckout(c, input)).toEqual(started);
     expect(calls).toHaveLength(1);
     expect(calls[0]!.body).toMatchObject({ amount: 39.9, currency_code: "ILS", more_info: order.id, items: [{ price: 39.9, vat_type: 2 }] });
 

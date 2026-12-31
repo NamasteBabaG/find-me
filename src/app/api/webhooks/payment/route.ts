@@ -2,6 +2,7 @@ import { getContainer } from "@/services/container";
 import { qaAccessDenied } from "@/lib/server/qa-access";
 import { handlePaymentWebhook } from "@/services/order.service";
 import { LIMITS, callerKey, rateLimit, tooManyRequests } from "@/lib/server/rate-limit";
+import { qaSandboxWebhook } from "@/lib/payplus-frame";
 import { webhookLogLine } from "@/lib/server/webhook-log";
 
 export const runtime = "nodejs";
@@ -10,7 +11,7 @@ const ENDPOINT = "/api/webhooks/payment";
 
 /** The payment provider calls this. It is the only path to PAID. */
 export async function POST(req: Request) {
-  const denied = await qaAccessDenied(req);
+  const denied = qaSandboxWebhook(req) ? null : await qaAccessDenied(req);
   if (denied) {
     console.info("[payment-webhook]", webhookLogLine(ENDPOINT, denied.status, "denied by access gate"));
     return denied;

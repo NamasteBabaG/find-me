@@ -13,7 +13,8 @@ const f = vi.hoisted(() => ({
 }));
 vi.mock("@/services/container", () => ({ getContainer: () => ({ appUrl: "https://shop.example.invalid",
   payment: { id: f.order.provider, ...(f.canClose ? { closeCheckout: vi.fn() } : {}) },
-  db: { order: { findFirst: f.orderLookup }, childWorldPurchase: { findUnique: f.purchaseLookup }, game: { findFirst: async () => ({ id: f.draft.id, orders: [f.order] }) } },
+  db: { order: { findFirst: f.orderLookup }, childWorldPurchase: { findUnique: f.purchaseLookup },
+    game: { findFirst: async () => ({ id: f.draft.id, status: "CHECKOUT_PENDING", orders: [f.order] }) } },
 }) }));
 vi.mock("@/lib/server/current-draft", () => ({ currentDraft: async () => f.draft }));
 vi.mock("@/lib/server/qa-access", () => ({ requireQaAccess: async () => {} }));
@@ -35,7 +36,7 @@ beforeEach(() => {
   f.orderLookup.mockResolvedValue(null);
   f.purchaseLookup.mockResolvedValue(null);
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("checkout entry points for old drafts", () => {
   it("returns an outdated draft with a saved photo to the prefilled wizard before quoting", async () => {
@@ -75,5 +76,19 @@ describe("checkout entry points for old drafts", () => {
     f.needsRestart.mockResolvedValue(false);
     render(await ClosePaymentPage({ searchParams: Promise.resolve({ game: f.draft.id }) }));
     expect(screen.getByRole("link", { name: en.worldPurchase.returnPayment }).getAttribute("href")).toBe(f.order.checkoutUrl);
+  });
+
+  it("reopens the saved order in a fresh document when PayPlus embedding is enabled", async () => {
+    vi.stubEnv("PAYPLUS_EMBEDDED_CHECKOUT", "on");
+    const url = f.order.checkoutUrl;
+    f.order.checkoutUrl = "https://payments.payplus.co.il/fixture/session";
+    try {
+      f.needsRestart.mockResolvedValue(false);
+      render(await ClosePaymentPage({ searchParams: Promise.resolve({ game: f.draft.id }) }));
+      expect(screen.getByRole("link", { name: en.worldPurchase.returnPayment }).getAttribute("href"))
+        .toBe("/checkout/pay?order=synthetic-order");
+    } finally {
+      f.order.checkoutUrl = url;
+    }
   });
 });
