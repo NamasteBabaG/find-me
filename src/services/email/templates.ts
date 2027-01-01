@@ -166,7 +166,7 @@ export function firstPlayFeedbackEmail(input: {
   const start = dirOf(input.locale) === "rtl" ? "right" : "left";
   const footerLink = { href: input.unsubscribe, label: text.unsubscribe };
   const unsubscribe = `${text.unsubscribe}\n${input.unsubscribe}`;
-  const base = { to: input.to, senderName: text.sender, tag: "first-play-feedback" } as const;
+  const base = { to: input.to, tag: "first-play-feedback", headers: { "List-Unsubscribe": `<${input.unsubscribe}>` } } as const;
 
   if ("gift" in links) {
     const intro = tf(text.giftIntro, vars);
@@ -196,7 +196,7 @@ export function firstPlayFeedbackEmail(input: {
 export function gameDelayedEmail(to: string, locale: Locale): EmailMessage {
   const m = getDict(locale).email.delayed;
   return { to, tag: "game-delayed", subject: m.subject,
-    html: layout(locale, m.title, paragraph(m.body, 16) + paragraph(m.next, 16), { preheader: m.subject, align: "start" }),
+    html: layout(locale, m.title, paragraph(m.body, 16) + `<div style="margin-top:16px;">${paragraph(m.next, 16)}</div>`, { preheader: m.body, align: "start" }),
     text: [m.title, m.body, m.next].join("\n\n") };
 }
 

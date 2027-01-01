@@ -55,8 +55,19 @@ const FINISHED = ["DELIVERED", "DELETED", "REFUNDED", "CANCELLED"];
 const STALLING: ReadonlySet<ProductionHoldReason> = new Set<ProductionHoldReason>(["production-authority-not-live", "planner-stop",
   "identity-held", "world-stopped", "recovery-lane-unavailable", "publication-refused", "ledger-unresolved"]);
 
+/** The parent is told once that a paid world is late, whatever the reason. Well above the time a smooth world takes. */
+export const PARENT_DELAY_OVERDUE_MS = 90 * 60_000;
+/** Paid and still being made. A finished world waits for its ready mail; a new-photo request has its own message. */
+export const PARENT_WAITING_STATUSES = ["PAID", "AVATAR_GENERATING", "TARGETS_GENERATING", "SCENES_COMPOSING", "QA_PENDING",
+  "NEEDS_REGENERATION", "MANUAL_REVIEW", "GENERATION_FAILED"];
+export const parentDelayOverdue = (game: Readonly<{ status: string; lastError: string | null }>, paidAt: number, now: number) =>
+  PARENT_WAITING_STATUSES.includes(game.status) && !game.lastError?.includes("identity-new-photo-needed") &&
+  now - paidAt >= PARENT_DELAY_OVERDUE_MS;
+
 export type ProductionWorldObservation = Readonly<{
   now: number;
+  /** When the payment was confirmed; only the parent's delay mail reads it. */
+  paidAt?: number | null;
   /** The enrolled authority holds on this runtime, with no QA trial here. */
   authorityLive: boolean;
   status: string;

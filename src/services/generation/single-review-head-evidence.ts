@@ -246,7 +246,8 @@ export async function readSettledTargetRaw(db:Prisma.TransactionClient,gameId:st
  if(wire.journeyHeadRecovery!==undefined){
   journeyHeadMarkerSchema.parse(wire.journeyHeadRecovery);
   normalized=(await normalizeJourneyHeadProviderPng(original)).png;
- }else if(wire.wholeSourceContext!==undefined||key==='greatwall-v12-2:peeking:render:4'){
+  // Without a pin of its own, this hide's fourth painting is an ordinary one its owner asked for.
+ }else if(wire.wholeSourceContext!==undefined||key==='greatwall-v12-2:peeking:render:4'&&await readWholeSourceContextPin(db,gameId)){
   const marker=wholeSourceContextMarkerSchema.parse(wire.wholeSourceContext?.marker),pin=await readWholeSourceContextPin(db,gameId);
   if(!pin||key!==pin.selected.requestKey||JSON.stringify(marker)!==JSON.stringify(wholeSourceContextMarkerFor(pin))
     ||JSON.stringify(wire.wholeSourceContext?.plan)!==JSON.stringify(pin.selected.plan)

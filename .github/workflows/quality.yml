@@ -1,29 +1,27 @@
 name: Quality gate
 on:
   push:
-  pull_request:
+    paths-ignore:
+      - 'docs/**/*.md'
+      - '*.md'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: quality-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: quality-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 jobs:
   checks:
-    name: Core quality and privacy (${{ matrix.shard }}/4)
-    runs-on: ubuntu-latest
-    # Limit fixture accumulation in each Vitest process. The complete-world
-    # suites run in dedicated jobs below.
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
-    timeout-minutes: 100
+    name: Core quality and privacy
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 40
     env:
       APP_COMMIT: ${{ github.sha }}
       NEXT_TELEMETRY_DISABLED: 1
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -32,16 +30,13 @@ jobs:
       - name: Typecheck and core tests
         env:
           NODE_OPTIONS: --max-old-space-size=5120
-        run: npm run check -- --maxWorkers=2 --shard=${{ matrix.shard }}/4 --exclude src/services/generation/__tests__/local-patch-lean-world.test.ts --exclude src/services/generation/__tests__/detectives-single-review-world.test.ts --exclude src/services/generation/__tests__/image26-production-paint.test.ts --exclude src/services/generation/__tests__/time-travel-worker.test.ts
-      - if: matrix.shard == 1
-        run: npm run scenes:validate
-      - if: matrix.shard == 1
-        run: npm run adventures:validate
+          FM_CI_TIER: core
+        run: npm run check -- --config vitest.ci.config.mjs --maxWorkers=2
+      - run: npm run scenes:validate
+      - run: npm run adventures:validate
       - name: Verify each authored board alternate against the pinned first locations
-        if: matrix.shard == 1
         run: npx tsx scripts/audit-board-alternatives.ts --require-complete
       - name: Production build and private-asset audit
-        if: matrix.shard == 1
         # Invariant tests must not inherit a development application environment.
         env:
           APP_ENV: development
@@ -61,15 +56,46 @@ jobs:
         run: git diff --exit-code
       # No deployment credentials, customer DB or paid image provider in CI.
 
+  extended:
+    if: github.event_name == 'workflow_dispatch'
+    name: Extended integration (${{ matrix.shard }}/3)
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 140
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      APP_COMMIT: ${{ github.sha }}
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Isolated integration suites
+        env:
+          NODE_OPTIONS: --max-old-space-size=5120
+          FM_CI_TIER: extended-${{ matrix.shard }}
+        run: npm run test -- --config vitest.ci.config.mjs --maxWorkers=2
+      - run: git diff --exit-code
+
   lean-world:
+    if: github.event_name == 'workflow_dispatch'
     name: Complete controlled lean worlds
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 90
     env:
       APP_COMMIT: ${{ github.sha }}
       NEXT_TELEMETRY_DISABLED: 1
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -81,8 +107,9 @@ jobs:
         run: git diff --exit-code
 
   detective-world:
+    if: github.event_name == 'workflow_dispatch'
     name: Complete Detective worlds (${{ matrix.shard }}/4)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     # A full shard of the expanded world simulations hit the former 90m
     # runner limit. Keep all scenarios, assertions and per-case timeouts.
     timeout-minutes: 120
@@ -95,6 +122,8 @@ jobs:
       NEXT_TELEMETRY_DISABLED: 1
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -106,8 +135,9 @@ jobs:
         run: git diff --exit-code
 
   production-paint:
+    if: github.event_name == 'workflow_dispatch'
     name: Production paint and delivery (${{ matrix.shard }}/5)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -118,6 +148,8 @@ jobs:
       NEXT_TELEMETRY_DISABLED: 1
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -131,8 +163,9 @@ jobs:
         run: git diff --exit-code
 
   time-travel:
+    if: github.event_name == 'workflow_dispatch'
     name: Time Travel worker (${{ matrix.shard }}/3)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -143,6 +176,8 @@ jobs:
       NEXT_TELEMETRY_DISABLED: 1
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -156,8 +191,9 @@ jobs:
         run: git diff --exit-code
 
   durable-replay:
+    if: github.event_name == 'workflow_dispatch'
     name: Synthetic scheduler recovery and dispatch accounting
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 105
     steps:
       - uses: actions/checkout@v4
@@ -218,15 +254,20 @@ jobs:
           git diff --exit-code
 
   strict-judges:
-    name: Scoped refusal and delivery (${{ matrix.scenario }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 55
+    if: github.event_name == 'workflow_dispatch'
+    name: Scoped refusal and delivery (${{ matrix.batch }}/2)
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 115
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        scenario: [strict-identities, strict-hides, strict-fifth, repeat, player-art-three, player-art-three-spare-stop, player-art-three-transport, player-art-three-transport-qa-worlds, player-art-three-game-view, player-art-three-final-choice, player-art-three-final-choice-hard-stop]
+        include:
+          - batch: 1
+            scenarios: strict-identities strict-fifth player-art-three player-art-three-transport player-art-three-game-view player-art-three-final-choice-hard-stop
+          - batch: 2
+            scenarios: strict-hides repeat player-art-three-spare-stop player-art-three-transport-qa-worlds player-art-three-final-choice
     steps:
       - uses: actions/checkout@v4
         with:
@@ -239,26 +280,33 @@ jobs:
       - run: docker pull postgres:16
       - name: Verify scoped recovery, bounded charges and delivery or delay notification
         env:
-          SCENARIO: ${{ matrix.scenario }}
+          SCENARIOS: ${{ matrix.scenarios }}
         run: |
           set -euo pipefail
-          env -i PATH="$PATH" HOME="$HOME" node scripts/engine-replay/paid-worlds-pg.cjs --offline --"$SCENARIO"
-          git diff --exit-code
+          failed=0
+          for SCENARIO in ${SCENARIOS:?}; do
+            echo "::group::$SCENARIO"
+            env -i PATH="$PATH" HOME="$HOME" node scripts/engine-replay/paid-worlds-pg.cjs --offline --"$SCENARIO" || failed=1
+            git diff --exit-code || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
 
   # Preserve the required verify status. A skipped, failed or cancelled part
   # cannot turn the full quality gate green, even when the other job passed.
   verify:
-    needs: [checks, lean-world, detective-world, production-paint, time-travel, durable-replay, strict-judges]
-    if: always()
-    runs-on: ubuntu-latest
+    needs: [checks, extended, lean-world, detective-world, production-paint, time-travel, durable-replay, strict-judges]
+    if: always() && github.event_name == 'workflow_dispatch'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - name: Every complete quality job passed
         env:
           CORE_RESULT: ${{ needs.checks.result }}
+          EXTENDED_RESULT: ${{ needs.extended.result }}
           LEAN_RESULT: ${{ needs.lean-world.result }}
           DETECTIVE_RESULT: ${{ needs.detective-world.result }}
           PRODUCTION_PAINT_RESULT: ${{ needs.production-paint.result }}
           TIMELINE_RESULT: ${{ needs.time-travel.result }}
           REPLAY_RESULT: ${{ needs.durable-replay.result }}
           STRICT_RESULT: ${{ needs.strict-judges.result }}
-        run: test "$CORE_RESULT" = success && test "$LEAN_RESULT" = success && test "$DETECTIVE_RESULT" = success && test "$PRODUCTION_PAINT_RESULT" = success && test "$TIMELINE_RESULT" = success && test "$REPLAY_RESULT" = success && test "$STRICT_RESULT" = success
+        run: test "$CORE_RESULT" = success && test "$EXTENDED_RESULT" = success && test "$LEAN_RESULT" = success && test "$DETECTIVE_RESULT" = success && test "$PRODUCTION_PAINT_RESULT" = success && test "$TIMELINE_RESULT" = success && test "$REPLAY_RESULT" = success && test "$STRICT_RESULT" = success

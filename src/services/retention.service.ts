@@ -7,8 +7,10 @@ import { deleteAsset, sweepPendingPhotos } from "./asset.service";
 import { statusOf, transitionGame } from "./game-status";
 import { SYSTEM, audit } from "./audit.service";
 import { removeRenderEvidence } from "./generation/render-evidence";
+import { purgeFinishedGames } from "./retained-purchase-retention";
 import { purgeSupportContent } from "./support.service";
 import { cleanupGuestSharing } from "./guest-sharing.service";
+import { purgePersonalDetails, retentionPolicyV2, type PersonalDetailsReport } from "./personal-details-retention";
 import { moveEpochAndClear, underPhotoGuard, withinStep } from "./photo-safety.service";
 
 /**
@@ -42,6 +44,8 @@ export interface RetentionReport {
   stuckToReview: number;
   /** FM-PM-13 P1: items that threw. Each is skipped, the rest of the run goes on, and the team is told. */
   failures: number;
+  /** Only when RETENTION_POLICY=v2. */
+  personalDetails?: PersonalDetailsReport;
 }
 
 /** One item the run could not handle: which step, which row, and the error's kind (never its message, which may quote data). */
@@ -172,6 +176,12 @@ export async function runRetention(c: Container, now = new Date(), days: Retenti
     }
   }
 
+  // 3b. Raw provider answers, turned-down drawings and unchosen character drafts of games finished 14 days ago. Off until RETENTION_POLICY=v2:
+  // the first run also reaches games that are already delivered.
+  if (retentionPolicyV2()) {
+    await attempt("finished-games", "list", () => purgeFinishedGames(c, now, (id, work) => attempt("finished-game", id, work)));
+  }
+
   // 4. A failure the cron has been retrying for a week is not going to fix itself.
   const stuck = await c.db.game.findMany({ where: { status: "GENERATION_FAILED", deletedAt: null, updatedAt: { lt: daysAgo(now, days.stuckFailure) } }, select: { id: true } });
   for (const game of stuck) {
@@ -186,6 +196,7 @@ export async function runRetention(c: Container, now = new Date(), days: Retenti
   }
   await attempt("support-content", "support", () => purgeSupportContent(c.db, now));
   await attempt("guest-sharing", "guest-sharing", () => cleanupGuestSharing(c.db, now));
+  if (retentionPolicyV2()) await attempt("personal-details", "personal-details", async () => { report.personalDetails = await purgePersonalDetails(c, now, attempt); });
   report.failures = failed.length;
   // Recorded even when items failed: the next run is an hour away, not five minutes.
   await audit(c, SYSTEM, "retention:run", "System", "retention", { ...report, ...(failed.length > 0 ? { failed: failed.slice(0, FAILURES_NAMED) } : {}) });

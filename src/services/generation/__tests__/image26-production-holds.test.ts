@@ -2,7 +2,7 @@ import { c, db, draft, state } from "./image26-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EmailMessage } from "../../../infra/email/types";
 import { CHILD_PROVIDER_GRANT } from "../../../domain/generation/child-provider-grant";
-import { PRODUCTION_PARK_GRACE_MS, PROVIDER_CAPACITY_NOTICE_MS, READY_MAIL_ALERT_AFTER } from "../../../domain/generation/production-hold";
+import { PARENT_DELAY_OVERDUE_MS, PRODUCTION_PARK_GRACE_MS, PROVIDER_CAPACITY_NOTICE_MS, READY_MAIL_ALERT_AFTER } from "../../../domain/generation/production-hold";
 import { QA_PLANNER_FAULT, QA_PLANNER_NO_PATH } from "../../../domain/generation/qa-generation-watch";
 import { SINGLE_MEDIUM_VISUAL_REVIEW_VERSION } from "../../../domain/generation/single-visual-review";
 import { PrismaRetainedPurchaseStore } from "../../../infra/db/prisma-retained-purchase-store";
@@ -407,6 +407,37 @@ describe("parent delay mail for a paid production game", () => {
     const { ctx, delays } = context();
     await watchProductionWorld(ctx, unproven.gameId);
     await watchProductionWorld(ctx, awaitingOwner.gameId);
+    expect(delays()).toEqual([]);
+  });
+
+  it.each(["TARGETS_GENERATING", "AVATAR_GENERATING", "MANUAL_REVIEW", "GENERATION_FAILED"])(
+    "tells the parent once when a paid world in %s is not ready 90 minutes after payment", async status => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const start = Date.now();
+      const f = await paidProduction("parent-delay-overdue-" + status.toLowerCase(), status);
+      const { watch, delays } = context(f.gameId);
+      vi.setSystemTime(start + PARENT_DELAY_OVERDUE_MS - 1_000);
+      await watch();
+      expect(delays()).toEqual([]);
+      vi.setSystemTime(start + PARENT_DELAY_OVERDUE_MS + 1_000);
+      await Promise.all([watch(), watch()]);
+      await parkPlanner(f.gameId);
+      await watch();
+      expect(delays()).toHaveLength(1);
+    });
+
+  it("never tells a parent no photo is needed when one is, and never writes about a finished or refunded world", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const start = Date.now();
+    const photo = await paidProduction("parent-delay-new-photo", "NEEDS_NEW_PHOTO");
+    const identity = await paidProduction("parent-delay-identity-photo", "MANUAL_REVIEW");
+    await db.game.update({ where: { id: identity.gameId }, data: { lastError: "board-wizard: identity-new-photo-needed" } });
+    const ready = await paidProduction("parent-delay-ready", "READY");
+    const refunded = await paidProduction("parent-delay-refunded");
+    await db.order.update({ where: { id: "ord-" + refunded.gameId }, data: { refundedAt: new Date(start) } });
+    const { ctx, delays } = context();
+    vi.setSystemTime(start + 2 * PARENT_DELAY_OVERDUE_MS);
+    for (const f of [photo, identity, ready, refunded]) await watchProductionWorld(ctx, f.gameId);
     expect(delays()).toEqual([]);
   });
 

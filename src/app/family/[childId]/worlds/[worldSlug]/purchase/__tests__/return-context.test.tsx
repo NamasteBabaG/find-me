@@ -100,7 +100,8 @@ describe("world purchase session recovery", () => {
     const page = await ClosePaymentPage({ searchParams: Promise.resolve({ game: "deleted-game" }) });
     expect(JSON.stringify(page)).toContain('"gameId":"deleted-game"'); expect(JSON.stringify(page)).toContain('"recovery":true');
     expect(read.mock.calls[0]![0].where).toEqual({ id: "deleted-game", ownerId: "owner" });
-    expect(Object.keys(read.mock.calls[0]![0].select).sort()).toEqual(["familyChild", "id", "orders", "styleVersion"]);
+    // `status` decides whether the saved payment is still payable. Nothing here is an image, a profile or a configuration.
+    expect(Object.keys(read.mock.calls[0]![0].select).sort()).toEqual(["familyChild", "id", "orders", "status", "styleVersion"]);
     expect(f.draft).not.toHaveBeenCalled();
   });
   it("a paid historical game shows confirmed-payment copy without a closure form or an editing promise", async () => {

@@ -1,4 +1,5 @@
 import { safeLocalPath } from "@/lib/safe-redirect";
+import { PAYPLUS_RETURN_ROUTE } from "./payplus-frame";
 
 /**
  * payment-return-url/v1 (2026-12-08).
@@ -11,7 +12,7 @@ import { safeLocalPath } from "@/lib/safe-redirect";
  * So every PayPlus browser return goes to /api/payments/return/<target>. That route never reads the query or the body.
  * It answers 303 with the clean page that <target> names. Payment confirmation stays in the server-side payment flow.
  */
-export const PAYMENT_RETURN_PREFIX = "/api/payments/return/";
+export const PAYMENT_RETURN_PREFIX = `${PAYPLUS_RETURN_ROUTE}/`;
 
 const TARGET = /^[A-Za-z0-9_-]{1,2048}$/;
 const GAME_PAGE = /^\/(?:creating|admin\/orders)\/[A-Za-z0-9_-]{1,128}$/;

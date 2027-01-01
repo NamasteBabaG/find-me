@@ -5,7 +5,7 @@ import { Button } from "@/ui/Button";
 import { Notice } from "@/ui/primitives";
 import { useI18n } from "@/i18n/client";
 import { errorText } from "@/i18n/errors";
-import { checkoutAction, type ActionResult } from "../create/actions";
+import { checkoutAction, type CheckoutActionResult } from "../create/actions";
 import Link from "next/link";
 import { LEGAL_VERSION, serviceCopy } from "@/domain/legal";
 import { Icon } from "@/ui/Icon";
@@ -28,7 +28,21 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
   const { t, tf, locale } = useI18n();
   const legal = serviceCopy[locale];
   const ck = t.create.checkout;
-  const [state, action, pending] = useActionState<ActionResult | null, FormData>(checkoutAction, null);
+  const [state, action, pending] = useActionState<CheckoutActionResult | null, FormData>(checkoutAction, null);
+  const [leaving, setLeaving] = useState(false);
+  const openingPayment = pending || leaving;
+  useEffect(() => {
+    // The iframe policy belongs to the next document, so a soft navigation would keep the old frame-src.
+    if (!state?.ok) return;
+    setLeaving(true);
+    window.location.assign(state.checkoutPage);
+  }, [state]);
+  useEffect(() => {
+    // Back from the payment page can restore this one exactly as it was left: the button must work again.
+    const restored = (event: PageTransitionEvent) => { if (event.persisted) setLeaving(false); };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
   // React resets a <form action={…}> once its action returns. A missing terms tick came back with the typed
   // address wiped, and the next press said the email was missing (two parents, 2026-12-14; first seen in the
   // UX audit of 2026-11-30). Submitting through onSubmit skips that reset, and the address and tick are held in
@@ -55,7 +69,7 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    send(new FormData(event.currentTarget));
+    if (!openingPayment) send(new FormData(event.currentTarget));
   };
   // The browser's own bubbles speak the browser's language (pilot QA: English on a Hebrew page), so the form
   // asks the server, which answers in the page's language, beside the field it is about.
@@ -127,8 +141,8 @@ export function CheckoutForm({ defaultEmail, priceLabel, outcome, gameId, draftG
         {inProgress ? ck.paymentInProgress : null}
       </div>
       {formError && !inProgress ? <Notice kind="danger">{errorText(t, formError)}</Notice> : null}
-      <Button type="submit" size="lg" block loading={pending} className="summary__pay">
-        {pending ? ck.openingPayment : tf(ck.pay, { price: priceLabel })}
+      <Button type="submit" size="lg" block loading={openingPayment} className="summary__pay">
+        {openingPayment ? ck.openingPayment : tf(ck.pay, { price: priceLabel })}
       </Button>
       <p className="summary__secure"><Icon name="lock" />{ck.secure}</p>
     </form>

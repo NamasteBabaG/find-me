@@ -1,6 +1,5 @@
 const en = {
-  sender: "Guy from Find Me",
-  signature: "Thanks, Guy from Find Me",
+  signature: "Thanks, the Find Me Worlds team",
   /** A short hello above the question; the question is the email's headline. */
   greeting: "Hi! One quick question",
   intro: "One tap and you’ve answered. After that, four short questions, only if you feel like it.",
@@ -34,10 +33,10 @@ const en = {
   done: "We read every response, and it really helps us improve.",
   invalid: "This feedback link is no longer available.",
   saveError: "The feedback could not be saved. Please try again.",
-  unsubscribeTitle: "Stop feedback emails?",
-  unsubscribeLead: "We only send one per game, and you can stop that too.",
+  unsubscribeTitle: "Stop these emails?",
+  unsubscribeLead: "We’ll stop feedback requests and updates about the extra games. Emails about your orders and games will still arrive.",
   unsubscribe: "Stop sending me these emails",
-  unsubscribed: "Feedback emails are now turned off.",
+  unsubscribed: "Done. Feedback requests and extra game updates are off. Emails about your orders and games will still arrive.",
   admin: "Game feedback",
   sent: "Sent",
   answered: "Answered",
@@ -48,8 +47,7 @@ const en = {
 };
 
 const he: typeof en = {
-  sender: "גיא מאיפה אני?",
-  signature: "תודה, גיא מ\"איפה אני?\"",
+  signature: "תודה, הצוות של ״איפה אני?״",
   greeting: "היי! שאלה אחת קטנה",
   intro: "לחיצה אחת ועניתם. אחריה, רק אם בא לכם, עוד ארבע שאלות קצרות.",
   subject: "איך היה לחפש את {name}?",
@@ -82,10 +80,10 @@ const he: typeof en = {
   done: "אנחנו קוראים כל תשובה, וזה באמת עוזר לנו לשפר.",
   invalid: "הקישור למשוב כבר לא זמין.",
   saveError: "המשוב לא נשמר. אפשר לנסות שוב.",
-  unsubscribeTitle: "להפסיק את מיילי המשוב?",
-  unsubscribeLead: "אנחנו שולחים רק מייל אחד לכל משחק, ואפשר לעצור גם אותו.",
+  unsubscribeTitle: "להפסיק את המיילים האלה?",
+  unsubscribeLead: "לא נשלח יותר בקשות למשוב ועדכונים על המשחקים הנוספים. מיילים על הזמנות ועל משחק מוכן ימשיכו להגיע.",
   unsubscribe: "לא לשלוח לי מיילים כאלה",
-  unsubscribed: "מעכשיו לא יישלחו אליך מיילים לבקשת משוב.",
+  unsubscribed: "זהו, לא נשלח יותר מיילים כאלה. מיילים על הזמנות ועל משחק מוכן ימשיכו להגיע.",
   admin: "משוב על משחקים",
   sent: "נשלחו",
   answered: "ענו",
